@@ -6,7 +6,7 @@ Module [`procgen`](../procgen.md) · [index](../index.md)
 
 ### `BuildingSteps` (struct)
 
-Steps down from each ground-floor door to the ground (riser 0: none).
+Steps down from each ground-floor door to the ground where they end (riser 0: none), inside BuildingDesc.plot: straight out, else from a 1.1 m landing along the facade; every open side standing over 0.6 m above the ground takes a cheek wall of the steps (0.95 m high, 0.2 m thick).
 
 | Field | Type | Default | Range | Unit | Notes | Doc |
 |---|---|---|---|---|---|---|
@@ -15,7 +15,7 @@ Steps down from each ground-floor door to the ground (riser 0: none).
 | `margin` | `number` | `0` | ≥ 0 | `m` | — | Metres they reach past the door on each side. |
 
 ```rust
-/// Steps down from each ground-floor door to the ground (riser 0: none).
+/// Steps down from each ground-floor door to the ground where they end (riser 0: none), inside BuildingDesc.plot: straight out, else from a 1.1 m landing along the facade; every open side standing over 0.6 m above the ground takes a cheek wall of the steps (0.95 m high, 0.2 m thick).
 pub struct BuildingSteps {
     /// Its riser.
     #[og::min(0)]

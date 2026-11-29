@@ -12,17 +12,17 @@ A string: one of the variants below. The zero value is `"lowest"`.
 
 | Variant | Doc |
 |---|---|
-| `"lowest"` | The lowest: the floor meets the ground uphill, a plinth of foundation shows downhill. |
-| `"highest"` | The highest: no wall is buried; the foundation shows downhill. |
+| `"lowest"` | The lowest: the floor meets the ground at its lowest point, downhill; uphill the ground stands above the floor, against the walls. |
+| `"highest"` | The highest: the floor meets the ground at its highest point, uphill, so no wall is buried; downhill the foundation shows below the floor. |
 | `"mean"` | The mean. |
 | `"fixed"` | BuildingFoundation.height. |
 
 ```rust
 /// Which height of the ground under a building its ground floor stands at.
 pub enum BuildingLevel {
-    /// The lowest: the floor meets the ground uphill, a plinth of foundation shows downhill.
+    /// The lowest: the floor meets the ground at its lowest point, downhill; uphill the ground stands above the floor, against the walls.
     lowest,
-    /// The highest: no wall is buried; the foundation shows downhill.
+    /// The highest: the floor meets the ground at its highest point, uphill, so no wall is buried; downhill the foundation shows below the floor.
     highest,
     /// The mean.
     mean,

@@ -405,6 +405,7 @@ pub fn lay(g: &Grid) -> Result<Laid, String> {
         parts,
         collision,
         walkable,
+        ..
     } = acc;
     Ok(Laid {
         pieces,

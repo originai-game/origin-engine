@@ -14264,6 +14264,7 @@ pub mod procgen {
     #[derive(Clone, Debug, PartialEq)]
     pub struct BuildingDesc {
         pub footprint: Vec<Vec2>,
+        pub plot: Vec<Vec2>,
         pub seed: u32,
         pub ground: Option<SplineGround>,
         pub foundation: BuildingFoundation,
@@ -14284,6 +14285,7 @@ pub mod procgen {
         fn default() -> Self {
             Self {
                 footprint: Default::default(),
+                plot: Default::default(),
                 seed: Default::default(),
                 ground: Default::default(),
                 foundation: Default::default(),
@@ -14310,6 +14312,7 @@ pub mod procgen {
             let o = object(v)?;
             Ok(Self {
                 footprint: field(o, "footprint", d.footprint)?,
+                plot: field(o, "plot", d.plot)?,
                 seed: field(o, "seed", d.seed)?,
                 ground: field(o, "ground", d.ground)?,
                 foundation: field(o, "foundation", d.foundation)?,
@@ -14337,6 +14340,7 @@ pub mod procgen {
             for _ in 0..count {
                 match r.read_key()? {
                     "footprint" => out.footprint = wire_field_over(r, "footprint", out.footprint)?,
+                    "plot" => out.plot = wire_field_over(r, "plot", out.plot)?,
                     "seed" => out.seed = wire_field_over(r, "seed", out.seed)?,
                     "ground" => out.ground = wire_field_over(r, "ground", out.ground)?,
                     "foundation" => out.foundation = wire_field_over(r, "foundation", out.foundation)?,
@@ -14364,6 +14368,9 @@ pub mod procgen {
             let mut n = 0u32;
             w.write_key("footprint");
             self.footprint.to_wire(w);
+            n += 1;
+            w.write_key("plot");
+            self.plot.to_wire(w);
             n += 1;
             w.write_key("seed");
             self.seed.to_wire(w);
@@ -14423,6 +14430,7 @@ pub mod procgen {
         fn to_json(&self) -> Value {
             let mut o = Map::new();
             o.insert("footprint".into(), self.footprint.to_json());
+            o.insert("plot".into(), self.plot.to_json());
             o.insert("seed".into(), self.seed.to_json());
             o.insert("ground".into(), self.ground.to_json());
             o.insert("foundation".into(), self.foundation.to_json());
@@ -14898,6 +14906,139 @@ pub mod procgen {
         }
     }
 
+    /// `BuildingLeaf`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct BuildingLeaf {
+        pub storey: u32,
+        pub a: u32,
+        pub b: u32,
+        pub position: Vec3,
+        pub yaw: f64,
+        pub width: f64,
+        pub height: f64,
+        pub thickness: f64,
+        pub mesh: SplineMesh,
+    }
+
+    impl Default for BuildingLeaf {
+        fn default() -> Self {
+            Self {
+                storey: Default::default(),
+                a: Default::default(),
+                b: Default::default(),
+                position: Default::default(),
+                yaw: Default::default(),
+                width: Default::default(),
+                height: Default::default(),
+                thickness: Default::default(),
+                mesh: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for BuildingLeaf {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                storey: field(o, "storey", d.storey)?,
+                a: field(o, "a", d.a)?,
+                b: field(o, "b", d.b)?,
+                position: field(o, "position", d.position)?,
+                yaw: field(o, "yaw", d.yaw)?,
+                width: field(o, "width", d.width)?,
+                height: field(o, "height", d.height)?,
+                thickness: field(o, "thickness", d.thickness)?,
+                mesh: field(o, "mesh", d.mesh)?,
+            })
+        }
+    }
+
+    impl FromWire for BuildingLeaf {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "storey" => out.storey = wire_field_over(r, "storey", out.storey)?,
+                    "a" => out.a = wire_field_over(r, "a", out.a)?,
+                    "b" => out.b = wire_field_over(r, "b", out.b)?,
+                    "position" => out.position = wire_field_over(r, "position", out.position)?,
+                    "yaw" => out.yaw = wire_field_over(r, "yaw", out.yaw)?,
+                    "width" => out.width = wire_field_over(r, "width", out.width)?,
+                    "height" => out.height = wire_field_over(r, "height", out.height)?,
+                    "thickness" => out.thickness = wire_field_over(r, "thickness", out.thickness)?,
+                    "mesh" => out.mesh = wire_field_over(r, "mesh", out.mesh)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl BuildingLeaf {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("storey");
+            self.storey.to_wire(w);
+            n += 1;
+            w.write_key("a");
+            self.a.to_wire(w);
+            n += 1;
+            w.write_key("b");
+            self.b.to_wire(w);
+            n += 1;
+            w.write_key("position");
+            self.position.to_wire(w);
+            n += 1;
+            w.write_key("yaw");
+            self.yaw.to_wire(w);
+            n += 1;
+            w.write_key("width");
+            self.width.to_wire(w);
+            n += 1;
+            w.write_key("height");
+            self.height.to_wire(w);
+            n += 1;
+            w.write_key("thickness");
+            self.thickness.to_wire(w);
+            n += 1;
+            w.write_key("mesh");
+            self.mesh.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for BuildingLeaf {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for BuildingLeaf {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("storey".into(), self.storey.to_json());
+            o.insert("a".into(), self.a.to_json());
+            o.insert("b".into(), self.b.to_json());
+            o.insert("position".into(), self.position.to_json());
+            o.insert("yaw".into(), self.yaw.to_json());
+            o.insert("width".into(), self.width.to_json());
+            o.insert("height".into(), self.height.to_json());
+            o.insert("thickness".into(), self.thickness.to_json());
+            o.insert("mesh".into(), self.mesh.to_json());
+            Value::Object(o)
+        }
+    }
+
     /// `BuildingResult`: packages/knowledge/wiki/procgen.md.
     #[derive(Clone, Debug, PartialEq)]
     pub struct BuildingResult {
@@ -14907,6 +15048,7 @@ pub mod procgen {
         pub pieces: Vec<BuildingPiece>,
         pub rooms: Vec<BuildingRoom>,
         pub doors: Vec<BuildingDoor>,
+        pub leaves: Vec<BuildingLeaf>,
         pub floor: f64,
         pub top: f64,
     }
@@ -14920,6 +15062,7 @@ pub mod procgen {
                 pieces: Default::default(),
                 rooms: Default::default(),
                 doors: Default::default(),
+                leaves: Default::default(),
                 floor: Default::default(),
                 top: Default::default(),
             }
@@ -14939,6 +15082,7 @@ pub mod procgen {
                 pieces: field(o, "pieces", d.pieces)?,
                 rooms: field(o, "rooms", d.rooms)?,
                 doors: field(o, "doors", d.doors)?,
+                leaves: field(o, "leaves", d.leaves)?,
                 floor: field(o, "floor", d.floor)?,
                 top: field(o, "top", d.top)?,
             })
@@ -14959,6 +15103,7 @@ pub mod procgen {
                     "pieces" => out.pieces = wire_field_over(r, "pieces", out.pieces)?,
                     "rooms" => out.rooms = wire_field_over(r, "rooms", out.rooms)?,
                     "doors" => out.doors = wire_field_over(r, "doors", out.doors)?,
+                    "leaves" => out.leaves = wire_field_over(r, "leaves", out.leaves)?,
                     "floor" => out.floor = wire_field_over(r, "floor", out.floor)?,
                     "top" => out.top = wire_field_over(r, "top", out.top)?,
                     _ => r.skip_value()?,
@@ -14990,6 +15135,9 @@ pub mod procgen {
             w.write_key("doors");
             self.doors.to_wire(w);
             n += 1;
+            w.write_key("leaves");
+            self.leaves.to_wire(w);
+            n += 1;
             w.write_key("floor");
             self.floor.to_wire(w);
             n += 1;
@@ -15017,6 +15165,7 @@ pub mod procgen {
             o.insert("pieces".into(), self.pieces.to_json());
             o.insert("rooms".into(), self.rooms.to_json());
             o.insert("doors".into(), self.doors.to_json());
+            o.insert("leaves".into(), self.leaves.to_json());
             o.insert("floor".into(), self.floor.to_json());
             o.insert("top".into(), self.top.to_json());
             Value::Object(o)

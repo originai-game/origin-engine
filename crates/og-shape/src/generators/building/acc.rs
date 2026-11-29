@@ -42,6 +42,9 @@ pub(super) struct Acc {
     pub parts: BTreeMap<String, Mesh>,
     pub collision: Mesh,
     pub walkable: Mesh,
+    /// The height a vertical surface's v counts up from: the lowest
+    /// ground under the building, where its grime starts.
+    pub datum: f64,
 }
 
 impl Acc {
@@ -209,7 +212,7 @@ impl Acc {
                 [0.0, len],
                 [bottom, top],
                 &[],
-                [0.0, 0.0],
+                [0.0, self.datum],
                 SOLID,
             );
         }

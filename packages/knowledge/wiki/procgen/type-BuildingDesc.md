@@ -13,6 +13,7 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | Field | Type | Default | Range | Unit | Notes | Doc |
 |---|---|---|---|---|---|---|
 | `footprint` | `readonly Vector2[]` | `[]` | — | `m` | — | Corners in world x and z (a Vector2's y is z), either way round; the first edge is the front. |
+| `plot` | `readonly Vector2[]` | `[]` | — | `m` | — | The plot it stands on, corners in world x and z, either way round: its outdoor steps stay inside it (straight out, else from a landing along the facade); empty: no bound. |
 | `seed` | `number` | `0` | — | — | — | Seeds the extra doors' draws. |
 | `ground` | `SplineGround \| null` | `null` | — | — | — | The ground under it; absent, it stands at foundation.height. |
 | `foundation` | `BuildingFoundation` | `{ level: "lowest", height: 0, plinth: 0, depth: 0 }` | — | — | — | What it stands on. |
@@ -35,6 +36,9 @@ pub struct BuildingDesc {
     /// Corners in world x and z (a Vector2's y is z), either way round; the first edge is the front.
     #[og::unit(m)]
     pub footprint: List<Vector2>,
+    /// The plot it stands on, corners in world x and z, either way round: its outdoor steps stay inside it (straight out, else from a landing along the facade); empty: no bound.
+    #[og::unit(m)]
+    pub plot: List<Vector2>,
     /// Seeds the extra doors' draws.
     pub seed: u32,
     /// The ground under it; absent, it stands at foundation.height.

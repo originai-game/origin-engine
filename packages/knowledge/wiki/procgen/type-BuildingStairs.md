@@ -6,7 +6,7 @@ Module [`procgen`](../procgen.md) · [index](../index.md)
 
 ### `BuildingStairs` (struct)
 
-A straight flight of stairs from each storey up to the next.
+A straight flight of stairs from each storey up to the next, with a landing 1.1 m deep before its first step and past its last, clear of 0.85 m before every door and of the flight below and its landing (so three storeys and more stack); the floor's hole above it has its slab edge closed and a rail (`rail`, 0.95 m) along each open side.
 
 | Field | Type | Default | Range | Unit | Notes | Doc |
 |---|---|---|---|---|---|---|
@@ -16,7 +16,7 @@ A straight flight of stairs from each storey up to the next.
 | `tread` | `number` | `0.28` | ≥ 0.001 | `m` | — | Its tread. |
 
 ```rust
-/// A straight flight of stairs from each storey up to the next.
+/// A straight flight of stairs from each storey up to the next, with a landing 1.1 m deep before its first step and past its last, clear of 0.85 m before every door and of the flight below and its landing (so three storeys and more stack); the floor's hole above it has its slab edge closed and a rail (`rail`, 0.95 m) along each open side.
 pub struct BuildingStairs {
     /// The room they climb in, its index in BuildingInterior.rooms.
     pub room: u32,

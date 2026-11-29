@@ -10,6 +10,13 @@
 //! half takes its run, again and again. Each cut is one partition wall,
 //! with a door between the two rooms either side that share the most of
 //! it, and with chance `loops` a door between each other such pair.
+//!
+//! The facade is solved first: a cut never stands in a `keep` rectangle
+//! (an outer opening's span on the wall's inner face, the entrance's hall
+//! in front of it, a stair well from below and its landing). A cut that
+//! would is moved along its axis to the nearest place clear of them that
+//! leaves both sides [`LEAST`] wide, so partitions meet the outer walls
+//! between the openings, on their piers.
 
 use glam::DVec2;
 use og_core::hash::splitmix64;
@@ -34,6 +41,9 @@ pub(super) struct Doorway {
     pub at: f64,
 }
 
+/// The least width a cut leaves either side of it.
+pub(super) const LEAST: f64 = 0.9;
+
 pub(super) struct Plan {
     /// Each room's polygon, by its index in the game's list.
     pub rooms: Vec<Vec<DVec2>>,
@@ -46,7 +56,9 @@ fn area(poly: &[DVec2]) -> f64 {
 }
 
 /// Plans `poly` (counter-clockwise) into rooms weighted `weights`, cut
-/// square to `front`; each door `door` wide in a partition `wall` thick.
+/// square to `front`, every cut `wall / 2` clear of each `keep` rectangle;
+/// each door `door` wide in a partition `wall` thick.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn plan(
     poly: &[DVec2],
     weights: &[f64],
@@ -54,6 +66,7 @@ pub(super) fn plan(
     wall: f64,
     door: f64,
     loops: f64,
+    keep: &[[DVec2; 4]],
     seed: u64,
 ) -> Result<Plan, String> {
     if weights.is_empty() {
@@ -68,7 +81,18 @@ pub(super) fn plan(
         doors: Vec::new(),
     };
     let ids: Vec<usize> = (0..weights.len()).collect();
-    split(&mut p, poly.to_vec(), &ids, weights, [front, front.perp()]);
+    let keep = Keep {
+        rects: keep,
+        margin: wall / 2.0 + 0.02,
+    };
+    split(
+        &mut p,
+        poly.to_vec(),
+        &ids,
+        weights,
+        [front, front.perp()],
+        &keep,
+    );
     for (i, r) in p.rooms.iter().enumerate() {
         if r.len() < 3 || area(r) <= 1e-9 {
             return Err(format!(
@@ -113,7 +137,50 @@ pub(super) fn plan(
     Ok(p)
 }
 
-fn split(p: &mut Plan, poly: Vec<DVec2>, ids: &[usize], weights: &[f64], axes: [DVec2; 2]) {
+/// What cuts keep clear of.
+struct Keep<'a> {
+    rects: &'a [[DVec2; 4]],
+    margin: f64,
+}
+
+impl Keep<'_> {
+    /// Whether the cut `p · g = c`, over `t` in `[t0, t1]` along `g.perp()`,
+    /// stands clear of every rectangle.
+    fn clear(&self, g: DVec2, c: f64, t0: f64, t1: f64) -> bool {
+        let t = g.perp();
+        self.rects.iter().all(|r| {
+            let span = |a: DVec2| {
+                r.iter()
+                    .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), q| {
+                        (lo.min(q.dot(a)), hi.max(q.dot(a)))
+                    })
+            };
+            let ((g0, g1), (s0, s1)) = (span(g), span(t));
+            c < g0 - self.margin || c > g1 + self.margin || s1 <= t0 || s0 >= t1
+        })
+    }
+}
+
+/// The span along `t` of the cut `p · g = c` across `poly`.
+fn extent(poly: &[DVec2], g: DVec2, c: f64) -> (f64, f64) {
+    let t = g.perp();
+    face::clip(poly, g, c)
+        .iter()
+        .filter(|q| (q.dot(g) - c).abs() <= 1e-6)
+        .map(|q| q.dot(t))
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), x| {
+            (l.min(x), h.max(x))
+        })
+}
+
+fn split(
+    p: &mut Plan,
+    poly: Vec<DVec2>,
+    ids: &[usize],
+    weights: &[f64],
+    axes: [DVec2; 2],
+    keep: &Keep,
+) {
     if ids.len() == 1 {
         p.rooms[ids[0]] = poly;
         return;
@@ -153,7 +220,22 @@ fn split(p: &mut Plan, poly: Vec<DVec2>, ids: &[usize], weights: &[f64], axes: [
             b = c;
         }
     }
-    let c = (a + b) / 2.0;
+    let mut c = (a + b) / 2.0;
+    // Moved to the nearest place, in 2 cm steps, clear of what the cuts
+    // keep off; none: where the areas fall.
+    let fits = |c: f64| {
+        let (t0, t1) = extent(&poly, g, c);
+        c - lo >= LEAST && hi - c >= LEAST && keep.clear(g, c, t0, t1)
+    };
+    if !fits(c) {
+        let steps = ((hi - lo) / 0.02).ceil() as usize;
+        if let Some(d) = (1..=steps)
+            .flat_map(|j| [j as f64 * 0.02, -(j as f64) * 0.02])
+            .find(|d| fits(c + d))
+        {
+            c += d;
+        }
+    }
     let low = face::simplify(&face::clip(&poly, g, c));
     let high = face::simplify(&face::clip(&poly, -g, -c));
     let t = g.perp();
@@ -177,8 +259,8 @@ fn split(p: &mut Plan, poly: Vec<DVec2>, ids: &[usize], weights: &[f64], axes: [
             high: ids[k..].to_vec(),
         });
     }
-    split(p, low, &ids[..k], weights, axes);
-    split(p, high, &ids[k..], weights, axes);
+    split(p, low, &ids[..k], weights, axes, keep);
+    split(p, high, &ids[k..], weights, axes, keep);
 }
 
 /// The longest stretch of `cut` both rooms lie along, shortened by half a

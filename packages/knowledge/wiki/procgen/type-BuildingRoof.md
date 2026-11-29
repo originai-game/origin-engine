@@ -14,7 +14,7 @@ A building's roof over its top storey.
 | `angle` | `number` | `35` | 0 … 89 | `deg` | — | Degrees from level. |
 | `upper` | `number` | `0` | 0 … 89 | `deg` | — | Gambrel and mansard: degrees from level above the break. |
 | `rise` | `number` | `0` | ≥ 0 | `m` | — | Gambrel and mansard: metres from the eaves up to the break. |
-| `overhang` | `number` | `0` | ≥ 0 | `m` | — | How far the eaves stand out past the walls. |
+| `overhang` | `number` | `0` | ≥ 0 | `m` | — | How far the eaves stand out past the walls. Pitched: the top storey's walls rise as far as its openings and their lintels and canopies need for the soffit to clear them. |
 | `thickness` | `number` | `0` | ≥ 0 | `m` | — | Pitched: the roof's build-up. Soffits (`eave`) hang this far under the slopes, closing them onto the walls; fascia and barge boards (`fascia`) this deep run along every free edge (0: soffits only). |
 | `parapet` | `number` | `0` | ≥ 0 | `m` | — | Flat: metres the walls go on up past the roof. |
 | `coping` | `number` | `0` | ≥ 0 | `m` | — | Flat with a parapet: metres its coping (`coping`) stands out past both faces (0: the wall's own cap). |
@@ -39,7 +39,7 @@ pub struct BuildingRoof {
     #[og::min(0)]
     #[og::unit(m)]
     pub rise: f64,
-    /// How far the eaves stand out past the walls.
+    /// How far the eaves stand out past the walls. Pitched: the top storey's walls rise as far as its openings and their lintels and canopies need for the soffit to clear them.
     #[og::min(0)]
     #[og::unit(m)]
     pub overhang: f64,

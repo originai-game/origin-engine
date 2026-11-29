@@ -2502,9 +2502,9 @@ pub fn splineRibbon(
 
 /// Which height of the ground under a building its ground floor stands at.
 pub enum BuildingLevel {
-    /// The lowest: the floor meets the ground uphill, a plinth of foundation shows downhill.
+    /// The lowest: the floor meets the ground at its lowest point, downhill; uphill the ground stands above the floor, against the walls.
     lowest,
-    /// The highest: no wall is buried; the foundation shows downhill.
+    /// The highest: the floor meets the ground at its highest point, uphill, so no wall is buried; downhill the foundation shows below the floor.
     highest,
     /// The mean.
     mean,
@@ -2567,9 +2567,9 @@ pub struct BuildingTrim {
 pub enum BuildingFill {
     /// Nothing: an open doorway or arch.
     none,
-    /// A pane (`glass`), solid.
+    /// A pane (`glass`), one face facing out (give its material doubleSided and an opacity or transmission), solid.
     glass,
-    /// A door leaf (`leaf`), drawn but not collided: the game opens it.
+    /// A door leaf: no part of the building's meshes or collision but its own mesh in BuildingResult.leaves, which the game swings.
     leaf,
 }
 
@@ -2769,7 +2769,7 @@ pub struct BuildingRoof {
     #[og::min(0)]
     #[og::unit(m)]
     pub rise: f64,
-    /// How far the eaves stand out past the walls.
+    /// How far the eaves stand out past the walls. Pitched: the top storey's walls rise as far as its openings and their lintels and canopies need for the soffit to clear them.
     #[og::min(0)]
     #[og::unit(m)]
     pub overhang: f64,
@@ -2787,7 +2787,7 @@ pub struct BuildingRoof {
     pub coping: f64,
 }
 
-/// A straight flight of stairs from each storey up to the next.
+/// A straight flight of stairs from each storey up to the next, with a landing 1.1 m deep before its first step and past its last, clear of 0.85 m before every door and of the flight below and its landing (so three storeys and more stack); the floor's hole above it has its slab edge closed and a rail (`rail`, 0.95 m) along each open side.
 pub struct BuildingStairs {
     /// The room they climb in, its index in BuildingInterior.rooms.
     pub room: u32,
@@ -2808,7 +2808,7 @@ pub struct BuildingStairs {
     pub tread: f64,
 }
 
-/// Each storey's floor planned into rooms by recursive cuts square to the front, each cut a partition wall with a door, so every room is reached.
+/// Each storey's floor planned into rooms by recursive cuts square to the front, each cut a partition wall with a door, so every room is reached. The facades are solved first: a cut meets the outer walls between their openings (on a pier), never across the 1.1 m hall behind an outer door, never through the stair well below.
 pub struct BuildingInterior {
     /// Each room's share of a storey's floor, in the order they are laid out.
     pub rooms: List<f64>,
@@ -2878,7 +2878,7 @@ pub struct BuildingFurnish {
     pub clear: f64,
 }
 
-/// Steps down from each ground-floor door to the ground (riser 0: none).
+/// Steps down from each ground-floor door to the ground where they end (riser 0: none), inside BuildingDesc.plot: straight out, else from a 1.1 m landing along the facade; every open side standing over 0.6 m above the ground takes a cheek wall of the steps (0.95 m high, 0.2 m thick).
 pub struct BuildingSteps {
     /// Its riser.
     #[og::min(0)]
@@ -2901,6 +2901,9 @@ pub struct BuildingDesc {
     /// Corners in world x and z (a Vector2's y is z), either way round; the first edge is the front.
     #[og::unit(m)]
     pub footprint: List<Vector2>,
+    /// The plot it stands on, corners in world x and z, either way round: its outdoor steps stay inside it (straight out, else from a landing along the facade); empty: no bound.
+    #[og::unit(m)]
+    pub plot: List<Vector2>,
     /// Seeds the extra doors' draws.
     pub seed: u32,
     /// The ground under it; absent, it stands at foundation.height.
@@ -2934,7 +2937,7 @@ pub struct BuildingDesc {
     pub quoins: Option<BuildingQuoins>,
 }
 
-/// One label's triangles: wall, interior, reveal, floor, ceiling, terrace, foundation, roof, gable, eave, fascia, coping, stairs, steps, frame, glass, leaf, sill, lintel, canopy, quoin, or a course's own label.
+/// One label's triangles: wall, interior, reveal, floor, ceiling, terrace, foundation, roof, gable, eave, fascia, coping, stairs, rail, steps, frame, glass, sill, lintel, canopy, quoin, or a course's own label (a leaf is BuildingResult.leaves').
 pub struct BuildingPart {
     /// The label.
     pub label: String,
@@ -2996,6 +2999,31 @@ pub struct BuildingDoor {
     pub width: f64,
 }
 
+/// A door leaf, its mesh in its own frame: the hinge's foot at the origin, +x across the doorway, +y up, +z out of its wall (out of the building, or toward room `b`).
+pub struct BuildingLeaf {
+    /// Its storey, from 0.
+    pub storey: u32,
+    /// The room on its -z side (4294967295: the outside).
+    pub a: u32,
+    /// The room its +z faces (4294967295: the outside).
+    pub b: u32,
+    /// Its hinge's foot, closed.
+    pub position: Vector3,
+    /// Radians about +y turning its frame into the building's.
+    pub yaw: f64,
+    /// Across the doorway.
+    #[og::unit(m)]
+    pub width: f64,
+    /// Its height.
+    #[og::unit(m)]
+    pub height: f64,
+    /// Its thickness, along its z.
+    #[og::unit(m)]
+    pub thickness: f64,
+    /// Its triangles (label `leaf`), uvs in metres.
+    pub mesh: SplineMesh,
+}
+
 /// What og.procgen.building made.
 pub struct BuildingResult {
     /// One mesh per label, in label order.
@@ -3010,6 +3038,8 @@ pub struct BuildingResult {
     pub rooms: List<BuildingRoom>,
     /// Outer doors and the doors between rooms; every room reaches every other on its storey.
     pub doors: List<BuildingDoor>,
+    /// The door leaves its outer and inner doors' dressings fill.
+    pub leaves: List<BuildingLeaf>,
     /// The ground floor's height.
     #[og::unit(m)]
     pub floor: f64,

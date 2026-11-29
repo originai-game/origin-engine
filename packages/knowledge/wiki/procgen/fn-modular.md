@@ -37,4 +37,4 @@ pub fn modular(
 }
 ```
 
-<sub>Module `procgen` line 3152</sub>
+<sub>Module `procgen` line 3182</sub>

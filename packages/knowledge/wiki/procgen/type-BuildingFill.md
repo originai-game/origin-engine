@@ -13,17 +13,17 @@ A string: one of the variants below. The zero value is `"none"`.
 | Variant | Doc |
 |---|---|
 | `"none"` | Nothing: an open doorway or arch. |
-| `"glass"` | A pane (`glass`), solid. |
-| `"leaf"` | A door leaf (`leaf`), drawn but not collided: the game opens it. |
+| `"glass"` | A pane (`glass`), one face facing out (give its material doubleSided and an opacity or transmission), solid. |
+| `"leaf"` | A door leaf: no part of the building's meshes or collision but its own mesh in BuildingResult.leaves, which the game swings. |
 
 ```rust
 /// What fills an opening inside its frame.
 pub enum BuildingFill {
     /// Nothing: an open doorway or arch.
     none,
-    /// A pane (`glass`), solid.
+    /// A pane (`glass`), one face facing out (give its material doubleSided and an opacity or transmission), solid.
     glass,
-    /// A door leaf (`leaf`), drawn but not collided: the game opens it.
+    /// A door leaf: no part of the building's meshes or collision but its own mesh in BuildingResult.leaves, which the game swings.
     leaf,
 }
 ```

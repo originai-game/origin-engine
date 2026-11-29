@@ -1,7 +1,9 @@
 //! Furnishing hooks: the game's rules stand its pieces in a storey's
 //! rooms, back to a wall, in a corner or in the open, each a footprint
 //! that keeps clear of doorways, the stairs and the pieces placed before
-//! it, and stands under a window only below the sill. The engine finds
+//! it, and stands under a window only below the sill. A doorway keeps at
+//! least [`super::PASSAGE`] clear before it on both sides, and the stairs
+//! their landings. The engine finds
 //! the places; which pieces, their sizes and how many are the game's.
 
 use glam::DVec2;
@@ -9,6 +11,9 @@ use og_core::hash::splitmix64;
 
 use super::acc::at;
 use super::{Piece, rooms, yaw};
+
+/// Metres a piece's footprint keeps off the wall it backs onto.
+const GAP: f64 = 0.02;
 
 /// Where a rule stands its pieces.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,7 +86,7 @@ impl Rect {
 
 /// Whether two convex polygons overlap by more than a hair (separating
 /// axes).
-fn overlap(p: &[DVec2], q: &[DVec2]) -> bool {
+pub(super) fn overlap(p: &[DVec2], q: &[DVec2]) -> bool {
     for poly in [p, q] {
         let n = poly.len();
         for i in 0..n {
@@ -225,7 +230,10 @@ pub(super) fn furnish(
                 }
                 let t = (bl.b - bl.a) / len;
                 let (along, across) = if bl.sill <= 0.0 {
-                    (len / 2.0 + rule.clear, partition / 2.0 + rule.clear)
+                    (
+                        len / 2.0 + rule.clear,
+                        partition / 2.0 + rule.clear.max(super::PASSAGE),
+                    )
                 } else {
                     (len / 2.0, 0.05)
                 };
@@ -249,7 +257,8 @@ pub(super) fn furnish(
                         let (a, b, len) = edges[i];
                         let t = (b - a) / len.max(1e-12);
                         let nrm = inward[i];
-                        let base = a + nrm * (off[i] + hd);
+                        // A hair off the wall's face, so no piece stands in it.
+                        let base = a + nrm * (off[i] + GAP + hd);
                         let at_s = |s: f64| Rect {
                             c: base + t * s,
                             t,
@@ -268,12 +277,12 @@ pub(super) fn furnish(
                             if (poly[prev] - a).dot(nrm) > 1e-6
                                 && (edges[prev].1 - edges[prev].0).normalize().dot(t).abs() < 0.2
                             {
-                                cands.push((at_s(off[prev] + hw), nrm));
+                                cands.push((at_s(off[prev] + GAP + hw), nrm));
                             }
                             if (edges[next].1 - b).dot(nrm) > 1e-6
                                 && (edges[next].1 - edges[next].0).normalize().dot(t).abs() < 0.2
                             {
-                                cands.push((at_s(len - off[next] - hw), nrm));
+                                cands.push((at_s(len - off[next] - GAP - hw), nrm));
                             }
                         }
                     }

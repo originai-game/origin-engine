@@ -17,18 +17,28 @@
 //! - **Roof.** Any of the grammar's roofs over the top storey's footprint
 //!   (the straight skeleton's, so any simple footprint), or flat with a
 //!   parapet.
-//! - **Interior.** Each storey's floor is planned into the game's rooms
-//!   (`rooms.rs`), each cut a partition wall with doors so every room is
-//!   reached; stairs climb in a room the game names to a hole in the
-//!   floor above; a ground-floor door above the ground gets steps down to
-//!   it.
+//! - **Interior.** The facades are solved first; each storey's floor is
+//!   then planned into the game's rooms (`rooms.rs`), each cut a partition
+//!   wall with doors so every room is reached, every cut meeting the outer
+//!   walls on a pier (never through an opening, never across the hall
+//!   behind a door, never through the stair well below). Stairs climb in a
+//!   room the game names to a hole in the floor above, with a landing
+//!   before the first step and past the last, clear of the doors'
+//!   passages and of the flight below and its landing, so storeys stack;
+//!   the hole's slab edge is closed and railed where it is open. A
+//!   ground-floor door above the ground gets steps down to the ground
+//!   where they end, inside the plot (along the facade from a landing
+//!   when straight out would leave it), with a stone cheek wall where
+//!   they stand over a fall.
+//! - **Eaves.** A pitched roof's soffit never cuts the top storey's
+//!   openings: its walls rise (a knee wall) until it clears them.
 //! - **Furnishing.** The game's rules stand its pieces in the rooms
 //!   (`furnish.rs`): against a wall, in a corner or in the open, clear of
 //!   doorways, stairs and each other, under a window only below its sill.
 //!
 //! It makes meshes by label (`wall`, `interior`, `reveal`, `floor`,
 //! `ceiling`, `terrace`, `foundation`, `roof`, `gable`, `eave`, `fascia`,
-//! `coping`, `stairs`, `steps`, an opening's `frame`, `glass`, `leaf`,
+//! `coping`, `stairs`, `rail`, `steps`, an opening's `frame`, `glass`, `leaf`,
 //! `sill`, `lintel` and `canopy` (`trim.rs`), `quoin`, and each course's
 //! own label), one collision mesh of every solid surface, one walkable mesh
 //! of every floor, tread and threshold (a navmesh bake's input), the
@@ -216,6 +226,9 @@ pub struct Steps {
 pub struct Building {
     /// Corners in x and z, either way round; its first edge is the front.
     pub footprint: Vec<DVec2>,
+    /// The plot it stands on, its corners in x and z, either way round:
+    /// its outdoor steps stay inside it (empty: no bound).
+    pub plot: Vec<DVec2>,
     pub seed: u64,
     pub ground: Option<Ground>,
     pub foundation: Foundation,
@@ -271,6 +284,39 @@ pub struct Door {
     pub width: f64,
 }
 
+/// A door leaf: its own mesh (label `leaf`) in its own frame, the hinge's
+/// foot at the origin, +x across the doorway, +y up and +z out of its wall
+/// (out of the building, or toward its second room), placed at `position`
+/// turned `yaw` about +y. It is no part of the building's meshes or its
+/// collision: the game swings it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Leaf {
+    pub storey: u32,
+    /// The rooms its doorway joins (an outer door's second is [`OUTSIDE`]).
+    pub rooms: [u32; 2],
+    pub position: DVec3,
+    pub yaw: f64,
+    pub width: f64,
+    pub height: f64,
+    pub thickness: f64,
+    pub mesh: Mesh,
+}
+
+impl Leaf {
+    fn of(s: trim::LeafShape, storey: u32, rooms: [u32; 2], yaw: f64) -> Leaf {
+        Leaf {
+            storey,
+            rooms,
+            position: s.hinge,
+            yaw,
+            width: s.width,
+            height: s.height,
+            thickness: s.thickness,
+            mesh: s.mesh,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Built {
     /// One mesh per label, by label.
@@ -280,6 +326,7 @@ pub struct Built {
     pub pieces: Vec<Piece>,
     pub rooms: Vec<Room>,
     pub doors: Vec<Door>,
+    pub leaves: Vec<Leaf>,
     /// The ground floor's height.
     pub floor: f64,
     /// The top of the walls (where the roof starts).
@@ -497,7 +544,7 @@ pub fn build(b: &Building) -> Result<Built, String> {
         });
         y += height;
     }
-    let top = y;
+    let mut top = y;
     for k in 0..laid.len() {
         laid[k].ceiling = match b.storeys.get(k + 1) {
             Some(next) => laid[k + 1].floor - next.slab,
@@ -508,10 +555,12 @@ pub fn build(b: &Building) -> Result<Built, String> {
         }
     }
 
-    let mut acc = Acc::default();
+    let mut acc = Acc {
+        datum: low.min(base),
+        ..Acc::default()
+    };
     let mut out = Built {
         floor: base,
-        top,
         ..Default::default()
     };
 
@@ -531,12 +580,43 @@ pub fn build(b: &Building) -> Result<Built, String> {
             [0.0, len],
             [found, base],
             &[],
-            [u0[i], base],
+            [u0[i], acc.datum],
             SOLID,
         );
     }
 
-    // Interior plans first: stairs cut the floors above them.
+    // The facades first: every outer opening, storey by storey.
+    let mut facades: Vec<Vec<Vec<Hole>>> = Vec::with_capacity(laid.len());
+    for (k, l) in laid.iter().enumerate() {
+        facades.push(facade(b, l, k)?);
+    }
+    // Eaves never cut the top storey's openings: its walls go on up (a
+    // knee wall) until the fascia's bottom at the overhang's edge clears
+    // every head and the trim over it.
+    if b.roof.kind != RoofKind::Flat {
+        let pitch = double::tan(double::to_radians(b.roof.angle));
+        let last = laid.len() - 1;
+        let mut need: f64 = 0.0;
+        for h in facades[last].iter().flatten() {
+            let rise = b.openings[h.opening].dressing.as_ref().map_or(0.0, |d| {
+                [&d.lintel, &d.canopy]
+                    .into_iter()
+                    .flatten()
+                    .map(|t| t.height)
+                    .sum()
+            });
+            let soffit = top - b.roof.thickness - b.roof.overhang.max(0.0) * pitch;
+            need = need.max(h.h[3] + rise + 0.05 - soffit);
+        }
+        if need > 0.0 {
+            top += need;
+            laid[last].height += need;
+            laid[last].ceiling += need;
+        }
+    }
+
+    // Then the interior: each storey's rooms keep clear of its openings and
+    // the stair well from below; its stairs keep clear of its doors.
     let mut plans = Vec::new();
     let mut flights: Vec<Option<Flight>> = vec![None; laid.len()];
     if let Some(int) = &b.interior {
@@ -549,7 +629,42 @@ pub fn build(b: &Building) -> Result<Built, String> {
         })?;
         let pw = positive(int.partition, "a partition's thickness")?;
         let front = (fp[1] - fp[0]).normalize();
-        for (k, l) in laid.iter().enumerate() {
+        let stairs = match &int.stairs {
+            Some(st) if st.room >= int.rooms.len() => {
+                return Err(format!(
+                    "the stairs climb in room {}, of {}",
+                    st.room,
+                    int.rooms.len()
+                ));
+            }
+            st => st.as_ref(),
+        };
+        for k in 0..laid.len() {
+            let l = &laid[k];
+            let below = k.checked_sub(1).and_then(|j| flights[j].clone());
+            let mut keep = keep_of(l, &facades[k], wall, below.as_ref());
+            let up = stairs.filter(|_| k + 1 < laid.len());
+            // Above the ground floor the well stacks: the next flight
+            // turns back beside the one below (a dog-leg), sharing its
+            // landing, planned before the rooms so no partition crosses it.
+            let stacked = match (up, &below) {
+                (Some(st), Some(fb)) => {
+                    let fl = beside(
+                        st,
+                        fb,
+                        &l.inner,
+                        &laid[k + 1].inner,
+                        l.floor,
+                        laid[k + 1].floor,
+                        &keep,
+                    )?;
+                    if let Some(fl) = &fl {
+                        keep.extend([fl.rect, fl.start(), fl.landing()]);
+                    }
+                    fl
+                }
+                _ => None,
+            };
             let p = rooms::plan(
                 &l.inner,
                 &int.rooms,
@@ -557,33 +672,44 @@ pub fn build(b: &Building) -> Result<Built, String> {
                 pw,
                 door.width,
                 int.loops,
+                &keep,
                 b.seed ^ (k as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15),
             )
             .map_err(|e| format!("storey {k}: {e}"))?;
-            if let Some(st) = &int.stairs
-                && k + 1 < laid.len()
-            {
-                if st.room >= int.rooms.len() {
-                    return Err(format!(
-                        "the stairs climb in room {}, of {}",
-                        st.room,
-                        int.rooms.len()
-                    ));
+            if let Some(st) = up {
+                // The doors' passages and the outer doors' halls.
+                let mut avoid: Vec<[DVec2; 4]> = keep
+                    .iter()
+                    .copied()
+                    .filter(|r| r[0].distance(r[3]) > 0.1)
+                    .collect();
+                for d in &p.doors {
+                    let cut = &p.cuts[d.cut];
+                    let along = (cut.b - cut.a).normalize();
+                    let a = cut.a + along * (d.at - door.width / 2.0)
+                        - along.perp() * (pw / 2.0 + PASSAGE);
+                    avoid.push(rect(a, along, door.width, pw + 2.0 * PASSAGE));
                 }
-                let fl = flight(
-                    st,
-                    &p.rooms[st.room],
-                    &laid[k + 1].inner,
-                    pw,
-                    l.floor,
-                    laid[k + 1].floor,
-                )
-                .map_err(|e| format!("storey {k}: {e}"))?;
+                let fl = match stacked {
+                    Some(fl) => fl,
+                    None => flight(
+                        st,
+                        &p.rooms[st.room],
+                        &laid[k + 1].inner,
+                        pw,
+                        l.floor,
+                        laid[k + 1].floor,
+                        &avoid,
+                    )
+                    .map_err(|e| format!("storey {k}: {e}"))?,
+                };
                 flights[k] = Some(fl);
             }
             plans.push(p);
         }
     }
+
+    out.top = top;
 
     // Floors, ceilings and terraces.
     for (k, l) in laid.iter().enumerate() {
@@ -639,7 +765,6 @@ pub fn build(b: &Building) -> Result<Built, String> {
         let last = k + 1 == laid.len();
         let n = l.outer.len();
         let u = perimeter(&l.outer);
-        let front_out = -(l.outer[1] - l.outer[0]).normalize().perp();
         let wall_top = l.floor + l.height + if last { parapet } else { 0.0 };
         let mut wall_holes: Vec<Vec<[f64; 4]>> = Vec::with_capacity(n);
         for i in 0..n {
@@ -647,52 +772,11 @@ pub fn build(b: &Building) -> Result<Built, String> {
             let len = a.distance(bq);
             let e = (bq - a) / len;
             let out_n = -e.perp();
-            let side = if i == 0 {
-                Sides::Front
-            } else if out_n.dot(front_out) < -0.7 {
-                Sides::Back
-            } else {
-                Sides::Sides
-            };
-            let fac = b
-                .uses
-                .iter()
-                .rev()
-                .find(|u| {
-                    (u.from as usize..=u.to as usize).contains(&k)
-                        && (u.sides == Sides::All || u.sides == side)
-                })
-                .map(|u| &b.facades[u.facade]);
             let mut holes: Vec<[f64; 4]> = Vec::new();
-            if let Some(fac) = fac {
-                let parts: Vec<(Size, f64)> = fac
-                    .iter()
-                    .map(|p| Ok((p.size, positive(p.length, "a facade part's length")?)))
-                    .collect::<Result<_, String>>()?;
-                for (pi, s0, s1) in split::pieces(&parts, len)? {
-                    let Some(oi) = fac[pi].opening else { continue };
+            {
+                for hole in &facades[k][i] {
+                    let (oi, h, mid) = (hole.opening, hole.h, hole.mid);
                     let o = &b.openings[oi];
-                    if o.width > s1 - s0 + 1e-9 {
-                        return Err(format!(
-                            "storey {k} wall {i}: opening {oi} is {} m wide, its part {:.3} m",
-                            o.width,
-                            s1 - s0
-                        ));
-                    }
-                    if o.sill + o.height > l.ceiling - l.floor + 1e-9 {
-                        return Err(format!(
-                            "storey {k}: opening {oi}'s top ({} m) is above its ceiling ({:.3} m)",
-                            o.sill + o.height,
-                            l.ceiling - l.floor
-                        ));
-                    }
-                    let mid = (s0 + s1) / 2.0;
-                    let h = [
-                        mid - o.width / 2.0,
-                        mid + o.width / 2.0,
-                        l.floor + o.sill,
-                        l.floor + o.sill + o.height,
-                    ];
                     holes.push(h);
                     blockers[k].push(furnish::Blocker {
                         a: a + e * h[0] - out_n * wall,
@@ -709,18 +793,26 @@ pub fn build(b: &Building) -> Result<Built, String> {
                         storey: k as u32,
                     });
                     reveals(&mut acc, a, e, wall, h, o.sill == 0.0);
-                    if let Some(dr) = &o.dressing {
-                        trim::dress(&mut acc, a, e, wall, h, o.sill == 0.0, dr)
-                            .map_err(|e| format!("storey {k} wall {i}: opening {oi}: {e}"))?;
-                    }
-                    if o.sill == 0.0 {
-                        let room = plans.get(k).map_or(OUTSIDE, |p| {
+                    let leaf = match &o.dressing {
+                        Some(dr) => trim::dress(&mut acc, a, e, wall, h, o.sill == 0.0, dr)
+                            .map_err(|e| format!("storey {k} wall {i}: opening {oi}: {e}"))?,
+                        None => None,
+                    };
+                    let room = match plans.get(k) {
+                        Some(p) if o.sill == 0.0 => {
                             let inside = foot - out_n * (wall + 0.05);
                             p.rooms
                                 .iter()
                                 .position(|r| rooms::inside(r, inside))
                                 .map_or(OUTSIDE, |r| r as u32)
-                        });
+                        }
+                        _ => OUTSIDE,
+                    };
+                    if let Some(lf) = leaf {
+                        out.leaves
+                            .push(Leaf::of(lf, k as u32, [room, OUTSIDE], yaw(out_n)));
+                    }
+                    if o.sill == 0.0 {
                         out.doors.push(Door {
                             storey: k as u32,
                             rooms: [room, OUTSIDE],
@@ -728,7 +820,8 @@ pub fn build(b: &Building) -> Result<Built, String> {
                             width: o.width,
                         });
                         if k == 0 {
-                            steps(&mut acc, b, foot, e, out_n, o.width, l.floor, depth)?;
+                            steps(&mut acc, b, foot, e, out_n, o.width, l.floor, depth)
+                                .map_err(|e| format!("wall {i}: {e}"))?;
                         }
                     }
                 }
@@ -741,7 +834,7 @@ pub fn build(b: &Building) -> Result<Built, String> {
                 [0.0, len],
                 [l.floor, wall_top],
                 &holes,
-                [u[i], base],
+                [u[i], acc.datum],
                 SOLID,
             );
             // The inner face, from corner to corner of the inner polygon.
@@ -755,7 +848,7 @@ pub fn build(b: &Building) -> Result<Built, String> {
                 [sa, sb],
                 [l.floor, if last { wall_top } else { l.ceiling }],
                 &holes,
-                [u[i], base],
+                [u[i], acc.datum],
                 SOLID,
             );
             if let Some(kind) = b.corner {
@@ -843,7 +936,7 @@ pub fn build(b: &Building) -> Result<Built, String> {
         let door = &b.openings[int.door];
         for (k, p) in plans.iter().enumerate() {
             let l = &laid[k];
-            partitions(&mut acc, p, int.partition, door, l, k as u32, &mut out);
+            partitions(&mut acc, p, int.partition, door, l, k as u32, &mut out)?;
             for (r, poly) in p.rooms.iter().enumerate() {
                 out.rooms.push(Room {
                     storey: k as u32,
@@ -854,6 +947,13 @@ pub fn build(b: &Building) -> Result<Built, String> {
             }
             if let Some(fl) = &flights[k] {
                 stair(&mut acc, fl);
+                well(
+                    &mut acc,
+                    fl,
+                    l.ceiling,
+                    laid[k + 1].floor,
+                    &laid[k + 1].inner,
+                );
             }
         }
         // Then the furnishings, among the doors and stairs.
@@ -869,11 +969,22 @@ pub fn build(b: &Building) -> Result<Built, String> {
                     sill: 0.0,
                 });
             }
-            let stairs: Vec<[DVec2; 4]> = [Some(k), k.checked_sub(1)]
-                .into_iter()
-                .flatten()
-                .filter_map(|j| flights[j].as_ref().map(|f| f.rect))
-                .collect();
+            // The flights here and their landings, and the landing the one
+            // from below arrives on.
+            let mut stairs: Vec<[DVec2; 4]> = Vec::new();
+            if let Some(f) = &flights[k] {
+                stairs.push(f.rect);
+                stairs.push([
+                    f.a - f.e * LANDING,
+                    f.a,
+                    f.a + f.side * f.width,
+                    f.a - f.e * LANDING + f.side * f.width,
+                ]);
+            }
+            if let Some(f) = k.checked_sub(1).and_then(|j| flights[j].as_ref()) {
+                stairs.push(f.rect);
+                stairs.push(f.landing());
+            }
             out.pieces.extend(
                 furnish::furnish(
                     &int.furnish,
@@ -939,6 +1050,125 @@ pub fn build(b: &Building) -> Result<Built, String> {
     Ok(out)
 }
 
+/// An outer opening laid on a wall: which, where along the wall
+/// (`[s0, s1, y0, y1]`) and its middle.
+struct Hole {
+    opening: usize,
+    h: [f64; 4],
+    mid: f64,
+}
+
+/// Every outer opening of storey `k`, wall by wall: the facade its uses
+/// give each wall, split along it.
+fn facade(b: &Building, l: &Laid, k: usize) -> Result<Vec<Vec<Hole>>, String> {
+    let n = l.outer.len();
+    let front_out = -(l.outer[1] - l.outer[0]).normalize().perp();
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        let (a, bq) = (l.outer[i], l.outer[(i + 1) % n]);
+        let len = a.distance(bq);
+        let out_n = -((bq - a) / len).perp();
+        let side = if i == 0 {
+            Sides::Front
+        } else if out_n.dot(front_out) < -0.7 {
+            Sides::Back
+        } else {
+            Sides::Sides
+        };
+        let fac = b
+            .uses
+            .iter()
+            .rev()
+            .find(|u| {
+                (u.from as usize..=u.to as usize).contains(&k)
+                    && (u.sides == Sides::All || u.sides == side)
+            })
+            .map(|u| &b.facades[u.facade]);
+        let mut holes = Vec::new();
+        if let Some(fac) = fac {
+            let parts: Vec<(Size, f64)> = fac
+                .iter()
+                .map(|p| Ok((p.size, positive(p.length, "a facade part's length")?)))
+                .collect::<Result<_, String>>()?;
+            for (pi, s0, s1) in split::pieces(&parts, len)? {
+                let Some(oi) = fac[pi].opening else { continue };
+                let o = &b.openings[oi];
+                if o.width > s1 - s0 + 1e-9 {
+                    return Err(format!(
+                        "storey {k} wall {i}: opening {oi} is {} m wide, its part {:.3} m",
+                        o.width,
+                        s1 - s0
+                    ));
+                }
+                if o.sill + o.height > l.ceiling - l.floor + 1e-9 {
+                    return Err(format!(
+                        "storey {k}: opening {oi}'s top ({} m) is above its ceiling ({:.3} m)",
+                        o.sill + o.height,
+                        l.ceiling - l.floor
+                    ));
+                }
+                let mid = (s0 + s1) / 2.0;
+                holes.push(Hole {
+                    opening: oi,
+                    h: [
+                        mid - o.width / 2.0,
+                        mid + o.width / 2.0,
+                        l.floor + o.sill,
+                        l.floor + o.sill + o.height,
+                    ],
+                    mid,
+                });
+            }
+        }
+        out.push(holes);
+    }
+    Ok(out)
+}
+
+/// Metres a landing reaches before a flight's first step and past its
+/// last, and a hall before a door.
+pub const LANDING: f64 = 1.1;
+/// Metres kept clear before a doorway (either side), the stairs' landings
+/// excepted.
+pub const PASSAGE: f64 = 0.85;
+
+/// A plan rectangle from `a` along unit `e` for `len`, `d` to its left.
+fn rect(a: DVec2, e: DVec2, len: f64, d: f64) -> [DVec2; 4] {
+    let s = e.perp();
+    [a, a + e * len, a + e * len + s * d, a + s * d]
+}
+
+/// The rectangles of storey `k` its cuts keep clear of: each outer
+/// opening's span on the walls' inner face (a door's with a hall
+/// [`LANDING`] deep), and the stair well from below with its landing.
+fn keep_of(l: &Laid, holes: &[Vec<Hole>], wall: f64, below: Option<&Flight>) -> Vec<[DVec2; 4]> {
+    let n = l.outer.len();
+    let mut keep = Vec::new();
+    for (i, hs) in holes.iter().enumerate() {
+        let (a, bq) = (l.outer[i], l.outer[(i + 1) % n]);
+        let e = (bq - a).normalize();
+        for h in hs {
+            let depth = if h.h[2] <= l.floor + 1e-9 {
+                LANDING
+            } else {
+                0.05
+            };
+            // From the inner face into the room (e.perp() is inward).
+            keep.push(rect(
+                a + e * h.h[0] + e.perp() * wall,
+                e,
+                h.h[1] - h.h[0],
+                depth,
+            ));
+        }
+    }
+    if let Some(fl) = below {
+        keep.push(fl.rect);
+        keep.push(fl.landing());
+    }
+    keep
+}
+
 /// An opening's reveals through a wall `wall` thick: its jambs, its head
 /// and its sill (a door's threshold, walkable).
 fn reveals(acc: &mut Acc, a: DVec2, e: DVec2, wall: f64, h: [f64; 4], door: bool) {
@@ -982,7 +1212,43 @@ fn reveals(acc: &mut Acc, a: DVec2, e: DVec2, wall: f64, h: [f64; 4], door: bool
     );
 }
 
-/// Steps from an outer door at `floor` down to the ground before it.
+/// An outdoor step (or landing): its plan quadrilateral, its top and its
+/// bottom, and a rail along each open edge (its ends and the direction
+/// into the step).
+struct Step {
+    q: [DVec2; 4],
+    top: f64,
+    bottom: f64,
+    rails: Vec<(DVec2, DVec2, DVec2)>,
+}
+
+/// The most an outdoor step's open side stands above the ground before it
+/// takes a cheek wall [`RAIL`] high and [`CHEEK`] thick.
+const FALL: f64 = 0.6;
+const CHEEK: f64 = 0.2;
+
+impl Step {
+    fn lay(self, acc: &mut Acc) {
+        acc.block("steps", self.q, self.top, self.bottom, true);
+        for (a, b, inward) in self.rails {
+            // A cheek wall of the steps' own stone standing on the step,
+            // its outer face on the step's edge.
+            let q = [a, b, b + inward * CHEEK, a + inward * CHEEK];
+            let q = if face::area2(&q) < 0.0 {
+                [q[3], q[2], q[1], q[0]]
+            } else {
+                q
+            };
+            acc.block("steps", q, self.top + RAIL, self.top, false);
+        }
+    }
+}
+
+/// Steps from an outer door at `floor` down to the ground before it: as
+/// many as the ground where they end needs (solved again until they
+/// meet it), straight out; when those leave `Building::plot`, a landing
+/// before the door and the steps down along the facade, to whichever side
+/// stays inside it.
 #[allow(clippy::too_many_arguments)]
 fn steps(
     acc: &mut Acc,
@@ -1002,39 +1268,137 @@ fn steps(
     let margin = at_least_0(s.margin, "the steps' margin")?;
     let Some(g) = &b.ground else { return Ok(()) };
     let half = width / 2.0 + margin;
-    let ground_at = |d: f64| {
-        let q = foot + out_n * d;
-        let (l, r) = (q - e * half, q + e * half);
+    let low = |q: DVec2, across: DVec2, hw: f64| {
+        let (l, r) = (q - across * hw, q + across * hw);
         g.sample(l.x, -l.y).min(g.sample(r.x, -r.y))
     };
-    let rise = floor - ground_at(tread);
+    let mut plot: Vec<DVec2> = b.plot.iter().map(|p| DVec2::new(p.x, -p.y)).collect();
+    if face::area2(&plot) < 0.0 {
+        plot.reverse();
+    }
+    let inside = |q: &[DVec2; 4]| plot.len() < 3 || q.iter().all(|c| rooms::inside(&plot, *c));
+    // A run down from `top` at the line through `c` across `across`
+    // (`hw` either side), along `d`: its blocks, or None outside the plot.
+    let run = |c: DVec2,
+               d: DVec2,
+               across: DVec2,
+               hw: f64,
+               top: f64,
+               sides: &[f64]|
+     -> Result<Option<Vec<Step>>, String> {
+        let at_d = |x: f64| low(c + d * x, across, hw);
+        let mut n = ((top - at_d(tread)) / s.riser).ceil().max(0.0) as usize;
+        for _ in 0..32 {
+            let m = ((top - at_d(n.saturating_sub(1) as f64 * tread + tread * 0.5)) / s.riser)
+                .ceil()
+                .max(0.0) as usize;
+            if m == n {
+                break;
+            }
+            n = m;
+        }
+        if n > 256 {
+            return Err(format!(
+                "the steps down from a door fall {:.2} m: more than 256 steps",
+                top - at_d(0.0)
+            ));
+        }
+        if n <= 1 {
+            return Ok(Some(Vec::new()));
+        }
+        let h = (top - at_d((n - 1) as f64 * tread)) / n as f64;
+        let mut blocks = Vec::new();
+        for j in 1..n {
+            let (d0, d1) = ((j - 1) as f64 * tread, j as f64 * tread);
+            let q = [
+                c - across * hw + d * d1,
+                c + across * hw + d * d1,
+                c + across * hw + d * d0,
+                c - across * hw + d * d0,
+            ];
+            let q = if face::area2(&q) < 0.0 {
+                [q[3], q[2], q[1], q[0]]
+            } else {
+                q
+            };
+            if !inside(&q) {
+                return Ok(None);
+            }
+            let bottom = at_d(d1).min(at_d(d0)) - depth;
+            let t = top - j as f64 * h.max(0.0);
+            // Each open side a rail where it stands above the fall.
+            let rails = sides
+                .iter()
+                .filter(|_| t - (bottom + depth) > FALL)
+                .map(|&sg| {
+                    let edge = c + across * (hw * sg);
+                    (edge + d * d0, edge + d * d1, -across * sg)
+                })
+                .collect();
+            blocks.push(Step {
+                q,
+                top: t,
+                bottom,
+                rails,
+            });
+        }
+        Ok(Some(blocks))
+    };
+    let rise = floor - low(foot + out_n * tread, e, half);
     if rise <= s.riser * 0.25 {
         return Ok(());
     }
-    let n = (rise / s.riser).ceil() as usize;
-    if n > 256 {
-        return Err(format!(
-            "the steps down from a door fall {rise:.2} m: more than 256 steps"
-        ));
+    if let Some(blocks) = run(foot, out_n, e, half, floor, &[-1.0, 1.0])? {
+        for st in blocks {
+            st.lay(acc);
+        }
+        return Ok(());
     }
-    let h = rise / n as f64;
-    for j in 1..n {
-        let (d0, d1) = ((j - 1) as f64 * tread, j as f64 * tread);
-        let q = [
-            foot - e * half + out_n * d1,
-            foot + e * half + out_n * d1,
-            foot + e * half + out_n * d0,
-            foot - e * half + out_n * d0,
-        ];
-        let q = if face::area2(&q) < 0.0 {
-            [q[3], q[2], q[1], q[0]]
-        } else {
-            q
-        };
-        let bottom = ground_at(d1).min(ground_at(d0)) - depth;
-        acc.block("steps", q, floor - j as f64 * h, bottom, true);
+    // A landing at the door, then down along the wall.
+    let land = [
+        foot - e * half,
+        foot + e * half,
+        foot + e * half + out_n * LANDING,
+        foot - e * half + out_n * LANDING,
+    ];
+    let land = if face::area2(&land) < 0.0 {
+        [land[3], land[2], land[1], land[0]]
+    } else {
+        land
+    };
+    if inside(&land) {
+        let mid = foot + out_n * (LANDING / 2.0);
+        for d in [e, -e] {
+            if let Some(blocks) = run(mid + d * half, d, out_n, LANDING / 2.0, floor, &[1.0])? {
+                let ground = land
+                    .iter()
+                    .map(|q| g.sample(q.x, -q.y))
+                    .fold(f64::INFINITY, f64::min);
+                // The landing's open sides: its outer edge and the end
+                // away from the run.
+                let (o0, o1) = (foot + out_n * LANDING, foot - d * half + out_n * LANDING);
+                let rails = if floor - ground > FALL {
+                    vec![(o0 + d * half, o1, -out_n), (o1, foot - d * half, d)]
+                } else {
+                    Vec::new()
+                };
+                Step {
+                    q: land,
+                    top: floor,
+                    bottom: ground - depth,
+                    rails,
+                }
+                .lay(acc);
+                for st in blocks {
+                    st.lay(acc);
+                }
+                return Ok(());
+            }
+        }
     }
-    Ok(())
+    Err(format!(
+        "the steps down {rise:.2} m from a door leave the plot, straight out or along the wall"
+    ))
 }
 
 /// A straight flight of stairs: its plan rectangle (the start's two
@@ -1052,9 +1416,45 @@ struct Flight {
     floor: f64,
 }
 
-/// A flight in `room` from `floor` to `up`: along the room's longest
-/// edge it fits beside, from either end, under the floor `above` (its
-/// hole must lie in it).
+impl Flight {
+    /// Where it ends, on the floor above.
+    fn end(&self) -> DVec2 {
+        self.a + self.e * ((self.steps - 1) as f64 * self.tread)
+    }
+
+    /// The landing before its first step, on its own floor.
+    fn start(&self) -> [DVec2; 4] {
+        let a = self.a - self.e * LANDING;
+        [
+            a,
+            self.a,
+            self.a + self.side * self.width,
+            a + self.side * self.width,
+        ]
+    }
+
+    /// The landing past its last step, on the floor above.
+    fn landing(&self) -> [DVec2; 4] {
+        let e = self.end();
+        [
+            e,
+            e + self.e * LANDING,
+            e + self.e * LANDING + self.side * self.width,
+            e + self.side * self.width,
+        ]
+    }
+}
+
+/// Whether two convex quadrilaterals overlap by more than a hair.
+fn overlaps(p: &[DVec2; 4], q: &[DVec2; 4]) -> bool {
+    furnish::overlap(p, q)
+}
+
+/// A flight in `room` from `floor` to `up`: along one of the room's edges
+/// (the longest first), from either end, with a landing [`LANDING`] deep
+/// before its first step inside the room and one past its last inside the
+/// floor `above`; neither it nor its landings overlap `avoid` (the doors'
+/// passages, the halls, the well and landing of the flight below).
 fn flight(
     st: &Stairs,
     room: &[DVec2],
@@ -1062,6 +1462,7 @@ fn flight(
     wall: f64,
     floor: f64,
     up: f64,
+    avoid: &[[DVec2; 4]],
 ) -> Result<Flight, String> {
     let width = positive(st.width, "the stairs' width")?;
     let riser = positive(st.riser, "the stairs' riser")?;
@@ -1076,47 +1477,216 @@ fn flight(
         let l = |k: usize| room[k].distance(room[(k + 1) % n]);
         l(j).total_cmp(&l(i)).then(i.cmp(&j))
     });
+    let within = |poly: &[DVec2], r: &[DVec2; 4]| {
+        let mid = (r[0] + r[2]) / 2.0;
+        r.iter()
+            .all(|c| rooms::inside(poly, *c + (mid - *c) * 1e-6))
+    };
     for i in edges {
         let (p, q) = (room[i], room[(i + 1) % n]);
         let len = p.distance(q);
-        if len < run {
+        if len < run + LANDING {
             continue;
         }
         let e = (q - p) / len;
         let side = e.perp();
-        for (a, d) in [(p, e), (q, -e)] {
-            // The room is to the edge's left whichever end they start at.
-            let s = side;
-            let rect = [a, a + d * run, a + d * run + s * width, a + s * width];
-            let shrink = |c: DVec2| c + ((rect[0] + rect[2]) / 2.0 - c) * 1e-6;
-            if rect
-                .iter()
-                .all(|c| rooms::inside(&room, shrink(*c)) && rooms::inside(above, shrink(*c)))
-            {
-                let rect = if face::area2(&rect) < 0.0 {
-                    [rect[3], rect[2], rect[1], rect[0]]
-                } else {
-                    rect
-                };
-                return Ok(Flight {
-                    rect,
+        // Starts along the edge in 10 cm steps, from either end.
+        let k = ((len - run - LANDING) / 0.1).floor() as usize;
+        for j in 0..=k {
+            for (corner, d) in [(p, e), (q, -e)] {
+                let a = corner + d * (LANDING + j as f64 * 0.1);
+                let fl = Flight {
+                    rect: [a, a + d * run, a + d * run + side * width, a + side * width],
                     a,
                     e: d,
-                    side: s,
+                    side,
                     width,
                     steps,
                     rise: height / steps as f64,
                     tread,
                     floor,
-                });
+                };
+                let start = [
+                    a - d * LANDING,
+                    a,
+                    a + side * width,
+                    a - d * LANDING + side * width,
+                ];
+                let fix = |r: [DVec2; 4]| {
+                    if face::area2(&r) < 0.0 {
+                        [r[3], r[2], r[1], r[0]]
+                    } else {
+                        r
+                    }
+                };
+                let (body, start, top) = (fix(fl.rect), fix(start), fix(fl.landing()));
+                if within(&room, &body)
+                    && within(&room, &start)
+                    && within(above, &body)
+                    && within(above, &top)
+                    && !avoid
+                        .iter()
+                        .map(|r| fix(*r))
+                        .any(|r| [body, start, top].iter().any(|x| overlaps(x, &r)))
+                {
+                    return Ok(Flight { rect: body, ..fl });
+                }
             }
         }
     }
     Err(format!(
-        "stairs {width} m wide and {run:.2} m long fit along no wall of room {} under the floor above",
+        "stairs {width} m wide and {run:.2} m long with {LANDING} m landings fit along no wall of room {} clear of its doors and the stairs below",
         st.room
     ))
 }
+
+/// The flight from `floor` to `up` stacked on `below` (which arrives on
+/// `floor`): turned back beside it, either side, its first step where the
+/// one below ends so both share one landing; None when neither side fits
+/// inside `inner` and the floor `above`, clear of `keep` (the well below
+/// and its landing excepted).
+fn beside(
+    st: &Stairs,
+    below: &Flight,
+    inner: &[DVec2],
+    above: &[DVec2],
+    floor: f64,
+    up: f64,
+    keep: &[[DVec2; 4]],
+) -> Result<Option<Flight>, String> {
+    let width = positive(st.width, "the stairs' width")?;
+    let riser = positive(st.riser, "the stairs' riser")?;
+    let tread = positive(st.tread, "the stairs' tread")?;
+    let height = up - floor;
+    let steps = (height / riser).ceil() as usize;
+    let run = (steps - 1) as f64 * tread;
+    let e = -below.e;
+    let fix = |r: [DVec2; 4]| {
+        if face::area2(&r) < 0.0 {
+            [r[3], r[2], r[1], r[0]]
+        } else {
+            r
+        }
+    };
+    let within = |poly: &[DVec2], r: &[DVec2; 4]| {
+        let mid = (r[0] + r[2]) / 2.0;
+        r.iter()
+            .all(|c| rooms::inside(poly, *c + (mid - *c) * 1e-6))
+    };
+    let own = [fix(below.rect), fix(below.landing())];
+    for s in [below.side, -below.side] {
+        // Its first step's edge in line with the end of the one below,
+        // the well's rail between the two.
+        let gap = RAIL_WIDTH + 0.01;
+        let off = if s.dot(below.side) > 0.0 {
+            below.width + gap
+        } else {
+            gap
+        };
+        let a = below.end() + s * off;
+        let side = if s.dot(e.perp()) > 0.0 {
+            e.perp()
+        } else {
+            -e.perp()
+        };
+        let a = if side.dot(s) > 0.0 { a } else { a + s * width };
+        let fl = Flight {
+            rect: [a, a + e * run, a + e * run + side * width, a + side * width],
+            a,
+            e,
+            side,
+            width,
+            steps,
+            rise: height / steps as f64,
+            tread,
+            floor,
+        };
+        let (body, start, top) = (fix(fl.rect), fix(fl.start()), fix(fl.landing()));
+        if within(inner, &body)
+            && within(inner, &start)
+            && within(above, &body)
+            && within(above, &top)
+            && !keep
+                .iter()
+                .map(|r| fix(*r))
+                .filter(|r| !own.contains(r))
+                .any(|r| [body, start, top].iter().any(|x| overlaps(x, &r)))
+        {
+            return Ok(Some(Flight { rect: body, ..fl }));
+        }
+    }
+    Ok(None)
+}
+
+/// The slab's rim round a stair well (from the ceiling below up to the
+/// floor), and a rail [`RAIL`] high along each side of it a fall opens
+/// onto (all but the end the flight arrives at, and any along `outer`,
+/// the storey's outer walls).
+fn well(acc: &mut Acc, fl: &Flight, ceiling: f64, floor: f64, outer: &[DVec2]) {
+    let r = fl.rect;
+    let end = fl.end();
+    let mid = (r[0] + r[2]) / 2.0;
+    for i in 0..4 {
+        let (p, q) = (r[i], r[(i + 1) % 4]);
+        let len = p.distance(q);
+        if len <= 1e-9 {
+            continue;
+        }
+        let e = (q - p) / len;
+        // Facing into the well.
+        let inward = if (mid - p).dot(e.perp()) > 0.0 {
+            e.perp()
+        } else {
+            -e.perp()
+        };
+        if floor - ceiling > 1e-6 {
+            acc.panel(
+                "interior",
+                at(p, 0.0),
+                dir(e),
+                dir(inward),
+                [0.0, len],
+                [ceiling, floor],
+                &[],
+                [0.0, acc.datum],
+                SOLID,
+            );
+        }
+        let arrives = (((p + q) / 2.0) - end).dot(fl.e).abs() < 1e-6;
+        let walled = {
+            let m = outer.len();
+            let on = |x: DVec2| {
+                (0..m).any(|j| {
+                    let (a, b) = (outer[j], outer[(j + 1) % m]);
+                    let t = b - a;
+                    (t.perp_dot(x - a) / t.length()).abs() <= 0.1
+                })
+            };
+            on(p) && on(q)
+        };
+        if arrives || walled {
+            continue;
+        }
+        let half = RAIL_WIDTH / 2.0;
+        let o = -inward * half;
+        let q4 = [
+            p + o - inward * half,
+            q + o - inward * half,
+            q + o + inward * half,
+            p + o + inward * half,
+        ];
+        let q4 = if face::area2(&q4) < 0.0 {
+            [q4[3], q4[2], q4[1], q4[0]]
+        } else {
+            q4
+        };
+        acc.block("rail", q4, floor + RAIL, floor, false);
+    }
+}
+
+/// A well's rail: its height above the floor and its width.
+pub const RAIL: f64 = 0.95;
+const RAIL_WIDTH: f64 = 0.05;
 
 /// A flight's steps, each a block down to the floor, and the riser up
 /// to the floor above at its end.
@@ -1152,7 +1722,7 @@ fn stair(acc: &mut Acc, fl: &Flight) {
         [0.0, fl.width],
         [y0, top],
         &[],
-        [0.0, 0.0],
+        [0.0, acc.datum],
         SOLID,
     );
 }
@@ -1167,7 +1737,7 @@ fn partitions(
     l: &Laid,
     k: u32,
     out: &mut Built,
-) {
+) -> Result<(), String> {
     for (ci, cut) in p.cuts.iter().enumerate() {
         let along = (cut.b - cut.a).normalize();
         let len = cut.a.distance(cut.b);
@@ -1204,8 +1774,23 @@ fn partitions(
                 height: door.height,
                 storey: k,
             });
-            // Reveals through the partition.
-            reveals(acc, cut.a - along.perp() * (t / 2.0), along, t, h, true);
+            // Reveals through the partition, and its dressing: a leaf
+            // swings toward the room +z faces.
+            let face = cut.a - along.perp() * (t / 2.0);
+            reveals(acc, face, along, t, h, true);
+            if let Some(dr) = &door.dressing
+                && let Some(lf) = trim::dress(acc, face, along, t, h, true, dr)
+                    .map_err(|e| format!("storey {k}: an inner door: {e}"))?
+            {
+                let z = -along.perp();
+                let [lo, hi] = [d.rooms[0] as u32, d.rooms[1] as u32];
+                let rooms = if z.dot(cut.g) > 0.0 {
+                    [lo, hi]
+                } else {
+                    [hi, lo]
+                };
+                out.leaves.push(Leaf::of(lf, k, rooms, yaw(z)));
+            }
         }
         for sgn in [-1.0, 1.0] {
             let n = cut.g * sgn;
@@ -1217,9 +1802,10 @@ fn partitions(
                 [s0, s1],
                 [l.floor, l.ceiling],
                 &holes,
-                [0.0, l.floor],
+                [0.0, acc.datum],
                 SOLID,
             );
         }
     }
+    Ok(())
 }

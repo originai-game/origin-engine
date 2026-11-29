@@ -16,6 +16,7 @@ What og.procgen.building made.
 | `pieces` | `readonly BuildingPiece[]` | `[]` | — | — | — | The pieces to place: in the outer openings and at corners, then in the inner doors, then the furnishings. |
 | `rooms` | `readonly BuildingRoom[]` | `[]` | — | — | — | Every storey's rooms. |
 | `doors` | `readonly BuildingDoor[]` | `[]` | — | — | — | Outer doors and the doors between rooms; every room reaches every other on its storey. |
+| `leaves` | `readonly BuildingLeaf[]` | `[]` | — | — | — | The door leaves its outer and inner doors' dressings fill. |
 | `floor` | `number` | `0` | — | `m` | — | The ground floor's height. |
 | `top` | `number` | `0` | — | `m` | — | The top of the walls, where the roof starts. |
 
@@ -34,6 +35,8 @@ pub struct BuildingResult {
     pub rooms: List<BuildingRoom>,
     /// Outer doors and the doors between rooms; every room reaches every other on its storey.
     pub doors: List<BuildingDoor>,
+    /// The door leaves its outer and inner doors' dressings fill.
+    pub leaves: List<BuildingLeaf>,
     /// The ground floor's height.
     #[og::unit(m)]
     pub floor: f64,
@@ -43,4 +46,4 @@ pub struct BuildingResult {
 }
 ```
 
-<sub>Module `procgen` line 2999</sub>
+<sub>Module `procgen` line 3027</sub>

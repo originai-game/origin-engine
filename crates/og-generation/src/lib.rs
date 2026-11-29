@@ -1988,6 +1988,11 @@ pub fn building_of(
             .iter()
             .map(|p| DVec2::new(f64::from(p.x), f64::from(p.y)))
             .collect(),
+        plot: d
+            .plot
+            .iter()
+            .map(|p| DVec2::new(f64::from(p.x), f64::from(p.y)))
+            .collect(),
         seed: u64::from(d.seed),
         ground,
         foundation: b::Foundation {
@@ -2165,6 +2170,26 @@ pub fn og_procgen_building(desc: Option<&[u8]>) -> Result<wire::BuildingResult, 
                 b: r.rooms[1],
                 position: v3(r.position),
                 width: r.width,
+            })
+            .collect(),
+        leaves: built
+            .leaves
+            .iter()
+            .map(|l| wire::BuildingLeaf {
+                storey: l.storey,
+                a: l.rooms[0],
+                b: l.rooms[1],
+                position: v3(l.position),
+                yaw: l.yaw,
+                width: l.width,
+                height: l.height,
+                thickness: l.thickness,
+                mesh: wire::SplineMesh {
+                    positions: flat3(&l.mesh.positions),
+                    normals: flat3(&l.mesh.normals),
+                    uvs: l.mesh.uvs.iter().flatten().copied().collect(),
+                    indices: l.mesh.indices.clone(),
+                },
             })
             .collect(),
         floor: built.floor,

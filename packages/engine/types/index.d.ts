@@ -6707,8 +6707,8 @@ export interface SplineMesh {
 
 /**
  * Which height of the ground under a building its ground floor stands at.
- * - `"lowest"`: The lowest: the floor meets the ground uphill, a plinth of foundation shows downhill.
- * - `"highest"`: The highest: no wall is buried; the foundation shows downhill.
+ * - `"lowest"`: The lowest: the floor meets the ground at its lowest point, downhill; uphill the ground stands above the floor, against the walls.
+ * - `"highest"`: The highest: the floor meets the ground at its highest point, uphill, so no wall is buried; downhill the foundation shows below the floor.
  * - `"mean"`: The mean.
  * - `"fixed"`: BuildingFoundation.height.
  */
@@ -6795,8 +6795,8 @@ export interface BuildingTrim {
 /**
  * What fills an opening inside its frame.
  * - `"none"`: Nothing: an open doorway or arch.
- * - `"glass"`: A pane (`glass`), solid.
- * - `"leaf"`: A door leaf (`leaf`), drawn but not collided: the game opens it.
+ * - `"glass"`: A pane (`glass`), one face facing out (give its material doubleSided and an opacity or transmission), solid.
+ * - `"leaf"`: A door leaf: no part of the building's meshes or collision but its own mesh in BuildingResult.leaves, which the game swings.
  */
 export type BuildingFill = "none" | "glass" | "leaf";
 
@@ -7061,7 +7061,7 @@ export interface BuildingRoof {
    */
   readonly rise: number;
   /**
-   * How far the eaves stand out past the walls.
+   * How far the eaves stand out past the walls. Pitched: the top storey's walls rise as far as its openings and their lintels and canopies need for the soffit to clear them.
    *
    * @range 0..
    * @unit m (metres)
@@ -7090,7 +7090,9 @@ export interface BuildingRoof {
   readonly coping: number;
 }
 
-/** A straight flight of stairs from each storey up to the next. */
+/**
+ * A straight flight of stairs from each storey up to the next, with a landing 1.1 m deep before its first step and past its last, clear of 0.85 m before every door and of the flight below and its landing (so three storeys and more stack); the floor's hole above it has its slab edge closed and a rail (`rail`, 0.95 m) along each open side.
+ */
 export interface BuildingStairs {
   /** The room they climb in, its index in BuildingInterior.rooms. */
   readonly room: number;
@@ -7121,7 +7123,7 @@ export interface BuildingStairs {
 }
 
 /**
- * Each storey's floor planned into rooms by recursive cuts square to the front, each cut a partition wall with a door, so every room is reached.
+ * Each storey's floor planned into rooms by recursive cuts square to the front, each cut a partition wall with a door, so every room is reached. The facades are solved first: a cut meets the outer walls between their openings (on a pier), never across the 1.1 m hall behind an outer door, never through the stair well below.
  */
 export interface BuildingInterior {
   /** Each room's share of a storey's floor, in the order they are laid out. */
@@ -7217,7 +7219,9 @@ export interface BuildingFurnish {
   readonly clear: number;
 }
 
-/** Steps down from each ground-floor door to the ground (riser 0: none). */
+/**
+ * Steps down from each ground-floor door to the ground where they end (riser 0: none), inside BuildingDesc.plot: straight out, else from a 1.1 m landing along the facade; every open side standing over 0.6 m above the ground takes a cheek wall of the steps (0.95 m high, 0.2 m thick).
+ */
 export interface BuildingSteps {
   /**
    * Its riser.
@@ -7256,6 +7260,13 @@ export interface BuildingDesc {
    * @unit m (metres)
    */
   readonly footprint?: readonly Vector2[];
+  /**
+   * The plot it stands on, corners in world x and z, either way round: its outdoor steps stay inside it (straight out, else from a landing along the facade); empty: no bound.
+   *
+   * @default []
+   * @unit m (metres)
+   */
+  readonly plot?: readonly Vector2[];
   /**
    * Seeds the extra doors' draws.
    *
@@ -7345,7 +7356,7 @@ export interface BuildingDesc {
 }
 
 /**
- * One label's triangles: wall, interior, reveal, floor, ceiling, terrace, foundation, roof, gable, eave, fascia, coping, stairs, steps, frame, glass, leaf, sill, lintel, canopy, quoin, or a course's own label.
+ * One label's triangles: wall, interior, reveal, floor, ceiling, terrace, foundation, roof, gable, eave, fascia, coping, stairs, rail, steps, frame, glass, sill, lintel, canopy, quoin, or a course's own label (a leaf is BuildingResult.leaves').
  */
 export interface BuildingPart {
   /** The label. */
@@ -7424,6 +7435,42 @@ export interface BuildingDoor {
   readonly width: number;
 }
 
+/**
+ * A door leaf, its mesh in its own frame: the hinge's foot at the origin, +x across the doorway, +y up, +z out of its wall (out of the building, or toward room `b`).
+ */
+export interface BuildingLeaf {
+  /** Its storey, from 0. */
+  readonly storey: number;
+  /** The room on its -z side (4294967295: the outside). */
+  readonly a: number;
+  /** The room its +z faces (4294967295: the outside). */
+  readonly b: number;
+  /** Its hinge's foot, closed. */
+  readonly position: Vector3;
+  /** Radians about +y turning its frame into the building's. */
+  readonly yaw: number;
+  /**
+   * Across the doorway.
+   *
+   * @unit m (metres)
+   */
+  readonly width: number;
+  /**
+   * Its height.
+   *
+   * @unit m (metres)
+   */
+  readonly height: number;
+  /**
+   * Its thickness, along its z.
+   *
+   * @unit m (metres)
+   */
+  readonly thickness: number;
+  /** Its triangles (label `leaf`), uvs in metres. */
+  readonly mesh: SplineMesh;
+}
+
 /** What og.procgen.building made. */
 export interface BuildingResult {
   /** One mesh per label, in label order. */
@@ -7442,6 +7489,8 @@ export interface BuildingResult {
   readonly rooms: readonly BuildingRoom[];
   /** Outer doors and the doors between rooms; every room reaches every other on its storey. */
   readonly doors: readonly BuildingDoor[];
+  /** The door leaves its outer and inner doors' dressings fill. */
+  readonly leaves: readonly BuildingLeaf[];
   /**
    * The ground floor's height.
    *

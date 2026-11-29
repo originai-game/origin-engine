@@ -470,14 +470,19 @@ readonly "Value": (((number)) | ((boolean)) | ((ReadonlyArray<(number)> & { read
 rule by weight among those whose bounds accept it, and its building
 (og.procgen.building's mechanism) is built on the cooked heights;
 when it does not fit, the other accepting rules are tried in order,
-and a plot none fits stays empty. Every building cooks into one
-drawn model (`<id>#model`, a primitive per material, each part's
-material drawn by label from `materials`) and one collision model
-(`<id>#collision`: every solid surface, floors and treads included,
-which the scene's trimesh og.Collider names and a file.navmesh
-walks); the pieces its
-openings, corners and furnishing rules place are one instance set
-(`<id>#instances`) drawn and collided per kind, as a scatter's.
+and a plot none fits stays empty. Every building is its own entity
+(`plot-<n>`, at its footprint's middle on its ground floor): a
+model per storey (`<id>#building-<n>#storey-<k>`, a primitive per
+material, each part's material drawn by label from `materials`,
+never reduced by a prop's face budget), a reflection probe per
+storey boxed to its rooms, its solid surfaces as one triangle mesh
+(`<id>#building-<n>#collision`, floors and treads included, which
+its trimesh og.Collider names and a file.navmesh walks) and each
+door leaf a child og.Door (kinematic box, og.Interactable, its
+navmesh link numbered from 1 across the asset, which a navmesh
+bake seals and links). The pieces its openings, corners and
+furnishing rules place are one instance set (`<id>#instances`)
+drawn and collided per kind, as a scatter's.
 Everything is terrain-local: place this scene where the terrain's
 entity stands. */
 export type Input_buildings = ({
@@ -500,8 +505,8 @@ readonly "BuildingsRule": ({
 /** The plot areas it takes, least and most. */
 readonly "area"?: ((ReadonlyArray<(number)> & { readonly length: 2 }) | (null));
 /** The building: og.procgen.building's BuildingDesc. Its
-footprint and ground are the plot's (left out here) and its
-seed is drawn per plot. */
+footprint, plot and ground are the plot's (left out here) and
+its seed is drawn per plot. */
 readonly "building": (Input_buildingsDefinitions["og.BuildingDesc"]);
 /** The road frontages it takes (the plot's first edge), least and most. */
 readonly "frontage"?: ((ReadonlyArray<(number)> & { readonly length: 2 }) | (null));
@@ -595,6 +600,8 @@ readonly "ground"?: (((Input_buildingsDefinitions["og.SplineGround"])) | ((null)
 readonly "interior"?: (((Input_buildingsDefinitions["og.BuildingInterior"])) | ((null)));
 /** The openings its facades and doors cut. */
 readonly "openings"?: (ReadonlyArray<(Input_buildingsDefinitions["og.BuildingOpening"])> | (number extends ((Input_buildingsDefinitions["og.BuildingOpening"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+/** The plot it stands on, corners in world x and z, either way round: its outdoor steps stay inside it (straight out, else from a landing along the facade); empty: no bound. */
+readonly "plot"?: (ReadonlyArray<(Input_buildingsDefinitions["og.Vector2"])> | (number extends ((Input_buildingsDefinitions["og.Vector2"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
 /** Blocks up the corners; absent, none. */
 readonly "quoins"?: (((Input_buildingsDefinitions["og.BuildingQuoins"])) | ((null)));
 /** Its roof. */
@@ -696,7 +703,7 @@ readonly "width": (number);
 });
 /** Where a furnishing rule stands its pieces in a room. */
 readonly "og.BuildingFurnishAt": ("wall" | "corner" | "middle") & (string);
-/** Each storey's floor planned into rooms by recursive cuts square to the front, each cut a partition wall with a door, so every room is reached. */
+/** Each storey's floor planned into rooms by recursive cuts square to the front, each cut a partition wall with a door, so every room is reached. The facades are solved first: a cut meets the outer walls between their openings (on a pier), never across the 1.1 m hall behind an outer door, never through the stair well below. */
 readonly "og.BuildingInterior": ({
 /** The opening of every inner door, its index in BuildingDesc.openings. */
 readonly "door": (number);
@@ -749,7 +756,7 @@ readonly "angle": (number);
 readonly "coping": (number);
 /** Its kind. */
 readonly "kind": (Input_buildingsDefinitions["og.BuildingRoofKind"]);
-/** How far the eaves stand out past the walls. */
+/** How far the eaves stand out past the walls. Pitched: the top storey's walls rise as far as its openings and their lintels and canopies need for the soffit to clear them. */
 readonly "overhang": (number);
 /** Flat: metres the walls go on up past the roof. */
 readonly "parapet": (number);
@@ -766,7 +773,7 @@ readonly "og.BuildingRoofKind": ("flat" | "gable" | "hip" | "gambrel" | "mansard
 readonly "og.BuildingSides": ("all" | "front" | "back" | "sides") & (string);
 /** How a facade part takes its length along a wall. */
 readonly "og.BuildingSize": ("abs" | "fill" | "repeat") & (string);
-/** A straight flight of stairs from each storey up to the next. */
+/** A straight flight of stairs from each storey up to the next, with a landing 1.1 m deep before its first step and past its last, clear of 0.85 m before every door and of the flight below and its landing (so three storeys and more stack); the floor's hole above it has its slab edge closed and a rail (`rail`, 0.95 m) along each open side. */
 readonly "og.BuildingStairs": ({
 /** The most one step rises. */
 readonly "riser": (number);
@@ -777,7 +784,7 @@ readonly "tread": (number);
 /** Its width. */
 readonly "width": (number);
 });
-/** Steps down from each ground-floor door to the ground (riser 0: none). */
+/** Steps down from each ground-floor door to the ground where they end (riser 0: none), inside BuildingDesc.plot: straight out, else from a 1.1 m landing along the facade; every open side standing over 0.6 m above the ground takes a cheek wall of the steps (0.95 m high, 0.2 m thick). */
 readonly "og.BuildingSteps": ({
 /** Metres they reach past the door on each side. */
 readonly "margin": (number);

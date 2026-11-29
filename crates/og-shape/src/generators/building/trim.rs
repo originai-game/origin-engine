@@ -14,6 +14,17 @@ const DRAWN: Use = Use {
     walk: false,
 };
 
+/// A door leaf a dressing made: its mesh in its own frame (the hinge's
+/// foot at the origin, +x across the opening, +y up, +z out of the wall)
+/// and where that frame stands in the building's.
+pub(super) struct LeafShape {
+    pub hinge: DVec3,
+    pub width: f64,
+    pub height: f64,
+    pub thickness: f64,
+    pub mesh: crate::generators::Mesh,
+}
+
 /// A projecting block over an opening or under it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Trim {
@@ -100,8 +111,9 @@ pub(super) fn block(
     }
     let (e3, o3) = (dir(e), dir(out));
     let p = |si: usize, di: usize, yi: usize| at(a + e * s[si] + out * d[di], y[yi]);
-    let along = move |q: DVec3| DVec2::new((q - at(a, 0.0)).dot(e3), q.y);
-    let across = move |q: DVec3| DVec2::new((q - at(a, 0.0)).dot(o3), q.y);
+    let datum = acc.datum;
+    let along = move |q: DVec3| DVec2::new((q - at(a, 0.0)).dot(e3), q.y - datum);
+    let across = move |q: DVec3| DVec2::new((q - at(a, 0.0)).dot(o3), q.y - datum);
     let level = |q: DVec3| DVec2::new(q.x, q.z);
     let quad = |c: [(usize, usize, usize); 4]| c.map(|(i, j, k)| p(i, j, k));
     acc.poly(
@@ -166,7 +178,7 @@ pub(super) fn dress(
     h: [f64; 4],
     door: bool,
     o: &Dressing,
-) -> Result<(), String> {
+) -> Result<Option<LeafShape>, String> {
     let out = -e.perp();
     let [s0, s1, y0, y1] = h;
     let fw = o.frame;
@@ -231,38 +243,42 @@ pub(super) fn dress(
     }
     let (l0, l1, b0, b1) = (s0 + fw, s1 - fw, bottom, y1 - fw);
     let mid = -(inset + fd / 2.0);
+    let mut leaf = None;
     match o.fill {
         Fill::None => {}
-        Fill::Glass | Fill::Leaf => {
-            let (label, how) = if o.fill == Fill::Glass {
-                ("glass", SOLID)
-            } else {
-                ("leaf", DRAWN)
-            };
-            let leaf = if o.fill == Fill::Leaf {
-                (fd * 0.5).max(0.02)
-            } else {
-                0.0
-            };
-            if leaf > 0.0 {
-                block(
-                    acc,
-                    label,
-                    a,
-                    e,
-                    out,
-                    [l0, l1],
-                    [mid - leaf / 2.0, mid + leaf / 2.0],
-                    [b0, b1],
-                    how,
-                );
-            } else {
-                let p = |s: f64, y: f64| at(a + e * s + out * mid, y);
-                let q = [p(l0, b0), p(l1, b0), p(l1, b1), p(l0, b1)];
-                let uv = |x: DVec3| DVec2::new((x - q[0]).dot(dir(e)), x.y - b0);
-                acc.poly(label, &q, &[], dir(out), &uv, how);
-                acc.poly(label, &q, &[], -dir(out), &uv, how);
-            }
+        Fill::Glass => {
+            // One pane, facing out: its material is seen from both sides
+            // (double-sided), so a second face on the same plane would
+            // only fight it for depth and shadow itself.
+            let p = |s: f64, y: f64| at(a + e * s + out * mid, y);
+            let q = [p(l0, b0), p(l1, b0), p(l1, b1), p(l0, b1)];
+            let uv = |x: DVec3| DVec2::new((x - q[0]).dot(dir(e)), x.y - b0);
+            acc.poly("glass", &q, &[], dir(out), &uv, SOLID);
+        }
+        Fill::Leaf => {
+            // Its own mesh in its own frame (its hinge's foot at the
+            // origin, +x across the opening, +z out of the wall), so the
+            // door is an entity the game swings.
+            let thick = (fd * 0.5).max(0.02);
+            let mut own = Acc::default();
+            block(
+                &mut own,
+                "leaf",
+                DVec2::ZERO,
+                DVec2::X,
+                -DVec2::X.perp(),
+                [0.0, l1 - l0],
+                [-thick / 2.0, thick / 2.0],
+                [0.0, b1 - b0],
+                DRAWN,
+            );
+            leaf = Some(LeafShape {
+                hinge: at(a + e * l0 + out * mid, b0),
+                width: l1 - l0,
+                height: b1 - b0,
+                thickness: thick,
+                mesh: own.parts.remove("leaf").unwrap_or_default(),
+            });
         }
     }
     if o.bar > 0.0 && (o.bars[0] > 0 || o.bars[1] > 0) {
@@ -340,7 +356,7 @@ pub(super) fn dress(
             SOLID,
         );
     }
-    Ok(())
+    Ok(leaf)
 }
 
 /// A course round `outer` (counter-clockwise in plan) from `y0` to `y1`,
@@ -398,7 +414,8 @@ pub(super) fn course(
             let (i0, i1) = (a + e * r0, a + e * r1);
             let (o0, o1) = (outer_at(r0), outer_at(r1));
             let face = [at(o0, y[0]), at(o1, y[0]), at(o1, y[1]), at(o0, y[1])];
-            let uv = |x: DVec3| DVec2::new((x - at(a, 0.0)).dot(dir(e)), x.y);
+            let datum = acc.datum;
+            let uv = move |x: DVec3| DVec2::new((x - at(a, 0.0)).dot(dir(e)), x.y - datum);
             acc.poly(label, &face, &[], dir(out), &uv, SOLID);
             let level = |x: DVec3| DVec2::new(x.x, x.z);
             for (yy, n) in [(y[1], DVec3::Y), (y[0], -DVec3::Y)] {

@@ -6,7 +6,7 @@ Module [`procgen`](../procgen.md) · [index](../index.md)
 
 ### `BuildingInterior` (struct)
 
-Each storey's floor planned into rooms by recursive cuts square to the front, each cut a partition wall with a door, so every room is reached.
+Each storey's floor planned into rooms by recursive cuts square to the front, each cut a partition wall with a door, so every room is reached. The facades are solved first: a cut meets the outer walls between their openings (on a pier), never across the 1.1 m hall behind an outer door, never through the stair well below.
 
 | Field | Type | Default | Range | Unit | Notes | Doc |
 |---|---|---|---|---|---|---|
@@ -18,7 +18,7 @@ Each storey's floor planned into rooms by recursive cuts square to the front, ea
 | `furnish` | `readonly BuildingFurnish[]` | `[]` | — | — | — | The pieces its rooms take, rule by rule in order: each places among what the rules before it placed. |
 
 ```rust
-/// Each storey's floor planned into rooms by recursive cuts square to the front, each cut a partition wall with a door, so every room is reached.
+/// Each storey's floor planned into rooms by recursive cuts square to the front, each cut a partition wall with a door, so every room is reached. The facades are solved first: a cut meets the outer walls between their openings (on a pier), never across the 1.1 m hall behind an outer door, never through the stair well below.
 pub struct BuildingInterior {
     /// Each room's share of a storey's floor, in the order they are laid out.
     pub rooms: List<f64>,

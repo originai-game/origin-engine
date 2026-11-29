@@ -3911,6 +3911,7 @@
         "BuildingPiece",
         "BuildingRoom",
         "BuildingDoor",
+        "BuildingLeaf",
         "BuildingResult",
         "ModularAt",
         "ModularPick",
@@ -26508,8 +26509,8 @@
         "fixed"
       ],
       "x-og-variants": {
-        "lowest": "The lowest: the floor meets the ground uphill, a plinth of foundation shows downhill.",
-        "highest": "The highest: no wall is buried; the foundation shows downhill.",
+        "lowest": "The lowest: the floor meets the ground at its lowest point, downhill; uphill the ground stands above the floor, against the walls.",
+        "highest": "The highest: the floor meets the ground at its highest point, uphill, so no wall is buried; downhill the foundation shows below the floor.",
         "mean": "The mean.",
         "fixed": "BuildingFoundation.height."
       }
@@ -26628,8 +26629,8 @@
       ],
       "x-og-variants": {
         "none": "Nothing: an open doorway or arch.",
-        "glass": "A pane (`glass`), solid.",
-        "leaf": "A door leaf (`leaf`), drawn but not collided: the game opens it."
+        "glass": "A pane (`glass`), one face facing out (give its material doubleSided and an opacity or transmission), solid.",
+        "leaf": "A door leaf: no part of the building's meshes or collision but its own mesh in BuildingResult.leaves, which the game swings."
       }
     },
     "BuildingDressing": {
@@ -27070,7 +27071,7 @@
         },
         "overhang": {
           "type": "number",
-          "description": "How far the eaves stand out past the walls.",
+          "description": "How far the eaves stand out past the walls. Pitched: the top storey's walls rise as far as its openings and their lintels and canopies need for the soffit to clear them.",
           "minimum": 0,
           "x-og-unit": "m"
         },
@@ -27108,7 +27109,7 @@
     "BuildingStairs": {
       "x-og-kind": "struct",
       "x-og-module": "procgen",
-      "description": "A straight flight of stairs from each storey up to the next.",
+      "description": "A straight flight of stairs from each storey up to the next, with a landing 1.1 m deep before its first step and past its last, clear of 0.85 m before every door and of the flight below and its landing (so three storeys and more stack); the floor's hole above it has its slab edge closed and a rail (`rail`, 0.95 m) along each open side.",
       "type": "object",
       "properties": {
         "room": {
@@ -27150,7 +27151,7 @@
     "BuildingInterior": {
       "x-og-kind": "struct",
       "x-og-module": "procgen",
-      "description": "Each storey's floor planned into rooms by recursive cuts square to the front, each cut a partition wall with a door, so every room is reached.",
+      "description": "Each storey's floor planned into rooms by recursive cuts square to the front, each cut a partition wall with a door, so every room is reached. The facades are solved first: a cut meets the outer walls between their openings (on a pier), never across the 1.1 m hall behind an outer door, never through the stair well below.",
       "type": "object",
       "properties": {
         "rooms": {
@@ -27317,7 +27318,7 @@
     "BuildingSteps": {
       "x-og-kind": "struct",
       "x-og-module": "procgen",
-      "description": "Steps down from each ground-floor door to the ground (riser 0: none).",
+      "description": "Steps down from each ground-floor door to the ground where they end (riser 0: none), inside BuildingDesc.plot: straight out, else from a 1.1 m landing along the facade; every open side standing over 0.6 m above the ground takes a cheek wall of the steps (0.95 m high, 0.2 m thick).",
       "type": "object",
       "properties": {
         "riser": {
@@ -27359,6 +27360,15 @@
             "$ref": "#/$defs/Vector2"
           },
           "description": "Corners in world x and z (a Vector2's y is z), either way round; the first edge is the front.",
+          "default": [],
+          "x-og-unit": "m"
+        },
+        "plot": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Vector2"
+          },
+          "description": "The plot it stands on, corners in world x and z, either way round: its outdoor steps stay inside it (straight out, else from a landing along the facade); empty: no bound.",
           "default": [],
           "x-og-unit": "m"
         },
@@ -27505,7 +27515,7 @@
     "BuildingPart": {
       "x-og-kind": "struct",
       "x-og-module": "procgen",
-      "description": "One label's triangles: wall, interior, reveal, floor, ceiling, terrace, foundation, roof, gable, eave, fascia, coping, stairs, steps, frame, glass, leaf, sill, lintel, canopy, quoin, or a course's own label.",
+      "description": "One label's triangles: wall, interior, reveal, floor, ceiling, terrace, foundation, roof, gable, eave, fascia, coping, stairs, rail, steps, frame, glass, sill, lintel, canopy, quoin, or a course's own label (a leaf is BuildingResult.leaves').",
       "type": "object",
       "properties": {
         "label": {
@@ -27679,6 +27689,71 @@
       ],
       "additionalProperties": false
     },
+    "BuildingLeaf": {
+      "x-og-kind": "struct",
+      "x-og-module": "procgen",
+      "description": "A door leaf, its mesh in its own frame: the hinge's foot at the origin, +x across the doorway, +y up, +z out of its wall (out of the building, or toward room `b`).",
+      "type": "object",
+      "properties": {
+        "storey": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Its storey, from 0."
+        },
+        "a": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "The room on its -z side (4294967295: the outside)."
+        },
+        "b": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "The room its +z faces (4294967295: the outside)."
+        },
+        "position": {
+          "$ref": "#/$defs/Vector3",
+          "description": "Its hinge's foot, closed."
+        },
+        "yaw": {
+          "type": "number",
+          "description": "Radians about +y turning its frame into the building's."
+        },
+        "width": {
+          "type": "number",
+          "description": "Across the doorway.",
+          "x-og-unit": "m"
+        },
+        "height": {
+          "type": "number",
+          "description": "Its height.",
+          "x-og-unit": "m"
+        },
+        "thickness": {
+          "type": "number",
+          "description": "Its thickness, along its z.",
+          "x-og-unit": "m"
+        },
+        "mesh": {
+          "$ref": "#/$defs/SplineMesh",
+          "description": "Its triangles (label `leaf`), uvs in metres."
+        }
+      },
+      "required": [
+        "storey",
+        "a",
+        "b",
+        "position",
+        "yaw",
+        "width",
+        "height",
+        "thickness",
+        "mesh"
+      ],
+      "additionalProperties": false
+    },
     "BuildingResult": {
       "x-og-kind": "struct",
       "x-og-module": "procgen",
@@ -27721,6 +27796,13 @@
           },
           "description": "Outer doors and the doors between rooms; every room reaches every other on its storey."
         },
+        "leaves": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BuildingLeaf"
+          },
+          "description": "The door leaves its outer and inner doors' dressings fill."
+        },
         "floor": {
           "type": "number",
           "description": "The ground floor's height.",
@@ -27739,6 +27821,7 @@
         "pieces",
         "rooms",
         "doors",
+        "leaves",
         "floor",
         "top"
       ],

@@ -154,17 +154,18 @@ Weighted picks and shuffles are og.Rng's own; og.tilemap.fill writes Int32Array 
 | [`BuildingFacadeUse`](procgen/type-BuildingFacadeUse.md) | struct |  | Where a facade goes. |
 | [`BuildingRoofKind`](procgen/type-BuildingRoofKind.md) | enum |  | A roof kind. Every one but flat and shed is built over the footprint's straight skeleton, so any simple footprint (an L, T or U) takes it. |
 | [`BuildingRoof`](procgen/type-BuildingRoof.md) | struct |  | A building's roof over its top storey. |
-| [`BuildingStairs`](procgen/type-BuildingStairs.md) | struct |  | A straight flight of stairs from each storey up to the next. |
+| [`BuildingStairs`](procgen/type-BuildingStairs.md) | struct |  | A straight flight of stairs from each storey up to the next, with a landing 1.1 m deep before its first step and past its last, clear of 0.85 m before every door and of the flight below and its landi… |
 | [`BuildingInterior`](procgen/type-BuildingInterior.md) | struct |  | Each storey's floor planned into rooms by recursive cuts square to the front, each cut a partition wall with a door, so every room is reached. |
 | [`BuildingFurnishAt`](procgen/type-BuildingFurnishAt.md) | enum |  | Where a furnishing rule stands its pieces in a room. |
 | [`BuildingFurnish`](procgen/type-BuildingFurnish.md) | struct |  | Pieces a room takes (beds, tables, shelves): each a `width` × `depth` footprint on the floor that keeps `clear` metres from doors, the stairs and the other pieces, and stands under a window only belo… |
-| [`BuildingSteps`](procgen/type-BuildingSteps.md) | struct |  | Steps down from each ground-floor door to the ground (riser 0: none). |
+| [`BuildingSteps`](procgen/type-BuildingSteps.md) | struct |  | Steps down from each ground-floor door to the ground where they end (riser 0: none), inside BuildingDesc.plot: straight out, else from a 1.1 m landing along the facade; every open side standing over … |
 | [`BuildingDesc`](procgen/type-BuildingDesc.md) | desc struct |  | A building from a footprint (a plot): foundation on the ground, storeys, facades split into parts with openings, a roof, rooms, doors and stairs. |
-| [`BuildingPart`](procgen/type-BuildingPart.md) | struct |  | One label's triangles: wall, interior, reveal, floor, ceiling, terrace, foundation, roof, gable, eave, fascia, coping, stairs, steps, frame, glass, leaf, sill, lintel, canopy, quoin, or a course's ow… |
+| [`BuildingPart`](procgen/type-BuildingPart.md) | struct |  | One label's triangles: wall, interior, reveal, floor, ceiling, terrace, foundation, roof, gable, eave, fascia, coping, stairs, rail, steps, frame, glass, sill, lintel, canopy, quoin, or a course's ow… |
 | [`BuildingShape`](procgen/type-BuildingShape.md) | struct |  | A triangle mesh with positions only (a collider's or a navmesh bake's input). |
 | [`BuildingPiece`](procgen/type-BuildingPiece.md) | struct |  | A piece placed in an opening, at a corner or in a room. |
 | [`BuildingRoom`](procgen/type-BuildingRoom.md) | struct |  | A room of a storey. |
 | [`BuildingDoor`](procgen/type-BuildingDoor.md) | struct |  | A door: the rooms it joins (4294967295 the outside), its threshold's middle and width. |
+| [`BuildingLeaf`](procgen/type-BuildingLeaf.md) | struct |  | A door leaf, its mesh in its own frame: the hinge's foot at the origin, +x across the doorway, +y up, +z out of its wall (out of the building, or toward room `b`). |
 | [`BuildingResult`](procgen/type-BuildingResult.md) | struct |  | What og.procgen.building made. |
 | [`og.procgen.building`](procgen/fn-building.md) | function | `(desc?: BuildingDesc): Result<BuildingResult>` | Build a whole building on a plot: foundation conformed to the ground, storeys with setbacks, facades split into parts with openings, a roof of six kinds over any simple footprint, rooms with doors an… |
 | [`ModularAt`](procgen/type-ModularAt.md) | enum |  | Where a modular rule places its piece. |

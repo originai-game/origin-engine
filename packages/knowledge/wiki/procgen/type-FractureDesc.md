@@ -57,4 +57,4 @@ pub struct FractureDesc {
 }
 ```
 
-<sub>Module `procgen` line 3465</sub>
+<sub>Module `procgen` line 3495</sub>
