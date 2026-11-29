@@ -9977,6 +9977,1876 @@ pub mod procgen {
         }
     }
 
+    /// `BuildingLevel`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+    pub enum BuildingLevel {
+        #[default]
+        Lowest,
+        Highest,
+        Mean,
+        Fixed,
+    }
+
+    impl BuildingLevel {
+        /// The variants' IDL names, in index order.
+        pub const NAMES: &'static [&'static str] = &["lowest", "highest", "mean", "fixed"];
+        /// Every variant, in index order.
+        pub const ALL: &'static [Self] = &[Self::Lowest, Self::Highest, Self::Mean, Self::Fixed];
+        /// The IDL name.
+        pub fn as_str(self) -> &'static str {
+            Self::NAMES[self as usize]
+        }
+        /// The variant named `s`, or a refusal naming them all.
+        pub fn parse(s: &str) -> Result<Self, String> {
+            match Self::NAMES.iter().position(|n| *n == s) {
+                Some(i) => Ok(Self::ALL[i]),
+                None => Err(unknown_variant("BuildingLevel", s, Self::NAMES)),
+            }
+        }
+    }
+
+    impl FromJson for BuildingLevel {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::parse(variant(v, "BuildingLevel", Self::NAMES)?)
+        }
+    }
+
+    impl FromWire for BuildingLevel {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::parse(wire_variant(r, "BuildingLevel", Self::NAMES)?)
+        }
+    }
+
+    impl ToWire for BuildingLevel {
+        fn to_wire(&self, w: &mut WireWriter) {
+            w.write_str(self.as_str());
+        }
+    }
+
+    impl ToJson for BuildingLevel {
+        fn to_json(&self) -> Value {
+            Value::String(self.as_str().into())
+        }
+    }
+
+    /// `BuildingFoundation`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct BuildingFoundation {
+        pub level: BuildingLevel,
+        pub height: f64,
+        pub plinth: f64,
+        pub depth: f64,
+    }
+
+    impl Default for BuildingFoundation {
+        fn default() -> Self {
+            Self {
+                level: Default::default(),
+                height: Default::default(),
+                plinth: Default::default(),
+                depth: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for BuildingFoundation {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                level: field(o, "level", d.level)?,
+                height: field(o, "height", d.height)?,
+                plinth: field(o, "plinth", d.plinth)?,
+                depth: field(o, "depth", d.depth)?,
+            })
+        }
+    }
+
+    impl FromWire for BuildingFoundation {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "level" => out.level = wire_field_over(r, "level", out.level)?,
+                    "height" => out.height = wire_field_over(r, "height", out.height)?,
+                    "plinth" => out.plinth = wire_field_over(r, "plinth", out.plinth)?,
+                    "depth" => out.depth = wire_field_over(r, "depth", out.depth)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl BuildingFoundation {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("level");
+            self.level.to_wire(w);
+            n += 1;
+            w.write_key("height");
+            self.height.to_wire(w);
+            n += 1;
+            w.write_key("plinth");
+            self.plinth.to_wire(w);
+            n += 1;
+            w.write_key("depth");
+            self.depth.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for BuildingFoundation {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for BuildingFoundation {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("level".into(), self.level.to_json());
+            o.insert("height".into(), self.height.to_json());
+            o.insert("plinth".into(), self.plinth.to_json());
+            o.insert("depth".into(), self.depth.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `BuildingStorey`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct BuildingStorey {
+        pub height: f64,
+        pub inset: f64,
+        pub slab: f64,
+    }
+
+    impl Default for BuildingStorey {
+        fn default() -> Self {
+            Self {
+                height: 3.0_f64,
+                inset: Default::default(),
+                slab: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for BuildingStorey {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                height: field(o, "height", d.height)?,
+                inset: field(o, "inset", d.inset)?,
+                slab: field(o, "slab", d.slab)?,
+            })
+        }
+    }
+
+    impl FromWire for BuildingStorey {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "height" => out.height = wire_field_over(r, "height", out.height)?,
+                    "inset" => out.inset = wire_field_over(r, "inset", out.inset)?,
+                    "slab" => out.slab = wire_field_over(r, "slab", out.slab)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl BuildingStorey {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("height");
+            self.height.to_wire(w);
+            n += 1;
+            w.write_key("inset");
+            self.inset.to_wire(w);
+            n += 1;
+            w.write_key("slab");
+            self.slab.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for BuildingStorey {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for BuildingStorey {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("height".into(), self.height.to_json());
+            o.insert("inset".into(), self.inset.to_json());
+            o.insert("slab".into(), self.slab.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `BuildingOpening`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct BuildingOpening {
+        pub width: f64,
+        pub height: f64,
+        pub sill: f64,
+        pub kind: u32,
+        pub depth: f64,
+    }
+
+    impl Default for BuildingOpening {
+        fn default() -> Self {
+            Self {
+                width: Default::default(),
+                height: Default::default(),
+                sill: Default::default(),
+                kind: Default::default(),
+                depth: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for BuildingOpening {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                width: field(o, "width", d.width)?,
+                height: field(o, "height", d.height)?,
+                sill: field(o, "sill", d.sill)?,
+                kind: field(o, "kind", d.kind)?,
+                depth: field(o, "depth", d.depth)?,
+            })
+        }
+    }
+
+    impl FromWire for BuildingOpening {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "width" => out.width = wire_field_over(r, "width", out.width)?,
+                    "height" => out.height = wire_field_over(r, "height", out.height)?,
+                    "sill" => out.sill = wire_field_over(r, "sill", out.sill)?,
+                    "kind" => out.kind = wire_field_over(r, "kind", out.kind)?,
+                    "depth" => out.depth = wire_field_over(r, "depth", out.depth)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl BuildingOpening {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("width");
+            self.width.to_wire(w);
+            n += 1;
+            w.write_key("height");
+            self.height.to_wire(w);
+            n += 1;
+            w.write_key("sill");
+            self.sill.to_wire(w);
+            n += 1;
+            w.write_key("kind");
+            self.kind.to_wire(w);
+            n += 1;
+            w.write_key("depth");
+            self.depth.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for BuildingOpening {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for BuildingOpening {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("width".into(), self.width.to_json());
+            o.insert("height".into(), self.height.to_json());
+            o.insert("sill".into(), self.sill.to_json());
+            o.insert("kind".into(), self.kind.to_json());
+            o.insert("depth".into(), self.depth.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `BuildingSize`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+    pub enum BuildingSize {
+        #[default]
+        Abs,
+        Fill,
+        Repeat,
+    }
+
+    impl BuildingSize {
+        /// The variants' IDL names, in index order.
+        pub const NAMES: &'static [&'static str] = &["abs", "fill", "repeat"];
+        /// Every variant, in index order.
+        pub const ALL: &'static [Self] = &[Self::Abs, Self::Fill, Self::Repeat];
+        /// The IDL name.
+        pub fn as_str(self) -> &'static str {
+            Self::NAMES[self as usize]
+        }
+        /// The variant named `s`, or a refusal naming them all.
+        pub fn parse(s: &str) -> Result<Self, String> {
+            match Self::NAMES.iter().position(|n| *n == s) {
+                Some(i) => Ok(Self::ALL[i]),
+                None => Err(unknown_variant("BuildingSize", s, Self::NAMES)),
+            }
+        }
+    }
+
+    impl FromJson for BuildingSize {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::parse(variant(v, "BuildingSize", Self::NAMES)?)
+        }
+    }
+
+    impl FromWire for BuildingSize {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::parse(wire_variant(r, "BuildingSize", Self::NAMES)?)
+        }
+    }
+
+    impl ToWire for BuildingSize {
+        fn to_wire(&self, w: &mut WireWriter) {
+            w.write_str(self.as_str());
+        }
+    }
+
+    impl ToJson for BuildingSize {
+        fn to_json(&self) -> Value {
+            Value::String(self.as_str().into())
+        }
+    }
+
+    /// `BuildingFacadePart`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct BuildingFacadePart {
+        pub size: BuildingSize,
+        pub length: f64,
+        pub opening: Option<u32>,
+    }
+
+    impl Default for BuildingFacadePart {
+        fn default() -> Self {
+            Self {
+                size: Default::default(),
+                length: 1.0_f64,
+                opening: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for BuildingFacadePart {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                size: field(o, "size", d.size)?,
+                length: field(o, "length", d.length)?,
+                opening: field(o, "opening", d.opening)?,
+            })
+        }
+    }
+
+    impl FromWire for BuildingFacadePart {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "size" => out.size = wire_field_over(r, "size", out.size)?,
+                    "length" => out.length = wire_field_over(r, "length", out.length)?,
+                    "opening" => out.opening = wire_field_over(r, "opening", out.opening)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl BuildingFacadePart {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("size");
+            self.size.to_wire(w);
+            n += 1;
+            w.write_key("length");
+            self.length.to_wire(w);
+            n += 1;
+            w.write_key("opening");
+            self.opening.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for BuildingFacadePart {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for BuildingFacadePart {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("size".into(), self.size.to_json());
+            o.insert("length".into(), self.length.to_json());
+            o.insert("opening".into(), self.opening.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `BuildingFacade`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct BuildingFacade {
+        pub parts: Vec<BuildingFacadePart>,
+    }
+
+    impl Default for BuildingFacade {
+        fn default() -> Self {
+            Self {
+                parts: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for BuildingFacade {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                parts: field(o, "parts", d.parts)?,
+            })
+        }
+    }
+
+    impl FromWire for BuildingFacade {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "parts" => out.parts = wire_field_over(r, "parts", out.parts)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl BuildingFacade {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("parts");
+            self.parts.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for BuildingFacade {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for BuildingFacade {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("parts".into(), self.parts.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `BuildingSides`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+    pub enum BuildingSides {
+        #[default]
+        All,
+        Front,
+        Back,
+        Sides,
+    }
+
+    impl BuildingSides {
+        /// The variants' IDL names, in index order.
+        pub const NAMES: &'static [&'static str] = &["all", "front", "back", "sides"];
+        /// Every variant, in index order.
+        pub const ALL: &'static [Self] = &[Self::All, Self::Front, Self::Back, Self::Sides];
+        /// The IDL name.
+        pub fn as_str(self) -> &'static str {
+            Self::NAMES[self as usize]
+        }
+        /// The variant named `s`, or a refusal naming them all.
+        pub fn parse(s: &str) -> Result<Self, String> {
+            match Self::NAMES.iter().position(|n| *n == s) {
+                Some(i) => Ok(Self::ALL[i]),
+                None => Err(unknown_variant("BuildingSides", s, Self::NAMES)),
+            }
+        }
+    }
+
+    impl FromJson for BuildingSides {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::parse(variant(v, "BuildingSides", Self::NAMES)?)
+        }
+    }
+
+    impl FromWire for BuildingSides {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::parse(wire_variant(r, "BuildingSides", Self::NAMES)?)
+        }
+    }
+
+    impl ToWire for BuildingSides {
+        fn to_wire(&self, w: &mut WireWriter) {
+            w.write_str(self.as_str());
+        }
+    }
+
+    impl ToJson for BuildingSides {
+        fn to_json(&self) -> Value {
+            Value::String(self.as_str().into())
+        }
+    }
+
+    /// `BuildingFacadeUse`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct BuildingFacadeUse {
+        pub facade: u32,
+        pub from: u32,
+        pub to: u32,
+        pub sides: BuildingSides,
+    }
+
+    impl Default for BuildingFacadeUse {
+        fn default() -> Self {
+            Self {
+                facade: Default::default(),
+                from: Default::default(),
+                to: 4294967295,
+                sides: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for BuildingFacadeUse {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                facade: field(o, "facade", d.facade)?,
+                from: field(o, "from", d.from)?,
+                to: field(o, "to", d.to)?,
+                sides: field(o, "sides", d.sides)?,
+            })
+        }
+    }
+
+    impl FromWire for BuildingFacadeUse {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "facade" => out.facade = wire_field_over(r, "facade", out.facade)?,
+                    "from" => out.from = wire_field_over(r, "from", out.from)?,
+                    "to" => out.to = wire_field_over(r, "to", out.to)?,
+                    "sides" => out.sides = wire_field_over(r, "sides", out.sides)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl BuildingFacadeUse {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("facade");
+            self.facade.to_wire(w);
+            n += 1;
+            w.write_key("from");
+            self.from.to_wire(w);
+            n += 1;
+            w.write_key("to");
+            self.to.to_wire(w);
+            n += 1;
+            w.write_key("sides");
+            self.sides.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for BuildingFacadeUse {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for BuildingFacadeUse {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("facade".into(), self.facade.to_json());
+            o.insert("from".into(), self.from.to_json());
+            o.insert("to".into(), self.to.to_json());
+            o.insert("sides".into(), self.sides.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `BuildingRoofKind`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+    pub enum BuildingRoofKind {
+        #[default]
+        Flat,
+        Gable,
+        Hip,
+        Gambrel,
+        Mansard,
+        Shed,
+    }
+
+    impl BuildingRoofKind {
+        /// The variants' IDL names, in index order.
+        pub const NAMES: &'static [&'static str] = &["flat", "gable", "hip", "gambrel", "mansard", "shed"];
+        /// Every variant, in index order.
+        pub const ALL: &'static [Self] = &[Self::Flat, Self::Gable, Self::Hip, Self::Gambrel, Self::Mansard, Self::Shed];
+        /// The IDL name.
+        pub fn as_str(self) -> &'static str {
+            Self::NAMES[self as usize]
+        }
+        /// The variant named `s`, or a refusal naming them all.
+        pub fn parse(s: &str) -> Result<Self, String> {
+            match Self::NAMES.iter().position(|n| *n == s) {
+                Some(i) => Ok(Self::ALL[i]),
+                None => Err(unknown_variant("BuildingRoofKind", s, Self::NAMES)),
+            }
+        }
+    }
+
+    impl FromJson for BuildingRoofKind {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::parse(variant(v, "BuildingRoofKind", Self::NAMES)?)
+        }
+    }
+
+    impl FromWire for BuildingRoofKind {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::parse(wire_variant(r, "BuildingRoofKind", Self::NAMES)?)
+        }
+    }
+
+    impl ToWire for BuildingRoofKind {
+        fn to_wire(&self, w: &mut WireWriter) {
+            w.write_str(self.as_str());
+        }
+    }
+
+    impl ToJson for BuildingRoofKind {
+        fn to_json(&self) -> Value {
+            Value::String(self.as_str().into())
+        }
+    }
+
+    /// `BuildingRoof`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct BuildingRoof {
+        pub kind: BuildingRoofKind,
+        pub angle: f64,
+        pub upper: f64,
+        pub rise: f64,
+        pub overhang: f64,
+        pub parapet: f64,
+    }
+
+    impl Default for BuildingRoof {
+        fn default() -> Self {
+            Self {
+                kind: Default::default(),
+                angle: 35.0_f64,
+                upper: Default::default(),
+                rise: Default::default(),
+                overhang: Default::default(),
+                parapet: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for BuildingRoof {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                kind: field(o, "kind", d.kind)?,
+                angle: field(o, "angle", d.angle)?,
+                upper: field(o, "upper", d.upper)?,
+                rise: field(o, "rise", d.rise)?,
+                overhang: field(o, "overhang", d.overhang)?,
+                parapet: field(o, "parapet", d.parapet)?,
+            })
+        }
+    }
+
+    impl FromWire for BuildingRoof {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "kind" => out.kind = wire_field_over(r, "kind", out.kind)?,
+                    "angle" => out.angle = wire_field_over(r, "angle", out.angle)?,
+                    "upper" => out.upper = wire_field_over(r, "upper", out.upper)?,
+                    "rise" => out.rise = wire_field_over(r, "rise", out.rise)?,
+                    "overhang" => out.overhang = wire_field_over(r, "overhang", out.overhang)?,
+                    "parapet" => out.parapet = wire_field_over(r, "parapet", out.parapet)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl BuildingRoof {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("kind");
+            self.kind.to_wire(w);
+            n += 1;
+            w.write_key("angle");
+            self.angle.to_wire(w);
+            n += 1;
+            w.write_key("upper");
+            self.upper.to_wire(w);
+            n += 1;
+            w.write_key("rise");
+            self.rise.to_wire(w);
+            n += 1;
+            w.write_key("overhang");
+            self.overhang.to_wire(w);
+            n += 1;
+            w.write_key("parapet");
+            self.parapet.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for BuildingRoof {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for BuildingRoof {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("kind".into(), self.kind.to_json());
+            o.insert("angle".into(), self.angle.to_json());
+            o.insert("upper".into(), self.upper.to_json());
+            o.insert("rise".into(), self.rise.to_json());
+            o.insert("overhang".into(), self.overhang.to_json());
+            o.insert("parapet".into(), self.parapet.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `BuildingStairs`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct BuildingStairs {
+        pub room: u32,
+        pub width: f64,
+        pub riser: f64,
+        pub tread: f64,
+    }
+
+    impl Default for BuildingStairs {
+        fn default() -> Self {
+            Self {
+                room: Default::default(),
+                width: 1.0_f64,
+                riser: 0.18_f64,
+                tread: 0.28_f64,
+            }
+        }
+    }
+
+    impl FromJson for BuildingStairs {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                room: field(o, "room", d.room)?,
+                width: field(o, "width", d.width)?,
+                riser: field(o, "riser", d.riser)?,
+                tread: field(o, "tread", d.tread)?,
+            })
+        }
+    }
+
+    impl FromWire for BuildingStairs {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "room" => out.room = wire_field_over(r, "room", out.room)?,
+                    "width" => out.width = wire_field_over(r, "width", out.width)?,
+                    "riser" => out.riser = wire_field_over(r, "riser", out.riser)?,
+                    "tread" => out.tread = wire_field_over(r, "tread", out.tread)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl BuildingStairs {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("room");
+            self.room.to_wire(w);
+            n += 1;
+            w.write_key("width");
+            self.width.to_wire(w);
+            n += 1;
+            w.write_key("riser");
+            self.riser.to_wire(w);
+            n += 1;
+            w.write_key("tread");
+            self.tread.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for BuildingStairs {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for BuildingStairs {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("room".into(), self.room.to_json());
+            o.insert("width".into(), self.width.to_json());
+            o.insert("riser".into(), self.riser.to_json());
+            o.insert("tread".into(), self.tread.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `BuildingInterior`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct BuildingInterior {
+        pub rooms: Vec<f64>,
+        pub partition: f64,
+        pub door: u32,
+        pub loops: f64,
+        pub stairs: Option<BuildingStairs>,
+    }
+
+    impl Default for BuildingInterior {
+        fn default() -> Self {
+            Self {
+                rooms: Default::default(),
+                partition: 0.12_f64,
+                door: Default::default(),
+                loops: Default::default(),
+                stairs: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for BuildingInterior {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                rooms: field(o, "rooms", d.rooms)?,
+                partition: field(o, "partition", d.partition)?,
+                door: field(o, "door", d.door)?,
+                loops: field(o, "loops", d.loops)?,
+                stairs: field(o, "stairs", d.stairs)?,
+            })
+        }
+    }
+
+    impl FromWire for BuildingInterior {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "rooms" => out.rooms = wire_field_over(r, "rooms", out.rooms)?,
+                    "partition" => out.partition = wire_field_over(r, "partition", out.partition)?,
+                    "door" => out.door = wire_field_over(r, "door", out.door)?,
+                    "loops" => out.loops = wire_field_over(r, "loops", out.loops)?,
+                    "stairs" => out.stairs = wire_field_over(r, "stairs", out.stairs)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl BuildingInterior {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("rooms");
+            self.rooms.to_wire(w);
+            n += 1;
+            w.write_key("partition");
+            self.partition.to_wire(w);
+            n += 1;
+            w.write_key("door");
+            self.door.to_wire(w);
+            n += 1;
+            w.write_key("loops");
+            self.loops.to_wire(w);
+            n += 1;
+            w.write_key("stairs");
+            self.stairs.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for BuildingInterior {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for BuildingInterior {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("rooms".into(), self.rooms.to_json());
+            o.insert("partition".into(), self.partition.to_json());
+            o.insert("door".into(), self.door.to_json());
+            o.insert("loops".into(), self.loops.to_json());
+            o.insert("stairs".into(), self.stairs.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `BuildingSteps`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct BuildingSteps {
+        pub riser: f64,
+        pub tread: f64,
+        pub margin: f64,
+    }
+
+    impl Default for BuildingSteps {
+        fn default() -> Self {
+            Self {
+                riser: Default::default(),
+                tread: 0.3_f64,
+                margin: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for BuildingSteps {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                riser: field(o, "riser", d.riser)?,
+                tread: field(o, "tread", d.tread)?,
+                margin: field(o, "margin", d.margin)?,
+            })
+        }
+    }
+
+    impl FromWire for BuildingSteps {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "riser" => out.riser = wire_field_over(r, "riser", out.riser)?,
+                    "tread" => out.tread = wire_field_over(r, "tread", out.tread)?,
+                    "margin" => out.margin = wire_field_over(r, "margin", out.margin)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl BuildingSteps {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("riser");
+            self.riser.to_wire(w);
+            n += 1;
+            w.write_key("tread");
+            self.tread.to_wire(w);
+            n += 1;
+            w.write_key("margin");
+            self.margin.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for BuildingSteps {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for BuildingSteps {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("riser".into(), self.riser.to_json());
+            o.insert("tread".into(), self.tread.to_json());
+            o.insert("margin".into(), self.margin.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `BuildingDesc`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct BuildingDesc {
+        pub footprint: Vec<Vec2>,
+        pub seed: u32,
+        pub ground: Option<SplineGround>,
+        pub foundation: BuildingFoundation,
+        pub storeys: Vec<BuildingStorey>,
+        pub wall: f64,
+        pub openings: Vec<BuildingOpening>,
+        pub facades: Vec<BuildingFacade>,
+        pub uses: Vec<BuildingFacadeUse>,
+        pub roof: BuildingRoof,
+        pub interior: Option<BuildingInterior>,
+        pub steps: BuildingSteps,
+        pub corner: Option<u32>,
+    }
+
+    impl Default for BuildingDesc {
+        fn default() -> Self {
+            Self {
+                footprint: Default::default(),
+                seed: Default::default(),
+                ground: Default::default(),
+                foundation: Default::default(),
+                storeys: Default::default(),
+                wall: 0.3_f64,
+                openings: Default::default(),
+                facades: Default::default(),
+                uses: Default::default(),
+                roof: Default::default(),
+                interior: Default::default(),
+                steps: Default::default(),
+                corner: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for BuildingDesc {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                footprint: field(o, "footprint", d.footprint)?,
+                seed: field(o, "seed", d.seed)?,
+                ground: field(o, "ground", d.ground)?,
+                foundation: field(o, "foundation", d.foundation)?,
+                storeys: field(o, "storeys", d.storeys)?,
+                wall: field(o, "wall", d.wall)?,
+                openings: field(o, "openings", d.openings)?,
+                facades: field(o, "facades", d.facades)?,
+                uses: field(o, "uses", d.uses)?,
+                roof: field(o, "roof", d.roof)?,
+                interior: field(o, "interior", d.interior)?,
+                steps: field(o, "steps", d.steps)?,
+                corner: field(o, "corner", d.corner)?,
+            })
+        }
+    }
+
+    impl FromWire for BuildingDesc {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "footprint" => out.footprint = wire_field_over(r, "footprint", out.footprint)?,
+                    "seed" => out.seed = wire_field_over(r, "seed", out.seed)?,
+                    "ground" => out.ground = wire_field_over(r, "ground", out.ground)?,
+                    "foundation" => out.foundation = wire_field_over(r, "foundation", out.foundation)?,
+                    "storeys" => out.storeys = wire_field_over(r, "storeys", out.storeys)?,
+                    "wall" => out.wall = wire_field_over(r, "wall", out.wall)?,
+                    "openings" => out.openings = wire_field_over(r, "openings", out.openings)?,
+                    "facades" => out.facades = wire_field_over(r, "facades", out.facades)?,
+                    "uses" => out.uses = wire_field_over(r, "uses", out.uses)?,
+                    "roof" => out.roof = wire_field_over(r, "roof", out.roof)?,
+                    "interior" => out.interior = wire_field_over(r, "interior", out.interior)?,
+                    "steps" => out.steps = wire_field_over(r, "steps", out.steps)?,
+                    "corner" => out.corner = wire_field_over(r, "corner", out.corner)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl BuildingDesc {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("footprint");
+            self.footprint.to_wire(w);
+            n += 1;
+            w.write_key("seed");
+            self.seed.to_wire(w);
+            n += 1;
+            w.write_key("ground");
+            self.ground.to_wire(w);
+            n += 1;
+            w.write_key("foundation");
+            self.foundation.to_wire(w);
+            n += 1;
+            w.write_key("storeys");
+            self.storeys.to_wire(w);
+            n += 1;
+            w.write_key("wall");
+            self.wall.to_wire(w);
+            n += 1;
+            w.write_key("openings");
+            self.openings.to_wire(w);
+            n += 1;
+            w.write_key("facades");
+            self.facades.to_wire(w);
+            n += 1;
+            w.write_key("uses");
+            self.uses.to_wire(w);
+            n += 1;
+            w.write_key("roof");
+            self.roof.to_wire(w);
+            n += 1;
+            w.write_key("interior");
+            self.interior.to_wire(w);
+            n += 1;
+            w.write_key("steps");
+            self.steps.to_wire(w);
+            n += 1;
+            w.write_key("corner");
+            self.corner.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for BuildingDesc {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for BuildingDesc {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("footprint".into(), self.footprint.to_json());
+            o.insert("seed".into(), self.seed.to_json());
+            o.insert("ground".into(), self.ground.to_json());
+            o.insert("foundation".into(), self.foundation.to_json());
+            o.insert("storeys".into(), self.storeys.to_json());
+            o.insert("wall".into(), self.wall.to_json());
+            o.insert("openings".into(), self.openings.to_json());
+            o.insert("facades".into(), self.facades.to_json());
+            o.insert("uses".into(), self.uses.to_json());
+            o.insert("roof".into(), self.roof.to_json());
+            o.insert("interior".into(), self.interior.to_json());
+            o.insert("steps".into(), self.steps.to_json());
+            o.insert("corner".into(), self.corner.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `BuildingPart`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct BuildingPart {
+        pub label: String,
+        pub mesh: SplineMesh,
+    }
+
+    impl Default for BuildingPart {
+        fn default() -> Self {
+            Self {
+                label: Default::default(),
+                mesh: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for BuildingPart {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                label: field(o, "label", d.label)?,
+                mesh: field(o, "mesh", d.mesh)?,
+            })
+        }
+    }
+
+    impl FromWire for BuildingPart {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "label" => out.label = wire_field_over(r, "label", out.label)?,
+                    "mesh" => out.mesh = wire_field_over(r, "mesh", out.mesh)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl BuildingPart {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("label");
+            self.label.to_wire(w);
+            n += 1;
+            w.write_key("mesh");
+            self.mesh.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for BuildingPart {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for BuildingPart {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("label".into(), self.label.to_json());
+            o.insert("mesh".into(), self.mesh.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `BuildingShape`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct BuildingShape {
+        pub positions: Vec<f32>,
+        pub indices: Vec<u32>,
+    }
+
+    impl Default for BuildingShape {
+        fn default() -> Self {
+            Self {
+                positions: Default::default(),
+                indices: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for BuildingShape {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                positions: field(o, "positions", d.positions)?,
+                indices: field(o, "indices", d.indices)?,
+            })
+        }
+    }
+
+    impl FromWire for BuildingShape {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "positions" => out.positions = wire_field_over(r, "positions", out.positions)?,
+                    "indices" => out.indices = wire_field_over(r, "indices", out.indices)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl BuildingShape {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("positions");
+            write_typed_f32(w, &self.positions);
+            n += 1;
+            w.write_key("indices");
+            write_typed_u32(w, &self.indices);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for BuildingShape {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for BuildingShape {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("positions".into(), self.positions.to_json());
+            o.insert("indices".into(), self.indices.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `BuildingPiece`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct BuildingPiece {
+        pub kind: u32,
+        pub position: Vec3,
+        pub yaw: f64,
+        pub width: f64,
+        pub height: f64,
+        pub storey: u32,
+    }
+
+    impl Default for BuildingPiece {
+        fn default() -> Self {
+            Self {
+                kind: Default::default(),
+                position: Default::default(),
+                yaw: Default::default(),
+                width: Default::default(),
+                height: Default::default(),
+                storey: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for BuildingPiece {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                kind: field(o, "kind", d.kind)?,
+                position: field(o, "position", d.position)?,
+                yaw: field(o, "yaw", d.yaw)?,
+                width: field(o, "width", d.width)?,
+                height: field(o, "height", d.height)?,
+                storey: field(o, "storey", d.storey)?,
+            })
+        }
+    }
+
+    impl FromWire for BuildingPiece {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "kind" => out.kind = wire_field_over(r, "kind", out.kind)?,
+                    "position" => out.position = wire_field_over(r, "position", out.position)?,
+                    "yaw" => out.yaw = wire_field_over(r, "yaw", out.yaw)?,
+                    "width" => out.width = wire_field_over(r, "width", out.width)?,
+                    "height" => out.height = wire_field_over(r, "height", out.height)?,
+                    "storey" => out.storey = wire_field_over(r, "storey", out.storey)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl BuildingPiece {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("kind");
+            self.kind.to_wire(w);
+            n += 1;
+            w.write_key("position");
+            self.position.to_wire(w);
+            n += 1;
+            w.write_key("yaw");
+            self.yaw.to_wire(w);
+            n += 1;
+            w.write_key("width");
+            self.width.to_wire(w);
+            n += 1;
+            w.write_key("height");
+            self.height.to_wire(w);
+            n += 1;
+            w.write_key("storey");
+            self.storey.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for BuildingPiece {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for BuildingPiece {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("kind".into(), self.kind.to_json());
+            o.insert("position".into(), self.position.to_json());
+            o.insert("yaw".into(), self.yaw.to_json());
+            o.insert("width".into(), self.width.to_json());
+            o.insert("height".into(), self.height.to_json());
+            o.insert("storey".into(), self.storey.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `BuildingRoom`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct BuildingRoom {
+        pub storey: u32,
+        pub room: u32,
+        pub floor: f64,
+        pub polygon: Vec<Vec2>,
+    }
+
+    impl Default for BuildingRoom {
+        fn default() -> Self {
+            Self {
+                storey: Default::default(),
+                room: Default::default(),
+                floor: Default::default(),
+                polygon: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for BuildingRoom {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                storey: field(o, "storey", d.storey)?,
+                room: field(o, "room", d.room)?,
+                floor: field(o, "floor", d.floor)?,
+                polygon: field(o, "polygon", d.polygon)?,
+            })
+        }
+    }
+
+    impl FromWire for BuildingRoom {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "storey" => out.storey = wire_field_over(r, "storey", out.storey)?,
+                    "room" => out.room = wire_field_over(r, "room", out.room)?,
+                    "floor" => out.floor = wire_field_over(r, "floor", out.floor)?,
+                    "polygon" => out.polygon = wire_field_over(r, "polygon", out.polygon)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl BuildingRoom {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("storey");
+            self.storey.to_wire(w);
+            n += 1;
+            w.write_key("room");
+            self.room.to_wire(w);
+            n += 1;
+            w.write_key("floor");
+            self.floor.to_wire(w);
+            n += 1;
+            w.write_key("polygon");
+            self.polygon.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for BuildingRoom {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for BuildingRoom {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("storey".into(), self.storey.to_json());
+            o.insert("room".into(), self.room.to_json());
+            o.insert("floor".into(), self.floor.to_json());
+            o.insert("polygon".into(), self.polygon.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `BuildingDoor`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct BuildingDoor {
+        pub storey: u32,
+        pub a: u32,
+        pub b: u32,
+        pub position: Vec3,
+        pub width: f64,
+    }
+
+    impl Default for BuildingDoor {
+        fn default() -> Self {
+            Self {
+                storey: Default::default(),
+                a: Default::default(),
+                b: Default::default(),
+                position: Default::default(),
+                width: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for BuildingDoor {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                storey: field(o, "storey", d.storey)?,
+                a: field(o, "a", d.a)?,
+                b: field(o, "b", d.b)?,
+                position: field(o, "position", d.position)?,
+                width: field(o, "width", d.width)?,
+            })
+        }
+    }
+
+    impl FromWire for BuildingDoor {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "storey" => out.storey = wire_field_over(r, "storey", out.storey)?,
+                    "a" => out.a = wire_field_over(r, "a", out.a)?,
+                    "b" => out.b = wire_field_over(r, "b", out.b)?,
+                    "position" => out.position = wire_field_over(r, "position", out.position)?,
+                    "width" => out.width = wire_field_over(r, "width", out.width)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl BuildingDoor {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("storey");
+            self.storey.to_wire(w);
+            n += 1;
+            w.write_key("a");
+            self.a.to_wire(w);
+            n += 1;
+            w.write_key("b");
+            self.b.to_wire(w);
+            n += 1;
+            w.write_key("position");
+            self.position.to_wire(w);
+            n += 1;
+            w.write_key("width");
+            self.width.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for BuildingDoor {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for BuildingDoor {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("storey".into(), self.storey.to_json());
+            o.insert("a".into(), self.a.to_json());
+            o.insert("b".into(), self.b.to_json());
+            o.insert("position".into(), self.position.to_json());
+            o.insert("width".into(), self.width.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `BuildingResult`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct BuildingResult {
+        pub parts: Vec<BuildingPart>,
+        pub collision: BuildingShape,
+        pub walkable: BuildingShape,
+        pub pieces: Vec<BuildingPiece>,
+        pub rooms: Vec<BuildingRoom>,
+        pub doors: Vec<BuildingDoor>,
+        pub floor: f64,
+        pub top: f64,
+    }
+
+    impl Default for BuildingResult {
+        fn default() -> Self {
+            Self {
+                parts: Default::default(),
+                collision: Default::default(),
+                walkable: Default::default(),
+                pieces: Default::default(),
+                rooms: Default::default(),
+                doors: Default::default(),
+                floor: Default::default(),
+                top: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for BuildingResult {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                parts: field(o, "parts", d.parts)?,
+                collision: field(o, "collision", d.collision)?,
+                walkable: field(o, "walkable", d.walkable)?,
+                pieces: field(o, "pieces", d.pieces)?,
+                rooms: field(o, "rooms", d.rooms)?,
+                doors: field(o, "doors", d.doors)?,
+                floor: field(o, "floor", d.floor)?,
+                top: field(o, "top", d.top)?,
+            })
+        }
+    }
+
+    impl FromWire for BuildingResult {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "parts" => out.parts = wire_field_over(r, "parts", out.parts)?,
+                    "collision" => out.collision = wire_field_over(r, "collision", out.collision)?,
+                    "walkable" => out.walkable = wire_field_over(r, "walkable", out.walkable)?,
+                    "pieces" => out.pieces = wire_field_over(r, "pieces", out.pieces)?,
+                    "rooms" => out.rooms = wire_field_over(r, "rooms", out.rooms)?,
+                    "doors" => out.doors = wire_field_over(r, "doors", out.doors)?,
+                    "floor" => out.floor = wire_field_over(r, "floor", out.floor)?,
+                    "top" => out.top = wire_field_over(r, "top", out.top)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl BuildingResult {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("parts");
+            self.parts.to_wire(w);
+            n += 1;
+            w.write_key("collision");
+            self.collision.to_wire(w);
+            n += 1;
+            w.write_key("walkable");
+            self.walkable.to_wire(w);
+            n += 1;
+            w.write_key("pieces");
+            self.pieces.to_wire(w);
+            n += 1;
+            w.write_key("rooms");
+            self.rooms.to_wire(w);
+            n += 1;
+            w.write_key("doors");
+            self.doors.to_wire(w);
+            n += 1;
+            w.write_key("floor");
+            self.floor.to_wire(w);
+            n += 1;
+            w.write_key("top");
+            self.top.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for BuildingResult {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for BuildingResult {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("parts".into(), self.parts.to_json());
+            o.insert("collision".into(), self.collision.to_json());
+            o.insert("walkable".into(), self.walkable.to_json());
+            o.insert("pieces".into(), self.pieces.to_json());
+            o.insert("rooms".into(), self.rooms.to_json());
+            o.insert("doors".into(), self.doors.to_json());
+            o.insert("floor".into(), self.floor.to_json());
+            o.insert("top".into(), self.top.to_json());
+            Value::Object(o)
+        }
+    }
+
     /// `PlantGrowth`: packages/knowledge/wiki/procgen.md.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
     pub enum PlantGrowth {

@@ -3858,6 +3858,27 @@
         "SplineAlongDesc",
         "SplineRibbonDesc",
         "SplineMesh",
+        "BuildingLevel",
+        "BuildingFoundation",
+        "BuildingStorey",
+        "BuildingOpening",
+        "BuildingSize",
+        "BuildingFacadePart",
+        "BuildingFacade",
+        "BuildingSides",
+        "BuildingFacadeUse",
+        "BuildingRoofKind",
+        "BuildingRoof",
+        "BuildingStairs",
+        "BuildingInterior",
+        "BuildingSteps",
+        "BuildingDesc",
+        "BuildingPart",
+        "BuildingShape",
+        "BuildingPiece",
+        "BuildingRoom",
+        "BuildingDoor",
+        "BuildingResult",
         "PlantGrowth",
         "PlantLeafShape",
         "PlantLevelDesc",
@@ -4242,6 +4263,21 @@
           ],
           "returns": "Result<SplineMesh>",
           "returnsDoc": "Refused for a profile under two points, a u list of another length, a curve og.path.create refuses, or a value outside its range.",
+          "publish": true
+        },
+        {
+          "name": "building",
+          "doc": "Build a whole building on a plot: foundation conformed to the ground, storeys with setbacks, facades split into parts with openings, a roof of six kinds over any simple footprint, rooms with doors and stairs. Returns meshes by label, a collision mesh, walkable floors, the pieces to place and the room graph.",
+          "params": [
+            {
+              "name": "desc",
+              "type": "BuildingDesc",
+              "optional": true,
+              "doc": "The plot, the ground, the massing, the facades, the roof and the interior."
+            }
+          ],
+          "returns": "Result<BuildingResult>",
+          "returnsDoc": "Refused for a footprint that has no area or crosses itself, a storey, opening or facade value outside its range, an index naming nothing, an opening wider than its part or above its ceiling, a storey too small for its rooms, or stairs that fit along no wall of their room.",
           "publish": true
         },
         {
@@ -24457,6 +24493,848 @@
         "normals",
         "uvs",
         "indices"
+      ],
+      "additionalProperties": false
+    },
+    "BuildingLevel": {
+      "x-og-kind": "enum",
+      "x-og-module": "procgen",
+      "description": "Which height of the ground under a building its ground floor stands at.",
+      "type": "string",
+      "enum": [
+        "lowest",
+        "highest",
+        "mean",
+        "fixed"
+      ],
+      "x-og-variants": {
+        "lowest": "The lowest: the floor meets the ground uphill, a plinth of foundation shows downhill.",
+        "highest": "The highest: no wall is buried; the foundation shows downhill.",
+        "mean": "The mean.",
+        "fixed": "BuildingFoundation.height."
+      }
+    },
+    "BuildingFoundation": {
+      "x-og-kind": "struct",
+      "x-og-module": "procgen",
+      "description": "The ground under a building and what it stands on.",
+      "type": "object",
+      "properties": {
+        "level": {
+          "$ref": "#/$defs/BuildingLevel",
+          "description": "Which height of the ground the floor stands at."
+        },
+        "height": {
+          "type": "number",
+          "description": "The height for `fixed`, and the height without a ground.",
+          "x-og-unit": "m"
+        },
+        "plinth": {
+          "type": "number",
+          "description": "Metres the ground floor stands above its level.",
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "depth": {
+          "type": "number",
+          "description": "Metres the foundation reaches below the lowest ground under the footprint.",
+          "minimum": 0,
+          "x-og-unit": "m"
+        }
+      },
+      "required": [
+        "level",
+        "height",
+        "plinth",
+        "depth"
+      ],
+      "additionalProperties": false
+    },
+    "BuildingStorey": {
+      "x-og-kind": "struct",
+      "x-og-module": "procgen",
+      "description": "One storey of a building's massing.",
+      "type": "object",
+      "properties": {
+        "height": {
+          "type": "number",
+          "description": "Floor to floor.",
+          "default": 3,
+          "minimum": 0.001,
+          "x-og-unit": "m"
+        },
+        "inset": {
+          "type": "number",
+          "description": "Metres its footprint is set in from the storey below's (the ring left is a walkable terrace).",
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "slab": {
+          "type": "number",
+          "description": "Its floor slab's thickness: the storey below's ceiling is this far under its floor.",
+          "minimum": 0,
+          "x-og-unit": "m"
+        }
+      },
+      "required": [
+        "height",
+        "inset",
+        "slab"
+      ],
+      "additionalProperties": false
+    },
+    "BuildingOpening": {
+      "x-og-kind": "struct",
+      "x-og-module": "procgen",
+      "description": "An opening cut through a wall, with its reveals, and the piece placed in it.",
+      "type": "object",
+      "properties": {
+        "width": {
+          "type": "number",
+          "description": "Its width.",
+          "minimum": 0.001,
+          "x-og-unit": "m"
+        },
+        "height": {
+          "type": "number",
+          "description": "Its height.",
+          "minimum": 0.001,
+          "x-og-unit": "m"
+        },
+        "sill": {
+          "type": "number",
+          "description": "Its bottom above the storey's floor; 0 makes it a door (a walkable threshold, steps down outside the ground floor).",
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "kind": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "The piece's kind (the game's window or door model), placed at the opening's bottom middle facing out."
+        },
+        "depth": {
+          "type": "number",
+          "description": "Metres the piece sits in from the wall's outer face.",
+          "minimum": 0,
+          "x-og-unit": "m"
+        }
+      },
+      "required": [
+        "width",
+        "height",
+        "sill",
+        "kind",
+        "depth"
+      ],
+      "additionalProperties": false
+    },
+    "BuildingSize": {
+      "x-og-kind": "enum",
+      "x-og-module": "procgen",
+      "description": "How a facade part takes its length along a wall.",
+      "type": "string",
+      "enum": [
+        "abs",
+        "fill",
+        "repeat"
+      ],
+      "x-og-variants": {
+        "abs": "Exactly its length.",
+        "fill": "Its length, stretched with the other fill parts to what the absolute parts leave.",
+        "repeat": "As many copies of its length as fit, stretched to fill (at least one)."
+      }
+    },
+    "BuildingFacadePart": {
+      "x-og-kind": "struct",
+      "x-og-module": "procgen",
+      "description": "One part of a facade's split along a wall.",
+      "type": "object",
+      "properties": {
+        "size": {
+          "$ref": "#/$defs/BuildingSize",
+          "description": "How it takes its length."
+        },
+        "length": {
+          "type": "number",
+          "description": "Its length.",
+          "default": 1,
+          "minimum": 0.001,
+          "x-og-unit": "m"
+        },
+        "opening": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The opening at its middle, its index in BuildingDesc.openings."
+        }
+      },
+      "required": [
+        "size",
+        "length",
+        "opening"
+      ],
+      "additionalProperties": false
+    },
+    "BuildingFacade": {
+      "x-og-kind": "struct",
+      "x-og-module": "procgen",
+      "description": "A facade: its parts along a wall, left to right seen from outside.",
+      "type": "object",
+      "properties": {
+        "parts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BuildingFacadePart"
+          },
+          "description": "Its parts."
+        }
+      },
+      "required": [
+        "parts"
+      ],
+      "additionalProperties": false
+    },
+    "BuildingSides": {
+      "x-og-kind": "enum",
+      "x-og-module": "procgen",
+      "description": "Which walls of a storey a facade goes on.",
+      "type": "string",
+      "enum": [
+        "all",
+        "front",
+        "back",
+        "sides"
+      ],
+      "x-og-variants": {
+        "all": "Every wall.",
+        "front": "The footprint's first edge.",
+        "back": "The edges facing away from the front.",
+        "sides": "The others."
+      }
+    },
+    "BuildingFacadeUse": {
+      "x-og-kind": "struct",
+      "x-og-module": "procgen",
+      "description": "Where a facade goes. Each wall takes the last use naming its storey and side.",
+      "type": "object",
+      "properties": {
+        "facade": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "The facade, its index in BuildingDesc.facades."
+        },
+        "from": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "The first storey, from 0."
+        },
+        "to": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "The last storey.",
+          "default": 4294967295
+        },
+        "sides": {
+          "$ref": "#/$defs/BuildingSides",
+          "description": "Which walls."
+        }
+      },
+      "required": [
+        "facade",
+        "from",
+        "to",
+        "sides"
+      ],
+      "additionalProperties": false
+    },
+    "BuildingRoofKind": {
+      "x-og-kind": "enum",
+      "x-og-module": "procgen",
+      "description": "A roof kind. Every one but flat and shed is built over the footprint's straight skeleton, so any simple footprint (an L, T or U) takes it.",
+      "type": "string",
+      "enum": [
+        "flat",
+        "gable",
+        "hip",
+        "gambrel",
+        "mansard",
+        "shed"
+      ],
+      "x-og-variants": {
+        "flat": "Flat, with an optional parapet.",
+        "gable": "Slopes from the long sides, a gable on each edge whose corners both turn convex and that is shorter than both neighbours.",
+        "hip": "A slope from every edge.",
+        "gambrel": "A gable roof that breaks `rise` above the eaves to the `upper` pitch.",
+        "mansard": "A hip roof that breaks `rise` above the eaves to the `upper` pitch (0: flat on top).",
+        "shed": "One slope rising from the front edge, a wall under it on every other edge."
+      }
+    },
+    "BuildingRoof": {
+      "x-og-kind": "struct",
+      "x-og-module": "procgen",
+      "description": "A building's roof over its top storey.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/BuildingRoofKind",
+          "description": "Its kind."
+        },
+        "angle": {
+          "type": "number",
+          "description": "Degrees from level.",
+          "default": 35,
+          "minimum": 0,
+          "maximum": 89,
+          "x-og-unit": "deg"
+        },
+        "upper": {
+          "type": "number",
+          "description": "Gambrel and mansard: degrees from level above the break.",
+          "minimum": 0,
+          "maximum": 89,
+          "x-og-unit": "deg"
+        },
+        "rise": {
+          "type": "number",
+          "description": "Gambrel and mansard: metres from the eaves up to the break.",
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "overhang": {
+          "type": "number",
+          "description": "How far the eaves stand out past the walls.",
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "parapet": {
+          "type": "number",
+          "description": "Flat: metres the walls go on up past the roof.",
+          "minimum": 0,
+          "x-og-unit": "m"
+        }
+      },
+      "required": [
+        "kind",
+        "angle",
+        "upper",
+        "rise",
+        "overhang",
+        "parapet"
+      ],
+      "additionalProperties": false
+    },
+    "BuildingStairs": {
+      "x-og-kind": "struct",
+      "x-og-module": "procgen",
+      "description": "A straight flight of stairs from each storey up to the next.",
+      "type": "object",
+      "properties": {
+        "room": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "The room they climb in, its index in BuildingInterior.rooms."
+        },
+        "width": {
+          "type": "number",
+          "description": "Its width.",
+          "default": 1,
+          "minimum": 0.001,
+          "x-og-unit": "m"
+        },
+        "riser": {
+          "type": "number",
+          "description": "The most one step rises.",
+          "default": 0.18,
+          "minimum": 0.001,
+          "x-og-unit": "m"
+        },
+        "tread": {
+          "type": "number",
+          "description": "Its tread.",
+          "default": 0.28,
+          "minimum": 0.001,
+          "x-og-unit": "m"
+        }
+      },
+      "required": [
+        "room",
+        "width",
+        "riser",
+        "tread"
+      ],
+      "additionalProperties": false
+    },
+    "BuildingInterior": {
+      "x-og-kind": "struct",
+      "x-og-module": "procgen",
+      "description": "Each storey's floor planned into rooms by recursive cuts square to the front, each cut a partition wall with a door, so every room is reached.",
+      "type": "object",
+      "properties": {
+        "rooms": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "Each room's share of a storey's floor, in the order they are laid out."
+        },
+        "partition": {
+          "type": "number",
+          "description": "A partition wall's thickness.",
+          "default": 0.12,
+          "minimum": 0.001,
+          "x-og-unit": "m"
+        },
+        "door": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "The opening of every inner door, its index in BuildingDesc.openings."
+        },
+        "loops": {
+          "type": "number",
+          "description": "The chance two rooms beside one cut, other than the pair it already joins, get a door too.",
+          "minimum": 0,
+          "maximum": 1,
+          "x-og-unit": "ratio"
+        },
+        "stairs": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BuildingStairs"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Stairs up to each next storey; absent, none."
+        }
+      },
+      "required": [
+        "rooms",
+        "partition",
+        "door",
+        "loops",
+        "stairs"
+      ],
+      "additionalProperties": false
+    },
+    "BuildingSteps": {
+      "x-og-kind": "struct",
+      "x-og-module": "procgen",
+      "description": "Steps down from each ground-floor door to the ground (riser 0: none).",
+      "type": "object",
+      "properties": {
+        "riser": {
+          "type": "number",
+          "description": "Its riser.",
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "tread": {
+          "type": "number",
+          "description": "Its tread.",
+          "default": 0.3,
+          "minimum": 0.001,
+          "x-og-unit": "m"
+        },
+        "margin": {
+          "type": "number",
+          "description": "Metres they reach past the door on each side.",
+          "minimum": 0,
+          "x-og-unit": "m"
+        }
+      },
+      "required": [
+        "riser",
+        "tread",
+        "margin"
+      ],
+      "additionalProperties": false
+    },
+    "BuildingDesc": {
+      "x-og-kind": "desc",
+      "x-og-module": "procgen",
+      "description": "A building from a footprint (a plot): foundation on the ground, storeys, facades split into parts with openings, a roof, rooms, doors and stairs. The engine lays out what the game states; every number and every piece is the game's.",
+      "type": "object",
+      "properties": {
+        "footprint": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Vector2"
+          },
+          "description": "Corners in world x and z (a Vector2's y is z), either way round; the first edge is the front.",
+          "default": [],
+          "x-og-unit": "m"
+        },
+        "seed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Seeds the extra doors' draws.",
+          "default": 0
+        },
+        "ground": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SplineGround"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The ground under it; absent, it stands at foundation.height.",
+          "default": null
+        },
+        "foundation": {
+          "$ref": "#/$defs/BuildingFoundation",
+          "description": "What it stands on.",
+          "default": {
+            "level": "lowest",
+            "height": 0,
+            "plinth": 0,
+            "depth": 0
+          }
+        },
+        "storeys": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BuildingStorey"
+          },
+          "description": "Its storeys, from the ground up.",
+          "default": []
+        },
+        "wall": {
+          "type": "number",
+          "description": "The outer walls' thickness.",
+          "default": 0.3,
+          "minimum": 0.001,
+          "x-og-unit": "m"
+        },
+        "openings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BuildingOpening"
+          },
+          "description": "The openings its facades and doors cut.",
+          "default": []
+        },
+        "facades": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BuildingFacade"
+          },
+          "description": "The facades its walls may take.",
+          "default": []
+        },
+        "uses": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BuildingFacadeUse"
+          },
+          "description": "Which facade each wall takes.",
+          "default": []
+        },
+        "roof": {
+          "$ref": "#/$defs/BuildingRoof",
+          "description": "Its roof.",
+          "default": {
+            "kind": "flat",
+            "angle": 35,
+            "upper": 0,
+            "rise": 0,
+            "overhang": 0,
+            "parapet": 0
+          }
+        },
+        "interior": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BuildingInterior"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Its rooms, doors and stairs; absent, its storeys are open.",
+          "default": null
+        },
+        "steps": {
+          "$ref": "#/$defs/BuildingSteps",
+          "description": "Steps down from its ground-floor doors.",
+          "default": {
+            "riser": 0,
+            "tread": 0.3,
+            "margin": 0
+          }
+        },
+        "corner": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A piece's kind placed at every outer corner of every storey (quoins, pilasters, drainpipes).",
+          "default": null
+        }
+      },
+      "additionalProperties": false
+    },
+    "BuildingPart": {
+      "x-og-kind": "struct",
+      "x-og-module": "procgen",
+      "description": "One label's triangles: wall, interior, reveal, floor, ceiling, terrace, foundation, roof, gable, eave, stairs or steps.",
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string",
+          "description": "The label."
+        },
+        "mesh": {
+          "$ref": "#/$defs/SplineMesh",
+          "description": "Its triangles, uvs in metres."
+        }
+      },
+      "required": [
+        "label",
+        "mesh"
+      ],
+      "additionalProperties": false
+    },
+    "BuildingShape": {
+      "x-og-kind": "struct",
+      "x-og-module": "procgen",
+      "description": "A triangle mesh with positions only (a collider's or a navmesh bake's input).",
+      "type": "object",
+      "properties": {
+        "positions": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "x y z per vertex."
+        },
+        "indices": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "Triangles, counter-clockwise from their front."
+        }
+      },
+      "required": [
+        "positions",
+        "indices"
+      ],
+      "additionalProperties": false
+    },
+    "BuildingPiece": {
+      "x-og-kind": "struct",
+      "x-og-module": "procgen",
+      "description": "A piece placed in an opening or at a corner.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Its kind."
+        },
+        "position": {
+          "$ref": "#/$defs/Vector3",
+          "description": "The opening's bottom middle, or the corner's foot."
+        },
+        "yaw": {
+          "type": "number",
+          "description": "Radians about +y turning the piece's +z out of its wall."
+        },
+        "width": {
+          "type": "number",
+          "description": "The opening it fills (0 for a corner).",
+          "x-og-unit": "m"
+        },
+        "height": {
+          "type": "number",
+          "description": "Its height.",
+          "x-og-unit": "m"
+        },
+        "storey": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Its storey, from 0."
+        }
+      },
+      "required": [
+        "kind",
+        "position",
+        "yaw",
+        "width",
+        "height",
+        "storey"
+      ],
+      "additionalProperties": false
+    },
+    "BuildingRoom": {
+      "x-og-kind": "struct",
+      "x-og-module": "procgen",
+      "description": "A room of a storey.",
+      "type": "object",
+      "properties": {
+        "storey": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Its storey, from 0."
+        },
+        "room": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Its index in BuildingInterior.rooms."
+        },
+        "floor": {
+          "type": "number",
+          "description": "Its floor's height.",
+          "x-og-unit": "m"
+        },
+        "polygon": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Vector2"
+          },
+          "description": "Its floor's corners in x and z (a Vector2's y is z), counter-clockwise seen from above."
+        }
+      },
+      "required": [
+        "storey",
+        "room",
+        "floor",
+        "polygon"
+      ],
+      "additionalProperties": false
+    },
+    "BuildingDoor": {
+      "x-og-kind": "struct",
+      "x-og-module": "procgen",
+      "description": "A door: the rooms it joins (4294967295 the outside), its threshold's middle and width.",
+      "type": "object",
+      "properties": {
+        "storey": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Its storey, from 0."
+        },
+        "a": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "One room's index (4294967295: the outside)."
+        },
+        "b": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "The other's."
+        },
+        "position": {
+          "$ref": "#/$defs/Vector3",
+          "description": "Its threshold's middle."
+        },
+        "width": {
+          "type": "number",
+          "description": "Its width.",
+          "x-og-unit": "m"
+        }
+      },
+      "required": [
+        "storey",
+        "a",
+        "b",
+        "position",
+        "width"
+      ],
+      "additionalProperties": false
+    },
+    "BuildingResult": {
+      "x-og-kind": "struct",
+      "x-og-module": "procgen",
+      "description": "What og.procgen.building made.",
+      "type": "object",
+      "properties": {
+        "parts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BuildingPart"
+          },
+          "description": "One mesh per label, in label order."
+        },
+        "collision": {
+          "$ref": "#/$defs/BuildingShape",
+          "description": "Every solid surface: walls, floors, roof, stairs (a static mesh collider)."
+        },
+        "walkable": {
+          "$ref": "#/$defs/BuildingShape",
+          "description": "Every surface a character stands on: floors, terraces, thresholds, treads, steps (a navmesh bake's input)."
+        },
+        "pieces": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BuildingPiece"
+          },
+          "description": "The pieces to place, in openings then corners."
+        },
+        "rooms": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BuildingRoom"
+          },
+          "description": "Every storey's rooms."
+        },
+        "doors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BuildingDoor"
+          },
+          "description": "Outer doors and the doors between rooms; every room reaches every other on its storey."
+        },
+        "floor": {
+          "type": "number",
+          "description": "The ground floor's height.",
+          "x-og-unit": "m"
+        },
+        "top": {
+          "type": "number",
+          "description": "The top of the walls, where the roof starts.",
+          "x-og-unit": "m"
+        }
+      },
+      "required": [
+        "parts",
+        "collision",
+        "walkable",
+        "pieces",
+        "rooms",
+        "doors",
+        "floor",
+        "top"
       ],
       "additionalProperties": false
     },

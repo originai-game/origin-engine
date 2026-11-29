@@ -939,6 +939,12 @@ pub fn og_procgen_spline_ribbon(env: Env, desc: Option<crate::NodeBytes>, ribbon
     <Host as ProcgenApi>::og_procgen_spline_ribbon(&Host, desc, ribbon)
 }
 
+#[napi(js_name = "og_procgen_building")]
+pub fn og_procgen_building(env: Env, desc: Option<crate::NodeBytes>) -> crate::NodeBytes {
+    let _env = crate::EnvScope::enter(&env);
+    <Host as ProcgenApi>::og_procgen_building(&Host, desc)
+}
+
 #[napi(js_name = "og_procgen_plant")]
 pub fn og_procgen_plant(env: Env, desc: Option<crate::NodeBytes>) -> crate::NodeBytes {
     let _env = crate::EnvScope::enter(&env);

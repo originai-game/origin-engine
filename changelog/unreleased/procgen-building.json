@@ -1,0 +1,8 @@
+{
+  "added": [
+    {
+      "member": "og.procgen.building",
+      "summary": "Builds a whole building on a footprint (a plot), on both hosts: a foundation sampled from the ground (lowest, highest, mean or fixed level, a plinth, carried below the lowest ground so it shows downhill on a slope); storeys with their own heights, slabs and setbacks (the ring left is a walkable terrace); facades split along each wall into abs, fill and repeat parts holding openings cut through the wall with reveals, each facade used on the storeys and sides the game names; a flat (parapet), gable, hip, gambrel, mansard or shed roof over any simple footprint; each storey planned into the game's weighted rooms with a partition wall and door on every cut, so every room is reached; straight stairs to a hole in the floor above; steps down from ground-floor doors. Returns meshes by label with uvs in metres, a collision mesh, a walkable mesh for navmesh baking, the window, door and corner pieces to place, the rooms and the doors joining them. Every number and every piece is the game's."
+    }
+  ]
+}

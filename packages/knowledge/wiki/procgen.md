@@ -113,6 +113,28 @@ Weighted picks and shuffles are og.Rng's own; og.tilemap.fill writes Int32Array 
 | [`SplineRibbonDesc`](procgen/type-SplineRibbonDesc.md) | desc struct |  | A cross-section swept along a spline. |
 | [`SplineMesh`](procgen/type-SplineMesh.md) | struct |  | A swept mesh, as og.render.bufferGeometry takes it (world metres of the ground's lattice). |
 | [`og.procgen.splineRibbon`](procgen/fn-splineRibbon.md) | function | `(desc?: SplineDesc, ribbon?: SplineRibbonDesc): Result<SplineMesh>` | Sweep a cross-section along a spline into a mesh: a road's surface with kerbs and verges, a river's water ribbon, a wall's cap. |
+| [`BuildingLevel`](procgen/type-BuildingLevel.md) | enum |  | Which height of the ground under a building its ground floor stands at. |
+| [`BuildingFoundation`](procgen/type-BuildingFoundation.md) | struct |  | The ground under a building and what it stands on. |
+| [`BuildingStorey`](procgen/type-BuildingStorey.md) | struct |  | One storey of a building's massing. |
+| [`BuildingOpening`](procgen/type-BuildingOpening.md) | struct |  | An opening cut through a wall, with its reveals, and the piece placed in it. |
+| [`BuildingSize`](procgen/type-BuildingSize.md) | enum |  | How a facade part takes its length along a wall. |
+| [`BuildingFacadePart`](procgen/type-BuildingFacadePart.md) | struct |  | One part of a facade's split along a wall. |
+| [`BuildingFacade`](procgen/type-BuildingFacade.md) | struct |  | A facade: its parts along a wall, left to right seen from outside. |
+| [`BuildingSides`](procgen/type-BuildingSides.md) | enum |  | Which walls of a storey a facade goes on. |
+| [`BuildingFacadeUse`](procgen/type-BuildingFacadeUse.md) | struct |  | Where a facade goes. |
+| [`BuildingRoofKind`](procgen/type-BuildingRoofKind.md) | enum |  | A roof kind. Every one but flat and shed is built over the footprint's straight skeleton, so any simple footprint (an L, T or U) takes it. |
+| [`BuildingRoof`](procgen/type-BuildingRoof.md) | struct |  | A building's roof over its top storey. |
+| [`BuildingStairs`](procgen/type-BuildingStairs.md) | struct |  | A straight flight of stairs from each storey up to the next. |
+| [`BuildingInterior`](procgen/type-BuildingInterior.md) | struct |  | Each storey's floor planned into rooms by recursive cuts square to the front, each cut a partition wall with a door, so every room is reached. |
+| [`BuildingSteps`](procgen/type-BuildingSteps.md) | struct |  | Steps down from each ground-floor door to the ground (riser 0: none). |
+| [`BuildingDesc`](procgen/type-BuildingDesc.md) | desc struct |  | A building from a footprint (a plot): foundation on the ground, storeys, facades split into parts with openings, a roof, rooms, doors and stairs. |
+| [`BuildingPart`](procgen/type-BuildingPart.md) | struct |  | One label's triangles: wall, interior, reveal, floor, ceiling, terrace, foundation, roof, gable, eave, stairs or steps. |
+| [`BuildingShape`](procgen/type-BuildingShape.md) | struct |  | A triangle mesh with positions only (a collider's or a navmesh bake's input). |
+| [`BuildingPiece`](procgen/type-BuildingPiece.md) | struct |  | A piece placed in an opening or at a corner. |
+| [`BuildingRoom`](procgen/type-BuildingRoom.md) | struct |  | A room of a storey. |
+| [`BuildingDoor`](procgen/type-BuildingDoor.md) | struct |  | A door: the rooms it joins (4294967295 the outside), its threshold's middle and width. |
+| [`BuildingResult`](procgen/type-BuildingResult.md) | struct |  | What og.procgen.building made. |
+| [`og.procgen.building`](procgen/fn-building.md) | function | `(desc?: BuildingDesc): Result<BuildingResult>` | Build a whole building on a plot: foundation conformed to the ground, storeys with setbacks, facades split into parts with openings, a roof of six kinds over any simple footprint, rooms with doors an… |
 | [`PlantGrowth`](procgen/type-PlantGrowth.md) | enum |  | Branching architecture of a procedural plant. |
 | [`PlantLeafShape`](procgen/type-PlantLeafShape.md) | enum |  | Geometry built for each leaf. |
 | [`PlantLevelDesc`](procgen/type-PlantLevelDesc.md) | desc struct |  | Growth parameters for one branch level (level 0 is the trunk). |

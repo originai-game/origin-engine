@@ -337,6 +337,8 @@ export interface HostAbi<A, V> {
   og_procgen_spline_along(desc: Uint8Array | undefined, along: Uint8Array | undefined): Uint8Array;
   /** `og.procgen.splineRibbon` */
   og_procgen_spline_ribbon(desc: Uint8Array | undefined, ribbon: Uint8Array | undefined): Uint8Array;
+  /** `og.procgen.building` */
+  og_procgen_building(desc: Uint8Array | undefined): Uint8Array;
   /** `og.procgen.plant` */
   og_procgen_plant(desc: Uint8Array | undefined): Uint8Array;
   /** `og.procgen.fracture` */
@@ -1546,6 +1548,7 @@ export const SYMBOLS: readonly string[] = [
   "og_procgen_spline_conform",
   "og_procgen_spline_along",
   "og_procgen_spline_ribbon",
+  "og_procgen_building",
   "og_procgen_plant",
   "og_procgen_fracture",
   "og_input_intent",

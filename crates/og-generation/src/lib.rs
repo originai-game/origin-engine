@@ -1569,3 +1569,192 @@ pub fn settlement(
         roads: out.roads.iter().map(terrain_road).collect(),
     }
 }
+
+pub fn og_procgen_building(desc: Option<&[u8]>) -> Result<wire::BuildingResult, String> {
+    use og_core::glam::DVec2;
+    use og_shape::generators::building as b;
+    let d: wire::BuildingDesc = wire::decode(desc, "desc")?;
+    let index = |v: u32, n: usize, what: &str| {
+        ((v as usize) < n)
+            .then_some(v as usize)
+            .ok_or_else(|| format!("{what} {v} names none of {n}"))
+    };
+    let size = |s: &wire::BuildingSize| match s {
+        wire::BuildingSize::Abs => b::Size::Abs,
+        wire::BuildingSize::Fill => b::Size::Fill,
+        wire::BuildingSize::Repeat => b::Size::Repeat,
+    };
+    let ground = d.ground.as_ref().map(|g| b::Ground {
+        spacing: DVec2::new(g.spacing_x, g.spacing_z),
+        start: DVec2::new(g.start_x, g.start_z),
+        columns: g.columns as usize,
+        rows: g.rows as usize,
+        heights: g.heights.clone(),
+    });
+    let facades = d
+        .facades
+        .iter()
+        .map(|f| {
+            f.parts
+                .iter()
+                .map(|p| b::FacadePart {
+                    size: size(&p.size),
+                    length: p.length,
+                    opening: p.opening.map(|o| o as usize),
+                })
+                .collect()
+        })
+        .collect();
+    let interior = match &d.interior {
+        None => None,
+        Some(i) => Some(b::Interior {
+            rooms: i.rooms.clone(),
+            partition: i.partition,
+            door: index(i.door, d.openings.len(), "interior.door: opening")?,
+            loops: i.loops,
+            stairs: i.stairs.as_ref().map(|s| b::Stairs {
+                room: s.room as usize,
+                width: s.width,
+                riser: s.riser,
+                tread: s.tread,
+            }),
+        }),
+    };
+    let built = b::build(&b::Building {
+        footprint: d
+            .footprint
+            .iter()
+            .map(|p| DVec2::new(f64::from(p.x), f64::from(p.y)))
+            .collect(),
+        seed: u64::from(d.seed),
+        ground,
+        foundation: b::Foundation {
+            level: match d.foundation.level {
+                wire::BuildingLevel::Lowest => b::Level::Lowest,
+                wire::BuildingLevel::Highest => b::Level::Highest,
+                wire::BuildingLevel::Mean => b::Level::Mean,
+                wire::BuildingLevel::Fixed => b::Level::Fixed,
+            },
+            height: d.foundation.height,
+            plinth: d.foundation.plinth,
+            depth: d.foundation.depth,
+        },
+        storeys: d
+            .storeys
+            .iter()
+            .map(|s| b::Storey {
+                height: s.height,
+                inset: s.inset,
+                slab: s.slab,
+            })
+            .collect(),
+        wall: d.wall,
+        openings: d
+            .openings
+            .iter()
+            .map(|o| b::Opening {
+                width: o.width,
+                height: o.height,
+                sill: o.sill,
+                kind: o.kind,
+                depth: o.depth,
+            })
+            .collect(),
+        facades,
+        uses: d
+            .uses
+            .iter()
+            .map(|u| b::FacadeUse {
+                facade: u.facade as usize,
+                from: u.from,
+                to: u.to,
+                sides: match u.sides {
+                    wire::BuildingSides::All => b::Sides::All,
+                    wire::BuildingSides::Front => b::Sides::Front,
+                    wire::BuildingSides::Back => b::Sides::Back,
+                    wire::BuildingSides::Sides => b::Sides::Sides,
+                },
+            })
+            .collect(),
+        roof: b::Roof {
+            kind: match d.roof.kind {
+                wire::BuildingRoofKind::Flat => b::RoofKind::Flat,
+                wire::BuildingRoofKind::Gable => b::RoofKind::Gable,
+                wire::BuildingRoofKind::Hip => b::RoofKind::Hip,
+                wire::BuildingRoofKind::Gambrel => b::RoofKind::Gambrel,
+                wire::BuildingRoofKind::Mansard => b::RoofKind::Mansard,
+                wire::BuildingRoofKind::Shed => b::RoofKind::Shed,
+            },
+            angle: d.roof.angle,
+            upper: d.roof.upper,
+            rise: d.roof.rise,
+            overhang: d.roof.overhang,
+            parapet: d.roof.parapet,
+        },
+        interior,
+        steps: b::Steps {
+            riser: d.steps.riser,
+            tread: d.steps.tread,
+            margin: d.steps.margin,
+        },
+        corner: d.corner,
+    })?;
+    let flat3 = |v: &[[f32; 3]]| v.iter().flatten().copied().collect::<Vec<f32>>();
+    let shape = |m: &og_shape::generators::Mesh| wire::BuildingShape {
+        positions: flat3(&m.positions),
+        indices: m.indices.clone(),
+    };
+    let v3 = |p: DVec3| p.as_vec3();
+    Ok(wire::BuildingResult {
+        parts: built
+            .parts
+            .iter()
+            .map(|(label, m)| wire::BuildingPart {
+                label: label.clone(),
+                mesh: wire::SplineMesh {
+                    positions: flat3(&m.positions),
+                    normals: flat3(&m.normals),
+                    uvs: m.uvs.iter().flatten().copied().collect(),
+                    indices: m.indices.clone(),
+                },
+            })
+            .collect(),
+        collision: shape(&built.collision),
+        walkable: shape(&built.walkable),
+        pieces: built
+            .pieces
+            .iter()
+            .map(|p| wire::BuildingPiece {
+                kind: p.kind,
+                position: v3(p.position),
+                yaw: p.yaw,
+                width: p.width,
+                height: p.height,
+                storey: p.storey,
+            })
+            .collect(),
+        rooms: built
+            .rooms
+            .iter()
+            .map(|r| wire::BuildingRoom {
+                storey: r.storey,
+                room: r.room,
+                floor: r.floor,
+                polygon: r.polygon.iter().map(|q| q.as_vec2()).collect(),
+            })
+            .collect(),
+        doors: built
+            .doors
+            .iter()
+            .map(|r| wire::BuildingDoor {
+                storey: r.storey,
+                a: r.rooms[0],
+                b: r.rooms[1],
+                position: v3(r.position),
+                width: r.width,
+            })
+            .collect(),
+        floor: built.floor,
+        top: built.top,
+    })
+}

@@ -373,6 +373,8 @@ pub trait ProcgenApi: Wire {
     fn og_procgen_spline_along(&self, desc: Option<Self::Bytes>, along: Option<Self::Bytes>) -> Self::Bytes;
     /// `og.procgen.splineRibbon`
     fn og_procgen_spline_ribbon(&self, desc: Option<Self::Bytes>, ribbon: Option<Self::Bytes>) -> Self::Bytes;
+    /// `og.procgen.building`
+    fn og_procgen_building(&self, desc: Option<Self::Bytes>) -> Self::Bytes;
     /// `og.procgen.plant`
     fn og_procgen_plant(&self, desc: Option<Self::Bytes>) -> Self::Bytes;
     /// `og.procgen.fracture`
@@ -1731,6 +1733,7 @@ pub const SYMBOLS: &[&str] = &[
     "og_procgen_spline_conform",
     "og_procgen_spline_along",
     "og_procgen_spline_ribbon",
+    "og_procgen_building",
     "og_procgen_plant",
     "og_procgen_fracture",
     "og_input_intent",

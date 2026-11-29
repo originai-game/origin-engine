@@ -784,6 +784,11 @@ pub fn og_procgen_spline_ribbon(desc: Option<Vec<u8>>, ribbon: Option<Vec<u8>>) 
 }
 
 #[wasm_bindgen]
+pub fn og_procgen_building(desc: Option<Vec<u8>>) -> Vec<u8> {
+    <Host as ProcgenApi>::og_procgen_building(&Host, desc)
+}
+
+#[wasm_bindgen]
 pub fn og_procgen_plant(desc: Option<Vec<u8>>) -> Vec<u8> {
     <Host as ProcgenApi>::og_procgen_plant(&Host, desc)
 }

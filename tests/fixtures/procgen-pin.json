@@ -60,6 +60,38 @@
       { "kind": "arch", "blend": 4, "height": 30, "radius": [8], "points": [{ "x": 200, "y": 10, "z": -200 }, { "x": 280, "y": 10, "z": -150 }] }
     ]
   },
+  "building": {
+    "comment": "An L footprint across a slope (the ground is heights.seed's noise on a 2 m lattice): every roof kind's skeleton, a facade split with openings, setbacks, rooms, doors, stairs and outer steps.",
+    "ground": { "seed": 6, "frequency": 0.03, "amplitude": 6, "columns": 24, "rows": 24, "spacing": 2, "startX": -2, "startZ": 3 },
+    "roofs": [
+      { "kind": "gable", "angle": 40, "overhang": 0.5 },
+      { "kind": "hip", "angle": 30, "overhang": 0.4 },
+      { "kind": "mansard", "angle": 70, "upper": 18, "rise": 2.2, "overhang": 0.2 },
+      { "kind": "gambrel", "angle": 60, "upper": 25, "rise": 2, "overhang": 0.3 },
+      { "kind": "shed", "angle": 15 },
+      { "kind": "flat", "parapet": 0.9 }
+    ],
+    "desc": {
+      "footprint": [{ "x": 6, "y": 16 }, { "x": 22, "y": 16 }, { "x": 22, "y": 23 }, { "x": 13, "y": 23 }, { "x": 13, "y": 32 }, { "x": 6, "y": 32 }],
+      "seed": 3,
+      "foundation": { "level": "highest", "height": 0, "plinth": 0.3, "depth": 0.5 },
+      "storeys": [{ "height": 3.2, "inset": 0, "slab": 0 }, { "height": 3, "inset": 0, "slab": 0.25 }, { "height": 2.8, "inset": 0.6, "slab": 0.25 }],
+      "wall": 0.3,
+      "openings": [
+        { "width": 1.2, "height": 1.5, "sill": 0.9, "kind": 1, "depth": 0.1 },
+        { "width": 1.1, "height": 2.2, "sill": 0, "kind": 2, "depth": 0.1 },
+        { "width": 0.9, "height": 2.1, "sill": 0, "kind": 3, "depth": 0 }
+      ],
+      "facades": [
+        { "parts": [{ "size": "repeat", "length": 2.6, "opening": 0 }] },
+        { "parts": [{ "size": "fill", "length": 1 }, { "size": "abs", "length": 2, "opening": 1 }, { "size": "fill", "length": 1 }] }
+      ],
+      "uses": [{ "facade": 0, "from": 0, "to": 9, "sides": "all" }, { "facade": 1, "from": 0, "to": 0, "sides": "front" }],
+      "interior": { "rooms": [3, 2, 2, 1.5, 1], "partition": 0.12, "door": 2, "loops": 0.3, "stairs": { "room": 1, "width": 1, "riser": 0.19, "tread": 0.27 } },
+      "steps": { "riser": 0.17, "tread": 0.3, "margin": 0.4 },
+      "corner": 4
+    }
+  },
   "plants": [
     { "seed": 4, "growth": "deciduous", "levels": 3, "leaves": {} },
     { "seed": 9, "growth": "evergreen", "levels": 3, "leaves": {}, "flowers": { "count": 8 } }

@@ -434,6 +434,9 @@ macro_rules! __og_host_bindings_assets {
                     ribbon.as_deref(),
                 ))
             }
+            fn og_procgen_building(&self, desc: Option<Self::Bytes>) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_procgen_building(desc.as_deref()))
+            }
             fn og_procgen_plant(&self, desc: Option<Self::Bytes>) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_procgen_plant(desc.as_deref()))
             }

@@ -5772,6 +5772,490 @@ export interface SplineMesh {
 
 
 /**
+ * Which height of the ground under a building its ground floor stands at.
+ * - `"lowest"`: The lowest: the floor meets the ground uphill, a plinth of foundation shows downhill.
+ * - `"highest"`: The highest: no wall is buried; the foundation shows downhill.
+ * - `"mean"`: The mean.
+ * - `"fixed"`: BuildingFoundation.height.
+ */
+export type BuildingLevel = "lowest" | "highest" | "mean" | "fixed";
+
+/** The ground under a building and what it stands on. */
+export interface BuildingFoundation {
+  /** Which height of the ground the floor stands at. */
+  readonly level: BuildingLevel;
+  /**
+   * The height for `fixed`, and the height without a ground.
+   *
+   * @unit m (metres)
+   */
+  readonly height: number;
+  /**
+   * Metres the ground floor stands above its level.
+   *
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly plinth: number;
+  /**
+   * Metres the foundation reaches below the lowest ground under the footprint.
+   *
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly depth: number;
+}
+
+/** One storey of a building's massing. */
+export interface BuildingStorey {
+  /**
+   * Floor to floor.
+   *
+   * @default 3
+   * @range 0.001..
+   * @unit m (metres)
+   */
+  readonly height: number;
+  /**
+   * Metres its footprint is set in from the storey below's (the ring left is a walkable terrace).
+   *
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly inset: number;
+  /**
+   * Its floor slab's thickness: the storey below's ceiling is this far under its floor.
+   *
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly slab: number;
+}
+
+/** An opening cut through a wall, with its reveals, and the piece placed in it. */
+export interface BuildingOpening {
+  /**
+   * Its width.
+   *
+   * @range 0.001..
+   * @unit m (metres)
+   */
+  readonly width: number;
+  /**
+   * Its height.
+   *
+   * @range 0.001..
+   * @unit m (metres)
+   */
+  readonly height: number;
+  /**
+   * Its bottom above the storey's floor; 0 makes it a door (a walkable threshold, steps down outside the ground floor).
+   *
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly sill: number;
+  /**
+   * The piece's kind (the game's window or door model), placed at the opening's bottom middle facing out.
+   */
+  readonly kind: number;
+  /**
+   * Metres the piece sits in from the wall's outer face.
+   *
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly depth: number;
+}
+
+/**
+ * How a facade part takes its length along a wall.
+ * - `"abs"`: Exactly its length.
+ * - `"fill"`: Its length, stretched with the other fill parts to what the absolute parts leave.
+ * - `"repeat"`: As many copies of its length as fit, stretched to fill (at least one).
+ */
+export type BuildingSize = "abs" | "fill" | "repeat";
+
+/** One part of a facade's split along a wall. */
+export interface BuildingFacadePart {
+  /** How it takes its length. */
+  readonly size: BuildingSize;
+  /**
+   * Its length.
+   *
+   * @default 1
+   * @range 0.001..
+   * @unit m (metres)
+   */
+  readonly length: number;
+  /** The opening at its middle, its index in BuildingDesc.openings. */
+  readonly opening: number | null;
+}
+
+/** A facade: its parts along a wall, left to right seen from outside. */
+export interface BuildingFacade {
+  /** Its parts. */
+  readonly parts: readonly BuildingFacadePart[];
+}
+
+/**
+ * Which walls of a storey a facade goes on.
+ * - `"all"`: Every wall.
+ * - `"front"`: The footprint's first edge.
+ * - `"back"`: The edges facing away from the front.
+ * - `"sides"`: The others.
+ */
+export type BuildingSides = "all" | "front" | "back" | "sides";
+
+/** Where a facade goes. Each wall takes the last use naming its storey and side. */
+export interface BuildingFacadeUse {
+  /** The facade, its index in BuildingDesc.facades. */
+  readonly facade: number;
+  /** The first storey, from 0. */
+  readonly from: number;
+  /**
+   * The last storey.
+   *
+   * @default 4294967295
+   */
+  readonly to: number;
+  /** Which walls. */
+  readonly sides: BuildingSides;
+}
+
+/**
+ * A roof kind. Every one but flat and shed is built over the footprint's straight skeleton, so any simple footprint (an L, T or U) takes it.
+ * - `"flat"`: Flat, with an optional parapet.
+ * - `"gable"`: Slopes from the long sides, a gable on each edge whose corners both turn convex and that is shorter than both neighbours.
+ * - `"hip"`: A slope from every edge.
+ * - `"gambrel"`: A gable roof that breaks `rise` above the eaves to the `upper` pitch.
+ * - `"mansard"`: A hip roof that breaks `rise` above the eaves to the `upper` pitch (0: flat on top).
+ * - `"shed"`: One slope rising from the front edge, a wall under it on every other edge.
+ */
+export type BuildingRoofKind = "flat" | "gable" | "hip" | "gambrel" | "mansard" | "shed";
+
+/** A building's roof over its top storey. */
+export interface BuildingRoof {
+  /** Its kind. */
+  readonly kind: BuildingRoofKind;
+  /**
+   * Degrees from level.
+   *
+   * @default 35
+   * @range 0..89
+   * @unit deg (degrees: a field of view (the full angle), a slope, the sky's angles (the sun's path, disc sizes, the aurora), camera roll, and the angles of post effects, styles and the art contract)
+   */
+  readonly angle: number;
+  /**
+   * Gambrel and mansard: degrees from level above the break.
+   *
+   * @range 0..89
+   * @unit deg (degrees: a field of view (the full angle), a slope, the sky's angles (the sun's path, disc sizes, the aurora), camera roll, and the angles of post effects, styles and the art contract)
+   */
+  readonly upper: number;
+  /**
+   * Gambrel and mansard: metres from the eaves up to the break.
+   *
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly rise: number;
+  /**
+   * How far the eaves stand out past the walls.
+   *
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly overhang: number;
+  /**
+   * Flat: metres the walls go on up past the roof.
+   *
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly parapet: number;
+}
+
+/** A straight flight of stairs from each storey up to the next. */
+export interface BuildingStairs {
+  /** The room they climb in, its index in BuildingInterior.rooms. */
+  readonly room: number;
+  /**
+   * Its width.
+   *
+   * @default 1
+   * @range 0.001..
+   * @unit m (metres)
+   */
+  readonly width: number;
+  /**
+   * The most one step rises.
+   *
+   * @default 0.18
+   * @range 0.001..
+   * @unit m (metres)
+   */
+  readonly riser: number;
+  /**
+   * Its tread.
+   *
+   * @default 0.28
+   * @range 0.001..
+   * @unit m (metres)
+   */
+  readonly tread: number;
+}
+
+/**
+ * Each storey's floor planned into rooms by recursive cuts square to the front, each cut a partition wall with a door, so every room is reached.
+ */
+export interface BuildingInterior {
+  /** Each room's share of a storey's floor, in the order they are laid out. */
+  readonly rooms: readonly number[];
+  /**
+   * A partition wall's thickness.
+   *
+   * @default 0.12
+   * @range 0.001..
+   * @unit m (metres)
+   */
+  readonly partition: number;
+  /** The opening of every inner door, its index in BuildingDesc.openings. */
+  readonly door: number;
+  /**
+   * The chance two rooms beside one cut, other than the pair it already joins, get a door too.
+   *
+   * @range 0..1
+   * @unit ratio (a fraction between 0 and 1)
+   */
+  readonly loops: number;
+  /** Stairs up to each next storey; absent, none. */
+  readonly stairs: BuildingStairs | null;
+}
+
+/** Steps down from each ground-floor door to the ground (riser 0: none). */
+export interface BuildingSteps {
+  /**
+   * Its riser.
+   *
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly riser: number;
+  /**
+   * Its tread.
+   *
+   * @default 0.3
+   * @range 0.001..
+   * @unit m (metres)
+   */
+  readonly tread: number;
+  /**
+   * Metres they reach past the door on each side.
+   *
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly margin: number;
+}
+
+/**
+ * A building from a footprint (a plot): foundation on the ground, storeys, facades split into parts with openings, a roof, rooms, doors and stairs. The engine lays out what the game states; every number and every piece is the game's.
+ *
+ * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
+ */
+export interface BuildingDesc {
+  /**
+   * Corners in world x and z (a Vector2's y is z), either way round; the first edge is the front.
+   *
+   * @default []
+   * @unit m (metres)
+   */
+  readonly footprint?: readonly Vector2[];
+  /**
+   * Seeds the extra doors' draws.
+   *
+   * @default 0
+   */
+  readonly seed?: number;
+  /**
+   * The ground under it; absent, it stands at foundation.height.
+   *
+   * @default null
+   */
+  readonly ground?: SplineGround | null;
+  /**
+   * What it stands on.
+   *
+   * @default { level: "lowest", height: 0, plinth: 0, depth: 0 }
+   */
+  readonly foundation?: BuildingFoundation;
+  /**
+   * Its storeys, from the ground up.
+   *
+   * @default []
+   */
+  readonly storeys?: readonly BuildingStorey[];
+  /**
+   * The outer walls' thickness.
+   *
+   * @default 0.3
+   * @range 0.001..
+   * @unit m (metres)
+   */
+  readonly wall?: number;
+  /**
+   * The openings its facades and doors cut.
+   *
+   * @default []
+   */
+  readonly openings?: readonly BuildingOpening[];
+  /**
+   * The facades its walls may take.
+   *
+   * @default []
+   */
+  readonly facades?: readonly BuildingFacade[];
+  /**
+   * Which facade each wall takes.
+   *
+   * @default []
+   */
+  readonly uses?: readonly BuildingFacadeUse[];
+  /**
+   * Its roof.
+   *
+   * @default { kind: "flat", angle: 35, upper: 0, rise: 0, overhang: 0, parapet: 0 }
+   */
+  readonly roof?: BuildingRoof;
+  /**
+   * Its rooms, doors and stairs; absent, its storeys are open.
+   *
+   * @default null
+   */
+  readonly interior?: BuildingInterior | null;
+  /**
+   * Steps down from its ground-floor doors.
+   *
+   * @default { riser: 0, tread: 0.3, margin: 0 }
+   */
+  readonly steps?: BuildingSteps;
+  /**
+   * A piece's kind placed at every outer corner of every storey (quoins, pilasters, drainpipes).
+   *
+   * @default null
+   */
+  readonly corner?: number | null;
+}
+
+/**
+ * One label's triangles: wall, interior, reveal, floor, ceiling, terrace, foundation, roof, gable, eave, stairs or steps.
+ */
+export interface BuildingPart {
+  /** The label. */
+  readonly label: string;
+  /** Its triangles, uvs in metres. */
+  readonly mesh: SplineMesh;
+}
+
+/** A triangle mesh with positions only (a collider's or a navmesh bake's input). */
+export interface BuildingShape {
+  /** x y z per vertex. */
+  readonly positions: Float32Array;
+  /** Triangles, counter-clockwise from their front. */
+  readonly indices: Uint32Array;
+}
+
+/** A piece placed in an opening or at a corner. */
+export interface BuildingPiece {
+  /** Its kind. */
+  readonly kind: number;
+  /** The opening's bottom middle, or the corner's foot. */
+  readonly position: Vector3;
+  /** Radians about +y turning the piece's +z out of its wall. */
+  readonly yaw: number;
+  /**
+   * The opening it fills (0 for a corner).
+   *
+   * @unit m (metres)
+   */
+  readonly width: number;
+  /**
+   * Its height.
+   *
+   * @unit m (metres)
+   */
+  readonly height: number;
+  /** Its storey, from 0. */
+  readonly storey: number;
+}
+
+/** A room of a storey. */
+export interface BuildingRoom {
+  /** Its storey, from 0. */
+  readonly storey: number;
+  /** Its index in BuildingInterior.rooms. */
+  readonly room: number;
+  /**
+   * Its floor's height.
+   *
+   * @unit m (metres)
+   */
+  readonly floor: number;
+  /** Its floor's corners in x and z (a Vector2's y is z), counter-clockwise seen from above. */
+  readonly polygon: readonly Vector2[];
+}
+
+/** A door: the rooms it joins (4294967295 the outside), its threshold's middle and width. */
+export interface BuildingDoor {
+  /** Its storey, from 0. */
+  readonly storey: number;
+  /** One room's index (4294967295: the outside). */
+  readonly a: number;
+  /** The other's. */
+  readonly b: number;
+  /** Its threshold's middle. */
+  readonly position: Vector3;
+  /**
+   * Its width.
+   *
+   * @unit m (metres)
+   */
+  readonly width: number;
+}
+
+/** What og.procgen.building made. */
+export interface BuildingResult {
+  /** One mesh per label, in label order. */
+  readonly parts: readonly BuildingPart[];
+  /** Every solid surface: walls, floors, roof, stairs (a static mesh collider). */
+  readonly collision: BuildingShape;
+  /**
+   * Every surface a character stands on: floors, terraces, thresholds, treads, steps (a navmesh bake's input).
+   */
+  readonly walkable: BuildingShape;
+  /** The pieces to place, in openings then corners. */
+  readonly pieces: readonly BuildingPiece[];
+  /** Every storey's rooms. */
+  readonly rooms: readonly BuildingRoom[];
+  /** Outer doors and the doors between rooms; every room reaches every other on its storey. */
+  readonly doors: readonly BuildingDoor[];
+  /**
+   * The ground floor's height.
+   *
+   * @unit m (metres)
+   */
+  readonly floor: number;
+  /**
+   * The top of the walls, where the roof starts.
+   *
+   * @unit m (metres)
+   */
+  readonly top: number;
+}
+
+
+/**
  * Branching architecture of a procedural plant.
  * - `"deciduous"`: Broadleaf branching: every branch continues into deeper child levels.
  * - `"evergreen"`: Conifer branching: tapered stem with whorls shortening towards the apex.
@@ -40643,6 +41127,13 @@ export declare namespace og {
      * @returns Refused for a profile under two points, a u list of another length, a curve og.path.create refuses, or a value outside its range.
      */
     function splineRibbon(desc?: SplineDesc, ribbon?: SplineRibbonDesc): Result<SplineMesh>;
+    /**
+     * Build a whole building on a plot: foundation conformed to the ground, storeys with setbacks, facades split into parts with openings, a roof of six kinds over any simple footprint, rooms with doors and stairs. Returns meshes by label, a collision mesh, walkable floors, the pieces to place and the room graph.
+     *
+     * @param desc The plot, the ground, the massing, the facades, the roof and the interior.
+     * @returns Refused for a footprint that has no area or crosses itself, a storey, opening or facade value outside its range, an index naming nothing, an opening wider than its part or above its ceiling, a storey too small for its rooms, or stairs that fit along no wall of their room.
+     */
+    function building(desc?: BuildingDesc): Result<BuildingResult>;
     /**
      * Grow a deterministic procedural tree, shrub or flower into GPU-ready TypedArray mesh buffers (pass directly to og.render.bufferGeometry).
      *

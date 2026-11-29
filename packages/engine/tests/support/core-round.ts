@@ -14,7 +14,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { og, type CaveDesc, type FractureDesc, type PlaceDesc, type WfcOverlapDesc, type RoomGraphDesc, type PlantDesc, type PlantMeshPart, type Sound, type TerrainDesc, type TerrainVolume } from "@origingame/engine";
+import { og, type BuildingDesc, type BuildingRoof, type CaveDesc, type FractureDesc, type PlaceDesc, type WfcOverlapDesc, type RoomGraphDesc, type PlantDesc, type PlantMeshPart, type Sound, type TerrainDesc, type TerrainVolume } from "@origingame/engine";
 import { createEngine, type Engine, type GameToken } from "../../src/runtime.ts";
 import { readConfig } from "../../shell/page.ts";
 
@@ -159,6 +159,11 @@ if (which === "startup") {
     caves: CaveDesc;
     roomGraph: Omit<RoomGraphDesc, "prefabs"> & { prefabs: { width: number; height: number; cells: number[]; weight: number }[] };
     overlap: Omit<WfcOverlapDesc, "sample"> & { sample: number[] };
+    building: {
+      ground: Noise & { columns: number; rows: number; spacing: number; startX: number; startZ: number };
+      roofs: Partial<BuildingRoof>[];
+      desc: Omit<BuildingDesc, "ground" | "roof">;
+    };
   };
   const f32s = (v: ArrayLike<number>) =>
     v instanceof Float32Array
@@ -230,6 +235,30 @@ if (which === "startup") {
     subdivide: pin.terrainVolume.subdivide, step: pin.terrainVolume.step, volumes: pin.terrainVolume.volumes,
   }));
   if (carved.cut === 0 || carved.indices.length === 0) throw new Error("the terrain volume pin must carve the terrain");
+  // A building on a slope under every roof kind: its meshes, colliders,
+  // walkable floors, pieces, rooms and doors.
+  const bg = pin.building.ground;
+  const buildingGround = {
+    spacingX: bg.spacing, spacingZ: bg.spacing, startX: bg.startX, startZ: bg.startZ, columns: bg.columns, rows: bg.rows,
+    heights: must(og.procgen.noiseGrid({
+      noise: { seed: bg.seed, kind: "perlin", octaves: 3, frequency: bg.frequency },
+      width: bg.columns, height: bg.rows, x: bg.startX * bg.spacing, y: bg.startZ * bg.spacing, step: bg.spacing,
+    })).map((v) => v * (bg.amplitude ?? 1)),
+  };
+  const buildings = pin.building.roofs.map((roof) => {
+    const b = must(og.procgen.building({ ...pin.building.desc, ground: buildingGround, roof } as BuildingDesc));
+    if (b.rooms.length !== 15 || b.doors.length < 15 || b.walkable.indices.length === 0 || b.collision.indices.length === 0) {
+      throw new Error("the building pin must plan every storey's rooms, join them and make colliders and floors");
+    }
+    return [
+      ...b.parts.flatMap((p) => [...new TextEncoder().encode(p.label), ...f32s(p.mesh.positions), ...f32s(p.mesh.normals), ...f32s(p.mesh.uvs), ...u32s(p.mesh.indices)]),
+      ...f32s(b.collision.positions), ...u32s(b.collision.indices), ...f32s(b.walkable.positions), ...u32s(b.walkable.indices),
+      ...b.pieces.flatMap((p) => [...u32s([p.kind, p.storey]), ...f32s([p.position.x, p.position.y, p.position.z, p.yaw, p.width, p.height])]),
+      ...b.rooms.flatMap((r) => [...u32s([r.storey, r.room]), ...f32s([r.floor, ...r.polygon.flatMap((q) => [q.x, q.y])])]),
+      ...b.doors.flatMap((d) => [...u32s([d.storey, d.a, d.b]), ...f32s([d.position.x, d.position.y, d.position.z, d.width])]),
+      ...f32s([b.floor, b.top]),
+    ];
+  });
   // Plant growth (broadleaf, conifer with flowers) and the Voronoi fracture
   // of a unit cube, every buffer and count in the hash.
   const part = (m: PlantMeshPart) => [
@@ -281,6 +310,7 @@ if (which === "startup") {
     heightmapRivers: fnv(f32s([generated.riverLength, processed.riverLength])),
     heightmapProcessed: fnv(f32s(processed.heights)),
     terrainVolume: fnv([...f32s(carved.positions), ...f32s(carved.normals), ...u32s(carved.indices), ...carved.holes, ...u32s([carved.cut])]),
+    building: fnv(buildings.flat()),
     plantBroadleaf: fnv(plants[0]!),
     plantConifer: fnv(plants[1]!),
     fracture: fnv(fractureBytes),

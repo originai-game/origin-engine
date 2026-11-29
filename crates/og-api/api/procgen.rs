@@ -1918,6 +1918,363 @@ pub fn splineRibbon(
 ) -> Result<SplineMesh> {
 }
 
+/// Which height of the ground under a building its ground floor stands at.
+pub enum BuildingLevel {
+    /// The lowest: the floor meets the ground uphill, a plinth of foundation shows downhill.
+    lowest,
+    /// The highest: no wall is buried; the foundation shows downhill.
+    highest,
+    /// The mean.
+    mean,
+    /// BuildingFoundation.height.
+    fixed,
+}
+
+/// The ground under a building and what it stands on.
+pub struct BuildingFoundation {
+    /// Which height of the ground the floor stands at.
+    pub level: BuildingLevel,
+    /// The height for `fixed`, and the height without a ground.
+    #[og::unit(m)]
+    pub height: f64,
+    /// Metres the ground floor stands above its level.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub plinth: f64,
+    /// Metres the foundation reaches below the lowest ground under the footprint.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub depth: f64,
+}
+
+/// One storey of a building's massing.
+pub struct BuildingStorey {
+    /// Floor to floor.
+    #[og::default(3)]
+    #[og::min(0.001)]
+    #[og::unit(m)]
+    pub height: f64,
+    /// Metres its footprint is set in from the storey below's (the ring left is a walkable terrace).
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub inset: f64,
+    /// Its floor slab's thickness: the storey below's ceiling is this far under its floor.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub slab: f64,
+}
+
+/// An opening cut through a wall, with its reveals, and the piece placed in it.
+pub struct BuildingOpening {
+    /// Its width.
+    #[og::min(0.001)]
+    #[og::unit(m)]
+    pub width: f64,
+    /// Its height.
+    #[og::min(0.001)]
+    #[og::unit(m)]
+    pub height: f64,
+    /// Its bottom above the storey's floor; 0 makes it a door (a walkable threshold, steps down outside the ground floor).
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub sill: f64,
+    /// The piece's kind (the game's window or door model), placed at the opening's bottom middle facing out.
+    pub kind: u32,
+    /// Metres the piece sits in from the wall's outer face.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub depth: f64,
+}
+
+/// How a facade part takes its length along a wall.
+pub enum BuildingSize {
+    /// Exactly its length.
+    abs,
+    /// Its length, stretched with the other fill parts to what the absolute parts leave.
+    fill,
+    /// As many copies of its length as fit, stretched to fill (at least one).
+    repeat,
+}
+
+/// One part of a facade's split along a wall.
+pub struct BuildingFacadePart {
+    /// How it takes its length.
+    pub size: BuildingSize,
+    /// Its length.
+    #[og::default(1)]
+    #[og::min(0.001)]
+    #[og::unit(m)]
+    pub length: f64,
+    /// The opening at its middle, its index in BuildingDesc.openings.
+    pub opening: Option<u32>,
+}
+
+/// A facade: its parts along a wall, left to right seen from outside.
+pub struct BuildingFacade {
+    /// Its parts.
+    pub parts: List<BuildingFacadePart>,
+}
+
+/// Which walls of a storey a facade goes on.
+pub enum BuildingSides {
+    /// Every wall.
+    all,
+    /// The footprint's first edge.
+    front,
+    /// The edges facing away from the front.
+    back,
+    /// The others.
+    sides,
+}
+
+/// Where a facade goes. Each wall takes the last use naming its storey and side.
+pub struct BuildingFacadeUse {
+    /// The facade, its index in BuildingDesc.facades.
+    pub facade: u32,
+    /// The first storey, from 0.
+    pub from: u32,
+    /// The last storey.
+    #[og::default(4294967295)]
+    pub to: u32,
+    /// Which walls.
+    pub sides: BuildingSides,
+}
+
+/// A roof kind. Every one but flat and shed is built over the footprint's straight skeleton, so any simple footprint (an L, T or U) takes it.
+pub enum BuildingRoofKind {
+    /// Flat, with an optional parapet.
+    flat,
+    /// Slopes from the long sides, a gable on each edge whose corners both turn convex and that is shorter than both neighbours.
+    gable,
+    /// A slope from every edge.
+    hip,
+    /// A gable roof that breaks `rise` above the eaves to the `upper` pitch.
+    gambrel,
+    /// A hip roof that breaks `rise` above the eaves to the `upper` pitch (0: flat on top).
+    mansard,
+    /// One slope rising from the front edge, a wall under it on every other edge.
+    shed,
+}
+
+/// A building's roof over its top storey.
+pub struct BuildingRoof {
+    /// Its kind.
+    pub kind: BuildingRoofKind,
+    /// Degrees from level.
+    #[og::default(35)]
+    #[og::min(0)]
+    #[og::max(89)]
+    #[og::unit(deg)]
+    pub angle: f64,
+    /// Gambrel and mansard: degrees from level above the break.
+    #[og::min(0)]
+    #[og::max(89)]
+    #[og::unit(deg)]
+    pub upper: f64,
+    /// Gambrel and mansard: metres from the eaves up to the break.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub rise: f64,
+    /// How far the eaves stand out past the walls.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub overhang: f64,
+    /// Flat: metres the walls go on up past the roof.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub parapet: f64,
+}
+
+/// A straight flight of stairs from each storey up to the next.
+pub struct BuildingStairs {
+    /// The room they climb in, its index in BuildingInterior.rooms.
+    pub room: u32,
+    /// Its width.
+    #[og::default(1)]
+    #[og::min(0.001)]
+    #[og::unit(m)]
+    pub width: f64,
+    /// The most one step rises.
+    #[og::default(0.18)]
+    #[og::min(0.001)]
+    #[og::unit(m)]
+    pub riser: f64,
+    /// Its tread.
+    #[og::default(0.28)]
+    #[og::min(0.001)]
+    #[og::unit(m)]
+    pub tread: f64,
+}
+
+/// Each storey's floor planned into rooms by recursive cuts square to the front, each cut a partition wall with a door, so every room is reached.
+pub struct BuildingInterior {
+    /// Each room's share of a storey's floor, in the order they are laid out.
+    pub rooms: List<f64>,
+    /// A partition wall's thickness.
+    #[og::default(0.12)]
+    #[og::min(0.001)]
+    #[og::unit(m)]
+    pub partition: f64,
+    /// The opening of every inner door, its index in BuildingDesc.openings.
+    pub door: u32,
+    /// The chance two rooms beside one cut, other than the pair it already joins, get a door too.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub loops: f64,
+    /// Stairs up to each next storey; absent, none.
+    pub stairs: Option<BuildingStairs>,
+}
+
+/// Steps down from each ground-floor door to the ground (riser 0: none).
+pub struct BuildingSteps {
+    /// Its riser.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub riser: f64,
+    /// Its tread.
+    #[og::default(0.3)]
+    #[og::min(0.001)]
+    #[og::unit(m)]
+    pub tread: f64,
+    /// Metres they reach past the door on each side.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub margin: f64,
+}
+
+/// A building from a footprint (a plot): foundation on the ground, storeys, facades split into parts with openings, a roof, rooms, doors and stairs. The engine lays out what the game states; every number and every piece is the game's.
+#[og::desc]
+pub struct BuildingDesc {
+    /// Corners in world x and z (a Vector2's y is z), either way round; the first edge is the front.
+    #[og::unit(m)]
+    pub footprint: List<Vector2>,
+    /// Seeds the extra doors' draws.
+    pub seed: u32,
+    /// The ground under it; absent, it stands at foundation.height.
+    pub ground: Option<SplineGround>,
+    /// What it stands on.
+    pub foundation: BuildingFoundation,
+    /// Its storeys, from the ground up.
+    pub storeys: List<BuildingStorey>,
+    /// The outer walls' thickness.
+    #[og::default(0.3)]
+    #[og::min(0.001)]
+    #[og::unit(m)]
+    pub wall: f64,
+    /// The openings its facades and doors cut.
+    pub openings: List<BuildingOpening>,
+    /// The facades its walls may take.
+    pub facades: List<BuildingFacade>,
+    /// Which facade each wall takes.
+    pub uses: List<BuildingFacadeUse>,
+    /// Its roof.
+    pub roof: BuildingRoof,
+    /// Its rooms, doors and stairs; absent, its storeys are open.
+    pub interior: Option<BuildingInterior>,
+    /// Steps down from its ground-floor doors.
+    pub steps: BuildingSteps,
+    /// A piece's kind placed at every outer corner of every storey (quoins, pilasters, drainpipes).
+    pub corner: Option<u32>,
+}
+
+/// One label's triangles: wall, interior, reveal, floor, ceiling, terrace, foundation, roof, gable, eave, stairs or steps.
+pub struct BuildingPart {
+    /// The label.
+    pub label: String,
+    /// Its triangles, uvs in metres.
+    pub mesh: SplineMesh,
+}
+
+/// A triangle mesh with positions only (a collider's or a navmesh bake's input).
+pub struct BuildingShape {
+    /// x y z per vertex.
+    pub positions: Float32Array,
+    /// Triangles, counter-clockwise from their front.
+    pub indices: Uint32Array,
+}
+
+/// A piece placed in an opening or at a corner.
+pub struct BuildingPiece {
+    /// Its kind.
+    pub kind: u32,
+    /// The opening's bottom middle, or the corner's foot.
+    pub position: Vector3,
+    /// Radians about +y turning the piece's +z out of its wall.
+    pub yaw: f64,
+    /// The opening it fills (0 for a corner).
+    #[og::unit(m)]
+    pub width: f64,
+    /// Its height.
+    #[og::unit(m)]
+    pub height: f64,
+    /// Its storey, from 0.
+    pub storey: u32,
+}
+
+/// A room of a storey.
+pub struct BuildingRoom {
+    /// Its storey, from 0.
+    pub storey: u32,
+    /// Its index in BuildingInterior.rooms.
+    pub room: u32,
+    /// Its floor's height.
+    #[og::unit(m)]
+    pub floor: f64,
+    /// Its floor's corners in x and z (a Vector2's y is z), counter-clockwise seen from above.
+    pub polygon: List<Vector2>,
+}
+
+/// A door: the rooms it joins (4294967295 the outside), its threshold's middle and width.
+pub struct BuildingDoor {
+    /// Its storey, from 0.
+    pub storey: u32,
+    /// One room's index (4294967295: the outside).
+    pub a: u32,
+    /// The other's.
+    pub b: u32,
+    /// Its threshold's middle.
+    pub position: Vector3,
+    /// Its width.
+    #[og::unit(m)]
+    pub width: f64,
+}
+
+/// What og.procgen.building made.
+pub struct BuildingResult {
+    /// One mesh per label, in label order.
+    pub parts: List<BuildingPart>,
+    /// Every solid surface: walls, floors, roof, stairs (a static mesh collider).
+    pub collision: BuildingShape,
+    /// Every surface a character stands on: floors, terraces, thresholds, treads, steps (a navmesh bake's input).
+    pub walkable: BuildingShape,
+    /// The pieces to place, in openings then corners.
+    pub pieces: List<BuildingPiece>,
+    /// Every storey's rooms.
+    pub rooms: List<BuildingRoom>,
+    /// Outer doors and the doors between rooms; every room reaches every other on its storey.
+    pub doors: List<BuildingDoor>,
+    /// The ground floor's height.
+    #[og::unit(m)]
+    pub floor: f64,
+    /// The top of the walls, where the roof starts.
+    #[og::unit(m)]
+    pub top: f64,
+}
+
+/// Build a whole building on a plot: foundation conformed to the ground, storeys with setbacks, facades split into parts with openings, a roof of six kinds over any simple footprint, rooms with doors and stairs. Returns meshes by label, a collision mesh, walkable floors, the pieces to place and the room graph.
+#[og::aliases(
+    "procedural building, house generator, building generator, facade, floor plan, rooms, interior generation, roof, straight skeleton, foundation on slope, modular building, plot"
+)]
+#[og::returns(
+    "Refused for a footprint that has no area or crosses itself, a storey, opening or facade value outside its range, an index naming nothing, an opening wider than its part or above its ceiling, a storey too small for its rooms, or stairs that fit along no wall of their room."
+)]
+pub fn building(
+    /// The plot, the ground, the massing, the facades, the roof and the interior.
+    desc: BuildingDesc,
+) -> Result<BuildingResult> {
+}
+
 /// Branching architecture of a procedural plant.
 pub enum PlantGrowth {
     /// Broadleaf branching: every branch continues into deeper child levels.
