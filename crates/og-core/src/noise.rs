@@ -638,6 +638,23 @@ impl Fbm {
         if norm > 0.0 { sum / norm } else { 0.0 }
     }
 
+    /// The 3D fractal sum at world position `(x, y, z)`, formed as
+    /// [`Fbm::at_world`] is: each octave's coordinate in `f64`, rounded to
+    /// `f32` once, so a sample depends on its world position alone.
+    pub fn at_world3(&self, x: f64, y: f64, z: f64) -> f32 {
+        let (mut sum, mut amp, mut norm) = (0.0f32, 1.0f32, 0.0f32);
+        let mut f = f64::from(self.frequency);
+        for o in 0..self.octaves.clamp(1, 16) {
+            let s = self.seed.wrapping_add(o.wrapping_mul(0x9e37_79b9));
+            let n = self.sample_one(s, (x * f) as f32, (y * f) as f32, (z * f) as f32, false);
+            sum += n * amp;
+            norm += amp;
+            amp *= self.gain;
+            f *= f64::from(self.lacunarity);
+        }
+        if norm > 0.0 { sum / norm } else { 0.0 }
+    }
+
     /// Domain-warped fractal sum: offsets the input coordinate by
     /// `warp_strength` times a simplex fractal sum of `warp_octaves` octaves
     /// at `warp_scale` times this frequency (this lacunarity and gain), one
