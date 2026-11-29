@@ -5,7 +5,8 @@
 // grid corners, then one vertex at each of its n² cells' centres; each
 // cell is four triangles fanned around its centre, so the centre's
 // height chooses the cell's diagonal and can move between the two
-// diagonals smoothly. A corner keeps its place and moves only in height:
+// diagonals smoothly. A corner keeps its place and moves only in height
+// (but for its relief, which moves it along the ground's normal):
 // near the level's outer edge (the morph) a corner goes from its own
 // height to the coarser level's surface under it (CDLOD's geomorph on the
 // coarse edge's midpoint, Strugar 2009; Losasso & Hoppe 2004: an odd
@@ -45,7 +46,8 @@ fn corner_unpack(w: u32) -> vec2<f32> {
 
 // The cached corner at whole grid position `g` (0 to n) of the level whose
 // first corner is `first`: x its height's bits, y and z its relief's
-// slope and bare slope (corner_pack).
+// slope and bare slope, w how far its relief moves it across x and z
+// (corner_pack).
 fn cached_corner(first: f32, g: vec2<f32>) -> vec4<u32> {
   let n = u32(level.grid.x) + 1u;
   let i = vec2<u32>(clamp(g + 0.5, vec2<f32>(0.0), vec2<f32>(f32(n) - 0.5)));
@@ -62,6 +64,12 @@ fn own_height(g: vec2<f32>) -> f32 {
 fn coarse_corner_height(p: vec2<f32>) -> f32 {
   let g = (p - level.corners.xy) / (2.0 * level.center.z) + level.grid.x * 0.5;
   return bitcast<f32>(cached_corner(level.corners.w, g).x);
+}
+
+// The coarser level's shift across x and z at its grid corner `p`.
+fn coarse_corner_shift(p: vec2<f32>) -> vec2<f32> {
+  let g = (p - level.corners.xy) / (2.0 * level.center.z) + level.grid.x * 0.5;
+  return corner_unpack(cached_corner(level.corners.w, g).w);
 }
 
 // The level's grid units (its corners' positions are whole numbers of
@@ -127,8 +135,12 @@ fn terrain_snow_lift(maps: TerrainMaps) -> f32 {
 // `displacement` (world metres), the layers and their weights the ones
 // the lit pass shades it with, the maps read over the level's spacing (so
 // a coarser level carries a smoother relief and nothing aliases). It
-// fades out towards `displace.x` from the camera and on steep ground (it
-// moves the ground up; a cliff's face keeps its place). Clipmap levels
+// fades out towards `displace.x` from the camera. It moves the point along
+// the ground's normal, so a cliff's face takes its rock's relief as
+// level ground does (moving a face's points up would only shear it): the
+// height by its normal's y and the point across x and z by the rest
+// (`shift`), which the morph carries to the coarser level like the
+// height. Clipmap levels
 // finer than the field (terrain.rs Terrain::clipmap) carry it near the
 // eye: the tessellation and displacement of Unreal's Nanite landscapes
 // and Frostbite's terrain, built from the clipmap's own levels instead of
@@ -136,13 +148,15 @@ fn terrain_snow_lift(maps: TerrainMaps) -> f32 {
 // og.terrain.sample and the id pass keep the field.
 
 // The displaced surface at a grid point (the terrain's space): `d` the
-// height it adds, `slope` d's change along x and z (per metre) and
+// height it adds, `shift` how far it moves the point across x and z,
+// `slope` d's change along x and z (per metre) and
 // `bare` the part of `slope` from layers without a normal map, whose
 // relief the shading then has to draw itself. The
 // slope is the layers' heights differenced over the level's spacing (the
 // footprint their maps are read over), their weights held.
 struct Relief {
   d: f32,
+  shift: vec2<f32>,
   slope: vec2<f32>,
   bare: vec2<f32>,
 };
@@ -173,8 +187,6 @@ fn terrain_relief(c: vec2<f32>, h: f32, step: f32, fade: f32, maps: TerrainMaps)
   // The level's spacing in metres.
   let spacing = step * unit;
   let n = normalize(terrain.normal * maps.normal);
-  let steep = smoothstep(0.5, 0.8, n.y);
-  if (steep <= 0.0) { return out; }
   let local = vec3<f32>(terrain_min().x + c.x * unit, h, terrain_min().y + c.y * unit);
   let p = terrain_world(local);
   let pick = pick_layers(p, n, maps.control, 0.0);
@@ -221,7 +233,7 @@ fn terrain_relief(c: vec2<f32>, h: f32, step: f32, fade: f32, maps: TerrainMaps)
     }
   }
   let w = blend_weights(pick, heights);
-  let scale = fade * steep / max(terrain.displace.y, 1e-6);
+  let scale = fade / max(terrain.displace.y, 1e-6);
   for (var k = 0u; k < 4u; k++) {
     if (k < pick.n && w[k] > 0.0) {
       let li = pick.ids[k];
@@ -235,6 +247,10 @@ fn terrain_relief(c: vec2<f32>, h: f32, step: f32, fade: f32, maps: TerrainMaps)
       }
     }
   }
+  // Along the ground's normal in the terrain's space.
+  let along = normalize(maps.normal);
+  out.shift = out.d * along.xz;
+  out.d *= along.y;
   return out;
 }
 
@@ -302,6 +318,16 @@ fn morphed_grid(c: vec2<f32>) -> vec2<f32> {
   return grid_clamp(mix(c, floor(c / s2) * s2, a));
 }
 
+// A corner's relief shift `own` across x and z, going over the morph to
+// that of the coarser corner it collapses onto (morphed_grid's), so the
+// level's edge meets the coarser level's corners where they are drawn.
+fn morphed_shift(c: vec2<f32>, own: vec2<f32>) -> vec2<f32> {
+  let a = morph_alpha(c);
+  if (a <= 0.0) { return own; }
+  let s2 = 2.0 * level.center.z;
+  return mix(own, coarse_corner_shift(grid_clamp(floor(c / s2) * s2)), a);
+}
+
 struct TerrainVertex {
   local: vec3<f32>,
   relief: vec4<f32>,
@@ -317,7 +343,7 @@ fn terrain_grid_corner(g: vec2<f32>, want_relief: bool) -> TerrainVertex {
   if (morph_alpha(c) > 0.0) {
     h = morphed(c, h, coarse_cell(c));
   }
-  let xz = terrain_min() + m * level.camera.z;
+  let xz = terrain_min() + m * level.camera.z + morphed_shift(c, corner_unpack(raw.w));
   var relief = vec4<f32>(0.0);
   if (want_relief) {
     relief = vec4<f32>(corner_unpack(raw.y), corner_unpack(raw.z));
@@ -334,11 +360,13 @@ fn terrain_cell_centre(g: vec2<f32>, want_relief: bool) -> TerrainVertex {
   let cs = array<vec2<f32>, 4>(c00, c00 + vec2<f32>(s, 0.0), c00 + vec2<f32>(0.0, s), c00 + vec2<f32>(s, s));
   var own: vec4<f32>;
   var relief = vec4<f32>(0.0);
+  var shift = vec2<f32>(0.0);
   var morphing = morph_alpha(c00 + 0.5 * s) > 0.0;
   let gs = array<vec2<f32>, 4>(g, g + vec2<f32>(1.0, 0.0), g + vec2<f32>(0.0, 1.0), g + vec2<f32>(1.0, 1.0));
   for (var i = 0u; i < 4u; i++) {
     let raw = cached_corner(level.corners.z, gs[i]);
     own[i] = bitcast<f32>(raw.x);
+    shift += 0.25 * morphed_shift(cs[i], corner_unpack(raw.w));
     if (want_relief) {
       relief += 0.25 * vec4<f32>(corner_unpack(raw.y), corner_unpack(raw.z));
     }
@@ -361,7 +389,7 @@ fn terrain_cell_centre(g: vec2<f32>, want_relief: bool) -> TerrainVertex {
     h = mix(mine, theirs, morph_alpha(c00 + 0.5 * s));
   }
   let m = 0.25 * (morphed_grid(cs[0]) + morphed_grid(cs[1]) + morphed_grid(cs[2]) + morphed_grid(cs[3]));
-  let xz = terrain_min() + m * level.camera.z;
+  let xz = terrain_min() + m * level.camera.z + shift;
   return TerrainVertex(vec3<f32>(xz.x, h, xz.y), relief);
 }
 

@@ -713,7 +713,7 @@ pub struct TerrainLayerDesc {
     #[og::max(100000)]
     #[og::unit(m)]
     pub farDistance: f32,
-    /// Metres the drawn ground rises and falls by the layer's height map (its albedo's alpha, about its middle) within og.Terrain's `displacementDistance`, where the layer shows and the ground is not steep. Only drawn: collision, og.terrain.sample and picking keep the height field. 0: flat.
+    /// Metres the drawn ground moves along its normal by the layer's height map (its albedo's alpha, about its middle) within og.Terrain's `displacementDistance`, where the layer shows, cliffs included. Only drawn: collision, og.terrain.sample and picking keep the height field. 0: flat.
     #[og::min(0)]
     #[og::max(4)]
     #[og::unit(m)]

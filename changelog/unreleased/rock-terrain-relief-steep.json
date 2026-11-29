@@ -1,0 +1,12 @@
+{
+  "breaking": [
+    {
+      "member": "TerrainLayer displacement",
+      "change": "A layer's displacement now moves the drawn ground along its normal on every slope: a cliff's face stands out and sinks back by its rock's height map instead of fading to a flat 2 m triangle above about 37° (none at all past 60°). Level ground rises and falls as before.",
+      "fix": "Nothing to write. Give a steep layer a height map whose relief suits its face, or `displacement` 0 to keep it flat.",
+      "find": [
+        "displacement"
+      ]
+    }
+  ]
+}

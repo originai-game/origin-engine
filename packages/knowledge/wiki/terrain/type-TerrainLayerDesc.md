@@ -23,7 +23,7 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `macroColor` | `Color` | `{ r: 1, g: 1, b: 1 }` | — | — | — | What the macro drift's patches multiply the layer's colour by (linear), at full drift: such as a drier, yellower grass among green. White: brightness alone. |
 | `far` | `number` | `0` | 0 … 64 | — | — | With distance its albedo is read again this many times coarser and half blended in (a distance blend), so a field of it far off keeps a pattern instead of its maps' mean colour. 0 or 1: none. |
 | `farDistance` | `number` | `0` | 0 … 100000 | `m` | — | Metres from the camera where the coarse read (`far`) has blended in, starting from half of that. 0: 40 of its repeats. |
-| `displacement` | `number` | `0` | 0 … 4 | `m` | — | Metres the drawn ground rises and falls by the layer's height map (its albedo's alpha, about its middle) within og.Terrain's `displacementDistance`, where the layer shows and the ground is not steep. Only drawn: collision, og.terrain.sample and picking keep the height field. 0: flat. |
+| `displacement` | `number` | `0` | 0 … 4 | `m` | — | Metres the drawn ground moves along its normal by the layer's height map (its albedo's alpha, about its middle) within og.Terrain's `displacementDistance`, where the layer shows, cliffs included. Only drawn: collision, og.terrain.sample and picking keep the height field. 0: flat. |
 | `cellVariation` | `number` | `0` | 0 … 1 | `ratio` | — | How much each cell of the layer's pattern takes its own tone: its normal map's alpha names the cell (0 to 1; opaque for none), and at 1 each cell's brightness and warmth move by up to 25 % and 20 %. 0: none. |
 | `normalStrength` | `number` | `1` | 0 … 4 | — | — | How strongly its normal map bends the surface. |
 | `detail` | `number` | `0` | 0 … 64 | — | — | Close to the camera its normal map is read again this many times finer and the two reads' slopes added, so the ground keeps grain where one repeat spans metres (a detail normal; its mips flatten it with distance, and it is not read past 64 of its repeats). 0 or 1: none. |
@@ -88,7 +88,7 @@ pub struct TerrainLayerDesc {
     #[og::max(100000)]
     #[og::unit(m)]
     pub farDistance: f32,
-    /// Metres the drawn ground rises and falls by the layer's height map (its albedo's alpha, about its middle) within og.Terrain's `displacementDistance`, where the layer shows and the ground is not steep. Only drawn: collision, og.terrain.sample and picking keep the height field. 0: flat.
+    /// Metres the drawn ground moves along its normal by the layer's height map (its albedo's alpha, about its middle) within og.Terrain's `displacementDistance`, where the layer shows, cliffs included. Only drawn: collision, og.terrain.sample and picking keep the height field. 0: flat.
     #[og::min(0)]
     #[og::max(4)]
     #[og::unit(m)]

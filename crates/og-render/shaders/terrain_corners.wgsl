@@ -8,7 +8,8 @@ fn corner_store(idx: u32, v: vec4<u32>) { textureStore(corners_out, data_at(idx)
 
 // A corner's height (the terrain's space) is the one a level of its step
 // draws at its clamped grid point: the field's, displaced near the camera
-// by its layers' heights (terrain_relief) and lifted by lying snow. The
+// by its layers' heights (terrain_relief, along the ground's normal: `w`
+// the shift across x and z) and lifted by lying snow. The
 // coarser level's corners are its own, so both levels draw a corner they
 // share alike.
 @compute @workgroup_size(64)
@@ -24,5 +25,5 @@ fn write_corners(@builtin(global_invocation_id) id: vec3<u32>) {
   if (fade > 0.0 || terrain.displace.w > 0.0) { maps = corner_maps(s, level.center.z); }
   let r = terrain_relief(c, h, level.center.z, fade, maps);
   let total = h + r.d + terrain_snow_lift(maps);
-  corner_store(u32(level.corners.z) + id.x, vec4<u32>(bitcast<u32>(total), corner_pack(r.slope), corner_pack(r.bare), 0u));
+  corner_store(u32(level.corners.z) + id.x, vec4<u32>(bitcast<u32>(total), corner_pack(r.slope), corner_pack(r.bare), corner_pack(r.shift)));
 }
