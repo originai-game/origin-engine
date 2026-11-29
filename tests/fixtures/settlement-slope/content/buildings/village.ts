@@ -26,10 +26,32 @@ const uses = [
 const storey = (height: number, slab: number) => ({ height, inset: 0, slab });
 const course = (label: string, from: number, to: number, bottom: number, height: number, projection: number) =>
   ({ label, from, to, bottom, height, projection });
+// Furniture: kinds 3 to 7 of `pieces`, each a footprint the rooms keep
+// clear of doors, the stairs and each other.
+const fit = (at: "wall" | "corner" | "middle", kind: number, rooms: number[], from: number, to: number,
+  width: number, depth: number, height: number, clear: number) =>
+  ({ at, pieces: [{ kind, weight: 1 }], rooms, from, to, width, depth, height, count: 1, clear });
+const furnish = [
+  fit("middle", 3, [0], 0, 0, 1.2, 0.7, 0.8, 0.8),
+  fit("wall", 5, [0], 0, 0, 1.0, 0.55, 1.95, 0.4),
+  fit("wall", 7, [1, 2, 3], 0, 0, 1.0, 0.35, 1.8, 0.3),
+  fit("corner", 4, [0, 2, 3], 1, 9, 1.0, 2.0, 1.0, 0.5),
+  fit("wall", 6, [0, 2, 3], 1, 9, 0.9, 0.45, 0.52, 0.3),
+];
 const interior = (rooms: number[]) => ({
   rooms, partition: 0.12, door: 2, loops: 0.25,
   stairs: { room: 1, width: 0.95, riser: 0.18, tread: 0.27 },
+  furnish,
 });
+// The openings' kinds (0 to 2) place nothing; the furniture stands and
+// collides as boxes.
+const model = (id: string, size: [number, number, number]) => ({
+  target: { kind: "model", asset: { $ogRef: `base/models/${id}` } }, role: "collide",
+  collider: { shape: "box", size, offset: [0, size[1] / 2, 0] }, distance: 60,
+}) as const;
+const pieces = [null, null, null,
+  model("table", [1.2, 0.76, 0.7]), model("bed", [1.0, 1.0, 2.0]), model("cupboard", [1.06, 1.95, 0.59]),
+  model("chest", [0.94, 0.52, 0.49]), model("shelves", [1.0, 1.8, 0.35])];
 const roof = (kind: "gable" | "hip", angle: number, overhang: number, thickness: number) =>
   ({ kind, angle, upper: 0, rise: 0, overhang, thickness, parapet: 0, coping: 0 });
 const foundation = (plinth: number) => ({ level: "highest", height: 0, plinth, depth: 0.6 }) as const;
@@ -38,6 +60,7 @@ const steps = { riser: 0.17, tread: 0.3, margin: 0.3 };
 export default file.buildings({
   terrain: { $ogRef: "base/terrain/land" },
   materials: { $ogRef: "base/materials/village" },
+  pieces,
   seed: 11,
   rules: [
     { weight: 3, setback: [1.5, 1.2, 3], building: {
