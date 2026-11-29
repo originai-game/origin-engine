@@ -103,11 +103,14 @@ pub enum Input {
     /// stage before the materials (1e6 everywhere without one), so banks
     /// and shores take wet ground.
     Water,
+    /// Metres of scree the latest thermal step laid on the sample
+    /// ([`crate::simulate::scree`]): the talus aprons under cliffs.
+    Talus,
 }
 
 impl Input {
     /// Every input, in the order their breakup noises are seeded.
-    pub const ALL: [Input; 9] = [
+    pub const ALL: [Input; 10] = [
         Input::Height,
         Input::Slope,
         Input::Convexity,
@@ -117,6 +120,7 @@ impl Input {
         Input::Exposure,
         Input::Noise,
         Input::Water,
+        Input::Talus,
     ];
 
     fn index(self) -> usize {
@@ -706,26 +710,27 @@ fn moisture(
 }
 
 /// The inputs of a materials step over the final heights: each one a band
-/// reads, as a field (None for the rest). `gathered` is the latest flow's
-/// samples gathered through each sample, when a band reads it; `water` the
-/// distance to water, when a band reads it; `longer` the terrain's longer
+/// reads, as a field (None for the rest). `given` holds, when a band reads
+/// them, the latest flow's samples gathered through each sample, the
+/// distance to water and the latest thermal step's scree; `longer` the
+/// terrain's longer
 /// extent in metres (moisture's noise scale).
 pub(crate) fn material_inputs(
     m: &Materials,
     lattice: &Lattice,
     height: &Field<f32>,
-    gathered: Option<&Field<f32>>,
-    water: Option<&Field<f32>>,
+    given: [Option<&Field<f32>>; 3],
     longer: f32,
     seed: u32,
-) -> Result<[Option<Field<f32>>; 9], String> {
+) -> Result<[Option<Field<f32>>; 10], String> {
     use crate::analyse;
+    let [gathered, water, talus] = given;
     let region = height.region;
     let cell = [lattice.spacing[0] as f32, lattice.spacing[1] as f32];
     let flow = |what: &str| {
         gathered.ok_or_else(|| format!("{what} reads flow; list a flow step before the materials"))
     };
-    let mut out: [Option<Field<f32>>; 9] = Default::default();
+    let mut out: [Option<Field<f32>>; 10] = Default::default();
     for input in Input::ALL {
         if !m.reads(input) {
             continue;
@@ -744,6 +749,9 @@ pub(crate) fn material_inputs(
             Input::Noise => breakup_noise(lattice, region, &m.breakup, seed, Input::Noise),
             Input::Water => water
                 .ok_or("water: the materials read no distance to water")?
+                .clone(),
+            Input::Talus => talus
+                .ok_or("talus reads the scree of a thermal step; list one before the materials")?
                 .clone(),
         };
         out[input.index()] = Some(f);
@@ -830,7 +838,7 @@ fn convexity(height: &Field<f32>, cell: [f32; 2], width: f32) -> Field<f32> {
 pub(crate) fn material_page(
     m: &Materials,
     page: usize,
-    inputs: &[Option<Field<f32>>; 9],
+    inputs: &[Option<Field<f32>>; 10],
     lattice: &Lattice,
     seed: u32,
 ) -> Result<Vec<[u8; 4]>, String> {
@@ -845,7 +853,7 @@ pub(crate) fn material_page(
     // its noise times the breakup added.
     let mut keys: Vec<(Input, u32)> = Vec::new();
     let mut fields: Vec<Field<f32>> = Vec::new();
-    let mut noises: [Option<Field<f32>>; 9] = Default::default();
+    let mut noises: [Option<Field<f32>>; 10] = Default::default();
     let mut table = Vec::with_capacity(m.rules.len());
     for rule in &m.rules {
         let mut bands = Vec::with_capacity(rule.bands.len());

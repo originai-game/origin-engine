@@ -120,10 +120,18 @@ impl Fluvial {
 }
 
 /// Thermal erosion: where a sample stands above a neighbour by more than
-/// the talus slope allows, a share of the excess slumps onto it each
+/// its critical slope allows, a share of the excess slumps onto it each
 /// iteration (Musgrave et al. 1989), moved at most `rate / 9` of the
 /// excess per neighbour so no sample overshoots. Mass moves between
 /// samples only; nothing leaves the region.
+///
+/// Loose ground stands at `talus`. Where [`Strata`] lay hard beds through
+/// the ground, a sample whose surface lies in one stands at the strata's
+/// `cliff` angle instead, so a hard bed keeps its scarp (and a river's
+/// fall over it) while the soft rock under it slumps back: the stepped
+/// cliffs of layered rock (Beneš & Forsbach 2001's layered thermal
+/// erosion). What slumps onto a sample is scree: [`TALUS_COVER`] metres of
+/// it bury the rock beneath, which then stands at `talus` too.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Thermal {
     /// The angle of repose in degrees.
@@ -131,6 +139,8 @@ pub struct Thermal {
     pub iterations: u32,
     /// The share of the excess moved per iteration (0 to 1).
     pub rate: f32,
+    /// The bedrock (none by default: every sample loose).
+    pub strata: Strata,
 }
 
 impl Default for Thermal {
@@ -139,6 +149,84 @@ impl Default for Thermal {
             talus: 35.0,
             iterations: 20,
             rate: 0.5,
+            strata: Strata::default(),
+        }
+    }
+}
+
+/// Metres of scree on a sample over which the rock under it stops holding
+/// a cliff: what slumps onto the foot of a scarp is loose, and the
+/// half-metre rubble of a talus apron hides the bedding below it.
+pub const TALUS_COVER: f32 = 0.5;
+
+/// Bedrock laid in beds of `thickness` metres, the upper `hard` share of
+/// each a hard bed (sandstone, limestone) over soft rock (shale), the beds
+/// tilted `dip` degrees down towards `azimuth`. A point's hardness depends
+/// on its place and height alone, so every region and tile reads the same
+/// rock and a scarp carries on across their edges.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Strata {
+    /// Metres from one bed to the next; 0: no bedrock.
+    pub thickness: f32,
+    /// The share of each bed that is hard (0 to 1).
+    pub hard: f32,
+    /// Degrees the beds tilt from level (0 to 60).
+    pub dip: f32,
+    /// Degrees from +x towards +z of the direction the beds dip down.
+    pub azimuth: f32,
+    /// The angle in degrees a hard bed's face stands at (talus to 89).
+    pub cliff: f32,
+}
+
+impl Strata {
+    /// Whether it lays any rock.
+    pub fn any(&self) -> bool {
+        self.thickness > 0.0 && self.hard > 0.0
+    }
+
+    /// The hardness (0 soft, 1 hard) of the rock at world `(x, z)` and
+    /// height `y`: 1 inside a hard bed, its contacts softened over a tenth
+    /// of the bed (or half the hard share, when thinner) so a slope across
+    /// one changes its angle over a sample or two, not in one step.
+    pub fn hardness(&self, x: f64, z: f64, y: f32) -> f32 {
+        if !self.any() {
+            return 0.0;
+        }
+        let (sin, cos) = sin_cos_degrees(self.azimuth);
+        let tan = tan_degrees(self.dip.clamp(0.0, 60.0));
+        // The bed's height where it passes (x, z): lower down the dip.
+        let along = x * f64::from(cos) + z * f64::from(sin);
+        let level = (f64::from(y) + f64::from(tan) * along) / f64::from(self.thickness);
+        let f = (level - level.floor()) as f32;
+        let hard = self.hard.clamp(0.0, 1.0);
+        let edge = (0.5 * hard).clamp(1e-3, 0.1);
+        smoothstep((f - (1.0 - hard)) / edge + 0.5) * smoothstep((1.0 - f) / edge + 0.5)
+    }
+
+    fn check(&self, talus: f32) -> Result<(), String> {
+        let ok = |v: f32, lo: f32, hi: f32| v.is_finite() && (lo..=hi).contains(&v);
+        if !ok(self.thickness, 0.0, 1e5)
+            || !ok(self.hard, 0.0, 1.0)
+            || !ok(self.dip, 0.0, 60.0)
+            || !self.azimuth.is_finite()
+            || (self.any() && !ok(self.cliff, talus, 89.0))
+        {
+            return Err(format!(
+                "strata: expected a thickness of 0 to 100000 m, a hard share of 0 to 1, a dip of 0 to 60°, a finite azimuth and a cliff of talus ({talus}°) to 89°, got {self:?}"
+            ));
+        }
+        Ok(())
+    }
+
+    fn params(&self, h: &mut StableHasher) {
+        for v in [
+            self.thickness,
+            self.hard,
+            self.dip,
+            self.azimuth,
+            self.cliff,
+        ] {
+            h.write_u32(v.to_bits());
         }
     }
 }
@@ -148,6 +236,25 @@ impl Thermal {
     /// neighbours': one sample per iteration.
     pub fn reach(&self) -> u32 {
         self.iterations
+    }
+
+    pub fn check(&self) -> Result<(), String> {
+        let ok = |v: f32, lo: f32, hi: f32| v.is_finite() && (lo..=hi).contains(&v);
+        if self.iterations > 10_000 || !ok(self.talus, 0.0, 89.0) || !ok(self.rate, 0.0, 1.0) {
+            return Err(format!(
+                "thermal: expected 0 to 10000 iterations, a talus of 0 to 89° and a rate of 0 to 1, got {} iterations, talus {}, rate {}",
+                self.iterations, self.talus, self.rate
+            ));
+        }
+        self.strata.check(self.talus)
+    }
+
+    /// Hashes every parameter, for the stages that run it.
+    pub fn params(&self, h: &mut StableHasher) {
+        h.write_u32(self.talus.to_bits());
+        h.write_u32(self.iterations);
+        h.write_u32(self.rate.to_bits());
+        self.strata.params(h);
     }
 }
 
@@ -860,12 +967,29 @@ impl Stage for Fluvial {
 
 // ── thermal ──────────────────────────────────────────────────────────────
 
-/// tan of `degrees` (0 to 89) by the series of sine and cosine.
-fn tan_degrees(degrees: f32) -> f32 {
-    let x = degrees * (std::f32::consts::PI / 180.0);
+/// Metres of scree a thermal erosion left on each sample: what slumped onto
+/// it and stayed (its sediment less its wear, 0 where it lost ground).
+pub fn scree(e: &Erosion) -> Field<f32> {
+    Field {
+        region: e.height.region,
+        data: e
+            .sediment
+            .data
+            .iter()
+            .zip(&e.wear.data)
+            .map(|(s, w)| (s - w).max(0.0))
+            .collect(),
+    }
+}
+
+/// sin and cos of `degrees` by their series, the angle first brought
+/// into -180..180 (only `+ - * /`, so every host gives the same bits).
+fn sin_cos_degrees(degrees: f32) -> (f32, f32) {
+    let d = degrees - 360.0 * (degrees / 360.0 + 0.5).floor();
+    let x = d * (std::f32::consts::PI / 180.0);
     let x2 = x * x;
     let (mut sin, mut cos, mut ts, mut tc) = (0.0f32, 0.0f32, x, 1.0f32);
-    for k in 0..9u32 {
+    for k in 0..12u32 {
         let (a, b) = ((2 * k + 2) as f32, (2 * k + 3) as f32);
         let (c, d) = ((2 * k + 1) as f32, (2 * k + 2) as f32);
         sin += ts;
@@ -873,6 +997,12 @@ fn tan_degrees(degrees: f32) -> f32 {
         ts = -ts * x2 / (a * b);
         tc = -tc * x2 / (c * d);
     }
+    (sin, cos)
+}
+
+/// tan of `degrees` (0 to 89).
+fn tan_degrees(degrees: f32) -> f32 {
+    let (sin, cos) = sin_cos_degrees(degrees);
     sin / cos
 }
 
@@ -884,26 +1014,28 @@ impl Stage for Thermal {
         &["height"]
     }
     fn writes(&self) -> &'static [&'static str] {
-        &["height", "wear", "sediment"]
+        &["height", "wear", "sediment", "scree"]
     }
     fn reach(&self) -> Reach {
         Reach::Local(Thermal::reach(self))
     }
     fn params(&self, h: &mut StableHasher) {
-        h.write_u32(self.talus.to_bits());
-        h.write_u32(self.iterations);
-        h.write_u32(self.rate.to_bits());
+        Thermal::params(self, h);
     }
     fn run(&self, cx: &Context, inputs: &[&Layer]) -> Result<Vec<Layer>, String> {
+        self.check()?;
         let e = thermal(inputs[0].f32()?, cx.lattice, self);
         let r = Thermal::reach(self);
-        Ok([e.height, e.wear, e.sediment]
+        let s = scree(&e);
+        Ok([e.height, e.wear, e.sediment, s]
             .map(|f| crop(f, cx.region, r))
             .into())
     }
 }
 
-/// Thermal erosion of `height` ([`Thermal`]).
+/// Thermal erosion of `height` ([`Thermal`]). Where its `sediment` exceeds
+/// its `wear` ([`scree`]) lies the scree it laid: the talus aprons at the
+/// feet of slopes and cliffs.
 pub fn thermal(height: &Field<f32>, lattice: &Lattice, p: &Thermal) -> Erosion {
     let region: Region = height.region;
     let (cols, rows) = (region.columns(), region.rows());
@@ -914,13 +1046,36 @@ pub fn thermal(height: &Field<f32>, lattice: &Lattice, p: &Thermal) -> Erosion {
     let rate = p.rate.clamp(0.0, 1.0);
     if p.iterations > 0 && rate > 0.0 {
         let tan = tan_degrees(p.talus.clamp(0.0, 89.0));
+        let cliff = if p.strata.any() {
+            tan_degrees(p.strata.cliff.clamp(p.talus.clamp(0.0, 89.0), 89.0))
+        } else {
+            tan
+        };
         let dist = distances(spacing(lattice));
         let share = rate * (1.0 / 9.0);
         let mut moved = vec![(0.0f32, 0.0f32); n];
+        let mut critical = vec![tan; n];
         for _ in 0..p.iterations {
-            let cur = &h;
+            if p.strata.any() {
+                // Each sample's critical slope from the rock at its surface,
+                // buried by the scree laid on it so far.
+                let (cur, laid, worn) = (&h, &sediment, &wear);
+                og_lanes::for_each_indexed(
+                    og_lanes::Site::Worldgen,
+                    &mut critical,
+                    GRAIN,
+                    |i, t| {
+                        let [x, z] = lattice.position(region.index(i % cols, i / cols));
+                        let bare = 1.0 - smoothstep((laid[i] - worn[i]) / TALUS_COVER);
+                        let hard = p.strata.hardness(x, z, cur[i]) * bare;
+                        *t = tan + (cliff - tan) * hard;
+                    },
+                );
+            }
+            let (cur, crit) = (&h, &critical);
             // Each sample gathers what it gives and receives, the flux of a
-            // link computed by the same expression on both of its sides.
+            // link computed by the same expression on both of its sides:
+            // the giving sample's critical slope.
             og_lanes::for_each_indexed(og_lanes::Site::Worldgen, &mut moved, GRAIN, |i, m| {
                 let (c, r) = ((i % cols) as i32, (i / cols) as i32);
                 let (mut out, mut inflow) = (0.0f32, 0.0f32);
@@ -930,11 +1085,11 @@ pub fn thermal(height: &Field<f32>, lattice: &Lattice, p: &Thermal) -> Erosion {
                         continue;
                     }
                     let q = qr as usize * cols + qc as usize;
-                    let give = cur[i] - cur[q] - tan * dist[k];
+                    let give = cur[i] - cur[q] - crit[i] * dist[k];
                     if give > 0.0 {
                         out += give * share;
                     }
-                    let take = cur[q] - cur[i] - tan * dist[k];
+                    let take = cur[q] - cur[i] - crit[q] * dist[k];
                     if take > 0.0 {
                         inflow += take * share;
                     }

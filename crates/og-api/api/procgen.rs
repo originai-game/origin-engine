@@ -956,7 +956,36 @@ pub struct FluvialErosionDesc {
     pub overlap: u32,
 }
 
-/// CFL-stable mass-conserving talus thermal erosion pass.
+/// Bedrock in beds for thermal erosion: every `thickness` metres a bed whose upper `hard` share is hard rock (sandstone, limestone) over soft (shale), the beds tilted `dip` degrees down towards `azimuth`. Ground whose surface lies in a hard bed stands at `cliff` instead of the talus angle, so scarps, ledges and the lips rivers fall over survive the slumping and the soft rock under them weathers back into stepped cliffs. Half a metre of scree lying on rock buries it: the rock under a talus apron slumps like loose ground. Thickness 0: no bedrock.
+#[og::desc]
+pub struct StrataDesc {
+    /// Metres from one bed to the next (0: no bedrock).
+    #[og::min(0)]
+    #[og::max(100000)]
+    #[og::unit(m)]
+    pub thickness: f32,
+    /// The share of each bed that is hard rock.
+    #[og::default(0.4)]
+    #[og::min(0)]
+    #[og::max(1)]
+    pub hard: f32,
+    /// How far the beds tilt from level.
+    #[og::min(0)]
+    #[og::max(60)]
+    #[og::unit(deg)]
+    pub dip: f32,
+    /// The direction the beds dip down, from +x towards +z.
+    #[og::unit(deg)]
+    pub azimuth: f32,
+    /// The angle a hard bed's face stands at (the talus angle to 89).
+    #[og::default(80)]
+    #[og::min(0)]
+    #[og::max(89)]
+    #[og::unit(deg)]
+    pub cliff: f32,
+}
+
+/// CFL-stable mass-conserving talus thermal erosion pass. The scree it lays (what slumps onto a sample and stays) is the materials' `talus` input.
 #[og::desc]
 pub struct ThermalErosionDesc {
     /// Angle of repose above which rock/soil slumps.
@@ -974,7 +1003,8 @@ pub struct ThermalErosionDesc {
     #[og::default(0.5)]
     #[og::min(0)]
     #[og::max(1)]
-    pub rate: f32,
+    pub rate: f32,    /// The bedrock the ground is cut from (none by default: all of it loose).
+    pub strata: StrataDesc,
 }
 
 /// The terrain's water on the latest flow: lakes where the ground holds water, rivers down the drainage from where enough ground drains to them, their channels carved with banks, and each sample's distance to water for the biome rules. The cooked terrain carries the rivers and lakes; an og.Water whose `terrain` is the og.Terrain's entity draws them and floats bodies on them.
@@ -1102,6 +1132,8 @@ pub enum MaterialInput {
     noise,
     /// Metres to the nearest river, lake or sea of the water stage before the materials (1000000 everywhere without one): 0 to a few metres for wet banks and shores.
     water,
+    /// Metres of scree the latest thermal stage laid on the sample (what slumped onto it and stayed): the talus aprons at the feet of cliffs and steep slopes, where a scree layer and its scattered stones belong. Needs a thermal stage before.
+    talus,
 }
 
 /// One condition of a material rule: its input inside [min, max], fading to nothing over `fade` beyond each end. `breakup` (in the input's unit) adds that input's own world-space noise first, so the edge wanders instead of tracing the field's contour; every band on one input shares its noise, so two rules meeting there move together.

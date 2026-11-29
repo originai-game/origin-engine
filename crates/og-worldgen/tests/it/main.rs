@@ -237,7 +237,7 @@ mod graph {
     /// blocks give the same bits with lanes on and off.
     #[test]
     fn eroded_tiles_share_their_edges_with_lanes_on_and_off() {
-        use og_worldgen::simulate::{Fluvial, Thermal};
+        use og_worldgen::simulate::{Fluvial, Strata, Thermal};
         let (lattice, noise, _) = setup();
         let mut g = Graph::new();
         let a = g.add(Source(noise), &[]).unwrap();
@@ -249,8 +249,17 @@ mod graph {
             ..Fluvial::default()
         };
         let b = g.add(fluvial, &[g.port(a, "height").unwrap()]).unwrap();
+        // Bedrock tilted across the tiles: each sample's rock is read
+        // from its own place, so the edges still agree.
         let thermal = Thermal {
             iterations: 6,
+            strata: Strata {
+                thickness: 8.0,
+                hard: 0.4,
+                dip: 12.0,
+                azimuth: 30.0,
+                cliff: 80.0,
+            },
             ..Thermal::default()
         };
         let c = g.add(thermal, &[g.port(b, "height").unwrap()]).unwrap();

@@ -6481,12 +6481,114 @@ pub mod procgen {
         }
     }
 
+    /// `StrataDesc`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct StrataDesc {
+        pub thickness: f32,
+        pub hard: f32,
+        pub dip: f32,
+        pub azimuth: f32,
+        pub cliff: f32,
+    }
+
+    impl Default for StrataDesc {
+        fn default() -> Self {
+            Self {
+                thickness: Default::default(),
+                hard: 0.4_f32,
+                dip: Default::default(),
+                azimuth: Default::default(),
+                cliff: 80.0_f32,
+            }
+        }
+    }
+
+    impl FromJson for StrataDesc {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                thickness: field(o, "thickness", d.thickness)?,
+                hard: field(o, "hard", d.hard)?,
+                dip: field(o, "dip", d.dip)?,
+                azimuth: field(o, "azimuth", d.azimuth)?,
+                cliff: field(o, "cliff", d.cliff)?,
+            })
+        }
+    }
+
+    impl FromWire for StrataDesc {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "thickness" => out.thickness = wire_field_over(r, "thickness", out.thickness)?,
+                    "hard" => out.hard = wire_field_over(r, "hard", out.hard)?,
+                    "dip" => out.dip = wire_field_over(r, "dip", out.dip)?,
+                    "azimuth" => out.azimuth = wire_field_over(r, "azimuth", out.azimuth)?,
+                    "cliff" => out.cliff = wire_field_over(r, "cliff", out.cliff)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl StrataDesc {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("thickness");
+            self.thickness.to_wire(w);
+            n += 1;
+            w.write_key("hard");
+            self.hard.to_wire(w);
+            n += 1;
+            w.write_key("dip");
+            self.dip.to_wire(w);
+            n += 1;
+            w.write_key("azimuth");
+            self.azimuth.to_wire(w);
+            n += 1;
+            w.write_key("cliff");
+            self.cliff.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for StrataDesc {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for StrataDesc {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("thickness".into(), self.thickness.to_json());
+            o.insert("hard".into(), self.hard.to_json());
+            o.insert("dip".into(), self.dip.to_json());
+            o.insert("azimuth".into(), self.azimuth.to_json());
+            o.insert("cliff".into(), self.cliff.to_json());
+            Value::Object(o)
+        }
+    }
+
     /// `ThermalErosionDesc`: packages/knowledge/wiki/procgen.md.
     #[derive(Clone, Debug, PartialEq)]
     pub struct ThermalErosionDesc {
         pub talus: f32,
         pub iterations: u32,
         pub rate: f32,
+        pub strata: StrataDesc,
     }
 
     impl Default for ThermalErosionDesc {
@@ -6495,6 +6597,7 @@ pub mod procgen {
                 talus: 35.0_f32,
                 iterations: 20,
                 rate: 0.5_f32,
+                strata: Default::default(),
             }
         }
     }
@@ -6509,6 +6612,7 @@ pub mod procgen {
                 talus: field(o, "talus", d.talus)?,
                 iterations: field(o, "iterations", d.iterations)?,
                 rate: field(o, "rate", d.rate)?,
+                strata: field(o, "strata", d.strata)?,
             })
         }
     }
@@ -6524,6 +6628,7 @@ pub mod procgen {
                     "talus" => out.talus = wire_field_over(r, "talus", out.talus)?,
                     "iterations" => out.iterations = wire_field_over(r, "iterations", out.iterations)?,
                     "rate" => out.rate = wire_field_over(r, "rate", out.rate)?,
+                    "strata" => out.strata = wire_field_over(r, "strata", out.strata)?,
                     _ => r.skip_value()?,
                 }
             }
@@ -6544,6 +6649,9 @@ pub mod procgen {
             w.write_key("rate");
             self.rate.to_wire(w);
             n += 1;
+            w.write_key("strata");
+            self.strata.to_wire(w);
+            n += 1;
             n
         }
     }
@@ -6562,6 +6670,7 @@ pub mod procgen {
             o.insert("talus".into(), self.talus.to_json());
             o.insert("iterations".into(), self.iterations.to_json());
             o.insert("rate".into(), self.rate.to_json());
+            o.insert("strata".into(), self.strata.to_json());
             Value::Object(o)
         }
     }
@@ -6837,13 +6946,14 @@ pub mod procgen {
         Exposure,
         Noise,
         Water,
+        Talus,
     }
 
     impl MaterialInput {
         /// The variants' IDL names, in index order.
-        pub const NAMES: &'static [&'static str] = &["height", "slope", "convexity", "wetness", "moisture", "flow", "exposure", "noise", "water"];
+        pub const NAMES: &'static [&'static str] = &["height", "slope", "convexity", "wetness", "moisture", "flow", "exposure", "noise", "water", "talus"];
         /// Every variant, in index order.
-        pub const ALL: &'static [Self] = &[Self::Height, Self::Slope, Self::Convexity, Self::Wetness, Self::Moisture, Self::Flow, Self::Exposure, Self::Noise, Self::Water];
+        pub const ALL: &'static [Self] = &[Self::Height, Self::Slope, Self::Convexity, Self::Wetness, Self::Moisture, Self::Flow, Self::Exposure, Self::Noise, Self::Water, Self::Talus];
         /// The IDL name.
         pub fn as_str(self) -> &'static str {
             Self::NAMES[self as usize]

@@ -1,0 +1,12 @@
+{
+  "added": [
+    {
+      "member": "ThermalErosionDesc strata (StrataDesc)",
+      "summary": "Thermal erosion cuts layered bedrock: every `thickness` metres a bed whose upper `hard` share stands at `cliff` degrees instead of the talus angle, tilted `dip` towards `azimuth`. Hard beds keep their scarps, ledges and the lips rivers fall over while the soft rock under them slumps back into stepped cliffs; half a metre of scree on the rock buries it. Thickness 0 (the default) keeps every sample loose, as before."
+    },
+    {
+      "member": "MaterialInput talus",
+      "summary": "A materials band on `talus` reads the metres of scree the latest thermal stage laid on each sample: the aprons at the feet of cliffs and steep slopes, for a scree layer and the stones scattered on it. Needs a thermal stage before the materials."
+    }
+  ]
+}

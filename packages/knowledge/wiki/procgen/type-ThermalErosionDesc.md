@@ -6,7 +6,7 @@ Module [`procgen`](../procgen.md) · [index](../index.md)
 
 ### `ThermalErosionDesc` (desc struct)
 
-CFL-stable mass-conserving talus thermal erosion pass.
+CFL-stable mass-conserving talus thermal erosion pass. The scree it lays (what slumps onto a sample and stays) is the materials' `talus` input.
 
 A desc: every field may be omitted and takes its default; `{}` is valid.
 
@@ -15,9 +15,10 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `talus` | `number` | `35` | 0 … 89 | `deg` | — | Angle of repose above which rock/soil slumps. |
 | `iterations` | `number` | `20` | 0 … 10000 | — | — | Relaxation passes. |
 | `rate` | `number` | `0.5` | 0 … 1 | — | — | Fraction of excess height moved per pass. |
+| `strata` | `StrataDesc` | `{}` | — | — | — | The bedrock the ground is cut from (none by default: all of it loose). |
 
 ```rust
-/// CFL-stable mass-conserving talus thermal erosion pass.
+/// CFL-stable mass-conserving talus thermal erosion pass. The scree it lays (what slumps onto a sample and stays) is the materials' `talus` input.
 #[og::desc]
 pub struct ThermalErosionDesc {
     /// Angle of repose above which rock/soil slumps.
@@ -35,8 +36,9 @@ pub struct ThermalErosionDesc {
     #[og::default(0.5)]
     #[og::min(0)]
     #[og::max(1)]
-    pub rate: f32,
+    pub rate: f32,    /// The bedrock the ground is cut from (none by default: all of it loose).
+    pub strata: StrataDesc,
 }
 ```
 
-<sub>Module `procgen` line 959</sub>
+<sub>Module `procgen` line 988</sub>

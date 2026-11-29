@@ -46,4 +46,4 @@ pub struct BuildingQuoins {
 }
 ```
 
-<sub>Module `procgen` line 2655</sub>
+<sub>Module `procgen` line 2687</sub>

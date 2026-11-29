@@ -3826,6 +3826,7 @@
         "IslandMaskDesc",
         "RidgeMaskDesc",
         "FluvialErosionDesc",
+        "StrataDesc",
         "ThermalErosionDesc",
         "TerrainWaterDesc",
         "MoistureDesc",
@@ -22528,10 +22529,56 @@
       },
       "additionalProperties": false
     },
+    "StrataDesc": {
+      "x-og-kind": "desc",
+      "x-og-module": "procgen",
+      "description": "Bedrock in beds for thermal erosion: every `thickness` metres a bed whose upper `hard` share is hard rock (sandstone, limestone) over soft (shale), the beds tilted `dip` degrees down towards `azimuth`. Ground whose surface lies in a hard bed stands at `cliff` instead of the talus angle, so scarps, ledges and the lips rivers fall over survive the slumping and the soft rock under them weathers back into stepped cliffs. Half a metre of scree lying on rock buries it: the rock under a talus apron slumps like loose ground. Thickness 0: no bedrock.",
+      "type": "object",
+      "properties": {
+        "thickness": {
+          "type": "number",
+          "description": "Metres from one bed to the next (0: no bedrock).",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 100000,
+          "x-og-unit": "m"
+        },
+        "hard": {
+          "type": "number",
+          "description": "The share of each bed that is hard rock.",
+          "default": 0.4,
+          "minimum": 0,
+          "maximum": 1
+        },
+        "dip": {
+          "type": "number",
+          "description": "How far the beds tilt from level.",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 60,
+          "x-og-unit": "deg"
+        },
+        "azimuth": {
+          "type": "number",
+          "description": "The direction the beds dip down, from +x towards +z.",
+          "default": 0,
+          "x-og-unit": "deg"
+        },
+        "cliff": {
+          "type": "number",
+          "description": "The angle a hard bed's face stands at (the talus angle to 89).",
+          "default": 80,
+          "minimum": 0,
+          "maximum": 89,
+          "x-og-unit": "deg"
+        }
+      },
+      "additionalProperties": false
+    },
     "ThermalErosionDesc": {
       "x-og-kind": "desc",
       "x-og-module": "procgen",
-      "description": "CFL-stable mass-conserving talus thermal erosion pass.",
+      "description": "CFL-stable mass-conserving talus thermal erosion pass. The scree it lays (what slumps onto a sample and stays) is the materials' `talus` input.",
       "type": "object",
       "properties": {
         "talus": {
@@ -22557,6 +22604,11 @@
           "default": 0.5,
           "minimum": 0,
           "maximum": 1
+        },
+        "strata": {
+          "$ref": "#/$defs/StrataDesc",
+          "description": "The bedrock the ground is cut from (none by default: all of it loose).",
+          "default": {}
         }
       },
       "additionalProperties": false
@@ -22722,7 +22774,8 @@
         "flow",
         "exposure",
         "noise",
-        "water"
+        "water",
+        "talus"
       ],
       "x-og-variants": {
         "height": "Metres above the terrain's origin.",
@@ -22733,7 +22786,8 @@
         "flow": "The upslope area draining through the sample, in m². Needs a flow stage before.",
         "exposure": "The cosine between the ground's normal and the stage's `exposure` direction: 1 facing it, -1 facing away.",
         "noise": "World-space fractal noise in -1..1 (the stage's `breakup` wavelength and octaves).",
-        "water": "Metres to the nearest river, lake or sea of the water stage before the materials (1000000 everywhere without one): 0 to a few metres for wet banks and shores."
+        "water": "Metres to the nearest river, lake or sea of the water stage before the materials (1000000 everywhere without one): 0 to a few metres for wet banks and shores.",
+        "talus": "Metres of scree the latest thermal stage laid on the sample (what slumped onto it and stayed): the talus aprons at the feet of cliffs and steep slopes, where a scree layer and its scattered stones belong. Needs a thermal stage before."
       }
     },
     "MaterialBand": {
@@ -24362,6 +24416,11 @@
               "default": 0.5,
               "minimum": 0,
               "maximum": 1
+            },
+            "strata": {
+              "$ref": "#/$defs/StrataDesc",
+              "description": "The bedrock the ground is cut from (none by default: all of it loose).",
+              "default": {}
             }
           },
           "required": [
@@ -25098,6 +25157,11 @@
               "default": 0.5,
               "minimum": 0,
               "maximum": 1
+            },
+            "strata": {
+              "$ref": "#/$defs/StrataDesc",
+              "description": "The bedrock the ground is cut from (none by default: all of it loose).",
+              "default": {}
             }
           },
           "required": [

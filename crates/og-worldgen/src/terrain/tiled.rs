@@ -529,6 +529,8 @@ impl Tiled {
         let gathered = g.port(src, "gathered")?;
         let shore = g.port(src, "shore")?;
         let mut control = Vec::new();
+        // The latest thermal step's scree.
+        let mut scree = None;
         // The breakup follows the last step that changes the ground.
         let last = self
             .detail
@@ -555,6 +557,7 @@ impl Tiled {
                 }
                 DetailStep::Thermal(t) => {
                     let n = g.add(*t, &[h])?;
+                    scree = Some(g.port(n, "scree")?);
                     g.port(n, "height")?
                 }
                 &DetailStep::Terraces {
@@ -599,6 +602,7 @@ impl Tiled {
                         pages,
                         flow: m.reads_flow(),
                         water: m.reads(Input::Water),
+                        talus: m.reads(Input::Talus),
                         longer: sx.max(sz),
                         reach: if m.reads(Input::Convexity) {
                             half(l.spacing[0]).max(half(l.spacing[1]))
@@ -612,6 +616,9 @@ impl Tiled {
                     }
                     if stage.water {
                         inputs.push(shore);
+                    }
+                    if stage.talus {
+                        inputs.push(scree.ok_or("detail materials: talus reads a thermal step's scree; list one before them")?);
                     }
                     let n = g.add(stage, &inputs)?;
                     control = PAGES[..pages]

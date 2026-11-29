@@ -679,6 +679,13 @@ fn thermal(t: &wire::ThermalErosionDesc) -> og_worldgen::simulate::Thermal {
         talus: t.talus,
         iterations: t.iterations,
         rate: t.rate,
+        strata: og_worldgen::simulate::Strata {
+            thickness: t.strata.thickness,
+            hard: t.strata.hard,
+            dip: t.strata.dip,
+            azimuth: t.strata.azimuth,
+            cliff: t.strata.cliff,
+        },
     }
 }
 
@@ -719,6 +726,7 @@ fn materials(m: &wire::MaterialsDesc) -> og_worldgen::terrain::Materials {
                             wire::MaterialInput::Exposure => Input::Exposure,
                             wire::MaterialInput::Noise => Input::Noise,
                             wire::MaterialInput::Water => Input::Water,
+                            wire::MaterialInput::Talus => Input::Talus,
                         },
                         range: [b.min, b.max],
                         fade: b.fade,

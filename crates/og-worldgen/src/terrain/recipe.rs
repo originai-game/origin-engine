@@ -300,6 +300,7 @@ impl Recipe {
         }
         let mut flowed = false;
         let mut watered = false;
+        let mut slumped = false;
         // The latest materials step: it reads the final ground, so no
         // later step may move it.
         let mut laid: Option<usize> = None;
@@ -329,9 +330,8 @@ impl Recipe {
             match step {
                 Step::Erosion(e) => e.check().map_err(|e| format!("stages[{i}]: {e}"))?,
                 Step::Thermal(t) => {
-                    whole(&at("iterations"), t.iterations, 0, 10_000)?;
-                    number(&at("talus"), t.talus, 0.0, 89.0)?;
-                    number(&at("rate"), t.rate, 0.0, 1.0)?;
+                    t.check().map_err(|e| format!("stages[{i}]: {e}"))?;
+                    slumped = true;
                 }
                 Step::Terraces {
                     base,
@@ -421,6 +421,11 @@ impl Recipe {
                     if self.control.is_some() {
                         return Err(format!(
                             "stages[{i}]: materials make the control map the recipe is given; give one or the other"
+                        ));
+                    }
+                    if m.reads(Input::Talus) && !slumped {
+                        return Err(format!(
+                            "stages[{i}]: a band on talus reads the scree of a thermal stage; list one before the materials"
                         ));
                     }
                     if m.reads_flow() && !flowed {
@@ -539,6 +544,8 @@ impl Recipe {
         let mut plots = Vec::new();
         // The latest roads step's blocked field, lines and sites.
         let mut laid: Option<[Port; 3]> = None;
+        // The latest thermal step's scree.
+        let mut scree: Option<Port> = None;
         let sea = self.sea;
         let lattice = self.lattice();
         // Edits are metres about the terrain's centre.
@@ -554,7 +561,11 @@ impl Recipe {
             };
             let node = match step {
                 Step::Erosion(e) => g.add(ErosionStage(Fluvial { sea, ..*e }), &[heights])?,
-                Step::Thermal(t) => g.add(ThermalStage(*t), &[heights])?,
+                Step::Thermal(t) => {
+                    let at = g.add(ThermalStage(*t), &[heights])?;
+                    scree = Some(g.port(at, "scree")?);
+                    at
+                }
                 Step::Terraces {
                     base,
                     step,
@@ -677,6 +688,7 @@ impl Recipe {
                         pages,
                         flow: m.reads_flow(),
                         water: m.reads(Input::Water),
+                        talus: m.reads(Input::Talus),
                         longer: size[0].max(size[1]),
                         reach: {
                             let l = self.lattice();
@@ -703,6 +715,9 @@ impl Recipe {
                                 g.port(at, "shore")?
                             }
                         });
+                    }
+                    if stage.talus {
+                        inputs.push(scree.ok_or("materials: talus reads a thermal step's scree")?);
                     }
                     let at = g.add(stage, &inputs)?;
                     for port in &PAGES[..pages] {
@@ -1144,23 +1159,19 @@ impl Stage for ErosionStage {
     }
 }
 
-/// [`Thermal`] over the region it is given, its edge closed: global.
+/// [`Thermal`] over the region it is given, its edge closed: global. Also
+/// writes the scree it laid ([`simulate::scree`]).
 struct ThermalStage(Thermal);
 
 impl Stage for ThermalStage {
-    slots!("thermal", ["heights"], ["heights"], Reach::Global);
+    slots!("thermal", ["heights"], ["heights", "scree"], Reach::Global);
     fn params(&self, h: &mut StableHasher) {
-        let Thermal {
-            talus,
-            iterations,
-            rate,
-        } = self.0;
-        h.write_u32(iterations);
-        float(h, &[talus, rate]);
+        self.0.params(h);
     }
     fn run(&self, cx: &Context, i: &[&Layer]) -> Result<Vec<Layer>, String> {
         let e = simulate::thermal(i[0].f32()?, cx.lattice, &self.0);
-        Ok(vec![heights(cx, e.height.data)])
+        let scree = simulate::scree(&e).data;
+        Ok(vec![heights(cx, e.height.data), heights(cx, scree)])
     }
 }
 
@@ -1649,6 +1660,8 @@ pub(super) struct MaterialsStage {
     /// Whether a band reads the distance to water (the water stage's
     /// `shore`, or everywhere far without one).
     pub(super) water: bool,
+    /// Whether a band reads the latest thermal step's scree.
+    pub(super) talus: bool,
     /// The terrain's longer extent in metres: moisture's noise scale.
     pub(super) longer: f32,
     /// Samples the local inputs read around each one: the gradients' 1,
@@ -1662,12 +1675,18 @@ impl Stage for MaterialsStage {
         "materials"
     }
     fn reads(&self) -> &'static [&'static str] {
-        match (self.flow, self.water) {
-            (true, true) => &["heights", "gathered", "shore"],
-            (true, false) => &["heights", "gathered"],
-            (false, true) => &["heights", "shore"],
-            (false, false) => &["heights"],
-        }
+        // heights, then gathered, shore and scree when read, in that order.
+        const READS: [&[&str]; 8] = [
+            &["heights"],
+            &["heights", "gathered"],
+            &["heights", "shore"],
+            &["heights", "gathered", "shore"],
+            &["heights", "scree"],
+            &["heights", "gathered", "scree"],
+            &["heights", "shore", "scree"],
+            &["heights", "gathered", "shore", "scree"],
+        ];
+        READS[usize::from(self.flow) | usize::from(self.water) << 1 | usize::from(self.talus) << 2]
     }
     fn writes(&self) -> &'static [&'static str] {
         &PAGES[..self.pages]
@@ -1711,18 +1730,23 @@ impl Stage for MaterialsStage {
         }
     }
     fn run(&self, cx: &Context, i: &[&Layer]) -> Result<Vec<Layer>, String> {
-        let gathered = if self.flow { Some(i[1].f32()?) } else { None };
-        let water = if self.water {
-            Some(i[i.len() - 1].f32()?)
-        } else {
-            None
+        let mut next = i[1..].iter();
+        let mut read = |wanted: bool| -> Result<Option<&Field<f32>>, String> {
+            match wanted {
+                true => Ok(Some(
+                    next.next().ok_or("materials: an input is missing")?.f32()?,
+                )),
+                false => Ok(None),
+            }
         };
+        let gathered = read(self.flow)?;
+        let water = read(self.water)?;
+        let talus = read(self.talus)?;
         let inputs = material_inputs(
             &self.materials,
             cx.lattice,
             i[0].f32()?,
-            gathered,
-            water,
+            [gathered, water, talus],
             self.longer,
             cx.seed,
         )?;

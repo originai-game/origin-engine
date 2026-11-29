@@ -28,4 +28,4 @@ pub enum BuildingFurnishAt {
 }
 ```
 
-<sub>Module `procgen` line 2833</sub>
+<sub>Module `procgen` line 2865</sub>

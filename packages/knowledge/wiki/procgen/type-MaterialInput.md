@@ -21,6 +21,7 @@ A string: one of the variants below. The zero value is `"height"`.
 | `"exposure"` | The cosine between the ground's normal and the stage's `exposure` direction: 1 facing it, -1 facing away. |
 | `"noise"` | World-space fractal noise in -1..1 (the stage's `breakup` wavelength and octaves). |
 | `"water"` | Metres to the nearest river, lake or sea of the water stage before the materials (1000000 everywhere without one): 0 to a few metres for wet banks and shores. |
+| `"talus"` | Metres of scree the latest thermal stage laid on the sample (what slumped onto it and stayed): the talus aprons at the feet of cliffs and steep slopes, where a scree layer and its scattered stones belong. Needs a thermal stage before. |
 
 ```rust
 /// A field a material band reads, made from the heights as the materials stage finds them.
@@ -43,7 +44,9 @@ pub enum MaterialInput {
     noise,
     /// Metres to the nearest river, lake or sea of the water stage before the materials (1000000 everywhere without one): 0 to a few metres for wet banks and shores.
     water,
+    /// Metres of scree the latest thermal stage laid on the sample (what slumped onto it and stayed): the talus aprons at the feet of cliffs and steep slopes, where a scree layer and its scattered stones belong. Needs a thermal stage before.
+    talus,
 }
 ```
 
-<sub>Module `procgen` line 1085</sub>
+<sub>Module `procgen` line 1115</sub>

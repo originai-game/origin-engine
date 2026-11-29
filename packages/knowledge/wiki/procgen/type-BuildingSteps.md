@@ -33,4 +33,4 @@ pub struct BuildingSteps {
 }
 ```
 
-<sub>Module `procgen` line 2881</sub>
+<sub>Module `procgen` line 2913</sub>

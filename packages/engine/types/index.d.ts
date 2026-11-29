@@ -4338,7 +4338,53 @@ export interface FluvialErosionDesc {
 }
 
 /**
- * CFL-stable mass-conserving talus thermal erosion pass.
+ * Bedrock in beds for thermal erosion: every `thickness` metres a bed whose upper `hard` share is hard rock (sandstone, limestone) over soft (shale), the beds tilted `dip` degrees down towards `azimuth`. Ground whose surface lies in a hard bed stands at `cliff` instead of the talus angle, so scarps, ledges and the lips rivers fall over survive the slumping and the soft rock under them weathers back into stepped cliffs. Half a metre of scree lying on rock buries it: the rock under a talus apron slumps like loose ground. Thickness 0: no bedrock.
+ *
+ * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
+ */
+export interface StrataDesc {
+  /**
+   * Metres from one bed to the next (0: no bedrock).
+   *
+   * @default 0
+   * @range 0..100000
+   * @unit m (metres)
+   */
+  readonly thickness?: number;
+  /**
+   * The share of each bed that is hard rock.
+   *
+   * @default 0.4
+   * @range 0..1
+   */
+  readonly hard?: number;
+  /**
+   * How far the beds tilt from level.
+   *
+   * @default 0
+   * @range 0..60
+   * @unit deg (degrees: a field of view (the full angle), a slope, the sky's angles (the sun's path, disc sizes, the aurora), camera roll, and the angles of post effects, styles and the art contract)
+   */
+  readonly dip?: number;
+  /**
+   * The direction the beds dip down, from +x towards +z.
+   *
+   * @default 0
+   * @unit deg (degrees: a field of view (the full angle), a slope, the sky's angles (the sun's path, disc sizes, the aurora), camera roll, and the angles of post effects, styles and the art contract)
+   */
+  readonly azimuth?: number;
+  /**
+   * The angle a hard bed's face stands at (the talus angle to 89).
+   *
+   * @default 80
+   * @range 0..89
+   * @unit deg (degrees: a field of view (the full angle), a slope, the sky's angles (the sun's path, disc sizes, the aurora), camera roll, and the angles of post effects, styles and the art contract)
+   */
+  readonly cliff?: number;
+}
+
+/**
+ * CFL-stable mass-conserving talus thermal erosion pass. The scree it lays (what slumps onto a sample and stays) is the materials' `talus` input.
  *
  * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
  */
@@ -4365,6 +4411,12 @@ export interface ThermalErosionDesc {
    * @range 0..1
    */
   readonly rate?: number;
+  /**
+   * The bedrock the ground is cut from (none by default: all of it loose).
+   *
+   * @default {}
+   */
+  readonly strata?: StrataDesc;
 }
 
 /**
@@ -4523,8 +4575,9 @@ export interface MoistureDesc {
  * - `"exposure"`: The cosine between the ground's normal and the stage's `exposure` direction: 1 facing it, -1 facing away.
  * - `"noise"`: World-space fractal noise in -1..1 (the stage's `breakup` wavelength and octaves).
  * - `"water"`: Metres to the nearest river, lake or sea of the water stage before the materials (1000000 everywhere without one): 0 to a few metres for wet banks and shores.
+ * - `"talus"`: Metres of scree the latest thermal stage laid on the sample (what slumped onto it and stayed): the talus aprons at the feet of cliffs and steep slopes, where a scree layer and its scattered stones belong. Needs a thermal stage before.
  */
-export type MaterialInput = "height" | "slope" | "convexity" | "wetness" | "moisture" | "flow" | "exposure" | "noise" | "water";
+export type MaterialInput = "height" | "slope" | "convexity" | "wetness" | "moisture" | "flow" | "exposure" | "noise" | "water" | "talus";
 
 /**
  * One condition of a material rule: its input inside [min, max], fading to nothing over `fade` beyond each end. `breakup` (in the input's unit) adds that input's own world-space noise first, so the edge wanders instead of tracing the field's contour; every band on one input shares its noise, so two rules meeting there move together.
