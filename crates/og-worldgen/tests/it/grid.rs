@@ -3,8 +3,9 @@
 //! are the level's only ways between rooms.
 
 use og_core::procgen::{Wfc, WfcTile, wfc};
-use og_worldgen::Region;
+use og_worldgen::graph::{Graph, Layer, MemoryStore};
 use og_worldgen::grid::{self, Caves, RoomEdge, RoomGraph, RoomPrefab};
+use og_worldgen::{Lattice, Region};
 
 #[test]
 fn cave_chunks_and_wfc_chunks_meet_at_their_borders() {
@@ -44,6 +45,34 @@ fn cave_chunks_and_wfc_chunks_meet_at_their_borders() {
         }
     }
     assert!(whole.data.contains(&0) && whole.data.contains(&1));
+
+    // As a graph stage, a tile with a halo is the same cells.
+    let mut g = Graph::new();
+    let node = g.add(desc, &[]).unwrap();
+    let port = g.port(node, "cells").unwrap();
+    let tile = Region {
+        start: [-2, 80],
+        size: [40, 32],
+        halo: 3,
+    };
+    let lattice = Lattice {
+        spacing: [1.0, 1.0],
+    };
+    let out = g
+        .eval(&lattice, tile, 0, &[port], &mut MemoryStore::default())
+        .unwrap();
+    let Layer::U8(cells) = &out.layers[0] else {
+        panic!("caves write u8 cells")
+    };
+    for r in 0..cells.region.rows() {
+        for c in 0..cells.region.columns() {
+            let [x, y] = tile.index(c, r);
+            assert_eq!(
+                cells.at(c, r),
+                whole.at((x + 50) as usize, (y - 70) as usize)
+            );
+        }
+    }
 
     // Roads that must continue across every edge: in chunks, every pair of
     // neighbouring cells, inside a chunk or across its border, fits.

@@ -15,6 +15,11 @@ World generation on the CPU, deterministic on native and wasm.
   through `simulate`, terraces, shore, rivers, channels, preservation and
   biome control maps), which `file.terrain` cooks and
   `og.procgen.heightmap` runs.
+- `grid`: 2D generators over integer grids, each a plain function and a
+  stage: cellular caves (chunks join by cell index), room graphs of
+  prefab rooms with lock-and-key data, and the overlapping WFC model;
+  `og.procgen.caves`, `roomGraph` and `wfcOverlap` run them. The simple
+  tiled model and chunked solving are `og-core`'s (`og_core::procgen`).
 
 Noise itself is `og-core`'s (`og_core::noise`).
 
