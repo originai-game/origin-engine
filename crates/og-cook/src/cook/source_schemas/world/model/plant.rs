@@ -132,6 +132,7 @@ pub enum LeafShape {
     Card,
     Cross,
     Needles,
+    Tuft,
 }
 
 input!(Flowers {

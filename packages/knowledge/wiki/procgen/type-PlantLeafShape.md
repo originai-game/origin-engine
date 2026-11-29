@@ -16,6 +16,7 @@ A string: one of the variants below. The zero value is `"blade"`.
 | `"card"` | Single UV-mapped quad for a leaf alpha card. |
 | `"cross"` | Two crossed UV-mapped quads. |
 | `"needles"` | A conifer's tuft: four thin needles fanned in a cone round the leaf's stem, `width` the cone's half-width as a share of their length. |
+| `"tuft"` | A conifer's needle cluster: two crossed UV-mapped cards for a branchlet's needle texture (one card at far levels). A `file.model` plant's tufts take a needle texture the cook draws; og.procgen.plant returns their cards only. |
 
 ```rust
 /// Geometry built for each leaf.
@@ -28,6 +29,8 @@ pub enum PlantLeafShape {
     cross,
     /// A conifer's tuft: four thin needles fanned in a cone round the leaf's stem, `width` the cone's half-width as a share of their length.
     needles,
+    /// A conifer's needle cluster: two crossed UV-mapped cards for a branchlet's needle texture (one card at far levels). A `file.model` plant's tufts take a needle texture the cook draws; og.procgen.plant returns their cards only.
+    tuft,
 }
 ```
 

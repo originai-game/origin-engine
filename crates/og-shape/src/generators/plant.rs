@@ -85,6 +85,11 @@ pub enum LeafShape {
     /// leaf's stem (the cone's half-width a share of their length,
     /// `width`), sharing one root vertex: five triangles, no texture.
     Needles,
+    /// A conifer's needle cluster as two crossed cards, the first facing
+    /// as the leaf faces, for an alpha texture of a branchlet's needles
+    /// ([`tuft_texture`]; uv 0..1, the twig's foot at the bottom). A far
+    /// level draws one card.
+    Tuft,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -861,6 +866,15 @@ fn grow(p: &Plant, detail: f64, leafing: Leafing) -> Result<PlantMesh, String> {
                     blade(&mut out, leaf.origin, q, len, width, (LEAF, true), c, wind)
                 }
                 LeafShape::Needles => needles(&mut out, leaf.origin, q, len, width, c, wind),
+                // A far level's cluster is its face-on card alone: the
+                // crossed one adds little coverage at a few pixels.
+                LeafShape::Tuft => {
+                    card(&mut out, leaf.origin, q, len, width, c, wind);
+                    if !(kite && stride > 1) {
+                        let q = q * turn(DVec3::Y, 0.5 * double::PI);
+                        card(&mut out, leaf.origin, q, len, width, c, wind);
+                    }
+                }
             }
             out.leaf_count += 1;
         }
@@ -1149,6 +1163,105 @@ fn card(
         color,
         wind,
     );
+}
+
+/// A [`LeafShape::Tuft`]'s texture's side, in texels: a needle about
+/// 1.5 mm across on a 40 cm card is two texels wide.
+pub const TUFT_TEXELS: u32 = 256;
+
+/// A pine branchlet's needles for [`LeafShape::Tuft`] cards, as
+/// [`TUFT_TEXELS`]² RGBA8 rows from the top (sRGB colour, straight alpha
+/// its coverage): a twig up from the bottom's middle, ranks of needles
+/// angled up and out from either side of it and a bud at its tip, each
+/// tapering to its point and a little lighter or darker than the next.
+/// The colour is near white, for the leaf's vertex colour to tint;
+/// uncovered texels carry a middling needle's, so filtering and mips
+/// keep the edge's colour.
+pub fn tuft_texture() -> Vec<u8> {
+    let n = TUFT_TEXELS as usize;
+    let size = n as f64;
+    let mut rng = Rng::new(0x7f1e);
+    // Straight colour (luminance) and coverage per texel.
+    let mut lum = vec![0.82f64; n * n];
+    let mut cover = vec![0.0f64; n * n];
+    let mut stroke = |a: [f64; 2], b: [f64; 2], width: f64, shade: f64| {
+        let (a, b) = ([a[0] * size, a[1] * size], [b[0] * size, b[1] * size]);
+        let half = 0.5 * width * size;
+        let lo = [a[0].min(b[0]) - half - 1.0, a[1].min(b[1]) - half - 1.0];
+        let hi = [a[0].max(b[0]) + half + 1.0, a[1].max(b[1]) + half + 1.0];
+        let d = [b[0] - a[0], b[1] - a[1]];
+        let len2 = (d[0] * d[0] + d[1] * d[1]).max(1e-9);
+        for y in (lo[1].max(0.0) as usize)..(hi[1].min(size) as usize) {
+            for x in (lo[0].max(0.0) as usize)..(hi[0].min(size) as usize) {
+                let p = [x as f64 + 0.5 - a[0], y as f64 + 0.5 - a[1]];
+                let t = ((p[0] * d[0] + p[1] * d[1]) / len2).clamp(0.0, 1.0);
+                let (ex, ey) = (p[0] - d[0] * t, p[1] - d[1] * t);
+                let dist = (ex * ex + ey * ey).sqrt();
+                // Full width to two thirds along, then to its point.
+                let w = half * (1.0 - ((t - 0.66) / 0.34).max(0.0)).max(0.15);
+                let c = (w - dist + 0.5).clamp(0.0, 1.0);
+                if c <= 0.0 {
+                    continue;
+                }
+                let i = y * n + x;
+                let a = c + cover[i] * (1.0 - c);
+                lum[i] = (shade * c + lum[i] * cover[i] * (1.0 - c)) / a;
+                cover[i] = a;
+            }
+        }
+    };
+    // The twig, leaning a little, from the foot to near the top.
+    let tip = [0.5 + rng.range(-0.04, 0.04), 0.15];
+    stroke([0.5, 1.0], tip, 0.012, 0.55);
+    let at = |t: f64| [0.5 + (tip[0] - 0.5) * t, 1.0 + (tip[1] - 1.0) * t];
+    let needle = |rng: &mut Rng, from: [f64; 2], angle: f64, length: f64| {
+        let (s, c) = double::sin_cos(angle);
+        // Kept inside the card with a texel to spare.
+        let mut l = length;
+        for _ in 0..8 {
+            let e = [from[0] + s * l, from[1] - c * l];
+            if e[0] > 0.01 && e[0] < 0.99 && e[1] > 0.01 {
+                break;
+            }
+            l *= 0.85;
+        }
+        (
+            from,
+            [from[0] + s * l, from[1] - c * l],
+            rng.range(0.009, 0.012),
+            rng.range(0.78, 1.0),
+        )
+    };
+    let mut strokes = Vec::new();
+    // Along the twig: ranks of needles, a pair (one each side) every
+    // 1/RANKS of its length from near its foot, angled 35 to 55 degrees
+    // from it and longest at mid twig, each rank a little apart from the
+    // next so the gaps between them stay open down the texture's mips (a
+    // dense fill read as one leaf from a few metres).
+    const RANKS: u32 = 26;
+    for k in 0..RANKS {
+        let t = 0.08 + 0.9 * (f64::from(k) + rng.range(0.0, 0.4)) / f64::from(RANKS);
+        let length = rng.range(0.36, 0.44) * (1.0 - 0.5 * (t - 0.45).abs());
+        for side in [1.0, -1.0] {
+            let angle = side * rng.range(35.0, 55.0).to_radians();
+            let length = length * rng.range(0.9, 1.0);
+            strokes.push(needle(&mut rng, at(t), angle, length));
+        }
+    }
+    // The bud at its tip: a few short needles.
+    for k in 0..7 {
+        let angle = (-30.0 + 10.0 * f64::from(k) + rng.range(-3.0, 3.0)).to_radians();
+        let length = rng.range(0.1, 0.14);
+        strokes.push(needle(&mut rng, tip, angle, length));
+    }
+    for (a, b, w, shade) in strokes {
+        stroke(a, b, w, shade);
+    }
+    let q = |v: f64| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    lum.iter()
+        .zip(&cover)
+        .flat_map(|(l, c)| [q(*l), q(*l), q(*l), q(*c)])
+        .collect()
 }
 
 /// A flower's centre: a hexagon facing along its stem, a little above

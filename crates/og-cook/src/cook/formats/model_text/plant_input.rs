@@ -123,6 +123,7 @@ pub(super) fn plant(
                 Some(input::LeafShape::Card) => LeafShape::Card,
                 Some(input::LeafShape::Cross) => LeafShape::Cross,
                 Some(input::LeafShape::Needles) => LeafShape::Needles,
+                Some(input::LeafShape::Tuft) => LeafShape::Tuft,
                 Some(input::LeafShape::Blade) => LeafShape::Blade,
                 // The kind's own (a pine's needles) unless it says.
                 None => l.shape,

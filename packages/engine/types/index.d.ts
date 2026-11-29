@@ -7532,8 +7532,9 @@ export type PlantGrowth = "deciduous" | "evergreen";
  * - `"card"`: Single UV-mapped quad for a leaf alpha card.
  * - `"cross"`: Two crossed UV-mapped quads.
  * - `"needles"`: A conifer's tuft: four thin needles fanned in a cone round the leaf's stem, `width` the cone's half-width as a share of their length.
+ * - `"tuft"`: A conifer's needle cluster: two crossed UV-mapped cards for a branchlet's needle texture (one card at far levels). A `file.model` plant's tufts take a needle texture the cook draws; og.procgen.plant returns their cards only.
  */
-export type PlantLeafShape = "blade" | "card" | "cross" | "needles";
+export type PlantLeafShape = "blade" | "card" | "cross" | "needles" | "tuft";
 
 /**
  * Growth parameters for one branch level (level 0 is the trunk).

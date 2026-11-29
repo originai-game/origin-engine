@@ -20,6 +20,8 @@ pub(crate) fn build(
     let mut written = BTreeMap::new();
     let mut drawn = 0;
     let mut planted = false;
+    // The plant's needle-cluster material and its texture's buffer view.
+    let mut tuft: Option<(usize, usize)> = None;
     let add_node = |n: serde_json::Value,
                     parent: Option<usize>,
                     nodes: &mut Vec<serde_json::Value>,
@@ -186,7 +188,21 @@ pub(crate) fn build(
                     if let Some(extras) = foliage_extras(look.dome_normals, &look.season) {
                         own["extras"] = extras;
                     }
+                    // Needle-cluster cards take the needles' texture, drawn
+                    // here, cut out at half coverage (its index is the
+                    // images' last, set once the authored ones are counted).
+                    let tufts = look.leaf.is_none()
+                        && desc
+                            .leaves
+                            .is_some_and(|l| l.shape == og_shape::generators::LeafShape::Tuft);
+                    if tufts {
+                        own["alphaMode"] = "MASK".into();
+                        own["alphaCutoff"] = 0.5.into();
+                    }
                     let material = named(look.leaf, own)?;
+                    if tufts {
+                        tuft = Some((material, tuft_image(&mut bin)?));
+                    }
                     primitives.push(write_primitive(
                         &mut bin,
                         &grown.leaves,
@@ -255,8 +271,19 @@ pub(crate) fn build(
     if !materials.is_empty() {
         json["materials"] = materials.into();
     }
-    if !images.is_empty() {
-        let (imgs, texs) = textures(&images);
+    if !images.is_empty() || tuft.is_some() {
+        let (mut imgs, mut texs) = textures(&images);
+        if let Some((material, view)) = tuft {
+            let at = images.len();
+            imgs.as_array_mut()
+                .expect("array")
+                .push(serde_json::json!({ "bufferView": view, "mimeType": "image/png" }));
+            texs.as_array_mut()
+                .expect("array")
+                .push(serde_json::json!({ "source": at, "sampler": 0 }));
+            json["materials"][material]["pbrMetallicRoughness"]["baseColorTexture"] =
+                serde_json::json!({ "index": at });
+        }
         json["images"] = imgs;
         json["textures"] = texs;
         json["samplers"] = serde_json::json!([{"wrapS":10497,"wrapT":10497}]);
@@ -266,4 +293,21 @@ pub(crate) fn build(
         json["extensionsUsed"] = used.into();
     }
     Ok(Built { json, bin, drawn })
+}
+
+/// The needle-cluster cards' texture (og-shape's `tuft_texture`) as PNG
+/// bytes in `bin`; answers their buffer view.
+fn tuft_image(bin: &mut Bin) -> Result<usize, String> {
+    use image::ImageEncoder;
+    let side = og_shape::generators::TUFT_TEXELS;
+    let mut png = Vec::new();
+    image::codecs::png::PngEncoder::new(&mut png)
+        .write_image(
+            &og_shape::generators::tuft_texture(),
+            side,
+            side,
+            image::ExtendedColorType::Rgba8,
+        )
+        .map_err(|e| format!("the needle texture: {e}"))?;
+    Ok(bin.view(&png))
 }
