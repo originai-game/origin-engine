@@ -137,7 +137,7 @@ impl GpuCulling {
                 if i < count {
                     &level_views[start + i]
                 } else {
-                    &self.hiz_dummy
+                    &self.hiz_dummy[i]
                 }
             };
             device.create_bind_group(&wgpu::BindGroupDescriptor {

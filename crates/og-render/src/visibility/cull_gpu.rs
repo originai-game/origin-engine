@@ -512,7 +512,7 @@ pub(crate) struct GpuCulling {
     hiz_layout: wgpu::BindGroupLayout,
     hiz_pipelines: crate::deferred::Deferred<[wgpu::ComputePipeline; 3]>,
     hiz_counts: [wgpu::Buffer; 4],
-    hiz_dummy: wgpu::TextureView,
+    hiz_dummy: [wgpu::TextureView; 4],
     depth_module: wgpu::ShaderModule,
     depth_pipeline_layout: wgpu::PipelineLayout,
     depth_pipelines: HashMap<(Faces, bool, u32), wgpu::RenderPipeline>,
