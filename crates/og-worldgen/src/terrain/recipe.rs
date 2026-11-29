@@ -1011,8 +1011,9 @@ impl Stage for NoiseStage {
         }
     }
     fn run(&self, cx: &Context, _: &[&Layer]) -> Result<Vec<Layer>, String> {
-        let (cols, rows) = (cx.region.columns(), cx.region.rows());
-        let v = noise(&self.noise, cx.seed, cols, rows, self.size);
+        let r = cx.region;
+        let (cols, rows, halo) = (r.size[0] as usize, r.size[1] as usize, r.halo as usize);
+        let v = noise(&self.noise, cx.seed, cols, rows, halo, self.size);
         Ok(vec![heights(cx, v)])
     }
 }

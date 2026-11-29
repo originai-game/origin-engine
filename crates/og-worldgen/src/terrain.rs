@@ -440,17 +440,28 @@ const RIVER_EPS: f32 = 1.0e-3;
 // ── kernels ──────────────────────────────────────────────────────────────
 
 /// The noise source's field: fbm (with its domain warp) and mask over the
-/// terrain's own 0..1 extent, normalised to the field's own extrema and
-/// mapped onto `height`. Terrain-relative, so two terrains do not join.
-fn noise(n: &NoiseSource, seed: u32, cols: usize, rows: usize, size: [f32; 2]) -> Vec<f32> {
+/// terrain's own 0..1 extent of `cols` × `rows` samples, normalised to the
+/// terrain's own extrema and mapped onto `height`. Terrain-relative, so two
+/// terrains do not join. A `halo` a later stage's reach asks for continues
+/// the noise past the edge, so the terrain's samples stay as they are.
+fn noise(
+    n: &NoiseSource,
+    seed: u32,
+    cols: usize,
+    rows: usize,
+    halo: usize,
+    size: [f32; 2],
+) -> Vec<f32> {
     let sx = size[0].max(1e-3);
     let sz = size[1].max(1e-3);
     let longer = sx.max(sz);
     let [lo, hi] = [n.height[0].min(n.height[1]), n.height[0].max(n.height[1])];
-    let mut v = vec![0.0f32; cols * rows];
-    for r in 0..rows {
-        for c in 0..cols {
-            let (u, w) = (c as f32 / (cols - 1) as f32, r as f32 / (rows - 1) as f32);
+    let (wide, tall) = (cols + 2 * halo, rows + 2 * halo);
+    let mut v = vec![0.0f32; wide * tall];
+    let at = |i: usize, n: usize| (i as f32 - halo as f32) / (n - 1) as f32;
+    for r in 0..tall {
+        for c in 0..wide {
+            let (u, w) = (at(c, cols), at(r, rows));
             let mut x = u * sx / longer * n.frequency;
             let mut y = w * sz / longer * n.frequency;
             if n.warp > 0.0 {
@@ -485,11 +496,11 @@ fn noise(n: &NoiseSource, seed: u32, cols: usize, rows: usize, size: [f32; 2]) -
                     h *= smoothstep((1.0 - d) / falloff.max(1e-4));
                 }
             }
-            v[r * cols + c] = h;
+            v[r * wide + c] = h;
         }
     }
-    let (vmin, vmax) = v
-        .iter()
+    let (vmin, vmax) = (halo..halo + rows)
+        .flat_map(|r| v[r * wide + halo..r * wide + halo + cols].iter())
         .fold((f32::MAX, f32::MIN), |(a, b), &x| (a.min(x), b.max(x)));
     let span = vmax - vmin;
     v.iter()
