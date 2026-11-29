@@ -117,9 +117,9 @@ fn view_ray(uv: vec2<f32>) -> vec3<f32> {
 // The sun's light scattered towards the eye at p (dir: the view ray).
 fn sun_in(p: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
   let l = normalize(frame.light_dir.xyz);
-  var shadow = 1.0;
-  if (frame.light_dir.w > 0.5) { shadow = cascade_shadow_lookup(p, l, 1.0, false); }
-  return frame.light_color.rgb * shadow * hg_phase(dot(dir, l), vol.scatter.w);
+  var shadow = cloud_shadow(p);
+  if (frame.light_dir.w > 0.5) { shadow *= cascade_occlusion(p, l, 1.0, false); }
+  return sun_radiance_at(p) * shadow * hg_phase(dot(dir, l), vol.scatter.w);
 }
 
 // The sun's light in the water at p scattered towards the eye (dir: the view ray), as a sample `width` metres
@@ -244,13 +244,23 @@ fn far_air(dir: vec3<f32>, depth: f32) -> vec4<f32> {
   if (vol.local.w > vol.local.z || vol.own.w < 1.0) { tau = fog_column(dir, vec2<f32>(t0, t1)); }
   var hidden = 1.0 - exp(-tau);
   if (sky) {
-    let land = select(smoothstep(0.0, 0.05, -dir.y), 0.0, above_cloud_base());
+    let land = smoothstep(0.0, 0.05, -dir.y) * (1.0 - cloud_above_factor());
     hidden *= mix(vol.local.y, 1.0, land);
   }
   if (hidden <= 0.0) { return vec4<f32>(0.0, 0.0, 0.0, 1.0); }
   let l = normalize(frame.light_dir.xyz);
-  let sun = vol.scatter.rgb * frame.light_color.rgb * hg_phase(dot(dir, l), vol.scatter.w);
   let middle = frame.view_pos.xyz + dir * (0.5 * (t0 + t1));
+  // 3-tap cloud shadow modulation along the distant air column so sunlit gaps
+  // cast kilometre-scale crepuscular beams past the near froxel grid.
+  var far_shadow = 1.0;
+  if (frame.clouds[11].x > 0.5) {
+    let span_end = min(t1, t0 + 8000.0);
+    let p0 = frame.view_pos.xyz + dir * mix(t0, span_end, 0.2);
+    let p1 = frame.view_pos.xyz + dir * mix(t0, span_end, 0.5);
+    let p2 = frame.view_pos.xyz + dir * mix(t0, span_end, 0.8);
+    far_shadow = (cloud_shadow(p0) + cloud_shadow(p1) + cloud_shadow(p2)) / 3.0;
+  }
+  let sun = vol.scatter.rgb * sun_radiance_at(middle) * far_shadow * hg_phase(dot(dir, l), vol.scatter.w);
   let ambient = vol.own.rgb * ambient_in(middle, env_in(middle));
   return vec4<f32>((sun + ambient) * hidden, 1.0 - hidden);
 }

@@ -109,6 +109,13 @@ impl Views {
                 .to_array();
             u.view_forward = p.frame.forward.extend(u.view_forward[3]).to_array();
             (u.view_right, u.view_up) = p.frame.axes();
+            crate::clouds::shift_viewer_xz(
+                &mut u.atmosphere.clouds,
+                glam::DVec2::new(
+                    f64::from(p.position.x - uniform.view_pos[0]),
+                    f64::from(p.position.z - uniform.view_pos[2]),
+                ),
+            );
             u.cluster = slot.clusters.params;
             u.params[2] = records.len() as f32;
             // The main camera's screen-space reflections and froxel volume lie elsewhere.

@@ -299,9 +299,23 @@ fn composed(g: &mut RenderGraph, cx: &PlanCx) {
                 1,
                 ATTACH_BIND | wgpu::TextureUsages::COPY_SRC,
             ),
+        )
+        .transient(
+            "clouds.depth",
+            desc(
+                cw,
+                ch,
+                crate::clouds::CLOUD_DEPTH_FORMAT,
+                1,
+                ATTACH_BIND | wgpu::TextureUsages::COPY_SRC,
+            ),
         );
         let (qw, qh) = crate::clouds::quarter_size((cw, ch));
-        g.transient("clouds.quarter", desc(qw, qh, HDR_FORMAT, 1, ATTACH_BIND));
+        g.transient("clouds.quarter", desc(qw, qh, HDR_FORMAT, 1, ATTACH_BIND))
+            .transient(
+                "clouds.quarter_depth",
+                desc(qw, qh, crate::clouds::CLOUD_DEPTH_FORMAT, 1, ATTACH_BIND),
+            );
     }
 }
 

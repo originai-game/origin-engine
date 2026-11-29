@@ -45,9 +45,13 @@ fn cloud_remap(v: f32, lo: f32, hi: f32) -> f32 {
 // place, [10].xy) and go with the wind (its offset, [1]), each wrapped at
 // the field's period, four tiles of the scale, which every scale below
 // repeats in.
-fn cloud_noise_at(p: vec3<f32>, h: f32) -> vec3<f32> {
+fn cloud_noise_at_offset(p: vec3<f32>, h: f32, xz_offset: vec2<f32>) -> vec3<f32> {
   let c = frame.clouds;
-  return vec3<f32>(p.x + c[10].x, h, p.z + c[10].y) - c[1].xyz;
+  return vec3<f32>(p.x + c[10].x + xz_offset.x, h, p.z + c[10].y + xz_offset.y) - c[1].xyz;
+}
+
+fn cloud_noise_at(p: vec3<f32>, h: f32) -> vec3<f32> {
+  return cloud_noise_at_offset(p, h, vec2<f32>(0.0));
 }
 
 // `t` at `uv` through a cubic B-spline of its texels (Sigg and Hadwiger,
@@ -262,9 +266,11 @@ fn cloud_density_from(at: vec3<f32>, col: CloudColumn, hf: f32, profile: f32, te
     let d = cloud_detail_at(dp, texel);
     let web = clamp((d.b - 0.24) / 0.49, 0.0, 1.0);
     // Curl-warped billows (d.g) dominate wispy flanks & mid-heights; crisp
-    // cauliflower billows (d.r) define upper domes; soft web erodes bases.
+    // cauliflower billows (d.r) define upper domes; fine ridged streaks (d.a)
+    // feather tall convective tops; soft web erodes bases.
     let billow = mix(d.g, d.r, smoothstep(0.25, 0.85, up));
-    let raw_small = mix(web, billow, smoothstep(0.0, 0.32, up));
+    let top_wisps = mix(billow, d.a, 0.25 * smoothstep(0.6, 0.98, up) * smoothstep(0.4, 0.9, c[12].y) * clamp(c[2].w, 0.0, 1.0));
+    let raw_small = mix(web, top_wisps, smoothstep(0.0, 0.32, up));
     small = mix(0.5, raw_small, detail_fade);
   }
   let deep = cloud_detail_erode(base, share * small);

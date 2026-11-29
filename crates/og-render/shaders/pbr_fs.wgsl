@@ -446,11 +446,12 @@ fn lit_fragment(in: VertexOut) -> vec4<f32> {
       toon_metal_lit = toon_metal_bands(s, n, v, in.world_pos);
     }
   }
+  let sun_color = sun_radiance_at(in.world_pos);
   var color: vec3<f32>;
   if (EFFECTS && OG_TOON && material.toon.x > 0.5) {
-    color = toon_light(s, n, v, l, shadow) * frame.light_color.rgb;
+    color = toon_light(s, n, v, l, shadow) * sun_color;
   } else {
-    color = brdf(s, n, v, l) * frame.light_color.rgb * shadow;
+    color = brdf(s, n, v, l) * sun_color * shadow;
   }
   if (wrap > 0.0) {
     // Light wrapped past the terminator, as through a soft body or a
@@ -461,12 +462,12 @@ fn lit_fragment(in: VertexOut) -> vec4<f32> {
     let wrapped = max(raw + wrap, 0.0) / ((1.0 + wrap) * (1.0 + wrap));
     let extra = wrapped - max(raw, 0.0);
     let gain = max(extra, 0.0) * wrap_tint + vec3<f32>(min(extra, 0.0));
-    color += s.albedo / PI * (1.0 - s.metallic) * gain * frame.light_color.rgb * select(1.0, shadow, raw > 0.0);
+    color += s.albedo / PI * (1.0 - s.metallic) * gain * sun_color * select(1.0, shadow, raw > 0.0);
   }
   // Caustics where the surface lies under the frame's water (0 without).
-  color += s.albedo * frame.light_color.rgb * n_dot_l * shadow * caustics(in.world_pos);
+  color += s.albedo * sun_color * n_dot_l * shadow * caustics(in.world_pos);
   // What the crown's leaves pass on of the sun they took (crown_passed_sun).
-  color += crown_passed_sun(s, map_shadow, in.crown.y);
+  color += crown_passed_sun(s, map_shadow, in.crown.y) * sun_cloud_restore(in.world_pos);
   // The material style's shadow darkness: where the sun does not reach, the
   // surface loses that share of the sun's ramp and of the ambient light.
   let keep = shadow_keep(n_dot_l * shadow, mode);
@@ -485,7 +486,7 @@ fn lit_fragment(in: VertexOut) -> vec4<f32> {
       // Never more than the diffuse light the ramp took (1 / π of the albedo): a white tint at 1 fills the shadow, never outshines the lit side.
       tint = min(tint, vec3<f32>(1.0 / PI));
     }
-    color += tinted * tint * s.albedo * frame.light_color.rgb;
+    color += tinted * tint * s.albedo * sun_color;
   }
 
   // Point and spot lights: those of this fragment's cluster, in scene

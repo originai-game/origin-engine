@@ -312,6 +312,7 @@ impl Renderer {
             if CloudsPass::runs(scene) {
                 if effects.prepass {
                     self.sky.clouds_low.march_depth.start();
+                    self.sky.clouds_low.over_opaque.start();
                 } else {
                     self.sky.clouds_low.march.start();
                 }

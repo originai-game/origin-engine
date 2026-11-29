@@ -314,12 +314,52 @@ fn reflectivity_bits(roughness: f32, metalness: f32) -> f32 {
 }
 
 // Signed world height, including a floating origin: world y 0 need not
-// be sea level. Shared by the cloud march and both kinds of land fog.
+// be sea level. Planar reflections (`drawn.z == 2u`) evaluate sky and clouds
+// from the mirror plane's world height (`origin.w`) so a reflected camera
+// above a lake never falls underground inside the planet.
 fn cloud_viewer() -> f32 {
-  return frame.view_pos.y + frame.origin.y;
+  return select(frame.view_pos.y + frame.origin.y, frame.origin.w, frame.drawn.z == 2u);
 }
 
-fn above_cloud_base() -> bool {
+fn cloud_layer_active() -> bool {
   let c = frame.clouds;
-  return c[3].w > 0.5 && c[0].x > 0.0 && c[0].y > 0.0 && c[0].w > 0.0 && cloud_viewer() > c[0].z;
+  return c[3].w > 0.5 && c[0].x > 0.0 && c[0].y > 0.0 && c[0].w > 0.0;
+}
+
+// World height (metres) of the active volumetric layer's top for its CloudKind.
+fn cloud_active_top() -> f32 {
+  let c = frame.clouds;
+  return c[0].z + c[0].w * max(c[12].y, 0.1);
+}
+
+// Smooth 0..1 transition as the viewer rises from below the cloud base into
+// and above the active cloud layer, removing discontinuities at y == base.
+fn cloud_above_factor() -> f32 {
+  if (!cloud_layer_active()) { return 0.0; }
+  let c = frame.clouds;
+  let active_thick = c[0].w * max(c[12].y, 0.1);
+  let pad = min(active_thick * 0.15, 120.0);
+  return smoothstep(c[0].z - pad, c[0].z + active_thick * 0.45, cloud_viewer());
+}
+
+// Smooth 0..1 transition across [base, active_top] for a world height `world_y`.
+fn cloud_over_top_factor(world_y: f32) -> f32 {
+  if (!cloud_layer_active()) { return 0.0; }
+  let c = frame.clouds;
+  return smoothstep(c[0].z, cloud_active_top(), world_y);
+}
+
+// Multiplier restoring direct sunlight dimmed by an overcast cover
+// (`Clouds::light_scene`, `frame.clouds[4].y`) as a surface rises above the
+// active cloud layer. Returns 1.0 below the cloud base.
+fn sun_cloud_restore(p: vec3<f32>) -> f32 {
+  let c = frame.clouds;
+  if (!cloud_layer_active() || c[4].y >= 0.999) { return 1.0; }
+  let above = cloud_over_top_factor(p.y + frame.origin.y);
+  if (above <= 0.0) { return 1.0; }
+  return mix(1.0, 1.0 / max(c[4].y, 9.1e-4), above);
+}
+
+fn sun_radiance_at(p: vec3<f32>) -> vec3<f32> {
+  return frame.light_color.rgb * sun_cloud_restore(p);
 }

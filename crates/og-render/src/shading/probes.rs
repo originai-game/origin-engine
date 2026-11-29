@@ -633,6 +633,13 @@ pub(crate) fn face_uniform(
     u.view_pos = at.extend(0.0).to_array();
     u.view_forward = f.forward.extend(base.view_forward[3]).to_array();
     (u.view_right, u.view_up) = f.axes();
+    crate::clouds::shift_viewer_xz(
+        &mut u.atmosphere.clouds,
+        glam::DVec2::new(
+            f64::from(at.x - base.view_pos[0]),
+            f64::from(at.z - base.view_pos[2]),
+        ),
+    );
     // The capture holds the light as it reaches surfaces, as the frame
     // draws them: its sky by the environment's intensity, as a surface
     // outside the box takes the sky's light (the lit surfaces carry it

@@ -314,6 +314,8 @@ fn cloud_shadow(p: vec3<f32>) -> f32 {
   let side = i32(c[11].x);
   if (side == 0) { return 1.0; }
   let y = p.y + frame.origin.y;
+  let top = cloud_active_top();
+  if (y >= top) { return 1.0; }
   let at = p.xz + frame.origin.xz - c[1].xz + c[10].zw * max(c[0].z - y, 0.0);
   let texel = at / (4.0 * c[1].w) * f32(side) - 0.5;
   let cell = floor(texel);
@@ -325,8 +327,8 @@ fn cloud_shadow(p: vec3<f32>) -> f32 {
     mix(textureLoad(cloud_shadow_map, a).r, textureLoad(cloud_shadow_map, vec2<i32>(b.x, a.y)).r, f.x),
     mix(textureLoad(cloud_shadow_map, vec2<i32>(a.x, b.y)).r, textureLoad(cloud_shadow_map, b).r, f.x),
     f.y);
-  // Nothing shades what stands above the layer.
-  let under = 1.0 - smoothstep(c[0].z, c[0].z + c[0].w, y);
+  // Nothing shades what stands above the active layer top.
+  let under = 1.0 - smoothstep(c[0].z, top, y);
   return 1.0 - c[11].y * under * (1.0 - through);
 }
 

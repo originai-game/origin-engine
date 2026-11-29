@@ -376,7 +376,7 @@ fn off_sun(r: vec3<f32>, mip: f32) -> vec3<f32> {
 // greyed as the clouds' own ambient is (sky.wgsl clouds_over), and under an overcast the deck itself, brighter
 // overhead than at the horizon (a clear horizon mirrored at the sea's grazing rim drew a white line under a storm).
 fn overcast(c: vec3<f32>, r: vec3<f32>) -> vec3<f32> {
-  if (frame.clouds[3].w < 0.5) { return c; }
+  if (frame.clouds[3].w < 0.5 || frame.clouds[4].w > 0.5) { return c; }
   let grey = mix(c, vec3<f32>(luma(c)), frame.clouds[0].x * 0.7);
   let dk = cloud_deck(r);
   return mix(grey, dk.rgb * (1.0 + 0.6 * max(r.y, 0.0)), dk.a);

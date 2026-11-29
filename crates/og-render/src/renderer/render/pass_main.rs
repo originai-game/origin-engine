@@ -541,6 +541,47 @@ impl Renderer {
             pass.draw(0..3, 0..1);
             stats.draw_calls += 2;
         }
+        let draw_clouds_over_opaque =
+            |pass: &mut wgpu::RenderPass, scene_depth: Option<&wgpu::TextureView>| -> u32 {
+                let (Some(clouds), Some(clouds_depth), Some(depth_view), Some(pipeline)) = (
+                    self.graph.try_view("clouds"),
+                    self.graph.try_view("clouds.depth"),
+                    scene_depth,
+                    self.sky.clouds_low.over_opaque.get(),
+                ) else {
+                    return 0;
+                };
+                let mut cache = self.sky.clouds_low.over_opaque_cache.borrow_mut();
+                let group = cache.get_or_insert_with(
+                    (clouds.clone(), depth_view.clone(), clouds_depth.clone()),
+                    || {
+                        self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                            label: Some("clouds over opaque"),
+                            layout: &self.sky.clouds_low.over_opaque_layout,
+                            entries: &[
+                                wgpu::BindGroupEntry {
+                                    binding: 0,
+                                    resource: wgpu::BindingResource::TextureView(clouds),
+                                },
+                                wgpu::BindGroupEntry {
+                                    binding: 1,
+                                    resource: wgpu::BindingResource::TextureView(depth_view),
+                                },
+                                wgpu::BindGroupEntry {
+                                    binding: 7,
+                                    resource: wgpu::BindingResource::TextureView(clouds_depth),
+                                },
+                            ],
+                        })
+                    },
+                );
+                pass.set_pipeline(pipeline);
+                pass.set_bind_group(0, frame_bind_group, &[]);
+                pass.set_bind_group(2, group, &[]);
+                pass.draw(0..3, 0..1);
+                pass.set_bind_group(2, fx_group, &[]);
+                1
+            };
         if let Some(sky) = sky {
             pass.set_pipeline(sky);
             pass.set_bind_group(1, sky_group, &[]);
@@ -555,6 +596,11 @@ impl Renderer {
                 pass.set_bind_group(2, fx_group, &[]);
             }
             stats.draw_calls += 1;
+        }
+        // Without water, composite depth-aware clouds over opaque terrain/meshes
+        // before any transmission copy so glass canopies refract the cloud sea.
+        if !water_copy && clouds_low.is_some() {
+            stats.draw_calls += draw_clouds_over_opaque(&mut pass, self.graph.try_view("lindepth"));
         }
         if split {
             drop(pass);
@@ -610,6 +656,15 @@ impl Renderer {
                     .get()
                     .map_or(Default::default(), |x| x.draw(&mut pass, f));
                 binder.reset(&mut pass);
+            }
+            // With water, composite depth-aware clouds over BOTH opaque terrain and
+            // water surfaces using `front-depth` (so underwater refraction stays clear).
+            if water_copy && clouds_low.is_some() {
+                let depth = self
+                    .graph
+                    .try_view("front-depth")
+                    .or_else(|| self.graph.try_view("lindepth"));
+                stats.draw_calls += draw_clouds_over_opaque(&mut pass, depth);
             }
         }
         // Forward volumetric fog: when 3D froxels are active, apply the volume

@@ -94,8 +94,10 @@ fn low_sky_light(n: vec3<f32>) -> vec3<f32> {
 fn cloud_deck(d: vec3<f32>) -> vec4<f32> {
   let c = frame.clouds;
   if (c[3].w < 0.5 || c[0].w <= 0.0 || c[0].y <= 0.0) { return vec4<f32>(0.0); }
-  // The uniform far-base strip belongs below a deck, never over its top.
-  if (frame.view_pos.y + frame.origin.y > c[0].z) { return vec4<f32>(0.0); }
+  // The uniform far-base strip belongs below a deck and fades smoothly out as
+  // the viewer rises into and above the cloud layer.
+  let below_w = 1.0 - cloud_above_factor();
+  if (below_w <= 0.0) { return vec4<f32>(0.0); }
   var to_light = normalize(frame.light_dir.xyz);
   var key_light = frame.light_color.rgb / max(c[4].y, 9.1e-4);
   if (frame.sky_scatter[0].w > 0.5) {
@@ -121,15 +123,17 @@ fn cloud_deck(d: vec3<f32>) -> vec4<f32> {
   let view_side = low_sky_light(normalize(vec3<f32>(d.x, 0.0, d.z) + vec3<f32>(0.0, 1e-3, 0.0)));
   let lit = (mix(view_side, sun_side, 0.5) * 0.24 + key_light * 0.018) * c[2].rgb * 2.0;
   let grey = mix(lit, vec3<f32>(dot(lit, LUMA)), 0.35 * smoothstep(0.65, 1.0, c[0].x));
-  return vec4<f32>(grey, smoothstep(0.6, 0.95, c[0].x));
+  return vec4<f32>(grey, smoothstep(0.6, 0.95, c[0].x) * below_w);
 }
 
-// How much of the stars a cloud deck leaves (clouds.rs): none through an overcast, all of them under a broken sky,
-// whose gaps the clouds' own march shows them through.
+// How much of the stars a cloud deck leaves (clouds.rs): none through an overcast
+// from below, all of them under a broken sky or once the viewer climbs above
+// the cloud top.
 fn star_veil() -> f32 {
   let c = frame.clouds;
   if (c[3].w < 0.5 || c[0].w <= 0.0 || c[0].y <= 0.0) { return 1.0; }
-  return 1.0 - smoothstep(0.5, 0.9, c[0].x);
+  let cover_veil = 1.0 - smoothstep(0.5, 0.9, c[0].x);
+  return mix(cover_veil, 1.0, cloud_over_top_factor(cloud_viewer()));
 }
 
 // The procedural sky of a chosen look in direction `d` (sky_* fields): a

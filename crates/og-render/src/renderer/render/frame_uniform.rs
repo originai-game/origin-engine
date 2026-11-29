@@ -357,6 +357,18 @@ impl Renderer {
             u.view_pos = mirrored.position.extend(0.0).to_array();
             u.view_forward = f.forward.extend(u.view_forward[3]).to_array();
             (u.view_right, u.view_up) = f.axes();
+            // Evaluate reflected clouds from the mirror's world XZ and water
+            // plane height (`drawn.z == 2`, `origin.w`) so elevated cameras
+            // reflecting a lake never put the cloud ray origin underground.
+            crate::clouds::shift_viewer_xz(
+                &mut u.atmosphere.clouds,
+                glam::DVec2::new(
+                    f64::from(mirrored.position.x - uniform.view_pos[0]),
+                    f64::from(mirrored.position.z - uniform.view_pos[2]),
+                ),
+            );
+            u.drawn[2] = 2;
+            u.origin[3] = 0.5 * (camera.position.y + mirrored.position.y) + scene.frame.origin.y;
             u.caustics = [[0.0; 4]; 6];
             // The lit volume (volumetric.rs) is the main view's alone: a
             // mirror keeps the scene's plain fog, the same medium unlit,

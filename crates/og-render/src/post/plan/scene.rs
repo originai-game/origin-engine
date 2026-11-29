@@ -86,19 +86,52 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
         FramePass::Probes => g.pass(name, &["cascades", "local-shadows"], &[]),
         // Into its own cubes and the bound IBL ones.
         FramePass::LiveSky => g.pass(name, &[], &[]),
-        // With a prepass the march skips what its surfaces cover; reuse the
-        // depth MIP chain when it holds opaque scene depth (not water front-depth).
+        // With a prepass the march skips foreground-occluded texels and
+        // truncates rays at scene surfaces (including water via `front-depth`).
+        FramePass::Clouds if prepass && front_depth => g.pass(
+            name,
+            &["front-depth"],
+            &[
+                "clouds.quarter",
+                "clouds.quarter_depth",
+                "clouds",
+                "clouds.depth",
+            ],
+        ),
         FramePass::Clouds
             if prepass && has(FramePass::DepthMips) && !(cfg.water_ao && front_depth) =>
         {
             g.pass(
                 name,
                 &[crate::post::depth_mips::DEPTH_MIPS_TARGET],
-                &["clouds.quarter", "clouds"],
+                &[
+                    "clouds.quarter",
+                    "clouds.quarter_depth",
+                    "clouds",
+                    "clouds.depth",
+                ],
             )
         }
-        FramePass::Clouds if prepass => g.pass(name, &["lindepth"], &["clouds.quarter", "clouds"]),
-        FramePass::Clouds => g.pass(name, &[], &["clouds.quarter", "clouds"]),
+        FramePass::Clouds if prepass => g.pass(
+            name,
+            &["lindepth"],
+            &[
+                "clouds.quarter",
+                "clouds.quarter_depth",
+                "clouds",
+                "clouds.depth",
+            ],
+        ),
+        FramePass::Clouds => g.pass(
+            name,
+            &[],
+            &[
+                "clouds.quarter",
+                "clouds.quarter_depth",
+                "clouds",
+                "clouds.depth",
+            ],
+        ),
         // Into the light volumes' buffer, sampling cascades for sun visibility.
         FramePass::GiProbes => g.pass(name, &["cascades"], &[]),
         FramePass::Reflection(k) => {
@@ -131,8 +164,8 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
             if shares_prepass_depth(prepass, cfg.samples) {
                 reads.push("depth");
             }
-            // The volumetric fog's apply, at the end of the pass.
-            if front_depth && cfg.water_fog {
+            // The volumetric fog's apply and depth-aware cloud compositing over water.
+            if front_depth && (cfg.water_fog || (cfg.water && has(FramePass::Clouds))) {
                 reads.push("front-depth");
             }
             if has(FramePass::Particles) {
@@ -159,7 +192,7 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
                 reads.push("ssr");
             }
             if has(FramePass::Clouds) {
-                reads.push("clouds");
+                reads.extend(["clouds", "clouds.depth"]);
             }
             let mut writes = vec!["hdr", "depth"];
             if msaa {
