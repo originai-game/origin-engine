@@ -1966,7 +1966,7 @@ fn checked_project_startup_is_fresh_and_metadata_is_read_only() {
         std::fs::create_dir_all(at.parent().unwrap()).unwrap();
         std::fs::write(at, text).unwrap();
     };
-    let metadata = "{\n  \"name\": \"港口\", \"engine\": \"dev.20261126.3\",\n  \"look\": {\"$ogRef\":\"base/looks/harbor\"}\n}\n";
+    let metadata = "{\n  \"name\": \"港口\", \"engine\": \"0.1.3\",\n  \"look\": {\"$ogRef\":\"base/looks/harbor\"}\n}\n";
     write("og-project.json", metadata);
     write("project.ogt", "THIS MUST NOT BE PARSED");
     write("src/main.ts", "throw new Error('GAME_EXECUTED');");
@@ -1999,7 +1999,7 @@ fn checked_project_startup_is_fresh_and_metadata_is_read_only() {
     assert!(first.status.success(), "{}", text(&first));
     let value: serde_json::Value = serde_json::from_slice(&first.stdout).unwrap();
     assert_eq!(value["name"], "港口");
-    assert_eq!(value["engine"], "dev.20261126.3");
+    assert_eq!(value["engine"], "0.1.3");
     assert_eq!(value["id"], "startup");
     assert_eq!(
         value["startup"],

@@ -32,16 +32,9 @@ pub struct Metadata {
     pub look: Option<LookBase>,
 }
 
-/// Concrete project pins only. Explicit engine installation also accepts the
-/// historic prerelease spelling; project discovery does not need that syntax.
+/// Concrete x.y.z project pins only.
 pub fn version(value: &str) -> bool {
     let digits = |s: &str| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit());
-    if let Some(dev) = value.strip_prefix("dev.") {
-        let Some((date, n)) = dev.split_once('.') else {
-            return false;
-        };
-        return date.len() == 8 && digits(date) && digits(n) && !n.starts_with('0');
-    }
     let parts: Vec<_> = value.split('.').collect();
     parts.len() == 3 && parts.iter().all(|s| digits(s))
 }

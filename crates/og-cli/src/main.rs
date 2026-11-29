@@ -513,14 +513,7 @@ fn main() -> ExitCode {
     match args.as_slice() {
         ["--version"] | ["-V"] | ["version"] => {
             let v = project::own_version();
-            if project::is_dev(v) {
-                println!(
-                    "og {v} (origin-engine {v}, based on {})",
-                    project::own_release()
-                );
-            } else {
-                println!("og {v} (origin-engine {v})");
-            }
+            println!("og {v} (origin-engine {v})");
             ExitCode::SUCCESS
         }
         ["--help"] | ["-h"] | ["help"] => {

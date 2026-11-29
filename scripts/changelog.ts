@@ -105,6 +105,7 @@ export function changelogProblems(log: Changelog): string[] {
   for (const e of [log.unreleased, ...log.versions]) {
     const name = `${CHANGELOG} ${e.version ?? "unreleased"}`;
     if (e.simulation !== "unchanged" && e.simulation !== "changed") out.push(`${name}: simulation is "unchanged" or "changed"`);
+    if (e.version !== undefined && !/^\d+\.\d+\.\d+$/.test(e.version)) out.push(`${name}: version is x.y.z`);
     if (e.version !== undefined && e.kind !== "patch" && e.kind !== "minor") out.push(`${name}: kind is "patch" or "minor"`);
     e.breaking.forEach((v, i) => out.push(...breakingProblems(`${name} breaking[${i}]`, v)));
     e.added.forEach((v, i) => out.push(...noteProblems(`${name} added[${i}]`, v)));

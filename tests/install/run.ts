@@ -10,7 +10,7 @@
 //                            [--installer <install.sh|install.ps1>] [--core] [--host-only | --container-only]
 //                            [--keep] [--image <name>]
 //
-// <v> is a release x.y.z or a dev build dev.<YYYYMMDD>.<n> (or x.y.z-dev.n before 0.9.0).
+// <v> is a concrete x.y.z version.
 // --core runs steps 1 to 5 and 7's validate only: what every version from
 // 0.5.0 has (a backfilled archive of an older version, docs/release.md §3);
 // 4b, 6, 7's mount, 8, 9 and 10 probe features of later versions.
@@ -46,7 +46,7 @@
 // script inside it with --host-only and OG_RENDERER=none (it has no GPU), the
 // archives mounted read-only. With
 // --record the pass is recorded in release.json (verified.host,
-// verified.container) for scripts/release.sh publish to read.
+// verified.container) for scripts/release.sh promote to read.
 
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -76,8 +76,8 @@ const PLATFORM = `${process.platform}-${process.arch}`;
 const TRIPLE = ({ "linux-x64": "x86_64-unknown-linux-gnu", "darwin-arm64": "aarch64-apple-darwin", "win32-x64": "x86_64-pc-windows-msvc" } as Record<string, string>)[PLATFORM];
 const HERE = dirname(fileURLToPath(import.meta.url));
 
-if (!VERSION || !FROM) {
-  process.stderr.write("usage: bun tests/install/run.ts --from <dir> --version <v> [--record <release.json>] [--host-only|--container-only] [--keep] [--image <name>]\n");
+if (!VERSION || !/^\d+\.\d+\.\d+$/.test(VERSION) || !FROM) {
+  process.stderr.write("usage: bun tests/install/run.ts --from <dir> --version <x.y.z> [--record <release.json>] [--host-only|--container-only] [--keep] [--image <name>]\n");
   process.exit(2);
 }
 if (!TRIPLE) {
@@ -151,10 +151,9 @@ function install(step: Step, work: string): string {
   const installed = run(step, [...ogCmd, "engine", "install", VERSION!], work);
   if (!installed.stderr.includes(`downloading engine ${VERSION}`)) step.fail(`og engine install downloaded nothing:\n${installed.stderr}`);
   const dist = join(work, "cache", "engines", VERSION!, TRIPLE!);
-  const build = (JSON.parse(readFileSync(join(dist, "origin-engine.json"), "utf8")) as { build: { version: string; base?: string; revision: string; target: string; triple: string; og: string } }).build;
+  const build = (JSON.parse(readFileSync(join(dist, "origin-engine.json"), "utf8")) as { build: { version: string; revision: string; target: string; triple: string; og: string } }).build;
   if (build.version !== VERSION || build.target !== PLATFORM || build.triple !== TRIPLE) step.fail(`origin-engine.json's build record: ${JSON.stringify(build)}`);
-  // A dev build dev.<date>.<n> names the release it is based on and its exact commit (docs/release.md §1a).
-  if (VERSION!.startsWith("dev.") && !(/^\d+\.\d+\.\d+$/.test(build.base ?? "") && /^[0-9a-f]{40}$/.test(build.revision))) step.fail(`a dev build's record names no base release or full revision: ${JSON.stringify(build)}`);
+  if (!/^[0-9a-f]{40}$/.test(build.revision)) step.fail(`build record names no full revision: ${JSON.stringify(build)}`);
   if (sha256(join(dist, "bin", windows ? "og.exe" : "og")) !== build.og) step.fail("bin/og is not the build record's og");
   for (const f of ["overlay/og-project.json", "overlay/project.ts", "create/template/og-project.json", "create/template/project.ts", "create/bin/create.ts", "engine/dist/web-publish/origin-engine_bg.wasm", "engine/dist/web-publish/origin-engine-lanes_bg.wasm", "engine/shell", "engine/types/index.d.ts", "engine/schema/api.schema.json", `engine/native/origin-engine.${PLATFORM}.node`]) {
     if (!existsSync(join(dist, f))) step.fail(`the dist has no ${f}`);
@@ -244,7 +243,7 @@ function host(): void {
 
     if (!CORE) {
       // 4b. og ui check from the package (src/node/ui-run.ts): a reviewer's contrast numbers come from it, so the
-      // package must carry it (0.7.8-dev.17 did not). It exits 0 whatever it found; its JSON names each
+      // package must carry it. It exits 0 whatever it found; its JSON names each
       // finding's box, the count of its measures, and every cell's frame.
       step = new Step("4b og ui check, og style check-project --sizes, og frame measure");
       const ui = run(step, [...ogCmd, "ui", "check", ".", "--breakpoints", "desktop,phoneLandscape", "--locales", "game", "--scales", "100", "--json"], demo, { allowFail: true });

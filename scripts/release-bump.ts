@@ -1,15 +1,8 @@
 // The one version of the five packages, written everywhere it occurs or
 // checked equal everywhere (docs/release.md §3).
 //
-//   bun scripts/release-bump.ts <version>   write it
-//   bun scripts/release-bump.ts --dev dev.<YYYYMMDD>.<n>
-//                                           write the dev build dev.<YYYYMMDD>.<n> (the n-th of that UTC day; docs/release.md §1a)
-//                                           over the release the checkout is at, the fragments folded into unreleased; the
-//                                           release workflow's dev run does this in its checkout, never committed
-//   bun scripts/release-bump.ts --next-dev  print the next dev build of today (UTC): dev.<YYYYMMDD>.<n>, n one past the
-//                                           last of that day the downloads publish ($ORIGIN_ENGINE_DOWNLOADS, default
-//                                           https://origingame.ai/downloads/engine); two runs before a publish get the same name,
-//                                           and the platform publishes only the first
+//   bun scripts/release-bump.ts --next      print the version selected from unreleased changes
+//   bun scripts/release-bump.ts             fold changes and write that version everywhere
 //   bun scripts/release-bump.ts --check     exit 1 naming every occurrence that differs from packages/engine's
 //   bun scripts/release-bump.ts --print     print the current version
 //
@@ -21,23 +14,17 @@
 // and the workspace
 // crates' Cargo.toml (og --version prints og-cli's). Cargo.lock
 // follows through `cargo update --workspace --offline`, run by release.sh.
-// Cargo takes only semver, so a dev build's crates carry it as build
-// metadata of the release it is based on (`0.9.0+dev.20261119.1`); that
-// base is the newest version in changelog.json, which a dev build never
-// adds to.
 //
 // packages/engine/changelog.json (the one changelog, which the platform
 // reads): a bump first folds changelog/unreleased/'s fragments into
 // `unreleased` (scripts/changelog.ts), then moves `unreleased` into `versions` as
-// the new version, dated today (UTC), its kind from the numbers (patch in
-// the same minor, minor otherwise). A patch may carry breaks: its breaking
-// list says what breaks; --check requires an entry for the current version.
+// the new version, dated today (UTC). Breaking changes bump minor; other
+// changes bump patch. Empty history starts at 0.1.0.
 
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
-const SEMVER = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
 
 function read(p: string): string {
   return readFileSync(join(ROOT, p), "utf8");
@@ -89,41 +76,31 @@ function sites(): Site[] {
   return s;
 }
 
-import { type Changelog, type Entry as ChangeEntry, CHANGELOG, check as checkFragments, fold, readLog, writeLog } from "./changelog.ts";
+import { type Changelog, type Entry as ChangeEntry, CHANGELOG, FRAGMENTS, check as checkFragments, fold, foldInto, fragmentNames, readLog, writeLog } from "./changelog.ts";
 
-const minorOf = (v: string) => v.split(".").slice(0, 2).join(".");
-/** A dev build `dev.<YYYYMMDD>.<n>`, or one of the scheme before 0.9.0, `x.y.z-dev.n`. */
-const isDev = (v: string) => v.startsWith("dev.") || /-dev\.\d+$/.test(v);
-const DATED = /^dev\.(\d{4})(\d{2})(\d{2})\.[1-9]\d*$/;
-
-/** Whether `v` is dev.<YYYYMMDD>.<n> with a real date. */
-function datedDev(v: string): boolean {
-  const m = DATED.exec(v);
-  if (!m) return false;
-  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
-  return d.getUTCFullYear() === Number(m[1]) && d.getUTCMonth() === Number(m[2]) - 1 && d.getUTCDate() === Number(m[3]);
+function nextVersion(log: Changelog): string {
+  const previous = log.versions[0]?.version;
+  if (!previous) return "0.1.0";
+  const [major, minor, patch] = previous.split(".").map(Number) as [number, number, number];
+  return log.unreleased.breaking.length ? `${major}.${minor + 1}.0` : `${major}.${minor}.${patch + 1}`;
 }
-
-/** What the crates' Cargo.toml carry for `v`: a dated dev build as build metadata of the release it is based on. */
-const cargoVersion = (v: string, base: string) => (v.startsWith("dev.") ? `${base}+${v}` : v);
 
 /** Problems with the changelog for `version` (an entry, well formed, its fragments too); empty when fine. */
 function changelogProblems(log: Changelog, version: string): string[] {
   const out: string[] = [];
-  // A dev build (`--dev`) carries unreleased: it has no entry of its own.
-  if (!log.versions.some((e) => e.version === version) && !isDev(version)) out.push(`${CHANGELOG}: no entry for ${version}`);
+  if (log.versions.length && !log.versions.some((e) => e.version === version)) out.push(`${CHANGELOG}: no entry for ${version}`);
   out.push(...checkFragments());
   return out;
 }
 
 /** Moves the unreleased entry into versions as `target`. */
-function releaseChangelog(now: string, target: string): string | null {
+function releaseChangelog(target: string): string | null {
   const problems = checkFragments();
   if (problems.length) return `the changelog fragments do not fold:\n${problems.map((p) => `  ${p}`).join("\n")}`;
   if (readLog().versions.some((e) => e.version === target)) return null;
-  const kind = minorOf(now) === minorOf(target) ? "patch" : "minor";
   fold();
   const log = readLog();
+  const kind = !log.versions.length || log.unreleased.breaking.length ? "minor" : "patch";
   const entry: ChangeEntry = { version: target, date: new Date().toISOString().slice(0, 10), kind, ...log.unreleased };
   log.versions.unshift(entry);
   log.unreleased = { simulation: "unchanged", breaking: [], added: [], fixed: [] };
@@ -131,47 +108,31 @@ function releaseChangelog(now: string, target: string): string | null {
   return null;
 }
 
-/** The next dev build of today (UTC) the downloads have not published. */
-async function nextDev(): Promise<string> {
-  const base = (process.env.ORIGIN_ENGINE_DOWNLOADS || "https://origingame.ai/downloads/engine").replace(/\/+$/, "");
-  const day = new Date().toISOString().slice(0, 10).replaceAll("-", "");
-  for (let n = 1; ; n++) {
-    const r = await fetch(`${base}/dev.${day}.${n}/manifest.json`, { method: "HEAD" });
-    if (r.status === 404) return `dev.${day}.${n}`;
-    if (!r.ok) throw new Error(`${base}/dev.${day}.${n}/manifest.json answered ${r.status}`);
-  }
-}
-
 function main(args: string[]): number {
-  const dev = args.includes("--dev");
-  const want = args.find((a) => !a.startsWith("--"));
   const check = args.includes("--check");
   const now = current();
   if (args.includes("--print")) {
     process.stdout.write(`${now}\n`);
     return 0;
   }
-  if (dev ? !datedDev(want ?? "") : !check && (!want || !SEMVER.test(want))) {
-    process.stderr.write("usage: bun scripts/release-bump.ts <version> | --dev dev.<YYYYMMDD>.<n> | --check | --print\n");
+  if (args.length > 1 || args.some((a) => !["--check", "--print", "--next"].includes(a))) {
+    process.stderr.write("usage: bun scripts/release-bump.ts [--next | --check | --print]\n");
     return 2;
   }
-  const target = check ? now : want!;
-  // The release a dated dev build is based on: the newest in the changelog, where the checkout is.
-  const base = readLog().versions[0]?.version ?? "";
-  if (dev && (isDev(now) || now !== base)) {
-    process.stderr.write(`release-bump: a dev build is made over a release; the checkout is at ${now}, the changelog's newest release is ${base}\n`);
+  const problems = checkFragments();
+  if (problems.length) {
+    process.stderr.write(`${problems.join("\n")}\n`);
     return 1;
   }
-  if (dev) {
-    // The dev package ships changelog.json with what the merges recorded since the release.
-    const folded = fold();
-    if (folded.problems.length) {
-      process.stderr.write(`release-bump: the changelog fragments do not fold:\n${folded.problems.map((p) => `  ${p}`).join("\n")}\n`);
-      return 1;
-    }
+  const log = readLog();
+  log.unreleased = foldInto(log.unreleased, fragmentNames().map((n) => JSON.parse(read(`${FRAGMENTS}/${n}`))));
+  const target = check ? now : nextVersion(log);
+  if (args.includes("--next")) {
+    process.stdout.write(`${target}\n`);
+    return 0;
   }
-  if (!check && !dev) {
-    const refused = releaseChangelog(now, target);
+  if (!check) {
+    const refused = releaseChangelog(target);
     if (refused) {
       process.stderr.write(`release-bump: ${refused}\n`);
       return 1;
@@ -181,7 +142,7 @@ function main(args: string[]): number {
   let changed = 0;
   for (const site of sites()) {
     const before = read(site.path);
-    const want = site.path.endsWith("Cargo.toml") ? cargoVersion(target, base) : target;
+    const want = target;
     let hit = 0;
     const after = before.replace(site.re, (_m, a: string, v: string, c: string) => {
       hit++;
@@ -207,5 +168,4 @@ function main(args: string[]): number {
   return 0;
 }
 
-if (process.argv.includes("--next-dev")) process.stdout.write(`${await nextDev()}\n`);
-else process.exit(main(process.argv.slice(2)));
+if (import.meta.main) process.exit(main(process.argv.slice(2)));

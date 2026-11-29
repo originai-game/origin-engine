@@ -6,7 +6,7 @@
 # serves. Nothing goes to npm any more (the owner, 2026-11-05).
 #
 #   scripts/release.sh check                    every occurrence of the version equals packages/engine's
-#   scripts/release.sh bump <version>           write the version everywhere (scripts/release-bump.ts,
+#   scripts/release.sh bump                     select minor for breaks, otherwise patch (first: 0.1.0), and write everywhere (scripts/release-bump.ts,
 #                                               which folds changelog/unreleased/ into changelog.json first), Cargo.lock through cargo update
 #   scripts/release.sh fold                     fold changelog/unreleased/'s fragments into changelog.json's unreleased (scripts/changelog.ts);
 #                                               run it at any time between releases, and commit the result
@@ -15,7 +15,7 @@
 #                                               darwin-arm64: Mac satellite builds native (ad-hoc signed as before);
 #                                               win32-x64: studio-win builds native only. No archive or publish.
 #                                               --dry-run permits a throwaway version bump in a dirty tree; publish refuses it.
-#                                               `pack <version>` (a version npm carries: every one from 0.5.0, and 0.7.8-dev.17): its
+#                                               `pack <version>` (a version npm carries): its
 #                                               published tarballs, downloaded from the registry with their integrity checked, then
 #                                               archived: the bytes that version shipped with (the backfill, docs/release.md §3)
 #   scripts/release.sh stage push|pull --version <v> --revision <full-sha> [--target <target>] [--dir <dir>]
@@ -46,14 +46,12 @@
 #                                               the version's install.sh and install.ps1) to the platform, then publish there
 #                                               (scripts/release-publish.ts; OG_PLATFORM_ENGINE_UPLOAD_TOKEN); refuses a dirty pack, a missing
 #                                               target, a version without its own previews (`previews`), an unsigned SHA256SUMS or one that does not verify with docs/release.md's public
-#                                               key, an archive not verified on both platforms, and (the checkout's version) a HEAD whose
+#                                               key, and (the checkout's version) a HEAD whose
 #                                               packaged inputs differ from the revision packed. A version already published with the
 #                                               same SHA256SUMS is reported and left; any other bytes are refused
-#   scripts/release.sh dev <run-id> | <dir> --revision <sha>
-#                                               a dev build dev.<YYYYMMDD>.<n> (docs/release.md §1a): the tarballs of a
-#                                               `release.yml -f dev=true` run (fetched), or a directory holding tarballs packed elsewhere
-#                                               at <sha> (the full commit id the hosts built), archived, signed and published (channel
-#                                               dev) at that commit, its manifest naming the release it is based on; no verify
+#   scripts/release.sh promote [<version>] --frames <https-evidence-url> [--dry-run]
+#                                               attest reviewed native Vulkan and WebGPU GPU frames, record host/container installs
+#                                               and previews on the published version, and promote latest only if newest verified
 #
 # pack holds the gate lock through pack.sh (a release build compiles beside
 # nothing) and refuses a dev native/ as pack.sh does. publish is an outward
@@ -72,7 +70,9 @@ checkout_version() { bun scripts/release-bump.ts --print; }
 out_dir() { echo "$OG_ROOT/dist/release/$1"; }
 # The version a verb names: its first argument when that is a version, else the checkout's.
 pick_version() {
-  case "${1:-}" in [0-9]*.[0-9]*.[0-9]* | dev.[0-9]*.[0-9]*) printf '%s\n' "$1" ;; *) checkout_version ;; esac
+  if [ -z "${1:-}" ] || [[ "$1" == --* ]]; then checkout_version
+  elif [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then printf '%s\n' "$1"
+  else og_err "release: expected x.y.z, got '$1'"; return 2; fi
 }
 # The release public key docs/release.md states (packages/launcher/build.ts's pinnedKey);
 # OG_ENGINE_MINISIGN_PUBKEY replaces it for a test key (the platform checks with its own pin).
@@ -81,10 +81,10 @@ pinned_key() { [ -z "${OG_ENGINE_MINISIGN_PUBKEY:-}" ] || { printf '%s\n' "$OG_E
 cmd_check() { bun scripts/release-bump.ts --check; }
 
 cmd_bump() {
-  local v="${1:?scripts/release.sh bump <version>}"
-  bun scripts/release-bump.ts "$v" || return 1
+  [ "$#" = 0 ] || { og_err "release: bump selects the version; takes no arguments"; return 2; }
+  bun scripts/release-bump.ts || return 1
   cargo update --workspace --offline -q || { og_err "release: cargo update --workspace failed (Cargo.lock)"; return 1; }
-  og_say "release: bumped to $v (changelog/unreleased/ folded into changelog.json); Cargo.lock updated"
+  og_say "release: bumped to $(checkout_version) (changelog/unreleased/ folded into changelog.json); Cargo.lock updated"
 }
 
 cmd_pack() {
@@ -119,9 +119,7 @@ cmd_pack() {
   cmd_check || return 1
   mkdir -p "$out"
   rm -f "$out/pack-$target.json" "$out/origingame-engine-$target-$v.tgz"
-  # A dev build has no versions entry (release-bump.ts --dev): its notes are unreleased's.
   local notes_of=("$v")
-  case "$v" in dev.* | *-dev.*) notes_of=() ;; esac
   og_say "release: packing $v $target at $revision into ${out#"$OG_ROOT"/}/"
   local build_args=(--native)
   [ "$target" != linux-x64 ] || build_args=(--linux-x64)
@@ -138,7 +136,8 @@ cmd_pack() {
 
 cmd_archive() {
   local v out
-  v="$(pick_version "${1:-}")"; out="$(out_dir "$v")"
+  v="$(pick_version "${1:-}")" || return 2
+  out="$(out_dir "$v")"
   [ -f "$out/origingame-engine-$v.tgz" ] || { og_err "release: no ${out#"$OG_ROOT"/}/origingame-engine-$v.tgz; run scripts/release.sh pack $v"; return 1; }
   bun scripts/release-dist.ts "$out" --version "$v"
 }
@@ -156,8 +155,9 @@ cmd_fetch() {
 
 cmd_verify() {
   local v out
-  v="$(pick_version "${1:-}")"; out="$(out_dir "$v")"
-  case "${1:-}" in [0-9]* | dev.*) shift ;; esac
+  v="$(pick_version "${1:-}")" || return 2
+  out="$(out_dir "$v")"
+  case "${1:-}" in [0-9]*) shift ;; esac
   [ -f "$out/release.json" ] || { og_err "release: no ${out#"$OG_ROOT"/}/release.json; run scripts/release.sh pack first"; return 1; }
   local instabox=0 rest=() key
   for a in "$@"; do
@@ -178,12 +178,13 @@ cmd_publish() {
   for a in "$@"; do
     case "$a" in
       --dry-run) dry=(--dry-run) ;;
-      [0-9]* | dev.*) arg="$a" ;;
+      [0-9]*) arg="$a" ;;
       *) og_err "release: publish takes [<version>] and --dry-run"; return 2 ;;
     esac
   done
   local v out
-  v="$(pick_version "$arg")"; out="$(out_dir "$v")"
+  v="$(pick_version "$arg")" || return 2
+  out="$(out_dir "$v")"
   [ -f "$out/release.json" ] || { og_err "release: no ${out#"$OG_ROOT"/}/release.json; run pack and verify first"; return 1; }
   og_need minisign || return 1
   local key; key="$(pinned_key)" || { og_err "release: docs/release.md states no release public key (§1)"; return 1; }
@@ -191,24 +192,15 @@ cmd_publish() {
   # shellcheck disable=SC2016 # the bun script takes its arguments from argv
   status="$(bun -e '
     const fs = require("node:fs");
-    const [file, triples, dev] = process.argv.slice(1);
+    const [file, triples] = process.argv.slice(1);
     const m = JSON.parse(fs.readFileSync(file, "utf8"));
     const problems = [];
-    // A dev build names the release it is based on and its exact commit (docs/release.md §1a).
-    if (m.version.startsWith("dev.")) {
-      const man = JSON.parse(fs.readFileSync(require("node:path").join(require("node:path").dirname(file), "manifest.json"), "utf8"));
-      if (man.channel !== "dev" || !/^\d+\.\d+\.\d+$/.test(man.base ?? "") || !/^[0-9a-f]{40}$/.test(man.revision ?? "")) problems.push(`manifest.json must name channel dev, the base release and the full revision (it names ${man.channel}, ${man.base}, ${man.revision})`);
-    }
     if (m.dirty) problems.push("packed from a dirty tree");
     const missing = triples.split(" ").filter((t) => !m.targets.includes(t));
     if (missing.length) problems.push(`no archive for ${missing.join(", ")} (scripts/release.sh archive once the win32-x64 tarball is in)`);
     if (m.source === "build" && !m.looks) problems.push("no previews drawn by this version (scripts/release.sh previews on the GPU host, then archive)");
     if (!m.signed) problems.push("SHA256SUMS is unsigned (OG_ENGINE_MINISIGN_KEY, then scripts/release.sh archive)");
-    if (dev !== "1") {
-      if (!m.verified?.host) problems.push("not verified on this machine (scripts/release.sh verify)");
-      if (!m.verified?.container) problems.push("not verified in the linux-x64 container (scripts/release.sh verify)");
-    }
-    if (m.source === "build" && !m.version.includes("-dev.") && !m.version.startsWith("dev.")) {
+    if (m.source === "build") {
       // The archives are a function of these paths: a later commit outside them (docs, the former test sample) keeps the pack valid.
       const git = (...a) => require("node:child_process").execFileSync("git", a, { encoding: "utf8" }).trim();
       const head = git("rev-parse", "HEAD");
@@ -224,7 +216,7 @@ cmd_publish() {
       }
     }
     console.log(problems.join("\n"));
-  ' "$out/release.json" "$TRIPLES" "${OG_RELEASE_DEV:-0}")"
+  ' "$out/release.json" "$TRIPLES")"
   if [ -n "$status" ]; then og_err "release: publish refused:"; printf '%s\n' "$status" | sed 's/^/  /' >&2; return 1; fi
   minisign -V -q -P "$key" -m "$out/SHA256SUMS" -x "$out/SHA256SUMS.minisig" || { og_err "release: SHA256SUMS.minisig does not verify with docs/release.md's key $key"; return 1; }
   (cd "$out" && shasum -a 256 -c SHA256SUMS >/dev/null) || { og_err "release: a file does not match SHA256SUMS"; return 1; }
@@ -258,7 +250,8 @@ cmd_publish() {
 cmd_previews() {
   local v out work check="" platform=linux-x64 a args=()
   for a in "$@"; do [ "$a" = --check ] && check=1 || args+=("$a"); done
-  v="$(pick_version "${args[0]:-}")"; out="$(out_dir "$v")"
+  v="$(pick_version "${args[0]:-}")" || return 2
+  out="$(out_dir "$v")"
   # shellcheck disable=SC2016 # bun reads the template literal
   [ -z "$check" ] || platform="$(bun -e 'console.log(`${process.platform}-${process.arch}`)')"
   for t in "origingame-engine-$v.tgz" "origingame-engine-$platform-$v.tgz" "origingame-create-game-$v.tgz"; do
@@ -303,53 +296,32 @@ cmd_previews() {
 # archives in place, keeping the install test's passes: what a thread with OG_ENGINE_MINISIGN_KEY runs on
 # archives packed and verified elsewhere.
 cmd_sign() {
-  local v; v="$(pick_version "${1:-}")"
+  local v; v="$(pick_version "${1:-}")" || return 2
   [ -n "${OG_ENGINE_MINISIGN_KEY:-}" ] || { og_err "release: no OG_ENGINE_MINISIGN_KEY (the project secret)"; return 1; }
   bun scripts/release-dist.ts "$(out_dir "$v")" --version "$v" --sign
 }
 
-# A dev build: what a pin moves to while a defect is tested (docs/release.md
-# §1a). The version comes from the tarballs (the workflow wrote it in its
-# checkout), not from this tree.
-cmd_dev() {
-  local src="${1:?scripts/release.sh dev <run-id> | <dir> --revision <sha>}" tmp rev=()
-  shift
-  if [ -d "$src" ]; then
-    # A directory carries no commit of its own: a tag or a run that happens
-    # to share the dev number would name the wrong one.
-    [ "${1:-}" = --revision ] && [[ "${2:-}" =~ ^[0-9a-f]{40}$ ]] || { og_err "release: dev <dir> needs --revision <full sha>, the commit the tarballs were packed at"; return 1; }
-    git cat-file -e "$2^{commit}" 2>/dev/null || { og_err "release: the commit $2 is not in this clone; git fetch it"; return 1; }
-    rev=(--revision "$2")
-    tmp="$(cd "$src" && pwd)"
-  else
-    og_need gh || return 1
-    tmp="$(mktemp -d)" || return 1
-    gh run download "$src" -R "$REPO" -p 'release-*' -D "$tmp" || { og_err "release: gh run download $src failed (a finished release.yml run with -f dev=true?)"; return 1; }
-    tmp="$(dirname "$(find "$tmp" -name 'origingame-engine-dev.*.tgz' | head -1)")"
-  fi
-  local v
-  v="$(basename "$(find "$tmp" -maxdepth 1 -name 'origingame-engine-dev.*.tgz' | head -1)" .tgz)"; v="${v#origingame-engine-}"
-  [[ "$v" =~ ^dev\.[0-9]{8}\.[1-9][0-9]*$ ]] || { og_err "release: no dev build dev.<YYYYMMDD>.<n> in $tmp ('$v'); a release goes through pack, verify and publish"; return 1; }
-  local out; out="$(out_dir "$v")"
-  # The tarballs already in dist/release/<v>/ (packed elsewhere and copied there) are archived in place:
-  # clearing the directory first would delete them.
-  if [ "$tmp" != "$out" ]; then
-    rm -rf "$out"; mkdir -p "$out"
-    cp "$tmp"/origingame-*-"$v".tgz "$out/" || return 1
-    cp "$tmp"/pack-*.json "$tmp/NOTES.md" "$out/" || return 1
-    # The previews the GPU host drew for these tarballs (scripts/release.sh previews), when they came with them.
-    if [ -f "$tmp/looks-render.json" ]; then cp -R "$tmp/previews" "$tmp/looks-render.json" "$out/" || return 1; fi
-  fi
-  [ -d "$src" ] || rev=(--revision "$(gh run view "$src" -R "$REPO" --json headSha -q .headSha)")
-  bun scripts/release-dist.ts "$out" --version "$v" "${rev[@]}" || return 1
-  OG_RELEASE_DEV=1 cmd_publish "$v" || return 1
-  # The root installer is the newest release's, whose launcher may refuse this name (docs/release.md §1a).
-  og_say "release: $v installs with its own launcher: curl -fsSL https://origingame.ai/downloads/engine/$v/install.sh | sh"
+cmd_promote() {
+  local v out frames="" dry=() arg=""
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --frames) frames="${2:-}"; [ "$#" -ge 2 ] || return 2; shift 2 ;;
+      --dry-run) dry=(--dry-run); shift ;;
+      [0-9]*) arg="$1"; shift ;;
+      *) og_err "release: promote takes [<version>] --frames <https-evidence-url> [--dry-run]"; return 2 ;;
+    esac
+  done
+  [ -n "$frames" ] || { og_err "release: promote requires --frames: evidence of reviewed native Vulkan and WebGPU frames"; return 2; }
+  v="$(pick_version "$arg")" || return 2
+  out="$(out_dir "$v")"
+  local key; key="$(pinned_key)" || return 1
+  minisign -V -q -P "$key" -m "$out/SHA256SUMS" -x "$out/SHA256SUMS.minisig" || return 1
+  (cd "$out" && shasum -a 256 -c SHA256SUMS >/dev/null) || return 1
+  bun scripts/release-publish.ts "$out" --version "$v" --frames "$frames" "${dry[@]}"
 }
 
 case "$verb" in
   check) cmd_check ;;
-  dev) cmd_dev "$@" ;;
   bump) cmd_bump "$@" ;;
   fold) bun scripts/changelog.ts fold ;;
   pack) cmd_pack "$@" ;;
@@ -360,6 +332,7 @@ case "$verb" in
   fetch) cmd_fetch "$@" ;;
   verify) cmd_verify "$@" ;;
   publish) cmd_publish "$@" ;;
+  promote) cmd_promote "$@" ;;
   -h|--help|help|"") usage; [ -n "$verb" ] || exit 2 ;;
   *) og_err "release: unknown verb '$verb'"; usage >&2; exit 2 ;;
 esac

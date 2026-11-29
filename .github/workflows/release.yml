@@ -6,23 +6,16 @@
 # tarballs together and archives them, signed with a throwaway key made in
 # the job (scripts/release.sh archive), for the install test's host half. Nothing is published or signed with the release key here:
 # the tarballs come back to the orb with `scripts/release.sh fetch <run-id>`
-# (or `scripts/release.sh dev <dir> --revision <sha>` for a committed dev build), which archives and
+# which archives and
 # signs them with the project secret OG_ENGINE_MINISIGN_KEY, and `verify`
 # then `publish` run there by hand (docs/release.md §3). Run it from the
 # Actions tab or `gh workflow run release.yml --ref main`; its logic stays in
-# the scripts so a local pack is the same. `-f dev=true` is a dev build
-# (docs/release.md §1a): the checkouts carry dev.<YYYYMMDD>.<n>, the next
-# number of that UTC day (scripts/release-bump.ts --next-dev, once, in the
-# `name` job), over the release main is at.
+# the scripts so a local pack is the same. Version inputs are committed
+# by `scripts/release.sh bump` before this workflow runs.
 name: release
 
 on:
   workflow_dispatch:
-    inputs:
-      dev:
-        description: "A dev build: dev.<YYYYMMDD>.<n>, for a pin to test (docs/release.md §1a)"
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -34,29 +27,8 @@ env:
   OG_GATE_MACHINE_LOCK: "0"
 
 jobs:
-  # The dev build's name, chosen once for every job (empty for a release).
-  name:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.5
-      - name: Dev name
-        id: name
-        env:
-          DEV: ${{ inputs.dev }}
-        run: |
-          name=""
-          if [ "$DEV" = true ]; then name="$(bun scripts/release-bump.ts --next-dev)" || exit 1; fi
-          echo "dev=$name" >> "$GITHUB_OUTPUT"
-    outputs:
-      dev: ${{ steps.name.outputs.dev }}
-
   # The native addon and og of the platforms the Linux job cannot cross-build.
   native:
-    needs: [name]
     strategy:
       fail-fast: false
       matrix:
@@ -83,11 +55,8 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
-      - name: Dev version
-        if: inputs.dev
-        run: bun scripts/release-bump.ts --dev "${{ needs.name.outputs.dev }}" && cargo update --workspace -q
       - name: Pack @origingame/engine-${{ matrix.platform }}
-        run: scripts/release.sh pack --target "${{ matrix.platform }}" ${{ inputs.dev && '--dry-run' || '' }}
+        run: scripts/release.sh pack --target "${{ matrix.platform }}"
       - uses: actions/upload-artifact@v4
         with:
           name: engine-${{ matrix.platform }}
@@ -101,7 +70,6 @@ jobs:
   # engine package and create-game, in the gate's container (the same Debian
   # as ci.yml, provisioned the same way) plus zig for the cross-build.
   web:
-    needs: [name]
     runs-on: ubuntu-latest
     timeout-minutes: 120
     container:
@@ -125,14 +93,11 @@ jobs:
       - uses: mlugg/setup-zig@v2
         with:
           version: 0.17.0
-      - name: Dev version
-        if: inputs.dev
-        run: bun scripts/release-bump.ts --dev "${{ needs.name.outputs.dev }}" && cargo update --workspace -q
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-zigbuild@0.23.4
       - name: Pack the wasm, linux-x64, the engine and create-game
-        run: scripts/release.sh pack --target linux-x64 ${{ inputs.dev && '--dry-run' || '' }}
+        run: scripts/release.sh pack --target linux-x64
       - name: Version
         id: version
         run: echo "version=$(bun scripts/release-bump.ts --print)" >> "$GITHUB_OUTPUT"
@@ -156,7 +121,7 @@ jobs:
   # archive (no renderer here: frames unchecked; the orb runs `verify`, host
   # and container, on what it archives and signs from the fetched tarballs).
   assemble:
-    needs: [name, native, web]
+    needs: [native, web]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:
@@ -171,12 +136,9 @@ jobs:
         with:
           path: dist/release/${{ needs.web.outputs.version }}
           merge-multiple: true
-      - name: Dev version
-        if: inputs.dev
-        run: bun scripts/release-bump.ts --dev "${{ needs.name.outputs.dev }}"
       # The launcher installs only a signed SHA256SUMS, so the smoke test's
       # archive is signed with a key made for this job and gone after it. Only
-      # the *.tgz tarballs are uploaded; `release.sh dev` or `fetch` archives
+      # the *.tgz tarballs are uploaded; `release.sh fetch` archives
       # and signs them again with the release key.
       - name: Throwaway signing key
         run: |

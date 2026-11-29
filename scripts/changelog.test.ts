@@ -2,10 +2,11 @@
 // and malformed ones are refused before anything is written.
 
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CHANGELOG, type Changelog, check, FRAGMENTS, fold, notes, readLog } from "./changelog.ts";
+import { CHANGELOG, type Changelog, check, FRAGMENTS, fold, readLog } from "./changelog.ts";
 
 function scratch(log: Changelog, fragments: Record<string, unknown>): string {
   const root = mkdtempSync(join(tmpdir(), "og-changelog-"));
@@ -63,12 +64,37 @@ test("check names bad names, unknown keys, empty fragments and invalid JSON", ()
   expect(out).toContain("broken.json: not JSON");
 });
 
-test("a patch may carry a break, and its notes say so whatever its kind", () => {
+test("publication starts at 0.1.0 and fragments select minor or patch", () => {
   const log = base();
-  log.versions[0]!.breaking.push({ member: "og.x", change: "c", fix: "f" });
-  expect(check(scratch(log, {}))).toEqual([]);
-  expect(notes(log.versions[0]!, "0.7.7")).toContain("Breaking: a game may need edits to upgrade");
-  expect(notes(base().versions[0]!, "0.7.7")).toContain("Compatible: a game runs as written");
+  log.versions = [];
+  const root = scratch(log, { "first.json": { breaking: [{ member: "og.x", change: "c", fix: "f" }] } });
+  try {
+    mkdirSync(join(root, "scripts"));
+    for (const name of ["changelog.ts", "release-bump.ts"]) copyFileSync(join(import.meta.dir, name), join(root, "scripts", name));
+    for (const name of ["engine", "create", "design", "knowledge"]) {
+      mkdirSync(join(root, "packages", name), { recursive: true });
+      writeFileSync(join(root, "packages", name, "package.json"), JSON.stringify({ version: "0.9.0" }));
+    }
+    mkdirSync(join(root, "packages/knowledge/scaffold"));
+    writeFileSync(join(root, "packages/knowledge/scaffold/origin-engine.json"), '{"engine":{"version":"0.9.0"}}');
+    const bump = (...args: string[]) => spawnSync(process.execPath, [join(root, "scripts/release-bump.ts"), ...args], { encoding: "utf8" });
+    expect(bump("--next").stdout.trim()).toBe("0.1.0");
+    expect(readLog(root).versions).toEqual([]);
+    expect(bump().status).toBe(0);
+    expect(readLog(root).versions[0]).toMatchObject({ version: "0.1.0", kind: "minor", breaking: [{ member: "og.x", change: "c", fix: "f" }] });
+    expect(readdirSync(join(root, FRAGMENTS))).toEqual([]);
+    writeFileSync(join(root, FRAGMENTS, "patch.json"), JSON.stringify({ fixed: ["fixed"] }));
+    expect(bump("--next").stdout.trim()).toBe("0.1.1");
+    expect(bump().status).toBe(0);
+    expect(readLog(root).versions[0]).toMatchObject({ version: "0.1.1", kind: "patch" });
+    writeFileSync(join(root, FRAGMENTS, "break.json"), JSON.stringify({ breaking: [{ member: "og.y", change: "c", fix: "f" }] }));
+    expect(bump().status).toBe(0);
+    expect(readLog(root).versions[0]).toMatchObject({ version: "0.2.0", kind: "minor" });
+    expect(JSON.parse(readFileSync(join(root, "packages/engine/package.json"), "utf8")).version).toBe("0.2.0");
+    expect(bump("1.0.0").status).toBe(2);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test("the repository's changelog and fragments are well formed", () => {

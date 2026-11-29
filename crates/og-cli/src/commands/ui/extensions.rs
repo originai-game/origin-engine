@@ -584,7 +584,7 @@ fn add_extension(
     }
     if let Some(min) = extension.manifest.min_engine.as_deref()
         && !any_engine
-        && newer(min, crate::project::own_release())
+        && newer(min, crate::project::own_version())
     {
         return Err(format!(
             "`{}` needs engine {min} or newer; this is {} (--any-engine installs it anyway)",

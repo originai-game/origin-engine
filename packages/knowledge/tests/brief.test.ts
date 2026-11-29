@@ -42,7 +42,7 @@ test("project stdout contains exactly one envelope beside launcher progress and 
   const read = (stdout: string, status = 0, stderr = "") => readProjectOutput({ stdout, status, stderr });
   const native = JSON.stringify(project);
   expect(read(native)).toEqual(project);
-  expect(read(`{"event":"resolve","version":"dev.20261127.1"}\r\n{"event":"installed","cached":false}\r\n${native}\r\n`)).toEqual(project);
+  expect(read(`{"event":"resolve","version":"0.1.1"}\r\n{"event":"installed","cached":false}\r\n${native}\r\n`)).toEqual(project);
   expect(read(`{"event":"installed","cached":true}\n${native}\n`)).toEqual(project);
   expect(() => read('{"event":"error","code":"signature","message":"bad signature","retryable":false}\n', 1, "generic exit")).toThrow("signature: bad signature");
   expect(() => read(`{"event":"error","code":"checksum","message":"mismatch"}\n${native}`)).toThrow("checksum: mismatch");

@@ -35,12 +35,12 @@ function channel() {
     const global = sign(null, Buffer.concat([sig, Buffer.from(comment)]), privateKey);
     writeFileSync(`${file}.minisig`, `untrusted comment: test\n${Buffer.concat([Buffer.from("ED"), id, sig]).toString("base64")}\ntrusted comment: ${comment}\n${global.toString("base64")}\n`);
   };
-  const publish = (v: string, opts: { holds?: string; corrupt?: boolean; base?: string } = {}) => {
+  const publish = (v: string, opts: { holds?: string; corrupt?: boolean } = {}) => {
     const name = `origin-engine-${v}-${target}`;
     const stage = scratch("og-stage-");
     mkdirSync(join(stage, name, "bin"), { recursive: true });
     mkdirSync(join(stage, name, "engine"), { recursive: true });
-    writeFileSync(join(stage, name, "origin-engine.json"), JSON.stringify({ build: { version: opts.holds ?? v, base: opts.base } }));
+    writeFileSync(join(stage, name, "origin-engine.json"), JSON.stringify({ build: { version: opts.holds ?? v } }));
     writeFileSync(join(stage, name, "bin/og"), `#!/bin/sh\necho "engine ${v} $OG_ENGINE_PACKAGE $*"\n`);
     chmodSync(join(stage, name, "bin/og"), 0o755);
     mkdirSync(join(dir, v), { recursive: true });
@@ -234,6 +234,8 @@ describe.if(unix)("install events", () => {
       ["{", "project_metadata_invalid"],
       [JSON.stringify({name: "Game"}), "no_pin"],
       [JSON.stringify({name: "Game", engine: "latest"}), "no_pin"],
+      [JSON.stringify({name: "Game", engine: "dev.20261127.1"}), "no_pin"],
+      [JSON.stringify({name: "Game", engine: "0.1.0-dev.1"}), "no_pin"],
       [JSON.stringify({version: 2, name: "Game", engine: "3.5.0"}), "project_metadata_invalid"],
     ]) {
       writeFileSync(metadata, body!);

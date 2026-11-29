@@ -72,7 +72,7 @@ fn api_reference_uses_checkout_sources_or_the_games_installed_package() {
     }
 }
 
-/// `og upgrade` against the repository's engine package and its
+/// `og upgrade` against a fixture engine package and its
 /// changelog.json: a patch is done (exit 0), crossing 0.3.0 rewrites
 /// `og.load.skin` and lists the `ThemeColor` line to edit by hand (exit 3),
 /// and a downgrade writes nothing (exit 1).
@@ -100,11 +100,32 @@ fn upgrade_rewrites_the_pin_applies_codemods_and_lists_hand_edits() {
         )
         .unwrap();
     };
+    let package = dir.join("upgrade-engine");
+    std::fs::create_dir_all(package.join("src/node")).unwrap();
+    std::fs::write(package.join("package.json"), r#"{"version":"0.6.1"}"#).unwrap();
+    std::fs::write(
+        package.join("src/node/doctor.ts"),
+        "console.log(JSON.stringify({version:'0.6.1'}));",
+    )
+    .unwrap();
+    let entry = |version: &str, breaking: serde_json::Value| {
+        serde_json::json!({
+            "version": version, "kind": "minor", "simulation": "changed", "breaking": breaking, "added": [], "fixed": []
+        })
+    };
+    let log = serde_json::json!({
+        "unreleased": {"simulation":"unchanged","breaking":[],"added":[],"fixed":[]},
+        "versions": [entry("0.6.1", serde_json::json!([])), entry("0.5.0", serde_json::json!([])), entry("0.3.0", serde_json::json!([
+            {"member":"og.load.skin","change":"renamed","fix":"use style","find":["og.load.skin"],"codemod":{"from":"og.load.skin","to":"og.load.style"}},
+            {"member":"ThemeColor","change":"renamed","fix":"use the style color","find":["ThemeColor"]}
+        ]))]
+    });
+    std::fs::write(package.join("changelog.json"), log.to_string()).unwrap();
     let upgrade = |args: &[&str]| {
         og().arg("upgrade")
             .args(args)
             .current_dir(&dir)
-            .env("OG_ENGINE_PACKAGE", repo().join("packages/engine"))
+            .env("OG_ENGINE_PACKAGE", &package)
             .output()
             .unwrap()
     };
@@ -138,7 +159,7 @@ fn upgrade_rewrites_the_pin_applies_codemods_and_lists_hand_edits() {
         let out = og()
             .args(["doctor", "--json"])
             .current_dir(&dir)
-            .env("OG_ENGINE_PACKAGE", repo().join("packages/engine"))
+            .env("OG_ENGINE_PACKAGE", &package)
             .output()
             .unwrap();
         report(&out)["pin"].clone()
@@ -170,14 +191,12 @@ fn upgrade_rewrites_the_pin_applies_codemods_and_lists_hand_edits() {
         "versions": [entry("0.9.3", serde_json::json!([])), entry("0.9.2", cut), entry("0.9.1", serde_json::json!([])), entry("0.9.0", serde_json::json!([]))],
     });
     std::fs::write(fake.join("changelog.json"), log.to_string()).unwrap();
-    let cache = dir.join("engine-cache");
     let doctor = |engine: &str, json: bool| {
         std::fs::write(dir.join("og-project.json"), manifest(engine)).unwrap();
         og().arg("doctor")
             .args(json.then_some("--json"))
             .current_dir(&dir)
             .env("OG_ENGINE_PACKAGE", &fake)
-            .env("ORIGIN_ENGINE_CACHE", &cache)
             .output()
             .unwrap()
     };
@@ -191,20 +210,6 @@ fn upgrade_rewrites_the_pin_applies_codemods_and_lists_hand_edits() {
             && line.contains("og upgrade --to 0.9.3"),
         "{line}"
     );
-    // A dev pin compares as the release it is based on (its installed
-    // dist's build record): dev.20261119.1 over 0.9.1 crosses 0.9.2, over
-    // 0.9.2 it does not; its own numbers never make it newer than 0.9.3.
-    let based_on = |base: &str| {
-        let d = cache.join("engines/dev.20261119.1/x86_64-unknown-linux-gnu");
-        std::fs::create_dir_all(&d).unwrap();
-        let build = serde_json::json!({ "build": { "version": "dev.20261119.1", "base": base } });
-        std::fs::write(d.join("origin-engine.json"), build.to_string()).unwrap();
-    };
-    based_on("0.9.1");
-    assert_eq!(compatible("dev.20261119.1"), false);
-    based_on("0.9.2");
-    assert_eq!(compatible("dev.20261119.1"), true);
-    std::fs::remove_dir_all(&cache).unwrap();
     std::fs::remove_dir_all(&fake).unwrap();
     std::fs::write(dir.join("og-project.json"), manifest("0.6.1")).unwrap();
 

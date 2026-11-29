@@ -22,7 +22,7 @@ export function parseProjectMetadata(text: string): ProjectMetadata {
   try { value = JSON.parse(text); } catch (e) { return invalid((e as Error).message); }
   if (typeof value !== "object" || value === null || Array.isArray(value)) return invalid("expected an object");
   const v = value as Record<string, unknown>;
-  if (typeof v.engine !== "string" || !/^(?:\d+\.\d+\.\d+|dev\.\d{8}\.[1-9]\d*)$/.test(v.engine)) {
+  if (typeof v.engine !== "string" || !/^\d+\.\d+\.\d+$/.test(v.engine)) {
     throw new ProjectMetadataError("no_pin", "og-project.json: engine must name a concrete engine version");
   }
   if (Object.keys(v).some((key) => !["engine", "name", "look"].includes(key))) invalid("unknown project field");

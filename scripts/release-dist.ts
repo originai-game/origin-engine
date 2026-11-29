@@ -15,8 +15,7 @@
 // studio-win), origingame-create-game-<v>.tgz and origingame-design-<v>.tgz.
 // Private staging carries these intermediates and each host's pack record;
 // only assembled archives reach the public channel. `--registry` first downloads
-// the ones a version published to npm before 2026-11-05 (every version from
-// 0.5.0 and 0.7.8-dev.17) from the registry, each checked against its
+// versions previously published to npm, each checked against its
 // integrity there, so a backfilled archive carries the bytes that version
 // shipped with. tsrs (`og check`'s checker, a third-party npm package) comes
 // from the registry at the version the engine package's optionalDependencies
@@ -27,11 +26,9 @@
 // `origin-engine-<v>-<target>/` is the layout the runner, `og` and
 // origin-agent's engine_scaffold read, usable unpacked with no npm:
 //
-//   origin-engine.json   the scaffold overlay's origin-engine.json + build {package, version, base?, revision, target, triple,
+//   origin-engine.json   the scaffold overlay's origin-engine.json + build {package, version, revision, target, triple,
 //                        og, addon, wasm, wasmPublish, wasmLanes}; `target` is the node platform
-//                        (linux-x64, darwin-arm64, win32-x64), `triple` the archive's target; `base` (a dev build
-//                        dev.<date>.<n> only, as in manifest.json) the release it is based on: the newest version
-//                        of the engine package's changelog.json
+//                        (linux-x64, darwin-arm64, win32-x64), `triple` the archive's target
 //   overlay/             the engine knowledge's game-scaffold/origin-engine-ts
 //   files/<path>         the overlay's distribution.json binaries, from create-game's template/, sha256-verified
 //   bin/og, bin/og.exe   the og tool
@@ -87,9 +84,8 @@ export const TARGETS = {
   "x86_64-pc-windows-msvc": { platform: "win32-x64", tsrs: null, exe: "og.exe" },
 } as const;
 export type Target = keyof typeof TARGETS;
-/** A release `x.y.z`, a dev build `dev.<YYYYMMDD>.<n>` (docs/release.md §1a), or a dev build of the scheme before 0.9.0, `x.y.z-dev.n`. */
+/** A concrete x.y.z publication. */
 export { VERSION_RE };
-export const isDev = (v: string) => v.startsWith("dev.") || v.includes("-dev.");
 import { DOWNLOADS } from "../packages/engine/src/node/minisign.ts";
 export { DOWNLOADS };
 const OVERLAY = "game-scaffold/origin-engine-ts";
@@ -150,26 +146,17 @@ function git(...a: string[]): string {
   return execFileSync("git", a, { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
 }
 
-/** The commit a version was built from: a release's tag, a dev build `x.y.z-dev.<run number>`'s release.yml run (gh). */
+/** The commit a version was built from, when no pack record is available. */
 function revisionOf(version: string): string {
-  if (version.startsWith("dev.")) die(`a dev build names its exact commit: pass --revision <sha> for ${version}`);
   try {
     return git("rev-parse", `v${version}^{commit}`);
   } catch {}
-  const dev = /-dev\.(\d+)$/.exec(version);
-  if (dev) {
-    const runs = JSON.parse(execFileSync("gh", ["run", "list", "-R", "originai-game/origin-engine", "-w", "release.yml", "-L", "200", "--json", "number,headSha,conclusion"], { encoding: "utf8" })) as { number: number; headSha: string; conclusion: string }[];
-    const run = runs.find((r) => r.number === Number(dev[1]) && r.conclusion === "success");
-    if (run) return run.headSha;
-  }
-  die(`no tag v${version} and no release.yml run for it: pass --revision <sha>`);
+  die(`no tag v${version}: pass --revision <sha>`);
 }
 
 interface Layout {
   package: string;
   version: string;
-  /** A dev build `dev.<date>.<n>`: the release it is based on. */
-  base?: string;
   revision: string;
   target: string;
   triple: Target;
@@ -343,7 +330,7 @@ function vfxSource(revision: string, work: string): string {
 }
 
 /** Assembles one target's layout under `work` and packs it into `<dir>/<archive>`. */
-async function assemble(o: { dir: string; work: string; version: string; base?: string; revision: string; t: Target; common: string; tsrsTgz: string | null; downloadable: string[] }): Promise<Layout> {
+async function assemble(o: { dir: string; work: string; version: string; revision: string; t: Target; common: string; tsrsTgz: string | null; downloadable: string[] }): Promise<Layout> {
   const { platform, tsrs, exe } = TARGETS[o.t];
   const name = `origin-engine-${o.version}-${o.t}`;
   const root = join(o.work, name);
@@ -369,7 +356,6 @@ async function assemble(o: { dir: string; work: string; version: string; base?: 
   const build: Layout = {
     package: "@origingame/engine",
     version: o.version,
-    ...(o.base ? { base: o.base } : {}),
     revision: o.revision,
     target: platform,
     triple: o.t,
@@ -543,25 +529,18 @@ function sign(dir: string, version: string, revision: string): boolean {
 
 /**
  * What the platform's upload takes beside the archives (docs/release.md §3):
- * manifest.json; the launcher's install.sh and install.ps1, a dev build's
- * too, so `<version>/install.sh` installs a launcher that installs that
- * version (the site's root copies move only with a newer release, and an
- * older launcher refuses a newer version's name); and SHA256SUMS over all
- * of them, signed. A dev build `dev.<date>.<n>` records
- * the release it is based on (`base`) beside its exact `revision`; `looks`
+ * manifest.json, this version's launcher installers and signed SHA256SUMS.
+ * The exact `revision` identifies the source; `looks`
  * (null for a backfill) names the catalogue, previews and creation document. Returns
  * the archives' targets.
  */
-export function finish(dir: string, version: string, revision: string, releasedAt: string, vfx: Record<string, VfxEntry>, looks: LooksRelease | null, base?: string): { archives: Target[]; signed: boolean } {
+export function finish(dir: string, version: string, revision: string, releasedAt: string, vfx: Record<string, VfxEntry>, looks: LooksRelease | null): { archives: Target[]; signed: boolean } {
+  if (!VERSION_RE.test(version) || !/^[0-9a-f]{40}$/.test(revision)) die("manifest requires x.y.z and a full commit id");
   const archives = (Object.keys(TARGETS) as Target[]).filter((t) => existsSync(join(dir, archiveName(version, t))));
-  const channel = isDev(version) ? "dev" : "release";
-  if (version.startsWith("dev.") && !(base && /^\d+\.\d+\.\d+$/.test(base) && /^[0-9a-f]{40}$/.test(revision))) die(`${version} must record its base release and its full commit id (base ${base}, revision ${revision})`);
   const manifest = {
     version,
-    ...(version.startsWith("dev.") ? { base } : {}),
     releasedAt,
     revision,
-    channel,
     checksums: "SHA256SUMS",
     signature: "SHA256SUMS.minisig",
     targets: Object.fromEntries(
@@ -576,7 +555,6 @@ export function finish(dir: string, version: string, revision: string, releasedA
   };
   writeFileSync(join(dir, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
   const files = [...archives.map((t) => archiveName(version, t)), ...Object.keys(vfx).map(archivePath), ...wasmFiles(dir), ...(looks?.files ?? []), "manifest.json"];
-  if (!VERSION_RE.test(version)) die(`the launcher the installers carry (packages/launcher/og.ts VERSION_RE) refuses ${version}; a version is published with a launcher that installs it`);
   const { sh, ps1 } = installers();
   writeFileSync(join(dir, "install.sh"), sh, { mode: 0o755 });
   writeFileSync(join(dir, "install.ps1"), ps1);
@@ -638,7 +616,7 @@ const UPLOAD_LIMIT = 210 * 1024 * 1024;
 function signAgain(dir: string, version: string) {
   const recordFile = join(dir, "release.json");
   if (!existsSync(recordFile)) die(`no ${recordFile}: archive the version first (scripts/release.sh pack)`);
-  const record = JSON.parse(readFileSync(recordFile, "utf8")) as { version: string; base?: string; revision: string; releasedAt?: string; signed?: boolean };
+  const record = JSON.parse(readFileSync(recordFile, "utf8")) as { version: string; revision: string; releasedAt?: string; signed?: boolean };
   if (record.version !== version) die(`${recordFile} is version ${record.version}`);
   const releasedAt = record.releasedAt ?? (JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8")) as { releasedAt: string }).releasedAt;
   // The archives must be the ones the install test passed: the sums of the last run name them.
@@ -660,7 +638,7 @@ function signAgain(dir: string, version: string) {
   const files = [...before.keys()].filter((f) => LOOK_FILE.test(f)).sort();
   for (const f of files) if (!existsSync(join(dir, f)) || before.get(f) !== sha256(join(dir, f))) die(`${f} is not the file SHA256SUMS named; archive again (and verify) instead`);
   const looks: LooksRelease | null = prior.looks ? { looks: prior.looks, creation: prior.creation ?? null, files } : null;
-  const { archives, signed } = finish(dir, version, record.revision, releasedAt, vfx, looks, record.base);
+  const { archives, signed } = finish(dir, version, record.revision, releasedAt, vfx, looks);
   writeFileSync(recordFile, `${JSON.stringify({ ...record, releasedAt, targets: archives, signed }, null, 2)}\n`);
   say(`${version}: SHA256SUMS over ${archives.length} archive(s), manifest.json, install.sh, install.ps1${signed ? "; signed" : "; unsigned"}`);
 }
@@ -674,7 +652,7 @@ async function main() {
   const dirArg = argv.find((a, i) => !a.startsWith("--") && !["--version", "--revision", "--targets"].includes(argv[i - 1] ?? ""));
   const version = opt("--version");
   if (!dirArg || !version) die("usage: bun scripts/release-dist.ts <dir> --version <v> [--registry] [--revision <sha>] [--targets <t,...>] | --sign");
-  if (!VERSION_RE.test(version)) die(`${version} is not a release (x.y.z) or a dev build (dev.YYYYMMDD.n)`);
+  if (!VERSION_RE.test(version)) die(`${version} is not an engine version (x.y.z)`);
   const dir = resolve(dirArg);
   if (argv.includes("--sign")) return signAgain(dir, version);
   mkdirSync(dir, { recursive: true });
@@ -716,8 +694,6 @@ async function main() {
     unpackTgz(tgz("engine"), join(common, "engine"));
     const engineJson = JSON.parse(readFileSync(join(common, "engine/package.json"), "utf8")) as { version: string; optionalDependencies?: Record<string, string> };
     if (engineJson.version !== version) die(`${tgz("engine")} is version ${engineJson.version}`);
-    // A dev build carries the changelog up to the release it is based on, its own changes in unreleased.
-    const base = version.startsWith("dev.") ? (JSON.parse(readFileSync(join(common, "engine/changelog.json"), "utf8")) as { versions: { version: string }[] }).versions[0]?.version : undefined;
     unpackTgz(tgz("create-game"), join(common, "create"));
     if (existsSync(tgz("design"))) unpackTgz(tgz("design"), join(common, "design"));
     await writeOverlay(join(common, "engine"), join(common, "overlay"));
@@ -746,7 +722,7 @@ async function main() {
         tsrsTgz = join(dir, ".tsrs", `tsrs-${tsrs}-${tsrsVersion}.tgz`);
         await fetchTarball(`@tsrs/${tsrs}`, tsrsVersion, tsrsTgz);
       } else if (tsrs) say(`@origingame/engine@${version} names no @tsrs/${tsrs}: the ${t} archive has no tsrs`);
-      builds[t] = await assemble({ dir, work, version, base, revision, t, common, tsrsTgz, downloadable });
+      builds[t] = await assemble({ dir, work, version, revision, t, common, tsrsTgz, downloadable });
     }
 
     // The previews must be this version's own (writeLooks); a backfill ships none. The Mac's pack
@@ -766,9 +742,9 @@ async function main() {
       }
       say(`looks/catalogue.json, ${slots.length} previews drawn by ${version} on ${PREVIEW_TIER}${looks.creation ? ", creation.json" : " (this create-game has no creation document)"}`);
     }
-    const { archives, signed } = finish(dir, version, revision, releasedAt, vfx, looks, base);
+    const { archives, signed } = finish(dir, version, revision, releasedAt, vfx, looks);
     // The local record publish reads; the install test adds its passes (new archives clear them).
-    writeFileSync(recordFile, `${JSON.stringify({ version, ...(base ? { base } : {}), revision, releasedAt, dirty, source: registry ? "registry" : "build", builtAt: new Date().toISOString(), targets: archives, signed, looks: looks !== null, verified: {} }, null, 2)}\n`);
+    writeFileSync(recordFile, `${JSON.stringify({ version, revision, releasedAt, dirty, source: registry ? "registry" : "build", builtAt: new Date().toISOString(), targets: archives, signed, looks: looks !== null, verified: {} }, null, 2)}\n`);
     if (dirty) say("note: the working tree is dirty; publish refuses these until a clean tree is packed");
     say(`${version}: ${archives.length} archive(s) (${archives.join(", ")}), manifest.json, SHA256SUMS${signed ? ", SHA256SUMS.minisig" : ""}`);
   } finally {

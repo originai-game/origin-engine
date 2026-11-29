@@ -4,7 +4,7 @@
 
 The engine releases signed archives at
 `https://origingame.ai/downloads/engine/<version>/`, not npm or GitHub releases.
-A version is a release `x.y.z` or dev build `dev.<YYYYMMDD>.<n>`. Targets are
+A version is `x.y.z`, with no channel or prerelease spelling. Targets are
 `x86_64-unknown-linux-gnu`, `aarch64-apple-darwin`, `x86_64-pc-windows-msvc`.
 
 | Path under the downloads base | Contract |
@@ -13,10 +13,11 @@ A version is a release `x.y.z` or dev build `dev.<YYYYMMDD>.<n>`. Targets are
 | `<version>/vfx/<pack>.tar.gz` | immutable downloadable pack, not in target installs |
 | `<version>/wasm/<variant>/<module>.<hash12>.wasm` | split modules, wasm MIME with CORS/CORP |
 | `<version>/looks/catalogue.json`, `previews/…`, `creation.json` | catalogue, engine-rendered previews and creation document |
-| `<version>/manifest.json` | version, revision, channel, target URLs/digests/sizes, VFX and optional creation/look metadata |
+| `<version>/manifest.json` | version, revision, target URLs/digests/sizes, VFX and optional creation/look metadata; no channel or base |
+| `<version>/verification.json` | platform-owned receipt binding host/container installs, previews and reviewed GPU frames to SHA256(SHA256SUMS) |
 | `<version>/SHA256SUMS`, `SHA256SUMS.minisig` | signed file list covering the public release |
 | `<version>/install.sh`, `install.ps1` | this version's launcher installers |
-| `latest/manifest.json`, root installers | newest release, no-cache; dev publication does not move latest |
+| `latest/manifest.json`, root installers | newest verified version, no-cache; publication alone never moves them |
 
 [`release-dist.ts`](../scripts/release-dist.ts) owns exact manifest fields,
 archive layout and allowlists. The dist contains `origin-engine.json`, `bin/og`,
@@ -45,7 +46,7 @@ and maintains the project's ignored engine package link. Installs are immutable.
 entry points; command help owns their options.
 
 **Project identity.** `og-project.json` alone marks a project. Its current
-shape is `{engine, name, look?}`: concrete release/dev version, nonempty name,
+shape is `{engine, name, look?}`: concrete `x.y.z` version, nonempty name,
 optional preset string or `{$ogRef: content ID}`. Unknown fields and invalid
 types fail. There is no project format revision or TS-derived identity copy.
 `project.ts` supplies checked configuration, not name/engine/look authority.
@@ -99,9 +100,11 @@ The header of [`scripts/release.sh`](../scripts/release.sh) lists every verb.
 Use [CI](ci.md#toolchain)'s toolchain. Publication is an explicit outward action,
 never part of a gate. Staging is private transport, not publication.
 
-1. Run `release.sh check`; choose the next patch unless the owner names a new
-   minor. `release.sh bump <v>` folds changelog fragments and writes all version
-   inputs. Commit them and record the full revision; every host packs that
+1. Run `release.sh check`; `release.sh bump` selects the next version from
+   unreleased fragments: breaking bumps minor, otherwise patch. Empty history
+   starts at `0.1.0`; nobody supplies a version. `bun scripts/release-bump.ts
+   --next` previews the choice without writing. Bump folds fragments and writes
+   all version inputs. Commit them and record the full revision; every host packs that
    exact clean commit.
 2. Pack concurrently on each target's own host: orb `pack --target linux-x64`
    (zig/glibc 2.31, wasm and common packages), Mac satellite
@@ -113,21 +116,78 @@ never part of a gate. Staging is private transport, not publication.
    The orb runs the matching `stage pull`, validating identities and digests.
 4. Check packed preview slots with `previews <v> --check`; draw shipping slots
    on the [GPU host](ci.md#the-gpu-host) with `previews <v>`, returning previews
-   and `looks-render.json` to the orb. Run `archive <v>`, `verify <v>` and
-   `sign <v>`. Verification uses host and container installs from the archives.
+   and `looks-render.json` to the orb. Run `archive <v>` and `sign <v>`.
 5. Only with release approval, run `publish <v>` with
    `OG_PLATFORM_ENGINE_UPLOAD_TOKEN`. It refuses dirty packs, missing targets,
-   invalid signatures, changed inputs, absent previews and missing verification
-   (dev builds have their explicit verification exception). The platform
-   rechecks digests/signatures and refuses different bytes at an existing version.
-6. Verify the public manifest and a fresh launcher install, creation and test.
+   invalid signatures, changed inputs and absent previews. The platform rechecks
+   digests/signatures and refuses different bytes at an existing version. This
+   publishes a pinnable version without promoting `latest`.
+6. Run `verify <v>` for host and container installs from the exact archives.
+   Capture and inspect native Vulkan and WebGPU frames on a real GPU, then run
+   `promote <v> --frames <https-evidence-url>` with explicit release approval.
+   It verifies signed sums and submits install receipts, the preview record and
+   frame-review evidence to `POST <v>/verify` using the publication bearer.
+   The platform writes `verification.json` bound to SHA256(SHA256SUMS) and
+   selects `latest` from versions with receipts only; an older unverified
+   pointer cannot block it. Verification is a fact, not a version kind.
+7. At the numbering reset, switch and accept the platform pin to verified
+   `0.1.0`, then obtain the coordinator's explicit deletion authorization.
+   The platform operator removes retired downloads and purges the CDN using
+   the guarded procedure below. Never delete before pin acceptance.
+8. Verify the public manifest and a fresh launcher install, creation and test.
    Test locally before a development InstaBox install; production E2B installs
    come last. `verify --instabox` is the optional billed sandbox integration run.
 
 `pack --dry-run` allows a throwaway dirty version; its records cannot publish.
-The `dev` verb publishes, so it is not a dry-run command. A shippable dev build
-needs committed version inputs. Darwin binaries are ad-hoc signed; archive
+Darwin binaries are ad-hoc signed; archive
 authentication is minisign, not Apple notarization.
+
+**Verification wire.** `POST <v>/verify` accepts
+`{checksums, host, container, previews, frames}`. `checksums` is the SHA-256
+of the immutable signed file list. Each install receipt is
+`{at, platform, source: "archives"}`; `at` is UTC ISO time, host `platform` is
+`linux-x64`, `darwin-arm64` or `win32-x64`, container is `linux-x64 (container)`.
+`previews` is the exact `looks-render.json` record:
+`{engine, revision, dirty: false, tier: "vulkan", og, addon, previews}`;
+`og`/`addon` are Linux binary SHA-256s and the inner `previews` maps relative
+paths to `{sha256, size}`. `frames` is `{at, evidence}` with a UTC ISO time and
+an HTTPS URL to inspected Vulkan and WebGPU GPU captures. Supplying it attests
+review; an install test cannot claim frame approval automatically.
+The response is `{version, verified: true, latest, verification}`; the public
+receipt adds `version`, `revision` and Portal's UTC `verifiedAt` to the submitted
+five fields. `latest` selects the numeric maximum among verified versions.
+
+**Retired downloads.** The platform owns the serving filesystem
+`/srv/origin-state/downloads/engine` on `ovh` through Portal's
+`DESKTOP_RELEASE_DIR`; it is not the configured `originai-downloads` S3 bucket.
+The engine's `OG_PLATFORM_ENGINE_UPLOAD_TOKEN` matches Portal's
+`PORTAL_ENGINE_UPLOAD_TOKEN` and permits upload/verify, not deletion. Host
+secrets stay in `/etc/origin-portal/secrets.env`, loaded through
+`/etc/originai-production/portal-cas/portal.env`; cleanup requires the
+platform operator's authorized host access, not a builder credential.
+After publication, verification/promotion and accepted platform pin, record the
+version, full revision, SHA256(SHA256SUMS), verification receipt and platform
+acceptance. The coordinator explicitly authorizes deletion of those identities.
+On `ssh ovh`, inventory direct children with `lstat` and review an exact legacy
+directory/staging allowlist; unknown entries abort. Preserve `0.1.0`, its staging
+directory, every verified release and `.proof-staging`. Revalidate the retained
+signed sums, hashes and receipt identity before removing only reviewed children,
+without following symlinks. No wildcard deletion, parent removal or quarantine.
+Remove obsolete physical `latest/` and root installers only after both Portal
+replicas serve verified-selection aliases. Save the deletion/retention receipt.
+
+The authenticated AWS operator then runs `aws cloudfront create-invalidation
+--distribution-id E3RNTY8VH6S9GK --paths '/downloads/engine/*'` and
+`aws cloudfront wait invalidation-completed --distribution-id E3RNTY8VH6S9GK
+--id <returned-ID>`. Recheck topology at execution: mainland Nginx currently
+excludes `/downloads` from caches; EdgeOne's `.net` service is unrelated. If
+another downloads cache exists, stop and add its owner's purge. Re-fetch origin,
+public apex and CloudFront URLs without cache-bypass queries: retired samples
+must return 404; retained manifests, sums, signatures, archives, previews, wasm,
+verification and installer aliases must match `0.1.0`. Browser caches cannot be
+remotely cleared; stale bytes must fail signed checksums. Record purge completion
+and rechecks, reporting partial failures. The platform owns the detailed
+[guarded cleanup procedure](https://ampcode.com/artifacts/ts-platform-cutover-dea02de1-e71c-45c7-8e36-fbbdd7ab25d2).
 
 **Private staging.** PUT/GET paths are
 `<base>/<version>/<full-commit>/<target>/<filename>`, with no redirects or public
