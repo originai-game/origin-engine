@@ -1,10 +1,11 @@
 import { file } from "@origingame/engine/author";
 import { SAMPLES, SIZE, carve, heights } from "../../lib/cave.ts";
 
-// The hill with its caves cut out: the heightfield draws, collides and is
-// walked everywhere but the cells the cave mesh replaces (the volume's
-// hole mask). Grass where level, rock where steep, the edge broken up by
-// noise; grass is surface-only, so the cave's floor and walls are rock.
+// The hill (lib/cave.ts's recipe) with its caves cut out: the heightfield
+// draws, collides and is walked everywhere but the cells the cave mesh
+// replaces (the volume's hole mask). Grass where level, rock where steep,
+// the edge broken up by noise; grass is surface-only, so the cave's floor
+// and walls are rock.
 const h = heights();
 const cave = carve(h);
 

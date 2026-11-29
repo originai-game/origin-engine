@@ -2,7 +2,7 @@
 // model the navmesh walks, and the game, which carves the same mesh again
 // at run time to draw and collide with it. og.procgen is the same pure
 // function in the cook and on every host.
-import type { TerrainVolume, TerrainVolumeResult } from "@origingame/engine";
+import type { TerrainDesc, TerrainVolume, TerrainVolumeResult } from "@origingame/engine";
 import { procgen } from "@origingame/engine/generate";
 
 export const SIZE = 96;
@@ -13,22 +13,20 @@ function must<T>(r: { ok: true; value: T } | { ok: false; reason: string }): T {
   return r.value;
 }
 
-/** A hill 14 m high and 40 m across on gently noisy ground, row-major from -z. */
+/** A hill about 15 m high and 40 m across, its foot fading into the
+ * plain by the edge, worn by water and slumped where it is steep. */
+export const HILL: TerrainDesc = {
+  size: { x: SIZE, y: SIZE }, columns: SAMPLES, rows: SAMPLES, seed: 21,
+  noise: { minHeight: 0, maxHeight: 15, octaves: 4, frequency: 1.2, gain: 0.45, mask: { kind: "island", falloff: 0.9 } },
+  stages: [
+    { kind: "erosion", steps: 40, erosion: 0.002 },
+    { kind: "thermal", talus: 38, iterations: 10 },
+  ],
+};
+
+/** The hill's heights, row-major from -z. */
 export function heights(): Float32Array {
-  const noise = must(procgen.noiseGrid({
-    noise: { seed: 21, kind: "perlin", octaves: 4, frequency: 0.045 },
-    width: SAMPLES, height: SAMPLES, x: 0, y: 0, step: 1,
-  }));
-  const out = new Float32Array(SAMPLES * SAMPLES);
-  const half = SIZE / 2;
-  for (let r = 0; r < SAMPLES; r++) {
-    for (let c = 0; c < SAMPLES; c++) {
-      const x = c - half, z = r - half;
-      const dome = Math.max(0, 1 - (x * x + z * z) / 1600);
-      out[r * SAMPLES + c] = 14 * dome * dome * (3 - 2 * dome) + 1.2 * noise[r * SAMPLES + c]!;
-    }
-  }
-  return out;
+  return must(procgen.heightmap(HILL)).heights;
 }
 
 /** Where the tunnel opens, the chamber, the sinkhole over it and the arch. */
