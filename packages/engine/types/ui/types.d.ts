@@ -108,6 +108,12 @@ export interface HostProps {
      * `value` `"viewportWidth viewportHeight contentWidth contentHeight"`.
      */
     onScroll?: Handler;
+    /** The actions an agent may call on it (the probe's `ui_act`), space separated; a definePrimitive root publishes its `agent.actions` here. */
+    agentActions?: string | undefined;
+    /** The stable id the probe's `#id` selector names it by; a definePrimitive root carries its instance id. */
+    agentId?: string | undefined;
+    /** An agent called one of its `agentActions`: `key` the action, `value` its argument as text ("" for none). */
+    onAgent?: Handler;
     /** A `Scroll`'s own bar (`Scrollbar.track`, `Scrollbar.thumb`): its thumb follows the scroll and drags it; `false` hides it. Default true. */
     scrollbar?: boolean | undefined;
     /** An on-screen stick: its box feeds this input action's x and y (from its centre, y up), with no handler. Like `touchPad` and `touchButton`, it is `active:` while a touch holds it. */

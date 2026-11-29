@@ -91,7 +91,7 @@ export const NumberInputPrimitive = definePrimitive({
       use: (api) => [api.up.button],
     }),
   }),
-  agent: { actions: ["set", "increment", "decrement"] },
+  agent: { actions: ["set", "increment", "decrement"], args: { set: "number" } },
 });
 
 export interface NumberInputProps extends NumberInputOptions {

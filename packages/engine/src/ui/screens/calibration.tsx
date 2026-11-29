@@ -30,7 +30,7 @@ const CalibrationSlider = definePrimitive({
     range: slot({ class: "absolute left-0 top-0 h-full rounded-capsule bg-accent", attrs: (_s, p) => ({ style: { width: `${p.api.share() * 100}%` } }) }),
     thumb: slot({ class: "absolute top-0 size-2.5 -translate-x-1/2 -translate-y-1 rounded-capsule bg-accent shadow-panel", attrs: (_s, p) => ({ style: { left: `${p.api.share() * 100}%` } }) }),
   }),
-  agent: { actions: ["set", "increment", "decrement"] },
+  agent: { actions: ["set", "increment", "decrement"], args: { set: "number" } },
 });
 
 function Slider(props: { value: number; min: number; max: number; step: number; label: string; onChange?: (e: UiEvent, value: number) => void }) {

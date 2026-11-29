@@ -185,6 +185,14 @@ export interface AgentSpec<A> {
   items?: ((api: A) => readonly { value: string; label: string }[]) | undefined;
   /** Its value must never be read back (a PIN). */
   secret?: boolean | undefined;
+  /**
+   * The api method the probe's `select` calls when no option inside it
+   * has the asked name (a closed list): given the item's value, matched
+   * by `items`' label or value ignoring case. Default `"select"`.
+   */
+  select?: (keyof A & string) | undefined;
+  /** The kind of an action's argument when it is not text: `set: "number"` (a slider), `setChecked: "boolean"`. An agent's argument arrives as text and is read as this kind; a number that does not parse is refused. */
+  args?: Readonly<Record<string, "number" | "boolean">> | undefined;
 }
 
 /** The options every primitive's Root takes beside its own. */
@@ -267,7 +275,7 @@ const EVENT_PROPS: Record<Exclude<keyof SlotEvents<object, unknown, unknown>, "a
 /** The host props a part forwards from its author's props; others (a slot's own props, the Root's options) stay out of the tree. */
 const HOST_KEYS = new Set(("class material classList style ref onPress onTap onPointerDown onPointerMove onPointerUp onWheel onFocus onBlur onKey keys onChange " +
   "onLongPress onHold hold autofocus focusGroup focusMemory focusRoving draggable dropTarget onDragStart onDragMove onDragEnd onDrop onPinch " +
-  "onRotate onSwipe onContextMenu onScroll scrollbar touchStick floatingStick touchLook touchPad touchButton deadZone knob onAction disabled " +
+  "onRotate onSwipe onContextMenu onScroll onAgent agentActions agentId scrollbar touchStick floatingStick touchLook touchPad touchButton deadZone knob onAction disabled " +
   "tabIndex glyph sound exitSound haptic role label description checked pressed selected expanded busy invalid current hidden modal level live " +
   "valueMin valueMax valueNow valueText wipe wipeStart wipeCcw anchor lift occlusion declutter priority clamp clampMargin scaleAt scaleMin " +
   "scaleMax maxDistance lod name spotlight src ruby placeholder type inputMode autoComplete secret multiline rows maxLength readOnly").split(" "));
@@ -289,6 +297,7 @@ function keyOf(props: Record<string, unknown>): string {
 interface Built<S extends object, A> {
   id: string;
   name: string;
+  agent: AgentSpec<A> | undefined;
   api: A;
   store: Store<S>;
   world: World;
@@ -379,6 +388,26 @@ function renderPart<S extends object, A>(inst: Built<S, A>, slotName: string, us
         list.push(h);
       }
     }
+    // The root publishes what an agent may call; the probe's semantic actions reach the api as the agent's.
+    const spec = inst.agent;
+    const agentNames = slotName === "root" && spec ? [...new Set([...(spec.actions ?? []), ...(spec.select || (spec.items && !spec.actions?.includes("select" as never)) ? ["select"] : [])])] : [];
+    const onAgent = (e: UiEvent) => withSource("agent", () => {
+      const api = inst.api as Record<string, unknown>;
+      let method = e.key;
+      const kind = spec?.args?.[e.key];
+      let arg: unknown = kind === "number" ? Number(e.value) : kind === "boolean" ? e.value === "true" : e.value;
+      if (kind === "number" && (e.value.trim() === "" || !Number.isFinite(arg))) return;
+      if (kind === "boolean" && e.value !== "true" && e.value !== "false") return;
+      if (e.key === "select" && !(spec?.actions as readonly string[] | undefined)?.includes("select")) {
+        method = spec?.select ?? "select";
+        const want = e.value.toLowerCase();
+        const item = spec?.items?.(inst.api).find((i) => i.label.toLowerCase() === want || i.value.toLowerCase() === want);
+        if (!item) return;
+        arg = item.value;
+      }
+      const fn = api[method];
+      if (typeof fn === "function") (fn as (...a: unknown[]) => unknown).call(api, ...(e.value === "" && method === e.key ? [] : [arg]));
+    });
     const actionCache = new Map<string, (e: UiEvent) => void>();
     const actionOf = (name: string) => {
       let h = actionCache.get(name);
@@ -422,6 +451,11 @@ function renderPart<S extends object, A>(inst: Built<S, A>, slotName: string, us
       const own = typeof def.class === "function" ? def.class(s, info) : def.class;
       out.class = [own, token, ...classes, user.class].filter(Boolean).join(" ");
       for (const [k, h] of Object.entries(handlers)) out[k] = h;
+      if (slotName === "root" && agentNames.length) {
+        out.agentActions = agentNames.join(" ");
+        out.agentId = inst.id;
+        out.onAgent = onAgent;
+      }
       const names = new Set([...ownActions.keys(), ...Object.keys((user.onAction as object | undefined) ?? {})]);
       if (names.size) out.onAction = Object.fromEntries([...names].map((n) => [n, actionOf(n)]));
       return out;
@@ -496,7 +530,7 @@ export function definePrimitive<O extends object, S extends object, A, Slots ext
       controller.connect(api);
       onCleanup(() => controller.connect(undefined));
     }
-    return { id, name: def.name, api, store, world, slots };
+    return { id, name: def.name, agent: def.agent, api, store, world, slots };
   };
   const partOf = (slot: string) => (props: Record<string, unknown>): UiChild => {
     const inst = useContext(InstanceContext);

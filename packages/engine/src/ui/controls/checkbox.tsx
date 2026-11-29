@@ -55,7 +55,7 @@ export const CheckboxPrimitive = definePrimitive({
     dash: slot({ present: (s) => s.checked === "mixed" }),
     mark: slot({ render: "icon", present: (s) => s.checked === true, attrs: () => ({ name: "check" }) }),
   }),
-  agent: { actions: ["setChecked", "toggle"] },
+  agent: { actions: ["setChecked", "toggle"], args: { setChecked: "boolean" } },
 });
 
 export interface CheckboxProps extends CheckboxOptions {

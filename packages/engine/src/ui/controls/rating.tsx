@@ -70,7 +70,7 @@ export const RatingPrimitive = definePrimitive({
       },
     }),
   }),
-  agent: { actions: ["set"] },
+  agent: { actions: ["set"], args: { set: "number" } },
 });
 
 export interface RatingProps extends RatingOptions {

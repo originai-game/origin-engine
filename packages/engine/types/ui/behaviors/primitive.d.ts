@@ -175,6 +175,14 @@ export interface AgentSpec<A> {
     }[]) | undefined;
     /** Its value must never be read back (a PIN). */
     secret?: boolean | undefined;
+    /**
+     * The api method the probe's `select` calls when no option inside it
+     * has the asked name (a closed list): given the item's value, matched
+     * by `items`' label or value ignoring case. Default `"select"`.
+     */
+    select?: (keyof A & string) | undefined;
+    /** The kind of an action's argument when it is not text: `set: "number"` (a slider), `setChecked: "boolean"`. An agent's argument arrives as text and is read as this kind; a number that does not parse is refused. */
+    args?: Readonly<Record<string, "number" | "boolean">> | undefined;
 }
 /** The options every primitive's Root takes beside its own. */
 export interface RootOptions<A> {

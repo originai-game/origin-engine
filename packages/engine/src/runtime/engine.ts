@@ -33,6 +33,9 @@ export const dispatch: Dispatcher = (kind, engine, id, query, tick, dt, elapsed,
     try {
       engines.get(engine)?.pumpPlatform();
       pumpInspector(engine);
+      // Stores the host wrote outside a TS call (the probe server's
+      // restore, a rollback) reach their subscribers before the UI's ops.
+      uiReactors.get(engine)?.flush();
       // The TSX UI's ops since the last boundary, and its events back.
       const ui = renderers.get(engine);
       if (ui) {

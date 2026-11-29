@@ -1,0 +1,15 @@
+{
+  "simulation": "unchanged",
+  "added": [
+    {
+      "member": "definePrimitive agent",
+      "summary": "A primitive's root publishes its `agent.actions` to the accessibility tree (host props `agentActions`, `agentId`, event `onAgent`), so `uiAct`'s `act`, `set` and `select` call its api as an agent's change (`details.source` `agent`, cancellable). `agent.args` gives an action's argument kind when it is not text (`{ set: \"number\" }`, `{ setChecked: \"boolean\" }`); `agent.select` names the api method a `select` with no matching option calls with the item's value (a closed Select's `pick`)."
+    }
+  ],
+  "fixed": [
+    {
+      "member": "og.ui stores after a probe restore",
+      "summary": "A probe server's `restore` (og run --port, og dev) now reaches the UI: the stores it restored, a primitive's checkpointed state among them, reach their subscribers at the next frame instead of showing the state from before the restore until something wrote a store."
+    }
+  ]
+}

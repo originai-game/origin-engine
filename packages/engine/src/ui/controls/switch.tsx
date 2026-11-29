@@ -39,7 +39,7 @@ export const SwitchPrimitive = definePrimitive({
     track: slot({ attrs: (s) => ({ checked: s.checked, disabled: s.disabled, hidden: true }) }),
     thumb: slot({ attrs: (s) => ({ checked: s.checked, disabled: s.disabled }) }),
   }),
-  agent: { actions: ["setChecked", "toggle"] },
+  agent: { actions: ["setChecked", "toggle"], args: { setChecked: "boolean" } },
 });
 
 export interface SwitchProps extends SwitchOptions {

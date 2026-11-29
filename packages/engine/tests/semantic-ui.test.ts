@@ -1,0 +1,114 @@
+// The semantic UI end to end (probe `ui`, `ui_act`, the command channel's
+// `ui:`): one inventory composed from og.ui behaviors (tests/fixtures/loadout)
+// driven through a running game's probe by the keys, the pad, the pointer and
+// by role and name, its UI state restored by a snapshot and replayed.
+import { expect, test } from "bun:test";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { cookProject, ogBin } from "./support/og-bin.ts";
+
+declare const Bun: {
+  spawn(cmd: string[], o: { cwd: string; env: Record<string, string | undefined>; stdout: "pipe"; stderr: "pipe" }): { stdout: ReadableStream<Uint8Array>; stderr: ReadableStream<Uint8Array>; kill(): void; exited: Promise<number> };
+  spawnSync(cmd: string[], o: { cwd: string; env: Record<string, string | undefined> }): { exitCode: number; stdout: Uint8Array; stderr: Uint8Array };
+};
+
+const pkg = join(dirname(fileURLToPath(import.meta.url)), "..");
+const repo = join(pkg, "..", "..");
+const game = join(pkg, "tests/fixtures/loadout");
+const env = { ...process.env, OG_BIN: ogBin(), OG_ENGINE_PACKAGE: pkg, OG_RENDERER: "none", OG_SESSION: "0" };
+
+interface UiNode { ref: string; role: string; name: string; states: string[]; actions: string[]; id?: string; agent?: string[]; rect: { x: number; y: number; width: number; height: number } }
+interface UiTree { ok: boolean; focus: string; nodes: UiNode[] }
+
+test("a composed primitive answers keys, pad, pointer and role/name through the probe, and its UI state restores", async () => {
+  cookProject(game, repo);
+  const port = String(41000 + (process.pid % 20000));
+  const child = Bun.spawn([ogBin(), "run", game, "--headless", "--no-check", "--port", port], { cwd: repo, env, stdout: "pipe", stderr: "pipe" });
+  const probe = (method: string, params: unknown = {}) => {
+    const r = Bun.spawnSync([ogBin(), "probe", method, JSON.stringify(params), "--port", port], { cwd: repo, env });
+    if (r.exitCode !== 0) throw new Error(`probe ${method}: ${new TextDecoder().decode(r.stderr)}`);
+    return JSON.parse(new TextDecoder().decode(r.stdout));
+  };
+  const step = (script: string, ticks = 6) => {
+    expect(probe("commands", { script }).warnings).toEqual([]);
+    probe("advance", { steps: ticks });
+  };
+  const ui = (): UiTree => probe("ui");
+  const cells = () => ui().nodes.filter((n) => n.role === "gridcell").map((n) => n.name);
+  const focused = () => { const t = ui(); return t.nodes.find((n) => n.ref === t.focus)?.name; };
+  try {
+    const reader = child.stdout.getReader();
+    let out = "";
+    while (!out.includes("probe: ws://")) {
+      const { value, done } = await reader.read();
+      if (done) throw new Error(`og run ended before the probe was up: ${out}${await new Response(child.stderr).text()}`);
+      out += new TextDecoder().decode(value);
+    }
+    probe("advance", { steps: 3 });
+
+    // The tree names every cell by what it holds, the grid by its id and agent actions.
+    const tree = ui();
+    expect(tree.ok).toBe(true);
+    const grid = tree.nodes.find((n) => n.role === "grid")!;
+    expect(grid).toMatchObject({ name: "Loadout", id: "inv", agent: ["sort"] });
+    expect(grid.actions).toContain("act");
+    expect(cells()).toEqual(["Empty equip weapon", "Potion", "Empty bag 1", "Longbow"]);
+    expect(tree.nodes.find((n) => n.name === "Longbow")!.actions).toEqual(expect.arrayContaining(["focus", "drag"]));
+
+    // A selector that names nothing, or several, is refused with what it could mean.
+    const missing = probe("ui_act", { target: "gridcell/Shield", action: "focus" });
+    expect(missing.ok).toBe(false);
+    expect(missing.candidates.map((c: { name: string }) => c.name)).toContain("Longbow");
+    const several = probe("ui_act", { target: "gridcell/Empty", action: "focus" });
+    expect([several.ok, several.candidates.length]).toEqual([false, 2]);
+
+    // Role and name: focus a cell, then the keys and the pad move from it over the grid.
+    expect(probe("ui_act", { target: "#inv > gridcell/Potion", action: "focus" }).ok).toBe(true);
+    probe("advance", { steps: 2 });
+    expect(focused()).toBe("Potion");
+    step("0:key_down:ArrowRight;0.02:key_up:ArrowRight");
+    expect(focused()).toBe("Empty bag 1");
+    step("0:gamepad:up;0.05:gamepad:-");
+    expect(focused()).toBe("Empty equip weapon");
+
+    // The pointer: a press on a cell focuses it (the test reads its box; an agent never needs to).
+    const bow = ui().nodes.find((n) => n.name === "Longbow")!.rect;
+    step(`0:touch_move:${bow.x + bow.width / 2},${bow.y + bow.height / 2};0.02:touch_start;0.05:touch_end`);
+    expect(focused()).toBe("Longbow");
+
+    // The snapshot holds the UI state the semantic drag then changes.
+    const snap = probe("snapshot");
+    const drag = probe("ui_act", { target: "gridcell/Longbow", action: "drag", to: "gridcell/Empty equip weapon" });
+    expect(drag).toMatchObject({ ok: true, events: 2 });
+    probe("advance", { steps: 3 });
+    const dragged = cells();
+    expect(dragged).toEqual(["Longbow", "Potion", "Empty bag 1", "Empty bag 2"]);
+    // A drop the primitive's accept rule refuses changes nothing.
+    expect(probe("ui_act", { target: "gridcell/Potion", action: "drag", to: "gridcell/Longbow" }).ok).toBe(true);
+    probe("advance", { steps: 3 });
+    expect(cells()).toEqual(dragged);
+    // The command channel's step and a primitive's agent action.
+    step("0:ui:act:#inv:sort");
+    expect(cells()).toEqual(["Longbow", "Potion", "Empty bag 1", "Empty bag 2"]);
+    step("0:ui:drag:gridcell/Longbow:gridcell/Empty bag 2");
+    step("0:ui:act:#inv:sort");
+    const sorted = cells();
+    expect(sorted).toEqual(["Empty equip weapon", "Longbow", "Potion", "Empty bag 2"]);
+
+    // Restore brings back the UI state of the snapshot; the same acts replay to the same state.
+    expect(probe("restore", { id: snap.id })).toBe(true);
+    probe("advance", { steps: 2 });
+    expect(cells()).toEqual(["Empty equip weapon", "Potion", "Empty bag 1", "Longbow"]);
+    probe("ui_act", { target: "gridcell/Longbow", action: "drag", to: "gridcell/Empty equip weapon" });
+    probe("advance", { steps: 3 });
+    step("0:ui:drag:gridcell/Longbow:gridcell/Empty bag 2");
+    step("0:ui:act:#inv:sort");
+    expect(cells()).toEqual(sorted);
+
+    expect(probe("commands", { script: "0:quit" }).warnings).toEqual([]);
+    expect(await child.exited).toBe(0);
+  } finally {
+    child.kill();
+    await child.exited;
+  }
+}, 120_000);

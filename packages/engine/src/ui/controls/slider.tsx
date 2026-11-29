@@ -54,7 +54,7 @@ export const SliderPrimitive = definePrimitive({
     range: slot({ attrs: (_s, p) => ({ style: { width: `${p.api.share() * 100}%` } }) }),
     thumb: slot({ attrs: (s, p) => ({ disabled: s.disabled, style: { left: `${p.api.share() * 100}%` } }) }),
   }),
-  agent: { actions: ["set", "increment", "decrement"] },
+  agent: { actions: ["set", "increment", "decrement"], args: { set: "number" } },
 });
 
 export interface SliderProps extends SliderOptions {

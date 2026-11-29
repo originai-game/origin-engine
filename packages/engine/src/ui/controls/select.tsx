@@ -83,7 +83,7 @@ export const SelectPrimitive = definePrimitive({
       },
     }),
   }),
-  agent: { actions: ["pick", "step"], closed: true, items: (api) => api.items() },
+  agent: { actions: ["pick", "step"], select: "pick", closed: true, items: (api) => api.items() },
 });
 
 export interface SelectProps extends SelectOptions {

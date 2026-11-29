@@ -58,7 +58,7 @@ export const TogglePrimitive = definePrimitive({
   slots: (slot) => ({
     root: slot({ pack: "item", role: "button", focus: "self", use: (api) => [api.control] }),
   }),
-  agent: { actions: ["setChecked", "toggle"] },
+  agent: { actions: ["setChecked", "toggle"], args: { setChecked: "boolean" } },
 });
 
 export interface ToggleProps extends ToggleOptions {
