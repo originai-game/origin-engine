@@ -35,11 +35,12 @@
 // web finding #7).
 
 import type { InjectedInput } from "./input.ts";
+import type { A11yNode } from "./a11y.ts";
 
 /** What the textarea is named from: the accessibility mirror (a11y.ts A11yMirror). */
 export interface TextLabels {
-  /** The mirrored node at `path`: its name, placeholder (description) and text (value). */
-  node(path: string): { readonly name: string; readonly description: string; readonly value: string } | undefined;
+  /** The mirrored field's name, placeholder, text and editing states. */
+  node(path: string): Pick<A11yNode, "name" | "description" | "value" | "states"> | undefined;
   /** The textarea stands in for the field at `path` (null: for none). */
   standIn(path: string | null, element: HTMLElement | null): void;
 }
@@ -255,10 +256,13 @@ export class TextEntry {
     };
     // The element not standing in stays out of a reader's way.
     const other = area === this.line ? this.area : this.line;
-    for (const a of ["aria-label", "aria-placeholder", "aria-description", "aria-multiline"]) other.removeAttribute(a);
+    const attributes = ["aria-label", "aria-placeholder", "aria-description", "aria-multiline", "aria-readonly", "aria-required", "aria-invalid"];
+    for (const a of attributes) other.removeAttribute(a);
+    other.readOnly = false;
     other.setAttribute("aria-hidden", "true");
     if (!target) {
-      for (const a of ["aria-label", "aria-placeholder", "aria-description", "aria-multiline"]) set(a, null);
+      for (const a of attributes) set(a, null);
+      area.readOnly = false;
       set("aria-hidden", "true");
       this.#labels?.standIn(null, null);
       return;
@@ -270,6 +274,11 @@ export class TextEntry {
     set("aria-placeholder", node?.description || null);
     set("aria-description", node?.value || null);
     set("aria-multiline", target.multiline ? "true" : "false");
+    const states = new Set(node?.states);
+    area.readOnly = states.has("readonly");
+    set("aria-readonly", area.readOnly ? "true" : null);
+    set("aria-required", states.has("required") ? "true" : null);
+    set("aria-invalid", states.has("invalid") ? "true" : null);
     this.#labels?.standIn(target.path, area);
   }
 

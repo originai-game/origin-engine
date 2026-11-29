@@ -177,8 +177,8 @@ export interface SlotInfo {
 
 /** What agents may do with a primitive (ui-sdk's `agent` key), published as the root's semantic actions. */
 export interface AgentSpec<A> {
-  /** The api methods an agent may call, as a person would. */
-  actions?: readonly (keyof A & string)[] | undefined;
+  /** The api methods an agent may call, as a person would; an accessor publishes only those available now. */
+  actions?: readonly (keyof A & string)[] | ((api: A) => readonly (keyof A & string)[]) | undefined;
   /** Its value is always one of its items: a step naming another is refused. */
   closed?: boolean | undefined;
   /** Its items, when they are not its parts: `{ value, label }`. */
@@ -275,7 +275,7 @@ const EVENT_PROPS: Record<Exclude<keyof SlotEvents<object, unknown, unknown>, "a
 /** The host props a part forwards from its author's props; others (a slot's own props, the Root's options) stay out of the tree. */
 const HOST_KEYS = new Set(("class material classList style ref onPress onTap onPointerDown onPointerMove onPointerUp onWheel onFocus onBlur onKey keys onChange " +
   "onLongPress onHold hold autofocus focusGroup focusMemory focusRoving draggable dropTarget onDragStart onDragMove onDragEnd onDrop onPinch " +
-  "onRotate onSwipe onContextMenu onScroll onAgent agentActions agentId scrollbar touchStick floatingStick touchLook touchPad touchButton deadZone knob onAction disabled " +
+  "onRotate onSwipe onContextMenu onScroll onAgent agentActions agentId scrollbar touchStick floatingStick touchLook touchPad touchButton deadZone knob onAction disabled required " +
   "tabIndex glyph sound exitSound haptic role label description checked pressed selected expanded busy invalid current hidden modal level live " +
   "valueMin valueMax valueNow valueText wipe wipeStart wipeCcw anchor lift occlusion declutter priority clamp clampMargin scaleAt scaleMin " +
   "scaleMax maxDistance lod name spotlight src ruby placeholder type inputMode autoComplete secret multiline rows maxLength readOnly").split(" "));
@@ -390,15 +390,17 @@ function renderPart<S extends object, A>(inst: Built<S, A>, slotName: string, us
     }
     // The root publishes what an agent may call; the probe's semantic actions reach the api as the agent's.
     const spec = inst.agent;
-    const agentNames = slotName === "root" && spec ? [...new Set([...(spec.actions ?? []), ...(spec.select || (spec.items && !spec.actions?.includes("select" as never)) ? ["select"] : [])])] : [];
+    const actions = (): readonly string[] => typeof spec?.actions === "function" ? spec.actions(inst.api) : spec?.actions ?? [];
+    const agentNames = () => slotName === "root" && spec ? [...new Set([...actions(), ...(spec.select || spec.items ? ["select"] : [])])] : [];
     const onAgent = (e: UiEvent) => withSource("agent", () => {
+      if (!agentNames().includes(e.key)) return;
       const api = inst.api as Record<string, unknown>;
       let method = e.key;
       const kind = spec?.args?.[e.key];
       let arg: unknown = kind === "number" ? Number(e.value) : kind === "boolean" ? e.value === "true" : e.value;
       if (kind === "number" && (e.value.trim() === "" || !Number.isFinite(arg))) return;
       if (kind === "boolean" && e.value !== "true" && e.value !== "false") return;
-      if (e.key === "select" && !(spec?.actions as readonly string[] | undefined)?.includes("select")) {
+      if (e.key === "select" && !actions().includes("select")) {
         method = spec?.select ?? "select";
         const want = e.value.toLowerCase();
         const item = spec?.items?.(inst.api).find((i) => i.label.toLowerCase() === want || i.value.toLowerCase() === want);
@@ -452,8 +454,9 @@ function renderPart<S extends object, A>(inst: Built<S, A>, slotName: string, us
       out.class = [own, token, ...classes, user.class].filter(Boolean).join(" ");
       for (const [k, h] of Object.entries(handlers)) out[k] = h;
       if (slotName === "root") out.agentId = inst.id;
-      if (slotName === "root" && agentNames.length) {
-        out.agentActions = agentNames.join(" ");
+      const namesNow = agentNames();
+      if (slotName === "root" && spec) {
+        out.agentActions = namesNow.join(" ");
         out.onAgent = onAgent;
       }
       const names = new Set([...ownActions.keys(), ...Object.keys((user.onAction as object | undefined) ?? {})]);

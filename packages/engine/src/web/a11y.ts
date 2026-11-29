@@ -391,6 +391,9 @@ export class A11yMirror {
     // A native range is in the page's Tab order unless told otherwise; the UI owns focus.
     set("tabindex", focusable || el instanceof HTMLInputElement ? "-1" : null);
     set("aria-disabled", states.has("disabled") ? "true" : null);
+    set("aria-readonly", states.has("readonly") ? "true" : null);
+    set("aria-required", states.has("required") ? "true" : null);
+    set("aria-invalid", states.has("invalid") ? "true" : null);
     set("aria-checked", CHECKABLE.has(node.role) ? String(states.has("checked")) : null);
     set("aria-selected", SELECTABLE.has(node.role) ? String(states.has("selected")) : null);
     set("aria-expanded", EXPANDABLE.has(node.role) || states.has("collapsed") || states.has("expanded") ? String(states.has("expanded")) : null);

@@ -13,4 +13,4 @@ A labelled multi-line text field, as TextField, `rows` lines tall at least (`Fie
 
 A piece of a panel: drawn on a panel's ground.
 
-Fixtures: `default`, `described`, `error`, `disabled`.
+Fixtures: `default`, `described`, `error`, `disabled`, `readonly`.

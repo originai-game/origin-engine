@@ -59,7 +59,7 @@ pub struct Facts {
     pub name: String,
     pub value: String,
     /// `disabled`, `checked`, `mixed`, `pressed`, `selected`, `expanded`,
-    /// `collapsed`, `busy`, `modal`, `current`, `focusable`, and `focused`
+    /// `collapsed`, `busy`, `invalid`, `readonly`, `required`, `modal`, `current`, `focusable`, and `focused`
     /// on the focused node ([`snapshot`]).
     pub states: Vec<&'static str>,
 }
@@ -85,6 +85,8 @@ pub fn facts(n: &Node) -> Facts {
         (n.is_expanded() == Some(false), "collapsed"),
         (n.is_busy(), "busy"),
         (n.invalid().is_some(), "invalid"),
+        (n.is_read_only(), "readonly"),
+        (n.is_required(), "required"),
         (n.is_modal(), "modal"),
         (n.aria_current().is_some(), "current"),
         (n.supports_action(Action::Focus), "focusable"),

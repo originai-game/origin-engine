@@ -164,8 +164,8 @@ export interface SlotInfo {
 }
 /** What agents may do with a primitive (ui-sdk's `agent` key), published as the root's semantic actions. */
 export interface AgentSpec<A> {
-    /** The api methods an agent may call, as a person would. */
-    actions?: readonly (keyof A & string)[] | undefined;
+    /** The api methods an agent may call, as a person would; an accessor publishes only those available now. */
+    actions?: readonly (keyof A & string)[] | ((api: A) => readonly (keyof A & string)[]) | undefined;
     /** Its value is always one of its items: a step naming another is refused. */
     closed?: boolean | undefined;
     /** Its items, when they are not its parts: `{ value, label }`. */

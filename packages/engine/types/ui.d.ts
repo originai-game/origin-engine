@@ -71,7 +71,6 @@ export declare const Input: (props: HostProps & {
     /** A multi-line field at least this many lines tall (more than 1 makes it multi-line). */
     rows?: number | undefined;
     maxLength?: number | undefined;
-    readOnly?: boolean | undefined;
 }) => UiNode;
 /** `<Show when={c} fallback={…} keyed>`: compiled to the renderer's `cond`. */
 export declare function Show<T>(props: {

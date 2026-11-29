@@ -215,6 +215,40 @@ test("a composed primitive answers keys, pad, pointer and role/name through the 
     act("button/Minimap", "activate");
     expect(intent()).toBe("pick");
 
+    // The field's root must not bypass the editability of its input.
+    show("fields");
+    const field = (name: string) => ui().nodes.find((n) => n.name === name && n.role === "textbox")!;
+    expect(field("Pilot").states).toContain("required");
+    expect(field("Notes").states).toEqual(expect.arrayContaining(["required", "invalid"]));
+    expect(field("Server").states).toContain("disabled");
+    expect(field("Account").states).toContain("readonly");
+    expect(field("Account").actions).not.toContain("type");
+    act("textbox/Pilot", "focus");
+    for (const target of ["#locked-field", "#readonly-field", "textbox/Server", "textbox/Account"]) {
+      expect(probe("ui_act", { target, action: "set", value: "changed" }).ok).toBe(false);
+      expect(probe("ui_act", { target, action: "act", name: "clear" }).ok).toBe(false);
+    }
+    for (const target of ["textbox/Server", "textbox/Account"]) {
+      expect(probe("ui_act", { target, action: "type", value: "misdirected" }).ok).toBe(false);
+    }
+    probe("advance", { steps: 3 });
+    expect([field("Pilot").value, field("Server").value, field("Account").value, intent()]).toEqual(["Nyx", "eu-west", "0037", "none"]);
+    act("#pilot", "set", "", "Solstice9");
+    expect([field("Pilot").value, intent()]).toEqual(["Solstice", "agent:Solstice"]);
+    act("#pilot", "act", "clear");
+    expect([field("Pilot").value, intent()]).toEqual(["", "agent:"]);
+    act("#pilot", "act", "submit");
+    expect(intent()).toBe("submit:pilot");
+    act("textbox/Pilot", "set", "", "Sol");
+    step("0:key_down:Enter;0.02:key_up:Enter");
+    expect(intent()).toBe("submit:pilot");
+    expect(probe("ui_act", { target: "#notes", action: "act", name: "submit" }).ok).toBe(false);
+    act("button/Edit account", "activate");
+    expect(field("Account").states).not.toContain("readonly");
+    expect(field("Account").actions).toContain("set");
+    act("#readonly-field", "set", "", "0042");
+    expect([field("Account").value, intent()]).toEqual(["0042", "agent:0042"]);
+
     // A secondary operation must not silently activate the primary operation.
     show("equipment");
     act("button/Blade", "activate");

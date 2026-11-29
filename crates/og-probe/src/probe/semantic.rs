@@ -183,6 +183,9 @@ impl Semantic {
         let n = &self.nodes[i];
         let agent = self.agent(i);
         let has = |s: &str| n.states.iter().any(|x| x == s);
+        if has("disabled") {
+            return Vec::new();
+        }
         let text = TEXT_ROLES.contains(&n.role.as_str());
         let options =
             self.nodes.iter().enumerate().any(|(k, o)| {
@@ -193,8 +196,8 @@ impl Semantic {
             .copied()
             .filter(|v| match *v {
                 "focus" | "activate" | "increment" | "decrement" => n.reader.iter().any(|r| r == v),
-                "set" => agent.contains(&"set") || text,
-                "type" => text,
+                "set" => !has("readonly") && (agent.contains(&"set") || text),
+                "type" => !has("readonly") && text,
                 "select" => options || agent.contains(&"select"),
                 "expand" | "collapse" => agent.contains(v) || has("expanded") || has("collapsed"),
                 "scroll" => n.role == "scrollview" || n.role == "group" || n.role == "list",
@@ -366,6 +369,13 @@ impl Semantic {
                 }
             )))
         };
+        if n.states.iter().any(|s| s == "disabled") {
+            return refuse("is disabled");
+        }
+        if matches!(act.action.as_str(), "set" | "type") && n.states.iter().any(|s| s == "readonly")
+        {
+            return refuse("is read-only");
+        }
         let reaches = self.agent(i);
         let events = match act.action.as_str() {
             v @ ("focus" | "activate" | "increment" | "decrement") => {

@@ -427,6 +427,12 @@ fn describe(node: &mut Node, s: &Slot, arena: &Arena, m: &Sem) {
     if m.invalid {
         node.set_invalid(accesskit::Invalid::True);
     }
+    if m.read_only {
+        node.set_read_only();
+    }
+    if m.required {
+        node.set_required();
+    }
     if m.modal {
         node.set_modal();
     }

@@ -1,5 +1,5 @@
 import { createSignal, For, Match, Switch, Text, View, type UiChild } from "@origingame/engine/ui";
-import { Button, CardCollection, DataGrid, IconButton, IdlePurchases, MinimapView, PuzzleLevelPath, RpgCharacter, RpgQuestLog, Table } from "@origingame/engine/ui/components";
+import { Button, CardCollection, DataGrid, IconButton, IdlePurchases, MinimapView, PuzzleLevelPath, RpgCharacter, RpgQuestLog, Table, TextArea, TextField } from "@origingame/engine/ui/components";
 
 /** Pages driven by semantic-ui.test.ts, with game-owned callbacks made observable. */
 export function SemanticCatalogue(props: { children: () => UiChild }) {
@@ -7,6 +7,7 @@ export function SemanticCatalogue(props: { children: () => UiChild }) {
   const intent = createSignal("none");
   const tracked = createSignal("crown");
   const amount = createSignal("10");
+  const editingAccount = createSignal(false);
   return (
     <View class="absolute inset-0 p-4 gap-2" role="group" label="Semantic catalogue" agentId="catalogue" agentActions="show"
       onAgent={(e) => { if (e.key === "show") { intent.set("none"); page.set(e.value); } }}>
@@ -22,6 +23,16 @@ export function SemanticCatalogue(props: { children: () => UiChild }) {
           <Match when={page() === "map"}>
             <MinimapView zone="Ashen Vale" markers={[{ id: "stairs", x: 0.5, y: 0.5, label: "Stairs", elevation: "above" }]}
               onPick={() => intent.set("pick")} />
+          </Match>
+          <Match when={page() === "fields"}>
+            <TextField id="pilot" label="Pilot" defaultValue="Nyx" maxLength={8} required
+              onValueChange={(value, details) => intent.set(`${details.source}:${value}`)} onSubmit={() => intent.set("submit:pilot")} />
+            <TextField id="locked-field" label="Server" defaultValue="eu-west" disabled
+              onValueChange={(value) => intent.set(`disabled:${value}`)} />
+            <TextField id="readonly-field" label="Account" defaultValue="0037" readOnly={!editingAccount()}
+              onValueChange={(value, details) => intent.set(`${details.source}:${value}`)} />
+            <Button onPress={() => editingAccount.set(true)}><Text>Edit account</Text></Button>
+            <TextArea id="notes" label="Notes" defaultValue="Meet at dawn." required invalid />
           </Match>
           <Match when={page() === "equipment"}>
             <RpgCharacter title="Equipment" name="Nyx" line="Rogue" portrait={0} figure={0} selected="weapon" compact={false} dense={false}

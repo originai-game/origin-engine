@@ -157,6 +157,10 @@ export interface HostProps {
     busy?: boolean | undefined;
     /** Its value fails the game's checks: screen readers say invalid, and `aria-invalid:` classes apply. */
     invalid?: boolean | undefined;
+    /** Its value can be read and focused, but not edited. */
+    readOnly?: boolean | undefined;
+    /** The game requires a value; validation remains game-owned. */
+    required?: boolean | undefined;
     current?: boolean | undefined;
     hidden?: boolean | undefined;
     modal?: boolean | undefined;
