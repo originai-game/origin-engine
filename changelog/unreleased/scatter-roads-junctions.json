@@ -1,0 +1,8 @@
+{
+  "fixed": [
+    {
+      "member": "file.scatter roads",
+      "summary": "Where roads meet, the carriageway is one surface: an earlier road's carriageway covers a later one's, carriageways cover the other roads' verges, and no `roads.along` copy stands on another road's carriageway. A draped strip no longer undulates on a steep side-cut."
+    }
+  ]
+}
