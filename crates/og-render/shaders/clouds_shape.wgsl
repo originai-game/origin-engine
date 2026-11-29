@@ -253,11 +253,11 @@ fn cloud_density_from(at: vec3<f32>, col: CloudColumn, hf: f32, profile: f32, te
   // fluffier on towering billow tops (Nubis² dimensional profile).
   let edge = mix(0.14, 0.24, smoothstep(0.35, 1.0, up));
   var small = 0.5;
-  let most = coarse + share;
+  let base = (profile - coarse) / max(1.0 - coarse, 1e-4);
   // Smooth distance fade for detail erosion (no hard pop or mip washout).
   let detail_ratio = texel * 128.0 / c[1].w;
   let detail_fade = 1.0 - smoothstep(0.45, 1.6, detail_ratio);
-  if (fine && detail_fade > 0.01 && profile - most < edge * (1.0 - most)) {
+  if (fine && detail_fade > 0.01 && base < share + edge) {
     let dp = vec3<f32>(at.x, at.z, at.y) / c[1].w;
     let d = cloud_detail_at(dp, texel);
     let web = clamp((d.b - 0.24) / 0.49, 0.0, 1.0);
@@ -267,13 +267,22 @@ fn cloud_density_from(at: vec3<f32>, col: CloudColumn, hf: f32, profile: f32, te
     let raw_small = mix(web, billow, smoothstep(0.0, 0.32, up));
     small = mix(0.5, raw_small, detail_fade);
   }
-  let noise = coarse + share * small;
-  let deep = clamp((profile - noise) / max(1.0 - noise, 1e-4), 0.0, 1.0);
+  let deep = cloud_detail_erode(base, share * small);
   // Nubis density-height gradient: bases are softly wispy and thicken upward
   // into dense sunlit domes.
   let height_density = mix(0.48, 1.0, smoothstep(0.0, 0.35, up));
   let density = smoothstep(0.0, edge, deep) * c[0].y * cloud_thin(col) * height_density;
   return vec3<f32>(density, deep, 0.0);
+}
+
+// The coarse-eroded cloud `base` (0 at its skin, 1 in its body) eroded by the detail `t`, Schneider's remap of the base
+// by the high-frequency noise ("The Real-Time Volumetric Cloudscapes of Horizon Zero Dawn", SIGGRAPH 2015; Nubis
+// Evolved, 2022): the detail takes up to `t` at the skin and nothing in the body, so its billows roughen the
+// surface and never cut through it. (Taking `t` everywhere, as it did, the detail's billows punched holes of one
+// size through every thin part of a cloud's body: its towers drew as a sponge.)
+fn cloud_detail_erode(base: f32, t: f32) -> f32 {
+  let e = t * (1.0 - clamp(base, 0.0, 1.0));
+  return clamp((base - e) / max(1.0 - e, 1e-4), 0.0, 1.0);
 }
 
 const CLOUD_SLOPE: f32 = 60.0;
@@ -296,7 +305,11 @@ fn cloud_edge_in(at: vec3<f32>, hf: f32, texel: f32) -> vec3<f32> {
   let profile = cloud_profile(col, hf);
   let up = cloud_up(col, hf);
   let fine = 0.5 * frame.clouds[13].z * cloud_detail_share();
-  let noise = vec2<f32>(cloud_coarse(at, up, texel), 0.5 * frame.clouds[13].z * (1.0 - cloud_detail_share())) + fine;
+  let coarse = vec2<f32>(cloud_coarse(at, up, texel), 0.5 * frame.clouds[13].z * (1.0 - cloud_detail_share()));
+  let base = (profile - coarse) / max(1.0 - coarse, vec2<f32>(1e-3));
+  // As cloud_density_from with the detail at its mean; below the skin (base < 0) the distance out, as before.
+  let e = fine * (1.0 - clamp(base, vec2<f32>(0.0), vec2<f32>(1.0)));
+  let deep = (base - e) / max(1.0 - e, vec2<f32>(1e-3));
   let height_density = mix(0.48, 1.0, smoothstep(0.0, 0.35, up));
-  return vec3<f32>((profile - noise) / (max(1.0 - noise, vec2<f32>(1e-3)) * CLOUD_EDGE), cloud_thin(col) * height_density);
+  return vec3<f32>(deep / CLOUD_EDGE, cloud_thin(col) * height_density);
 }
