@@ -93,6 +93,9 @@ pub(crate) struct SkyCapture {
     next: std::cell::Cell<Option<usize>>,
     /// A clear sky depends on its atmosphere and viewer, not the clock.
     clear_key: std::cell::RefCell<Vec<u8>>,
+    /// Clock seconds of the last captured live sky snapshot (skips redundant
+    /// cloud captures while paused).
+    last_seconds: std::cell::Cell<f32>,
     complete: std::cell::Cell<bool>,
     active: std::cell::Cell<bool>,
     _textures: [wgpu::Texture; 2],
@@ -218,6 +221,7 @@ impl SkyCapture {
             stride,
             next: std::cell::Cell::new(None),
             clear_key: std::cell::RefCell::new(Vec::new()),
+            last_seconds: std::cell::Cell::new(f32::NAN),
             complete: std::cell::Cell::new(false),
             active: std::cell::Cell::new(true),
             _textures: [capture, radiance],
@@ -238,6 +242,7 @@ impl SkyCapture {
     /// cubes regenerated under it).
     pub fn restart(&mut self) {
         self.next.set(None);
+        self.last_seconds.set(f32::NAN);
         self.complete.set(false);
         self.active.set(true);
     }
@@ -266,22 +271,50 @@ impl SkyCapture {
         if !matches!(self.next.get(), None | Some(0)) {
             return;
         }
-        // Clouds and aurora evolve with time even when the camera and sun
-        // do not. Clear skies can reuse the completed filtered cube. Keep
-        // the atmosphere/fog and viewer in the key so edits, sun movement,
-        // altitude changes and rebases refresh it, without temporal latency.
+        // Aurora evolves rapidly; steady cloud wind drifts slowly and refreshes
+        // on a deterministic 4-tick cadence once complete (skipping paused frames),
+        // while sun, weather, flash, altitude (10 m bands) or large horizontal
+        // travel refresh immediately with zero temporal latency.
         let mut atmosphere = base.atmosphere;
-        let dynamic = atmosphere.clouds[3][3] > 0.5 || atmosphere.aurora[0][1] > 0.5;
+        let clouds_on = atmosphere.clouds[3][3] > 0.5;
+        let aurora_on = atmosphere.aurora[0][1] > 0.5;
+        let seconds = atmosphere.time[0];
+        let tick = atmosphere.time[1].max(0.0) as u64;
         atmosphere.time = [0.0; 4];
+        if clouds_on {
+            atmosphere.clouds[1][0] = 0.0;
+            atmosphere.clouds[1][1] = 0.0;
+            atmosphere.clouds[1][2] = 0.0;
+            atmosphere.clouds[10][0] = 0.0;
+            atmosphere.clouds[10][1] = 0.0;
+            atmosphere.clouds[14][2] = 0.0;
+            atmosphere.clouds[14][3] = 0.0;
+        }
         let mut key = bytemuck::bytes_of(&atmosphere).to_vec();
-        key.extend_from_slice(bytemuck::bytes_of(&base.view_pos));
-        key.extend_from_slice(bytemuck::bytes_of(&base.origin));
+        if clouds_on {
+            let wx =
+                ((f64::from(base.view_pos[0]) + f64::from(base.origin[0])) / 250.0).floor() as i64;
+            let wy =
+                ((f64::from(base.view_pos[1]) + f64::from(base.origin[1])) / 10.0).floor() as i64;
+            let wz =
+                ((f64::from(base.view_pos[2]) + f64::from(base.origin[2])) / 250.0).floor() as i64;
+            key.extend_from_slice(&wx.to_le_bytes());
+            key.extend_from_slice(&wy.to_le_bytes());
+            key.extend_from_slice(&wz.to_le_bytes());
+        } else {
+            key.extend_from_slice(bytemuck::bytes_of(&base.view_pos));
+            key.extend_from_slice(bytemuck::bytes_of(&base.origin));
+        }
         let changed = *self.clear_key.borrow() != key;
-        self.active.set(dynamic || changed || !self.complete.get());
+        let time_moved = (seconds - self.last_seconds.get()).abs() > 1e-6;
+        let cloud_due = clouds_on && time_moved && tick.is_multiple_of(4);
+        self.active
+            .set(aurora_on || cloud_due || changed || !self.complete.get());
         if !self.active.get() {
             return;
         }
         *self.clear_key.borrow_mut() = key;
+        self.last_seconds.set(seconds);
         let frames = crate::probes::face_frames(camera, camera.position, camera.far);
         let mut bytes = vec![0u8; (self.stride * 6) as usize];
         let size = std::mem::size_of::<FrameUniform>();

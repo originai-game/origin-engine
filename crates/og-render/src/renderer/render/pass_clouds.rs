@@ -51,11 +51,12 @@ impl Pass for CloudsPass {
     fn encode<'f>(st: &Self::State, _: &(), _: FramePass, cx: &mut EncodeCx<'_, 'f>) {
         let r = cx.ctx.r;
         let t = &st.temporal;
-        // The prepass's view depth (or opaque depth MIP chain when available):
-        // the march skips what surfaces cover (sky.wgsl `clouds_covered`).
+        // Prefer water-aware `front-depth` when present, then opaque depth MIPs,
+        // then raw `lindepth` so clouds clip cleanly against terrain, meshes, and water.
         let depth = r
             .graph
-            .opaque_depth_mips()
+            .try_view("front-depth")
+            .or_else(|| r.graph.opaque_depth_mips())
             .or_else(|| r.graph.try_view("lindepth"));
         let mut depth_cache = t.depth_cache.borrow_mut();
         let march_group: &wgpu::BindGroup = match depth {
@@ -78,25 +79,51 @@ impl Pass for CloudsPass {
             None => &t.march_group,
         };
         let target = r.graph.view("clouds");
+        let target_depth = r.graph.view("clouds.depth");
         let quarter = r.graph.view("clouds.quarter");
+        let quarter_depth = r.graph.view("clouds.quarter_depth");
         let (history, history_view) = t.history();
+        let (history_depth, history_depth_view) = t.history_depth();
         let draw = |cx: &mut EncodeCx<'_, 'f>,
-                    view: &wgpu::TextureView,
+                    color_view: &wgpu::TextureView,
+                    depth_view: &wgpu::TextureView,
                     pipeline: &wgpu::RenderPipeline,
+                    bind_sky: bool,
                     group: &wgpu::BindGroup,
                     label: &str| {
             let mut pass = cx.encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some(label),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        // Every pixel is drawn.
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
+                color_attachments: &[
+                    Some(wgpu::RenderPassColorAttachment {
+                        view: color_view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            // Every pixel is drawn.
+                            load: wgpu::LoadOp::Clear(wgpu::Color {
+                                r: 0.0,
+                                g: 0.0,
+                                b: 0.0,
+                                a: 1.0,
+                            }),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    }),
+                    Some(wgpu::RenderPassColorAttachment {
+                        view: depth_view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color {
+                                r: 0.0,
+                                g: -1.0,
+                                b: 0.0,
+                                a: 0.0,
+                            }),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    }),
+                ],
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,
@@ -104,7 +131,9 @@ impl Pass for CloudsPass {
             });
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, cx.frame_bind_group, &[]);
-            pass.set_bind_group(1, cx.sky_group, &[]);
+            if bind_sky {
+                pass.set_bind_group(1, cx.sky_group, &[]);
+            }
             pass.set_bind_group(2, group, &[]);
             pass.draw(0..3, 0..1);
             cx.stats.draw_calls += 1;
@@ -122,10 +151,24 @@ impl Pass for CloudsPass {
         };
         if t.reproject {
             // One texel of each two by two marched, then the history reprojected round it.
-            draw(cx, quarter, march, march_group, "clouds");
+            draw(
+                cx,
+                quarter,
+                quarter_depth,
+                march,
+                true,
+                march_group,
+                "clouds",
+            );
             let mut resolve_cache = t.resolve_cache.borrow_mut();
-            let resolve_group =
-                resolve_cache.get_or_insert_with((quarter.clone(), history_view.clone()), || {
+            let resolve_group = resolve_cache.get_or_insert_with(
+                (
+                    quarter.clone(),
+                    quarter_depth.clone(),
+                    history_view.clone(),
+                    history_depth_view.clone(),
+                ),
+                || {
                     r.device.create_bind_group(&wgpu::BindGroupDescriptor {
                         label: Some("clouds low resolve"),
                         layout: &t.resolve,
@@ -142,18 +185,41 @@ impl Pass for CloudsPass {
                                 binding: 4,
                                 resource: wgpu::BindingResource::TextureView(history_view),
                             },
+                            wgpu::BindGroupEntry {
+                                binding: 5,
+                                resource: wgpu::BindingResource::TextureView(quarter_depth),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 6,
+                                resource: wgpu::BindingResource::TextureView(history_depth_view),
+                            },
                         ],
                     })
-                });
-            draw(cx, target, resolve, resolve_group, "clouds resolve");
+                },
+            );
+            draw(
+                cx,
+                target,
+                target_depth,
+                resolve,
+                false,
+                resolve_group,
+                "clouds resolve",
+            );
         } else {
-            draw(cx, target, march, march_group, "clouds");
+            draw(cx, target, target_depth, march, true, march_group, "clouds");
         }
-        // The next frame's history.
+        // The next frame's color and depth history.
         cx.encoder.copy_texture_to_texture(
             target.texture().as_image_copy(),
             history.as_image_copy(),
             history.size(),
         );
+        cx.encoder.copy_texture_to_texture(
+            target_depth.texture().as_image_copy(),
+            history_depth.as_image_copy(),
+            history_depth.size(),
+        );
+        t.commit();
     }
 }

@@ -57,7 +57,10 @@ impl<'a> PlanCx<'a> {
             gi_copy: (cfg.gi || cfg.ssr) && !cfg.taa,
             prepass,
             contact,
-            front_depth: prepass && ((cfg.water_ao && has(FramePass::Ao)) || cfg.water_fog),
+            front_depth: prepass
+                && ((cfg.water_ao && has(FramePass::Ao))
+                    || cfg.water_fog
+                    || (cfg.water && has(FramePass::Clouds))),
             chain: chain_passes(passes),
             aa: names.aa.unwrap_or("history-write"),
             after_dof: names.after_dof.unwrap_or("history-write"),

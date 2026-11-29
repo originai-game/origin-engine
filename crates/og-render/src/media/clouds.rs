@@ -483,21 +483,52 @@ struct NoiseDraw {
     steps: Vec<(NoiseStep, wgpu::BindGroup, [u32; 3])>,
 }
 
+/// Format of the cloud depth target (`x`: effective ray distance in metres,
+/// `y`: scene truncation bound; non-filterable, read via `textureLoad`).
+pub(crate) const CLOUD_DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg32Float;
+
+/// Shifts the wrapped world XZ viewer coordinates inside a `frame.clouds` block
+/// by `delta_xz` (metres relative to the main camera's eye), so secondary views,
+/// reflection probes, and planar reflections evaluate the cloud field over their
+/// own world position rather than the main camera's.
+pub(crate) fn shift_viewer_xz(clouds: &mut [[f32; 4]; CLOUD_VEC4S], delta_xz: glam::DVec2) {
+    if clouds[3][3] < 0.5 {
+        return;
+    }
+    let scale = clouds[1][3].clamp(500.0, 200_000.0);
+    let period = f64::from(scale) * 4.0;
+    clouds[10][0] = (f64::from(clouds[10][0]) + delta_xz.x).rem_euclid(period) as f32;
+    clouds[10][1] = (f64::from(clouds[10][1]) + delta_xz.y).rem_euclid(period) as f32;
+    clouds[14][2] = (f64::from(clouds[14][2]) + delta_xz.x).rem_euclid(period * 4.0) as f32;
+    clouds[14][3] = (f64::from(clouds[14][3]) + delta_xz.y).rem_euclid(period * 4.0) as f32;
+}
+
 /// The main camera's clouds marched at half the frame's size (render/pass_clouds.rs, sky.wgsl `fs_clouds_low`): a
 /// march is the sky's whole cost and a cloud has no edge a pixel wide. A frame that has the frame before's clouds
 /// marches one texel of each two by two and reprojects the rest ([`CloudsTemporal`]).
 pub(crate) struct CloudsLow {
     /// The cloud target's group in the sky's draw (group 2).
     pub layout: wgpu::BindGroupLayout,
+    /// Group 2 for bilateral over-opaque compositing (`clouds`, `scene_depth`, `clouds.depth`).
+    pub over_opaque_layout: wgpu::BindGroupLayout,
     /// The march into the cloud target, or into the quarter target in a frame that reprojects.
     pub march: crate::deferred::Deferred<wgpu::RenderPipeline>,
-    /// The march in a frame with a prepass: it skips the texels only covered pixels read.
+    /// The march in a frame with a prepass: skips foreground-occluded texels and truncates rays at scene surfaces.
     pub march_depth: crate::deferred::Deferred<wgpu::RenderPipeline>,
     /// The history reprojected around this frame's quarter march, into the cloud target.
     pub resolve: crate::deferred::Deferred<wgpu::RenderPipeline>,
     /// The procedural sky drawn at the frame's size under the cloud target's clouds, in place of
     /// `SkyState::sky_look_pipeline`.
     pub sky: crate::deferred::Sampled<wgpu::RenderPipeline>,
+    /// Depth-aware bilateral composite drawing clouds OVER opaque/water pixels (`depth_compare: Less`).
+    pub over_opaque: crate::deferred::Sampled<wgpu::RenderPipeline>,
+    pub over_opaque_cache: std::cell::RefCell<
+        crate::gpu::bind_cache::SingleBindCache<(
+            wgpu::TextureView,
+            wgpu::TextureView,
+            wgpu::TextureView,
+        )>,
+    >,
     pub temporal: CloudsTemporal,
 }
 
@@ -594,8 +625,8 @@ struct DrawnTemporal {
 }
 
 /// The cloud target's history (Schneider 2015, the temporal upsampling of the Horizon Zero Dawn clouds): the last
-/// frame's resolved clouds, the unjittered view-projection and world state that frame marched with, and the uniform
-/// that tells this frame's march and resolve which texel of each two by two it marches.
+/// frame's resolved clouds and depths, the unjittered view-projection and world state that frame marched with, and
+/// the uniform that tells this frame's march and resolve which texel of each two by two it marches.
 pub(crate) struct CloudsTemporal {
     /// Group 2 of the march with a prepass (its view depth at 1) and of the resolve.
     pub depth: wgpu::BindGroupLayout,
@@ -603,11 +634,21 @@ pub(crate) struct CloudsTemporal {
     pub uniform: wgpu::Buffer,
     pub march_group: wgpu::BindGroup,
     pub depth_cache: std::cell::RefCell<crate::gpu::bind_cache::SingleBindCache<wgpu::TextureView>>,
+    #[allow(clippy::type_complexity)]
     pub resolve_cache: std::cell::RefCell<
-        crate::gpu::bind_cache::SingleBindCache<(wgpu::TextureView, wgpu::TextureView)>,
+        crate::gpu::bind_cache::SingleBindCache<(
+            wgpu::TextureView,
+            wgpu::TextureView,
+            wgpu::TextureView,
+            wgpu::TextureView,
+        )>,
     >,
     history: Option<(wgpu::Texture, wgpu::TextureView)>,
-    drawn: Option<DrawnTemporal>,
+    history_depth: Option<(wgpu::Texture, wgpu::TextureView)>,
+    /// Committed temporal state from the last frame that actually encoded the cloud pass.
+    drawn: std::cell::Cell<Option<DrawnTemporal>>,
+    /// Prepared temporal state awaiting commit once `CloudsPass::encode` records draw+copy.
+    pending: std::cell::Cell<Option<DrawnTemporal>>,
     /// This frame marches one texel in four and resolves ([`CloudsTemporal::prepare`]).
     pub reproject: bool,
 }
@@ -656,7 +697,9 @@ impl CloudsTemporal {
             depth_cache: Default::default(),
             resolve_cache: Default::default(),
             history: None,
-            drawn: None,
+            history_depth: None,
+            drawn: std::cell::Cell::new(None),
+            pending: std::cell::Cell::new(None),
             reproject: false,
         }
     }
@@ -665,6 +708,9 @@ impl CloudsTemporal {
     /// unjittered `view_proj` so TAA jitter never swims into cloud history,
     /// plus `origin`, `seconds`, `clouds`, and `sun_dir` to account for camera
     /// translation, world-origin shifts, wind drift, and discontinuous jumps.
+    /// Does not commit `drawn` until [`CloudsTemporal::commit`] is called after
+    /// the cloud pass actually encodes (preventing reprojection against black
+    /// history while deferred pipelines compile).
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn prepare(
         &mut self,
@@ -685,30 +731,36 @@ impl CloudsTemporal {
             .as_ref()
             .is_none_or(|(t, _)| (t.width(), t.height()) != (w, h))
         {
-            let texture = device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("clouds history"),
-                size: wgpu::Extent3d {
-                    width: w,
-                    height: h,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: crate::HDR_FORMAT,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING
-                    | wgpu::TextureUsages::COPY_SRC
-                    | wgpu::TextureUsages::COPY_DST,
-                view_formats: &[],
-                texture_binding_view_dimension: None,
-            });
-            let view = texture.create_view(&Default::default());
-            self.history = Some((texture, view));
-            self.drawn = None;
+            let make = |label, format| {
+                let texture = device.create_texture(&wgpu::TextureDescriptor {
+                    label: Some(label),
+                    size: wgpu::Extent3d {
+                        width: w,
+                        height: h,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING
+                        | wgpu::TextureUsages::COPY_SRC
+                        | wgpu::TextureUsages::COPY_DST,
+                    view_formats: &[],
+                    texture_binding_view_dimension: None,
+                });
+                let view = texture.create_view(&Default::default());
+                (texture, view)
+            };
+            self.history = Some(make("clouds history", crate::HDR_FORMAT));
+            self.history_depth = Some(make("clouds history depth", CLOUD_DEPTH_FORMAT));
+            self.drawn.set(None);
+            self.pending.set(None);
         }
         let key = CloudTemporalKey::of(clouds, sun_dir);
         let previous = self
             .drawn
+            .get()
             .filter(|prev| prev.phase + 1 == phase && !cut && key.continuous(&prev.key));
         self.reproject = previous.is_some();
         let reprojected = previous.map_or(0, |prev| prev.reprojected.saturating_add(1));
@@ -740,14 +792,22 @@ impl CloudsTemporal {
             shift,
         };
         crate::traffic::write_buffer(queue, &self.uniform, 0, bytemuck::bytes_of(&u));
-        self.drawn = Some(DrawnTemporal {
+        self.pending.set(Some(DrawnTemporal {
             phase,
             reprojected,
             view_proj,
             origin,
             seconds,
             key,
-        });
+        }));
+    }
+
+    /// Commits the prepared temporal state once the cloud pass has actually
+    /// encoded and copied this frame's cloud color & depth into history.
+    pub(crate) fn commit(&self) {
+        if let Some(p) = self.pending.take() {
+            self.drawn.set(Some(p));
+        }
     }
 
     /// The history: what the resolve reads, and what this frame's cloud target is copied into after it.
@@ -755,9 +815,17 @@ impl CloudsTemporal {
         self.history.as_ref().expect("CloudsTemporal::prepare")
     }
 
+    /// The history depth: what the resolve reads for truncation continuity, and what `clouds.depth` copies into.
+    pub(crate) fn history_depth(&self) -> &(wgpu::Texture, wgpu::TextureView) {
+        self.history_depth
+            .as_ref()
+            .expect("CloudsTemporal::prepare")
+    }
+
     /// Forgets the history (a resize, a new scene, a readback).
     pub(crate) fn reset(&mut self) {
-        self.drawn = None;
+        self.drawn.set(None);
+        self.pending.set(None);
     }
 
     /// The history copied for a presentation checkpoint; `None` before a frame had clouds.
@@ -767,9 +835,10 @@ impl CloudsTemporal {
         encoder: &mut wgpu::CommandEncoder,
     ) -> Option<CloudsSave> {
         let (texture, _) = self.history.as_ref()?;
+        let (depth, _) = self.history_depth.as_ref()?;
         Some(CloudsSave {
-            copy: crate::gpu::copy::GpuCopy::of(device, encoder, &[texture], &[]),
-            drawn: self.drawn,
+            copy: crate::gpu::copy::GpuCopy::of(device, encoder, &[texture, depth], &[]),
+            drawn: self.drawn.get(),
         })
     }
 
@@ -780,17 +849,18 @@ impl CloudsTemporal {
         encoder: &mut wgpu::CommandEncoder,
         saved: Option<&CloudsSave>,
     ) -> bool {
-        self.drawn = None;
-        match (saved, &self.history) {
-            (None, _) => true,
-            (Some(s), Some((texture, _))) => {
-                let back = s.copy.back(encoder, &[texture], &[]);
+        self.drawn.set(None);
+        self.pending.set(None);
+        match (saved, &self.history, &self.history_depth) {
+            (None, _, _) => true,
+            (Some(s), Some((texture, _)), Some((depth, _))) => {
+                let back = s.copy.back(encoder, &[texture, depth], &[]);
                 if back {
-                    self.drawn = s.drawn;
+                    self.drawn.set(s.drawn);
                 }
                 back
             }
-            (Some(_), None) => false,
+            (Some(_), _, _) => false,
         }
     }
 }

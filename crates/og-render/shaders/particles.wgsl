@@ -241,7 +241,7 @@ fn particle_light(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, sca
   var lit = surface_matte(s, at, brdf(s, n, v, l) * frame.light_color.rgb * shadow, n_dot_l * shadow);
   if (scatter > 0.0) {
     let cos_t = clamp(dot(-v, l), -1.0, 1.0);
-    lit += frame.light_color.rgb * shadow * (1.5 * hg_phase(cos_t, 0.55) * scatter);
+    lit += sun_radiance_at(p) * shadow * (1.5 * hg_phase(cos_t, 0.55) * scatter);
   }
   return lit;
 }
@@ -269,7 +269,7 @@ fn particle_gloss(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, c: vec4<f32>, rou
   let lit = surface_shade(s, at, StyleSun(sun_total, 1.0), n_dot_l * shadow, vec3<f32>(0.0), 1.0, 1.0);
   var spec_s = s;
   spec_s.albedo = vec3<f32>(0.0);
-  let spec = lit.specular + brdf(spec_s, n, v, l) * frame.light_color.rgb * shadow;
+  let spec = lit.specular + brdf(spec_s, n, v, l) * sun_radiance_at(p) * shadow;
   let a = clamp(c.a + max(spec.r, max(spec.g, spec.b)), 0.0, 1.0);
   if (a <= 0.0) { return vec4<f32>(0.0); }
   return vec4<f32>((lit.direct + lit.diffuse + lit.specular) / a, a);

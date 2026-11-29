@@ -230,6 +230,12 @@ impl Renderer {
             || fluids_3d
             // UI occluders and mass elements the scene hides (§14).
             || ui_depth
+            // Depth-aware cloud raymarching and bilateral over-opaque compositing
+            // need scene linear depth whenever clouds coexist with 3D geometry.
+            || (CloudsPass::runs(scene)
+                && !(batches.is_empty()
+                    && skinned_batches.is_empty()
+                    && scene.world.terrains.is_empty()))
             // TAA's motion vectors of what moved besides the camera (GPU
             // culling and the meshlet path carry the previous transforms
             // too: cull_gpu.rs `previous`).

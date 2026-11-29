@@ -77,9 +77,23 @@ impl Renderer {
                 label: Some("clouds low"),
                 entries: &[texture_entry(0, true, wgpu::TextureViewDimension::D2)],
             });
+            let over_opaque_layout =
+                device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("clouds over opaque"),
+                    entries: &[
+                        texture_entry(0, true, wgpu::TextureViewDimension::D2),
+                        texture_entry(1, false, wgpu::TextureViewDimension::D2),
+                        texture_entry(7, false, wgpu::TextureViewDimension::D2),
+                    ],
+                });
             let sky_low_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("sky over low clouds"),
                 bind_group_layouts: &[Some(frame_layout), Some(sky_layout), Some(&layout)],
+                immediate_size: 0,
+            });
+            let over_opaque_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("clouds over opaque"),
+                bind_group_layouts: &[Some(frame_layout), None, Some(&over_opaque_layout)],
                 immediate_size: 0,
             });
             let step = uniform_entry(2, wgpu::ShaderStages::FRAGMENT);
@@ -100,15 +114,22 @@ impl Renderer {
                     step,
                     texture_entry(3, true, wgpu::TextureViewDimension::D2),
                     texture_entry(4, true, wgpu::TextureViewDimension::D2),
+                    texture_entry(5, false, wgpu::TextureViewDimension::D2),
+                    texture_entry(6, false, wgpu::TextureViewDimension::D2),
                 ],
             });
-            let with = |group: &wgpu::BindGroupLayout| {
+            let with_sky = |group: &wgpu::BindGroupLayout| {
                 device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                     label: Some("clouds low"),
                     bind_group_layouts: &[Some(frame_layout), Some(sky_layout), Some(group)],
                     immediate_size: 0,
                 })
             };
+            let resolve_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("clouds low resolve"),
+                bind_group_layouts: &[Some(frame_layout), None, Some(&resolve)],
+                immediate_size: 0,
+            });
             let march = |layout: &wgpu::PipelineLayout, vs: &'static str, fs: &'static str| {
                 let (device, layout, module) = (device.clone(), layout.clone(), sky_shader.clone());
                 deferred::Deferred::anywhere(move || {
@@ -131,11 +152,18 @@ impl Renderer {
                                 module: module.get(),
                                 entry_point: Some(fs),
                                 compilation_options: Default::default(),
-                                targets: &[Some(wgpu::ColorTargetState {
-                                    format: HDR_FORMAT,
-                                    blend: None,
-                                    write_mask: wgpu::ColorWrites::ALL,
-                                })],
+                                targets: &[
+                                    Some(wgpu::ColorTargetState {
+                                        format: HDR_FORMAT,
+                                        blend: None,
+                                        write_mask: wgpu::ColorWrites::ALL,
+                                    }),
+                                    Some(wgpu::ColorTargetState {
+                                        format: clouds::CLOUD_DEPTH_FORMAT,
+                                        blend: None,
+                                        write_mask: wgpu::ColorWrites::ALL,
+                                    }),
+                                ],
                             }),
                             multiview_mask: None,
                             cache: crate::pipeline_cache::of(&device).as_ref(),
@@ -143,11 +171,46 @@ impl Renderer {
                     )
                 })
             };
+            let over_opaque = deferred_hdr(
+                device,
+                &over_opaque_pl,
+                sky_shader.clone(),
+                samples,
+                move |layout, module| HdrPipeline {
+                    alpha_to_coverage: false,
+                    label: "clouds over opaque",
+                    layout,
+                    module,
+                    vs: "vs_sky",
+                    fs: "fs_clouds_over_opaque",
+                    buffers: &[],
+                    cull: None,
+                    depth_write: false,
+                    // Reverse-Z: sky sits at 0.0, opaque/water at > 0.0; Less passes only opaque/water.
+                    depth_compare: wgpu::CompareFunction::Less,
+                    blend: Some(wgpu::BlendState {
+                        color: wgpu::BlendComponent {
+                            src_factor: wgpu::BlendFactor::One,
+                            dst_factor: wgpu::BlendFactor::SrcAlpha,
+                            operation: wgpu::BlendOperation::Add,
+                        },
+                        alpha: wgpu::BlendComponent {
+                            src_factor: wgpu::BlendFactor::Zero,
+                            dst_factor: wgpu::BlendFactor::One,
+                            operation: wgpu::BlendOperation::Add,
+                        },
+                    }),
+                    samples,
+                },
+            );
             clouds::CloudsLow {
                 sky: sky_state(&sky_low_pl, "vs_sky", "fs_sky_look_low"),
-                march: march(&with(&temporal), "vs_sky", "fs_clouds_low"),
-                march_depth: march(&with(&depth), "vs_sky", "fs_clouds_low_depth"),
-                resolve: march(&with(&resolve), "vs_sky", "fs_clouds_resolve"),
+                over_opaque,
+                over_opaque_layout,
+                over_opaque_cache: Default::default(),
+                march: march(&with_sky(&temporal), "vs_sky", "fs_clouds_low"),
+                march_depth: march(&with_sky(&depth), "vs_sky", "fs_clouds_low_depth"),
+                resolve: march(&resolve_pl, "vs_sky", "fs_clouds_resolve"),
                 temporal: clouds::CloudsTemporal::new(device, temporal, depth, resolve),
                 layout,
             }

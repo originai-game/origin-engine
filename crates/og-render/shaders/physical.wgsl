@@ -829,12 +829,14 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   let sun = physical_brdf(s, k, n, v, l);
   let band_aa = style_edge(n_dot_l * shadow);
   let styled = (mode & 8u) == 0u;
-  var diffuse = sun.diffuse * frame.light_color.rgb * shadow;
-  var specular = sun.specular * frame.light_color.rgb * shadow;
+  let restore = sun_cloud_restore(in.world_pos);
+  let sun_color = frame.light_color.rgb * restore;
+  var diffuse = sun.diffuse * sun_color * shadow;
+  var specular = sun.specular * sun_color * shadow;
   var keep = shadow_keep(n_dot_l * shadow, mode);
   if (styled && (style_toon() || frame.outline_style.y > 0.0 || frame.shadow_tint.w > 0.0)) {
     let st_sun = style_sun_of(sun.diffuse * shadow, s, n, l, shadow, band_aa);
-    diffuse = st_sun.direct;
+    diffuse = st_sun.direct * restore;
     keep = st_sun.keep;
     specular *= keep * select(1.0, smoothstep(0.0, 0.25, n_dot_l * shadow), style_toon());
   } else {
@@ -845,9 +847,9 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
     // The sun through it from behind: shadowed where it enters.
     var open = 1.0;
     if (shadowed) { open = cascade_shadow(in.world_pos + l * sun.enters, l, 1.0); }
-    diffuse += sun.through * frame.light_color.rgb * open;
+    diffuse += sun.through * sun_color * open;
   }
-  diffuse += s.albedo * frame.light_color.rgb * n_dot_l * shadow * caustics(in.world_pos) * keep;
+  diffuse += s.albedo * sun_color * n_dot_l * shadow * caustics(in.world_pos) * keep;
 
   // The cluster's lights, or every light in a reflection probe's capture
   // (probes.rs), which has no clusters (pbr_fs.wgsl).

@@ -258,9 +258,10 @@ fn surface_sum(s: Surface, direct: vec3<f32>, a: Ambient, emissive: vec3<f32>, i
 // `sunlit` (its n.l times its shadow, their share of the sun) and the
 // local lights.
 fn surface_direct(s: Surface, at: ShadeAt, sun: vec3<f32>, sunlit: f32) -> vec3<f32> {
-  var direct = sun;
+  let restore = sun_cloud_restore(at.p);
+  var direct = sun * restore;
   // Caustics where the surface lies under the frame's water (0 without).
-  direct += s.albedo * frame.light_color.rgb * sunlit * caustics(at.p);
+  direct += s.albedo * frame.light_color.rgb * restore * sunlit * caustics(at.p);
   // Point, spot and rect lights: this fragment's cluster's, or every light
   // in a reflection probe's face.
   direct += local_lights_on(at.frag, s, at.p, at.n, at.v, at.styled);
