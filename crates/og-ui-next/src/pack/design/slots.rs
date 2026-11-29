@@ -644,6 +644,11 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "focus-visible:ring-regular focus-visible:ring-focus",
     ),
     (
+        "StrategyMinimap.viewport",
+        "the camera rectangle's paired opaque edges, readable over light and dark map content without filling the map",
+        "rounded-control ring-regular ring-fg inset-ring-regular inset-ring-fg-inverse",
+    ),
+    (
         "NodeGraph.caption",
         "readable node captions, including locked nodes, on their own opaque well",
         "bg-well text-fg rounded-control px-1 py-0.5",

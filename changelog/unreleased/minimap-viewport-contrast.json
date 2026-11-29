@@ -1,0 +1,9 @@
+{
+  "breaking": [
+    {
+      "member": "StrategyMinimap",
+      "change": "The camera rectangle uses the StrategyMinimap.viewport pack slot with paired opaque foreground/inverse edges instead of a pale knob stroke over a translucent shadow. It stays unfilled so map content remains visible.",
+      "fix": "Restyle StrategyMinimap.viewport to change camera-frame art. Keep contrasting edges for light and dark map content; do not rely on a pale stroke alone. Continue supplying and removing keyed pings from game state; the minimap adds no idle alerts or automatic expiry."
+    }
+  ]
+}

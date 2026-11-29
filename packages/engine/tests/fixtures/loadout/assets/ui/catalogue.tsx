@@ -12,7 +12,7 @@ export function SemanticCatalogue(props: { children: () => UiChild }) {
   const holdDisabled = createSignal(false);
   const mapInput = createSignal<"all" | "ping" | "none">("all");
   const camera = createSignal({ x: 0.34, y: 0.38 });
-  const ping = createSignal({ x: 0.64, y: 0.34 });
+  const pings = createSignal<{ id: string; x: number; y: number; label: string }[]>([]);
   const splitRatio = createSignal(0.35);
   const splitColumn = createSignal(false);
   const splitEnabled = createSignal(true);
@@ -56,10 +56,11 @@ export function SemanticCatalogue(props: { children: () => UiChild }) {
           <Match when={page() === "strategy-map"}>
             <StrategyMinimap id="strategy-map" map={0} viewX={camera().x} viewY={camera().y} viewWidth={0.2} viewHeight={0.1}
               dots={[{ id: "keep", kind: "own", x: 0.22, y: 0.5, base: true, label: "Your keep" }]}
-              pings={[{ id: "alarm", ...ping(), label: "East tower" }]}
+              pings={pings()}
               onNavigate={mapInput() === "all" ? (_e, at) => { camera.set(at); intent.set(`navigate:${at.x},${at.y}`); } : undefined}
-              onPing={mapInput() !== "none" ? (_e, at) => { ping.set(at); intent.set(`ping:${at.x},${at.y}`); } : undefined} />
+              onPing={mapInput() !== "none" ? (_e, at) => { pings.set([{ id: "alarm", ...at, label: "East tower" }]); intent.set(`ping:${at.x},${at.y}`); } : undefined} />
             <Button onPress={() => mapInput.set(mapInput() === "all" ? "ping" : mapInput() === "ping" ? "none" : "all")}><Text>Cycle map input</Text></Button>
+            <Button onPress={() => pings.set([])}><Text>Clear map pings</Text></Button>
           </Match>
           <Match when={page() === "graph" || page() === "world-map" || page() === "flow-chart"}>
             <Switch>

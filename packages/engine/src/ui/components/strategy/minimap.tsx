@@ -97,7 +97,7 @@ export function StrategyMinimap(props: StrategyMinimapProps) {
           )}
         </For>
         <Show when={props.viewWidth > 0}>
-          <View class="absolute pointer-events-none rounded-control ring ring-shade-deep inset-ring-regular inset-ring-knob" style={{ left: `${clamp01(props.viewX) * 100}%`, top: `${clamp01(props.viewY) * 100}%`, width: `${clamp01(props.viewWidth) * 100}%`, height: `${clamp01(props.viewHeight) * 100}%` }} />
+          <View class={`absolute pointer-events-none ${packClass("StrategyMinimap", "viewport")}`} style={{ left: `${clamp01(props.viewX) * 100}%`, top: `${clamp01(props.viewY) * 100}%`, width: `${clamp01(props.viewWidth) * 100}%`, height: `${clamp01(props.viewHeight) * 100}%` }} />
         </Show>
         <For each={props.pings ?? []} key={(p) => p.id}>
           {(p) => (

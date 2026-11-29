@@ -53,6 +53,9 @@ markers and normalized camera rectangle. With callbacks it publishes
 The game owns the camera and pings. Primitive agent arguments declared
 `point` take exactly two finite numbers as `"x y"`, passed to the API as
 `[x, y]`; malformed arguments call no method.
+`StrategyMinimap.viewport` owns the camera rectangle's paired opaque edges,
+so it remains readable over both light and dark map content without a fill.
+Alert rings exist only for the supplied keyed pings; the game removes them.
 
 `SplitView` reports `(event, ratio)` for pointer, keyboard and semantic
 `set`/`increment`/`decrement`; the game passes the requested ratio back.
