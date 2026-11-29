@@ -226,7 +226,11 @@ fn detail(@builtin(global_invocation_id) id: vec3<u32>) {
   let p = (vec3<f32>(id) + 0.5) / vec3<f32>(n);
   // Divergence-free 3D curl warp for organic wispy detail (Nubis³).
   let warp = curl3_periodic(p, 4, 50u);
-  let web = 1.0 - 0.60 * cell_distance_smooth(p, 8.0, 60u) - 0.40 * cell_distance_smooth(p, 16.0, 63u);
+  // The smooth minimum lies under the nearest distance (its mean web 0.54,
+  // spread 0.10, against the hard web's 0.48 and 0.12): moved onto the hard
+  // web's so it erodes a cloud's base as deep.
+  let smooth_web = 1.0 - 0.60 * cell_distance_smooth(p, 8.0, 60u) - 0.40 * cell_distance_smooth(p, 16.0, 63u);
+  let web = clamp(0.48 + (smooth_web - 0.54) * 1.2, 0.0, 1.0);
   let fine_streak = 0.60 * ridged3(p, 4, 66u) + 0.40 * ridged3(p, 8, 67u);
   textureStore(volume_out, vec3<i32>(id), vec4<f32>(
     billows(p, 4.0, 40u),
