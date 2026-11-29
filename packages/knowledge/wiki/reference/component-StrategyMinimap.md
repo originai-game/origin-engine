@@ -20,6 +20,6 @@ A square map on the pack's plate: named unit/building dots, a camera rectangle a
 | `onNavigate?` | `((e: UiEvent, at: { x: number; y: number }) => void) \| undefined` | A click, drag or semantic navigate requests this normalized map point (0 to 1). |
 | `onPing?` | `((e: UiEvent, at: { x: number; y: number }) => void) \| undefined` | A long press or semantic ping requests a ping at this normalized map point (0 to 1). |
 
-Pack slots: `Plate.frame`, `StrategyMinimap.viewport`.
+Pack slots: `Plate.frame`, `StrategyMinimap.marker`, `StrategyMinimap.viewport`.
 
 Fixtures: `default`, `allies`, `empty`, `overflow`.

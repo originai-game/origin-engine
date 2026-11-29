@@ -93,7 +93,7 @@ export function StrategyMinimap(props: StrategyMinimapProps) {
         </Show>
         <For each={props.dots ?? []} key={(d) => d.id}>
           {(d) => (
-          <View class={`absolute size-1.25 -translate-x-1/2 -translate-y-1/2 pointer-events-none rounded-full bg-fg ring-regular ring-shade-deep data-base:size-2.25 data-base:rounded-control data-own:bg-hud-accent data-ally:bg-info data-foe:bg-danger data-neutral:rotate-45 data-neutral:rounded-none data-neutral:bg-gold compact:size-1 compact:data-base:size-2`} style={{ left: `${clamp01(d().x) * 100}%`, top: `${clamp01(d().y) * 100}%` }} role="image" label={d().label} data-base={d().base} data-own={d().kind === "own"} data-ally={d().kind === "ally"} data-foe={d().kind === "foe"} data-neutral={d().kind === "neutral"} />
+          <View class={`absolute size-1.25 -translate-x-1/2 -translate-y-1/2 pointer-events-none rounded-full bg-fg data-base:size-2.25 data-base:rounded-control data-own:bg-hud-accent data-ally:bg-info data-foe:bg-danger data-neutral:rotate-45 data-neutral:rounded-none data-neutral:bg-gold compact:size-1 compact:data-base:size-2 ${packClass("StrategyMinimap", "marker")}`} style={{ left: `${clamp01(d().x) * 100}%`, top: `${clamp01(d().y) * 100}%` }} role="image" label={d().label} data-base={d().base} data-own={d().kind === "own"} data-ally={d().kind === "ally"} data-foe={d().kind === "foe"} data-neutral={d().kind === "neutral"} />
           )}
         </For>
         <Show when={props.viewWidth > 0}>

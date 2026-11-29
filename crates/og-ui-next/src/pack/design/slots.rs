@@ -649,6 +649,11 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "rounded-control ring-regular ring-fg inset-ring-regular inset-ring-fg-inverse",
     ),
     (
+        "StrategyMinimap.marker",
+        "unit and resource markers' paired opaque halo outside their coloured fill, separating them from light and dark map details",
+        "ring-hairline ring-fg-inverse outline-hairline outline-fg outline-offset-1",
+    ),
+    (
         "NodeGraph.caption",
         "readable node captions, including locked nodes, on their own opaque well",
         "bg-well text-fg rounded-control px-1 py-0.5",

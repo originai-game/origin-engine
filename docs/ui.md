@@ -55,6 +55,8 @@ The game owns the camera and pings. Primitive agent arguments declared
 `[x, y]`; malformed arguments call no method.
 `StrategyMinimap.viewport` owns the camera rectangle's paired opaque edges,
 so it remains readable over both light and dark map content without a fill.
+`StrategyMinimap.marker` owns a paired opaque halo outside unit/resource
+markers, retaining their kind colours and shapes over map details.
 Alert rings exist only for the supplied keyed pings; the game removes them.
 
 `SplitView` reports `(event, ratio)` for pointer, keyboard and semantic

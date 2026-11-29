@@ -1711,6 +1711,7 @@
     "Slot.frame": "rounded-card bg-well text-fg shadow-sunk inset-ring-hairline inset-ring-border",
     "SplitView.divider": "bg-surface text-fg hover:bg-surface-hover",
     "SplitView.grip": "rounded-capsule bg-fg data-dim:opacity-70",
+    "StrategyMinimap.marker": "ring-hairline ring-fg-inverse outline-hairline outline-fg outline-offset-1",
     "StrategyMinimap.viewport": "rounded-control ring-regular ring-fg inset-ring-regular inset-ring-fg-inverse",
     "Switch.thumb": "absolute top-0.5 left-0.5 size-5 rounded-capsule bg-knob shadow-raise transition-transform duration-200 ease-out group-active/switch:scale-95 checked:translate-x-5 checked:bg-accent-fg",
     "Switch.track": "relative h-6 w-11 shrink-0 rounded-capsule bg-fill-strong inset-ring-hairline inset-ring-rim-strong transition duration-200 group-hover/switch:inset-ring-accent group-active/switch:scale-press checked:bg-accent checked:inset-ring-0 disabled:opacity-50",
