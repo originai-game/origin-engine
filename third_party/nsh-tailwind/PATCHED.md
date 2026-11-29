@@ -93,5 +93,11 @@ the changes after it are only these:
 - `Cargo.toml` allows `dead_code` and `unused_imports`: the subset kept
   here leaves items nsh-core's other modules call unused.
 
+- `tailwind/utilities.rs` adds `animate-[name_duration_delay]` for existing
+  keyframes, with the delay optional. Animation timing stays separate from
+  transition `duration-*` and `delay-*`. `Zoom` enters through an overshoot;
+  `FadeOut` exits without moving and holds transparent. `effects.rs` and
+  `style.rs` expose these alongside the engine's other native keyframes.
+
 Its own tests (`tailwind/tests.rs`, `geometry/tests.rs`, `style.rs`) run
 unchanged otherwise.

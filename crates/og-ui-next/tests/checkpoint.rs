@@ -507,3 +507,66 @@ fn pack_effect_slots_follow_schemes_states_and_live_pack_replacement() {
         "reduced motion suppresses pack particles too"
     );
 }
+
+#[test]
+fn ui_particle_trails_draw_history_without_a_head_in_both_spaces() {
+    use og_core::glam::Vec3;
+    use og_render_data::{Burst, EmitterShape, ParticleEmitter, ParticleTrail, SimulationSpace};
+
+    for space in [SimulationSpace::World, SimulationSpace::Local] {
+        let mut tree = pack_tree();
+        let mut b = Batch::default();
+        b.create(1, UiHostTag::Particles);
+        b.class(1, "absolute left-20 top-10 size-10 text-gold");
+        b.prop(1, "emitter", "1");
+        b.insert(0, 1);
+        tree.apply(b.ops()).unwrap();
+        let emitter = ParticleEmitter {
+            shape: EmitterShape::Point,
+            rate: 0.0,
+            bursts: vec![Burst::once(0.0, 1)],
+            looping: false,
+            speed: [0.0; 2],
+            gravity: Vec3::new(120.0, -80.0, 0.0),
+            size: [8.0; 2],
+            lifetime: [2.0; 2],
+            space,
+            trail: Some(ParticleTrail {
+                lifetime: 0.3,
+                width: 0.5,
+                head: false,
+            }),
+            ..Default::default()
+        };
+        assert!(tree.resolve_emitters(&|_| Some(&emitter)).is_empty());
+        let mut fonts = face();
+        let mut atlas = Atlas::default();
+        let icons = IconAtlas::default();
+        tree.set_tick(0, 60);
+        tree.present(&mut fonts, &mut atlas, &icons);
+        tree.set_tick(30, 60);
+        tree.present(&mut fonts, &mut atlas, &icons);
+        assert!(
+            !tree.drawn.quads.is_empty(),
+            "a trail-only emitter must draw"
+        );
+        for q in &tree.drawn.quads {
+            assert!(
+                q.rect[3] > 0.0 && q.rect[3] < 4.0,
+                "width tapers, with no 8px head"
+            );
+            assert!(q.color[3] > 0.0 && q.color[3] < 1.0, "the tail fades");
+            let mid = [q.rect[0] + q.rect[2] * 0.5, q.rect[1] + q.rect[3] * 0.5];
+            assert!(
+                mid[0] > 100.0 && mid[1] > 60.0,
+                "history follows its offset emitter, y down"
+            );
+        }
+        tree.set_time(0.6, true);
+        tree.present(&mut fonts, &mut atlas, &icons);
+        assert!(
+            tree.drawn.quads.is_empty(),
+            "reduced motion suppresses trails too"
+        );
+    }
+}

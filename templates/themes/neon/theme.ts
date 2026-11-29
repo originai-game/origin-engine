@@ -1,4 +1,4 @@
-import { file } from '@origingame/engine/author';
+import { file, ref } from '@origingame/engine/author';
 import { images } from './parts.ts';
 
 // Neon: luminous lines on black. Chamfered frames drawn only as glowing
@@ -14,8 +14,16 @@ export default file.theme({
     "dialog-title": "font-display font-bold text-xl leading-tight uppercase tracking-label text-part-magenta text-shadow-neon-hot"
   },
   "pack": {
-    "images": images,
+    "images": { ...images, "celebrate-crest": { "src": ref('@styles/shared/fx/neon/reward-crest.svg'), "slice": 0 } },
+    "materials": { "celebrate-light": ref('@styles/shared/fx/neon/reward.ui-material.ts') },
+    "emitters": {
+      "confetti": ref('@styles/shared/fx/neon/confetti.particles.ts'), "embers": ref('@styles/shared/fx/neon/embers.particles.ts'),
+      "sparks": ref('@styles/shared/fx/neon/sparks.particles.ts'), "firework": ref('@styles/shared/fx/neon/firework.particles.ts')
+    },
     "variants": {
+      "Celebrate.badge": "animate-[zoom_360ms]",
+      "Celebrate.title": "font-display text-display-3xl compact:text-display-xl font-bold uppercase leading-flat text-part-magenta text-stroke-1 text-stroke-part-on text-shadow-neon-hot animate-[zoom_280ms_260ms]",
+      "Celebrate.value": "font-display text-display-4xl compact:text-display-3xl font-bold leading-flat text-part-fg text-shadow-neon",
       "Plate.frame": "nine-plate scheme-dark px-4 py-3 text-part-fg"
     },
     "theme": {

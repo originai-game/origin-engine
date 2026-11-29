@@ -7,7 +7,7 @@ export default file.particles({
   ],
   "bursts": [
     {
-      "count": 28,
+      "count": 56,
       "cycles": 1,
       "interval": 0,
       "time": 0
@@ -64,8 +64,8 @@ export default file.particles({
     2.5999999046325684
   ],
   "looping": false,
-  "maxParticles": 128,
-  "rate": 18,
+  "maxParticles": 192,
+  "rate": 32,
   "rotation": [
     0,
     360

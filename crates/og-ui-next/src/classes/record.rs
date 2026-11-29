@@ -511,6 +511,8 @@ pub(super) fn motion_of(style: &Style, theme: &Theme) -> motion::Spec {
             Keyframes::Bounce => (motion::Keyframes::Bounce, 0.0),
             Keyframes::Pop => (motion::Keyframes::Pop, 0.0),
             Keyframes::Stamp => (motion::Keyframes::Stamp, 0.0),
+            Keyframes::Zoom => (motion::Keyframes::Zoom, 0.0),
+            Keyframes::FadeOut => (motion::Keyframes::FadeOut, 0.0),
             Keyframes::Beat => (
                 motion::Keyframes::Beat,
                 theme.scale("combo-pop").unwrap_or(0.0),

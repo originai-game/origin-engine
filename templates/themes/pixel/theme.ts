@@ -1,4 +1,4 @@
-import { file } from '@origingame/engine/author';
+import { file, ref } from '@origingame/engine/author';
 import { images } from './parts.ts';
 
 // Pixel: carved wood frames around parchment (Stardew Valley), a sword
@@ -12,8 +12,16 @@ export default file.theme({
   "frame": "flat", "selection": "cursor", "pattern": "scanlines", "heading": "outline",
   "params": { "prompt-ink": "text-part-night", "chip": "bg-part-fg text-part-on", "row-art": "nine-button-primary" },
   "pack": {
-    "images": images,
+    "images": { ...images, "celebrate-crest": { "src": ref('@styles/shared/fx/pixel/reward-crest.svg'), "slice": 0 } },
+    "materials": { "celebrate-light": ref('@styles/shared/fx/pixel/reward.ui-material.ts') },
+    "emitters": {
+      "confetti": ref('@styles/shared/fx/pixel/confetti.particles.ts'), "embers": ref('@styles/shared/fx/pixel/embers.particles.ts'),
+      "sparks": ref('@styles/shared/fx/pixel/sparks.particles.ts'), "firework": ref('@styles/shared/fx/pixel/firework.particles.ts')
+    },
     "variants": {
+      "Celebrate.badge": "animate-[zoom_320ms]",
+      "Celebrate.title": "font-display text-display-2xl compact:text-display-lg font-bold uppercase leading-flat text-part-gold text-stroke-2 text-stroke-part-night text-shadow-tag animate-[zoom_240ms_280ms]",
+      "Celebrate.value": "font-display text-display-4xl compact:text-display-3xl font-bold leading-flat text-part-gold text-shadow-none -translate-y-2",
       "Plate.frame": "nine-plate scheme-light px-4 py-3 text-part-fg"
     },
     "theme": {

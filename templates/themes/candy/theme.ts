@@ -1,4 +1,4 @@
-import { file } from '@origingame/engine/author';
+import { file, ref } from '@origingame/engine/author';
 import { images } from './parts.ts';
 
 // Candy: toy plastic. Fat white pills with a deep lavender lip and a soft
@@ -16,7 +16,17 @@ export default file.theme({
     "tab-on": "selected:text-part-on selected:text-stroke-2 selected:text-stroke-part-fg", "outline": "nine-button", "bar": "h-5 px-1 pt-1 pb-1.5", "row": "nine-entry", "ultimate": "size-27 compact:size-16"
   },
   "pack": {
-    "images": images,
+    "images": { ...images, "celebrate-crest": { "src": ref('@styles/shared/fx/candy/reward-crest.svg'), "slice": 0 } },
+    "materials": { "celebrate-light": ref('@styles/shared/fx/candy/reward.ui-material.ts') },
+    "emitters": {
+      "confetti": ref('@styles/shared/fx/candy/confetti.particles.ts'), "embers": ref('@styles/shared/fx/candy/embers.particles.ts'),
+      "sparks": ref('@styles/shared/fx/candy/sparks.particles.ts'), "firework": ref('@styles/shared/fx/candy/firework.particles.ts')
+    },
+    "variants": {
+      "Celebrate.badge": "animate-[zoom_440ms]",
+      "Celebrate.title": "font-display text-display-3xl compact:text-display-xl font-bold uppercase leading-flat text-part-on text-stroke-3 text-stroke-part-pink text-shadow-wordmark animate-[zoom_400ms_280ms]",
+      "Celebrate.value": "font-display text-display-4xl compact:text-display-3xl font-bold leading-flat text-part-pink text-shadow-pop",
+    },
     "theme": {
       "colors": {
         "stage-hi": "#7b5cf0", "stage-lo": "#3a1f8c", "stage-glow": "#ff9ad5",

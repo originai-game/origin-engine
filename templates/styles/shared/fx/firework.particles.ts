@@ -3,7 +3,7 @@ import { file, ref } from '@origingame/engine/author';
 export default file.particles({
   "bursts": [
     {
-      "count": 28,
+      "count": 180,
       "cycles": 1,
       "interval": 0,
       "time": 0
@@ -38,7 +38,7 @@ export default file.particles({
       ]
     ]
   ],
-  "drag": 0.8999999761581421,
+  "drag": 0.6,
   "duration": 0.10000000149011612,
   "gravity": [
     0,
@@ -46,11 +46,11 @@ export default file.particles({
     0
   ],
   "lifetime": [
-    1.100000023841858,
-    1.5
+    1.3,
+    1.9
   ],
   "looping": false,
-  "maxParticles": 32,
+  "maxParticles": 192,
   "rate": 0,
   "round": true,
   "shape": {
@@ -59,8 +59,8 @@ export default file.particles({
     "surface": false
   },
   "size": [
-    5,
-    8
+    12,
+    22
   ],
   "sizeOverLife": [
     [
@@ -73,8 +73,10 @@ export default file.particles({
     ]
   ],
   "speed": [
-    90,
-    170
+    180,
+    350
   ],
-  "spread": 180
+  "trail": { "lifetime": 0.32, "width": 0.45, "head": true },
+  "spread": 180,
+  "texture": ref("@styles/shared/fx/glint.png")
 });

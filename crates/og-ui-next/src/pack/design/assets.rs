@@ -39,6 +39,10 @@ pub(super) fn shapes() -> Value {
         "capsule-ring".into(),
         json!({ "src": "@styles/shared/shapes/capsule-ring.svg", "slice": 63, "width": 20, "fill": false, "tint": true }),
     );
+    out.insert(
+        "celebrate-crest".into(),
+        json!({ "src": "@styles/shared/fx/reward-crest.svg", "slice": 0 }),
+    );
     out.extend(art());
     Value::Object(out)
 }

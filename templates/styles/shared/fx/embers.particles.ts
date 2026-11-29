@@ -3,7 +3,7 @@ import { file, ref } from '@origingame/engine/author';
 export default file.particles({
   "bursts": [
     {
-      "count": 10,
+      "count": 30,
       "cycles": 1,
       "interval": 0,
       "time": 0
@@ -50,20 +50,17 @@ export default file.particles({
     1.2000000476837158
   ],
   "looping": false,
-  "maxParticles": 48,
-  "rate": 14,
+  "maxParticles": 96,
+  "rate": 22,
   "round": true,
   "shape": {
-    "kind": "box",
-    "halfExtents": [
-      1,
-      1,
-      0
-    ]
+    "kind": "sphere",
+    "radius": 150,
+    "surface": true
   },
   "size": [
-    3,
-    5
+    12,
+    22
   ],
   "sizeOverLife": [
     [
@@ -79,5 +76,6 @@ export default file.particles({
     40,
     110
   ],
-  "spread": 28
+  "spread": 28,
+  "texture": ref("@styles/shared/fx/sparkle.png")
 });

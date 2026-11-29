@@ -7,7 +7,7 @@ export default file.particles({
   },
   "bursts": [
     {
-      "count": 12,
+      "count": 96,
       "cycles": 1,
       "interval": 0,
       "time": 0
@@ -42,14 +42,14 @@ export default file.particles({
       ]
     ]
   ],
-  "drag": 2.4000000953674316,
+  "drag": 1.3,
   "duration": 0.10000000149011612,
   "lifetime": [
-    0.6000000238418579,
-    0.8999999761581421
+    0.8,
+    1.4
   ],
   "looping": false,
-  "maxParticles": 32,
+  "maxParticles": 128,
   "rate": 0,
   "shape": {
     "kind": "sphere",
@@ -57,8 +57,8 @@ export default file.particles({
     "surface": false
   },
   "size": [
-    4,
-    6
+    8,
+    14
   ],
   "sizeOverLife": [
     [
@@ -71,8 +71,9 @@ export default file.particles({
     ]
   ],
   "speed": [
-    90,
-    260
+    170,
+    510
   ],
-  "spread": 180
+  "spread": 180,
+  "texture": ref("@styles/shared/fx/glint.png")
 });

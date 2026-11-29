@@ -35,6 +35,8 @@
     }
   },
   "emitters": {
+    "celebrate-flash": "@styles/shared/fx/celebrate-flash.particles.ts",
+    "celebrate-ring": "@styles/shared/fx/celebrate-ring.particles.ts",
     "confetti": "@styles/shared/fx/confetti.particles.ts",
     "embers": "@styles/shared/fx/embers.particles.ts",
     "firework": "@styles/shared/fx/firework.particles.ts",
@@ -252,6 +254,10 @@
       "src": "@styles/shared/art/card-frame.png",
       "width": 15
     },
+    "celebrate-crest": {
+      "slice": 0,
+      "src": "@styles/shared/fx/reward-crest.svg"
+    },
     "chip-cut": {
       "slice": 24,
       "src": "@styles/shared/shapes/chip-cut.svg",
@@ -352,6 +358,10 @@
       "tint": true,
       "width": 6
     }
+  },
+  "materials": {
+    "celebrate-light": "@styles/shared/fx/reward.ui-material.ts",
+    "celebrate-scrim": "@styles/shared/fx/reward-scrim.ui-material.ts"
   },
   "sounds": {
     "Button.plate": {
@@ -1461,12 +1471,21 @@
     "CastBar.fill": "absolute inset-y-0 left-0 rounded-capsule bg-linear-to-r from-hud-accent to-hud-accent-hi transition-[width] duration-instant data-locked:from-fg-muted data-locked:to-fg data-interrupted:from-danger data-interrupted:to-danger",
     "CastBar.frame": "flex-col gap-1 py-1.5 px-2 rounded-card bg-glass backdrop-blur-regular text-fg inset-ring-hairline inset-ring-border",
     "CastBar.track": "relative h-2 rounded-capsule overflow-hidden bg-track shadow-sunk",
-    "Celebrate.confetti": "emitter-confetti",
-    "Celebrate.embers": "emitter-embers",
-    "Celebrate.firework": "emitter-firework",
-    "Celebrate.halo": "size-66 compact:size-23.75 rounded-full border-thick border-gold shadow-glow-lg shadow-gold inset-shadow-glow inset-shadow-gold bg-glass animate-stamp",
-    "Celebrate.sparks": "emitter-sparks",
-    "Celebrate.title": "text-title font-bold tracking-label uppercase text-gold bg-raised-pressed px-3 rounded-capsule animate-stamp",
+    "Celebrate.backlight": "bg-gold material-celebrate-light animate-[spin_20000ms]",
+    "Celebrate.badge": "animate-[zoom_400ms]",
+    "Celebrate.confetti": "scheme-dark emitter-confetti",
+    "Celebrate.crest": "nine-celebrate-crest",
+    "Celebrate.embers": "scheme-dark emitter-embers",
+    "Celebrate.firework": "scheme-dark emitter-firework",
+    "Celebrate.flash": "scheme-dark text-gold-hi emitter-celebrate-flash",
+    "Celebrate.impact": "bg-gold material-celebrate-light animate-[flash_900ms]",
+    "Celebrate.light": "animate-[pop_260ms_180ms]",
+    "Celebrate.scrim": "bg-scrim material-celebrate-scrim",
+    "Celebrate.shockwave": "scheme-dark text-gold-hi emitter-celebrate-ring",
+    "Celebrate.sparks": "scheme-dark emitter-sparks",
+    "Celebrate.stage": "animate-[fade-out_200ms_1400ms]",
+    "Celebrate.title": "scheme-dark text-display-3xl compact:text-display-xl font-display font-bold uppercase leading-flat text-gold-hi text-stroke-2 text-stroke-raised-lo text-shadow-tag animate-[zoom_320ms_280ms]",
+    "Celebrate.value": "scheme-dark font-display text-display-4xl compact:text-display-3xl font-bold leading-flat text-gold-hi text-shadow-tag",
     "Checkbox.dash": "w-2.5 h-0.5 rounded-capsule bg-accent-fg",
     "Checkbox.indicator": "flex items-center justify-center size-5 shrink-0 rounded-control bg-fill-strong inset-ring-regular inset-ring-border-strong text-accent-fg transition duration-instant group-hover/checkbox:inset-ring-accent group-active/checkbox:scale-press checked:bg-accent checked:inset-ring-0 indeterminate:bg-accent indeterminate:inset-ring-0 aria-invalid:inset-ring-danger disabled:opacity-50",
     "Checkbox.mark": "size-3.5 text-accent-fg",

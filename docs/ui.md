@@ -68,6 +68,13 @@ adds pack artwork and feedback after structural classes. A slot that paints a
 ground owns its paired ink. Small scene-overlay text needs a plate; an artwork
 frame owns its edge and must not receive a second border.
 
+`animate-[name_duration_delay]` stages an existing keyframe with explicit
+duration and optional delay (`animate-[stamp_420ms_180ms]`). It keeps the
+keyframe's easing and iteration count. `duration-*` and `delay-*` affect
+transitions, not keyframes. `zoom` enters from 0.2× through a 1.25× overshoot;
+`fade-out` exits to transparent without moving, holding its final pose. Reduced
+motion retains opacity timing but removes `zoom`'s scaling.
+
 ### 3.2 Packs and schemes
 
 The generated default pack is layered with the look's exact canonical pack ID.
@@ -93,7 +100,16 @@ emitter of zero suppresses particles. Material parameters use the resource's
 tuned defaults; explicit material bindings retain their own parameters.
 Changing an emitter restarts that node, not other effects. Reduced motion
 suppresses particles. `Celebrate.confetti`, `.embers`, `.sparks` and `.firework`
-select Celebration's resources through the default pack.
+select Celebration's resources. Each built-in pack supplies its own emitters
+and `celebrate-light` material. `Celebrate.backlight` and `.impact` dress the
+radial light. `.badge`, `.value`, `.crest` and `.title` dress the protected
+foreground and its staged entrance. `.crest` selects the shaped opaque artwork
+(`nine-celebrate-crest`), not an icon. `.light` stages the backlight's entrance,
+`.flash` and `.shockwave` select the impact emitters, `.scrim` dims the scene
+and `.stage` holds and exits the composition. All light and particles draw
+behind the opaque level badge. UI particles draw the emitter's `trail` from
+the shared simulation's path history; its lifetime, width and head setting
+apply in UI pixels under the node's clip, transform, ink and blend mode.
 
 ### 3.4 Font packs
 

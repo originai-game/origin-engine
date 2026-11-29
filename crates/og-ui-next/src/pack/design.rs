@@ -352,7 +352,11 @@ pub fn default_pack_json() -> String {
             (slot.to_string(), json!(dress))
         }).collect::<Map<_, _>>(),
         "images": shapes(),
-        "emitters": (["confetti", "embers", "firework", "sparks"].map(|name| {
+        "materials": {
+            "celebrate-light": "@styles/shared/fx/reward.ui-material.ts",
+            "celebrate-scrim": "@styles/shared/fx/reward-scrim.ui-material.ts"
+        },
+        "emitters": (["confetti", "embers", "firework", "sparks", "celebrate-ring", "celebrate-flash"].map(|name| {
             (name.to_owned(), json!(format!("@styles/shared/fx/{name}.particles.ts")))
         }).into_iter().collect::<Map<_, _>>()),
         "icons": icons(),

@@ -18,7 +18,7 @@
 //! `round true`), or its `texture` (a `sheet`'s frame) tinted by it,
 //! turned by its rotation or along its velocity (`align velocity`). What
 //! needs the scene does not: wind and force fields, collision, lighting,
-//! distortion, trails, meshes, effect materials, texture arrays, glow and
+//! distortion, meshes, effect materials, texture arrays, glow and
 //! sub-emitters; `Additive` and `Multiply` particle blend modes draw
 //! through the UI painter's blend pipelines while `Subtractive` falls back
 //! to alpha ([`Particles::undrawn`] names the first undrawn line for a
@@ -31,7 +31,8 @@ use og_draw::paint::{IMAGE_FILL, Paint, PaintBlend, PaintKind, PaintQuad};
 use og_env::force::Forces;
 use og_render_data::{
     CpuParticles, EmitterHandle, EmitterShape, ParticleAlign, ParticleBlend, ParticleEmitter,
-    ParticleRender, ParticleSystem, SimulationSpace, appearance, sheet_frames,
+    ParticleRender, ParticleSystem, SimulationSpace, TRAIL_POINTS, appearance, sheet_frames,
+    trail_newest,
 };
 
 /// A `<Particles>` node's props and its running system.
@@ -139,7 +140,7 @@ impl Particles {
     /// The first line of `e` the UI does not draw, for the host's warning;
     /// `None` when all of it draws.
     pub(crate) fn undrawn(e: &ParticleEmitter) -> Option<&'static str> {
-        let checks: [(bool, &'static str); 13] = [
+        let checks: [(bool, &'static str); 12] = [
             (!matches!(e.render, ParticleRender::Billboard), "render"),
             (
                 matches!(
@@ -153,7 +154,6 @@ impl Particles {
             (e.collision.is_some(), "collision"),
             (e.lit, "lit"),
             (e.distortion != 0.0, "distortion"),
-            (e.trail.is_some(), "trail"),
             (!e.sub_emitters.is_empty(), "subEmitter"),
             (!e.events.is_empty(), "events"),
             (e.effect.is_some(), "effect"),
@@ -211,7 +211,7 @@ impl Particles {
     /// Paints the living particles into `p`: `ink` the node's ink (already
     /// faded by its opacity), `clip` what it is drawn in, `xf` its
     /// transform of `p.transforms`.
-    fn paint(&self, p: &mut Paint, ink: [f32; 4], clip: [f32; 4], xf: u32) {
+    fn paint(&self, p: &mut Paint, ink: [f32; 4], clip: [f32; 4], xf: u32, tps: u32) {
         let Some(e) = &self.emitter else {
             return;
         };
@@ -225,7 +225,7 @@ impl Particles {
                 PaintBlend::Normal as u32
             }
         };
-        for s in self.sim.slots.iter().filter(|s| s.alive()) {
+        for (slot, s) in self.sim.slots.iter().enumerate().filter(|(_, s)| s.alive()) {
             let ([w, h], color, rotation, frame) = appearance(e, s, frames);
             let alpha = ink[3] * color[3].clamp(0.0, 1.0);
             let (mut h, mut turn) = (h, -rotation);
@@ -279,6 +279,45 @@ impl Particles {
                 }
                 None if e.round => quad.radius = [w.min(h) / 2.0; 4],
                 None => {}
+            }
+            if let Some(trail) = e.trail {
+                let interval = trail.interval(tps.max(1) as f32);
+                let (newest, age) = trail_newest(self.sim.time, interval);
+                let path = &self.sim.trail[slot * TRAIL_POINTS..(slot + 1) * TRAIL_POINTS];
+                let mut from = [x, y];
+                let mut fade = 1.0;
+                for k in 0..TRAIL_POINTS {
+                    let at = path[(newest + TRAIL_POINTS - k) % TRAIL_POINTS];
+                    let to = [
+                        at[0] + if local { self.centre[0] } else { 0.0 },
+                        -at[1] + if local { self.centre[1] } else { 0.0 },
+                    ];
+                    let next = (1.0 - (age + k as f32 * interval) / trail.lifetime).max(0.0);
+                    let strength = (fade + next) * 0.5;
+                    let [dx, dy] = [to[0] - from[0], to[1] - from[1]];
+                    let length = (dx * dx + dy * dy).sqrt();
+                    let width = w * trail.width * strength;
+                    if length > 0.0 && width > 0.0 {
+                        let mid = [(from[0] + to[0]) * 0.5, (from[1] + to[1]) * 0.5];
+                        let xf = turned(p, xf, mid, math::atan2(dy, dx));
+                        p.quads.push(PaintQuad {
+                            rect: [mid[0] - length * 0.5, mid[1] - width * 0.5, length, width],
+                            color: [color[0], color[1], color[2], color[3] * strength],
+                            radius: [width * 0.5; 4],
+                            kind: PaintKind::Solid as u32,
+                            a: 0,
+                            b: 0,
+                            uv: [0.0; 4],
+                            xf,
+                            ..quad
+                        });
+                    }
+                    from = to;
+                    fade = next;
+                }
+                if !trail.head {
+                    continue;
+                }
             }
             p.quads.push(quad);
         }
@@ -450,6 +489,6 @@ impl Tree {
         }
         let centre = [rect[0] + rect[2] / 2.0, rect[1] + rect[3] / 2.0];
         clock.live |= p.step(clock.tick, clock.tps, centre, [rect[2], rect[3]]);
-        p.paint(&mut self.drawn, ink, clip, xf);
+        p.paint(&mut self.drawn, ink, clip, xf, clock.tps);
     }
 }

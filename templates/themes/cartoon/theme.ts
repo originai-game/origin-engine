@@ -1,4 +1,4 @@
-import { file } from '@origingame/engine/author';
+import { file, ref } from '@origingame/engine/author';
 import { images } from './parts.ts';
 
 // Cartoon: a thick warm-dark outline round everything, glossy coloured
@@ -23,7 +23,17 @@ export default file.theme({
     "entry-danger": "nine-button-danger text-part-on text-stroke-3 text-stroke-part-fg data-current:-rotate-1 disabled:grayscale"
   },
   "pack": {
-    "images": images,
+    "images": { ...images, "celebrate-crest": { "src": ref('@styles/shared/fx/cartoon/reward-crest.svg'), "slice": 0 } },
+    "materials": { "celebrate-light": ref('@styles/shared/fx/cartoon/reward.ui-material.ts') },
+    "emitters": {
+      "confetti": ref('@styles/shared/fx/cartoon/confetti.particles.ts'), "embers": ref('@styles/shared/fx/cartoon/embers.particles.ts'),
+      "sparks": ref('@styles/shared/fx/cartoon/sparks.particles.ts'), "firework": ref('@styles/shared/fx/cartoon/firework.particles.ts')
+    },
+    "variants": {
+      "Celebrate.badge": "animate-[zoom_400ms]",
+      "Celebrate.title": "font-display text-display-3xl compact:text-display-xl font-bold uppercase leading-flat text-part-on text-stroke-3 text-stroke-part-fg text-shadow-pop -rotate-3 animate-[zoom_360ms_280ms]",
+      "Celebrate.value": "font-display text-display-4xl compact:text-display-3xl font-bold leading-flat text-part-fg text-shadow-none",
+    },
     "theme": {
       "colors": {
         "stage-hi": "#2a62b8", "stage-lo": "#1a3f99", "stage-glow": "#ffc61a",

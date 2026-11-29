@@ -12,22 +12,22 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Celebrate.confetti",
         "the falling confetti resource",
-        "emitter-confetti",
+        "scheme-dark emitter-confetti",
     ),
     (
         "Celebrate.embers",
         "the rising level-up embers resource",
-        "emitter-embers",
+        "scheme-dark emitter-embers",
     ),
     (
         "Celebrate.firework",
         "each firework shell's resource",
-        "emitter-firework",
+        "scheme-dark emitter-firework",
     ),
     (
         "Celebrate.sparks",
         "the radial burst's resource",
-        "emitter-sparks",
+        "scheme-dark emitter-sparks",
     ),
     (
         "Press.feedback",
@@ -970,13 +970,58 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Celebrate.title",
-        "a level-up's big word, on its own dark band so it reads over the burst",
-        "text-title font-bold tracking-label uppercase text-gold bg-raised-pressed px-3 rounded-capsule animate-stamp",
+        "the reward heading, arriving after the level badge",
+        "scheme-dark text-display-3xl compact:text-display-xl font-display font-bold uppercase leading-flat text-gold-hi text-stroke-2 text-stroke-raised-lo text-shadow-tag animate-[zoom_320ms_280ms]",
     ),
     (
-        "Celebrate.halo",
-        "the ring of light behind a level-up",
-        "size-66 compact:size-23.75 rounded-full border-thick border-gold shadow-glow-lg shadow-gold inset-shadow-glow inset-shadow-gold bg-glass animate-stamp",
+        "Celebrate.stage",
+        "the level-up composition's hold and exit",
+        "animate-[fade-out_200ms_1400ms]",
+    ),
+    (
+        "Celebrate.scrim",
+        "scene dim and vignette behind the reward",
+        "bg-scrim material-celebrate-scrim",
+    ),
+    (
+        "Celebrate.shockwave",
+        "the expanding ring at the badge's impact",
+        "scheme-dark text-gold-hi emitter-celebrate-ring",
+    ),
+    (
+        "Celebrate.flash",
+        "the brief light at the badge's impact",
+        "scheme-dark text-gold-hi emitter-celebrate-flash",
+    ),
+    (
+        "Celebrate.light",
+        "the backlight's entrance, independently of its slow turn",
+        "animate-[pop_260ms_180ms]",
+    ),
+    (
+        "Celebrate.backlight",
+        "pack-owned radial light, always behind the opaque level badge",
+        "bg-gold material-celebrate-light animate-[spin_20000ms]",
+    ),
+    (
+        "Celebrate.impact",
+        "the burst's large transient backlight",
+        "bg-gold material-celebrate-light animate-[flash_900ms]",
+    ),
+    (
+        "Celebrate.badge",
+        "an opaque framed level number above all particles and rays",
+        "animate-[zoom_400ms]",
+    ),
+    (
+        "Celebrate.value",
+        "the protected level number, still after impact",
+        "scheme-dark font-display text-display-4xl compact:text-display-3xl font-bold leading-flat text-gold-hi text-shadow-tag",
+    ),
+    (
+        "Celebrate.crest",
+        "the pack's shaped opaque reward artwork behind the protected number",
+        "nine-celebrate-crest",
     ),
     (
         "Touch.base",

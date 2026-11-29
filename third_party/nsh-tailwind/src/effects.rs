@@ -1062,6 +1062,10 @@ pub enum Keyframes {
     Pop,
     /// In from transparent at 1.4×.
     Stamp,
+    /// In from transparent at 0.2×, through a 1.25× overshoot, to rest.
+    Zoom,
+    /// Fades to transparent without moving, holding the final pose.
+    FadeOut,
     /// From 1.15× back to its size.
     Beat,
     /// Settles from 1.4×, rises and fades out, and stays out.

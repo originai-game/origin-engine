@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+ <defs><linearGradient id="core" x2="0" y2="1"><stop stop-color="#0c3648"/><stop offset=".55" stop-color="#071b2d"/><stop offset="1" stop-color="#061222"/></linearGradient><linearGradient id="edge" x2=".7" y2="1"><stop stop-color="#c6ffff"/><stop offset=".4" stop-color="#1cdef5"/><stop offset="1" stop-color="#286ba1"/></linearGradient><pattern id="scan" width="8" height="6" patternUnits="userSpaceOnUse"><path d="M0 0H8" stroke="#69e6ff" opacity=".12"/></pattern></defs>
+ <path d="M128 9L234 69V187L128 247L22 187V69Z" fill="#072136" stroke="#065e7d" stroke-width="13"/>
+ <path d="M128 9L234 69V187L128 247L22 187V69Z" fill="url(#core)" stroke="url(#edge)" stroke-width="6"/>
+ <path d="M128 27L218 78V178L128 229L38 178V78Z" fill="url(#scan)" stroke="#4de8ff" stroke-width="2"/>
+ <path d="M128 39L208 84V172L128 217L48 172V84Z" fill="none" stroke="#18617b" stroke-width="2"/>
+ <g fill="#ff67d3"><path d="M18 78H27V111H18ZM229 145H238V178H229ZM104 232L128 245L152 232V239L128 253L104 239Z"/><path d="M99 21L128 5L157 21L152 26L128 13L104 26Z"/></g>
+ <g fill="#ccffff"><path d="M25 74L67 50L69 54L29 78ZM227 178L185 202L187 206L231 181Z"/><path d="M112 40H144V44H112ZM112 212H144V216H112Z"/></g>
+</svg>

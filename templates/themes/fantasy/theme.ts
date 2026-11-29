@@ -1,4 +1,4 @@
-import { file } from '@origingame/engine/author';
+import { file, ref } from '@origingame/engine/author';
 import { images } from './parts.ts';
 
 // Fantasy: planed walnut boards in a burnished gold rim, an oxblood banner
@@ -15,8 +15,18 @@ export default file.theme({
     "thumb": "size-6", "check": "size-7", "prompt-ink": "text-part-fg", "ability": "size-16 compact:size-11", "ultimate": "size-24 compact:size-14"
   },
   "pack": {
-    "images": images,
-    "variants": { "Hold.track": "w-full h-3 shrink-0 rounded-capsule bg-part-well ring-regular ring-part-gold overflow-hidden pointer-events-none" },
+    "images": { ...images, "celebrate-crest": { "src": ref('@styles/shared/fx/fantasy/reward-crest.svg'), "slice": 0 } },
+    "materials": { "celebrate-light": ref('@styles/shared/fx/fantasy/reward.ui-material.ts') },
+    "emitters": {
+      "confetti": ref('@styles/shared/fx/fantasy/confetti.particles.ts'), "embers": ref('@styles/shared/fx/fantasy/embers.particles.ts'),
+      "sparks": ref('@styles/shared/fx/fantasy/sparks.particles.ts'), "firework": ref('@styles/shared/fx/fantasy/firework.particles.ts')
+    },
+    "variants": {
+      "Celebrate.badge": "animate-[zoom_440ms]",
+      "Celebrate.title": "font-display text-display-3xl compact:text-display-xl font-bold uppercase leading-flat text-part-gold text-stroke-1 text-stroke-part-night text-shadow-wordmark animate-[zoom_360ms_280ms]",
+      "Celebrate.value": "font-display text-display-4xl compact:text-display-3xl font-bold leading-flat text-part-gold text-shadow-wordmark -translate-y-2",
+      "Hold.track": "w-full h-3 shrink-0 rounded-capsule bg-part-well ring-regular ring-part-gold overflow-hidden pointer-events-none"
+    },
     "theme": {
       "colors": {
         "stage-hi": "#3d2818", "stage-lo": "#0d0805", "stage-glow": "#b8782c",

@@ -1,0 +1,9 @@
+{
+  "breaking": [
+    {
+      "member": "Celebration / Celebrate pack slots",
+      "change": "Celebration stages a shaped opaque level badge, independent heading, impact flash and shockwave over a dimmed scene and rotating pack-owned rays, then exits. Fireworks overlap ten larger shells with real path-history trails. Every pack owns its distinct crest art and effect resources. Celebrate.halo is removed; Celebrate.crest is now the frame artwork, not a small icon.",
+      "fix": "Dress Celebrate.backlight/impact/scrim with materials, Celebrate.badge/value/crest/title with a shaped foreground and type, and Celebrate.confetti/embers/sparks/firework/flash/shockwave with emitters. Celebrate.light stages the rays and Celebrate.stage holds/exits the composition. Use nine-celebrate-crest for pack artwork. Stage keyframes with animate-[name_duration_delay], including zoom (0.2x through 1.25x to rest) and fade-out (fade without movement and hold). UI Particles now draws emitter trail lifetime/width/head using the shared simulation's path history. Transition duration-* and delay-* do not time keyframes."
+    }
+  ]
+}

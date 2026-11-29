@@ -17,6 +17,10 @@ pub enum Keyframes {
     Pop,
     /// Ours: in from opacity 0 at 1.4×.
     Stamp,
+    /// Ours: in from opacity 0 at 0.2×, overshoots to 1.25× and settles.
+    Zoom,
+    /// Ours: fades to transparent without moving, then stays out.
+    FadeOut,
     /// Ours: from 1.15× back to its size.
     Beat,
     /// Ours: settles from 1.4×, then rises 48 px and fades out, and stays
@@ -87,7 +91,7 @@ pub(super) fn pose(
     };
     // Pops, stamps, beats, shakes and recoils end where they rest;
     // floats and flashes stay faded out.
-    if !playing && !matches!(lp.keyframes, K::Float | K::Flash) {
+    if !playing && !matches!(lp.keyframes, K::Float | K::Flash | K::FadeOut) {
         return (false, false);
     }
     let ez = |x: f32| bezier(lp.ease, x);
@@ -124,6 +128,15 @@ pub(super) fn pose(
             *o *= q;
             scale = lerp(1.4, 1.0, q);
         }
+        K::Zoom => {
+            *o *= ez((p / 0.2).min(1.0));
+            scale = if p < 0.55 {
+                lerp(0.2, 1.25, ez(p / 0.55))
+            } else {
+                lerp(1.25, 1.0, ez((p - 0.55) / 0.45))
+            };
+        }
+        K::FadeOut => *o *= 1.0 - ez(p),
         K::Beat => {
             let peak = if lp.peak > 0.0 { lp.peak } else { 1.15 };
             scale = lerp(peak, 1.0, ez(p));
@@ -188,7 +201,15 @@ pub(super) fn pose(
         // must not force continuous every-frame repaints.
         let opacity_only = matches!(
             lp.keyframes,
-            K::Ping | K::Pulse | K::Pop | K::Stamp | K::Float | K::Rise | K::Flash
+            K::Ping
+                | K::Pulse
+                | K::Pop
+                | K::Stamp
+                | K::Zoom
+                | K::FadeOut
+                | K::Float
+                | K::Rise
+                | K::Flash
         );
         (playing && opacity_only, opacity_only)
     }

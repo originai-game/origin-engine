@@ -1903,6 +1903,8 @@ fn keyword(u: &str) -> Option<Vec<Decl>> {
         "transition-layout" => Decl::Part(Part::TransitionProps(TransitionProps::LAYOUT)),
         "animate-pop" => Decl::Part(Part::Animate(Some(Keyframes::Pop))),
         "animate-stamp" => Decl::Part(Part::Animate(Some(Keyframes::Stamp))),
+        "animate-zoom" => Decl::Part(Part::Animate(Some(Keyframes::Zoom))),
+        "animate-fade-out" => Decl::Part(Part::Animate(Some(Keyframes::FadeOut))),
         "animate-beat" => Decl::Part(Part::Animate(Some(Keyframes::Beat))),
         "animate-float" => Decl::Part(Part::Animate(Some(Keyframes::Float))),
         "animate-shimmer" => Decl::Part(Part::Animate(Some(Keyframes::Shimmer))),
@@ -2805,6 +2807,33 @@ static PREFIXES: &[(&str, Handler)] = &[
         };
         one(sets(K::TransformOrigin, o))
     }),
+    // A pack can stage existing keyframes without changing transition timing.
+    ("animate", |_, v, _| {
+        let value = arbitrary(v)?;
+        let mut words = value.split_whitespace();
+        let PropertyValue::Keyframes(Some(keyframes)) = K::AnimationName
+            .parse_value(StyleValue::Str(words.next()?))
+            .ok()?
+        else {
+            return None;
+        };
+        let ms = |word| match K::AnimationDuration
+            .parse_value(StyleValue::Str(word))
+            .ok()?
+        {
+            PropertyValue::Ms(value) => Some(value.0),
+            _ => None,
+        };
+        let mut animation = preset(keyframes);
+        animation.duration = ms(words.next()?)?;
+        if let Some(delay) = words.next() {
+            animation.delay = ms(delay)?;
+        }
+        if words.next().is_some() {
+            return None;
+        }
+        part(Part::Animation(animation))
+    }),
     // Transitions.
     ("duration", |t, v, _| {
         part(Part::Duration(t.durations.get(v).copied().or_else(|| millis(v))?))
@@ -3263,6 +3292,8 @@ fn preset(keyframes: Keyframes) -> KeyframeAnimation {
         // Origin Engine: the engine's motion tokens' timings.
         Keyframes::Pop
         | Keyframes::Stamp
+        | Keyframes::Zoom
+        | Keyframes::FadeOut
         | Keyframes::Beat
         | Keyframes::Float
         | Keyframes::Shimmer
@@ -3279,6 +3310,8 @@ fn preset(keyframes: Keyframes) -> KeyframeAnimation {
                 Keyframes::Breathe => (1200.0, [0.42, 0.0, 0.58, 1.0], None),
                 Keyframes::Pop => (520.0, [0.34, 1.3, 0.64, 1.0], Some(1)),
                 Keyframes::Stamp | Keyframes::Beat => (400.0, [0.23, 1.0, 0.32, 1.0], Some(1)),
+                Keyframes::Zoom => (400.0, [0.23, 1.0, 0.32, 1.0], Some(1)),
+                Keyframes::FadeOut => (200.0, [0.23, 1.0, 0.32, 1.0], Some(1)),
                 Keyframes::Float => (800.0, [0.23, 1.0, 0.32, 1.0], Some(1)),
                 Keyframes::Charge => (600.0, [0.23, 1.0, 0.32, 1.0], Some(1)),
                 Keyframes::Shake => (320.0, [0.0, 0.0, 1.0, 1.0], Some(1)),

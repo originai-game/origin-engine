@@ -157,8 +157,22 @@ pub(crate) fn scan_with(
     // `nine-<name>` class names (in the code or a pack the bundle holds),
     // or the code or a text names by id (an emitter's `texture`), join:
     // the runtime draws no other.
-    if code.tsx {
+    {
         let pack = og_ui_next::pack::Layer::default_pack();
+        // Default effects join before image selection: their declarations
+        // name the textures they draw even when TSX names only a pack slot.
+        let effects: BTreeSet<&str> = [&pack.materials, &pack.emitters]
+            .into_iter()
+            .filter(|_| code.tsx)
+            .flat_map(|resources| {
+                resources
+                    .iter()
+                    .flat_map(|m| m.values().map(String::as_str))
+            })
+            .collect();
+        for f in look::styles().iter().filter(|f| effects.contains(f.id())) {
+            builtins.insert(f.id().to_owned(), f.bytes());
+        }
         let mut nine = code.nine.clone();
         let texts: Vec<String> = files
             .iter()
@@ -179,6 +193,7 @@ pub(crate) fn scan_with(
         // dressing names, which its code never writes.
         nine.extend(super::graph::nine_names(
             std::iter::once(&pack)
+                .filter(|_| code.tsx)
                 .chain(&layers)
                 .flat_map(|l| l.variants.values().map(String::as_str)),
         ));
@@ -214,7 +229,7 @@ pub(crate) fn scan_with(
         let wanted: Vec<&str> = pack
             .assets()
             .into_iter()
-            .filter(|src| !left_out.contains(src))
+            .filter(|src| !left_out.contains(src) && (code.tsx || kept.contains(src)))
             .collect();
         let srcs: BTreeSet<String> = wanted
             .iter()

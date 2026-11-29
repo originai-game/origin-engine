@@ -945,6 +945,27 @@ fn transitions_and_animations() {
     assert_eq!((t.easing, t.spring), ([0.3, 1.25, 0.6, 1.0], None));
     let s = styled("animate-spin");
     assert_eq!(s.view.animation.unwrap().keyframes, Keyframes::Spin);
+    let s = styled("animate-[stamp_480ms_180ms] duration-100 delay-50");
+    let animation = s.view.animation.unwrap();
+    assert_eq!(animation.keyframes, Keyframes::Stamp);
+    assert_eq!((animation.duration, animation.delay), (480.0, 180.0));
+    assert_eq!(animation.iterations, Some(1));
+    for (class, keyframes) in [
+        ("animate-[zoom_400ms]", Keyframes::Zoom),
+        ("animate-[fade-out_200ms_1400ms]", Keyframes::FadeOut),
+    ] {
+        let animation = styled(class).view.animation.unwrap();
+        assert_eq!(animation.keyframes, keyframes);
+        assert_eq!(animation.iterations, Some(1));
+    }
+    assert_eq!(
+        styled("animate-[rise_0.3s]")
+            .view
+            .animation
+            .unwrap()
+            .duration,
+        300.0
+    );
 }
 
 #[test]
@@ -2386,4 +2407,3 @@ fn combat_animation_presets_and_theme_tokens() {
     // Without theme overrides, animate-flash uses its built-in 240 ms timing.
     assert_eq!(styled("animate-flash").view.animation.unwrap().duration, 240.0);
 }
-
