@@ -1,0 +1,13 @@
+[package]
+name = "og-worldgen"
+version = "0.9.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Origin Engine world generation: fields over regions of the world's sample lattice, sources sampled in the world frame, and the terrain generator's stages. Pure CPU, deterministic on every host; og-cook and og-generation call it."
+autotests = false
+
+[dependencies]
+og-core = { path = "../og-core" }
+# The control map's layer count is the cooked terrain format's.
+og-render-data = { path = "../og-render-data" }

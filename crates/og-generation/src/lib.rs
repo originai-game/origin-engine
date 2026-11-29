@@ -308,7 +308,7 @@ pub fn og_procgen_wfc(desc: Option<&[u8]>) -> Result<wire::WfcResult, String> {
 }
 
 pub fn og_procgen_heightmap(desc: Option<&[u8]>) -> Result<wire::HeightmapResult, String> {
-    use og_render_data::terrain::generate::{
+    use og_worldgen::terrain::{
         Biome, Channel, Generate, Hydraulic, Mask, Moisture, Rivers, Thermal, generate, process,
     };
     let d: wire::HeightmapDesc = wire::decode(desc, "desc")?;

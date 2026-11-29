@@ -1,7 +1,7 @@
 //! Typed terrain inputs normalize into the runtime's checked generation spec.
 use crate::cook::source_schemas::procedural::terrain::{TerrainMask, TerrainProcess};
-use og_render_data::terrain::generate::{Biome, Channel, Hydraulic, Moisture, Rivers, Thermal};
-pub use og_render_data::terrain::generate::{Generate, Mask, generate, process};
+use og_worldgen::terrain::{Biome, Channel, Hydraulic, Moisture, Rivers, Thermal};
+pub use og_worldgen::terrain::{Generate, Mask, generate, process};
 
 macro_rules! patch {
     ($out:expr, $input:expr, $($key:ident),+ $(,)?) => { $(

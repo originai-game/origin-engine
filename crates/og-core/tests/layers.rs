@@ -50,6 +50,7 @@ const LAYERS: &[(&str, &[&str])] = &[
             "og-tilemap",
             "og-timeline",
             "og-ui-model",
+            "og-worldgen",
         ],
     ),
     (

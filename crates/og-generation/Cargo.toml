@@ -15,3 +15,4 @@ og-api = { path = "../og-api" }
 og-core = { path = "../og-core" }
 og-render-data = { path = "../og-render-data" }
 og-shape = { path = "../og-shape" }
+og-worldgen = { path = "../og-worldgen" }

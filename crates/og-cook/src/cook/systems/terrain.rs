@@ -33,7 +33,7 @@ impl Prepared {
 
     /// The surface made again, uncached, with `stage` seeing the heights
     /// after each stage that ran, by its name: the generator's
-    /// ([`og_render_data::terrain::generate::process`]), then `edits` and
+    /// ([`og_worldgen::terrain::process`]), then `edits` and
     /// `districts` when the terrain has them.
     pub(crate) fn staged(&self, stage: &mut dyn FnMut(&str, &[f32])) -> Result<Field, String> {
         self.make(stage)

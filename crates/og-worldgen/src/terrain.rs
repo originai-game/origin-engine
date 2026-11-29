@@ -13,7 +13,7 @@
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
-use crate::terrain::MAX_TERRAIN_LAYERS;
+use og_render_data::terrain::MAX_TERRAIN_LAYERS;
 
 mod constraints;
 pub use constraints::Channel;
