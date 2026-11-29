@@ -400,6 +400,19 @@ pub(super) fn surface(
             profiles.push(close(&mirrored));
         }
         let on = strip.on.unwrap_or(ScatterRoadOn::All);
+        // The roads' outermost edge on the ground meets the ground: its
+        // points lie on the ground's triangles and the face inside them
+        // eases onto them, so a verge runs into the ground instead of
+        // standing over it as a step at a grazing view, and the closing
+        // face under that edge stays under the ground.
+        let edge = pavement.outer as f32;
+        let grounded = |p: &[[f32; 2]]| -> Vec<bool> {
+            p.iter()
+                .map(|q| {
+                    on != ScatterRoadOn::Bridge && edge > 0.0 && (q[0].abs() - edge).abs() < 1e-4
+                })
+                .collect()
+        };
         let across =
             strip.profile.iter().any(|p| p[0] <= 0.0) && strip.profile.iter().any(|p| p[0] >= 0.0);
         let mesh = acc.entry((m.name.clone(), 0)).or_default();
@@ -428,8 +441,11 @@ pub(super) fn surface(
                             // conform levelled under it: never draped on
                             // a ground drawn at 2 m.
                             drape: false,
+                            grounded: grounded(profile),
+                            // The profile holds the lift already.
                             lift: 0.0,
-                            follow: Vec::new(),
+                            // A bridge's deck keeps the line's heights.
+                            follow: bridges.clone(),
                             widths: Vec::new(),
                             v: Vec::new(),
                         },

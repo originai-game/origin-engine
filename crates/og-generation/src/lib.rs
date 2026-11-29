@@ -1849,6 +1849,7 @@ pub fn og_procgen_spline_ribbon(
             from: r.from,
             to: r.to,
             drape: r.drape,
+            grounded: Vec::new(),
             lift: r.lift,
             follow: ranges(&r.follow, "follow")?,
             widths: ranges(&r.widths, "widths")?,

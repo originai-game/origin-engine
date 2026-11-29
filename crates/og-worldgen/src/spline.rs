@@ -1036,6 +1036,13 @@ pub struct Ribbon {
     /// Lay each point on the ground (plus its height and `lift`), else at
     /// the line's height.
     pub drape: bool,
+    /// The points that meet the ground though the ribbon is not draped
+    /// (empty: none): such a point lies on the ground's own triangles plus
+    /// its height and `lift`, and the faces either side of it are split at
+    /// half the ground's spacing, easing from the line's heights to the
+    /// ground's, so the ribbon's edge runs into the ground instead of
+    /// standing over it as an edge of its own at a grazing view.
+    pub grounded: Vec<bool>,
     pub lift: f32,
     /// Distance ranges that keep the line's heights though draped (a
     /// bridge's deck).
@@ -1116,8 +1123,15 @@ pub fn ribbon(line: &Line, r: &Ribbon, ground: Option<Ground>) -> Result<Mesh, S
     // A draped ribbon lies on the ground between its points too: its
     // points and stations are no further apart than half the ground's
     // spacing, so the ground's own slopes and bumps never cross it.
+    if !r.grounded.is_empty() && r.grounded.len() != m {
+        return Err(format!(
+            "a ribbon's grounded gives {} flags for {m} profile points",
+            r.grounded.len()
+        ));
+    }
+    let meets = r.grounded.iter().any(|&g| g);
     let step = ground
-        .filter(|_| r.drape)
+        .filter(|_| r.drape || meets)
         .map(|g| g.lattice.spacing[0].min(g.lattice.spacing[1]) / 2.0);
     let mut stations = vec![line.at(from)];
     for s in line
@@ -1153,11 +1167,16 @@ pub fn ribbon(line: &Line, r: &Ribbon, ground: Option<Ground>) -> Result<Mesh, S
     // The profile, its faces split across at the same step.
     // Widths scale the section across, so split it at the widest.
     let widest = r.widths.iter().map(|w| w[1]).fold(1.0f64, f64::max);
+    // Each point's share of the ground's height (1 where it meets it).
+    let met = |j: usize| f32::from(u8::from(r.grounded.get(j).copied().unwrap_or(false)));
     let mut profile = vec![r.profile[0]];
     let mut u = vec![given[0]];
+    let mut on = vec![met(0)];
     for j in 1..m {
         let (a, b) = (r.profile[j - 1], r.profile[j]);
-        let parts = step.map_or(1, |step| {
+        // Only the faces that drape or ease onto the ground are split.
+        let split = r.drape || met(j - 1) != met(j) || met(j) > 0.0;
+        let parts = step.filter(|_| split).map_or(1, |step| {
             (f64::from((b[0] - a[0]).abs()) * widest / step)
                 .ceil()
                 .max(1.0) as usize
@@ -1166,6 +1185,7 @@ pub fn ribbon(line: &Line, r: &Ribbon, ground: Option<Ground>) -> Result<Mesh, S
             let t = k as f32 / parts as f32;
             profile.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
             u.push(given[j - 1] + (given[j] - given[j - 1]) * t);
+            on.push(met(j - 1) + (met(j) - met(j - 1)) * t);
         }
     }
     let m = profile.len();
@@ -1216,11 +1236,16 @@ pub fn ribbon(line: &Line, r: &Ribbon, ground: Option<Ground>) -> Result<Mesh, S
                 across = across.signum() * across.abs().min(0.9 / turn[i].abs());
             }
             let (x, z) = (s.at[0] + right[0] * across, s.at[2] + right[1] * across);
+            let share = if r.drape { 1.0 } else { f64::from(on[j]) };
             let y = match ground
-                .filter(|_| r.drape && !follow)
+                .filter(|_| share > 0.0 && !follow)
                 .and_then(|g| g.at(x, z))
             {
-                Some((h, _, _)) => f64::from(h) + f64::from(q[1] + r.lift),
+                Some((h, _, _)) => {
+                    let line = s.at[1] + f64::from(q[1]);
+                    let laid = f64::from(h) + f64::from(q[1] + r.lift);
+                    line + (laid - line) * share
+                }
                 None => s.at[1] + f64::from(q[1]),
             };
             p.push(Vec3::new(x as f32, y as f32, z as f32));

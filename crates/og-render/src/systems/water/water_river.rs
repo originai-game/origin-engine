@@ -298,19 +298,22 @@ pub(crate) fn ribbon(river: &River, inverse: Mat4) -> Ribbon {
             flow[row * ACROSS as usize + k as usize] = [byte(f.x), byte(f.y), white, down];
         }
     }
-    // The surface: a level section the river's width across (u 0 at the
-    // left bank, 1 at the right), at the water's height, its v each
-    // point's flow-map row.
+    // The surface: a level section the river's waterline across (u 0 at
+    // the left bank, 1 at the right), at the water's height, its v each
+    // point's flow-map row, and a skirt either side sloping down under the
+    // bank, so the water's edge is where the bank rises through it and
+    // never a line lying on ground at the water's height.
     let mesh = spline::ribbon(
         &line,
         &spline::Ribbon {
-            profile: vec![[-0.5, 0.0], [0.5, 0.0]],
-            u: vec![0.0, 1.0],
+            profile: vec![[-0.65, -0.35], [-0.5, 0.0], [0.5, 0.0], [0.65, -0.35]],
+            u: vec![-0.15, 0.0, 1.0, 1.15],
             u_scale: 1.0,
             v_scale: 1.0,
             from: 0.0,
             to: 0.0,
             drape: false,
+            grounded: Vec::new(),
             lift: 0.0,
             follow: Vec::new(),
             widths: (0..n)
