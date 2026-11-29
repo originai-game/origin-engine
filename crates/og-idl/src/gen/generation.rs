@@ -13,11 +13,12 @@ const QUICKJS_WIRE_CODEC: &str = r#"
 const invoke = globalThis.__procgen;
 const LE = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
 let buf = new Uint8Array(4096), dv = new DataView(buf.buffer), pos = 0;
+// One growing buffer per module. A large typed array grows it to exactly
+// what it needs (doubling would overshoot the cook's memory limit at
+// 4097² heights), and encodeArgs drops a large buffer once it is sent.
 function grow(n) {
   if (pos + n <= buf.length) return;
-  let cap = buf.length;
-  while (cap < pos + n) cap *= 2;
-  const next = new Uint8Array(cap);
+  const next = new Uint8Array(Math.max(buf.length * 2, pos + n));
   next.set(buf.subarray(0, pos));
   buf = next;
   dv = new DataView(buf.buffer);
@@ -50,25 +51,35 @@ function utf8Decode(b, start, len) {
   }
   return s;
 }
+// Each distinct string's length prefix and UTF-8 bytes, encoded once:
+// descriptor keys repeat on every call.
+const strBytes = new Map();
 function writeStrRaw(s) {
-  const b = utf8Encode(s);
-  grow(4 + b.length);
-  dv.setUint32(pos, b.length, true); pos += 4;
-  buf.set(b, pos); pos += b.length;
+  let b = strBytes.get(s);
+  if (b === undefined) {
+    const u = utf8Encode(s);
+    b = new Uint8Array(4 + u.length);
+    new DataView(b.buffer).setUint32(0, u.length, true);
+    b.set(u, 4);
+    if (strBytes.size < 4096) strBytes.set(s, b);
+  }
+  grow(b.length);
+  buf.set(b, pos);
+  pos += b.length;
+}
+function writeNum(v) {
+  if (v - v !== 0) throw new Error('non-finite generator argument');
+  if ((v | 0) === v && (v !== 0 || 1 / v > 0)) {
+    grow(5); buf[pos++] = 0x03; dv.setInt32(pos, v, true); pos += 4;
+  } else {
+    grow(9); buf[pos++] = 0x05; dv.setFloat64(pos, v, true); pos += 8;
+  }
 }
 function writeVal(v) {
   if (v === null || v === undefined) { grow(1); buf[pos++] = 0x00; return; }
   const t = typeof v;
   if (t === 'boolean') { grow(1); buf[pos++] = v ? 0x02 : 0x01; return; }
-  if (t === 'number') {
-    if (!Number.isFinite(v)) throw new Error('non-finite generator argument');
-    if ((v | 0) === v && (v !== 0 || 1 / v > 0)) {
-      grow(5); buf[pos++] = 0x03; dv.setInt32(pos, v, true); pos += 4;
-    } else {
-      grow(9); buf[pos++] = 0x05; dv.setFloat64(pos, v, true); pos += 8;
-    }
-    return;
-  }
+  if (t === 'number') { writeNum(v); return; }
   if (t === 'string') { grow(1); buf[pos++] = 0x06; writeStrRaw(v); return; }
   if (ArrayBuffer.isView(v)) {
     let sub = -1, stride = 1;
@@ -79,7 +90,10 @@ function writeVal(v) {
     else if (v instanceof Float64Array) { sub = 4; stride = 8; }
     if (sub >= 0) {
       if (sub >= 3) {
-        for (let i = 0; i < v.length; i++) if (!Number.isFinite(v[i])) throw new Error('non-finite generator argument');
+        // x - x is 0 exactly for finite x; NaN for NaN and the infinities.
+        let bad = 0;
+        for (let i = 0, n = v.length; i < n; i++) { const x = v[i]; bad += x - x; }
+        if (bad !== 0) throw new Error('non-finite generator argument');
       }
       grow(7 + stride + v.byteLength);
       buf[pos++] = 0x09; buf[pos++] = sub;
@@ -103,86 +117,95 @@ function writeVal(v) {
   }
   if (Array.isArray(v)) {
     grow(5); buf[pos++] = 0x07; dv.setUint32(pos, v.length, true); pos += 4;
-    for (let i = 0; i < v.length; i++) writeVal(v[i]);
+    for (let i = 0; i < v.length; i++) { const e = v[i]; if (typeof e === 'number') writeNum(e); else writeVal(e); }
     return;
   }
-  const keys = Object.keys(v);
+  grow(5); buf[pos++] = 0x08;
+  const at = pos, keys = Object.keys(v);
   let count = 0;
-  for (let i = 0; i < keys.length; i++) if (v[keys[i]] !== undefined) count++;
-  grow(5); buf[pos++] = 0x08; dv.setUint32(pos, count, true); pos += 4;
+  pos += 4;
   for (let i = 0; i < keys.length; i++) {
     const k = keys[i], val = v[k];
     if (val === undefined) continue;
-    writeStrRaw(k); writeVal(val);
+    writeStrRaw(k);
+    if (typeof val === 'number') writeNum(val); else writeVal(val);
+    count++;
   }
+  dv.setUint32(at, count, true);
 }
+// A view of the module's buffer, read synchronously by the host before any
+// JS runs again.
 function encodeArgs(args) {
   pos = 0;
   writeVal(args);
-  return buf.slice(0, pos);
+  const out = buf.subarray(0, pos);
+  if (buf.length > 1 << 20) { buf = new Uint8Array(4096); dv = new DataView(buf.buffer); }
+  return out;
+}
+let rp = null, rv = null, at = 0;
+function readStr() {
+  const len = rv.getUint32(at, true); at += 4;
+  const s = utf8Decode(rp, at, len); at += len;
+  return s;
+}
+function readVal() {
+  const p = rp, view = rv, tag = p[at++];
+  switch (tag) {
+    case 0x00: return null;
+    case 0x01: return false;
+    case 0x02: return true;
+    case 0x03: { const v = view.getInt32(at, true); at += 4; return v; }
+    case 0x04: { const v = view.getUint32(at, true); at += 4; return v; }
+    case 0x05: { const v = view.getFloat64(at, true); at += 8; return v; }
+    case 0x06: return readStr();
+    case 0x07: {
+      const n = view.getUint32(at, true); at += 4;
+      const arr = new Array(n);
+      for (let i = 0; i < n; i++) arr[i] = readVal();
+      return arr;
+    }
+    case 0x08: {
+      const n = view.getUint32(at, true); at += 4;
+      const obj = {};
+      for (let i = 0; i < n; i++) { const k = readStr(); obj[k] = readVal(); }
+      return obj;
+    }
+    case 0x09: {
+      const sub = p[at++];
+      const n = view.getUint32(at, true); at += 4;
+      const stride = sub === 0 ? 1 : sub === 4 ? 8 : 4;
+      at += 1 + p[at];
+      const byteLen = n * stride;
+      const absOff = p.byteOffset + at;
+      at += byteLen;
+      if (sub === 0) return new Uint8Array(p.buffer, absOff, n);
+      if (LE && absOff % stride === 0) {
+        if (sub === 1) return new Int32Array(p.buffer, absOff, n);
+        if (sub === 2) return new Uint32Array(p.buffer, absOff, n);
+        if (sub === 3) return new Float32Array(p.buffer, absOff, n);
+        return new Float64Array(p.buffer, absOff, n);
+      }
+      const copy = p.slice(at - byteLen, at);
+      if (sub === 1) return new Int32Array(copy.buffer, 0, n);
+      if (sub === 2) return new Uint32Array(copy.buffer, 0, n);
+      if (sub === 3) return new Float32Array(copy.buffer, 0, n);
+      return new Float64Array(copy.buffer, 0, n);
+    }
+    case 0x0a: return { ok: true };
+    case 0x0b: return { ok: true, value: readVal() };
+    case 0x0c: return { ok: false, reason: readStr() };
+    case 0x0d: { const v = view.getFloat32(at, true); at += 4; return v; }
+    case 0x0e: { const x = view.getFloat32(at, true), y = view.getFloat32(at + 4, true); at += 8; return { x, y }; }
+    case 0x0f: { const x = view.getFloat32(at, true), y = view.getFloat32(at + 4, true), z = view.getFloat32(at + 8, true); at += 12; return { x, y, z }; }
+    case 0x10: { const x = view.getFloat32(at, true), y = view.getFloat32(at + 4, true), z = view.getFloat32(at + 8, true), w = view.getFloat32(at + 12, true); at += 16; return { x, y, z, w }; }
+    default: throw new Error('unknown wire tag ' + tag);
+  }
 }
 function decodePacket(p) {
-  const view = new DataView(p.buffer, p.byteOffset, p.byteLength);
-  let at = 0;
-  function readStr() {
-    const len = view.getUint32(at, true); at += 4;
-    const s = utf8Decode(p, at, len); at += len;
-    return s;
-  }
-  function readVal() {
-    const tag = p[at++];
-    switch (tag) {
-      case 0x00: return null;
-      case 0x01: return false;
-      case 0x02: return true;
-      case 0x03: { const v = view.getInt32(at, true); at += 4; return v; }
-      case 0x04: { const v = view.getUint32(at, true); at += 4; return v; }
-      case 0x05: { const v = view.getFloat64(at, true); at += 8; return v; }
-      case 0x06: return readStr();
-      case 0x07: {
-        const n = view.getUint32(at, true); at += 4;
-        const arr = new Array(n);
-        for (let i = 0; i < n; i++) arr[i] = readVal();
-        return arr;
-      }
-      case 0x08: {
-        const n = view.getUint32(at, true); at += 4;
-        const obj = {};
-        for (let i = 0; i < n; i++) { const k = readStr(); obj[k] = readVal(); }
-        return obj;
-      }
-      case 0x09: {
-        const sub = p[at++];
-        const n = view.getUint32(at, true); at += 4;
-        const stride = sub === 0 ? 1 : sub === 4 ? 8 : 4;
-        at += 1 + p[at];
-        const byteLen = n * stride;
-        const absOff = p.byteOffset + at;
-        at += byteLen;
-        if (sub === 0) return new Uint8Array(p.buffer, absOff, n);
-        if (LE && absOff % stride === 0) {
-          if (sub === 1) return new Int32Array(p.buffer, absOff, n);
-          if (sub === 2) return new Uint32Array(p.buffer, absOff, n);
-          if (sub === 3) return new Float32Array(p.buffer, absOff, n);
-          return new Float64Array(p.buffer, absOff, n);
-        }
-        const copy = p.slice(at - byteLen, at);
-        if (sub === 1) return new Int32Array(copy.buffer, 0, n);
-        if (sub === 2) return new Uint32Array(copy.buffer, 0, n);
-        if (sub === 3) return new Float32Array(copy.buffer, 0, n);
-        return new Float64Array(copy.buffer, 0, n);
-      }
-      case 0x0a: return { ok: true };
-      case 0x0b: return { ok: true, value: readVal() };
-      case 0x0c: return { ok: false, reason: readStr() };
-      case 0x0d: { const v = view.getFloat32(at, true); at += 4; return v; }
-      case 0x0e: { const x = view.getFloat32(at, true), y = view.getFloat32(at + 4, true); at += 8; return { x, y }; }
-      case 0x0f: { const x = view.getFloat32(at, true), y = view.getFloat32(at + 4, true), z = view.getFloat32(at + 8, true); at += 12; return { x, y, z }; }
-      case 0x10: { const x = view.getFloat32(at, true), y = view.getFloat32(at + 4, true), z = view.getFloat32(at + 8, true), w = view.getFloat32(at + 12, true); at += 16; return { x, y, z, w }; }
-      default: throw new Error('unknown wire tag ' + tag);
-    }
-  }
-  return readVal();
+  rp = p; rv = new DataView(p.buffer, p.byteOffset, p.byteLength); at = 0;
+  const v = readVal();
+  rp = null; rv = null;
+  return v;
 }
 "#;
 
