@@ -1,0 +1,14 @@
+{
+  "simulation": "unchanged",
+  "breaking": [
+    {
+      "member": "themes dimensions selection sticker, underline: row-art; themes cartoon: row-art",
+      "change": "A selected row's plate is the `row-art` param (default `nine-entry-on`), as the cursor selection has it. Cartoon's selected row stands on its yellow plate (`nine-tab-on`): on the orange current-choice sticker a row's secondary and coloured inks (stock, timers, rarity, Ready, Not enough gold) read 2.8 to 4.4:1. Cartoon's menus keep the orange sticker.",
+      "fix": "A pack on these selections that wants another selected row sets `row-art`.",
+      "find": [
+        "Row.frame.selected",
+        "row-art"
+      ]
+    }
+  ]
+}

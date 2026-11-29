@@ -4,8 +4,9 @@ import { images } from './parts.ts';
 // Cartoon: a thick warm-dark outline round everything, glossy coloured
 // buttons with a lip (blue, yellow primary, red danger), a cream panel under
 // an orange header plank, an orange button under a white halo for the
-// current choice, chunky capitals (Brawl Stars, Castle Crashers, Rayman
-// Legends). Light scheme: the cream is the ground, in the outline's ink.
+// current choice (a selected row on the yellow plate, where the row's
+// coloured inks still read), chunky capitals (Brawl Stars, Castle Crashers,
+// Rayman Legends). Light scheme: the cream is the ground, in the outline's ink.
 // Its labels are white under the outline's stroke wherever they stand on a
 // coloured part.
 export default file.theme({
@@ -18,7 +19,7 @@ export default file.theme({
     "title": "self-center -mt-1 px-8 pt-2 pb-3 nine-header font-display text-2xl leading-none text-part-on text-stroke-3 text-stroke-part-fg text-shadow-pop",
     "button-ink": "text-part-on text-stroke-3 text-stroke-part-fg", "primary-ink": "text-part-fg text-stroke-0", "danger-ink": "", "ghost-hover": "hover:text-part-orange",
     "ghost-on": "selected:text-part-on selected:text-stroke-3 selected:text-stroke-part-fg aria-pressed:text-part-on aria-pressed:text-stroke-3 aria-pressed:text-stroke-part-fg",
-    "prompt-art": "nine-button-primary", "row-on": "text-part-fg",
+    "prompt-art": "nine-button-primary", "row-art": "nine-tab-on", "row-on": "text-part-fg",
     "line": "font-bold text-part-on text-stroke-2 text-stroke-part-fg group-data-current/entry:text-part-fg group-data-current/entry:text-stroke-0",
     "entry": "text-part-on text-stroke-2 text-stroke-part-fg data-current:text-part-fg data-current:text-stroke-0 data-current:-rotate-1 disabled:grayscale",
     "entry-danger": "nine-button-danger text-part-on text-stroke-3 text-stroke-part-fg data-current:-rotate-1 disabled:grayscale"

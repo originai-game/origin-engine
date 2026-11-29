@@ -1,5 +1,5 @@
 {
-  "about": "The current entry lit by a drawn underline that glides between entries, a pulsing chevron at its start, the entries bare on one line-framed panel, wide capitals (Thumper, RUINER). Holes: menu-pad, lit-hot (the current label's glow), row-on.",
+  "about": "The current entry lit by a drawn underline that glides between entries, a pulsing chevron at its start, the entries bare on one line-framed panel, wide capitals (Thumper, RUINER). Holes: menu-pad, lit-hot (the current label's glow), row-art (the selected row's plate), row-on.",
   "variants": {
     "MenuList.frame": "flex-col nine-panel scheme-{scheme} text-part-fg {menu-pad}",
     "MenuList.indicator": "absolute inset-0 nine-entry-on pointer-events-none transition-layout duration-120 ease-out glide-menu",
@@ -11,9 +11,10 @@
     "MenuList.line": "text-start text-sm uppercase tracking-label text-fg-muted whitespace-nowrap overflow-hidden",
     "Button.plate.menu": "relative w-full justify-start pt-1.5 pb-3 pl-10 pr-4 nine-none bg-transparent text-fg-muted data-current:text-part-fg disabled:text-fg-subtle focus-visible:text-part-fg focus-visible:outline-hairline focus-visible:outline-transparent",
     "Button.plate.menu-danger": "relative w-full justify-start pt-1.5 pb-3 pl-10 pr-4 nine-none bg-transparent text-fg-muted data-current:text-part-fg disabled:text-fg-subtle focus-visible:text-part-fg focus-visible:outline-hairline focus-visible:outline-transparent",
-    "Row.frame.selected": "nine-entry-on {row-on}"
+    "Row.frame.selected": "{row-art} {row-on}"
   },
   "params": {
+    "row-art": "nine-entry-on",
     "menu-pad": "p-3",
     "lit-hot": "text-shadow-glow",
     "row-on": "text-part-fg"
