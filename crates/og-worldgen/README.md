@@ -4,6 +4,13 @@ World generation on the CPU, deterministic on native and wasm.
 
 - `region`: the world's sample lattice, regions of it with a halo, and
   fields over a region (one value per sample).
+- `edit`: edit layers, hand edits laid over generated results (raise,
+  flatten toward a height or the ground's own mean, smooth, heightfield
+  stamps, material paint, holes) in areas with a soft falloff, under a
+  mask of areas and height and slope bands. Positions are metres in an
+  authored frame, never samples, so edits hold when upstream changes. The
+  terrain recipe runs each layer as an `edit` stage, and the shapes are
+  also the areas of the place edits.
 - `place`: the place stages (density from fields, variable-radius
   Poisson by rounds of Matérn II thinning, species by priority and
   footprint, clusters, exclusions, alignment) and their `place.density`
@@ -29,7 +36,8 @@ World generation on the CPU, deterministic on native and wasm.
   shore, flow, rivers, clamp, channels, preservation and the material
   control map: rules of bands over height, slope, convexity, wetness,
   moisture, flow, exposure and world-space noise, each band's edge broken
-  up by its input's own noise, normalised through `classify`), each a
+  up by its input's own noise, normalised through `classify`; and edit
+  layers over the heights, control map and holes as they stand), each a
   node of the stage graph.
   `file.terrain` cooks it and `og.procgen.heightmap` runs it.
 - `grid`: 2D generators over integer grids, each a plain function and a

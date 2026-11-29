@@ -26,6 +26,7 @@
 //! Integer hashes and f64 positions in the world frame, no threads, no
 //! transcendental functions: the same bits on every host.
 
+use crate::edit::Shape;
 use crate::region::{Field, Lattice, Region};
 use og_core::hash::{GOLDEN64, mix64, splitmix64_next, unit24_of64};
 use og_render_data::instances::{Instance, InstanceSet};
@@ -505,6 +506,187 @@ pub fn place(ground: &Ground, layers: &[Layer]) -> Result<Vec<Placed>, String> {
     Ok(out)
 }
 
+/// A hand edit over placed copies, applied after every layer is placed and
+/// in order, each over the copies the edits before it left. An edit never
+/// moves the copies it keeps, so erasing a clearing leaves the trees
+/// around it where they were; it reads only a copy's own position, so a
+/// region decides its copies exactly as its neighbours do.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Edit {
+    /// Erases the copies of `kinds` (empty: every kind) inside `area`.
+    Exclude { area: Shape, kinds: Vec<u16> },
+    /// Erases the copies of `kinds` (empty: every kind) outside `area`.
+    Include { area: Shape, kinds: Vec<u16> },
+    /// Adds `pins` as they are, after erasing the copies of `kinds`
+    /// (empty: every kind) inside `area` and within `clear` metres of a pin.
+    Pin {
+        pins: Vec<Pin>,
+        area: Option<Shape>,
+        clear: f64,
+        kinds: Vec<u16>,
+    },
+}
+
+/// One copy a game placed by hand, in the world frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pin {
+    /// x and z in metres; y in metres above the ground there (0 stands on it).
+    pub at: [f64; 3],
+    /// A unit quaternion (x, y, z, w).
+    pub quaternion: [f32; 4],
+    pub scale: f32,
+    pub kind: u16,
+    pub tags: u32,
+}
+
+impl Edit {
+    /// Whether it erases a copy of `kind` at world `(x, z)` (a pin's own
+    /// copies are added after its erasing).
+    pub fn erases(&self, kind: u16, x: f64, z: f64) -> bool {
+        let named = |kinds: &[u16]| kinds.is_empty() || kinds.contains(&kind);
+        match self {
+            Edit::Exclude { area, kinds } => named(kinds) && area.distance(x, z) <= 0.0,
+            Edit::Include { area, kinds } => named(kinds) && area.distance(x, z) > 0.0,
+            Edit::Pin {
+                pins,
+                area,
+                clear,
+                kinds,
+            } => {
+                named(kinds)
+                    && (area.as_ref().is_some_and(|a| a.distance(x, z) <= 0.0)
+                        || (*clear > 0.0
+                            && pins.iter().any(|q| {
+                                let (dx, dz) = (x - q.at[0], z - q.at[2]);
+                                dx * dx + dz * dz < clear * clear
+                            })))
+            }
+        }
+    }
+
+    fn check(&self) -> Result<(), String> {
+        match self {
+            Edit::Exclude { area, .. } | Edit::Include { area, .. } => area.check(),
+            Edit::Pin {
+                pins, area, clear, ..
+            } => {
+                if let Some(a) = area {
+                    a.check()?;
+                }
+                if !(clear.is_finite() && *clear >= 0.0) {
+                    return Err(format!("clear must be finite and 0 or more, got {clear}"));
+                }
+                for (i, p) in pins.iter().enumerate() {
+                    let q = p.quaternion;
+                    let len = q.iter().map(|v| v * v).sum::<f32>();
+                    if !p.at.iter().all(|v| v.is_finite())
+                        || !q.iter().all(|v| v.is_finite())
+                        || len < 1e-12
+                        || !(p.scale.is_finite() && p.scale >= 0.0)
+                    {
+                        return Err(format!(
+                            "pins[{i}]: needs a finite position, a non-zero quaternion and a finite scale of 0 or more"
+                        ));
+                    }
+                }
+                Ok(())
+            }
+        }
+    }
+
+    fn feed(&self, h: &mut StableHasher) {
+        let kinds = |h: &mut StableHasher, k: &[u16]| {
+            h.write_u32(k.len() as u32);
+            k.iter().for_each(|k| h.write_u32(u32::from(*k)));
+        };
+        match self {
+            Edit::Exclude { area, kinds: k } => {
+                h.write_u32(0);
+                area.feed(h);
+                kinds(h, k);
+            }
+            Edit::Include { area, kinds: k } => {
+                h.write_u32(1);
+                area.feed(h);
+                kinds(h, k);
+            }
+            Edit::Pin {
+                pins,
+                area,
+                clear,
+                kinds: k,
+            } => {
+                h.write_u32(2);
+                h.write_u32(pins.len() as u32);
+                for p in pins {
+                    p.at.iter().for_each(|v| h.write_u64(v.to_bits()));
+                    p.quaternion.iter().for_each(|v| hash_f32(h, *v));
+                    hash_f32(h, p.scale);
+                    h.write_u32(u32::from(p.kind));
+                    h.write_u32(p.tags);
+                }
+                match area {
+                    Some(a) => {
+                        h.write_u32(1);
+                        a.feed(h);
+                    }
+                    None => h.write_u32(0),
+                }
+                h.write_u64(clear.to_bits());
+                kinds(h, k);
+            }
+        }
+    }
+}
+
+/// `placed` (what [`place`] gave for `ground`) with `edits` carried out in
+/// order (see [`Edit`]); pins stand on `ground`'s height and are kept where
+/// the region owns them.
+pub fn edit(
+    ground: &Ground,
+    mut placed: Vec<Placed>,
+    edits: &[Edit],
+) -> Result<Vec<Placed>, String> {
+    for (i, e) in edits.iter().enumerate() {
+        e.check().map_err(|e| format!("edits[{i}]: {e}"))?;
+    }
+    let Ground {
+        lattice,
+        region,
+        height,
+        ..
+    } = *ground;
+    let own_lo = lattice.position(region.start);
+    let own_hi = lattice.position([
+        region.start[0] + i64::from(region.size[0]) - 1,
+        region.start[1] + i64::from(region.size[1]) - 1,
+    ]);
+    for e in edits {
+        placed.retain(|p| !e.erases(p.kind, p.at[0], p.at[2]));
+        if let Edit::Pin { pins, .. } = e {
+            for q in pins {
+                let (x, z) = (q.at[0], q.at[2]);
+                if x < own_lo[0] || x >= own_hi[0] || z < own_lo[1] || z >= own_hi[1] {
+                    continue;
+                }
+                let y = height
+                    .and_then(|f| sample(&lattice, f, x, z))
+                    .map_or(0.0, |s| f64::from(s.0));
+                let r = q.quaternion;
+                let len = r.iter().map(|v| v * v).sum::<f32>().sqrt();
+                placed.push(Placed {
+                    at: [x, y + q.at[1], z],
+                    rotation: r.map(|v| v / len),
+                    scale: q.scale,
+                    kind: q.kind,
+                    tags: q.tags,
+                });
+            }
+        }
+    }
+    Ok(placed)
+}
+
 /// The hash a layer's candidates are drawn from; its high half seeds its
 /// clusters.
 fn layer_seed(l: &Layer) -> u64 {
@@ -725,6 +907,8 @@ pub struct Place {
     /// How many field slots it reads after `height`.
     pub fields: usize,
     pub layers: Vec<Layer>,
+    /// Carried out after the layers, in order ([`edit`]).
+    pub edits: Vec<Edit>,
 }
 
 const PLACE_READS: [&str; 17] = [
@@ -805,6 +989,8 @@ impl Stage for Place {
             hash_f32(h, l.scale[0]);
             hash_f32(h, l.scale[1]);
         }
+        h.write_u32(self.edits.len() as u32);
+        self.edits.iter().for_each(|e| e.feed(h));
     }
     fn run(&self, cx: &Context, inputs: &[&graph::Layer]) -> Result<Vec<graph::Layer>, String> {
         let spacing = cx.lattice.spacing[0].min(cx.lattice.spacing[1]);
@@ -844,15 +1030,13 @@ impl Stage for Place {
             .collect::<Result<_, String>>()?;
         let (height, rest) = fields.split_first().ok_or("place reads a height")?;
         let rest: Vec<&Field<f32>> = rest.iter().collect();
-        let placed = place(
-            &Ground {
-                lattice: *cx.lattice,
-                region: owned,
-                height: Some(height),
-                fields: &rest,
-            },
-            &self.layers,
-        )?;
+        let ground = Ground {
+            lattice: *cx.lattice,
+            region: owned,
+            height: Some(height),
+            fields: &rest,
+        };
+        let placed = edit(&ground, place(&ground, &self.layers)?, &self.edits)?;
         let [x, z] = cx.lattice.position(owned.start);
         Ok(vec![graph::Layer::Instances(Arc::new(pack(
             &placed,

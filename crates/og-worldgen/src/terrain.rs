@@ -208,6 +208,9 @@ pub struct Generated {
     pub sites: Vec<[f32; 3]>,
     /// The plots its plots stages laid.
     pub plots: Vec<Plot>,
+    /// One byte per cell (`(columns - 1)` × `(rows - 1)`), non-zero cut
+    /// out: the recipe's holes with its edits' cuts and fills.
+    pub holes: Option<Vec<u8>>,
 }
 
 /// A plot a plots stage laid, in terrain-centred metres (x, z): its

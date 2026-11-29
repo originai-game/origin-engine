@@ -650,6 +650,8 @@ pub fn terrain_recipe(
         seed: d.seed,
         sea: d.sea,
         source,
+        control: None,
+        holes: None,
         steps,
     };
     let detail_materials = d.detail.as_ref().is_some_and(|t| {

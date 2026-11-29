@@ -78,6 +78,53 @@ fn layers() -> Vec<place::Layer> {
     ]
 }
 
+/// Hand edits: a clearing, rocks kept to a strip, and two pinned copies,
+/// one on the corner the four tiles share.
+fn edits() -> Vec<place::Edit> {
+    use og_worldgen::edit::Shape;
+    vec![
+        place::Edit::Exclude {
+            area: Shape::Circle {
+                centre: [2_100_100.0, -1_699_900.0],
+                radius: 15.0,
+            },
+            kinds: Vec::new(),
+        },
+        place::Edit::Include {
+            area: Shape::Polygon {
+                points: vec![
+                    [2_099_800.0, -1_700_200.0],
+                    [2_100_050.0, -1_700_200.0],
+                    [2_100_050.0, -1_699_700.0],
+                    [2_099_800.0, -1_699_700.0],
+                ],
+            },
+            kinds: vec![1],
+        },
+        place::Edit::Pin {
+            pins: vec![
+                place::Pin {
+                    at: [2_099_994.0, 0.5, -1_699_956.0],
+                    quaternion: [0.0, 0.6, 0.0, 0.8],
+                    scale: 2.0,
+                    kind: 3,
+                    tags: 0x40,
+                },
+                place::Pin {
+                    at: [2_099_900.5, 0.0, -1_700_050.25],
+                    quaternion: [0.0, 0.0, 0.0, 1.0],
+                    scale: 1.0,
+                    kind: 1,
+                    tags: 0,
+                },
+            ],
+            area: None,
+            clear: 6.0,
+            kinds: Vec::new(),
+        },
+    ]
+}
+
 /// A world-space noise field as a stage.
 struct Source(Noise);
 impl Stage for Source {
@@ -120,16 +167,13 @@ fn kernel(lattice: &Lattice, region: Region) -> Vec<Placed> {
     .unwrap();
     let steep = sample::noise(lattice, region, &noise(4, 60.0, 1.0, 0.3));
     let fields: Vec<&Field<f32>> = vec![&full, &radius, &steep];
-    place::place(
-        &place::Ground {
-            lattice: *lattice,
-            region,
-            height: Some(&height),
-            fields: &fields,
-        },
-        &layers(),
-    )
-    .unwrap()
+    let ground = place::Ground {
+        lattice: *lattice,
+        region,
+        height: Some(&height),
+        fields: &fields,
+    };
+    place::edit(&ground, place::place(&ground, &layers()).unwrap(), &edits()).unwrap()
 }
 
 /// The layers placed over `region` through the stage graph: height,
@@ -164,6 +208,7 @@ fn graph(lattice: &Lattice, region: Region) -> InstanceSet {
         spacing: lattice.spacing[0].min(lattice.spacing[1]),
         fields: 3,
         layers: layers(),
+        edits: edits(),
     };
     let placed = g.add(stage, &ports).unwrap();
     let wanted = [g.port(placed, "instances").unwrap()];
@@ -180,7 +225,7 @@ fn key(p: &Placed) -> (u16, u64, u64) {
 }
 
 #[test]
-fn tiles_with_a_halo_place_what_one_region_places_and_keep_their_spacing() {
+fn tiles_with_a_halo_place_and_edit_what_one_region_does_and_keep_their_spacing() {
     let lattice = Lattice {
         spacing: [1.5, 1.5],
     };
@@ -205,6 +250,27 @@ fn tiles_with_a_halo_place_what_one_region_places_and_keep_their_spacing() {
     assert!(one.iter().any(|p| p.kind == 3) && one.iter().any(|p| p.kind == 1));
     // Every instance, its height, turn, scale and tags, bit for bit.
     assert_eq!(tiles, one);
+    // The edits: the clearing is empty, rocks stay in their strip, and
+    // each pin stands once (the shared corner's in one tile only).
+    let near =
+        |p: &Placed, x: f64, z: f64, r: f64| (p.at[0] - x).powi(2) + (p.at[2] - z).powi(2) <= r * r;
+    assert!(!one.iter().any(|p| near(p, 2_100_100.0, -1_699_900.0, 15.0)));
+    assert!(
+        one.iter()
+            .filter(|p| p.kind == 1)
+            .all(|p| p.at[0] <= 2_100_050.0)
+    );
+    for (x, z, tags) in [
+        (2_099_994.0, -1_699_956.0, 0x40),
+        (2_099_900.5, -1_700_050.25, 0),
+    ] {
+        let pinned: Vec<_> = one.iter().filter(|p| near(p, x, z, 6.0)).collect();
+        assert_eq!(pinned.len(), 1, "{pinned:?}");
+        assert_eq!(
+            (pinned[0].at[0], pinned[0].at[2], pinned[0].tags),
+            (x, z, tags)
+        );
+    }
     // The graph's stage, given its reach as halo, stores what the kernel
     // places over the tile.
     let east = tile.neighbour([1, 0]);

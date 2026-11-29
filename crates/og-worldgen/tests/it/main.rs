@@ -576,6 +576,8 @@ fn a_material_edit_reruns_only_the_materials() {
         size: [256.0, 192.0],
         seed: 9,
         sea: Some(4.0),
+        control: None,
+        holes: None,
         source: Source::Noise(NoiseSource {
             height: [-6.0, 40.0],
             octaves: 5,
@@ -671,6 +673,131 @@ fn a_material_edit_reruns_only_the_materials() {
     assert_ne!(layers, run(&recipe(30.0), &mut store).1);
 }
 
+/// Edit layers: editing one re-runs it and the stages after it only, as a
+/// run from nothing gives; a flatten without a height and a cut hold on
+/// the ground at the same metres whatever the seed and the samples.
+#[test]
+fn edit_layers_rerun_alone_and_hold_when_the_seed_changes() {
+    use og_worldgen::edit::{Area, EditLayer, Op, Shape, Side};
+    use og_worldgen::graph::MemoryStore;
+    use og_worldgen::simulate::Fluvial;
+    use og_worldgen::terrain::{Mask, NoiseSource, Recipe, Source, Step};
+    let pad = Area {
+        shape: Shape::Polygon {
+            points: vec![[-30.0, -20.0], [25.0, -24.0], [28.0, 18.0], [-26.0, 22.0]],
+        },
+        falloff: 12.0,
+    };
+    let recipe = |seed: u32, columns: u32, raise: f32| Recipe {
+        columns,
+        rows: columns,
+        size: [256.0, 256.0],
+        seed,
+        sea: None,
+        control: None,
+        holes: None,
+        source: Source::Noise(NoiseSource {
+            height: [0.0, 60.0],
+            octaves: 5,
+            frequency: 3.0,
+            lacunarity: 2.0,
+            gain: 0.5,
+            warp: 0.2,
+            mask: Mask::None,
+        }),
+        steps: vec![
+            Step::Erosion(Fluvial {
+                steps: 10,
+                tile: 32,
+                overlap: 8,
+                ..Default::default()
+            }),
+            Step::Edit(EditLayer {
+                ops: vec![
+                    Op::Flatten {
+                        area: pad.clone(),
+                        height: None,
+                        strength: 1.0,
+                        side: Side::Both,
+                    },
+                    Op::Hole {
+                        area: Area {
+                            shape: Shape::Circle {
+                                centre: [80.0, -60.0],
+                                radius: 9.0,
+                            },
+                            falloff: 0.0,
+                        },
+                    },
+                ],
+                ..Default::default()
+            }),
+            Step::Flow,
+            Step::Edit(EditLayer {
+                ops: vec![Op::Raise {
+                    area: Area {
+                        shape: Shape::Path {
+                            points: vec![[-100.0, 90.0], [100.0, 60.0]],
+                            width: 8.0,
+                        },
+                        falloff: 6.0,
+                    },
+                    amount: raise,
+                }],
+                ..Default::default()
+            }),
+        ],
+    };
+    let run = |r: &Recipe, store: &mut MemoryStore| {
+        let (g, out) = r.graph().unwrap();
+        let mut wanted = vec![out.heights];
+        wanted.extend(out.holes);
+        let e = g
+            .eval(&r.lattice(), r.region(), r.seed, &wanted, store)
+            .unwrap();
+        let kinds: Vec<_> = e.ran.iter().map(|&n| g.stage(n).kind()).collect();
+        (kinds, e.layers)
+    };
+    let mut store = MemoryStore::default();
+    let (first, _) = run(&recipe(9, 129, 3.0), &mut store);
+    assert_eq!(first, ["noise", "erosion", "edit", "edit"]);
+    let (edited, layers) = run(&recipe(9, 129, -2.0), &mut store);
+    assert_eq!(edited, ["edit"]);
+    assert_eq!(
+        layers,
+        run(&recipe(9, 129, -2.0), &mut MemoryStore::default()).1
+    );
+
+    // The pad is level and the hole cut at the same metres for any seed
+    // and any sample count.
+    for (seed, columns) in [(9, 129), (31, 129), (9, 97)] {
+        let r = recipe(seed, columns, 3.0);
+        let made = r.run(&mut MemoryStore::default(), &mut |_, _| {}).unwrap();
+        // Metres about the centre, as the recipe's lattice places them.
+        let cell = r.lattice().spacing[0];
+        let half = f64::from(columns - 1) * cell * 0.5;
+        let at = |c: u32, k: u32| [f64::from(c) * cell - half, f64::from(k) * cell - half];
+        let level: Vec<f32> = (0..columns * columns)
+            .filter(|i| {
+                let [x, z] = at(i % columns, i / columns);
+                pad.shape.distance(x, z) <= 0.0
+            })
+            .map(|i| made.heights[i as usize])
+            .collect();
+        assert!(level.len() > 100, "{} samples in the pad", level.len());
+        assert!(
+            level.iter().all(|h| *h == level[0]),
+            "seed {seed}: the pad is not level"
+        );
+        let holes = made.holes.expect("the hole op cuts");
+        let cut = |x: f64, z: f64| {
+            let (c, k) = (((x + half) / cell) as u32, ((z + half) / cell) as u32);
+            holes[(k * (columns - 1) + c) as usize] != 0
+        };
+        assert!(cut(80.0, -60.0) && !cut(80.0, -45.0) && !cut(-80.0, 60.0));
+    }
+}
+
 /// A tiled terrain: drainage on the macro map, detail on each tile with
 /// the halo its steps reach. Neighbouring tiles made on their own share
 /// their edge samples and control texels bit for bit, and the joined
@@ -722,6 +849,8 @@ fn tiles_agree_at_their_edges() {
             size: [960.0, 640.0],
             seed: 5,
             sea: Some(2.0),
+            control: None,
+            holes: None,
             source: Source::Noise(NoiseSource {
                 height: [-10.0, 120.0],
                 octaves: 5,
@@ -879,6 +1008,8 @@ fn tiles_agree_at_their_edges() {
             size: [320.0, 320.0],
             seed: 9,
             sea: None,
+            control: None,
+            holes: None,
             source: Source::Noise(NoiseSource {
                 height: [0.0, 30.0],
                 octaves: 4,

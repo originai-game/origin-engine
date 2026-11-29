@@ -300,6 +300,8 @@ impl Tiled {
             size: [1.0; 2],
             seed: 0,
             sea: self.macro_level.sea,
+            control: None,
+            holes: None,
             source: super::Source::Heights(Arc::from([0.0f32; 4])),
             steps,
         }
@@ -740,6 +742,7 @@ impl Tiled {
             heights,
             control,
             river_length: m.river_length,
+            holes: None,
             water: m.water.clone(),
             roads: m.roads.clone(),
             sites: m.sites.clone(),

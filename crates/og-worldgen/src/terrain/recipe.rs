@@ -7,6 +7,7 @@ use super::{
     Band, Generated, Input, Mask, Materials, NoiseSource, constraints, flow, material_inputs,
     material_page, noise, shore, terraces,
 };
+use crate::edit::{self, EditLayer};
 use crate::graph::{Context, Graph, Layer, Port, Reach, Stage, Store, Table};
 use crate::region::{Field, Lattice, Region};
 use crate::simulate::{self, Fluvial, Thermal};
@@ -28,6 +29,12 @@ pub struct Recipe {
     /// rivers stop at it.
     pub sea: Option<f32>,
     pub source: Source,
+    /// The control map the steps start from: pages of `columns` × `rows`
+    /// RGBA8 samples, one after another (a materials step replaces it).
+    pub control: Option<Arc<[u8]>>,
+    /// The holes the steps start from: one byte per cell, `(columns - 1)`
+    /// × `(rows - 1)`, non-zero cut out.
+    pub holes: Option<Arc<[u8]>>,
     pub steps: Vec<Step>,
 }
 
@@ -91,6 +98,10 @@ pub enum Step {
     },
     /// The material control map over the heights as they stand.
     Materials(Materials),
+    /// An edit layer over the heights, the control map and the holes as
+    /// they stand, in metres about the terrain's centre
+    /// ([`crate::edit`]).
+    Edit(EditLayer),
 }
 
 impl Step {
@@ -108,6 +119,7 @@ impl Step {
             Step::Roads { .. } => "roads",
             Step::Plots { .. } => "plots",
             Step::Materials(_) => "materials",
+            Step::Edit(_) => "edit",
         }
     }
 }
@@ -133,6 +145,9 @@ pub struct Outputs {
     pub shore: Option<Port>,
     /// The latest flow step's samples gathered through each sample.
     pub gathered: Option<Port>,
+    /// The holes (one byte per cell), when the recipe starts from some or
+    /// an edit cuts them.
+    pub holes: Option<Port>,
 }
 
 impl Recipe {
@@ -227,18 +242,41 @@ impl Recipe {
                 }
             }
         }
+        let page = n * 4;
+        if let Some(c) = &self.control
+            && (c.is_empty() || !(c.len() as u64).is_multiple_of(page) || c.len() as u64 / page > 4)
+        {
+            return Err(format!(
+                "control: needs 1 to 4 pages of columns × rows × 4 bytes ({page} each), got {} bytes",
+                c.len()
+            ));
+        }
+        let cells = u64::from(self.columns - 1) * u64::from(self.rows - 1);
+        if self.holes.as_ref().is_some_and(|h| h.len() as u64 != cells) {
+            return Err(format!(
+                "holes: needs (columns - 1) × (rows - 1) = {cells} cells"
+            ));
+        }
         let mut flowed = false;
         let mut watered = false;
+        // The control map is given or painted: a materials step would replace it.
+        let mut painted = self
+            .control
+            .as_ref()
+            .map(|_| "the control map the recipe starts from".to_string());
         for (i, step) in self.steps.iter().enumerate() {
             let at = |key: &str| format!("stages[{i}].{key}");
-            let ground = !matches!(
-                step,
-                Step::Flow
-                    | Step::Water(_)
-                    | Step::Materials(_)
-                    | Step::Roads { .. }
-                    | Step::Plots { .. }
-            );
+            let ground = match step {
+                Step::Edit(layer) => layer.moves(),
+                _ => !matches!(
+                    step,
+                    Step::Flow
+                        | Step::Water(_)
+                        | Step::Materials(_)
+                        | Step::Roads { .. }
+                        | Step::Plots { .. }
+                ),
+            };
             if watered && ground {
                 return Err(format!(
                     "stages[{i}]: {} changes the ground under the water; list it before the water stage",
@@ -337,7 +375,18 @@ impl Recipe {
                         }
                     }
                 }
+                Step::Edit(layer) => {
+                    layer.check().map_err(|e| format!("stages[{i}]: {e}"))?;
+                    if layer.pages() > 0 && painted.is_none() {
+                        painted = Some(format!("the paint of stages[{i}]"));
+                    }
+                }
                 Step::Materials(m) => {
+                    if let Some(p) = &painted {
+                        return Err(format!(
+                            "stages[{i}]: materials write the whole control map and would replace {p}; list the painting stage after the materials"
+                        ));
+                    }
                     if m.reads_flow() && !flowed {
                         return Err(format!(
                             "stages[{i}]: a band on wetness, moisture or flow reads flow; list a flow stage before the materials"
@@ -414,6 +463,35 @@ impl Recipe {
         let mut water = None;
         let mut shore = None;
         let mut control = Vec::new();
+        if let Some(c) = &self.control {
+            let page = self.columns as usize * self.rows as usize * 4;
+            let pages = c.len() / page;
+            if pages == 0 || pages > PAGES.len() || c.len() % page != 0 {
+                return Err("control: needs 1 to 4 pages of columns × rows × 4 bytes".into());
+            }
+            let at = g.add(
+                ControlStage {
+                    data: c.clone(),
+                    pages,
+                    size: [self.columns, self.rows],
+                },
+                &[],
+            )?;
+            control.extend((0..pages).map(|slot| Port { node: at, slot }));
+        }
+        let mut holes = match &self.holes {
+            Some(h) => {
+                let at = g.add(
+                    HolesStage {
+                        data: h.clone(),
+                        size: [self.columns - 1, self.rows - 1],
+                    },
+                    &[],
+                )?;
+                Some(g.port(at, "holes")?)
+            }
+            None => None,
+        };
         let mut lengths = Vec::new();
         let mut roads = Vec::new();
         let mut sites = Vec::new();
@@ -421,6 +499,12 @@ impl Recipe {
         // The latest roads step's blocked field, lines and sites.
         let mut laid: Option<[Port; 3]> = None;
         let sea = self.sea;
+        let lattice = self.lattice();
+        // Edits are metres about the terrain's centre.
+        let centre = [
+            f64::from(self.columns - 1) * lattice.spacing[0] * 0.5,
+            f64::from(self.rows - 1) * lattice.spacing[1] * 0.5,
+        ];
         for step in &self.steps {
             let needs_flow = || {
                 flowed.ok_or_else(|| {
@@ -532,6 +616,7 @@ impl Recipe {
                         .map(|r| (r.layer as usize).min(MAX_TERRAIN_LAYERS - 1) / 4 + 1)
                         .max()
                         .unwrap_or(1);
+                    control.clear();
                     let stage = MaterialsStage {
                         materials: m.clone(),
                         pages,
@@ -570,6 +655,30 @@ impl Recipe {
                     }
                     continue;
                 }
+                Step::Edit(layer) => {
+                    let stage = EditStage {
+                        layer: layer.clone(),
+                        origin: centre,
+                        pages: [control.len(), control.len().max(layer.pages())],
+                        holes: [holes.is_some(), holes.is_some() || layer.holes()],
+                    };
+                    let mut inputs = vec![heights];
+                    inputs.extend(holes);
+                    inputs.extend(&control);
+                    let (pages, cut) = (stage.pages[1], stage.holes[1]);
+                    let at = g.add(stage, &inputs)?;
+                    let first = 1 + usize::from(cut);
+                    if cut {
+                        holes = Some(Port { node: at, slot: 1 });
+                    }
+                    control = (0..pages)
+                        .map(|p| Port {
+                            node: at,
+                            slot: first + p,
+                        })
+                        .collect();
+                    at
+                }
             };
             heights = g.port(node, "heights")?;
         }
@@ -585,6 +694,7 @@ impl Recipe {
                 water,
                 shore,
                 gathered: flowed.map(|f| f[2]),
+                holes,
             },
         ))
     }
@@ -602,6 +712,7 @@ impl Recipe {
         let (g, out) = self.graph()?;
         let mut wanted = vec![out.heights];
         wanted.extend(&out.control);
+        wanted.extend(out.holes);
         wanted.extend(&out.lengths);
         for (w, l, _) in &out.roads {
             wanted.extend([*w, *l]);
@@ -643,6 +754,13 @@ impl Recipe {
                 .get_or_insert_with(Vec::new)
                 .extend(page.data.iter().flatten());
         }
+        let holes = match out.holes {
+            Some(_) => match layers.next() {
+                Some(Layer::U8(h)) => Some(h.data),
+                _ => return Err("the recipe's holes are not a u8 field".into()),
+            },
+            None => None,
+        };
         let mut river_length = 0.0f32;
         for _ in &out.lengths {
             river_length += layers.next().ok_or("a river length is missing")?.number()? as f32;
@@ -707,6 +825,7 @@ impl Recipe {
             sites,
             plots,
             water,
+            holes,
         })
     }
 }
@@ -1574,5 +1693,161 @@ impl Stage for PlotsStage {
             Layer::F32(mask),
             Layer::Table(super::Plot::table(&plots, self.half)),
         ])
+    }
+}
+
+/// The control map a recipe starts from, one page per slot.
+struct ControlStage {
+    data: Arc<[u8]>,
+    pages: usize,
+    /// Samples along x and z, from lattice index 0.
+    size: [u32; 2],
+}
+
+impl Stage for ControlStage {
+    fn kind(&self) -> &'static str {
+        "control"
+    }
+    fn reads(&self) -> &'static [&'static str] {
+        &[]
+    }
+    fn writes(&self) -> &'static [&'static str] {
+        &PAGES[..self.pages]
+    }
+    fn reach(&self) -> Reach {
+        Reach::Global
+    }
+    fn params(&self, h: &mut StableHasher) {
+        h.write_u64(self.data.len() as u64);
+        h.write(&self.data);
+    }
+    fn run(&self, cx: &Context, _: &[&Layer]) -> Result<Vec<Layer>, String> {
+        let size = self.size;
+        let n = size[0] as usize * size[1] as usize * 4;
+        if self.data.len() != n * self.pages {
+            return Err("control: not whole pages of the terrain's samples".into());
+        }
+        Ok(self
+            .data
+            .chunks_exact(n)
+            .map(|page| Layer::Rgba8(given(cx.region, size, page.as_chunks::<4>().0)))
+            .collect())
+    }
+}
+
+/// The holes a recipe starts from, one byte per cell.
+struct HolesStage {
+    data: Arc<[u8]>,
+    /// Cells along x and z, from lattice index 0.
+    size: [u32; 2],
+}
+
+impl Stage for HolesStage {
+    slots!("holes", [], ["holes"], Reach::Global);
+    fn params(&self, h: &mut StableHasher) {
+        h.write_u64(self.data.len() as u64);
+        h.write(&self.data);
+    }
+    fn run(&self, cx: &Context, _: &[&Layer]) -> Result<Vec<Layer>, String> {
+        let cells = Region {
+            size: [cx.region.size[0] - 1, cx.region.size[1] - 1],
+            ..cx.region
+        };
+        if self.data.len() != self.size[0] as usize * self.size[1] as usize {
+            return Err("holes: not one byte per cell of the terrain".into());
+        }
+        Ok(vec![Layer::U8(given(cells, self.size, &self.data))])
+    }
+}
+
+/// The slots of an edit stage that reads and writes holes, then pages.
+const EDIT_HOLES: [&str; 6] = [
+    "heights", "holes", "control0", "control1", "control2", "control3",
+];
+/// The slots of one without holes.
+const EDIT_PLAIN: [&str; 5] = ["heights", "control0", "control1", "control2", "control3"];
+
+fn edit_slots(holes: bool, pages: usize) -> &'static [&'static str] {
+    if holes {
+        &EDIT_HOLES[..2 + pages]
+    } else {
+        &EDIT_PLAIN[..1 + pages]
+    }
+}
+
+/// An edit layer ([`edit::apply`]): reads the heights, the holes and the
+/// control pages as they stand (`[0]`), writes them with what it made
+/// (`[1]`: a painting layer adds pages, a cutting one holes).
+struct EditStage {
+    layer: EditLayer,
+    /// The lattice position of the authored frame's origin.
+    origin: [f64; 2],
+    pages: [usize; 2],
+    holes: [bool; 2],
+}
+
+impl Stage for EditStage {
+    fn kind(&self) -> &'static str {
+        "edit"
+    }
+    fn reads(&self) -> &'static [&'static str] {
+        edit_slots(self.holes[0], self.pages[0])
+    }
+    fn writes(&self) -> &'static [&'static str] {
+        edit_slots(self.holes[1], self.pages[1])
+    }
+    // A smooth op clamps at the region's edge.
+    fn reach(&self) -> Reach {
+        Reach::Global
+    }
+    fn params(&self, h: &mut StableHasher) {
+        self.layer.feed(h);
+        h.write_u64(self.origin[0].to_bits());
+        h.write_u64(self.origin[1].to_bits());
+        h.write_u32(self.pages[1] as u32);
+        h.write_u32(u32::from(self.holes[1]));
+    }
+    fn run(&self, cx: &Context, i: &[&Layer]) -> Result<Vec<Layer>, String> {
+        let mut inputs = i.iter();
+        let heights = inputs.next().ok_or("edit reads heights")?.f32()?.clone();
+        let holes = match self.holes[0] {
+            true => match inputs.next() {
+                Some(Layer::U8(h)) => Some(h.clone()),
+                _ => return Err("edit: expected the holes".into()),
+            },
+            false => None,
+        };
+        let control = inputs
+            .map(|l| match l {
+                Layer::Rgba8(p) => Ok(p.clone()),
+                _ => Err("edit: expected a control page".to_string()),
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut surface = edit::Surface {
+            heights,
+            control,
+            holes,
+        };
+        edit::apply(cx.lattice, self.origin, &self.layer, &mut surface)?;
+        // The pages it states, all of them, and the holes when it has any.
+        while surface.control.len() < self.pages[1] {
+            surface
+                .control
+                .push(Field::from_fn(cx.region, |_, _| [0; 4]));
+        }
+        let mut out = vec![Layer::F32(surface.heights)];
+        if self.holes[1] {
+            let cells = Region {
+                size: [cx.region.size[0] - 1, cx.region.size[1] - 1],
+                ..cx.region
+            };
+            out.push(Layer::U8(
+                surface
+                    .holes
+                    .unwrap_or_else(|| Field::from_fn(cells, |_, _| 0)),
+            ));
+        }
+        out.extend(surface.control.into_iter().map(Layer::Rgba8));
+        Ok(out)
     }
 }

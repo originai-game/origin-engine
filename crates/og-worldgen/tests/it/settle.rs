@@ -74,6 +74,8 @@ fn plots_front_their_road() {
         size: [320.0, 320.0],
         seed: 9,
         sea: None,
+        control: None,
+        holes: None,
         source: Source::Noise(NoiseSource {
             height: [0.0, 30.0],
             octaves: 4,
