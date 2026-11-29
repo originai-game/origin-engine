@@ -6,7 +6,7 @@ import { file } from "@origingame/engine/author";
 export default file.terrain({
   source: {
     kind: "noise", columns: 129, rows: 129, height: [-12, 40],
-    noise: { octaves: 5, frequency: 2, gain: 0.5, warp: 0.4 },
+    noise: { octaves: 5, frequency: 2, gain: 0.5, warp: 0.1 },
     mask: { kind: "island", falloff: 0.6 },
   },
   seed: 11, size: [256, 256],
