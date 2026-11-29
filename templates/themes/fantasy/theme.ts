@@ -11,6 +11,7 @@ export default file.theme({
   "material": "wood", "shape": "round", "type": "classic-serif", "motion": "standard", "ornament": { "panel": "runes" }, "effects": "dust", "sound": "wood", "icons": "sticker",
   "frame": "flat", "selection": "cursor", "pattern": "grain", "heading": "engraved",
   "params": {
+    "toggle-on": "aria-pressed:text-part-night checked:text-part-night", "radio-dot": "size-3.5",
     "primary-ink": "text-part-night", "warning-ink": "text-part-night", "tab-ink": "text-part-fg", "tab-on": "selected:text-part-night", "menu-ink": "text-fg-muted",
     "thumb": "size-6", "check": "size-7", "prompt-ink": "text-part-fg", "ability": "size-16 compact:size-11", "ultimate": "size-24 compact:size-14"
   },

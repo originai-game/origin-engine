@@ -11,9 +11,11 @@ export default file.theme({
   "material": "plastic", "shape": "round", "type": "bubble", "motion": "bouncy", "ornament": "none", "effects": "sheen", "sound": "cute", "icons": "sticker", "density": "touch",
   "frame": "lipped", "selection": "sticker", "pattern": "stripes", "heading": "drop",
   "params": {
+    "outline-down": "active:nine-button-down", "toggle-on": "aria-pressed:text-part-on aria-pressed:text-stroke-2 aria-pressed:text-stroke-part-fg checked:text-part-on checked:text-stroke-2 checked:text-stroke-part-fg",
     "heading-ink": "text-part-on", "heading-stroke": "text-stroke-part-pink", "wordmark-stroke": "4",
     "primary-ink": "text-part-on text-stroke-2 text-stroke-part-fg active:text-part-night active:text-stroke-part-on", "danger-ink": "text-part-on text-stroke-2 text-stroke-part-fg active:text-part-night active:text-stroke-part-on",
-    "tab-on": "selected:text-part-on selected:text-stroke-2 selected:text-stroke-part-fg", "outline": "nine-button", "bar": "h-5 px-1 pt-1 pb-1.5", "row": "nine-entry", "ultimate": "size-27 compact:size-16"
+    "tab-on": "selected:text-part-on selected:text-stroke-2 selected:text-stroke-part-fg", "outline": "nine-button", "bar": "h-5 px-1 pt-1 pb-1.5", "row": "nine-entry", "ultimate": "size-27 compact:size-16",
+    "field": "rounded-field bg-well text-fg inset-ring-hairline inset-ring-well-rim data-readonly:bg-transparent data-readonly:inset-ring-border", "field-pad": "px-4 py-2"
   },
   "pack": {
     "images": { ...images, "celebrate-crest": { "src": ref('@styles/shared/fx/candy/reward-crest.svg'), "slice": 0 } },
