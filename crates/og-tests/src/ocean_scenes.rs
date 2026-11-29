@@ -433,7 +433,6 @@ fn river(scene: &mut RenderScene) {
                 tile: 5.0,
                 // Biplanar from 20° up: the walls are sampled from the
                 // side, never smeared down them from above.
-                project_slope: 20.0,
                 slope: [28.0, 90.0],
                 slope_fade: 6.0,
                 altitude: [-1.0e6, 1.0e6],

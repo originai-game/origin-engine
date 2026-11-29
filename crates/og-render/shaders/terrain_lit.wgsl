@@ -8,8 +8,8 @@
 // control map's channels times each layer's slope and altitude rule, the
 // four strongest at each pixel blended (all of them with four or fewer),
 // optionally sharpened by the layers' heights (their albedo's alpha, each
-// layer's own height contrast), each layer sampled by world xz, triplanar,
-// or past its projectSlope biplanar, each projection hex-tiled when it
+// layer's own height contrast), each layer sampled triplanar or biplanar
+// (from above on gentle ground), each projection hex-tiled when it
 // asks for anti-tiling, with its macro variation, lit like a
 // StandardMaterial (cascaded shadows, local lights, image-based light),
 // caustics under the frame's water, then fog.
@@ -287,7 +287,7 @@ fn sample_layer(i: u32, p: vec3<f32>, n: vec3<f32>, lay: Lay, face: vec3<f32>, l
     if (has_normal) {
       let m = taps_normal(i, t, w);
       let tangent = detail_normal(i, plane, m.normal, p, dpx, dpy, near);
-      normal += plane_normal(proj.whiteout[k], plane, tangent, n, terrain.layers[i].mapping.z) * proj.w[k];
+      normal += plane_normal(plane, tangent, n, terrain.layers[i].mapping.z) * proj.w[k];
       if (plane == 0u) {
         tone += m.tone * proj.w[k];
         tone_w += proj.w[k];
@@ -854,13 +854,9 @@ fn stamp_ground(p: vec3<f32>, n_mesh: vec3<f32>) -> StampGround {
 // How a stamp lays the layers on its mesh: by the mesh's own normal,
 // whichever layers the blend picks (the band's normal turns to the
 // ground's, and the ground's layer laid by that would be read from above
-// onto a wall: one texel's column streaked up the band), and biplanar
-// past STAMP_PROJECT_SLOPE where the layer does not say (the ground's
-// grass names no `projectSlope`: the height field never stands it up).
-const STAMP_PROJECT_SLOPE: f32 = 45.0;
-
+// onto a wall: one texel's column streaked up the band).
 fn stamp_lay(n_mesh: vec3<f32>, under: f32) -> Lay {
-  return Lay(normalize(n_mesh), STAMP_PROJECT_SLOPE, under);
+  return Lay(normalize(n_mesh), under);
 }
 
 // The share of the sky a stamp's fragment sees past the height field

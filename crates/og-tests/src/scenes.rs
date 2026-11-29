@@ -1676,11 +1676,10 @@ pub fn build(name: &str) -> Result<GfxScene, String> {
         },
         // R7: a cliff round a valley seen along its foot (buttresses,
         // ledges, scree, crags stamped out of the wall), its 85° walls'
-        // rock sampled past 45° by the two projections facing them
-        // (projectSlope 45): the rock's cracks keep their shape on the
-        // face, not vertical streaks.
+        // rock sampled by the two projections facing them (biplanar): the
+        // rock's cracks keep their shape on the face, not vertical streaks.
         "terrain-steep" => |g, _| {
-            g.scene = crate::terrain_scenes::steep_scene(45.0);
+            g.scene = crate::terrain_scenes::steep_scene();
             as_played(g);
             Ok(())
         },

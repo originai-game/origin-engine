@@ -673,13 +673,8 @@ pub struct TerrainLayerDesc {
     #[og::max(1000)]
     #[og::unit(m)]
     pub tile: f32,
-    /// Sample by three projections blended by the normal (for cliffs). `projectSlope` above 0 decides instead.
+    /// Sample by three projections blended by the normal. Otherwise the layer takes the two projections facing the surface most (biplanar): from above alone up to about 35°, the side one fading in on steeper ground, so a steep face never streaks.
     pub triplanar: bool,
-    /// The slope past which the layer is sampled by the two projections facing the surface most (biplanar: no projection seen edge-on, so a steep face does not streak) instead of from above, faded over 10° around it; below it, from above. 0: `triplanar` decides.
-    #[og::min(0)]
-    #[og::max(90)]
-    #[og::unit(deg)]
-    pub projectSlope: f32,
     /// How far the texture's repeat is broken: each point blends three hexagonal tiles of it, each turned (by up to half a turn at 1) and moved by its own hash, so no period shows across a field. 0: the plain repeat.
     #[og::min(0)]
     #[og::max(1)]

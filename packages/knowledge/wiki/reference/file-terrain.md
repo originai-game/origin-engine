@@ -145,7 +145,6 @@ readonly "macroVariation"?: ((number) | (null));
 readonly "normal"?: (((InputDefinitions["ContentRef"])) | ((null)));
 readonly "normalLayer"?: ((number) | (null));
 readonly "normalStrength"?: ((number) | (null));
-readonly "projectSlope"?: ((number) | (null));
 readonly "roughness"?: ((number) | (null));
 readonly "slope"?: ((ReadonlyArray<(number)> & { readonly length: 2 }) | (null));
 readonly "slopeFade"?: ((number) | (null));

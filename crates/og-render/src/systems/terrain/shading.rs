@@ -52,7 +52,7 @@ pub(super) fn layer_look(l: &TerrainLayer, origin: Vec3) -> LayerGpu {
         look: [
             l.anti_tiling.clamp(0.0, 1.0),
             l.height_contrast.clamp(0.0, 1.0),
-            l.project_slope.clamp(0.0, 90.0),
+            0.0,
             l.macro_variation.clamp(0.0, 1.0),
         ],
         hex,

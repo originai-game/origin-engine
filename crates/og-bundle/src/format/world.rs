@@ -835,7 +835,6 @@ row!(
         albedo_layer: u32,
         normal_layer: u32,
         /// og-render's `TerrainLayer` material v2 fields.
-        project_slope: f32,
         anti_tiling: f32,
         height_contrast: f32,
         macro_variation: f32,

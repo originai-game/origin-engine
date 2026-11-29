@@ -113,8 +113,6 @@ input! {
         altitude: Option<[f32; 2]>,
         #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
         altitude_fade: Option<f32>,
-        #[schemars(range(min = 0, max = 90), extend("x-og-unit" = "degrees"))]
-        project_slope: Option<f32>,
         #[schemars(range(min = 0, max = 1))]
         anti_tiling: Option<f32>,
         #[schemars(range(min = 0, max = 1))]

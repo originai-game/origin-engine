@@ -96,20 +96,19 @@ struct LayerSample {
 };
 
 // ── Projections ─────────────────────────────────────────────────────────
-// A layer is sampled from above (planar: world xz), by three projections
-// blended by the normal (`triplanar`), or past its `projectSlope` by the
-// two projections facing the surface most (biplanar, after Quílez,
-// "Biplanar mapping", 2020: two taps instead of three, and never the
-// projection seen edge-on, whose texels smear into streaks on a steep
-// face whatever the filtering), the planar and biplanar sampling faded
-// into each other over 10° around that slope. Planes: 0 xz (seen along
-// y), 1 zy (along x), 2 xy (along z).
+// A layer is sampled by three projections blended by the normal
+// (`triplanar`), or by the two facing the surface most (biplanar, after
+// Quílez, "Biplanar mapping", 2020: two taps instead of three, and never
+// the projection seen edge-on, whose texels smear into streaks on a
+// steep face whatever the filtering). Its weights give the projection
+// from above alone while the normal's other components stay under 1/√3
+// (ground up to about 35°), so gentle ground takes one tap and a steep
+// face the side projection faded in. Planes: 0 xz (seen along y), 1 zy
+// (along x), 2 xy (along z). Every projection's normal is whiteout
+// blended about its plane's axis.
 struct Projection {
   planes: vec4<u32>,
   w: vec4<f32>,
-  // Per entry: 0 the planar normal frame (about the surface normal),
-  // 1 whiteout blending about the plane's axis.
-  whiteout: vec4<u32>,
   count: u32,
 };
 
@@ -119,22 +118,17 @@ fn axis_plane(a: u32) -> u32 {
 }
 
 // How a layer's maps are laid on a face: the normal its projections are
-// chosen by, and the slope (degrees) past which a layer that names no
-// `projectSlope` and is not triplanar is sampled biplanar all the same.
-// The height field's ground names 0 (such a layer is read from above at
-// any slope, as its author set it); a stamp's mesh names
-// STAMP_PROJECT_SLOPE, for it has walls no layer's author planned for.
-// `under`: how much of the point is under the ground's surface (a stamp's
-// face in a cave, 0 to 1), where surface-only layers do not show.
+// chosen by, and `under`: how much of the point is under the ground's
+// surface (a stamp's face in a cave, 0 to 1), where surface-only layers
+// do not show.
 struct Lay {
   n: vec3<f32>,
-  steep: f32,
   under: f32,
 };
 
-// The height field's own: by its normal `n`, each layer as it says.
+// The height field's own: by its normal `n`.
 fn ground_lay(n: vec3<f32>) -> Lay {
-  return Lay(n, 0.0, 0.0);
+  return Lay(n, 0.0);
 }
 
 fn layer_projection(li: u32, lay: Lay) -> Projection {
@@ -142,49 +136,32 @@ fn layer_projection(li: u32, lay: Lay) -> Projection {
   var o: Projection;
   o.planes = vec4<u32>(0u);
   o.w = vec4<f32>(0.0);
-  o.whiteout = vec4<u32>(0u);
   o.count = 0u;
-  var biplanar = 0.0;
-  let own = terrain.layers[li].look.z;
-  let triplanar = own <= 0.0 && terrain.layers[li].mapping.y > 0.5;
-  let past = select(lay.steep, own, own > 0.0);
-  if (!triplanar && past > 0.0) {
-    let angle = degrees(acos(clamp(n.y, -1.0, 1.0)));
-    biplanar = smoothstep(past - 5.0, past + 5.0, angle);
-  } else if (triplanar) {
+  if (terrain.layers[li].mapping.y > 0.5) {
     let n2 = n * n;
     var w = n2 * n2;
     w = w / max(w.x + w.y + w.z, 1e-5);
     o.planes = vec4<u32>(1u, 0u, 2u, 0u);
     o.w = vec4<f32>(w, 0.0);
-    o.whiteout = vec4<u32>(1u, 1u, 1u, 0u);
     o.count = 3u;
     return o;
   }
-  if (biplanar < 1.0) {
-    o.w[0] = 1.0 - biplanar;
-    o.count = 1u;
-  }
-  if (biplanar > 0.0) {
-    let a = abs(n);
-    let major = select(select(2u, 1u, a.y >= a.z), 0u, a.x >= a.y && a.x >= a.z);
-    let o1 = (major + 1u) % 3u;
-    let o2 = (major + 2u) % 3u;
-    let median = select(o2, o1, a[o1] >= a[o2]);
-    // Quílez's weights: each projection from where it starts to matter
-    // (the normal's component past 1/√3), normalised.
-    var bw = clamp((vec2<f32>(a[major], a[median]) - 0.5773) / (1.0 - 0.5773), vec2<f32>(0.0), vec2<f32>(1.0));
-    bw = bw / max(bw.x + bw.y, 1e-5) * biplanar;
-    o.planes[o.count] = axis_plane(major);
-    o.w[o.count] = bw.x;
-    o.whiteout[o.count] = 1u;
-    o.count += 1u;
-    if (bw.y > 0.0) {
-      o.planes[o.count] = axis_plane(median);
-      o.w[o.count] = bw.y;
-      o.whiteout[o.count] = 1u;
-      o.count += 1u;
-    }
+  let a = abs(n);
+  let major = select(select(2u, 1u, a.y >= a.z), 0u, a.x >= a.y && a.x >= a.z);
+  let o1 = (major + 1u) % 3u;
+  let o2 = (major + 2u) % 3u;
+  let median = select(o2, o1, a[o1] >= a[o2]);
+  // Quílez's weights: each projection from where it starts to matter
+  // (the normal's component past 1/√3), normalised.
+  var bw = clamp((vec2<f32>(a[major], a[median]) - 0.5773) / (1.0 - 0.5773), vec2<f32>(0.0), vec2<f32>(1.0));
+  bw = bw / max(bw.x + bw.y, 1e-5);
+  o.planes[0] = axis_plane(major);
+  o.w[0] = bw.x;
+  o.count = 1u;
+  if (bw.y > 0.0) {
+    o.planes[1] = axis_plane(median);
+    o.w[1] = bw.y;
+    o.count = 2u;
   }
   return o;
 }
@@ -475,16 +452,9 @@ fn taps_normal(i: u32, t: PlaneTaps, w: vec3<f32>) -> TapsNormal {
   return o;
 }
 
-// A plane's tangent-space normal `m` as a world normal about `n`: the
-// planar frame (the normal map's x along world x, y along world z), or
+// A plane's tangent-space normal `m` as a world normal about `n`:
 // whiteout blending about the plane's axis.
-fn plane_normal(whiteout: u32, plane: u32, m: vec3<f32>, n: vec3<f32>, strength: f32) -> vec3<f32> {
-  if (whiteout == 0u) {
-    let t = normalize(vec3<f32>(1.0, 0.0, 0.0) - n * n.x);
-    let b = normalize(vec3<f32>(0.0, 0.0, 1.0) - n * n.z);
-    let d = vec3<f32>(m.xy * strength, m.z);
-    return t * d.x + b * d.y + n * d.z;
-  }
+fn plane_normal(plane: u32, m: vec3<f32>, n: vec3<f32>, strength: f32) -> vec3<f32> {
   if (plane == 1u) {
     let t = vec3<f32>(m.xy * strength + n.zy, abs(m.z) * n.x);
     return t.zyx;

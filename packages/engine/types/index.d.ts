@@ -36084,19 +36084,11 @@ export interface TerrainLayerDesc {
    */
   readonly tile?: number;
   /**
-   * Sample by three projections blended by the normal (for cliffs). `projectSlope` above 0 decides instead.
+   * Sample by three projections blended by the normal. Otherwise the layer takes the two projections facing the surface most (biplanar): from above alone up to about 35°, the side one fading in on steeper ground, so a steep face never streaks.
    *
    * @default false
    */
   readonly triplanar?: boolean;
-  /**
-   * The slope past which the layer is sampled by the two projections facing the surface most (biplanar: no projection seen edge-on, so a steep face does not streak) instead of from above, faded over 10° around it; below it, from above. 0: `triplanar` decides.
-   *
-   * @default 0
-   * @range 0..90
-   * @unit deg (degrees: a field of view (the full angle), a slope, the sky's angles (the sun's path, disc sizes, the aurora), camera roll, and the angles of post effects, styles and the art contract)
-   */
-  readonly projectSlope?: number;
   /**
    * How far the texture's repeat is broken: each point blends three hexagonal tiles of it, each turned (by up to half a turn at 1) and moved by its own hash, so no period shows across a field. 0: the plain repeat.
    *

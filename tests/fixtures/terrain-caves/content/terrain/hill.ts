@@ -22,6 +22,6 @@ export default file.terrain({
   },
   layers: [
     { color: [0.08, 0.12, 0.045], roughness: 0.95, surfaceOnly: true },
-    { color: [0.2, 0.18, 0.15], roughness: 1, projectSlope: 45 },
+    { color: [0.2, 0.18, 0.15], roughness: 1 },
   ],
 });

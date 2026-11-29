@@ -197,8 +197,9 @@ pub struct TerrainLayer {
     pub roughness: f32,
     /// Metres per repeat of the textures.
     pub tile: f32,
-    /// Sample by three projections blended by the normal (cliffs), unless
-    /// `project_slope` decides.
+    /// Sample by three projections blended by the normal; otherwise by
+    /// the two facing the surface most (biplanar), which is from above
+    /// alone up to about 35°.
     pub triplanar: bool,
     pub normal_strength: f32,
     /// The slopes (degrees from flat) where the layer shows, and how far
@@ -223,10 +224,6 @@ pub struct TerrainLayer {
     /// How sharp the height blend is at this layer's edges, 0 to 1 (0: the
     /// terrain's window of 0.15, 1: a tenth of it).
     pub height_contrast: f32,
-    /// The slope in degrees past which the layer is sampled by the two
-    /// projections facing the surface most (biplanar) instead of from
-    /// above, faded over 10° around it; 0 leaves `triplanar` to decide.
-    pub project_slope: f32,
     /// Low-frequency drift over the ground, 0 to 1: brightness by up to
     /// ±30 %, and patches leaning towards [`TerrainLayer::macro_color`].
     pub macro_variation: f32,
@@ -280,7 +277,6 @@ impl Default for TerrainLayer {
             normal_layer: None,
             anti_tiling: 0.0,
             height_contrast: 0.0,
-            project_slope: 0.0,
             macro_variation: 0.0,
             macro_color: Vec3::ONE,
             displacement: 0.0,

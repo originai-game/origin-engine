@@ -38,20 +38,19 @@ export default file.terrain({
     },
   },
   // The-last-light's Poly Haven textures (og-assets.json pins the same
-  // blobs). Grass and soil switch to biplanar past 30° (projectSlope), so a
-  // slope's texture is not stretched down its fall line; rock is triplanar.
+  // blobs). Rock is triplanar.
   layers: [
     // Grass and turf.
     { albedo: ref("base/terrain/textures/aerial_grass_rock_diff_1k"), normal: ref("base/terrain/textures/aerial_grass_rock_nor_gl_1k"),
-      color: [0.62, 0.74, 0.5], roughness: 0.95, tile: 7, projectSlope: 30, antiTiling: 0.7, macroVariation: 0.6, far: 4 },
+      color: [0.62, 0.74, 0.5], roughness: 0.95, tile: 7, antiTiling: 0.7, macroVariation: 0.6, far: 4 },
     // Rock: steep faces and convex crests.
     { albedo: ref("base/terrain/textures/rock_face_03_grey_1k"), normal: ref("base/terrain/textures/rock_face_03_nor_gl_1k"),
       color: [0.78, 0.78, 0.8], roughness: 0.9, tile: 14, triplanar: true, antiTiling: 0.5, normalStrength: 1.6, macroVariation: 0.5, far: 4 },
     // Sand: the shore and river banks.
     { albedo: ref("base/terrain/textures/forest_ground_04_diff_1k"), normal: ref("base/terrain/textures/forest_ground_04_nor_gl_1k"),
-      color: [1.0, 0.92, 0.75], roughness: 1, tile: 2.5, projectSlope: 30, antiTiling: 0.6, macroVariation: 0.3, far: 4 },
+      color: [1.0, 0.92, 0.75], roughness: 1, tile: 2.5, antiTiling: 0.6, macroVariation: 0.3, far: 4 },
     // Soil: wet hollows, road beds and plots.
     { albedo: ref("base/terrain/textures/forest_ground_04_diff_1k"), normal: ref("base/terrain/textures/forest_ground_04_nor_gl_1k"),
-      color: [0.75, 0.62, 0.5], roughness: 1, tile: 2.5, projectSlope: 30, antiTiling: 0.6, macroVariation: 0.3, far: 4 },
+      color: [0.75, 0.62, 0.5], roughness: 1, tile: 2.5, antiTiling: 0.6, macroVariation: 0.3, far: 4 },
   ],
 });

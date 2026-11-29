@@ -33,8 +33,8 @@
 //! the transitions. Each pixel blends its four strongest layers (all of
 //! them with four or fewer). Weights are normalised; where every weight
 //! is 0 the first layer shows. A layer is sampled over world xz every `tile` metres,
-//! triplanar, or past its `project_slope` by the two projections facing
-//! the surface (biplanar: a steep face does not streak), with an optional
+//! triplanar, or by the two projections facing the surface (biplanar,
+//! from above alone on gentle ground: a steep face does not streak), with an optional
 //! normal map; `anti_tiling` hex-tiles each projection (Mikkelsen 2022,
 //! the lattice placed in f64 from the world's zero so it does not move
 //! with the render origin), `macro_variation` drifts its brightness and
@@ -118,7 +118,7 @@ struct LayerGpu {
     /// (`origin.rs`): the layers' patterns stay put when it moves; w its
     /// displacement in world metres.
     offset: [f32; 4],
-    /// Anti-tiling, height contrast, the biplanar slope, macro variation.
+    /// Anti-tiling, height contrast, unused, macro variation.
     look: [f32; 4],
     /// The hex-tiling lattice at the scene's origin per plane ([`hex_lattice`]).
     hex: [[f32; 4]; 3],

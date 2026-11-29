@@ -296,7 +296,6 @@ pub fn island_layers(scene: &mut RenderScene) -> Vec<TerrainLayer> {
             roughness: 0.85,
             tile: 14.0,
             triplanar: true,
-            project_slope: 45.0,
             anti_tiling: 0.5,
             macro_variation: 0.4,
             ..Default::default()
@@ -1770,11 +1769,9 @@ fn steep_face(z: f32, height: f32) -> f32 {
 /// floor: buttresses and bays, ledges, scree fans with their stones, and
 /// crags of rock standing out of the wall and over its edge (terrain
 /// stamps, shaded by the terrain's layers), pines below for its size. Meadow (og.Grass) on the flat, scree on the
-/// fans, rock on the walls. Sampled from above (`project_slope` 0) the rock
-/// stretches down the walls in vertical streaks; past `project_slope`
-/// the two projections facing a wall keep its cracks the shape they have
-/// on a boulder.
-pub fn steep_scene(project_slope: f32) -> RenderScene {
+/// fans, rock on the walls. The two projections facing a wall (biplanar)
+/// keep its cracks the shape they have on a boulder.
+pub fn steep_scene() -> RenderScene {
     use crate::kit;
     let mut scene = RenderScene::new();
     let n = 1025u32;
@@ -1806,7 +1803,6 @@ pub fn steep_scene(project_slope: f32) -> RenderScene {
         anti_tiling: 0.6,
         macro_variation: 0.5,
         slope_fade: 6.0,
-        project_slope,
         displacement: 0.35,
         ..Default::default()
     };
@@ -2293,7 +2289,6 @@ pub fn cliff_scene(blend: f32, view: &str) -> RenderScene {
         anti_tiling: 0.6,
         macro_variation: 0.5,
         slope_fade: 6.0,
-        project_slope: 45.0,
         ..Default::default()
     };
     scene.world.terrains.push(Terrain {
@@ -2500,7 +2495,6 @@ pub fn cliff_block_scene(blend: f32) -> RenderScene {
                 roughness: 0.8,
                 slope: [40.0, 90.0],
                 slope_fade: 4.0,
-                project_slope: 45.0,
                 ..Default::default()
             },
         ],

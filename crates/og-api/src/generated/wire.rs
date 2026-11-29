@@ -60392,7 +60392,6 @@ pub mod terrain {
         pub roughness: f32,
         pub tile: f32,
         pub triplanar: bool,
-        pub project_slope: f32,
         pub anti_tiling: f32,
         pub height_contrast: f32,
         pub macro_variation: f32,
@@ -60420,7 +60419,6 @@ pub mod terrain {
                 roughness: 0.9_f32,
                 tile: 4.0_f32,
                 triplanar: Default::default(),
-                project_slope: Default::default(),
                 anti_tiling: Default::default(),
                 height_contrast: Default::default(),
                 macro_variation: Default::default(),
@@ -60454,7 +60452,6 @@ pub mod terrain {
                 roughness: field(o, "roughness", d.roughness)?,
                 tile: field(o, "tile", d.tile)?,
                 triplanar: field(o, "triplanar", d.triplanar)?,
-                project_slope: field(o, "projectSlope", d.project_slope)?,
                 anti_tiling: field(o, "antiTiling", d.anti_tiling)?,
                 height_contrast: field(o, "heightContrast", d.height_contrast)?,
                 macro_variation: field(o, "macroVariation", d.macro_variation)?,
@@ -60489,7 +60486,6 @@ pub mod terrain {
                     "roughness" => out.roughness = wire_field_over(r, "roughness", out.roughness)?,
                     "tile" => out.tile = wire_field_over(r, "tile", out.tile)?,
                     "triplanar" => out.triplanar = wire_field_over(r, "triplanar", out.triplanar)?,
-                    "projectSlope" => out.project_slope = wire_field_over(r, "projectSlope", out.project_slope)?,
                     "antiTiling" => out.anti_tiling = wire_field_over(r, "antiTiling", out.anti_tiling)?,
                     "heightContrast" => out.height_contrast = wire_field_over(r, "heightContrast", out.height_contrast)?,
                     "macroVariation" => out.macro_variation = wire_field_over(r, "macroVariation", out.macro_variation)?,
@@ -60530,9 +60526,6 @@ pub mod terrain {
             n += 1;
             w.write_key("triplanar");
             self.triplanar.to_wire(w);
-            n += 1;
-            w.write_key("projectSlope");
-            self.project_slope.to_wire(w);
             n += 1;
             w.write_key("antiTiling");
             self.anti_tiling.to_wire(w);
@@ -60607,7 +60600,6 @@ pub mod terrain {
             o.insert("roughness".into(), self.roughness.to_json());
             o.insert("tile".into(), self.tile.to_json());
             o.insert("triplanar".into(), self.triplanar.to_json());
-            o.insert("projectSlope".into(), self.project_slope.to_json());
             o.insert("antiTiling".into(), self.anti_tiling.to_json());
             o.insert("heightContrast".into(), self.height_contrast.to_json());
             o.insert("macroVariation".into(), self.macro_variation.to_json());

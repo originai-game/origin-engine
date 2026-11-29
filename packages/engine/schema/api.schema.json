@@ -65302,16 +65302,8 @@
         },
         "triplanar": {
           "type": "boolean",
-          "description": "Sample by three projections blended by the normal (for cliffs). `projectSlope` above 0 decides instead.",
+          "description": "Sample by three projections blended by the normal. Otherwise the layer takes the two projections facing the surface most (biplanar): from above alone up to about 35°, the side one fading in on steeper ground, so a steep face never streaks.",
           "default": false
-        },
-        "projectSlope": {
-          "type": "number",
-          "description": "The slope past which the layer is sampled by the two projections facing the surface most (biplanar: no projection seen edge-on, so a steep face does not streak) instead of from above, faded over 10° around it; below it, from above. 0: `triplanar` decides.",
-          "default": 0,
-          "minimum": 0,
-          "maximum": 90,
-          "x-og-unit": "deg"
         },
         "antiTiling": {
           "type": "number",
