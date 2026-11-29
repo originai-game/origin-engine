@@ -1,6 +1,7 @@
 import type { Texture } from "@origingame/engine";
 import {Scroll, For, Show, Text, packClass, type UiEvent, View, formatDuration, formatNumber, t} from "@origingame/engine/ui";
 import { Art } from "../controls/art";
+import { Backdrop } from "../controls/backdrop";
 import { Button } from "../controls/button";
 import { Tab, Tabs } from "../controls/tabs";
 import "./leaderboard.en.strings.ts";
@@ -40,15 +41,16 @@ export interface LeaderboardScreenProps {
 /**
  * A leaderboard: global, friends and league tabs, the period, the top rows
  * with the player's own marked, the player's row pinned, and the league's
- * promotion and demotion lines. The game owns the rows.
+ * promotion and demotion lines. The game owns the rows. Its heading stands
+ * on the dimmed game, so it resolves in the dark scheme in both schemes.
  */
 export function LeaderboardScreen(props: LeaderboardScreenProps) {
   return (
     <View
-      class={`absolute inset-0 text-fg grow shrink basis-0 pt-[calc(env(hud-inset-top)+2rem)] pb-[calc(env(hud-inset-bottom)+2rem)] pl-[calc(env(hud-inset-left)+2rem)] pr-[calc(env(hud-inset-right)+2rem)] gap-3 compact:pt-[calc(env(hud-inset-top)+0.75rem)] compact:pb-[calc(env(hud-inset-bottom)+0.75rem)] compact:pl-[calc(env(hud-inset-left)+0.75rem)] compact:pr-[calc(env(hud-inset-right)+0.75rem)] compact:gap-2 disabled:text-fg-subtle ${packClass("Screen", "frame")} ${props.class ?? ""}`}
+      class={`absolute inset-0 scheme-dark text-fg grow shrink basis-0 pt-[calc(env(hud-inset-top)+2rem)] pb-[calc(env(hud-inset-bottom)+2rem)] pl-[calc(env(hud-inset-left)+2rem)] pr-[calc(env(hud-inset-right)+2rem)] gap-3 compact:pt-[calc(env(hud-inset-top)+0.75rem)] compact:pb-[calc(env(hud-inset-bottom)+0.75rem)] compact:pl-[calc(env(hud-inset-left)+0.75rem)] compact:pr-[calc(env(hud-inset-right)+0.75rem)] compact:gap-2 disabled:text-fg-subtle ${packClass("Screen", "frame")} ${props.class ?? ""}`}
       onAction={{ back: (e) => props.onBack?.(e) }}
     >
-      <View class={`absolute bg-linear-to-r from-shade-deep via-shade-deep via-55% to-shade-deep inset-0`} />
+      <Backdrop art={0} over veil="full" />
       <View class={`w-full max-w-264 flex-row flex-wrap items-center gap-y-2 gap-x-3 p-0 mx-auto`}>
         <Button class={`shrink`} onPress={(e) => props.onBack?.(e)}><Text>{t("screen.common.back")}</Text></Button>
         <Text class={`font-display text-display-xl font-bold leading-flat tracking-sm uppercase text-fg grow shrink m-0 compact:text-display-sm`}>
@@ -87,7 +89,7 @@ export function LeaderboardScreen(props: LeaderboardScreenProps) {
           <View>{props.board?.()}</View>
           <For each={props.rows}>
             {(r) => (
-            <View class={`group/row bg-layer-2 text-fg transition duration-control grid grid-cols-[auto_auto_minmax(0,1fr)_auto] items-center gap-x-3 pr-3 pl-1 py-1 hover:bg-surface-hover data-mine-you:text-fg data-down:opacity-dim compact:gap-x-2 active:scale-nudge ${r().you ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} ${packClass("List", "item")}`} onPress={(e) => props.onRow?.(e, r().id)} tabIndex={0} data-mine-other={!r().you} data-mine-you={r().you} data-promote={props.tab === "league"&& r().rank <= props.league.promote} data-place-1={(r().rank <= 3 ? r().rank : 0) === 1} data-place-2={(r().rank <= 3 ? r().rank : 0) === 2} data-place-3={(r().rank <= 3 ? r().rank : 0) === 3}>
+            <View class={`group/row text-fg transition duration-control grid grid-cols-[auto_auto_minmax(0,1fr)_auto] items-center gap-x-3 pr-3 pl-1 py-1 hover:bg-surface-hover data-mine-you:text-fg data-down:opacity-dim compact:gap-x-2 active:scale-nudge ${r().you ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} ${packClass("List", "item")}`} onPress={(e) => props.onRow?.(e, r().id)} tabIndex={0} data-mine-other={!r().you} data-mine-you={r().you} data-promote={props.tab === "league"&& r().rank <= props.league.promote} data-place-1={(r().rank <= 3 ? r().rank : 0) === 1} data-place-2={(r().rank <= 3 ? r().rank : 0) === 2} data-place-3={(r().rank <= 3 ? r().rank : 0) === 3}>
               <Text class={`text-center min-w-13 leading-9.5 whitespace-nowrap text-base font-bold tabular-nums rounded-control bg-layer-2 py-0 px-1 m-0 compact:min-w-9.5 compact:leading-8 group-data-place-1/row:bg-none group-data-place-1/row:bg-gold group-data-place-1/row:nine-none group-data-place-1/row:text-gold-fg group-data-place-2/row:bg-none group-data-place-2/row:bg-raised-hi group-data-place-2/row:nine-none group-data-place-2/row:text-fg group-data-place-3/row:bg-none group-data-place-3/row:bg-legendary group-data-place-3/row:nine-none group-data-place-3/row:text-legendary-fg ${r().rank <= 3 ? "" : packClass("Chip", "frame")}`}>
                 {t("screen.leaderboard.RowRank", { value: ordinal(r().rank) })}
               </Text>

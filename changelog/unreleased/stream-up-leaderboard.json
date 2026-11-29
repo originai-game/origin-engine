@@ -1,0 +1,22 @@
+{
+  "simulation": "unchanged",
+  "breaking": [
+    {
+      "member": "ui LeaderboardScreen",
+      "change": "It resolves in the dark scheme in both schemes, as PauseScreen and GameOverScreen do: its heading stands on the dimmed game, and in a light scheme the scheme's dark ink sat on the picture (2.55:1 in candy). Its dim is the pack's veil (Backdrop, Screen.veil.full) instead of a tint fixed in the screen. A row's ground is the pack's row (Row.frame) alone: the fill the screen laid under it showed as square corners round a pack's drawn row. A pack's drawn plates and rows inside it keep the scheme the pack fixes for them.",
+      "fix": "Nothing to change in a game.",
+      "find": [
+        "LeaderboardScreen"
+      ]
+    },
+    {
+      "member": "themes cartoon: gold",
+      "change": "Its gold in the light scheme is darker (#7a4d00), so a first-place score and a quest's kicker hold 4.5:1 on the pack's tan slot and cream plate (the design's gold read 4.28:1 on the slot).",
+      "fix": "A game on the theme that wants another gold sets `gold` in its style's `theme.colors`.",
+      "find": [
+        "@themes/cartoon",
+        "text-gold"
+      ]
+    }
+  ]
+}

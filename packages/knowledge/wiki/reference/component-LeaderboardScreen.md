@@ -3,7 +3,7 @@
 <a id="component-LeaderboardScreen"></a>
 ### `LeaderboardScreen`
 
-A leaderboard: global, friends and league tabs, the period, the top rows with the player's own marked, the player's row pinned, and the league's promotion and demotion lines. The game owns the rows.
+A leaderboard: global, friends and league tabs, the period, the top rows with the player's own marked, the player's row pinned, and the league's promotion and demotion lines. The game owns the rows. Its heading stands on the dimmed game, so it resolves in the dark scheme in both schemes.
 
 `import { LeaderboardScreen } from "@origingame/engine/ui/components"` (kit `screens`, `packages/engine/src/ui/screens/leaderboard.tsx`).
 
