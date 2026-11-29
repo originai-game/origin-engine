@@ -396,7 +396,7 @@ pub fn place(ground: &Ground, layers: &[Layer]) -> Result<Vec<Placed>, String> {
             slots: vec![NONE; size[0] * size[1]],
             kept: Vec::new(),
         };
-        let seed = mix64((u64::from(l.seed) << 16 ^ u64::from(l.kind)) ^ GOLDEN64);
+        let seed = layer_seed(l);
         let r_max = f64::from(l.radius[1]);
         let radius_at = |x: f64, z: f64| match l.radius_field {
             None => l.radius[0],
@@ -503,6 +503,85 @@ pub fn place(ground: &Ground, layers: &[Layer]) -> Result<Vec<Placed>, String> {
         grids.push((li, grid));
     }
     Ok(out)
+}
+
+/// The hash a layer's candidates are drawn from; its high half seeds its
+/// clusters.
+fn layer_seed(l: &Layer) -> u64 {
+    mix64((u64::from(l.seed) << 16 ^ u64::from(l.kind)) ^ GOLDEN64)
+}
+
+/// The share of `l`'s candidates [`place`] keeps at world `(x, z)` before
+/// spacing them: 0 in an exclusion, else the density field there times
+/// the cluster's edge (with the same noise and seed). A density map of a
+/// layer placed elsewhere (on the GPU) from it and [`intensity`] has the
+/// copies per square metre `place` would.
+pub fn chance(ground: &Ground, l: &Layer, x: f64, z: f64) -> f32 {
+    let (lattice, fields) = (&ground.lattice, ground.fields);
+    if l.exclude.iter().any(|e| e.holds(lattice, fields, x, z)) {
+        return 0.0;
+    }
+    let d = l.density.map_or(1.0, |f| {
+        sample(lattice, fields[f], x, z).map_or(0.0, |s| s.0.clamp(0.0, 1.0))
+    });
+    let edge = l.cluster.map_or(1.0, |k| {
+        let s = f64::from(k.scale);
+        let p = og_core::glam::Vec2::new((x / s) as f32, (z / s) as f32);
+        let n = og_core::noise::value_fbm2((layer_seed(l) >> 32) as u32, p);
+        smoothstep(k.threshold - 0.04, k.threshold + 0.04, n)
+    });
+    d * edge
+}
+
+/// `l`'s least spacing at world `(x, z)`: its radius field between
+/// `radius[0]` and `radius[1]`.
+pub fn radius_at(ground: &Ground, l: &Layer, x: f64, z: f64) -> f32 {
+    match l.radius_field {
+        None => l.radius[0],
+        Some(f) => {
+            let t = sample(&ground.lattice, ground.fields[f], x, z)
+                .map_or(0.0, |s| s.0.clamp(0.0, 1.0));
+            l.radius[0] + (l.radius[1] - l.radius[0]) * t
+        }
+    }
+}
+
+/// Copies per square metre [`place`] keeps of a layer whose least radius
+/// is 1 m, at `radius` m (1 or more: its radius field at 1), with `rounds`
+/// rounds, where every candidate's [`chance`] is `chance`: counted over a
+/// flat 128 m square whose halo covers the [`reach`], so no edge thins or
+/// crowds it (about 10,000 copies at a radius and chance of 1, a count
+/// good to about 1 %). A least radius `r` has 1 / r² of it. Neither is
+/// linear: a round's gaps refill in the next, so half the candidates keep
+/// far more than half the copies, and candidates stand on the least
+/// radius's grid, so a wider radius keeps more than its square says.
+pub fn intensity(rounds: u32, radius: f32, chance: f32) -> Result<f64, String> {
+    const SIDE: u32 = 128;
+    let layer = Layer {
+        radius: [1.0, radius.max(1.0)],
+        radius_field: Some(1),
+        rounds,
+        density: Some(0),
+        scale: [1.0, 1.0],
+        ..Layer::default()
+    };
+    let halo = reach(std::slice::from_ref(&layer)).ceil() as u32 + 1;
+    let region = Region {
+        start: [0, 0],
+        size: [SIDE + 1, SIDE + 1],
+        halo,
+    };
+    let field = Field::from_fn(region, |_, _| chance.clamp(0.0, 1.0));
+    let widest = Field::from_fn(region, |_, _| 1.0);
+    let ground = Ground {
+        lattice: Lattice {
+            spacing: [1.0, 1.0],
+        },
+        region,
+        height: None,
+        fields: &[&field, &widest],
+    };
+    Ok(place(&ground, &[layer])?.len() as f64 / f64::from(SIDE * SIDE))
 }
 
 /// Stands a kept point on the ground: its height, a turn about y, up along
