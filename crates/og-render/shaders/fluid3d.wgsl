@@ -73,7 +73,7 @@ fn fs_depth(in: SphereOut) -> DepthOut {
   if (rr > 1.0 || d > scene) { discard; }
   let c = frame.view_proj * vec4<f32>(front, 1.0);
   var o: DepthOut;
-  o.depth = vec4<f32>(d, 0.0, 0.0, 0.0);
+  o.depth = vec4<f32>(d, 1.0, 0.0, 0.0);
   o.frag = clamp(c.z / c.w, 0.0, 1.0);
   return o;
 }
@@ -125,9 +125,17 @@ fn from_eye(px: vec2<f32>, d: f32) -> vec3<f32> {
   return dir * (d / max(dot(dir, forward), 1e-6));
 }
 
-fn depth_at(px: vec2<i32>) -> f32 {
+// The smoothed depth (negated where only the coverage reached, from the
+// surface that reached it) and the coverage (fluid3d_blur.wgsl).
+fn smoothed_at(px: vec2<i32>) -> vec2<f32> {
   let size = vec2<i32>(fluid.screen.xy);
-  return textureLoad(fluid_depth, clamp(px, vec2<i32>(0), size - vec2<i32>(1)), 0).r;
+  return textureLoad(fluid_depth, clamp(px, vec2<i32>(0), size - vec2<i32>(1)), 0).rg;
+}
+
+// The surface's depth at `px`: NONE off it.
+fn depth_at(px: vec2<i32>) -> f32 {
+  let d = smoothed_at(px).r;
+  return select(d, NONE, d < 0.0);
 }
 
 // The surface's tangent along `step` (a pixel offset) at the pixel's point
@@ -165,44 +173,29 @@ fn tangent(px: vec2<i32>, rel: vec3<f32>, d: f32, step: vec2<i32>) -> vec3<f32> 
 // infinite slope; the refraction's path is read from it, and read per pixel it shifted what is seen through the
 // fluid by a different length every few pixels: the edges of anything under it drew as rows of teeth. Taps off the
 // fluid count as none, so the column also thins smoothly to the silhouette.
-//
-// With it, how much of a disc about the pixel lies on the fluid (its smoothed depth set), which the composite cuts at a
-// half (fs_composite): the spheres' union drew the outline as a ring of scallops a particle's spacing wide.
-struct Thickness {
-  thick: vec4<f32>,
-  cover: f32,
-};
-
-fn thickness_at(pos: vec2<f32>, d: f32) -> Thickness {
+fn thickness_at(pos: vec2<f32>, d: f32) -> vec4<f32> {
   var r = fluid.right.w * fluid.look.w;
   if (fluid.look.y < 0.5) { r /= max(d, 1e-3); }
   r = clamp(r, 1.0, 24.0);
   var sum = textureSampleLevel(fluid_thick, fluid_sampler, pos * fluid.screen.zw, 0.0);
   var wsum = 1.0;
-  // Two rings of eight, turned against each other, at half and the whole radius (sigma half the radius).
-  for (var k = 0; k < 16; k++) {
+  // Four rings of eight, each turned half a step from the last, out to twice the radius (sigma the radius, the
+  // coverage's: fluid3d_blur.wgsl), so the column thins to the smoothed outline, not to the spheres' scallops.
+  // A tap whose column the scene cuts short where this pixel's runs on (or the other way about) is left out: a
+  // film over a ball took the pool's column around it. Surfaces far behind the fluid cut neither.
+  let reach = d + 4.0 * fluid.look.w;
+  let cut = textureLoad(scene_depth, vec2<i32>(pos), 0).r < reach;
+  for (var k = 0; k < 32; k++) {
     let ring = f32(k / 8);
-    let a = (f32(k % 8) + 0.5 * ring) * (PI / 4.0);
+    let a = (f32(k % 8) + 0.5 * f32(k / 8 % 2)) * (PI / 4.0);
     let dist = 0.5 + 0.5 * ring;
-    let w = exp(-2.0 * dist * dist);
     let at = pos + vec2<f32>(cos(a), sin(a)) * (r * dist);
+    let over = textureLoad(scene_depth, clamp(vec2<i32>(at), vec2<i32>(0), vec2<i32>(fluid.screen.xy) - 1), 0).r;
+    let w = select(0.0, exp(-0.5 * dist * dist) * dist, (over < reach) == cut);
     sum += textureSampleLevel(fluid_thick, fluid_sampler, at * fluid.screen.zw, 0.0) * w;
     wsum += w;
   }
-  // The coverage: the share of a disc twice the reach about the pixel that lies on the fluid, three rings of eight
-  // taps each weighed by the area it stands for. Its half level is the outline with every scallop of the spheres'
-  // union narrower than the disc taken off (a centre-weighted share stood over a half at the union's own edge, and
-  // the scallops stayed).
-  var on = 0.0;
-  var all = 0.0;
-  for (var k = 0; k < 24; k++) {
-    let ring = f32(k / 8) + 1.0;
-    let a = (f32(k % 8) + 0.5 * f32(k / 8 % 2)) * (PI / 4.0);
-    let at = pos + vec2<f32>(cos(a), sin(a)) * (2.0 * r * ring / 3.0);
-    on += select(0.0, ring, depth_at(vec2<i32>(floor(at))) < NONE);
-    all += ring;
-  }
-  return Thickness(sum / wsum, on / all);
+  return sum / wsum;
 }
 
 struct CompositeOut {
@@ -213,13 +206,32 @@ struct CompositeOut {
 @fragment
 fn fs_composite(in: FullOut) -> CompositeOut {
   let px = vec2<i32>(in.pos.xy);
-  let d = depth_at(px);
-  // The outline: where the coverage passes a half, over about a pixel. A pixel off the fluid has none; one discard
-  // only (Metal miscompiles fragments with several).
-  var smoothed = Thickness(vec4<f32>(0.0), 0.0);
-  if (d < NONE) { smoothed = thickness_at(in.pos.xy, d); }
-  let edge = smoothstep(0.42, 0.58, smoothed.cover);
-  if (edge <= 0.0) { discard; }
+  // The outline: where the smoothed coverage passes a half, anti-aliased over its pixel-wide slope. Inside it a
+  // pixel no sphere drew (a notch between two) stands at the depth of the surface the coverage came from, facing
+  // out along the outline. One discard only (Metal miscompiles fragments with several).
+  let here = smoothed_at(px);
+  let slope = vec2<f32>(
+    smoothed_at(px + vec2<i32>(1, 0)).g - smoothed_at(px - vec2<i32>(1, 0)).g,
+    smoothed_at(px + vec2<i32>(0, 1)).g - smoothed_at(px - vec2<i32>(0, 1)).g,
+  ) * 0.5;
+  var edge = saturate((here.g - 0.5) / max(length(slope), 1e-3) + 0.5);
+  let filled = here.r < 0.0;
+  let d = abs(here.r);
+  // The flow shrinks a body no wider than the smoothing away (a lone drop's coverage peaks under a half): where
+  // no fluid within two radii is covered past a half, a sphere keeps its own outline.
+  if (!filled && d < NONE && edge < 1.0) {
+    var reach = fluid.right.w * fluid.look.w;
+    if (fluid.look.y < 0.5) { reach /= max(d, 1e-3); }
+    var most = 0.0;
+    for (var k = 0; k < 8; k++) {
+      let a = f32(k) * (PI / 4.0);
+      most = max(most, smoothed_at(px + vec2<i32>(round(vec2<f32>(cos(a), sin(a)) * 2.0 * reach))).g);
+    }
+    edge = max(edge, select(0.0, 1.0, most < 0.5));
+  }
+  // A notch is filled only in front of the scene (the spheres were cut by it as they drew).
+  let hidden = filled && textureLoad(scene_depth, px, 0).r < d;
+  if (edge <= 0.0 || here.r >= NONE || hidden) { discard; }
   let rel = from_eye(in.pos.xy, d);
   let p = frame.view_pos.xyz + rel;
   let tx = tangent(px, rel, d, vec2<i32>(1, 0));
@@ -230,9 +242,17 @@ fn fs_composite(in: FullOut) -> CompositeOut {
   // This is a front depth surface, not the full-screen triangle's side:
   // screen y runs down, so right cross down reversed faces the camera.
   let nc = cross(ty, tx);
-  let n = select(v, nc * inverseSqrt(max(dot(nc, nc), 1e-30)), dot(nc, nc) > 1e-20);
+  var n = select(v, nc * inverseSqrt(max(dot(nc, nc), 1e-30)), dot(nc, nc) > 1e-20);
+  // Near the outline the surface faces out along it, down the coverage's slope (on screen, y down, and so in the
+  // world): wholly in a filled notch, which has no depth of its own to turn, and blending in over the spheres' rims
+  // inside it, which still turned away at the spheres' own outline and lit as seams along the notch.
+  var toward_outline = select(saturate((0.75 - here.g) * 4.0), 1.0, filled);
+  if (dot(slope, slope) <= 1e-12) { toward_outline = 0.0; }
+  let out_px = -slope * inverseSqrt(max(dot(slope, slope), 1e-12));
+  let n_outline = normalize(fluid.right.xyz * out_px.x - fluid.up.xyz * out_px.y + v * 0.25);
+  n = normalize(mix(n, n_outline, toward_outline));
 
-  let thick = smoothed.thick;
+  let thick = thickness_at(in.pos.xy, d);
   let a = max(thick.a, 1e-5);
   let color = clamp(thick.rgb / a, vec3<f32>(0.0), vec3<f32>(1.0));
   // Beer-Lambert per channel: the colour is the light left after a unit
@@ -256,7 +276,8 @@ fn fs_composite(in: FullOut) -> CompositeOut {
   if (fluid.look.y < 0.5) { reach /= max(d, 1e-3); }
   let k = i32(clamp(round(reach), 1.0, 16.0));
   let wc = cross(tangent(px, rel, d, vec2<i32>(0, k)), tangent(px, rel, d, vec2<i32>(k, 0)));
-  let n_wide = select(n, wc * inverseSqrt(max(dot(wc, wc), 1e-30)), dot(wc, wc) > 1e-20);
+  let n_wide = normalize(mix(select(n, wc * inverseSqrt(max(dot(wc, wc), 1e-30)), dot(wc, wc) > 1e-20), n_outline,
+    toward_outline));
   let into = refract(-v, n_wide, 1.0 / 1.333);
   let exit = frame.view_proj * vec4<f32>(p + into * path * fluid.look.x, 1.0);
   var ruv = uv;
