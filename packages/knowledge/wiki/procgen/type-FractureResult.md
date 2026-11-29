@@ -23,4 +23,4 @@ pub struct FractureResult {
 }
 ```
 
-<sub>Module `procgen` line 2262</sub>
+<sub>Module `procgen` line 2274</sub>

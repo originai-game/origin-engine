@@ -702,6 +702,7 @@ pub fn og_procgen_heightmap(
         lo = lo.min(h);
         hi = hi.max(h);
     }
+    let settlement = settlement(&d, &out);
     Ok(wire::HeightmapResult {
         columns: d.columns,
         rows: d.rows,
@@ -710,16 +711,7 @@ pub fn og_procgen_heightmap(
         river_length: out.river_length,
         heights: out.heights,
         control: out.control,
-        roads: out.roads.iter().map(terrain_road).collect(),
-        sites: out
-            .sites
-            .iter()
-            .map(|s| wire::TerrainSite {
-                position: Vec2::new(s[0], s[1]),
-                score: s[2],
-            })
-            .collect(),
-        plots: out.plots.iter().map(terrain_plot).collect(),
+        settlement,
     })
 }
 
@@ -1530,7 +1522,7 @@ pub fn og_procgen_spline_ribbon(
 }
 
 /// A laid road on the wire.
-pub fn terrain_road(r: &og_worldgen::terrain::Road) -> wire::TerrainRoad {
+fn terrain_road(r: &og_worldgen::terrain::Road) -> wire::TerrainRoad {
     let range = |v: &[[f32; 2]]| v.iter().map(|&[a, b]| Vec2::new(a, b)).collect();
     wire::TerrainRoad {
         stations: r
@@ -1545,7 +1537,7 @@ pub fn terrain_road(r: &og_worldgen::terrain::Road) -> wire::TerrainRoad {
 }
 
 /// A laid plot on the wire.
-pub fn terrain_plot(p: &og_worldgen::terrain::Plot) -> wire::TerrainPlot {
+fn terrain_plot(p: &og_worldgen::terrain::Plot) -> wire::TerrainPlot {
     wire::TerrainPlot {
         footprint: p.footprint.iter().map(|q| Vec2::new(q[0], q[1])).collect(),
         height: p.height,
@@ -1554,5 +1546,26 @@ pub fn terrain_plot(p: &og_worldgen::terrain::Plot) -> wire::TerrainPlot {
         slope: p.slope,
         site: p.site,
         road: p.road,
+    }
+}
+
+/// What a generated terrain's roads and plots stages laid, in its frame.
+pub fn settlement(
+    d: &wire::TerrainDesc,
+    out: &og_worldgen::terrain::Generated,
+) -> wire::TerrainSettlement {
+    wire::TerrainSettlement {
+        size: d.size,
+        sea: d.sea,
+        sites: out
+            .sites
+            .iter()
+            .map(|s| wire::TerrainSite {
+                position: Vec2::new(s[0], s[1]),
+                score: s[2],
+            })
+            .collect(),
+        plots: out.plots.iter().map(terrain_plot).collect(),
+        roads: out.roads.iter().map(terrain_road).collect(),
     }
 }

@@ -256,6 +256,7 @@ input! {
 words!(ScatterField {
     Height,
     Slope,
+    Plots,
     Layer0,
     Layer1,
     Layer2,

@@ -1,0 +1,16 @@
+{
+  "added": [
+    {
+      "member": "file.terrain settlement",
+      "summary": "A cooked `file.terrain` keeps what its roads and plots stages laid beside its surface, as og.procgen's TerrainSettlement: its size and sea, its sites, plots and roads in terrain-local metres about its centre. An asset that names the terrain by content ref reads it from the cooked surface without regenerating the terrain, and `og cook` reports the counts."
+    },
+    {
+      "member": "file.scatter field plots",
+      "summary": "The `plots` field is 1 inside the projected terrain's plots and 0 elsewhere. A layer's density band on it (`{ field: \"plots\", min: 1, max: 1 }`) fills the plots; a mask exclusion on it keeps a layer out of them."
+    },
+    {
+      "member": "HeightmapResult.settlement",
+      "summary": "og.procgen.heightmap returns what its roads and plots stages laid as one TerrainSettlement (size, sea, sites, plots, roads), the shape a cooked file.terrain keeps."
+    }
+  ]
+}

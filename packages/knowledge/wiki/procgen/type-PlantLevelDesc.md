@@ -80,4 +80,4 @@ pub struct PlantLevelDesc {
 }
 ```
 
-<sub>Module `procgen` line 1927</sub>
+<sub>Module `procgen` line 1939</sub>

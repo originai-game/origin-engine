@@ -17,9 +17,7 @@ Generated procedural heightfield and optional biome control map, ready for og.te
 | `riverLength` | `number` | `0` | — | `m` | — | Total length of carved river channels. |
 | `heights` | `Float32Array` | — | — | — | — | Row-major heights in metres (`columns * rows`). |
 | `control` | `Uint8Array \| null` | `null` | — | — | — | RGBA8 biome control-map pages (`columns * rows * 4 * pages`), or null when no biomes were given. |
-| `roads` | `readonly TerrainRoad[]` | `[]` | — | — | — | The roads its roads stages laid, in stage order. |
-| `sites` | `readonly TerrainSite[]` | `[]` | — | — | — | The sites its roads stages chose, in stage order. |
-| `plots` | `readonly TerrainPlot[]` | `[]` | — | — | — | The plots its plots stages laid. |
+| `settlement` | `TerrainSettlement` | `{ size: { x: 0, y: 0 }, sea: null, sites: [], plots: [], roads: [] }` | — | — | — | What its roads and plots stages laid; empty lists without them. |
 
 ```rust
 /// Generated procedural heightfield and optional biome control map, ready for og.terrain.create.
@@ -41,12 +39,8 @@ pub struct HeightmapResult {
     pub heights: Float32Array,
     /// RGBA8 biome control-map pages (`columns * rows * 4 * pages`), or null when no biomes were given.
     pub control: Option<Uint8Array>,
-    /// The roads its roads stages laid, in stage order.
-    pub roads: List<TerrainRoad>,
-    /// The sites its roads stages chose, in stage order.
-    pub sites: List<TerrainSite>,
-    /// The plots its plots stages laid.
-    pub plots: List<TerrainPlot>,
+    /// What its roads and plots stages laid; empty lists without them.
+    pub settlement: TerrainSettlement,
 }
 ```
 

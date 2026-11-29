@@ -40,4 +40,4 @@ pub fn splineAlong(
 }
 ```
 
-<sub>Module `procgen` line 1829</sub>
+<sub>Module `procgen` line 1841</sub>

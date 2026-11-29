@@ -3840,6 +3840,7 @@
         "TerrainStage",
         "TerrainDesc",
         "HeightmapResult",
+        "TerrainSettlement",
         "TerrainSite",
         "TerrainPlot",
         "TerrainRoad",
@@ -23512,12 +23513,45 @@
           ],
           "description": "RGBA8 biome control-map pages (`columns * rows * 4 * pages`), or null when no biomes were given."
         },
-        "roads": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/TerrainRoad"
-          },
-          "description": "The roads its roads stages laid, in stage order."
+        "settlement": {
+          "$ref": "#/$defs/TerrainSettlement",
+          "description": "What its roads and plots stages laid; empty lists without them."
+        }
+      },
+      "required": [
+        "columns",
+        "rows",
+        "minHeight",
+        "maxHeight",
+        "riverLength",
+        "heights",
+        "control",
+        "settlement"
+      ],
+      "additionalProperties": false
+    },
+    "TerrainSettlement": {
+      "x-og-kind": "struct",
+      "x-og-module": "procgen",
+      "description": "What a terrain's roads and plots stages laid, as a cooked `file.terrain` keeps it beside its heights: the shape a building or scatter asset that names the terrain by content ref reads. Terrain-local metres: x and z about the terrain's centre (its entity's origin, the og.Terrain's frame), y the height as the terrain draws it; the terrain's entity's og.Transform places them in the world.",
+      "type": "object",
+      "properties": {
+        "size": {
+          "$ref": "#/$defs/Vector2",
+          "description": "The terrain's extent along x and z, centred on its entity.",
+          "x-og-unit": "m"
+        },
+        "sea": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The terrain's sea level, when it has one.",
+          "x-og-unit": "m"
         },
         "sites": {
           "type": "array",
@@ -23532,19 +23566,21 @@
             "$ref": "#/$defs/TerrainPlot"
           },
           "description": "The plots its plots stages laid."
+        },
+        "roads": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TerrainRoad"
+          },
+          "description": "The roads its roads stages laid, in stage order."
         }
       },
       "required": [
-        "columns",
-        "rows",
-        "minHeight",
-        "maxHeight",
-        "riverLength",
-        "heights",
-        "control",
-        "roads",
+        "size",
+        "sea",
         "sites",
-        "plots"
+        "plots",
+        "roads"
       ],
       "additionalProperties": false
     },

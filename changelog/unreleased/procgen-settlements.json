@@ -2,11 +2,11 @@
   "added": [
     {
       "member": "RoadsDesc.sites",
-      "summary": "A roads stage can choose settlement sites from the terrain and join them with its points. Every sample is scored by the product of bands of its slope (read on the ground averaged over `flatness` metres), its height and its distance to water (rivers from the `ford` flow, or the sea). The best are picked no closer than `spacing`, at most `count`, none under `least`. They are returned in HeightmapResult.sites."
+      "summary": "A roads stage can choose settlement sites from the terrain and join them with its points. Every sample is scored by the product of bands of its slope (read on the ground averaged over `flatness` metres), its height and its distance to water (rivers from the `ford` flow, or the sea). The best are picked no closer than `spacing`, at most `count`, none under `least`. They are returned in HeightmapResult.settlement.sites."
     },
     {
       "member": "TerrainDesc.stages plots",
-      "summary": "A `plots` stage lays rectangular plots along the latest roads stage's roads within `radius` of its sites. Each has a seeded frontage and depth, is set back from the road's centre, and keeps clear of roads, water and other plots, up to `slope` degrees. With `level` it is levelled to its mean height and blended back to the ground over `bank`; `layer` paints the plots onto the control map. HeightmapResult.plots returns each TerrainPlot: a counter-clockwise footprint whose first edge is the frontage on its road, the ground's mean, lowest and highest height and slope, and its site and road. These are the plots buildings and placement fill."
+      "summary": "A `plots` stage lays rectangular plots along the latest roads stage's roads within `radius` of its sites. Each has a seeded frontage and depth, is set back from the road's centre, and keeps clear of roads, water and other plots, up to `slope` degrees. With `level` it is levelled to its mean height and blended back to the ground over `bank`; `layer` paints the plots onto the control map. HeightmapResult.settlement.plots returns each TerrainPlot: a counter-clockwise footprint whose first edge is the frontage on its road, the ground's mean, lowest and highest height and slope, and its site and road. These are the plots buildings and placement fill."
     }
   ],
   "fixed": [

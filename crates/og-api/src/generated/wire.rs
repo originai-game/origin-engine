@@ -8010,9 +8010,7 @@ pub mod procgen {
         pub river_length: f32,
         pub heights: Vec<f32>,
         pub control: Option<Vec<u8>>,
-        pub roads: Vec<TerrainRoad>,
-        pub sites: Vec<TerrainSite>,
-        pub plots: Vec<TerrainPlot>,
+        pub settlement: TerrainSettlement,
     }
 
     impl Default for HeightmapResult {
@@ -8025,9 +8023,7 @@ pub mod procgen {
                 river_length: Default::default(),
                 heights: Default::default(),
                 control: Default::default(),
-                roads: Default::default(),
-                sites: Default::default(),
-                plots: Default::default(),
+                settlement: Default::default(),
             }
         }
     }
@@ -8046,9 +8042,7 @@ pub mod procgen {
                 river_length: field(o, "riverLength", d.river_length)?,
                 heights: field(o, "heights", d.heights)?,
                 control: field(o, "control", d.control)?,
-                roads: field(o, "roads", d.roads)?,
-                sites: field(o, "sites", d.sites)?,
-                plots: field(o, "plots", d.plots)?,
+                settlement: field(o, "settlement", d.settlement)?,
             })
         }
     }
@@ -8068,9 +8062,7 @@ pub mod procgen {
                     "riverLength" => out.river_length = wire_field_over(r, "riverLength", out.river_length)?,
                     "heights" => out.heights = wire_field_over(r, "heights", out.heights)?,
                     "control" => out.control = wire_field_over(r, "control", out.control)?,
-                    "roads" => out.roads = wire_field_over(r, "roads", out.roads)?,
-                    "sites" => out.sites = wire_field_over(r, "sites", out.sites)?,
-                    "plots" => out.plots = wire_field_over(r, "plots", out.plots)?,
+                    "settlement" => out.settlement = wire_field_over(r, "settlement", out.settlement)?,
                     _ => r.skip_value()?,
                 }
             }
@@ -8103,14 +8095,8 @@ pub mod procgen {
             w.write_key("control");
             match &self.control { Some(v) => write_typed_u8(w, v), None => w.write_null() };
             n += 1;
-            w.write_key("roads");
-            self.roads.to_wire(w);
-            n += 1;
-            w.write_key("sites");
-            self.sites.to_wire(w);
-            n += 1;
-            w.write_key("plots");
-            self.plots.to_wire(w);
+            w.write_key("settlement");
+            self.settlement.to_wire(w);
             n += 1;
             n
         }
@@ -8134,9 +8120,108 @@ pub mod procgen {
             o.insert("riverLength".into(), self.river_length.to_json());
             o.insert("heights".into(), self.heights.to_json());
             o.insert("control".into(), self.control.to_json());
-            o.insert("roads".into(), self.roads.to_json());
+            o.insert("settlement".into(), self.settlement.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `TerrainSettlement`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct TerrainSettlement {
+        pub size: Vec2,
+        pub sea: Option<f32>,
+        pub sites: Vec<TerrainSite>,
+        pub plots: Vec<TerrainPlot>,
+        pub roads: Vec<TerrainRoad>,
+    }
+
+    impl Default for TerrainSettlement {
+        fn default() -> Self {
+            Self {
+                size: Default::default(),
+                sea: Default::default(),
+                sites: Default::default(),
+                plots: Default::default(),
+                roads: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for TerrainSettlement {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                size: field(o, "size", d.size)?,
+                sea: field(o, "sea", d.sea)?,
+                sites: field(o, "sites", d.sites)?,
+                plots: field(o, "plots", d.plots)?,
+                roads: field(o, "roads", d.roads)?,
+            })
+        }
+    }
+
+    impl FromWire for TerrainSettlement {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "size" => out.size = wire_field_over(r, "size", out.size)?,
+                    "sea" => out.sea = wire_field_over(r, "sea", out.sea)?,
+                    "sites" => out.sites = wire_field_over(r, "sites", out.sites)?,
+                    "plots" => out.plots = wire_field_over(r, "plots", out.plots)?,
+                    "roads" => out.roads = wire_field_over(r, "roads", out.roads)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl TerrainSettlement {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("size");
+            self.size.to_wire(w);
+            n += 1;
+            w.write_key("sea");
+            self.sea.to_wire(w);
+            n += 1;
+            w.write_key("sites");
+            self.sites.to_wire(w);
+            n += 1;
+            w.write_key("plots");
+            self.plots.to_wire(w);
+            n += 1;
+            w.write_key("roads");
+            self.roads.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for TerrainSettlement {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for TerrainSettlement {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("size".into(), self.size.to_json());
+            o.insert("sea".into(), self.sea.to_json());
             o.insert("sites".into(), self.sites.to_json());
             o.insert("plots".into(), self.plots.to_json());
+            o.insert("roads".into(), self.roads.to_json());
             Value::Object(o)
         }
     }

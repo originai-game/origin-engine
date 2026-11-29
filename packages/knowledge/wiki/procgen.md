@@ -90,6 +90,7 @@ Weighted picks and shuffles are og.Rng's own; og.tilemap.fill writes Int32Array 
 | [`TerrainStage`](procgen/type-TerrainStage.md) | union |  | One step of a terrain, run in the order the stages list them; each reads the heights the step before it wrote. |
 | [`TerrainDesc`](procgen/type-TerrainDesc.md) | desc struct |  | A terrain's heightfield: its samples, its source and its stages, the one shape `file.terrain` cooks and og.procgen.heightmap runs (bit for bit the same on both). |
 | [`HeightmapResult`](procgen/type-HeightmapResult.md) | struct |  | Generated procedural heightfield and optional biome control map, ready for og.terrain.create. |
+| [`TerrainSettlement`](procgen/type-TerrainSettlement.md) | struct |  | What a terrain's roads and plots stages laid, as a cooked `file.terrain` keeps it beside its heights: the shape a building or scatter asset that names the terrain by content ref reads. |
 | [`TerrainSite`](procgen/type-TerrainSite.md) | struct |  | A settlement site a roads stage chose. |
 | [`TerrainPlot`](procgen/type-TerrainPlot.md) | struct |  | A plot a plots stage laid: the ground a building, a yard or placement fills. |
 | [`TerrainRoad`](procgen/type-TerrainRoad.md) | struct |  | A road a roads stage laid, in terrain-local metres. |

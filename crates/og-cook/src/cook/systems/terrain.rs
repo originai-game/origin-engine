@@ -451,6 +451,11 @@ pub(crate) struct Field {
     pub exr: bool,
     /// Made by `generate`: its sea level and its rivers' length in metres.
     pub generated: Option<(Option<f32>, f32)>,
+    /// What its roads and plots stages laid, in its own frame: an asset
+    /// that names the terrain by content ref reads it as
+    /// `terrain::get(s, id)?.surface()?.settled` (the cooked surface, so its
+    /// edits never regenerate the terrain).
+    pub settled: Option<og_api::wire::TerrainSettlement>,
 }
 
 impl Field {
@@ -506,6 +511,10 @@ impl Field {
                 None => None,
             },
             holes: blob.raw_opt("holes").map(<[u8]>::to_vec),
+            settled: match blob.raw_opt("settled") {
+                Some(b) => Some(og_api::wire::decode(Some(b), "settled").ok()?),
+                None => None,
+            },
             size,
             exr,
             generated,
@@ -548,6 +557,9 @@ impl Field {
         }
         if let Some(h) = &self.holes {
             blob.raw("holes", h.clone(), 16);
+        }
+        if let Some(t) = &self.settled {
+            blob.raw("settled", og_api::wire::encode_value(t), 16);
         }
         let dir = path.parent().expect("under SURFACE_DIR");
         std::fs::create_dir_all(dir)?;
@@ -659,6 +671,8 @@ pub(crate) fn field(
             None => None,
         };
         let made = og_generation::terrain_recipe(d, heights, preserve)?.run(store, stage)?;
+        let settled = (!(made.roads.is_empty() && made.sites.is_empty() && made.plots.is_empty()))
+            .then(|| og_generation::settlement(d, &made));
         let size = [d.size.x, d.size.y];
         if made.heights.iter().any(|h| !h.is_finite()) {
             return Err("terrain processing produced non-finite heights; reduce the input magnitude or stage parameters".into());
@@ -687,6 +701,7 @@ pub(crate) fn field(
                 size,
                 exr: false,
                 generated: Some((d.sea, made.river_length)),
+                settled,
             },
             &doc.edits,
             stage,
@@ -704,6 +719,7 @@ pub(crate) fn field(
             size: size_of(map.columns, map.rows),
             exr: map.exr,
             generated: None,
+            settled: None,
         },
         &doc.edits,
         stage,
@@ -984,6 +1000,14 @@ pub(crate) fn cook_terrain(
             g.stages.len(),
             sea.map_or(String::new(), |s| format!("sea at {s} m, ")),
             river_length.round()
+        ));
+    }
+    if let Some(t) = &source.settled {
+        notes.push(format!(
+            "settled: {} site(s), {} road(s), {} plot(s)",
+            t.sites.len(),
+            t.roads.len(),
+            t.plots.len()
         ));
     }
     Ok((w.finish(), notes))

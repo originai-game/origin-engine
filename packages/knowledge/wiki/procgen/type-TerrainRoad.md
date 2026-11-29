@@ -33,4 +33,4 @@ pub struct TerrainRoad {
 }
 ```
 
-<sub>Module `procgen` line 1464</sub>
+<sub>Module `procgen` line 1476</sub>

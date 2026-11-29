@@ -5064,12 +5064,32 @@ export interface HeightmapResult {
    * RGBA8 biome control-map pages (`columns * rows * 4 * pages`), or null when no biomes were given.
    */
   readonly control: Uint8Array | null;
-  /** The roads its roads stages laid, in stage order. */
-  readonly roads: readonly TerrainRoad[];
+  /** What its roads and plots stages laid; empty lists without them. */
+  readonly settlement: TerrainSettlement;
+}
+
+/**
+ * What a terrain's roads and plots stages laid, as a cooked `file.terrain` keeps it beside its heights: the shape a building or scatter asset that names the terrain by content ref reads. Terrain-local metres: x and z about the terrain's centre (its entity's origin, the og.Terrain's frame), y the height as the terrain draws it; the terrain's entity's og.Transform places them in the world.
+ */
+export interface TerrainSettlement {
+  /**
+   * The terrain's extent along x and z, centred on its entity.
+   *
+   * @unit m (metres)
+   */
+  readonly size: Vector2;
+  /**
+   * The terrain's sea level, when it has one.
+   *
+   * @unit m (metres)
+   */
+  readonly sea: number | null;
   /** The sites its roads stages chose, in stage order. */
   readonly sites: readonly TerrainSite[];
   /** The plots its plots stages laid. */
   readonly plots: readonly TerrainPlot[];
+  /** The roads its roads stages laid, in stage order. */
+  readonly roads: readonly TerrainRoad[];
 }
 
 /** A settlement site a roads stage chose. */

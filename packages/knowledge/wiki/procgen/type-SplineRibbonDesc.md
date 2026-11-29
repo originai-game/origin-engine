@@ -62,4 +62,4 @@ pub struct SplineRibbonDesc {
 }
 ```
 
-<sub>Module `procgen` line 1844</sub>
+<sub>Module `procgen` line 1856</sub>

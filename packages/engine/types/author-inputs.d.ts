@@ -5310,7 +5310,7 @@ readonly "size"?: (number);
 /** mask: clear where the field is at least this. */
 readonly "threshold"?: (number);
 });
-readonly "ScatterField": ("height" | "slope" | "layer0" | "layer1" | "layer2" | "layer3" | "layer4" | "layer5" | "layer6" | "layer7" | "layer8" | "layer9" | "layer10" | "layer11" | "layer12" | "layer13" | "layer14" | "layer15") & (string);
+readonly "ScatterField": ("height" | "slope" | "plots" | "layer0" | "layer1" | "layer2" | "layer3" | "layer4" | "layer5" | "layer6" | "layer7" | "layer8" | "layer9" | "layer10" | "layer11" | "layer12" | "layer13" | "layer14" | "layer15") & (string);
 /** One kind of copy: what it is and what it is at run time. */
 readonly "ScatterKind": ({
 /** Whether drawn copies cast shadows (default true). */

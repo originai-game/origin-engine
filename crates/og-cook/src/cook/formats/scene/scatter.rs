@@ -149,6 +149,8 @@ struct Ground2 {
     slope: Field<f32>,
     /// Each terrain layer's control weight (0 to 1), when it has a control map.
     weights: Vec<Field<f32>>,
+    /// 1 inside the terrain's plots, 0 elsewhere, when it has a plots stage.
+    plots: Option<Field<f32>>,
     holes: Option<(u32, Vec<u8>)>,
 }
 
@@ -182,13 +184,60 @@ impl Ground2 {
                 })
                 .collect()
         });
-        Ground2::with(
+        let half = [
+            spacing[0] * f64::from(columns - 1) * 0.5,
+            spacing[1] * f64::from(rows - 1) * 0.5,
+        ];
+        // Each sample inside a plot's footprint (counter-clockwise, so
+        // left of every edge), about the terrain's centre.
+        let plots = field.settled.as_ref().map(|t| {
+            let quads: Vec<Vec<[f64; 2]>> = t
+                .plots
+                .iter()
+                .map(|p| {
+                    p.footprint
+                        .iter()
+                        .map(|q| [f64::from(q.x) + half[0], f64::from(q.y) + half[1]])
+                        .collect()
+                })
+                .collect();
+            let mut mask = Field::from_fn(region, |_, _| 0.0f32);
+            for q in &quads {
+                let lo = q
+                    .iter()
+                    .fold([f64::MAX; 2], |m, p| [m[0].min(p[0]), m[1].min(p[1])]);
+                let hi = q
+                    .iter()
+                    .fold([f64::MIN; 2], |m, p| [m[0].max(p[0]), m[1].max(p[1])]);
+                let c0 = (lo[0] / spacing[0]).ceil().max(0.0) as usize;
+                let r0 = (lo[1] / spacing[1]).ceil().max(0.0) as usize;
+                let c1 =
+                    ((hi[0] / spacing[0]).floor().max(-1.0) as i64).min(i64::from(columns) - 1);
+                let r1 = ((hi[1] / spacing[1]).floor().max(-1.0) as i64).min(i64::from(rows) - 1);
+                for r in r0 as i64..=r1 {
+                    for c in c0 as i64..=c1 {
+                        let p = [c as f64 * spacing[0], r as f64 * spacing[1]];
+                        let inside = (0..q.len()).all(|i| {
+                            let (a, b) = (q[i], q[(i + 1) % q.len()]);
+                            (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) >= 0.0
+                        });
+                        if inside {
+                            mask.data[r as usize * columns as usize + c as usize] = 1.0;
+                        }
+                    }
+                }
+            }
+            mask
+        });
+        let mut ground = Ground2::with(
             spacing,
             region,
             height,
             weights,
             field.holes.clone().map(|h| (columns - 1, h)),
-        )
+        );
+        ground.plots = plots;
+        ground
     }
 
     fn flat(area: [f32; 2], spacing: f32) -> Ground2 {
@@ -238,6 +287,7 @@ impl Ground2 {
             height,
             slope,
             weights,
+            plots: None,
             holes,
         }
     }
@@ -246,6 +296,11 @@ impl Ground2 {
         let layer = match f {
             ScatterField::Height => return Ok(&self.height),
             ScatterField::Slope => return Ok(&self.slope),
+            ScatterField::Plots => {
+                return self.plots.as_ref().ok_or_else(|| {
+                    "scatter: field plots needs a projected terrain with a plots stage".to_string()
+                });
+            }
             ScatterField::Layer0 => 0,
             ScatterField::Layer1 => 1,
             ScatterField::Layer2 => 2,

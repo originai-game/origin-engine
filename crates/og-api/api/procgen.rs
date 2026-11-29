@@ -1421,12 +1421,24 @@ pub struct HeightmapResult {
     pub heights: Float32Array,
     /// RGBA8 biome control-map pages (`columns * rows * 4 * pages`), or null when no biomes were given.
     pub control: Option<Uint8Array>,
-    /// The roads its roads stages laid, in stage order.
-    pub roads: List<TerrainRoad>,
+    /// What its roads and plots stages laid; empty lists without them.
+    pub settlement: TerrainSettlement,
+}
+
+/// What a terrain's roads and plots stages laid, as a cooked `file.terrain` keeps it beside its heights: the shape a building or scatter asset that names the terrain by content ref reads. Terrain-local metres: x and z about the terrain's centre (its entity's origin, the og.Terrain's frame), y the height as the terrain draws it; the terrain's entity's og.Transform places them in the world.
+pub struct TerrainSettlement {
+    /// The terrain's extent along x and z, centred on its entity.
+    #[og::unit(m)]
+    pub size: Vector2,
+    /// The terrain's sea level, when it has one.
+    #[og::unit(m)]
+    pub sea: Option<f32>,
     /// The sites its roads stages chose, in stage order.
     pub sites: List<TerrainSite>,
     /// The plots its plots stages laid.
     pub plots: List<TerrainPlot>,
+    /// The roads its roads stages laid, in stage order.
+    pub roads: List<TerrainRoad>,
 }
 
 /// A settlement site a roads stage chose.
