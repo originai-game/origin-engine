@@ -125,12 +125,18 @@ pub(crate) fn reachable_sources(
             .or_default()
             .insert(output.asset.clone());
         // Domain subresources are owned by their producer, not guessed
-        // from file suffixes. Reaching one retains its producer's inputs.
+        // from file suffixes. Reaching one retains its producer's inputs,
+        // and reaching the producer retains the subresources it declared
+        // (a scatter's roads model is a source of its own).
         if id != &output.entry {
             edges
                 .entry(id.clone())
                 .or_default()
                 .insert(output.entry.clone());
+            edges
+                .entry(output.entry.clone())
+                .or_default()
+                .insert(id.clone());
         }
     }
     let known: BTreeSet<_> = sources
