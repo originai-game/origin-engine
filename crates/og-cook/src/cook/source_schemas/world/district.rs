@@ -177,8 +177,9 @@ pub struct Cells {
 /// The terrain the district is laid on, in the terrain's own metres about
 /// its centre. Its streets, pavements and lots follow the terrain's relief
 /// smoothed over `smooth` metres (the terrain before any district); the
-/// terrain takes that relief inside the district, lowered by `depth` under
-/// its roadways, and its banks (`section`) meet the terrain round it.
+/// terrain takes that relief under its roadways (lowered by `depth`),
+/// pavements and lots, and its banks (`section`) meet the terrain round
+/// them, block backs and edges no lot takes included.
 #[derive(Deserialize, JsonSchema)]
 #[schemars(crate = "og_core::reflect::source::schemars")]
 #[serde(deny_unknown_fields)]
@@ -192,9 +193,10 @@ pub struct Terrain {
     /// default 40, 0 keeps the terrain's own).
     #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
     pub smooth: Option<f32>,
-    /// The banks round the district: og.procgen's SplineSection along its
-    /// outline (its width and depth unused; shoulder, slopes, reach, round,
-    /// lower and raise as the section states).
+    /// The banks round what the district builds on: og.procgen's
+    /// SplineSection by the distance from its edge (its width and depth
+    /// unused; shoulder, slopes, reach, round, lower and raise as the
+    /// section states).
     pub section: Option<Desc<wire::SplineSection>>,
     /// The terrain layer its banks are painted with (a rubble or stone
     /// face), over the terrain's own where the carve moved the ground by

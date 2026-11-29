@@ -134,8 +134,9 @@ readonly "streets"?: (ReadonlyArray<(InputDefinitions["Street"])> | (number exte
 /** The terrain the district is laid on, in the terrain's own metres about
 its centre. Its streets, pavements and lots follow the terrain's relief
 smoothed over `smooth` metres (the terrain before any district); the
-terrain takes that relief inside the district, lowered by `depth` under
-its roadways, and its banks (`section`) meet the terrain round it. */
+terrain takes that relief under its roadways (lowered by `depth`),
+pavements and lots, and its banks (`section`) meet the terrain round
+them, block backs and edges no lot takes included. */
 readonly "Terrain": ({
 /** Metres the ground lies below the roadways' surface (default 0.25). */
 readonly "depth"?: ((number) | (null));
@@ -144,9 +145,10 @@ face), over the terrain's own where the carve moved the ground by
 more than 0.1 m, fully past 0.5 m; omitted: the terrain's own. The
 terrain needs a materials stage or control maps. */
 readonly "layer"?: ((number) | (null));
-/** The banks round the district: og.procgen's SplineSection along its
-outline (its width and depth unused; shoulder, slopes, reach, round,
-lower and raise as the section states). */
+/** The banks round what the district builds on: og.procgen's
+SplineSection by the distance from its edge (its width and depth
+unused; shoulder, slopes, reach, round, lower and raise as the
+section states). */
 readonly "section"?: (((InputDefinitions["og.SplineSection"])) | ((null)));
 /** Metres the relief is smoothed over (about a Gaussian this wide;
 default 40, 0 keeps the terrain's own). */

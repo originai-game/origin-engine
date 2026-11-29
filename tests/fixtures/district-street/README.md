@@ -3,8 +3,9 @@
 A 240 × 160 m cook-time district laid on a generated hillside (up to
 36 m of relief): its streets, pavements and lots follow the terrain
 smoothed over 30 m, the terrain takes that relief inside the district and
-banks into the hills round it at 2:1 in cut and 1.5:1 in fill, the banks
-painted with the terrain's stone layer under a kerb-stone coping. The
+banks into the hills round its streets and lots at 2:1 in cut and 1.5:1
+in fill, the banks painted with the terrain's stone layer; block backs no
+lot takes stay the hillside's turf. The
 terrain's materials stage lays turf on the flats, rock on the steep faces
 and earth on the crests. Seeded building heights, facade materials,
 residential entrances and shopfronts. The street-facing ground storey has

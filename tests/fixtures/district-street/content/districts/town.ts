@@ -25,7 +25,7 @@ export default file.district({
     terrain: ref("base/terrain/land"),
     depth: 0.25,
     smooth: 30,
-    section: { shoulder: 0.5, cutSlope: 2, fillSlope: 1.5, reach: 14, round: 1 },
+    section: { shoulder: 1, cutSlope: 2, fillSlope: 1.5, reach: 14, round: 1 },
     layer: 3,
   },
   cells: { size: 64, load: 160 },

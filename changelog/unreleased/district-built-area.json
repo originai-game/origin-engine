@@ -1,0 +1,9 @@
+{
+  "breaking": [
+    {
+      "member": "file.district terrain",
+      "change": "On a terrain a district takes the relief only under its roadways, pavements and lots; ground no lot takes (a block's back, its edge past the last lot) stays the terrain's own, and `terrain.section` banks it into the district by the distance from that edge, so the district no longer reads as a platform out to its region's boundary. The kerb-stone coping round the region's edge is gone.",
+      "fix": "Nothing to write. Widen `terrain.section.shoulder` for more level ground round the lots."
+    }
+  ]
+}

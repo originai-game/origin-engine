@@ -386,8 +386,9 @@ pub(super) fn build(
     let kerb = d.kerb;
     let street_look = |label: &str| library.draw(label, d.seed, "the streets");
 
-    // The roads, cut along the cells.
-    for road in roads(d, &plan) {
+    // The roads, cut along the cells: the road's ground less its blocks,
+    // which draw their own pavement and yards.
+    for road in super::terrain::roadway(d, &plan) {
         let pieces: Vec<((i64, i64), Vec<DVec2>)> = match size {
             None => vec![((0, 0), road)],
             Some(s) => {
@@ -496,90 +497,6 @@ pub(super) fn build(
                     let m = polygon(&quad, &[], out, &|x: DVec3| {
                         let foot = DVec2::new(x.x, x.z);
                         DVec2::new((foot - p).dot(e) % (len + 1.0), -(x.y - relief_at(foot)))
-                    });
-                    add_mesh(acc, &look, 0, &m, centre(c));
-                }
-            }
-        }
-    }
-
-    // On relief, a coping of kerb stone round the district's edge: its
-    // face runs from its top down into the bank the terrain makes there,
-    // so the district reads as built into the slope.
-    if let Some(r) = relief {
-        let outlines = roads(d, &plan);
-        // Even-odd crossings: whether `q` lies inside `o`.
-        let inside = |o: &[DVec2], q: DVec2| {
-            let mut odd = false;
-            for i in 0..o.len() {
-                let (a, b) = (o[i], o[(i + 1) % o.len()]);
-                if (a.y > q.y) != (b.y > q.y) && q.x < a.x + (q.y - a.y) / (b.y - a.y) * (b.x - a.x)
-                {
-                    odd = !odd;
-                }
-            }
-            odd
-        };
-        let covered = |q: DVec2| {
-            outlines.iter().any(|o| inside(o, q))
-                || plan.blocks.iter().any(|b| inside(&b.poly.points, q))
-        };
-        let look = street_look("kerb")?;
-        let (top, wide, below) = (kerb + 0.12, 0.35, 0.8);
-        let step = r.spacing();
-        for o in &outlines {
-            let n = o.len();
-            let area: f64 = (0..n).map(|i| o[i].perp_dot(o[(i + 1) % n])).sum();
-            for i in 0..n {
-                let (p, q) = (o[i], o[(i + 1) % n]);
-                let len = p.distance(q);
-                if len < 1e-6 {
-                    continue;
-                }
-                let e = (q - p) / len;
-                let out = if area > 0.0 {
-                    DVec2::new(e.y, -e.x)
-                } else {
-                    DVec2::new(-e.y, e.x)
-                };
-                let pieces = (len / step).ceil().max(1.0) as usize;
-                for k in 0..pieces {
-                    let (a, b) = (
-                        p + (q - p) * (k as f64 / pieces as f64),
-                        p + (q - p) * ((k + 1) as f64 / pieces as f64),
-                    );
-                    // Only where the ground past it is the terrain's.
-                    if covered((a + b) * 0.5 + out * 0.5) {
-                        continue;
-                    }
-                    let (ga, gb) = (r.at(a), r.at(b));
-                    let (ia, ib) = (a - out * wide, b - out * wide);
-                    let (ha, hb) = (r.at(ia), r.at(ib));
-                    let face = [
-                        at(b, gb - below),
-                        at(a, ga - below),
-                        at(a, ga + top),
-                        at(b, gb + top),
-                    ];
-                    let cap = [
-                        at(b, gb + top),
-                        at(a, ga + top),
-                        at(ia, ha + top),
-                        at(ib, hb + top),
-                    ];
-                    let along = |x: DVec3| (DVec2::new(x.x, x.z) - p).dot(e);
-                    let o3 = DVec3::new(out.x, 0.0, out.y);
-                    let c = cell_of((a + b) * 0.5);
-                    let acc = cells
-                        .entry(c)
-                        .or_default()
-                        .models
-                        .entry(String::new())
-                        .or_default();
-                    let m = polygon(&face, &[], o3, &|x: DVec3| DVec2::new(along(x), -x.y));
-                    add_mesh(acc, &look, 0, &m, centre(c));
-                    let m = polygon(&cap, &[], DVec3::Y, &|x: DVec3| {
-                        DVec2::new(along(x), (DVec2::new(x.x, x.z) - p).dot(out))
                     });
                     add_mesh(acc, &look, 0, &m, centre(c));
                 }
