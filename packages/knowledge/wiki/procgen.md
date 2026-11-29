@@ -2,7 +2,7 @@
 
 # The `procgen` module
 
-Procedural generation: deterministic noise and FBM, Poisson-disk sampling, BSP dungeons, cellular caves, room graphs with lock-and-key data, wave function collapse (tiled and overlapping, chunked), eroded heightmaps, plants and Voronoi mesh fracture. Bulk buffers are TypedArrays; a file.tilemap layer takes 2D cells with a palette.
+Procedural generation: deterministic noise and FBM, Poisson-disk sampling, BSP dungeons, cellular caves, room graphs with lock-and-key data, wave function collapse (tiled and overlapping, chunked), eroded heightmaps, terrain caves and arches, plants and Voronoi mesh fracture. Bulk buffers are TypedArrays; a file.tilemap layer takes 2D cells with a palette.
 
 Weighted picks and shuffles are og.Rng's own; og.tilemap.fill writes Int32Array grids into tilemap layers, og.terrain.create turns Float32Array heightmaps into live terrains, and og.render.bufferGeometry turns procedural mesh TypedArrays into GPU/physics meshes.
 
@@ -11,7 +11,7 @@ Weighted picks and shuffles are og.Rng's own; og.tilemap.fill writes Int32Array 
 - **Index**: [every module](index.md).
 
 ```rust
-//! Procedural generation: deterministic noise and FBM, Poisson-disk sampling, BSP dungeons, cellular caves, room graphs with lock-and-key data, wave function collapse (tiled and overlapping, chunked), eroded heightmaps, plants and Voronoi mesh fracture. Bulk buffers are TypedArrays; a file.tilemap layer takes 2D cells with a palette.
+//! Procedural generation: deterministic noise and FBM, Poisson-disk sampling, BSP dungeons, cellular caves, room graphs with lock-and-key data, wave function collapse (tiled and overlapping, chunked), eroded heightmaps, terrain caves and arches, plants and Voronoi mesh fracture. Bulk buffers are TypedArrays; a file.tilemap layer takes 2D cells with a palette.
 //! Weighted picks and shuffles are og.Rng's own; og.tilemap.fill writes Int32Array grids into tilemap layers, og.terrain.create turns Float32Array heightmaps into live terrains, and og.render.bufferGeometry turns procedural mesh TypedArrays into GPU/physics meshes.
 #![og::module(procgen, split(shape))]
   // declarations follow, each on its own page
@@ -69,6 +69,11 @@ Weighted picks and shuffles are og.Rng's own; og.tilemap.fill writes Int32Array 
 | [`HeightmapDesc`](procgen/type-HeightmapDesc.md) | desc struct |  | Deterministic procedural terrain heightmap, erosion, rivers and biome control map generator (matching `og cook`'s terrain generator bit for bit). |
 | [`HeightmapResult`](procgen/type-HeightmapResult.md) | struct |  | Generated procedural heightfield and optional biome control map, ready for og.terrain.create. |
 | [`og.procgen.heightmap`](procgen/fn-heightmap.md) | function | `(desc?: HeightmapDesc): Result<HeightmapResult>` | Generate a deterministic eroded terrain heightmap and optional biome control map as native TypedArrays (hand directly to og.terrain.create). |
+| [`TerrainVolumeKind`](procgen/type-TerrainVolumeKind.md) | enum |  | What a terrain volume does to the ground. |
+| [`TerrainVolume`](procgen/type-TerrainVolume.md) | desc struct |  | One volume carved into a terrain or added onto it, in terrain-local metres (the terrain centred on its entity, as og.terrain.create's heights). |
+| [`TerrainVolumeDesc`](procgen/type-TerrainVolumeDesc.md) | desc struct |  | A terrain's heights and the volumes carved into or added onto them, in order. |
+| [`TerrainVolumeResult`](procgen/type-TerrainVolumeResult.md) | struct |  | The surface the volumes make, and the terrain cells it replaces. |
+| [`og.procgen.terrainVolume`](procgen/fn-terrainVolume.md) | function | `(desc?: TerrainVolumeDesc): Result<TerrainVolumeResult>` | Caves, arches and overhangs on a heightfield: the volumes become signed distances in a voxel band around the ground they reach, and their surface is extracted by marching tetrahedra. |
 | [`PlantGrowth`](procgen/type-PlantGrowth.md) | enum |  | Branching architecture of a procedural plant. |
 | [`PlantLeafShape`](procgen/type-PlantLeafShape.md) | enum |  | Geometry built for each leaf. |
 | [`PlantLevelDesc`](procgen/type-PlantLevelDesc.md) | desc struct |  | Growth parameters for one branch level (level 0 is the trunk). |

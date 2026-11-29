@@ -327,6 +327,8 @@ export interface HostAbi<A, V> {
   og_procgen_wfc_overlap(desc: Uint8Array | undefined): Uint8Array;
   /** `og.procgen.heightmap` */
   og_procgen_heightmap(desc: Uint8Array | undefined): Uint8Array;
+  /** `og.procgen.terrainVolume` */
+  og_procgen_terrain_volume(desc: Uint8Array | undefined): Uint8Array;
   /** `og.procgen.plant` */
   og_procgen_plant(desc: Uint8Array | undefined): Uint8Array;
   /** `og.procgen.fracture` */
@@ -1531,6 +1533,7 @@ export const SYMBOLS: readonly string[] = [
   "og_procgen_room_graph",
   "og_procgen_wfc_overlap",
   "og_procgen_heightmap",
+  "og_procgen_terrain_volume",
   "og_procgen_plant",
   "og_procgen_fracture",
   "og_input_intent",

@@ -2954,7 +2954,7 @@ export interface Rng {
 }
 
 // ── procgen ─────────────────────────────────────────────────────
-// Procedural generation: deterministic noise and FBM, Poisson-disk sampling, BSP dungeons, cellular caves, room graphs with lock-and-key data, wave function collapse (tiled and overlapping, chunked), eroded heightmaps, plants and Voronoi mesh fracture. Bulk buffers are TypedArrays; a file.tilemap layer takes 2D cells with a palette.
+// Procedural generation: deterministic noise and FBM, Poisson-disk sampling, BSP dungeons, cellular caves, room graphs with lock-and-key data, wave function collapse (tiled and overlapping, chunked), eroded heightmaps, terrain caves and arches, plants and Voronoi mesh fracture. Bulk buffers are TypedArrays; a file.tilemap layer takes 2D cells with a palette.
 // Weighted picks and shuffles are og.Rng's own; og.tilemap.fill writes Int32Array grids into tilemap layers, og.terrain.create turns Float32Array heightmaps into live terrains, and og.render.bufferGeometry turns procedural mesh TypedArrays into GPU/physics meshes.
 
 /**
@@ -4304,6 +4304,162 @@ export interface HeightmapResult {
    * RGBA8 biome control-map pages (`columns * rows * 4 * pages`), or null when no biomes were given.
    */
   readonly control: Uint8Array | null;
+}
+
+
+/**
+ * What a terrain volume does to the ground.
+ * - `"tunnel"`: Carve a tunnel: a tube along `points`, `radius` metres at each point (the last radius repeats), on a Catmull-Rom spline through them when `spline`.
+ * - `"cave"`: Carve caves where 3D world-space `noise` exceeds `threshold`, inside the box `min` to `max`.
+ * - `"arch"`: Add an arch of rock: a tube `radius[0]` metres thick along a half ellipse from `points[0]` to `points[1]`, its top `height` metres above their line and its feet sunk into the ground.
+ */
+export type TerrainVolumeKind = "tunnel" | "cave" | "arch";
+
+/**
+ * One volume carved into a terrain or added onto it, in terrain-local metres (the terrain centred on its entity, as og.terrain.create's heights).
+ *
+ * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
+ */
+export interface TerrainVolume {
+  /**
+   * What it does.
+   *
+   * @default "tunnel"
+   */
+  readonly kind?: TerrainVolumeKind;
+  /**
+   * A tunnel's centre line (at least one point), or an arch's two feet.
+   *
+   * @default []
+   * @unit m (metres)
+   */
+  readonly points?: readonly Vector3[];
+  /**
+   * A tunnel's radius at each point, or an arch's thickness: at least one, each above 0.
+   *
+   * @default []
+   * @unit m (metres)
+   */
+  readonly radius?: readonly number[];
+  /**
+   * A tunnel passes through its points on a uniform Catmull-Rom spline instead of straight segments.
+   *
+   * @default false
+   */
+  readonly spline?: boolean;
+  /**
+   * An arch's rise above its feet.
+   *
+   * @default 0
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly height?: number;
+  /**
+   * A cave's noise: its seed, kind, octaves, frequency in cycles per metre, lacunarity and gain (always 3D, never warped).
+   *
+   * @default {}
+   */
+  readonly noise?: FbmDesc;
+  /**
+   * A cave's rock is carved where the noise is above this.
+   *
+   * @default 0
+   * @range -1..1
+   */
+  readonly threshold?: number;
+  /**
+   * A cave's box: its lowest corner.
+   *
+   * @default { x: 0, y: 0, z: 0 }
+   * @unit m (metres)
+   */
+  readonly min?: Vector3;
+  /**
+   * A cave's box: its highest corner.
+   *
+   * @default { x: 0, y: 0, z: 0 }
+   * @unit m (metres)
+   */
+  readonly max?: Vector3;
+  /**
+   * Metres over which it rounds into the ground (a smooth minimum; 0: a sharp edge).
+   *
+   * @default 0
+   * @range 0..100
+   * @unit m (metres)
+   */
+  readonly blend?: number;
+}
+
+/**
+ * A terrain's heights and the volumes carved into or added onto them, in order.
+ *
+ * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
+ */
+export interface TerrainVolumeDesc {
+  /**
+   * The terrain's extent along x and z, centred on its entity.
+   *
+   * @default { x: 256, y: 256 }
+   * @unit m (metres)
+   */
+  readonly size?: Vector2;
+  /**
+   * Samples along x.
+   *
+   * @default 257
+   * @range 2..4097
+   */
+  readonly columns?: number;
+  /**
+   * Samples along z.
+   *
+   * @default 257
+   * @range 2..4097
+   */
+  readonly rows?: number;
+  /**
+   * The final row-major heights in metres (`columns * rows`), as the terrain draws them: carve after any erosion or edit.
+   */
+  readonly heights?: Float32Array;
+  /**
+   * The volumes, applied in order.
+   *
+   * @default []
+   */
+  readonly volumes?: readonly TerrainVolume[];
+  /**
+   * Voxels per terrain cell along x and z.
+   *
+   * @default 2
+   * @range 1..8
+   */
+  readonly subdivide?: number;
+  /**
+   * Metres between voxel layers.
+   *
+   * @default 0.5
+   * @range 0.01..100
+   * @unit m (metres)
+   */
+  readonly step?: number;
+}
+
+/** The surface the volumes make, and the terrain cells it replaces. */
+export interface TerrainVolumeResult {
+  /** Vertex positions in terrain-local metres, x y z per vertex. */
+  readonly positions: Float32Array;
+  /** Unit normals out of the rock, x y z per vertex. */
+  readonly normals: Float32Array;
+  /** Counter-clockwise triangle indices seen from outside the rock. */
+  readonly indices: Uint32Array;
+  /**
+   * The terrain's hole mask (`(columns - 1) * (rows - 1)` bytes, row-major; 1 where the mesh replaces the ground): og.terrain.create's or a file.terrain heightfield source's `holes`.
+   */
+  readonly holes: Uint8Array;
+  /** Cells cut out of the terrain. */
+  readonly cut: number;
 }
 
 
@@ -38981,7 +39137,7 @@ export declare namespace og {
    */
   const Rng: ResourceType<{ readonly seed: FieldSpec<"u32">; readonly state: FieldSpec<"u32"> }, Rng>;
   /**
-   * Procedural generation: deterministic noise and FBM, Poisson-disk sampling, BSP dungeons, cellular caves, room graphs with lock-and-key data, wave function collapse (tiled and overlapping, chunked), eroded heightmaps, plants and Voronoi mesh fracture. Bulk buffers are TypedArrays; a file.tilemap layer takes 2D cells with a palette.
+   * Procedural generation: deterministic noise and FBM, Poisson-disk sampling, BSP dungeons, cellular caves, room graphs with lock-and-key data, wave function collapse (tiled and overlapping, chunked), eroded heightmaps, terrain caves and arches, plants and Voronoi mesh fracture. Bulk buffers are TypedArrays; a file.tilemap layer takes 2D cells with a palette.
    * Weighted picks and shuffles are og.Rng's own; og.tilemap.fill writes Int32Array grids into tilemap layers, og.terrain.create turns Float32Array heightmaps into live terrains, and og.render.bufferGeometry turns procedural mesh TypedArrays into GPU/physics meshes.
    */
   namespace procgen {
@@ -39083,6 +39239,13 @@ export declare namespace og {
      * @returns Refused for invalid dimensions or non-finite parameters.
      */
     function heightmap(desc?: HeightmapDesc): Result<HeightmapResult>;
+    /**
+     * Caves, arches and overhangs on a heightfield: the volumes become signed distances in a voxel band around the ground they reach, and their surface is extracted by marching tetrahedra. The mesh meets the heightfield on its own edges where the hole mask ends, and two terrains that share an edge make the same vertices on it. Draw the mesh as an og.TerrainStamp (blend 1 or more) over a terrain with the holes, and make it solid with an og.Collider of shape trimesh; a cooked file.navmesh walks it as a model next to the terrain. Deterministic, bit for bit alike on every host.
+     *
+     * @param desc The heights and the volumes.
+     * @returns Refused for heights that do not match columns × rows, a volume without the points or radii its kind needs, non-finite values, or a voxel band over 33 million voxels.
+     */
+    function terrainVolume(desc?: TerrainVolumeDesc): Result<TerrainVolumeResult>;
     /**
      * Grow a deterministic procedural tree, shrub or flower into GPU-ready TypedArray mesh buffers (pass directly to og.render.bufferGeometry).
      *

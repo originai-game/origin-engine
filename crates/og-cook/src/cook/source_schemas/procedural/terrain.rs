@@ -63,6 +63,9 @@ pub enum TerrainSource {
     Heightfield {
         /// The shared heightfield's domain validator checks rows × columns and finiteness.
         field: Heightfield,
+        /// One byte per cell, `(columns - 1) × (rows - 1)` row-major; non-zero cuts the
+        /// cell out (og.procgen.terrainVolume's holes). Exclusive with the `holes` image.
+        holes: Option<Vec<u8>>,
     },
     Noise {
         #[schemars(range(min = 2, max = 4097))]

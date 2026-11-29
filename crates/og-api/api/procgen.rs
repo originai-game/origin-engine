@@ -1,4 +1,4 @@
-//! Procedural generation: deterministic noise and FBM, Poisson-disk sampling, BSP dungeons, cellular caves, room graphs with lock-and-key data, wave function collapse (tiled and overlapping, chunked), eroded heightmaps, plants and Voronoi mesh fracture. Bulk buffers are TypedArrays; a file.tilemap layer takes 2D cells with a palette.
+//! Procedural generation: deterministic noise and FBM, Poisson-disk sampling, BSP dungeons, cellular caves, room graphs with lock-and-key data, wave function collapse (tiled and overlapping, chunked), eroded heightmaps, terrain caves and arches, plants and Voronoi mesh fracture. Bulk buffers are TypedArrays; a file.tilemap layer takes 2D cells with a palette.
 //! Weighted picks and shuffles are og.Rng's own; og.tilemap.fill writes Int32Array grids into tilemap layers, og.terrain.create turns Float32Array heightmaps into live terrains, and og.render.bufferGeometry turns procedural mesh TypedArrays into GPU/physics meshes.
 #![og::module(procgen, split(shape))]
 
@@ -977,6 +977,113 @@ pub fn heightmap(
     /// Size, noise, erosion, river and biome rules.
     desc: HeightmapDesc,
 ) -> Result<HeightmapResult> {
+}
+
+/// What a terrain volume does to the ground.
+pub enum TerrainVolumeKind {
+    /// Carve a tunnel: a tube along `points`, `radius` metres at each point (the last radius repeats), on a Catmull-Rom spline through them when `spline`.
+    tunnel,
+    /// Carve caves where 3D world-space `noise` exceeds `threshold`, inside the box `min` to `max`.
+    cave,
+    /// Add an arch of rock: a tube `radius[0]` metres thick along a half ellipse from `points[0]` to `points[1]`, its top `height` metres above their line and its feet sunk into the ground.
+    arch,
+}
+
+/// One volume carved into a terrain or added onto it, in terrain-local metres (the terrain centred on its entity, as og.terrain.create's heights).
+#[og::desc]
+pub struct TerrainVolume {
+    /// What it does.
+    pub kind: TerrainVolumeKind,
+    /// A tunnel's centre line (at least one point), or an arch's two feet.
+    #[og::unit(m)]
+    pub points: List<Vector3>,
+    /// A tunnel's radius at each point, or an arch's thickness: at least one, each above 0.
+    #[og::unit(m)]
+    pub radius: List<f32>,
+    /// A tunnel passes through its points on a uniform Catmull-Rom spline instead of straight segments.
+    pub spline: bool,
+    /// An arch's rise above its feet.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub height: f32,
+    /// A cave's noise: its seed, kind, octaves, frequency in cycles per metre, lacunarity and gain (always 3D, never warped).
+    pub noise: FbmDesc,
+    /// A cave's rock is carved where the noise is above this.
+    #[og::min(-1)]
+    #[og::max(1)]
+    pub threshold: f32,
+    /// A cave's box: its lowest corner.
+    #[og::unit(m)]
+    pub min: Vector3,
+    /// A cave's box: its highest corner.
+    #[og::unit(m)]
+    pub max: Vector3,
+    /// Metres over which it rounds into the ground (a smooth minimum; 0: a sharp edge).
+    #[og::min(0)]
+    #[og::max(100)]
+    #[og::unit(m)]
+    pub blend: f32,
+}
+
+/// A terrain's heights and the volumes carved into or added onto them, in order.
+#[og::desc]
+pub struct TerrainVolumeDesc {
+    /// The terrain's extent along x and z, centred on its entity.
+    #[og::default(256, 256)]
+    #[og::unit(m)]
+    pub size: Vector2,
+    /// Samples along x.
+    #[og::default(257)]
+    #[og::min(2)]
+    #[og::max(4097)]
+    pub columns: u32,
+    /// Samples along z.
+    #[og::default(257)]
+    #[og::min(2)]
+    #[og::max(4097)]
+    pub rows: u32,
+    /// The final row-major heights in metres (`columns * rows`), as the terrain draws them: carve after any erosion or edit.
+    pub heights: Float32Array,
+    /// The volumes, applied in order.
+    pub volumes: List<TerrainVolume>,
+    /// Voxels per terrain cell along x and z.
+    #[og::default(2)]
+    #[og::min(1)]
+    #[og::max(8)]
+    pub subdivide: u32,
+    /// Metres between voxel layers.
+    #[og::default(0.5)]
+    #[og::min(0.01)]
+    #[og::max(100)]
+    #[og::unit(m)]
+    pub step: f32,
+}
+
+/// The surface the volumes make, and the terrain cells it replaces.
+pub struct TerrainVolumeResult {
+    /// Vertex positions in terrain-local metres, x y z per vertex.
+    pub positions: Float32Array,
+    /// Unit normals out of the rock, x y z per vertex.
+    pub normals: Float32Array,
+    /// Counter-clockwise triangle indices seen from outside the rock.
+    pub indices: Uint32Array,
+    /// The terrain's hole mask (`(columns - 1) * (rows - 1)` bytes, row-major; 1 where the mesh replaces the ground): og.terrain.create's or a file.terrain heightfield source's `holes`.
+    pub holes: Uint8Array,
+    /// Cells cut out of the terrain.
+    pub cut: u32,
+}
+
+/// Caves, arches and overhangs on a heightfield: the volumes become signed distances in a voxel band around the ground they reach, and their surface is extracted by marching tetrahedra. The mesh meets the heightfield on its own edges where the hole mask ends, and two terrains that share an edge make the same vertices on it. Draw the mesh as an og.TerrainStamp (blend 1 or more) over a terrain with the holes, and make it solid with an og.Collider of shape trimesh; a cooked file.navmesh walks it as a model next to the terrain. Deterministic, bit for bit alike on every host.
+#[og::aliases(
+    "caves, cave generation, tunnels, overhangs, arches, voxel terrain, SDF terrain, marching cubes, dual contouring, carve terrain, 3D terrain"
+)]
+#[og::returns(
+    "Refused for heights that do not match columns × rows, a volume without the points or radii its kind needs, non-finite values, or a voxel band over 33 million voxels."
+)]
+pub fn terrainVolume(
+    /// The heights and the volumes.
+    desc: TerrainVolumeDesc,
+) -> Result<TerrainVolumeResult> {
 }
 
 /// Branching architecture of a procedural plant.

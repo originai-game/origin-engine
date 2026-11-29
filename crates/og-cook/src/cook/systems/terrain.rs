@@ -231,6 +231,8 @@ pub(crate) struct TerrainDoc {
     pub control: Vec<String>,
     /// The hole map (an asset path).
     pub holes: Option<String>,
+    /// A heightfield source's own hole mask, one byte per cell.
+    pub cut: Option<Vec<u8>>,
     pub height: [f32; 2],
     pub size: Option<[f32; 2]>,
     pub tile: u32,
@@ -256,6 +258,7 @@ pub(crate) fn declaration(
     };
     let mut heightmap = None;
     let mut heightfield = None;
+    let mut cut = None;
     let noise_source = matches!(&input.source, TerrainSource::Noise { .. });
     let height = match input.source {
         TerrainSource::Image { source, height } => {
@@ -263,8 +266,26 @@ pub(crate) fn declaration(
             heightmap = Some(source);
             height.unwrap_or(if exr { [0.0, 1.0] } else { [0.0, 100.0] })
         }
-        TerrainSource::Heightfield { field } => {
+        TerrainSource::Heightfield { field, holes } => {
             field.validate()?;
+            if let Some(h) = &holes {
+                if input.holes.is_some() {
+                    return Err(
+                        "a heightfield source's holes and the holes image are exclusive: give one"
+                            .into(),
+                    );
+                }
+                if h.len() as u64 != u64::from(field.columns - 1) * u64::from(field.rows - 1) {
+                    return Err(format!(
+                        "source.holes holds {} cells; a {} × {} heightfield has (columns - 1) × (rows - 1) = {}",
+                        h.len(),
+                        field.columns,
+                        field.rows,
+                        (field.columns - 1) * (field.rows - 1)
+                    ));
+                }
+            }
+            cut = holes;
             g.columns = field.columns;
             g.rows = field.rows;
             heightfield = Some(field);
@@ -376,6 +397,7 @@ pub(crate) fn declaration(
         collision: input.collision.unwrap_or(true),
         control,
         holes: input.holes,
+        cut: cut.filter(|h: &Vec<u8>| h.iter().any(|&v| v != 0)),
         lod_spacing,
         lod_ring,
         layers,
@@ -542,6 +564,9 @@ pub(crate) fn field(
     };
     // Each cell a hole where the map is black or transparent at its centre.
     let holes = |columns: u32, rows: u32| -> Result<Option<Vec<u8>>, String> {
+        if let Some(cut) = &doc.cut {
+            return Ok(Some(cut.iter().map(|&v| u8::from(v != 0)).collect()));
+        }
         let Some(h) = &doc.holes else {
             return Ok(None);
         };

@@ -612,9 +612,12 @@ readonly "height"?: ((ReadonlyArray<(number)> & { readonly length: 2 }) | (null)
 readonly "kind": ("image") & (string);
 /** PNG/EXR source relative to the owning module; first channel is height. */
 readonly "source": (string);
-})) & { readonly "columns"?: never; readonly "field"?: never; readonly "mask"?: never; readonly "noise"?: never; readonly "rows"?: never; }) | ((({
+})) & { readonly "columns"?: never; readonly "field"?: never; readonly "holes"?: never; readonly "mask"?: never; readonly "noise"?: never; readonly "rows"?: never; }) | ((({
 /** The shared heightfield's domain validator checks rows × columns and finiteness. */
 readonly "field": (InputDefinitions["Heightfield"]);
+/** One byte per cell, `(columns - 1) × (rows - 1)` row-major; non-zero cuts the
+cell out (og.procgen.terrainVolume's holes). Exclusive with the `holes` image. */
+readonly "holes"?: ((ReadonlyArray<(number)> | (number extends ((number)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
 readonly "kind": ("heightfield") & (string);
 })) & { readonly "columns"?: never; readonly "height"?: never; readonly "mask"?: never; readonly "noise"?: never; readonly "rows"?: never; readonly "source"?: never; }) | ((({
 readonly "columns"?: ((number) | (null));
@@ -623,7 +626,7 @@ readonly "kind": ("noise") & (string);
 readonly "mask"?: (((InputDefinitions["TerrainMask"])) | ((null)));
 readonly "noise"?: (((InputDefinitions["TerrainNoise"])) | ((null)));
 readonly "rows"?: ((number) | (null));
-})) & { readonly "field"?: never; readonly "source"?: never; }));
+})) & { readonly "field"?: never; readonly "holes"?: never; readonly "source"?: never; }));
 readonly "ThermalInput": ({
 readonly "iterations"?: ((number) | (null));
 readonly "rate"?: ((number) | (null));

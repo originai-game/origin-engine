@@ -6058,6 +6058,416 @@ pub mod procgen {
         }
     }
 
+    /// `TerrainVolumeKind`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+    pub enum TerrainVolumeKind {
+        #[default]
+        Tunnel,
+        Cave,
+        Arch,
+    }
+
+    impl TerrainVolumeKind {
+        /// The variants' IDL names, in index order.
+        pub const NAMES: &'static [&'static str] = &["tunnel", "cave", "arch"];
+        /// Every variant, in index order.
+        pub const ALL: &'static [Self] = &[Self::Tunnel, Self::Cave, Self::Arch];
+        /// The IDL name.
+        pub fn as_str(self) -> &'static str {
+            Self::NAMES[self as usize]
+        }
+        /// The variant named `s`, or a refusal naming them all.
+        pub fn parse(s: &str) -> Result<Self, String> {
+            match Self::NAMES.iter().position(|n| *n == s) {
+                Some(i) => Ok(Self::ALL[i]),
+                None => Err(unknown_variant("TerrainVolumeKind", s, Self::NAMES)),
+            }
+        }
+    }
+
+    impl FromJson for TerrainVolumeKind {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::parse(variant(v, "TerrainVolumeKind", Self::NAMES)?)
+        }
+    }
+
+    impl FromWire for TerrainVolumeKind {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::parse(wire_variant(r, "TerrainVolumeKind", Self::NAMES)?)
+        }
+    }
+
+    impl ToWire for TerrainVolumeKind {
+        fn to_wire(&self, w: &mut WireWriter) {
+            w.write_str(self.as_str());
+        }
+    }
+
+    impl ToJson for TerrainVolumeKind {
+        fn to_json(&self) -> Value {
+            Value::String(self.as_str().into())
+        }
+    }
+
+    /// `TerrainVolume`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct TerrainVolume {
+        pub kind: TerrainVolumeKind,
+        pub points: Vec<Vec3>,
+        pub radius: Vec<f32>,
+        pub spline: bool,
+        pub height: f32,
+        pub noise: FbmDesc,
+        pub threshold: f32,
+        pub min: Vec3,
+        pub max: Vec3,
+        pub blend: f32,
+    }
+
+    impl Default for TerrainVolume {
+        fn default() -> Self {
+            Self {
+                kind: Default::default(),
+                points: Default::default(),
+                radius: Default::default(),
+                spline: Default::default(),
+                height: Default::default(),
+                noise: Default::default(),
+                threshold: Default::default(),
+                min: Default::default(),
+                max: Default::default(),
+                blend: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for TerrainVolume {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                kind: field(o, "kind", d.kind)?,
+                points: field(o, "points", d.points)?,
+                radius: field(o, "radius", d.radius)?,
+                spline: field(o, "spline", d.spline)?,
+                height: field(o, "height", d.height)?,
+                noise: field(o, "noise", d.noise)?,
+                threshold: field(o, "threshold", d.threshold)?,
+                min: field(o, "min", d.min)?,
+                max: field(o, "max", d.max)?,
+                blend: field(o, "blend", d.blend)?,
+            })
+        }
+    }
+
+    impl FromWire for TerrainVolume {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "kind" => out.kind = wire_field_over(r, "kind", out.kind)?,
+                    "points" => out.points = wire_field_over(r, "points", out.points)?,
+                    "radius" => out.radius = wire_field_over(r, "radius", out.radius)?,
+                    "spline" => out.spline = wire_field_over(r, "spline", out.spline)?,
+                    "height" => out.height = wire_field_over(r, "height", out.height)?,
+                    "noise" => out.noise = wire_field_over(r, "noise", out.noise)?,
+                    "threshold" => out.threshold = wire_field_over(r, "threshold", out.threshold)?,
+                    "min" => out.min = wire_field_over(r, "min", out.min)?,
+                    "max" => out.max = wire_field_over(r, "max", out.max)?,
+                    "blend" => out.blend = wire_field_over(r, "blend", out.blend)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl TerrainVolume {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("kind");
+            self.kind.to_wire(w);
+            n += 1;
+            w.write_key("points");
+            self.points.to_wire(w);
+            n += 1;
+            w.write_key("radius");
+            self.radius.to_wire(w);
+            n += 1;
+            w.write_key("spline");
+            self.spline.to_wire(w);
+            n += 1;
+            w.write_key("height");
+            self.height.to_wire(w);
+            n += 1;
+            w.write_key("noise");
+            self.noise.to_wire(w);
+            n += 1;
+            w.write_key("threshold");
+            self.threshold.to_wire(w);
+            n += 1;
+            w.write_key("min");
+            self.min.to_wire(w);
+            n += 1;
+            w.write_key("max");
+            self.max.to_wire(w);
+            n += 1;
+            w.write_key("blend");
+            self.blend.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for TerrainVolume {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for TerrainVolume {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("kind".into(), self.kind.to_json());
+            o.insert("points".into(), self.points.to_json());
+            o.insert("radius".into(), self.radius.to_json());
+            o.insert("spline".into(), self.spline.to_json());
+            o.insert("height".into(), self.height.to_json());
+            o.insert("noise".into(), self.noise.to_json());
+            o.insert("threshold".into(), self.threshold.to_json());
+            o.insert("min".into(), self.min.to_json());
+            o.insert("max".into(), self.max.to_json());
+            o.insert("blend".into(), self.blend.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `TerrainVolumeDesc`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct TerrainVolumeDesc {
+        pub size: Vec2,
+        pub columns: u32,
+        pub rows: u32,
+        pub heights: Vec<f32>,
+        pub volumes: Vec<TerrainVolume>,
+        pub subdivide: u32,
+        pub step: f32,
+    }
+
+    impl Default for TerrainVolumeDesc {
+        fn default() -> Self {
+            Self {
+                size: Vec2::new(256.0_f32, 256.0_f32),
+                columns: 257,
+                rows: 257,
+                heights: Default::default(),
+                volumes: Default::default(),
+                subdivide: 2,
+                step: 0.5_f32,
+            }
+        }
+    }
+
+    impl FromJson for TerrainVolumeDesc {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                size: field(o, "size", d.size)?,
+                columns: field(o, "columns", d.columns)?,
+                rows: field(o, "rows", d.rows)?,
+                heights: field(o, "heights", d.heights)?,
+                volumes: field(o, "volumes", d.volumes)?,
+                subdivide: field(o, "subdivide", d.subdivide)?,
+                step: field(o, "step", d.step)?,
+            })
+        }
+    }
+
+    impl FromWire for TerrainVolumeDesc {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "size" => out.size = wire_field_over(r, "size", out.size)?,
+                    "columns" => out.columns = wire_field_over(r, "columns", out.columns)?,
+                    "rows" => out.rows = wire_field_over(r, "rows", out.rows)?,
+                    "heights" => out.heights = wire_field_over(r, "heights", out.heights)?,
+                    "volumes" => out.volumes = wire_field_over(r, "volumes", out.volumes)?,
+                    "subdivide" => out.subdivide = wire_field_over(r, "subdivide", out.subdivide)?,
+                    "step" => out.step = wire_field_over(r, "step", out.step)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl TerrainVolumeDesc {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("size");
+            self.size.to_wire(w);
+            n += 1;
+            w.write_key("columns");
+            self.columns.to_wire(w);
+            n += 1;
+            w.write_key("rows");
+            self.rows.to_wire(w);
+            n += 1;
+            w.write_key("heights");
+            write_typed_f32(w, &self.heights);
+            n += 1;
+            w.write_key("volumes");
+            self.volumes.to_wire(w);
+            n += 1;
+            w.write_key("subdivide");
+            self.subdivide.to_wire(w);
+            n += 1;
+            w.write_key("step");
+            self.step.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for TerrainVolumeDesc {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for TerrainVolumeDesc {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("size".into(), self.size.to_json());
+            o.insert("columns".into(), self.columns.to_json());
+            o.insert("rows".into(), self.rows.to_json());
+            o.insert("heights".into(), self.heights.to_json());
+            o.insert("volumes".into(), self.volumes.to_json());
+            o.insert("subdivide".into(), self.subdivide.to_json());
+            o.insert("step".into(), self.step.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `TerrainVolumeResult`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct TerrainVolumeResult {
+        pub positions: Vec<f32>,
+        pub normals: Vec<f32>,
+        pub indices: Vec<u32>,
+        pub holes: Vec<u8>,
+        pub cut: u32,
+    }
+
+    impl Default for TerrainVolumeResult {
+        fn default() -> Self {
+            Self {
+                positions: Default::default(),
+                normals: Default::default(),
+                indices: Default::default(),
+                holes: Default::default(),
+                cut: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for TerrainVolumeResult {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                positions: field(o, "positions", d.positions)?,
+                normals: field(o, "normals", d.normals)?,
+                indices: field(o, "indices", d.indices)?,
+                holes: field(o, "holes", d.holes)?,
+                cut: field(o, "cut", d.cut)?,
+            })
+        }
+    }
+
+    impl FromWire for TerrainVolumeResult {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "positions" => out.positions = wire_field_over(r, "positions", out.positions)?,
+                    "normals" => out.normals = wire_field_over(r, "normals", out.normals)?,
+                    "indices" => out.indices = wire_field_over(r, "indices", out.indices)?,
+                    "holes" => out.holes = wire_field_over(r, "holes", out.holes)?,
+                    "cut" => out.cut = wire_field_over(r, "cut", out.cut)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl TerrainVolumeResult {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("positions");
+            write_typed_f32(w, &self.positions);
+            n += 1;
+            w.write_key("normals");
+            write_typed_f32(w, &self.normals);
+            n += 1;
+            w.write_key("indices");
+            write_typed_u32(w, &self.indices);
+            n += 1;
+            w.write_key("holes");
+            write_typed_u8(w, &self.holes);
+            n += 1;
+            w.write_key("cut");
+            self.cut.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for TerrainVolumeResult {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for TerrainVolumeResult {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("positions".into(), self.positions.to_json());
+            o.insert("normals".into(), self.normals.to_json());
+            o.insert("indices".into(), self.indices.to_json());
+            o.insert("holes".into(), self.holes.to_json());
+            o.insert("cut".into(), self.cut.to_json());
+            Value::Object(o)
+        }
+    }
+
     /// `PlantGrowth`: packages/knowledge/wiki/procgen.md.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
     pub enum PlantGrowth {

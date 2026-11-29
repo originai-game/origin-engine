@@ -3781,7 +3781,7 @@
     },
     {
       "name": "procgen",
-      "doc": "Procedural generation: deterministic noise and FBM, Poisson-disk sampling, BSP dungeons, cellular caves, room graphs with lock-and-key data, wave function collapse (tiled and overlapping, chunked), eroded heightmaps, plants and Voronoi mesh fracture. Bulk buffers are TypedArrays; a file.tilemap layer takes 2D cells with a palette.\nWeighted picks and shuffles are og.Rng's own; og.tilemap.fill writes Int32Array grids into tilemap layers, og.terrain.create turns Float32Array heightmaps into live terrains, and og.render.bufferGeometry turns procedural mesh TypedArrays into GPU/physics meshes.",
+      "doc": "Procedural generation: deterministic noise and FBM, Poisson-disk sampling, BSP dungeons, cellular caves, room graphs with lock-and-key data, wave function collapse (tiled and overlapping, chunked), eroded heightmaps, terrain caves and arches, plants and Voronoi mesh fracture. Bulk buffers are TypedArrays; a file.tilemap layer takes 2D cells with a palette.\nWeighted picks and shuffles are og.Rng's own; og.tilemap.fill writes Int32Array grids into tilemap layers, og.terrain.create turns Float32Array heightmaps into live terrains, and og.render.bufferGeometry turns procedural mesh TypedArrays into GPU/physics meshes.",
       "place": "namespace",
       "publish": true,
       "types": [
@@ -3819,6 +3819,10 @@
         "TerrainChannelDesc",
         "HeightmapDesc",
         "HeightmapResult",
+        "TerrainVolumeKind",
+        "TerrainVolume",
+        "TerrainVolumeDesc",
+        "TerrainVolumeResult",
         "PlantGrowth",
         "PlantLeafShape",
         "PlantLevelDesc",
@@ -4098,6 +4102,21 @@
           ],
           "returns": "Result<HeightmapResult>",
           "returnsDoc": "Refused for invalid dimensions or non-finite parameters.",
+          "publish": true
+        },
+        {
+          "name": "terrainVolume",
+          "doc": "Caves, arches and overhangs on a heightfield: the volumes become signed distances in a voxel band around the ground they reach, and their surface is extracted by marching tetrahedra. The mesh meets the heightfield on its own edges where the hole mask ends, and two terrains that share an edge make the same vertices on it. Draw the mesh as an og.TerrainStamp (blend 1 or more) over a terrain with the holes, and make it solid with an og.Collider of shape trimesh; a cooked file.navmesh walks it as a model next to the terrain. Deterministic, bit for bit alike on every host.",
+          "params": [
+            {
+              "name": "desc",
+              "type": "TerrainVolumeDesc",
+              "optional": true,
+              "doc": "The heights and the volumes."
+            }
+          ],
+          "returns": "Result<TerrainVolumeResult>",
+          "returnsDoc": "Refused for heights that do not match columns × rows, a volume without the points or radii its kind needs, non-finite values, or a voxel band over 33 million voxels.",
           "publish": true
         },
         {
@@ -22014,6 +22033,224 @@
         "riverLength",
         "heights",
         "control"
+      ],
+      "additionalProperties": false
+    },
+    "TerrainVolumeKind": {
+      "x-og-kind": "enum",
+      "x-og-module": "procgen",
+      "description": "What a terrain volume does to the ground.",
+      "type": "string",
+      "enum": [
+        "tunnel",
+        "cave",
+        "arch"
+      ],
+      "x-og-variants": {
+        "tunnel": "Carve a tunnel: a tube along `points`, `radius` metres at each point (the last radius repeats), on a Catmull-Rom spline through them when `spline`.",
+        "cave": "Carve caves where 3D world-space `noise` exceeds `threshold`, inside the box `min` to `max`.",
+        "arch": "Add an arch of rock: a tube `radius[0]` metres thick along a half ellipse from `points[0]` to `points[1]`, its top `height` metres above their line and its feet sunk into the ground."
+      }
+    },
+    "TerrainVolume": {
+      "x-og-kind": "desc",
+      "x-og-module": "procgen",
+      "description": "One volume carved into a terrain or added onto it, in terrain-local metres (the terrain centred on its entity, as og.terrain.create's heights).",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/TerrainVolumeKind",
+          "description": "What it does.",
+          "default": "tunnel"
+        },
+        "points": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Vector3"
+          },
+          "description": "A tunnel's centre line (at least one point), or an arch's two feet.",
+          "default": [],
+          "x-og-unit": "m"
+        },
+        "radius": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "A tunnel's radius at each point, or an arch's thickness: at least one, each above 0.",
+          "default": [],
+          "x-og-unit": "m"
+        },
+        "spline": {
+          "type": "boolean",
+          "description": "A tunnel passes through its points on a uniform Catmull-Rom spline instead of straight segments.",
+          "default": false
+        },
+        "height": {
+          "type": "number",
+          "description": "An arch's rise above its feet.",
+          "default": 0,
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "noise": {
+          "$ref": "#/$defs/FbmDesc",
+          "description": "A cave's noise: its seed, kind, octaves, frequency in cycles per metre, lacunarity and gain (always 3D, never warped).",
+          "default": {}
+        },
+        "threshold": {
+          "type": "number",
+          "description": "A cave's rock is carved where the noise is above this.",
+          "default": 0,
+          "minimum": -1,
+          "maximum": 1
+        },
+        "min": {
+          "$ref": "#/$defs/Vector3",
+          "description": "A cave's box: its lowest corner.",
+          "default": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          },
+          "x-og-unit": "m"
+        },
+        "max": {
+          "$ref": "#/$defs/Vector3",
+          "description": "A cave's box: its highest corner.",
+          "default": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          },
+          "x-og-unit": "m"
+        },
+        "blend": {
+          "type": "number",
+          "description": "Metres over which it rounds into the ground (a smooth minimum; 0: a sharp edge).",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 100,
+          "x-og-unit": "m"
+        }
+      },
+      "additionalProperties": false
+    },
+    "TerrainVolumeDesc": {
+      "x-og-kind": "desc",
+      "x-og-module": "procgen",
+      "description": "A terrain's heights and the volumes carved into or added onto them, in order.",
+      "type": "object",
+      "properties": {
+        "size": {
+          "$ref": "#/$defs/Vector2",
+          "description": "The terrain's extent along x and z, centred on its entity.",
+          "default": {
+            "x": 256,
+            "y": 256
+          },
+          "x-og-unit": "m"
+        },
+        "columns": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Samples along x.",
+          "default": 257,
+          "minimum": 2,
+          "maximum": 4097
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Samples along z.",
+          "default": 257,
+          "minimum": 2,
+          "maximum": 4097
+        },
+        "heights": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "The final row-major heights in metres (`columns * rows`), as the terrain draws them: carve after any erosion or edit."
+        },
+        "volumes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TerrainVolume"
+          },
+          "description": "The volumes, applied in order.",
+          "default": []
+        },
+        "subdivide": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Voxels per terrain cell along x and z.",
+          "default": 2,
+          "minimum": 1,
+          "maximum": 8
+        },
+        "step": {
+          "type": "number",
+          "description": "Metres between voxel layers.",
+          "default": 0.5,
+          "minimum": 0.01,
+          "maximum": 100,
+          "x-og-unit": "m"
+        }
+      },
+      "additionalProperties": false
+    },
+    "TerrainVolumeResult": {
+      "x-og-kind": "struct",
+      "x-og-module": "procgen",
+      "description": "The surface the volumes make, and the terrain cells it replaces.",
+      "type": "object",
+      "properties": {
+        "positions": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "Vertex positions in terrain-local metres, x y z per vertex."
+        },
+        "normals": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "Unit normals out of the rock, x y z per vertex."
+        },
+        "indices": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "Counter-clockwise triangle indices seen from outside the rock."
+        },
+        "holes": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "The terrain's hole mask (`(columns - 1) * (rows - 1)` bytes, row-major; 1 where the mesh replaces the ground): og.terrain.create's or a file.terrain heightfield source's `holes`."
+        },
+        "cut": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Cells cut out of the terrain."
+        }
+      },
+      "required": [
+        "positions",
+        "normals",
+        "indices",
+        "holes",
+        "cut"
       ],
       "additionalProperties": false
     },

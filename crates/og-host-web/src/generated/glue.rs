@@ -759,6 +759,11 @@ pub fn og_procgen_heightmap(desc: Option<Vec<u8>>) -> Vec<u8> {
 }
 
 #[wasm_bindgen]
+pub fn og_procgen_terrain_volume(desc: Option<Vec<u8>>) -> Vec<u8> {
+    <Host as ProcgenApi>::og_procgen_terrain_volume(&Host, desc)
+}
+
+#[wasm_bindgen]
 pub fn og_procgen_plant(desc: Option<Vec<u8>>) -> Vec<u8> {
     <Host as ProcgenApi>::og_procgen_plant(&Host, desc)
 }

@@ -909,6 +909,12 @@ pub fn og_procgen_heightmap(env: Env, desc: Option<crate::NodeBytes>) -> crate::
     <Host as ProcgenApi>::og_procgen_heightmap(&Host, desc)
 }
 
+#[napi(js_name = "og_procgen_terrain_volume")]
+pub fn og_procgen_terrain_volume(env: Env, desc: Option<crate::NodeBytes>) -> crate::NodeBytes {
+    let _env = crate::EnvScope::enter(&env);
+    <Host as ProcgenApi>::og_procgen_terrain_volume(&Host, desc)
+}
+
 #[napi(js_name = "og_procgen_plant")]
 pub fn og_procgen_plant(env: Env, desc: Option<crate::NodeBytes>) -> crate::NodeBytes {
     let _env = crate::EnvScope::enter(&env);

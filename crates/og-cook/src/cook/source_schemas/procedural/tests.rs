@@ -280,7 +280,7 @@ fn terrain_and_theme_compose_shared_inputs_and_typescript_contracts() {
     let decoded = TerrainInput::schema()
         .decode(fixtures[0].2.clone())
         .unwrap();
-    let terrain::TerrainSource::Heightfield { field } = decoded.source else {
+    let terrain::TerrainSource::Heightfield { field, .. } = decoded.source else {
         panic!("heightfield source was not retained")
     };
     field.validate().unwrap();
