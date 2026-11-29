@@ -1,0 +1,10 @@
+{
+  "breaking": [
+    {
+      "member": "ui QtePrompt and Qte pack slots",
+      "change": "Active countdowns use a thicker capsule stroke and faint empty track, show an explicit localized time-left percentage, expose Time remaining as a semantic progressbar, and accept game-supplied urgent emphasis. Success, failure, expiry, waiting and disabled caps use separate paired ground/ink treatments without a live countdown. Expiry has a danger outline instead of looking ready.",
+      "fix": "Set urgent when the game's time budget becomes urgent; remaining and state still come from the game, and zero does not resolve the prompt. Restyle Qte.key.urgent, .success, .failure, .expired, .waiting and .disabled through the pack. Countdown track and fill inherit the cap's paired ink; replace capsule-ring artwork independently of other UI rings.",
+      "find": ["QtePrompt", "Qte.key", "capsule-ring"]
+    }
+  ]
+}

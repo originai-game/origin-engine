@@ -36,7 +36,7 @@ export function SemanticCatalogue(props: { children: () => UiChild }) {
           <Match when={page() === "holds"}>
             <Button hold={0.6} label="Hold checkpoint" onPress={() => confirm("button")}><Text>Hold checkpoint</Text></Button>
             <HoldButton label="Delete save" duration={0.6} disabled={holdDisabled()} onConfirm={() => confirm("delete")} />
-            <QtePrompt label="Brace gate" mode="hold" holdMs={600} onRespond={() => confirm("qte")} />
+            <QtePrompt label="Brace gate" mode="hold" holdMs={600} remaining={0.6} onRespond={() => confirm("qte")} />
           </Match>
           <Match when={page() === "fields"}>
             <TextField id="pilot" label="Pilot" defaultValue="Nyx" maxLength={8} required

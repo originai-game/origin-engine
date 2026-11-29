@@ -37,7 +37,7 @@ pub(super) fn shapes() -> Value {
     // Leave two source pixels between opposing slices for filtering.
     out.insert(
         "capsule-ring".into(),
-        json!({ "src": "@styles/shared/shapes/ring.svg", "slice": 63, "width": 20, "fill": false, "tint": true }),
+        json!({ "src": "@styles/shared/shapes/capsule-ring.svg", "slice": 63, "width": 20, "fill": false, "tint": true }),
     );
     out.extend(art());
     Value::Object(out)

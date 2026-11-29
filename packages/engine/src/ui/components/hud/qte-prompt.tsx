@@ -14,6 +14,8 @@ export interface QtePromptProps {
   holdMs?: number;
   /** Time left as a fraction, 0 to 1. The game advances it; no clock runs here and zero does not choose a result. */
   remaining?: number;
+  /** Emphasize an active countdown. The game chooses when its time budget becomes urgent. */
+  urgent?: boolean;
   /** Game-supplied completion fraction, 0 to 1; displayed for mash prompts. */
   progress?: number;
   /** active, waiting, success, failure or expired. Only active accepts input; the game owns resolution and expiry. */
@@ -28,9 +30,9 @@ export interface QtePromptProps {
  * A keyed prompt over the scene: what to attempt, a big trigger (press,
  * hold or mash — the hold runs holdMs with its fill, and confirms when it
  * completes), its state in words, and the game-supplied time left around
- * its input cap. A mash also shows its response progress. Only the active state
- * accepts input; the game owns resolution and expiry. Read only beyond
- * the respond.
+ * its input cap and as a percentage below. A mash also shows its response
+ * progress. Only the active state accepts input; the game owns resolution
+ * and expiry. Read only beyond the respond.
  */
 export function QtePrompt(props: QtePromptProps) {
   const state = () => props.state ?? "active";
@@ -38,6 +40,7 @@ export function QtePrompt(props: QtePromptProps) {
   const active = () => state() === "active" && !props.disabled;
   const remaining = () => Math.min(Math.max(props.remaining ?? 0, 0), 1);
   const stateInk = () => state() === "success" ? "text-success" : state() === "failure" || state() === "expired" ? "text-danger" : "text-fg-muted";
+  const keyVariant = () => state() === "success" ? "success" : state() === "failure" ? "failure" : state() === "expired" ? "expired" : state() === "waiting" ? "waiting" : props.disabled ? "disabled" : props.urgent ? "urgent" : undefined;
   const holdFill = createSignal(0);
   const action = () => (props.action ?? "").trim();
   return (
@@ -50,12 +53,14 @@ export function QtePrompt(props: QtePromptProps) {
     >
       <Text class="text-caption font-semibold text-shadow-xs">{(props.label ?? "") !== "" ? props.label : t("hud.qte-prompt.respond")}</Text>
       <View class="relative flex-row items-center justify-center gap-x-2 max-w-full">
-        <View class={packClass("Qte", "key")}>
-          <View class={packClass("Qte", "key-track")} />
-          <View
-            class={packClass("Qte", "key-fill")}
-            wipe={remaining()}
-          />
+        <View class={`${packClass("Qte", "key")} ${packClass("Qte", "key", keyVariant())}`}>
+          <Show when={active()}>
+            <View class={packClass("Qte", "key-track")} />
+            <View
+              class={packClass("Qte", "key-fill")}
+              wipe={remaining()}
+            />
+          </Show>
           <Show
             when={(props.keyLabel ?? "") !== ""}
             fallback={
@@ -90,6 +95,11 @@ export function QtePrompt(props: QtePromptProps) {
           </Show>
         </View>
       </View>
+      <Show when={active()}>
+        <Text class="text-caption text-center font-semibold tabular-nums" role="progressbar" label={t("hud.qte-prompt.time")} valueMin={0} valueMax={100} valueNow={remaining() * 100}>
+          {t("hud.qte-prompt.remaining", { value: remaining() })}
+        </Text>
+      </Show>
       <Show when={state() !== "active" || props.disabled}>
         <Text class={`text-caption text-center font-semibold text-shadow-xs ${stateInk()}`} role="status">
           {state() === "success" ? t("hud.qte-prompt.success") : state() === "failure" ? t("hud.qte-prompt.failure") : state() === "expired" ? t("hud.qte-prompt.expired") : state() === "waiting" ? t("hud.qte-prompt.waiting") : t("hud.qte-prompt.disabled")}
@@ -105,7 +115,9 @@ export function QtePrompt(props: QtePromptProps) {
 }
 
 export const fixtures: Record<string, Partial<QtePromptProps>> = {
-  default: {"label":"Evade the falling gate","keyLabel":"Space","action":"","mode":"press","holdMs":600,"remaining":0.72,"progress":0,"state":"active","disabled":false},
+  default: {"label":"Evade the falling gate","keyLabel":"Space","action":"","mode":"press","holdMs":600,"remaining":0.6,"urgent":false,"progress":0,"state":"active","disabled":false},
+  urgent: {"remaining":0.15,"urgent":true},
+  urgentLong: {"keyLabel":"Right trigger","remaining":0.15,"urgent":true},
   hold: {"label":"Brace the gate","keyLabel":"E","mode":"hold","holdMs":600,"remaining":0.6,"progress":0,"state":"active","disabled":false},
   mash: {"label":"Break free","keyLabel":"Space","mode":"mash","progress":0.4,"remaining":0.35,"holdMs":600,"state":"active","disabled":false},
   success: {"state":"success","remaining":0.2,"mode":"press","holdMs":600,"progress":0,"disabled":false},

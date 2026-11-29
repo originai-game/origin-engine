@@ -11,6 +11,7 @@ export default file.strings({
     "hud.qte-prompt.mash": "连按",
     "hud.qte-prompt.press": "按下",
     "hud.qte-prompt.progress": "反应进度",
+    "hud.qte-prompt.remaining": "剩余 {value, number, percent} 时间",
     "hud.qte-prompt.respond": "快速反应",
     "hud.qte-prompt.success": "成功",
     "hud.qte-prompt.time": "剩余时间",

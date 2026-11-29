@@ -217,6 +217,7 @@ test("a composed primitive answers keys, pad, pointer and role/name through the 
 
     // Semantic activation must not skip a hold-to-confirm duration.
     show("holds");
+    expect(ui().nodes.find((n) => n.role === "progressbar" && n.name === "Time remaining")).toMatchObject({ min: 0, max: 100, now: 60 });
     const hold = (name: string) => ui().nodes.find((n) => n.role === "button" && n.name === name)!.hold!;
     expect(hold("Delete save")).toMatchObject({ progress: 0, active: false });
     expect(hold("Delete save").duration).toBeCloseTo(0.6);

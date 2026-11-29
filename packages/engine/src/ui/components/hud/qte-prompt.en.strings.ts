@@ -11,6 +11,7 @@ export default file.strings({
     "hud.qte-prompt.mash": "Press repeatedly",
     "hud.qte-prompt.press": "Press",
     "hud.qte-prompt.progress": "Response progress",
+    "hud.qte-prompt.remaining": "{value, number, percent} time left",
     "hud.qte-prompt.respond": "Respond",
     "hud.qte-prompt.success": "Success",
     "hud.qte-prompt.time": "Time remaining",

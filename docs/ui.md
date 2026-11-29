@@ -131,3 +131,9 @@ physical pointer and confirm-key holds retain their own release sources.
 HoldButton and the QTE HOLD button share `Hold.button`, `Hold.track` and
 `Hold.fill`: reserved label space and an inset accent bar inside the painted
 face. Packs own its spacing, track and fill; the key's time ring is separate.
+QTE countdowns show a localized percentage and expose Time remaining as a
+progressbar while active. The game sets `remaining`, `urgent` and the result
+state; urgency chooses no threshold or outcome. `Qte.key` state variants pair
+the cap ground and ink, and the
+countdown's track and fill inherit that ink. Resolved, waiting and unavailable
+caps show their state treatment without a live countdown.

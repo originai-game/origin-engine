@@ -1091,17 +1091,47 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Qte.key",
         "the input cap and countdown's shared stadium, growing with its key label",
-        "relative shrink-0 min-w-10 h-10 px-3 items-center justify-center rounded-full bg-linear-to-b from-key-hi to-key-lo text-key-fg shadow-key",
+        "relative shrink-0 min-w-10 h-10 px-3 items-center justify-center rounded-full bg-key-lo text-key-fg shadow-key",
+    ),
+    (
+        "Qte.key.urgent",
+        "an active countdown the game marks urgent, with paired warning ground and ink",
+        "bg-warn text-warn-fg",
+    ),
+    (
+        "Qte.key.success",
+        "a resolved successful input cap, without a live countdown",
+        "bg-success text-success-fg",
+    ),
+    (
+        "Qte.key.failure",
+        "a failed input cap, without a live countdown",
+        "bg-danger text-danger-fg",
+    ),
+    (
+        "Qte.key.expired",
+        "an expired input cap, with a danger outline instead of a filled face or live countdown",
+        "bg-none bg-transparent text-danger border-regular border-danger shadow-none",
+    ),
+    (
+        "Qte.key.waiting",
+        "an input awaiting the game's result, without a live countdown",
+        "bg-info text-info-fg",
+    ),
+    (
+        "Qte.key.disabled",
+        "an unavailable input cap, without a live countdown",
+        "bg-fill text-fg-muted shadow-none",
     ),
     (
         "Qte.key-track",
         "the countdown's empty stroke around the input cap",
-        "absolute inset-0 nine-capsule-ring bg-key-fg opacity-muted pointer-events-none",
+        "absolute inset-0 nine-capsule-ring bg-current opacity-veil pointer-events-none",
     ),
     (
         "Qte.key-fill",
         "the remaining countdown stroke following the input cap's outline",
-        "absolute inset-0 nine-capsule-ring bg-key-fg transition-layout duration-fast ease-out pointer-events-none",
+        "absolute inset-0 nine-capsule-ring bg-current transition-layout duration-fast ease-out pointer-events-none",
     ),
     (
         "Ability.chip.charges",
