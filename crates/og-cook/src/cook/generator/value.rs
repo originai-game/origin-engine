@@ -14,11 +14,13 @@ use std::collections::BTreeMap;
 mod de;
 pub use de::{ValueDe, ValueError};
 
-// Keep one output at most a quarter of the realm's 256 MiB limit, allowing
-// room for source data and the writer's growing buffer. These are per-entry
-// bounds, not project limits: split worlds into content entries. Node and
-// depth caps also bound native tree allocation/recursion for compact input.
-const MAX_BYTES: usize = 64 * 1024 * 1024;
+// Keep one output at most a quarter of the realm's 512 MiB limit, allowing
+// room for source data and the writer's growing buffer. The largest author
+// value a terrain accepts, a 4097² f32 heightfield, is 67.1 MB, above the
+// former 64 MiB. These are per-entry bounds, not project limits: split
+// worlds into content entries. Node and depth caps also bound native tree
+// allocation/recursion for compact input.
+const MAX_BYTES: usize = 128 * 1024 * 1024;
 const MAX_NODES: usize = 1_000_000;
 const MAX_DEPTH: usize = 128;
 const MAGIC: &[u8] = b"OGAV";
@@ -85,7 +87,7 @@ pub fn decode_file_bytes<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, String>
 
 fn read_slice(bytes: &[u8]) -> Result<Value<'_>, String> {
     if bytes.len() > MAX_BYTES || !bytes.starts_with(MAGIC) {
-        return Err("invalid author IR header or output exceeds 64 MiB".into());
+        return Err("invalid author IR header or output exceeds 128 MiB".into());
     }
     let mut reader = Reader {
         bytes: &bytes[MAGIC.len()..],

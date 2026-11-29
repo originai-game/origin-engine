@@ -19224,7 +19224,7 @@
           "optional": false
         }
       ],
-      "returns": "f32",
+      "returns": "Result<f32>",
       "publish": true
     },
     {
@@ -19256,7 +19256,7 @@
           "optional": false
         }
       ],
-      "returns": "NoiseGrad",
+      "returns": "Result<NoiseGrad>",
       "publish": true
     },
     {
@@ -19288,7 +19288,7 @@
           "optional": false
         }
       ],
-      "returns": "Vector3",
+      "returns": "Result<Vector3>",
       "publish": true
     },
     {
@@ -19330,7 +19330,7 @@
           "optional": true
         }
       ],
-      "returns": "Vector2",
+      "returns": "Result<Vector2>",
       "publish": true
     },
     {

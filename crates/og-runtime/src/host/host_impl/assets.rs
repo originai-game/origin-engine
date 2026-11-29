@@ -318,8 +318,8 @@ macro_rules! __og_host_bindings_assets {
         }
 
         impl $crate::host_impl::api::ProcgenApi for $host {
-            fn og_procgen_noise(&self, desc: Self::Bytes, x: f64, y: f64, z: f64) -> f64 {
-                $crate::og_procgen_noise(&desc, x, y, z)
+            fn og_procgen_noise(&self, desc: Self::Bytes, x: f64, y: f64, z: f64) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_procgen_noise(&desc, x, y, z))
             }
             fn og_procgen_noise_grad(
                 &self,
@@ -328,7 +328,7 @@ macro_rules! __og_host_bindings_assets {
                 y: f64,
                 z: f64,
             ) -> Self::Bytes {
-                $crate::host_impl::value::<Self, _>($crate::og_procgen_noise_grad(&desc, x, y, z))
+                $crate::host_impl::answer::<Self, _>($crate::og_procgen_noise_grad(&desc, x, y, z))
             }
             fn og_procgen_curl_noise(
                 &self,
@@ -337,7 +337,7 @@ macro_rules! __og_host_bindings_assets {
                 y: f64,
                 z: f64,
             ) -> Self::Bytes {
-                $crate::host_impl::value::<Self, _>($crate::og_procgen_curl_noise(&desc, x, y, z))
+                $crate::host_impl::answer::<Self, _>($crate::og_procgen_curl_noise(&desc, x, y, z))
             }
             fn og_procgen_worley(
                 &self,
@@ -348,7 +348,7 @@ macro_rules! __og_host_bindings_assets {
                 three_d: bool,
                 sites: Option<Self::Bytes>,
             ) -> Self::Bytes {
-                $crate::host_impl::value::<Self, _>($crate::og_procgen_worley(
+                $crate::host_impl::answer::<Self, _>($crate::og_procgen_worley(
                     seed,
                     x,
                     y,

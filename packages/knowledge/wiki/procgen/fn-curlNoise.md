@@ -9,7 +9,7 @@ Module [`procgen`](../procgen.md) · [index](../index.md)
 Divergence-free curl vector field from analytical noise gradients: 2D returns `(dN/dy, -dN/dx, 0)`, 3D returns the full 3D curl of three independent potentials.
 
 ```ts
-og.procgen.curlNoise(desc: FbmDesc, x: number, y: number, z: number): Vector3
+og.procgen.curlNoise(desc: FbmDesc, x: number, y: number, z: number): Result<Vector3>
 ```
 
 | Parameter | Type | Optional | Doc |
@@ -19,12 +19,13 @@ og.procgen.curlNoise(desc: FbmDesc, x: number, y: number, z: number): Vector3
 | `y` | `number` | no | y. |
 | `z` | `number` | no | z (3D only). |
 
-**Returns** `Vector3`.
+**Returns** `Result<Vector3>`: Refused for a desc outside its stated ranges.
 
 Binding symbol `og_procgen_curl_noise` · publish builds: kept
 
 ```rust
 /// Divergence-free curl vector field from analytical noise gradients: 2D returns `(dN/dy, -dN/dx, 0)`, 3D returns the full 3D curl of three independent potentials.
+#[og::returns("Refused for a desc outside its stated ranges.")]
 pub fn curlNoise(
     /// The seed, frequency and fractal settings.
     desc: FbmDesc,
@@ -34,8 +35,8 @@ pub fn curlNoise(
     y: f32,
     /// z (3D only).
     z: f32,
-) -> Vector3 {
+) -> Result<Vector3> {
 }
 ```
 
-<sub>Module `procgen` line 127</sub>
+<sub>Module `procgen` line 129</sub>

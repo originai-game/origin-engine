@@ -32,21 +32,21 @@ pub fn invoke(name: &str, args_bytes: &[u8]) -> Result<Vec<u8>, String> {
             let a1 = { let mut r = WireReader::new(slices.get(1).copied().ok_or("og.procgen.noise.x: required argument")?); <f64 as FromWire>::from_wire(&mut r).map_err(|e| format!("x: {e}"))? };
             let a2 = { let mut r = WireReader::new(slices.get(2).copied().ok_or("og.procgen.noise.y: required argument")?); <f64 as FromWire>::from_wire(&mut r).map_err(|e| format!("y: {e}"))? };
             let a3 = { let mut r = WireReader::new(slices.get(3).copied().ok_or("og.procgen.noise.z: required argument")?); <f64 as FromWire>::from_wire(&mut r).map_err(|e| format!("z: {e}"))? };
-            wire::encode_value(&crate::og_procgen_noise(a0, a1, a2, a3))
+            wire::encode_result(crate::og_procgen_noise(a0, a1, a2, a3))
         }
         "noiseGrad" => {
             let a0 = slices.first().copied().unwrap_or(&[]);
             let a1 = { let mut r = WireReader::new(slices.get(1).copied().ok_or("og.procgen.noiseGrad.x: required argument")?); <f64 as FromWire>::from_wire(&mut r).map_err(|e| format!("x: {e}"))? };
             let a2 = { let mut r = WireReader::new(slices.get(2).copied().ok_or("og.procgen.noiseGrad.y: required argument")?); <f64 as FromWire>::from_wire(&mut r).map_err(|e| format!("y: {e}"))? };
             let a3 = { let mut r = WireReader::new(slices.get(3).copied().ok_or("og.procgen.noiseGrad.z: required argument")?); <f64 as FromWire>::from_wire(&mut r).map_err(|e| format!("z: {e}"))? };
-            wire::encode_value(&crate::og_procgen_noise_grad(a0, a1, a2, a3))
+            wire::encode_result(crate::og_procgen_noise_grad(a0, a1, a2, a3))
         }
         "curlNoise" => {
             let a0 = slices.first().copied().unwrap_or(&[]);
             let a1 = { let mut r = WireReader::new(slices.get(1).copied().ok_or("og.procgen.curlNoise.x: required argument")?); <f64 as FromWire>::from_wire(&mut r).map_err(|e| format!("x: {e}"))? };
             let a2 = { let mut r = WireReader::new(slices.get(2).copied().ok_or("og.procgen.curlNoise.y: required argument")?); <f64 as FromWire>::from_wire(&mut r).map_err(|e| format!("y: {e}"))? };
             let a3 = { let mut r = WireReader::new(slices.get(3).copied().ok_or("og.procgen.curlNoise.z: required argument")?); <f64 as FromWire>::from_wire(&mut r).map_err(|e| format!("z: {e}"))? };
-            wire::encode_value(&crate::og_procgen_curl_noise(a0, a1, a2, a3))
+            wire::encode_result(crate::og_procgen_curl_noise(a0, a1, a2, a3))
         }
         "worley" => {
             let a0 = { let mut r = WireReader::new(slices.first().copied().ok_or("og.procgen.worley.seed: required argument")?); <u32 as FromWire>::from_wire(&mut r).map_err(|e| format!("seed: {e}"))? };
@@ -55,7 +55,7 @@ pub fn invoke(name: &str, args_bytes: &[u8]) -> Result<Vec<u8>, String> {
             let a3 = { let mut r = WireReader::new(slices.get(3).copied().ok_or("og.procgen.worley.z: required argument")?); <f64 as FromWire>::from_wire(&mut r).map_err(|e| format!("z: {e}"))? };
             let a4 = { let mut r = WireReader::new(slices.get(4).copied().ok_or("og.procgen.worley.three_d: required argument")?); <bool as FromWire>::from_wire(&mut r).map_err(|e| format!("three_d: {e}"))? };
             let a5 = slices.get(5).copied();
-            wire::encode_value(&crate::og_procgen_worley(a0, a1, a2, a3, a4, a5))
+            wire::encode_result(crate::og_procgen_worley(a0, a1, a2, a3, a4, a5))
         }
         "noiseGrid" => {
             let a0 = slices.first().copied();

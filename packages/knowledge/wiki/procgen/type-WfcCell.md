@@ -29,4 +29,4 @@ pub struct WfcCell {
 }
 ```
 
-<sub>Module `procgen` line 320</sub>
+<sub>Module `procgen` line 324</sub>

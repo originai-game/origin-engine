@@ -699,7 +699,7 @@ pub fn og_rng_reset(world: u32) {
 }
 
 #[wasm_bindgen]
-pub fn og_procgen_noise(desc: Vec<u8>, x: f64, y: f64, z: f64) -> f64 {
+pub fn og_procgen_noise(desc: Vec<u8>, x: f64, y: f64, z: f64) -> Vec<u8> {
     <Host as ProcgenApi>::og_procgen_noise(&Host, desc, x, y, z)
 }
 

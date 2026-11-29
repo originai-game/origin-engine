@@ -563,7 +563,8 @@ impl Program {
             return value::Data::from_bytes(bytes).map_err(|e| format!("{}: {e}", self.entry));
         }
         let rt = Runtime::new().map_err(|e| e.to_string())?;
-        rt.set_memory_limit(256 * 1024 * 1024);
+        // generator/value.rs: four of its largest outputs.
+        rt.set_memory_limit(512 * 1024 * 1024);
         rt.set_max_stack_size(1024 * 1024);
         let fuel = Arc::new(AtomicUsize::new(0));
         rt.set_interrupt_handler(Some(Box::new(move || {
@@ -632,6 +633,15 @@ impl Program {
                     }
                 }
                 ctx.globals().set("__procgen", Function::new(ctx.clone(), procgen_invoke)?)?;
+                // generator_value.js: an object's own string and symbol keys,
+                // counted without making a string per typed-array element.
+                ctx.globals().set(
+                    "__ownKeyCount",
+                    Function::new(ctx.clone(), |o: rquickjs::Object| {
+                        o.own_keys::<rquickjs::Atom>(rquickjs::Filter::new().string().symbol())
+                            .len()
+                    })?,
+                )?;
                 author::install(&ctx, Arc::clone(&self.author_inputs))?;
                 ctx.globals().set("__context", ctx.json_parse(self.context.as_bytes())?)?;
                 let encode: Function = ctx.eval(include_str!("generator_value.js"))?;

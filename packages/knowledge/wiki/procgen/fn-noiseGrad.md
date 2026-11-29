@@ -9,7 +9,7 @@ Module [`procgen`](../procgen.md) · [index](../index.md)
 Analytical value and gradient of Perlin FBM at one point (exact chain-rule derivatives, no finite-difference jitter).
 
 ```ts
-og.procgen.noiseGrad(desc: FbmDesc, x: number, y: number, z: number): NoiseGrad
+og.procgen.noiseGrad(desc: FbmDesc, x: number, y: number, z: number): Result<NoiseGrad>
 ```
 
 | Parameter | Type | Optional | Doc |
@@ -19,12 +19,13 @@ og.procgen.noiseGrad(desc: FbmDesc, x: number, y: number, z: number): NoiseGrad
 | `y` | `number` | no | y. |
 | `z` | `number` | no | z (3D only). |
 
-**Returns** `NoiseGrad`.
+**Returns** `Result<NoiseGrad>`: Refused for a desc outside its stated ranges.
 
 Binding symbol `og_procgen_noise_grad` · publish builds: kept
 
 ```rust
 /// Analytical value and gradient of Perlin FBM at one point (exact chain-rule derivatives, no finite-difference jitter).
+#[og::returns("Refused for a desc outside its stated ranges.")]
 pub fn noiseGrad(
     /// The seed and fractal settings.
     desc: FbmDesc,
@@ -34,8 +35,8 @@ pub fn noiseGrad(
     y: f32,
     /// z (3D only).
     z: f32,
-) -> NoiseGrad {
+) -> Result<NoiseGrad> {
 }
 ```
 
-<sub>Module `procgen` line 114</sub>
+<sub>Module `procgen` line 115</sub>

@@ -607,9 +607,9 @@ pub fn og_terrain_create(
 ) -> Result<crate::host::wire::TerrainInfo, String> {
     let eng = engine(world)?;
     let d: TerrainCreateDesc = crate::host::wire::decode(desc, "desc")?;
-    if d.columns < 2 || d.rows < 2 || d.columns > 2049 || d.rows > 2049 {
+    if d.columns < 2 || d.rows < 2 || d.columns > 4097 || d.rows > 4097 {
         return Err(format!(
-            "desc.columns x desc.rows is {} x {}: each must be 2 to 2049",
+            "desc.columns x desc.rows is {} x {}: each must be 2 to 4097",
             d.columns, d.rows
         ));
     }

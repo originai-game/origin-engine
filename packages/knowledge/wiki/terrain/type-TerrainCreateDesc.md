@@ -13,8 +13,8 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | Field | Type | Default | Range | Unit | Notes | Doc |
 |---|---|---|---|---|---|---|
 | `size` | `Vector2` | `{ x: 64, y: 64 }` | — | `m` | — | World extent along x and z. |
-| `columns` | `number` | `65` | 2 … 4096 | — | — | Height samples along x (at least 2). |
-| `rows` | `number` | `65` | 2 … 4096 | — | — | Height samples along z (at least 2). |
+| `columns` | `number` | `65` | 2 … 4097 | — | — | Height samples along x (at least 2). |
+| `rows` | `number` | `65` | 2 … 4097 | — | — | Height samples along z (at least 2). |
 | `heights` | `Float32Array` | — | — | — | — | Row-major heights in metres (`columns * rows` values, -z to +z, -x to +x). |
 | `control` | `Uint8Array \| null` | `null` | — | — | — | Optional RGBA8 control map pages (`controlWidth * controlHeight * 4 * pages` bytes, 4 layers per page). |
 | `controlWidth` | `number` | `0` | ≤ 4096 | — | — | Control map width in texels (0 defaults to `columns`). |
@@ -37,12 +37,12 @@ pub struct TerrainCreateDesc {
     /// Height samples along x (at least 2).
     #[og::default(65)]
     #[og::min(2)]
-    #[og::max(4096)]
+    #[og::max(4097)]
     pub columns: u32,
     /// Height samples along z (at least 2).
     #[og::default(65)]
     #[og::min(2)]
-    #[og::max(4096)]
+    #[og::max(4097)]
     pub rows: u32,
     /// Row-major heights in metres (`columns * rows` values, -z to +z, -x to +x).
     pub heights: Float32Array,

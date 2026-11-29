@@ -512,7 +512,7 @@ export const og = Object.freeze({
     groupDt: (world: { readonly id: number }, entity: number): number => abi().og_time_group_dt(world.id, entity),
   }),
   procgen: Object.freeze({
-    noise: (desc: unknown, x: number, y: number, z: number): number => abi().og_procgen_noise(encodeWire(desc ?? {}), x, y, z),
+    noise: (desc: unknown, x: number, y: number, z: number): unknown => decodeWire(abi().og_procgen_noise(encodeWire(desc ?? {}), x, y, z)),
     noiseGrad: (desc: unknown, x: number, y: number, z: number): unknown => decodeWire(abi().og_procgen_noise_grad(encodeWire(desc ?? {}), x, y, z)),
     curlNoise: (desc: unknown, x: number, y: number, z: number): unknown => decodeWire(abi().og_procgen_curl_noise(encodeWire(desc ?? {}), x, y, z)),
     worley: (seed: number, x: number, y: number, z: number, threeD: boolean, sites?: unknown): unknown => decodeWire(abi().og_procgen_worley(seed, x, y, z, threeD, encodeWireOpt(sites))),

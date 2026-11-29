@@ -37,7 +37,7 @@ pub fn poissonDisk(
 }
 ```
 
-<sub>Module `procgen` line 212</sub>
+<sub>Module `procgen` line 216</sub>
 #### Example: `content/scatter/pines.ts`
 
 A worked example `og api gen` cooks: `base/scatter/pines` (scatter, 1 cooked output).

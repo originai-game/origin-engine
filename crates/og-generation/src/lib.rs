@@ -16,7 +16,68 @@ mod dispatch;
 #[cfg(feature = "offline")]
 pub use dispatch::{FUNCTIONS, MODULE_SOURCE, invoke};
 
-/// An FbmDesc read off the wire as og-core's generator.
+/// An FbmDesc off the wire, refused outside the ranges its IDL states
+/// instead of clamped or answered with NaN.
+fn fbm_desc(desc: &[u8], name: &str) -> Result<wire::FbmDesc, String> {
+    let d: wire::FbmDesc = wire::decode(Some(desc), name)?;
+    check_fbm(&d, name)?;
+    Ok(d)
+}
+
+fn check_fbm(d: &wire::FbmDesc, name: &str) -> Result<(), String> {
+    let range = |field: &str, ok: bool, value: String, want: &str| {
+        if ok {
+            Ok(())
+        } else {
+            Err(format!("{name}.{field} is {value}: {want}"))
+        }
+    };
+    let at_least = |v: f32, min: f32| v.is_finite() && v >= min;
+    range(
+        "octaves",
+        (1..=16).contains(&d.octaves),
+        d.octaves.to_string(),
+        "1 to 16",
+    )?;
+    range(
+        "frequency",
+        at_least(d.frequency, 0.0),
+        d.frequency.to_string(),
+        "a finite number, at least 0",
+    )?;
+    range(
+        "lacunarity",
+        at_least(d.lacunarity, 1.0),
+        d.lacunarity.to_string(),
+        "a finite number, at least 1",
+    )?;
+    range(
+        "gain",
+        (0.0..=1.0).contains(&d.gain),
+        d.gain.to_string(),
+        "0 to 1",
+    )?;
+    range(
+        "warp",
+        at_least(d.warp, 0.0),
+        d.warp.to_string(),
+        "a finite number, at least 0",
+    )?;
+    range(
+        "warpFrequency",
+        at_least(d.warp_frequency, 0.0),
+        d.warp_frequency.to_string(),
+        "a finite number, at least 0",
+    )?;
+    range(
+        "warpOctaves",
+        (1..=8).contains(&d.warp_octaves),
+        d.warp_octaves.to_string(),
+        "1 to 8",
+    )
+}
+
+/// A checked FbmDesc as og-core's generator.
 fn fbm(d: &wire::FbmDesc) -> Fbm {
     Fbm {
         seed: d.seed,
@@ -28,7 +89,7 @@ fn fbm(d: &wire::FbmDesc) -> Fbm {
             wire::NoiseKind::Ridged => NoiseKind::Ridged,
             wire::NoiseKind::Billow => NoiseKind::Billow,
         },
-        octaves: d.octaves.clamp(1, 16),
+        octaves: d.octaves,
         frequency: d.frequency,
         lacunarity: d.lacunarity,
         gain: d.gain,
@@ -39,11 +100,11 @@ fn fbm(d: &wire::FbmDesc) -> Fbm {
 fn eval_fbm(d: &wire::FbmDesc, x: f32, y: f32, z: f32) -> f32 {
     let base = fbm(d);
     let flat = !d.three_d;
-    if d.warp <= 0.0 || !d.warp.is_finite() {
+    if d.warp == 0.0 {
         return base.at(x, y, z, flat);
     }
-    let wf = d.frequency * d.warp_frequency.max(0.0);
-    let warp_octaves = d.warp_octaves.clamp(1, 8);
+    let wf = d.frequency * d.warp_frequency;
+    let warp_octaves = d.warp_octaves;
     let warp_gen = |offset: u32| Fbm {
         seed: d.seed.wrapping_add(offset),
         kind: NoiseKind::Simplex,
@@ -62,18 +123,16 @@ fn eval_fbm(d: &wire::FbmDesc, x: f32, y: f32, z: f32) -> f32 {
     base.at(x + wx * d.warp, y + wy * d.warp, z + wz * d.warp, flat)
 }
 
-pub fn og_procgen_noise(desc: &[u8], x: f64, y: f64, z: f64) -> f64 {
-    match wire::decode::<wire::FbmDesc>(Some(desc), "desc") {
-        Ok(d) => f64::from(eval_fbm(&d, x as f32, y as f32, z as f32)),
-        Err(_) => f64::NAN,
-    }
+pub fn og_procgen_noise(desc: &[u8], x: f64, y: f64, z: f64) -> Result<f32, String> {
+    let d = fbm_desc(desc, "desc")?;
+    Ok(eval_fbm(&d, x as f32, y as f32, z as f32))
 }
 
 /// Finite-difference step scaled to the noise's highest spatial frequency.
 fn grad_step(d: &wire::FbmDesc) -> f32 {
     let mut freq = d.frequency.abs().max(1e-4);
     let lac = d.lacunarity.abs().max(1.0);
-    for _ in 1..d.octaves.clamp(1, 16) {
+    for _ in 1..d.octaves {
         freq *= lac;
     }
     (1e-3 / freq).clamp(1e-5, 1e-2)
@@ -83,7 +142,7 @@ fn grad_step(d: &wire::FbmDesc) -> f32 {
 /// unwarped Perlin and central differences otherwise so `kind` and `warp*`
 /// are never silently dropped.
 fn eval_fbm_grad(d: &wire::FbmDesc, x: f32, y: f32, z: f32) -> [f32; 4] {
-    let warped = d.warp > 0.0 && d.warp.is_finite();
+    let warped = d.warp > 0.0;
     if !warped && matches!(d.kind, wire::NoiseKind::Perlin) {
         let noise_gen = fbm(d);
         if d.three_d {
@@ -105,32 +164,28 @@ fn eval_fbm_grad(d: &wire::FbmDesc, x: f32, y: f32, z: f32) -> [f32; 4] {
     [v, dx, dy, dz]
 }
 
-pub fn og_procgen_noise_grad(desc: &[u8], x: f64, y: f64, z: f64) -> wire::NoiseGrad {
-    let Ok(d) = wire::decode::<wire::FbmDesc>(Some(desc), "desc") else {
-        return wire::NoiseGrad {
-            value: f32::NAN,
-            dx: f32::NAN,
-            dy: f32::NAN,
-            dz: f32::NAN,
-        };
-    };
+pub fn og_procgen_noise_grad(
+    desc: &[u8],
+    x: f64,
+    y: f64,
+    z: f64,
+) -> Result<wire::NoiseGrad, String> {
+    let d = fbm_desc(desc, "desc")?;
     let g = eval_fbm_grad(&d, x as f32, y as f32, z as f32);
-    wire::NoiseGrad {
+    Ok(wire::NoiseGrad {
         value: g[0],
         dx: g[1],
         dy: g[2],
         dz: g[3],
-    }
+    })
 }
 
-pub fn og_procgen_curl_noise(desc: &[u8], x: f64, y: f64, z: f64) -> Vec3 {
-    let Ok(d) = wire::decode::<wire::FbmDesc>(Some(desc), "desc") else {
-        return Vec3::splat(f32::NAN);
-    };
+pub fn og_procgen_curl_noise(desc: &[u8], x: f64, y: f64, z: f64) -> Result<Vec3, String> {
+    let d = fbm_desc(desc, "desc")?;
     let (x, y, z) = (x as f32, y as f32, z as f32);
     if !d.three_d {
         let g = eval_fbm_grad(&d, x, y, z);
-        return Vec3::new(g[2], -g[1], 0.0);
+        return Ok(Vec3::new(g[2], -g[1], 0.0));
     }
     let a = eval_fbm_grad(&d, x, y, z);
     let b = eval_fbm_grad(
@@ -151,7 +206,7 @@ pub fn og_procgen_curl_noise(desc: &[u8], x: f64, y: f64, z: f64) -> Vec3 {
         y,
         z,
     );
-    Vec3::new(c[2] - b[3], a[3] - c[1], b[1] - a[2])
+    Ok(Vec3::new(c[2] - b[3], a[3] - c[1], b[1] - a[2]))
 }
 
 pub fn og_procgen_worley(
@@ -161,32 +216,45 @@ pub fn og_procgen_worley(
     z: f64,
     three_d: bool,
     sites: Option<&[u8]>,
-) -> Vec2 {
+) -> Result<Vec2, String> {
     if let Some(sites) = sites {
-        let Ok(sites): Result<Vec<Vec3>, _> = wire::decode(Some(sites), "sites") else {
-            return Vec2::splat(f32::NAN);
-        };
+        let sites: Vec<Vec3> = wire::decode(Some(sites), "sites")?;
         let sites: Vec<_> = sites.iter().map(|p| p.to_array()).collect();
         return noise::worley_sites([x as f32, y as f32, z as f32], &sites, !three_d)
-            .map_or(Vec2::splat(f32::NAN), |s| Vec2::new(s.f1, s.f2));
+            .map(|s| Vec2::new(s.f1, s.f2))
+            .ok_or_else(|| {
+                "sites needs at least two points, and the point and sites must be finite"
+                    .to_string()
+            });
     }
     let s = if three_d {
         noise::worley3(seed, x as f32, y as f32, z as f32)
     } else {
         noise::worley2(seed, x as f32, y as f32)
     };
-    Vec2::new(s.f1, s.f2)
+    Ok(Vec2::new(s.f1, s.f2))
 }
 
 pub fn og_procgen_noise_grid(desc: Option<&[u8]>) -> Result<Vec<f32>, String> {
     let d: wire::NoiseGridDesc = wire::decode(desc, "desc")?;
     let (w, h) = (d.width, d.height);
-    if w == 0 || h == 0 || u64::from(w) * u64::from(h) > 1 << 24 {
+    if !(1..=4096).contains(&w) || !(1..=4096).contains(&h) {
         return Err(format!(
-            "desc.width x desc.height is {w} x {h}: 1 to 16,777,216 samples"
+            "desc.width x desc.height is {w} x {h}: each must be 1 to 4096"
         ));
     }
-    if d.noise.warp <= 0.0 || !d.noise.warp.is_finite() {
+    check_fbm(&d.noise, "desc.noise")?;
+    if !(d.step.is_finite()
+        && d.step >= 0.0
+        && d.x.is_finite()
+        && d.y.is_finite()
+        && d.z.is_finite())
+    {
+        return Err(
+            "desc.x, desc.y and desc.z must be finite and desc.step finite and at least 0".into(),
+        );
+    }
+    if d.noise.warp == 0.0 {
         return Ok(fbm(&d.noise).grid(w, h, d.x, d.y, d.step, d.z, !d.noise.three_d));
     }
     let mut out = Vec::with_capacity((w as usize) * (h as usize));

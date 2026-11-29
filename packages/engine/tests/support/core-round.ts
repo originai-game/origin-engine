@@ -230,7 +230,7 @@ if (which === "startup") {
     permutation: fnv(u32s(picks.permutation(32))),
     mainWeighted: rng.weighted([0, 0, 1]),
   };
-  out.noise = og.procgen.noise({ seed: 7, kind: "simplex", octaves: 3 }, 0.37, -1.2, 0);
+  out.noise = must(og.procgen.noise({ seed: 7, kind: "simplex", octaves: 3 }, 0.37, -1.2, 0));
   out.refused = og.procgen.bsp({ width: 0 });
   out.hash = engine.hash();
 } else {

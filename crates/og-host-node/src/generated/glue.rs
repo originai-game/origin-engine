@@ -838,7 +838,7 @@ pub fn og_rng_reset(env: Env, world: u32) {
 }
 
 #[napi(js_name = "og_procgen_noise")]
-pub fn og_procgen_noise(env: Env, desc: crate::NodeBytes, x: f64, y: f64, z: f64) -> f64 {
+pub fn og_procgen_noise(env: Env, desc: crate::NodeBytes, x: f64, y: f64, z: f64) -> crate::NodeBytes {
     let _env = crate::EnvScope::enter(&env);
     <Host as ProcgenApi>::og_procgen_noise(&Host, desc, x, y, z)
 }

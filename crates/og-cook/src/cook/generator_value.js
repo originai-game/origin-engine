@@ -2,6 +2,9 @@
 // directly, never JSON numeric strings. Layout and limits: generator/value.rs.
 (() => {
     const ownKeys = Reflect.ownKeys;
+    // Own keys counted natively: Reflect.ownKeys on a typed array makes a
+    // string per element (a 2049² Float32Array ran the realm out of memory).
+    const ownKeyCount = __ownKeyCount;
     const descriptor = Object.getOwnPropertyDescriptor;
     const hasOwn = Object.hasOwn;
     const prototype = Object.getPrototypeOf;
@@ -34,12 +37,12 @@
         [Uint32Array.prototype, 22, 4, 'Uint32Array'], [Float32Array.prototype, 23, 4, 'Float32Array'],
         [Float64Array.prototype, 24, 8, 'Float64Array'],
     ];
-    const maxBytes = 64 * 1024 * 1024;
+    const maxBytes = 128 * 1024 * 1024;
     let bytes, view, used, nodes;
 
     function reserve(size) {
         const end = used + size;
-        if (end > maxBytes) throw new Error('author output exceeds 64 MiB; split the content entry');
+        if (end > maxBytes) throw new Error('author output exceeds 128 MiB; split the content entry');
         if (end > apply(typedLength, bytes, [])) {
             let capacity = apply(typedLength, bytes, []);
             while (capacity < end) capacity *= 2;
@@ -94,7 +97,7 @@
             }
             if (!type) throw new Error(`${path}: generator output needs a numeric typed array, not a view or subclass`);
             const length = apply(typedLength, value, []);
-            if (ownKeys(value).length !== length) {
+            if (ownKeyCount(value) !== length) {
                 throw new Error(`${path}: generator typed arrays must have no extra properties`);
             }
             if (type[1] >= 23) {

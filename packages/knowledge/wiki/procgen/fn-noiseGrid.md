@@ -16,13 +16,13 @@ og.procgen.noiseGrid(desc?: NoiseGridDesc): Result<Float32Array>
 |---|---|---|---|
 | `desc` | `NoiseGridDesc` | yes | The grid and its noise. |
 
-**Returns** `Result<Float32Array>`: Refused for more than 16,777,216 samples.
+**Returns** `Result<Float32Array>`: Refused for a side outside 1 to 4096, a non-finite origin or step, or a noise outside its stated ranges.
 
 Binding symbol `og_procgen_noise_grid` · publish builds: kept
 
 ```rust
 /// Noise over a grid in one call, row-major as a native Float32Array: `values[j * width + i]` is the sample at (x + i * step, y + j * step).
-#[og::returns("Refused for more than 16,777,216 samples.")]
+#[og::returns("Refused for a side outside 1 to 4096, a non-finite origin or step, or a noise outside its stated ranges.")]
 pub fn noiseGrid(
     /// The grid and its noise.
     desc: NoiseGridDesc,
@@ -30,7 +30,7 @@ pub fn noiseGrid(
 }
 ```
 
-<sub>Module `procgen` line 158</sub>
+<sub>Module `procgen` line 162</sub>
 #### Example: `content/fields/moisture.ts`
 
 A worked example `og api gen` cooks: `base/fields/moisture` (field, 1 cooked output).

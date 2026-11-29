@@ -3852,7 +3852,8 @@
               "doc": "z (3D only)."
             }
           ],
-          "returns": "f32",
+          "returns": "Result<f32>",
+          "returnsDoc": "Refused for a desc outside its stated ranges.",
           "publish": true
         },
         {
@@ -3884,7 +3885,8 @@
               "doc": "z (3D only)."
             }
           ],
-          "returns": "NoiseGrad",
+          "returns": "Result<NoiseGrad>",
+          "returnsDoc": "Refused for a desc outside its stated ranges.",
           "publish": true
         },
         {
@@ -3916,7 +3918,8 @@
               "doc": "z (3D only)."
             }
           ],
-          "returns": "Vector3",
+          "returns": "Result<Vector3>",
+          "returnsDoc": "Refused for a desc outside its stated ranges.",
           "publish": true
         },
         {
@@ -3957,10 +3960,11 @@
               "name": "sites",
               "type": "Option<List<Vector3>>",
               "optional": true,
-              "doc": "Optional explicit feature sites, replacing the seeded lattice; at least two finite points. Distances are Euclidean in the supplied coordinates (2D ignores z), not normalized. Invalid input returns NaN distances."
+              "doc": "Optional explicit feature sites, replacing the seeded lattice; at least two finite points. Distances are Euclidean in the supplied coordinates (2D ignores z), not normalized. Fewer than two points or a non-finite one is refused."
             }
           ],
-          "returns": "Vector2",
+          "returns": "Result<Vector2>",
+          "returnsDoc": "Refused for sites with fewer than two points or a non-finite point.",
           "publish": true
         },
         {
@@ -3975,7 +3979,7 @@
             }
           ],
           "returns": "Result<Float32Array>",
-          "returnsDoc": "Refused for more than 16,777,216 samples.",
+          "returnsDoc": "Refused for a side outside 1 to 4096, a non-finite origin or step, or a noise outside its stated ranges.",
           "publish": true
         },
         {
@@ -57785,7 +57789,7 @@
           "description": "Height samples along x (at least 2).",
           "default": 65,
           "minimum": 2,
-          "maximum": 4096
+          "maximum": 4097
         },
         "rows": {
           "type": "integer",
@@ -57794,7 +57798,7 @@
           "description": "Height samples along z (at least 2).",
           "default": 65,
           "minimum": 2,
-          "maximum": 4096
+          "maximum": 4097
         },
         "heights": {
           "type": "array",

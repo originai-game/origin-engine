@@ -304,7 +304,7 @@ export interface HostAbi<A, V> {
   /** `Rng.reset` */
   og_rng_reset(world: number): void;
   /** `og.procgen.noise` */
-  og_procgen_noise(desc: Uint8Array, x: number, y: number, z: number): number;
+  og_procgen_noise(desc: Uint8Array, x: number, y: number, z: number): Uint8Array;
   /** `og.procgen.noiseGrad` */
   og_procgen_noise_grad(desc: Uint8Array, x: number, y: number, z: number): Uint8Array;
   /** `og.procgen.curlNoise` */

@@ -99,6 +99,7 @@ pub struct NoiseGrad {
 }
 
 /// Noise at one point, about -1 to 1: a pure function of the desc and the point.
+#[og::returns("Refused for a desc outside its stated ranges.")]
 pub fn noise(
     /// The seed, kind and fractal settings.
     desc: FbmDesc,
@@ -108,10 +109,11 @@ pub fn noise(
     y: f32,
     /// z (3D only).
     z: f32,
-) -> f32 {
+) -> Result<f32> {
 }
 
 /// Analytical value and gradient of Perlin FBM at one point (exact chain-rule derivatives, no finite-difference jitter).
+#[og::returns("Refused for a desc outside its stated ranges.")]
 pub fn noiseGrad(
     /// The seed and fractal settings.
     desc: FbmDesc,
@@ -121,10 +123,11 @@ pub fn noiseGrad(
     y: f32,
     /// z (3D only).
     z: f32,
-) -> NoiseGrad {
+) -> Result<NoiseGrad> {
 }
 
 /// Divergence-free curl vector field from analytical noise gradients: 2D returns `(dN/dy, -dN/dx, 0)`, 3D returns the full 3D curl of three independent potentials.
+#[og::returns("Refused for a desc outside its stated ranges.")]
 pub fn curlNoise(
     /// The seed, frequency and fractal settings.
     desc: FbmDesc,
@@ -134,10 +137,11 @@ pub fn curlNoise(
     y: f32,
     /// z (3D only).
     z: f32,
-) -> Vector3 {
+) -> Result<Vector3> {
 }
 
 /// Cellular Worley noise distances at a point: `x` is F1 (nearest feature distance) and `y` is F2 (second-nearest feature distance).
+#[og::returns("Refused for sites with fewer than two points or a non-finite point.")]
 pub fn worley(
     /// Seed.
     seed: u32,
@@ -149,14 +153,14 @@ pub fn worley(
     z: f32,
     /// Sample 3D cellular lattice when true, 2D when false.
     threeD: bool,
-    /// Optional explicit feature sites, replacing the seeded lattice; at least two finite points. Distances are Euclidean in the supplied coordinates (2D ignores z), not normalized. Invalid input returns NaN distances.
+    /// Optional explicit feature sites, replacing the seeded lattice; at least two finite points. Distances are Euclidean in the supplied coordinates (2D ignores z), not normalized. Fewer than two points or a non-finite one is refused.
     #[og::optional]
     sites: Option<List<Vector3>>,
-) -> Vector2 {
+) -> Result<Vector2> {
 }
 
 /// Noise over a grid in one call, row-major as a native Float32Array: `values[j * width + i]` is the sample at (x + i * step, y + j * step).
-#[og::returns("Refused for more than 16,777,216 samples.")]
+#[og::returns("Refused for a side outside 1 to 4096, a non-finite origin or step, or a noise outside its stated ranges.")]
 pub fn noiseGrid(
     /// The grid and its noise.
     desc: NoiseGridDesc,

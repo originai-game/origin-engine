@@ -32298,14 +32298,14 @@ export interface TerrainCreateDesc {
    * Height samples along x (at least 2).
    *
    * @default 65
-   * @range 2..4096
+   * @range 2..4097
    */
   readonly columns?: number;
   /**
    * Height samples along z (at least 2).
    *
    * @default 65
-   * @range 2..4096
+   * @range 2..4097
    */
   readonly rows?: number;
   /** Row-major heights in metres (`columns * rows` values, -z to +z, -x to +x). */
@@ -38434,8 +38434,9 @@ export declare namespace og {
      * @param x x.
      * @param y y.
      * @param z z (3D only).
+     * @returns Refused for a desc outside its stated ranges.
      */
-    function noise(desc: FbmDesc, x: number, y: number, z: number): number;
+    function noise(desc: FbmDesc, x: number, y: number, z: number): Result<number>;
     /**
      * Analytical value and gradient of Perlin FBM at one point (exact chain-rule derivatives, no finite-difference jitter).
      *
@@ -38443,8 +38444,9 @@ export declare namespace og {
      * @param x x.
      * @param y y.
      * @param z z (3D only).
+     * @returns Refused for a desc outside its stated ranges.
      */
-    function noiseGrad(desc: FbmDesc, x: number, y: number, z: number): NoiseGrad;
+    function noiseGrad(desc: FbmDesc, x: number, y: number, z: number): Result<NoiseGrad>;
     /**
      * Divergence-free curl vector field from analytical noise gradients: 2D returns `(dN/dy, -dN/dx, 0)`, 3D returns the full 3D curl of three independent potentials.
      *
@@ -38452,8 +38454,9 @@ export declare namespace og {
      * @param x x.
      * @param y y.
      * @param z z (3D only).
+     * @returns Refused for a desc outside its stated ranges.
      */
-    function curlNoise(desc: FbmDesc, x: number, y: number, z: number): Vector3;
+    function curlNoise(desc: FbmDesc, x: number, y: number, z: number): Result<Vector3>;
     /**
      * Cellular Worley noise distances at a point: `x` is F1 (nearest feature distance) and `y` is F2 (second-nearest feature distance).
      *
@@ -38462,14 +38465,15 @@ export declare namespace og {
      * @param y y.
      * @param z z (3D only).
      * @param threeD Sample 3D cellular lattice when true, 2D when false.
-     * @param sites Optional explicit feature sites, replacing the seeded lattice; at least two finite points. Distances are Euclidean in the supplied coordinates (2D ignores z), not normalized. Invalid input returns NaN distances.
+     * @param sites Optional explicit feature sites, replacing the seeded lattice; at least two finite points. Distances are Euclidean in the supplied coordinates (2D ignores z), not normalized. Fewer than two points or a non-finite one is refused.
+     * @returns Refused for sites with fewer than two points or a non-finite point.
      */
-    function worley(seed: number, x: number, y: number, z: number, threeD: boolean, sites?: readonly Vector3[] | null): Vector2;
+    function worley(seed: number, x: number, y: number, z: number, threeD: boolean, sites?: readonly Vector3[] | null): Result<Vector2>;
     /**
      * Noise over a grid in one call, row-major as a native Float32Array: `values[j * width + i]` is the sample at (x + i * step, y + j * step).
      *
      * @param desc The grid and its noise.
-     * @returns Refused for more than 16,777,216 samples.
+     * @returns Refused for a side outside 1 to 4096, a non-finite origin or step, or a noise outside its stated ranges.
      */
     function noiseGrid(desc?: NoiseGridDesc): Result<Float32Array>;
     /**

@@ -340,7 +340,7 @@ pub trait RngApi: Wire {
 /// `procgen`: packages/knowledge/wiki/procgen.md.
 pub trait ProcgenApi: Wire {
     /// `og.procgen.noise`
-    fn og_procgen_noise(&self, desc: Self::Bytes, x: f64, y: f64, z: f64) -> f64;
+    fn og_procgen_noise(&self, desc: Self::Bytes, x: f64, y: f64, z: f64) -> Self::Bytes;
     /// `og.procgen.noiseGrad`
     fn og_procgen_noise_grad(&self, desc: Self::Bytes, x: f64, y: f64, z: f64) -> Self::Bytes;
     /// `og.procgen.curlNoise`

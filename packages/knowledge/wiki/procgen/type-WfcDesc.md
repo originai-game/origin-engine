@@ -53,4 +53,4 @@ pub struct WfcDesc {
 }
 ```
 
-<sub>Module `procgen` line 332</sub>
+<sub>Module `procgen` line 336</sub>

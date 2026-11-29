@@ -35,4 +35,4 @@ pub fn heightmap(
 }
 ```
 
-<sub>Module `procgen` line 707</sub>
+<sub>Module `procgen` line 711</sub>

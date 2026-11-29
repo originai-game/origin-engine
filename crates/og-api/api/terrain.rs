@@ -716,12 +716,12 @@ pub struct TerrainCreateDesc {
     /// Height samples along x (at least 2).
     #[og::default(65)]
     #[og::min(2)]
-    #[og::max(4096)]
+    #[og::max(4097)]
     pub columns: u32,
     /// Height samples along z (at least 2).
     #[og::default(65)]
     #[og::min(2)]
-    #[og::max(4096)]
+    #[og::max(4097)]
     pub rows: u32,
     /// Row-major heights in metres (`columns * rows` values, -z to +z, -x to +x).
     pub heights: Float32Array,
