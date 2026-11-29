@@ -283,7 +283,11 @@ fn cloud_phases(cos_t: f32) -> vec4<f32> {
 // of the light scattered more than once that reaches the eye from there
 // (less at a cloud's skin, where half its directions are clear air, than
 // in its body: Schneider's in-scatter probability, which draws the dark
-// rims of sunlit billows; never on the light scattered once).
+// rims of sunlit billows; never on the light scattered once). Like the
+// powder term it is seen looking away from the sun and gone looking
+// towards it (Schneider 2015): there a cloud's thin parts are all skin,
+// and dimming their light scattered more than once greyed a storm's
+// sunlit crown into its base.
 //   - scattered once: Beer's law and the droplets' phase function, which
 //     is all of the silver lining;
 //   - scattered twice, three and four times: Wrenninge's octaves (2013),
@@ -309,9 +313,10 @@ fn cloud_sunlit(od: f32, near: f32, deep: f32, phase: vec4<f32>, inner: f32, cos
     + 0.166 * exp(-0.125 * od) * phase.w;
   // View-dependent powder effect (Nubis²): deepens sunlit billow crevices
   // when looking away from the sun while keeping glowing forward silver linings.
-  let powder = mix(1.0, 1.0 - 0.55 * exp(-2.0 * od), clamp(0.5 - 0.5 * cos_t, 0.0, 1.0));
+  let away = clamp(0.5 - 0.5 * cos_t, 0.0, 1.0);
+  let powder = mix(1.0, 1.0 - 0.55 * exp(-2.0 * od), away);
   let many = CLOUD_DIFFUSE * (0.28 + 0.72 * exp(-0.5 * near)) / (1.0 + CLOUD_DIFFUSION * deep);
-  return exp(-od) * phase.x + (again * powder + many) * inner;
+  return exp(-od) * phase.x + (again * powder + many) * mix(1.0, inner, away);
 }
 
 // The sky's and the ground's light on a point of cloud, as the light it
