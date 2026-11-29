@@ -903,6 +903,18 @@ fn assign<'a>(
     Ok(out)
 }
 
+/// Presentation-only frame cadence quantization for `ArtMotion.stepFps`:
+/// holds each displayed video frame on the look's stepped cadence (e.g.
+/// animating on twos/threes) without perturbing simulation `VideoPlayer.frame`,
+/// audio sync, or stream prefetching.
+fn quantize_display_frame(frame: u32, video_fps: u32, step_fps: f32) -> u32 {
+    if !step_fps.is_finite() || step_fps <= 0.0 || video_fps == 0 || step_fps >= video_fps as f32 {
+        return frame;
+    }
+    let bucket = ((f64::from(frame) * f64::from(step_fps)) / f64::from(video_fps) + 1e-6).floor();
+    (((bucket * f64::from(video_fps)) / f64::from(step_fps)).ceil() as u32).min(frame)
+}
+
 /// Extraction: each player's texture shows its frame. A player with
 /// `wait` whose frame is not shown yet holds the clock (`video_stalled`).
 /// Idle stream views park their GPU texture and close their decoder after
@@ -915,6 +927,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState) {
     let Some(layout) = rs.video_player.as_ref() else {
         return;
     };
+    let step_fps = rs.art.frame.step_fps;
     let want = wants(world, layout);
     let wanted_keys: BTreeSet<(usize, u64)> = want.keys().copied().collect();
     let mut stalled = false;
@@ -923,13 +936,14 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState) {
         let Some(video) = videos.get_mut(i) else {
             continue;
         };
+        let display_frame = quantize_display_frame(w.frame, video.info.fps, step_fps);
         let ready = video.stream.as_mut().is_some_and(StreamSource::poll);
         let Some((_, view)) = video.views.iter_mut().find(|(h, _)| *h == t) else {
             continue;
         };
         let shown = match view {
             Frames::Clip(f) => {
-                f.show(scene, w.frame as usize);
+                f.show(scene, display_frame as usize);
                 true
             }
             Frames::Stream(sv) => {
@@ -948,7 +962,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState) {
                 }
                 if ready {
                     match video.stream.as_mut() {
-                        Some(source) => show_stream(scene, source, sv, w.frame, w.looped),
+                        Some(source) => show_stream(scene, source, sv, display_frame, w.looped),
                         None => true,
                     }
                 } else {

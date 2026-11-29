@@ -55,8 +55,8 @@ struct Stylise {
   wash_paper: vec4<f32>,      // xyz: the wash's paper colour (linear), w: wobble (logical pixels)
   print: vec4<f32>,           // x: halftone mode (0 one ink, 1 cmyk), y: misregistration (logical pixels), z: halftone region (0 every tone, 1 shade, 2 highlight), w: 1 hatching keeps the colour under its strokes
   hatching_paper: vec4<f32>,  // rgb: paper (linear); w: aerial-perspective half-distance in metres (0 off)
-  wash2: vec4<f32>,           // x: the wash's dilution (0 as painted, towards 1 thinned to the paper)
-  strokes: vec4<f32>,         // x: the brush strokes (Paint::strokes; 0 none)
+  wash2: vec4<f32>,           // x: the wash's dilution (0 as painted, towards 1 thinned to the paper), y: 1 with an active under- or over-scene video plate
+  strokes: vec4<f32>,         // x: the brush strokes (Paint::strokes; 0 none), y: 1 when ink is bridged from MaterialStyle.outlineWidth for plate pixels only
 };
 @group(0) @binding(0) var source: texture_2d<f32>;
 @group(0) @binding(1) var clamp_sampler: sampler;
@@ -1339,13 +1339,17 @@ fn lines(in: VsOut) -> vec3<f32> {
     }
     // Aerial perspective is independent of TAM tone and pattern space:
     // thin each stroke and its ink smoothly, never brighten the wash or
-    // slide the pattern. Sky has no surface to hatch at a finite depth.
+    // slide the pattern. Sky has no surface to hatch at a finite depth,
+    // while an active video plate holds real image content at full weight.
     var aerial = 1.0;
     if (st.hatching_paper.w > 0.0) {
-      let d = view_depth(px);
-      aerial = 0.0;
-      if (d > 0.0 && d < st.ink_depth.x * 0.999) {
-        aerial = exp2(-d / st.hatching_paper.w);
+      let plate_present = st.wash2.y > 0.5;
+      aerial = select(0.0, 1.0, plate_present);
+      if (st.paint2.w > 0.5) {
+        let d = view_depth(px);
+        if (d > 0.0 && d < st.ink_depth.x * 0.999) {
+          aerial = exp2(-d / st.hatching_paper.w);
+        }
       }
     }
     var ink = 0.0;
@@ -1426,7 +1430,15 @@ fn lines(in: VsOut) -> vec3<f32> {
   }
   if (st.ink.x > 0.5) {
     var k = 0.0;
-    if (!clump) {
+    // Bridged MaterialStyle.outlineWidth draws luminance contours on video
+    // plate pixels only; foreground 3D meshes already receive geometry
+    // outlines in the outline pass.
+    var skip_plate_ink = false;
+    if (st.strokes.y > 0.5 && st.paint2.w > 0.5) {
+      let d = view_depth(px);
+      skip_plate_ink = d > 0.0 && d < st.ink_depth.x * 0.999;
+    }
+    if (!clump && !skip_plate_ink) {
       // Luminance edges, widened by the max over the line's width (strided
       // to at most 5x5 taps so wide lines stay bounded in texture loads).
       let w = clamp(i32(round(st.ink.z * 0.5)), 0, INK_REACH);

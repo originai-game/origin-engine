@@ -876,6 +876,16 @@ pub(crate) fn extract_plates(
             alpha: over_alpha,
         });
     }
+
+    // Cooked 2D sprites are pre-painted at cook time (`texel_paint`), but flow
+    // video footage is uncooked, so restore the look's paint pass whenever a
+    // flow plate is on screen.
+    if rs.scene.look.stylise.paint.is_none()
+        && (rs.scene.frame.plate.is_some_and(|p| p.active())
+            || rs.scene.frame.plate_over.is_some_and(|p| p.active()))
+    {
+        rs.scene.look.stylise.paint = rs.art.saved_paint;
+    }
 }
 
 // ── og.flow.view and the ops ─────────────────────────────────────────────────

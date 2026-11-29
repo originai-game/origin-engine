@@ -131,6 +131,18 @@ impl Renderer {
         self.plate_group(scene).is_some() || self.plate_over_group(scene).is_some()
     }
 
+    /// Whether `MaterialStyle.outline_width` should bridge into `Stylise.lines`
+    /// as colour-edge contours on video plate pixels (when no explicit
+    /// `Stylise.ink` is configured and not in `Stylise.pixel` mode, where
+    /// `ArtLine` targets crisp low-res sprite/mesh pixels).
+    pub(crate) fn plate_ink(&self, scene: &RenderScene) -> bool {
+        let st = &scene.look.stylise;
+        self.has_plate(scene)
+            && st.ink.is_none()
+            && st.pixel.is_none()
+            && st.material.outline_width > 0.0
+    }
+
     /// Whether an opaque over-scene plate completely covers the viewport this frame.
     pub(crate) fn has_opaque_plate_over(&self, scene: &RenderScene) -> bool {
         scene

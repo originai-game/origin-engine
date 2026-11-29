@@ -41,6 +41,10 @@ impl Renderer {
             let hc = st.hatching;
             let pt = st.paint;
             let ink = st.ink;
+            let has_plate = self.has_plate(scene);
+            let opaque_over = self.has_opaque_plate_over(scene);
+            let prepass_visible = prepass && !opaque_over;
+            let plate_ink = self.plate_ink(scene);
             // Surface space: positions from the surface origin (f64 on the
             // CPU, so a camera far from 0 keeps the patterns' precision),
             // and the canvas uv there. The camera's place in the world is
@@ -132,17 +136,36 @@ impl Renderer {
                         canvas_stats[1],
                     ]
                 }),
-                ink: ink.map_or([0.0; 4], |i| {
+                ink: if let Some(i) = ink {
                     [
                         1.0,
                         i.threshold.clamp(0.0, 1.0),
                         i.width.max(0.5),
-                        i.depth.clamp(0.0, 1.0),
+                        if opaque_over {
+                            0.0
+                        } else {
+                            i.depth.clamp(0.0, 1.0)
+                        },
                     ]
-                }),
-                ink_color: ink.map_or([0.0; 4], |i| [i.color[0], i.color[1], i.color[2], 1.0]),
+                } else if plate_ink {
+                    [1.0, 0.14, st.material.outline_width.clamp(0.5, 3.0), 0.0]
+                } else {
+                    [0.0; 4]
+                },
+                ink_color: if let Some(i) = ink {
+                    [i.color[0], i.color[1], i.color[2], 1.0]
+                } else if plate_ink {
+                    let c = st.material.outline_color;
+                    [c[0], c[1], c[2], 1.0]
+                } else {
+                    [0.0; 4]
+                },
                 ink_depth: {
-                    let hatching_depth = hc.map_or(0.0, |h| h.depth.clamp(0.0, 1.0));
+                    let hatching_depth = if opaque_over {
+                        0.0
+                    } else {
+                        hc.map_or(0.0, |h| h.depth.clamp(0.0, 1.0))
+                    };
                     ink.map_or([camera.far, 0.04, 0.4, hatching_depth], |i| {
                         [
                             camera.far,
@@ -157,12 +180,25 @@ impl Renderer {
                     .to_cols_array_2d(),
                 eye: surface_eye.extend(0.0).to_array(),
                 // 0 screen, 1 world, 2 object space (StyliseSpace::code).
+                // Fullscreen opaque video plates project patterns in screen space.
                 surface: [
-                    pt.filter(|p| p.canvas_on_surfaces())
-                        .map_or(0.0, |p| p.canvas_space.code()),
+                    if opaque_over {
+                        0.0
+                    } else {
+                        pt.filter(|p| p.canvas_on_surfaces())
+                            .map_or(0.0, |p| p.canvas_space.code())
+                    },
                     canvas_world_scale,
-                    hc.map_or(0.0, |h| h.space.code()),
-                    ht.map_or(0.0, |h| h.space.code()),
+                    if opaque_over {
+                        0.0
+                    } else {
+                        hc.map_or(0.0, |h| h.space.code())
+                    },
+                    if opaque_over {
+                        0.0
+                    } else {
+                        ht.map_or(0.0, |h| h.space.code())
+                    },
                 ],
                 canvas_origin,
                 lens: lens.map_or([0.0, 1.0, 0.5, 0.5], |l| {
@@ -179,25 +215,20 @@ impl Renderer {
                     let fit = 1.0 / (1.0 + amount.max(0.0) * far);
                     [amount, fit, l.center.x, l.center.y]
                 }),
-                paint2: pt.map_or([0.0; 4], |p| {
-                    let detail = p.detail_aware();
-                    [
-                        if detail {
-                            p.detail.clamp(0.0, 1.0)
-                        } else {
-                            0.0
-                        },
-                        if detail {
-                            p.character_detail.clamp(0.0, 1.0)
-                        } else {
-                            0.0
-                        },
-                        (detail && prepass) as u32 as f32,
-                        prepass as u32 as f32,
-                    ]
-                }),
+                paint2: [
+                    pt.filter(|p| p.detail_aware())
+                        .map_or(0.0, |p| p.detail.clamp(0.0, 1.0)),
+                    pt.filter(|p| p.detail_aware())
+                        .map_or(0.0, |p| p.character_detail.clamp(0.0, 1.0)),
+                    (pt.is_some_and(|p| p.detail_aware()) && prepass_visible) as u32 as f32,
+                    prepass_visible as u32 as f32,
+                ],
                 dither_space: [
-                    q.map_or(0.0, |q| q.space.code()),
+                    if opaque_over {
+                        0.0
+                    } else {
+                        q.map_or(0.0, |q| q.space.code())
+                    },
                     q.map_or(0.0, |q| f32::from(q.mode == stylise::PosterizeMode::Tone)),
                     0.0,
                     0.0,
@@ -219,14 +250,14 @@ impl Renderer {
                     pt.map_or(0.0, |p| {
                         p.watercolor.dilution.clamp(0.0, stylise::MAX_WASH_DILUTION)
                     }),
-                    0.0,
+                    f32::from(has_plate),
                     0.0,
                     0.0,
                 ],
                 strokes: [
                     pt.filter(|p| p.radius > 0.0)
                         .map_or(0.0, |p| p.strokes.clamp(0.0, 1.0)),
-                    0.0,
+                    f32::from(plate_ink),
                     0.0,
                     0.0,
                 ],

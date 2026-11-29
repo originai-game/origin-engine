@@ -1,0 +1,9 @@
+{
+  "simulation": "unchanged",
+  "added": [
+    {
+      "member": "og.Stylise",
+      "summary": "Looks now stylise active video plates consistently across presets: MaterialStyle.outlineWidth bridges as luminance-edge contours on plate pixels (without double-inking foreground 3D meshes or pixel-art looks), aerial hatching keeps full stroke weight on video plates, fullscreen paint/watercolor stays enabled on video plates under 2D texel_paint, and ArtMotion.stepFps applies presentation-only stepped cadence to video frames."
+    }
+  ]
+}
