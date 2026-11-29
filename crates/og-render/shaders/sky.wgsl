@@ -356,14 +356,15 @@ fn cloud_open(profile: f32) -> f32 {
 }
 
 // The ground's light on the clouds over it, as cloud_skylit takes it: a
-// ground of a quarter albedo lit by the sun the cover leaves it and the
-// sky (`top`). Under a map too: its lower half is the horizon drawn down
-// or a photograph's foreground, not what lies under the clouds (lit by it
-// as it is, a deck's bases were as bright as its tops).
+// ground of a quarter albedo lit by the sun and the sky (`top`) as the
+// cover lets them under it (cloud_under: the gaps, and what a slab of the
+// layer's depth lets through; a fixed 0.6 of the sun hidden by full cover,
+// however thick, lit the ground under a storm as under a thin veil). Under
+// a map too: its lower half is the horizon drawn down or a photograph's
+// foreground, not what lies under the clouds (lit by it as it is, a deck's
+// bases were as bright as its tops).
 fn cloud_ground(top: vec3<f32>, sun: vec3<f32>, up: f32) -> vec3<f32> {
-  let c = frame.clouds;
-  let reach = min(c[4].y, 1.0) * (1.0 - 0.6 * c[0].x);
-  return CLOUD_GROUND * (sun * (max(up, 0.0) * reach / PI) + top * cloud_under());
+  return CLOUD_GROUND * (sun * (max(up, 0.0) / PI) + top) * cloud_under();
 }
 
 // The share of what a cloud's base sees under it that is the air's light,
@@ -538,8 +539,8 @@ fn cloud_fog(d: vec3<f32>, distance: f32) -> vec4<f32> {
 // front (no distance heuristic): lit as the sky behind is, by the sun, the
 // moon and the night's floor (by the sun alone, a far cloud cut a black
 // band out of a moonlit sky). The clouds shade that air (as UE's cloud
-// shadow does its aerial perspective): the sun reaches it as it reaches
-// the ground (Clouds::light, [4].y), and under a closed deck its sky is
+// shadow does its aerial perspective): the sun and the sky reach the air
+// under the layer as the cover lets them under, and under a closed deck its sky is
 // the deck, lighting it from the upper half of its directions only, so it
 // scatters half the deck's radiance as much as it hides what is behind
 // it, spectrally: a deck seen far off stays the deck's grey, darker than
@@ -573,7 +574,13 @@ fn cloud_air(color: vec4<f32>, scattered: vec3<f32>, transmittance: f32, at: f32
   // the clouds hide the moon as they hide that sky, and a closed deck
   // replaces both with its own.
   let night = (air.moon + frame.sky_scatter[5].rgb * (vec3<f32>(1.0) - air.through)) * frame.sky_horizon.w;
-  let air_light = air.sun * scale * min(c[4].y, 1.0) + mix(air.sky * scale + night, under, cover);
+  // An eye under the layer looks through air under it, lit by the sun
+  // and the sky as the cover lets them under (cloud_under), as the low
+  // sky round a base is; over the layer the air is in the open. (Lit by
+  // the scene's sun, which a cover casting shadows leaves whole, the air
+  // under a storm glowed blue and washed its base out pale.)
+  let lit = select(1.0, cloud_under(), cloud_viewer() < c[0].z);
+  let air_light = air.sun * scale * lit + mix(air.sky * scale * lit + night, under, cover);
   return vec4<f32>(color.rgb * transmittance + scattered * air.through + air_light * (1.0 - transmittance) * (1.0 - frame.view_up.w), color.a * transmittance);
 }
 
@@ -669,7 +676,9 @@ fn clouds_march(d: vec3<f32>, pixel: vec2<f32>, temporal_dither: bool) -> vec4<f
   // through the air under the layer the low sky.
   let sky_up = mix(clear_top, sky_side, 0.35);
   let lit_ground = cloud_ground(sky_up, cloud_sun(vec3<f32>(0.0, bottom, 0.0), radius, to_light, light, physical), to_light.y);
-  let sky_low = mix(lit_ground, sky_side, cloud_air_share());
+  // (The air's share lit as the ground is, by what the cover lets under
+  // it: lit by the open sky's horizon, a storm's base glowed blue.)
+  let sky_low = mix(lit_ground, sky_side * cloud_under(), cloud_air_share());
   let overhead = clamp(to_light.y, 0.0, 1.0);
   var color = vec4<f32>(0.0, 0.0, 0.0, 1.0);
   let dk = cloud_deck(d);
