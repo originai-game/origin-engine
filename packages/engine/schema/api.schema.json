@@ -58200,7 +58200,7 @@
     "TerrainStamp": {
       "x-og-kind": "component",
       "x-og-module": "terrain",
-      "description": "Draws a mesh as part of a loaded terrain: a cliff, arch or overhang the height field cannot make, placed by the entity's world transform. It is shaded with the terrain's own layers and rules (by its own normal: grass on its top, rock on its walls, biplanar where steep) and, within `blend` metres above the ground under it, takes the ground's look and normal, so it meets the terrain without a seam. Drawn with the og.Terrain drawing the same data. Only drawn: carve the ground under it with og.terrain.stamp, and make it solid with an og.Collider naming the same geometry.",
+      "description": "Draws a mesh as part of a loaded terrain: a cliff, arch or overhang the height field cannot make, placed by the entity's world transform. It is shaded with the terrain's own layers and rules (by its own normal: grass on its top, rock on its walls, biplanar where steep) and, within `blend` metres of the ground's surface (above or below), takes the ground's look and normal, so it meets the terrain without a seam. Drawn with the og.Terrain drawing the same data. Only drawn: carve or hole the ground under it (og.terrain.stamp) and make it solid with an og.Collider naming the same geometry.",
       "type": "object",
       "properties": {
         "data": {
@@ -58215,7 +58215,7 @@
         },
         "blend": {
           "type": "number",
-          "description": "Metres above the ground under it over which the mesh fades into the ground's look: wholly the ground over its lowest third, then fading to the mesh's own (0: a hard edge).",
+          "description": "Metres from the ground's surface over which the mesh fades into the ground's look: wholly the ground within a third of it, then fading to the mesh's own (0: a hard edge).",
           "default": 1,
           "minimum": 0,
           "maximum": 64,

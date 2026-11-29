@@ -35097,7 +35097,7 @@ pub const RECORDS: &[RecordDecl] = &[
                 unit: "m",
                 worldspace: "",
                 label: "",
-                doc: doc!("Metres above the ground under it over which the mesh fades into the ground's look: wholly the ground over its lowest third, then fading to the mesh's own (0: a hard edge)."),
+                doc: doc!("Metres from the ground's surface over which the mesh fades into the ground's look: wholly the ground within a third of it, then fading to the mesh's own (0: a hard edge)."),
                 variants: &[],
                 capacity: 0,
                 list: 0,

@@ -6,7 +6,7 @@ Module [`terrain`](../terrain.md) · [index](../index.md)
 
 ### `og.TerrainStamp` (component)
 
-Draws a mesh as part of a loaded terrain: a cliff, arch or overhang the height field cannot make, placed by the entity's world transform. It is shaded with the terrain's own layers and rules (by its own normal: grass on its top, rock on its walls, biplanar where steep) and, within `blend` metres above the ground under it, takes the ground's look and normal, so it meets the terrain without a seam. Drawn with the og.Terrain drawing the same data. Only drawn: carve the ground under it with og.terrain.stamp, and make it solid with an og.Collider naming the same geometry.
+Draws a mesh as part of a loaded terrain: a cliff, arch or overhang the height field cannot make, placed by the entity's world transform. It is shaded with the terrain's own layers and rules (by its own normal: grass on its top, rock on its walls, biplanar where steep) and, within `blend` metres of the ground's surface (above or below), takes the ground's look and normal, so it meets the terrain without a seam. Drawn with the og.Terrain drawing the same data. Only drawn: carve or hole the ground under it (og.terrain.stamp) and make it solid with an og.Collider naming the same geometry.
 
 Token `og.TerrainStamp`, registered under the schema name `og.TerrainStamp`; its value type is `TerrainStamp`.
 
@@ -14,19 +14,19 @@ Token `og.TerrainStamp`, registered under the schema name `og.TerrainStamp`; its
 |---|---|---|---|---|---|---|
 | `data` | `TerrainData` | `0` | — | — | — | The terrain (og.terrain.load's TerrainInfo.data). |
 | `geometry` | `Geometry` | `0` | — | — | — | The mesh. |
-| `blend` | `number` | `1` | 0 … 64 | `m` | tunable | Metres above the ground under it over which the mesh fades into the ground's look: wholly the ground over its lowest third, then fading to the mesh's own (0: a hard edge). |
+| `blend` | `number` | `1` | 0 … 64 | `m` | tunable | Metres from the ground's surface over which the mesh fades into the ground's look: wholly the ground within a third of it, then fading to the mesh's own (0: a hard edge). |
 | `visible` | `boolean` | `true` | — | — | — | Draw it. |
 | `castShadows` | `boolean` | `true` | — | — | — | Cast shadows (with its terrain's own castShadows). |
 
 ```rust
-/// Draws a mesh as part of a loaded terrain: a cliff, arch or overhang the height field cannot make, placed by the entity's world transform. It is shaded with the terrain's own layers and rules (by its own normal: grass on its top, rock on its walls, biplanar where steep) and, within `blend` metres above the ground under it, takes the ground's look and normal, so it meets the terrain without a seam. Drawn with the og.Terrain drawing the same data. Only drawn: carve the ground under it with og.terrain.stamp, and make it solid with an og.Collider naming the same geometry.
+/// Draws a mesh as part of a loaded terrain: a cliff, arch or overhang the height field cannot make, placed by the entity's world transform. It is shaded with the terrain's own layers and rules (by its own normal: grass on its top, rock on its walls, biplanar where steep) and, within `blend` metres of the ground's surface (above or below), takes the ground's look and normal, so it meets the terrain without a seam. Drawn with the og.Terrain drawing the same data. Only drawn: carve or hole the ground under it (og.terrain.stamp) and make it solid with an og.Collider naming the same geometry.
 #[og::component]
 pub struct TerrainStamp {
     /// The terrain (og.terrain.load's TerrainInfo.data).
     pub data: TerrainData,
     /// The mesh.
     pub geometry: Geometry,
-    /// Metres above the ground under it over which the mesh fades into the ground's look: wholly the ground over its lowest third, then fading to the mesh's own (0: a hard edge).
+    /// Metres from the ground's surface over which the mesh fades into the ground's look: wholly the ground within a third of it, then fading to the mesh's own (0: a hard edge).
     #[og::default(1)]
     #[og::min(0)]
     #[og::max(64)]

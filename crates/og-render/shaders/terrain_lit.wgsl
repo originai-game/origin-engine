@@ -787,10 +787,12 @@ fn stamp_ground(p: vec3<f32>, n_mesh: vec3<f32>) -> StampGround {
   let m = terrain_maps_from(resident_from(0u, s), s, dpdxFine(s), dpdyFine(s), true);
   let above = (local.y - m.height) * stamp.params.y;
   var o: StampGround;
-  // Wholly the ground over the band's lowest third, so the mesh's foot is
-  // the ground it meets; then the mesh's own look takes over.
+  // Wholly the ground within the band's third of the ground's surface, so
+  // the mesh's foot is the ground it meets; then the mesh's own look takes
+  // over, above it and below it alike: a cave's walls under the terrain's
+  // holes (og.procgen.terrainVolume) are rock, not the ground over them.
   let band = stamp.params.x;
-  o.ground = select(0.0, 1.0 - smoothstep(band / 3.0, band, above), band > 0.0);
+  o.ground = select(0.0, 1.0 - smoothstep(band / 3.0, band, abs(above)), band > 0.0);
   o.normal = normalize(mix(n_mesh, normalize(terrain.normal * m.normal), o.ground));
   o.control = m.control;
   o.local = local;

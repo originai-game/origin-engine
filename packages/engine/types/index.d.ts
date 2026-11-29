@@ -31870,7 +31870,7 @@ export interface Terrain {
 }
 
 /**
- * Draws a mesh as part of a loaded terrain: a cliff, arch or overhang the height field cannot make, placed by the entity's world transform. It is shaded with the terrain's own layers and rules (by its own normal: grass on its top, rock on its walls, biplanar where steep) and, within `blend` metres above the ground under it, takes the ground's look and normal, so it meets the terrain without a seam. Drawn with the og.Terrain drawing the same data. Only drawn: carve the ground under it with og.terrain.stamp, and make it solid with an og.Collider naming the same geometry.
+ * Draws a mesh as part of a loaded terrain: a cliff, arch or overhang the height field cannot make, placed by the entity's world transform. It is shaded with the terrain's own layers and rules (by its own normal: grass on its top, rock on its walls, biplanar where steep) and, within `blend` metres of the ground's surface (above or below), takes the ground's look and normal, so it meets the terrain without a seam. Drawn with the og.Terrain drawing the same data. Only drawn: carve or hole the ground under it (og.terrain.stamp) and make it solid with an og.Collider naming the same geometry.
  *
  * The value of the `TerrainStamp` component (token `og.TerrainStamp`).
  */
@@ -31880,7 +31880,7 @@ export interface TerrainStamp {
   /** The mesh. */
   geometry: Geometry;
   /**
-   * Metres above the ground under it over which the mesh fades into the ground's look: wholly the ground over its lowest third, then fading to the mesh's own (0: a hard edge).
+   * Metres from the ground's surface over which the mesh fades into the ground's look: wholly the ground within a third of it, then fading to the mesh's own (0: a hard edge).
    *
    * @default 1
    * @range 0..64
@@ -42567,7 +42567,7 @@ export declare namespace og {
    */
   const Terrain: ComponentType<{ readonly data: FieldSpec<"TerrainData">; readonly visible: FieldSpec<"bool">; readonly castShadows: FieldSpec<"bool">; readonly horizonShadows: FieldSpec<"bool">; readonly lodSpacing: FieldSpec<"f32">; readonly lodRing: FieldSpec<"u32">; readonly lodError: FieldSpec<"f32">; readonly displacementDistance: FieldSpec<"f32"> }, Terrain>;
   /**
-   * Draws a mesh as part of a loaded terrain: a cliff, arch or overhang the height field cannot make, placed by the entity's world transform. It is shaded with the terrain's own layers and rules (by its own normal: grass on its top, rock on its walls, biplanar where steep) and, within `blend` metres above the ground under it, takes the ground's look and normal, so it meets the terrain without a seam. Drawn with the og.Terrain drawing the same data. Only drawn: carve the ground under it with og.terrain.stamp, and make it solid with an og.Collider naming the same geometry.
+   * Draws a mesh as part of a loaded terrain: a cliff, arch or overhang the height field cannot make, placed by the entity's world transform. It is shaded with the terrain's own layers and rules (by its own normal: grass on its top, rock on its walls, biplanar where steep) and, within `blend` metres of the ground's surface (above or below), takes the ground's look and normal, so it meets the terrain without a seam. Drawn with the og.Terrain drawing the same data. Only drawn: carve or hole the ground under it (og.terrain.stamp) and make it solid with an og.Collider naming the same geometry.
    */
   const TerrainStamp: ComponentType<{ readonly data: FieldSpec<"TerrainData">; readonly geometry: FieldSpec<"Geometry">; readonly blend: FieldSpec<"f32">; readonly visible: FieldSpec<"bool">; readonly castShadows: FieldSpec<"bool"> }, TerrainStamp>;
   /**
