@@ -1768,7 +1768,7 @@ pub struct SplineSection {
     #[og::min(0.001)]
     #[og::unit(m)]
     pub width: f32,
-    /// Metres either side of the bed kept level with the line.
+    /// Metres either side of the bed kept level with the line; the level ground reaches one sample diagonal further, so the ground drawn between samples never rises into it.
     #[og::default(1)]
     #[og::min(0)]
     #[og::unit(m)]
@@ -1815,7 +1815,7 @@ pub struct SplineConformResult {
     pub weight: Float32Array,
 }
 
-/// Conform the ground to a spline: the section stamped along it, each sample taking the line's nearest point (spans left alone).
+/// Conform the ground to a spline: the section stamped along it, the level zone on the line's nearest point and the ground past it between all its banks (spans left alone).
 #[og::aliases(
     "conform terrain to spline, carve road, road cut and fill, embankment, river bed, flatten along path, terrain spline stamp"
 )]

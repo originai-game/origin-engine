@@ -13,7 +13,7 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | Field | Type | Default | Range | Unit | Notes | Doc |
 |---|---|---|---|---|---|---|
 | `width` | `number` | `6` | ≥ 0.001 | `m` | — | The bed's full width. |
-| `shoulder` | `number` | `1` | ≥ 0 | `m` | — | Metres either side of the bed kept level with the line. |
+| `shoulder` | `number` | `1` | ≥ 0 | `m` | — | Metres either side of the bed kept level with the line; the level ground reaches one sample diagonal further, so the ground drawn between samples never rises into it. |
 | `depth` | `number` | `0` | ≥ 0 | `m` | — | Metres the bed lies below the line (a river's bed, a road's box). |
 | `bowl` | `boolean` | `false` | — | — | — | The bed is a bowl: depth at its centre, 0 at its edges (a river); otherwise flat (a road). |
 | `cutSlope` | `number` | `1` | ≥ 0.001 | `ratio` | — | The cut bank's rise per metre where the ground stands above the line (1 is 45°, 0.5 is 2:1). |
@@ -32,7 +32,7 @@ pub struct SplineSection {
     #[og::min(0.001)]
     #[og::unit(m)]
     pub width: f32,
-    /// Metres either side of the bed kept level with the line.
+    /// Metres either side of the bed kept level with the line; the level ground reaches one sample diagonal further, so the ground drawn between samples never rises into it.
     #[og::default(1)]
     #[og::min(0)]
     #[og::unit(m)]

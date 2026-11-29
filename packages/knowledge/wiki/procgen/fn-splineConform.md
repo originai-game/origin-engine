@@ -6,7 +6,7 @@ Module [`procgen`](../procgen.md) · [index](../index.md)
 
 ### `og.procgen.splineConform`
 
-Conform the ground to a spline: the section stamped along it, each sample taking the line's nearest point (spans left alone).
+Conform the ground to a spline: the section stamped along it, the level zone on the line's nearest point and the ground past it between all its banks (spans left alone).
 
 Also known as: conform terrain to spline, carve road, road cut and fill, embankment, river bed, flatten along path, terrain spline stamp
 
@@ -24,7 +24,7 @@ og.procgen.splineConform(desc?: SplineDesc, section?: SplineSection): Result<Spl
 Binding symbol `og_procgen_spline_conform` · publish builds: kept
 
 ```rust
-/// Conform the ground to a spline: the section stamped along it, each sample taking the line's nearest point (spans left alone).
+/// Conform the ground to a spline: the section stamped along it, the level zone on the line's nearest point and the ground past it between all its banks (spans left alone).
 #[og::aliases(
     "conform terrain to spline, carve road, road cut and fill, embankment, river bed, flatten along path, terrain spline stamp"
 )]

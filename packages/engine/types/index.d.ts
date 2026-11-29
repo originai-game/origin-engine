@@ -5563,7 +5563,7 @@ export interface SplineSection {
    */
   readonly width?: number;
   /**
-   * Metres either side of the bed kept level with the line.
+   * Metres either side of the bed kept level with the line; the level ground reaches one sample diagonal further, so the ground drawn between samples never rises into it.
    *
    * @default 1
    * @range 0..
@@ -41452,7 +41452,7 @@ export declare namespace og {
      */
     function terrainVolume(desc?: TerrainVolumeDesc): Result<TerrainVolumeResult>;
     /**
-     * Conform the ground to a spline: the section stamped along it, each sample taking the line's nearest point (spans left alone).
+     * Conform the ground to a spline: the section stamped along it, the level zone on the line's nearest point and the ground past it between all its banks (spans left alone).
      *
      * @param desc The line and its ground.
      * @param section The cross-section.

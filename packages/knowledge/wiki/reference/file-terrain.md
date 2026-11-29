@@ -842,7 +842,7 @@ readonly "raise"?: (boolean);
 readonly "reach"?: (number);
 /** Metres the bank's top and toe are rounded over. */
 readonly "round"?: (number);
-/** Metres either side of the bed kept level with the line. */
+/** Metres either side of the bed kept level with the line; the level ground reaches one sample diagonal further, so the ground drawn between samples never rises into it. */
 readonly "shoulder"?: (number);
 /** The bed's full width. */
 readonly "width"?: (number);

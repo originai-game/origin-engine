@@ -4213,7 +4213,7 @@
         },
         {
           "name": "splineConform",
-          "doc": "Conform the ground to a spline: the section stamped along it, each sample taking the line's nearest point (spans left alone).",
+          "doc": "Conform the ground to a spline: the section stamped along it, the level zone on the line's nearest point and the ground past it between all its banks (spans left alone).",
           "params": [
             {
               "name": "desc",
@@ -24355,7 +24355,7 @@
         },
         "shoulder": {
           "type": "number",
-          "description": "Metres either side of the bed kept level with the line.",
+          "description": "Metres either side of the bed kept level with the line; the level ground reaches one sample diagonal further, so the ground drawn between samples never rises into it.",
           "default": 1,
           "minimum": 0,
           "x-og-unit": "m"
