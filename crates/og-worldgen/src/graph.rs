@@ -12,6 +12,7 @@
 
 use crate::region::{Field, Lattice, Region};
 use og_core::hash::StableHasher;
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -274,6 +275,23 @@ impl Graph {
         wanted: &[Port],
         store: &mut dyn Store,
     ) -> Result<Evaluation, String> {
+        self.eval_observed(lattice, region, seed, wanted, store, &mut |_, _| {})
+    }
+
+    /// [`Graph::eval`], showing `observe` each needed node's outputs (over
+    /// the region it computed) as soon as they are ready, in node order,
+    /// whether it ran or came from the store: previews and timings read
+    /// them there, so the graph keeps a node's outputs only until its last
+    /// reader has run, unless a wanted port names it.
+    pub fn eval_observed(
+        &self,
+        lattice: &Lattice,
+        region: Region,
+        seed: u32,
+        wanted: &[Port],
+        store: &mut dyn Store,
+        observe: &mut dyn FnMut(usize, &[Layer]),
+    ) -> Result<Evaluation, String> {
         // The halo each needed node computes: what its readers need plus
         // their reach, the most over all its readers.
         let n = self.nodes.len();
@@ -293,6 +311,18 @@ impl Graph {
                 let slot = halo[p.node].get_or_insert(need);
                 *slot = (*slot).max(need);
             }
+        }
+        // The last needed node that reads each node; wanted nodes live on.
+        let mut last = vec![None; n];
+        for i in 0..n {
+            if halo[i].is_some() {
+                for p in &self.nodes[i].inputs {
+                    last[p.node] = Some(i);
+                }
+            }
+        }
+        for p in wanted {
+            last[p.node] = Some(usize::MAX);
         }
         let mut keys = vec![0u64; n];
         let mut outputs: Vec<Option<Vec<Layer>>> = vec![None; n];
@@ -320,21 +350,27 @@ impl Graph {
             }
             keys[i] = k.finish();
             if let Some(found) = store.get(keys[i]) {
+                observe(i, &found);
                 outputs[i] = Some(found);
+                Self::release(&mut outputs, &last, &node.inputs, i);
                 continue;
             }
             let grow = match stage.reach() {
                 Reach::Local(r) => r,
                 Reach::Global => 0,
             };
-            let inputs: Vec<Layer> = node
+            let inputs: Vec<Cow<Layer>> = node
                 .inputs
                 .iter()
                 .map(|p| {
-                    outputs[p.node].as_ref().expect("an earlier needed node")[p.slot].crop(h + grow)
+                    let layer = &outputs[p.node].as_ref().expect("an earlier needed node")[p.slot];
+                    match layer.region() {
+                        Some(r) if r.halo != h + grow => Cow::Owned(layer.crop(h + grow)),
+                        _ => Cow::Borrowed(layer),
+                    }
                 })
                 .collect();
-            let refs: Vec<&Layer> = inputs.iter().collect();
+            let refs: Vec<&Layer> = inputs.iter().map(|l| &**l).collect();
             let cx = Context {
                 lattice,
                 region: here,
@@ -363,8 +399,11 @@ impl Graph {
                     stage.writes().len()
                 ));
             }
+            drop(inputs);
             store.put(keys[i], &out);
+            observe(i, &out);
             outputs[i] = Some(out);
+            Self::release(&mut outputs, &last, &node.inputs, i);
             ran.push(i);
         }
         let layers = wanted
@@ -372,5 +411,19 @@ impl Graph {
             .map(|p| outputs[p.node].as_ref().expect("a wanted node")[p.slot].crop(region.halo))
             .collect();
         Ok(Evaluation { layers, ran, keys })
+    }
+
+    /// Drops the outputs of `inputs` whose last reader is node `at`.
+    fn release(
+        outputs: &mut [Option<Vec<Layer>>],
+        last: &[Option<usize>],
+        inputs: &[Port],
+        at: usize,
+    ) {
+        for p in inputs {
+            if last[p.node] == Some(at) {
+                outputs[p.node] = None;
+            }
+        }
     }
 }
