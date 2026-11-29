@@ -574,6 +574,11 @@ fn cloud_air(color: vec4<f32>, scattered: vec3<f32>, transmittance: f32, at: f32
 
 // The fine steps to a stride inside a cloud (clouds_march).
 const CLOUD_FINE: u32 = 5u;
+// The most optical depth a step inside a cloud spans (clouds_march): a
+// step's whole length is shaded with its sample's light, so one fine step
+// opaque on its own drew a dense cloud's sunlit skin at wherever its first
+// sample fell, a contour per step that the dither turned into a lattice.
+const CLOUD_STEP_TAU: f32 = 0.35;
 // Energy-conserving diffuse back-scatter term (~1/pi minus multi-scatter
 // octaves' share) and diffusion falloff (0.75 * (1 - g), g = 0.85).
 const CLOUD_DIFFUSE: f32 = 0.26;
@@ -879,6 +884,7 @@ fn clouds_march(d: vec3<f32>, pixel: vec2<f32>, temporal_dither: bool) -> vec4<f
       var fog = fog_far;
       if (t < 5000.0) { fog = cloud_fog(d, t); }
       let s = mix((sun + ambient) * c[2].rgb * (1.0 - frame.view_up.w), fog.rgb, fog.a) * sigma;
+      dt = min(dt, max(CLOUD_STEP_TAU / sigma, dt0 * 0.125));
       let seg = exp(-sigma * dt);
       scattered += transmittance * (s - s * seg) / sigma;
       depth += t * transmittance * (1.0 - seg);
