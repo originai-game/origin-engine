@@ -292,7 +292,10 @@ pub fn og_motion_status(
     })()
 }
 
-pub fn og_motion_presentation(world: u32, entity: f64) -> Result<serde_json::Value, String> {
+pub fn og_motion_presentation(
+    world: u32,
+    entity: f64,
+) -> Result<wire::MotionPresentationStatus, String> {
     (|| {
         let eng = engine(world)?;
         let e = Entity::from_bits(entity as u64);
@@ -308,20 +311,19 @@ pub fn og_motion_presentation(world: u32, entity: f64) -> Result<serde_json::Val
     })()
 }
 
-pub fn og_motion_capabilities(world: u32) -> Value {
+pub fn og_motion_capabilities(world: u32) -> MotionCapabilities {
     match engine(world) {
         Ok(eng) => present::capabilities(&eng),
         Err(e) => MotionCapabilities {
             backend: MotionBackend::None,
             reason: e,
             model_bytes: 0.0,
-        }
-        .to_json(),
+        },
     }
 }
 
-pub fn og_motion_set_backend(world: u32, backend: String) -> Result<serde_json::Value, String> {
-    let r = (|| {
+pub fn og_motion_set_backend(world: u32, backend: String) -> Result<(), String> {
+    (|| {
         let eng = engine(world)?;
         let gpu = match backend.as_str() {
             "cpu" => false,
@@ -330,13 +332,9 @@ pub fn og_motion_set_backend(world: u32, backend: String) -> Result<serde_json::
         };
         present::set_backend(&eng, gpu);
         Ok::<_, String>(())
-    })();
-    match r {
-        Ok(()) => Ok(Value::Null),
-        Err(e) => Err(e),
-    }
+    })()
 }
 
-pub fn og_motion_poses() -> Value {
-    json!(POSES)
+pub fn og_motion_poses() -> Vec<String> {
+    POSES.iter().map(|pose| (*pose).to_string()).collect()
 }

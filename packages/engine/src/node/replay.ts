@@ -63,6 +63,7 @@ import type { PlatformAnswer, PlatformHost, PlatformLink, PlatformNotice } from 
 import { boundHost, createEngine, fixedClock, type Engine, type GameToken } from "../runtime.ts";
 import { og } from "../index.ts";
 import type { LoadCompletion, World } from "../../types/index.d.ts";
+import { encodeWire } from "../runtime/wire.ts";
 
 /** Fields of a type the hash reads, by type name. */
 type Table = Record<string, string[]>;
@@ -300,7 +301,7 @@ function handedHost(list: readonly PlatformHanded[]): PlatformHost {
       while (at < list.length) {
         const e = list[at]!;
         if (e.tick > link.tick || (e.kind === "answer" && !asked.has(e.request))) return;
-        const value = JSON.stringify(e.value);
+        const value = encodeWire(e.value);
         if (e.kind === "host") abi.og_platform_set_host(engine.id, value);
         else if (e.kind === "answer") abi.og_platform_answer(engine.id, e.request, value);
         else abi.og_platform_notify(engine.id, value);

@@ -79,19 +79,19 @@ const ABI_CONSTS: &[AbiConst] = &[
         "DISPATCH_COMMAND",
         "u32",
         1,
-        "A command handler's call (`Dispatch.kind`): the command's arguments are the payload's JSON list.",
+        "A command handler's call (`Dispatch.kind`): payload is an OGWire list of argument strings.",
     ),
     (
         "DISPATCH_FACTS",
         "u32",
         2,
-        "The facts function's call (`Dispatch.kind`): its answer is `=` then the facts' JSON.",
+        "The facts function's call (`Dispatch.kind`): DispatchReply.value holds the facts.",
     ),
     (
         "DISPATCH_CONDITION",
         "u32",
         3,
-        "A system's run condition (`Dispatch.kind`): the answer is `=true` or `=false`.",
+        "A system's run condition (`Dispatch.kind`): DispatchReply.value is a boolean.",
     ),
     (
         "DISPATCH_HOOK",
@@ -307,7 +307,7 @@ const LIFECYCLE: &[LifecycleMember] = &[
         "og_host_set_dispatcher",
         &[("dispatcher", "Self::Function", "Dispatcher")],
         "()",
-        "Install the function the engine calls for systems, commands and facts: `dispatcher(kind, engine, id, query, tick, dt, elapsed, payload)` (payload: a command's arguments as a JSON list) returns `\"\"` on success, the error otherwise (`kind`: 0 system, 1 command, 2 facts, whose answer is `\"=\"` then JSON). A system's call has an empty payload: its time scale and its query's archetypes are in the shared buffer (og_host_shared) when the dispatcher is entered.",
+        "Install the game dispatcher. Payload and reply are OGWire: commands take a list of strings, hooks an entity number, UI registration a mount name, other calls null. The reply is DispatchReply; its value is facts, a condition boolean, or null. System time scales and query archetypes are in og_host_shared.",
     ),
     (
         "og_host_shared",
@@ -317,9 +317,12 @@ const LIFECYCLE: &[LifecycleMember] = &[
     ),
     (
         "og_engine_create",
-        &[("game", "u32", "number"), ("options", "String", "string")],
-        "String",
-        "Assemble a world from a declared game (`og.game`) and the declarations made so far. `options` is JSON `{ seed?, root? }`: a replay seed, and the project directory (native) or URL base (web) whose `cooked/` bundle is opened and whose GameDesc.scene is spawned before the first tick. The answer is a Result of the engine id, which is also the world handle.",
+        &[
+            ("game", "u32", "number"),
+            ("options", "Self::Bytes", "Uint8Array"),
+        ],
+        "Self::Bytes",
+        "Assemble a world from a declared game and the declarations made so far. Takes OGWire EngineCreateOptions; answers an OGWire Result of the engine id, also the world handle.",
     ),
     (
         "og_engine_destroy",
@@ -330,7 +333,7 @@ const LIFECYCLE: &[LifecycleMember] = &[
     (
         "og_engine_advance",
         &[("engine", "u32", "number"), ("steps", "u32", "number")],
-        "String",
+        "Self::Bytes",
         "Take fixed steps regardless of the wall clock: a Result of the tick reached, or the first failing system with its tick.",
     ),
     (
@@ -338,16 +341,16 @@ const LIFECYCLE: &[LifecycleMember] = &[
         &[
             ("engine", "u32", "number"),
             ("action", "String", "string"),
-            ("args", "String", "string"),
+            ("args", "Self::Bytes", "Uint8Array"),
         ],
-        "String",
-        "Run a registered command action now, between ticks (`args` is a JSON list of strings). The scheduled channel is `og.commands.schedule`.",
+        "Self::Bytes",
+        "Run a registered command action between ticks. Takes an OGWire list of argument strings and answers an OGWire Result<void>. The scheduled channel is og.commands.schedule.",
     ),
     (
         "og_engine_frame",
         &[("engine", "u32", "number"), ("elapsed_ms", "f64", "number")],
-        "String",
-        "One display frame: feed `elapsed_ms` of wall clock to the fixed-tick accumulator (unless paused), run the command steps due, take the ticks it allows up to `GameDesc.maxCatchUpTicks` through the probe, then render when a renderer is attached. JSON `{ ok, ticks, tick, rendered, paused, quit }` or a refusal; `quit` is true once a `quit` command ran.",
+        "Self::Bytes",
+        "Feed elapsed_ms to the fixed-tick accumulator, take due ticks and command steps, then render when attached. Answers an OGWire EngineFrameAnswer, including errors as values.",
     ),
     (
         "og_host_begin_bundle",
@@ -364,14 +367,14 @@ const LIFECYCLE: &[LifecycleMember] = &[
     (
         "og_engine_take_outputs",
         &[("engine", "u32", "number")],
-        "String",
-        "The files the command channel produced since the last call (`screenshot`, `dump_*`, `help`), as JSON `[{ tick, action, file, kind, data }]`: `file` is og-probe's `Output::file_name()`, `kind` is `png`, `json`, `text` or `wav`, `data` is base64 for a PNG or a WAV and the text otherwise. The host writes them (og run) or posts them.",
+        "Self::Bytes",
+        "Drain an OGWire list of EngineCommandOutput files produced by the command channel. Media data is base64; JSON and text files remain documents. The host writes or posts them.",
     ),
     (
         "og_engine_take_log",
         &[("engine", "u32", "number")],
-        "String",
-        "Log lines since the last call, as JSON `[{ tick, warning, text }]`: the command channel's and the probe's warnings and the loader's, each naming the fix.",
+        "Self::Bytes",
+        "Drain an OGWire list of EngineLogLine: the command channel's, probe's and loader's messages.",
     ),
     (
         "og_engine_write_resource",
@@ -481,42 +484,51 @@ const LIFECYCLE: &[LifecycleMember] = &[
     (
         "og_engine_inspector_panel",
         &[("engine", "u32", "number")],
-        "String",
-        "The development inspector's panel since the last call, for the TSX panel the runtime mounts: its values as JSON while it is open and they changed, `null` once when it closed, empty when nothing changed (always empty in a publish build).",
+        "Self::Bytes",
+        "OGWire InspectorPanelUpdate for the retained TSX panel. changed is false when unchanged (always in publish); changed with null values closes the panel.",
     ),
     (
         "og_engine_inspector_event",
-        &[("engine", "u32", "number"), ("event", "String", "string")],
+        &[
+            ("engine", "u32", "number"),
+            ("event", "Self::Bytes", "Uint8Array"),
+        ],
         "bool",
-        "One event of the inspector's TSX panel, JSON `{ kind, name, row, value }`, done at the next frame: `click` and `changed` (a control's prop) as the panel names them, `input` and `commit` of a field part's text, `cancel`, `focus` and `blur` of a text box, `panel` (the panel's node). False for a malformed event or a publish build.",
+        "Queue an OGWire InspectorPanelEvent for the next frame. False for a malformed event, absent inspector or publish build.",
     ),
     (
         "og_platform_take",
         &[("engine", "u32", "number")],
-        "String",
-        "The platform calls (IDL `platform`) made since the last call, oldest first, as JSON `[{ request, method, args, tick }]`. The host answers each but `telemetry` (one-way) with og_platform_answer.",
+        "Self::Bytes",
+        "The platform calls made since the last call, oldest first, as OGWire List<PlatformHostCall>. The host answers each but telemetry (one-way) with og_platform_answer.",
     ),
     (
         "og_platform_answer",
         &[
             ("engine", "u32", "number"),
             ("request", "u32", "number"),
-            ("answer", "String", "string"),
+            ("answer", "Self::Bytes", "Uint8Array"),
         ],
         "bool",
-        "Answer one platform call: JSON `{ ok: true, data }` or `{ ok: false, error: { code, message, retryable } }`. It is applied at the start of the next tick (og.platform sends PlatformAnswered). False for an unknown, one-way or answered request, or a malformed answer.",
+        "Answer one platform call with an OGWire PlatformHostAnswer, applied at the start of the next tick (og.platform sends PlatformAnswered). False for an unknown, one-way or answered request, or a malformed answer.",
     ),
     (
         "og_platform_set_host",
-        &[("engine", "u32", "number"), ("info", "String", "string")],
+        &[
+            ("engine", "u32", "number"),
+            ("info", "Self::Bytes", "Uint8Array"),
+        ],
         "()",
-        "Say what answers this engine's platform calls: JSON `{ host, capabilities }` (`player`, `local` or `none`; the methods it answers), as og.platform.info reports.",
+        "Say what answers this engine's platform calls with an OGWire PlatformHostInfo, as og.platform.info reports.",
     ),
     (
         "og_platform_notify",
-        &[("engine", "u32", "number"), ("notice", "String", "string")],
+        &[
+            ("engine", "u32", "number"),
+            ("notice", "Self::Bytes", "Uint8Array"),
+        ],
         "bool",
-        "Unasked host input for og.platform (docs/design.md §2.8): `{ kind, data, time? }`, kind `purchase` (a purchase settled: `{ purchase, product, quantity, state }`), `entitlements` (`{ entitlements }`, changed without a call) or `invite` (`{ invite, from, payload, time }`). Applied at the start of the next tick (og.PlatformNotice) and logged with the answers. False for a malformed notice or an unknown kind.",
+        "Unasked host input as an OGWire PlatformHostNotice, applied at the start of the next tick (og.PlatformNotice) and logged with the answers. False for a malformed notice or an unknown kind.",
     ),
     (
         "og_room_take",
@@ -563,8 +575,8 @@ const LIFECYCLE: &[LifecycleMember] = &[
     (
         "og_engine_trace_take",
         &[("engine", "u32", "number"), ("last", "bool", "boolean")],
-        "String",
-        "The trace's spans since the last take, as JSON `{ now, events }`: Chrome trace events on the engine's clock. `last` waits for the GPU's frames in flight where the host can (natively; the web's arrive in a later take).",
+        "Self::Bytes",
+        "Drain an OGWire EngineTraceBatch of Chrome trace events on the engine's clock. last waits for GPU frames where the host can; on web they arrive in a later take.",
     ),
     (
         "og_engine_perf",
@@ -574,15 +586,18 @@ const LIFECYCLE: &[LifecycleMember] = &[
     ),
     (
         "og_engine_perf_report",
-        &[("engine", "u32", "number"), ("budgets", "String", "string")],
-        "String",
-        "The performance record's report so far, as JSON `{ json, text }`: each line's mean, median, p95, p99 and max, flagged against `budgets` (a JSON object of line to milliseconds), and the hitches with their causes. The record is the engine's only one of frame times: `frame interval` (a presenting host's, og_present_frame's) and `frame work` are its lines.",
+        &[
+            ("engine", "u32", "number"),
+            ("budgets", "Self::Bytes", "Uint8Array"),
+        ],
+        "Self::Bytes",
+        "OGWire EnginePerfReport for the record so far. budgets is an OGWire map of line names to milliseconds. Malformed budgets return an error value. Frame interval is the presenting host's interval; frame work is engine work.",
     ),
     (
         "og_engine_perf_frames",
         &[("engine", "u32", "number")],
-        "String",
-        "The performance record's frames since the last call, binned (field telemetry's `frames`): JSON `{ count, ms, bins, interval, work, hitches, longHitches, max }`, `bins` the 11 upper edges in ms (8.4 to 250) and `interval` and `work` 12 counts each, the last above 250 ms. A hitch is a frame whose interval is more than twice the median of the 64 before it, a long one also 250 ms or more. `null` while the record is off.",
+        "Self::Bytes",
+        "Drain OGWire Option<EnginePerfFrames>, null while recording is off. Histograms have eleven upper edges and twelve counts. A hitch exceeds twice the preceding 64-frame median; a long hitch also reaches 250 ms.",
     ),
 ];
 
@@ -596,8 +611,8 @@ const PRESENT: &[LifecycleMember] = &[
     (
         "og_present_frame",
         &[("engine", "u32", "number"), ("now_ms", "f64", "number")],
-        "String",
-        "One display frame of a presenting host at `now_ms`, the host's monotonic clock (requestAnimationFrame's timestamp, the desktop window loop's). The engine keeps the frame cap (og.render.setDisplay, DisplayInfo.maxFps) by drawing only some display frames, measures the display's interval from these timestamps unless og_present_refresh told it, and runs a drawn one as og_engine_frame with the time since the last drawn one, which the performance record takes as its interval. JSON: og_engine_frame's answer with `drawn: true`, or `{ ok: true, drawn: false }`; both with `nextMs`, the host time the next frame to draw is due, which a host without a display callback waits until (winit's ControlFlow::WaitUntil). A host calls it on every display frame, drawn or not, and names its locale at og_engine_create (`locale`).",
+        "Self::Bytes",
+        "One display frame at the host's monotonic now_ms. The engine keeps the frame cap and display interval. Answers OGWire EngineFrameAnswer with drawn and nextMs; skipped frames owe their time to the next drawn frame. Call on every display frame, drawn or not.",
     ),
     (
         "og_present_resume",
@@ -1092,7 +1107,7 @@ pub fn abi_ts(ix: &Index<'_>) -> String {
          // and `V` how it hands out a component's column views (the shared buffer\n\
          // is `unknown`: each loader knows its host's form).\n\n\
          /// The engine's call back into the runtime (`og_host_set_dispatcher`).\n\
-         export type Dispatcher = (kind: number, engine: number, id: number, query: number, tick: number, dt: number, elapsed: number, payload: string) => string;\n\n",
+         export type Dispatcher = (kind: number, engine: number, id: number, query: number, tick: number, dt: number, elapsed: number, payload: Uint8Array) => Uint8Array;\n\n",
     );
     abi_consts_ts(&mut out);
     out.push_str("\nexport interface HostAbi<A, V> {\n");

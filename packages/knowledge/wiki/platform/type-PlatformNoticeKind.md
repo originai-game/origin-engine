@@ -34,4 +34,4 @@ pub enum PlatformNoticeKind {
 }
 ```
 
-<sub>Module `platform` line 335</sub>
+<sub>Module `platform` line 410</sub>

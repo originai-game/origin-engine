@@ -14,6 +14,7 @@
 // is platform.ts's.
 
 import { bindHost, createEngine, type GameToken } from "../runtime.ts";
+import { decodeWire, encodeWire } from "../runtime/wire.ts";
 import { hermesBinding } from "./index.ts";
 import type { ShellProviderFactory } from "../provider.ts";
 import { shellPlatform } from "./platform.ts";
@@ -83,7 +84,7 @@ export function main(game: GameToken, provider?: ShellProviderFactory): void {
   };
   g.__og_close = () => engine.destroy();
   g.__og_report = () => {
-    const report = drawn >= SETTLE ? (JSON.parse(binding.abi.og_engine_perf_report(engine.id, "{}")) as { json: unknown }).json : null;
+    const report = drawn >= SETTLE ? decodeWire<{ json: unknown }>(binding.abi.og_engine_perf_report(engine.id, encodeWire({}))).json : null;
     return JSON.stringify({
       engine: "hermes",
       renderer: opened.value,

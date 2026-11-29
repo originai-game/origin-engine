@@ -87,12 +87,12 @@ pub(super) fn terrain_id(t: &TerrainState, i: usize) -> String {
 
 /// Applies a brush or a stamp's patch to loaded terrain `i` (and logs it
 /// and hands its heights to physics, unless replaying).
-pub(super) fn edit_loaded(eng: &Engine, i: usize, b: &Value, log: bool) -> Result<Value, String> {
-    edit(eng, i, b, log).map(|e| e.to_json())
-}
-
-/// [`edit_loaded`]'s answer, typed.
-fn edit(eng: &Engine, i: usize, b: &Value, log: bool) -> Result<TerrainEdit, String> {
+pub(super) fn edit_loaded(
+    eng: &Engine,
+    i: usize,
+    b: &Value,
+    log: bool,
+) -> Result<TerrainEdit, String> {
     {
         let (touched, snapshot, collision) = {
             let mut rs = eng.render.borrow_mut();
@@ -166,11 +166,11 @@ pub fn og_terrain_edit(
         replay_if_restored(&eng)?;
         let i = index_of(&eng, data)?;
         let b = crate::host::wire::decode_value(brush)?;
-        edit(&eng, i, &b, true)
+        edit_loaded(&eng, i, &b, true)
     })()
 }
 
-pub fn og_terrain_stamp(world: u32, desc: Option<&[u8]>) -> Result<serde_json::Value, String> {
+pub fn og_terrain_stamp(world: u32, desc: Option<&[u8]>) -> Result<TerrainEdit, String> {
     (|| {
         let eng = engine(world)?;
         let given = crate::host::wire::decode_value(desc)?;
@@ -181,7 +181,7 @@ pub fn og_terrain_stamp(world: u32, desc: Option<&[u8]>) -> Result<serde_json::V
     })()
 }
 
-pub fn og_terrain_unstamp(world: u32, data: f64, stamp: u32) -> Result<serde_json::Value, String> {
+pub fn og_terrain_unstamp(world: u32, data: f64, stamp: u32) -> Result<TerrainEdit, String> {
     (|| stamp::unstamp(&*engine(world)?, data, stamp))()
 }
 

@@ -298,7 +298,10 @@ pub(super) fn put_environment(
 }
 
 /// `og.load.environmentInfo`.
-pub(crate) fn environment_info(eng: &Engine, index: Option<usize>) -> Result<Value, String> {
+pub(crate) fn environment_info(
+    eng: &Engine,
+    index: Option<usize>,
+) -> Result<crate::host::wire::EnvironmentInfo, String> {
     let a = eng.assets.borrow();
     let e = index
         .and_then(|i| a.entries.get(i))
@@ -317,12 +320,12 @@ pub(crate) fn environment_info(eng: &Engine, index: Option<usize>) -> Result<Val
                 height,
                 size,
             },
-        ) => Ok(json!({
-            "map": crate::world::assets::handle(*map) as f64,
-            "width": width,
-            "height": height,
-            "size": size,
-        })),
+        ) => Ok(crate::host::wire::EnvironmentInfo {
+            map: crate::world::assets::handle(*map),
+            width: *width,
+            height: *height,
+            size: *size,
+        }),
         _ => Err(format!(
             "{} is not an environment og.load.environmentData loaded",
             e.path

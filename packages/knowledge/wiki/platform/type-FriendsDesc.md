@@ -26,4 +26,4 @@ pub struct FriendsDesc {
 }
 ```
 
-<sub>Module `platform` line 420</sub>
+<sub>Module `platform` line 495</sub>

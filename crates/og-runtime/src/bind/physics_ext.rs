@@ -19,7 +19,7 @@ use crate::present::fx::rows;
 use glam::{Mat4, Quat, Vec3};
 use og_ecs::{Entity, World};
 use og_physics::{PhysicsSystem, RagdollBone, RagdollRig};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 fn physics(eng: &Engine) -> Result<PhysicsSystem, String> {
     eng.state
@@ -911,12 +911,7 @@ fn body_height(
 /// `og.physics.waterHeight`: the entity's og.Water surface world y (or rest
 /// level outside it) plus the waves bodies raised on its og.WaterSurface or
 /// og.WaterLine, each from the one function the simulation floats bodies on.
-pub fn og_physics_water_height(
-    world: u32,
-    e: f64,
-    x: f64,
-    z: f64,
-) -> Result<serde_json::Value, String> {
+pub fn og_physics_water_height(world: u32, e: f64, x: f64, z: f64) -> Result<f32, String> {
     (|| {
         let eng = engine(world)?;
         let e = entity(e)?;
@@ -939,7 +934,7 @@ pub fn og_physics_water_height(
                 e.to_bits()
             ));
         }
-        Ok(json!(body.unwrap_or(at.y) + ripple.unwrap_or(0.0)))
+        Ok(body.unwrap_or(at.y) + ripple.unwrap_or(0.0))
     })()
 }
 

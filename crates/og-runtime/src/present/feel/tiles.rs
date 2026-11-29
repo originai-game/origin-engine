@@ -3,7 +3,7 @@
 use super::*;
 use crate::host::wire::{
     FillDesc, FlipMode, FlipbookClipInfo, FlipbookInfo, ResizeDesc, SetTileDesc, TileCell,
-    TileLayerInfo, TileObject, TileOrientation, TilemapDesc, TilemapInfo, ToJson,
+    TileLayerInfo, TileObject, TileOrientation, TilemapDesc, TilemapInfo,
 };
 use og_anim::cooked::BundleAnim;
 
@@ -23,10 +23,10 @@ pub(crate) fn set_filter(eng: &Engine, texture: usize, nearest: bool) {
     }
 }
 
-pub(crate) fn load_flipbook(eng: &Engine, path: &str) -> Result<Value, String> {
+pub(crate) fn load_flipbook(eng: &Engine, path: &str) -> Result<FlipbookInfo, String> {
     let id = og_bundle::runtime::asset_id(path).to_string();
     let key = format!("flipbook:{id}");
-    if let Some(v) = eng.state.borrow().feel_assets.loaded.get(&key) {
+    if let Some(v) = eng.state.borrow().feel_assets.loaded_sheets.get(&key) {
         return Ok(v.clone());
     }
     let sheet = {
@@ -92,14 +92,13 @@ pub(crate) fn load_flipbook(eng: &Engine, path: &str) -> Result<Value, String> {
         frames: sheet.frames.len() as u32,
         frame_width: first[2],
         frame_height: first[3],
-    }
-    .to_json();
+    };
     st.feel_assets.sheets.insert(handle, (sheet, Some(image)));
-    st.feel_assets.loaded.insert(key, answer.clone());
+    st.feel_assets.loaded_sheets.insert(key, answer.clone());
     Ok(answer)
 }
 
-pub fn og_load_flipbook(world: u32, path: String) -> Result<serde_json::Value, String> {
+pub fn og_load_flipbook(world: u32, path: String) -> Result<FlipbookInfo, String> {
     engine(world).and_then(|eng| load_flipbook(&eng, &path))
 }
 
@@ -145,7 +144,7 @@ fn build_map(eng: &Engine, id: &str, asset: TilemapAsset) -> Result<Arc<MapAsset
 }
 
 /// What og.load.tilemap and og.tilemap.create answer (TilemapInfo).
-fn map_info(handle: u64, asset: &TilemapAsset) -> Value {
+fn map_info(handle: u64, asset: &TilemapAsset) -> TilemapInfo {
     let tile = asset.tile_size();
     TilemapInfo {
         map: handle,
@@ -185,13 +184,12 @@ fn map_info(handle: u64, asset: &TilemapAsset) -> Value {
             .collect(),
         orientation: TileOrientation::parse(asset.orientation.name()).unwrap_or_default(),
     }
-    .to_json()
 }
 
-fn load_tilemap(eng: &Engine, path: &str) -> Result<Value, String> {
+fn load_tilemap(eng: &Engine, path: &str) -> Result<TilemapInfo, String> {
     let id = og_bundle::runtime::asset_id(path).to_string();
     let key = format!("tilemap:{id}");
-    if let Some(v) = eng.state.borrow().feel_assets.loaded.get(&key) {
+    if let Some(v) = eng.state.borrow().feel_assets.loaded_maps.get(&key) {
         return Ok(v.clone());
     }
     let asset = {
@@ -208,11 +206,11 @@ fn load_tilemap(eng: &Engine, path: &str) -> Result<Value, String> {
     let answer = map_info(handle, &map.asset);
     st.feel_assets.maps.insert(handle, map.clone());
     lock(&feel.tiles).maps.insert(handle, map);
-    st.feel_assets.loaded.insert(key, answer.clone());
+    st.feel_assets.loaded_maps.insert(key, answer.clone());
     Ok(answer)
 }
 
-pub fn og_load_tilemap(world: u32, path: String) -> Result<serde_json::Value, String> {
+pub fn og_load_tilemap(world: u32, path: String) -> Result<TilemapInfo, String> {
     engine(world).and_then(|eng| load_tilemap(&eng, &path))
 }
 
@@ -374,7 +372,7 @@ fn desc_map(d: &TilemapDesc) -> Result<TilemapAsset, String> {
     Ok(asset)
 }
 
-pub fn og_tilemap_create(world: u32, desc: Option<&[u8]>) -> Result<Value, String> {
+pub fn og_tilemap_create(world: u32, desc: Option<&[u8]>) -> Result<TilemapInfo, String> {
     (|| {
         let eng = engine(world)?;
         let feel = feel_of(&eng)?;
@@ -431,10 +429,8 @@ pub fn og_tilemap_resize(world: u32, desc: Option<&[u8]>) -> Result<(), String> 
         drop(t);
         let mut st = eng.state.borrow_mut();
         let info = map_info(handle, &map.asset);
-        for v in st.feel_assets.loaded.values_mut() {
-            if v.get("tileWidth").is_some()
-                && TilemapInfo::from_json(v).is_ok_and(|i| i.map == handle)
-            {
+        for v in st.feel_assets.loaded_maps.values_mut() {
+            if v.map == handle {
                 *v = info.clone();
             }
         }

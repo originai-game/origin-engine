@@ -11,7 +11,7 @@
 //! lights it as it lights a sprite there.
 
 use crate::engine::{Engine, engine};
-use crate::host::wire::{Rig2DClipInfo, Rig2DInfo, Skeleton2DBox, ToJson};
+use crate::host::wire::{Rig2DClipInfo, Rig2DInfo, Skeleton2DBox};
 use crate::present::extract::{Hierarchy, RenderState};
 use crate::present::feel::{feel_of, set_filter};
 use glam::{Mat4, Vec2, Vec3, Vec4};
@@ -19,7 +19,6 @@ use og_anim::cooked::BundleAnim;
 use og_anim::{IkTarget2D, Rig2dAsset, Skeleton2D, Transform};
 use og_core::IdMap;
 use og_ecs::{Entity, QueryDesc, World};
-use serde_json::Value;
 
 /// What og.load.rig2d and og.anim.rig2dInfo answer for a rig.
 fn info(handle: u64, rig: &Rig2dAsset, texture: usize) -> Rig2DInfo {
@@ -48,10 +47,10 @@ fn info(handle: u64, rig: &Rig2dAsset, texture: usize) -> Rig2DInfo {
     }
 }
 
-fn load_rig2d(eng: &Engine, path: &str) -> Result<Value, String> {
+fn load_rig2d(eng: &Engine, path: &str) -> Result<Rig2DInfo, String> {
     let id = og_bundle::runtime::asset_id(path).to_string();
     let key = format!("rig2d:{id}");
-    if let Some(v) = eng.state.borrow().feel_assets.loaded.get(&key) {
+    if let Some(v) = eng.state.borrow().feel_assets.loaded_rigs.get(&key) {
         return Ok(v.clone());
     }
     let rig = {
@@ -75,13 +74,13 @@ fn load_rig2d(eng: &Engine, path: &str) -> Result<Value, String> {
         .unwrap_or_else(|e| e.into_inner())
         .insert(handle, texture);
     // Kept as written: a second load of the path answers the same.
-    let answer = info(handle, &rig, texture).to_json();
+    let answer = info(handle, &rig, texture);
     st.feel_assets.rigs.insert(handle, (rig, texture));
-    st.feel_assets.loaded.insert(key, answer.clone());
+    st.feel_assets.loaded_rigs.insert(key, answer.clone());
     Ok(answer)
 }
 
-pub fn og_load_rig2d(world: u32, path: String) -> Result<serde_json::Value, String> {
+pub fn og_load_rig2d(world: u32, path: String) -> Result<Rig2DInfo, String> {
     engine(world).and_then(|eng| load_rig2d(&eng, &path))
 }
 

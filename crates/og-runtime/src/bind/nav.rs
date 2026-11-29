@@ -175,7 +175,7 @@ fn lock<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-pub fn og_nav_grid(world: u32, desc: Option<&[u8]>) -> Result<serde_json::Value, String> {
+pub fn og_nav_grid(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     (|| {
         engine(world)?;
         let d: NavGridDesc = crate::host::wire::decode(desc, "desc")?;
@@ -221,18 +221,15 @@ pub fn og_nav_grid(world: u32, desc: Option<&[u8]>) -> Result<serde_json::Value,
         };
         let n = navs(world)?;
         let h = lock(&n).insert(Nav::Grid(grid));
-        Ok(json!(h))
+        Ok(h)
     })()
 }
 
-pub fn og_nav_grid_from_tilemap(
-    world: u32,
-    desc: Option<&[u8]>,
-) -> Result<serde_json::Value, String> {
+pub fn og_nav_grid_from_tilemap(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     engine(world).and_then(|eng| grid_from_tilemap(&eng, world, desc))
 }
 
-fn grid_from_tilemap(eng: &Engine, world: u32, desc: Option<&[u8]>) -> Result<Value, String> {
+fn grid_from_tilemap(eng: &Engine, world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     if crate::engine::running(world).is_some() {
         return Err("og.nav.gridFromTilemap reads the map's components: call it in GameDesc.start or a command, not inside a system".into());
     }
@@ -331,7 +328,7 @@ fn grid_from_tilemap(eng: &Engine, world: u32, desc: Option<&[u8]>) -> Result<Va
     }
     let n = navs(world)?;
     let h = lock(&n).insert(Nav::Grid(grid));
-    Ok(json!(h))
+    Ok(h)
 }
 
 pub fn og_nav_set_cost(world: u32, grid: f64, x: u32, y: u32, cost: u32) -> Result<(), String> {
@@ -431,7 +428,7 @@ pub fn og_nav_set_link(
     mesh: f64,
     id: u32,
     desc: Option<&[u8]>,
-) -> Result<serde_json::Value, String> {
+) -> Result<bool, String> {
     (|| {
         let l = wire::decode::<Option<NavLinkDesc>>(desc, "desc")?.map(link_desc);
         if l.is_some() {
@@ -440,7 +437,7 @@ pub fn og_nav_set_link(
         let n = navs(world)?;
         let mut n = lock(&n);
         match n.get_mut(handle(mesh)) {
-            Some(Nav::Mesh(m)) => Ok(json!(m.set_link(id, l))),
+            Some(Nav::Mesh(m)) => Ok(m.set_link(id, l)),
             _ => Err(format!(
                 "{mesh} is not a navmesh (og.nav.load, og.nav.build)"
             )),
@@ -448,19 +445,14 @@ pub fn og_nav_set_link(
     })()
 }
 
-pub fn og_nav_set_link_open(
-    world: u32,
-    mesh: f64,
-    id: u32,
-    open: bool,
-) -> Result<serde_json::Value, String> {
+pub fn og_nav_set_link_open(world: u32, mesh: f64, id: u32, open: bool) -> Result<(), String> {
     (|| {
         let n = navs(world)?;
         let mut n = lock(&n);
         match n.get_mut(handle(mesh)) {
             Some(Nav::Mesh(m)) => {
                 if m.set_link_open(id, open) {
-                    Ok(Value::Null)
+                    Ok(())
                 } else {
                     Err(format!("navmesh {mesh} has no link {id}"))
                 }
@@ -566,7 +558,7 @@ fn cells_of(g: &Grid, plane: Plane, targets: &[Vec3]) -> Vec<(u32, u32)> {
         .collect()
 }
 
-pub fn og_nav_flow_field(world: u32, desc: Option<&[u8]>) -> Result<Value, String> {
+pub fn og_nav_flow_field(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     (|| {
         let d: FlowDesc = wire::decode(desc, "desc")?;
         let plane = plane_of(world);
@@ -578,11 +570,11 @@ pub fn og_nav_flow_field(world: u32, desc: Option<&[u8]>) -> Result<Value, Strin
         };
         let targets = cells_of(g, plane, &d.targets);
         let field = FlowField::build(g, &targets);
-        Ok(json!(n.insert(Nav::Flow {
+        Ok(n.insert(Nav::Flow {
             grid: gh,
             targets,
-            field
-        })))
+            field,
+        }))
     })()
 }
 

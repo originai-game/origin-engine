@@ -7,8 +7,8 @@ use std::{cell::RefCell, rc::Rc};
 
 struct Assets;
 impl Hooks for Assets {
-    fn dispatch(&self, _: &Dispatch) -> Result<String, String> {
-        Ok(String::new())
+    fn dispatch(&self, _: &Dispatch) -> Result<Value, String> {
+        Ok(Value::Null)
     }
     fn read_asset(&self, path: &str) -> Fetch<Vec<u8>> {
         match std::fs::read(path) {
@@ -40,12 +40,6 @@ impl RenderBackend for Recorder {
     }
 }
 
-fn value(text: String) -> Value {
-    let v: Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(v["ok"], true, "{text}");
-    v["value"].clone()
-}
-
 #[test]
 fn cooked_rigid_node_keys_move_the_drawn_model() {
     let root = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
@@ -68,9 +62,7 @@ export default file.model({kind:'geometry',desc:{conform:'off',items:[
     set_hooks(Rc::new(Assets));
     og_host_begin_bundle();
     let game = og_game_game(Some(&wire::encode_value(&json!({"seed": 1}))));
-    let engine = value(og_engine_create(game, json!({"root": root}).to_string()))
-        .as_u64()
-        .unwrap() as u32;
+    let engine = og_engine_create(game, &wire::encode_value(&json!({"root": root}))).unwrap();
     let drawn = Rc::new(RefCell::new(Vec::new()));
     set_render_backend(engine, Some(Box::new(Recorder(drawn.clone())))).unwrap();
     let model = og_load_gltf(engine, "base/panel".into(), None).unwrap();
@@ -81,15 +73,13 @@ export default file.model({kind:'geometry',desc:{conform:'off',items:[
             &json!({"position":{"x":5,"y":2,"z":0}}),
         )),
     )
-    .unwrap()
-    .as_f64()
-    .unwrap();
+    .unwrap() as f64;
     for (component, fields) in [
         ("og.Model", json!({"asset": model})),
-        ("og.Skeleton", json!({"asset": animation["skeleton"]})),
+        ("og.Skeleton", json!({"asset": animation.skeleton})),
         (
             "og.AnimationPlayer",
-            json!({"clip": animation["clips"][0]["clip"], "loop":false,"fade":0}),
+            json!({"clip": animation.clips[0].clip, "loop":false,"fade":0}),
         ),
     ] {
         og_world_insert(
@@ -100,8 +90,8 @@ export default file.model({kind:'geometry',desc:{conform:'off',items:[
         )
         .unwrap();
     }
-    value(og_engine_advance(engine, 35));
-    value(og_engine_frame(engine, 0.0));
+    assert!(og_engine_advance(engine, 35).ok);
+    assert!(og_engine_frame(engine, 0.0).ok);
     let matrices = drawn.borrow();
     assert_eq!(matrices.len(), 1);
     let m = matrices[0];

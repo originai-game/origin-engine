@@ -23,7 +23,7 @@
 //! The locale is the host's too, named once at `og_engine_create`.
 
 use crate::engine::engine;
-use serde_json::json;
+use og_api::wire::EngineFrameAnswer;
 
 /// Display intervals the measurement keeps: about half a second at 120 Hz.
 const WINDOW: usize = 64;
@@ -146,10 +146,15 @@ impl Pacer {
 }
 
 /// `og_present_frame`.
-pub fn frame(id: u32, now_ms: f64) -> String {
+pub fn frame(id: u32, now_ms: f64) -> EngineFrameAnswer {
     let eng = match engine(id) {
         Ok(e) => e,
-        Err(e) => return crate::refuse(e),
+        Err(e) => {
+            return EngineFrameAnswer {
+                reason: Some(e),
+                ..Default::default()
+            };
+        }
     };
     let (drawn, cap) = {
         let mut rs = eng.render.borrow_mut();
@@ -166,15 +171,19 @@ pub fn frame(id: u32, now_ms: f64) -> String {
     let mut answer = match drawn {
         Some(since) => {
             let mut a = crate::engine::frame_value(id, since, Some(since));
-            a["drawn"] = json!(true);
+            a.drawn = Some(true);
             a
         }
-        None => json!({ "ok": true, "drawn": false }),
+        None => EngineFrameAnswer {
+            ok: true,
+            drawn: Some(false),
+            ..Default::default()
+        },
     };
     if let Ok(eng) = engine(id) {
-        answer["nextMs"] = json!(eng.render.borrow().display.pacer.next_ms(cap));
+        answer.next_ms = Some(eng.render.borrow().display.pacer.next_ms(cap));
     }
-    answer.to_string()
+    answer
 }
 
 /// `og_present_resume`.

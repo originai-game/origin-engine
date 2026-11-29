@@ -96,12 +96,11 @@ fn load(eng: &Engine, world: &mut World, column: &str, value: &Value) -> Result<
             .as_str()
             .ok_or("clip needs an explicit name")?;
         let animation = bind::anim::load_animation(eng, path)?;
-        return animation["clips"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .find(|c| c["name"].as_str() == Some(name))
-            .map(|c| c["clip"].clone())
+        return animation
+            .clips
+            .iter()
+            .find(|c| c.name == name)
+            .map(|c| Value::from(c.clip))
             .ok_or_else(|| format!("{path}: no animation clip '{name}'"));
     }
     let path = value["$ogRef"]
@@ -110,14 +109,14 @@ fn load(eng: &Engine, world: &mut World, column: &str, value: &Value) -> Result<
         .to_owned();
     let engine = eng.id;
     Ok(match column {
-        "Texture" => api::og_load_texture(engine, path)?,
-        "TextureArray" => api::og_load_texture_array(engine, path)?,
-        "Sound" => api::og_load_sound(engine, path)?,
-        "EnvironmentMap" => api::og_load_environment(engine, path)?,
-        "Post" => present::views::og_load_post(engine, path)?,
-        "EffectMaterial" => api::og_load_effect(engine, path)?,
-        "ParticleEmitter" => api::og_load_emitter(engine, path)?,
-        "FlipbookSheet" => present::feel::og_load_flipbook(engine, path)?["sheet"].clone(),
+        "Texture" => Value::from(api::og_load_texture(engine, path)?),
+        "TextureArray" => Value::from(api::og_load_texture_array(engine, path)?.array),
+        "Sound" => Value::from(api::og_load_sound(engine, path)?),
+        "EnvironmentMap" => Value::from(api::og_load_environment(engine, path)?),
+        "Post" => Value::from(present::views::og_load_post(engine, path)?),
+        "EffectMaterial" => Value::from(api::og_load_effect(engine, path)?),
+        "ParticleEmitter" => Value::from(api::og_load_emitter(engine, path)?),
+        "FlipbookSheet" => Value::from(present::feel::og_load_flipbook(engine, path)?.sheet),
         "VfxAsset" => {
             let index = bind::vfx::load(eng, &path)?;
             crate::engine::lazy::ensure(eng, world, bind::vfx::COMPONENT)?;
@@ -134,8 +133,8 @@ fn load(eng: &Engine, world: &mut World, column: &str, value: &Value) -> Result<
                 bundle.output(id).map_err(|e| e.to_string())?.ty.clone()
             };
             match ty.as_str() {
-                Model::NAME => api::og_load_gltf(engine, path, None)?,
-                Scene::NAME => api::og_load_scene(engine, path)?,
+                Model::NAME => Value::from(api::og_load_gltf(engine, path, None)?),
+                Scene::NAME => Value::from(api::og_load_scene(engine, path)?),
                 other => return Err(format!("{path} is an {other}, not a glTF or scene")),
             }
         }
@@ -156,15 +155,15 @@ fn load(eng: &Engine, world: &mut World, column: &str, value: &Value) -> Result<
         "TerrainData" => json!(bind::terrain::load(eng, &path)?.data),
         "InstanceSet" => json!(bind::terrain::instances::load(eng, &path)? as f64),
         "Video" => json!(bind::video::og_load_video(engine, path)?.video),
-        "TilemapAsset" => present::feel::og_load_tilemap(engine, path)?["map"].clone(),
+        "TilemapAsset" => Value::from(present::feel::og_load_tilemap(engine, path)?.map),
         "TimelineAsset" => json!(bind::timeline::load_granted(eng, &path, Some(world))? as f64),
-        "Rig2D" => bind::skeleton2d::og_load_rig2d(engine, path)?["rig"].clone(),
-        "Rig" => bind::anim::og_load_rig(engine, path)?,
-        "GraphAsset" => bind::anim::og_load_animgraph(engine, path)?,
-        "SkeletonAsset" => bind::anim::load_animation(eng, &path)?["skeleton"].clone(),
+        "Rig2D" => Value::from(bind::skeleton2d::og_load_rig2d(engine, path)?.rig),
+        "Rig" => Value::from(bind::anim::og_load_rig(engine, path)?),
+        "GraphAsset" => Value::from(bind::anim::og_load_animgraph(engine, path)?),
+        "SkeletonAsset" => Value::from(bind::anim::load_animation(eng, &path)?.skeleton),
         "Behaviour" => json!(bind::ai::load(engine, &path, Some(world))?.behaviour),
-        "Palette" => api::og_load_palette(engine, path)?,
-        "Lut" => api::og_load_lut(engine, path)?,
+        "Palette" => Value::from(api::og_load_palette(engine, path)?),
+        "Lut" => Value::from(api::og_load_lut(engine, path)?),
         _ => return Err(format!("{column} is not a loadable content column")),
     })
 }

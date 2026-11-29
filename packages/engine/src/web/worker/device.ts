@@ -11,6 +11,8 @@
 // counts (`pipelineStats`).
 
 import * as gpuErrors from "../gpu-errors.ts";
+import { decodeWire } from "../../runtime/wire.ts";
+import type { WebPipelineStats } from "../../../types/index.d.ts";
 import type { Glue } from "./run.ts";
 
 type Adapter = { info?: { vendor?: string; architecture?: string } };
@@ -105,7 +107,7 @@ export interface PipelineStats {
 /** The counts so far, with the mode chosen and why (once `usePipelines` ran). */
 export function pipelineStats(glue: Glue | null | undefined): PipelineStats & Partial<PipelineChoice> {
   const raw = glue?.og_web_pipeline_stats?.();
-  const s = raw ? (JSON.parse(raw) as { requested: number; settled: number; sync: number; waited: number; asks: number }) : { requested: 0, settled: 0, sync: 0, waited: 0, asks: 0 };
+  const s = raw ? decodeWire<WebPipelineStats>(raw) : { requested: 0, settled: 0, sync: 0, waited: 0, asks: 0 };
   return { async: s.requested, settled: s.settled, sync: s.sync, waited: s.waited, asks: s.asks, ...(chosen ?? {}) };
 }
 

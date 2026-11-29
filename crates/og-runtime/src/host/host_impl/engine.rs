@@ -9,8 +9,8 @@ macro_rules! __og_host_bindings_engine {
             fn og_host_set_dispatcher(&self, dispatcher: Self::Function) {
                 <Self as $crate::host_impl::HostWire>::install(dispatcher);
             }
-            fn og_engine_create(&self, game: u32, options: String) -> String {
-                $crate::og_engine_create(game, options)
+            fn og_engine_create(&self, game: u32, options: Self::Bytes) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_engine_create(game, &options))
             }
             fn og_engine_destroy(&self, engine: u32) -> bool {
                 let destroyed = $crate::og_engine_destroy(engine);
@@ -19,14 +19,21 @@ macro_rules! __og_host_bindings_engine {
                 }
                 destroyed
             }
-            fn og_engine_advance(&self, engine: u32, steps: u32) -> String {
-                $crate::og_engine_advance(engine, steps)
+            fn og_engine_advance(&self, engine: u32, steps: u32) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_engine_advance(engine, steps))
             }
-            fn og_engine_command(&self, engine: u32, action: String, args: String) -> String {
-                $crate::og_engine_command(engine, action, args)
+            fn og_engine_command(
+                &self,
+                engine: u32,
+                action: String,
+                args: Self::Bytes,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_engine_command(
+                    engine, action, &args,
+                ))
             }
-            fn og_engine_frame(&self, engine: u32, elapsed_ms: f64) -> String {
-                $crate::og_engine_frame(engine, elapsed_ms)
+            fn og_engine_frame(&self, engine: u32, elapsed_ms: f64) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_engine_frame(engine, elapsed_ms))
             }
             fn og_engine_write_resource(
                 &self,
@@ -110,10 +117,10 @@ macro_rules! __og_host_bindings_engine {
                     world, &bytes,
                 ))
             }
-            fn og_engine_inspector_panel(&self, engine: u32) -> String {
-                $crate::og_engine_inspector_panel(engine)
+            fn og_engine_inspector_panel(&self, engine: u32) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_engine_inspector_panel(engine))
             }
-            fn og_engine_inspector_event(&self, engine: u32, event: String) -> bool {
+            fn og_engine_inspector_event(&self, engine: u32, event: Self::Bytes) -> bool {
                 $crate::og_engine_inspector_event(engine, &event)
             }
             fn og_host_begin_bundle(&self) {
@@ -122,20 +129,20 @@ macro_rules! __og_host_bindings_engine {
             fn og_engine_call(&self, engine: u32, frame: String) -> String {
                 $crate::og_engine_call(engine, frame)
             }
-            fn og_engine_take_outputs(&self, engine: u32) -> String {
-                $crate::og_engine_take_outputs(engine)
+            fn og_engine_take_outputs(&self, engine: u32) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_engine_take_outputs(engine))
             }
-            fn og_platform_take(&self, engine: u32) -> String {
-                $crate::og_platform_take(engine)
+            fn og_platform_take(&self, engine: u32) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_platform_take(engine))
             }
-            fn og_platform_answer(&self, engine: u32, request: u32, answer: String) -> bool {
-                $crate::og_platform_answer(engine, request, answer)
+            fn og_platform_answer(&self, engine: u32, request: u32, answer: Self::Bytes) -> bool {
+                $crate::og_platform_answer(engine, request, &answer)
             }
-            fn og_platform_notify(&self, engine: u32, notice: String) -> bool {
-                $crate::og_platform_notify(engine, notice)
+            fn og_platform_notify(&self, engine: u32, notice: Self::Bytes) -> bool {
+                $crate::og_platform_notify(engine, &notice)
             }
-            fn og_platform_set_host(&self, engine: u32, info: String) {
-                $crate::og_platform_set_host(engine, info)
+            fn og_platform_set_host(&self, engine: u32, info: Self::Bytes) {
+                $crate::og_platform_set_host(engine, &info)
             }
             fn og_room_take(&self, engine: u32) -> String {
                 $crate::og_room_take(engine)
@@ -155,29 +162,34 @@ macro_rules! __og_host_bindings_engine {
             fn og_shared_deliver(&self, engine: u32, event: String) -> bool {
                 $crate::og_shared_deliver(engine, event)
             }
-            fn og_engine_take_log(&self, engine: u32) -> String {
-                $crate::og_engine_take_log(engine)
+            fn og_engine_take_log(&self, engine: u32) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_engine_take_log(engine))
             }
             fn og_engine_trace(&self, engine: u32, on: bool) {
                 $crate::trace_set(engine, on)
             }
-            fn og_engine_trace_take(&self, engine: u32, last: bool) -> String {
-                $crate::trace_take(engine, last)
+            fn og_engine_trace_take(&self, engine: u32, last: bool) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::trace_take(engine, last))
             }
             fn og_engine_perf(&self, engine: u32, on: bool) {
                 $crate::perf_set(engine, on)
             }
-            fn og_engine_perf_report(&self, engine: u32, budgets: String) -> String {
-                $crate::perf_report(engine, &budgets)
+            fn og_engine_perf_report(&self, engine: u32, budgets: Self::Bytes) -> Self::Bytes {
+                match $crate::wire::decode(Some(&budgets), "budgets") {
+                    Ok(budgets) => {
+                        $crate::host_impl::value::<Self, _>($crate::perf_report(engine, &budgets))
+                    }
+                    Err(reason) => $crate::host_impl::answer::<Self, ()>(Err(reason)),
+                }
             }
-            fn og_engine_perf_frames(&self, engine: u32) -> String {
-                $crate::perf_frames(engine)
+            fn og_engine_perf_frames(&self, engine: u32) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::perf_frames(engine))
             }
         }
 
         impl $crate::host_impl::api::Present for $host {
-            fn og_present_frame(&self, engine: u32, now_ms: f64) -> String {
-                $crate::og_present_frame(engine, now_ms)
+            fn og_present_frame(&self, engine: u32, now_ms: f64) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_present_frame(engine, now_ms))
             }
             fn og_present_resume(&self, engine: u32) {
                 $crate::og_present_resume(engine)

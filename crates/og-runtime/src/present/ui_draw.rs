@@ -181,10 +181,10 @@ pub(crate) fn tune_material(
 }
 
 /// `og.load.vector`: a cooked vector, added to the scene once per path.
-pub fn og_load_vector(world: u32, path: String) -> Result<serde_json::Value, String> {
-    (|| -> Result<Value, String> {
+pub fn og_load_vector(world: u32, path: String) -> Result<u64, String> {
+    (|| -> Result<u64, String> {
         let eng = engine(world)?;
-        Ok(json!(handle(load_vector(&eng, &path)?.0)))
+        Ok(handle(load_vector(&eng, &path)?.0))
     })()
 }
 
@@ -215,10 +215,10 @@ pub(crate) fn load_vector(
 }
 
 /// `og.load.uiMaterial`: a cooked UI material, added to the scene once per path.
-pub fn og_load_ui_material(world: u32, path: String) -> Result<serde_json::Value, String> {
-    (|| -> Result<Value, String> {
+pub fn og_load_ui_material(world: u32, path: String) -> Result<u64, String> {
+    (|| -> Result<u64, String> {
         let eng = engine(world)?;
-        Ok(json!(handle(load_material(&eng, &path)?)))
+        Ok(handle(load_material(&eng, &path)?))
     })()
 }
 

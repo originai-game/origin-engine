@@ -13,8 +13,8 @@ fn tune_discovers_authored_targets_from_live_scene_placements() {
     use std::rc::Rc;
     struct Files;
     impl Hooks for Files {
-        fn dispatch(&self, _: &Dispatch) -> Result<String, String> {
-            Ok(String::new())
+        fn dispatch(&self, _: &Dispatch) -> Result<Value, String> {
+            Ok(Value::Null)
         }
         fn read_asset(&self, path: &str) -> Fetch<Vec<u8>> {
             match std::fs::read(path) {
@@ -33,17 +33,12 @@ fn tune_discovers_authored_targets_from_live_scene_placements() {
     set_hooks(Rc::new(Files));
     og_host_begin_bundle();
     let game = og_game_game(Some(&wire::encode_value(&json!({"seed":1}))));
-    let created: Value = serde_json::from_str(&og_engine_create(
+    let engine = og_engine_create(
         game,
-        json!({"root":root.to_str().unwrap()}).to_string(),
-    ))
+        &wire::encode_value(&json!({"root":root.to_str().unwrap()})),
+    )
     .unwrap();
-    assert_eq!(created["ok"], true, "{created}");
-    let engine = created["value"].as_u64().unwrap() as u32;
-    let scene = og_load_scene(engine, "base/room".into())
-        .unwrap()
-        .as_f64()
-        .unwrap();
+    let scene = og_load_scene(engine, "base/room".into()).unwrap() as f64;
     og_world_instantiate(engine, scene, None).unwrap();
     let bounds = og_runtime_probe_bounds(engine, "placed/lens".into());
     for field in ["distance", "azimuth"] {
@@ -57,17 +52,11 @@ fn tune_discovers_authored_targets_from_live_scene_placements() {
             .get("authoredTarget")
             .is_none()
     );
-    let prefab = og_load_prefab(engine, "base/rig".into())
-        .unwrap()
-        .as_f64()
-        .unwrap();
+    let prefab = og_load_prefab(engine, "base/rig".into()).unwrap() as f64;
     for _ in 0..2 {
-        let placed = og_world_instantiate(engine, prefab, None)
-            .unwrap()
-            .as_f64()
-            .unwrap();
-        let rig = og_world_children(engine, placed)[0].as_f64().unwrap();
-        let lens = og_world_children(engine, rig)[0].as_f64().unwrap();
+        let placed = og_world_instantiate(engine, prefab, None).unwrap() as f64;
+        let rig = og_world_children(engine, placed)[0] as f64;
+        let lens = og_world_children(engine, rig)[0] as f64;
         let entity = og_ecs::Entity::from_bits(lens as u64);
         let id = format!("#{}.{}", entity.index(), entity.generation());
         let bounds = og_runtime_probe_bounds(engine, id);
@@ -93,7 +82,7 @@ fn tune_discovers_authored_targets_from_live_scene_placements() {
     .unwrap();
     assert!(published.ok(), "{:?}", published.errors());
     let refreshed = dev_refresh(engine).unwrap();
-    assert_eq!(refreshed["warnings"], json!([]));
+    assert!(refreshed.warnings.is_empty());
     let bounds = og_runtime_probe_bounds(engine, "placed/lens".into());
     assert!(bounds.as_object().is_some_and(|rows| !rows.is_empty()));
     assert!(
@@ -115,8 +104,8 @@ fn delivery_dependencies_are_pinned_and_asset_identities_are_global() {
     use std::{cell::Cell, rc::Rc};
     struct Files(Rc<Cell<bool>>);
     impl Hooks for Files {
-        fn dispatch(&self, _: &Dispatch) -> Result<String, String> {
-            Ok(String::new())
+        fn dispatch(&self, _: &Dispatch) -> Result<Value, String> {
+            Ok(Value::Null)
         }
         fn read_asset(&self, path: &str) -> Fetch<Vec<u8>> {
             if self.0.get() && path.ends_with("delivery/shared/bundle.ogb") {
@@ -141,31 +130,20 @@ fn delivery_dependencies_are_pinned_and_asset_identities_are_global() {
     set_hooks(Rc::new(Files(delayed.clone())));
     og_host_begin_bundle();
     let game = og_game_game(Some(&wire::encode_value(&json!({"seed":1}))));
-    let created: Value = serde_json::from_str(&og_engine_create(
+    let engine = og_engine_create(
         game,
-        json!({"root":root.to_str().unwrap()}).to_string(),
-    ))
+        &wire::encode_value(&json!({"root":root.to_str().unwrap()})),
+    )
     .unwrap();
-    assert_eq!(created["ok"], true, "{created}");
-    let engine = created["value"].as_u64().unwrap() as u32;
-    let north = og_load_bundle(engine, "cooked/delivery/north".into())
-        .unwrap()
-        .as_f64()
-        .unwrap();
+    let north = og_load_bundle(engine, "cooked/delivery/north".into()).unwrap() as f64;
     assert_eq!(og_load_status(engine, north), "pending");
     delayed.set(false);
     let frame = og_engine_advance(engine, 1);
-    assert!(frame.contains("\"ok\":true"), "{frame}");
+    assert!(frame.ok, "{frame:?}");
     assert_eq!(og_load_status(engine, north), "ready");
-    let scene = og_load_scene(engine, "base/shared".into())
-        .unwrap()
-        .as_f64()
-        .unwrap();
-    let placed = og_world_instantiate(engine, scene, None)
-        .unwrap()
-        .as_f64()
-        .unwrap();
-    let entity = og_world_children(engine, placed)[0].as_f64().unwrap();
+    let scene = og_load_scene(engine, "base/shared".into()).unwrap() as f64;
+    let placed = og_world_instantiate(engine, scene, None).unwrap() as f64;
+    let entity = og_world_children(engine, placed)[0] as f64;
     // Runtime state on an unedited field must survive the source refresh.
     og_world_insert(
         engine,
@@ -178,28 +156,22 @@ fn delivery_dependencies_are_pinned_and_asset_identities_are_global() {
     let updated = og_cook::cook_project(&root, &og_cook::CookOptions::default()).unwrap();
     assert!(updated.ok(), "{:?}", updated.errors());
     let refreshed = dev_refresh(engine).unwrap();
-    assert_eq!(refreshed["warnings"], json!([]), "{refreshed}");
+    assert!(refreshed.warnings.is_empty(), "{refreshed:?}");
     assert_eq!(og_load_status(engine, north), "ready");
     let transform = og_world_get(engine, entity, "og.Transform".into()).unwrap();
     assert_eq!(transform["position"], json!({"x":7.0,"y":4.0,"z":1.0}));
     assert_eq!(transform["scale"], json!({"x":4.0,"y":5.0,"z":6.0}));
     // The updated cooked scene, not a retained edit, is used by later spawns.
     og_world_despawn(engine, placed).unwrap();
-    let later = og_world_instantiate(engine, scene, None)
-        .unwrap()
-        .as_f64()
-        .unwrap();
-    let later_entity = og_world_children(engine, later)[0].as_f64().unwrap();
+    let later = og_world_instantiate(engine, scene, None).unwrap() as f64;
+    let later_entity = og_world_children(engine, later)[0] as f64;
     let later_transform = og_world_get(engine, later_entity, "og.Transform".into()).unwrap();
     assert_eq!(
         later_transform["position"],
         json!({"x":7.0,"y":4.0,"z":1.0})
     );
     assert_eq!(later_transform["scale"], json!({"x":1.0,"y":1.0,"z":1.0}));
-    let shared = og_load_bundle(engine, "cooked/delivery/shared".into())
-        .unwrap()
-        .as_f64()
-        .unwrap();
+    let shared = og_load_bundle(engine, "cooked/delivery/shared".into()).unwrap() as f64;
     og_load_release(engine, shared).unwrap();
     assert!(
         og_load_error(engine, shared)
@@ -215,10 +187,7 @@ fn delivery_dependencies_are_pinned_and_asset_identities_are_global() {
         duplicate.join("bundle.ogb"),
     )
     .unwrap();
-    let other = og_load_bundle(engine, duplicate.to_str().unwrap().into())
-        .unwrap()
-        .as_f64()
-        .unwrap();
+    let other = og_load_bundle(engine, duplicate.to_str().unwrap().into()).unwrap() as f64;
     assert!(
         og_load_error(engine, other)
             .unwrap()
@@ -238,7 +207,7 @@ fn a_system_desc_the_idl_refuses_refuses_the_engine() {
         0,
     );
     let game = og_game_game(Some(&wire::encode_value(&serde_json::json!({"seed":1}))));
-    let answer = og_engine_create(game, r#"{}"#.into());
+    let answer = og_engine_create(game, &wire::encode_value(&serde_json::json!({}))).unwrap_err();
     assert!(
         answer.contains("og.system 'late': desc.when: 'after' is not a StateWhen"),
         "{answer}"

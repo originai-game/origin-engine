@@ -6,6 +6,7 @@
 // itself: the engine, the clock and the frame loop.
 
 import { boundHost, type CursorImage, type Engine } from "../../runtime.ts";
+import { decodeWire } from "../../runtime/wire.ts";
 import { Trace, unixMs, type TraceDocument } from "../../trace.ts";
 import type { PipelineChoice, PipelineStats } from "./device.ts";
 import { readFrames, writeFrame, type RpcRings } from "../rpc-ring.ts";
@@ -140,7 +141,7 @@ export class EngineTrace {
   take(engine: Engine | null, last = false): void {
     const abi = boundHost()?.abi;
     if (!this.#trace || !engine || !abi) return;
-    this.#trace.append(abi.og_engine_trace_take(engine.id, last), unixMs());
+    this.#trace.append(decodeWire(abi.og_engine_trace_take(engine.id, last)), unixMs());
   }
 
   /** The document so far with `extra` beside its events; null when none is recorded. */

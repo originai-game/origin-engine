@@ -403,10 +403,7 @@ pub fn og_motion_react(world: u32, entity: f64, desc: Option<&[u8]>) -> Result<(
                     .motion_action(id, bytes.bytes())
                     .map_err(|e| e.to_string())?
             };
-            let loaded = wire::Animation::from_json(&crate::bind::anim::load_animation(
-                &eng,
-                &action.source,
-            )?)?;
+            let loaded = crate::bind::anim::load_animation(&eng, &action.source)?;
             let source_h = loaded.skeleton;
             let clip = loaded
                 .clips
@@ -420,9 +417,9 @@ pub fn og_motion_react(world: u32, entity: f64, desc: Option<&[u8]>) -> Result<(
             let source_rig = if action.rig.is_empty() {
                 0
             } else {
-                u64::from_json(&crate::bind::anim::load_rig(&eng, &action.rig)?)?
+                crate::bind::anim::load_rig(&eng, &action.rig)?
             };
-            let retargeted = wire::ClipInfo::from_json(&crate::bind::anim::retarget(
+            let retargeted = crate::bind::anim::retarget(
                 &eng,
                 &wire::RetargetDesc {
                     clip: clip.clip,
@@ -431,9 +428,8 @@ pub fn og_motion_react(world: u32, entity: f64, desc: Option<&[u8]>) -> Result<(
                     source_rig,
                     target_rig: s.rig,
                     ..Default::default()
-                }
-                .to_json(),
-            )?)?;
+                },
+            )?;
             let mut hand_target = Vec3::from_array(action.hand_target);
             if !action.hand.is_empty() {
                 arm(&target_map, &action.hand)?;

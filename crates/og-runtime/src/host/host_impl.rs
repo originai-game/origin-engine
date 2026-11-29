@@ -128,8 +128,8 @@ pub fn json_string(s: &str) -> String {
 }
 
 /// The refusal of a host's audio member for an engine without og-audio.
-pub fn no_audio(engine: u32) -> String {
-    refuse(&format!(
+pub fn no_audio(engine: u32) -> Vec<u8> {
+    crate::host::wire::encode_result::<()>(Err(format!(
         "engine {engine} has no audio: the runtime did not install og-audio for it (og_audio::install + publish_link at engine creation)"
-    ))
+    )))
 }

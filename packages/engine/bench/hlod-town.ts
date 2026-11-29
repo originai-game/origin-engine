@@ -38,6 +38,7 @@ import { og } from "@origingame/engine";
 import type { World } from "@origingame/engine";
 import { loadNativeHost, native } from "../src/node/index.ts";
 import { createEngine, type GameToken } from "../src/runtime.ts";
+import { decodeWire } from "../src/runtime/wire.ts";
 
 declare const Bun: {
   spawnSync(cmd: string[], o?: { cwd?: string; env?: Record<string, string | undefined> }): { exitCode: number; stdout: Uint8Array; stderr: Uint8Array };
@@ -212,7 +213,7 @@ function one(scene: string, view: string): Run {
     },
   });
   const engine = must(createEngine(game as GameToken, { root: project }));
-  const attached = JSON.parse(native().og_node_attach_offscreen(engine.id, W, H)) as { ok: boolean; value?: string; reason?: string };
+  const attached = decodeWire<{ ok: boolean; value?: string; reason?: string }>(native().og_node_attach_offscreen(engine.id, W, H));
   if (!attached.ok) throw new Error(`no renderer: ${attached.reason}`);
   must(engine.advance(1));
   const w = engine.world;
@@ -224,7 +225,7 @@ function one(scene: string, view: string): Run {
   cam.fov = 60;
   cam.far = 6000;
   const wait = () => {
-    const r = JSON.parse(native().og_node_wait_gpu(engine.id)) as { ok: boolean; reason?: string };
+    const r = decodeWire<{ ok: boolean; reason?: string }>(native().og_node_wait_gpu(engine.id));
     if (!r.ok) throw new Error(r.reason);
   };
   const times: number[] = [], cpu: number[] = [];

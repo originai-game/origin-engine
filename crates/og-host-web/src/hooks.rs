@@ -21,7 +21,7 @@ impl Hooks for WebHooks {
         self.dispatch(pump).map(|_| ())
     }
 
-    fn dispatch(&self, call: &Dispatch) -> Result<String, String> {
+    fn dispatch(&self, call: &Dispatch) -> Result<serde_json::Value, String> {
         let args = js_sys::Array::new();
         for v in [
             JsValue::from(call.kind),
@@ -31,7 +31,7 @@ impl Hooks for WebHooks {
             JsValue::from(call.tick),
             JsValue::from(call.dt),
             JsValue::from(call.elapsed),
-            JsValue::from_str(&call.payload),
+            js_sys::Uint8Array::from(call.payload.as_slice()).into(),
         ] {
             args.push(&v);
         }
@@ -39,7 +39,10 @@ impl Hooks for WebHooks {
             .dispatcher
             .apply(&JsValue::NULL, &args)
             .map_err(|e| format!("{e:?}"))?;
-        Dispatch::answer(answer.as_string().unwrap_or_default())
+        if !answer.is_instance_of::<js_sys::Uint8Array>() {
+            return Err("dispatcher must return OGWire bytes".into());
+        }
+        Dispatch::answer(&js_sys::Uint8Array::new(&answer).to_vec())
     }
 
     fn read_asset(&self, path: &str) -> Fetch<Vec<u8>> {

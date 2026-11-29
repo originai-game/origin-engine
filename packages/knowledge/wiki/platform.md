@@ -6,7 +6,7 @@ Platform services as host capabilities: the cloud store and save slots, leaderbo
 
 - **TypeScript**: functions are the namespace `og.platform`; components, resources and events are tokens on `og`.
 - **Publish builds**: kept (members may override).
-- **Core** (what most games use): `PlatformResult`, `og.platform.storeGet`, `og.platform.result`, `QuickPlayDesc`, `og.platform.quickPlay`; 78 more are advanced (`og api show platform --all`).
+- **Core** (what most games use): `PlatformResult`, `og.platform.storeGet`, `og.platform.result`, `QuickPlayDesc`, `og.platform.quickPlay`; 83 more are advanced (`og api show platform --all`).
 - **Index**: [every module](index.md).
 
 ```rust
@@ -39,6 +39,11 @@ Platform services as host capabilities: the cloud store and save slots, leaderbo
 | [`SaveSlotDesc`](platform/type-SaveSlotDesc.md) | desc struct |  | A save slot: a long text (a world.snapshot()) kept across as many store keys as it needs. |
 | [`LoadSlotDesc`](platform/type-LoadSlotDesc.md) | desc struct |  | Which slot to read, and how much of it. |
 | [`PlatformError`](platform/type-PlatformError.md) | struct |  | Why a call failed. |
+| [`PlatformHostInfo`](platform/type-PlatformHostInfo.md) | struct |  | Host attachment carried by og_platform_set_host as OGWire. |
+| [`PlatformHostCall`](platform/type-PlatformHostCall.md) | struct |  | One queued host call carried by og_platform_take as OGWire. |
+| [`PlatformHostError`](platform/type-PlatformHostError.md) | struct |  | A provider's refusal; omitted retryability follows the error code. |
+| [`PlatformHostAnswer`](platform/type-PlatformHostAnswer.md) | struct |  | A provider's answer carried by og_platform_answer as OGWire. |
+| [`PlatformHostNotice`](platform/type-PlatformHostNotice.md) | struct |  | Unasked provider input carried by og_platform_notify as OGWire. |
 | [`PlatformResult`](platform/type-PlatformResult.md) | struct |  | The answer to one call. |
 | [`PlatformInfo`](platform/type-PlatformInfo.md) | struct |  | What answers platform calls here. |
 | [`og.platform.storeGet`](platform/fn-storeGet.md) | function | `(world: World, key: string): Result<number>` | Read one key of the player's store for this game. |

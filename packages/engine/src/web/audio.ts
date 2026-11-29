@@ -27,6 +27,8 @@ import {
   type WorkletOptions,
 } from "./audio-worklet.ts";
 import { AudioDecoder, type DecoderGlue } from "./audio-decoder.ts";
+import { decodeWire } from "../runtime/wire.ts";
+import type { HostAudioStats } from "../../types/index.d.ts";
 
 // ── the ring (producer side) ───────────────────────────────────────────────
 
@@ -228,12 +230,12 @@ export class AudioShell {
 
 /** The wasm-bindgen exports of crates/og-host-web/src/audio.rs. */
 export interface WebAudioGlue extends DecoderGlue {
-  og_web_audio_open(engine: number, sampleRate: number): string;
+  og_web_audio_open(engine: number, sampleRate: number): Uint8Array;
   og_web_audio_pump(engine: number, maxFrames: number): Float32Array;
-  og_web_audio_stats(engine: number): string;
+  og_web_audio_stats(engine: number): Uint8Array;
   og_web_audio_close(engine: number): boolean;
-  og_web_audio_insert_qoa(engine: number, id: string, qoa: Uint8Array): string;
-  og_web_audio_latency(engine: number, seconds: number): string;
+  og_web_audio_insert_qoa(engine: number, id: string, qoa: Uint8Array): Uint8Array;
+  og_web_audio_latency(engine: number, seconds: number): Uint8Array;
 }
 
 type Wire<T> = { ok: true; value: T } | { ok: false; reason: string };
@@ -268,7 +270,7 @@ export class WorkerAudio {
    * the decoder Worker's script (audio-decoder.js beside a built page), else a `blob:` copy.
    */
   static attach(glue: WebAudioGlue, engine: number, message: AudioMessage, decoder?: string): Wire<WorkerAudio> {
-    const opened = JSON.parse(glue.og_web_audio_open(engine, message.sampleRate)) as Wire<number>;
+    const opened = decodeWire<Wire<number>>(glue.og_web_audio_open(engine, message.sampleRate));
     if (!opened.ok) return opened;
     const audio = new WorkerAudio(glue, engine, message, decoder);
     audio.latency(message.latency ?? 0);
@@ -313,13 +315,13 @@ export class WorkerAudio {
   }
 
   /** The mixer's counters. */
-  stats(): Wire<Record<string, number>> {
-    return JSON.parse(this.#glue.og_web_audio_stats(this.#engine)) as Wire<Record<string, number>>;
+  stats(): Wire<HostAudioStats> {
+    return decodeWire<Wire<HostAudioStats>>(this.#glue.og_web_audio_stats(this.#engine));
   }
 
   /** Add a sound (a cooked sound's QOA bytes); its handle is what AudioSource.sound takes. */
   insertSound(id: string, qoa: Uint8Array): Wire<number> {
-    return JSON.parse(this.#glue.og_web_audio_insert_qoa(this.#engine, id, qoa)) as Wire<number>;
+    return decodeWire<Wire<number>>(this.#glue.og_web_audio_insert_qoa(this.#engine, id, qoa));
   }
 
   close(): void {

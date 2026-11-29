@@ -23,6 +23,7 @@
 //! moves them onto its own origin with the clock's reading [`take`]
 //! returns.
 
+use og_api::wire::EngineTraceEvent;
 use og_core::IdMap;
 use og_ecs::World;
 use serde_json::{Value, json};
@@ -44,7 +45,7 @@ const GPU_LANE: u32 = 96;
 #[derive(Default)]
 struct Trace {
     tick_start: f64,
-    events: Vec<Value>,
+    events: Vec<EngineTraceEvent>,
     /// Where the GPU finished the last frame it timed (engine clock).
     gpu_end: f64,
     /// Lane threads already named in this trace.
@@ -56,7 +57,7 @@ thread_local! {
     static TRACES: RefCell<IdMap<u32, Trace>> = const { RefCell::new(IdMap::new()) };
     /// Loads, for whichever engine takes them first (the assets layer reads
     /// without knowing the engine).
-    static LOADS: RefCell<Vec<Value>> = const { RefCell::new(Vec::new()) };
+    static LOADS: RefCell<Vec<EngineTraceEvent>> = const { RefCell::new(Vec::new()) };
 }
 
 /// The key that traces loads before an engine is made (engine ids start at 0).
@@ -71,24 +72,48 @@ fn now() -> f64 {
 }
 
 /// A complete span (`ph: X`) from `start` for `ms` (engine clock, ms).
-fn span(name: &str, cat: &str, tid: u32, start: f64, ms: f64, args: Value) -> Value {
+fn span(name: &str, cat: &str, tid: u32, start: f64, ms: f64, args: Value) -> EngineTraceEvent {
     span_to(name, cat, tid, start, start + ms.max(0.0), args)
 }
 
 /// A complete span from `start` to `end` (engine clock, ms). Spans that
 /// share an instant pass the same value here: one rounding, one
 /// microsecond, so a child's end never lands past its parent's.
-fn span_to(name: &str, cat: &str, tid: u32, start: f64, end: f64, args: Value) -> Value {
+fn span_to(name: &str, cat: &str, tid: u32, start: f64, end: f64, args: Value) -> EngineTraceEvent {
     let ts = (start * 1000.0).round() as i64;
     let end = (end.max(start) * 1000.0).round() as i64;
-    json!({ "name": name, "cat": cat, "ph": "X", "pid": 1, "tid": tid, "ts": ts, "dur": end - ts, "args": args })
+    EngineTraceEvent {
+        name: name.into(),
+        cat: Some(cat.into()),
+        ph: "X".into(),
+        pid: 1,
+        tid,
+        ts: Some(ts as f64),
+        dur: Some((end - ts) as f64),
+        args,
+        ..Default::default()
+    }
 }
 
 /// A thread's name and its place among the trace's threads.
-fn thread_named(tid: u32, name: &str) -> [Value; 2] {
+fn thread_named(tid: u32, name: &str) -> [EngineTraceEvent; 2] {
     [
-        json!({ "name": "thread_name", "ph": "M", "pid": 1, "tid": tid, "args": { "name": name } }),
-        json!({ "name": "thread_sort_index", "ph": "M", "pid": 1, "tid": tid, "args": { "sort_index": tid } }),
+        EngineTraceEvent {
+            name: "thread_name".into(),
+            ph: "M".into(),
+            pid: 1,
+            tid,
+            args: json!({ "name": name }),
+            ..Default::default()
+        },
+        EngineTraceEvent {
+            name: "thread_sort_index".into(),
+            ph: "M".into(),
+            pid: 1,
+            tid,
+            args: json!({ "sort_index": tid }),
+            ..Default::default()
+        },
     ]
 }
 
@@ -284,9 +309,17 @@ pub(crate) fn gpu_frames(engine: u32, frames: &[og_render::GpuFrame]) {
                     if let Some(why) = p.untimed {
                         let mut a = args.clone();
                         a["untimed"] = json!(why.reason());
-                        tr.events
-                            .push(json!({ "name": p.name, "cat": "gpu", "ph": "i", "s": "t",
-                            "pid": 1, "tid": GPU, "ts": (at * 1000.0).round() as i64, "args": a }));
+                        tr.events.push(EngineTraceEvent {
+                            name: p.name.clone(),
+                            cat: Some("gpu".into()),
+                            ph: "i".into(),
+                            s: Some("t".into()),
+                            pid: 1,
+                            tid: GPU,
+                            ts: Some((at * 1000.0).round()),
+                            args: a,
+                            ..Default::default()
+                        });
                     }
                 }
                 tr.gpu_end = end;
@@ -349,7 +382,7 @@ pub(crate) fn start() -> f64 {
 }
 
 /// og-lanes' jobs since the last take, moved onto the engine's clock.
-fn lanes(tr: &mut Trace) -> Vec<Value> {
+fn lanes(tr: &mut Trace) -> Vec<EngineTraceEvent> {
     let taken = og_lanes::take_trace();
     // The lanes' clock against the engine's, read together now.
     let shift = now() - taken.now;
@@ -374,8 +407,16 @@ fn lanes(tr: &mut Trace) -> Vec<Value> {
     }
     if taken.dropped > 0 {
         // A process-scoped instant event: the trace says what it lacks.
-        out.push(json!({ "name": "lane jobs not kept", "ph": "i", "s": "p", "pid": 1, "tid": LANE_THREADS - 1,
-            "ts": (now() * 1000.0).round() as i64, "args": { "dropped": taken.dropped } }));
+        out.push(EngineTraceEvent {
+            name: "lane jobs not kept".into(),
+            ph: "i".into(),
+            s: Some("p".into()),
+            pid: 1,
+            tid: LANE_THREADS - 1,
+            ts: Some((now() * 1000.0).round()),
+            args: json!({ "dropped": taken.dropped }),
+            ..Default::default()
+        });
     }
     out
 }
@@ -386,7 +427,7 @@ fn lanes(tr: &mut Trace) -> Vec<Value> {
 /// `(its time now − now) × 1000` to every `ts`. With `last`, the GPU's
 /// frames still in flight are waited for first (natively), so the last
 /// take misses none; otherwise they arrive in a later take.
-pub fn take(engine: u32, last: bool) -> String {
+pub fn take(engine: u32, last: bool) -> og_api::wire::EngineTraceBatch {
     if last && let Ok(eng) = crate::engine::engine(engine) {
         let frames = eng
             .render
@@ -410,5 +451,5 @@ pub fn take(engine: u32, last: bool) -> String {
         events
     });
     events.extend(LOADS.with(|l| std::mem::take(&mut *l.borrow_mut())));
-    json!({ "now": now(), "events": events }).to_string()
+    og_api::wire::EngineTraceBatch { now: now(), events }
 }

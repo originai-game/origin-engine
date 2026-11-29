@@ -2271,6 +2271,292 @@ export declare function defineSystem(name: string, desc: SystemDesc, run: System
 // ── game ────────────────────────────────────────────────────────
 // The game entry: what the bundle's default export declares.
 
+/** A callback's result, transported as OGWire on every host. */
+export interface DispatchReply {
+  /** Whether the callback returned normally. */
+  readonly ok: boolean;
+  /** Facts, a condition's boolean, or null for a void callback. */
+  readonly value: unknown;
+  /** The thrown error, including its stack when available. */
+  readonly reason: string;
+}
+
+/** Host startup options, transported as OGWire on every host. */
+export interface EngineCreateOptions {
+  /** Replay override of the game's seed. */
+  readonly seed?: number;
+  /** Project directory or URL base. */
+  readonly root: string;
+  /** Content catalogue directory or URL base. */
+  readonly content: string;
+  /** The host will provide the content base after startup. */
+  readonly contentLater: boolean;
+  /** Checked project startup data. */
+  readonly project: ProjectStartup | null;
+  /** Run start at the first tick boundary after renderer attachment. */
+  readonly deferStart: boolean;
+  /** Requested locale. */
+  readonly locale: string;
+  /** Mirror accessibility changes in frame answers. */
+  readonly a11y: boolean;
+}
+
+/** A fixed-step answer, including startup readiness. Errors remain values. */
+export interface EngineAdvanceAnswer {
+  /** Whether the advance succeeded. */
+  readonly ok: boolean;
+  /** Tick reached. */
+  readonly value?: number;
+  /** Startup has finished. */
+  readonly ready: boolean;
+  /** Refusal or failing system. */
+  readonly reason?: string;
+}
+
+/** A frame's lifecycle answer. Optional outputs are absent when unchanged. */
+export interface EngineFrameAnswer {
+  /** Whether the frame succeeded. */
+  readonly ok: boolean;
+  /** Refusal or failing system. */
+  readonly reason?: string;
+  /** World tick after the frame. */
+  readonly tick?: number;
+  /** Fixed ticks taken by this frame. */
+  readonly ticks?: number;
+  /** Whether the renderer drew. */
+  readonly rendered?: boolean;
+  /** The simulation clock was held. */
+  readonly paused?: boolean;
+  /** The command channel requested exit. */
+  readonly quit?: boolean;
+  /** Milliseconds held by the fixed-tick accumulator. */
+  readonly behind?: number;
+  /** Mean tick work in milliseconds. */
+  readonly stepMs?: number;
+  /** Last render work in milliseconds. */
+  readonly renderMs?: number;
+  /** Scheduled command steps remaining. */
+  readonly pending?: number;
+  /** Focused text control, or null. */
+  readonly text?: unknown;
+  /** Copied or cut text. */
+  readonly copy?: string;
+  /** Haptic patterns of start, duration, low and high pulses. */
+  readonly haptics?: readonly (readonly (readonly number[])[])[];
+  /** Pad, low, high and duration requests. */
+  readonly rumble?: readonly (readonly number[])[];
+  /** Reflected accessibility changes, or null. */
+  readonly a11y?: unknown;
+  /** A waiting scene or video holds the clock. */
+  readonly buffering?: boolean;
+  /** The game asks for pointer lock. */
+  readonly pointerLock?: boolean;
+  /** CSS cursor keyword. */
+  readonly cursor?: string;
+  /** Changed cursor image, or null when removed; absent when unchanged. */
+  readonly cursorImage?: unknown;
+  /** Player's fullscreen preference. */
+  readonly fullscreen?: boolean;
+  /** Low-power adapter preference for the next load. */
+  readonly lowPower?: boolean;
+  /** Ask pointer lock for unadjusted movement. */
+  readonly rawMouse?: boolean;
+  /** The presenting host drew this display frame. */
+  readonly drawn?: boolean;
+  /** Host timestamp when the next capped frame is due. */
+  readonly nextMs?: number;
+}
+
+/**
+ * A command-channel file. Binary media is base64; JSON output is a document, not a host protocol.
+ */
+export interface EngineCommandOutput {
+  /** Tick that produced the output. */
+  readonly tick: number;
+  /** Command action. */
+  readonly action: string;
+  /** Destination filename. */
+  readonly file: string;
+  /** png, wav, json or text. */
+  readonly kind: string;
+  /** Base64 media or document text. */
+  readonly data: string;
+}
+
+/** A drained engine log line. */
+export interface EngineLogLine {
+  /** Tick that produced the line. */
+  readonly tick: number;
+  /** Whether this is a warning. */
+  readonly warning: boolean;
+  /** Human-readable message. */
+  readonly text: string;
+}
+
+/** An inspector control event. Value follows the reflected control's type. */
+export interface InspectorPanelEvent {
+  /** Event kind. */
+  readonly kind: string;
+  /** Control or property name. */
+  readonly name: string;
+  /** Shown row key. */
+  readonly row: string;
+  /** Reflected control value. */
+  readonly value: unknown;
+}
+
+/** A retained inspector update; values are reflected component and resource data. */
+export interface InspectorPanelUpdate {
+  /** Values changed since the last take. */
+  readonly changed: boolean;
+  /** Panel values, or null when closed. */
+  readonly values: unknown;
+}
+
+/** Chrome trace events retain their extensible event arguments. */
+export interface EngineTraceBatch {
+  /** Engine monotonic clock in milliseconds. */
+  readonly now: number;
+  /** Chrome trace events since the last take. */
+  readonly events: readonly EngineTraceEvent[];
+}
+
+/** A Chrome trace event with extensible arguments. */
+export interface EngineTraceEvent {
+  /** Event name. */
+  readonly name: string;
+  /** Event category. */
+  readonly cat?: string;
+  /** Chrome trace phase. */
+  readonly ph: string;
+  /** Instant event scope. */
+  readonly s?: string;
+  /** Process ID. */
+  readonly pid: number;
+  /** Thread ID. */
+  readonly tid: number;
+  /** Timestamp in microseconds. */
+  readonly ts?: number;
+  /** Duration in microseconds. */
+  readonly dur?: number;
+  /** Event-specific facts. */
+  readonly args: unknown;
+}
+
+/** A performance report: the extensible report document and its readable rendering. */
+export interface EnginePerfReport {
+  /** Performance report document, or null while not recording. */
+  readonly json: EnginePerfData | null;
+  /** Human-readable report. */
+  readonly text: string;
+}
+
+/** Recorded performance statistics. */
+export interface EnginePerfData {
+  /** Frames recorded. */
+  readonly frames: number;
+  /** Ticks recorded. */
+  readonly ticks: number;
+  /** Frame and stage statistics. */
+  readonly lines: readonly EnginePerfLine[];
+  /** Isolated pass costs. */
+  readonly costs: readonly EnginePerfCost[];
+  /** Hitch causes. */
+  readonly hitches: readonly EnginePerfHitch[];
+  /** GPU traffic call sites. */
+  readonly sites: readonly EnginePerfSite[];
+  /** Median draw count. */
+  readonly draws: number;
+  /** Median triangle count. */
+  readonly triangles: number;
+}
+
+/** Statistics for one performance line. */
+export interface EnginePerfLine {
+  /** Line name. */
+  readonly line: string;
+  /** Mean value. */
+  readonly mean: number;
+  /** Median value. */
+  readonly median: number;
+  /** 95th percentile. */
+  readonly p95: number;
+  /** 99th percentile. */
+  readonly p99: number;
+  /** Maximum value. */
+  readonly max: number;
+  /** Samples counted. */
+  readonly frames: number;
+  /** Share of median frame interval. */
+  readonly share: number;
+  /** Caller-supplied budget. */
+  readonly budget: number | null;
+  /** Median exceeds budget. */
+  readonly over: boolean;
+}
+
+/** Isolated GPU pass cost. */
+export interface EnginePerfCost {
+  /** Pass name. */
+  readonly pass: string;
+  /** Median milliseconds. */
+  readonly median: number;
+  /** Maximum milliseconds. */
+  readonly max: number;
+}
+
+/** A recorded frame hitch. */
+export interface EnginePerfHitch {
+  /** World tick. */
+  readonly tick: number;
+  /** Interval in milliseconds. */
+  readonly interval: number;
+  /** Ticks taken by the frame. */
+  readonly ticks: number;
+  /** Largest contributing cost or first-use work. */
+  readonly cause: string;
+}
+
+/** GPU traffic at one call site. */
+export interface EnginePerfSite {
+  /** Traffic kind. */
+  readonly kind: string;
+  /** Source call site. */
+  readonly site: string;
+  /** Calls counted. */
+  readonly count: number;
+  /** Bytes transferred or allocated. */
+  readonly bytes: number;
+  /** Milliseconds taken. */
+  readonly ms: number;
+  /** First frame observed. */
+  readonly firstFrame: number;
+  /** Last frame observed. */
+  readonly lastFrame: number;
+  /** Work continued after the first frames. */
+  readonly late: boolean;
+}
+
+/** Frame-time histogram drained by field telemetry. */
+export interface EnginePerfFrames {
+  /** Recorded frame count. */
+  readonly count: number;
+  /** Total rounded milliseconds. */
+  readonly ms: number;
+  /** Histogram upper edges in milliseconds. */
+  readonly bins: readonly number[];
+  /** Frame interval counts by bin. */
+  readonly interval: readonly number[];
+  /** Frame work counts by bin. */
+  readonly work: readonly number[];
+  /** Frames over twice the preceding median interval. */
+  readonly hitches: number;
+  /** Hitches of at least 250 ms. */
+  readonly longHitches: number;
+  /** Longest frame interval in milliseconds. */
+  readonly max: number;
+}
+
 /**
  * The normalized startup profile. A 2.5d creation uses 3d.
  * - `"3d"`: Three-dimensional simulation and rendering.
@@ -31853,6 +32139,76 @@ export interface PlatformError {
   readonly revision: number;
 }
 
+/** Host attachment carried by og_platform_set_host as OGWire. */
+export interface PlatformHostInfo {
+  /**
+   * The provider's name, or none without a provider.
+   *
+   * @default "none"
+   */
+  readonly host: string;
+  /** The methods this provider answers. */
+  readonly capabilities: readonly string[];
+  /** The provider's UTC clock in milliseconds, when known. */
+  readonly time?: number;
+  /** Whose clock time reads. */
+  readonly clock?: string;
+}
+
+/** One queued host call carried by og_platform_take as OGWire. */
+export interface PlatformHostCall {
+  /** Its request number. */
+  readonly request: number;
+  /** The provider method. */
+  readonly method: string;
+  /** The method's arguments, including provider-defined values. */
+  readonly args: unknown;
+  /** The tick that made the request. */
+  readonly tick: number;
+}
+
+/** A provider's refusal; omitted retryability follows the error code. */
+export interface PlatformHostError {
+  /**
+   * The provider's error code.
+   *
+   * @default "failed"
+   */
+  readonly code: string;
+  /** What happened, in words. */
+  readonly message: string;
+  /** Whether the same call may succeed later; absent follows the code. */
+  readonly retryable?: boolean;
+  /** The current revision for a conditional-write conflict. */
+  readonly revision?: number;
+}
+
+/** A provider's answer carried by og_platform_answer as OGWire. */
+export interface PlatformHostAnswer {
+  /** Whether it succeeded; an absent discriminator is refused. */
+  readonly ok?: boolean;
+  /** The provider-defined answer on success. */
+  readonly data: unknown;
+  /** The refusal on failure. */
+  readonly error?: PlatformHostError;
+  /** The provider's UTC clock in milliseconds, when known. */
+  readonly time?: number;
+  /** Whose clock time reads. */
+  readonly clock?: string;
+}
+
+/** Unasked provider input carried by og_platform_notify as OGWire. */
+export interface PlatformHostNotice {
+  /** Its kind; an absent kind is refused. */
+  readonly kind?: PlatformNoticeKind;
+  /** The provider-defined notice data. */
+  readonly data: unknown;
+  /** The provider's UTC clock in milliseconds, when known. */
+  readonly time?: number;
+  /** Whose clock time reads. */
+  readonly clock?: string;
+}
+
 /** The answer to one call. */
 export interface PlatformResult {
   /** The call's request number. */
@@ -42560,6 +42916,153 @@ export interface AbilityEntities {
 }
 
 
+
+// ── webhost ─────────────────────────────────────────────────────
+// Typed reports carried by the web host's OGWire extras, outside the game bindings.
+
+/** The renderer's WebGPU device, before the browser adds adapter identity. */
+export interface WebGpuReport {
+  /** Whether the adapter is software. */
+  readonly fallback: boolean;
+  /** Device limits, keyed by their WebGPU names. */
+  readonly limits: Readonly<Record<string, number>>;
+  /** Enabled WebGPU feature names. */
+  readonly features: readonly string[];
+}
+
+/** A live edit's measured work; failures use Result's reason. */
+export interface HostDevRefresh {
+  /** Total elapsed milliseconds. */
+  readonly ms: number;
+  /** Elapsed milliseconds by named step. */
+  readonly steps: Readonly<Record<string, number>>;
+  /** Warnings raised by the edit. */
+  readonly warnings: readonly string[];
+}
+
+/** Pipelines compiled by the web renderer's cache. */
+export interface WebPipelineStats {
+  /** Requests submitted asynchronously. */
+  readonly requested: number;
+  /** Asynchronous requests completed or refused. */
+  readonly settled: number;
+  /** Pipelines made synchronously at entry creation. */
+  readonly sync: number;
+  /** Asynchronous requests completed synchronously at a waiting use. */
+  readonly waited: number;
+  /** Cache entries requesting asynchronous compilation. */
+  readonly asks: number;
+}
+
+/** One asynchronous pipeline request and its completion, if settled. */
+export interface WebPipelineCompile {
+  /** Pipeline label. */
+  readonly label: string;
+  /** Request time in milliseconds. */
+  readonly asked: number;
+  /** Completion time in milliseconds, or null while compiling. */
+  readonly made: number | null;
+  /** Completion path, or null while compiling. */
+  readonly how: string | null;
+}
+
+/** Work split over lanes at one named site. */
+export interface WebLaneCount {
+  /** Calls split over the pool. */
+  readonly calls: number;
+  /** Items processed by those calls. */
+  readonly items: number;
+}
+
+/** The lanes available to this module and the work they have performed. */
+export interface WebLanesReport {
+  /** Whether parallel work is enabled and available. */
+  readonly on: boolean;
+  /** Threads available to the pool. */
+  readonly threads: number;
+  /** Pool implementation name. */
+  readonly pool: string;
+  /** Why execution is serial, or empty when parallel. */
+  readonly why: string;
+  /** Total calls split over the pool. */
+  readonly parallelCalls: number;
+  /** Total items processed by parallel calls. */
+  readonly parallelItems: number;
+  /** Calls and items by site name. */
+  readonly sites: Readonly<Record<string, WebLaneCount>>;
+}
+
+/** The first Rust panic recorded before a wasm trap. */
+export interface WebPanicReport {
+  /** Always panic. */
+  readonly kind: string;
+  /** The panic's message. */
+  readonly message: string;
+  /** File, line and column, or empty if unknown. */
+  readonly location: string;
+  /** The world's tick when the panic happened. */
+  readonly tick: number;
+  /** Lane site, or null on the engine thread. */
+  readonly lane: string | null;
+}
+
+/**
+ * Counters from a host audio sink and decode bank. Sink-specific fields are absent on other sinks.
+ */
+export interface HostAudioStats {
+  /** Native sink mode; absent for the web's driven mixer. */
+  readonly mode?: string;
+  /** Output sample rate, or zero for a null sink. */
+  readonly sampleRate: number;
+  /** Command packets consumed by a headless sink. */
+  readonly packets?: number;
+  /** Play commands consumed by a headless sink. */
+  readonly plays?: number;
+  /** Stream resynchronizations consumed by a headless sink. */
+  readonly resyncs?: number;
+  /** Hash of the headless sink's command stream, in hexadecimal. */
+  readonly receivedHash?: string;
+  /** Native output device name. */
+  readonly device?: string;
+  /** Native device clock reanchors. */
+  readonly reanchors?: number;
+  /** Stereo frames rendered. */
+  readonly frames: number;
+  /** Commands consumed. */
+  readonly commands: number;
+  /** Active voices. */
+  readonly voices: number;
+  /** Most voices active at once. */
+  readonly voicesPeak: number;
+  /** Commands received after their intended sample. */
+  readonly late: number;
+  /** Samples limited by the output limiter. */
+  readonly limited: number;
+  /** Frames skipped to catch the web mixer up to the world. */
+  readonly skipped?: number;
+  /** Commands dropped by the link. */
+  readonly dropped: number;
+  /** Frames the web mixer remains behind the world. */
+  readonly behind?: number;
+  /** Frames decoded ahead of playback. */
+  readonly decodedAhead: number;
+  /** Frames decoded at playback because decode-ahead missed them. */
+  readonly decodeMisses: number;
+  /** Decode jobs waiting. */
+  readonly decodeQueued: number;
+  /** Decode jobs dispatched to a web decoder Worker. */
+  readonly decodeInFlight?: number;
+}
+
+/** The boot's texture cache fill; ask again while pending is nonzero. */
+export interface WebPreparedTextures {
+  /** Basis textures in the bundle outside streaming groups. */
+  readonly total: number;
+  /** Textures still being transcoded. */
+  readonly pending: number;
+  /** Chosen format names joined by plus signs, in first-use order. */
+  readonly formats: string;
+}
 
 // ── og ──────────────────────────────────────────────────────────
 

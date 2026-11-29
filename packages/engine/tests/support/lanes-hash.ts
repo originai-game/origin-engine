@@ -19,6 +19,7 @@ import { loadNativeHost, native } from "../../src/node/index.ts";
 import { bundleGame } from "../../src/node/build.ts";
 import { decodeCapture } from "./png.ts";
 import { crowd } from "./lanes-crowd.ts";
+import { decodeWire } from "../../src/runtime/wire.ts";
 
 declare const Bun: { CryptoHasher: new (alg: string) => { update(d: Uint8Array): void; digest(enc: "hex"): string } };
 
@@ -51,7 +52,7 @@ const game = og.game({
   },
 }) as unknown as GameToken;
 const engine = must(createEngine(game, { root: scene }));
-const attached = JSON.parse(native().og_node_attach_offscreen(engine.id, W, H)) as { ok: boolean; value?: string; reason?: string };
+const attached = decodeWire<{ ok: boolean; value?: string; reason?: string }>(native().og_node_attach_offscreen(engine.id, W, H));
 if (!attached.ok) throw new Error(`no renderer: ${attached.reason}`);
 
 const frame = () => {

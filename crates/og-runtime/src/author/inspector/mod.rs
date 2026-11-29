@@ -186,8 +186,8 @@ pub(crate) struct Inspector {
     shown: panel::Shown,
     /// The values the runtime has not read yet, and the last it read
     /// (empty: none, or the inspector closed since).
-    values: Option<String>,
-    last: String,
+    values: Option<serde_json::Value>,
+    last: Option<serde_json::Value>,
     /// The toggle key went down here: its key-up is the inspector's too.
     toggle_held: bool,
     /// One of its text boxes has the keyboard (its `focus` and `blur`).
@@ -238,7 +238,7 @@ impl Inspector {
             events: Vec::new(),
             shown: panel::Shown::default(),
             values: None,
-            last: String::new(),
+            last: None,
             toggle_held: false,
             editing: false,
             pending_select: None,

@@ -3,7 +3,9 @@
 // Worker measured of the run.
 
 import { beginBundle, boundHost, type Engine } from "../../runtime.ts";
-import { decodeWire } from "../../runtime/wire.ts";
+import { decodeWire, encodeWire } from "../../runtime/wire.ts";
+import type { Result } from "../../runtime/result.ts";
+import type { ProbeMemory, HostDevRefresh, WebLanesReport, WebPipelineCompile } from "../../../types/index.d.ts";
 import { deviceReport } from "../boot.ts";
 import { adapterName } from "../webgpu.ts";
 import { pumpRoom } from "./platform.ts";
@@ -33,7 +35,13 @@ export function callsOf(run: Run): Calls {
     outputs: (e) => e.takeOutputs(),
     hash: (e) => e.hash(),
     /** What the engine holds (ProbeMemory: the wasm linear memory, the counted heap, the world, streaming, audio), in every build. */
-    memory: (e) => JSON.parse(run.glue?.og_web_memory?.(e.id) ?? "null"),
+    memory: (e) => {
+      const bytes = run.glue?.og_web_memory?.(e.id);
+      if (!bytes) return null;
+      const answer = decodeWire<Result<ProbeMemory | null>>(bytes);
+      if (!answer.ok) throw new Error(answer.reason);
+      return answer.value;
+    },
     /**
      * The display frame drawn last as RGBA8 rows (the probe's Capture::frame,
      * `og render`'s every-frame capture), or null until its readback lands: the
@@ -48,7 +56,10 @@ export function callsOf(run: Run): Calls {
     /** Test hook: destroy the GPU device (og_web_lose_device); the next frames make the renderer again and the game goes on. */
     loseDevice: (e) => run.glue?.og_web_lose_device?.(e.id) ?? false,
     /** What the lanes did so far (crates/og-runtime/src/author/lanes.rs `report`). */
-    lanes: () => JSON.parse(run.glue?.og_web_lanes?.() ?? "null"),
+    lanes: () => {
+      const bytes = run.glue?.og_web_lanes?.();
+      return bytes ? decodeWire<WebLanesReport>(bytes) : null;
+    },
     /** Test hook: the next item at lanes site `site` panics (og_web_lanes_fault); false when the module has no such hook or site. */
     fault: (_, [site]) => run.glue?.og_web_lanes_fault?.(String(site)) ?? false,
     frame: async (e, [ms]) => {
@@ -78,7 +89,7 @@ export function callsOf(run: Run): Calls {
       return { status: decodeWire(abi.og_net_status(e.id)), hash: abi.og_net_hash(e.id), room: decodeWire(abi.og_platform_room_info(e.id)) };
     },
     /** Field telemetry: the frames played since the last take, binned from the engine's performance record (og_engine_perf_frames), counting from now on; null when the page's build has telemetry off. */
-    telemetry: () => (run.engine ? (JSON.parse(boundHost()!.abi.og_engine_perf_frames(run.engine.id)) as unknown) : null),
+    telemetry: () => (run.engine ? decodeWire(boundHost()!.abi.og_engine_perf_frames(run.engine.id)) : null),
     /**
      * The run's trace (src/trace.ts): `start` begins one (dropping any), `stop` ends it, `take` (the
      * default) answers the document so far, a Chrome trace as `og run --trace` writes it; null when
@@ -106,14 +117,15 @@ export function callsOf(run: Run): Calls {
         abi.og_engine_perf(run.engine.id, a === "start");
         return true;
       }
-      const report = JSON.parse(abi.og_engine_perf_report(run.engine.id, JSON.stringify(budgets ?? {}))) as { json: Record<string, unknown>; text: string };
+      const report = decodeWire<{ json: Record<string, unknown>; text: string }>(abi.og_engine_perf_report(run.engine.id, encodeWire(budgets ?? {})));
       // The adapter the times were measured on (the renderer's own device), so CPU WebGPU is never read as a GPU.
       const adapter = adapterOf(run);
       report.json["adapter"] = adapter;
       report.text = report.text.replace(/^og perf: .*$/m, (head) => `${head} on ${adapter}`);
       // The pipelines asked for asynchronously and when each was made (og_web_pipeline_compiles):
       // the UI's and the overlay's by name, so one still compiling at Play shows.
-      const all = JSON.parse(run.glue?.og_web_pipeline_compiles?.() ?? "[]") as Array<{ label: string; asked: number; made: number | null; how: string | null }>;
+      const compiled = run.glue?.og_web_pipeline_compiles?.();
+      const all = compiled ? decodeWire<WebPipelineCompile[]>(compiled) : [];
       report.json["pipelines"] = all;
       const ui = all.filter((c) => /^(ui|overlay)\b/.test(c.label));
       if (ui.length) {
@@ -137,7 +149,8 @@ export function callsOf(run: Run): Calls {
       const putMs = performance.now() - t0;
       const refreshed = run.glue?.og_web_dev_refresh?.(e.id);
       if (refreshed === undefined) return { error: "this engine module has no live edit (a publish build)" };
-      return { ...(JSON.parse(refreshed) as Record<string, unknown>), putMs: Math.round(putMs * 10) / 10 };
+      const answer = decodeWire<Result<HostDevRefresh>>(refreshed);
+      return { ...(answer.ok ? answer.value : { error: answer.reason }), putMs: Math.round(putMs * 10) / 10 };
     },
     /**
      * `og dev --web`'s code edit: the game's code bundle at `url` (build.ts `web-code`, which

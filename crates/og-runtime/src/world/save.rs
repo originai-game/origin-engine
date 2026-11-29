@@ -37,7 +37,7 @@
 use crate::engine::{Engine, HANDLES, engine, running};
 use crate::host::wire::{SaveRecord, SaveType};
 use og_ecs::{SnapshotEdit, TypeValues, World};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 mod apply;
 mod edit;
@@ -114,7 +114,7 @@ fn selection_ids(
 }
 
 /// `World.snapshot`.
-pub fn og_world_snapshot(world: u32, desc: Option<&[u8]>) -> Result<serde_json::Value, String> {
+pub fn og_world_snapshot(world: u32, desc: Option<&[u8]>) -> Result<String, String> {
     let eng = engine(world)?;
     let desc: crate::host::wire::SnapshotDesc = crate::host::wire::decode(desc, "desc")?;
     let version = eng.state.borrow().save_version;
@@ -151,7 +151,7 @@ pub fn og_world_snapshot(world: u32, desc: Option<&[u8]>) -> Result<serde_json::
                 let rs = eng.render.borrow();
                 crate::present::presentation::UiCheckpoint::save(rs.ui_next.as_deref())
             });
-            Ok(Value::String(encode(&bytes, tick, version, ui.as_ref())))
+            Ok(encode(&bytes, tick, version, ui.as_ref()))
         }
         Err(e) => Err(e),
     }
@@ -279,11 +279,7 @@ fn refusal(e: og_core::Error) -> String {
 }
 
 /// `World.restore`.
-pub fn og_world_restore(
-    world: u32,
-    save: String,
-    desc: Option<&[u8]>,
-) -> Result<serde_json::Value, String> {
+pub fn og_world_restore(world: u32, save: String, desc: Option<&[u8]>) -> Result<(), String> {
     let eng = engine(world)?;
     let crate::host::wire::RestoreDesc { session } = crate::host::wire::decode(desc, "desc")?;
     let current = eng.state.borrow().save_version;
@@ -303,7 +299,7 @@ pub fn og_world_restore(
                 session,
                 ui,
             });
-            return Ok(Value::Null);
+            return Ok(());
         }
         let w = eng.world()?;
         return match apply(
@@ -315,7 +311,7 @@ pub fn og_world_restore(
                 ui,
             },
         ) {
-            Ok(()) => Ok(Value::Null),
+            Ok(()) => Ok(()),
             Err(e) => Err(e),
         };
     }
@@ -329,7 +325,7 @@ pub fn og_world_restore(
                 session,
                 ui,
             });
-            return Ok(Value::Null);
+            return Ok(());
         }
         // SAFETY: the frame is published while its system runs.
         unsafe { f.ctx() }
@@ -340,7 +336,7 @@ pub fn og_world_restore(
             session,
             ui,
         });
-        return Ok(Value::Null);
+        return Ok(());
     }
     let w = eng.world()?;
     crate::engine::lazy::before_restore(&eng, w, &snapshot);
@@ -353,7 +349,7 @@ pub fn og_world_restore(
             session,
             ui,
         });
-        return Ok(Value::Null);
+        return Ok(());
     };
     let from = w.time().tick;
     let result = apply(
@@ -367,7 +363,7 @@ pub fn og_world_restore(
     );
     probe.shift_schedule(from, w.time().tick);
     match result {
-        Ok(()) => Ok(Value::Null),
+        Ok(()) => Ok(()),
         Err(e) => Err(e),
     }
 }

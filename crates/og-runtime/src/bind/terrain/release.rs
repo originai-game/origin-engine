@@ -133,9 +133,7 @@ fn free(eng: &Engine, i: usize) {
                 let Some(v) = assets.texture_arrays.remove(id) else {
                     continue;
                 };
-                let k = <crate::host::wire::TextureArrayInfo as FromJson>::from_json(&v)
-                    .ok()
-                    .and_then(|info| crate::world::assets::index_of(info.array as f64));
+                let k = crate::world::assets::index_of(v.array as f64);
                 if let Some(h) = k.and_then(|k| rs.texture_arrays.get_mut(k)?.handle.take()) {
                     rs.scene.remove_texture_array(h);
                 }

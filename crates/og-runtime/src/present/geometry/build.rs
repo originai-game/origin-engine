@@ -10,7 +10,7 @@ fn make(
     mesh: og_render::MeshData,
     physics: bool,
     dynamic: bool,
-) -> Result<Value, String> {
+) -> Result<u64, String> {
     let physics = physics && !mesh.indices.is_empty();
     let handle = add_geometry(world, mesh, physics)?;
     let eng = engine(world)?;
@@ -28,10 +28,7 @@ fn make(
     Ok(handle)
 }
 
-pub fn og_render_buffer_geometry(
-    world: u32,
-    desc: Option<&[u8]>,
-) -> Result<serde_json::Value, String> {
+pub fn og_render_buffer_geometry(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     (|| {
         let d: wire::BufferGeometryDesc = crate::host::wire::decode(desc, "desc")?;
         let mesh = mesh_of_desc(&d)?;
@@ -149,7 +146,7 @@ fn primitive<D: wire::FromWire + Default + Primitive>(
     world: u32,
     desc: Option<&[u8]>,
     build: impl FnOnce(D) -> Result<og_render::MeshData, String>,
-) -> Result<serde_json::Value, String> {
+) -> Result<u64, String> {
     (|| {
         let d: D = wire::decode(desc, "desc")?;
         let repeat = d.uv_repeat();
@@ -159,10 +156,7 @@ fn primitive<D: wire::FromWire + Default + Primitive>(
     })()
 }
 
-pub fn og_render_cylinder_geometry(
-    world: u32,
-    desc: Option<&[u8]>,
-) -> Result<serde_json::Value, String> {
+pub fn og_render_cylinder_geometry(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     primitive(world, desc, |d: wire::CylinderGeometryDesc| {
         Ok(geo::primitives::cylinder(&geo::primitives::Cylinder {
             radius_top: size(d.radius_top, "radiusTop")?,
@@ -177,10 +171,7 @@ pub fn og_render_cylinder_geometry(
     })
 }
 
-pub fn og_render_cone_geometry(
-    world: u32,
-    desc: Option<&[u8]>,
-) -> Result<serde_json::Value, String> {
+pub fn og_render_cone_geometry(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     primitive(world, desc, |d: wire::ConeGeometryDesc| {
         Ok(geo::primitives::cone(
             size(d.radius, "radius")?,
@@ -192,10 +183,7 @@ pub fn og_render_cone_geometry(
     })
 }
 
-pub fn og_render_capsule_geometry(
-    world: u32,
-    desc: Option<&[u8]>,
-) -> Result<serde_json::Value, String> {
+pub fn og_render_capsule_geometry(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     primitive(world, desc, |d: wire::CapsuleGeometryDesc| {
         Ok(geo::primitives::capsule(
             size(d.radius, "radius")?,
@@ -207,10 +195,7 @@ pub fn og_render_capsule_geometry(
     })
 }
 
-pub fn og_render_torus_geometry(
-    world: u32,
-    desc: Option<&[u8]>,
-) -> Result<serde_json::Value, String> {
+pub fn og_render_torus_geometry(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     primitive(world, desc, |d: wire::TorusGeometryDesc| {
         Ok(geo::primitives::torus(
             size(d.radius, "radius")?,
@@ -222,10 +207,7 @@ pub fn og_render_torus_geometry(
     })
 }
 
-pub fn og_render_ring_geometry(
-    world: u32,
-    desc: Option<&[u8]>,
-) -> Result<serde_json::Value, String> {
+pub fn og_render_ring_geometry(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     primitive(world, desc, |d: wire::RingGeometryDesc| {
         Ok(geo::primitives::ring(
             size(d.inner_radius, "innerRadius")?,
@@ -238,10 +220,7 @@ pub fn og_render_ring_geometry(
     })
 }
 
-pub fn og_render_circle_geometry(
-    world: u32,
-    desc: Option<&[u8]>,
-) -> Result<serde_json::Value, String> {
+pub fn og_render_circle_geometry(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     primitive(world, desc, |d: wire::CircleGeometryDesc| {
         Ok(geo::primitives::circle(
             size(d.radius, "radius")?,
@@ -252,10 +231,7 @@ pub fn og_render_circle_geometry(
     })
 }
 
-pub fn og_render_tube_geometry(
-    world: u32,
-    desc: Option<&[u8]>,
-) -> Result<serde_json::Value, String> {
+pub fn og_render_tube_geometry(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     primitive(world, desc, |d: wire::TubeGeometryDesc| {
         if d.path != 0 {
             let h = d.path;
@@ -371,7 +347,7 @@ fn generated<D: wire::FromWire + Default + Made>(
     world: u32,
     desc: Option<&[u8]>,
     build: impl FnOnce(&D) -> Result<og_shape::generators::Mesh, String>,
-) -> Result<serde_json::Value, String> {
+) -> Result<u64, String> {
     (|| {
         let d: D = wire::decode(desc, "desc")?;
         let mesh = build(&d)?;
@@ -480,20 +456,14 @@ fn fnum(v: f64, k: &str) -> Result<f64, String> {
     Ok(v)
 }
 
-pub fn og_render_shape_geometry(
-    world: u32,
-    desc: Option<&[u8]>,
-) -> Result<serde_json::Value, String> {
+pub fn og_render_shape_geometry(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     generated(world, desc, |d: &wire::ShapeGeometryDesc| {
         let shapes = shapes_of(&d.shapes, &[[0.0, 0.5], [-0.5, -0.5], [0.5, -0.5]])?;
         Ok(og_shape::generators::shape_geometry(&shapes))
     })
 }
 
-pub fn og_render_extrude_geometry(
-    world: u32,
-    desc: Option<&[u8]>,
-) -> Result<serde_json::Value, String> {
+pub fn og_render_extrude_geometry(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     generated(world, desc, |d: &wire::ExtrudeGeometryDesc| {
         let shapes = shapes_of(
             &d.shapes,
@@ -521,10 +491,7 @@ pub fn og_render_extrude_geometry(
     })
 }
 
-pub fn og_render_lathe_geometry(
-    world: u32,
-    desc: Option<&[u8]>,
-) -> Result<serde_json::Value, String> {
+pub fn og_render_lathe_geometry(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     let given = crate::host::wire::decode_value(desc).is_ok_and(|v| !v["points"].is_null());
     generated(world, desc, |d: &wire::LatheGeometryDesc| {
         let mut l = og_shape::generators::Lathe::default();
@@ -549,10 +516,7 @@ pub fn og_render_lathe_geometry(
     })
 }
 
-pub fn og_render_polyhedron_geometry(
-    world: u32,
-    desc: Option<&[u8]>,
-) -> Result<serde_json::Value, String> {
+pub fn og_render_polyhedron_geometry(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     generated(world, desc, |d: &wire::PolyhedronGeometryDesc| {
         if d.vertices.iter().any(|v| !v.is_finite()) {
             return Err("vertices holds something that is not a finite number".into());
@@ -569,10 +533,7 @@ pub fn og_render_polyhedron_geometry(
     })
 }
 
-pub fn og_render_rock_geometry(
-    world: u32,
-    desc: Option<&[u8]>,
-) -> Result<serde_json::Value, String> {
+pub fn og_render_rock_geometry(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     generated(world, desc, |d: &wire::RockGeometryDesc| {
         og_shape::generators::rock(&og_generation::rock(d))
     })
@@ -582,37 +543,25 @@ fn solid(
     world: u32,
     desc: Option<&[u8]>,
     make: fn(f64, u32) -> og_shape::generators::Mesh,
-) -> Result<serde_json::Value, String> {
+) -> Result<u64, String> {
     generated(world, desc, |d: &wire::SolidGeometryDesc| {
         Ok(make(fsize(d.radius, "radius")?, d.detail.min(64)))
     })
 }
 
-pub fn og_render_icosahedron_geometry(
-    world: u32,
-    desc: Option<&[u8]>,
-) -> Result<serde_json::Value, String> {
+pub fn og_render_icosahedron_geometry(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     solid(world, desc, og_shape::generators::icosahedron)
 }
 
-pub fn og_render_dodecahedron_geometry(
-    world: u32,
-    desc: Option<&[u8]>,
-) -> Result<serde_json::Value, String> {
+pub fn og_render_dodecahedron_geometry(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     solid(world, desc, og_shape::generators::dodecahedron)
 }
 
-pub fn og_render_octahedron_geometry(
-    world: u32,
-    desc: Option<&[u8]>,
-) -> Result<serde_json::Value, String> {
+pub fn og_render_octahedron_geometry(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     solid(world, desc, og_shape::generators::octahedron)
 }
 
-pub fn og_render_tetrahedron_geometry(
-    world: u32,
-    desc: Option<&[u8]>,
-) -> Result<serde_json::Value, String> {
+pub fn og_render_tetrahedron_geometry(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     solid(world, desc, og_shape::generators::tetrahedron)
 }
 
@@ -625,10 +574,7 @@ fn keys(list: &[wire::SweepKey]) -> Vec<og_shape::generators::Key> {
         .collect()
 }
 
-pub fn og_render_sweep_geometry(
-    world: u32,
-    desc: Option<&[u8]>,
-) -> Result<serde_json::Value, String> {
+pub fn og_render_sweep_geometry(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     generated(world, desc, |d: &wire::SweepGeometryDesc| {
         use wire::OneOf::{A, B};
         let path = path_sampler(world, d.path, "desc.path")?
@@ -710,10 +656,7 @@ fn placed(
     .map_err(|e| e.replacen("part 0", what, 1))
 }
 
-pub fn og_render_csg_geometry(
-    world: u32,
-    desc: Option<&[u8]>,
-) -> Result<serde_json::Value, String> {
+pub fn og_render_csg_geometry(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     generated(world, desc, |d: &wire::CsgGeometryDesc| {
         let op = match d.op {
             wire::CsgOp::Union => og_shape::boolean::CsgOp::Union,
@@ -727,10 +670,7 @@ pub fn og_render_csg_geometry(
     })
 }
 
-pub fn og_render_merge_geometries(
-    world: u32,
-    desc: Option<&[u8]>,
-) -> Result<serde_json::Value, String> {
+pub fn og_render_merge_geometries(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     generated(world, desc, |d: &wire::MergeGeometriesDesc| {
         let list = &d.parts;
         if list.is_empty() {

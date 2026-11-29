@@ -41,10 +41,9 @@ struct Script {
 
 struct Game(Rc<RefCell<Script>>);
 
-fn value(text: String) -> Value {
-    let v: Value = serde_json::from_str(&text).expect("wire JSON");
-    assert_eq!(v["ok"], json!(true), "{text}");
-    v["value"].clone()
+fn value(answer: og_runtime::wire::EngineFrameAnswer) -> Value {
+    assert!(answer.ok, "{answer:?}");
+    og_runtime::wire::ToJson::to_json(&answer)
 }
 
 fn wire(v: Value) -> Vec<u8> {
@@ -52,9 +51,9 @@ fn wire(v: Value) -> Vec<u8> {
 }
 
 impl Hooks for Game {
-    fn dispatch(&self, call: &Dispatch) -> Result<String, String> {
+    fn dispatch(&self, call: &Dispatch) -> Result<Value, String> {
         if call.kind != 0 {
-            return Ok(String::new());
+            return Ok(Value::Null);
         }
         let w = call.engine;
         let tick = og_world_get_tick(w);
@@ -70,13 +69,7 @@ impl Hooks for Game {
             SAVE => {
                 let mut s = self.0.borrow_mut();
                 if w == s.saver && tick == SAVE_AT {
-                    s.saved = Some(
-                        og_world_snapshot(w, None)
-                            .unwrap()
-                            .as_str()
-                            .unwrap()
-                            .to_string(),
-                    );
+                    s.saved = Some(og_world_snapshot(w, None).unwrap());
                 }
                 if w == s.loader && tick == RESTORE_AT {
                     let saved = s.saved.clone().expect("saved first");
@@ -89,15 +82,15 @@ impl Hooks for Game {
                     s.pushes
                         .push(og_physics_apply_impulse(w, counter, &up, None));
                 }
-                return Ok(String::new());
+                return Ok(Value::Null);
             }
             MIX => {
                 c["y"] = json!(num(&c, "y") + num(&c, "x") * 0.5 - num(&c, "n"));
             }
-            _ => return Ok(String::new()),
+            _ => return Ok(Value::Null),
         }
         og_world_set(w, counter, "RpCount".into(), &wire(c)).unwrap();
-        Ok(String::new())
+        Ok(Value::Null)
     }
     fn read_asset(&self, path: &str) -> Fetch<Vec<u8>> {
         Fetch::Failed(format!("{path}: no assets in this test"))
@@ -124,12 +117,9 @@ fn game() -> u32 {
 }
 
 fn engine(game: u32) -> u32 {
-    let e = value(og_engine_create(game, "{}".into())).as_u64().unwrap() as u32;
+    let e = og_engine_create(game, &wire(json!({}))).unwrap();
     let spawn = |desc: Value, components: &[(&str, Value)]| {
-        let id = og_world_spawn(e, Some(&wire(desc)))
-            .unwrap()
-            .as_f64()
-            .unwrap();
+        let id = og_world_spawn(e, Some(&wire(desc))).unwrap() as f64;
         for (name, v) in components {
             og_world_insert(e, id, name.to_string(), Some(&wire(v.clone()))).unwrap();
         }

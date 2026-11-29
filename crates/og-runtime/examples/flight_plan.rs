@@ -1372,8 +1372,8 @@ fn hash_replay() -> serde_json::Value {
     use std::{cell::Cell, rc::Rc};
     struct NoAssets;
     impl Hooks for NoAssets {
-        fn dispatch(&self, _: &Dispatch) -> Result<String, String> {
-            Ok(String::new())
+        fn dispatch(&self, _: &Dispatch) -> Result<serde_json::Value, String> {
+            Ok(serde_json::Value::Null)
         }
         fn read_asset(&self, _: &str) -> Fetch<Vec<u8>> {
             Fetch::Failed("CPU fixture has no model assets".into())
@@ -1400,10 +1400,9 @@ fn hash_replay() -> serde_json::Value {
             None
         }
     }
-    fn value(text: String) -> serde_json::Value {
-        let v: serde_json::Value = serde_json::from_str(&text).unwrap();
-        assert_eq!(v["ok"], true, "{text}");
-        v["value"].clone()
+    fn value(answer: og_runtime::wire::EngineFrameAnswer) -> serde_json::Value {
+        assert!(answer.ok, "{answer:?}");
+        og_runtime::wire::ToJson::to_json(&answer)
     }
     fn wire(v: serde_json::Value) -> Vec<u8> {
         og_runtime::wire::encode_value(&v)
@@ -1411,13 +1410,8 @@ fn hash_replay() -> serde_json::Value {
     fn start() -> u32 {
         og_host_begin_bundle();
         let game = og_game_game(Some(&wire(json!({"seed":11}))));
-        let w = value(og_engine_create(
-            game,
-            json!({"root":std::env::temp_dir()}).to_string(),
-        ))
-        .as_u64()
-        .unwrap() as u32;
-        let e = og_world_spawn(w, None).unwrap().as_f64().unwrap();
+        let w = og_engine_create(game, &wire(json!({"root":std::env::temp_dir()}))).unwrap();
+        let e = og_world_spawn(w, None).unwrap() as f64;
         for (name, desc) in [
             ("og.Transform", json!({"position":{"x":0,"y":1,"z":0}})),
             ("og.MotionAgent", json!({"drive":true})),
@@ -1429,7 +1423,7 @@ fn hash_replay() -> serde_json::Value {
         ] {
             og_world_insert(w, e, name.into(), Some(&wire(desc))).unwrap();
         }
-        let ground = og_world_spawn(w, None).unwrap().as_f64().unwrap();
+        let ground = og_world_spawn(w, None).unwrap() as f64;
         og_world_insert(
             w,
             ground,
@@ -1456,7 +1450,7 @@ fn hash_replay() -> serde_json::Value {
     // (`restored_event.rs`).
     fn normalized(w: u32) -> (Vec<u8>, bool) {
         let text = og_world_snapshot(w, None).unwrap();
-        let bytes = save_snapshot_bytes(text.as_str().unwrap()).unwrap();
+        let bytes = save_snapshot_bytes(&text).unwrap();
         let mut edit = og_ecs::SnapshotEdit::from_bytes(&bytes).unwrap();
         let restored = edit.has_events("og.WorldRestored");
         edit.replace_types(&["og.WorldRestored"], Vec::new())
@@ -1484,11 +1478,7 @@ fn hash_replay() -> serde_json::Value {
         assert_eq!(hash(baseline), hash(drawn));
         expected.push((hash(drawn), normalized(drawn).0));
         if tick == 59 {
-            snapshot = og_world_snapshot(drawn, None)
-                .unwrap()
-                .as_str()
-                .unwrap()
-                .into();
+            snapshot = og_world_snapshot(drawn, None).unwrap();
         }
     }
     assert!(calls.get() > 0);

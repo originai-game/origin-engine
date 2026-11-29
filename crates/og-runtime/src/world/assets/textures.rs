@@ -99,13 +99,13 @@ pub(crate) fn take_textures(
 /// Basis texture of the game's bundle that no streaming group holds is
 /// asked for through the host's texture hook, as a model or og.load.texture
 /// asks for it later, so the first frame finds it prepared. Asking again
-/// asks after the same ones. Answers JSON `{ total, pending, formats }`:
+/// asks after the same ones. Answers the IDL's WebPreparedTextures:
 /// how many there are, how many are still being prepared, and the
 /// encodings they are prepared to joined by `+` in the order first met
 /// (`bc7+bc5`, `astc4x4`, `etc2+eacrg11`, `rgba8`). Host-only.
-pub fn prepare_textures(id: u32) -> String {
+pub fn prepare_textures(id: u32) -> og_api::wire::WebPreparedTextures {
     let Ok(eng) = crate::engine::engine(id) else {
-        return json!({ "total": 0, "pending": 0, "formats": "" }).to_string();
+        return Default::default();
     };
     let formats = texture_formats(&eng);
     let textures: Vec<og_bundle::runtime::CookedTexture> = {
@@ -138,7 +138,11 @@ pub fn prepare_textures(id: u32) -> String {
             used.push(name);
         }
     }
-    json!({ "total": textures.len(), "pending": pending, "formats": used.join("+") }).to_string()
+    og_api::wire::WebPreparedTextures {
+        total: textures.len() as u32,
+        pending,
+        formats: used.join("+"),
+    }
 }
 
 pub(crate) fn forget_prepared(eng: &Engine, ids: &[String]) {
@@ -665,7 +669,10 @@ pub(crate) fn texture_array_data(
 /// streaming group's pack loads once its group is resident; when the
 /// group unloads the renderer lets the array go (`crate::world::stream`) and the
 /// handle draws nothing until the group is resident again.
-pub(crate) fn load_texture_array(eng: &Engine, path: &str) -> Result<Value, String> {
+pub(crate) fn load_texture_array(
+    eng: &Engine,
+    path: &str,
+) -> Result<crate::host::wire::TextureArrayInfo, String> {
     let id = og_bundle::runtime::asset_id(path).to_string();
     if let Some(v) = eng.assets.borrow().texture_arrays.get(&id) {
         return Ok(v.clone());
@@ -678,13 +685,13 @@ pub(crate) fn load_texture_array(eng: &Engine, path: &str) -> Result<Value, Stri
 /// array (a flipbook's, an emitter's).
 pub(crate) fn load_texture_array_index(eng: &Engine, path: &str) -> Result<usize, String> {
     let v = load_texture_array(eng, path)?;
-    <crate::host::wire::TextureArrayInfo as crate::host::wire::FromJson>::from_json(&v)
-        .ok()
-        .and_then(|info| index_of(info.array as f64))
-        .ok_or_else(|| format!("{path}: no texture array handle"))
+    index_of(v.array as f64).ok_or_else(|| format!("{path}: no texture array handle"))
 }
 
-fn load_new_texture_array(eng: &Engine, id: &str) -> Result<Value, String> {
+fn load_new_texture_array(
+    eng: &Engine,
+    id: &str,
+) -> Result<crate::host::wire::TextureArrayInfo, String> {
     let id = id.to_string();
     let (added, info) = add_texture_array(eng, &id)?;
     let index = {
@@ -697,15 +704,15 @@ fn load_new_texture_array(eng: &Engine, id: &str) -> Result<Value, String> {
         });
         rs.texture_arrays.len() - 1
     };
-    let value = json!({
-        "array": handle(index) as f64,
-        "width": info.width,
-        "height": info.height,
-        "layers": info.layers,
-        "levels": info.levels,
-        "format": info.format.name(),
-        "bytes": info.bytes as f64,
-    });
+    let value = crate::host::wire::TextureArrayInfo {
+        array: handle(index),
+        width: info.width,
+        height: info.height,
+        layers: info.layers,
+        levels: info.levels,
+        format: info.format.name().into(),
+        bytes: info.bytes as f64,
+    };
     eng.assets
         .borrow_mut()
         .texture_arrays

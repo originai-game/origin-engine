@@ -14,7 +14,7 @@ pub(crate) struct Open {
 
 /// `World.openSave`: a current-engine save open for game-owned editing
 /// (a handle for the `og_save_edit_*` calls).
-pub fn og_world_open_save(world: u32, save: String) -> Result<serde_json::Value, String> {
+pub fn og_world_open_save(world: u32, save: String) -> Result<u32, String> {
     let eng = engine(world)?;
     let current = eng.state.borrow().save_version;
     let s = checked_save(&save, current)?;
@@ -42,7 +42,7 @@ pub fn og_world_open_save(world: u32, save: String) -> Result<serde_json::Value,
             }
         }
     });
-    Ok(json!(handle + 1))
+    Ok((handle + 1) as u32)
 }
 
 pub(super) fn with_open<T>(

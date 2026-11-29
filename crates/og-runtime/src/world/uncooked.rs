@@ -30,7 +30,7 @@
 use crate::Fetch;
 use crate::engine::{Engine, Hooks, hooks};
 use crate::world::assets::{Entry, Payload, Status};
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::collections::BTreeMap;
 
 mod budget;
@@ -434,22 +434,20 @@ pub(crate) fn release(eng: &Engine, index: Option<usize>) -> Result<(), String> 
 }
 
 /// `og.load.completions`.
-pub(crate) fn completions(eng: &Engine) -> Value {
-    Value::Array(
-        eng.assets
-            .borrow()
-            .uncooked
-            .journal
-            .iter()
-            .map(|c| {
-                let mut v = json!({ "kind": c.kind.name(), "request": c.request, "tick": c.tick as f64, "ok": c.ok });
-                if !c.integrity.is_empty() {
-                    v["integrity"] = json!(c.integrity);
-                }
-                v
-            })
-            .collect(),
-    )
+pub(crate) fn completions(eng: &Engine) -> Vec<crate::host::wire::LoadCompletion> {
+    eng.assets
+        .borrow()
+        .uncooked
+        .journal
+        .iter()
+        .map(|c| crate::host::wire::LoadCompletion {
+            kind: c.kind.name().into(),
+            request: c.request,
+            tick: c.tick as f64,
+            ok: c.ok,
+            integrity: (!c.integrity.is_empty()).then(|| c.integrity.clone()),
+        })
+        .collect()
 }
 
 impl Uncooked {

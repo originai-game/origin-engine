@@ -22,7 +22,6 @@ use crate::{
 use og_core::Reflect;
 use og_ecs::World;
 use og_physics::PhysicsSystem;
-use serde_json::Value;
 use std::collections::BTreeMap;
 
 /// Each module's state on one engine.
@@ -892,9 +891,9 @@ pub(crate) const COMMANDS: &[Commands] = &[
 pub(crate) const COMMIT: &[fn(&Engine, og_probe::Inbox)] = &[agents::commit, timeline::commit];
 
 /// Run once an engine is made, with the host's options.
-pub(crate) const CREATED: &[fn(&Engine, &Value)] = &[
+pub(crate) const CREATED: &[fn(&Engine, &og_api::wire::EngineCreateOptions)] = &[
     // The host's locale (og run --locale, the browser's language).
-    |e, options| i18n::request(e, options["locale"].as_str().unwrap_or("")),
+    |e, options| i18n::request(e, &options.locale),
 ];
 
 /// GameDesc.start waits while one of these holds, as it waits for the

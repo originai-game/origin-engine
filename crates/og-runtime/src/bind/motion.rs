@@ -30,7 +30,7 @@ use crate::engine::{Engine, Mount, engine};
 use crate::host::codec::{Layout, RecordKind};
 use crate::host::wire::{
     self, FaceGoalDesc, FromJson, JumpGoalDesc, MotionBackend, MotionCapabilities, MotionGoalKind,
-    MotionStatus, PlaceGoalDesc, PoseGoalDesc, ToJson, WalkGoalDesc,
+    MotionStatus, PlaceGoalDesc, PoseGoalDesc, WalkGoalDesc,
 };
 use glam::{Quat, Vec3};
 use og_anim::motion::library::{POSES, index as pose_index};

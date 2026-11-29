@@ -46,6 +46,7 @@ import { serve } from "../tests/web/serve.ts";
 import { decodePng } from "../tests/support/png.ts";
 import { createHash } from "node:crypto";
 import { createEngine, type GameToken } from "../src/runtime.ts";
+import { decodeWire } from "../src/runtime/wire.ts";
 import { og } from "@origingame/engine";
 import type { World } from "@origingame/engine";
 import { crowd } from "../tests/support/lanes-crowd.ts";
@@ -127,7 +128,7 @@ async function nativeRun(lanes: string, bodies?: number): Promise<Run> {
       ? (og.game({ seed: 1, systems: [ref.Turn as never], render: { antialias: "taa" }, start(world: World) { ref.build(world); crowd(world); } }) as unknown as GameToken)
       : ref.default;
   const engine = must(createEngine(game, { root: scene }));
-  const attached = JSON.parse(native().og_node_attach_offscreen(engine.id, W, H)) as { ok: boolean; value?: string; reason?: string };
+  const attached = decodeWire<{ ok: boolean; value?: string; reason?: string }>(native().og_node_attach_offscreen(engine.id, W, H));
   if (!attached.ok) throw new Error(`no renderer: ${attached.reason}`);
   const probe = (cmd: string) => {
     engine.probe.commands(`0:${cmd}`);
@@ -135,7 +136,7 @@ async function nativeRun(lanes: string, bodies?: number): Promise<Run> {
     return engine.takeOutputs();
   };
   const wait = () => {
-    const r = JSON.parse(native().og_node_wait_gpu(engine.id)) as { ok: boolean; reason?: string };
+    const r = decodeWire<{ ok: boolean; reason?: string }>(native().og_node_wait_gpu(engine.id));
     if (!r.ok) throw new Error(r.reason);
   };
   const times: number[] = [], cpu: number[] = [];

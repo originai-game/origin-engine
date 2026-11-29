@@ -35,4 +35,4 @@ pub struct RoomJoined {
 }
 ```
 
-<sub>Module `platform` line 781</sub>
+<sub>Module `platform` line 856</sub>

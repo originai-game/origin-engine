@@ -26,4 +26,4 @@ pub struct RoomPeerLeft {
 }
 ```
 
-<sub>Module `platform` line 805</sub>
+<sub>Module `platform` line 880</sub>

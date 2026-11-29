@@ -21,6 +21,7 @@ import {
   type Result,
 } from "../runtime.ts";
 import type { HostAbi } from "../generated/abi.ts";
+import { decodeWire } from "../runtime/wire.ts";
 
 /** The addon's own symbols beyond the shared ABI. */
 export interface NativeExtras {
@@ -31,9 +32,9 @@ export interface NativeExtras {
   og_node_resident(enabled: boolean): void;
   /** Redirect reads only; source-edit commands still write to the project. */
   og_node_input_root(root: string | null, frozen: string | null): void;
-  og_node_attach_offscreen(engine: number, width: number, height: number): string;
+  og_node_attach_offscreen(engine: number, width: number, height: number): Uint8Array;
   /** Waits for the offscreen renderer's GPU work (frame-time benches). */
-  og_node_wait_gpu(engine: number): string;
+  og_node_wait_gpu(engine: number): Uint8Array;
   /**
    * The kind of frame the host steps (og-runtime's FrameKind): "scripted" for `og run` without --realtime (drawn at the
    * configured quality, no sample of automatic quality, never waiting), "recorded" for `og render` (every frame is
@@ -41,7 +42,7 @@ export interface NativeExtras {
    */
   og_node_frame_kind(engine: number, kind: "display" | "scripted" | "recorded"): void;
   og_node_capture_only(engine: number, on: boolean): void;
-  og_node_probe_listen(engine: number, port: number): string;
+  og_node_probe_listen(engine: number, port: number): Uint8Array;
   og_node_probe_serve(engine: number): number;
   og_node_probe_close(engine: number): boolean;
   /** Connect an engine's rooms to `og relay` (`ws://host:port/<room>` joins that room). A Result. */
@@ -67,8 +68,8 @@ export interface NativeExtras {
   og_node_restart_diff(engine: number, saveText: string, ignoreJson: string, keepJson: string): string;
   /** `og ui check`: the UI's last laid-out frame (elements, overlaps, drawn text, fills, the accessibility tree, counts, viewport and theme facts; src/node/ui-check.ts's UiFrameSnapshot), or `{ error }`. Not in publish builds. */
   og_node_ui_frame(engine: number): string;
-  /** `og dev`: in-place asset/UI refresh without a bundle reload (`{ ms, steps, warnings }` or `{ error }`). Not in publish builds. */
-  og_node_dev_refresh?(engine: number): string;
+  /** `og dev`: in-place asset/UI refresh as an OGWire Result<HostDevRefresh>. Not in publish builds. */
+  og_node_dev_refresh?(engine: number): Uint8Array;
 }
 
 /**
@@ -156,9 +157,9 @@ export function attachRenderer(
   engine: number,
   width: number,
   height: number,
-  attach: (engine: number, width: number, height: number) => string = (e, w, h) => native().og_node_attach_offscreen(e, w, h),
+  attach: (engine: number, width: number, height: number) => Uint8Array = (e, w, h) => native().og_node_attach_offscreen(e, w, h),
 ): { ok: true; value: string; adapterError: string | null } | { ok: false; reason: string } {
-  const attached = JSON.parse(attach(engine, width, height)) as { ok: boolean; value?: string; reason?: string };
+  const attached = decodeWire<Result<string>>(attach(engine, width, height));
   if (attached.ok) return { ok: true, value: attached.value!, adapterError: null };
   const reason = attached.reason ?? "no renderer";
   if (!reason.startsWith("no GPU adapter:")) return { ok: false, reason };

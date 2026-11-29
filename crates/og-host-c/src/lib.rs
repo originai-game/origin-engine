@@ -97,8 +97,8 @@ pub struct OgColumn {
 #[repr(C)]
 pub struct OgDispatcher {
     pub ctx: *mut c_void,
-    /// Runs game code; writes its answer (`""`, `"=..."` or an error) as
-    /// UTF-8 to `*answer`/`*answer_len`, valid until the next call.
+    /// Runs game code; payload and answer are OGWire bytes. The answer is a
+    /// DispatchReply, valid until the next call.
     pub call: unsafe extern "C" fn(
         ctx: *mut c_void,
         kind: u32,
@@ -192,7 +192,7 @@ struct CHooks {
 }
 
 impl Hooks for CHooks {
-    fn dispatch(&self, call: &Dispatch) -> Result<String, String> {
+    fn dispatch(&self, call: &Dispatch) -> Result<serde_json::Value, String> {
         // SAFETY: the shell keeps its dispatcher alive while engines run.
         let d = unsafe { &*self.dispatcher };
         let mut answer = std::ptr::null();
@@ -213,13 +213,13 @@ impl Hooks for CHooks {
                 &mut len,
             );
         }
-        let text = if answer.is_null() || len == 0 {
-            String::new()
+        let bytes = if answer.is_null() || len == 0 {
+            return Err("dispatcher returned no OGWire answer".into());
         } else {
             // SAFETY: the shell's answer is `len` bytes, valid until its next call.
-            String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(answer, len) }).into_owned()
+            unsafe { std::slice::from_raw_parts(answer, len) }
         };
-        Dispatch::answer(text)
+        Dispatch::answer(bytes)
     }
 
     fn pump_platform(&self, pump: &Dispatch) -> Result<(), String> {

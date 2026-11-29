@@ -1,23 +1,24 @@
 //! The host's side (lifecycle members): notices in, the queue out, answers in.
 
 use super::*;
+use crate::host::wire::{
+    self, PlatformHostAnswer, PlatformHostCall, PlatformHostInfo, PlatformHostNotice,
+};
 
 /// Unasked host input: `{ kind, data, time? }`, applied at the next tick's
 /// start (og.PlatformNotice). False for a malformed notice, an unknown kind
 /// or data over the answers' cap.
-pub fn og_platform_notify(engine: u32, notice: String) -> bool {
+pub fn og_platform_notify(engine: u32, notice: &[u8]) -> bool {
     if notice.len() > services::MAX_NOTICE {
         return false;
     }
-    let Ok(v) = serde_json::from_str::<Value>(&notice) else {
+    let Ok(notice) = wire::decode::<PlatformHostNotice>(Some(notice), "notice") else {
         return false;
     };
-    if !v["kind"]
-        .as_str()
-        .is_some_and(|k| NOTICE_KINDS.contains(&k))
-    {
+    if notice.kind.is_none() {
         return false;
     }
+    let v = notice.to_json();
     let tick = tick_now(engine).unwrap_or(0);
     with(engine, |p| {
         p.handed(tick, "notice", 0, &v);
@@ -27,36 +28,41 @@ pub fn og_platform_notify(engine: u32, notice: String) -> bool {
 }
 
 /// The calls made since the last take: `[{ request, method, args, tick }]`.
-pub fn og_platform_take(engine: u32) -> String {
+pub fn og_platform_take(engine: u32) -> Vec<PlatformHostCall> {
     with(engine, |p| {
         let ids = std::mem::take(&mut p.outbox);
-        Value::Array(
-            ids.into_iter()
-                .filter_map(|id| {
-                    let r = p.log.get(&id)?;
-                    Some(json!({ "request": id, "method": r.method, "args": r.args, "tick": r.tick }))
+        ids.into_iter()
+            .filter_map(|id| {
+                let r = p.log.get(&id)?;
+                Some(PlatformHostCall {
+                    request: id,
+                    method: r.method.clone(),
+                    args: r.args.clone(),
+                    tick: r.tick as f64,
                 })
-                .collect(),
-        )
+            })
+            .collect()
     })
-    .to_string()
 }
 
 /// Answers one call; applied at the next tick's start. False for an
 /// unknown, one-way or already answered request, or a malformed answer.
 /// An answer longer than [`MAX_ANSWER`] answers the call with a
 /// `too_large` error instead.
-pub fn og_platform_answer(engine: u32, request: u32, answer: String) -> bool {
+pub fn og_platform_answer(engine: u32, request: u32, answer: &[u8]) -> bool {
     let v = if answer.len() > MAX_ANSWER {
         json!({ "ok": false, "error": { "code": "too_large", "message": format!(
             "the host's answer is {} bytes encoded; an answer is at most {MAX_ANSWER}",
             answer.len()
         ) } })
     } else {
-        let Ok(v) = serde_json::from_str::<Value>(&answer) else {
+        let Ok(answer) = wire::decode::<PlatformHostAnswer>(Some(answer), "answer") else {
             return false;
         };
-        v
+        if answer.ok.is_none() {
+            return false;
+        }
+        answer.to_json()
     };
     if v["ok"].as_bool().is_none() {
         return false;
@@ -79,8 +85,11 @@ pub fn og_platform_answer(engine: u32, request: u32, answer: String) -> bool {
 /// What answers this engine's calls: `{ host, capabilities, time?, clock? }`.
 /// The time (UTC ms) is the host's now, between ticks: `now` reads it from
 /// the current tick on.
-pub fn og_platform_set_host(engine: u32, info: String) {
-    let v: Value = serde_json::from_str(&info).unwrap_or(Value::Null);
+pub fn og_platform_set_host(engine: u32, info: &[u8]) {
+    let Ok(info) = wire::decode::<PlatformHostInfo>(Some(info), "info") else {
+        return;
+    };
+    let v = info.to_json();
     let tick = tick_now(engine).unwrap_or(0);
     let ms = tick_ms(engine);
     with(engine, |p| {
@@ -91,14 +100,7 @@ pub fn og_platform_set_host(engine: u32, info: String) {
         if let Some(c) = v["clock"].as_str() {
             p.clock = Some(c.to_string());
         }
-        p.host = v["host"].as_str().map(str::to_string);
-        p.capabilities = v["capabilities"]
-            .as_array()
-            .map(|a| {
-                a.iter()
-                    .filter_map(|c| c.as_str().map(str::to_string))
-                    .collect()
-            })
-            .unwrap_or_default();
+        p.host = Some(info.host);
+        p.capabilities = info.capabilities;
     });
 }

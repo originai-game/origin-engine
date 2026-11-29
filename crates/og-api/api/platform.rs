@@ -130,6 +130,81 @@ pub struct PlatformError {
     pub revision: u32,
 }
 
+/// Host attachment carried by og_platform_set_host as OGWire.
+pub struct PlatformHostInfo {
+    /// The provider's name, or none without a provider.
+    #[og::default("none")]
+    pub host: String,
+    /// The methods this provider answers.
+    pub capabilities: List<String>,
+    /// The provider's UTC clock in milliseconds, when known.
+    #[og::optional]
+    pub time: f64,
+    /// Whose clock time reads.
+    #[og::optional]
+    pub clock: String,
+}
+
+/// One queued host call carried by og_platform_take as OGWire.
+pub struct PlatformHostCall {
+    /// Its request number.
+    pub request: u32,
+    /// The provider method.
+    pub method: String,
+    /// The method's arguments, including provider-defined values.
+    pub args: Json,
+    /// The tick that made the request.
+    pub tick: f64,
+}
+
+/// A provider's refusal; omitted retryability follows the error code.
+pub struct PlatformHostError {
+    /// The provider's error code.
+    #[og::default("failed")]
+    pub code: String,
+    /// What happened, in words.
+    pub message: String,
+    /// Whether the same call may succeed later; absent follows the code.
+    #[og::optional]
+    pub retryable: bool,
+    /// The current revision for a conditional-write conflict.
+    #[og::optional]
+    pub revision: u32,
+}
+
+/// A provider's answer carried by og_platform_answer as OGWire.
+pub struct PlatformHostAnswer {
+    /// Whether it succeeded; an absent discriminator is refused.
+    #[og::optional]
+    pub ok: bool,
+    /// The provider-defined answer on success.
+    pub data: Json,
+    /// The refusal on failure.
+    #[og::optional]
+    pub error: PlatformHostError,
+    /// The provider's UTC clock in milliseconds, when known.
+    #[og::optional]
+    pub time: f64,
+    /// Whose clock time reads.
+    #[og::optional]
+    pub clock: String,
+}
+
+/// Unasked provider input carried by og_platform_notify as OGWire.
+pub struct PlatformHostNotice {
+    /// Its kind; an absent kind is refused.
+    #[og::optional]
+    pub kind: PlatformNoticeKind,
+    /// The provider-defined notice data.
+    pub data: Json,
+    /// The provider's UTC clock in milliseconds, when known.
+    #[og::optional]
+    pub time: f64,
+    /// Whose clock time reads.
+    #[og::optional]
+    pub clock: String,
+}
+
 /// The answer to one call.
 pub struct PlatformResult {
     /// The call's request number.

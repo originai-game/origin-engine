@@ -19,7 +19,7 @@ pub fn og_host_shared() -> u32 {
 }
 
 #[wasm_bindgen]
-pub fn og_engine_create(game: u32, options: String) -> String {
+pub fn og_engine_create(game: u32, options: Vec<u8>) -> Vec<u8> {
     <Host as Lifecycle>::og_engine_create(&Host, game, options)
 }
 
@@ -29,17 +29,17 @@ pub fn og_engine_destroy(engine: u32) -> bool {
 }
 
 #[wasm_bindgen]
-pub fn og_engine_advance(engine: u32, steps: u32) -> String {
+pub fn og_engine_advance(engine: u32, steps: u32) -> Vec<u8> {
     <Host as Lifecycle>::og_engine_advance(&Host, engine, steps)
 }
 
 #[wasm_bindgen]
-pub fn og_engine_command(engine: u32, action: String, args: String) -> String {
+pub fn og_engine_command(engine: u32, action: String, args: Vec<u8>) -> Vec<u8> {
     <Host as Lifecycle>::og_engine_command(&Host, engine, action, args)
 }
 
 #[wasm_bindgen]
-pub fn og_engine_frame(engine: u32, elapsed_ms: f64) -> String {
+pub fn og_engine_frame(engine: u32, elapsed_ms: f64) -> Vec<u8> {
     <Host as Lifecycle>::og_engine_frame(&Host, engine, elapsed_ms)
 }
 
@@ -54,12 +54,12 @@ pub fn og_engine_call(engine: u32, frame: String) -> String {
 }
 
 #[wasm_bindgen]
-pub fn og_engine_take_outputs(engine: u32) -> String {
+pub fn og_engine_take_outputs(engine: u32) -> Vec<u8> {
     <Host as Lifecycle>::og_engine_take_outputs(&Host, engine)
 }
 
 #[wasm_bindgen]
-pub fn og_engine_take_log(engine: u32) -> String {
+pub fn og_engine_take_log(engine: u32) -> Vec<u8> {
     <Host as Lifecycle>::og_engine_take_log(&Host, engine)
 }
 
@@ -124,32 +124,32 @@ pub fn og_engine_ui_patch(world: u32, bytes: Vec<u8>) -> Vec<u8> {
 }
 
 #[wasm_bindgen]
-pub fn og_engine_inspector_panel(engine: u32) -> String {
+pub fn og_engine_inspector_panel(engine: u32) -> Vec<u8> {
     <Host as Lifecycle>::og_engine_inspector_panel(&Host, engine)
 }
 
 #[wasm_bindgen]
-pub fn og_engine_inspector_event(engine: u32, event: String) -> bool {
+pub fn og_engine_inspector_event(engine: u32, event: Vec<u8>) -> bool {
     <Host as Lifecycle>::og_engine_inspector_event(&Host, engine, event)
 }
 
 #[wasm_bindgen]
-pub fn og_platform_take(engine: u32) -> String {
+pub fn og_platform_take(engine: u32) -> Vec<u8> {
     <Host as Lifecycle>::og_platform_take(&Host, engine)
 }
 
 #[wasm_bindgen]
-pub fn og_platform_answer(engine: u32, request: u32, answer: String) -> bool {
+pub fn og_platform_answer(engine: u32, request: u32, answer: Vec<u8>) -> bool {
     <Host as Lifecycle>::og_platform_answer(&Host, engine, request, answer)
 }
 
 #[wasm_bindgen]
-pub fn og_platform_set_host(engine: u32, info: String) {
+pub fn og_platform_set_host(engine: u32, info: Vec<u8>) {
     <Host as Lifecycle>::og_platform_set_host(&Host, engine, info)
 }
 
 #[wasm_bindgen]
-pub fn og_platform_notify(engine: u32, notice: String) -> bool {
+pub fn og_platform_notify(engine: u32, notice: Vec<u8>) -> bool {
     <Host as Lifecycle>::og_platform_notify(&Host, engine, notice)
 }
 
@@ -189,7 +189,7 @@ pub fn og_engine_trace(engine: u32, on: bool) {
 }
 
 #[wasm_bindgen]
-pub fn og_engine_trace_take(engine: u32, last: bool) -> String {
+pub fn og_engine_trace_take(engine: u32, last: bool) -> Vec<u8> {
     <Host as Lifecycle>::og_engine_trace_take(&Host, engine, last)
 }
 
@@ -199,17 +199,17 @@ pub fn og_engine_perf(engine: u32, on: bool) {
 }
 
 #[wasm_bindgen]
-pub fn og_engine_perf_report(engine: u32, budgets: String) -> String {
+pub fn og_engine_perf_report(engine: u32, budgets: Vec<u8>) -> Vec<u8> {
     <Host as Lifecycle>::og_engine_perf_report(&Host, engine, budgets)
 }
 
 #[wasm_bindgen]
-pub fn og_engine_perf_frames(engine: u32) -> String {
+pub fn og_engine_perf_frames(engine: u32) -> Vec<u8> {
     <Host as Lifecycle>::og_engine_perf_frames(&Host, engine)
 }
 
 #[wasm_bindgen]
-pub fn og_present_frame(engine: u32, now_ms: f64) -> String {
+pub fn og_present_frame(engine: u32, now_ms: f64) -> Vec<u8> {
     <Host as Present>::og_present_frame(&Host, engine, now_ms)
 }
 

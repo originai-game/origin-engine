@@ -2,7 +2,7 @@
 
 use super::*;
 
-pub fn og_world_query(world: u32, desc: Option<&[u8]>) -> Result<serde_json::Value, String> {
+pub fn og_world_query(world: u32, desc: Option<&[u8]>) -> Result<u32, String> {
     if running(world).is_some() {
         return Err("a system receives its query as its first argument; world.query is for commands and callbacks".into());
     }
@@ -44,7 +44,7 @@ pub fn og_world_query(world: u32, desc: Option<&[u8]>) -> Result<serde_json::Val
                 },
             ))
         });
-        Ok(json!(h))
+        Ok(h)
     })()
 }
 

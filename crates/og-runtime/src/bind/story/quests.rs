@@ -2,10 +2,8 @@
 
 use super::*;
 
-pub fn og_story_start_quest(world: u32, id: String) -> Result<serde_json::Value, String> {
-    story(world, |lib, s| s.start_quest(lib, &id))
-        .and_then(|r| r)
-        .map(|b| json!(b))
+pub fn og_story_start_quest(world: u32, id: String) -> Result<bool, String> {
+    story(world, |lib, s| s.start_quest(lib, &id)).and_then(|r| r)
 }
 
 pub fn og_story_progress(
@@ -20,29 +18,24 @@ pub fn og_story_progress(
     .unwrap_or(false)
 }
 
-pub(super) fn quest_op(world: u32, op: og_story::QuestOp) -> Result<serde_json::Value, String> {
+pub(super) fn quest_op(world: u32, op: og_story::QuestOp) -> Result<bool, String> {
     story(world, |lib, s| {
         let r = s.quest_op(lib, &op);
         s.settle(lib);
         r
     })
     .and_then(|r| r)
-    .map(|b| json!(b))
 }
 
-pub fn og_story_set_stage(
-    world: u32,
-    quest: String,
-    stage: String,
-) -> Result<serde_json::Value, String> {
+pub fn og_story_set_stage(world: u32, quest: String, stage: String) -> Result<bool, String> {
     quest_op(world, og_story::QuestOp::Stage(quest, stage))
 }
 
-pub fn og_story_complete_quest(world: u32, quest: String) -> Result<serde_json::Value, String> {
+pub fn og_story_complete_quest(world: u32, quest: String) -> Result<bool, String> {
     quest_op(world, og_story::QuestOp::Complete(quest))
 }
 
-pub fn og_story_fail_quest(world: u32, quest: String) -> Result<serde_json::Value, String> {
+pub fn og_story_fail_quest(world: u32, quest: String) -> Result<bool, String> {
     quest_op(world, og_story::QuestOp::Fail(quest))
 }
 

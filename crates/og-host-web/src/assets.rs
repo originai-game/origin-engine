@@ -448,9 +448,9 @@ pub fn og_web_set_fetcher(fetch: js_sys::Function) {
 
 /// The boot's cache fill (og-runtime's `prepare_textures`): the game's
 /// bundle's Basis textures asked for through the texture hook, as the
-/// engine asks for them later. JSON `{ total, pending, formats }`; the
+/// engine asks for them later. OGWire WebPreparedTextures; the
 /// Worker asks again until none is pending.
 #[wasm_bindgen]
-pub fn og_web_prepare_textures(engine: u32) -> String {
-    og_runtime::prepare_textures(engine)
+pub fn og_web_prepare_textures(engine: u32) -> Vec<u8> {
+    og_api::wire::encode_value(&og_runtime::prepare_textures(engine))
 }

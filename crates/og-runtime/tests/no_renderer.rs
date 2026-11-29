@@ -34,8 +34,8 @@ use std::rc::Rc;
 struct NoAssets;
 
 impl Hooks for NoAssets {
-    fn dispatch(&self, _call: &Dispatch) -> Result<String, String> {
-        Ok(String::new())
+    fn dispatch(&self, _call: &Dispatch) -> Result<Value, String> {
+        Ok(Value::Null)
     }
     fn read_asset(&self, path: &str) -> Fetch<Vec<u8>> {
         Fetch::Failed(format!("{path}: no assets in this test"))
@@ -47,7 +47,7 @@ struct Blank;
 
 impl RenderBackend for Blank {
     fn tier(&self) -> String {
-        "test".into()
+        "vulkan".into()
     }
     fn size(&self) -> (u32, u32) {
         (320, 180)
@@ -65,15 +65,14 @@ impl RenderBackend for Blank {
     }
 }
 
-fn value(text: String) -> Value {
-    let v: Value = serde_json::from_str(&text).expect("wire JSON");
-    assert_eq!(v["ok"], json!(true), "{text}");
-    v["value"].clone()
+fn value(answer: og_runtime::wire::EngineFrameAnswer) -> Value {
+    assert!(answer.ok, "{answer:?}");
+    og_runtime::wire::ToJson::to_json(&answer)
 }
 
-/// A host JSON output (outputs / log).
-fn raw(text: String) -> Value {
-    serde_json::from_str(&text).expect("JSON")
+/// Typed host outputs / log, inspected as internal JSON.
+fn raw(value: impl og_runtime::wire::ToJson) -> Value {
+    value.to_json()
 }
 
 fn wire(v: Value) -> Vec<u8> {
@@ -83,10 +82,7 @@ fn wire(v: Value) -> Vec<u8> {
 /// Spawns an entity and answers its probe id (`#<index>.<generation>`).
 fn spawn(engine: u32, at: [f32; 3], components: &[(&str, Value)]) -> String {
     let desc = json!({ "position": { "x": at[0], "y": at[1], "z": at[2] } });
-    let e = og_world_spawn(engine, Some(&wire(desc)))
-        .unwrap()
-        .as_f64()
-        .unwrap();
+    let e = og_world_spawn(engine, Some(&wire(desc))).unwrap() as f64;
     for (name, v) in components {
         og_world_insert(engine, e, name.to_string(), Some(&wire(v.clone()))).unwrap();
     }
@@ -111,12 +107,20 @@ fn run(renderer: bool, script: &str) -> Run {
     set_hooks(Rc::new(NoAssets));
     og_host_begin_bundle();
     let game = og_game_game(Some(&wire(json!({ "seed": 3 }))));
-    let engine = value(og_engine_create(game, "{}".into())).as_u64().unwrap() as u32;
+    let engine = og_engine_create(game, &wire(json!({}))).unwrap();
     if renderer {
         set_render_backend(engine, Some(Box::new(Blank))).unwrap();
     } else {
         // What og-host-node's og_node_attach_offscreen does when it finds no adapter.
-        set_viewport(engine, json!({ "width": 320, "height": 180 })).unwrap();
+        set_viewport(
+            engine,
+            og_api::wire::Viewport {
+                width: 320.0,
+                height: 180.0,
+                ..Default::default()
+            },
+        )
+        .unwrap();
     }
     spawn(
         engine,
@@ -272,7 +276,7 @@ fn without_a_renderer_the_run_is_the_same_and_its_frames_are_unchecked() {
 
     // The probe says so: hello's tier, capture's null.
     assert_eq!(og_engine_probe_hello(without.engine)["tier"], json!("none"));
-    assert_eq!(og_engine_probe_hello(with.engine)["tier"], json!("test"));
+    assert_eq!(og_engine_probe_hello(with.engine)["tier"], json!("vulkan"));
     assert_eq!(
         og_engine_probe_capture(without.engine, None, None, None, None),
         Value::Null
@@ -304,11 +308,7 @@ fn a_world_without_a_renderer_replays_from_its_snapshot() {
     // The player-facing save envelope refuses old formats and another
     // engine build, even if its checksum is valid; neither refusal
     // changes this world. The probe's in-process rewind is not this format.
-    let save = og_runtime::og_world_snapshot(r.engine, None)
-        .unwrap()
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let save = og_runtime::og_world_snapshot(r.engine, None).unwrap();
     let old = save.replacen("og-save:", "og-save:3:", 1);
     assert!(
         og_runtime::og_world_restore(r.engine, old, None)

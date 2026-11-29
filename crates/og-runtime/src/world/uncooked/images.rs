@@ -169,7 +169,10 @@ pub(super) fn released_texture() -> og_render::TextureData {
 }
 
 /// `og.load.imageInfo`.
-pub(crate) fn image_info(eng: &Engine, index: Option<usize>) -> Result<Value, String> {
+pub(crate) fn image_info(
+    eng: &Engine,
+    index: Option<usize>,
+) -> Result<crate::host::wire::ImageInfo, String> {
     let a = eng.assets.borrow();
     let e = index
         .and_then(|i| a.entries.get(i))
@@ -187,9 +190,11 @@ pub(crate) fn image_info(eng: &Engine, index: Option<usize>) -> Result<Value, St
                 width,
                 height,
             },
-        ) => Ok(
-            json!({ "texture": crate::world::assets::handle(*texture) as f64, "width": width, "height": height }),
-        ),
+        ) => Ok(crate::host::wire::ImageInfo {
+            texture: crate::world::assets::handle(*texture),
+            width: *width,
+            height: *height,
+        }),
         _ => Err(format!(
             "{} is not an image og.load.imageData loaded",
             e.path

@@ -6,6 +6,7 @@
 use crate::resident;
 use crate::wire::EnvScope;
 use napi::Env;
+use napi::bindgen_prelude::Buffer;
 use napi_derive::napi;
 use og_runtime::RenderBackend;
 use std::cell::RefCell;
@@ -273,7 +274,7 @@ impl RenderBackend for OffscreenBackend {
 /// only `OG_RENDERER=none` runs on without one, where a `screenshot` step
 /// notes its frame unchecked and `capture` answers null.
 #[napi(js_name = "og_node_attach_offscreen")]
-pub fn og_node_attach_offscreen(env: Env, engine: u32, width: u32, height: u32) -> String {
+pub fn og_node_attach_offscreen(env: Env, engine: u32, width: u32, height: u32) -> Buffer {
     let _env = EnvScope::enter(&env);
     let desc = og_runtime::render_desc(
         engine,
@@ -353,16 +354,20 @@ pub fn og_node_attach_offscreen(env: Env, engine: u32, width: u32, height: u32) 
             Ok(tier)
         });
     match answer {
-        Ok(tier) => format!(r#"{{"ok":true,"value":"{tier}"}}"#),
+        Ok(tier) => og_api::wire::encode_result(Ok(tier)).into(),
         Err(e) => {
             // The surface a renderer would have sized: rendering never
             // feeds back into simulation, so neither may its absence.
-            let surface = serde_json::json!({ "width": width.max(1), "height": height.max(1) });
+            let surface = og_api::wire::Viewport {
+                width: width.max(1) as f32,
+                height: height.max(1) as f32,
+                ..Default::default()
+            };
             let e = match og_runtime::set_viewport(engine, surface) {
                 Ok(()) => e,
                 Err(v) => format!("{e}; and the play surface: {v}"),
             };
-            og_runtime::host_impl::refuse(&e)
+            og_api::wire::encode_result::<String>(Err(e)).into()
         }
     }
 }
@@ -377,7 +382,7 @@ thread_local! {
 /// renderer submitted, so a frame's time includes its GPU work (benches).
 /// A Result of null; refused for an engine without og_node_attach_offscreen.
 #[napi(js_name = "og_node_wait_gpu")]
-pub fn og_node_wait_gpu(engine: u32) -> String {
+pub fn og_node_wait_gpu(engine: u32) -> Buffer {
     let device = DEVICES.with(|d| d.borrow().get(&engine).cloned());
     let answer = match device {
         None => Err(format!(
@@ -388,10 +393,7 @@ pub fn og_node_wait_gpu(engine: u32) -> String {
             .map(|_| ())
             .map_err(|e| e.to_string()),
     };
-    match answer {
-        Ok(()) => r#"{"ok":true,"value":null}"#.to_string(),
-        Err(e) => og_runtime::host_impl::refuse(&e),
-    }
+    og_api::wire::encode_result(answer).into()
 }
 
 /// The kind of frame the host steps from now on (og-runtime's

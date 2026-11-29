@@ -7,15 +7,16 @@
 
 import { native } from "./index.ts";
 import type { Result } from "../runtime.ts";
+import { decodeWire } from "../runtime/wire.ts";
 
 /** The addon's audio members (crates/og-host-node/src/audio.rs). */
 export interface NativeAudio {
-  og_node_audio_open(engine: number, mode: string, sampleRate?: number): string;
-  og_node_audio_pump(engine: number): string;
-  og_node_audio_stats(engine: number): string;
+  og_node_audio_open(engine: number, mode: string, sampleRate?: number): Uint8Array;
+  og_node_audio_pump(engine: number): Uint8Array;
+  og_node_audio_stats(engine: number): Uint8Array;
   og_node_audio_wav(engine: number): Uint8Array;
   og_node_audio_close(engine: number): boolean;
-  og_node_audio_insert_qoa(engine: number, id: string, qoa: Uint8Array): string;
+  og_node_audio_insert_qoa(engine: number, id: string, qoa: Uint8Array): Uint8Array;
 }
 
 export type AudioMode = "null" | "capture" | "device";
@@ -60,17 +61,13 @@ function audio(): NativeAudio {
   return native() as unknown as NativeAudio;
 }
 
-function unwrap<T>(text: string): Result<T> {
-  return JSON.parse(text) as Result<T>;
-}
-
 /** Open the engine's audio sink. `sampleRate` applies to capture (default 48000). */
 export function openAudio(engine: number, mode: AudioMode = "null", sampleRate?: number): Result<AudioSink> {
   const a = audio();
-  const opened = unwrap<string>(sampleRate === undefined ? a.og_node_audio_open(engine, mode) : a.og_node_audio_open(engine, mode, sampleRate));
+  const opened = decodeWire<Result<string>>(sampleRate === undefined ? a.og_node_audio_open(engine, mode) : a.og_node_audio_open(engine, mode, sampleRate));
   if (!opened.ok) return opened;
-  const read = (text: string): AudioStats => {
-    const r = unwrap<AudioStats>(text);
+  const read = (bytes: Uint8Array): AudioStats => {
+    const r = decodeWire<Result<AudioStats>>(bytes);
     if (!r.ok) throw new Error(r.reason);
     return r.value;
   };
@@ -88,5 +85,5 @@ export function openAudio(engine: number, mode: AudioMode = "null", sampleRate?:
 
 /** Add a sound (a QOA file: a cooked sound's `qoa` section) to the engine's bank; its handle is what AudioSource.sound takes. */
 export function insertSound(engine: number, id: string, qoa: Uint8Array): Result<number> {
-  return unwrap<number>(audio().og_node_audio_insert_qoa(engine, id, qoa));
+  return decodeWire<Result<number>>(audio().og_node_audio_insert_qoa(engine, id, qoa));
 }

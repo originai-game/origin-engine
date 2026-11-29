@@ -1,6 +1,321 @@
 //! The game entry: what the bundle's default export declares.
 #![og::module(game, place = root, core(game, GameDesc))]
 
+/// A callback's result, transported as OGWire on every host.
+pub struct DispatchReply {
+    /// Whether the callback returned normally.
+    pub ok: bool,
+    /// Facts, a condition's boolean, or null for a void callback.
+    pub value: Json,
+    /// The thrown error, including its stack when available.
+    pub reason: String,
+}
+
+/// Host startup options, transported as OGWire on every host.
+pub struct EngineCreateOptions {
+    /// Replay override of the game's seed.
+    #[og::optional]
+    pub seed: u32,
+    /// Project directory or URL base.
+    pub root: String,
+    /// Content catalogue directory or URL base.
+    pub content: String,
+    /// The host will provide the content base after startup.
+    pub contentLater: bool,
+    /// Checked project startup data.
+    pub project: Option<ProjectStartup>,
+    /// Run start at the first tick boundary after renderer attachment.
+    pub deferStart: bool,
+    /// Requested locale.
+    pub locale: String,
+    /// Mirror accessibility changes in frame answers.
+    pub a11y: bool,
+}
+
+/// A fixed-step answer, including startup readiness. Errors remain values.
+pub struct EngineAdvanceAnswer {
+    /// Whether the advance succeeded.
+    pub ok: bool,
+    /// Tick reached.
+    #[og::optional]
+    pub value: f64,
+    /// Startup has finished.
+    pub ready: bool,
+    /// Refusal or failing system.
+    #[og::optional]
+    pub reason: String,
+}
+
+/// A frame's lifecycle answer. Optional outputs are absent when unchanged.
+pub struct EngineFrameAnswer {
+    /// Whether the frame succeeded.
+    pub ok: bool,
+    /// Refusal or failing system.
+    #[og::optional]
+    pub reason: String,
+    /// World tick after the frame.
+    #[og::optional]
+    pub tick: f64,
+    /// Fixed ticks taken by this frame.
+    #[og::optional]
+    pub ticks: u32,
+    /// Whether the renderer drew.
+    #[og::optional]
+    pub rendered: bool,
+    /// The simulation clock was held.
+    #[og::optional]
+    pub paused: bool,
+    /// The command channel requested exit.
+    #[og::optional]
+    pub quit: bool,
+    /// Milliseconds held by the fixed-tick accumulator.
+    #[og::optional]
+    pub behind: f64,
+    /// Mean tick work in milliseconds.
+    #[og::optional]
+    pub stepMs: f64,
+    /// Last render work in milliseconds.
+    #[og::optional]
+    pub renderMs: f64,
+    /// Scheduled command steps remaining.
+    #[og::optional]
+    pub pending: u32,
+    /// Focused text control, or null.
+    #[og::optional]
+    pub text: Json,
+    /// Copied or cut text.
+    #[og::optional]
+    pub copy: String,
+    /// Haptic patterns of start, duration, low and high pulses.
+    #[og::optional]
+    pub haptics: List<List<List<f32>>>,
+    /// Pad, low, high and duration requests.
+    #[og::optional]
+    pub rumble: List<List<f64>>,
+    /// Reflected accessibility changes, or null.
+    #[og::optional]
+    pub a11y: Json,
+    /// A waiting scene or video holds the clock.
+    #[og::optional]
+    pub buffering: bool,
+    /// The game asks for pointer lock.
+    #[og::optional]
+    pub pointerLock: bool,
+    /// CSS cursor keyword.
+    #[og::optional]
+    pub cursor: String,
+    /// Changed cursor image, or null when removed; absent when unchanged.
+    #[og::optional]
+    pub cursorImage: Json,
+    /// Player's fullscreen preference.
+    #[og::optional]
+    pub fullscreen: bool,
+    /// Low-power adapter preference for the next load.
+    #[og::optional]
+    pub lowPower: bool,
+    /// Ask pointer lock for unadjusted movement.
+    #[og::optional]
+    pub rawMouse: bool,
+    /// The presenting host drew this display frame.
+    #[og::optional]
+    pub drawn: bool,
+    /// Host timestamp when the next capped frame is due.
+    #[og::optional]
+    pub nextMs: f64,
+}
+
+/// A command-channel file. Binary media is base64; JSON output is a document, not a host protocol.
+pub struct EngineCommandOutput {
+    /// Tick that produced the output.
+    pub tick: f64,
+    /// Command action.
+    pub action: String,
+    /// Destination filename.
+    pub file: String,
+    /// png, wav, json or text.
+    pub kind: String,
+    /// Base64 media or document text.
+    pub data: String,
+}
+
+/// A drained engine log line.
+pub struct EngineLogLine {
+    /// Tick that produced the line.
+    pub tick: f64,
+    /// Whether this is a warning.
+    pub warning: bool,
+    /// Human-readable message.
+    pub text: String,
+}
+
+/// An inspector control event. Value follows the reflected control's type.
+pub struct InspectorPanelEvent {
+    /// Event kind.
+    pub kind: String,
+    /// Control or property name.
+    pub name: String,
+    /// Shown row key.
+    pub row: String,
+    /// Reflected control value.
+    pub value: Json,
+}
+
+/// A retained inspector update; values are reflected component and resource data.
+pub struct InspectorPanelUpdate {
+    /// Values changed since the last take.
+    pub changed: bool,
+    /// Panel values, or null when closed.
+    pub values: Json,
+}
+
+/// Chrome trace events retain their extensible event arguments.
+pub struct EngineTraceBatch {
+    /// Engine monotonic clock in milliseconds.
+    pub now: f64,
+    /// Chrome trace events since the last take.
+    pub events: List<EngineTraceEvent>,
+}
+
+/// A Chrome trace event with extensible arguments.
+pub struct EngineTraceEvent {
+    /// Event name.
+    pub name: String,
+    /// Event category.
+    #[og::optional]
+    pub cat: String,
+    /// Chrome trace phase.
+    pub ph: String,
+    /// Instant event scope.
+    #[og::optional]
+    pub s: String,
+    /// Process ID.
+    pub pid: u32,
+    /// Thread ID.
+    pub tid: u32,
+    /// Timestamp in microseconds.
+    #[og::optional]
+    pub ts: f64,
+    /// Duration in microseconds.
+    #[og::optional]
+    pub dur: f64,
+    /// Event-specific facts.
+    pub args: Json,
+}
+
+/// A performance report: the extensible report document and its readable rendering.
+pub struct EnginePerfReport {
+    /// Performance report document, or null while not recording.
+    pub json: Option<EnginePerfData>,
+    /// Human-readable report.
+    pub text: String,
+}
+
+/// Recorded performance statistics.
+pub struct EnginePerfData {
+    /// Frames recorded.
+    pub frames: u32,
+    /// Ticks recorded.
+    pub ticks: f64,
+    /// Frame and stage statistics.
+    pub lines: List<EnginePerfLine>,
+    /// Isolated pass costs.
+    pub costs: List<EnginePerfCost>,
+    /// Hitch causes.
+    pub hitches: List<EnginePerfHitch>,
+    /// GPU traffic call sites.
+    pub sites: List<EnginePerfSite>,
+    /// Median draw count.
+    pub draws: f64,
+    /// Median triangle count.
+    pub triangles: f64,
+}
+
+/// Statistics for one performance line.
+pub struct EnginePerfLine {
+    /// Line name.
+    pub line: String,
+    /// Mean value.
+    pub mean: f64,
+    /// Median value.
+    pub median: f64,
+    /// 95th percentile.
+    pub p95: f64,
+    /// 99th percentile.
+    pub p99: f64,
+    /// Maximum value.
+    pub max: f64,
+    /// Samples counted.
+    pub frames: u32,
+    /// Share of median frame interval.
+    pub share: f64,
+    /// Caller-supplied budget.
+    pub budget: Option<f64>,
+    /// Median exceeds budget.
+    pub over: bool,
+}
+
+/// Isolated GPU pass cost.
+pub struct EnginePerfCost {
+    /// Pass name.
+    pub pass: String,
+    /// Median milliseconds.
+    pub median: f64,
+    /// Maximum milliseconds.
+    pub max: f64,
+}
+
+/// A recorded frame hitch.
+pub struct EnginePerfHitch {
+    /// World tick.
+    pub tick: f64,
+    /// Interval in milliseconds.
+    pub interval: f64,
+    /// Ticks taken by the frame.
+    pub ticks: u32,
+    /// Largest contributing cost or first-use work.
+    pub cause: String,
+}
+
+/// GPU traffic at one call site.
+pub struct EnginePerfSite {
+    /// Traffic kind.
+    pub kind: String,
+    /// Source call site.
+    pub site: String,
+    /// Calls counted.
+    pub count: f64,
+    /// Bytes transferred or allocated.
+    pub bytes: f64,
+    /// Milliseconds taken.
+    pub ms: f64,
+    /// First frame observed.
+    pub firstFrame: f64,
+    /// Last frame observed.
+    pub lastFrame: f64,
+    /// Work continued after the first frames.
+    pub late: bool,
+}
+
+/// Frame-time histogram drained by field telemetry.
+pub struct EnginePerfFrames {
+    /// Recorded frame count.
+    pub count: u32,
+    /// Total rounded milliseconds.
+    pub ms: f64,
+    /// Histogram upper edges in milliseconds.
+    pub bins: List<f64>,
+    /// Frame interval counts by bin.
+    pub interval: List<u32>,
+    /// Frame work counts by bin.
+    pub work: List<u32>,
+    /// Frames over twice the preceding median interval.
+    pub hitches: u32,
+    /// Hitches of at least 250 ms.
+    pub longHitches: u32,
+    /// Longest frame interval in milliseconds.
+    pub max: f64,
+}
+
 /// The normalized startup profile. A 2.5d creation uses 3d.
 pub enum ProjectProfile {
     /// Three-dimensional simulation and rendering.

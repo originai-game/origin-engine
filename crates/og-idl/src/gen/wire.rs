@@ -118,6 +118,12 @@ impl<'a> Gen<'a, '_> {
                     self.want(None, &field.ty);
                 }
             }
+            Some(TypeDecl::Record(r)) => {
+                self.wanted.insert(name.to_string());
+                for field in &r.fields {
+                    self.want(None, &field.ty);
+                }
+            }
             Some(TypeDecl::Enum(_)) => {
                 self.wanted.insert(name.to_string());
             }
@@ -173,6 +179,7 @@ impl<'a> Gen<'a, '_> {
                     Some(TypeDecl::Struct(_) | TypeDecl::Enum(_) | TypeDecl::Union(_)) => {
                         name.into()
                     }
+                    Some(TypeDecl::Record(_)) => format!("record::{name}"),
                     _ => "Value".into(),
                 }
             }
@@ -833,9 +840,34 @@ pub fn wire_rs(ix: &Index<'_>) -> String {
     for name in UI_WIRE_ROOTS {
         g.want(None, &TypeRef::named(name));
     }
-    // The lifecycle create call transports JSON rather than a game binding's
-    // parameter. Its startup payload still has one IDL type for both hosts.
-    g.want(None, &TypeRef::named("ProjectStartup"));
+    // Lifecycle-only contracts have no game binding to seed their readers.
+    for name in [
+        "DispatchReply",
+        "EngineCreateOptions",
+        "EngineAdvanceAnswer",
+        "EngineFrameAnswer",
+        "EngineCommandOutput",
+        "EngineLogLine",
+        "InspectorPanelEvent",
+        "InspectorPanelUpdate",
+        "EngineTraceBatch",
+        "EnginePerfReport",
+        "EnginePerfFrames",
+        "PlatformHostInfo",
+        "PlatformHostCall",
+        "PlatformHostAnswer",
+        "PlatformHostNotice",
+        "WebGpuReport",
+        "HostDevRefresh",
+        "WebPipelineStats",
+        "WebPipelineCompile",
+        "WebLanesReport",
+        "WebPanicReport",
+        "HostAudioStats",
+        "WebPreparedTextures",
+    ] {
+        g.want(None, &TypeRef::named(name));
+    }
     for b in bindings(ix) {
         if let Some(f) = b.function {
             for p in &f.params {
@@ -911,7 +943,13 @@ pub fn wire_rs(ix: &Index<'_>) -> String {
         let mut rows = String::new();
         for item in &module.items {
             if let Item::Record(r) = item {
-                g.fields_type(&mut rows, &module.name, &r.name, &r.fields, false);
+                g.fields_type(
+                    &mut rows,
+                    &module.name,
+                    &r.name,
+                    &r.fields,
+                    g.wanted.contains(&r.name),
+                );
             }
         }
         if rows.is_empty() {

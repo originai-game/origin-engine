@@ -94,7 +94,7 @@ import { decodePng } from "./png.ts";
 import { nativePlatform, readFake } from "./platform.ts";
 import { Trace, unixMs, type TraceDocument } from "../trace.ts";
 import { iteratedSystems } from "../runtime/declare.ts";
-import { decodeWire } from "../runtime/wire.ts";
+import { decodeWire, encodeWire } from "../runtime/wire.ts";
 import { beginBundle, boundHost, createEngine, fixedClock, type Engine, type GameToken, type Result } from "../runtime.ts";
 
 const hostProcess = process;
@@ -265,7 +265,7 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
     function takeTrace(engineId: number, last = false): void {
       if (!trace) return;
       const taken = boundHost()!.abi.og_engine_trace_take(engineId, last);
-      trace.append(taken, unixMs());
+      trace.append(decodeWire(taken), unixMs());
     }
     /** Keep maps until the run finishes, so errors retain their source locations. */
     const reloadMaps: string[] = [];
@@ -524,7 +524,7 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
 
     let listening: number | undefined;
     if (port !== undefined) {
-      const r = JSON.parse(extras.og_node_probe_listen(engine.id, port)) as { ok: boolean; value?: number; reason?: string };
+      const r = decodeWire<Result<number>>(extras.og_node_probe_listen(engine.id, port));
       if (!r.ok) fail(r.reason!);
       listening = r.value!;
       cleanup.push(() => {
@@ -797,9 +797,9 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
           let report: Record<string, unknown> | null = null;
           let ok = false;
           if (typeof extras.og_node_dev_refresh === "function") {
-            const raw = JSON.parse(extras.og_node_dev_refresh(engine.id)) as Record<string, unknown>;
-            report = raw;
-            ok = !("error" in raw);
+            const raw = decodeWire<Result<Record<string, unknown>>>(extras.og_node_dev_refresh(engine.id));
+            report = raw.ok ? raw.value : { error: raw.reason };
+            ok = raw.ok;
           } else {
             report = engine.probe.reload() as Record<string, unknown> | null;
             ok = report !== null;
@@ -809,7 +809,7 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
           const submitted = performance.now();
           let rendered = false;
           if (first.rendered) {
-            const waited: Result<void> = JSON.parse(extras.og_node_wait_gpu(engine.id));
+            const waited = decodeWire<Result<void>>(extras.og_node_wait_gpu(engine.id));
             if (!waited.ok) fail(`refresh's first frame: ${waited.reason}`);
             rendered = true;
           }
@@ -836,7 +836,7 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
           if (first.rendered) {
             // Measure the completed first frame, without rendering and encoding
             // an unused second frame through probe.capture.
-            const waited: Result<void> = JSON.parse(extras.og_node_wait_gpu(engine.id));
+            const waited = decodeWire<Result<void>>(extras.og_node_wait_gpu(engine.id));
             if (!waited.ok) fail(`reload's first frame: ${waited.reason}`);
             rendered = true;
           }
@@ -926,10 +926,10 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
     }
     // The record's frame lines, for --json's frame figures.
     type PerfLine = { line: string; median: number; p95: number; max: number; frames?: number };
-    const recorded = asJson ? ((JSON.parse(boundHost()!.abi.og_engine_perf_report(engine.id, "{}")) as { json: { lines?: PerfLine[] } | null }).json?.lines ?? []) : [];
+    const recorded = asJson ? (decodeWire<{ json: { lines?: PerfLine[] } | null }>(boundHost()!.abi.og_engine_perf_report(engine.id, encodeWire({}))).json?.lines ?? []) : [];
     if (asJson && !perfDir) boundHost()!.abi.og_engine_perf(engine.id, false);
     if (perfDir) {
-      const report = JSON.parse(boundHost()!.abi.og_engine_perf_report(engine.id, budgets)) as { json: unknown; text: string };
+      const report = decodeWire<{ json: unknown; text: string }>(boundHost()!.abi.og_engine_perf_report(engine.id, encodeWire(JSON.parse(budgets))));
       mkdirSync(perfDir, { recursive: true });
       writeFileSync(join(perfDir, "perf.json"), JSON.stringify(report.json, null, 1));
       writeFileSync(join(perfDir, "perf.txt"), report.text);

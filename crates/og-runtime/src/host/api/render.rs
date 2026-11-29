@@ -294,11 +294,11 @@ fn warn_color_normal_maps(
 }
 
 /// Material handles are the render state's material index with generation 1.
-pub(crate) fn material_handle(index: usize) -> f64 {
-    assets::handle(index) as f64
+pub(crate) fn material_handle(index: usize) -> u64 {
+    assets::handle(index)
 }
 
-pub fn og_render_standard_material(world: u32, desc: Option<&[u8]>) -> Result<Value, String> {
+pub fn og_render_standard_material(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     (|| {
         let eng = engine(world)?;
         let desc = crate::host::wire::decode_value(desc)?;
@@ -313,7 +313,7 @@ pub fn og_render_standard_material(world: u32, desc: Option<&[u8]>) -> Result<Va
         warn_color_normal_maps(&eng, &mut rs, "og.render.standardMaterial", &desc);
         let handle = rs.scene.add_standard_material(m);
         rs.materials.push(handle);
-        Ok(json!(material_handle(rs.materials.len() - 1)))
+        Ok(material_handle(rs.materials.len() - 1))
     })()
 }
 
@@ -340,72 +340,130 @@ pub fn og_render_update_material(
     })()
 }
 
-pub fn og_render_capabilities(world: u32) -> Value {
+pub fn og_render_capabilities(world: u32) -> wire::RenderCapabilities {
     let caps = engine(world).ok().and_then(|eng| {
         let rs = eng.render.borrow();
         rs.backend.as_ref().map(|b| {
             let tier = b.tier();
             let (w, h) = b.size();
             let info = b.info();
-            json!({
-                "backend": tier,
-                "tier": info.as_ref().map_or(og_render::Tier::Full, |i| i.tier).name(),
-                "caps": render_caps(info.as_ref().map_or(og_render::Caps::FULL, |i| i.caps)),
-                "compute": info.as_ref().is_none_or(|i| i.caps.contains(og_render::Caps::COMPUTE)),
-                "antialias": b.antialias(),
-                "hdrSupported": info.as_ref().is_some_and(|i| i.hdr_supported),
-                "hdr": info.as_ref().is_some_and(|i| i.hdr),
-                "wideGamut": info.as_ref().is_some_and(|i| i.wide_gamut),
-                "maxLights": og_render::MAX_LIGHTS,
-                "maxShadowedLights": info.as_ref().map_or(0, |i| i.shadowed_lights),
-                "maxMsaaSamples": info.as_ref().map_or(0, |i| i.msaa_samples),
-                "pointShadows": info.as_ref().map_or("cube", |i| crate::point_shadows_name(i.point_shadows)),
-                "width": w, "height": h,
-                "stylise": og_render::STYLISE_DRAWN,
-                "ssr": true,
-                "reflectionProbes": og_render::MAX_REFLECTION_PROBES,
-                "volumetricFog": match info.as_ref().map(|i| i.volumetric) {
-                    Some(og_render::VolumetricMethod::Froxel) => "froxel",
-                    Some(og_render::VolumetricMethod::Raymarch) => "raymarch",
-                    None => "froxel",
+            let mut result = wire::RenderCapabilities {
+                backend: wire::RenderBackend::parse(&tier)
+                    .expect("renderer backend has an IDL variant"),
+                tier: wire::RenderTier::parse(
+                    info.as_ref()
+                        .map_or(og_render::Tier::Full, |i| i.tier)
+                        .name(),
+                )
+                .expect("renderer tier has an IDL variant"),
+                caps: render_caps(info.as_ref().map_or(og_render::Caps::FULL, |i| i.caps)),
+                compute: info
+                    .as_ref()
+                    .is_none_or(|i| i.caps.contains(og_render::Caps::COMPUTE)),
+                antialias: wire::Antialias::parse(&b.antialias())
+                    .expect("renderer antialias has an IDL variant"),
+                hdr_supported: info.as_ref().is_some_and(|i| i.hdr_supported),
+                hdr: info.as_ref().is_some_and(|i| i.hdr),
+                wide_gamut: info.as_ref().is_some_and(|i| i.wide_gamut),
+                max_lights: og_render::MAX_LIGHTS as u32,
+                max_shadowed_lights: info.as_ref().map_or(0, |i| i.shadowed_lights),
+                max_msaa_samples: info.as_ref().map_or(0, |i| i.msaa_samples),
+                point_shadows: wire::PointShadows::parse(
+                    info.as_ref()
+                        .map_or("cube", |i| crate::point_shadows_name(i.point_shadows)),
+                )
+                .expect("point shadows have an IDL variant"),
+                width: w,
+                height: h,
+                stylise: og_render::STYLISE_DRAWN
+                    .iter()
+                    .map(|s| (*s).to_string())
+                    .collect(),
+                ssr: true,
+                reflection_probes: og_render::MAX_REFLECTION_PROBES as u32,
+                render_target_depth: false,
+                max_render_target_size: 0,
+                max_custom_posts: 0,
+                volumetric_fog: match info.as_ref().map(|i| i.volumetric) {
+                    Some(og_render::VolumetricMethod::Froxel) | None => wire::VolumetricFog::Froxel,
+                    Some(og_render::VolumetricMethod::Raymarch) => wire::VolumetricFog::Raymarch,
                 },
-                "volumetricLights": info.as_ref().map_or(
-                    og_render::MAX_CLUSTER_LIGHTS as u32,
-                    |i| i.volumetric_lights,
-                ),
-                "maxLightCookies": og_render::MAX_COOKIE_LAYERS,
-                "gpuTimestamps": b.gpu_timing_absent().is_none(),
-                "planarReflections": info.as_ref().map_or(0, |i| i.planar_reflections),
-                "without": info.as_ref().map_or(Vec::new(), |i| i.without.names()),
-                "upscalers": crate::present::extract::upscalers(info.as_ref().map_or(og_render::Caps::FULL, |i| i.caps)),
-                "transparency": info.as_ref().map_or("weighted", |i| crate::transparency_name(i.transparency)),
-                "gpuCrowds": info.as_ref().is_some_and(|i| i.gpu_crowds),
-                "visualSimulation": info.as_ref().is_some_and(|i| i.visual_simulation),
-                "world3d": true,
-                "exrDecode": crate::world::uncooked::EXR_DECODE,
-                "visibilityBuffer": info.is_some() && b.visibility_buffer_refused().is_none(),
-                "visibilityBufferRefused": b.visibility_buffer_refused(),
-            })
-        })
-        .map(|mut c| {
-            if let (Value::Object(c), Value::Object(v)) = (&mut c, super::views::capabilities(&rs)) {
-                c.extend(v);
-            }
-            c
+                volumetric_lights: info
+                    .as_ref()
+                    .map_or(og_render::MAX_CLUSTER_LIGHTS as u32, |i| {
+                        i.volumetric_lights
+                    }),
+                max_light_cookies: og_render::MAX_COOKIE_LAYERS as u32,
+                gpu_timestamps: b.gpu_timing_absent().is_none(),
+                sprite_anisotropy: info.as_ref().map_or(0, |i| u32::from(i.sprite_anisotropy)),
+                planar_reflections: info.as_ref().map_or(0, |i| i.planar_reflections),
+                without: info.as_ref().map_or_else(Vec::new, |i| {
+                    i.without
+                        .names()
+                        .into_iter()
+                        .map(|name| {
+                            wire::LitFeature::parse(name).expect("lit feature has an IDL variant")
+                        })
+                        .collect()
+                }),
+                upscalers: crate::present::extract::upscalers(
+                    info.as_ref().map_or(og_render::Caps::FULL, |i| i.caps),
+                )
+                .iter()
+                .map(|s| (*s).to_string())
+                .collect(),
+                transparency: wire::Transparency::parse(
+                    info.as_ref()
+                        .map_or("weighted", |i| crate::transparency_name(i.transparency)),
+                )
+                .expect("transparency has an IDL variant"),
+                gpu_crowds: info.as_ref().is_some_and(|i| i.gpu_crowds),
+                visual_simulation: info.as_ref().is_some_and(|i| i.visual_simulation),
+                world3d: true,
+                exr_decode: crate::world::uncooked::EXR_DECODE,
+                visibility_buffer: info.is_some() && b.visibility_buffer_refused().is_none(),
+                visibility_buffer_refused: b.visibility_buffer_refused(),
+            };
+            super::views::capabilities(&rs, &mut result);
+            result
         })
     });
-    caps.unwrap_or_else(|| json!({ "backend": "none", "tier": "full", "caps": render_caps(og_render::Caps::NONE), "compute": false, "antialias": "off", "hdrSupported": false, "hdr": false, "wideGamut": false, "maxLights": 0, "maxShadowedLights": 0, "maxMsaaSamples": 0, "pointShadows": "cube", "width": 0, "height": 0, "stylise": [], "ssr": false, "reflectionProbes": 0, "renderTargetDepth": false, "maxRenderTargetSize": 0, "maxCustomPosts": 0, "volumetricFog": "raymarch", "volumetricLights": 0, "maxLightCookies": 0, "gpuTimestamps": false, "planarReflections": 0, "without": [], "visualSimulation": false, "upscalers": [], "transparency": "weighted", "gpuCrowds": false, "world3d": true, "exrDecode": crate::world::uncooked::EXR_DECODE, "visibilityBuffer": false, "visibilityBufferRefused": null }))
+    caps.unwrap_or_else(|| wire::RenderCapabilities {
+        backend: wire::RenderBackend::None,
+        tier: wire::RenderTier::Full,
+        antialias: wire::Antialias::Off,
+        point_shadows: wire::PointShadows::Cube,
+        volumetric_fog: wire::VolumetricFog::Raymarch,
+        transparency: wire::Transparency::Weighted,
+        world3d: true,
+        exr_decode: crate::world::uncooked::EXR_DECODE,
+        ..Default::default()
+    })
 }
 
 /// The IDL's `RenderCaps`: each of `Caps`'s names, and whether `caps` has it.
-fn render_caps(caps: og_render::Caps) -> Value {
-    let has: Vec<_> = caps.names().collect();
-    Value::Object(
-        og_render::Caps::FULL
-            .names()
-            .map(|n| (n.to_string(), has.contains(&n).into()))
-            .collect(),
-    )
+fn render_caps(caps: og_render::Caps) -> wire::RenderCaps {
+    use og_render::Caps;
+    wire::RenderCaps {
+        compute: caps.contains(Caps::COMPUTE),
+        mrt: caps.contains(Caps::MRT),
+        async_pipelines: caps.contains(Caps::ASYNC_PIPELINES),
+        timestamps: caps.contains(Caps::TIMESTAMPS),
+        indirect: caps.contains(Caps::INDIRECT),
+        indirect_first_instance: caps.contains(Caps::INDIRECT_FIRST_INSTANCE),
+        fragment_storage: caps.contains(Caps::FRAGMENT_STORAGE),
+        vertex_storage: caps.contains(Caps::VERTEX_STORAGE),
+        independent_blend: caps.contains(Caps::INDEPENDENT_BLEND),
+        rg32_storage: caps.contains(Caps::RG32_STORAGE),
+        rg32_renderable: caps.contains(Caps::RG32_RENDERABLE),
+        high_binding_slots: caps.contains(Caps::HIGH_BINDING_SLOTS),
+        rg11b10_renderable: caps.contains(Caps::RG11B10_RENDERABLE),
+        depth_clip_control: caps.contains(Caps::DEPTH_CLIP_CONTROL),
+        shader_f16: caps.contains(Caps::SHADER_F16),
+        subgroup: caps.contains(Caps::SUBGROUP),
+        multi_draw_indirect_count: caps.contains(Caps::MULTI_DRAW_INDIRECT_COUNT),
+        bindless_textures: caps.contains(Caps::BINDLESS_TEXTURES),
+    }
 }
 
 /// `og.render.snap`: `entity` drawn at its tick until the next tick
@@ -532,7 +590,7 @@ pub(crate) fn add_geometry(
     world: u32,
     mesh: og_render::MeshData,
     physics: bool,
-) -> Result<Value, String> {
+) -> Result<u64, String> {
     let eng = engine(world)?;
     let handle = {
         let mut rs = eng.render.borrow_mut();
@@ -543,7 +601,7 @@ pub(crate) fn add_geometry(
     if physics {
         super::modules::note_mesh(&eng, handle, super::modules::mesh_of(&mesh))?;
     }
-    Ok(json!(handle as f64))
+    Ok(handle)
 }
 
 /// A geometry desc's `uvRepeat` applied (og_render::shapes::repeat_uv).
@@ -565,10 +623,7 @@ fn size_of(key: &str, v: f32) -> Result<f32, String> {
     Ok(v)
 }
 
-pub fn og_render_box_geometry(
-    world: u32,
-    desc: Option<&[u8]>,
-) -> Result<serde_json::Value, String> {
+pub fn og_render_box_geometry(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     (|| {
         let d: wire::BoxGeometryDesc = wire::decode(desc, "desc")?;
         let size = glam::Vec3::new(
@@ -582,10 +637,7 @@ pub fn og_render_box_geometry(
     })()
 }
 
-pub fn og_render_plane_geometry(
-    world: u32,
-    desc: Option<&[u8]>,
-) -> Result<serde_json::Value, String> {
+pub fn og_render_plane_geometry(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     (|| {
         let d: wire::PlaneGeometryDesc = wire::decode(desc, "desc")?;
         let mut mesh =
@@ -595,10 +647,7 @@ pub fn og_render_plane_geometry(
     })()
 }
 
-pub fn og_render_sphere_geometry(
-    world: u32,
-    desc: Option<&[u8]>,
-) -> Result<serde_json::Value, String> {
+pub fn og_render_sphere_geometry(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     (|| {
         let d: wire::SphereGeometryDesc = wire::decode(desc, "desc")?;
         let radius = size_of("radius", d.radius)?;

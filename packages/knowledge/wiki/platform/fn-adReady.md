@@ -35,4 +35,4 @@ pub fn adReady(
 }
 ```
 
-<sub>Module `platform` line 522</sub>
+<sub>Module `platform` line 597</sub>

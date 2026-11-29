@@ -8,20 +8,10 @@
 use super::super::gizmo::{Mode, Space};
 use super::values::{Field, Shown, TABS};
 use super::*;
-use serde::Deserialize;
 use serde_json::Value;
 
 /// One event of the TSX panel (`og_engine_inspector_event`).
-#[derive(Deserialize)]
-pub(in super::super) struct Event {
-    kind: String,
-    #[serde(default)]
-    name: String,
-    #[serde(default)]
-    row: String,
-    #[serde(default)]
-    value: Value,
-}
+pub(in super::super) type Event = og_api::wire::InspectorPanelEvent;
 
 /// Does what one event asks; `paused` is the clock as shown.
 pub(super) fn apply(ins: &mut Inspector, shown: &Shown, paused: bool, e: &Event) {

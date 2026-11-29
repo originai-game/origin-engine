@@ -311,7 +311,7 @@ pub(crate) fn apply(eng: &Engine, index: usize) -> Result<(), String> {
 }
 
 /// `og.load.lookInfo`.
-pub(crate) fn info(eng: &Engine, index: usize) -> Result<Value, String> {
+pub(crate) fn info(eng: &Engine, index: usize) -> Result<crate::host::wire::LookInfo, String> {
     let rs = eng.render.borrow();
     let look = rs
         .fx
@@ -324,15 +324,25 @@ pub(crate) fn info(eng: &Engine, index: usize) -> Result<Value, String> {
         .name
         .clone()
         .unwrap_or_else(|| look.id.rsplit('/').next().unwrap_or(&look.id).to_string());
-    Ok(json!({
-        "look": handle_value(index),
-        "path": look.id,
-        "name": name,
-        "extends": look.file.extends,
-        "mood": look.file.mood,
-        "resources": look.file.resources(),
-        "antialias": look.file.antialias,
-    }))
+    Ok(crate::host::wire::LookInfo {
+        look: crate::world::assets::handle(index),
+        path: look.id.clone(),
+        name,
+        extends: look.file.extends.clone(),
+        mood: look.file.mood.clone(),
+        resources: look
+            .file
+            .resources()
+            .into_iter()
+            .map(str::to_string)
+            .collect(),
+        antialias: look
+            .file
+            .antialias
+            .as_deref()
+            .map(crate::host::wire::Antialias::parse)
+            .transpose()?,
+    })
 }
 
 /// GameDesc.look's antialias as the renderer's, when GameDesc.render

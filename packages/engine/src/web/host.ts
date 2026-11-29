@@ -192,8 +192,8 @@ export interface WebExtras {
   /** A transcoder job's answer, by the key the engine gave it (og_web_set_transcoder): `""`, or why it was refused. */
   og_web_put_texture(key: string, width: number, height: number, rgba: Uint8Array, srgb: boolean): string;
   og_web_put_texture_encoded(key: string, format: string, width: number, height: number, srgb: boolean, levels: Uint8Array): string;
-  /** The boot's cache fill: the game's bundle's Basis textures asked for through the texture hook; JSON `{ total, pending, formats }`. */
-  og_web_prepare_textures(engine: number): string;
+  /** The boot's cache fill as OGWire WebPreparedTextures. */
+  og_web_prepare_textures(engine: number): Uint8Array;
   og_web_set_fetcher(fetch: (path: string, integrity?: string) => void): void;
   /** Bytes received of a file the fetcher is fetching, for og.stream's and og.load's progress; absent in an older engine module. */
   og_web_file_progress?(path: string, received: number, total: number): void;
@@ -230,15 +230,16 @@ export interface WebExtras {
   og_web_attach_offscreen(engine: number, width: number, height: number, renderTier?: "compat"): Promise<string>;
   /** What the browser granted the pointer lock: raw movement now, and whether it refused unadjustedMovement (og.input.mouse). */
   og_web_mouse_report?(engine: number, active: boolean, unsupported: boolean): void;
-  og_web_set_viewport(engine: number, viewport: string): string;
+  og_web_set_viewport(engine: number, viewport: Uint8Array): Uint8Array;
   og_web_resize?(engine: number, width: number, height: number): void;
-  og_web_lanes?(): string;
-  /** What the engine holds (the probe's `memory`, ProbeMemory), as JSON. */
-  og_web_memory?(engine: number): string;
-  /** A development module's live edit: the files put since applied in place, without a hot reload (`{ ms, steps, warnings }` or `{ error }`). */
-  og_web_dev_refresh?(engine: number): string;
-  /** The device the attached renderer runs on: its WebGPU limits and features, whether it is a fallback adapter (JSON, null before attaching). */
-  og_web_gpu?(engine: number): string;
+  /** The pool and its counters as OGWire WebLanesReport. */
+  og_web_lanes?(): Uint8Array;
+  /** What the engine holds, as OGWire Result<ProbeMemory | null>. */
+  og_web_memory?(engine: number): Uint8Array;
+  /** A development module's live edit, as OGWire Result<HostDevRefresh>. */
+  og_web_dev_refresh?(engine: number): Uint8Array;
+  /** The device's limits, features and fallback flag, as OGWire WebGpuReport | null. */
+  og_web_gpu?(engine: number): Uint8Array;
   /** Make one pipeline no frame used yet (og-render's Renderer::warm); false when none is left. */
   og_web_warm?(engine: number): boolean;
   /** The work a played tick first reaches, without a tick (og_runtime::warm_tick): the UI's documents built on a copy, the height fields' chunk shapes. */
@@ -251,10 +252,10 @@ export interface WebExtras {
   og_web_frames_in_flight(engine: number): number;
   /** How og-render's pipeline cache makes its pipelines (gpu/deferred.rs): `async` with createRenderPipelineAsync, `prewarm` only behind the gate, else at once. */
   og_web_pipeline_mode?(mode: "sync" | "async" | "prewarm"): void;
-  /** The cache's pipelines made each way so far, JSON `{ requested, settled, sync, waited, asks }`. */
-  og_web_pipeline_stats?(): string;
-  /** Every pipeline asked for asynchronously, JSON `[{ label, asked, made, how }]` (perf's report). */
-  og_web_pipeline_compiles?(): string;
+  /** The cache's pipelines made each way so far, as OGWire WebPipelineStats. */
+  og_web_pipeline_stats?(): Uint8Array;
+  /** Every pipeline asked for asynchronously, as OGWire WebPipelineCompile[]. */
+  og_web_pipeline_compiles?(): Uint8Array;
   /** og_web_warm behind the play gate: under `prewarm` its pipelines are asked for asynchronously. */
   og_web_warm_behind_gate?(engine: number): boolean;
   /** The draws the last frame skipped and the work it left for a later frame, each for a pipeline not ready (og-render `frame_skipped`). */
@@ -268,8 +269,8 @@ export interface WebExtras {
   og_web_covered?(on: boolean): void;
   /** `og render`'s every-frame capture (development builds): the display frame drawn last as RGBA8 rows at the canvas's size; empty until its readback lands. */
   og_web_render_frame?(engine: number): Uint8Array;
-  /** The first Rust panic recorded (JSON: kind, message, location, tick, lane), or `null`. */
-  og_web_panic?(): string;
+  /** The first Rust panic recorded, as OGWire WebPanicReport | null. */
+  og_web_panic?(): Uint8Array;
   /** Test hook: the next item at a lanes site panics (in a lane when the call splits). */
   og_web_lanes_fault?(site: string): boolean;
 }

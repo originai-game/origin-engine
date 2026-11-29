@@ -425,9 +425,8 @@ pub(crate) fn native_keys(v: Viewport) -> Viewport {
 /// the page's with the browser's controls shown and hidden), the pointer kind, the page's motion, contrast and
 /// transparency preferences and whether text controls take macOS's keys. The web host calls it when the canvas
 /// is sized; native hosts take the render target's size.
-pub fn set_viewport(engine_id: u32, viewport: Value) -> Result<(), String> {
+pub fn set_viewport(engine_id: u32, w: wire::Viewport) -> Result<(), String> {
     let eng = engine(engine_id)?;
-    let w: wire::Viewport = wire::value(&viewport, "viewport")?;
     let s = w.safe_area;
     let c = w.covered.unwrap_or_default();
     let v = Viewport {
@@ -625,7 +624,7 @@ pub fn og_physics_shape_cast_all(
     })()
 }
 
-pub fn og_physics_overlap(world: u32, desc: Option<&[u8]>) -> Result<serde_json::Value, String> {
+pub fn og_physics_overlap(world: u32, desc: Option<&[u8]>) -> Result<Vec<u64>, String> {
     (|| -> Result<_, String> {
         let d: wire::OverlapDesc = wire::decode(desc, "desc")?;
         let desc = OverlapDesc {
@@ -635,14 +634,11 @@ pub fn og_physics_overlap(world: u32, desc: Option<&[u8]>) -> Result<serde_json:
             filter: filter(d.filter)?,
         };
         let hits = query(world)?.overlap(&desc).map_err(err)?;
-        Ok(json!(hits.iter().map(|e| e.to_bits()).collect::<Vec<_>>()))
+        Ok(hits.iter().map(|e| e.to_bits()).collect())
     })()
 }
 
-pub fn og_physics_overlap_point(
-    world: u32,
-    desc: Option<&[u8]>,
-) -> Result<serde_json::Value, String> {
+pub fn og_physics_overlap_point(world: u32, desc: Option<&[u8]>) -> Result<Vec<u64>, String> {
     (|| -> Result<_, String> {
         let d: wire::PointOverlapDesc = wire::decode(desc, "desc")?;
         let desc = og_physics::PointOverlapDesc {
@@ -650,7 +646,7 @@ pub fn og_physics_overlap_point(
             filter: filter(d.filter)?,
         };
         let hits = query(world)?.overlap_point(&desc).map_err(err)?;
-        Ok(json!(hits.iter().map(|e| e.to_bits()).collect::<Vec<_>>()))
+        Ok(hits.iter().map(|e| e.to_bits()).collect())
     })()
 }
 

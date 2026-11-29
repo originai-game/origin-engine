@@ -246,7 +246,9 @@ pub(crate) struct FeelAssets {
     /// Graphs for flipbooks and 2D skeletons (og.anim.graph's `sprite`),
     /// by their og.anim handle.
     pub graphs: IdMap<u64, Arc<og_anim::SpriteGraph>>,
-    pub(crate) loaded: BTreeMap<String, Value>,
+    pub(crate) loaded_sheets: BTreeMap<String, crate::host::wire::FlipbookInfo>,
+    pub(crate) loaded_maps: BTreeMap<String, crate::host::wire::TilemapInfo>,
+    pub(crate) loaded_rigs: BTreeMap<String, crate::host::wire::Rig2DInfo>,
 }
 
 impl FeelAssets {

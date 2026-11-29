@@ -5,10 +5,6 @@ use crate::host::wire::{FromJson, record};
 
 // ── transform ───────────────────────────────────────────────────────────────
 
-fn vec3_json(v: glam::Vec3) -> Value {
-    json!({ "x": f64::from(v.x), "y": f64::from(v.y), "z": f64::from(v.z) })
-}
-
 fn quat_json(q: glam::Quat) -> Value {
     json!({ "x": f64::from(q.x), "y": f64::from(q.y), "z": f64::from(q.z), "w": f64::from(q.w) })
 }
@@ -20,10 +16,14 @@ pub fn og_transform_compose(position: &[u8], quaternion: &[u8], scale: &[u8]) ->
     glam::Mat4::from_scale_rotation_translation(s, q, p)
 }
 
-pub fn og_transform_decompose(matrix: &[u8]) -> Value {
+pub fn og_transform_decompose(matrix: &[u8]) -> record::Transform {
     let m: glam::Mat4 = wire::decode(Some(matrix), "matrix").unwrap_or_default();
     let (s, q, p) = m.to_scale_rotation_translation();
-    json!({ "position": vec3_json(p), "quaternion": quat_json(q), "scale": vec3_json(s) })
+    record::Transform {
+        position: p,
+        quaternion: q,
+        scale: s,
+    }
 }
 
 /// The rotation that points -Z from `eye` towards `target`, +Y up by default.
@@ -272,11 +272,7 @@ pub fn og_rng_fork(world: u32, label: String) -> u32 {
 
 // ── audio ───────────────────────────────────────────────────────────────────
 
-pub fn og_audio_play_feedback(
-    world: u32,
-    sound: f64,
-    desc: Option<&[u8]>,
-) -> Result<Value, String> {
+pub fn og_audio_play_feedback(world: u32, sound: f64, desc: Option<&[u8]>) -> Result<(), String> {
     (|| {
         let eng = engine(world)?;
         assets::sound_index(&eng, sound).ok_or("feedback sound is not loaded")?;
@@ -289,7 +285,7 @@ pub fn og_audio_play_feedback(
         let desc: wire::AudioFeedbackDesc = wire::decode(desc, "desc")?;
         let link = og_audio::link(world).ok_or("world has no audio sink")?;
         link.play_feedback(tick, sound as u64, desc.volume, desc.playback_rate)?;
-        Ok(Value::Null)
+        Ok(())
     })()
 }
 
@@ -329,7 +325,7 @@ fn register_pcm_sound(
     rate: u32,
     channels: u32,
     pcm: &[i16],
-) -> Result<serde_json::Value, String> {
+) -> Result<u64, String> {
     let link = og_audio::link(eng.id).ok_or("this engine has no audio")?;
     let id = format!("{prefix}#{}", eng.assets.borrow().sounds.len());
     let handle = link
@@ -351,11 +347,11 @@ fn register_pcm_sound(
         opus: Vec::new(),
     });
     a.sound_handles.push(handle);
-    Ok(json!(handle as f64))
+    Ok(handle)
 }
 
 /// timelines and themes find it by handle.
-pub fn og_audio_create_sound(world: u32, desc: Option<&[u8]>) -> Result<serde_json::Value, String> {
+pub fn og_audio_create_sound(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     (|| {
         let eng = engine(world)?;
         let d: wire::SoundDesc = crate::host::wire::decode(desc, "desc")?;
@@ -508,10 +504,7 @@ pub fn og_audio_synth(desc: Option<&[u8]>) -> Result<wire::SfxSamples, String> {
     })
 }
 
-pub fn og_audio_create_synth_sound(
-    world: u32,
-    desc: Option<&[u8]>,
-) -> Result<serde_json::Value, String> {
+pub fn og_audio_create_synth_sound(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     let eng = engine(world)?;
     let d: wire::SfxDesc = wire::decode(desc, "desc")?;
     let samples = synth_render(&d)?;

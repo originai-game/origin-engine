@@ -2,6 +2,7 @@ import { test } from "bun:test";
 import { fileURLToPath } from "node:url";
 import { og } from "../../src/index.ts";
 import { createEngine, loadNativeHost, native } from "../../src/node/index.ts";
+import { decodeWire } from "../../src/runtime/wire.ts";
 
 declare const Bun: {
   spawnSync(cmd: string[], options: { stdout: "pipe"; stderr: "pipe"; env?: Record<string, string | undefined> }): { exitCode: number; stdout: Uint8Array; stderr: Uint8Array };
@@ -14,7 +15,7 @@ if (import.meta.main) {
   const made = createEngine(og.game({}));
   if (!made.ok) throw new Error(made.reason);
   try {
-    process.stdout.write(native().og_node_attach_offscreen(made.value.id, 16, 16));
+    process.stdout.write(JSON.stringify(decodeWire(native().og_node_attach_offscreen(made.value.id, 16, 16))));
   } finally {
     made.value.destroy();
   }

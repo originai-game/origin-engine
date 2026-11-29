@@ -15,18 +15,18 @@ pub(super) fn err(e: Error) -> String {
 }
 
 /// `og_engine_create`.
-pub fn create(game: u32, options: &str) -> String {
-    match create_inner(game, options) {
-        Ok(id) => ok(json!(id)),
-        Err(e) => refuse(e),
-    }
+pub fn create(game: u32, options: &[u8]) -> Result<u32, String> {
+    let options = og_api::wire::decode(Some(options), "options")?;
+    create_inner(game, options)
 }
 
-fn create_inner(game: u32, options: &str) -> Result<u32, String> {
-    let options = parse(Some(options))?;
+fn create_inner(game: u32, options: og_api::wire::EngineCreateOptions) -> Result<u32, String> {
     let engine_id = ENGINES.with(|e| e.borrow().len() as u32);
-    let seed = options["seed"].as_u64().map(|s| s as u32);
-    let project = options.get("project").map(project_game).transpose()?;
+    let seed = options.seed;
+    let project = options.project.clone();
+    if let Some(project) = &project {
+        validate_project(project)?;
+    }
     // The profile is the project's creation form's; an engine without a
     // project is 3D.
     let profile = if project
@@ -104,7 +104,7 @@ fn create_inner(game: u32, options: &str) -> Result<u32, String> {
         ui_warned: BTreeSet::new(),
         ui_answers: Default::default(),
         ui_frame: Default::default(),
-        a11y_mirror: options["a11y"].as_bool().unwrap_or(false),
+        a11y_mirror: options.a11y,
         cursor_sent: None,
         undeclared_logged: BTreeSet::new(),
         anim: Some(a.anim.clone()),
@@ -129,9 +129,9 @@ fn create_inner(game: u32, options: &str) -> Result<u32, String> {
         probe: RefCell::new(probe),
         render,
         assets: RefCell::new(Assets {
-            root: options["root"].as_str().unwrap_or_default().to_string(),
-            content: options["content"].as_str().unwrap_or_default().to_string(),
-            content_later: options["contentLater"].as_bool().unwrap_or(false),
+            root: options.root.clone(),
+            content: options.content.clone(),
+            content_later: options.content_later,
             ..Assets::default()
         }),
         modules,
@@ -168,7 +168,7 @@ fn create_inner(game: u32, options: &str) -> Result<u32, String> {
     // With `deferStart` the scene waits for the first tick boundary too: the
     // web host transcodes the bundle's Basis textures only once its renderer
     // is attached, and a scene spawned before that finds none of them.
-    let defer = options["deferStart"].as_bool().unwrap_or(false);
+    let defer = options.defer_start;
     if let Some(path) = a.game.scenes.get(&a.game.scene) {
         engine.state.borrow_mut().boot_scene = Some(path.clone());
         if !defer {
@@ -217,7 +217,7 @@ pub(super) fn run_start(eng: &Engine) -> Result<(), String> {
     let start = eng.state.borrow_mut().start.take();
     if let Some(start) = start {
         before_structural(eng);
-        if let Err(e) = call(eng, DISPATCH_COMMAND, start, "[]".into()) {
+        if let Err(e) = call(eng, DISPATCH_COMMAND, start, json!([])) {
             let text =
                 format!("GameDesc.start threw, so the world is half-built and does not run: {e}");
             eng.state.borrow_mut().start_failed = Some(text.clone());
@@ -255,7 +255,7 @@ pub(crate) fn run_ui_registration(eng: &Engine, callback: Option<u32>) -> Result
         eng,
         DISPATCH_UI,
         callback.unwrap_or(u32::MAX),
-        if screen { "flow".into() } else { String::new() },
+        json!(if screen { "flow" } else { "" }),
     );
     let after = eng.world()?.world_hash();
     let result = if before == after {

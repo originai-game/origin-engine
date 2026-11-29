@@ -245,10 +245,8 @@ pub fn og_input_save_bindings(world: u32) -> String {
     on_map(world, |m| m.save_bindings()).unwrap_or_default()
 }
 
-pub fn og_input_load_bindings(world: u32, text: String) -> Result<serde_json::Value, String> {
-    on_map(world, |m| m.load_bindings(&text))
-        .and_then(|r| r)
-        .map(|w| json!(w))
+pub fn og_input_load_bindings(world: u32, text: String) -> Result<Vec<String>, String> {
+    on_map(world, |m| m.load_bindings(&text)).and_then(|r| r)
 }
 
 pub fn og_input_start_capture(world: u32, desc: Option<&[u8]>) -> Result<(), String> {

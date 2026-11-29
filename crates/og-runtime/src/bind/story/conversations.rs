@@ -2,7 +2,7 @@
 
 use super::*;
 
-pub fn og_story_start(world: u32, desc: Option<&[u8]>) -> Result<serde_json::Value, String> {
+pub fn og_story_start(world: u32, desc: Option<&[u8]>) -> Result<u32, String> {
     (|| {
         let d: crate::host::wire::StartDesc = crate::host::wire::decode(desc, "desc")?;
         if d.dialogue.is_empty() {
@@ -33,7 +33,6 @@ pub fn og_story_start(world: u32, desc: Option<&[u8]>) -> Result<serde_json::Val
         story(world, |lib, s| {
             s.start_held(lib, &dialogue, cast, vars, node, &hold)
         })?
-        .map(|c| json!(c))
     })()
 }
 

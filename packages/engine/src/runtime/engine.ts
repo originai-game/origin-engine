@@ -7,7 +7,7 @@ import { type GameToken, callbacks, conditions, engineGames, engineRoots, gameHa
 import { abi, words } from "./host.ts";
 import { checkedProbe } from "./probe-params.ts";
 import { dirtyRecords, flushRecords, forgetRecords } from "./resources.ts";
-import { type CursorImage, type Result, json, parse, refused } from "./result.ts";
+import { type CursorImage, type Result, refused } from "./result.ts";
 import { rt } from "./state.ts";
 import { QueryImpl, learnBuild } from "./views.ts";
 import { rateOf, rates, uiReactor, uiReactors, worldFor, worlds } from "./world.ts";
@@ -22,13 +22,21 @@ import { disposeInspector, pumpInspector } from "../ui/inspector-host.ts";
 export function message(e: unknown): string {
   const text = e instanceof Error ? (e.stack ?? e.message) : String(e);
   if (text.length === 0) return "game code threw an empty error";
-  return text.startsWith("=") ? ` ${text}` : text;
+  return text;
 }
 
 const engines = new Map<number, Engine>();
 
 /** Dispatch kinds: system, command, facts, condition, hook, platform, UI registration. */
 export const dispatch: Dispatcher = (kind, engine, id, query, tick, dt, elapsed, payload) => {
+  try {
+    return encodeWire(dispatchCall(kind, engine, id, query, tick, dt, elapsed, decodeWire(payload)));
+  } catch (e) {
+    return encodeWire(refused(message(e)));
+  }
+};
+
+function dispatchCall(kind: number, engine: number, id: number, query: number, tick: number, dt: number, elapsed: number, payload: unknown): Result<unknown> {
   if (kind === DISPATCH_PLATFORM) {
     try {
       engines.get(engine)?.pumpPlatform();
@@ -44,11 +52,11 @@ export const dispatch: Dispatcher = (kind, engine, id, query, tick, dt, elapsed,
         ui.flush();
         uiReactors.get(engine)?.flush();
         const errors = ui.errors.splice(0);
-        if (errors.length > 0) return errors.join("\n");
+        if (errors.length > 0) return refused(errors.join("\n"));
       }
-      return "";
+      return { ok: true, value: null };
     } catch (e) {
-      return message(e);
+      return refused(message(e));
     }
   }
   const fn = callbacks[id];
@@ -82,12 +90,12 @@ export const dispatch: Dispatcher = (kind, engine, id, query, tick, dt, elapsed,
           });
         });
         if (!result.ok) errors.push(result.reason);
-        return errors.join("\n");
+        return errors.length > 0 ? refused(errors.join("\n")) : { ok: true, value: null };
       } finally { rt.uiRegistrationErrors = outerRegistration; }
     }
     if (kind === DISPATCH_SYSTEM) {
       const system = systems.get(id);
-      if (!system || !fn) return `the dispatcher has no system with callback id ${id}: the bundle declared ${systems.size} system(s); was the engine built from another bundle?`;
+      if (!system || !fn) return refused(`the dispatcher has no system with callback id ${id}: the bundle declared ${systems.size} system(s); was the engine built from another bundle?`);
       rt.running = { system, tick };
       // The shared buffer opens with the time scale: scale, hitStopTicks, scaledDt, scaledElapsed.
       words();
@@ -97,35 +105,36 @@ export const dispatch: Dispatcher = (kind, engine, id, query, tick, dt, elapsed,
       });
       fn(new QueryImpl(query, system, engine, described), time, world);
       flushRecords();
-      return "";
+      return { ok: true, value: null };
     }
-    if (!fn) return `the dispatcher has no callback with id ${id}`;
+    if (!fn) return refused(`the dispatcher has no callback with id ${id}`);
     if (kind === DISPATCH_CONDITION || kind === DISPATCH_HOOK) {
       const entry = (kind === DISPATCH_CONDITION ? conditions : hookEntries).get(id);
-      if (!entry) return `the dispatcher has no ${kind === DISPATCH_CONDITION ? "run condition" : "hook"} with callback id ${id}`;
+      if (!entry) return refused(`the dispatcher has no ${kind === DISPATCH_CONDITION ? "run condition" : "hook"} with callback id ${id}`);
       rt.running = { system: entry, tick };
       if (kind === DISPATCH_CONDITION) {
         const holds = fn(world) === true;
         flushRecords();
-        return holds ? "=true" : "=false";
+        return { ok: true, value: holds };
       }
       fn(world, Number(payload));
       flushRecords();
-      return "";
+      return { ok: true, value: null };
     }
     if (kind === DISPATCH_COMMAND) {
-      fn(world, Object.freeze(JSON.parse(payload || "[]")));
+      if (!Array.isArray(payload) || !payload.every((v) => typeof v === "string")) return refused("command arguments must be a list of strings");
+      fn(world, Object.freeze(payload));
       flushRecords();
-      return "";
+      return { ok: true, value: null };
     }
     if (kind === DISPATCH_FACTS) {
-      const facts = JSON.stringify(fn(world) ?? null);
+      const facts = fn(world) ?? null;
       flushRecords();
-      return "=" + facts;
+      return { ok: true, value: facts };
     }
-    return `unknown dispatch kind ${kind}`;
+    return refused(`unknown dispatch kind ${kind}`);
   } catch (e) {
-    return message(e);
+    return refused(message(e));
   } finally {
     // What game code wrote before it threw is written too, as a write
     // straight through would have been.
@@ -160,7 +169,7 @@ export const dispatch: Dispatcher = (kind, engine, id, query, tick, dt, elapsed,
       rt.sharedStamp++;
     }
   }
-};
+}
 
 // ── engines ───────────────────────────────────────────────────────────────
 
@@ -302,18 +311,18 @@ export class Engine {
   /** Attach what answers og.platform's calls: the native host's local store, the web shell's Player bridge. */
   attachPlatform(host: PlatformHost): void {
     this.#platform = host;
-    abi().og_platform_set_host(this.id, JSON.stringify({ host: host.host, capabilities: host.capabilities, time: host.time ?? this.#clock.now(), clock: host.time === undefined ? this.#clock.kind : "player" }));
+    abi().og_platform_set_host(this.id, encodeWire({ host: host.host, capabilities: host.capabilities, time: host.time ?? this.#clock.now(), clock: host.time === undefined ? this.#clock.kind : "player" }));
   }
 
   /** Set the clock og.platform tells the game (before attachPlatform, which tells it the time). */
   setClock(clock: HostClock): void {
     this.#clock = clock;
-    abi().og_platform_set_host(this.id, JSON.stringify({ host: this.#platform.host, capabilities: this.#platform.capabilities, time: clock.now(), clock: clock.kind }));
+    abi().og_platform_set_host(this.id, encodeWire({ host: this.#platform.host, capabilities: this.#platform.capabilities, time: clock.now(), clock: clock.kind }));
   }
 
   /** Hand the platform calls made since the last pump to the attached host (before and after every advance and frame, after a command). */
   pumpPlatform(): void {
-    const calls = parse<PlatformCall[]>(abi().og_platform_take(this.id));
+    const calls = decodeWire<PlatformCall[]>(abi().og_platform_take(this.id));
     const host = this.#platform;
     if (calls.length === 0 && !host.poll) return;
     const link = this.#link;
@@ -338,7 +347,7 @@ export class Engine {
   /** Unasked host input (a purchase settled, entitlements changed, an invite): applied at the start of the next tick as og.PlatformNotice. */
   notifyPlatform(notice: PlatformNotice): boolean {
     const timed = typeof notice.time === "number" ? { ...notice, clock: "player" } : { ...notice, time: this.#clock.now() };
-    return abi().og_platform_notify(this.id, JSON.stringify(timed));
+    return abi().og_platform_notify(this.id, encodeWire(timed));
   }
 
   /** og.platform's calls the world has no answer to yet: in flight at the host, or answered and applied at the next tick's start. */
@@ -350,12 +359,12 @@ export class Engine {
   answerPlatform(request: number, answer: PlatformAnswer): boolean {
     // An answer that carries no time (a Player before the time ask, the local platform) gets the host clock's.
     const timed = typeof answer.time === "number" ? { ...answer, clock: "player" } : { ...answer, time: this.#clock.now() };
-    return abi().og_platform_answer(this.id, request, JSON.stringify(timed));
+    return abi().og_platform_answer(this.id, request, encodeWire(timed));
   }
 
   /** Take fixed steps: the tick reached, or the first failing system with its tick. */
   advance(steps: number): Result<number> {
-    const answer = parse<Result<number>>(abi().og_engine_advance(this.id, steps));
+    const answer = decodeWire<Result<number>>(abi().og_engine_advance(this.id, steps));
     rt.epoch++;
     return answer;
   }
@@ -365,7 +374,7 @@ export class Engine {
    */
   async prepare(): Promise<Result<void>> {
     for (;;) {
-      const answer = parse<Result<number> & { ready: boolean }>(abi().og_engine_advance(this.id, 0));
+      const answer = decodeWire<Result<number> & { ready: boolean }>(abi().og_engine_advance(this.id, 0));
       rt.epoch++;
       if (!answer.ok) return answer;
       if (answer.ready) return { ok: true, value: undefined };
@@ -375,7 +384,7 @@ export class Engine {
 
   /** Run a registered command action now, between ticks. */
   command(action: string, args: readonly string[] = []): Result<void> {
-    const answer = parse<Result<void>>(abi().og_engine_command(this.id, action, JSON.stringify(args)));
+    const answer = decodeWire<Result<void>>(abi().og_engine_command(this.id, action, encodeWire(args)));
     rt.epoch++;
     this.pumpPlatform();
     return answer;
@@ -384,7 +393,7 @@ export class Engine {
   /** A harness's frame: tick by `elapsedMs` of its own clock (through the probe: due command steps run), then render. */
   frame(elapsedMs: number): FrameAnswer {
     this.pumpPlatform();
-    const answer = parse<FrameAnswer>(abi().og_engine_frame(this.id, elapsedMs));
+    const answer = decodeWire<FrameAnswer>(abi().og_engine_frame(this.id, elapsedMs));
     rt.epoch++;
     this.pumpPlatform();
     return answer;
@@ -397,7 +406,7 @@ export class Engine {
    */
   present(nowMs: number): FrameAnswer & { drawn: boolean; nextMs: number } {
     this.pumpPlatform();
-    const answer = parse<FrameAnswer & { drawn: boolean; nextMs: number }>(abi().og_present_frame(this.id, nowMs));
+    const answer = decodeWire<FrameAnswer & { drawn: boolean; nextMs: number }>(abi().og_present_frame(this.id, nowMs));
     rt.epoch++;
     if (answer.drawn) this.pumpPlatform();
     return answer;
@@ -427,12 +436,12 @@ export class Engine {
 
   /** Files the command channel produced since the last call. */
   takeOutputs(): CommandOutput[] {
-    return parse(abi().og_engine_take_outputs(this.id));
+    return decodeWire(abi().og_engine_take_outputs(this.id));
   }
 
   /** Log lines since the last call. */
   takeLog(): LogLine[] {
-    return parse<LogLine[]>(abi().og_engine_take_log(this.id));
+    return decodeWire<LogLine[]>(abi().og_engine_take_log(this.id));
   }
 
   /** The world hash, hex: equal hashes mean equal worlds. */
@@ -464,7 +473,7 @@ export function createEngine(game: GameToken, options: CreateOptions = {}): Resu
   rt.creatingRoot = options.root;
   let answer: Result<number>;
   try {
-    answer = parse<Result<number>>(abi().og_engine_create(handle, JSON.stringify(options)));
+    answer = decodeWire<Result<number>>(abi().og_engine_create(handle, encodeWire(options)));
   } finally {
     rt.creatingRoot = undefined;
   }

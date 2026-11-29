@@ -150,12 +150,8 @@ pub fn og_destruction_fracture2d(
     })()
 }
 
-pub fn og_destruction_cell2d(
-    world: u32,
-    entity: f64,
-    point: &[u8],
-) -> Result<serde_json::Value, String> {
-    let r = (|| -> Result<u32, String> {
+pub fn og_destruction_cell2d(world: u32, entity: f64, point: &[u8]) -> Result<u32, String> {
+    (|| -> Result<u32, String> {
         let eng = engine(world)?;
         let key = terrain_of(&eng, entity)?;
         let p = point2(wire::decode(Some(point), "point")?)?;
@@ -168,9 +164,5 @@ pub fn og_destruction_cell2d(
             ((p[1] - t.origin[1]) / t.look.cell).floor(),
         );
         Ok(u32::from(t.grid.get(x as i64, y as i64)))
-    })();
-    match r {
-        Ok(v) => Ok(json!(v)),
-        Err(e) => Err(e),
-    }
+    })()
 }

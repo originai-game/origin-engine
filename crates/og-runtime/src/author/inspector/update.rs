@@ -334,38 +334,41 @@ fn rgb(hex: u32) -> [f32; 4] {
 
 /// The panel's values for the runtime since its last read: empty when
 /// they did not change, `null` once after the inspector closed.
-pub(crate) fn take_panel(engine_id: u32) -> String {
+pub(crate) fn take_panel(engine_id: u32) -> og_api::wire::InspectorPanelUpdate {
     let Ok(eng) = crate::engine::engine(engine_id) else {
-        return String::new();
+        return Default::default();
     };
     let Ok(mut rs) = eng.render.try_borrow_mut() else {
-        return String::new();
+        return Default::default();
     };
     let Some(ins) = rs.inspector.as_mut() else {
-        return String::new();
+        return Default::default();
     };
     if !ins.open {
         ins.values = None;
         ins.panel_node = None;
         ins.panel = None;
-        return match std::mem::take(&mut ins.last).is_empty() {
-            true => String::new(),
-            false => "null".into(),
+        return og_api::wire::InspectorPanelUpdate {
+            changed: ins.last.take().is_some(),
+            values: serde_json::Value::Null,
         };
     }
     match ins.values.take() {
         Some(v) => {
-            ins.last.clone_from(&v);
-            v
+            ins.last = Some(v.clone());
+            og_api::wire::InspectorPanelUpdate {
+                changed: true,
+                values: v,
+            }
         }
-        None => String::new(),
+        None => Default::default(),
     }
 }
 
 /// Keeps one event of the TSX panel for the next frame; false when it is
 /// malformed or there is no inspector.
-pub(crate) fn panel_event(engine_id: u32, event: &str) -> bool {
-    let Ok(e) = serde_json::from_str::<panel::Event>(event) else {
+pub(crate) fn panel_event(engine_id: u32, event: &[u8]) -> bool {
+    let Ok(e) = og_api::wire::decode::<panel::Event>(Some(event), "event") else {
         return false;
     };
     let Ok(eng) = crate::engine::engine(engine_id) else {

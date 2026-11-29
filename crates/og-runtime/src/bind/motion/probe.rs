@@ -1,6 +1,7 @@
 //! The motion dump and its probe commands.
 
 use super::*;
+use crate::host::wire::ToJson;
 
 /// The probe's `dump_motion`: every agent's goals (the simulation's) and
 /// what the model is doing for it (the presenter's: frames generated
@@ -29,7 +30,7 @@ pub(crate) fn dump(engine_id: u32) -> Value {
             let a = goals.agents.get(&e).cloned().unwrap_or_default();
             json!({
                 "entity": e as f64,
-                "presentation": present::presentation(&eng, e),
+                "presentation": present::presentation(&eng, e).to_json(),
                 "goal": a.current.map_or("none", |c| KIND_NAMES[c.goal.kind as usize]),
                 "elapsed": a.current.map_or(0.0, |c| c.elapsed),
                 "queued": a.queue.len(),

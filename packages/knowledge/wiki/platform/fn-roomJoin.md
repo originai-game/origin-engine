@@ -36,4 +36,4 @@ pub fn roomJoin(
 }
 ```
 
-<sub>Module `platform` line 838</sub>
+<sub>Module `platform` line 913</sub>

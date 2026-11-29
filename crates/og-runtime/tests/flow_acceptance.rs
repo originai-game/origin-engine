@@ -199,7 +199,7 @@ struct Events {
 struct TestHost(Rc<RefCell<Events>>);
 
 impl Hooks for TestHost {
-    fn dispatch(&self, call: &Dispatch) -> Result<String, String> {
+    fn dispatch(&self, call: &Dispatch) -> Result<Value, String> {
         if call.kind == 0 && call.id == WATCH {
             let read_ev = |name: &str| og_world_events(call.engine, name.into());
             let mut ev = self.0.borrow_mut();
@@ -229,7 +229,7 @@ impl Hooks for TestHost {
                     .push(e["ending"].as_str().unwrap_or_default().to_string());
             }
         }
-        Ok(String::new())
+        Ok(Value::Null)
     }
 
     fn read_asset(&self, path: &str) -> Fetch<Vec<u8>> {
@@ -240,10 +240,9 @@ impl Hooks for TestHost {
     }
 }
 
-fn value(text: String) -> Value {
-    let v: Value = serde_json::from_str(&text).expect("wire JSON");
-    assert_eq!(v["ok"], json!(true), "{text}");
-    v["value"].clone()
+fn value(answer: og_runtime::wire::EngineFrameAnswer) -> Value {
+    assert!(answer.ok, "{answer:?}");
+    og_runtime::wire::ToJson::to_json(&answer)
 }
 
 fn wire(v: Value) -> Vec<u8> {
@@ -275,8 +274,8 @@ fn setup_engine(events: Rc<RefCell<Events>>) -> u32 {
         WATCH,
     );
     let game = og_game_game(Some(&wire(json!({ "seed": 17, "systems": [watch] }))));
-    let options = json!({ "root": project().to_str().unwrap() }).to_string();
-    let engine = value(og_engine_create(game, options)).as_u64().unwrap() as u32;
+    let options = wire(json!({ "root": project().to_str().unwrap() }));
+    let engine = og_engine_create(game, &options).unwrap();
     og_story_load(engine, "base/story/film".into()).unwrap();
     og_flow_load(engine, "film".into()).unwrap();
     engine
@@ -293,10 +292,7 @@ fn world_hash(engine: u32) -> String {
 fn flow_snapshot_restore_determinism() {
     let ev_a = Rc::new(RefCell::new(Events::default()));
     let a = setup_engine(ev_a);
-    let flow = og_flow_start(a, Some(&wire(json!({ "dialogue": "film" }))))
-        .unwrap()
-        .as_f64()
-        .unwrap();
+    let flow = og_flow_start(a, Some(&wire(json!({ "dialogue": "film" })))).unwrap() as f64;
 
     // Advance into Intro's idle loop, inspect clue, set speed & music, queue choice.
     ticks(a, 24);
@@ -304,9 +300,7 @@ fn flow_snapshot_restore_determinism() {
     let audio = og_world_get(a, stage, "og.AudioSource".into()).unwrap();
     assert_eq!(
         audio["sound"].as_f64(),
-        og_load_sound(a, "base/sounds/chime".into())
-            .unwrap()
-            .as_f64()
+        Some(og_load_sound(a, "base/sounds/chime".into()).unwrap() as f64)
     );
     assert_eq!(audio["volume"], 0.375);
     assert_eq!(
@@ -364,11 +358,7 @@ fn flow_snapshot_restore_determinism() {
     og_flow_choose(a, flow, 0).unwrap();
 
     // Snapshot mid-window with queued op, inspected clue, history, and persistent BGM!
-    let snap = og_world_snapshot(a, None)
-        .unwrap()
-        .as_str()
-        .unwrap()
-        .to_string();
+    let snap = og_world_snapshot(a, None).unwrap();
 
     // Continue engine A through DissolveNext to Ending.
     ticks(a, 110);

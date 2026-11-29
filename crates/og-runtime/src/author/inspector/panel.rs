@@ -98,8 +98,7 @@ pub(super) fn build(ins: &mut Inspector, cx: &Ctx) {
     }
     let (values, shown) = values::of(ins, cx);
     ins.shown = shown;
-    let text = values.to_string();
-    if text != ins.last {
-        ins.values = Some(text);
+    if Some(&values) != ins.last.as_ref() {
+        ins.values = Some(values);
     }
 }

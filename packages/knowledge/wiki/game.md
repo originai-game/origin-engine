@@ -6,7 +6,7 @@ The game entry: what the bundle's default export declares.
 
 - **TypeScript**: functions are members of the root object `og` (`og.<fn>`); components, resources and events are tokens on `og`.
 - **Publish builds**: kept (members may override).
-- **Core** (what most games use): `GameDesc`, `og.game`; 11 more are advanced (`og api show game --all`).
+- **Core** (what most games use): `GameDesc`, `og.game`; 28 more are advanced (`og api show game --all`).
 - **Index**: [every module](index.md).
 
 ```rust
@@ -21,6 +21,23 @@ The game entry: what the bundle's default export declares.
 
 | Name | Kind | Signature | Summary |
 |---|---|---|---|
+| [`DispatchReply`](game/type-DispatchReply.md) | struct |  | A callback's result, transported as OGWire on every host. |
+| [`EngineCreateOptions`](game/type-EngineCreateOptions.md) | struct |  | Host startup options, transported as OGWire on every host. |
+| [`EngineAdvanceAnswer`](game/type-EngineAdvanceAnswer.md) | struct |  | A fixed-step answer, including startup readiness. |
+| [`EngineFrameAnswer`](game/type-EngineFrameAnswer.md) | struct |  | A frame's lifecycle answer. |
+| [`EngineCommandOutput`](game/type-EngineCommandOutput.md) | struct |  | A command-channel file. |
+| [`EngineLogLine`](game/type-EngineLogLine.md) | struct |  | A drained engine log line. |
+| [`InspectorPanelEvent`](game/type-InspectorPanelEvent.md) | struct |  | An inspector control event. |
+| [`InspectorPanelUpdate`](game/type-InspectorPanelUpdate.md) | struct |  | A retained inspector update; values are reflected component and resource data. |
+| [`EngineTraceBatch`](game/type-EngineTraceBatch.md) | struct |  | Chrome trace events retain their extensible event arguments. |
+| [`EngineTraceEvent`](game/type-EngineTraceEvent.md) | struct |  | A Chrome trace event with extensible arguments. |
+| [`EnginePerfReport`](game/type-EnginePerfReport.md) | struct |  | A performance report: the extensible report document and its readable rendering. |
+| [`EnginePerfData`](game/type-EnginePerfData.md) | struct |  | Recorded performance statistics. |
+| [`EnginePerfLine`](game/type-EnginePerfLine.md) | struct |  | Statistics for one performance line. |
+| [`EnginePerfCost`](game/type-EnginePerfCost.md) | struct |  | Isolated GPU pass cost. |
+| [`EnginePerfHitch`](game/type-EnginePerfHitch.md) | struct |  | A recorded frame hitch. |
+| [`EnginePerfSite`](game/type-EnginePerfSite.md) | struct |  | GPU traffic at one call site. |
+| [`EnginePerfFrames`](game/type-EnginePerfFrames.md) | struct |  | Frame-time histogram drained by field telemetry. |
 | [`ProjectProfile`](game/type-ProjectProfile.md) | enum |  | The normalized startup profile. |
 | [`ProjectFlowScreen`](game/type-ProjectFlowScreen.md) | enum |  | Who draws the project's startup dialogue. |
 | [`ProjectStartupFlow`](game/type-ProjectStartupFlow.md) | struct |  | The dialogue started before GameDesc.start; no source code or pack metadata. |

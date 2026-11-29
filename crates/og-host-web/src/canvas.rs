@@ -607,7 +607,7 @@ async fn attach(
         renderer.info().adapter_features,
         renderer.info().device_type == og_render::wgpu::DeviceType::Cpu,
     );
-    super::GPUS.with(|g| g.borrow_mut().insert(engine, gpu.to_string()));
+    super::GPUS.with(|g| g.borrow_mut().insert(engine, gpu));
     set_render_backend(
         engine,
         Some(Box::new(CanvasBackend {

@@ -34,7 +34,7 @@ pub(crate) use module_state::Mount;
 mod resources;
 use crate::{
     author::trace, bind::agents, bind::anim, bind::modules, bind::timeline, host::api, host::codec,
-    ok_void, present::art, present::extract, present::feel, present::interpolate, present::look,
+    present::art, present::extract, present::feel, present::interpolate, present::look,
     present::probes, world::assets, world::save, world::stream,
 };
 pub(crate) use resources::{
@@ -49,7 +49,6 @@ use crate::author::probe::{self as rprobe, NameOp};
 use crate::host::codec::{Layout, RecordKind};
 use crate::present::extract::RenderState;
 use crate::world::assets::{Assets, Fetch, Status};
-use crate::{ok, parse, refuse};
 use og_api::host::DISPATCH_PLATFORM;
 use og_core::IdMap;
 use og_core::reflect::Reflect;
@@ -82,8 +81,8 @@ pub struct Dispatch {
     pub tick: f64,
     pub dt: f64,
     pub elapsed: f64,
-    /// Command arguments as a JSON list of strings; empty otherwise.
-    pub payload: String,
+    /// OGWire payload: command arguments, hook entity, or UI mount name.
+    pub payload: Vec<u8>,
 }
 
 impl Dispatch {
@@ -99,18 +98,17 @@ impl Dispatch {
             tick: time.tick as f64,
             dt: time.seconds(1),
             elapsed: time.elapsed(),
-            payload: String::new(),
+            payload: og_api::wire::encode_value(&Value::Null),
         }
     }
 
-    /// What the dispatcher answered, as [`Hooks::dispatch`] returns it:
-    /// the text after a leading `=` is the answer, no text is no answer,
-    /// and anything else is the error the game code reported.
-    pub fn answer(text: String) -> Result<String, String> {
-        match text.strip_prefix('=') {
-            Some(payload) => Ok(payload.to_string()),
-            None if text.is_empty() => Ok(String::new()),
-            None => Err(text),
+    /// Decode the dispatcher's OGWire result; thrown host errors remain errors.
+    pub fn answer(bytes: &[u8]) -> Result<Value, String> {
+        let answer: og_api::wire::DispatchReply = og_api::wire::decode(Some(bytes), "dispatcher")?;
+        if answer.ok {
+            Ok(answer.value)
+        } else {
+            Err(answer.reason)
         }
     }
 }
@@ -125,9 +123,8 @@ pub struct ColumnPtr {
 
 /// What a host provides to the runtime.
 pub trait Hooks {
-    /// Call the JavaScript dispatcher. `Ok` carries what it answered after
-    /// a leading `=` (facts), `Err` the error it reported or threw.
-    fn dispatch(&self, call: &Dispatch) -> Result<String, String>;
+    /// Call the dispatcher. Its OGWire result carries facts or a condition.
+    fn dispatch(&self, call: &Dispatch) -> Result<Value, String>;
     /// Answer host requests between fixed ticks, outside the probe borrow:
     /// dispatch `pump`, a [`Dispatch::platform_pump`].
     fn pump_platform(&self, _pump: &Dispatch) -> Result<(), String> {
@@ -507,31 +504,8 @@ pub(crate) struct Given {
 /// The same generated startup type is consumed by the native and web hosts.
 pub(crate) use og_api::wire::ProjectStartup;
 
-/// Decode only normalized startup data. There is no project source parser in
-/// the runtime. Use the generated writer to reject null/extra fields without
-/// maintaining another list of the schema's keys here.
-pub(crate) fn project_game(value: &Value) -> Result<ProjectStartup, String> {
-    use og_api::wire::{ToJson, value as read};
-    fn shape(input: &Value, output: &Value, path: &str) -> Result<(), String> {
-        if let Some(object) = input.as_object() {
-            for (key, value) in object {
-                let field = format!("{path}.{key}");
-                let Some(expected) = output.get(key) else {
-                    return Err(format!("{field}: unknown or null startup field"));
-                };
-                if value.is_null() {
-                    return Err(format!("{field}: null is not startup data"));
-                }
-                shape(value, expected, &field)?;
-            }
-        }
-        Ok(())
-    }
-    if !value.is_object() {
-        return Err("CreateOptions.project takes ProjectStartup data from checked project.ts, not project text or null".into());
-    }
-    let startup: ProjectStartup = read(value, "CreateOptions.project")?;
-    shape(value, &startup.to_json(), "CreateOptions.project")?;
+/// Validate normalized startup data after the generated wire reader.
+pub(crate) fn validate_project(startup: &ProjectStartup) -> Result<(), String> {
     if startup.tick.is_some_and(|n| !(1..=240).contains(&n)) {
         return Err("CreateOptions.project.tick must be 1..240".into());
     }
@@ -541,7 +515,7 @@ pub(crate) fn project_game(value: &Value) -> Result<ProjectStartup, String> {
     if startup.flow.as_ref().is_some_and(|f| f.dialogue.is_empty()) {
         return Err("CreateOptions.project.flow.dialogue needs a cooked dialogue ID".into());
     }
-    Ok(startup)
+    Ok(())
 }
 
 /// GameDesc.migrations against GameDesc.saveVersion: each step's `from`

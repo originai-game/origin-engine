@@ -18,7 +18,6 @@ use crate::engine::{DECL, assemble};
 use crate::engine::{Engine, call, engine, extract_layouts, hooks, invalidate};
 use crate::present::extract::RenderState;
 use og_api::host::{DISPATCH_COMMAND, DISPATCH_FACTS};
-use og_core::base64;
 use og_ecs::{Entity, World};
 use og_probe::{Capture, Frame, Probe};
 #[cfg(not(feature = "publish"))]
@@ -578,7 +577,7 @@ pub(crate) fn register_one(
                 .get(&action)
                 .map(|c| c.handler)
                 .ok_or_else(|| format!("'{action}' is no longer registered by the game"))?;
-            call(&eng, DISPATCH_COMMAND, handler, json!(args).to_string())
+            call(&eng, DISPATCH_COMMAND, handler, json!(args))
                 .map(|_| ())
                 .map_err(|e| format!("{action}: {e}"))
         })
@@ -749,10 +748,7 @@ pub(crate) fn install(eng: &Rc<Engine>, facts: Option<u32>) -> Result<(), String
             let Some(facts) = eng.state.borrow().facts else {
                 return Value::Null;
             };
-            call(&eng, DISPATCH_FACTS, facts, String::new())
-                .ok()
-                .and_then(|s| serde_json::from_str(&s).ok())
-                .unwrap_or(Value::Null)
+            call(&eng, DISPATCH_FACTS, facts, Value::Null).unwrap_or(Value::Null)
         });
     }
     Ok(())
@@ -951,20 +947,22 @@ fn refresh_assets(eng: &Engine, fresh_ui: bool, laps: &mut Vec<(&'static str, f6
 /// gallery's live edits take this path; a code change still needs the
 /// probe's `reload`. Answers `{ ms, steps: { <step>: ms }, warnings }`.
 #[cfg(not(feature = "publish"))]
-pub fn dev_refresh(engine: u32) -> Result<Value, String> {
+pub fn dev_refresh(engine: u32) -> Result<crate::host::wire::HostDevRefresh, String> {
     let eng = crate::engine::engine(engine)?;
     let t0 = now_ms();
     let before = eng.state.borrow().warnings.len();
     let mut laps = Vec::new();
     refresh_assets(&eng, false, &mut laps);
     let warnings: Vec<String> = eng.state.borrow().warnings[before..].to_vec();
-    let steps: serde_json::Map<String, Value> = laps
+    let steps = laps
         .into_iter()
-        .map(|(name, ms)| (name.to_string(), json!((ms * 10.0).round() / 10.0)))
+        .map(|(name, ms)| (name.to_string(), (ms * 10.0).round() / 10.0))
         .collect();
-    Ok(
-        json!({ "ms": ((now_ms() - t0) * 10.0).round() / 10.0, "steps": steps, "warnings": warnings }),
-    )
+    Ok(crate::host::wire::HostDevRefresh {
+        ms: ((now_ms() - t0) * 10.0).round() / 10.0,
+        steps,
+        warnings,
+    })
 }
 
 /// One JSON-RPC call through the probe, with the runtime's additions to
@@ -1026,27 +1024,6 @@ pub(crate) fn modules() -> Vec<String> {
         .collect();
     names.sort();
     names
-}
-
-/// Outputs as the `og_engine_take_outputs` JSON.
-pub(crate) fn outputs_json(outputs: Vec<og_probe::Output>) -> Value {
-    Value::Array(
-        outputs
-            .into_iter()
-            .map(|o| {
-                let (kind, data) = match &o.payload {
-                    og_probe::Payload::Png { bytes, .. } => ("png", json!(base64::encode(bytes))),
-                    og_probe::Payload::Json(_) => (
-                        "json",
-                        json!(String::from_utf8_lossy(&o.bytes()).into_owned()),
-                    ),
-                    og_probe::Payload::Text(t) => ("text", json!(t)),
-                    og_probe::Payload::Wav(bytes) => ("wav", json!(base64::encode(bytes))),
-                };
-                json!({ "tick": o.tick, "action": o.action, "file": o.file_name(), "kind": kind, "data": data })
-            })
-            .collect(),
-    )
 }
 
 /// The wall clock, for timings only.

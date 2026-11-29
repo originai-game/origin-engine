@@ -8,7 +8,7 @@ use crate::engine::{DECL, HANDLES, declare_hook};
 use crate::host::wire;
 use og_core::reflect::FieldType;
 use og_ecs::{Entity, FieldRef, SchemaId, SpatialDesc};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 /// og.Parent's `entity` field, inside a system or out.
 fn parent_field(eng: &crate::engine::Engine, in_system: bool) -> Result<FieldRef, String> {
@@ -24,11 +24,11 @@ fn parent_field(eng: &crate::engine::Engine, in_system: bool) -> Result<FieldRef
     })
 }
 
-fn entity_list(list: Vec<Entity>) -> Value {
-    Value::Array(list.into_iter().map(|e| json!(e.to_bits())).collect())
+fn entity_list(list: Vec<Entity>) -> Vec<u64> {
+    list.into_iter().map(Entity::to_bits).collect()
 }
 
-pub fn og_world_children(world: u32, entity_id: f64) -> Value {
+pub fn og_world_children(world: u32, entity_id: f64) -> Vec<u64> {
     let list = (|| -> Result<Vec<Entity>, String> {
         let eng = engine(world)?;
         let Ok(e) = entity(entity_id) else {
@@ -53,7 +53,7 @@ pub fn og_world_children(world: u32, entity_id: f64) -> Value {
     entity_list(list.unwrap_or_default())
 }
 
-pub fn og_world_removed(world: u32, comp: String) -> Result<serde_json::Value, String> {
+pub fn og_world_removed(world: u32, comp: String) -> Result<Vec<u64>, String> {
     (|| {
         let eng = engine(world)?;
         if let Some(f) = running(world) {
@@ -92,7 +92,7 @@ fn ids(
     Ok(out)
 }
 
-pub fn og_world_spatial(world: u32, desc: Option<&[u8]>) -> Result<Value, String> {
+pub fn og_world_spatial(world: u32, desc: Option<&[u8]>) -> Result<u32, String> {
     (|| {
         let eng = engine(world)?;
         let desc: wire::SpatialDesc = wire::decode(desc, "desc")?;
@@ -123,7 +123,7 @@ pub fn og_world_spatial(world: u32, desc: Option<&[u8]>) -> Result<Value, String
             None => eng.world()?.spatial(&spatial).map_err(err)?,
         };
         let h = HANDLES.with(|t| t.borrow_mut().spatial.push((world, index)));
-        Ok(json!(h))
+        Ok(h)
     })()
 }
 

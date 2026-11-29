@@ -1541,6 +1541,2031 @@ pub use self::system::*;
 pub mod game {
     use super::*;
 
+    /// `DispatchReply`: packages/knowledge/wiki/game.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct DispatchReply {
+        pub ok: bool,
+        pub value: Value,
+        pub reason: String,
+    }
+
+    impl Default for DispatchReply {
+        fn default() -> Self {
+            Self {
+                ok: Default::default(),
+                value: Default::default(),
+                reason: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for DispatchReply {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                ok: field(o, "ok", d.ok)?,
+                value: field(o, "value", d.value)?,
+                reason: field(o, "reason", d.reason)?,
+            })
+        }
+    }
+
+    impl FromWire for DispatchReply {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "ok" => out.ok = wire_field_over(r, "ok", out.ok)?,
+                    "value" => out.value = wire_field_over(r, "value", out.value)?,
+                    "reason" => out.reason = wire_field_over(r, "reason", out.reason)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl DispatchReply {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("ok");
+            self.ok.to_wire(w);
+            n += 1;
+            w.write_key("value");
+            self.value.to_wire(w);
+            n += 1;
+            w.write_key("reason");
+            self.reason.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for DispatchReply {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for DispatchReply {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("ok".into(), self.ok.to_json());
+            o.insert("value".into(), self.value.to_json());
+            o.insert("reason".into(), self.reason.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `EngineCreateOptions`: packages/knowledge/wiki/game.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct EngineCreateOptions {
+        pub seed: Option<u32>,
+        pub root: String,
+        pub content: String,
+        pub content_later: bool,
+        pub project: Option<ProjectStartup>,
+        pub defer_start: bool,
+        pub locale: String,
+        pub a11y: bool,
+    }
+
+    impl Default for EngineCreateOptions {
+        fn default() -> Self {
+            Self {
+                seed: Default::default(),
+                root: Default::default(),
+                content: Default::default(),
+                content_later: Default::default(),
+                project: Default::default(),
+                defer_start: Default::default(),
+                locale: Default::default(),
+                a11y: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for EngineCreateOptions {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                seed: field(o, "seed", d.seed)?,
+                root: field(o, "root", d.root)?,
+                content: field(o, "content", d.content)?,
+                content_later: field(o, "contentLater", d.content_later)?,
+                project: field(o, "project", d.project)?,
+                defer_start: field(o, "deferStart", d.defer_start)?,
+                locale: field(o, "locale", d.locale)?,
+                a11y: field(o, "a11y", d.a11y)?,
+            })
+        }
+    }
+
+    impl FromWire for EngineCreateOptions {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "seed" => out.seed = wire_field_over(r, "seed", out.seed)?,
+                    "root" => out.root = wire_field_over(r, "root", out.root)?,
+                    "content" => out.content = wire_field_over(r, "content", out.content)?,
+                    "contentLater" => out.content_later = wire_field_over(r, "contentLater", out.content_later)?,
+                    "project" => out.project = wire_field_over(r, "project", out.project)?,
+                    "deferStart" => out.defer_start = wire_field_over(r, "deferStart", out.defer_start)?,
+                    "locale" => out.locale = wire_field_over(r, "locale", out.locale)?,
+                    "a11y" => out.a11y = wire_field_over(r, "a11y", out.a11y)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl EngineCreateOptions {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            if let Some(x) = &self.seed {
+                w.write_key("seed");
+                x.to_wire(w);
+                n += 1;
+            }
+            w.write_key("root");
+            self.root.to_wire(w);
+            n += 1;
+            w.write_key("content");
+            self.content.to_wire(w);
+            n += 1;
+            w.write_key("contentLater");
+            self.content_later.to_wire(w);
+            n += 1;
+            w.write_key("project");
+            self.project.to_wire(w);
+            n += 1;
+            w.write_key("deferStart");
+            self.defer_start.to_wire(w);
+            n += 1;
+            w.write_key("locale");
+            self.locale.to_wire(w);
+            n += 1;
+            w.write_key("a11y");
+            self.a11y.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for EngineCreateOptions {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for EngineCreateOptions {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            if let Some(x) = &self.seed {
+                o.insert("seed".into(), x.to_json());
+            }
+            o.insert("root".into(), self.root.to_json());
+            o.insert("content".into(), self.content.to_json());
+            o.insert("contentLater".into(), self.content_later.to_json());
+            o.insert("project".into(), self.project.to_json());
+            o.insert("deferStart".into(), self.defer_start.to_json());
+            o.insert("locale".into(), self.locale.to_json());
+            o.insert("a11y".into(), self.a11y.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `EngineAdvanceAnswer`: packages/knowledge/wiki/game.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct EngineAdvanceAnswer {
+        pub ok: bool,
+        pub value: Option<f64>,
+        pub ready: bool,
+        pub reason: Option<String>,
+    }
+
+    impl Default for EngineAdvanceAnswer {
+        fn default() -> Self {
+            Self {
+                ok: Default::default(),
+                value: Default::default(),
+                ready: Default::default(),
+                reason: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for EngineAdvanceAnswer {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                ok: field(o, "ok", d.ok)?,
+                value: field(o, "value", d.value)?,
+                ready: field(o, "ready", d.ready)?,
+                reason: field(o, "reason", d.reason)?,
+            })
+        }
+    }
+
+    impl FromWire for EngineAdvanceAnswer {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "ok" => out.ok = wire_field_over(r, "ok", out.ok)?,
+                    "value" => out.value = wire_field_over(r, "value", out.value)?,
+                    "ready" => out.ready = wire_field_over(r, "ready", out.ready)?,
+                    "reason" => out.reason = wire_field_over(r, "reason", out.reason)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl EngineAdvanceAnswer {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("ok");
+            self.ok.to_wire(w);
+            n += 1;
+            if let Some(x) = &self.value {
+                w.write_key("value");
+                x.to_wire(w);
+                n += 1;
+            }
+            w.write_key("ready");
+            self.ready.to_wire(w);
+            n += 1;
+            if let Some(x) = &self.reason {
+                w.write_key("reason");
+                x.to_wire(w);
+                n += 1;
+            }
+            n
+        }
+    }
+
+    impl ToWire for EngineAdvanceAnswer {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for EngineAdvanceAnswer {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("ok".into(), self.ok.to_json());
+            if let Some(x) = &self.value {
+                o.insert("value".into(), x.to_json());
+            }
+            o.insert("ready".into(), self.ready.to_json());
+            if let Some(x) = &self.reason {
+                o.insert("reason".into(), x.to_json());
+            }
+            Value::Object(o)
+        }
+    }
+
+    /// `EngineFrameAnswer`: packages/knowledge/wiki/game.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct EngineFrameAnswer {
+        pub ok: bool,
+        pub reason: Option<String>,
+        pub tick: Option<f64>,
+        pub ticks: Option<u32>,
+        pub rendered: Option<bool>,
+        pub paused: Option<bool>,
+        pub quit: Option<bool>,
+        pub behind: Option<f64>,
+        pub step_ms: Option<f64>,
+        pub render_ms: Option<f64>,
+        pub pending: Option<u32>,
+        pub text: Option<Value>,
+        pub copy: Option<String>,
+        pub haptics: Option<Vec<Vec<Vec<f32>>>>,
+        pub rumble: Option<Vec<Vec<f64>>>,
+        pub a11y: Option<Value>,
+        pub buffering: Option<bool>,
+        pub pointer_lock: Option<bool>,
+        pub cursor: Option<String>,
+        pub cursor_image: Option<Value>,
+        pub fullscreen: Option<bool>,
+        pub low_power: Option<bool>,
+        pub raw_mouse: Option<bool>,
+        pub drawn: Option<bool>,
+        pub next_ms: Option<f64>,
+    }
+
+    impl Default for EngineFrameAnswer {
+        fn default() -> Self {
+            Self {
+                ok: Default::default(),
+                reason: Default::default(),
+                tick: Default::default(),
+                ticks: Default::default(),
+                rendered: Default::default(),
+                paused: Default::default(),
+                quit: Default::default(),
+                behind: Default::default(),
+                step_ms: Default::default(),
+                render_ms: Default::default(),
+                pending: Default::default(),
+                text: Default::default(),
+                copy: Default::default(),
+                haptics: Default::default(),
+                rumble: Default::default(),
+                a11y: Default::default(),
+                buffering: Default::default(),
+                pointer_lock: Default::default(),
+                cursor: Default::default(),
+                cursor_image: Default::default(),
+                fullscreen: Default::default(),
+                low_power: Default::default(),
+                raw_mouse: Default::default(),
+                drawn: Default::default(),
+                next_ms: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for EngineFrameAnswer {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                ok: field(o, "ok", d.ok)?,
+                reason: field(o, "reason", d.reason)?,
+                tick: field(o, "tick", d.tick)?,
+                ticks: field(o, "ticks", d.ticks)?,
+                rendered: field(o, "rendered", d.rendered)?,
+                paused: field(o, "paused", d.paused)?,
+                quit: field(o, "quit", d.quit)?,
+                behind: field(o, "behind", d.behind)?,
+                step_ms: field(o, "stepMs", d.step_ms)?,
+                render_ms: field(o, "renderMs", d.render_ms)?,
+                pending: field(o, "pending", d.pending)?,
+                text: field(o, "text", d.text)?,
+                copy: field(o, "copy", d.copy)?,
+                haptics: field(o, "haptics", d.haptics)?,
+                rumble: field(o, "rumble", d.rumble)?,
+                a11y: field(o, "a11y", d.a11y)?,
+                buffering: field(o, "buffering", d.buffering)?,
+                pointer_lock: field(o, "pointerLock", d.pointer_lock)?,
+                cursor: field(o, "cursor", d.cursor)?,
+                cursor_image: field(o, "cursorImage", d.cursor_image)?,
+                fullscreen: field(o, "fullscreen", d.fullscreen)?,
+                low_power: field(o, "lowPower", d.low_power)?,
+                raw_mouse: field(o, "rawMouse", d.raw_mouse)?,
+                drawn: field(o, "drawn", d.drawn)?,
+                next_ms: field(o, "nextMs", d.next_ms)?,
+            })
+        }
+    }
+
+    impl FromWire for EngineFrameAnswer {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "ok" => out.ok = wire_field_over(r, "ok", out.ok)?,
+                    "reason" => out.reason = wire_field_over(r, "reason", out.reason)?,
+                    "tick" => out.tick = wire_field_over(r, "tick", out.tick)?,
+                    "ticks" => out.ticks = wire_field_over(r, "ticks", out.ticks)?,
+                    "rendered" => out.rendered = wire_field_over(r, "rendered", out.rendered)?,
+                    "paused" => out.paused = wire_field_over(r, "paused", out.paused)?,
+                    "quit" => out.quit = wire_field_over(r, "quit", out.quit)?,
+                    "behind" => out.behind = wire_field_over(r, "behind", out.behind)?,
+                    "stepMs" => out.step_ms = wire_field_over(r, "stepMs", out.step_ms)?,
+                    "renderMs" => out.render_ms = wire_field_over(r, "renderMs", out.render_ms)?,
+                    "pending" => out.pending = wire_field_over(r, "pending", out.pending)?,
+                    "text" => out.text = wire_field_over(r, "text", out.text)?,
+                    "copy" => out.copy = wire_field_over(r, "copy", out.copy)?,
+                    "haptics" => out.haptics = wire_field_over(r, "haptics", out.haptics)?,
+                    "rumble" => out.rumble = wire_field_over(r, "rumble", out.rumble)?,
+                    "a11y" => out.a11y = wire_field_over(r, "a11y", out.a11y)?,
+                    "buffering" => out.buffering = wire_field_over(r, "buffering", out.buffering)?,
+                    "pointerLock" => out.pointer_lock = wire_field_over(r, "pointerLock", out.pointer_lock)?,
+                    "cursor" => out.cursor = wire_field_over(r, "cursor", out.cursor)?,
+                    "cursorImage" => out.cursor_image = wire_field_over(r, "cursorImage", out.cursor_image)?,
+                    "fullscreen" => out.fullscreen = wire_field_over(r, "fullscreen", out.fullscreen)?,
+                    "lowPower" => out.low_power = wire_field_over(r, "lowPower", out.low_power)?,
+                    "rawMouse" => out.raw_mouse = wire_field_over(r, "rawMouse", out.raw_mouse)?,
+                    "drawn" => out.drawn = wire_field_over(r, "drawn", out.drawn)?,
+                    "nextMs" => out.next_ms = wire_field_over(r, "nextMs", out.next_ms)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl EngineFrameAnswer {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("ok");
+            self.ok.to_wire(w);
+            n += 1;
+            if let Some(x) = &self.reason {
+                w.write_key("reason");
+                x.to_wire(w);
+                n += 1;
+            }
+            if let Some(x) = &self.tick {
+                w.write_key("tick");
+                x.to_wire(w);
+                n += 1;
+            }
+            if let Some(x) = &self.ticks {
+                w.write_key("ticks");
+                x.to_wire(w);
+                n += 1;
+            }
+            if let Some(x) = &self.rendered {
+                w.write_key("rendered");
+                x.to_wire(w);
+                n += 1;
+            }
+            if let Some(x) = &self.paused {
+                w.write_key("paused");
+                x.to_wire(w);
+                n += 1;
+            }
+            if let Some(x) = &self.quit {
+                w.write_key("quit");
+                x.to_wire(w);
+                n += 1;
+            }
+            if let Some(x) = &self.behind {
+                w.write_key("behind");
+                x.to_wire(w);
+                n += 1;
+            }
+            if let Some(x) = &self.step_ms {
+                w.write_key("stepMs");
+                x.to_wire(w);
+                n += 1;
+            }
+            if let Some(x) = &self.render_ms {
+                w.write_key("renderMs");
+                x.to_wire(w);
+                n += 1;
+            }
+            if let Some(x) = &self.pending {
+                w.write_key("pending");
+                x.to_wire(w);
+                n += 1;
+            }
+            if let Some(x) = &self.text {
+                w.write_key("text");
+                x.to_wire(w);
+                n += 1;
+            }
+            if let Some(x) = &self.copy {
+                w.write_key("copy");
+                x.to_wire(w);
+                n += 1;
+            }
+            if let Some(x) = &self.haptics {
+                w.write_key("haptics");
+                x.to_wire(w);
+                n += 1;
+            }
+            if let Some(x) = &self.rumble {
+                w.write_key("rumble");
+                x.to_wire(w);
+                n += 1;
+            }
+            if let Some(x) = &self.a11y {
+                w.write_key("a11y");
+                x.to_wire(w);
+                n += 1;
+            }
+            if let Some(x) = &self.buffering {
+                w.write_key("buffering");
+                x.to_wire(w);
+                n += 1;
+            }
+            if let Some(x) = &self.pointer_lock {
+                w.write_key("pointerLock");
+                x.to_wire(w);
+                n += 1;
+            }
+            if let Some(x) = &self.cursor {
+                w.write_key("cursor");
+                x.to_wire(w);
+                n += 1;
+            }
+            if let Some(x) = &self.cursor_image {
+                w.write_key("cursorImage");
+                x.to_wire(w);
+                n += 1;
+            }
+            if let Some(x) = &self.fullscreen {
+                w.write_key("fullscreen");
+                x.to_wire(w);
+                n += 1;
+            }
+            if let Some(x) = &self.low_power {
+                w.write_key("lowPower");
+                x.to_wire(w);
+                n += 1;
+            }
+            if let Some(x) = &self.raw_mouse {
+                w.write_key("rawMouse");
+                x.to_wire(w);
+                n += 1;
+            }
+            if let Some(x) = &self.drawn {
+                w.write_key("drawn");
+                x.to_wire(w);
+                n += 1;
+            }
+            if let Some(x) = &self.next_ms {
+                w.write_key("nextMs");
+                x.to_wire(w);
+                n += 1;
+            }
+            n
+        }
+    }
+
+    impl ToWire for EngineFrameAnswer {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for EngineFrameAnswer {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("ok".into(), self.ok.to_json());
+            if let Some(x) = &self.reason {
+                o.insert("reason".into(), x.to_json());
+            }
+            if let Some(x) = &self.tick {
+                o.insert("tick".into(), x.to_json());
+            }
+            if let Some(x) = &self.ticks {
+                o.insert("ticks".into(), x.to_json());
+            }
+            if let Some(x) = &self.rendered {
+                o.insert("rendered".into(), x.to_json());
+            }
+            if let Some(x) = &self.paused {
+                o.insert("paused".into(), x.to_json());
+            }
+            if let Some(x) = &self.quit {
+                o.insert("quit".into(), x.to_json());
+            }
+            if let Some(x) = &self.behind {
+                o.insert("behind".into(), x.to_json());
+            }
+            if let Some(x) = &self.step_ms {
+                o.insert("stepMs".into(), x.to_json());
+            }
+            if let Some(x) = &self.render_ms {
+                o.insert("renderMs".into(), x.to_json());
+            }
+            if let Some(x) = &self.pending {
+                o.insert("pending".into(), x.to_json());
+            }
+            if let Some(x) = &self.text {
+                o.insert("text".into(), x.to_json());
+            }
+            if let Some(x) = &self.copy {
+                o.insert("copy".into(), x.to_json());
+            }
+            if let Some(x) = &self.haptics {
+                o.insert("haptics".into(), x.to_json());
+            }
+            if let Some(x) = &self.rumble {
+                o.insert("rumble".into(), x.to_json());
+            }
+            if let Some(x) = &self.a11y {
+                o.insert("a11y".into(), x.to_json());
+            }
+            if let Some(x) = &self.buffering {
+                o.insert("buffering".into(), x.to_json());
+            }
+            if let Some(x) = &self.pointer_lock {
+                o.insert("pointerLock".into(), x.to_json());
+            }
+            if let Some(x) = &self.cursor {
+                o.insert("cursor".into(), x.to_json());
+            }
+            if let Some(x) = &self.cursor_image {
+                o.insert("cursorImage".into(), x.to_json());
+            }
+            if let Some(x) = &self.fullscreen {
+                o.insert("fullscreen".into(), x.to_json());
+            }
+            if let Some(x) = &self.low_power {
+                o.insert("lowPower".into(), x.to_json());
+            }
+            if let Some(x) = &self.raw_mouse {
+                o.insert("rawMouse".into(), x.to_json());
+            }
+            if let Some(x) = &self.drawn {
+                o.insert("drawn".into(), x.to_json());
+            }
+            if let Some(x) = &self.next_ms {
+                o.insert("nextMs".into(), x.to_json());
+            }
+            Value::Object(o)
+        }
+    }
+
+    /// `EngineCommandOutput`: packages/knowledge/wiki/game.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct EngineCommandOutput {
+        pub tick: f64,
+        pub action: String,
+        pub file: String,
+        pub kind: String,
+        pub data: String,
+    }
+
+    impl Default for EngineCommandOutput {
+        fn default() -> Self {
+            Self {
+                tick: Default::default(),
+                action: Default::default(),
+                file: Default::default(),
+                kind: Default::default(),
+                data: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for EngineCommandOutput {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                tick: field(o, "tick", d.tick)?,
+                action: field(o, "action", d.action)?,
+                file: field(o, "file", d.file)?,
+                kind: field(o, "kind", d.kind)?,
+                data: field(o, "data", d.data)?,
+            })
+        }
+    }
+
+    impl FromWire for EngineCommandOutput {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "tick" => out.tick = wire_field_over(r, "tick", out.tick)?,
+                    "action" => out.action = wire_field_over(r, "action", out.action)?,
+                    "file" => out.file = wire_field_over(r, "file", out.file)?,
+                    "kind" => out.kind = wire_field_over(r, "kind", out.kind)?,
+                    "data" => out.data = wire_field_over(r, "data", out.data)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl EngineCommandOutput {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("tick");
+            self.tick.to_wire(w);
+            n += 1;
+            w.write_key("action");
+            self.action.to_wire(w);
+            n += 1;
+            w.write_key("file");
+            self.file.to_wire(w);
+            n += 1;
+            w.write_key("kind");
+            self.kind.to_wire(w);
+            n += 1;
+            w.write_key("data");
+            self.data.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for EngineCommandOutput {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for EngineCommandOutput {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("tick".into(), self.tick.to_json());
+            o.insert("action".into(), self.action.to_json());
+            o.insert("file".into(), self.file.to_json());
+            o.insert("kind".into(), self.kind.to_json());
+            o.insert("data".into(), self.data.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `EngineLogLine`: packages/knowledge/wiki/game.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct EngineLogLine {
+        pub tick: f64,
+        pub warning: bool,
+        pub text: String,
+    }
+
+    impl Default for EngineLogLine {
+        fn default() -> Self {
+            Self {
+                tick: Default::default(),
+                warning: Default::default(),
+                text: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for EngineLogLine {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                tick: field(o, "tick", d.tick)?,
+                warning: field(o, "warning", d.warning)?,
+                text: field(o, "text", d.text)?,
+            })
+        }
+    }
+
+    impl FromWire for EngineLogLine {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "tick" => out.tick = wire_field_over(r, "tick", out.tick)?,
+                    "warning" => out.warning = wire_field_over(r, "warning", out.warning)?,
+                    "text" => out.text = wire_field_over(r, "text", out.text)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl EngineLogLine {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("tick");
+            self.tick.to_wire(w);
+            n += 1;
+            w.write_key("warning");
+            self.warning.to_wire(w);
+            n += 1;
+            w.write_key("text");
+            self.text.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for EngineLogLine {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for EngineLogLine {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("tick".into(), self.tick.to_json());
+            o.insert("warning".into(), self.warning.to_json());
+            o.insert("text".into(), self.text.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `InspectorPanelEvent`: packages/knowledge/wiki/game.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct InspectorPanelEvent {
+        pub kind: String,
+        pub name: String,
+        pub row: String,
+        pub value: Value,
+    }
+
+    impl Default for InspectorPanelEvent {
+        fn default() -> Self {
+            Self {
+                kind: Default::default(),
+                name: Default::default(),
+                row: Default::default(),
+                value: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for InspectorPanelEvent {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                kind: field(o, "kind", d.kind)?,
+                name: field(o, "name", d.name)?,
+                row: field(o, "row", d.row)?,
+                value: field(o, "value", d.value)?,
+            })
+        }
+    }
+
+    impl FromWire for InspectorPanelEvent {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "kind" => out.kind = wire_field_over(r, "kind", out.kind)?,
+                    "name" => out.name = wire_field_over(r, "name", out.name)?,
+                    "row" => out.row = wire_field_over(r, "row", out.row)?,
+                    "value" => out.value = wire_field_over(r, "value", out.value)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl InspectorPanelEvent {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("kind");
+            self.kind.to_wire(w);
+            n += 1;
+            w.write_key("name");
+            self.name.to_wire(w);
+            n += 1;
+            w.write_key("row");
+            self.row.to_wire(w);
+            n += 1;
+            w.write_key("value");
+            self.value.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for InspectorPanelEvent {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for InspectorPanelEvent {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("kind".into(), self.kind.to_json());
+            o.insert("name".into(), self.name.to_json());
+            o.insert("row".into(), self.row.to_json());
+            o.insert("value".into(), self.value.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `InspectorPanelUpdate`: packages/knowledge/wiki/game.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct InspectorPanelUpdate {
+        pub changed: bool,
+        pub values: Value,
+    }
+
+    impl Default for InspectorPanelUpdate {
+        fn default() -> Self {
+            Self {
+                changed: Default::default(),
+                values: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for InspectorPanelUpdate {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                changed: field(o, "changed", d.changed)?,
+                values: field(o, "values", d.values)?,
+            })
+        }
+    }
+
+    impl FromWire for InspectorPanelUpdate {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "changed" => out.changed = wire_field_over(r, "changed", out.changed)?,
+                    "values" => out.values = wire_field_over(r, "values", out.values)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl InspectorPanelUpdate {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("changed");
+            self.changed.to_wire(w);
+            n += 1;
+            w.write_key("values");
+            self.values.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for InspectorPanelUpdate {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for InspectorPanelUpdate {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("changed".into(), self.changed.to_json());
+            o.insert("values".into(), self.values.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `EngineTraceBatch`: packages/knowledge/wiki/game.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct EngineTraceBatch {
+        pub now: f64,
+        pub events: Vec<EngineTraceEvent>,
+    }
+
+    impl Default for EngineTraceBatch {
+        fn default() -> Self {
+            Self {
+                now: Default::default(),
+                events: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for EngineTraceBatch {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                now: field(o, "now", d.now)?,
+                events: field(o, "events", d.events)?,
+            })
+        }
+    }
+
+    impl FromWire for EngineTraceBatch {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "now" => out.now = wire_field_over(r, "now", out.now)?,
+                    "events" => out.events = wire_field_over(r, "events", out.events)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl EngineTraceBatch {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("now");
+            self.now.to_wire(w);
+            n += 1;
+            w.write_key("events");
+            self.events.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for EngineTraceBatch {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for EngineTraceBatch {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("now".into(), self.now.to_json());
+            o.insert("events".into(), self.events.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `EngineTraceEvent`: packages/knowledge/wiki/game.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct EngineTraceEvent {
+        pub name: String,
+        pub cat: Option<String>,
+        pub ph: String,
+        pub s: Option<String>,
+        pub pid: u32,
+        pub tid: u32,
+        pub ts: Option<f64>,
+        pub dur: Option<f64>,
+        pub args: Value,
+    }
+
+    impl Default for EngineTraceEvent {
+        fn default() -> Self {
+            Self {
+                name: Default::default(),
+                cat: Default::default(),
+                ph: Default::default(),
+                s: Default::default(),
+                pid: Default::default(),
+                tid: Default::default(),
+                ts: Default::default(),
+                dur: Default::default(),
+                args: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for EngineTraceEvent {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                name: field(o, "name", d.name)?,
+                cat: field(o, "cat", d.cat)?,
+                ph: field(o, "ph", d.ph)?,
+                s: field(o, "s", d.s)?,
+                pid: field(o, "pid", d.pid)?,
+                tid: field(o, "tid", d.tid)?,
+                ts: field(o, "ts", d.ts)?,
+                dur: field(o, "dur", d.dur)?,
+                args: field(o, "args", d.args)?,
+            })
+        }
+    }
+
+    impl FromWire for EngineTraceEvent {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "name" => out.name = wire_field_over(r, "name", out.name)?,
+                    "cat" => out.cat = wire_field_over(r, "cat", out.cat)?,
+                    "ph" => out.ph = wire_field_over(r, "ph", out.ph)?,
+                    "s" => out.s = wire_field_over(r, "s", out.s)?,
+                    "pid" => out.pid = wire_field_over(r, "pid", out.pid)?,
+                    "tid" => out.tid = wire_field_over(r, "tid", out.tid)?,
+                    "ts" => out.ts = wire_field_over(r, "ts", out.ts)?,
+                    "dur" => out.dur = wire_field_over(r, "dur", out.dur)?,
+                    "args" => out.args = wire_field_over(r, "args", out.args)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl EngineTraceEvent {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("name");
+            self.name.to_wire(w);
+            n += 1;
+            if let Some(x) = &self.cat {
+                w.write_key("cat");
+                x.to_wire(w);
+                n += 1;
+            }
+            w.write_key("ph");
+            self.ph.to_wire(w);
+            n += 1;
+            if let Some(x) = &self.s {
+                w.write_key("s");
+                x.to_wire(w);
+                n += 1;
+            }
+            w.write_key("pid");
+            self.pid.to_wire(w);
+            n += 1;
+            w.write_key("tid");
+            self.tid.to_wire(w);
+            n += 1;
+            if let Some(x) = &self.ts {
+                w.write_key("ts");
+                x.to_wire(w);
+                n += 1;
+            }
+            if let Some(x) = &self.dur {
+                w.write_key("dur");
+                x.to_wire(w);
+                n += 1;
+            }
+            w.write_key("args");
+            self.args.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for EngineTraceEvent {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for EngineTraceEvent {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("name".into(), self.name.to_json());
+            if let Some(x) = &self.cat {
+                o.insert("cat".into(), x.to_json());
+            }
+            o.insert("ph".into(), self.ph.to_json());
+            if let Some(x) = &self.s {
+                o.insert("s".into(), x.to_json());
+            }
+            o.insert("pid".into(), self.pid.to_json());
+            o.insert("tid".into(), self.tid.to_json());
+            if let Some(x) = &self.ts {
+                o.insert("ts".into(), x.to_json());
+            }
+            if let Some(x) = &self.dur {
+                o.insert("dur".into(), x.to_json());
+            }
+            o.insert("args".into(), self.args.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `EnginePerfReport`: packages/knowledge/wiki/game.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct EnginePerfReport {
+        pub json: Option<EnginePerfData>,
+        pub text: String,
+    }
+
+    impl Default for EnginePerfReport {
+        fn default() -> Self {
+            Self {
+                json: Default::default(),
+                text: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for EnginePerfReport {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                json: field(o, "json", d.json)?,
+                text: field(o, "text", d.text)?,
+            })
+        }
+    }
+
+    impl FromWire for EnginePerfReport {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "json" => out.json = wire_field_over(r, "json", out.json)?,
+                    "text" => out.text = wire_field_over(r, "text", out.text)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl EnginePerfReport {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("json");
+            self.json.to_wire(w);
+            n += 1;
+            w.write_key("text");
+            self.text.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for EnginePerfReport {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for EnginePerfReport {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("json".into(), self.json.to_json());
+            o.insert("text".into(), self.text.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `EnginePerfData`: packages/knowledge/wiki/game.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct EnginePerfData {
+        pub frames: u32,
+        pub ticks: f64,
+        pub lines: Vec<EnginePerfLine>,
+        pub costs: Vec<EnginePerfCost>,
+        pub hitches: Vec<EnginePerfHitch>,
+        pub sites: Vec<EnginePerfSite>,
+        pub draws: f64,
+        pub triangles: f64,
+    }
+
+    impl Default for EnginePerfData {
+        fn default() -> Self {
+            Self {
+                frames: Default::default(),
+                ticks: Default::default(),
+                lines: Default::default(),
+                costs: Default::default(),
+                hitches: Default::default(),
+                sites: Default::default(),
+                draws: Default::default(),
+                triangles: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for EnginePerfData {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                frames: field(o, "frames", d.frames)?,
+                ticks: field(o, "ticks", d.ticks)?,
+                lines: field(o, "lines", d.lines)?,
+                costs: field(o, "costs", d.costs)?,
+                hitches: field(o, "hitches", d.hitches)?,
+                sites: field(o, "sites", d.sites)?,
+                draws: field(o, "draws", d.draws)?,
+                triangles: field(o, "triangles", d.triangles)?,
+            })
+        }
+    }
+
+    impl FromWire for EnginePerfData {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "frames" => out.frames = wire_field_over(r, "frames", out.frames)?,
+                    "ticks" => out.ticks = wire_field_over(r, "ticks", out.ticks)?,
+                    "lines" => out.lines = wire_field_over(r, "lines", out.lines)?,
+                    "costs" => out.costs = wire_field_over(r, "costs", out.costs)?,
+                    "hitches" => out.hitches = wire_field_over(r, "hitches", out.hitches)?,
+                    "sites" => out.sites = wire_field_over(r, "sites", out.sites)?,
+                    "draws" => out.draws = wire_field_over(r, "draws", out.draws)?,
+                    "triangles" => out.triangles = wire_field_over(r, "triangles", out.triangles)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl EnginePerfData {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("frames");
+            self.frames.to_wire(w);
+            n += 1;
+            w.write_key("ticks");
+            self.ticks.to_wire(w);
+            n += 1;
+            w.write_key("lines");
+            self.lines.to_wire(w);
+            n += 1;
+            w.write_key("costs");
+            self.costs.to_wire(w);
+            n += 1;
+            w.write_key("hitches");
+            self.hitches.to_wire(w);
+            n += 1;
+            w.write_key("sites");
+            self.sites.to_wire(w);
+            n += 1;
+            w.write_key("draws");
+            self.draws.to_wire(w);
+            n += 1;
+            w.write_key("triangles");
+            self.triangles.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for EnginePerfData {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for EnginePerfData {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("frames".into(), self.frames.to_json());
+            o.insert("ticks".into(), self.ticks.to_json());
+            o.insert("lines".into(), self.lines.to_json());
+            o.insert("costs".into(), self.costs.to_json());
+            o.insert("hitches".into(), self.hitches.to_json());
+            o.insert("sites".into(), self.sites.to_json());
+            o.insert("draws".into(), self.draws.to_json());
+            o.insert("triangles".into(), self.triangles.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `EnginePerfLine`: packages/knowledge/wiki/game.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct EnginePerfLine {
+        pub line: String,
+        pub mean: f64,
+        pub median: f64,
+        pub p95: f64,
+        pub p99: f64,
+        pub max: f64,
+        pub frames: u32,
+        pub share: f64,
+        pub budget: Option<f64>,
+        pub over: bool,
+    }
+
+    impl Default for EnginePerfLine {
+        fn default() -> Self {
+            Self {
+                line: Default::default(),
+                mean: Default::default(),
+                median: Default::default(),
+                p95: Default::default(),
+                p99: Default::default(),
+                max: Default::default(),
+                frames: Default::default(),
+                share: Default::default(),
+                budget: Default::default(),
+                over: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for EnginePerfLine {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                line: field(o, "line", d.line)?,
+                mean: field(o, "mean", d.mean)?,
+                median: field(o, "median", d.median)?,
+                p95: field(o, "p95", d.p95)?,
+                p99: field(o, "p99", d.p99)?,
+                max: field(o, "max", d.max)?,
+                frames: field(o, "frames", d.frames)?,
+                share: field(o, "share", d.share)?,
+                budget: field(o, "budget", d.budget)?,
+                over: field(o, "over", d.over)?,
+            })
+        }
+    }
+
+    impl FromWire for EnginePerfLine {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "line" => out.line = wire_field_over(r, "line", out.line)?,
+                    "mean" => out.mean = wire_field_over(r, "mean", out.mean)?,
+                    "median" => out.median = wire_field_over(r, "median", out.median)?,
+                    "p95" => out.p95 = wire_field_over(r, "p95", out.p95)?,
+                    "p99" => out.p99 = wire_field_over(r, "p99", out.p99)?,
+                    "max" => out.max = wire_field_over(r, "max", out.max)?,
+                    "frames" => out.frames = wire_field_over(r, "frames", out.frames)?,
+                    "share" => out.share = wire_field_over(r, "share", out.share)?,
+                    "budget" => out.budget = wire_field_over(r, "budget", out.budget)?,
+                    "over" => out.over = wire_field_over(r, "over", out.over)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl EnginePerfLine {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("line");
+            self.line.to_wire(w);
+            n += 1;
+            w.write_key("mean");
+            self.mean.to_wire(w);
+            n += 1;
+            w.write_key("median");
+            self.median.to_wire(w);
+            n += 1;
+            w.write_key("p95");
+            self.p95.to_wire(w);
+            n += 1;
+            w.write_key("p99");
+            self.p99.to_wire(w);
+            n += 1;
+            w.write_key("max");
+            self.max.to_wire(w);
+            n += 1;
+            w.write_key("frames");
+            self.frames.to_wire(w);
+            n += 1;
+            w.write_key("share");
+            self.share.to_wire(w);
+            n += 1;
+            w.write_key("budget");
+            self.budget.to_wire(w);
+            n += 1;
+            w.write_key("over");
+            self.over.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for EnginePerfLine {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for EnginePerfLine {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("line".into(), self.line.to_json());
+            o.insert("mean".into(), self.mean.to_json());
+            o.insert("median".into(), self.median.to_json());
+            o.insert("p95".into(), self.p95.to_json());
+            o.insert("p99".into(), self.p99.to_json());
+            o.insert("max".into(), self.max.to_json());
+            o.insert("frames".into(), self.frames.to_json());
+            o.insert("share".into(), self.share.to_json());
+            o.insert("budget".into(), self.budget.to_json());
+            o.insert("over".into(), self.over.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `EnginePerfCost`: packages/knowledge/wiki/game.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct EnginePerfCost {
+        pub pass: String,
+        pub median: f64,
+        pub max: f64,
+    }
+
+    impl Default for EnginePerfCost {
+        fn default() -> Self {
+            Self {
+                pass: Default::default(),
+                median: Default::default(),
+                max: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for EnginePerfCost {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                pass: field(o, "pass", d.pass)?,
+                median: field(o, "median", d.median)?,
+                max: field(o, "max", d.max)?,
+            })
+        }
+    }
+
+    impl FromWire for EnginePerfCost {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "pass" => out.pass = wire_field_over(r, "pass", out.pass)?,
+                    "median" => out.median = wire_field_over(r, "median", out.median)?,
+                    "max" => out.max = wire_field_over(r, "max", out.max)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl EnginePerfCost {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("pass");
+            self.pass.to_wire(w);
+            n += 1;
+            w.write_key("median");
+            self.median.to_wire(w);
+            n += 1;
+            w.write_key("max");
+            self.max.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for EnginePerfCost {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for EnginePerfCost {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("pass".into(), self.pass.to_json());
+            o.insert("median".into(), self.median.to_json());
+            o.insert("max".into(), self.max.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `EnginePerfHitch`: packages/knowledge/wiki/game.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct EnginePerfHitch {
+        pub tick: f64,
+        pub interval: f64,
+        pub ticks: u32,
+        pub cause: String,
+    }
+
+    impl Default for EnginePerfHitch {
+        fn default() -> Self {
+            Self {
+                tick: Default::default(),
+                interval: Default::default(),
+                ticks: Default::default(),
+                cause: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for EnginePerfHitch {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                tick: field(o, "tick", d.tick)?,
+                interval: field(o, "interval", d.interval)?,
+                ticks: field(o, "ticks", d.ticks)?,
+                cause: field(o, "cause", d.cause)?,
+            })
+        }
+    }
+
+    impl FromWire for EnginePerfHitch {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "tick" => out.tick = wire_field_over(r, "tick", out.tick)?,
+                    "interval" => out.interval = wire_field_over(r, "interval", out.interval)?,
+                    "ticks" => out.ticks = wire_field_over(r, "ticks", out.ticks)?,
+                    "cause" => out.cause = wire_field_over(r, "cause", out.cause)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl EnginePerfHitch {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("tick");
+            self.tick.to_wire(w);
+            n += 1;
+            w.write_key("interval");
+            self.interval.to_wire(w);
+            n += 1;
+            w.write_key("ticks");
+            self.ticks.to_wire(w);
+            n += 1;
+            w.write_key("cause");
+            self.cause.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for EnginePerfHitch {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for EnginePerfHitch {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("tick".into(), self.tick.to_json());
+            o.insert("interval".into(), self.interval.to_json());
+            o.insert("ticks".into(), self.ticks.to_json());
+            o.insert("cause".into(), self.cause.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `EnginePerfSite`: packages/knowledge/wiki/game.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct EnginePerfSite {
+        pub kind: String,
+        pub site: String,
+        pub count: f64,
+        pub bytes: f64,
+        pub ms: f64,
+        pub first_frame: f64,
+        pub last_frame: f64,
+        pub late: bool,
+    }
+
+    impl Default for EnginePerfSite {
+        fn default() -> Self {
+            Self {
+                kind: Default::default(),
+                site: Default::default(),
+                count: Default::default(),
+                bytes: Default::default(),
+                ms: Default::default(),
+                first_frame: Default::default(),
+                last_frame: Default::default(),
+                late: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for EnginePerfSite {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                kind: field(o, "kind", d.kind)?,
+                site: field(o, "site", d.site)?,
+                count: field(o, "count", d.count)?,
+                bytes: field(o, "bytes", d.bytes)?,
+                ms: field(o, "ms", d.ms)?,
+                first_frame: field(o, "firstFrame", d.first_frame)?,
+                last_frame: field(o, "lastFrame", d.last_frame)?,
+                late: field(o, "late", d.late)?,
+            })
+        }
+    }
+
+    impl FromWire for EnginePerfSite {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "kind" => out.kind = wire_field_over(r, "kind", out.kind)?,
+                    "site" => out.site = wire_field_over(r, "site", out.site)?,
+                    "count" => out.count = wire_field_over(r, "count", out.count)?,
+                    "bytes" => out.bytes = wire_field_over(r, "bytes", out.bytes)?,
+                    "ms" => out.ms = wire_field_over(r, "ms", out.ms)?,
+                    "firstFrame" => out.first_frame = wire_field_over(r, "firstFrame", out.first_frame)?,
+                    "lastFrame" => out.last_frame = wire_field_over(r, "lastFrame", out.last_frame)?,
+                    "late" => out.late = wire_field_over(r, "late", out.late)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl EnginePerfSite {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("kind");
+            self.kind.to_wire(w);
+            n += 1;
+            w.write_key("site");
+            self.site.to_wire(w);
+            n += 1;
+            w.write_key("count");
+            self.count.to_wire(w);
+            n += 1;
+            w.write_key("bytes");
+            self.bytes.to_wire(w);
+            n += 1;
+            w.write_key("ms");
+            self.ms.to_wire(w);
+            n += 1;
+            w.write_key("firstFrame");
+            self.first_frame.to_wire(w);
+            n += 1;
+            w.write_key("lastFrame");
+            self.last_frame.to_wire(w);
+            n += 1;
+            w.write_key("late");
+            self.late.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for EnginePerfSite {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for EnginePerfSite {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("kind".into(), self.kind.to_json());
+            o.insert("site".into(), self.site.to_json());
+            o.insert("count".into(), self.count.to_json());
+            o.insert("bytes".into(), self.bytes.to_json());
+            o.insert("ms".into(), self.ms.to_json());
+            o.insert("firstFrame".into(), self.first_frame.to_json());
+            o.insert("lastFrame".into(), self.last_frame.to_json());
+            o.insert("late".into(), self.late.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `EnginePerfFrames`: packages/knowledge/wiki/game.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct EnginePerfFrames {
+        pub count: u32,
+        pub ms: f64,
+        pub bins: Vec<f64>,
+        pub interval: Vec<u32>,
+        pub work: Vec<u32>,
+        pub hitches: u32,
+        pub long_hitches: u32,
+        pub max: f64,
+    }
+
+    impl Default for EnginePerfFrames {
+        fn default() -> Self {
+            Self {
+                count: Default::default(),
+                ms: Default::default(),
+                bins: Default::default(),
+                interval: Default::default(),
+                work: Default::default(),
+                hitches: Default::default(),
+                long_hitches: Default::default(),
+                max: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for EnginePerfFrames {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                count: field(o, "count", d.count)?,
+                ms: field(o, "ms", d.ms)?,
+                bins: field(o, "bins", d.bins)?,
+                interval: field(o, "interval", d.interval)?,
+                work: field(o, "work", d.work)?,
+                hitches: field(o, "hitches", d.hitches)?,
+                long_hitches: field(o, "longHitches", d.long_hitches)?,
+                max: field(o, "max", d.max)?,
+            })
+        }
+    }
+
+    impl FromWire for EnginePerfFrames {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "count" => out.count = wire_field_over(r, "count", out.count)?,
+                    "ms" => out.ms = wire_field_over(r, "ms", out.ms)?,
+                    "bins" => out.bins = wire_field_over(r, "bins", out.bins)?,
+                    "interval" => out.interval = wire_field_over(r, "interval", out.interval)?,
+                    "work" => out.work = wire_field_over(r, "work", out.work)?,
+                    "hitches" => out.hitches = wire_field_over(r, "hitches", out.hitches)?,
+                    "longHitches" => out.long_hitches = wire_field_over(r, "longHitches", out.long_hitches)?,
+                    "max" => out.max = wire_field_over(r, "max", out.max)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl EnginePerfFrames {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("count");
+            self.count.to_wire(w);
+            n += 1;
+            w.write_key("ms");
+            self.ms.to_wire(w);
+            n += 1;
+            w.write_key("bins");
+            self.bins.to_wire(w);
+            n += 1;
+            w.write_key("interval");
+            self.interval.to_wire(w);
+            n += 1;
+            w.write_key("work");
+            self.work.to_wire(w);
+            n += 1;
+            w.write_key("hitches");
+            self.hitches.to_wire(w);
+            n += 1;
+            w.write_key("longHitches");
+            self.long_hitches.to_wire(w);
+            n += 1;
+            w.write_key("max");
+            self.max.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for EnginePerfFrames {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for EnginePerfFrames {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("count".into(), self.count.to_json());
+            o.insert("ms".into(), self.ms.to_json());
+            o.insert("bins".into(), self.bins.to_json());
+            o.insert("interval".into(), self.interval.to_json());
+            o.insert("work".into(), self.work.to_json());
+            o.insert("hitches".into(), self.hitches.to_json());
+            o.insert("longHitches".into(), self.long_hitches.to_json());
+            o.insert("max".into(), self.max.to_json());
+            Value::Object(o)
+        }
+    }
+
     /// `ProjectProfile`: packages/knowledge/wiki/game.md.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
     pub enum ProjectProfile {
@@ -46247,6 +48272,523 @@ pub mod platform {
         }
     }
 
+    /// `PlatformHostInfo`: packages/knowledge/wiki/platform.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct PlatformHostInfo {
+        pub host: String,
+        pub capabilities: Vec<String>,
+        pub time: Option<f64>,
+        pub clock: Option<String>,
+    }
+
+    impl Default for PlatformHostInfo {
+        fn default() -> Self {
+            Self {
+                host: String::from("none"),
+                capabilities: Default::default(),
+                time: Default::default(),
+                clock: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for PlatformHostInfo {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                host: field(o, "host", d.host)?,
+                capabilities: field(o, "capabilities", d.capabilities)?,
+                time: field(o, "time", d.time)?,
+                clock: field(o, "clock", d.clock)?,
+            })
+        }
+    }
+
+    impl FromWire for PlatformHostInfo {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "host" => out.host = wire_field_over(r, "host", out.host)?,
+                    "capabilities" => out.capabilities = wire_field_over(r, "capabilities", out.capabilities)?,
+                    "time" => out.time = wire_field_over(r, "time", out.time)?,
+                    "clock" => out.clock = wire_field_over(r, "clock", out.clock)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl PlatformHostInfo {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("host");
+            self.host.to_wire(w);
+            n += 1;
+            w.write_key("capabilities");
+            self.capabilities.to_wire(w);
+            n += 1;
+            if let Some(x) = &self.time {
+                w.write_key("time");
+                x.to_wire(w);
+                n += 1;
+            }
+            if let Some(x) = &self.clock {
+                w.write_key("clock");
+                x.to_wire(w);
+                n += 1;
+            }
+            n
+        }
+    }
+
+    impl ToWire for PlatformHostInfo {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for PlatformHostInfo {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("host".into(), self.host.to_json());
+            o.insert("capabilities".into(), self.capabilities.to_json());
+            if let Some(x) = &self.time {
+                o.insert("time".into(), x.to_json());
+            }
+            if let Some(x) = &self.clock {
+                o.insert("clock".into(), x.to_json());
+            }
+            Value::Object(o)
+        }
+    }
+
+    /// `PlatformHostCall`: packages/knowledge/wiki/platform.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct PlatformHostCall {
+        pub request: u32,
+        pub method: String,
+        pub args: Value,
+        pub tick: f64,
+    }
+
+    impl Default for PlatformHostCall {
+        fn default() -> Self {
+            Self {
+                request: Default::default(),
+                method: Default::default(),
+                args: Default::default(),
+                tick: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for PlatformHostCall {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                request: field(o, "request", d.request)?,
+                method: field(o, "method", d.method)?,
+                args: field(o, "args", d.args)?,
+                tick: field(o, "tick", d.tick)?,
+            })
+        }
+    }
+
+    impl FromWire for PlatformHostCall {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "request" => out.request = wire_field_over(r, "request", out.request)?,
+                    "method" => out.method = wire_field_over(r, "method", out.method)?,
+                    "args" => out.args = wire_field_over(r, "args", out.args)?,
+                    "tick" => out.tick = wire_field_over(r, "tick", out.tick)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl PlatformHostCall {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("request");
+            self.request.to_wire(w);
+            n += 1;
+            w.write_key("method");
+            self.method.to_wire(w);
+            n += 1;
+            w.write_key("args");
+            self.args.to_wire(w);
+            n += 1;
+            w.write_key("tick");
+            self.tick.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for PlatformHostCall {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for PlatformHostCall {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("request".into(), self.request.to_json());
+            o.insert("method".into(), self.method.to_json());
+            o.insert("args".into(), self.args.to_json());
+            o.insert("tick".into(), self.tick.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `PlatformHostError`: packages/knowledge/wiki/platform.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct PlatformHostError {
+        pub code: String,
+        pub message: String,
+        pub retryable: Option<bool>,
+        pub revision: Option<u32>,
+    }
+
+    impl Default for PlatformHostError {
+        fn default() -> Self {
+            Self {
+                code: String::from("failed"),
+                message: Default::default(),
+                retryable: Default::default(),
+                revision: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for PlatformHostError {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                code: field(o, "code", d.code)?,
+                message: field(o, "message", d.message)?,
+                retryable: field(o, "retryable", d.retryable)?,
+                revision: field(o, "revision", d.revision)?,
+            })
+        }
+    }
+
+    impl FromWire for PlatformHostError {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "code" => out.code = wire_field_over(r, "code", out.code)?,
+                    "message" => out.message = wire_field_over(r, "message", out.message)?,
+                    "retryable" => out.retryable = wire_field_over(r, "retryable", out.retryable)?,
+                    "revision" => out.revision = wire_field_over(r, "revision", out.revision)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl PlatformHostError {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("code");
+            self.code.to_wire(w);
+            n += 1;
+            w.write_key("message");
+            self.message.to_wire(w);
+            n += 1;
+            if let Some(x) = &self.retryable {
+                w.write_key("retryable");
+                x.to_wire(w);
+                n += 1;
+            }
+            if let Some(x) = &self.revision {
+                w.write_key("revision");
+                x.to_wire(w);
+                n += 1;
+            }
+            n
+        }
+    }
+
+    impl ToWire for PlatformHostError {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for PlatformHostError {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("code".into(), self.code.to_json());
+            o.insert("message".into(), self.message.to_json());
+            if let Some(x) = &self.retryable {
+                o.insert("retryable".into(), x.to_json());
+            }
+            if let Some(x) = &self.revision {
+                o.insert("revision".into(), x.to_json());
+            }
+            Value::Object(o)
+        }
+    }
+
+    /// `PlatformHostAnswer`: packages/knowledge/wiki/platform.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct PlatformHostAnswer {
+        pub ok: Option<bool>,
+        pub data: Value,
+        pub error: Option<PlatformHostError>,
+        pub time: Option<f64>,
+        pub clock: Option<String>,
+    }
+
+    impl Default for PlatformHostAnswer {
+        fn default() -> Self {
+            Self {
+                ok: Default::default(),
+                data: Default::default(),
+                error: Default::default(),
+                time: Default::default(),
+                clock: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for PlatformHostAnswer {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                ok: field(o, "ok", d.ok)?,
+                data: field(o, "data", d.data)?,
+                error: field(o, "error", d.error)?,
+                time: field(o, "time", d.time)?,
+                clock: field(o, "clock", d.clock)?,
+            })
+        }
+    }
+
+    impl FromWire for PlatformHostAnswer {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "ok" => out.ok = wire_field_over(r, "ok", out.ok)?,
+                    "data" => out.data = wire_field_over(r, "data", out.data)?,
+                    "error" => out.error = wire_field_over(r, "error", out.error)?,
+                    "time" => out.time = wire_field_over(r, "time", out.time)?,
+                    "clock" => out.clock = wire_field_over(r, "clock", out.clock)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl PlatformHostAnswer {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            if let Some(x) = &self.ok {
+                w.write_key("ok");
+                x.to_wire(w);
+                n += 1;
+            }
+            w.write_key("data");
+            self.data.to_wire(w);
+            n += 1;
+            if let Some(x) = &self.error {
+                w.write_key("error");
+                x.to_wire(w);
+                n += 1;
+            }
+            if let Some(x) = &self.time {
+                w.write_key("time");
+                x.to_wire(w);
+                n += 1;
+            }
+            if let Some(x) = &self.clock {
+                w.write_key("clock");
+                x.to_wire(w);
+                n += 1;
+            }
+            n
+        }
+    }
+
+    impl ToWire for PlatformHostAnswer {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for PlatformHostAnswer {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            if let Some(x) = &self.ok {
+                o.insert("ok".into(), x.to_json());
+            }
+            o.insert("data".into(), self.data.to_json());
+            if let Some(x) = &self.error {
+                o.insert("error".into(), x.to_json());
+            }
+            if let Some(x) = &self.time {
+                o.insert("time".into(), x.to_json());
+            }
+            if let Some(x) = &self.clock {
+                o.insert("clock".into(), x.to_json());
+            }
+            Value::Object(o)
+        }
+    }
+
+    /// `PlatformHostNotice`: packages/knowledge/wiki/platform.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct PlatformHostNotice {
+        pub kind: Option<PlatformNoticeKind>,
+        pub data: Value,
+        pub time: Option<f64>,
+        pub clock: Option<String>,
+    }
+
+    impl Default for PlatformHostNotice {
+        fn default() -> Self {
+            Self {
+                kind: Default::default(),
+                data: Default::default(),
+                time: Default::default(),
+                clock: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for PlatformHostNotice {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                kind: field(o, "kind", d.kind)?,
+                data: field(o, "data", d.data)?,
+                time: field(o, "time", d.time)?,
+                clock: field(o, "clock", d.clock)?,
+            })
+        }
+    }
+
+    impl FromWire for PlatformHostNotice {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "kind" => out.kind = wire_field_over(r, "kind", out.kind)?,
+                    "data" => out.data = wire_field_over(r, "data", out.data)?,
+                    "time" => out.time = wire_field_over(r, "time", out.time)?,
+                    "clock" => out.clock = wire_field_over(r, "clock", out.clock)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl PlatformHostNotice {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            if let Some(x) = &self.kind {
+                w.write_key("kind");
+                x.to_wire(w);
+                n += 1;
+            }
+            w.write_key("data");
+            self.data.to_wire(w);
+            n += 1;
+            if let Some(x) = &self.time {
+                w.write_key("time");
+                x.to_wire(w);
+                n += 1;
+            }
+            if let Some(x) = &self.clock {
+                w.write_key("clock");
+                x.to_wire(w);
+                n += 1;
+            }
+            n
+        }
+    }
+
+    impl ToWire for PlatformHostNotice {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for PlatformHostNotice {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            if let Some(x) = &self.kind {
+                o.insert("kind".into(), x.to_json());
+            }
+            o.insert("data".into(), self.data.to_json());
+            if let Some(x) = &self.time {
+                o.insert("time".into(), x.to_json());
+            }
+            if let Some(x) = &self.clock {
+                o.insert("clock".into(), x.to_json());
+            }
+            Value::Object(o)
+        }
+    }
+
     /// `PlatformResult`: packages/knowledge/wiki/platform.md.
     #[derive(Clone, Debug, PartialEq)]
     pub struct PlatformResult {
@@ -71208,6 +73750,1025 @@ pub mod abilities {
 }
 pub use self::abilities::*;
 
+pub mod webhost {
+    use super::*;
+
+    /// `WebGpuReport`: packages/knowledge/wiki/webhost.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct WebGpuReport {
+        pub fallback: bool,
+        pub limits: BTreeMap<String, f64>,
+        pub features: Vec<String>,
+    }
+
+    impl Default for WebGpuReport {
+        fn default() -> Self {
+            Self {
+                fallback: Default::default(),
+                limits: Default::default(),
+                features: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for WebGpuReport {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                fallback: field(o, "fallback", d.fallback)?,
+                limits: field(o, "limits", d.limits)?,
+                features: field(o, "features", d.features)?,
+            })
+        }
+    }
+
+    impl FromWire for WebGpuReport {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "fallback" => out.fallback = wire_field_over(r, "fallback", out.fallback)?,
+                    "limits" => out.limits = wire_field_over(r, "limits", out.limits)?,
+                    "features" => out.features = wire_field_over(r, "features", out.features)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl WebGpuReport {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("fallback");
+            self.fallback.to_wire(w);
+            n += 1;
+            w.write_key("limits");
+            self.limits.to_wire(w);
+            n += 1;
+            w.write_key("features");
+            self.features.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for WebGpuReport {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for WebGpuReport {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("fallback".into(), self.fallback.to_json());
+            o.insert("limits".into(), self.limits.to_json());
+            o.insert("features".into(), self.features.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `HostDevRefresh`: packages/knowledge/wiki/webhost.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct HostDevRefresh {
+        pub ms: f64,
+        pub steps: BTreeMap<String, f64>,
+        pub warnings: Vec<String>,
+    }
+
+    impl Default for HostDevRefresh {
+        fn default() -> Self {
+            Self {
+                ms: Default::default(),
+                steps: Default::default(),
+                warnings: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for HostDevRefresh {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                ms: field(o, "ms", d.ms)?,
+                steps: field(o, "steps", d.steps)?,
+                warnings: field(o, "warnings", d.warnings)?,
+            })
+        }
+    }
+
+    impl FromWire for HostDevRefresh {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "ms" => out.ms = wire_field_over(r, "ms", out.ms)?,
+                    "steps" => out.steps = wire_field_over(r, "steps", out.steps)?,
+                    "warnings" => out.warnings = wire_field_over(r, "warnings", out.warnings)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl HostDevRefresh {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("ms");
+            self.ms.to_wire(w);
+            n += 1;
+            w.write_key("steps");
+            self.steps.to_wire(w);
+            n += 1;
+            w.write_key("warnings");
+            self.warnings.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for HostDevRefresh {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for HostDevRefresh {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("ms".into(), self.ms.to_json());
+            o.insert("steps".into(), self.steps.to_json());
+            o.insert("warnings".into(), self.warnings.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `WebPipelineStats`: packages/knowledge/wiki/webhost.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct WebPipelineStats {
+        pub requested: u32,
+        pub settled: u32,
+        pub sync: u32,
+        pub waited: u32,
+        pub asks: u32,
+    }
+
+    impl Default for WebPipelineStats {
+        fn default() -> Self {
+            Self {
+                requested: Default::default(),
+                settled: Default::default(),
+                sync: Default::default(),
+                waited: Default::default(),
+                asks: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for WebPipelineStats {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                requested: field(o, "requested", d.requested)?,
+                settled: field(o, "settled", d.settled)?,
+                sync: field(o, "sync", d.sync)?,
+                waited: field(o, "waited", d.waited)?,
+                asks: field(o, "asks", d.asks)?,
+            })
+        }
+    }
+
+    impl FromWire for WebPipelineStats {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "requested" => out.requested = wire_field_over(r, "requested", out.requested)?,
+                    "settled" => out.settled = wire_field_over(r, "settled", out.settled)?,
+                    "sync" => out.sync = wire_field_over(r, "sync", out.sync)?,
+                    "waited" => out.waited = wire_field_over(r, "waited", out.waited)?,
+                    "asks" => out.asks = wire_field_over(r, "asks", out.asks)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl WebPipelineStats {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("requested");
+            self.requested.to_wire(w);
+            n += 1;
+            w.write_key("settled");
+            self.settled.to_wire(w);
+            n += 1;
+            w.write_key("sync");
+            self.sync.to_wire(w);
+            n += 1;
+            w.write_key("waited");
+            self.waited.to_wire(w);
+            n += 1;
+            w.write_key("asks");
+            self.asks.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for WebPipelineStats {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for WebPipelineStats {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("requested".into(), self.requested.to_json());
+            o.insert("settled".into(), self.settled.to_json());
+            o.insert("sync".into(), self.sync.to_json());
+            o.insert("waited".into(), self.waited.to_json());
+            o.insert("asks".into(), self.asks.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `WebPipelineCompile`: packages/knowledge/wiki/webhost.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct WebPipelineCompile {
+        pub label: String,
+        pub asked: f64,
+        pub made: Option<f64>,
+        pub how: Option<String>,
+    }
+
+    impl Default for WebPipelineCompile {
+        fn default() -> Self {
+            Self {
+                label: Default::default(),
+                asked: Default::default(),
+                made: Default::default(),
+                how: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for WebPipelineCompile {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                label: field(o, "label", d.label)?,
+                asked: field(o, "asked", d.asked)?,
+                made: field(o, "made", d.made)?,
+                how: field(o, "how", d.how)?,
+            })
+        }
+    }
+
+    impl FromWire for WebPipelineCompile {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "label" => out.label = wire_field_over(r, "label", out.label)?,
+                    "asked" => out.asked = wire_field_over(r, "asked", out.asked)?,
+                    "made" => out.made = wire_field_over(r, "made", out.made)?,
+                    "how" => out.how = wire_field_over(r, "how", out.how)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl WebPipelineCompile {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("label");
+            self.label.to_wire(w);
+            n += 1;
+            w.write_key("asked");
+            self.asked.to_wire(w);
+            n += 1;
+            w.write_key("made");
+            self.made.to_wire(w);
+            n += 1;
+            w.write_key("how");
+            self.how.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for WebPipelineCompile {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for WebPipelineCompile {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("label".into(), self.label.to_json());
+            o.insert("asked".into(), self.asked.to_json());
+            o.insert("made".into(), self.made.to_json());
+            o.insert("how".into(), self.how.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `WebLaneCount`: packages/knowledge/wiki/webhost.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct WebLaneCount {
+        pub calls: f64,
+        pub items: f64,
+    }
+
+    impl Default for WebLaneCount {
+        fn default() -> Self {
+            Self {
+                calls: Default::default(),
+                items: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for WebLaneCount {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                calls: field(o, "calls", d.calls)?,
+                items: field(o, "items", d.items)?,
+            })
+        }
+    }
+
+    impl FromWire for WebLaneCount {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "calls" => out.calls = wire_field_over(r, "calls", out.calls)?,
+                    "items" => out.items = wire_field_over(r, "items", out.items)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl WebLaneCount {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("calls");
+            self.calls.to_wire(w);
+            n += 1;
+            w.write_key("items");
+            self.items.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for WebLaneCount {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for WebLaneCount {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("calls".into(), self.calls.to_json());
+            o.insert("items".into(), self.items.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `WebLanesReport`: packages/knowledge/wiki/webhost.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct WebLanesReport {
+        pub on: bool,
+        pub threads: u32,
+        pub pool: String,
+        pub why: String,
+        pub parallel_calls: f64,
+        pub parallel_items: f64,
+        pub sites: BTreeMap<String, WebLaneCount>,
+    }
+
+    impl Default for WebLanesReport {
+        fn default() -> Self {
+            Self {
+                on: Default::default(),
+                threads: Default::default(),
+                pool: Default::default(),
+                why: Default::default(),
+                parallel_calls: Default::default(),
+                parallel_items: Default::default(),
+                sites: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for WebLanesReport {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                on: field(o, "on", d.on)?,
+                threads: field(o, "threads", d.threads)?,
+                pool: field(o, "pool", d.pool)?,
+                why: field(o, "why", d.why)?,
+                parallel_calls: field(o, "parallelCalls", d.parallel_calls)?,
+                parallel_items: field(o, "parallelItems", d.parallel_items)?,
+                sites: field(o, "sites", d.sites)?,
+            })
+        }
+    }
+
+    impl FromWire for WebLanesReport {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "on" => out.on = wire_field_over(r, "on", out.on)?,
+                    "threads" => out.threads = wire_field_over(r, "threads", out.threads)?,
+                    "pool" => out.pool = wire_field_over(r, "pool", out.pool)?,
+                    "why" => out.why = wire_field_over(r, "why", out.why)?,
+                    "parallelCalls" => out.parallel_calls = wire_field_over(r, "parallelCalls", out.parallel_calls)?,
+                    "parallelItems" => out.parallel_items = wire_field_over(r, "parallelItems", out.parallel_items)?,
+                    "sites" => out.sites = wire_field_over(r, "sites", out.sites)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl WebLanesReport {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("on");
+            self.on.to_wire(w);
+            n += 1;
+            w.write_key("threads");
+            self.threads.to_wire(w);
+            n += 1;
+            w.write_key("pool");
+            self.pool.to_wire(w);
+            n += 1;
+            w.write_key("why");
+            self.why.to_wire(w);
+            n += 1;
+            w.write_key("parallelCalls");
+            self.parallel_calls.to_wire(w);
+            n += 1;
+            w.write_key("parallelItems");
+            self.parallel_items.to_wire(w);
+            n += 1;
+            w.write_key("sites");
+            self.sites.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for WebLanesReport {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for WebLanesReport {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("on".into(), self.on.to_json());
+            o.insert("threads".into(), self.threads.to_json());
+            o.insert("pool".into(), self.pool.to_json());
+            o.insert("why".into(), self.why.to_json());
+            o.insert("parallelCalls".into(), self.parallel_calls.to_json());
+            o.insert("parallelItems".into(), self.parallel_items.to_json());
+            o.insert("sites".into(), self.sites.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `WebPanicReport`: packages/knowledge/wiki/webhost.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct WebPanicReport {
+        pub kind: String,
+        pub message: String,
+        pub location: String,
+        pub tick: f64,
+        pub lane: Option<String>,
+    }
+
+    impl Default for WebPanicReport {
+        fn default() -> Self {
+            Self {
+                kind: Default::default(),
+                message: Default::default(),
+                location: Default::default(),
+                tick: Default::default(),
+                lane: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for WebPanicReport {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                kind: field(o, "kind", d.kind)?,
+                message: field(o, "message", d.message)?,
+                location: field(o, "location", d.location)?,
+                tick: field(o, "tick", d.tick)?,
+                lane: field(o, "lane", d.lane)?,
+            })
+        }
+    }
+
+    impl FromWire for WebPanicReport {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "kind" => out.kind = wire_field_over(r, "kind", out.kind)?,
+                    "message" => out.message = wire_field_over(r, "message", out.message)?,
+                    "location" => out.location = wire_field_over(r, "location", out.location)?,
+                    "tick" => out.tick = wire_field_over(r, "tick", out.tick)?,
+                    "lane" => out.lane = wire_field_over(r, "lane", out.lane)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl WebPanicReport {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("kind");
+            self.kind.to_wire(w);
+            n += 1;
+            w.write_key("message");
+            self.message.to_wire(w);
+            n += 1;
+            w.write_key("location");
+            self.location.to_wire(w);
+            n += 1;
+            w.write_key("tick");
+            self.tick.to_wire(w);
+            n += 1;
+            w.write_key("lane");
+            self.lane.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for WebPanicReport {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for WebPanicReport {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("kind".into(), self.kind.to_json());
+            o.insert("message".into(), self.message.to_json());
+            o.insert("location".into(), self.location.to_json());
+            o.insert("tick".into(), self.tick.to_json());
+            o.insert("lane".into(), self.lane.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `HostAudioStats`: packages/knowledge/wiki/webhost.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct HostAudioStats {
+        pub mode: Option<String>,
+        pub sample_rate: u32,
+        pub packets: Option<f64>,
+        pub plays: Option<f64>,
+        pub resyncs: Option<f64>,
+        pub received_hash: Option<String>,
+        pub device: Option<String>,
+        pub reanchors: Option<f64>,
+        pub frames: f64,
+        pub commands: f64,
+        pub voices: f64,
+        pub voices_peak: f64,
+        pub late: f64,
+        pub limited: f64,
+        pub skipped: Option<f64>,
+        pub dropped: f64,
+        pub behind: Option<f64>,
+        pub decoded_ahead: f64,
+        pub decode_misses: f64,
+        pub decode_queued: f64,
+        pub decode_in_flight: Option<f64>,
+    }
+
+    impl Default for HostAudioStats {
+        fn default() -> Self {
+            Self {
+                mode: Default::default(),
+                sample_rate: Default::default(),
+                packets: Default::default(),
+                plays: Default::default(),
+                resyncs: Default::default(),
+                received_hash: Default::default(),
+                device: Default::default(),
+                reanchors: Default::default(),
+                frames: Default::default(),
+                commands: Default::default(),
+                voices: Default::default(),
+                voices_peak: Default::default(),
+                late: Default::default(),
+                limited: Default::default(),
+                skipped: Default::default(),
+                dropped: Default::default(),
+                behind: Default::default(),
+                decoded_ahead: Default::default(),
+                decode_misses: Default::default(),
+                decode_queued: Default::default(),
+                decode_in_flight: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for HostAudioStats {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                mode: field(o, "mode", d.mode)?,
+                sample_rate: field(o, "sampleRate", d.sample_rate)?,
+                packets: field(o, "packets", d.packets)?,
+                plays: field(o, "plays", d.plays)?,
+                resyncs: field(o, "resyncs", d.resyncs)?,
+                received_hash: field(o, "receivedHash", d.received_hash)?,
+                device: field(o, "device", d.device)?,
+                reanchors: field(o, "reanchors", d.reanchors)?,
+                frames: field(o, "frames", d.frames)?,
+                commands: field(o, "commands", d.commands)?,
+                voices: field(o, "voices", d.voices)?,
+                voices_peak: field(o, "voicesPeak", d.voices_peak)?,
+                late: field(o, "late", d.late)?,
+                limited: field(o, "limited", d.limited)?,
+                skipped: field(o, "skipped", d.skipped)?,
+                dropped: field(o, "dropped", d.dropped)?,
+                behind: field(o, "behind", d.behind)?,
+                decoded_ahead: field(o, "decodedAhead", d.decoded_ahead)?,
+                decode_misses: field(o, "decodeMisses", d.decode_misses)?,
+                decode_queued: field(o, "decodeQueued", d.decode_queued)?,
+                decode_in_flight: field(o, "decodeInFlight", d.decode_in_flight)?,
+            })
+        }
+    }
+
+    impl FromWire for HostAudioStats {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "mode" => out.mode = wire_field_over(r, "mode", out.mode)?,
+                    "sampleRate" => out.sample_rate = wire_field_over(r, "sampleRate", out.sample_rate)?,
+                    "packets" => out.packets = wire_field_over(r, "packets", out.packets)?,
+                    "plays" => out.plays = wire_field_over(r, "plays", out.plays)?,
+                    "resyncs" => out.resyncs = wire_field_over(r, "resyncs", out.resyncs)?,
+                    "receivedHash" => out.received_hash = wire_field_over(r, "receivedHash", out.received_hash)?,
+                    "device" => out.device = wire_field_over(r, "device", out.device)?,
+                    "reanchors" => out.reanchors = wire_field_over(r, "reanchors", out.reanchors)?,
+                    "frames" => out.frames = wire_field_over(r, "frames", out.frames)?,
+                    "commands" => out.commands = wire_field_over(r, "commands", out.commands)?,
+                    "voices" => out.voices = wire_field_over(r, "voices", out.voices)?,
+                    "voicesPeak" => out.voices_peak = wire_field_over(r, "voicesPeak", out.voices_peak)?,
+                    "late" => out.late = wire_field_over(r, "late", out.late)?,
+                    "limited" => out.limited = wire_field_over(r, "limited", out.limited)?,
+                    "skipped" => out.skipped = wire_field_over(r, "skipped", out.skipped)?,
+                    "dropped" => out.dropped = wire_field_over(r, "dropped", out.dropped)?,
+                    "behind" => out.behind = wire_field_over(r, "behind", out.behind)?,
+                    "decodedAhead" => out.decoded_ahead = wire_field_over(r, "decodedAhead", out.decoded_ahead)?,
+                    "decodeMisses" => out.decode_misses = wire_field_over(r, "decodeMisses", out.decode_misses)?,
+                    "decodeQueued" => out.decode_queued = wire_field_over(r, "decodeQueued", out.decode_queued)?,
+                    "decodeInFlight" => out.decode_in_flight = wire_field_over(r, "decodeInFlight", out.decode_in_flight)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl HostAudioStats {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            if let Some(x) = &self.mode {
+                w.write_key("mode");
+                x.to_wire(w);
+                n += 1;
+            }
+            w.write_key("sampleRate");
+            self.sample_rate.to_wire(w);
+            n += 1;
+            if let Some(x) = &self.packets {
+                w.write_key("packets");
+                x.to_wire(w);
+                n += 1;
+            }
+            if let Some(x) = &self.plays {
+                w.write_key("plays");
+                x.to_wire(w);
+                n += 1;
+            }
+            if let Some(x) = &self.resyncs {
+                w.write_key("resyncs");
+                x.to_wire(w);
+                n += 1;
+            }
+            if let Some(x) = &self.received_hash {
+                w.write_key("receivedHash");
+                x.to_wire(w);
+                n += 1;
+            }
+            if let Some(x) = &self.device {
+                w.write_key("device");
+                x.to_wire(w);
+                n += 1;
+            }
+            if let Some(x) = &self.reanchors {
+                w.write_key("reanchors");
+                x.to_wire(w);
+                n += 1;
+            }
+            w.write_key("frames");
+            self.frames.to_wire(w);
+            n += 1;
+            w.write_key("commands");
+            self.commands.to_wire(w);
+            n += 1;
+            w.write_key("voices");
+            self.voices.to_wire(w);
+            n += 1;
+            w.write_key("voicesPeak");
+            self.voices_peak.to_wire(w);
+            n += 1;
+            w.write_key("late");
+            self.late.to_wire(w);
+            n += 1;
+            w.write_key("limited");
+            self.limited.to_wire(w);
+            n += 1;
+            if let Some(x) = &self.skipped {
+                w.write_key("skipped");
+                x.to_wire(w);
+                n += 1;
+            }
+            w.write_key("dropped");
+            self.dropped.to_wire(w);
+            n += 1;
+            if let Some(x) = &self.behind {
+                w.write_key("behind");
+                x.to_wire(w);
+                n += 1;
+            }
+            w.write_key("decodedAhead");
+            self.decoded_ahead.to_wire(w);
+            n += 1;
+            w.write_key("decodeMisses");
+            self.decode_misses.to_wire(w);
+            n += 1;
+            w.write_key("decodeQueued");
+            self.decode_queued.to_wire(w);
+            n += 1;
+            if let Some(x) = &self.decode_in_flight {
+                w.write_key("decodeInFlight");
+                x.to_wire(w);
+                n += 1;
+            }
+            n
+        }
+    }
+
+    impl ToWire for HostAudioStats {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for HostAudioStats {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            if let Some(x) = &self.mode {
+                o.insert("mode".into(), x.to_json());
+            }
+            o.insert("sampleRate".into(), self.sample_rate.to_json());
+            if let Some(x) = &self.packets {
+                o.insert("packets".into(), x.to_json());
+            }
+            if let Some(x) = &self.plays {
+                o.insert("plays".into(), x.to_json());
+            }
+            if let Some(x) = &self.resyncs {
+                o.insert("resyncs".into(), x.to_json());
+            }
+            if let Some(x) = &self.received_hash {
+                o.insert("receivedHash".into(), x.to_json());
+            }
+            if let Some(x) = &self.device {
+                o.insert("device".into(), x.to_json());
+            }
+            if let Some(x) = &self.reanchors {
+                o.insert("reanchors".into(), x.to_json());
+            }
+            o.insert("frames".into(), self.frames.to_json());
+            o.insert("commands".into(), self.commands.to_json());
+            o.insert("voices".into(), self.voices.to_json());
+            o.insert("voicesPeak".into(), self.voices_peak.to_json());
+            o.insert("late".into(), self.late.to_json());
+            o.insert("limited".into(), self.limited.to_json());
+            if let Some(x) = &self.skipped {
+                o.insert("skipped".into(), x.to_json());
+            }
+            o.insert("dropped".into(), self.dropped.to_json());
+            if let Some(x) = &self.behind {
+                o.insert("behind".into(), x.to_json());
+            }
+            o.insert("decodedAhead".into(), self.decoded_ahead.to_json());
+            o.insert("decodeMisses".into(), self.decode_misses.to_json());
+            o.insert("decodeQueued".into(), self.decode_queued.to_json());
+            if let Some(x) = &self.decode_in_flight {
+                o.insert("decodeInFlight".into(), x.to_json());
+            }
+            Value::Object(o)
+        }
+    }
+
+    /// `WebPreparedTextures`: packages/knowledge/wiki/webhost.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct WebPreparedTextures {
+        pub total: u32,
+        pub pending: u32,
+        pub formats: String,
+    }
+
+    impl Default for WebPreparedTextures {
+        fn default() -> Self {
+            Self {
+                total: Default::default(),
+                pending: Default::default(),
+                formats: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for WebPreparedTextures {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                total: field(o, "total", d.total)?,
+                pending: field(o, "pending", d.pending)?,
+                formats: field(o, "formats", d.formats)?,
+            })
+        }
+    }
+
+    impl FromWire for WebPreparedTextures {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "total" => out.total = wire_field_over(r, "total", out.total)?,
+                    "pending" => out.pending = wire_field_over(r, "pending", out.pending)?,
+                    "formats" => out.formats = wire_field_over(r, "formats", out.formats)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl WebPreparedTextures {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("total");
+            self.total.to_wire(w);
+            n += 1;
+            w.write_key("pending");
+            self.pending.to_wire(w);
+            n += 1;
+            w.write_key("formats");
+            self.formats.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for WebPreparedTextures {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for WebPreparedTextures {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("total".into(), self.total.to_json());
+            o.insert("pending".into(), self.pending.to_json());
+            o.insert("formats".into(), self.formats.to_json());
+            Value::Object(o)
+        }
+    }
+
+}
+pub use self::webhost::*;
+
 /// The rows of the engine's records (IDL `component`, `resource` and
 /// `event`), as their layouts decode them: every field, with its IDL
 /// default, read through the same rules as the wire types.
@@ -71316,6 +74877,41 @@ pub mod record {
                     }
                 }
                 Ok(out)
+            }
+        }
+
+        impl Transform {
+            #[doc(hidden)]
+            pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+                let mut n = 0u32;
+                w.write_key("position");
+                self.position.to_wire(w);
+                n += 1;
+                w.write_key("quaternion");
+                self.quaternion.to_wire(w);
+                n += 1;
+                w.write_key("scale");
+                self.scale.to_wire(w);
+                n += 1;
+                n
+            }
+        }
+
+        impl ToWire for Transform {
+            fn to_wire(&self, w: &mut WireWriter) {
+                let pos = w.begin_map_patch();
+                let n = self.write_wire_fields(w);
+                w.end_map_patch(pos, n);
+            }
+        }
+
+        impl ToJson for Transform {
+            fn to_json(&self) -> Value {
+                let mut o = Map::new();
+                o.insert("position".into(), self.position.to_json());
+                o.insert("quaternion".into(), self.quaternion.to_json());
+                o.insert("scale".into(), self.scale.to_json());
+                Value::Object(o)
             }
         }
 
@@ -77110,6 +80706,41 @@ pub mod record {
                     }
                 }
                 Ok(out)
+            }
+        }
+
+        impl PrefabLink {
+            #[doc(hidden)]
+            pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+                let mut n = 0u32;
+                w.write_key("prefab");
+                self.prefab.to_wire(w);
+                n += 1;
+                w.write_key("node");
+                self.node.to_wire(w);
+                n += 1;
+                w.write_key("root");
+                self.root.to_wire(w);
+                n += 1;
+                n
+            }
+        }
+
+        impl ToWire for PrefabLink {
+            fn to_wire(&self, w: &mut WireWriter) {
+                let pos = w.begin_map_patch();
+                let n = self.write_wire_fields(w);
+                w.end_map_patch(pos, n);
+            }
+        }
+
+        impl ToJson for PrefabLink {
+            fn to_json(&self) -> Value {
+                let mut o = Map::new();
+                o.insert("prefab".into(), self.prefab.to_json());
+                o.insert("node".into(), self.node.to_json());
+                o.insert("root".into(), self.root.to_json());
+                Value::Object(o)
             }
         }
 

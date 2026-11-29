@@ -39,6 +39,7 @@ typedef struct OgColumn {
 
 typedef struct OgDispatcher {
   void *ctx;
+  /* Payload and DispatchReply answer are OGWire bytes, never UTF-8 JSON. */
   void (*call)(void *ctx, uint32_t kind, uint32_t engine, uint32_t id,
                uint32_t query, double tick, double dt, double elapsed,
                const uint8_t *payload, size_t payload_len,

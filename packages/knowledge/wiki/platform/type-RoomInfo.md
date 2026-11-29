@@ -35,4 +35,4 @@ pub struct RoomInfo {
 }
 ```
 
-<sub>Module `platform` line 751</sub>
+<sub>Module `platform` line 826</sub>

@@ -4,6 +4,8 @@
 // reads and moves the run through this object.
 
 import type { Engine } from "../../runtime.ts";
+import { decodeWire } from "../../runtime/wire.ts";
+import type { WebPanicReport } from "../../../types/index.d.ts";
 import type { WorkerAudio, WebAudioGlue } from "../audio.ts";
 import type { WebExtras, WebGlue } from "../host.ts";
 import { drainRing, stampAt, type InjectedInput } from "../input.ts";
@@ -25,14 +27,14 @@ export const post = (message: Record<string, unknown>) => self.postMessage(messa
  * (`og_web_panic`: its message, location, tick and lane), or else `message`
  * at the last tick a frame reached.
  */
-export function hostErrorOf(panic: string | undefined, message: string, tick: number | null): HostError {
+export function hostErrorOf(panic: Uint8Array | undefined, message: string, tick: number | null): HostError {
   try {
-    const p = JSON.parse(panic ?? "null") as { kind?: string; message?: string; location?: string; tick?: number; lane?: string | null } | null;
+    const p = panic ? decodeWire<WebPanicReport | null>(panic) : null;
     if (p && p.kind === "panic") {
       return { kind: "panic", message: p.message ?? message, tick: typeof p.tick === "number" ? p.tick : tick, lane: p.lane ?? null, location: p.location || null };
     }
   } catch {
-    /* not JSON: no panic report */
+    /* malformed wire: no panic report */
   }
   return { kind: "error", message, tick, lane: null, location: null };
 }
@@ -108,7 +110,7 @@ export class Run {
     if (this.crashed) return;
     this.crashed = true;
     this.playing = false;
-    let panic: string | undefined;
+    let panic: Uint8Array | undefined;
     try {
       // A trap after a Rust panic: the panic hook recorded what it said, where and when.
       panic = this.glue?.og_web_panic?.();

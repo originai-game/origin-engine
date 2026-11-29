@@ -76,4 +76,5 @@ pub const PARTS: &[&str] = &[
     "table.rs",
     "systems_inventory.rs",
     "systems_abilities.rs",
+    "web_host.rs",
 ];

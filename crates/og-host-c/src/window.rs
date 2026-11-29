@@ -421,13 +421,13 @@ impl App {
 }
 
 /// The play surface in CSS pixels for a window of `size` device pixels.
-fn viewport(size: PhysicalSize<u32>, scale: f64) -> Value {
-    json!({
-        "width": f64::from(size.width.max(1)) / scale,
-        "height": f64::from(size.height.max(1)) / scale,
-        "dpr": scale,
-        "macKeys": cfg!(target_os = "macos"),
-    })
+fn viewport(size: PhysicalSize<u32>, scale: f64) -> og_api::wire::Viewport {
+    og_api::wire::Viewport {
+        width: (f64::from(size.width.max(1)) / scale) as f32,
+        height: (f64::from(size.height.max(1)) / scale) as f32,
+        dpr: scale as f32,
+        ..Default::default()
+    }
 }
 
 /// The engine's renderer on the window's surface.

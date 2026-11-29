@@ -143,20 +143,16 @@ pub(super) fn instantiate_in_system(
     Ok(root)
 }
 
-pub fn og_world_instantiate(
-    world: u32,
-    asset: f64,
-    desc: Option<&[u8]>,
-) -> Result<serde_json::Value, String> {
+pub fn og_world_instantiate(world: u32, asset: f64, desc: Option<&[u8]>) -> Result<u64, String> {
     (|| {
         let eng = engine(world)?;
         let desc = crate::host::wire::decode_value(desc)?;
         if let Some(f) = running(world) {
-            return instantiate_in_system(&eng, f, asset, &desc).map(entity_number);
+            return instantiate_in_system(&eng, f, asset, &desc).map(Entity::to_bits);
         }
         let (index, scene) = instantiable(&eng, asset)?;
         let root = spawn(&eng, "world.instantiate", &desc)?;
         fill_instance(&eng, root, asset, index, scene.as_ref())?;
-        Ok(entity_number(root))
+        Ok(root.to_bits())
     })()
 }

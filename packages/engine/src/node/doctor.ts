@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import { addonPath, loadNativeHost, native } from "./index.ts";
 import { createEngine, type GameToken } from "../runtime.ts";
 import { og } from "../index.ts";
+import { decodeWire } from "../runtime/wire.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const pkg = join(here, "..", "..");
@@ -40,7 +41,7 @@ if ((report.addon as { ok: boolean }).ok) {
     const t0 = performance.now();
     const created = createEngine(og.game({}) as unknown as GameToken);
     if (!created.ok) throw new Error(created.reason);
-    const attached = JSON.parse(native().og_node_attach_offscreen(created.value.id, 64, 64)) as { ok: boolean; value?: string; reason?: string };
+    const attached = decodeWire<{ ok: boolean; value?: string; reason?: string }>(native().og_node_attach_offscreen(created.value.id, 64, 64));
     if (!attached.ok) throw new Error(attached.reason);
     const frame = created.value.probe.capture(64, 64) as { width: number } | null;
     if (!frame) throw new Error("the renderer attached but produced no frame");

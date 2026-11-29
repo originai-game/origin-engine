@@ -2,7 +2,8 @@
 //! retirement of handed-out column buffers, files and textures.
 
 use crate::resident;
-use crate::wire::{LIVE, NodeFunction, env, ok};
+use crate::wire::{LIVE, NodeBytes, NodeFunction, env, ok};
+use napi::bindgen_prelude::{FromNapiValue, ToNapiValue};
 use napi::sys;
 use og_runtime::{Dispatch, Fetch, Hooks};
 use std::ptr;
@@ -48,7 +49,7 @@ impl Hooks for NodeHooks {
         self.dispatch(pump).map(|_| ())
     }
 
-    fn dispatch(&self, call: &Dispatch) -> Result<String, String> {
+    fn dispatch(&self, call: &Dispatch) -> Result<serde_json::Value, String> {
         let env = env();
         if env.is_null() {
             return Err("the dispatcher was called outside a napi call".into());
@@ -72,12 +73,8 @@ impl Hooks for NodeHooks {
                 ]) {
                     sys::napi_create_double(env, v, slot);
                 }
-                sys::napi_create_string_utf8(
-                    env,
-                    call.payload.as_ptr().cast(),
-                    call.payload.len() as isize,
-                    &mut args[7],
-                );
+                args[7] = NodeBytes::to_napi_value(env, NodeBytes(call.payload.clone()))
+                    .map_err(|e| e.to_string())?;
                 let mut recv = ptr::null_mut();
                 sys::napi_get_undefined(env, &mut recv);
                 let mut answer = ptr::null_mut();
@@ -91,7 +88,8 @@ impl Hooks for NodeHooks {
                         js_string(env, e)
                     });
                 }
-                Dispatch::answer(js_string(env, answer))
+                let bytes = NodeBytes::from_napi_value(env, answer).map_err(|e| e.to_string())?;
+                Dispatch::answer(&bytes)
             })();
             sys::napi_close_handle_scope(env, scope);
             result

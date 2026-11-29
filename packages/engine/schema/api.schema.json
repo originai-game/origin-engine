@@ -3144,6 +3144,23 @@
       "place": "root",
       "publish": true,
       "types": [
+        "DispatchReply",
+        "EngineCreateOptions",
+        "EngineAdvanceAnswer",
+        "EngineFrameAnswer",
+        "EngineCommandOutput",
+        "EngineLogLine",
+        "InspectorPanelEvent",
+        "InspectorPanelUpdate",
+        "EngineTraceBatch",
+        "EngineTraceEvent",
+        "EnginePerfReport",
+        "EnginePerfData",
+        "EnginePerfLine",
+        "EnginePerfCost",
+        "EnginePerfHitch",
+        "EnginePerfSite",
+        "EnginePerfFrames",
         "ProjectProfile",
         "ProjectFlowScreen",
         "ProjectStartupFlow",
@@ -12221,6 +12238,11 @@
         "SaveSlotDesc",
         "LoadSlotDesc",
         "PlatformError",
+        "PlatformHostInfo",
+        "PlatformHostCall",
+        "PlatformHostError",
+        "PlatformHostAnswer",
+        "PlatformHostNotice",
         "PlatformResult",
         "PlatformInfo",
         "AdKind",
@@ -18849,6 +18871,27 @@
       ],
       "interfaces": [],
       "callbacks": []
+    },
+    {
+      "name": "webhost",
+      "doc": "Typed reports carried by the web host's OGWire extras, outside the game bindings.",
+      "place": "namespace",
+      "publish": true,
+      "types": [
+        "WebGpuReport",
+        "HostDevRefresh",
+        "WebPipelineStats",
+        "WebPipelineCompile",
+        "WebLaneCount",
+        "WebLanesReport",
+        "WebPanicReport",
+        "HostAudioStats",
+        "WebPreparedTextures"
+      ],
+      "consts": [],
+      "functions": [],
+      "interfaces": [],
+      "callbacks": []
     }
   ],
   "$defs": {
@@ -19742,6 +19785,781 @@
           "default": []
         }
       },
+      "additionalProperties": false
+    },
+    "DispatchReply": {
+      "x-og-kind": "struct",
+      "x-og-module": "game",
+      "description": "A callback's result, transported as OGWire on every host.",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean",
+          "description": "Whether the callback returned normally."
+        },
+        "value": {
+          "description": "Facts, a condition's boolean, or null for a void callback."
+        },
+        "reason": {
+          "type": "string",
+          "description": "The thrown error, including its stack when available."
+        }
+      },
+      "required": [
+        "ok",
+        "value",
+        "reason"
+      ],
+      "additionalProperties": false
+    },
+    "EngineCreateOptions": {
+      "x-og-kind": "struct",
+      "x-og-module": "game",
+      "description": "Host startup options, transported as OGWire on every host.",
+      "type": "object",
+      "properties": {
+        "seed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Replay override of the game's seed."
+        },
+        "root": {
+          "type": "string",
+          "description": "Project directory or URL base."
+        },
+        "content": {
+          "type": "string",
+          "description": "Content catalogue directory or URL base."
+        },
+        "contentLater": {
+          "type": "boolean",
+          "description": "The host will provide the content base after startup."
+        },
+        "project": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ProjectStartup"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Checked project startup data."
+        },
+        "deferStart": {
+          "type": "boolean",
+          "description": "Run start at the first tick boundary after renderer attachment."
+        },
+        "locale": {
+          "type": "string",
+          "description": "Requested locale."
+        },
+        "a11y": {
+          "type": "boolean",
+          "description": "Mirror accessibility changes in frame answers."
+        }
+      },
+      "required": [
+        "root",
+        "content",
+        "contentLater",
+        "project",
+        "deferStart",
+        "locale",
+        "a11y"
+      ],
+      "additionalProperties": false
+    },
+    "EngineAdvanceAnswer": {
+      "x-og-kind": "struct",
+      "x-og-module": "game",
+      "description": "A fixed-step answer, including startup readiness. Errors remain values.",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean",
+          "description": "Whether the advance succeeded."
+        },
+        "value": {
+          "type": "number",
+          "description": "Tick reached."
+        },
+        "ready": {
+          "type": "boolean",
+          "description": "Startup has finished."
+        },
+        "reason": {
+          "type": "string",
+          "description": "Refusal or failing system."
+        }
+      },
+      "required": [
+        "ok",
+        "ready"
+      ],
+      "additionalProperties": false
+    },
+    "EngineFrameAnswer": {
+      "x-og-kind": "struct",
+      "x-og-module": "game",
+      "description": "A frame's lifecycle answer. Optional outputs are absent when unchanged.",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean",
+          "description": "Whether the frame succeeded."
+        },
+        "reason": {
+          "type": "string",
+          "description": "Refusal or failing system."
+        },
+        "tick": {
+          "type": "number",
+          "description": "World tick after the frame."
+        },
+        "ticks": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Fixed ticks taken by this frame."
+        },
+        "rendered": {
+          "type": "boolean",
+          "description": "Whether the renderer drew."
+        },
+        "paused": {
+          "type": "boolean",
+          "description": "The simulation clock was held."
+        },
+        "quit": {
+          "type": "boolean",
+          "description": "The command channel requested exit."
+        },
+        "behind": {
+          "type": "number",
+          "description": "Milliseconds held by the fixed-tick accumulator."
+        },
+        "stepMs": {
+          "type": "number",
+          "description": "Mean tick work in milliseconds."
+        },
+        "renderMs": {
+          "type": "number",
+          "description": "Last render work in milliseconds."
+        },
+        "pending": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Scheduled command steps remaining."
+        },
+        "text": {
+          "description": "Focused text control, or null."
+        },
+        "copy": {
+          "type": "string",
+          "description": "Copied or cut text."
+        },
+        "haptics": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
+          },
+          "description": "Haptic patterns of start, duration, low and high pulses."
+        },
+        "rumble": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "description": "Pad, low, high and duration requests."
+        },
+        "a11y": {
+          "description": "Reflected accessibility changes, or null."
+        },
+        "buffering": {
+          "type": "boolean",
+          "description": "A waiting scene or video holds the clock."
+        },
+        "pointerLock": {
+          "type": "boolean",
+          "description": "The game asks for pointer lock."
+        },
+        "cursor": {
+          "type": "string",
+          "description": "CSS cursor keyword."
+        },
+        "cursorImage": {
+          "description": "Changed cursor image, or null when removed; absent when unchanged."
+        },
+        "fullscreen": {
+          "type": "boolean",
+          "description": "Player's fullscreen preference."
+        },
+        "lowPower": {
+          "type": "boolean",
+          "description": "Low-power adapter preference for the next load."
+        },
+        "rawMouse": {
+          "type": "boolean",
+          "description": "Ask pointer lock for unadjusted movement."
+        },
+        "drawn": {
+          "type": "boolean",
+          "description": "The presenting host drew this display frame."
+        },
+        "nextMs": {
+          "type": "number",
+          "description": "Host timestamp when the next capped frame is due."
+        }
+      },
+      "required": [
+        "ok"
+      ],
+      "additionalProperties": false
+    },
+    "EngineCommandOutput": {
+      "x-og-kind": "struct",
+      "x-og-module": "game",
+      "description": "A command-channel file. Binary media is base64; JSON output is a document, not a host protocol.",
+      "type": "object",
+      "properties": {
+        "tick": {
+          "type": "number",
+          "description": "Tick that produced the output."
+        },
+        "action": {
+          "type": "string",
+          "description": "Command action."
+        },
+        "file": {
+          "type": "string",
+          "description": "Destination filename."
+        },
+        "kind": {
+          "type": "string",
+          "description": "png, wav, json or text."
+        },
+        "data": {
+          "type": "string",
+          "description": "Base64 media or document text."
+        }
+      },
+      "required": [
+        "tick",
+        "action",
+        "file",
+        "kind",
+        "data"
+      ],
+      "additionalProperties": false
+    },
+    "EngineLogLine": {
+      "x-og-kind": "struct",
+      "x-og-module": "game",
+      "description": "A drained engine log line.",
+      "type": "object",
+      "properties": {
+        "tick": {
+          "type": "number",
+          "description": "Tick that produced the line."
+        },
+        "warning": {
+          "type": "boolean",
+          "description": "Whether this is a warning."
+        },
+        "text": {
+          "type": "string",
+          "description": "Human-readable message."
+        }
+      },
+      "required": [
+        "tick",
+        "warning",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "InspectorPanelEvent": {
+      "x-og-kind": "struct",
+      "x-og-module": "game",
+      "description": "An inspector control event. Value follows the reflected control's type.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "description": "Event kind."
+        },
+        "name": {
+          "type": "string",
+          "description": "Control or property name."
+        },
+        "row": {
+          "type": "string",
+          "description": "Shown row key."
+        },
+        "value": {
+          "description": "Reflected control value."
+        }
+      },
+      "required": [
+        "kind",
+        "name",
+        "row",
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "InspectorPanelUpdate": {
+      "x-og-kind": "struct",
+      "x-og-module": "game",
+      "description": "A retained inspector update; values are reflected component and resource data.",
+      "type": "object",
+      "properties": {
+        "changed": {
+          "type": "boolean",
+          "description": "Values changed since the last take."
+        },
+        "values": {
+          "description": "Panel values, or null when closed."
+        }
+      },
+      "required": [
+        "changed",
+        "values"
+      ],
+      "additionalProperties": false
+    },
+    "EngineTraceBatch": {
+      "x-og-kind": "struct",
+      "x-og-module": "game",
+      "description": "Chrome trace events retain their extensible event arguments.",
+      "type": "object",
+      "properties": {
+        "now": {
+          "type": "number",
+          "description": "Engine monotonic clock in milliseconds."
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EngineTraceEvent"
+          },
+          "description": "Chrome trace events since the last take."
+        }
+      },
+      "required": [
+        "now",
+        "events"
+      ],
+      "additionalProperties": false
+    },
+    "EngineTraceEvent": {
+      "x-og-kind": "struct",
+      "x-og-module": "game",
+      "description": "A Chrome trace event with extensible arguments.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Event name."
+        },
+        "cat": {
+          "type": "string",
+          "description": "Event category."
+        },
+        "ph": {
+          "type": "string",
+          "description": "Chrome trace phase."
+        },
+        "s": {
+          "type": "string",
+          "description": "Instant event scope."
+        },
+        "pid": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Process ID."
+        },
+        "tid": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Thread ID."
+        },
+        "ts": {
+          "type": "number",
+          "description": "Timestamp in microseconds."
+        },
+        "dur": {
+          "type": "number",
+          "description": "Duration in microseconds."
+        },
+        "args": {
+          "description": "Event-specific facts."
+        }
+      },
+      "required": [
+        "name",
+        "ph",
+        "pid",
+        "tid",
+        "args"
+      ],
+      "additionalProperties": false
+    },
+    "EnginePerfReport": {
+      "x-og-kind": "struct",
+      "x-og-module": "game",
+      "description": "A performance report: the extensible report document and its readable rendering.",
+      "type": "object",
+      "properties": {
+        "json": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EnginePerfData"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Performance report document, or null while not recording."
+        },
+        "text": {
+          "type": "string",
+          "description": "Human-readable report."
+        }
+      },
+      "required": [
+        "json",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "EnginePerfData": {
+      "x-og-kind": "struct",
+      "x-og-module": "game",
+      "description": "Recorded performance statistics.",
+      "type": "object",
+      "properties": {
+        "frames": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Frames recorded."
+        },
+        "ticks": {
+          "type": "number",
+          "description": "Ticks recorded."
+        },
+        "lines": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EnginePerfLine"
+          },
+          "description": "Frame and stage statistics."
+        },
+        "costs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EnginePerfCost"
+          },
+          "description": "Isolated pass costs."
+        },
+        "hitches": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EnginePerfHitch"
+          },
+          "description": "Hitch causes."
+        },
+        "sites": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EnginePerfSite"
+          },
+          "description": "GPU traffic call sites."
+        },
+        "draws": {
+          "type": "number",
+          "description": "Median draw count."
+        },
+        "triangles": {
+          "type": "number",
+          "description": "Median triangle count."
+        }
+      },
+      "required": [
+        "frames",
+        "ticks",
+        "lines",
+        "costs",
+        "hitches",
+        "sites",
+        "draws",
+        "triangles"
+      ],
+      "additionalProperties": false
+    },
+    "EnginePerfLine": {
+      "x-og-kind": "struct",
+      "x-og-module": "game",
+      "description": "Statistics for one performance line.",
+      "type": "object",
+      "properties": {
+        "line": {
+          "type": "string",
+          "description": "Line name."
+        },
+        "mean": {
+          "type": "number",
+          "description": "Mean value."
+        },
+        "median": {
+          "type": "number",
+          "description": "Median value."
+        },
+        "p95": {
+          "type": "number",
+          "description": "95th percentile."
+        },
+        "p99": {
+          "type": "number",
+          "description": "99th percentile."
+        },
+        "max": {
+          "type": "number",
+          "description": "Maximum value."
+        },
+        "frames": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Samples counted."
+        },
+        "share": {
+          "type": "number",
+          "description": "Share of median frame interval."
+        },
+        "budget": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Caller-supplied budget."
+        },
+        "over": {
+          "type": "boolean",
+          "description": "Median exceeds budget."
+        }
+      },
+      "required": [
+        "line",
+        "mean",
+        "median",
+        "p95",
+        "p99",
+        "max",
+        "frames",
+        "share",
+        "budget",
+        "over"
+      ],
+      "additionalProperties": false
+    },
+    "EnginePerfCost": {
+      "x-og-kind": "struct",
+      "x-og-module": "game",
+      "description": "Isolated GPU pass cost.",
+      "type": "object",
+      "properties": {
+        "pass": {
+          "type": "string",
+          "description": "Pass name."
+        },
+        "median": {
+          "type": "number",
+          "description": "Median milliseconds."
+        },
+        "max": {
+          "type": "number",
+          "description": "Maximum milliseconds."
+        }
+      },
+      "required": [
+        "pass",
+        "median",
+        "max"
+      ],
+      "additionalProperties": false
+    },
+    "EnginePerfHitch": {
+      "x-og-kind": "struct",
+      "x-og-module": "game",
+      "description": "A recorded frame hitch.",
+      "type": "object",
+      "properties": {
+        "tick": {
+          "type": "number",
+          "description": "World tick."
+        },
+        "interval": {
+          "type": "number",
+          "description": "Interval in milliseconds."
+        },
+        "ticks": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Ticks taken by the frame."
+        },
+        "cause": {
+          "type": "string",
+          "description": "Largest contributing cost or first-use work."
+        }
+      },
+      "required": [
+        "tick",
+        "interval",
+        "ticks",
+        "cause"
+      ],
+      "additionalProperties": false
+    },
+    "EnginePerfSite": {
+      "x-og-kind": "struct",
+      "x-og-module": "game",
+      "description": "GPU traffic at one call site.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "description": "Traffic kind."
+        },
+        "site": {
+          "type": "string",
+          "description": "Source call site."
+        },
+        "count": {
+          "type": "number",
+          "description": "Calls counted."
+        },
+        "bytes": {
+          "type": "number",
+          "description": "Bytes transferred or allocated."
+        },
+        "ms": {
+          "type": "number",
+          "description": "Milliseconds taken."
+        },
+        "firstFrame": {
+          "type": "number",
+          "description": "First frame observed."
+        },
+        "lastFrame": {
+          "type": "number",
+          "description": "Last frame observed."
+        },
+        "late": {
+          "type": "boolean",
+          "description": "Work continued after the first frames."
+        }
+      },
+      "required": [
+        "kind",
+        "site",
+        "count",
+        "bytes",
+        "ms",
+        "firstFrame",
+        "lastFrame",
+        "late"
+      ],
+      "additionalProperties": false
+    },
+    "EnginePerfFrames": {
+      "x-og-kind": "struct",
+      "x-og-module": "game",
+      "description": "Frame-time histogram drained by field telemetry.",
+      "type": "object",
+      "properties": {
+        "count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Recorded frame count."
+        },
+        "ms": {
+          "type": "number",
+          "description": "Total rounded milliseconds."
+        },
+        "bins": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "Histogram upper edges in milliseconds."
+        },
+        "interval": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          },
+          "description": "Frame interval counts by bin."
+        },
+        "work": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          },
+          "description": "Frame work counts by bin."
+        },
+        "hitches": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Frames over twice the preceding median interval."
+        },
+        "longHitches": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Hitches of at least 250 ms."
+        },
+        "max": {
+          "type": "number",
+          "description": "Longest frame interval in milliseconds."
+        }
+      },
+      "required": [
+        "count",
+        "ms",
+        "bins",
+        "interval",
+        "work",
+        "hitches",
+        "longHitches",
+        "max"
+      ],
       "additionalProperties": false
     },
     "ProjectProfile": {
@@ -57602,6 +58420,161 @@
       ],
       "additionalProperties": false
     },
+    "PlatformHostInfo": {
+      "x-og-kind": "struct",
+      "x-og-module": "platform",
+      "description": "Host attachment carried by og_platform_set_host as OGWire.",
+      "type": "object",
+      "properties": {
+        "host": {
+          "type": "string",
+          "description": "The provider's name, or none without a provider.",
+          "default": "none"
+        },
+        "capabilities": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The methods this provider answers."
+        },
+        "time": {
+          "type": "number",
+          "description": "The provider's UTC clock in milliseconds, when known."
+        },
+        "clock": {
+          "type": "string",
+          "description": "Whose clock time reads."
+        }
+      },
+      "required": [
+        "host",
+        "capabilities"
+      ],
+      "additionalProperties": false
+    },
+    "PlatformHostCall": {
+      "x-og-kind": "struct",
+      "x-og-module": "platform",
+      "description": "One queued host call carried by og_platform_take as OGWire.",
+      "type": "object",
+      "properties": {
+        "request": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Its request number."
+        },
+        "method": {
+          "type": "string",
+          "description": "The provider method."
+        },
+        "args": {
+          "description": "The method's arguments, including provider-defined values."
+        },
+        "tick": {
+          "type": "number",
+          "description": "The tick that made the request."
+        }
+      },
+      "required": [
+        "request",
+        "method",
+        "args",
+        "tick"
+      ],
+      "additionalProperties": false
+    },
+    "PlatformHostError": {
+      "x-og-kind": "struct",
+      "x-og-module": "platform",
+      "description": "A provider's refusal; omitted retryability follows the error code.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "description": "The provider's error code.",
+          "default": "failed"
+        },
+        "message": {
+          "type": "string",
+          "description": "What happened, in words."
+        },
+        "retryable": {
+          "type": "boolean",
+          "description": "Whether the same call may succeed later; absent follows the code."
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "The current revision for a conditional-write conflict."
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "additionalProperties": false
+    },
+    "PlatformHostAnswer": {
+      "x-og-kind": "struct",
+      "x-og-module": "platform",
+      "description": "A provider's answer carried by og_platform_answer as OGWire.",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean",
+          "description": "Whether it succeeded; an absent discriminator is refused."
+        },
+        "data": {
+          "description": "The provider-defined answer on success."
+        },
+        "error": {
+          "$ref": "#/$defs/PlatformHostError",
+          "description": "The refusal on failure."
+        },
+        "time": {
+          "type": "number",
+          "description": "The provider's UTC clock in milliseconds, when known."
+        },
+        "clock": {
+          "type": "string",
+          "description": "Whose clock time reads."
+        }
+      },
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false
+    },
+    "PlatformHostNotice": {
+      "x-og-kind": "struct",
+      "x-og-module": "platform",
+      "description": "Unasked provider input carried by og_platform_notify as OGWire.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/PlatformNoticeKind",
+          "description": "Its kind; an absent kind is refused."
+        },
+        "data": {
+          "description": "The provider-defined notice data."
+        },
+        "time": {
+          "type": "number",
+          "description": "The provider's UTC clock in milliseconds, when known."
+        },
+        "clock": {
+          "type": "string",
+          "description": "Whose clock time reads."
+        }
+      },
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false
+    },
     "PlatformResult": {
       "x-og-kind": "struct",
       "x-og-module": "platform",
@@ -74297,6 +75270,414 @@
           "default": []
         }
       },
+      "additionalProperties": false
+    },
+    "WebGpuReport": {
+      "x-og-kind": "struct",
+      "x-og-module": "webhost",
+      "description": "The renderer's WebGPU device, before the browser adds adapter identity.",
+      "type": "object",
+      "properties": {
+        "fallback": {
+          "type": "boolean",
+          "description": "Whether the adapter is software."
+        },
+        "limits": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number"
+          },
+          "description": "Device limits, keyed by their WebGPU names."
+        },
+        "features": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Enabled WebGPU feature names."
+        }
+      },
+      "required": [
+        "fallback",
+        "limits",
+        "features"
+      ],
+      "additionalProperties": false
+    },
+    "HostDevRefresh": {
+      "x-og-kind": "struct",
+      "x-og-module": "webhost",
+      "description": "A live edit's measured work; failures use Result's reason.",
+      "type": "object",
+      "properties": {
+        "ms": {
+          "type": "number",
+          "description": "Total elapsed milliseconds."
+        },
+        "steps": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number"
+          },
+          "description": "Elapsed milliseconds by named step."
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Warnings raised by the edit."
+        }
+      },
+      "required": [
+        "ms",
+        "steps",
+        "warnings"
+      ],
+      "additionalProperties": false
+    },
+    "WebPipelineStats": {
+      "x-og-kind": "struct",
+      "x-og-module": "webhost",
+      "description": "Pipelines compiled by the web renderer's cache.",
+      "type": "object",
+      "properties": {
+        "requested": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Requests submitted asynchronously."
+        },
+        "settled": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Asynchronous requests completed or refused."
+        },
+        "sync": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Pipelines made synchronously at entry creation."
+        },
+        "waited": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Asynchronous requests completed synchronously at a waiting use."
+        },
+        "asks": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Cache entries requesting asynchronous compilation."
+        }
+      },
+      "required": [
+        "requested",
+        "settled",
+        "sync",
+        "waited",
+        "asks"
+      ],
+      "additionalProperties": false
+    },
+    "WebPipelineCompile": {
+      "x-og-kind": "struct",
+      "x-og-module": "webhost",
+      "description": "One asynchronous pipeline request and its completion, if settled.",
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string",
+          "description": "Pipeline label."
+        },
+        "asked": {
+          "type": "number",
+          "description": "Request time in milliseconds."
+        },
+        "made": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Completion time in milliseconds, or null while compiling."
+        },
+        "how": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Completion path, or null while compiling."
+        }
+      },
+      "required": [
+        "label",
+        "asked",
+        "made",
+        "how"
+      ],
+      "additionalProperties": false
+    },
+    "WebLaneCount": {
+      "x-og-kind": "struct",
+      "x-og-module": "webhost",
+      "description": "Work split over lanes at one named site.",
+      "type": "object",
+      "properties": {
+        "calls": {
+          "type": "number",
+          "description": "Calls split over the pool."
+        },
+        "items": {
+          "type": "number",
+          "description": "Items processed by those calls."
+        }
+      },
+      "required": [
+        "calls",
+        "items"
+      ],
+      "additionalProperties": false
+    },
+    "WebLanesReport": {
+      "x-og-kind": "struct",
+      "x-og-module": "webhost",
+      "description": "The lanes available to this module and the work they have performed.",
+      "type": "object",
+      "properties": {
+        "on": {
+          "type": "boolean",
+          "description": "Whether parallel work is enabled and available."
+        },
+        "threads": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Threads available to the pool."
+        },
+        "pool": {
+          "type": "string",
+          "description": "Pool implementation name."
+        },
+        "why": {
+          "type": "string",
+          "description": "Why execution is serial, or empty when parallel."
+        },
+        "parallelCalls": {
+          "type": "number",
+          "description": "Total calls split over the pool."
+        },
+        "parallelItems": {
+          "type": "number",
+          "description": "Total items processed by parallel calls."
+        },
+        "sites": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/WebLaneCount"
+          },
+          "description": "Calls and items by site name."
+        }
+      },
+      "required": [
+        "on",
+        "threads",
+        "pool",
+        "why",
+        "parallelCalls",
+        "parallelItems",
+        "sites"
+      ],
+      "additionalProperties": false
+    },
+    "WebPanicReport": {
+      "x-og-kind": "struct",
+      "x-og-module": "webhost",
+      "description": "The first Rust panic recorded before a wasm trap.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "description": "Always panic."
+        },
+        "message": {
+          "type": "string",
+          "description": "The panic's message."
+        },
+        "location": {
+          "type": "string",
+          "description": "File, line and column, or empty if unknown."
+        },
+        "tick": {
+          "type": "number",
+          "description": "The world's tick when the panic happened."
+        },
+        "lane": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Lane site, or null on the engine thread."
+        }
+      },
+      "required": [
+        "kind",
+        "message",
+        "location",
+        "tick",
+        "lane"
+      ],
+      "additionalProperties": false
+    },
+    "HostAudioStats": {
+      "x-og-kind": "struct",
+      "x-og-module": "webhost",
+      "description": "Counters from a host audio sink and decode bank. Sink-specific fields are absent on other sinks.",
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "description": "Native sink mode; absent for the web's driven mixer."
+        },
+        "sampleRate": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Output sample rate, or zero for a null sink."
+        },
+        "packets": {
+          "type": "number",
+          "description": "Command packets consumed by a headless sink."
+        },
+        "plays": {
+          "type": "number",
+          "description": "Play commands consumed by a headless sink."
+        },
+        "resyncs": {
+          "type": "number",
+          "description": "Stream resynchronizations consumed by a headless sink."
+        },
+        "receivedHash": {
+          "type": "string",
+          "description": "Hash of the headless sink's command stream, in hexadecimal."
+        },
+        "device": {
+          "type": "string",
+          "description": "Native output device name."
+        },
+        "reanchors": {
+          "type": "number",
+          "description": "Native device clock reanchors."
+        },
+        "frames": {
+          "type": "number",
+          "description": "Stereo frames rendered."
+        },
+        "commands": {
+          "type": "number",
+          "description": "Commands consumed."
+        },
+        "voices": {
+          "type": "number",
+          "description": "Active voices."
+        },
+        "voicesPeak": {
+          "type": "number",
+          "description": "Most voices active at once."
+        },
+        "late": {
+          "type": "number",
+          "description": "Commands received after their intended sample."
+        },
+        "limited": {
+          "type": "number",
+          "description": "Samples limited by the output limiter."
+        },
+        "skipped": {
+          "type": "number",
+          "description": "Frames skipped to catch the web mixer up to the world."
+        },
+        "dropped": {
+          "type": "number",
+          "description": "Commands dropped by the link."
+        },
+        "behind": {
+          "type": "number",
+          "description": "Frames the web mixer remains behind the world."
+        },
+        "decodedAhead": {
+          "type": "number",
+          "description": "Frames decoded ahead of playback."
+        },
+        "decodeMisses": {
+          "type": "number",
+          "description": "Frames decoded at playback because decode-ahead missed them."
+        },
+        "decodeQueued": {
+          "type": "number",
+          "description": "Decode jobs waiting."
+        },
+        "decodeInFlight": {
+          "type": "number",
+          "description": "Decode jobs dispatched to a web decoder Worker."
+        }
+      },
+      "required": [
+        "sampleRate",
+        "frames",
+        "commands",
+        "voices",
+        "voicesPeak",
+        "late",
+        "limited",
+        "dropped",
+        "decodedAhead",
+        "decodeMisses",
+        "decodeQueued"
+      ],
+      "additionalProperties": false
+    },
+    "WebPreparedTextures": {
+      "x-og-kind": "struct",
+      "x-og-module": "webhost",
+      "description": "The boot's texture cache fill; ask again while pending is nonzero.",
+      "type": "object",
+      "properties": {
+        "total": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Basis textures in the bundle outside streaming groups."
+        },
+        "pending": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Textures still being transcoded."
+        },
+        "formats": {
+          "type": "string",
+          "description": "Chosen format names joined by plus signs, in first-use order."
+        }
+      },
+      "required": [
+        "total",
+        "pending",
+        "formats"
+      ],
       "additionalProperties": false
     }
   }

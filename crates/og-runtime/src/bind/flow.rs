@@ -508,7 +508,7 @@ fn start_declared(world: u32, name: &str) -> Result<(), String> {
     let desc = crate::host::wire::encode_value(&json!({ "dialogue": name }));
     let flow = og_flow_start(world, Some(&desc))?;
     let st = state(world)?;
-    lock(&st).saved.declared = flow.as_f64().map(|f| f as u64);
+    lock(&st).saved.declared = Some(flow);
     Ok(())
 }
 
@@ -518,7 +518,7 @@ pub fn og_flow_current(world: u32) -> Option<u64> {
     rt.saved.declared.filter(|f| rt.views.contains_key(f))
 }
 
-pub fn og_flow_start(world: u32, desc: Option<&[u8]>) -> Result<Value, String> {
+pub fn og_flow_start(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     let d: FlowStartDesc = crate::host::wire::decode(desc, "desc")?;
     let eng = engine(world)?;
     let w = eng.world().map_err(|e| {
@@ -540,10 +540,7 @@ pub fn og_flow_start(world: u32, desc: Option<&[u8]>) -> Result<Value, String> {
         "node": d.node,
         "hold": HEADER
     }));
-    let started = og_story_start(world, Some(&story_desc))?;
-    let conversation = started
-        .as_u64()
-        .ok_or("og.story.start answered no conversation")? as u32;
+    let conversation = og_story_start(world, Some(&story_desc))?;
     let spawn = |w: &mut World| w.spawn(()).map_err(|e| e.reason().to_string());
     let flow = spawn(w)?;
     let mut first = 0u64;
@@ -590,7 +587,7 @@ pub fn og_flow_start(world: u32, desc: Option<&[u8]>) -> Result<Value, String> {
             ..Shown::default()
         },
     );
-    Ok(json!(flow.to_bits() as f64))
+    Ok(flow.to_bits())
 }
 
 fn project_fit(eng: &Engine) -> og_render::PlateFit {

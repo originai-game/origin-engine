@@ -1,4 +1,5 @@
 use super::*;
+use og_api::wire::{EngineAdvanceAnswer, EngineCommandOutput, EngineFrameAnswer, EngineLogLine};
 
 // ── the tick ────────────────────────────────────────────────────────────────
 
@@ -80,33 +81,49 @@ fn advance_here(eng: &Engine, steps: u64) -> Result<u64, String> {
 }
 
 /// `og_engine_advance`.
-pub fn advance(id: u32, steps: u32) -> String {
+pub fn advance(id: u32, steps: u32) -> EngineAdvanceAnswer {
     let eng = match engine(id) {
         Ok(e) => e,
-        Err(e) => return refuse(e),
+        Err(e) => {
+            return EngineAdvanceAnswer {
+                reason: Some(e),
+                ..Default::default()
+            };
+        }
     };
     match advance_probe(&eng, u64::from(steps)) {
-        Ok(tick) => json!({ "ok": true, "value": tick, "ready": !start_waiting(&eng) }).to_string(),
-        Err(e) => refuse(e),
+        Ok(tick) => EngineAdvanceAnswer {
+            ok: true,
+            value: Some(tick as f64),
+            ready: !start_waiting(&eng),
+            reason: None,
+        },
+        Err(e) => EngineAdvanceAnswer {
+            reason: Some(e),
+            ..Default::default()
+        },
     }
 }
 
 /// `og_engine_frame`: a harness's frame, whose interval in the
 /// performance record is the engine's clock between frames (a harness's
 /// `elapsed_ms` is its own clock, one tick in a scripted run).
-pub fn frame(id: u32, elapsed_ms: f64) -> String {
-    frame_value(id, elapsed_ms, None).to_string()
+pub fn frame(id: u32, elapsed_ms: f64) -> EngineFrameAnswer {
+    frame_value(id, elapsed_ms, None)
 }
 
-fn refused(reason: impl Into<String>) -> Value {
-    json!({ "ok": false, "reason": reason.into() })
+fn refused(reason: impl Into<String>) -> EngineFrameAnswer {
+    EngineFrameAnswer {
+        reason: Some(reason.into()),
+        ..Default::default()
+    }
 }
 
 /// One frame handed `elapsed_ms`, answered as `og_engine_frame` is.
 /// `interval_ms` is the presenting host's interval since its last drawn
 /// frame (`og_present_frame`), which the performance record takes; `None`
 /// for a harness's frame.
-pub(crate) fn frame_value(id: u32, elapsed_ms: f64, interval_ms: Option<f64>) -> Value {
+pub(crate) fn frame_value(id: u32, elapsed_ms: f64, interval_ms: Option<f64>) -> EngineFrameAnswer {
     let eng = match engine(id) {
         Ok(e) => e,
         Err(e) => return refused(e),
@@ -116,7 +133,12 @@ pub(crate) fn frame_value(id: u32, elapsed_ms: f64, interval_ms: Option<f64>) ->
     })
 }
 
-fn frame_here(id: u32, eng: &Engine, elapsed_ms: f64, interval_ms: Option<f64>) -> Value {
+fn frame_here(
+    id: u32,
+    eng: &Engine,
+    elapsed_ms: f64,
+    interval_ms: Option<f64>,
+) -> EngineFrameAnswer {
     if eng.stepping.get() {
         return refused("frame was called from inside a system");
     }
@@ -193,8 +215,11 @@ fn frame_here(id: u32, eng: &Engine, elapsed_ms: f64, interval_ms: Option<f64>) 
         // (Time advances only after a tick's systems ran), which a catch-up
         // frame may have reached several ticks past the last answer's.
         Ok(Err(e)) => {
-            let tick = eng.world().map(|w| w.time().tick).ok();
-            return json!({ "ok": false, "reason": err(e), "tick": tick });
+            let tick = eng.world().map(|w| w.time().tick as f64).ok();
+            return EngineFrameAnswer {
+                tick,
+                ..refused(err(e))
+            };
         }
         Err(e) => return refused(e),
     };
@@ -321,27 +346,35 @@ fn frame_here(id: u32, eng: &Engine, elapsed_ms: f64, interval_ms: Option<f64>) 
     // `fullscreen`, `lowPower`, `rawMouse`: what the player's settings ask
     // of the page (the web shell enters or leaves fullscreen, keeps the
     // power preference for the next load, asks pointer lock for raw input).
-    let mut answer = json!({
-        "ok": true, "ticks": ticks, "tick": tick, "rendered": rendered,
-        "paused": held || probe.paused(), "quit": probe.quit_requested(), "behind": behind,
-        "text": text, "stepMs": step_ms, "renderMs": render_ms,
-        "pending": probe.steps_left(), "pointerLock": pointer_lock,
-        "fullscreen": page["fullscreen"],
-        "lowPower": page["lowPower"], "rawMouse": page["rawMouse"],
-        "cursor": cursor,
-    });
-    if let Some(c) = copy {
-        answer["copy"] = json!(c);
-    }
+    let mut answer = EngineFrameAnswer {
+        ok: true,
+        ticks: Some(ticks),
+        tick: Some(tick as f64),
+        rendered: Some(rendered),
+        paused: Some(held || probe.paused()),
+        quit: Some(probe.quit_requested()),
+        behind: Some(behind),
+        text: Some(text),
+        step_ms: Some(step_ms),
+        render_ms: Some(render_ms),
+        copy,
+        pending: Some(probe.steps_left() as u32),
+        pointer_lock: Some(pointer_lock),
+        fullscreen: page["fullscreen"].as_bool(),
+        low_power: page["lowPower"].as_bool(),
+        raw_mouse: page["rawMouse"].as_bool(),
+        cursor: Some(cursor.into()),
+        ..Default::default()
+    };
     // `buffering`: a playing video player with `wait` could not show its
     // frame, or a scene a timeline cuts to is still being prepared, so the
     // clock holds (no tick runs) until it can: the web shell
     // tells its page (ShellOptions.onBuffering) to show it is loading.
     if scene_waits || eng.render.try_borrow().is_ok_and(|rs| rs.video_stalled) {
-        answer["buffering"] = json!(true);
+        answer.buffering = Some(true);
     }
     if let Some(image) = cursor_image {
-        answer["cursorImage"] = image;
+        answer.cursor_image = Some(image);
     }
     // `haptics`: the patterns the UI's feedback played since the last
     // frame, at the player's strength (og.ui.setHaptics), each a list of
@@ -349,19 +382,24 @@ fn frame_here(id: u32, eng: &Engine, elapsed_ms: f64, interval_ms: Option<f64>) 
     // vibrates the phone; a native host rumbles its pad.
     let haptics = haptics_played(eng);
     if !haptics.is_empty() {
-        answer["haptics"] = json!(haptics);
+        answer.haptics = Some(
+            haptics
+                .into_iter()
+                .map(|p| p.into_iter().map(Vec::from).collect())
+                .collect(),
+        );
     }
     // `rumble`: what og.input.rumble asked for since the last frame, each
     // [pad, low, high, ms] (pad -1: every connected pad): output only.
     let rumble = super::api::rumble_played(eng);
     if !rumble.is_empty() {
-        answer["rumble"] = json!(rumble);
+        answer.rumble = Some(rumble.into_iter().map(Vec::from).collect());
     }
     // `a11y`: what changed in the UI's accessibility tree since the last
     // answer (og-ui-next `a11y::web`), for a host that mirrors it (create
     // option `a11y`: the web shell's DOM mirror).
     if let Some(tree) = a11y {
-        answer["a11y"] = tree;
+        answer.a11y = Some(tree);
     }
     answer
 }
@@ -551,18 +589,40 @@ pub fn call_rpc(id: u32, frame: &str) -> String {
 }
 
 /// `og_engine_take_outputs`.
-pub fn take_outputs(id: u32) -> String {
+pub fn take_outputs(id: u32) -> Vec<EngineCommandOutput> {
     match engine(id) {
         Ok(eng) => {
             let outputs = std::mem::take(&mut eng.state.borrow_mut().outputs);
-            rprobe::outputs_json(outputs).to_string()
+            outputs
+                .into_iter()
+                .map(|o| {
+                    let file = o.file_name();
+                    let (kind, data) = match &o.payload {
+                        og_probe::Payload::Png { bytes, .. } => {
+                            ("png", og_core::base64::encode(bytes))
+                        }
+                        og_probe::Payload::Json(_) => {
+                            ("json", String::from_utf8_lossy(&o.bytes()).into_owned())
+                        }
+                        og_probe::Payload::Text(t) => ("text", t.clone()),
+                        og_probe::Payload::Wav(bytes) => ("wav", og_core::base64::encode(bytes)),
+                    };
+                    EngineCommandOutput {
+                        tick: o.tick as f64,
+                        action: o.action,
+                        file,
+                        kind: kind.into(),
+                        data,
+                    }
+                })
+                .collect()
         }
-        Err(_) => "[]".into(),
+        Err(_) => Vec::new(),
     }
 }
 
 /// `og_engine_take_log`.
-pub fn take_log(id: u32) -> String {
+pub fn take_log(id: u32) -> Vec<EngineLogLine> {
     match engine(id) {
         Ok(eng) => {
             let mut st = eng.state.borrow_mut();
@@ -573,9 +633,15 @@ pub fn take_log(id: u32) -> String {
             for w in super::agents::take_warnings(id) {
                 log.push(json!({ "tick": 0, "warning": true, "text": w }));
             }
-            Value::Array(log).to_string()
+            log.into_iter()
+                .map(|v| EngineLogLine {
+                    tick: v["tick"].as_f64().unwrap_or_default(),
+                    warning: v["warning"].as_bool().unwrap_or(false),
+                    text: v["text"].as_str().unwrap_or_default().into(),
+                })
+                .collect()
         }
-        Err(_) => "[]".into(),
+        Err(_) => Vec::new(),
     }
 }
 

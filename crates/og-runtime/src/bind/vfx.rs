@@ -9,7 +9,7 @@
 //! them keeps its type table and hash, and has no og.vfx system.
 
 use crate::host::codec::{Layout, Rec, RecordKind, Row, Slot};
-use crate::host::wire::{FlipbookInfo, FromJson, record};
+use crate::host::wire::record;
 use glam::Vec3;
 use og_bundle::vfx::{Vfx, VfxCue, VfxKind, VfxShape};
 use og_core::{Error, ErrorKind, IdMap};
@@ -179,7 +179,7 @@ fn link(eng: &crate::engine::Engine, kind: &VfxKind) -> Result<Link, String> {
             crate::world::assets::load_sound(eng, id)?,
         ) as f64),
         VfxKind::Flipbook { id, .. } => {
-            let info = FlipbookInfo::from_json(&crate::present::feel::load_flipbook(eng, id)?)?;
+            let info = crate::present::feel::load_flipbook(eng, id)?;
             let w = f64::from(info.frame_width);
             let h = f64::from(info.frame_height).max(1.0);
             Link::Flipbook {
@@ -287,7 +287,7 @@ fn loaded(engine: u32, asset: f64) -> Result<Arc<Loaded>, String> {
         .ok_or_else(|| format!("{asset} is not a vfx loaded in this world (og.load.vfx)"))
 }
 
-pub fn og_load_vfx(world: u32, path: String) -> Result<serde_json::Value, String> {
+pub fn og_load_vfx(world: u32, path: String) -> Result<u64, String> {
     crate::engine::engine(world).and_then(|eng| {
         let i = load(&eng, &path)?;
         // Outside a system, og.Vfx registers (og.vfx with it), so what
@@ -295,7 +295,7 @@ pub fn og_load_vfx(world: u32, path: String) -> Result<serde_json::Value, String
         if let Ok(w) = eng.world() {
             crate::engine::lazy::ensure(&eng, w, COMPONENT)?;
         }
-        Ok(json!(handle(i)))
+        Ok(handle(i) as u64)
     })
 }
 
@@ -324,7 +324,7 @@ pub fn og_vfx_info(world: u32, asset: f64) -> Result<crate::host::wire::VfxInfo,
     })()
 }
 
-pub fn og_vfx_spawn(world: u32, desc: Option<&[u8]>) -> Result<Value, String> {
+pub fn og_vfx_spawn(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     (|| {
         let raw = crate::host::wire::decode_value(desc)?;
         let d: crate::host::wire::VfxSpawnDesc = crate::host::wire::value(&raw, "desc")?;
@@ -355,7 +355,7 @@ pub fn og_vfx_spawn(world: u32, desc: Option<&[u8]>) -> Result<Value, String> {
         }
         let spawn_bytes = crate::host::wire::encode_value(&Value::Object(spawn));
         let e = crate::host::api::og_world_spawn(world, Some(&spawn_bytes))?;
-        let bits = u64::from_json(&e).map_err(|_| "world.spawn answered no entity")?;
+        let bits = e;
         let seed = match d.seed {
             0 => (og_core::hash::splitmix64(bits) as u32).max(1),
             s => s,

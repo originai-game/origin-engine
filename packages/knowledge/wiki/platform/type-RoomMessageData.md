@@ -32,4 +32,4 @@ pub struct RoomMessageData {
 }
 ```
 
-<sub>Module `platform` line 767</sub>
+<sub>Module `platform` line 842</sub>

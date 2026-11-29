@@ -26,4 +26,4 @@ pub struct RoomPeerJoined {
 }
 ```
 
-<sub>Module `platform` line 796</sub>
+<sub>Module `platform` line 871</sub>

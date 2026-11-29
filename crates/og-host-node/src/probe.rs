@@ -5,6 +5,7 @@
 
 use crate::wire::EnvScope;
 use napi::Env;
+use napi::bindgen_prelude::Buffer;
 use napi_derive::napi;
 use std::cell::RefCell;
 
@@ -16,17 +17,18 @@ thread_local! {
 /// Serve an engine's probe on `127.0.0.1:<port>/probe` (JSON-RPC 2.0 over
 /// WebSocket; port 0 picks a free one). A Result of the port.
 #[napi(js_name = "og_node_probe_listen")]
-pub fn og_node_probe_listen(engine: u32, port: u32) -> String {
+pub fn og_node_probe_listen(engine: u32, port: u32) -> Buffer {
     let addr = std::net::SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, port as u16));
     match og_probe::server::ProbeServer::bind(addr) {
         Ok(server) => {
             let port = server.port();
             SERVERS.with(|s| s.borrow_mut().insert(engine, server));
-            format!(r#"{{"ok":true,"value":{port}}}"#)
+            og_api::wire::encode_result(Ok(u32::from(port))).into()
         }
-        Err(e) => og_runtime::host_impl::refuse(&format!(
+        Err(e) => og_api::wire::encode_result::<u32>(Err(format!(
             "cannot listen on 127.0.0.1:{port}: {e}; pick another --port or stop the other og run"
-        )),
+        )))
+        .into(),
     }
 }
 
@@ -55,9 +57,6 @@ pub fn og_node_probe_close(engine: u32) -> bool {
 /// Development build in-place asset/UI refresh without a bundle reload.
 #[cfg(not(feature = "publish"))]
 #[napi(js_name = "og_node_dev_refresh")]
-pub fn og_node_dev_refresh(engine: u32) -> String {
-    match og_runtime::dev_refresh(engine) {
-        Ok(v) => v.to_string(),
-        Err(e) => serde_json::json!({ "error": e }).to_string(),
-    }
+pub fn og_node_dev_refresh(engine: u32) -> Buffer {
+    og_api::wire::encode_result(og_runtime::dev_refresh(engine)).into()
 }

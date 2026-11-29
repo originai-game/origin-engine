@@ -2,29 +2,36 @@
 //! backend, the capabilities and the dump.
 
 use super::*;
+use crate::host::wire::{
+    MotionBackend, MotionCapabilities, MotionPresentationState, MotionPresentationStatus, ToJson,
+};
 
 impl Presenter {
-    pub(crate) fn presentation(&self, entity: u64) -> Value {
+    pub(crate) fn presentation(&self, entity: u64) -> MotionPresentationStatus {
+        use MotionPresentationState::{Failed, Loading, Ready, Warming};
         let (state, reason) = match &self.model {
-            Model::Unloaded => ("loading", "the model is read at the next frame"),
-            Model::Waiting(why) | Model::Loading(why) => ("loading", why.as_str()),
-            Model::Failed(why) => ("failed", why.as_str()),
+            Model::Unloaded => (Loading, "the model is read at the next frame"),
+            Model::Waiting(why) | Model::Loading(why) => (Loading, why.as_str()),
+            Model::Failed(why) => (Failed, why.as_str()),
             Model::Ready(r) => {
                 let failure = self.agents.get(&entity).and_then(|s| s.failure.as_ref());
                 if let Some(why) = failure.or(r.failure.as_ref()) {
-                    ("failed", why.as_str())
+                    (Failed, why.as_str())
                 } else if self.generated.contains(&entity) {
-                    ("ready", "")
+                    (Ready, "")
                 } else {
-                    ("warming", "waiting for generated frames and their palette")
+                    (Warming, "waiting for generated frames and their palette")
                 }
             }
         };
-        json!({ "state": state, "reason": reason })
+        MotionPresentationStatus {
+            state,
+            reason: reason.to_string(),
+        }
     }
 }
 
-pub(crate) fn presentation(eng: &Engine, entity: u64) -> Value {
+pub(crate) fn presentation(eng: &Engine, entity: u64) -> MotionPresentationStatus {
     eng.render.borrow().motion.presentation(entity)
 }
 
@@ -76,7 +83,7 @@ pub(crate) fn warn_read(eng: &Engine) {
 }
 
 /// og.motion.capabilities.
-pub(crate) fn capabilities(eng: &Engine) -> Value {
+pub(crate) fn capabilities(eng: &Engine) -> MotionCapabilities {
     let mut rs = eng.render.borrow_mut();
     let p = &mut rs.motion;
     p.wanted = true;
@@ -89,7 +96,11 @@ pub(crate) fn capabilities(eng: &Engine) -> Value {
         Model::Waiting(why) | Model::Loading(why) => ("none", why.clone()),
         Model::Failed(why) => ("none", why.clone()),
     };
-    json!({ "backend": backend, "reason": reason, "modelBytes": p.model_bytes as f64 })
+    MotionCapabilities {
+        backend: MotionBackend::parse(backend).expect("motion backend has an IDL variant"),
+        reason,
+        model_bytes: p.model_bytes as f64,
+    }
 }
 
 /// The presenter's side of `dump_motion`.
@@ -112,7 +123,7 @@ pub(crate) fn dump(eng: &Engine) -> Value {
         .map(|(e, s)| {
             json!({
                 "entity": *e as f64,
-                "presentation": p.presentation(*e),
+                "presentation": p.presentation(*e).to_json(),
                 "ahead": ready.map_or(0, |r| s.ahead(&r.motion)),
                 "modelGoals": ready.map_or(0, |r| r.motion.goals(s.character)),
                 "framesShown": s.shown,

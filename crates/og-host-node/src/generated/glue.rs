@@ -22,7 +22,7 @@ pub fn og_host_shared(env: Env) -> crate::NodeShared {
 }
 
 #[napi(js_name = "og_engine_create")]
-pub fn og_engine_create(env: Env, game: u32, options: String) -> String {
+pub fn og_engine_create(env: Env, game: u32, options: crate::NodeBytes) -> crate::NodeBytes {
     let _env = crate::EnvScope::enter(&env);
     <Host as Lifecycle>::og_engine_create(&Host, game, options)
 }
@@ -34,19 +34,19 @@ pub fn og_engine_destroy(env: Env, engine: u32) -> bool {
 }
 
 #[napi(js_name = "og_engine_advance")]
-pub fn og_engine_advance(env: Env, engine: u32, steps: u32) -> String {
+pub fn og_engine_advance(env: Env, engine: u32, steps: u32) -> crate::NodeBytes {
     let _env = crate::EnvScope::enter(&env);
     <Host as Lifecycle>::og_engine_advance(&Host, engine, steps)
 }
 
 #[napi(js_name = "og_engine_command")]
-pub fn og_engine_command(env: Env, engine: u32, action: String, args: String) -> String {
+pub fn og_engine_command(env: Env, engine: u32, action: String, args: crate::NodeBytes) -> crate::NodeBytes {
     let _env = crate::EnvScope::enter(&env);
     <Host as Lifecycle>::og_engine_command(&Host, engine, action, args)
 }
 
 #[napi(js_name = "og_engine_frame")]
-pub fn og_engine_frame(env: Env, engine: u32, elapsed_ms: f64) -> String {
+pub fn og_engine_frame(env: Env, engine: u32, elapsed_ms: f64) -> crate::NodeBytes {
     let _env = crate::EnvScope::enter(&env);
     <Host as Lifecycle>::og_engine_frame(&Host, engine, elapsed_ms)
 }
@@ -64,13 +64,13 @@ pub fn og_engine_call(env: Env, engine: u32, frame: String) -> String {
 }
 
 #[napi(js_name = "og_engine_take_outputs")]
-pub fn og_engine_take_outputs(env: Env, engine: u32) -> String {
+pub fn og_engine_take_outputs(env: Env, engine: u32) -> crate::NodeBytes {
     let _env = crate::EnvScope::enter(&env);
     <Host as Lifecycle>::og_engine_take_outputs(&Host, engine)
 }
 
 #[napi(js_name = "og_engine_take_log")]
-pub fn og_engine_take_log(env: Env, engine: u32) -> String {
+pub fn og_engine_take_log(env: Env, engine: u32) -> crate::NodeBytes {
     let _env = crate::EnvScope::enter(&env);
     <Host as Lifecycle>::og_engine_take_log(&Host, engine)
 }
@@ -148,37 +148,37 @@ pub fn og_engine_ui_patch(env: Env, world: u32, bytes: crate::NodeBytes) -> crat
 }
 
 #[napi(js_name = "og_engine_inspector_panel")]
-pub fn og_engine_inspector_panel(env: Env, engine: u32) -> String {
+pub fn og_engine_inspector_panel(env: Env, engine: u32) -> crate::NodeBytes {
     let _env = crate::EnvScope::enter(&env);
     <Host as Lifecycle>::og_engine_inspector_panel(&Host, engine)
 }
 
 #[napi(js_name = "og_engine_inspector_event")]
-pub fn og_engine_inspector_event(env: Env, engine: u32, event: String) -> bool {
+pub fn og_engine_inspector_event(env: Env, engine: u32, event: crate::NodeBytes) -> bool {
     let _env = crate::EnvScope::enter(&env);
     <Host as Lifecycle>::og_engine_inspector_event(&Host, engine, event)
 }
 
 #[napi(js_name = "og_platform_take")]
-pub fn og_platform_take(env: Env, engine: u32) -> String {
+pub fn og_platform_take(env: Env, engine: u32) -> crate::NodeBytes {
     let _env = crate::EnvScope::enter(&env);
     <Host as Lifecycle>::og_platform_take(&Host, engine)
 }
 
 #[napi(js_name = "og_platform_answer")]
-pub fn og_platform_answer(env: Env, engine: u32, request: u32, answer: String) -> bool {
+pub fn og_platform_answer(env: Env, engine: u32, request: u32, answer: crate::NodeBytes) -> bool {
     let _env = crate::EnvScope::enter(&env);
     <Host as Lifecycle>::og_platform_answer(&Host, engine, request, answer)
 }
 
 #[napi(js_name = "og_platform_set_host")]
-pub fn og_platform_set_host(env: Env, engine: u32, info: String) {
+pub fn og_platform_set_host(env: Env, engine: u32, info: crate::NodeBytes) {
     let _env = crate::EnvScope::enter(&env);
     <Host as Lifecycle>::og_platform_set_host(&Host, engine, info)
 }
 
 #[napi(js_name = "og_platform_notify")]
-pub fn og_platform_notify(env: Env, engine: u32, notice: String) -> bool {
+pub fn og_platform_notify(env: Env, engine: u32, notice: crate::NodeBytes) -> bool {
     let _env = crate::EnvScope::enter(&env);
     <Host as Lifecycle>::og_platform_notify(&Host, engine, notice)
 }
@@ -226,7 +226,7 @@ pub fn og_engine_trace(env: Env, engine: u32, on: bool) {
 }
 
 #[napi(js_name = "og_engine_trace_take")]
-pub fn og_engine_trace_take(env: Env, engine: u32, last: bool) -> String {
+pub fn og_engine_trace_take(env: Env, engine: u32, last: bool) -> crate::NodeBytes {
     let _env = crate::EnvScope::enter(&env);
     <Host as Lifecycle>::og_engine_trace_take(&Host, engine, last)
 }
@@ -238,19 +238,19 @@ pub fn og_engine_perf(env: Env, engine: u32, on: bool) {
 }
 
 #[napi(js_name = "og_engine_perf_report")]
-pub fn og_engine_perf_report(env: Env, engine: u32, budgets: String) -> String {
+pub fn og_engine_perf_report(env: Env, engine: u32, budgets: crate::NodeBytes) -> crate::NodeBytes {
     let _env = crate::EnvScope::enter(&env);
     <Host as Lifecycle>::og_engine_perf_report(&Host, engine, budgets)
 }
 
 #[napi(js_name = "og_engine_perf_frames")]
-pub fn og_engine_perf_frames(env: Env, engine: u32) -> String {
+pub fn og_engine_perf_frames(env: Env, engine: u32) -> crate::NodeBytes {
     let _env = crate::EnvScope::enter(&env);
     <Host as Lifecycle>::og_engine_perf_frames(&Host, engine)
 }
 
 #[napi(js_name = "og_present_frame")]
-pub fn og_present_frame(env: Env, engine: u32, now_ms: f64) -> String {
+pub fn og_present_frame(env: Env, engine: u32, now_ms: f64) -> crate::NodeBytes {
     let _env = crate::EnvScope::enter(&env);
     <Host as Present>::og_present_frame(&Host, engine, now_ms)
 }

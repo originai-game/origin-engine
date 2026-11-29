@@ -26,4 +26,4 @@ pub struct PlatformNotice {
 }
 ```
 
-<sub>Module `platform` line 349</sub>
+<sub>Module `platform` line 424</sub>

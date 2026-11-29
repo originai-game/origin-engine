@@ -24,8 +24,8 @@ use std::rc::Rc;
 struct NoAssets;
 
 impl Hooks for NoAssets {
-    fn dispatch(&self, _call: &Dispatch) -> Result<String, String> {
-        Ok(String::new())
+    fn dispatch(&self, _call: &Dispatch) -> Result<Value, String> {
+        Ok(Value::Null)
     }
     fn read_asset(&self, path: &str) -> Fetch<Vec<u8>> {
         Fetch::Failed(format!("{path}: no assets in this test"))
@@ -59,10 +59,9 @@ impl RenderBackend for Offscreen {
     }
 }
 
-fn value(text: String) -> Value {
-    let v: Value = serde_json::from_str(&text).expect("wire JSON");
-    assert_eq!(v["ok"], json!(true), "{text}");
-    v["value"].clone()
+fn value(answer: og_runtime::wire::EngineFrameAnswer) -> Value {
+    assert!(answer.ok, "{answer:?}");
+    og_runtime::wire::ToJson::to_json(&answer)
 }
 
 fn wire(v: Value) -> Vec<u8> {
@@ -74,10 +73,7 @@ fn frame(engine: u32) {
 }
 
 fn spawn(engine: u32, at: Value, component: &str, v: Value) {
-    let e = og_world_spawn(engine, Some(&wire(json!({ "position": at }))))
-        .unwrap()
-        .as_f64()
-        .unwrap();
+    let e = og_world_spawn(engine, Some(&wire(json!({ "position": at })))).unwrap() as f64;
     og_world_insert(engine, e, component.into(), Some(&wire(v))).unwrap();
 }
 
@@ -104,9 +100,7 @@ fn compile_makes_every_pipeline_before_play_and_counts_them() {
     set_hooks(Rc::new(NoAssets));
     og_host_begin_bundle();
     let game = og_game_game(Some(&wire(json!({ "seed": 1 }))));
-    let engine = value(og_engine_create(game, r#"{}"#.into()))
-        .as_u64()
-        .unwrap() as u32;
+    let engine = og_engine_create(game, &wire(json!({}))).unwrap();
     let desc = render_desc(
         engine,
         RenderDesc {
@@ -125,7 +119,7 @@ fn compile_makes_every_pipeline_before_play_and_counts_them() {
     // double-sided, alpha-blended one no frame facing -Z draws.
     let front = material(json!({}));
     let back = material(json!({ "side": "double", "transparent": true, "opacity": 0.5 }));
-    let mesh = |m: &Value| json!({ "geometry": geometry, "material": m, "castShadow": true });
+    let mesh = |m: &u64| json!({ "geometry": geometry, "material": m, "castShadow": true });
     spawn(
         engine,
         json!({ "x": 0, "y": 0.5, "z": 0 }),

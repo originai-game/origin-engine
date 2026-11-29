@@ -7,6 +7,7 @@
 
 import type { World } from "@origingame/engine";
 import { abi } from "../runtime/host.ts";
+import { decodeWire, encodeWire } from "../runtime/wire.ts";
 import { worldFor } from "../runtime/world.ts";
 import { mount } from "./index.ts";
 import { inspector } from "./rt.ts";
@@ -18,18 +19,18 @@ const panels = new Map<number, { set: (values: unknown) => void; unmount: () => 
 export function pumpInspector(engine: number): void {
   const Panel = inspector.panel;
   if (!Panel) return;
-  const text = abi().og_engine_inspector_panel(engine);
-  if (text === "") return;
+  const update = decodeWire<{ changed: boolean; values: unknown }>(abi().og_engine_inspector_panel(engine));
+  if (!update.changed) return;
   const open = panels.get(engine);
-  if (text === "null") {
+  if (update.values === null) {
     open?.unmount();
     panels.delete(engine);
     return;
   }
-  const values: unknown = JSON.parse(text);
+  const values = update.values;
   if (open) return open.set(values);
-  const signal = createSignal(values, { equals: false });
-  const send = (e: unknown) => { abi().og_engine_inspector_event(engine, JSON.stringify(e)); };
+  const signal = createSignal<unknown>(values, { equals: false });
+  const send = (e: unknown) => { abi().og_engine_inspector_event(engine, encodeWire(e)); };
   const props = { values: signal, send } as never;
   const unmount = mount(worldFor(engine) as unknown as World, Panel as (props: never) => UiChild, props, { layer: "system" });
   panels.set(engine, { set: (v) => signal.set(v), unmount });

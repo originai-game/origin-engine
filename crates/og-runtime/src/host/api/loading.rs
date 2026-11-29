@@ -17,17 +17,17 @@ pub fn og_load_field(world: u32, path: String) -> Result<wire::FieldData, String
     })
 }
 
-pub fn og_load_texture(world: u32, path: String) -> Result<serde_json::Value, String> {
+pub fn og_load_texture(world: u32, path: String) -> Result<u64, String> {
     engine(world).and_then(|eng| assets::load_texture(&eng, &path).map(asset_value))
 }
 
 // ── load ────────────────────────────────────────────────────────────────────
 
-fn asset_value(i: usize) -> Value {
-    json!(assets::handle(i) as f64)
+fn asset_value(i: usize) -> u64 {
+    assets::handle(i)
 }
 
-pub fn og_load_bundle(world: u32, path: String) -> Result<Value, String> {
+pub fn og_load_bundle(world: u32, path: String) -> Result<u64, String> {
     (|| {
         let tick = crate::host::platform::tick_now(world)?;
         let eng = engine(world)?;
@@ -62,7 +62,7 @@ pub fn og_load_bundle_info(
     })()
 }
 
-pub fn og_load_default_bundle(world: u32) -> Result<serde_json::Value, String> {
+pub fn og_load_default_bundle(world: u32) -> Result<u64, String> {
     (|| {
         let eng = engine(world)?;
         let a = eng.assets.borrow();
@@ -76,7 +76,7 @@ pub fn og_load_default_bundle(world: u32) -> Result<serde_json::Value, String> {
     })()
 }
 
-pub fn og_load_gltf(world: u32, path: String, desc: Option<&[u8]>) -> Result<Value, String> {
+pub fn og_load_gltf(world: u32, path: String, desc: Option<&[u8]>) -> Result<u64, String> {
     (|| {
         let eng = engine(world)?;
         let shadows = assets::ModelShadows::from_desc(&crate::host::wire::decode_value(desc)?)?;
@@ -88,27 +88,27 @@ pub fn og_load_gltf(world: u32, path: String, desc: Option<&[u8]>) -> Result<Val
     })()
 }
 
-pub fn og_load_scene(world: u32, path: String) -> Result<serde_json::Value, String> {
+pub fn og_load_scene(world: u32, path: String) -> Result<u64, String> {
     engine(world).and_then(|eng| assets::load_scene(&eng, &path).map(asset_value))
 }
 
-pub fn og_load_prefab(world: u32, path: String) -> Result<serde_json::Value, String> {
+pub fn og_load_prefab(world: u32, path: String) -> Result<u64, String> {
     engine(world).and_then(|eng| crate::world::prefab::load(&eng, &path).map(asset_value))
 }
 
-pub fn og_load_lut(world: u32, path: String) -> Result<serde_json::Value, String> {
+pub fn og_load_lut(world: u32, path: String) -> Result<u64, String> {
     engine(world).and_then(|eng| super::fx::load_lut(&eng, &path).map(asset_value))
 }
 
-pub fn og_load_look(world: u32, path: String) -> Result<serde_json::Value, String> {
+pub fn og_load_look(world: u32, path: String) -> Result<u64, String> {
     engine(world).and_then(|eng| super::look::load(&eng, &path).map(asset_value))
 }
 
-pub fn og_load_look_info(world: u32, look: f64) -> Result<serde_json::Value, String> {
+pub fn og_load_look_info(world: u32, look: f64) -> Result<wire::LookInfo, String> {
     engine(world).and_then(|eng| super::look::info(&eng, super::look::index(look)?))
 }
 
-pub fn og_load_palette(world: u32, path: String) -> Result<serde_json::Value, String> {
+pub fn og_load_palette(world: u32, path: String) -> Result<u64, String> {
     engine(world).and_then(|eng| super::look::load_palette(&eng, &path).map(asset_value))
 }
 
@@ -179,17 +179,17 @@ pub fn og_render_apply_quality(world: u32, preset: String) -> Result<(), String>
     })
 }
 
-pub fn og_render_look(world: u32) -> Option<Value> {
+pub fn og_render_look(world: u32) -> Option<wire::LookInfo> {
     let eng = engine(world).ok()?;
     let applied = eng.render.borrow().fx.look.applied?;
     super::look::info(&eng, applied).ok()
 }
 
-pub fn og_load_texture_array(world: u32, path: String) -> Result<serde_json::Value, String> {
+pub fn og_load_texture_array(world: u32, path: String) -> Result<wire::TextureArrayInfo, String> {
     engine(world).and_then(|eng| assets::load_texture_array(&eng, &path))
 }
 
-pub fn og_load_environment(world: u32, path: String) -> Result<serde_json::Value, String> {
+pub fn og_load_environment(world: u32, path: String) -> Result<u64, String> {
     engine(world).and_then(|eng| super::environment::load(&eng, &path).map(asset_value))
 }
 
@@ -198,32 +198,31 @@ pub fn og_load_environment_sun(
     map: f64,
     rotation: f32,
     intensity: f32,
-) -> Result<serde_json::Value, String> {
+) -> Result<wire::EnvironmentSun, String> {
     if !rotation.is_finite() || !intensity.is_finite() {
         return Err("environmentSun rotation and intensity must be finite".into());
     }
     let sun = engine(world)
         .and_then(|eng| super::environment::sun(&eng, index_of(map), rotation, intensity))?;
-    let [x, y, z] = sun.direction;
     let [r, g, b] = sun.color;
-    Ok(serde_json::json!({
-        "direction": { "x": x, "y": y, "z": z },
-        "color": { "r": r, "g": g, "b": b },
-        "intensity": sun.intensity,
-        "angularSize": sun.angular_size,
-    }))
+    Ok(wire::EnvironmentSun {
+        direction: sun.direction.into(),
+        color: wire::Color { r, g, b },
+        intensity: sun.intensity,
+        angular_size: sun.angular_size,
+    })
 }
 
-pub fn og_load_emitter(world: u32, path: String) -> Result<serde_json::Value, String> {
+pub fn og_load_emitter(world: u32, path: String) -> Result<u64, String> {
     engine(world).and_then(|eng| super::fx::load_emitter(&eng, &path).map(asset_value))
 }
 
-pub fn og_load_effect(world: u32, path: String) -> Result<serde_json::Value, String> {
+pub fn og_load_effect(world: u32, path: String) -> Result<u64, String> {
     engine(world)
         .and_then(|eng| crate::present::effect::load_effect_index(&eng, &path).map(asset_value))
 }
 
-pub fn og_load_font(world: u32, path: String) -> Result<serde_json::Value, String> {
+pub fn og_load_font(world: u32, path: String) -> Result<u64, String> {
     let eng = engine(world)?;
     {
         // A synchronous public load cannot depend on a host fetch, even if
@@ -244,7 +243,7 @@ pub fn og_load_font(world: u32, path: String) -> Result<serde_json::Value, Strin
     assets::load_font(&eng, &path).map(asset_value)
 }
 
-pub fn og_load_font_info(world: u32, font: f64) -> Result<serde_json::Value, String> {
+pub fn og_load_font_info(world: u32, font: f64) -> Result<wire::FontInfo, String> {
     (|| {
         let eng = engine(world)?;
         let a = eng.assets.borrow();
@@ -255,11 +254,11 @@ pub fn og_load_font_info(world: u32, font: f64) -> Result<serde_json::Value, Str
     })()
 }
 
-pub fn og_load_sound(world: u32, path: String) -> Result<serde_json::Value, String> {
+pub fn og_load_sound(world: u32, path: String) -> Result<u64, String> {
     engine(world).and_then(|eng| {
         let i = assets::load_sound(&eng, &path)?;
         let handle = eng.assets.borrow().sound_handles[i];
-        Ok(json!(handle as f64))
+        Ok(handle)
     })
 }
 
@@ -438,7 +437,7 @@ pub fn og_load_image_data(
     name: String,
     bytes: Vec<u8>,
     desc: Option<&[u8]>,
-) -> Result<serde_json::Value, String> {
+) -> Result<u64, String> {
     (|| {
         let eng = engine(world)?;
         crate::world::uncooked::image_data(
@@ -456,7 +455,7 @@ pub fn og_load_gltf_data(
     name: String,
     bytes: Vec<u8>,
     desc: Option<&[u8]>,
-) -> Result<serde_json::Value, String> {
+) -> Result<u64, String> {
     (|| {
         let eng = engine(world)?;
         crate::world::uncooked::gltf_data(
@@ -474,7 +473,7 @@ pub fn og_load_environment_data(
     name: String,
     bytes: Vec<u8>,
     desc: Option<&[u8]>,
-) -> Result<serde_json::Value, String> {
+) -> Result<u64, String> {
     (|| {
         let eng = engine(world)?;
         crate::world::uncooked::environment_data(
@@ -487,22 +486,22 @@ pub fn og_load_environment_data(
     })()
 }
 
-pub fn og_load_environment_info(world: u32, asset: f64) -> Result<serde_json::Value, String> {
+pub fn og_load_environment_info(world: u32, asset: f64) -> Result<wire::EnvironmentInfo, String> {
     engine(world).and_then(|eng| crate::world::uncooked::environment_info(&eng, index_of(asset)))
 }
 
-pub fn og_load_image_info(world: u32, asset: f64) -> Result<serde_json::Value, String> {
+pub fn og_load_image_info(world: u32, asset: f64) -> Result<wire::ImageInfo, String> {
     engine(world).and_then(|eng| crate::world::uncooked::image_info(&eng, index_of(asset)))
 }
 
-pub fn og_load_data(world: u32, desc: Option<&[u8]>) -> Result<serde_json::Value, String> {
+pub fn og_load_data(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     (|| {
         let eng = engine(world)?;
         crate::world::data::load(&eng, &crate::host::wire::decode_value(desc)?).map(asset_value)
     })()
 }
 
-pub fn og_load_pack(world: u32, entry: Option<&[u8]>) -> Result<serde_json::Value, String> {
+pub fn og_load_pack(world: u32, entry: Option<&[u8]>) -> Result<u64, String> {
     (|| {
         let eng = engine(world)?;
         crate::world::data::load_pack(&eng, &crate::host::wire::decode_value(entry)?)
@@ -545,10 +544,10 @@ pub fn og_load_release(world: u32, asset: f64) -> Result<(), String> {
     engine(world).and_then(|eng| crate::world::uncooked::release(&eng, index_of(asset)))
 }
 
-pub fn og_load_completions(world: u32) -> Value {
+pub fn og_load_completions(world: u32) -> Vec<wire::LoadCompletion> {
     match engine(world) {
         Ok(eng) => crate::world::uncooked::completions(&eng),
-        Err(_) => Value::Array(Vec::new()),
+        Err(_) => Vec::new(),
     }
 }
 

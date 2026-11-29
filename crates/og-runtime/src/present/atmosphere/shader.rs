@@ -2,15 +2,13 @@
 //! `og.render.setMaterialShader` and `og.render.setShaderParam`.
 
 use crate::engine::engine;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 /// `og.load.shader`: a cooked shader, added to the scene once per path.
-pub fn og_load_shader(world: u32, path: String) -> Result<serde_json::Value, String> {
-    (|| -> Result<Value, String> {
+pub fn og_load_shader(world: u32, path: String) -> Result<u64, String> {
+    (|| -> Result<u64, String> {
         let eng = engine(world)?;
-        Ok(json!(crate::world::assets::handle(load_shader(
-            &eng, &path
-        )?)))
+        Ok(crate::world::assets::handle(load_shader(&eng, &path)?))
     })()
 }
 
@@ -40,8 +38,8 @@ pub fn og_render_shader_material(
     world: u32,
     shader: f64,
     desc: Option<&[u8]>,
-) -> Result<serde_json::Value, String> {
-    (|| -> Result<Value, String> {
+) -> Result<u64, String> {
+    (|| -> Result<u64, String> {
         let eng = engine(world)?;
         let desc = crate::host::wire::decode_value(desc)?;
         let mut rs = eng.render.borrow_mut();
@@ -57,9 +55,7 @@ pub fn og_render_shader_material(
         let handle = rs.scene.add_standard_material(m);
         rs.scene.set_material_shader(handle, Some(s));
         rs.materials.push(handle);
-        Ok(json!(crate::host::api::material_handle(
-            rs.materials.len() - 1
-        )))
+        Ok(crate::host::api::material_handle(rs.materials.len() - 1))
     })()
 }
 

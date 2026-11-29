@@ -161,13 +161,6 @@ pub use world::uncooked::Decoded;
 
 use serde_json::{Value, json};
 
-pub(crate) use og_api::wire::{ok_value as ok, parse};
-
-/// `{ ok: true }`: a successful `Result<void>`.
-pub(crate) fn ok_void() -> String {
-    r#"{"ok":true}"#.to_string()
-}
-
 /// `{ ok: false, reason }` as wire text.
 pub(crate) fn refuse(reason: impl Into<String>) -> String {
     json!({ "ok": false, "reason": reason.into() }).to_string()
@@ -268,18 +261,18 @@ pub fn ui_next_dump(engine: u32) -> (Vec<og_probe::UiElement>, Vec<String>, Vec<
 
 /// The inspector's panel values since the last call (empty: unchanged;
 /// `null`: closed), for the runtime's TSX panel.
-pub fn og_engine_inspector_panel(engine: u32) -> String {
+pub fn og_engine_inspector_panel(engine: u32) -> og_api::wire::InspectorPanelUpdate {
     #[cfg(not(feature = "publish"))]
     return author::inspector::take_panel(engine);
     #[cfg(feature = "publish")]
     {
         let _ = engine;
-        String::new()
+        Default::default()
     }
 }
 
 /// One event of the inspector's TSX panel, done at the next frame.
-pub fn og_engine_inspector_event(engine: u32, event: &str) -> bool {
+pub fn og_engine_inspector_event(engine: u32, event: &[u8]) -> bool {
     #[cfg(not(feature = "publish"))]
     return author::inspector::panel_event(engine, event);
     #[cfg(feature = "publish")]
@@ -292,27 +285,27 @@ pub fn og_engine_inspector_event(engine: u32, event: &str) -> bool {
 // The lifecycle members under their binding names, so a host's
 // `Lifecycle` impl reads like its module impls.
 
-pub fn og_engine_create(game: u32, options: String) -> String {
-    create(game, &options)
+pub fn og_engine_create(game: u32, options: &[u8]) -> Result<u32, String> {
+    create(game, options)
 }
 
 pub fn og_engine_destroy(engine: u32) -> bool {
     destroy(engine)
 }
 
-pub fn og_engine_advance(engine: u32, steps: u32) -> String {
+pub fn og_engine_advance(engine: u32, steps: u32) -> og_api::wire::EngineAdvanceAnswer {
     advance(engine, steps)
 }
 
-pub fn og_engine_command(engine: u32, action: String, args: String) -> String {
-    command(engine, &action, &args)
+pub fn og_engine_command(engine: u32, action: String, args: &[u8]) -> Result<(), String> {
+    command(engine, &action, args)
 }
 
-pub fn og_engine_frame(engine: u32, elapsed_ms: f64) -> String {
+pub fn og_engine_frame(engine: u32, elapsed_ms: f64) -> og_api::wire::EngineFrameAnswer {
     frame(engine, elapsed_ms)
 }
 
-pub fn og_present_frame(engine: u32, now_ms: f64) -> String {
+pub fn og_present_frame(engine: u32, now_ms: f64) -> og_api::wire::EngineFrameAnswer {
     present::pacing::frame(engine, now_ms)
 }
 
@@ -356,11 +349,11 @@ pub fn og_engine_call(engine: u32, frame: String) -> String {
     call_rpc(engine, &frame)
 }
 
-pub fn og_engine_take_outputs(engine: u32) -> String {
+pub fn og_engine_take_outputs(engine: u32) -> Vec<og_api::wire::EngineCommandOutput> {
     take_outputs(engine)
 }
 
-pub fn og_engine_take_log(engine: u32) -> String {
+pub fn og_engine_take_log(engine: u32) -> Vec<og_api::wire::EngineLogLine> {
     take_log(engine)
 }
 

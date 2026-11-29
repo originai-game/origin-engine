@@ -10,6 +10,7 @@ import type { World } from "@origingame/engine";
 import { loadNativeHost, native } from "../src/node/index.ts";
 import { createEngine, type Engine, type GameToken } from "../src/runtime.ts";
 import { decodeCapture, pixel, type Image } from "./support/png.ts";
+import { decodeWire } from "../src/runtime/wire.ts";
 
 beforeAll(() => {
   loadNativeHost();
@@ -21,7 +22,7 @@ const H = 90;
 function start(game: unknown): Engine {
   const r = createEngine(game as GameToken);
   if (!r.ok) throw new Error(r.reason);
-  const attached = JSON.parse(native().og_node_attach_offscreen(r.value.id, W, H)) as { ok: boolean; reason?: string };
+  const attached = decodeWire<{ ok: boolean; reason?: string }>(native().og_node_attach_offscreen(r.value.id, W, H));
   if (!attached.ok) throw new Error(`no renderer: ${attached.reason}`);
   return r.value;
 }
@@ -129,4 +130,3 @@ gpuTest("trails, beams and ribbons draw strips", () => {
   expect(changed(ribbon, plain)).toBeGreaterThan(200);
   expect(og.render.ribbon(start(og.game({})).world, { points: [] }).ok).toBeFalse();
 });
-

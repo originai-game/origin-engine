@@ -102,11 +102,14 @@ void dispatchCall(
     jsi::Value r = shell.dispatcher->call(
         rt, (double)kind, (double)engine, (double)id, (double)query, tick, dt,
         elapsed,
-        jsi::String::createFromUtf8(rt, payload, payloadLen));
-    shell.answer = r.isString() ? r.getString(rt).utf8(rt) : std::string();
+        typed(rt, "Uint8Array", jsi::ArrayBuffer(rt, std::make_shared<Owned>(payload, payloadLen))));
+    const auto [bytes, len] = bytesOf(rt, r.getObject(rt));
+    shell.answer.assign(reinterpret_cast<const char *>(bytes), len);
   } catch (const jsi::JSError &e) {
-    shell.answer = e.getMessage() + "\n" + e.getStack();
-    if (shell.answer.empty()) shell.answer = "game code threw";
+    // The runtime dispatcher turns game exceptions into OGWire error values.
+    // A failure outside it is a host failure, never UTF-8 posing as OGWire.
+    fprintf(stderr, "dispatcher host failure: %s\n%s\n", e.getMessage().c_str(), e.getStack().c_str());
+    shell.answer.clear();
   }
   *answer = (const uint8_t *)shell.answer.data();
   *answerLen = shell.answer.size();

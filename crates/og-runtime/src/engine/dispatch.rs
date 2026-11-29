@@ -180,7 +180,7 @@ pub(crate) struct State {
     /// Command outputs for `og_engine_take_outputs`.
     pub outputs: Vec<og_probe::Output>,
     /// Accepted reflected inputs, drained by input.takeIntents.
-    pub recorded_intents: Vec<Value>,
+    pub recorded_intents: Vec<crate::host::wire::RecordedIntent>,
     /// A rebuilt bundle's state, waiting for the probe's reload to swap it in.
     pub reloaded: Option<Box<Assembled>>,
     /// The physics profile (2 or 3), from the host's options.
@@ -456,7 +456,7 @@ pub(super) fn run_system(
             tick: tick as f64,
             dt: time.seconds(1),
             elapsed: time.elapsed(),
-            payload: String::new(),
+            payload: og_api::wire::encode_value(&Value::Null),
         }),
         None => Err("no dispatcher is installed (og_host_set_dispatcher)".into()),
     };
@@ -484,8 +484,8 @@ fn run_frame(
     index: usize,
     ctx: &mut SystemContext<'_>,
     kind: u32,
-    payload: String,
-) -> og_core::Result<String> {
+    payload: Value,
+) -> og_core::Result<Value> {
     let fail = |m: String| Error::new(ErrorKind::Invalid, m);
     let eng = engine(engine_id).map_err(fail)?;
     let callback = match kind {
@@ -512,7 +512,7 @@ fn run_frame(
             tick: time.tick as f64,
             dt: time.seconds(1),
             elapsed: time.elapsed(),
-            payload,
+            payload: og_api::wire::encode_value(&payload),
         }),
         None => Err("no dispatcher is installed (og_host_set_dispatcher)".into()),
     };
@@ -529,8 +529,10 @@ pub(super) fn run_condition(
     index: usize,
     ctx: &mut SystemContext<'_>,
 ) -> og_core::Result<bool> {
-    let answer = run_frame(engine_id, index, ctx, DISPATCH_CONDITION, String::new())?;
-    Ok(answer == "true")
+    let answer = run_frame(engine_id, index, ctx, DISPATCH_CONDITION, Value::Null)?;
+    answer
+        .as_bool()
+        .ok_or_else(|| Error::new(ErrorKind::Invalid, "run condition did not return a boolean"))
 }
 
 /// A hook (og.defineHook) on entity `e`.
@@ -540,18 +542,11 @@ pub(super) fn run_hook(
     ctx: &mut SystemContext<'_>,
     e: Entity,
 ) -> og_core::Result<()> {
-    run_frame(
-        engine_id,
-        index,
-        ctx,
-        DISPATCH_HOOK,
-        e.to_bits().to_string(),
-    )
-    .map(|_| ())
+    run_frame(engine_id, index, ctx, DISPATCH_HOOK, json!(e.to_bits())).map(|_| ())
 }
 
 /// Calls a command handler (or the facts function) between ticks.
-pub(crate) fn call(eng: &Engine, kind: u32, id: u32, payload: String) -> Result<String, String> {
+pub(crate) fn call(eng: &Engine, kind: u32, id: u32, payload: Value) -> Result<Value, String> {
     let hooks = hooks().ok_or("no dispatcher is installed (og_host_set_dispatcher)")?;
     let time = eng.world()?.time();
     let result = hooks.dispatch(&Dispatch {
@@ -562,7 +557,7 @@ pub(crate) fn call(eng: &Engine, kind: u32, id: u32, payload: String) -> Result<
         tick: time.tick as f64,
         dt: time.seconds(1),
         elapsed: time.elapsed(),
-        payload,
+        payload: og_api::wire::encode_value(&payload),
     });
     invalidate(false);
     clear_world_queries();
@@ -570,46 +565,29 @@ pub(crate) fn call(eng: &Engine, kind: u32, id: u32, payload: String) -> Result<
 }
 
 /// `og_engine_command`.
-pub fn command(id: u32, action: &str, args: &str) -> String {
-    let eng = match engine(id) {
-        Ok(e) => e,
-        Err(e) => return refuse(e),
-    };
-    let args = match parse(Some(args)) {
-        Ok(Value::Array(a)) => Value::Array(a),
-        Ok(Value::Null) => json!([]),
-        _ => return refuse("command arguments are a JSON list of strings"),
-    };
+pub fn command(id: u32, action: &str, args: &[u8]) -> Result<(), String> {
+    let eng = engine(id)?;
+    let words: Vec<String> = og_api::wire::decode(Some(args), "args")?;
     let handler = eng.state.borrow().commands.get(action).map(|c| c.handler);
     let Some(handler) = handler else {
         // Not the game's: a module's action registered with the probe
         // (locale, view, cover), run on the world now.
-        let words: Option<Vec<String>> = args
-            .as_array()
-            .and_then(|a| a.iter().map(|v| v.as_str().map(str::to_owned)).collect());
-        let Some(words) = words else {
-            return refuse("command arguments are a JSON list of strings");
-        };
-        let world = match eng.world() {
-            Ok(w) => w,
-            Err(e) => return refuse(e),
-        };
+        let world = eng.world()?;
         let result = eng.probe.borrow_mut().act(world, action, &words);
         return match result {
-            Some(Ok(())) => super::ok_void(),
-            Some(Err(e)) => refuse(format!("command '{action}': {e}")),
+            Some(Ok(())) => Ok(()),
+            Some(Err(e)) => Err(format!("command '{action}': {e}")),
             None => {
                 let mut known: Vec<String> = eng.state.borrow().commands.keys().cloned().collect();
                 known.extend(eng.probe.borrow().registered());
                 og_core::sort::sort(&mut known);
-                refuse(format!(
+                Err(format!(
                     "no command action '{action}'; the game and its modules register {known:?}"
                 ))
             }
         };
     };
-    match call(&eng, 1, handler, args.to_string()) {
-        Ok(_) => super::ok_void(),
-        Err(e) => refuse(format!("command '{action}': {e}")),
-    }
+    call(&eng, 1, handler, json!(words))
+        .map(|_| ())
+        .map_err(|e| format!("command '{action}': {e}"))
 }

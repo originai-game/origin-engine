@@ -38,7 +38,7 @@ pub use playback::{
 
 use crate::engine::{Engine, engine};
 use crate::host::codec::{Layout, RecordKind};
-use crate::host::wire::{Animation, FromJson, record};
+use crate::host::wire::{FromJson, record};
 use glam::{Mat3, Quat, Vec3};
 use og_core::IdMap;
 use og_core::{Error, ErrorKind, Reflect, Str64};
@@ -257,21 +257,21 @@ fn curve_desc(v: &Value) -> Result<PathDesc, String> {
     Ok(d)
 }
 
-pub fn og_path_create(world: u32, desc: Option<&[u8]>) -> Result<Value, String> {
+pub fn og_path_create(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     (|| {
         engine(world)?;
         let v = crate::host::wire::decode_value(desc)?;
         let p = Path::new(curve_desc(&v)?)?;
-        Ok(json!(lock(&registry(world)).add_path(p) as f64))
+        Ok(lock(&registry(world)).add_path(p))
     })()
 }
 
-pub fn og_path_find(world: u32, name: String) -> Result<serde_json::Value, String> {
+pub fn og_path_find(world: u32, name: String) -> Result<u64, String> {
     (|| {
         engine(world)?;
         let reg = registry(world);
         let r = lock(&reg);
-        r.named.get(&name).map(|h| json!(*h as f64)).ok_or_else(|| {
+        r.named.get(&name).copied().ok_or_else(|| {
             let names: Vec<&str> = r.named.keys().map(String::as_str).collect();
             if names.is_empty() {
                 format!("no spawned scene declares path '{name}' (none declares any: add `path \"{name}\" {{ point x y z ... }}` to a scene)")
@@ -308,8 +308,8 @@ pub fn og_path_sample(
     })
 }
 
-pub fn og_path_length(world: u32, path: f64) -> Result<serde_json::Value, String> {
-    with_path(world, path, |p| json!(p.length()))
+pub fn og_path_length(world: u32, path: f64) -> Result<f32, String> {
+    with_path(world, path, |p| p.length())
 }
 
 pub fn og_path_nearest(
@@ -718,16 +718,16 @@ pub(crate) fn refresh(eng: &Engine) -> Vec<String> {
 
 /// A model's skeleton and clips by name (og.load.animation of it).
 fn clip_set(eng: &Engine, model: &str) -> Result<(u64, BTreeMap<String, u64>), String> {
-    let a = Animation::from_json(&crate::bind::anim::load_animation(eng, model)?)?;
+    let a = crate::bind::anim::load_animation(eng, model)?;
     let clips = og_core::sort::map(a.clips.into_iter().map(|c| (c.name, c.clip)));
     Ok((a.skeleton, clips))
 }
 
-pub fn og_load_timeline(world: u32, path: String) -> Result<serde_json::Value, String> {
+pub fn og_load_timeline(world: u32, path: String) -> Result<u64, String> {
     engine(world).and_then(|eng| {
         let h = load(&eng, &path)?;
         grant(&eng, h, eng.world().ok())?;
-        Ok(json!(h as f64))
+        Ok(h)
     })
 }
 

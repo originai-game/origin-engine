@@ -5,6 +5,8 @@
 // video streams the wasm asks for what it loads later.
 
 import { decodeBundleManifest, manifestIntegrityMap, MANIFEST_FILE, type BundleManifest } from "../bundle-manifest.ts";
+import { decodeWire } from "../runtime/wire.ts";
+import type { WebGpuReport, WebPreparedTextures } from "../../types/index.d.ts";
 import { type BasisTranscoder, TEXTURE_FORMATS, type TextureFormat, VENDORED, loadBasisTranscoder, transcodeKtx2 } from "./basis.ts";
 import { FETCH_CONCURRENCY, fetchResource } from "./fetch.js";
 import type { WebExtras } from "./host.ts";
@@ -43,10 +45,11 @@ export class Received {
  * carry. Null without a renderer; vendor and architecture empty where the
  * browser has no `getConfiguration` or `adapterInfo`.
  */
-export function deviceReport(glue: { og_web_gpu?(engine: number): string }, engine: number, canvas: OffscreenCanvas | undefined): Record<string, unknown> | null {
-  let report: Record<string, unknown> | null = null;
+export function deviceReport(glue: Pick<WebExtras, "og_web_gpu">, engine: number, canvas: OffscreenCanvas | undefined): Record<string, unknown> | null {
+  let report: WebGpuReport | null = null;
   try {
-    report = JSON.parse(glue.og_web_gpu?.(engine) ?? "null") as Record<string, unknown> | null;
+    const bytes = glue.og_web_gpu?.(engine);
+    report = bytes ? decodeWire<WebGpuReport | null>(bytes) : null;
   } catch {
     return null;
   }
@@ -315,7 +318,7 @@ async function preloadDirectory(
  */
 export async function prepareTextures(glue: Pick<WebExtras, "og_web_prepare_textures">, engine: number, fetched: Fetched, progress: (value: number, stage: string) => void): Promise<Preloaded> {
   for (;;) {
-    const s = JSON.parse(glue.og_web_prepare_textures(engine)) as { total: number; pending: number; formats: string };
+    const s = decodeWire<WebPreparedTextures>(glue.og_web_prepare_textures(engine));
     progress((s.total - s.pending) / Math.max(1, s.total), "transcode");
     if (s.pending === 0) return { files: fetched.files, failed: fetched.failed, textures: s.total, textureFormat: s.formats || "rgba8" };
     await new Promise((ok) => setTimeout(ok, 4));

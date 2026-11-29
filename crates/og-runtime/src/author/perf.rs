@@ -25,9 +25,12 @@
 //! every hitch with its cause: the line that grew most over its own
 //! median, or the first-use work named (a pipeline compiled in the frame).
 
+use og_api::wire::{
+    EnginePerfCost, EnginePerfData, EnginePerfHitch, EnginePerfLine, EnginePerfReport,
+    EnginePerfSite,
+};
 use og_core::IdMap;
 use og_ecs::World;
-use serde_json::{Value, json};
 use std::cell::RefCell;
 
 /// Rows kept: the last this many frames.
@@ -464,12 +467,14 @@ fn r2(x: f64) -> f64 {
 /// `{ json, text }`. `budgets` is a JSON object of line name to the most
 /// milliseconds its median may take (`"gpu frame"`, `"gpu <pass>"`, a
 /// [`CPU`] line, `"frame interval"`); a line over its budget is flagged.
-pub fn report(engine: u32, budgets: &str) -> String {
-    let budgets: serde_json::Map<String, Value> = serde_json::from_str(budgets).unwrap_or_default();
+pub fn report(
+    engine: u32,
+    budgets: &std::collections::BTreeMap<String, f64>,
+) -> og_api::wire::EnginePerfReport {
     PERF.with(|p| {
         let p = p.borrow();
         let Some(pf) = p.get(&engine) else {
-            return json!({ "json": Value::Null, "text": "perf: not recording" }).to_string();
+            return EnginePerfReport { json: None, text: "perf: not recording".into() };
         };
         let n = (pf.written as usize).min(ROWS);
         let all: Vec<&Row> = (0..n).map(|k| &pf.rows[(pf.next + ROWS - n + k) % ROWS]).collect();
@@ -535,15 +540,15 @@ pub fn report(engine: u32, budgets: &str) -> String {
             if v.is_empty() || (median < 0.05 && at(&v, 1.0) < 1.0) {
                 continue;
             }
-            let budget = budgets.get(name).and_then(Value::as_f64);
+            let budget = budgets.get(name).copied();
             let over = budget.is_some_and(|b| median > b);
             let (p95, max) = (at(&v, 0.95), at(&v, 1.0));
             let mean = v.iter().map(|&x| f64::from(x)).sum::<f64>() / v.len() as f64;
-            out_lines.push(json!({
-                "line": name, "mean": r2(mean), "median": r2(median), "p95": r2(p95),
-                "p99": r2(at(&v, 0.99)), "max": r2(max), "frames": v.len(),
-                "share": r2(median / frame_median), "budget": budget, "over": over,
-            }));
+            out_lines.push(EnginePerfLine {
+                line: name.clone(), mean: r2(mean), median: r2(median), p95: r2(p95),
+                p99: r2(at(&v, 0.99)), max: r2(max), frames: v.len() as u32,
+                share: r2(median / frame_median), budget, over,
+            });
             text += &format!(
                 "{:<34} {:>9.2} {:>9.2} {:>9.2}  {}\n",
                 name,
@@ -583,9 +588,9 @@ pub fn report(engine: u32, budgets: &str) -> String {
                 );
             }
         }
-        let costs: Vec<Value> = costs
+        let costs: Vec<EnginePerfCost> = costs
             .iter()
-            .map(|(name, median, max)| json!({ "pass": name, "median": r2(*median), "max": r2(*max) }))
+            .map(|(name, median, max)| EnginePerfCost { pass: (*name).into(), median: r2(*median), max: r2(*max) })
             .collect();
         // Hitches: each with the line that grew most over its median, or
         // the pipeline compiled in it.
@@ -625,7 +630,7 @@ pub fn report(engine: u32, budgets: &str) -> String {
             if !work.is_empty() {
                 cause += &format!("; {}", work.join(", "));
             }
-            hitches.push(json!({ "tick": r.tick, "interval": r2(f64::from(r.interval)), "ticks": r.ticks, "cause": cause }));
+            hitches.push(EnginePerfHitch { tick: r.tick as f64, interval: r2(f64::from(r.interval)), ticks: r.ticks, cause });
         }
         text += &format!(
             "hitches (interval over 2x the median of the {HITCH_WINDOW} frames before it): {}\n",
@@ -634,17 +639,17 @@ pub fn report(engine: u32, budgets: &str) -> String {
         for h in hitches.iter().take(40) {
             text += &format!(
                 "  tick {:>7}  {:>8.2} ms  {} ticks  {}\n",
-                h["tick"], h["interval"].as_f64().unwrap_or(0.0), h["ticks"], h["cause"].as_str().unwrap_or("")
+                h.tick, h.interval, h.ticks, h.cause
             );
         }
         let (sites, sites_text) = sites(n);
         text += &sites_text;
         let drawn = |f: fn(&Row) -> f32| r2(at(&sorted(rows.iter().map(|r| f(r))), 0.5));
-        let json = json!({
-            "frames": n, "ticks": ticks, "lines": out_lines, "costs": costs, "hitches": hitches, "sites": sites,
-            "draws": drawn(|r| r.draws as f32), "triangles": drawn(|r| r.triangles as f32),
+        let json = Some(EnginePerfData {
+            frames: n as u32, ticks: ticks as f64, lines: out_lines, costs, hitches, sites,
+            draws: drawn(|r| r.draws as f32), triangles: drawn(|r| r.triangles as f32),
         });
-        json!({ "json": json, "text": text }).to_string()
+        EnginePerfReport { json, text }
     })
 }
 
@@ -653,24 +658,25 @@ pub fn report(engine: u32, budgets: &str) -> String {
 /// interval, work, hitches, longHitches, max }`, or `null` while the
 /// record is off. Only real frames with an interval count; the counts
 /// start again.
-pub fn take_frames(engine: u32) -> String {
+pub fn take_frames(engine: u32) -> Option<og_api::wire::EnginePerfFrames> {
     PERF.with(|p| {
         let mut p = p.borrow_mut();
-        let Some(pf) = p.get_mut(&engine) else {
-            return "null".into();
-        };
+        let pf = p.get_mut(&engine)?;
         let b = std::mem::take(&mut pf.binned);
-        json!({
-            "count": b.count,
-            "ms": b.ms.round(),
-            "bins": FRAME_BINS.iter().map(|&e| f64::from(e)).map(|e| (e * 10.0).round() / 10.0).collect::<Vec<_>>(),
-            "interval": b.interval,
-            "work": b.work,
-            "hitches": b.hitches,
-            "longHitches": b.long,
-            "max": (f64::from(b.max) * 10.0).round() / 10.0,
+        Some(og_api::wire::EnginePerfFrames {
+            count: b.count,
+            ms: b.ms.round(),
+            bins: FRAME_BINS
+                .iter()
+                .map(|&e| f64::from(e))
+                .map(|e| (e * 10.0).round() / 10.0)
+                .collect(),
+            interval: b.interval.to_vec(),
+            work: b.work.to_vec(),
+            hitches: b.hitches,
+            long_hitches: b.long,
+            max: (f64::from(b.max) * 10.0).round() / 10.0,
         })
-        .to_string()
     })
 }
 
@@ -678,7 +684,7 @@ pub fn take_frames(engine: u32) -> String {
 /// biggest uploaders and buffer makers, every blocking wait and readback,
 /// and the pipelines made after the first frames (late: a frame waited or
 /// will wait for them). `frames` is the record's, for per-frame bytes.
-fn sites(frames: usize) -> (Value, String) {
+fn sites(frames: usize) -> (Vec<EnginePerfSite>, String) {
     use og_render::traffic::{Kind, Site};
     let mut all: Vec<Site> = Vec::new();
     let lost = og_render::traffic::each_site(|s| all.push(*s));
@@ -726,11 +732,16 @@ fn sites(frames: usize) -> (Value, String) {
                 s.first_frame,
                 s.last_frame
             );
-            out.push(json!({
-                "kind": format!("{kind:?}").to_lowercase(), "site": site, "count": s.count,
-                "bytes": s.bytes, "ms": r2(s.ms), "first_frame": s.first_frame,
-                "last_frame": s.last_frame, "late": s.last_frame > 2,
-            }));
+            out.push(EnginePerfSite {
+                kind: format!("{kind:?}").to_lowercase(),
+                site,
+                count: s.count as f64,
+                bytes: s.bytes as f64,
+                ms: r2(s.ms),
+                first_frame: s.first_frame as f64,
+                last_frame: s.last_frame as f64,
+                late: s.last_frame > 2,
+            });
         }
     };
     section(
@@ -772,5 +783,5 @@ fn sites(frames: usize) -> (Value, String) {
     if lost > 0 {
         text += &format!("({lost} events past the site table)\n");
     }
-    (Value::Array(out), text)
+    (out, text)
 }

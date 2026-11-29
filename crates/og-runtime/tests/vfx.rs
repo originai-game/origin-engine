@@ -105,7 +105,7 @@ type Seen = Rc<RefCell<Vec<(u32, String, f64)>>>;
 struct Game(Seen);
 
 impl Hooks for Game {
-    fn dispatch(&self, call: &Dispatch) -> Result<String, String> {
+    fn dispatch(&self, call: &Dispatch) -> Result<Value, String> {
         if call.kind == 0 && call.id == WATCH {
             let evs = og_world_events(call.engine, "og.VfxEvent".into());
             let tick = og_world_get_tick(call.engine);
@@ -117,7 +117,7 @@ impl Hooks for Game {
                 ));
             }
         }
-        Ok(String::new())
+        Ok(Value::Null)
     }
     fn read_asset(&self, path: &str) -> Fetch<Vec<u8>> {
         match std::fs::read(path) {
@@ -172,10 +172,9 @@ impl RenderBackend for Recorder {
     }
 }
 
-fn value(text: String) -> Value {
-    let v: Value = serde_json::from_str(&text).expect("wire JSON");
-    assert_eq!(v["ok"], json!(true), "{text}");
-    v["value"].clone()
+fn value(answer: og_runtime::wire::EngineFrameAnswer) -> Value {
+    assert!(answer.ok, "{answer:?}");
+    og_runtime::wire::ToJson::to_json(&answer)
 }
 
 fn wire(v: Value) -> Vec<u8> {
@@ -200,8 +199,8 @@ fn a_spawned_effect_sends_its_events_draws_its_elements_and_ends() {
         WATCH,
     );
     let game = og_game_game(Some(&wire(json!({ "seed": 5, "systems": [watch] }))));
-    let options = json!({ "root": project().to_str().unwrap() }).to_string();
-    let engine = value(og_engine_create(game, options)).as_u64().unwrap() as u32;
+    let options = wire(json!({ "root": project().to_str().unwrap() }));
+    let engine = og_engine_create(game, &options).unwrap();
     let drawn = Drawn::default();
     set_render_backend(
         engine,
@@ -211,7 +210,7 @@ fn a_spawned_effect_sends_its_events_draws_its_elements_and_ends() {
     ticks(engine, 1);
 
     let hit = og_load_vfx(engine, "base/fx/hit".into()).unwrap();
-    let info = og_vfx_info(engine, hit.as_f64().unwrap()).unwrap();
+    let info = og_vfx_info(engine, hit as f64).unwrap();
     assert_eq!(info.events, vec!["impact", "linger"]);
     assert!((info.impact as f64 - 0.1).abs() < 1e-6);
 
@@ -222,21 +221,15 @@ fn a_spawned_effect_sends_its_events_draws_its_elements_and_ends() {
             json!({ "asset": hit, "position": { "x": 0, "y": 1, "z": 0 } }),
         )),
     )
-    .unwrap()
-    .as_f64()
-    .unwrap();
-    let snap = og_world_snapshot(engine, None)
-        .unwrap()
-        .as_str()
-        .unwrap()
-        .to_string();
+    .unwrap() as f64;
+    let snap = og_world_snapshot(engine, None).unwrap();
     // The render dump reports what the backend says the frame cost (the
     // effect's preview and cost sheets read it): at 0.2 s, its sparks and
     // its ring.
     ticks(engine, 12);
     og_runtime::og_engine_probe_commands(engine, "0:dump_render".into());
     ticks(engine, 1);
-    let outputs: Value = serde_json::from_str(&og_runtime::og_engine_take_outputs(engine)).unwrap();
+    let outputs = og_runtime::wire::ToJson::to_json(&og_runtime::og_engine_take_outputs(engine));
     let dump: Value = outputs
         .as_array()
         .unwrap()
@@ -351,8 +344,8 @@ fn vfx_time_group_layers_and_particle_system_tints() {
         WATCH,
     );
     let game = og_game_game(Some(&wire(json!({ "seed": 9, "systems": [watch] }))));
-    let options = json!({ "root": project().to_str().unwrap() }).to_string();
-    let engine = value(og_engine_create(game, options)).as_u64().unwrap() as u32;
+    let options = wire(json!({ "root": project().to_str().unwrap() }));
+    let engine = og_engine_create(game, &options).unwrap();
     let snap = Rc::new(RefCell::new(Snapshot::default()));
     set_render_backend(engine, Some(Box::new(Probe(snap.clone())))).unwrap();
 
@@ -363,10 +356,8 @@ fn vfx_time_group_layers_and_particle_system_tints() {
     // 1. og.Vfx with layers = 4 in TimeGroup 1 (half speed): events & despawn take ~2x ticks.
     let hit = og_load_vfx(engine, "base/fx/hit".into()).unwrap();
     let start = og_world_get_tick(engine);
-    let vfx_ent = og_vfx_spawn(engine, Some(&wire(json!({ "asset": hit, "layers": 4 }))))
-        .unwrap()
-        .as_f64()
-        .unwrap();
+    let vfx_ent =
+        og_vfx_spawn(engine, Some(&wire(json!({ "asset": hit, "layers": 4 })))).unwrap() as f64;
     og_runtime::og_world_insert(
         engine,
         vfx_ent,
@@ -435,10 +426,7 @@ fn vfx_time_group_layers_and_particle_system_tints() {
 
     // 2. og.ParticleSystem tint, emission, and hue propagate to RenderScene.
     let em = og_runtime::og_load_emitter(engine, "base/fx/sparks".into()).unwrap();
-    let pe = og_runtime::og_world_spawn(engine, None)
-        .unwrap()
-        .as_f64()
-        .unwrap();
+    let pe = og_runtime::og_world_spawn(engine, None).unwrap() as f64;
     og_runtime::og_world_insert(
         engine,
         pe,

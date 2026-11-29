@@ -140,7 +140,7 @@ impl std::ops::Deref for LoadedScene {
 
 pub(crate) struct LoadedFont {
     pub id: String,
-    pub info: Value,
+    pub info: crate::host::wire::FontInfo,
     /// The font file's bytes: what TSX text is laid out and rastered
     /// from (`crate::present::faces`).
     pub bytes: Option<std::sync::Arc<Vec<u8>>>,
@@ -173,7 +173,7 @@ pub(crate) struct Assets {
     /// The game bundle's streaming groups.
     pub stream: crate::world::stream::Streams,
     /// og.load.textureArray's answers, by asset id.
-    pub texture_arrays: BTreeMap<String, Value>,
+    pub texture_arrays: BTreeMap<String, crate::host::wire::TextureArrayInfo>,
     /// Per glTF asset index, the GltfDesc shadow flags of its last
     /// og.load.gltf ([`Assets::model_shadows`]).
     pub model_shadows: IdMap<usize, ModelShadows>,
@@ -826,12 +826,15 @@ pub(crate) fn load_font(eng: &Engine, path: &str) -> Result<usize, String> {
         .and_then(|b| skrifa::FontRef::new(b).ok())
         .map(|f| face_info(&f))
         .unwrap_or_else(|| (String::new(), 400.0, Vec::new()));
-    let info = json!({
-        "family": family, "weight": weight, "axes": axes,
-        "ascender": m.ascender, "descender": m.descender,
-        "lineHeight": m.ascender - m.descender + m.line_gap,
-        "icons": font.names.len(), "pixel": font.pixel,
-    });
+    let info = crate::host::wire::FontInfo {
+        family,
+        weight,
+        axes,
+        ascender: m.ascender,
+        descender: m.descender,
+        line_height: m.ascender - m.descender + m.line_gap,
+        icons: font.names.len() as u32,
+    };
     let bytes = font.file.clone().map(std::sync::Arc::new);
     // The font file's bytes: what TSX text is laid out and rastered from
     // (`crate::present::faces`), which registers it the first time it lays

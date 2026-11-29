@@ -45,6 +45,7 @@ mod hooks;
 mod host;
 
 pub(crate) use hooks::{WebHooks, clock_ms, epoch_ms};
+use og_api::wire::{self, FromJson};
 use og_core::IdMap;
 
 /// The engine's heap, counted for the probe's `memory` (og-core's `alloc`).
@@ -76,7 +77,7 @@ thread_local! {
     /// The encodings each engine's attached renderer takes.
     static FORMATS: RefCell<IdMap<u32, og_render::TextureFormats>> = const { RefCell::new(IdMap::new()) };
     /// The device each engine's attached renderer runs on, as `og_web_gpu` answers it.
-    static GPUS: RefCell<IdMap<u32, String>> = const { RefCell::new(IdMap::new()) };
+    static GPUS: RefCell<IdMap<u32, wire::WebGpuReport>> = const { RefCell::new(IdMap::new()) };
     /// Bytes received and expected of each file the Worker is fetching
     /// (`og_web_file_progress`), for og.stream's and og.load's progress;
     /// dropped when the file lands.
@@ -133,17 +134,11 @@ thread_local! {
 /// reducedTransparency the page's `prefers-reduced-motion`,
 /// `prefers-contrast` and `prefers-reduced-transparency`; macKeys an Apple
 /// platform's editing keys in text controls).
-/// Answers wire JSON.
+/// Takes the IDL's Viewport as OGWire and answers an OGWire Result<void>.
 #[wasm_bindgen]
-pub fn og_web_set_viewport(engine: u32, viewport: String) -> String {
-    let parsed: Result<serde_json::Value, _> = serde_json::from_str(&viewport);
-    match parsed
-        .map_err(|e| e.to_string())
-        .and_then(|v| og_runtime::set_viewport(engine, v))
-    {
-        Ok(()) => r#"{"ok":true}"#.to_string(),
-        Err(e) => serde_json::json!({ "ok": false, "reason": e }).to_string(),
-    }
+pub fn og_web_set_viewport(engine: u32, viewport: &[u8]) -> Vec<u8> {
+    let parsed = og_api::wire::decode(Some(viewport), "viewport");
+    og_api::wire::encode_result(parsed.and_then(|v| og_runtime::set_viewport(engine, v)))
 }
 
 /// Resize an engine's display target to `width`×`height` device pixels (the
@@ -170,22 +165,22 @@ pub(crate) fn forget_engine(engine: u32) {
 
 /// What the engine holds (og-runtime's `memory_report`, the probe's
 /// `memory`: the wasm linear memory, the counted heap, the world, the
-/// streaming budget, the audio), as JSON: the engine Worker's `memory` call,
+/// streaming budget, the audio), as OGWire Result<Option<ProbeMemory>>: the engine Worker's `memory` call,
 /// which a publish page answers without the probe's dev members.
 #[wasm_bindgen]
-pub fn og_web_memory(engine: u32) -> String {
-    og_runtime::memory_report(engine).to_string()
+pub fn og_web_memory(engine: u32) -> Vec<u8> {
+    wire::encode_result(Option::<wire::ProbeMemory>::from_json(
+        &og_runtime::memory_report(engine),
+    ))
 }
 
 /// A development build's live edit (the UI gallery, `__runtime_probe__.devFiles`):
 /// the re-cooked files the Worker put applied in place, without a hot
-/// reload (og_runtime::dev_refresh). JSON: `{ ms, steps, warnings }` or `{ error }`.
+/// reload (og_runtime::dev_refresh). OGWire Result<HostDevRefresh>.
 #[cfg(not(feature = "publish"))]
 #[wasm_bindgen]
-pub fn og_web_dev_refresh(engine: u32) -> String {
-    og_runtime::dev_refresh(engine)
-        .unwrap_or_else(|e| serde_json::json!({ "error": e }))
-        .to_string()
+pub fn og_web_dev_refresh(engine: u32) -> Vec<u8> {
+    wire::encode_result(og_runtime::dev_refresh(engine))
 }
 
 /// The WebGPU limits a crash report and a boot sample carry (field telemetry,
@@ -217,7 +212,7 @@ fn gpu_report(
     limits: &og_render::wgpu::Limits,
     features: og_render::wgpu::Features,
     fallback: bool,
-) -> serde_json::Value {
+) -> wire::WebGpuReport {
     let l = limits;
     let values: [u64; 14] = [
         l.max_texture_dimension_2d.into(),
@@ -271,20 +266,27 @@ fn gpu_report(
         ),
         ("subgroups", og_render::wgpu::Features::SUBGROUP),
     ];
-    serde_json::json!({
-        "fallback": fallback,
-        "limits": GPU_LIMITS.iter().zip(values).map(|(k, v)| (k.to_string(), serde_json::json!(v))).collect::<serde_json::Map<_, _>>(),
-        "features": named.iter().filter(|(_, f)| features.contains(*f)).map(|(n, _)| *n).collect::<Vec<_>>(),
-    })
+    wire::WebGpuReport {
+        fallback,
+        limits: GPU_LIMITS
+            .iter()
+            .zip(values)
+            .map(|(k, v)| (k.to_string(), v as f64))
+            .collect(),
+        features: named
+            .iter()
+            .filter(|(_, f)| features.contains(*f))
+            .map(|(n, _)| n.to_string())
+            .collect(),
+    }
 }
 
-/// The device the engine's renderer runs on (`gpu_report`), as JSON, or
+/// The device the engine's renderer runs on (`gpu_report`), as OGWire Option<WebGpuReport>, or
 /// `null` before a canvas is attached: the Worker reads it after attaching
 /// and sends it with `ready` when the page counts field telemetry.
 #[wasm_bindgen]
-pub fn og_web_gpu(engine: u32) -> String {
-    GPUS.with(|g| g.borrow().get(&engine).cloned())
-        .unwrap_or_else(|| "null".into())
+pub fn og_web_gpu(engine: u32) -> Vec<u8> {
+    wire::encode_value(&GPUS.with(|g| g.borrow().get(&engine).cloned()))
 }
 
 /// Brackets the probe's `frame` (a harness stepping one tick and one
@@ -361,33 +363,37 @@ pub fn og_web_pipeline_mode(mode: String) {
 }
 
 /// The pipelines the cache made each way so far (og-render
-/// `pipeline_stats`), as JSON `{ requested, settled, sync, waited, asks }`:
+/// `pipeline_stats`), as OGWire WebPipelineStats:
 /// `requested - settled` compile now.
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen]
-pub fn og_web_pipeline_stats() -> String {
+pub fn og_web_pipeline_stats() -> Vec<u8> {
     let s = og_render::pipeline_stats();
-    serde_json::json!({
-        "requested": s.requested,
-        "settled": s.settled,
-        "sync": s.sync,
-        "waited": s.waited,
-        "asks": s.asks,
+    wire::encode_value(&wire::WebPipelineStats {
+        requested: s.requested,
+        settled: s.settled,
+        sync: s.sync,
+        waited: s.waited,
+        asks: s.asks,
     })
-    .to_string()
 }
 
 /// Every pipeline asked for asynchronously so far (og-render
-/// `pipeline_compiles`), as JSON `[{ label, asked, made, how }]`: perf's
+/// `pipeline_compiles`), as OGWire List<WebPipelineCompile>: perf's
 /// report lists the UI's and the overlay's.
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen]
-pub fn og_web_pipeline_compiles() -> String {
+pub fn og_web_pipeline_compiles() -> Vec<u8> {
     let all: Vec<_> = og_render::pipeline_compiles()
         .into_iter()
-        .map(|c| serde_json::json!({ "label": c.label, "asked": c.asked, "made": c.made, "how": c.how }))
+        .map(|c| wire::WebPipelineCompile {
+            label: c.label,
+            asked: c.asked,
+            made: c.made,
+            how: c.how.map(str::to_string),
+        })
         .collect();
-    serde_json::Value::Array(all).to_string()
+    wire::encode_value(&all)
 }
 
 /// `og_web_warm` behind the play gate, after the first frame: under
@@ -454,12 +460,33 @@ pub fn og_web_render_frame(engine: u32) -> Vec<u8> {
         .unwrap_or_default()
 }
 
-/// The lanes the module got, as JSON (og-runtime's `lanes_report`: on,
+/// The lanes the module got, as OGWire WebLanesReport (og-lanes: on,
 /// threads, pool, why, parallelCalls, parallelItems, sites): the engine Worker's
 /// `lanes` call, so a publish page without the probe's commands can see them.
 #[wasm_bindgen]
-pub fn og_web_lanes() -> String {
-    og_runtime::lanes_report().to_string()
+pub fn og_web_lanes() -> Vec<u8> {
+    let r = og_lanes::report();
+    wire::encode_value(&wire::WebLanesReport {
+        on: r.on,
+        threads: r.threads,
+        pool: r.pool.into(),
+        why: r.why.into(),
+        parallel_calls: r.parallel_calls as f64,
+        parallel_items: r.parallel_items as f64,
+        sites: og_lanes::Site::ALL
+            .iter()
+            .map(|&s| {
+                let c = r.sites[s as usize];
+                (
+                    s.name().into(),
+                    wire::WebLaneCount {
+                        calls: c.calls as f64,
+                        items: c.items as f64,
+                    },
+                )
+            })
+            .collect(),
+    })
 }
 
 /// A test hook: the next item the engine runs at lanes site `site` (`anim`,
@@ -479,14 +506,20 @@ pub fn og_web_lanes_fault(site: &str) -> bool {
     }
 }
 
-/// The first Rust panic the engine recorded, as JSON (og-runtime's
+/// The first Rust panic the engine recorded, as OGWire Option<WebPanicReport> (og-runtime's
 /// `panic_report`: kind, message, location, tick, and lane, the lane's site
 /// or null on the engine's thread), or `null`. The engine Worker reads it
 /// after a trap, so the crash it reports names the panic, its tick and its
 /// lane instead of `unreachable`.
 #[wasm_bindgen]
-pub fn og_web_panic() -> String {
-    og_runtime::panic_report().to_string()
+pub fn og_web_panic() -> Vec<u8> {
+    wire::encode_value(&og_lanes::panic_report().map(|p| wire::WebPanicReport {
+        kind: "panic".into(),
+        message: p.message,
+        location: p.location,
+        tick: p.tick as f64,
+        lane: p.lane.map(|s| s.name().into()),
+    }))
 }
 
 /// `console.warn(message)` on this thread.

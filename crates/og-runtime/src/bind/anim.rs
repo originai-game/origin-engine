@@ -29,7 +29,7 @@ use crate::host::wire::{
 use og_anim::cooked::BundleAnim;
 use og_anim::{AnimationSystem, ClipAsset, GraphAsset, HumanoidMap, RigAsset, SkeletonAsset};
 use og_core::IdMap;
-use serde_json::{Value, json};
+use serde_json::json;
 use std::collections::BTreeMap;
 
 /// The record og-anim registers itself (its `name` is a `str64`).
@@ -43,17 +43,17 @@ pub(crate) struct AnimAssets {
     clips: IdMap<u64, ClipAsset>,
     graphs: IdMap<u64, GraphAsset>,
     /// What og.load.animation answered per model id, so a second load answers the same handles.
-    loaded: BTreeMap<String, Value>,
+    loaded: BTreeMap<String, Animation>,
     /// Cooked graphs loaded by asset id, for both skeletal and 2D targets.
-    graph_ids: BTreeMap<String, Value>,
+    graph_ids: BTreeMap<String, u64>,
     /// Humanoid maps from og.load.rig, and their handles by asset id.
     rigs: IdMap<u64, RigAsset>,
     rig_ids: BTreeMap<String, u64>,
     /// What og.anim.retarget answered per (clip, source, target, source rig,
     /// target rig, foot IK), so asking again answers the same clip.
-    retargeted: BTreeMap<(u64, u64, u64, u64, u64, bool), Value>,
+    retargeted: BTreeMap<(u64, u64, u64, u64, u64, bool), ClipInfo>,
     /// What og.anim.mirror answered per (clip, skeleton).
-    mirrored: BTreeMap<(u64, u64), Value>,
+    mirrored: BTreeMap<(u64, u64), ClipInfo>,
 }
 
 impl AnimAssets {
@@ -336,7 +336,7 @@ fn clip_info(h: u64, c: &ClipAsset) -> ClipInfo {
     }
 }
 
-pub(crate) fn load_animation(eng: &Engine, path: &str) -> Result<Value, String> {
+pub(crate) fn load_animation(eng: &Engine, path: &str) -> Result<Animation, String> {
     let id = og_bundle::runtime::anim_id(path);
     if let Some(v) = eng.state.borrow().anim_assets.loaded.get(&id) {
         return Ok(v.clone());
@@ -406,21 +406,20 @@ pub(crate) fn load_animation(eng: &Engine, path: &str) -> Result<Value, String> 
             .map(|s| s.joints.clone())
             .collect(),
         morph_targets: cooked.morphs.iter().map(|m| m.names.len()).sum::<usize>() as u32,
-    }
-    .to_json();
+    };
     assets.loaded.insert(id, answer.clone());
     Ok(answer)
 }
 
-pub fn og_load_animation(world: u32, path: String) -> Result<serde_json::Value, String> {
+pub fn og_load_animation(world: u32, path: String) -> Result<Animation, String> {
     engine(world).and_then(|eng| load_animation(&eng, &path))
 }
 
-pub fn og_load_animgraph(world: u32, path: String) -> Result<Value, String> {
+pub fn og_load_animgraph(world: u32, path: String) -> Result<u64, String> {
     let eng = engine(world)?;
     let id = og_bundle::runtime::asset_id(&path).to_string();
     if let Some(v) = eng.state.borrow().anim_assets.graph_ids.get(&id) {
-        return Ok(v.clone());
+        return Ok(*v);
     }
     let source = {
         let assets = eng.assets.borrow();
@@ -431,7 +430,7 @@ pub fn og_load_animgraph(world: u32, path: String) -> Result<Value, String> {
     };
     let mut by_name = BTreeMap::new();
     for b in source.bindings {
-        let animation: Animation = wire::value(&load_animation(&eng, &b.source)?, "animation")?;
+        let animation = load_animation(&eng, &b.source)?;
         let clip = animation
             .clips
             .into_iter()
@@ -455,7 +454,7 @@ pub fn og_load_animgraph(world: u32, path: String) -> Result<Value, String> {
         .borrow_mut()
         .anim_assets
         .graph_ids
-        .insert(id, result.clone());
+        .insert(id, result);
     Ok(result)
 }
 
@@ -477,7 +476,7 @@ pub fn og_anim_get_node_matrix(world: u32, entity: f64, node: u32) -> Result<gla
         .map_err(|e| e.reason().to_string())
 }
 
-fn graph(eng: &Engine, desc: &GraphDesc) -> Result<Value, String> {
+fn graph(eng: &Engine, desc: &GraphDesc) -> Result<u64, String> {
     let input: og_anim::GraphDefinition = serde_json::from_value(json!({
         "params": desc.params,
         "motions": desc.motions.to_json(),
@@ -539,7 +538,7 @@ fn register_graph(
     eng: &Engine,
     graph: GraphAsset,
     sprite_clips: Option<Vec<String>>,
-) -> Result<Value, String> {
+) -> Result<u64, String> {
     graph.validate().map_err(|e| e.to_string())?;
     if let Some(clips) = sprite_clips {
         let graph = std::sync::Arc::new(og_anim::SpriteGraph {
@@ -556,7 +555,7 @@ fn register_graph(
             .add_graph(h, graph.clone())
             .map_err(|e| e.to_string())?;
         st.feel_assets.graphs.insert(h, graph);
-        return Ok(json!(h as f64));
+        return Ok(h);
     }
     let sys = system(eng)?;
     let mut st = eng.state.borrow_mut();
@@ -564,13 +563,13 @@ fn register_graph(
     sys.add_graph(h, graph.clone())
         .map_err(|e| format!("the graph: {}", e.reason()))?;
     st.anim_assets.graphs.insert(h, graph);
-    Ok(json!(h as f64))
+    Ok(h)
 }
 
-pub(crate) fn load_rig(eng: &Engine, path: &str) -> Result<Value, String> {
+pub(crate) fn load_rig(eng: &Engine, path: &str) -> Result<u64, String> {
     let id = og_bundle::runtime::asset_id(path).to_string();
     if let Some(&h) = eng.state.borrow().anim_assets.rig_ids.get(&id) {
-        return Ok(json!(h as f64));
+        return Ok(h);
     }
     let rig = {
         let assets = eng.assets.borrow();
@@ -582,10 +581,10 @@ pub(crate) fn load_rig(eng: &Engine, path: &str) -> Result<Value, String> {
     let h = assets.mint();
     assets.rigs.insert(h, rig);
     assets.rig_ids.insert(id, h);
-    Ok(json!(h as f64))
+    Ok(h)
 }
 
-pub fn og_load_rig(world: u32, path: String) -> Result<serde_json::Value, String> {
+pub fn og_load_rig(world: u32, path: String) -> Result<u64, String> {
     engine(world).and_then(|eng| load_rig(&eng, &path))
 }
 
@@ -639,8 +638,7 @@ pub fn og_anim_humanoid(
     engine(world).and_then(|eng| humanoid(&eng, &wire::decode(desc, "desc")?))
 }
 
-pub(crate) fn retarget(eng: &Engine, desc: &Value) -> Result<Value, String> {
-    let d: RetargetDesc = wire::value(desc, "desc")?;
+pub(crate) fn retarget(eng: &Engine, d: &RetargetDesc) -> Result<ClipInfo, String> {
     let sys = system(eng)?;
     let clip_h = d.clip;
     let (source_h, target_h) = (d.source, d.target);
@@ -669,20 +667,20 @@ pub(crate) fn retarget(eng: &Engine, desc: &Value) -> Result<Value, String> {
     let h = assets.mint();
     sys.add_clip(h, out.clip.clone())
         .map_err(|e| format!("og.anim.retarget: {}", e.reason()))?;
-    let answer = clip_info(h, &out.clip).to_json();
+    let answer = clip_info(h, &out.clip);
     assets.clips.insert(h, out.clip);
     assets.retargeted.insert(key, answer.clone());
     Ok(answer)
 }
 
-pub fn og_anim_retarget(world: u32, desc: Option<&[u8]>) -> Result<serde_json::Value, String> {
+pub fn og_anim_retarget(world: u32, desc: Option<&[u8]>) -> Result<ClipInfo, String> {
     engine(world).and_then(|eng| {
-        let desc = crate::host::wire::decode_value(desc)?;
+        let desc = wire::decode(desc, "desc")?;
         retarget(&eng, &desc)
     })
 }
 
-fn mirror(eng: &Engine, desc: &MirrorDesc) -> Result<Value, String> {
+fn mirror(eng: &Engine, desc: &MirrorDesc) -> Result<ClipInfo, String> {
     let sys = system(eng)?;
     let (clip_h, skeleton_h) = (desc.clip, desc.skeleton);
     let key = (clip_h, skeleton_h);
@@ -702,16 +700,16 @@ fn mirror(eng: &Engine, desc: &MirrorDesc) -> Result<Value, String> {
     let h = assets.mint();
     sys.add_clip(h, out.clone())
         .map_err(|e| format!("og.anim.mirror: {}", e.reason()))?;
-    let answer = clip_info(h, &out).to_json();
+    let answer = clip_info(h, &out);
     assets.clips.insert(h, out);
     assets.mirrored.insert(key, answer.clone());
     Ok(answer)
 }
 
-pub fn og_anim_mirror(world: u32, desc: Option<&[u8]>) -> Result<serde_json::Value, String> {
+pub fn og_anim_mirror(world: u32, desc: Option<&[u8]>) -> Result<ClipInfo, String> {
     engine(world).and_then(|eng| mirror(&eng, &wire::decode(desc, "desc")?))
 }
 
-pub fn og_anim_graph(world: u32, desc: Option<&[u8]>) -> Result<serde_json::Value, String> {
+pub fn og_anim_graph(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     engine(world).and_then(|eng| graph(&eng, &wire::decode(desc, "desc")?))
 }

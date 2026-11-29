@@ -105,10 +105,6 @@ fn live(
     Err(reason)
 }
 
-fn entity_number(e: Entity) -> Value {
-    json!(e.to_bits())
-}
-
 /// A component layout by schema name, or why the token is not usable.
 pub(crate) fn component(eng: &Engine, name: &str) -> Result<(Layout, og_ecs::SchemaId), String> {
     crate::engine::lazy::ensure(eng, eng.world()?, name)?;

@@ -217,13 +217,13 @@ pub(crate) struct LoadedStyle {
 }
 
 /// `og.load.style`: a cooked UI style, its atlas, fonts, icons and sounds loaded with it.
-pub fn og_load_style(world: u32, path: String) -> Result<serde_json::Value, String> {
+pub fn og_load_style(world: u32, path: String) -> Result<u64, String> {
     match engine(world).and_then(|eng| {
         let i = load_style(&eng, &path)?;
         docs::note_styles(&eng);
         Ok(i)
     }) {
-        Ok(i) => Ok(json!(super::assets::handle(i) as f64)),
+        Ok(i) => Ok(super::assets::handle(i)),
         Err(e) => Err(e),
     }
 }

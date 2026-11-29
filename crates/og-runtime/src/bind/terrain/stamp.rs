@@ -13,7 +13,7 @@
 //! log without it.
 
 use super::{Engine, edit_loaded, index_of, log_of, placement, replay_if_restored, terrain_id};
-use crate::host::wire::{TerrainStampDesc, TerrainStampMode};
+use crate::host::wire::{TerrainEdit, TerrainStampDesc, TerrainStampMode};
 use glam::{Mat4, Vec2, Vec3};
 use og_render::TerrainData;
 use serde_json::{Value, json};
@@ -188,7 +188,11 @@ fn triangles(
 }
 
 /// `og.terrain.stamp` of `desc`, read from `given` (the desc as passed).
-pub(crate) fn stamp(eng: &Engine, desc: &TerrainStampDesc, given: &Value) -> Result<Value, String> {
+pub(crate) fn stamp(
+    eng: &Engine,
+    desc: &TerrainStampDesc,
+    given: &Value,
+) -> Result<TerrainEdit, String> {
     replay_if_restored(eng)?;
     let i = index_of(eng, desc.data as f64)?;
     let hole = desc.mode == TerrainStampMode::Hole;
@@ -240,7 +244,7 @@ pub(crate) fn stamp(eng: &Engine, desc: &TerrainStampDesc, given: &Value) -> Res
     edit_loaded(eng, i, &patch.to_json(next), true)
 }
 
-pub(crate) fn unstamp(eng: &Engine, data: f64, stamp: u32) -> Result<Value, String> {
+pub(crate) fn unstamp(eng: &Engine, data: f64, stamp: u32) -> Result<TerrainEdit, String> {
     replay_if_restored(eng)?;
     let i = index_of(eng, data)?;
     let id = terrain_id(&eng.render.borrow().terrain, i);
@@ -264,5 +268,10 @@ pub(crate) fn unstamp(eng: &Engine, data: f64, stamp: u32) -> Result<Value, Stri
     };
     replay_if_restored(eng)?;
     let (lo, hi) = eng.render.borrow().terrain.loaded[i].range();
-    Ok(json!({ "samples": samples, "minHeight": lo, "maxHeight": hi, "stamp": stamp }))
+    Ok(TerrainEdit {
+        samples,
+        min_height: lo,
+        max_height: hi,
+        stamp,
+    })
 }

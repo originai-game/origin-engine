@@ -69,11 +69,10 @@ export class Trace {
   }
 
   /**
-   * Places one take of the engine (`og_*_trace_take`'s JSON) on the
+   * Places one decoded OGWire take of the engine on the
    * document's origin: `hostNow` is the host's Unix ms read beside the take.
    */
-  append(taken: string | { now: number; events: TraceEvent[] }, hostNow: number = unixMs()): void {
-    const t = typeof taken === "string" ? (JSON.parse(taken) as { now: number; events: TraceEvent[] }) : taken;
+  append(t: { now: number; events: TraceEvent[] }, hostNow: number = unixMs()): void {
     // One shift for the whole trace, from the first take: both clocks are
     // monotonic at the same rate, and a shift read again at every take
     // would move spans that abut across two takes by its jitter (tens of

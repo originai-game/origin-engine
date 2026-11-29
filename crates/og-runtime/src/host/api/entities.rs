@@ -198,18 +198,18 @@ pub(super) fn spawn_in_system(
     Ok(e)
 }
 
-pub fn og_world_spawn(world: u32, desc: Option<&[u8]>) -> Result<serde_json::Value, String> {
+pub fn og_world_spawn(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     if let Some(f) = running(world) {
         return (|| {
             let eng = engine(world)?;
             let desc = crate::host::wire::decode_value(desc)?;
-            spawn_in_system(&eng, f, "world.spawn", &desc).map(entity_number)
+            spawn_in_system(&eng, f, "world.spawn", &desc).map(Entity::to_bits)
         })();
     }
     (|| {
         let eng = engine(world)?;
         let desc = crate::host::wire::decode_value(desc)?;
-        spawn(&eng, "world.spawn", &desc).map(entity_number)
+        spawn(&eng, "world.spawn", &desc).map(Entity::to_bits)
     })()
 }
 
@@ -305,8 +305,29 @@ pub fn og_world_find(world: u32, name: String) -> Option<u64> {
 
 /// `world.prefabOf`: the entity's og.PrefabLink, or null (no link, a dead
 /// entity, or a world that never placed a prefab).
-pub fn og_world_prefab_of(world: u32, entity_id: f64) -> Value {
-    og_world_get(world, entity_id, crate::world::prefab::LINK.to_string()).unwrap_or(Value::Null)
+pub fn og_world_prefab_of(world: u32, entity_id: f64) -> Option<wire::record::PrefabLink> {
+    use crate::host::codec::{Rec, Row};
+
+    let eng = engine(world).ok()?;
+    let entity = entity(entity_id).ok()?;
+    let read = |layout: &Layout, bytes: &[u8]| {
+        let row = Row::new(layout, bytes);
+        Some(wire::record::PrefabLink {
+            prefab: row.uint("prefab")?,
+            node: row.uint("node")? as u32,
+            root: row.uint("root")?,
+        })
+    };
+    if let Some(frame) = running(world) {
+        let (layout, id) =
+            running_record(&eng, crate::world::prefab::LINK, RecordKind::Component).ok()?;
+        // SAFETY: the frame is published while its system runs.
+        let bytes = unsafe { frame.ctx() }.get_bytes(entity, id).ok()?;
+        return read(&layout, &bytes);
+    }
+    let (layout, id) = component(&eng, crate::world::prefab::LINK).ok()?;
+    let bytes = eng.world().ok()?.get_bytes(entity, id).ok()?;
+    read(&layout, &bytes)
 }
 
 pub fn og_world_name_of(world: u32, entity_id: f64) -> Option<String> {

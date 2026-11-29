@@ -5,6 +5,7 @@
 // frame behind the gate, the platform's first answers applied.
 
 import { boundHost, createEngine, isPublishBuild, systemClock, type GameToken } from "../../runtime.ts";
+import { encodeWire } from "../../runtime/wire.ts";
 import { SourceMap } from "../../sourcemap.ts";
 import { useSourceMap } from "../../spawn-site.ts";
 import { type Fetched, Received, TRACE_BEFORE_ENGINE, UPLOAD_BUDGET, deviceReport, installFetcher, installImageDecoder, installInflater, installTranscoder, installVideo, onBar, preloadBundle, prepareTextures } from "../boot.ts";
@@ -168,7 +169,7 @@ export async function start(game: GameToken, data: Start, run: Run, gate: Gate, 
     // The time is the browser's until the Player's answers carry its own (docs/web-export.md, Platform services).
     engine.setClock(systemClock("browser"));
     engine.attachPlatform(toPage("none", [], run.platformCounter));
-    if (data.viewport) glue.og_web_set_viewport(engine.id, JSON.stringify(data.viewport));
+    if (data.viewport) glue.og_web_set_viewport(engine.id, encodeWire(data.viewport));
     run.ring = data.ring;
     run.probes.rings = data.rpc;
     run.boot.phase("create");

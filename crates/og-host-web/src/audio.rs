@@ -19,15 +19,16 @@
 //! so a long track costs a fraction of a millisecond a frame and the
 //! mixer finds its next block decoded.
 //!
-//! Every member answers wire JSON except `og_web_audio_pump` (a
+//! Structured results use OGWire except `og_web_audio_pump` (a
 //! Float32Array of interleaved stereo frames, empty when nothing is due),
 //! `og_web_audio_close` (whether a mixer was open),
 //! `og_web_audio_decode_jobs` (an Array) and `og_web_audio_put_decoded`
 //! (whether the answer was taken).
 
+use og_api::wire::{self, HostAudioStats};
 use og_audio::{Clock, Mixer};
 use og_core::IdMap;
-use og_runtime::host_impl::{no_audio, refuse};
+use og_runtime::host_impl::no_audio;
 use std::cell::RefCell;
 use wasm_bindgen::prelude::*;
 
@@ -54,18 +55,15 @@ const MAX_BACKLOG_MS: u64 = 250;
 /// and `outputLatency` and the worklet ring's buffer, in seconds), written to
 /// og.Audio.outputLatency before the next tick: host input. A Result.
 #[wasm_bindgen]
-pub fn og_web_audio_latency(engine: u32, seconds: f64) -> String {
-    match og_runtime::set_audio_latency(engine, seconds) {
-        Ok(()) => r#"{"ok":true}"#.to_string(),
-        Err(e) => refuse(&e),
-    }
+pub fn og_web_audio_latency(engine: u32, seconds: f64) -> Vec<u8> {
+    wire::encode_result(og_runtime::set_audio_latency(engine, seconds))
 }
 
 /// Open engine `engine`'s mixer at `sample_rate` (the AudioContext's) and
 /// attach it to the engine's command stream; the next tick resyncs it, so
 /// what is already playing is heard. Replaces an open mixer. A Result.
 #[wasm_bindgen]
-pub fn og_web_audio_open(engine: u32, sample_rate: u32) -> String {
+pub fn og_web_audio_open(engine: u32, sample_rate: u32) -> Vec<u8> {
     let Some(link) = og_audio::link(engine) else {
         return no_audio(engine);
     };
@@ -83,7 +81,7 @@ pub fn og_web_audio_open(engine: u32, sample_rate: u32) -> String {
             },
         )
     });
-    format!(r#"{{"ok":true,"value":{rate}}}"#)
+    wire::encode_result(Ok(rate))
 }
 
 /// Render the audio of the ticks run since the last pump, at most
@@ -115,31 +113,33 @@ pub fn og_web_audio_pump(engine: u32, max_frames: u32) -> js_sys::Float32Array {
 
 /// The mixer's counters. A Result.
 #[wasm_bindgen]
-pub fn og_web_audio_stats(engine: u32) -> String {
-    OUTPUTS.with(|o| match o.borrow().get(&engine) {
+pub fn og_web_audio_stats(engine: u32) -> Vec<u8> {
+    wire::encode_result(OUTPUTS.with(|o| match o.borrow().get(&engine) {
         Some(out) => {
             let s = out.mixer.stats();
             let d = out.link.bank().decode_stats();
-            format!(
-                r#"{{"ok":true,"value":{{"sampleRate":{},"frames":{},"commands":{},"voices":{},"voicesPeak":{},"late":{},"limited":{},"skipped":{},"dropped":{},"behind":{},"decodedAhead":{},"decodeMisses":{},"decodeQueued":{},"decodeInFlight":{}}}}}"#,
-                out.mixer.desc().sample_rate,
-                s.frames,
-                s.commands,
-                s.voices,
-                s.voices_peak,
-                s.late,
-                s.limited,
-                out.skipped,
-                out.link.dropped(),
-                out.mixer.frames_until_tick(out.link.next_tick()),
-                d.ahead,
-                d.misses,
-                d.queued,
-                d.in_flight
-            )
+            Ok(HostAudioStats {
+                sample_rate: out.mixer.desc().sample_rate,
+                frames: s.frames as f64,
+                commands: s.commands as f64,
+                voices: s.voices as f64,
+                voices_peak: s.voices_peak as f64,
+                late: s.late as f64,
+                limited: s.limited as f64,
+                skipped: Some(out.skipped as f64),
+                dropped: out.link.dropped() as f64,
+                behind: Some(out.mixer.frames_until_tick(out.link.next_tick()) as f64),
+                decoded_ahead: d.ahead as f64,
+                decode_misses: d.misses as f64,
+                decode_queued: d.queued as f64,
+                decode_in_flight: Some(d.in_flight as f64),
+                ..Default::default()
+            })
         }
-        None => refuse(&format!("engine {engine} has no open audio output (og_web_audio_open)")),
-    })
+        None => Err(format!(
+            "engine {engine} has no open audio output (og_web_audio_open)"
+        )),
+    }))
 }
 
 /// Close the engine's mixer (the link stops queueing). Whether one was open.
@@ -156,14 +156,15 @@ pub fn og_web_audio_close(engine: u32) -> bool {
 /// Add a sound (a QOA file: a cooked sound's `qoa` section) to the engine's
 /// bank. A Result of its handle, the number `AudioSource.sound` takes.
 #[wasm_bindgen]
-pub fn og_web_audio_insert_qoa(engine: u32, id: String, qoa: &[u8]) -> String {
+pub fn og_web_audio_insert_qoa(engine: u32, id: String, qoa: &[u8]) -> Vec<u8> {
     let Some(link) = og_audio::link(engine) else {
         return no_audio(engine);
     };
-    match link.bank().insert_qoa(&id, qoa) {
-        Ok(handle) => format!(r#"{{"ok":true,"value":{handle}}}"#),
-        Err(e) => refuse(e.reason()),
-    }
+    wire::encode_result(
+        link.bank()
+            .insert_qoa(&id, qoa)
+            .map_err(|e| e.reason().to_string()),
+    )
 }
 
 /// Up to `max` of the engine's decode jobs (og-audio `decode.rs`: the

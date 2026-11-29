@@ -121,14 +121,14 @@ export function startWorker(game: GameToken): void {
     }
     const glue = run.glue;
     if (data.type === "input") engine.probe.input(run.stamped(data.event, performance.now()));
-    if (data.type === "viewport" && glue) glue.og_web_set_viewport(engine.id, JSON.stringify(data.viewport));
+    if (data.type === "viewport" && glue) glue.og_web_set_viewport(engine.id, encodeWire(data.viewport));
     if (data.type === "resize" && glue) {
       if (run.canvas) {
         run.canvas.width = Math.max(1, data.width);
         run.canvas.height = Math.max(1, data.height);
       }
       glue.og_web_resize?.(engine.id, data.width, data.height);
-      glue.og_web_set_viewport(engine.id, JSON.stringify(data.viewport));
+      glue.og_web_set_viewport(engine.id, encodeWire(data.viewport));
       if (!run.playing) gate.present();
     }
     if (data.type === "fullscreen") engine.presentFullscreen(data.on);

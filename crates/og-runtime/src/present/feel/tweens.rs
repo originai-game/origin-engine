@@ -117,13 +117,13 @@ fn leaf_of(eng: &Engine, d: TweenDesc) -> Result<Leaf, String> {
     Ok(leaf)
 }
 
-fn start(eng: &Engine, node: Node, unscaled: bool, tag: u32) -> Result<Value, String> {
+fn start(eng: &Engine, node: Node, unscaled: bool, tag: u32) -> Result<u64, String> {
     let feel = feel_of(eng)?;
     let h = feel.tweens.start(node, unscaled, tag).map_err(err)?;
-    Ok(json!(h as f64))
+    Ok(h)
 }
 
-pub fn og_tween_to(world: u32, desc: Option<&[u8]>) -> Result<serde_json::Value, String> {
+pub fn og_tween_to(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     engine(world).and_then(|eng| {
         let d: TweenDesc = crate::host::wire::decode(desc, "desc")?;
         let (unscaled, tag) = (d.unscaled, d.tag);
@@ -132,7 +132,7 @@ pub fn og_tween_to(world: u32, desc: Option<&[u8]>) -> Result<serde_json::Value,
     })
 }
 
-pub fn og_tween_from(world: u32, desc: Option<&[u8]>) -> Result<serde_json::Value, String> {
+pub fn og_tween_from(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     engine(world).and_then(|eng| {
         let f: TweenFromDesc = crate::host::wire::decode(desc, "desc")?;
         if f.from.is_none() {
@@ -168,7 +168,7 @@ pub fn og_tween_from(world: u32, desc: Option<&[u8]>) -> Result<serde_json::Valu
     })
 }
 
-pub fn og_tween_from_to(world: u32, desc: Option<&[u8]>) -> Result<serde_json::Value, String> {
+pub fn og_tween_from_to(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     engine(world).and_then(|eng| {
         let d: TweenDesc = crate::host::wire::decode(desc, "desc")?;
         if d.from.is_none() {
@@ -180,12 +180,7 @@ pub fn og_tween_from_to(world: u32, desc: Option<&[u8]>) -> Result<serde_json::V
     })
 }
 
-fn group(
-    world: u32,
-    kind: GroupKind,
-    list: &[u8],
-    desc: Option<&[u8]>,
-) -> Result<serde_json::Value, String> {
+fn group(world: u32, kind: GroupKind, list: &[u8], desc: Option<&[u8]>) -> Result<u64, String> {
     engine(world).and_then(|eng| {
         let list: Vec<TweenDesc> = crate::host::wire::decode(Some(list), "tweens")?;
         let d: TweenGroupDesc = crate::host::wire::decode(desc, "desc")?;
@@ -199,19 +194,11 @@ fn group(
     })
 }
 
-pub fn og_tween_sequence(
-    world: u32,
-    steps: &[u8],
-    desc: Option<&[u8]>,
-) -> Result<serde_json::Value, String> {
+pub fn og_tween_sequence(world: u32, steps: &[u8], desc: Option<&[u8]>) -> Result<u64, String> {
     group(world, GroupKind::Sequence, steps, desc)
 }
 
-pub fn og_tween_parallel(
-    world: u32,
-    tweens: &[u8],
-    desc: Option<&[u8]>,
-) -> Result<serde_json::Value, String> {
+pub fn og_tween_parallel(world: u32, tweens: &[u8], desc: Option<&[u8]>) -> Result<u64, String> {
     group(world, GroupKind::Parallel, tweens, desc)
 }
 
@@ -253,7 +240,7 @@ fn hold_first_tick(node: Node, tick: f32) -> Node {
     }
 }
 
-pub fn og_tween_squash(world: u32, desc: Option<&[u8]>) -> Result<serde_json::Value, String> {
+pub fn og_tween_squash(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     engine(world).and_then(|eng| {
         let d: SquashDesc = crate::host::wire::decode(desc, "desc")?;
         let entity = entity_of(d.entity)?;
@@ -289,11 +276,11 @@ pub fn og_tween_squash(world: u32, desc: Option<&[u8]>) -> Result<serde_json::Va
             )
             .map_err(err)?;
         lock(&feel.shared).squash.insert(entity, h);
-        Ok(json!(h as f64))
+        Ok(h)
     })
 }
 
-pub fn og_tween_flash(world: u32, desc: Option<&[u8]>) -> Result<serde_json::Value, String> {
+pub fn og_tween_flash(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     engine(world).and_then(|eng| {
         let d: FlashDesc = crate::host::wire::decode(desc, "desc")?;
         let entity = entity_of(d.entity)?;
@@ -332,6 +319,6 @@ pub fn og_tween_flash(world: u32, desc: Option<&[u8]>) -> Result<serde_json::Val
             )
             .map_err(err)?;
         lock(&feel.shared).flash.insert(entity, h);
-        Ok(json!(h as f64))
+        Ok(h)
     })
 }

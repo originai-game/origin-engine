@@ -17,7 +17,7 @@ use crate::present::fx::{resource, rows};
 use crate::world::assets::{handle, index_of};
 use glam::{Mat4, Vec3};
 use og_ecs::{Entity, QueryDesc, World};
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
 
 /// The capacity of PostEffects.custom (`List.Post.8` in the IDL): every
@@ -112,15 +112,13 @@ fn max_target_size(rs: &RenderState) -> u32 {
 }
 
 /// RenderCapabilities' members of this module.
-pub(crate) fn capabilities(rs: &RenderState) -> Value {
+pub(crate) fn capabilities(rs: &RenderState, caps: &mut crate::host::wire::RenderCapabilities) {
     // Every renderer draws a target's depth (og-render views.rs: from the
     // view's linear depth prepass).
     let renderer = rs.backend.as_ref().and_then(|b| b.info()).is_some();
-    json!({
-        "renderTargetDepth": renderer,
-        "maxRenderTargetSize": max_target_size(rs),
-        "maxCustomPosts": POST_SLOTS,
-    })
+    caps.render_target_depth = renderer;
+    caps.max_render_target_size = max_target_size(rs);
+    caps.max_custom_posts = POST_SLOTS as u32;
 }
 
 // ── og.load.post, og.render.setPostParam, og.render.postErrors ─────────────
@@ -146,10 +144,10 @@ pub(crate) fn load_post(eng: &crate::engine::Engine, path: &str) -> Result<usize
 }
 
 /// `og.load.post`: a cooked post pass, added to the scene once per path.
-pub fn og_load_post(world: u32, path: String) -> Result<serde_json::Value, String> {
-    (|| -> Result<Value, String> {
+pub fn og_load_post(world: u32, path: String) -> Result<u64, String> {
+    (|| -> Result<u64, String> {
         let eng = engine(world)?;
-        Ok(json!(handle(load_post(&eng, &path)?)))
+        Ok(handle(load_post(&eng, &path)?))
     })()
 }
 

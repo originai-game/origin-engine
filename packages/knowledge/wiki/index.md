@@ -2,7 +2,7 @@
 
 # The Origin Engine API
 
-`@origingame/engine`, API: 52 modules, generated from `crates/og-api/api/`. Each module has an overview page and every function, component and type a page of its own under `<module>/`; every signature is quoted from the IDL. `og api find <words>` ranks every entry; `og api show <name>` prints one.
+`@origingame/engine`, API: 53 modules, generated from `crates/og-api/api/`. Each module has an overview page and every function, component and type a page of its own under `<module>/`; every signature is quoted from the IDL. `og api find <words>` ranks every entry; `og api show <name>` prints one.
 
 The Origin Engine API. Game code declares components and systems, and reads the world through typed views over engine memory.
 
@@ -64,6 +64,7 @@ Every failure is a returned Result; desc objects may omit any field; nothing rea
 | [`table`](table.md) | `og.table.*` | kept | A game's data as rows keyed by id: items, abilities, recipes, loot, waves, levels. Author file.table in content/**/*.ts against a component declared in project.schemas. Cook validates rows and references and packs native reflected values. load installs these rows; replace installs generated runtime values. Stable handles survive reordering, reload and saves. The values are the game's: nothing here picks, sums or balances them. |
 | [`inventory`](inventory.md) | `og.inventory.*` | kept | The records og.systems.inventory carries out, and the moves a game makes with them: an og.Container holds `slots` slot entities (its children, each an og.ItemStack of a table row and a count), a stack holds at most its row's stack limit, read from the item table, and every move, split, merge and craft is all or nothing. An og.Pickup lying in the world is taken by the og.Collector that enters its sensor. Every number is the game's: a container of 0 slots holds nothing. |
 | [`abilities`](abilities.md) | `og.abilities.*` | kept | The records og.systems.abilities carries out: an og.Ability is used on a press of its action or by og.abilities.use when it has a charge, its lock has run out and its pool holds its cost; its charges return one by one. An og.Status on a target merges with one of the same kind by its stacking rule and runs out after its ticks; an og.Stat's value is its base with the og.Modifier entities naming it applied in a fixed order. Every number is the game's: an ability of 0 charges is never used. |
+| [`webhost`](webhost.md) | types and tokens | kept | Typed reports carried by the web host's OGWire extras, outside the game bindings. |
 
 ## Units
 

@@ -119,6 +119,8 @@ outside simulation. [UI](ui.md) owns the TSX and styling contracts.
 Complex host ABI values use the binary **OGWire** codec generated from the IDL.
 This is distinct from JSON used by external providers, Player messages and the
 probe's JSON-RPC transport.
+The web viewport takes the IDL's `Viewport` in OGWire and answers an OGWire
+`Result<void>`; native hosts construct the same typed value.
 
 **Providers.** [`@origingame/engine/provider`](../packages/engine/src/provider.ts)
 is the host contract. A page or native shell chooses platform, room, session

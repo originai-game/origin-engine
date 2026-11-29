@@ -32,10 +32,7 @@ pub(crate) fn send_intent(
         layout_hash: hash.to_string(),
         payload: payload.iter().map(|&b| u32::from(b)).collect(),
     };
-    eng.state
-        .borrow_mut()
-        .recorded_intents
-        .push(wire::ToJson::to_json(&record));
+    eng.state.borrow_mut().recorded_intents.push(record);
     Ok(())
 }
 
@@ -63,7 +60,7 @@ pub fn world_input_events(world: u32) -> Vec<String> {
         .unwrap_or_default()
 }
 
-pub fn og_input_take_intents(world: u32) -> Vec<Value> {
+pub fn og_input_take_intents(world: u32) -> Vec<wire::RecordedIntent> {
     engine(world).map_or_else(
         |_| Vec::new(),
         |eng| std::mem::take(&mut eng.state.borrow_mut().recorded_intents),
