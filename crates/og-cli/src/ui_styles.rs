@@ -3,7 +3,7 @@
 //! shorthand it has no key for) is skipped where it is applied, and one it
 //! reads into a field the tree does not draw (`mixBlendMode`) is kept and
 //! ignored: either way nothing shows and nothing says so.
-//! `og check` reports each as warning OG9111 at the property, with the
+//! `og check` reports each as error OG9111 at the property, with the
 //! theme class that draws what it meant (`og_ui_next::classes::style_property`
 //! decides, so the check and the tree read one table).
 //!
@@ -11,6 +11,7 @@
 //! declarations of a string or template literal. A spread, a computed key
 //! or a style that is not a literal is left alone.
 
+use crate::commands::check::{Diagnostic, Report};
 use og_ui_next::classes::{StyleProperty, style_property};
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
@@ -29,7 +30,6 @@ pub const CODE: u32 = 9111;
 pub struct Finding {
     pub line: u32,
     pub col: u32,
-    pub property: String,
     pub message: String,
 }
 
@@ -129,12 +129,7 @@ impl Scan<'_> {
         let prefix = &self.text[..at as usize];
         let line = prefix.bytes().filter(|b| *b == b'\n').count() as u32 + 1;
         let col = prefix.rsplit('\n').next().unwrap_or("").chars().count() as u32 + 1;
-        self.found.push(Finding {
-            line,
-            col,
-            property: property.into(),
-            message,
-        });
+        self.found.push(Finding { line, col, message });
     }
 
     /// The declarations of CSS text at byte `at` (`a: 1; b: 2`).
@@ -224,14 +219,13 @@ impl<'a> Visit<'a> for Scan<'_> {
     }
 }
 
-pub fn lint(root: &Path, dirs: &[&Path], json: bool) {
+pub fn check(root: &Path, dirs: &[&Path], report: &mut Report) {
     let mut files = Vec::new();
     for dir in dirs {
-        crate::lockstep_lint::sources(dir, &mut files);
+        crate::project::sources(dir, &mut files);
     }
     files.sort();
     files.dedup();
-    let mut found = Vec::new();
     for path in files
         .iter()
         .filter(|p| p.extension().is_some_and(|e| e == "tsx" || e == "jsx"))
@@ -239,21 +233,19 @@ pub fn lint(root: &Path, dirs: &[&Path], json: bool) {
         let Ok(text) = std::fs::read_to_string(path) else {
             continue;
         };
-        let file = path.strip_prefix(root).unwrap_or(path).to_string_lossy();
+        let file = crate::project::typescript_path(path.strip_prefix(root).unwrap_or(path));
         for f in scan(path, &text) {
-            if !json {
-                println!(
-                    "{file}({},{}): warning OG{CODE}: {}",
-                    f.line, f.col, f.message
-                );
-            }
-            found.push(serde_json::json!({"file":file, "line":f.line, "col":f.col, "code":CODE, "property":f.property, "message":f.message}));
+            report.raw.push_str(&format!(
+                "{file}({},{}): error OG{CODE}: {}\n",
+                f.line, f.col, f.message
+            ));
+            report.diagnostics.push(Diagnostic {
+                file: Some(file.clone()),
+                line: Some(f.line),
+                col: Some(f.col),
+                code: CODE,
+                message: f.message,
+            });
         }
-    }
-    if json && !found.is_empty() {
-        println!(
-            "{}",
-            serde_json::json!({"event":"ui-inline-styles", "warnings":found})
-        );
     }
 }

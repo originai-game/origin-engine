@@ -1,7 +1,7 @@
 //! `og check [project|entry|tsconfig] [--json] [--checkers N] [--tool tsrs|tsgo]`:
 //! the static/code and content contract gate, with diagnostics as values.
 //! Prefabs, styles and translations are checked without running gameplay.
-//! Cooked asset budgets and footage cuts report facts, never taste thresholds.
+//! Footage cuts report facts, never taste thresholds.
 //!
 //! The checker is tsrs (the Rust port of TypeScript 7), a pinned binary run
 //! as a child process, never linked: an upgrade is a new pinned binary, not
@@ -33,9 +33,6 @@
 //! diagnostics are on stdout; anything else, a signal, or a non-zero
 //! status with nothing parsed, is the checker failing, never "no errors".
 //!
-//! A material shader whose mesh surface does not take one of what a scene
-//! can put on it (og-render's capability table) is a warning (OG9103).
-//!
 //! `og run`, `og test` and `og build` check before they bundle (`gate`),
 //! and stop on a type error unless `--no-check`; `og dev` checks each
 //! rebuild beside the bundle and reports without refusing the reload.
@@ -58,16 +55,11 @@ const TEMPLATE_TSCONFIG: &str = include_str!("../../../../packages/create/templa
 
 const USAGE: &str = "usage: og check [project|entry|tsconfig.json] [--json] [--checkers N] [--tool tsrs|tsgo] [--require-checked]";
 
-mod lints;
-mod screens;
 mod tsgo;
 mod ui;
-use lints::{
-    font_packs_lint, locale_fonts_lint, lockstep_lint, module_state, shader_capabilities_lint,
-};
 pub(crate) use tsgo::settled_tsgo_fault;
 pub use tsgo::{Checker, NO_TSRS, Tool, default_checkers, locate_tsrs, platform};
-use ui::{missing_tables, pack_grounds, ui_grounds_lint, unknown_classes};
+use ui::{missing_tables, unknown_classes};
 
 /// One diagnostic, as the checker printed it.
 #[derive(Clone, Debug, PartialEq)]
@@ -259,7 +251,6 @@ pub fn gate(p: &Project, package: &Path, json: bool) -> Result<Report, String> {
     let targets = Target::all(p)?;
     let mut report = Report::combine(targets.iter().map(|t| checker.check(t, default_checkers())))?;
     let findings = project_contracts(p, &mut report);
-    project_warnings(p, json, true);
     if json {
         let mut event = report.json();
         event["findings"] = serde_json::json!(findings);
@@ -311,8 +302,8 @@ fn error(report: &mut Report, code: u32, file: Option<String>, message: String) 
     });
 }
 
-/// All content contracts in the project gate. Findings retain numeric budget
-/// and cut facts; only source/contract failures enter the refusing diagnostics.
+/// All content contracts in the project gate. Findings retain cut facts;
+/// source/contract failures enter the refusing diagnostics.
 /// No cook or gameplay process is started here.
 pub fn content(p: &Project, report: &mut Report) -> Vec<serde_json::Value> {
     if !p.manifest {
@@ -366,9 +357,7 @@ pub fn content(p: &Project, report: &mut Report) -> Vec<serde_json::Value> {
         }
         Err(message) => error(report, 9117, None, message),
     }
-    // Last-cook failures and budget measurements are historical facts, not
-    // validation of today's source. Keep them visible without blocking a fix.
-    let mut findings = crate::doctor_project::findings(&p.root);
+    let mut findings = Vec::new();
     match og_cook::cook::flow::check_cuts(&p.root) {
         Ok(facts) => {
             for flow in facts["flows"].as_array().into_iter().flatten() {
@@ -391,26 +380,31 @@ pub fn content(p: &Project, report: &mut Report) -> Vec<serde_json::Value> {
 }
 
 fn project_contracts(p: &Project, report: &mut Report) -> Vec<serde_json::Value> {
-    module_state(p, report);
+    let dir = p.entry.parent().unwrap_or(&p.root);
+    for (file, f) in crate::module_state::check(&p.root, dir) {
+        let message = f.message();
+        report.raw.push_str(&format!(
+            "{file}({},{}): error OG{}: {message}\n",
+            f.line,
+            f.col,
+            crate::module_state::CODE
+        ));
+        report.diagnostics.push(Diagnostic {
+            file: Some(file),
+            line: Some(f.line),
+            col: Some(f.col),
+            code: crate::module_state::CODE,
+            message,
+        });
+    }
     unknown_classes(p, report);
-    pack_grounds(p, report);
-    missing_tables(&p.root, &project_dirs(p), report);
+    let dirs = project_dirs(p);
+    missing_tables(&p.root, &dirs, report);
+    let dirs: Vec<_> = dirs.iter().map(PathBuf::as_path).collect();
+    crate::ui_data::check(&p.root, &dirs, report);
+    crate::ui_styles::check(&p.root, &dirs, report);
     fields::check(p, report);
     content(p, report)
-}
-
-fn project_warnings(p: &Project, json: bool, to_stderr: bool) {
-    lockstep_lint(p, json, to_stderr);
-    locale_fonts_lint(p, json, to_stderr);
-    font_packs_lint(p, json, to_stderr);
-    shader_capabilities_lint(p, json, to_stderr);
-    let dirs = project_dirs(p);
-    let dirs: Vec<_> = dirs.iter().map(PathBuf::as_path).collect();
-    ui_grounds_lint(&p.root, &dirs, p.manifest, json);
-    crate::ui_data::lint(&p.root, &dirs, json);
-    crate::ui_styles::lint(&p.root, &dirs, json);
-    ui::pack_slots(p, &dirs, json);
-    screens::lint(p, json);
 }
 
 fn print_findings(findings: &[serde_json::Value], to_stderr: bool) {
@@ -561,16 +555,10 @@ pub fn run(args: &[&str]) -> ExitCode {
             std::slice::from_ref(&target.root),
             &mut report,
         );
+        crate::ui_data::check(&target.root, &[&target.root], &mut report);
+        crate::ui_styles::check(&target.root, &[&target.root], &mut report);
         Vec::new()
     };
-    if let Some(p) = &project {
-        project_warnings(p, json, false);
-    } else {
-        let target = &targets[0];
-        ui_grounds_lint(&target.root, &[&target.root], false, json);
-        crate::ui_data::lint(&target.root, &[&target.root], json);
-        crate::ui_styles::lint(&target.root, &[&target.root], json);
-    }
     if json {
         let mut event = report.json();
         event["findings"] = serde_json::json!(findings);

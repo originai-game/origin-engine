@@ -25,8 +25,8 @@ og-shape-formats = { path = "../og-shape-formats" }
 og-bake = { path = "../og-bake" }
 og-env = { path = "../og-env" }
 og-render = { path = "../og-render" }
-# `og check`'s material shader findings (og_render_data::reach).
-og-render-data = { path = "../og-render-data", features = ["reach"] }
+# Light and material data for baking and exporting.
+og-render-data = { path = "../og-render-data" }
 glam = { workspace = true }
 og-net = { path = "../og-net", features = ["ws"] }
 # `og world-server` and its load test (docs/design.md §2.12).

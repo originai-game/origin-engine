@@ -320,46 +320,6 @@ fn model_parts(
     Ok((scene, parts))
 }
 
-/// Why each bakeable scene of the cooked project at `root` draws unbaked
-/// (`og doctor --project`): no bake, or one whose scene or static models
-/// changed since. Scenes whose bake matches are left out.
-pub fn status(root: &Path) -> Vec<(String, String)> {
-    let Ok(bundle) = Bundle::open(&root.join("cooked")) else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    for (id, _) in bakeable_scenes(&bundle) {
-        let lm = bundle
-            .manifest()
-            .lightmaps
-            .get(&id)
-            .ok_or(())
-            .and_then(|lm_id| bundle.load_lightmap(lm_id).map_err(|_| ()));
-        let reason = match lm {
-            Err(_) => Some(format!(
-                "{id} has static models or light volumes and no bake"
-            )),
-            Ok(lm) => {
-                if lm.file.scene_hash != scene_hash(&bundle, &id) {
-                    Some(format!("{id} changed since its bake"))
-                } else {
-                    lm.file
-                        .models
-                        .iter()
-                        .find(|m| bundle.model_geometry_hash(&m.asset).ok() != Some(m.hash))
-                        .map(|m| {
-                            format!("{id}: its static model {} changed since its bake", m.asset)
-                        })
-                }
-            }
-        };
-        if let Some(r) = reason {
-            out.push((id, r));
-        }
-    }
-    out
-}
-
 /// The hash the bake keys the scene on: its source's (the text the author
 /// edits), so a re-cook alone never stales it.
 fn scene_hash(bundle: &Bundle, id: &str) -> u64 {

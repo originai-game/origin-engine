@@ -2,6 +2,7 @@
 //! an explicit ancestor carrier across known host elements/control flow;
 //! custom components, spreads and unresolved class expressions are unknown.
 
+use crate::commands::check::{Diagnostic, Report};
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
     Expression, ImportDeclarationSpecifier, JSXAttributeItem, JSXAttributeName, JSXAttributeValue,
@@ -22,7 +23,6 @@ pub const CODE: u32 = 9110;
 pub struct Finding {
     pub line: u32,
     pub col: u32,
-    pub class: String,
     pub message: String,
 }
 
@@ -121,7 +121,7 @@ impl Scan<'_> {
             },
             |g| format!("use `group-data-{name}/{g}:`"),
         );
-        self.found.push(Finding { line, col, class: class.into(), message: format!(
+        self.found.push(Finding { line, col, message: format!(
             "`{class}` reads this element's `data-{name}`, but only an ancestor declares it; {fix}") });
     }
 }
@@ -214,14 +214,13 @@ impl<'a> Visit<'a> for Scan<'_> {
     }
 }
 
-pub fn lint(root: &Path, dirs: &[&Path], json: bool) {
+pub fn check(root: &Path, dirs: &[&Path], report: &mut Report) {
     let mut files = Vec::new();
     for dir in dirs {
-        crate::lockstep_lint::sources(dir, &mut files);
+        crate::project::sources(dir, &mut files);
     }
     files.sort();
     files.dedup();
-    let mut found = Vec::new();
     for path in files
         .iter()
         .filter(|p| p.extension().is_some_and(|e| e == "tsx" || e == "jsx"))
@@ -229,21 +228,19 @@ pub fn lint(root: &Path, dirs: &[&Path], json: bool) {
         let Ok(text) = std::fs::read_to_string(path) else {
             continue;
         };
-        let file = path.strip_prefix(root).unwrap_or(path).to_string_lossy();
+        let file = crate::project::typescript_path(path.strip_prefix(root).unwrap_or(path));
         for f in scan(path, &text) {
-            if !json {
-                println!(
-                    "{file}({},{}): warning OG{CODE}: {}",
-                    f.line, f.col, f.message
-                );
-            }
-            found.push(serde_json::json!({"file":file, "line":f.line, "col":f.col, "code":CODE, "class":f.class, "message":f.message}));
+            report.raw.push_str(&format!(
+                "{file}({},{}): error OG{CODE}: {}\n",
+                f.line, f.col, f.message
+            ));
+            report.diagnostics.push(Diagnostic {
+                file: Some(file.clone()),
+                line: Some(f.line),
+                col: Some(f.col),
+                code: CODE,
+                message: f.message,
+            });
         }
-    }
-    if json && !found.is_empty() {
-        println!(
-            "{}",
-            serde_json::json!({"event":"ui-data-carriers", "warnings":found})
-        );
     }
 }

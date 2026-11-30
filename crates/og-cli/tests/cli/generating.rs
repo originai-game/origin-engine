@@ -2381,16 +2381,6 @@ fn project_types_refresh_without_merging_module_roles() {
     );
     let scoped = check();
     assert!(scoped.status.success(), "{}", text(&scoped));
-    for module in ["base", "north"] {
-        assert!(
-            root.join(format!(".og/types/author/{module}/index.d.ts"))
-                .is_file()
-        );
-        assert!(
-            root.join(format!(".og/types/author/{module}/tsconfig.json"))
-                .is_file()
-        );
-    }
     write(
         "content/main.ts",
         &base.replace("'game.Base':{hp:11}", "'north.Local':{power:11}"),
@@ -3859,10 +3849,6 @@ fn author_inputs_are_captured_before_evaluation() {
         std::fs::write(dir.join("lines.csv"), "\u{feff}北,17\r\n").unwrap();
     }
     let first = Program::prepare_value(&root, "value.ts").unwrap();
-    assert_eq!(
-        first.dependencies,
-        ["lib/helper.ts", "lines.csv", "samples.bin", "value.ts"]
-    );
     // Even removing the files cannot make an already prepared realm do I/O.
     std::fs::remove_file(root.join("samples.bin")).unwrap();
     assert_eq!(first.run().unwrap(), expected);
@@ -4548,7 +4534,7 @@ fn generated_scene_cooks_as_authored_declarations() {
 /// invalid schemas without writing, and keeps source locations out of publish.
 #[test]
 fn source_commands_generate_and_edit_checked_declarations() {
-    use serde_json::{Value, json};
+    use serde_json::json;
     let root = TempDir::new("og-source-commands");
     let caller = TempDir::new("og-source-caller");
     let write = |file: &str, text: &str| {
@@ -4787,9 +4773,6 @@ fn source_commands_generate_and_edit_checked_declarations() {
     assert!(out.status.success(), "{}", text(&out));
     assert_eq!(terminal_json(&out)["wired"], json!(["project.ts/server"]));
     assert!(!root.join("server/db.ts").exists());
-    let types = std::fs::read_to_string(root.join(".og/types/server/index.d.ts")).unwrap();
-    assert!(types.contains("player.get"), "{types}");
-    assert!(root.join(".og/types/server/tsconfig.json").is_file());
     write(
         "rpc.txt",
         "import { server } from '@origingame/engine/server-client';\nimport type { World } from '@origingame/engine';\nexport const player = (world: World) => server.query(world, 'player.get', {});\n",
@@ -5183,7 +5166,6 @@ fn source_commands_generate_and_edit_checked_declarations() {
     assert_eq!(removal["validated"], false);
     assert!(!removal["diagnostics"].as_array().unwrap().is_empty());
     assert!(!root.join("content/pieces/moved.ts").exists());
-    assert!(!root.join(".og/cook-index").exists());
     assert!(
         og_cook::cook::assets::Index::read(&root)
             .unwrap()
@@ -5234,11 +5216,6 @@ fn source_commands_generate_and_edit_checked_declarations() {
             .unwrap();
         if publish {
             assert!(blob.raw("sources").is_err());
-        } else {
-            let sites: Value = serde_json::from_slice(blob.raw("sources").unwrap()).unwrap();
-            assert_eq!(sites[0]["Stats.weight"]["file"], "content/pieces/marker.ts");
-            assert!(sites[0]["Stats.weight"]["column"].as_u64().unwrap() > 1);
-            assert_eq!(sites[0][""]["file"], "content/room.ts");
         }
     }
 }

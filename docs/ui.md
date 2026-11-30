@@ -198,8 +198,9 @@ primitives.
 
 Tailwind v4.1 utility strings resolve to typed class records against the active
 pack. State uses props, `data-*`, `classList` and variants such as `hover:`,
-`focus-visible:` and `disabled:`. Unknown utilities and design-literal issues
-are reported by `og check` (OG91xx).
+`focus-visible:` and `disabled:`. `og check` rejects unknown utilities,
+unsupported inline style properties and data variants whose state carrier
+cannot match (OG91xx). Literal design values are allowed.
 
 Built-in components use named theme steps and roles for colour, type, spacing,
 shape, shadow, motion, sound and haptics. `packClass(component, slot, variant?)`

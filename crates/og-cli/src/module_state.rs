@@ -366,7 +366,7 @@ pub fn scan(path: &Path, text: &str) -> Result<Vec<Finding>, String> {
 /// The findings in the game's sources under `dir` (paths relative to `root`).
 pub fn check(root: &Path, dir: &Path) -> Vec<(String, Finding)> {
     let mut files = Vec::new();
-    crate::lockstep_lint::sources(dir, &mut files);
+    crate::project::sources(dir, &mut files);
     files
         .into_iter()
         .filter(|p| {

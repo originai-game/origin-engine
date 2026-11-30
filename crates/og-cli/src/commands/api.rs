@@ -19,23 +19,14 @@ pub fn run(args: &[&str]) -> ExitCode {
         }
         [cmd @ ("find" | "show" | "list"), rest @ ..] => crate::api_lookup::run(cmd, rest),
         ["check", rest @ ..] => {
-            let list = rest.contains(&"--budget");
             let no_examples = rest.contains(&"--no-examples");
             let rest: Vec<&str> = rest
                 .iter()
                 .copied()
-                .filter(|a| *a != "--budget" && *a != "--no-examples")
+                .filter(|a| *a != "--no-examples")
                 .collect();
             match root_option(&rest) {
-                Ok(root) => {
-                    let validation = api_check(&root, !no_examples);
-                    let budget = api_budget(&root, list);
-                    if validation == ExitCode::SUCCESS {
-                        budget
-                    } else {
-                        validation
-                    }
-                }
+                Ok(root) => api_check(&root, !no_examples),
                 Err(code) => code,
             }
         }
@@ -499,43 +490,6 @@ fn cooked_examples(dir: &Path) -> Result<Vec<Example>, String> {
         });
     }
     Ok(out)
-}
-
-/// The description budget (`og_idl::budget`): a summary, or with `--budget`
-/// every description over it; a failure when more are over than the backlog.
-fn api_budget(root: &Path, list: bool) -> ExitCode {
-    use og_idl::budget::{BACKLOG, FIELD, ITEM, over};
-    let Ok(api) = og_idl::read(&root.join(og_idl::IDL_PATH)) else {
-        return ExitCode::FAILURE;
-    };
-    let over = over(&api);
-    let items = over.iter().filter(|o| o.budget == ITEM).count();
-    if list {
-        for o in &over {
-            let (part, line) = api.locate(o.line);
-            println!(
-                "{part}:{line}: {} has {} characters of {}",
-                o.entry, o.chars, o.budget
-            );
-        }
-    }
-    println!(
-        "og api check: {} description(s) over budget ({items} over {ITEM} characters for modules, functions and types; {} over {FIELD} for fields, parameters and the rest), backlog {BACKLOG}{}",
-        over.len(),
-        over.len() - items,
-        if list || over.is_empty() {
-            ""
-        } else {
-            "; `og api check --budget` lists them"
-        }
-    );
-    if over.len() > BACKLOG {
-        eprintln!(
-            "og api check: more descriptions are over budget than the backlog of {BACKLOG}: keep each entry's description focused on its contract (crates/og-idl/src/budget.rs states the rule)"
-        );
-        return ExitCode::FAILURE;
-    }
-    ExitCode::SUCCESS
 }
 
 fn author_declarations() -> Result<og_idl::Generated, String> {

@@ -10,7 +10,7 @@
 //! optional when bun is present (bun loads the addon itself).
 //!
 //! `--project <dir>` selects the environment and engine pin to diagnose.
-//! Content contracts and cooked asset budgets belong to `og check`.
+//! Static content contracts belong to `og check`; asset measurements to `og cook --report`.
 
 use std::path::Path;
 use std::process::{Command, ExitCode};

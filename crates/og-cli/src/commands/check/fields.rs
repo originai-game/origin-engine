@@ -163,7 +163,7 @@ fn scan(path: &Path, text: &str) -> Vec<Diagnostic> {
 
 pub(super) fn check(project: &Project, report: &mut Report) {
     let mut files = Vec::new();
-    crate::lockstep_lint::sources(project.entry.parent().unwrap_or(&project.root), &mut files);
+    crate::project::sources(project.entry.parent().unwrap_or(&project.root), &mut files);
     for path in files {
         let Ok(text) = std::fs::read_to_string(&path) else {
             continue;

@@ -78,7 +78,7 @@ pub fn commands() -> Vec<CommandSpec> {
             "check",
             "input?",
             "tool=tsrs|tsgo checkers=integer require-checked",
-            "Check types, content, localization, flow, styles and authored budgets",
+            "Check types, content, localization, flow and styles",
             check::run
         ),
         c!(
@@ -680,7 +680,7 @@ pub fn commands() -> Vec<CommandSpec> {
             "wiki root=string",
             api_gen as fn(&[&str]) -> ExitCode,
         ),
-        ("api check", "root=string budget no-examples", api_check),
+        ("api check", "root=string no-examples", api_check),
     ] {
         commands.push(CommandSpec {
             path,

@@ -70,11 +70,7 @@ fn create_scaffolds_from_an_installed_distribution_and_new_is_rejected() {
             .is_file()
     );
     let checked = og().arg("check").arg(dir.join(command)).output().unwrap();
-    assert!(
-        checked.status.success() && !text(&checked).contains("no font pack"),
-        "{}",
-        text(&checked)
-    );
+    assert!(checked.status.success(), "{}", text(&checked));
     // One public creation path exercises the connected shell, including
     // repeated New game restores and the first pause after the rewind.
     let run = og()

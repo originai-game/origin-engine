@@ -39,6 +39,19 @@ pub(crate) fn typescript_path(path: &Path) -> String {
     }
 }
 
+/// Game code only, using the cook's output/install and symlink boundaries.
+pub(crate) fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
+    out.extend(
+        source_project::files(dir)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|p| {
+                p.extension().is_some_and(|e| e == "ts" || e == "tsx")
+                    && !p.to_string_lossy().ends_with(".d.ts")
+            }),
+    );
+}
+
 impl Project {
     /// A project directory/config, a nested directory, or a bare game entry.
     pub fn open(path: &Path) -> Result<Project, String> {

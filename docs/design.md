@@ -296,7 +296,7 @@ project-owned edit destinations and content IDs remain project-relative.
 MCP returns declared image outputs as deduplicated PNG blocks. Author commands
 resolve `--project` to the nearest project marker; repository maintenance
 commands are excluded from game-author MCP discovery. `og check` owns static
-content contracts and budgets; `og doctor` owns host readiness and engine pin
+content contracts; `og doctor` owns host readiness and engine pin
 compatibility. `og session` owns persistent project/port game processes and
 their bounded logs. `session warm` prepares the bundle and warms the reusable
 execution host without starting a game; `start` owns the selected probe port.

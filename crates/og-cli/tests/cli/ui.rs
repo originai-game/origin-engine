@@ -438,130 +438,83 @@ fn vfx_add_downloads_a_signed_pack_and_refuses_anything_else() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// The public check report names source facts, preserves a successful exit
-/// for warnings, and does not mistake a built-in wrapper or unknown art for
-/// a handwritten replacement/missing texture.
+/// UI declarations fail check only when they cannot do what they state;
+/// custom presentation is allowed, and errors use the ordinary check report.
 #[test]
-fn check_reports_screen_facts_without_refusing_the_game() {
-    let dir = TempDir::new("og-screen-check");
+fn check_reports_ui_correctness_errors_without_refusing_custom_styles() {
+    let dir = TempDir::new("og-ui-check");
     std::fs::create_dir_all(dir.join("src")).unwrap();
     std::fs::write(dir.join("og-project.json"), r#"{"engine":"0.9.0"}"#).unwrap();
-    std::fs::write(dir.join("project.ts"), "import {defineProject} from '@origingame/engine/author'; export default defineProject({name:'screens',id:'screens',entry:'src/main.tsx'});").unwrap();
-    let check = |source: &str, json: bool| {
-        std::fs::write(dir.join("src/main.tsx"), source).unwrap();
+    std::fs::write(dir.join("project.ts"), "import {defineProject} from '@origingame/engine/author';export default defineProject({name:'ui-check',id:'ui-check',entry:'src/main.tsx'});").unwrap();
+    for (case, jsx, error) in [
+        (
+            "own state",
+            r#"<View data-on={true} class="data-on:opacity-0" />"#,
+            None,
+        ),
+        (
+            "custom literal style",
+            "<View style={{backgroundColor:'#c84020',width:137,height:43}} />",
+            None,
+        ),
+        (
+            "ignored style property",
+            "<View style={{accentColor:'#c84020'}} />",
+            Some((9111, "accentColor")),
+        ),
+        (
+            "ancestor-only state",
+            r#"<View data-on={true}><View class="data-on:opacity-0" /></View>"#,
+            Some((9110, "data-on")),
+        ),
+    ] {
+        std::fs::write(
+            dir.join("src/main.tsx"),
+            format!(
+                "import {{View}} from '@origingame/engine/ui';\nexport const Screen=()=>{jsx};\n"
+            ),
+        )
+        .unwrap();
         let out = og()
             .arg("check")
             .arg(&dir)
-            .args(json.then_some("--json"))
+            .arg("--json")
             .env("OG_ENGINE_PACKAGE", repo().join("packages/engine"))
             .output()
             .unwrap();
-        assert!(out.status.success(), "{}", text(&out));
-        String::from_utf8(out.stdout).unwrap()
-    };
-    let events = |out: &str| -> Vec<serde_json::Value> {
-        out.lines()
-            .map(|l| serde_json::from_str(l).unwrap())
-            .collect()
-    };
-    let source = r#"
-import { View, Text } from "@origingame/engine/ui";
-export function TitleScreen() { return <View><Text>Title</Text></View>; }
-export const MainMenu = () => <View />;
-export function PauseMenu() { return View({}); }
-export function SettingsScreen() { return <View />; }
-export function SaveLoadScreen() { return <View />; }
-export function Results() { return <View />; }
-export function GameOver() { return <View />; }
-export function ResultsStats() { return <Text>Not a screen name</Text>; }
-"#;
-    let out = events(&check(source, true));
-    let warnings = out.iter().find(|e| e["event"] == "ui-screens").unwrap()["warnings"]
-        .as_array()
-        .unwrap();
-    assert_eq!(warnings.len(), 7, "{out:?}");
-    for (warning, builtin) in warnings.iter().zip([
-        "title",
-        "main-menu",
-        "pause",
-        "settings",
-        "save-load",
-        "results",
-        "game-over",
-    ]) {
-        assert_eq!(warning["code"], 9113);
-        assert!(
-            warning["message"]
-                .as_str()
-                .unwrap()
-                .contains(&format!("@origingame/engine/ui/screens/{builtin}.tsx"))
+        assert_eq!(
+            out.status.success(),
+            error.is_none(),
+            "{case}: {}",
+            text(&out)
         );
-    }
-    let out = check(source, false);
-    assert!(out.contains("warning OG9113:"), "{out}");
-
-    let source = r#"
-import { View, mount } from "@origingame/engine/ui";
-import { TitleScreen as Builtin, type TitleScreenProps } from "@origingame/engine/ui/screens/title.tsx";
-import * as Screens from "@origingame/engine/ui/screens/title.tsx";
-import type { World } from "@origingame/engine";
-export const TitleScreen = (p: TitleScreenProps) => <View><Builtin {...p} /></View>;
-export function art(p: TitleScreenProps, world: World) {
-  const zero = <Builtin keyArt={0} logo={0} name="T" legal="" version="1" />;
-  // @ts-expect-error The omitted logo is deliberately checked separately from type errors.
-  const missing = <Screens.TitleScreen keyArt={p.keyArt} name="T" legal="" version="1" />;
-  // @ts-expect-error The later spread deliberately overwrites both literal props.
-  const unknown = <Builtin keyArt={0} logo={0} {...p} />;
-  const explicit = <Builtin {...p} keyArt={0} />;
-  const mounted = mount(world, Builtin, { ...p, logo: 0 });
-  const supplied = Builtin(p);
-  function shadow(Builtin: (p: object) => unknown) { return Builtin({}); }
-  return [zero, missing, unknown, explicit, mounted, supplied, shadow];
-}
-"#;
-    let out = events(&check(source, true));
-    let warnings = out.iter().find(|e| e["event"] == "ui-screens").unwrap()["warnings"]
-        .as_array()
-        .unwrap();
-    assert_eq!(warnings.len(), 5, "{out:?}");
-    assert!(warnings.iter().all(|w| w["code"] == 9112), "{out:?}");
-    assert_eq!(
-        warnings
+        let events: Vec<serde_json::Value> = String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert!(
+            events.iter().all(|event| event.get("warnings").is_none()),
+            "{case}: {events:?}"
+        );
+        let report = events
             .iter()
-            .filter(|w| w["message"].as_str().unwrap().contains("is omitted"))
-            .count(),
-        1
-    );
-    let out = events(&check(
-        r#"
-import { View } from "@origingame/engine/ui";
-import { TitleScreen as Builtin, type TitleScreenProps } from "@origingame/engine/ui/screens/title.tsx";
-export function TitleScreen(p: TitleScreenProps) { return <View><Builtin keyArt={p.keyArt} logo={p.logo} name={p.name} version={p.version} legal={p.legal} /></View>; }
-"#,
-        true,
-    ));
-    assert!(out.iter().all(|e| e["event"] != "ui-screens"), "{out:?}");
-
-    // Capability facts must follow the typed shader entry, not stale OGT discovery.
-    std::fs::create_dir_all(dir.join("content/shaders")).unwrap();
-    let shader = og_render::example_full_shader();
-    std::fs::write(dir.join("content/shaders/unlit.ts"), format!(
-        "import {{file}} from '@origingame/engine/author';export default file.shader({{mode:{{kind:'full',lit:false}},code:{},params:[{{name:'amount',kind:'float'}},{{name:'edge',kind:'float'}},{{name:'scale',kind:'float'}},{{name:'glow',kind:'vec4'}}]}});",
-        serde_json::to_string(&shader.code).unwrap()
-    )).unwrap();
-    let out = events(&check("export default 0;", true));
-    let warnings = out
-        .iter()
-        .find(|e| e["event"] == "shader-capabilities")
-        .expect("typed full-unlit shader was not inspected")["warnings"]
-        .as_array()
-        .unwrap();
-    assert_eq!(warnings.len(), 1, "{out:?}");
-    assert_eq!(warnings[0]["mode"], "full unlit");
-    assert!(
-        warnings[0]["file"]
-            .as_str()
-            .unwrap()
-            .ends_with("content/shaders/unlit.ts")
-    );
+            .find(|event| event["event"] == "check")
+            .unwrap_or_else(|| panic!("{case}: no check report: {}", text(&out)));
+        assert_eq!(report["ok"], error.is_none(), "{case}: {report}");
+        let diagnostics = report["diagnostics"].as_array().unwrap();
+        if let Some((code, message)) = error {
+            assert_eq!(diagnostics.len(), 1, "{case}: {report}");
+            assert_eq!(diagnostics[0]["code"], code, "{case}: {report}");
+            assert_eq!(diagnostics[0]["file"], "src/main.tsx", "{case}: {report}");
+            assert!(
+                diagnostics[0]["message"]
+                    .as_str()
+                    .unwrap()
+                    .contains(message),
+                "{case}: {report}"
+            );
+        } else {
+            assert!(diagnostics.is_empty(), "{case}: {report}");
+        }
+    }
 }
