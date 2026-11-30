@@ -126,7 +126,7 @@ pub struct ServerResult {
     pub tick: u32,
     /// The server's UTC clock in milliseconds when it answered, or 0.
     #[og::unit(ms)]
-    pub time: f64,
+    pub timeMs: f64,
 }
 
 /// A notice announced by og.ServerNotice.
@@ -141,7 +141,7 @@ pub struct ServerNoticeData {
     pub tick: u32,
     /// The server's UTC clock in milliseconds, or 0.
     #[og::unit(ms)]
-    pub time: f64,
+    pub timeMs: f64,
 }
 
 /// Status of the attached game server host.

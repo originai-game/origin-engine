@@ -33370,7 +33370,7 @@ export interface ServerResult {
    *
    * @unit ms (milliseconds)
    */
-  readonly time: number;
+  readonly timeMs: number;
 }
 
 /** A notice announced by og.ServerNotice. */
@@ -33388,7 +33388,7 @@ export interface ServerNoticeData {
    *
    * @unit ms (milliseconds)
    */
-  readonly time: number;
+  readonly timeMs: number;
 }
 
 /** Status of the attached game server host. */

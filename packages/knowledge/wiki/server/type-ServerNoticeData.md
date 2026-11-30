@@ -14,7 +14,7 @@ A notice announced by og.ServerNotice.
 | `name` | `string` | `""` | — | — | — | The contract notice name. |
 | `data` | `WireValue` | `null` | — | — | — | The notice payload. |
 | `tick` | `number` | `0` | — | — | — | The tick it was applied at. |
-| `time` | `number` | `0` | — | `ms` | — | The server's UTC clock in milliseconds, or 0. |
+| `timeMs` | `number` | `0` | — | `ms` | — | The server's UTC clock in milliseconds, or 0. |
 
 ```rust
 /// A notice announced by og.ServerNotice.
@@ -29,7 +29,7 @@ pub struct ServerNoticeData {
     pub tick: u32,
     /// The server's UTC clock in milliseconds, or 0.
     #[og::unit(ms)]
-    pub time: f64,
+    pub timeMs: f64,
 }
 ```
 

@@ -187,7 +187,7 @@ pub fn og_server_result(world: u32, request: u32) -> Option<ServerResult> {
             },
             error: a.error.clone(),
             tick: a.tick as u32,
-            time: a.time,
+            time_ms: a.time,
         })
     })
 }
@@ -202,7 +202,7 @@ pub fn og_server_notice(world: u32, notice: u32) -> Option<ServerNoticeData> {
             name: n.name.clone(),
             data: n.data.clone(),
             tick: n.tick as u32,
-            time: n.time,
+            time_ms: n.time,
         })
     })
 }

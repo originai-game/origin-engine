@@ -61783,7 +61783,7 @@
           "maximum": 4294967295,
           "description": "The tick the answer was applied at."
         },
-        "time": {
+        "timeMs": {
           "type": "number",
           "description": "The server's UTC clock in milliseconds when it answered, or 0.",
           "x-og-unit": "ms"
@@ -61796,7 +61796,7 @@
         "ok",
         "data",
         "tick",
-        "time"
+        "timeMs"
       ],
       "additionalProperties": false
     },
@@ -61826,7 +61826,7 @@
           "maximum": 4294967295,
           "description": "The tick it was applied at."
         },
-        "time": {
+        "timeMs": {
           "type": "number",
           "description": "The server's UTC clock in milliseconds, or 0.",
           "x-og-unit": "ms"
@@ -61837,7 +61837,7 @@
         "name",
         "data",
         "tick",
-        "time"
+        "timeMs"
       ],
       "additionalProperties": false
     },

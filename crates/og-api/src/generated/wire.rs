@@ -46763,7 +46763,7 @@ pub mod server {
         pub data: WireValue,
         pub error: Option<ServerError>,
         pub tick: u32,
-        pub time: f64,
+        pub time_ms: f64,
     }
 
     impl Default for ServerResult {
@@ -46776,7 +46776,7 @@ pub mod server {
                 data: Default::default(),
                 error: Default::default(),
                 tick: Default::default(),
-                time: Default::default(),
+                time_ms: Default::default(),
             }
         }
     }
@@ -46796,7 +46796,7 @@ pub mod server {
                     "data" => out.data = wire_field_over(r, "data", out.data)?,
                     "error" => out.error = wire_field_over(r, "error", out.error)?,
                     "tick" => out.tick = wire_field_over(r, "tick", out.tick)?,
-                    "time" => out.time = wire_field_over(r, "time", out.time)?,
+                    "timeMs" => out.time_ms = wire_field_over(r, "timeMs", out.time_ms)?,
                     _ => r.skip_value()?,
                 }
             }
@@ -46831,8 +46831,8 @@ pub mod server {
             w.write_key("tick");
             self.tick.to_wire(w);
             n += 1;
-            w.write_key("time");
-            self.time.to_wire(w);
+            w.write_key("timeMs");
+            self.time_ms.to_wire(w);
             n += 1;
             n
         }
@@ -46858,7 +46858,7 @@ pub mod server {
                 o.insert("error".into(), x.to_json());
             }
             o.insert("tick".into(), self.tick.to_json());
-            o.insert("time".into(), self.time.to_json());
+            o.insert("timeMs".into(), self.time_ms.to_json());
             Value::Object(o)
         }
     }
@@ -46870,7 +46870,7 @@ pub mod server {
         pub name: String,
         pub data: WireValue,
         pub tick: u32,
-        pub time: f64,
+        pub time_ms: f64,
     }
 
     impl Default for ServerNoticeData {
@@ -46880,7 +46880,7 @@ pub mod server {
                 name: Default::default(),
                 data: Default::default(),
                 tick: Default::default(),
-                time: Default::default(),
+                time_ms: Default::default(),
             }
         }
     }
@@ -46897,7 +46897,7 @@ pub mod server {
                     "name" => out.name = wire_field_over(r, "name", out.name)?,
                     "data" => out.data = wire_field_over(r, "data", out.data)?,
                     "tick" => out.tick = wire_field_over(r, "tick", out.tick)?,
-                    "time" => out.time = wire_field_over(r, "time", out.time)?,
+                    "timeMs" => out.time_ms = wire_field_over(r, "timeMs", out.time_ms)?,
                     _ => r.skip_value()?,
                 }
             }
@@ -46921,8 +46921,8 @@ pub mod server {
             w.write_key("tick");
             self.tick.to_wire(w);
             n += 1;
-            w.write_key("time");
-            self.time.to_wire(w);
+            w.write_key("timeMs");
+            self.time_ms.to_wire(w);
             n += 1;
             n
         }
@@ -46943,7 +46943,7 @@ pub mod server {
             o.insert("name".into(), self.name.to_json());
             o.insert("data".into(), self.data.to_json());
             o.insert("tick".into(), self.tick.to_json());
-            o.insert("time".into(), self.time.to_json());
+            o.insert("timeMs".into(), self.time_ms.to_json());
             Value::Object(o)
         }
     }

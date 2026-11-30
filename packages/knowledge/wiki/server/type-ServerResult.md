@@ -17,7 +17,7 @@ The answer to one server call.
 | `data` | `WireValue` | `null` | — | — | — | The returned data on success; null on failure. |
 | `error` | `ServerError` | `{ code: "", message: "", retryable: false }` | — | — | optional | Why it failed. |
 | `tick` | `number` | `0` | — | — | — | The tick the answer was applied at. |
-| `time` | `number` | `0` | — | `ms` | — | The server's UTC clock in milliseconds when it answered, or 0. |
+| `timeMs` | `number` | `0` | — | `ms` | — | The server's UTC clock in milliseconds when it answered, or 0. |
 
 ```rust
 /// The answer to one server call.
@@ -39,7 +39,7 @@ pub struct ServerResult {
     pub tick: u32,
     /// The server's UTC clock in milliseconds when it answered, or 0.
     #[og::unit(ms)]
-    pub time: f64,
+    pub timeMs: f64,
 }
 ```
 

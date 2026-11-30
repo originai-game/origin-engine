@@ -21,20 +21,20 @@ declare const SERVER_OUTPUT: unique symbol;
 export type ServerRequest<T = unknown> = number & { readonly [SERVER_OUTPUT]?: T };
 
 export type TypedServerResult<T> =
-  | { readonly request: number; readonly method: string; readonly kind: string; readonly ok: true; readonly data: T; readonly tick: number; readonly time: number }
-  | { readonly request: number; readonly method: string; readonly kind: string; readonly ok: false; readonly data: null; readonly error: ServerError; readonly tick: number; readonly time: number };
+  | { readonly request: number; readonly method: string; readonly kind: string; readonly ok: true; readonly data: T; readonly tick: number; readonly timeMs: number }
+  | { readonly request: number; readonly method: string; readonly kind: string; readonly ok: false; readonly data: null; readonly error: ServerError; readonly tick: number; readonly timeMs: number };
 
 type EntryOf<M, K extends keyof M> = M[K] extends { readonly input: infer I; readonly output: infer O } ? { readonly input: I; readonly output: O } : never;
 
 type GeneratedNoticeUnion = keyof GeneratedServerNotices extends never
-  ? { readonly notice: number; readonly name: string; readonly data: WireValue; readonly tick: number; readonly time: number }
+  ? { readonly notice: number; readonly name: string; readonly data: WireValue; readonly tick: number; readonly timeMs: number }
   : {
       [K in keyof GeneratedServerNotices & string]: {
         readonly notice: number;
         readonly name: K;
         readonly data: GeneratedServerNotices[K];
         readonly tick: number;
-        readonly time: number;
+        readonly timeMs: number;
       };
     }[keyof GeneratedServerNotices & string];
 
@@ -64,7 +64,7 @@ export const server = {
     const res = og.server.result(world, request);
     if (!res) return null;
     if (res.ok) {
-      return { request: res.request, method: res.method, kind: res.kind, ok: true, data: res.data as T, tick: res.tick, time: res.time };
+      return { request: res.request, method: res.method, kind: res.kind, ok: true, data: res.data as T, tick: res.tick, timeMs: res.timeMs };
     }
     return {
       request: res.request,
@@ -74,7 +74,7 @@ export const server = {
       data: null,
       error: res.error ?? { code: "failed", message: "server call failed", retryable: false },
       tick: res.tick,
-      time: res.time,
+      timeMs: res.timeMs,
     };
   },
   notice(world: World, notice: number): GeneratedNoticeUnion | null {

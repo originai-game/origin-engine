@@ -15,20 +15,20 @@ declare const SERVER_OUTPUT: unique symbol;
 export type ServerRequest<T = unknown> = number & { readonly [SERVER_OUTPUT]?: T };
 
 export type TypedServerResult<T> =
-  | { readonly request: number; readonly method: string; readonly kind: string; readonly ok: true; readonly data: T; readonly tick: number; readonly time: number }
-  | { readonly request: number; readonly method: string; readonly kind: string; readonly ok: false; readonly data: null; readonly error: ServerError; readonly tick: number; readonly time: number };
+  | { readonly request: number; readonly method: string; readonly kind: string; readonly ok: true; readonly data: T; readonly tick: number; readonly timeMs: number }
+  | { readonly request: number; readonly method: string; readonly kind: string; readonly ok: false; readonly data: null; readonly error: ServerError; readonly tick: number; readonly timeMs: number };
 
 type EntryOf<M, K extends keyof M> = M[K] extends { readonly input: infer I; readonly output: infer O } ? { readonly input: I; readonly output: O } : never;
 
 type GeneratedNoticeUnion = keyof GeneratedServerNotices extends never
-  ? { readonly notice: number; readonly name: string; readonly data: WireValue; readonly tick: number; readonly time: number }
+  ? { readonly notice: number; readonly name: string; readonly data: WireValue; readonly tick: number; readonly timeMs: number }
   : {
       [K in keyof GeneratedServerNotices & string]: {
         readonly notice: number;
         readonly name: K;
         readonly data: GeneratedServerNotices[K];
         readonly tick: number;
-        readonly time: number;
+        readonly timeMs: number;
       };
     }[keyof GeneratedServerNotices & string];
 
