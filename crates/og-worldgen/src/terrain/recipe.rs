@@ -969,28 +969,16 @@ fn paint_step(
     Ok((0..pages[1]).map(|slot| Port { node: at, slot }).collect())
 }
 
-/// `f` at lattice metres (x, z), bilinear between its samples and clamped
-/// to its edge.
+/// The ground `f` draws at lattice metres (x, z) ([`crate::place::drawn`]),
+/// clamped to its edge.
 fn sample(lattice: &Lattice, f: &Field<f32>, x: f64, z: f64) -> f32 {
     let first = lattice.position(f.region.index(0, 0));
-    let at = |v: f64, o: f64, s: f64, n: usize| {
-        let t = ((v - o) / s).clamp(0.0, (n - 1) as f64);
-        let i = (t.floor() as usize).min(n.saturating_sub(2));
-        (i, (t - i as f64) as f32)
-    };
-    let (c, tx) = at(x, first[0], lattice.spacing[0], f.region.columns());
-    let (r, tz) = at(z, first[1], lattice.spacing[1], f.region.rows());
-    let (c1, r1) = (
-        (c + 1).min(f.region.columns() - 1),
-        (r + 1).min(f.region.rows() - 1),
-    );
-    let top = lerp(f.at(c, r), f.at(c1, r), tx);
-    let bottom = lerp(f.at(c, r1), f.at(c1, r1), tx);
-    lerp(top, bottom, tz)
-}
-
-fn lerp(a: f32, b: f32, t: f32) -> f32 {
-    a + (b - a) * t
+    let last = [
+        first[0] + (f.region.columns() - 1) as f64 * lattice.spacing[0],
+        first[1] + (f.region.rows() - 1) as f64 * lattice.spacing[1],
+    ];
+    let (x, z) = (x.clamp(first[0], last[0]), z.clamp(first[1], last[1]));
+    crate::place::drawn(lattice, f, x, z).map_or(0.0, |(h, _, _)| h)
 }
 
 // ── stages ───────────────────────────────────────────────────────────────
