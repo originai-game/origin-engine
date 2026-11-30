@@ -116,14 +116,61 @@ function manifests(dirs: string[]): Manifest[] {
   return found;
 }
 
-const matches = (path: string, pin: Pin) =>
-  existsSync(path) && statSync(path).size === pin.size && sha256(readFileSync(path)) === pin.sha256;
+interface StatEntry { size: number; mtimeNs: string; ctimeNs: string; ino: string; sha256: string }
+const STAT_CACHE = join(CACHE, "stat-cache.json");
+const USE_STAT_CACHE = process.env.OG_ASSETS_NO_STAT_CACHE !== "1";
+let statCache: Record<string, StatEntry> = {};
+let statCacheDirty = false;
+if (USE_STAT_CACHE) {
+  try {
+    const parsed = JSON.parse(readFileSync(STAT_CACHE, "utf8")) as unknown;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) statCache = parsed as Record<string, StatEntry>;
+  } catch { /* missing or unreadable cache falls back to hashing */ }
+}
 
-function install(path: string, bytes: Uint8Array): void {
+function saveStatCache(): void {
+  if (!USE_STAT_CACHE || !statCacheDirty) return;
+  try {
+    mkdirSync(CACHE, { recursive: true });
+    const part = `${STAT_CACHE}.${process.pid}.${randomBytes(4).toString("hex")}.part`;
+    writeFileSync(part, JSON.stringify(statCache));
+    renameSync(part, STAT_CACHE);
+    statCacheDirty = false;
+  } catch { /* an unwritable cache only costs the next hash */ }
+}
+
+function matches(path: string, pin: Pin, allowStatCache = true): boolean {
+  let st: ReturnType<typeof statSync>;
+  try { st = statSync(path, { bigint: true }); } catch { return false; }
+  if (!st.isFile() || Number(st.size) !== pin.size) return false;
+  const abs = resolve(path);
+  const mtimeNs = String(st.mtimeNs), ctimeNs = String(st.ctimeNs), ino = String(st.ino);
+  if (allowStatCache && USE_STAT_CACHE) {
+    const entry = statCache[abs];
+    if (entry && entry.size === pin.size && entry.mtimeNs === mtimeNs && entry.ctimeNs === ctimeNs && entry.ino === ino) {
+      return entry.sha256 === pin.sha256;
+    }
+  }
+  const actual = sha256(readFileSync(path));
+  if (USE_STAT_CACHE) {
+    statCache[abs] = { size: pin.size, mtimeNs, ctimeNs, ino, sha256: actual };
+    statCacheDirty = true;
+  }
+  return actual === pin.sha256;
+}
+
+function install(path: string, bytes: Uint8Array, digest?: string): void {
   mkdirSync(join(path, ".."), { recursive: true });
   const part = `${path}.${randomBytes(6).toString("hex")}.part`;
   writeFileSync(part, bytes);
   renameSync(part, path);
+  if (USE_STAT_CACHE && digest) {
+    try {
+      const st = statSync(path, { bigint: true });
+      statCache[resolve(path)] = { size: bytes.length, mtimeNs: String(st.mtimeNs), ctimeNs: String(st.ctimeNs), ino: String(st.ino), sha256: digest };
+      statCacheDirty = true;
+    } catch { /* ignore */ }
+  }
 }
 
 /** The bytes at `url`, `null` when it holds none. */
@@ -151,7 +198,7 @@ async function obtain(pin: Pin): Promise<Uint8Array> {
     try {
       const bytes = await read();
       if (bytes && bytes.length === pin.size && sha256(bytes) === pin.sha256) {
-        try { install(cached, bytes); } catch { /* an unwritable cache only costs the next fetch */ }
+        try { install(cached, bytes, pin.sha256); } catch { /* an unwritable cache only costs the next fetch */ }
         return bytes;
       }
       tried.push(bytes ? `${where} holds other bytes` : `${where} has none`);
@@ -191,6 +238,7 @@ async function present(hashes: string[]): Promise<Map<string, { size: number; vi
 }
 
 function finish(problems: string[], done: string): void {
+  saveStatCache();
   if (problems.length) fail(`${problems.length} pinned file${problems.length === 1 ? "" : "s"}:\n  ${problems.sort().join("\n  ")}`);
   console.log(`assets: ${done}`);
 }
@@ -203,7 +251,7 @@ if (command === "ensure") {
   await each(all, async ({ pin, path }) => {
     if (matches(path, pin)) return;
     try {
-      install(path, await obtain(pin));
+      install(path, await obtain(pin), pin.sha256);
       fetched++;
     } catch (e) {
       problems.push(`${shown(path)}: ${(e as Error).message}`);
@@ -229,19 +277,21 @@ if (command === "ensure") {
     const file = manifest.at(path);
     if (!existsSync(file) || !statSync(file).isFile()) fail(`${shown(file)} is not a file`);
     const bytes = new Uint8Array(readFileSync(file));
+    const digest = sha256(bytes);
     const name = normalize(path);
     const old = manifest.pins.find((p) => p.path === name);
     manifest.pins = manifest.pins.filter((p) => p.path !== name);
     // A file pinned again keeps its provenance.
-    manifest.pins.push({ ...old, path: name, sha256: sha256(bytes), size: bytes.length, visibility });
-    install(join(CACHE, address(sha256(bytes))), bytes);
+    manifest.pins.push({ ...old, path: name, sha256: digest, size: bytes.length, visibility });
+    install(join(CACHE, address(digest)), bytes, digest);
   }
   manifest.write();
+  saveStatCache();
   console.log(`assets: pinned ${paths.length} files in ${shown(manifest.file)}; push them before committing it`);
 } else if (command === "push") {
   if (!KEY) fail("set OG_ASSETS_KEY or OG_PLATFORM_DEVELOPMENT_KEY to push (a platform key the store lets write)");
   const all = located(manifests(rest));
-  const problems = all.filter(({ pin, path }) => !matches(path, pin)).map(({ path }) => `${shown(path)} is not its pin: pin it again or restore it (bun scripts/assets.ts ensure)`);
+  const problems = all.filter(({ pin, path }) => !matches(path, pin, false)).map(({ path }) => `${shown(path)} is not its pin: pin it again or restore it (bun scripts/assets.ts ensure)`);
   if (problems.length) finish(problems, "");
   const stored = await present(all.map((l) => l.pin.sha256));
   // Each address once, as public when any pin of it is public.

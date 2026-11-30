@@ -73,7 +73,7 @@ if [ "${OG_GATE:-}" != 1 ] && [ "${OG_RELEASE:-}" != 1 ] && [ "$linux_x64" != 1 
 fi
 # Development fixtures use the pin locally; release installs fetch it only
 # when a project's cook uses motion, without writing into the engine install.
-if [ "${OG_GATE:-}" = 1 ] && [ "${OG_GATE_NATIVE_READY:-}" != 1 ]; then
+if [ "${OG_GATE:-}" = 1 ] && [ "${OG_GATE_NATIVE_READY:-}" != 1 ] && [ "${OG_GATE_ASSETS_ENSURED:-}" != 1 ]; then
   bun "$here/../../scripts/assets.ts" ensure "$here"
 fi
 platform="$(node -p 'process.platform + "-" + process.arch' 2>/dev/null || bun -e 'console.log(process.platform + "-" + process.arch)')"
