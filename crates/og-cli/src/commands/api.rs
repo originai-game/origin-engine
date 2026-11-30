@@ -20,10 +20,15 @@ pub fn run(args: &[&str]) -> ExitCode {
         [cmd @ ("find" | "show" | "list"), rest @ ..] => crate::api_lookup::run(cmd, rest),
         ["check", rest @ ..] => {
             let list = rest.contains(&"--budget");
-            let rest: Vec<&str> = rest.iter().copied().filter(|a| *a != "--budget").collect();
+            let no_examples = rest.contains(&"--no-examples");
+            let rest: Vec<&str> = rest
+                .iter()
+                .copied()
+                .filter(|a| *a != "--budget" && *a != "--no-examples")
+                .collect();
             match root_option(&rest) {
                 Ok(root) => {
-                    let drift = api_check(&root);
+                    let drift = api_check(&root, !no_examples);
                     let budget = api_budget(&root, list);
                     if drift == ExitCode::SUCCESS {
                         budget
@@ -523,7 +528,7 @@ fn author_declarations() -> Result<og_idl::Generated, String> {
     })
 }
 
-fn api_check(root: &Path) -> ExitCode {
+fn api_check(root: &Path, include_examples: bool) -> ExitCode {
     let presets = match presets(root) {
         Ok(p) => p,
         Err(e) => {
@@ -554,21 +559,46 @@ fn api_check(root: &Path) -> ExitCode {
             return ExitCode::FAILURE;
         }
     }
-    let idl = match og_idl::read(&root.join(og_idl::IDL_PATH)) {
-        Ok(api) => og_idl::generate_wiki(&api),
-        Err(e) => {
-            eprint!("og api check: {e}");
-            return ExitCode::FAILURE;
+    if include_examples {
+        let idl = match og_idl::read(&root.join(og_idl::IDL_PATH)) {
+            Ok(api) => og_idl::generate_wiki(&api),
+            Err(e) => {
+                eprint!("og api check: {e}");
+                return ExitCode::FAILURE;
+            }
+        };
+        match reference_pages(root, &idl) {
+            Ok(files) => ui.extend(files),
+            Err(e) => {
+                eprintln!("og api check: {e}");
+                return ExitCode::FAILURE;
+            }
         }
-    };
-    match reference_pages(root, &idl) {
-        Ok(files) => ui.extend(files),
-        Err(e) => {
-            eprintln!("og api check: {e}");
-            return ExitCode::FAILURE;
+    } else {
+        let packs = match super::ui::extensions::vfx_catalogue(root) {
+            Ok(packs) => packs,
+            Err(e) => {
+                eprintln!("og api check: {e}");
+                return ExitCode::FAILURE;
+            }
+        };
+        match serde_json::to_string_pretty(&packs) {
+            Ok(json) => ui.push(og_idl::Generated {
+                path: "packages/knowledge/vfx/catalogue.json".into(),
+                contents: json + "\n",
+            }),
+            Err(e) => {
+                eprintln!("og api check: {e}");
+                return ExitCode::FAILURE;
+            }
         }
     }
-    match og_idl::check(root, &ui).map(|d| stale.into_iter().chain(d).collect::<Vec<_>>()) {
+    let result = if include_examples {
+        og_idl::check(root, &ui)
+    } else {
+        og_idl::check_core(root, &ui)
+    };
+    match result.map(|d| stale.into_iter().chain(d).collect::<Vec<_>>()) {
         Err(e) => {
             eprint!("og api check: {e}");
             ExitCode::FAILURE

@@ -411,10 +411,11 @@ commands:
   api gen [--wiki] [--root <dir>]
                       regenerate the IDL outputs (packages/engine/{types,schema}, the hosts' glue,
                       the knowledge wiki); --wiki writes only the wiki
-  api check [--root <dir>] [--budget]
+  api check [--root <dir>] [--budget] [--no-examples]
                       exit 1 when a generated file differs from crates/og-api/api/, or more
                       descriptions are over their budget (600 characters for modules, functions
-                      and types, 300 for fields and the rest) than its backlog; --budget lists them
+                      and types, 300 for fields and the rest) than its backlog; --budget lists them;
+                      --no-examples checks IDL/type/schema/preset/glue drift without cooking examples
   bake projection <init|plan|prepare|project|holes|export> --run <dir> [options]
                       texture a level from views an image model paints (CPU, native): the
                       caller paints each prepared view; `og bake projection` lists the steps
