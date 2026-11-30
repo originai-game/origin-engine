@@ -148,7 +148,7 @@ pub struct VideoDecl {
     /// VideoInfo.aiGenerated carries it, so a game or store can label it.
     pub ai_generated: bool,
     /// `placeholder true`: stand-in footage to replace (the skeleton's
-    /// clip). Cooked as any other; `og flow list` reports it.
+    /// clip). Cooked as any other; `og inspect flow` reports it.
     pub placeholder: bool,
     /// `alpha true`: the frames keep the source's alpha (a stream's units
     /// pack it below the colour); otherwise they are opaque.

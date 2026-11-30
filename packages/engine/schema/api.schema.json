@@ -21383,7 +21383,7 @@
       "properties": {
         "dialogue": {
           "type": "string",
-          "description": "The dialogue's physical cooked ID, resolved by og project from its checked project ref."
+          "description": "The dialogue's physical cooked ID, resolved by og inspect project from its checked project ref."
         },
         "screen": {
           "$ref": "#/$defs/ProjectFlowScreen",
@@ -21407,7 +21407,7 @@
       "properties": {
         "pack": {
           "type": "string",
-          "description": "The pack's physical cooked ID (`@themes/<slug>`, `@styles/<slug>` or a project pack's), resolved by og project; omitted means the default pack."
+          "description": "The pack's physical cooked ID (`@themes/<slug>`, `@styles/<slug>` or a project pack's), resolved by og inspect project; omitted means the default pack."
         },
         "layout": {
           "type": "string",
@@ -21448,7 +21448,7 @@
           "additionalProperties": {
             "type": "string"
           },
-          "description": "Startup scene names to physical cooked IDs, resolved by og project from checked project refs; no scene contents or pack assembly."
+          "description": "Startup scene names to physical cooked IDs, resolved by og inspect project from checked project refs; no scene contents or pack assembly."
         },
         "scene": {
           "type": "string",
@@ -21456,7 +21456,7 @@
         },
         "look": {
           "type": "string",
-          "description": "The look's physical cooked ID, resolved by og project from its checked project ref."
+          "description": "The look's physical cooked ID, resolved by og inspect project from its checked project ref."
         },
         "ui": {
           "$ref": "#/$defs/ProjectStartupUi",
@@ -73377,7 +73377,7 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 4294967295,
-          "description": "The most triangles one prop may have (50 to 500 for faceted low poly); 0 is no budget. An effect's mesh (`conform effect` in its import settings, as og vfx import writes) has none.",
+          "description": "The most triangles one prop may have (50 to 500 for faceted low poly); 0 is no budget. An effect's mesh (`conform effect` in its import settings, as og add asset --to writes for Effekseer effects) has none.",
           "default": 0,
           "minimum": 0
         },

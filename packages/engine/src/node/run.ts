@@ -356,6 +356,7 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
       out.set(img.rgba, 8);
       return out;
     };
+    let tier = "none";
     if (failureCapture) captureFailureCandidate = () => {
       mkdirSync(failureCapture, { recursive: true });
       writeFileSync(join(failureCapture, "world.json"), JSON.stringify(engine.probe.dump({ what: "world" })));
@@ -365,7 +366,7 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
       // (capture-only draws none: the tick's capture, the frame a run
       // drawing every frame captures). The harness encodes it only if its
       // later assertions fail.
-      writeFileSync(join(failureCapture, "frame.rgba"), captureRgba());
+      if (tier !== "none" && (render || captureOnly)) writeFileSync(join(failureCapture, "frame.rgba"), captureRgba());
     };
     // Without --realtime every frame is the script's (elapsed is one tick): its time is the machine's load, not a
     // display's, so automatic quality must not read it, or the same script draws at another render scale per run.
@@ -449,7 +450,7 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
         if (forks > 0 && o.kind === "png") shots.set(path, sha256(bytes));
         if (tier === "vulkan-cpu" && o.action === "screenshot") unchecked.push(o.file);
         outputs.push(path);
-        // `dump_ui:<name>.uicheck.json`: og ui check's reading of the same frame
+        // `dump_ui:<name>.uicheck.json`: og inspect ui's reading of the same frame
         // beside it, `<name>.uiframe.json` (checkUi in a playtest reads it).
         if (o.action === "dump_ui" && path.endsWith(".uicheck.json")) {
           const frame = readNativeUiFrame(extras.og_node_ui_frame(engine.id));
@@ -472,7 +473,6 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
         for (const e of (engine.probe.assertionEvents() as unknown as { events?: object[] } | null)?.events ?? []) process.stdout.write(JSON.stringify({ event: "assert", ...e }) + "\n");
     }
 
-    let tier = "none";
     let adapterError: string | null = null;
     if (deferStart) {
       const attachStart = unixMs();

@@ -2,9 +2,11 @@
 // UI callbacks record intents; only this system changes the session/world.
 import { og, defineEvent, defineSystem, str, type World, type Result, type WireValue, type SavedInputBindings } from "@origingame/engine";
 import { shellConfig } from "./shell-config.ts";
+import screenRoutes from "./shell-routes.tsx";
 
 export const ShellAction = defineEvent("ShellAction", { action: str(32), value: str(256) });
-export const shellStates = [{ name: "session", values: ["title", "menu", "loading", "playing", "paused", "settings", "controls", "save", "load", "credits", "flowchart", "chapters", "gallery"], initial: "title" }];
+const builtinViews = ["title", "menu", "loading", "playing", "paused", "settings", "controls", "save", "load", "credits", "flowchart", "chapters", "gallery"];
+export const shellStates = [{ name: "session", values: [...builtinViews, ...Object.keys(screenRoutes)], initial: "title" }];
 const defaults = () => ({ volume: 1, textScale: 1, reducedMotion: false, language: shellConfig.lang[0]!, bindings: null as SavedInputBindings | null });
 const emptyFlow = () => ({ dialogue: "", current: "", lastEnded: false, hasChapters: false, hasEndings: false, selectedNode: "", selectedChapter: "", selectedEnding: "", zoom: 1, panX: 0, panY: 0 });
 const emptyFlowProgress = () => ({
@@ -88,6 +90,14 @@ function shellArt(world: World) {
 export function sendShell(world: World, action: string, value = "") {
   must(og.input.intent(world, ShellAction, { action, value }));
 }
+
+export const shellCommands = {
+  shell_show: (world: World, args: readonly string[]) => {
+    const view = args[0] ?? "";
+    if (![...builtinViews, ...Object.keys(screenRoutes)].includes(view)) throw new Error(`Unknown shell screen: ${view}`);
+    sendShell(world, "show", view);
+  },
+};
 
 function navigate(world: World, view: string) {
   must(world.setState("session", view));
@@ -288,7 +298,11 @@ export const Shell = defineSystem("Shell", {
     const { action, value } = event;
     if (get(s.pending).request) continue;
     must(s.notice.set(""));
-    if (action === "menu") navigate(world, "menu");
+    if (action === "show") {
+      must(s.back.set(view()));
+      navigate(world, value);
+    }
+    else if (action === "menu") navigate(world, "menu");
     else if (action === "new") {
       // Taken after the game's setup: New game resets the world, not the player's settings or flow unlocks.
       const keepProgress = get(s.flowProgress);

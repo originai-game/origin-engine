@@ -2,7 +2,7 @@
 
 101 Effekseer sample effects by **MAGICALxSPIRAL**. Source: https://effekseer.github.io/en/contributes/MAGICALxSPIRAL/index.html
 (the Effekseer sample effects, CC0 1.0). Credit: "Effekseer and MAGICALxSPIRAL". Install with
-`og vfx add effekseer-magicalxspiral`; declarations land in `content/vfx/effekseer-magicalxspiral/`.
+`og add vfx effekseer-magicalxspiral`; declarations land in `content/vfx/effekseer-magicalxspiral/`.
 
 Converted by `og vfx import` into the engine's own `file.vfx` effects,
 emitters and effect materials; spawn one as `base/vfx/effekseer-magicalxspiral/<Effect>`.

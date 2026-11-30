@@ -42,8 +42,8 @@ fn afternoon() -> Result<EnvironmentMapData, String> {
         std::fs::write(dir.join("afternoon.png"), sky_image()?)
             .map_err(|e| format!("afternoon.png: {e}"))?;
         for (file, text) in [
-            ("og-project.json", r#"{"name":"Cloudscape","engine":"0.9.0"}"#),
-            ("project.ts", "import {defineProject} from '@origingame/engine/author'; export default defineProject({id:'cloudscape',entry:'src/main.ts'});"),
+            ("og-project.json", r#"{"engine":"0.9.0"}"#),
+            ("project.ts", "import {defineProject} from '@origingame/engine/author'; export default defineProject({name:'cloudscape',id:'cloudscape',entry:'src/main.ts'});"),
             ("src/main.ts", "export default {};"),
             ("content/env/afternoon.ts", "import {file} from '@origingame/engine/author'; export default file.environment({source:{equirect:'assets/env/afternoon.png'},hemisphere:'upper',sun:'extract'});"),
         ] {

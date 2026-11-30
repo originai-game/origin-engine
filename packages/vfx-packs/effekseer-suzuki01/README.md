@@ -2,7 +2,7 @@
 
 3 Effekseer sample effects by **Suzuki01**. Source: https://effekseer.github.io/en/contributes/Suzuki01/index.html
 (the Effekseer sample effects, CC0 1.0). Credit: "Effekseer and Suzuki01". Install with
-`og vfx add effekseer-suzuki01`; declarations land in `content/vfx/effekseer-suzuki01/`.
+`og add vfx effekseer-suzuki01`; declarations land in `content/vfx/effekseer-suzuki01/`.
 
 Converted by `og vfx import` into the engine's own `file.vfx` effects,
 emitters and effect materials; spawn one as `base/vfx/effekseer-suzuki01/<Effect>`.

@@ -5,9 +5,8 @@ write Rust.
 
 ## Layout
 
-- `og-project.json`: the project marker (name, engine version, optional
-  look reference such as `base/looks/<id>`, declared in `content/looks/<id>.ts`).
-- `project.ts`: project configuration, `export default defineProject({...})`.
+- `og-project.json`: the project marker, containing only the concrete engine version.
+- `project.ts`: project configuration, `export default defineProject({...})`, including the required name and optional look/UI. A look reference such as `base/looks/<id>` is declared in `content/looks/<id>.ts`.
 - `content/**/*.ts`: one asset declaration per file,
   `export default file.<type>({...})` from `@origingame/engine/author`.
   `content/a/b.ts` has the ID `base/a/b`; refer to it with `ref("base/a/b")`.
@@ -40,8 +39,10 @@ Look things up when you need them instead of guessing:
 ## Commands
 
 - `og add content <module/id> <kind> --value '<json>'`: add a checked declaration.
-- `og add source src/path.ts --from <file|->`: add game code (stdin with `-`); `--replace` updates an existing source/test file.
+- `og add source src/path.ts --from <file|->`: add game code (stdin with `-`); `--force` replaces an existing source/test file.
 - `og add test tests/name.og.ts`: add a startup playtest; `--from` supplies your own.
+- `og add screen <name>`: add a menu-layer route to `src/shell-routes.tsx` and its capture script to `project.ts`. `shell_show:<name>` opens a screen through the shell's intent path.
+- `og add kit <name>`: install editable gameplay, checked content, a HUD and a smoke playtest; `og api list --kind kit` lists supported forms.
 - `og set <scene> <entity> <component> <field> '<json>'`: edit its source literal; computed values report their location without writing. `og set <content-id|project> <pointer> '<json>'` edits declaration or project configuration literals. All four accept `--json`.
 - `og dev` (native) or `og dev --web`: run with hot reload.
 - `og check`: type-check game code and declarations.

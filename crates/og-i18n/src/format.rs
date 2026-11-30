@@ -238,7 +238,7 @@ fn accent(c: char) -> char {
     }
 }
 
-/// `text` in the pseudo-locale, for layout testing (`og ui check`'s pseudo
+/// `text` in the pseudo-locale, for layout testing (`og inspect ui`'s pseudo
 /// cells): accents on the Latin letters, 40 % longer (padded with the
 /// text's own letters) and in brackets. Rich text tags and `{…}` markup
 /// stay as they are and count for nothing; text without letters (a score,

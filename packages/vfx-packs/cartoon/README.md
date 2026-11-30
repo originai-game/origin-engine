@@ -1,6 +1,6 @@
 # Cartoon 2D effects
 
-Install with `og vfx add cartoon`; spawn `base/vfx/cartoon/<name>` as an
+Install with `og add vfx cartoon`; spawn `base/vfx/cartoon/<name>` as an
 og.Sprite flipbook (`og api show anim`). Flat cartoon effects: clean shapes in two to four flat tones with a 2 px dark warm contour, drawn smooth.
 
 Every effect is a `file.vfx2d` recipe drawn supersampled (`supersample: 4`):

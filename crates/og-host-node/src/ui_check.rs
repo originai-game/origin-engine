@@ -1,4 +1,4 @@
-//! `og ui check`'s member (packages/engine/src/node/ui-check.ts, docs/ui.md
+//! `og inspect ui`'s member (packages/engine/src/node/ui-check.ts, docs/ui.md
 //! §6), development only: `og_node_ui_frame` is an engine's last laid-out
 //! UI read between ticks, as OGWire: the TSX tree's elements (CSS px), its
 //! accessibility nodes and focus order, drawn text lines, fills, overlaps,

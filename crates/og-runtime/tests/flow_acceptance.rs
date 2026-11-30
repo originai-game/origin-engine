@@ -31,8 +31,8 @@ fn project() -> &'static Path {
             std::fs::write(p, bytes).unwrap();
         };
 
-        write("og-project.json", r#"{"name":"FlowAccept","engine":"0.9.0"}"#);
-        write("project.ts", "import {defineProject} from '@origingame/engine/author'; export default defineProject({id:'flow-accept',entry:'src/main.ts'});");
+        write("og-project.json", r#"{"engine":"0.9.0"}"#);
+        write("project.ts", "import {defineProject} from '@origingame/engine/author'; export default defineProject({name:'flow-accept',id:'flow-accept',entry:'src/main.ts'});");
         write("src/main.ts", "export default {};\n");
         write(
             "content/scenes/room.ts",

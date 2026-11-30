@@ -12,9 +12,9 @@ Checked project.ts startup data for CreateOptions.project on both hosts. Not pro
 |---|---|---|---|---|---|---|
 | `tick` | `number` | `0` | 1 … 240 | — | optional | Fixed ticks per second, 1 to 240. |
 | `seed` | `number` | `0` | — | — | optional | The project's deterministic seed; CreateOptions.seed is a separate replay override. |
-| `scenes` | `Readonly<Record<string, string>>` | `{}` | — | — | optional | Startup scene names to physical cooked IDs, resolved by og project from checked project refs; no scene contents or pack assembly. |
+| `scenes` | `Readonly<Record<string, string>>` | `{}` | — | — | optional | Startup scene names to physical cooked IDs, resolved by og inspect project from checked project refs; no scene contents or pack assembly. |
 | `scene` | `string` | `""` | — | — | optional | Initial scene name. |
-| `look` | `string` | `""` | — | — | optional | The look's physical cooked ID, resolved by og project from its checked project ref. |
+| `look` | `string` | `""` | — | — | optional | The look's physical cooked ID, resolved by og inspect project from its checked project ref. |
 | `ui` | `ProjectStartupUi` | `{}` | — | — | optional | The UI's pack and seeds; omitted means the default pack in its own colours. |
 | `saveVersion` | `number` | `0` | ≥ 1 | — | optional | The game's save version, at least 1. |
 | `loading` | `LoadingScreen` | `"engine"` | — | — | optional | Who draws the loader; omitted means engine. |
@@ -33,13 +33,13 @@ pub struct ProjectStartup {
     /// The project's deterministic seed; CreateOptions.seed is a separate replay override.
     #[og::optional]
     pub seed: u32,
-    /// Startup scene names to physical cooked IDs, resolved by og project from checked project refs; no scene contents or pack assembly.
+    /// Startup scene names to physical cooked IDs, resolved by og inspect project from checked project refs; no scene contents or pack assembly.
     #[og::optional]
     pub scenes: Map<String>,
     /// Initial scene name.
     #[og::optional]
     pub scene: String,
-    /// The look's physical cooked ID, resolved by og project from its checked project ref.
+    /// The look's physical cooked ID, resolved by og inspect project from its checked project ref.
     #[og::optional]
     pub look: String,
     /// The UI's pack and seeds; omitted means the default pack in its own colours.

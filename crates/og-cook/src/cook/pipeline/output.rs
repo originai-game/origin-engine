@@ -1014,9 +1014,9 @@ pub(crate) fn diagnose(
     {
         let set = c.resources();
         r.notes.push(if set.is_empty() {
-            "the project's look (og-project.json): it sets no art resource, so the art contract constrains nothing".into()
+            "the project's look (project.ts): it sets no art resource, so the art contract constrains nothing".into()
         } else {
-            format!("the project's look (og-project.json): its art contract sets {}", set.join(", "))
+            format!("the project's look (project.ts): its art contract sets {}", set.join(", "))
         });
     }
     // The 3D pass's entries (docs/art.md §2.3): per asset, what its

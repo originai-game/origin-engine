@@ -58,7 +58,7 @@ test.skipIf(STALE_WASM)("a scripted game replays deterministic math identically 
   const result = Bun.spawnSync([ogBin(), "test", fixture, "--host", "web", "--ticks", "120", "--inputs", join(fixture, "inputs.json"), "--json", "--no-check"], { cwd: pkg });
   const stdout = new TextDecoder().decode(result.stdout);
   if (result.exitCode !== 0) throw new Error(new TextDecoder().decode(result.stderr) + stdout);
-  const report = JSON.parse(stdout.trim());
+  const report = JSON.parse(stdout.trim().split("\n").at(-1)!);
   expect(report.host).toBe("web");
   expect(report.ok).toBe(true);
   expect(report.ticksCompared).toBe(121);

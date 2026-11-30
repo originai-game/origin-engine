@@ -1,0 +1,1 @@
+{ "name": "rpg", "forms": ["2d"], "schemas": ["src/schema/items.ts"], "summary": "Accept the healer's quest, forage three herbs and bring them home while avoiding the guardian.", "controls": "WASD move; E speaks to the healer or gathers a nearby herb; Space spends an herb to heal." }

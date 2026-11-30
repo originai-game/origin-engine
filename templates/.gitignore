@@ -1,5 +1,4 @@
 # og-assets: the files og-assets.json pins, installed by `bun scripts/assets.ts ensure` (written by the tool)
-/film/assets/clips/opening.mp4
 /fonts/arabic/assets/fonts/arabic/NotoSansArabic-Regular.ttf
 /fonts/chinese-simplified/assets/fonts/chinese-simplified/NotoSansSC-Regular.ttf
 /fonts/chinese-traditional/assets/fonts/chinese-traditional/NotoSansTC-Regular.ttf
@@ -52,6 +51,7 @@
 /gallery-art/portrait-mage.png
 /gallery-art/portrait-ranger.png
 /gallery-art/portrait-warrior.png
+/kits/interactive-film/assets/clips/opening.mp4
 /looks/anime/art/backdrop.jpg
 /looks/anime/art/bush.png
 /looks/anime/art/crate.png

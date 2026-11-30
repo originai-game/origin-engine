@@ -1,0 +1,1 @@
+{ "name": "racing", "forms": ["2d"], "summary": "Accelerate down a slalom course, steer around barriers and finish with your chassis intact.", "controls": "W accelerates; S brakes; A/D steers. Reach 500m before three collisions." }

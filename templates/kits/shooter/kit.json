@@ -1,0 +1,1 @@
+{ "name": "shooter", "forms": ["3d"], "summary": "Aim across a three-dimensional top-down sector, defeat three waves, reload and dash using charge-limited abilities.", "controls": "WASD move on the ground; point the mouse or use arrow keys to aim; left mouse/Space fires; R reloads; E spends a dash charge. New game resets the run." }

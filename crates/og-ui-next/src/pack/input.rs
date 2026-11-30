@@ -270,7 +270,7 @@ pub struct NineSlice<R = String> {
     pub tint: Option<Adaptive<bool>>,
     /// The image's size in pixels, `[width, height]`, that `slice` is
     /// measured in: an image put in its place (a generated one of the same
-    /// name) is drawn at this size, so the slice stays (`og style validate`
+    /// name) is drawn at this size, so the slice stays (`og check`
     /// checks it).
     #[cfg_attr(feature = "source", schemars(extend("x-og-unit" = "px")))]
     pub size: Option<[u32; 2]>,

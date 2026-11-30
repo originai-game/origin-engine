@@ -140,7 +140,7 @@ pub(crate) fn check_flows(
                 warnings.push((
                     rel.to_string(),
                     format!(
-                        "line {line}: node '{}' uses a dynamic jump (`<<jump {{...}}>>`), which prevents static deck pre-warming and route analysis (`og flow routes`)",
+                        "line {line}: node '{}' uses a dynamic jump (`<<jump {{...}}>>`), which prevents static deck pre-warming and route analysis (`og inspect flow --routes`)",
                         n.title
                     ),
                 ));

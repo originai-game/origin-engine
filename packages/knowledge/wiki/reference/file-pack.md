@@ -214,7 +214,7 @@ readonly "fill"?: (((InputDefinitions["Adaptive14"])) | ((null)));
 readonly "repeat"?: (((InputDefinitions["Adaptive15"])) | ((null)));
 /** The image's size in pixels, `[width, height]`, that `slice` is
 measured in: an image put in its place (a generated one of the same
-name) is drawn at this size, so the slice stays (`og style validate`
+name) is drawn at this size, so the slice stays (`og check`
 checks it). */
 readonly "size"?: ((ReadonlyArray<(number)> & { readonly length: 2 }) | (null));
 readonly "slice": (InputDefinitions["Adaptive13"]);

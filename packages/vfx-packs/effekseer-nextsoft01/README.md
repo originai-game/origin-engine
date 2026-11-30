@@ -2,7 +2,7 @@
 
 20 Effekseer sample effects by **NextSoft01**. Source: https://effekseer.github.io/en/contributes/NextSoft01/index.html
 (the Effekseer sample effects, CC0 1.0). Credit: "Effekseer and NextSoft01". Install with
-`og vfx add effekseer-nextsoft01`; declarations land in `content/vfx/effekseer-nextsoft01/`.
+`og add vfx effekseer-nextsoft01`; declarations land in `content/vfx/effekseer-nextsoft01/`.
 
 Converted by `og vfx import` into the engine's own `file.vfx` effects,
 emitters and effect materials; spawn one as `base/vfx/effekseer-nextsoft01/<Effect>`.

@@ -14,7 +14,7 @@ material (`file.effect`):
 | `torch-fire` | looping upright flames, embers, smoke and a flickering light | at the top of the torch |
 | `ambient-dust` | looping dust motes in a 4 × 2 × 4 m volume | at the middle of the room |
 
-`og vfx add realistic-starter` copies them into
+`og add vfx realistic-starter` copies them into
 `assets/vfx/realistic-starter/`; each one-shot sends its `impact` at its
 first frame. Smoke and dust are lit and drift with the wind (og.Wind);
 sparks, chips and droplets bounce off or die on the drawn depth.

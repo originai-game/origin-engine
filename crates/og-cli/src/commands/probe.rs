@@ -20,20 +20,6 @@ pub const DEFAULT_TIMEOUT_SECS: u64 = 30;
 const USAGE: &str =
     "usage: og probe <method> [params-json] [--port P] [--out file.png] [--timeout S] [--raw]";
 
-/// One call with the default (or `OG_PROBE_TIMEOUT`) socket timeout.
-pub fn call(
-    port: u16,
-    method: &str,
-    params: serde_json::Value,
-) -> Result<serde_json::Value, String> {
-    let secs = std::env::var("OG_PROBE_TIMEOUT")
-        .ok()
-        .and_then(|v| v.parse::<u64>().ok())
-        .filter(|&s| s > 0)
-        .unwrap_or(DEFAULT_TIMEOUT_SECS);
-    call_with_timeout(port, method, params, Duration::from_secs(secs))
-}
-
 /// One call with an explicit connect/read/write timeout: the answer frame as JSON.
 pub fn call_with_timeout(
     port: u16,
@@ -186,6 +172,7 @@ pub fn run(args: &[&str]) -> ExitCode {
     let mut i = 0;
     while i < args.len() {
         match args[i] {
+            "--json" => {}
             "--port" => {
                 let Some(p) = args.get(i + 1).and_then(|p| p.parse().ok()) else {
                     eprintln!("og probe: --port takes a port number. {USAGE}");

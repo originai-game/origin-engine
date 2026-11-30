@@ -7,10 +7,10 @@ use std::process::{Command, ExitCode};
 #[cfg(unix)]
 mod local {
     use super::*;
-    use crate::project::{self, Project};
+    use crate::project;
     use serde::Deserialize;
     use std::collections::BTreeMap;
-    use std::fs::{self, File, OpenOptions};
+    use std::fs::{self, OpenOptions};
     use std::hash::{Hash, Hasher};
     use std::io::{BufRead, BufReader, Read, Seek, Write};
     use std::os::unix::ffi::OsStrExt;
@@ -152,7 +152,7 @@ mod local {
                 ) => {}
             Err(e) => return Err(e.to_string()),
         }
-        // Start races converge on the supervisor's inherited file lock.
+        // Start races converge on the host's inherited file lock.
         // Detached descriptors keep a caller's output pipe from staying open.
         // An unlinked file captures startup errors without a pipe held open
         // for the lifetime of the resident host, or competing starters sharing
@@ -160,6 +160,38 @@ mod local {
         use std::sync::atomic::{AtomicU64, Ordering};
         static START: AtomicU64 = AtomicU64::new(0);
         fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
+        let lock = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .mode(0o600)
+            .open(dir.join("host.lock"))
+            .map_err(|e| e.to_string())?;
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while let Err(error) = lock.try_lock() {
+            if let Ok(stream) = UnixStream::connect(&socket) {
+                return Ok(stream);
+            }
+            if Instant::now() >= deadline {
+                return Err(format!(
+                    "resident host is still starting or retiring: {error}"
+                ));
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        if let Ok(stream) = UnixStream::connect(&socket) {
+            return Ok(stream);
+        }
+        if socket.exists() {
+            fs::remove_file(&socket).map_err(|e| e.to_string())?;
+        }
+        let inputs = dir.join("inputs");
+        if inputs.exists() {
+            fs::remove_dir_all(&inputs).map_err(|e| e.to_string())?;
+        }
+        let package = project::engine_package(Some(project)).ok_or(project::NO_ENGINE)?;
         let log = dir.join(format!(
             "startup-{}-{}.log",
             std::process::id(),
@@ -173,10 +205,12 @@ mod local {
             .open(&log)
             .map_err(|e| e.to_string())?;
         fs::remove_file(&log).map_err(|e| e.to_string())?;
-        let mut child = Command::new(std::env::current_exe().map_err(|e| e.to_string())?)
-            .arg("session")
-            .arg(project)
-            .stdin(Stdio::null())
+        // The host inherits the locked descriptor for its entire lifetime.
+        // No private CLI grammar or recursive session warm invocation exists.
+        let mut child = project::bun(&package, "src/node/session.ts")
+            .arg(&socket)
+            .arg(build(&package)?)
+            .stdin(Stdio::from(lock))
             .stdout(Stdio::null())
             .stderr(Stdio::from(errors.try_clone().map_err(|e| e.to_string())?))
             .process_group(0)
@@ -185,7 +219,7 @@ mod local {
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
             if let Ok(stream) = UnixStream::connect(&socket) {
-                // Reap this supervisor if the caller is long lived; it is
+                // Reap this host if the caller is long lived; it is
                 // otherwise adopted by the OS when the CLI exits.
                 std::thread::spawn(move || {
                     let _ = child.wait();
@@ -193,24 +227,16 @@ mod local {
                 return Ok(stream);
             }
             if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
-                // A losing starter exits while the winner owns this lock.
-                // Keep waiting for that host, not the exited starter.
-                let owner = OpenOptions::new()
-                    .read(true)
-                    .write(true)
-                    .open(dir.join("host.lock"));
-                if !owner.is_ok_and(|file| file.try_lock().is_err()) {
-                    errors.rewind().map_err(|e| e.to_string())?;
-                    let mut reason = String::new();
-                    errors
-                        .take(4096)
-                        .read_to_string(&mut reason)
-                        .map_err(|e| e.to_string())?;
-                    return Err(format!(
-                        "session exited before becoming ready ({status}); no command was sent: {}",
-                        reason.trim()
-                    ));
-                }
+                errors.rewind().map_err(|e| e.to_string())?;
+                let mut reason = String::new();
+                errors
+                    .take(4096)
+                    .read_to_string(&mut reason)
+                    .map_err(|e| e.to_string())?;
+                return Err(format!(
+                    "session exited before becoming ready ({status}); no command was sent: {}",
+                    reason.trim()
+                ));
             }
             if Instant::now() >= deadline {
                 std::thread::spawn(move || {
@@ -312,71 +338,6 @@ mod local {
         }
         Err("session disconnected before its result; outcome unknown, not retried".into())
     }
-
-    pub fn start(args: &[&str]) -> Result<ExitCode, String> {
-        let path = match args {
-            [] => ".",
-            [path] if !path.starts_with('-') => path,
-            _ => return Err("usage: og session [project]".into()),
-        };
-        let root = if Path::new(path).is_dir() {
-            Path::new(path).canonicalize().map_err(|e| e.to_string())?
-        } else {
-            Project::open(Path::new(path))?.root
-        };
-        let package = project::engine_package(Some(&root)).ok_or(project::NO_ENGINE)?;
-        let dir = directory(&root)?;
-        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
-        let lock: File = OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .read(true)
-            .write(true)
-            .mode(0o600)
-            .open(dir.join("host.lock"))
-            .map_err(|e| e.to_string())?;
-        let socket = dir.join("host.sock");
-        // The lock is held by a session that serves (this starter lost a
-        // race: leave it to the winner) or by one still going away (its host
-        // exited or crashed and its supervisor is cleaning up, its socket
-        // already refusing): wait for that one to let go and take over, so
-        // the command after a finished or crashed run gets a session.
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while let Err(e) = lock.try_lock() {
-            if UnixStream::connect(&socket).is_ok() || std::time::Instant::now() >= deadline {
-                return Err(format!("another session owns this worktree: {e}"));
-            }
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        }
-        if UnixStream::connect(&socket).is_ok() {
-            return Err("a session still owns the socket".into());
-        }
-        // The child owns the locked open file as stdin. A killed supervisor
-        // cannot release the lock while its host is still alive.
-        loop {
-            if socket.exists() {
-                fs::remove_file(&socket).map_err(|e| e.to_string())?;
-            }
-            let inputs = dir.join("inputs");
-            if inputs.exists() {
-                fs::remove_dir_all(&inputs).map_err(|e| e.to_string())?;
-            }
-            let status = project::bun(&package, "src/node/session.ts")
-                .arg(&socket)
-                .arg(build(&package)?)
-                .stdin(Stdio::from(lock.try_clone().map_err(|e| e.to_string())?))
-                .status()
-                .map_err(|e| format!("{}: {e}", project::NO_BUN))?;
-            // Retire Bun's module cache after a bounded number of runs. A
-            // crash is reported, never automatically replayed or restarted.
-            if status.code() != Some(75) {
-                let _ = fs::remove_file(&socket);
-                let _ = fs::remove_dir_all(&inputs);
-                return Ok(ExitCode::from(status.code().unwrap_or(1) as u8));
-            }
-        }
-    }
 }
 
 pub fn try_run(
@@ -416,18 +377,288 @@ pub fn playtest_args(project: &Path, package: &Path) -> Result<Vec<std::ffi::OsS
 }
 
 pub fn run(args: &[&str]) -> ExitCode {
-    #[cfg(unix)]
-    let result = local::start(args);
-    #[cfg(not(unix))]
-    let result: Result<ExitCode, String> = {
-        let _ = args;
-        Err("resident sessions are not available on this host; commands run alone".into())
-    };
-    match result {
-        Ok(code) => code,
+    game_command(args, "warm")
+}
+
+/// Persistent game sessions use the same prepared bundle as `og run`.
+/// Their single-process host owns its public listener and a bounded log.
+pub fn start(args: &[&str]) -> ExitCode {
+    game_command(args, "start")
+}
+pub fn status(args: &[&str]) -> ExitCode {
+    game_command(args, "status")
+}
+pub fn logs(args: &[&str]) -> ExitCode {
+    game_command(args, "logs")
+}
+pub fn stop(args: &[&str]) -> ExitCode {
+    game_command(args, "stop")
+}
+
+fn game_command(args: &[&str], action: &str) -> ExitCode {
+    match game(args, action) {
+        Ok(value) => {
+            println!("{value}");
+            ExitCode::SUCCESS
+        }
         Err(error) => {
-            eprintln!("og session: {error}");
+            eprintln!("og session {action}: {error}");
             ExitCode::FAILURE
         }
     }
+}
+
+fn game(args: &[&str], action: &str) -> Result<serde_json::Value, String> {
+    use crate::project::{self, Project};
+    use serde_json::json;
+    use std::{
+        fs,
+        io::{Read, Write},
+        net::{SocketAddr, TcpStream},
+        process::Stdio,
+        time::{Duration, Instant},
+    };
+
+    // The random capability belongs to a live listener, not a saved PID or a
+    // game answering hello on a recycled port. Never send quit to that probe.
+    fn control(
+        port: u16,
+        saved: &serde_json::Value,
+        action: &str,
+    ) -> Result<serde_json::Value, String> {
+        use std::io::BufRead;
+        let token = saved["token"]
+            .as_str()
+            .ok_or("session has no owner identity")?;
+        let timeout = Duration::from_millis(500);
+        let mut socket =
+            TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], port)), timeout)
+                .map_err(|e| e.to_string())?;
+        socket
+            .set_read_timeout(Some(timeout))
+            .map_err(|e| e.to_string())?;
+        socket
+            .set_write_timeout(Some(timeout))
+            .map_err(|e| e.to_string())?;
+        writeln!(socket, "{}", json!({"token":token,"action":action}))
+            .map_err(|e| e.to_string())?;
+        let mut reply = String::new();
+        std::io::BufReader::new(socket)
+            .take(8192)
+            .read_line(&mut reply)
+            .map_err(|e| e.to_string())?;
+        let reply: serde_json::Value = serde_json::from_str(&reply).map_err(|e| e.to_string())?;
+        if reply["token"] != token || reply["port"] != port {
+            return Err("session owner identity changed".into());
+        }
+        Ok(reply)
+    }
+
+    let mut root = ".";
+    let mut port = super::probe::DEFAULT_PORT;
+    let mut it = args.iter().copied();
+    while let Some(arg) = it.next() {
+        match arg {
+            "--project" => root = it.next().ok_or("--project needs a directory")?,
+            "--port" => {
+                port = it
+                    .next()
+                    .ok_or("--port needs a port")?
+                    .parse::<u16>()
+                    .map_err(|e| e.to_string())?
+            }
+            "--json" => {}
+            _ => return Err(format!("unknown argument {arg}")),
+        }
+    }
+    if port == 0 {
+        return Err("--port must be between 1 and 65535".into());
+    }
+    // Lifecycle control must survive a broken author configuration: only a
+    // fresh start needs to evaluate project.ts and prepare the game.
+    let absolute = Path::new(root).canonicalize().map_err(|e| e.to_string())?;
+    let root = absolute
+        .ancestors()
+        .find(|path| path.join("og-project.json").is_file())
+        .ok_or("no og-project.json found for session")?;
+    let dir = root.join(".og");
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    // Serialize prepare/start/stop in this project on every OS. Never unlink a
+    // lock file: waiters must always lock the same file object. The host's TCP
+    // bind is the lifetime lock, even if a starter dies holding this file lock.
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(dir.join(format!("session-{port}.lock")))
+        .map_err(|e| e.to_string())?;
+    let deadline = Instant::now() + Duration::from_secs(190);
+    loop {
+        match lock.try_lock() {
+            Ok(()) => break,
+            Err(fs::TryLockError::WouldBlock) => {}
+            Err(fs::TryLockError::Error(error)) => {
+                return Err(format!("cannot lock session: {error}"));
+            }
+        }
+        if Instant::now() >= deadline {
+            return Err("another session command is still in progress".into());
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let state = dir.join(format!("session-{port}.json"));
+    let log = dir.join(format!("session-{port}.log"));
+    let read_log = || -> String {
+        let mut text = Vec::new();
+        if let Ok(file) = fs::File::open(&log) {
+            let _ = file.take(64 * 1024).read_to_end(&mut text);
+        }
+        String::from_utf8_lossy(&text).into_owned()
+    };
+    let saved = fs::read(&state)
+        .ok()
+        .and_then(|s| serde_json::from_slice::<serde_json::Value>(&s).ok());
+    let live = saved.as_ref().and_then(|s| control(port, s, "status").ok());
+    let running = live.as_ref().is_some_and(|s| s["running"] == true);
+    if action == "logs" {
+        return Ok(
+            json!({"port":port,"running":running,"session":live.or(saved),"stderr":read_log()}),
+        );
+    }
+    if action == "status" {
+        return Ok(json!({"port":port,"running":running,"session":live.or(saved)}));
+    }
+    if action == "stop" {
+        if let Some(owner) = live {
+            // A lost acknowledgement may still mean stop was accepted. Do not
+            // resend it: verify this owner's disappearance instead.
+            let _ = control(port, &owner, "stop");
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while Instant::now() < deadline && control(port, &owner, "status").is_ok() {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            if control(port, &owner, "status").is_ok() {
+                return Err("game did not stop; no unrelated process was signalled".into());
+            }
+            // A silent or blocked listener is not proof of shutdown. Only the
+            // OS releasing the exact public port proves this host has gone.
+            if TcpStream::connect_timeout(
+                &SocketAddr::from(([127, 0, 0, 1], port)),
+                Duration::from_millis(500),
+            )
+            .is_ok()
+            {
+                return Err("session shutdown is unconfirmed; port is still occupied, no process was signalled".into());
+            }
+        } else if saved.as_ref().is_some_and(|s| s["running"] == true)
+            && TcpStream::connect_timeout(
+                &SocketAddr::from(([127, 0, 0, 1], port)),
+                Duration::from_millis(500),
+            )
+            .is_ok()
+        {
+            return Err("session owner cannot be authenticated; shutdown is unconfirmed, no process was signalled".into());
+        }
+        return Ok(json!({"port":port,"running":false,"stopped":running}));
+    }
+    if action == "start" && running {
+        if live.as_ref().is_some_and(|s| s["ready"] != true) {
+            return Err("session is starting or stopping; inspect `og session status`".into());
+        }
+        return Ok(json!({"port":port,"running":true,"session":live}));
+    }
+    if action == "start"
+        && TcpStream::connect_timeout(
+            &SocketAddr::from(([127, 0, 0, 1], port)),
+            Duration::from_millis(500),
+        )
+        .is_ok()
+    {
+        return Err(format!(
+            "port {port} is occupied by an unresponsive or unrelated owner; no process was signalled"
+        ));
+    }
+    let p = Project::open(root)?;
+    let package = project::engine_package(Some(&p.root)).ok_or(project::NO_ENGINE)?;
+    let bundle = super::run::prepare(&p, &package, true, args.contains(&"--json"))?;
+    if action == "warm" {
+        #[cfg(unix)]
+        {
+            drop(local::connect(&p.root)?);
+            return Ok(json!({"warmed":true,"port":port,"prepared":true}));
+        }
+        #[cfg(not(unix))]
+        return Err("resident sessions are not available on this host".into());
+    }
+    let mut command = project::bun(&package, "src/node/session-game.ts");
+    command
+        .arg("--state")
+        .arg(&state)
+        .arg("--log")
+        .arg(&log)
+        .arg("--port")
+        .arg(port.to_string())
+        .arg("--entry")
+        .arg(&bundle)
+        .arg("--root")
+        .arg(&p.root)
+        .arg("--out")
+        .arg(p.root.join("og-out"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    let mut child = command.spawn().map_err(|e| e.to_string())?;
+    let deadline = Instant::now() + Duration::from_secs(180);
+    let result = (|| {
+        loop {
+            if let Some(exit) = child.try_wait().map_err(|e| e.to_string())? {
+                return Err(format!("game exited {exit}: {}", read_log()));
+            }
+            if let Ok(bytes) = fs::read(&state)
+                && let Ok(owner) = serde_json::from_slice::<serde_json::Value>(&bytes)
+                && owner["pid"] == child.id()
+                && let Ok(answer) = control(port, &owner, "status")
+                && answer["ready"] == true
+                && let Ok(hello) = super::probe::call_with_timeout(
+                    port,
+                    "hello",
+                    json!({}),
+                    Duration::from_millis(500),
+                )
+                && let Some(hello) = hello.get("result")
+            {
+                writeln!(
+                    child.stdin.as_mut().ok_or("session startup pipe closed")?,
+                    "detach {}",
+                    answer["token"].as_str().ok_or("missing owner token")?
+                )
+                .map_err(|e| e.to_string())?;
+                return Ok(
+                    json!({"port":port,"running":true,"session":answer,"hello":hello,"log":log}),
+                );
+            }
+            if Instant::now() >= deadline {
+                return Err("game probe did not become ready within 180 seconds".into());
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    })();
+    // Exactly one owned process contains the native host. All error paths
+    // terminate and reap that process, not a supervisor leaving a child alive.
+    if result.is_err() {
+        let _ = child.kill();
+        let _ = child.wait();
+    } else {
+        drop(child.stdin.take());
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+    }
+    result
 }

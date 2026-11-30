@@ -1,6 +1,6 @@
 # The shared fonts, icons and sounds: licences
 
-Fonts and icon sheets the generated seed styles draw with (`og style new`,
+Fonts and icon sheets the generated seed styles draw with (`og add style`,
 docs/ui.md §3.3). They came from the paper and neon packs, which were
 folded into storybook and cyber (the owner, 2026-11-02); this directory is
 not a style.

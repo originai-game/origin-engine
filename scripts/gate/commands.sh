@@ -567,16 +567,16 @@ step_bun_web() {
 # that left a frame unchecked (no renderer) is reported SKIPPED and keeps no
 # green mark, so the next gate with a GPU runs it.
 step_fixtures() {
-  local dir name log rc ran="" unchanged="" unchecked="" bad="" times=""
+  local dir name log rc project form ran="" unchanged="" unchecked="" bad="" t0 times=""
   local jobs="${OG_FIXTURE_JOBS:-2}" running=0
   local dirs=() names=() pids=()
   require_ready fixtures native-ready || return 1
-  # templates/film: the skeleton `og create --genre interactive-film` writes over template/.
-  for dir in packages/create/template templates/film tests/fixtures/*/; do
+  # Kits install explicit project-owned gameplay over the same generic shell.
+  for dir in packages/create/template templates/kits/*/ tests/fixtures/*/; do
     dir="${dir%/}"
-    [ "$dir" = templates/film ] || { [ -f "$dir/og-project.json" ] && [ -d "$dir/tests" ]; } || continue
+    [ -f "$dir/kit.json" ] || { [ -f "$dir/og-project.json" ] && [ -d "$dir/tests" ]; } || continue
     name="${dir##*/}"
-    [ "$dir" = templates/film ] && name=creation-film
+    [ ! -f "$dir/kit.json" ] || name="creation-kit-$name"
     if skip_unchanged "fixture.$name" "fixture $name" "$(rule_fixture "$dir")"; then
       unchanged="$unchanged $name"
       continue
@@ -596,9 +596,10 @@ step_fixtures() {
       if [ "$dir" = packages/create/template ]; then
         project="$GATE_LOGS/creation-skeleton"
         bun packages/create/bin/create.ts "$project" --no-prompt --force || { printf '%s\n' "$(( $(date +%s) - t0 ))" > "$log.time"; printf '1\n' > "$log.rc"; exit 1; }
-      elif [ "$dir" = templates/film ]; then
-        project="$GATE_LOGS/creation-film"
-        bun packages/create/bin/create.ts "$project" --genre interactive-film --no-prompt --force || { printf '%s\n' "$(( $(date +%s) - t0 ))" > "$log.time"; printf '1\n' > "$log.rc"; exit 1; }
+      elif [ -f "$dir/kit.json" ]; then
+        project="$GATE_LOGS/$name"
+        form="$(bun -e 'console.log(JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).forms[0])' "$dir/kit.json")" || exit 1
+        bun packages/create/bin/create.ts "$project" --form "$form" --kit "${dir##*/}" --no-prompt --force || exit 1
       fi
       "$OG_TARGET_DIR/debug/og" test "$project"; rc=$?
       printf '%s\n' "$(( $(date +%s) - t0 ))" > "$log.time"

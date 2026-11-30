@@ -97,7 +97,7 @@ fn effekseer_import_writes_checked_content_and_matching_native_fx() {
     // roots, or remove old payloads. Its schema refs still bring the emitter,
     // material and image through the ordinary cook/load path.
     std::fs::write(dir.join("content/broken.ts"), "import {file} from '@origingame/engine/author';export default file.import({kind:'model',source:'assets/does-not-exist.glb'});").unwrap();
-    std::fs::write(dir.join("project.ts"), "import {defineProject,ref} from '@origingame/engine/author';export default defineProject({id:'preview',entry:'src/main.ts',scenes:{main:ref('base/missing-boot')}});").unwrap();
+    std::fs::write(dir.join("project.ts"), "import {defineProject,ref} from '@origingame/engine/author';export default defineProject({name:'preview',id:'preview',entry:'src/main.ts',scenes:{main:ref('base/missing-boot')}});").unwrap();
     std::fs::remove_file(
         dir.join("cooked")
             .join(&bundle.output(&imported.id).unwrap().file),

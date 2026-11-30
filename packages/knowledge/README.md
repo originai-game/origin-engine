@@ -28,7 +28,7 @@ product versions do not select alternate schema readers.
 re-exported by `@origingame/create-game`:
 
 - `presetLook`: a checked embedded preset, no game required.
-- `readLook`: checked project identity/profile via `og project --json`, then the
+- `readLook`: checked project identity/profile via `og inspect project --json`, then the
   successful cook's `.og/cook/look.json` report. Missing/stale reports fail with
   preparation diagnostics. Lookless games need no report.
 - `artBrief`: pure compilation of a look, asset kind, subject and accepted

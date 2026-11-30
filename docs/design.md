@@ -65,8 +65,10 @@ be journalled for replay.
 
 ### 2.5 Scenes and assets
 
-`og-project.json` is the sole project marker and authority for `engine`, `name`
-and optional `look`. `project.ts` exports `defineProject(...)`; content modules
+`og-project.json` is the sole project marker and contains only the concrete
+`engine` pin. `project.ts` exports `defineProject(...)` and solely owns the
+required nonempty `name`, optional `look` (preset string or content reference)
+and optional `ui` (typed pack and seed colours; [UI](ui.md) §3.2). Content modules
 export checked `file.<kind>(...)` declarations from the engine's author API.
 `ref(...)` names content IDs. Raw files live under `assets/` and enter the cook
 through import declarations.
@@ -185,7 +187,7 @@ and its backend standalone.
 `og render` plays a command script at the fixed tick and captures frames and
 optional offline-mixed audio. `frames.json` records ticks and hashes;
 `--contact-sheet` produces labelled review frames. ffmpeg encodes the result.
-`og video study` extracts timestamped samples, cuts and palettes without
+`og inspect video` extracts timestamped samples, cuts and palettes without
 choosing a segment or scoring taste. Paid asset generation remains outside
 the engine. Checked video declarations cook to textures or streamed chunks;
 the tick owns playback time and decoding is presentation.
@@ -202,7 +204,7 @@ desync diagnostics identify the first differing tick and fields.
 ### 2.11 Model review
 
 Development camera commands and turntables capture models without changing
-simulation. `og compare` reports measurements and makes a comparison sheet;
+simulation. `og inspect compare` reports measurements and makes a comparison sheet;
 the reviewer chooses thresholds and judges the image.
 
 ### 2.12 Shared worlds
@@ -280,9 +282,24 @@ states the hosting and origin checks.
 
 Native headless execution powers scripted runs and playtests. A missing GPU
 does not prevent simulation, but frames stay unchecked. `og test --json`,
-`og build --json`, `og project --json` and `og probe` are platform contracts;
+`og build --json`, `og inspect project --json` and `og probe` are platform contracts;
 their outputs are owned by the command implementations and generated types.
 Use command help for options, not a second author manual.
+
+`crates/og-cli/src/spec.rs` owns the command tree, scopes, arguments and MCP
+schemas. CLI help and in-process MCP tools consume that tree. Author commands
+resolve `--project` to the nearest project marker; repository maintenance
+commands are excluded from game-author MCP discovery. `og check` owns static
+content contracts and budgets; `og doctor` owns host readiness and engine pin
+compatibility. `og session` owns persistent project/port game processes and
+their bounded logs. `session warm` prepares the bundle and warms the reusable
+execution host without starting a game; `start` owns the selected probe port.
+Status, logs and stop read the saved owner without evaluating `project.ts`.
+
+Default creation supplies only navigation. `og add kit` copies a compatible
+kit's TypeScript gameplay, content, HUD and smoke playtest into the project;
+`og create --kit` chains that operation. The project owns and edits these
+files. Kit sources live in `templates/kits/` and ship under `create/kits/`.
 
 ## 6. Failure modes
 

@@ -465,7 +465,7 @@ test("commands files preserve script steps and arguments across run and replay",
 
 gpuTest("og render records its whole frame grid through New game's snapshot rewind", () => {
   const project = join(root, "render-rewind");
-  const made = og("new", project, "--form", "2d", "--look", "pixel", "--no-prompt");
+  const made = og("create", project, "--form", "2d", "--look", "pixel", "--no-prompt");
   expect(made.code, made.stderr).toBe(0);
   const out = join(root, "render-frames");
   const script = join(root, "render-commands.txt");

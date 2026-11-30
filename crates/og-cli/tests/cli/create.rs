@@ -19,92 +19,113 @@ fn installed_distribution(dir: &Path) -> PathBuf {
 }
 
 #[test]
-fn create_and_new_scaffold_from_an_installed_distribution() {
+fn create_scaffolds_from_an_installed_distribution_and_new_is_rejected() {
     let dir = TempDir::new("og-create-installed");
     let engine = installed_distribution(&dir);
-    for command in ["create", "new"] {
-        let out = og()
-            .current_dir(&dir)
-            .env("OG_ENGINE_PACKAGE", &engine)
-            .args([
-                command,
-                command,
-                "--name",
-                "Installed Game",
-                "--view",
-                "side-2d",
-                "--look",
-                "pixel",
-                "--lang",
-                "en,zh",
-                "--no-prompt",
-            ])
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "{}", text(&out));
-        let snapshot = og()
-            .args(["project", dir.join(command).to_str().unwrap(), "--json"])
-            .output()
-            .unwrap();
-        assert!(snapshot.status.success(), "{}", text(&snapshot));
-        let manifest: serde_json::Value = serde_json::from_slice(&snapshot.stdout).unwrap();
-        assert_eq!(manifest["name"], "Installed Game");
-        assert_eq!(manifest["input"]["create"]["view"], "side-2d");
-        assert!(!dir.join(command).join("project.ogt").exists());
-        assert!(dir.join(command).join("src/main.ts").is_file());
-        assert!(
-            dir.join(command)
-                .join("content/fonts/chinese-simplified/index.ts")
-                .is_file()
-        );
-        let checked = og().arg("check").arg(dir.join(command)).output().unwrap();
-        assert!(
-            checked.status.success() && !text(&checked).contains("no font pack"),
-            "{}",
-            text(&checked)
-        );
-        // One public creation path exercises the connected shell, including
-        // repeated New game restores and the first pause after the rewind.
-        if command == "new" {
-            let run = og()
+    let command = "create";
+    let out = og()
+        .current_dir(&dir)
+        .env("OG_ENGINE_PACKAGE", &engine)
+        .args([
+            command,
+            command,
+            "--name",
+            "Installed Game",
+            "--view",
+            "side-2d",
+            "--look",
+            "pixel",
+            "--lang",
+            "en,zh",
+            "--no-prompt",
+        ])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", text(&out));
+    let snapshot = og()
+        .args([
+            "inspect",
+            "project",
+            "--project",
+            dir.join(command).to_str().unwrap(),
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert!(snapshot.status.success(), "{}", text(&snapshot));
+    let manifest: serde_json::Value = serde_json::from_str(
+        String::from_utf8_lossy(&snapshot.stdout)
+            .lines()
+            .last()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(manifest["input"]["name"], "Installed Game");
+    assert_eq!(manifest["input"]["create"]["view"], "side-2d");
+    assert!(!dir.join(command).join("project.ogt").exists());
+    assert!(dir.join(command).join("src/main.ts").is_file());
+    assert!(
+        dir.join(command)
+            .join("content/fonts/chinese-simplified/index.ts")
+            .is_file()
+    );
+    let checked = og().arg("check").arg(dir.join(command)).output().unwrap();
+    assert!(
+        checked.status.success() && !text(&checked).contains("no font pack"),
+        "{}",
+        text(&checked)
+    );
+    // One public creation path exercises the connected shell, including
+    // repeated New game restores and the first pause after the rewind.
+    let run = og()
                 .env("OG_ENGINE_PACKAGE", repo().join("packages/engine"))
                 .env("OG_RENDERER", "none")
                 .args(["run", dir.join(command).to_str().unwrap(), "--headless", "--json", "--commands",
                     "0.1:key_down:Enter;0.12:key_up:Enter;0.4:expect:ui:text:=New game;0.5:gamepad:a;0.52:gamepad:-;0.8:expect:ui:text:=Now entering;1.6:expect:ui:text:=Pause;1.7:intent:ShellAction:{\"action\":\"menu\"};1.8:intent:ShellAction:{\"action\":\"new\"};2.9:gamepad:start;2.93:gamepad:-;3.2:expect:ui:text:=Paused;3.3:gamepad:a;3.33:gamepad:-;3.6:expect:ui:text:=Pause;3.7:gamepad:start;3.73:gamepad:-;4.1:gamepad:down;4.13:gamepad:-;4.3:gamepad:a;4.33:gamepad:-;4.6:expect:ui:text:=Settings;4.7:gamepad:b;4.73:gamepad:-;5:expect:ui:text:=Paused;5.1:quit"])
                 .output()
                 .unwrap();
-            assert!(run.status.success(), "{}", text(&run));
-            assert!(text(&run).contains("\"passed\":7"), "{}", text(&run));
-            // A local --ticks budget counts executed steps, not the restored
-            // world's clock. New game at 1s restores tick 0 in step 61;
-            // after 120 steps the world is at tick 59, not tick 120.
-            let bounded = og()
+    assert!(run.status.success(), "{}", text(&run));
+    assert!(text(&run).contains("\"passed\":7"), "{}", text(&run));
+    // A local --ticks budget counts executed steps, not the restored
+    // world's clock. New game at 1s restores tick 0 in step 61;
+    // after 120 steps the world is at tick 59, not tick 120.
+    let bounded = og()
                 .env("OG_ENGINE_PACKAGE", repo().join("packages/engine"))
                 .env("OG_RENDERER", "none")
                 .args(["run", dir.join(command).to_str().unwrap(), "--headless", "--json", "--ticks", "120", "--commands",
                     "0.5:intent:ShellAction:{\"action\":\"menu\"};1:intent:ShellAction:{\"action\":\"new\"};3:quit"])
                 .output()
                 .unwrap();
-            assert!(bounded.status.success(), "{}", text(&bounded));
-            let stdout = String::from_utf8_lossy(&bounded.stdout);
-            let summary: serde_json::Value =
-                serde_json::from_str(stdout.lines().last().unwrap()).unwrap();
-            assert_eq!(summary["tick"], 59, "{}", text(&bounded));
-            assert_eq!(summary["quit"], false, "{}", text(&bounded));
-        }
-        let refused = og()
-            .current_dir(&dir)
-            .env("OG_ENGINE_PACKAGE", &engine)
-            .args([command, command, "--no-prompt"])
-            .output()
-            .unwrap();
-        assert!(!refused.status.success(), "{}", text(&refused));
-        assert!(
-            text(&refused).contains("is not empty"),
-            "{}",
-            text(&refused)
-        );
-    }
+    assert!(bounded.status.success(), "{}", text(&bounded));
+    let stdout = String::from_utf8_lossy(&bounded.stdout);
+    let summary: serde_json::Value = serde_json::from_str(stdout.lines().last().unwrap()).unwrap();
+    assert_eq!(summary["tick"], 59, "{}", text(&bounded));
+    assert_eq!(summary["quit"], false, "{}", text(&bounded));
+    let refused = og()
+        .current_dir(&dir)
+        .env("OG_ENGINE_PACKAGE", &engine)
+        .args([command, command, "--no-prompt"])
+        .output()
+        .unwrap();
+    assert!(!refused.status.success(), "{}", text(&refused));
+    assert!(
+        text(&refused).contains("is not empty"),
+        "{}",
+        text(&refused)
+    );
+    let retired = og()
+        .current_dir(&dir)
+        .env("OG_ENGINE_PACKAGE", &engine)
+        .args(["new", "retired", "--no-prompt"])
+        .output()
+        .unwrap();
+    assert_eq!(retired.status.code(), Some(2), "{}", text(&retired));
+    assert!(
+        text(&retired).contains("unknown command `new"),
+        "{}",
+        text(&retired)
+    );
+    assert!(!dir.join("retired").exists());
 }
 
 /// The creation a tool runs: no terminal and no --no-prompt, the chosen
@@ -115,18 +136,18 @@ fn create_and_new_scaffold_from_an_installed_distribution() {
 fn create_without_a_terminal_writes_the_chosen_look() {
     let dir = TempDir::new("og-create-look");
     let engine = installed_distribution(&dir);
-    let new = |args: &[&str]| {
+    let create = |args: &[&str]| {
         og().current_dir(&dir)
             .env("OG_ENGINE_PACKAGE", &engine)
             .stdin(std::process::Stdio::null())
-            .arg("new")
+            .arg("create")
             .args(args)
             .output()
             .unwrap()
     };
     std::fs::create_dir_all(dir.join("Game Dir")).unwrap();
     std::fs::write(dir.join("Game Dir/notes.txt"), "kept").unwrap();
-    let out = new(&[
+    let out = create(&[
         "Game Dir",
         "--id",
         "neon-run",
@@ -139,17 +160,29 @@ fn create_without_a_terminal_writes_the_chosen_look() {
     assert!(out.status.success(), "{}", text(&out));
     let game = dir.join("Game Dir");
     let snapshot = og()
-        .args(["project", game.to_str().unwrap(), "--json"])
+        .args([
+            "inspect",
+            "project",
+            "--project",
+            game.to_str().unwrap(),
+            "--json",
+        ])
         .output()
         .unwrap();
     assert!(snapshot.status.success(), "{}", text(&snapshot));
-    let manifest: serde_json::Value = serde_json::from_slice(&snapshot.stdout).unwrap();
+    let manifest: serde_json::Value = serde_json::from_str(
+        String::from_utf8_lossy(&snapshot.stdout)
+            .lines()
+            .last()
+            .unwrap(),
+    )
+    .unwrap();
     let package: serde_json::Value = serde_json::from_str(
         &std::fs::read_to_string(repo().join("packages/engine/package.json")).unwrap(),
     )
     .unwrap();
     assert_eq!(manifest["engine"], package["version"]);
-    assert_eq!(manifest["id"], "neon-run");
+    assert_eq!(manifest["input"]["id"], "neon-run");
     assert_eq!(manifest["startup"]["look"], "base/looks/neon-run");
     assert_eq!(manifest["input"]["create"]["look"], "neon");
     // The look's paired pack is the project's, not the look's.
@@ -160,7 +193,7 @@ fn create_without_a_terminal_writes_the_chosen_look() {
         "kept"
     );
 
-    let refused = new(&["other", "--look", "no-such-look", "--no-prompt"]);
+    let refused = create(&["other", "--look", "no-such-look", "--no-prompt"]);
     assert_eq!(refused.status.code(), Some(1), "{}", text(&refused));
     let t = text(&refused);
     assert!(

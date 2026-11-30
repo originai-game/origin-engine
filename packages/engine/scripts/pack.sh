@@ -111,7 +111,7 @@ rm -rf "$here/knowledge/scripts/sync-rules.ts" "$here/knowledge/scaffold/templat
 # names, fonts, licences) ship as files in styles/, read by og's cook
 # (og-cook's look_styles.rs) rather than compiled into og; the copy is
 # ignored by Git. A pack is a directory with an extension.json or a CSS file,
-# as og style add reads it (og-cli's extensions.rs css_pack).
+# as og add style reads it (og-cli's extensions.rs css_pack).
 rm -rf "$here/styles"
 for pack in "$here"/../../templates/styles/*/; do
   name=$(basename "$pack")
@@ -140,7 +140,7 @@ cp -R "$here/../../templates/layouts" "$here/layouts"
 [ -f "$here/layouts/standard.layout.ts" ] || { echo "pack: built-in layouts were not copied into layouts/" >&2; exit 1; }
 # The font packs (templates/fonts: one directory per script, its faces,
 # import settings, manifest and licence) ship as files in fonts/, which
-# og font add and og create --lang install from; the copy is ignored by Git.
+# og add font and og create --lang install from; the copy is ignored by Git.
 rm -rf "$here/fonts"
 mkdir -p "$here/fonts"
 for pack in "$here"/../../templates/fonts/*/; do

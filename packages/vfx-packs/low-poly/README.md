@@ -1,6 +1,6 @@
 # Low-poly 3D effects
 
-Install with `og vfx add low-poly`; spawn `base/vfx/low-poly/<name>`
+Install with `og add vfx low-poly`; spawn `base/vfx/low-poly/<name>`
 with og.vfx.spawn. Chunky low-poly effects: satin puffs, bevelled blocks, stars, coins and hearts in bright clean colour; smoke and dust pop up and shrink away instead of fading.
 
 Every effect is solid matter, the way a toy world is built: puffs, pieces,

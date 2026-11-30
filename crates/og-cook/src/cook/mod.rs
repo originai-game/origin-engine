@@ -18,7 +18,7 @@
 mod pipeline;
 pub use pipeline::author::project_assets;
 pub use pipeline::delivery::PackReport;
-pub use pipeline::{asset_move, assets, cache, graph, preview, stats, ts_refs};
+pub use pipeline::{assets, cache, graph, preview, stats, ts_refs};
 use pipeline::{
     execute, imports, index, kinds, options, output, plan, provided, report, scan, stage, stream,
 };
@@ -693,8 +693,8 @@ fn authored(
         // Preview assets are not conformed to the game's look or dressed in
         // its UI pack. An explicit preview look is an ordinary selected
         // declaration for the stage.
-        project.source.metadata.look = None;
-        project.source.metadata.ui = None;
+        project.source.input.look = None;
+        project.source.input.ui = None;
     }
     laps.lap("project");
     let threads = if options.threads == 0 {

@@ -1,0 +1,1 @@
+{ "name": "card", "forms": ["2d"], "summary": "A deterministic push-your-luck card duel: draw to approach 21, or stand and let the dealer play.", "controls": "E draws a card; Space stands. Busting loses. New game deals again." }

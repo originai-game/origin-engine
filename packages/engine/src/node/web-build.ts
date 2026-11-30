@@ -238,8 +238,8 @@ export const DEFAULT_PUBLISH: PublishSettings = {
 export function settingsOf(project: string): ProjectSettings {
   const checked = readProject(project);
   return {
-    name: checked?.name ?? "Origin Engine game",
-    id: checked?.id ?? "game",
+    name: checked?.input.name ?? "Origin Engine game",
+    id: checked?.input.id ?? "game",
     engine: checked?.engine ?? ENGINE_VERSION,
     ...(checked ? {startup: checked.startup} : {}),
     publish: {...DEFAULT_PUBLISH, ...checked?.publish},

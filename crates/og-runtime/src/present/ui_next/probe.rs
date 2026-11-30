@@ -326,7 +326,7 @@ impl Next {
     }
 
     /// The new core's op nodes as the probe lists them, the focus order as
-    /// their paths, and any offscreen layout warnings: for `og ui check`.
+    /// their paths, and any offscreen layout warnings: for `og inspect ui`.
     pub(crate) fn op_dump(&self) -> (Vec<og_probe::UiElement>, Vec<String>, Vec<String>) {
         self.tree
             .as_ref()

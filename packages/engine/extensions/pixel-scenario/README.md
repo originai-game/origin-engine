@@ -3,7 +3,7 @@
 The Pixel VFX Forge library by Scenario
 (https://www.scenario.com/explorations/pixel-vfx-forge/): 42 pixel-art
 effects (combat, magic, elements, feedback, ambient) as checked `file.vfx2d`
-declarations containing the Forge's recipe data. `og vfx add
+declarations containing the Forge's recipe data. `og add vfx
 <this directory>` installs them into `content/vfx/pixel-scenario/`, where each cooks
 into a native flipbook sheet (`base/vfx/pixel-scenario/<name>`, one clip named `<name>`
 with an `impact` event) and its texture `base/vfx/pixel-scenario/<name>#sheet`;

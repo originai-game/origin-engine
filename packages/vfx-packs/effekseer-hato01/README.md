@@ -2,7 +2,7 @@
 
 4 Effekseer sample effects by **HATO01**. Source: https://effekseer.github.io/en/contributes/HATO01/index.html
 (the Effekseer sample effects, CC0 1.0). Credit: "Effekseer and HATO01". Install with
-`og vfx add effekseer-hato01`; declarations land in `content/vfx/effekseer-hato01/`.
+`og add vfx effekseer-hato01`; declarations land in `content/vfx/effekseer-hato01/`.
 
 Converted by `og vfx import` into the engine's own `file.vfx` effects,
 emitters and effect materials; spawn one as `base/vfx/effekseer-hato01/<Effect>`.

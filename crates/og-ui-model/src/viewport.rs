@@ -295,7 +295,7 @@ impl Breakpoint {
 
 /// The og-ui unit of a play surface (docs/ui.md §6.1): on a mouse or
 /// pad surface its 1080p-equivalent height (the shorter of the height
-/// and the width's 16:9 height, as `og ui check` reads its text sizes)
+/// and the width's 16:9 height, as `og inspect ui` reads its text sizes)
 /// over 720, 1 to 2, so the smallest step that is 12 px at 720p is
 /// 18 px at 1080p; a touch surface keeps CSS px (1).
 pub fn auto_unit(viewport: &Viewport) -> f32 {

@@ -56,7 +56,7 @@ pub fn entries() -> Result<Vec<(String, String)>, String> {
         };
         out.push((name.into(), format!("Checked `{name}` input. Record roles and project-specific declarations are bound by `og check`.\n\n```{language}\n{body}\n```\n")));
     }
-    out.push(("tsx".into(), "UI components use TSX from @origingame/engine/ui. Query named components with `og api show <Name>`; use `og ui types` for project screen props and values.".into()));
+    out.push(("tsx".into(), "UI components use TSX from @origingame/engine/ui. Query named components with `og api show <Name>`; use `og check` to generate project screen prop and value types.".into()));
     out.sort_by(|a, b| a.0.cmp(&b.0));
     Ok(out)
 }

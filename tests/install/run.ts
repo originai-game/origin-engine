@@ -11,9 +11,8 @@
 //                            [--keep] [--image <name>]
 //
 // <v> is a concrete x.y.z version.
-// --core runs steps 1 to 5 and 7's validate only: what every version from
-// 0.5.0 has (a backfilled archive of an older version, docs/release.md §3);
-// 4b, 6, 7's mount, 8, 9 and 10 probe features of later versions.
+// --core runs steps 1 to 5 and 7's validate only, skipping the extra
+// presentation, mount, audio and pack-installation checks.
 //
 // Steps, in an empty directory with no OG_ENGINE_PACKAGE, OG_NATIVE_ADDON or
 // ORIGIN_OG_BIN in the environment:
@@ -22,15 +21,15 @@
 //      SHA256SUMS.minisig (with --pubkey, else the engine's pinned key) and the
 //      archive's sha256 and unpacks it into an empty cache
 //      (engines/<v>/<target>/); its layout and origin-engine.json's build record
-//   2. `og new demo --engine <v>` scaffolds from the dist's create/: the pin,
+//   2. `og create demo --engine <v>` scaffolds from the dist's create/: the pin,
 //      nothing installed, `node_modules/@origingame/engine` the one link,
 //      pointing at the dist's engine/
 //   3. `og --version` prints the version; `og doctor` passes (the renderer
-//      line may be `none`: then 4b's og style check-project must refuse, naming it)
+//      line may be `none`: then 4b's og inspect art must refuse, naming it)
 //   4. `og check`, `og test` (frames unchecked without a renderer), `og build
 //      --publish`: og-build.json names the version, the shipped publish wasm is
 //      the dist's byte for byte
-//   5. a non-default selection through steps 2 to 4's test (legacy runner with --core)
+//   5. a non-default selection through steps 2 to 4's test
 //   6. a side-2d choice writes the same skeleton, then checks and tests it
 //   7. the knowledge inside the dist's engine/ (knowledge/): its validate.ts,
 //      mount.ts --package into a stand-in origin-agent knowledge/ tree, then --check
@@ -40,7 +39,7 @@
 //      shared fonts/icons and its declared CJK fallback from the installed engine's styles/
 //  10. no effect pack in a game that installs none: the demo's cook and build carry no file of a bundled
 //      vfx pack, packages/vfx-packs/ or the fixture pack (tests/fixtures/vfx-release); that pack, once
-//      og vfx add installs it, is in the cook
+//      og add vfx installs it, is in the cook
 //
 // --container builds tests/install/Dockerfile (node 22, bun) and runs this
 // script inside it with --host-only and OG_RENDERER=none (it has no GPU), the
@@ -163,9 +162,9 @@ function install(step: Step, work: string): string {
   return dist;
 }
 
-/** `og new <name> --engine <v>` in the work directory; returns the game. */
+/** `og create <name> --engine <v>` in the work directory; returns the game. */
 function scaffold(step: Step, work: string, name: string, ...args: string[]): string {
-  run(step, [...ogCmd, "new", name, "--engine", VERSION!, ...args, "--no-prompt"], work);
+  run(step, [...ogCmd, "create", name, "--engine", VERSION!, ...args, "--no-prompt"], work);
   const game = join(work, name);
   const pinned = JSON.parse(readFileSync(join(game, "og-project.json"), "utf8")).engine;
   if (pinned !== VERSION) step.fail(`${name}/og-project.json pins engine "${pinned}", expected "${VERSION}"`);
@@ -197,8 +196,8 @@ function host(): void {
     const dist = install(step, work);
     enginePkg = join(dist, "engine");
 
-    // 2. The scaffold: og new, from the dist's create/.
-    step = new Step("2 og new");
+    // 2. The scaffold: og create, from the dist's create/.
+    step = new Step("2 og create");
     const demo = scaffold(step, work, "demo", "--name", "Demo");
     for (const f of ["og-project.json", "project.ts", "src/main.ts", "tests", "assets", ".gitignore", ".gitattributes"]) {
       if (!existsSync(join(demo, f))) step.fail(`the scaffold wrote no ${f}`);
@@ -242,48 +241,48 @@ function host(): void {
     if (sha256(shipped) !== sha256(packaged)) step.fail("the shipped publish wasm differs from the dist's engine/dist/web-publish/origin-engine_bg.wasm");
 
     if (!CORE) {
-      // 4b. og ui check from the package (src/node/ui-run.ts): a reviewer's contrast numbers come from it, so the
+      // 4b. og inspect ui from the package (src/node/ui-run.ts): a reviewer's contrast numbers come from it, so the
       // package must carry it. It exits 0 whatever it found; its JSON names each
       // finding's box, the count of its measures, and every cell's frame.
-      step = new Step("4b og ui check, og style check-project --sizes, og frame measure");
-      const ui = run(step, [...ogCmd, "ui", "check", ".", "--breakpoints", "desktop,phoneLandscape", "--locales", "game", "--scales", "100", "--json"], demo, { allowFail: true });
-      if (ui.status !== 0) step.fail(`og ui check exited ${ui.status}\n${ui.stderr.slice(-2000)}`);
+      step = new Step("4b og inspect ui, og inspect art --sizes, og inspect frame");
+      const ui = run(step, [...ogCmd, "inspect", "ui", "--project", ".", "--breakpoints", "desktop,phoneLandscape", "--locales", "game", "--scales", "100", "--json"], demo, { allowFail: true });
+      if (ui.status !== 0) step.fail(`og inspect ui exited ${ui.status}\n${ui.stderr.slice(-2000)}`);
       const checked = JSON.parse(ui.stdout.trim().split("\n").at(-1)!) as { cells: number; findings: Array<{ at?: unknown[] }>; measures: number; frames?: Array<{ viewport: number[] }>; report: string };
-      if (!(checked.cells > 0) || checked.frames?.length !== checked.cells) step.fail(`og ui check on the empty skeleton --json: ${ui.stdout.slice(0, 400)}`);
+      if (!(checked.cells > 0) || checked.frames?.length !== checked.cells) step.fail(`og inspect ui on the empty skeleton --json: ${ui.stdout.slice(0, 400)}`);
       // Check mode measures what a frame draws and the frame itself ("(frame)"): each measure names a cell and a path in that cell's frame.
       const report = JSON.parse(readFileSync(checked.report, "utf8")) as { measures: Array<{ measure: string; cell: string; paths: string[] }>; cellList: Array<{ cell: string; uiFrame: string }> };
-      if (report.measures.length !== checked.measures) step.fail(`og ui check: --json counts ${checked.measures} measures, check.json lists ${report.measures.length}`);
+      if (report.measures.length !== checked.measures) step.fail(`og inspect ui: --json counts ${checked.measures} measures, check.json lists ${report.measures.length}`);
       for (const m of report.measures) {
         const cell = report.cellList.find((c) => c.cell === m.cell);
         const frame = cell && (JSON.parse(readFileSync(join(dirname(checked.report), cell.uiFrame), "utf8")) as { elements: Array<{ path?: string }> });
         const inFrame = new Set(["(frame)", ...(frame?.elements ?? []).flatMap((e) => (e.path === undefined ? [] : [e.path]))]);
-        if (!frame || m.paths.length === 0 || m.paths.some((p) => !inFrame.has(p))) step.fail(`og ui check: measure ${m.measure} of cell ${JSON.stringify(m.cell)} names ${JSON.stringify(m.paths)}, not paths in that cell's frame`);
+        if (!frame || m.paths.length === 0 || m.paths.some((p) => !inFrame.has(p))) step.fail(`og inspect ui: measure ${m.measure} of cell ${JSON.stringify(m.cell)} names ${JSON.stringify(m.paths)}, not paths in that cell's frame`);
       }
-      if (checked.findings.some((f) => !Array.isArray(f.at))) step.fail("og ui check --json: a finding without its places (at)");
-      log(`   og ui check: ${checked.cells} cell(s), ${checked.findings.length} finding(s)`);
-      // The reviewer's other two: og style check-project at desktop and phone size (labelled frames with their tier), and a region
-      // of one of them measured by og frame measure.
-      const style = run(step, [...ogCmd, "style", "check-project", ".", "--title", "0.5:screenshot", "--sizes", "desktop,phone", "--json"], demo, { allowFail: true });
+      if (checked.findings.some((f) => !Array.isArray(f.at))) step.fail("og inspect ui --json: a finding without its places (at)");
+      log(`   og inspect ui: ${checked.cells} cell(s), ${checked.findings.length} finding(s)`);
+      // The reviewer's other two: og inspect art at desktop and phone size (labelled frames with their tier), and a region
+      // of one of them measured by og inspect frame.
+      const style = run(step, [...ogCmd, "inspect", "art", "--project", ".", "--title", "0.5:screenshot", "--sizes", "desktop,phone", "--json"], demo, { allowFail: true });
       const styled = JSON.parse(style.stdout.trim().split("\n").at(-1)!) as { frames: Array<{ label: string; path: string; size: number[] }>; frameErrors?: string[] };
       if (renderer?.[1] === "none") {
-        // No GPU (the container, OG_RENDERER=none): og style check-project has no frame to judge, and must say so
-        // rather than pass on nothing; og frame measure has no frame to read.
+        // No GPU (the container, OG_RENDERER=none): og inspect art has no frame to judge, and must say so
+        // rather than pass on nothing; og inspect frame has no frame to read.
         const said = (styled.frameErrors ?? []).filter((e) => e.includes("no renderer"));
-        if (style.status !== 1 || styled.frames.length !== 0 || said.length !== 2) step.fail(`og style check-project without a renderer exited ${style.status}, framed ${styled.frames.length}, frameErrors ${JSON.stringify(styled.frameErrors)}`);
-        log(`   og style check-project without a renderer: refused, ${said.length} frame errors naming it`);
+        if (style.status !== 1 || styled.frames.length !== 0 || said.length !== 2) step.fail(`og inspect art without a renderer exited ${style.status}, framed ${styled.frames.length}, frameErrors ${JSON.stringify(styled.frameErrors)}`);
+        log(`   og inspect art without a renderer: refused, ${said.length} frame errors naming it`);
       } else {
-        if (style.status !== 0 && style.status !== 3) step.fail(`og style check-project exited ${style.status}\n${style.stderr.slice(-2000)}`);
+        if (style.status !== 0) step.fail(`og inspect art exited ${style.status}\n${style.stderr.slice(-2000)}`);
         const labels = styled.frames.map((f) => f.label).sort();
-        if (labels.join(",") !== "title@desktop,title@phoneLandscape") step.fail(`og style check-project --sizes framed ${labels.join(", ")}`);
-        const measured = og(step, demo, "frame", "measure", styled.frames[0]!.path, "--units", "fraction", "--region", "0,0,0.5,0.5", "--json");
-        const ratio = (JSON.parse(measured.stdout) as { metrics: { contrast: { ratio: number } } }).metrics.contrast.ratio;
-        if (!(ratio >= 1)) step.fail(`og frame measure printed ${measured.stdout.slice(0, 200)}`);
+        if (labels.join(",") !== "title@desktop,title@phoneLandscape") step.fail(`og inspect art --sizes framed ${labels.join(", ")}`);
+        const measured = og(step, demo, "inspect", "frame", styled.frames[0]!.path, "--units", "fraction", "--region", "0,0,0.5,0.5", "--json");
+        const ratio = (JSON.parse(measured.stdout.trim().split("\n").at(-1)!) as { metrics: { contrast: { ratio: number } } }).metrics.contrast.ratio;
+        if (!(ratio >= 1)) step.fail(`og inspect frame printed ${measured.stdout.slice(0, 200)}`);
       }
     }
 
-    // 5. A non-default selection; --core keeps the historical archive check.
+    // 5. A non-default selection uses the same shell.
     step = new Step("5 a second creation selection");
-    const runner = scaffold(step, work, "demo-runner", "--name", "Demo Runner", ...(CORE ? ["--archetype", "runner"] : ["--genre", "runner", "--players", "online-lockstep"]));
+    const runner = scaffold(step, work, "demo-runner", "--name", "Demo Runner", "--genre", "runner", "--players", "online-lockstep");
     for (const f of [".gitignore", ".gitattributes"]) if (!existsSync(join(runner, f))) step.fail(`the scaffold wrote no ${f}`);
     og(step, runner, "test", ".");
 
@@ -294,8 +293,8 @@ function host(): void {
       for (const f of ["og-project.json", "project.ts", "src/main.ts", "tests", "assets/.gitkeep", ".gitignore", ".gitattributes"]) {
         if (!existsSync(join(flat, f))) step.fail(`the 2D scaffold wrote no ${f}`);
       }
-      const { readProjectOutput } = require(join(enginePkg, "knowledge/scripts/project-output.ts"));
-      const manifest2d = readProjectOutput(og(step, flat, "project", ".", "--json"));
+      const { readOgJson } = require(join(enginePkg, "knowledge/scripts/project-output.ts"));
+      const manifest2d = readOgJson(og(step, flat, "inspect", "project", "--project", ".", "--json"));
       if (manifest2d.input.create?.view !== "side-2d" || "profile" in manifest2d.input) step.fail("the 2D view must appear only in create");
       if (readFileSync(join(flat, "src/main.ts"), "utf8") !== readFileSync(join(demo, "src/main.ts"), "utf8")) step.fail("the view changed the skeleton's code");
       const pinned2d = manifest2d.engine;
@@ -387,11 +386,10 @@ function host(): void {
       };
       const core = scaffold(step, work, "demo-core", "--name", "Demo Core");
       writeFileSync(join(core, "src", "main.ts"), 'import {og} from "@origingame/engine";export default og.game({});\n');
-      // The UI is og-project.json's: with no ui, the core default pack.
+      // The UI is project.ts's: with no ui, the core default pack.
       const project = (dir: string, ui?: object) => {
-        const path = join(dir, "og-project.json");
-        const { ui: _, ...metadata } = JSON.parse(readFileSync(path, "utf8"));
-        writeFileSync(path, `${JSON.stringify(ui ? { ...metadata, ui } : metadata, null, 2)}\n`);
+        const path = join(dir, "project.ts");
+        writeFileSync(path, `import {defineProject} from '@origingame/engine/author';\nexport default defineProject(${JSON.stringify({ name: "Pack test", id: "pack-test", entry: "src/main.ts", ...(ui ? { ui } : {}) })});\n`);
       };
       project(core);
       const before = stylePacks(core);
@@ -410,18 +408,18 @@ export default og.game({
 });
 `,
       );
-      og(step, styledGame, "style", "init", "install-check");
-      if (!existsSync(join(styledGame, "content", "styles", "install-check.ts"))) step.fail("og style init install-check wrote no content/styles/install-check.ts");
-      project(styledGame, { pack: { $ogRef: "base/styles/install-check" } });
+      project(styledGame);
+      og(step, styledGame, "add", "style", "install-check");
+      if (!existsSync(join(styledGame, "content", "styles", "install-check.ts"))) step.fail("og add style install-check wrote no content/styles/install-check.ts");
       const after = stylePacks(styledGame);
       if (!after.has("shared") || !after.has("cjk")) step.fail("a generated theme needs its shared assets and declared CJK fallback");
       const others = [...after].filter((p) => p !== "shared" && p !== "cjk");
       if (others.length) step.fail(`a generated style cooked other packs: ${others.join(", ")}`);
-      const styledUi = run(step, [...ogCmd, "ui", "check", ".", "--styles", "base/styles/install-check", "--breakpoints", "desktop", "--locales", "game", "--scales", "100", "--json"], styledGame, { allowFail: true });
-      if (styledUi.status !== 0) step.fail(`og ui check --styles base/styles/install-check exited ${styledUi.status}\n${styledUi.stderr.slice(-2000)}`);
+      const styledUi = run(step, [...ogCmd, "inspect", "ui", "--project", ".", "--styles", "base/styles/install-check", "--breakpoints", "desktop", "--locales", "game", "--scales", "100", "--json"], styledGame, { allowFail: true });
+      if (styledUi.status !== 0) step.fail(`og inspect ui --styles base/styles/install-check exited ${styledUi.status}\n${styledUi.stderr.slice(-2000)}`);
       const styledReport = (JSON.parse(styledUi.stdout.trim().split("\n").at(-1)!) as { report: string }).report;
       const styledCells = (JSON.parse(readFileSync(styledReport, "utf8")) as { cellList: Array<{ cell: string; uiFrame: string }> }).cellList;
-      if (styledCells.length !== 1) step.fail(`og ui check --styles install-check laid out ${styledCells.length} cells`);
+      if (styledCells.length !== 1) step.fail(`og inspect ui --styles install-check laid out ${styledCells.length} cells`);
       // Restore strict paint assertions when crates/og-host-node/src/ui_check.rs's paint-list reading lands; paint/GPU is unchecked here.
       const frame = JSON.parse(readFileSync(join(dirname(styledReport), styledCells[0]!.uiFrame), "utf8")) as {
         viewport: { width: number; height: number };
@@ -450,7 +448,7 @@ export default og.game({
       // 10. Effect packs ship apart from games (docs/vfx-packs.md §5): a game with none installed cooks and
       // builds no file of a bundled vfx pack (the dist's engine/extensions/<pack> of kind vfx), of
       // packages/vfx-packs/ (in a checkout) or of the fixture pack tests/fixtures/vfx-release/spark-pack;
-      // the same fixture, installed with og vfx add, is in the cook (the check sees a pack when there is one).
+      // the same fixture, installed with og add vfx, is in the cook (the check sees a pack when there is one).
       step = new Step("10 no effect pack in a game that installs none");
       const fixture = join(HERE, "..", "fixtures", "vfx-release", "spark-pack");
       if (!existsSync(join(fixture, "extension.json"))) step.fail(`no fixture pack at ${fixture}`);
@@ -480,9 +478,9 @@ export default og.game({
         }
       }
       if (leaks.length) step.fail(`a game with no effect pack ships pack files:\n  ${leaks.join("\n  ")}`);
-      og(step, runner, "vfx", "add", fixture, ".");
+      og(step, runner, "add", "vfx", fixture, "--project", ".");
       og(step, runner, "cook", ".");
-      if (!readManifest(runner).assets.some((a) => a.source === "base/vfx/spark-pack/burst")) step.fail("og vfx add of the fixture pack cooked no base/vfx/spark-pack/burst: the check above cannot see a pack");
+      if (!readManifest(runner).assets.some((a) => a.source === "base/vfx/spark-pack/burst")) step.fail("og add vfx of the fixture pack cooked no base/vfx/spark-pack/burst: the check above cannot see a pack");
       log(`   ${packDirs.length} pack(s) checked (${packNames.join(", ")}), ${packBytes.size} file(s): none in demo's cooked/ or dist/; spark-pack cooks once added`);
 
     

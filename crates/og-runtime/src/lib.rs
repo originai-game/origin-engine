@@ -244,7 +244,7 @@ pub fn ui_a11y_action(engine: u32, request: serde_json::Value) -> bool {
 }
 
 /// The new core's TSX nodes as the probe lists them, its focus order as
-/// their paths, and any offscreen layout warnings: `og ui check` reads them
+/// their paths, and any offscreen layout warnings: `og inspect ui` reads them
 /// (og-host-node `og_node_ui_frame`).
 pub fn ui_next_dump(engine: u32) -> (Vec<og_probe::UiElement>, Vec<String>, Vec<String>) {
     let Ok(eng) = engine::engine(engine) else {

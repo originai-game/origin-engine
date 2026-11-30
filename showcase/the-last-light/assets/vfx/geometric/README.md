@@ -1,7 +1,7 @@
 # Geometric effects
 
 This game keeps nine local geometric mechanisms from the Low-poly pack.
-For a new game install `og vfx add low-poly`; spawn `base/vfx/low-poly/geometric/<name>`.
+For a new game install `og add vfx low-poly`; spawn `base/vfx/low-poly/geometric/<name>`.
 Hard mesh silhouettes, one coral accent and
 slate neutrals; no bloom, noisy textures or soft billboard smoke.
 

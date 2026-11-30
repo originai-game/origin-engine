@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck source-path=SCRIPTDIR
 # scripts/sound-presets.sh [og]: the procedural sound-preset library end to
-# end. `og sfx library` writes every preset's TS declaration into a scratch
+# end. `og add sfx` writes every preset's TS declaration into a scratch
 # project (target/sound-presets/content/sfx), `og cook` synthesises them into
 # cooked sound blobs (target/sound-presets/cooked), and each preset is
 # rendered to a WAV twice: the former test sample records
@@ -18,9 +18,12 @@ out="$OG_ROOT/tests/evidence/E6/audio/presets.json"
 rm -rf "$work"
 mkdir -p "$work/content/sfx" "$work/wav" "$work/src" "$(dirname "$out")"
 printf 'export default {};\n' > "$work/src/main.ts"
-printf '{"version":1,"name":"Sound presets","engine":"0.9.0"}\n' > "$work/og-project.json"
-printf 'import {defineProject} from "@origingame/engine/author";\nexport default defineProject({id:"sound-presets",entry:"src/main.ts",create:{form:"2d"}});\n' > "$work/project.ts"
-"$og" sfx library "$work/content/sfx"
+printf '{"engine":"0.9.0"}\n' > "$work/og-project.json"
+printf 'import {defineProject} from "@origingame/engine/author";\nexport default defineProject({name:"Sound presets",id:"sound-presets",entry:"src/main.ts",create:{form:"2d"}});\n' > "$work/project.ts"
+presets="$("$og" api list --kind sfx --json | jq -ser 'last | .sfx | select(length > 0) | .[].name')"
+while IFS= read -r name; do
+  "$og" add sfx "$name" --project "$work" >/dev/null
+done <<< "$presets"
 "$og" cook "$work" >/dev/null
 sha() { shasum -a 256 "$1" | cut -d' ' -f1; }
 {
@@ -28,13 +31,13 @@ sha() { shasum -a 256 "$1" | cut -d' ' -f1; }
   first=1
   for source in "$work"/content/sfx/*.ts; do
     name="$(basename "$source" .ts)"
-    "$og" sfx "$name" --out "$work/wav/$name-a.wav" >/dev/null
-    "$og" sfx "$name" --out "$work/wav/$name-b.wav" >/dev/null
+    "$og" export sfx "$name" --out "$work/wav/$name-a.wav" >/dev/null
+    "$og" export sfx "$name" --out "$work/wav/$name-b.wav" >/dev/null
     a="$(sha "$work/wav/$name-a.wav")"
     b="$(sha "$work/wav/$name-b.wav")"
     [ "$a" = "$b" ] || { og_err "$name rendered differently twice"; exit 1; }
     bytes=$(( $(wc -c < "$work/wav/$name-a.wav") - 44 ))
-    size="$("$og" assets --project "$work" --json "base/sfx/$name" | jq -er --arg id "base/sfx/$name" '.assets[] | select(.id == $id) | .bytes')"
+    size="$("$og" inspect assets --project "$work" --json "base/sfx/$name" | jq -ser --arg id "base/sfx/$name" 'last | .assets[] | select(.id == $id) | .bytes')"
     [ $first = 1 ] || printf ',\n'
     first=0
     printf '    "%s": { "seconds": %s, "cookedBytes": %s, "wavSha256": "%s", "rendersEqual": true }' \

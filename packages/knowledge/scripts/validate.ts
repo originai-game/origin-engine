@@ -50,7 +50,7 @@ export function readRules(pkg: string): Rules {
 /** What a scaffolded project must contain (scaffold/README.md describes each). */
 export const TEMPLATE_FILES = ["og-project.json", "project.ts", "src/main.ts", "package.json", "tsconfig.json", "tests/smoke.og.ts"] as const;
 
-const GENERATED = "<!-- Generated from crates/og-api/api/";
+const GENERATED = ["<!-- Generated from crates/og-api/api/", "<!-- Generated from the built-in catalogue owners by og api gen. -->"];
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 /** Every problem found, each naming the file and the fix; empty when the package is valid. */
@@ -122,7 +122,7 @@ function wiki(roots: Roots, problems: string[]): void {
   const linked = new Set<string>();
   for (const name of pages) {
     const text = readFileSync(join(dir, name), "utf8");
-    if (!text.startsWith(GENERATED)) problems.push(`wiki/${name}: not generated from crates/og-api/api/ (no generated header); wiki pages are never hand-written: run \`og api gen --wiki\``);
+    if (!GENERATED.some(header => text.startsWith(header))) problems.push(`wiki/${name}: not generated from engine sources (no generated header); wiki pages are never hand-written: run \`og api gen --wiki\``);
     const base = posix.dirname(name);
     for (const m of text.matchAll(/\]\(((?:\.\.\/)*[a-z0-9_@\/-]+\.md)[#)]/gi)) {
       const target = posix.normalize(posix.join(base, m[1]!));
@@ -154,15 +154,14 @@ function scaffold(roots: Roots, rules: Rules, overlay: string, files: readonly P
   const engineVersion = (JSON.parse(readFileSync(join(roots.engine, "package.json"), "utf8")) as { version: string }).version;
   if (pinFile && pin.engine?.version !== engineVersion) problems.push(`${prefix}${rules.scaffold.pinFile}: pins engine ${pin.engine?.version}, packages/engine is ${engineVersion}`);
 
-  // Identity is ordinary data. TS configuration is checked by og, never
+  // The pin is ordinary data. TS configuration is checked by og, never
   // interpreted with a second project parser in the packaging tools.
   const metadata = byPath.get(`${prefix}og-project.json`);
   if (metadata && isText(metadata.bytes)) {
     try {
       const value = JSON.parse(decoder.decode(metadata.bytes));
-      if (typeof value?.name !== "string" || !value.name) problems.push(`${prefix}og-project.json: requires a nonempty name`);
       if (value?.engine !== engineVersion) problems.push(`${prefix}og-project.json: engine ${JSON.stringify(value?.engine)}, packages/engine is ${engineVersion}`);
-      if (value && Object.keys(value).some(key => !["engine", "name", "look", "ui"].includes(key))) problems.push(`${prefix}og-project.json: unknown identity field`);
+      if (value && Object.keys(value).some(key => key !== "engine")) problems.push(`${prefix}og-project.json: unknown pin field`);
     } catch (e) {
       problems.push(`${prefix}og-project.json: ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -252,7 +251,7 @@ interface Style {
     authored?: { kind: string; what: string }[];
   };
   ui: string;
-  /** The seed colours a game created in this style gives its UI (og-project.json's `ui.seeds`), so the pack matches the scene. */
+  /** The seed colours a game created in this style gives its UI (project.ts's `ui.seeds`), so the pack matches the scene. */
   uiSeeds?: Record<string, string>;
   palette: { size: string; rules: string };
   assets: Record<string, string>;
@@ -284,7 +283,7 @@ export const PROFILES = ["2d", "3d"] as const;
 export const LAYERS = ["frame", "conform", "runtime", "authored"] as const;
 /** What `look.views` may name: the creation choice's views (scripts/creation.ts); a `-2d` view needs the 2d profile, the rest 3d. */
 export const VIEWS = CREATION_CHOICES.view;
-/** The art-bible placeholders. `look` is og-project.json's canonical look ref, never the project id or a guessed filename. */
+/** The art-bible placeholders. `look` is project.ts's canonical look ref, never the project id or a guessed filename. */
 export const BIBLE_FIELDS = ["title", "premise", "camera", "platform", "name", "descriptor", "direction", "palette", "assets", "ui", "avoid", "look", "slug", "checks"] as const;
 const PREMISE = ["genre", "mood", "era", "audience"];
 const ASSET_SPECS = ["logicalResolution", "spriteScale", "faceBudget", "outlinePx", "textureDensity"];

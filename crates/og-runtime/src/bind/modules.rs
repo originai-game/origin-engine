@@ -801,7 +801,7 @@ fn preview_of(engine_id: u32) -> Option<Viewport> {
 }
 
 /// An engine's UI surface, CSS px, and the UI events its pack gives a
-/// pack-wide sound: `og ui check` reads them (og-host-node `og_node_ui_frame`).
+/// pack-wide sound: `og inspect ui` reads them (og-host-node `og_node_ui_frame`).
 pub fn ui_surface(engine: u32) -> Option<(og_ui_model::Viewport, Vec<String>)> {
     let eng = crate::engine::engine(engine).ok()?;
     let sounds = eng

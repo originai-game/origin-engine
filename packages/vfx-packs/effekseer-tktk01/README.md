@@ -2,7 +2,7 @@
 
 71 Effekseer sample effects by **tktk01**. Source: https://effekseer.github.io/en/contributes/tktk01/index.html
 (the Effekseer sample effects, CC0 1.0). Credit: "Effekseer and tktk01". Install with
-`og vfx add effekseer-tktk01`; declarations land in `content/vfx/effekseer-tktk01/`.
+`og add vfx effekseer-tktk01`; declarations land in `content/vfx/effekseer-tktk01/`.
 
 Converted by `og vfx import` into the engine's own `file.vfx` effects,
 emitters and effect materials; spawn one as `base/vfx/effekseer-tktk01/<Effect>`.

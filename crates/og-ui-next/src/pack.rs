@@ -109,7 +109,7 @@ pub struct NineSlice {
     /// kept, its colour the fill's), rather than a picture drawn as it is.
     pub tint: bool,
     /// The image's size in pixels the slice is measured in, when the pack
-    /// declares it: a replacement image keeps it (`og style validate`).
+    /// declares it: a replacement image keeps it (`og check`).
     pub size: Option<[u32; 2]>,
 }
 

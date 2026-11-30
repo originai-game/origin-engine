@@ -195,7 +195,7 @@ pub(crate) struct RenderState {
     /// The play surface the host reported (`set_viewport`); `None` uses the
     /// render target at one CSS pixel per device pixel.
     pub viewport: Option<og_ui_model::Viewport>,
-    /// The viewport og.ui.previewViewport set (a preview, `og ui check`'s
+    /// The viewport og.ui.previewViewport set (a preview, `og inspect ui`'s
     /// phone at 2 device pixels per CSS pixel): over the host's, the CSS
     /// surface the screen overlay is laid on ([`crate::present::fx::viewport`]), as
     /// the UI lays out on it.

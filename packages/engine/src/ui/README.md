@@ -10,5 +10,6 @@ locate the Rust/TS bridge.
 - `rt.ts`, `types.ts`: renderer and host props/events.
 
 Props, exported fixtures and locale tables live beside each TSX implementation.
-`og ui` help describes listing, preview and ejection. The generated API reference
-is queried through `og api find` and `og api show`; no separate guide is shipped.
+Command help for `og inspect ui`, `og preview ui` and `og add ui` describes
+measurement, preview and project-owned copies. The generated API reference is
+queried through `og api find` and `og api show`; no separate guide is shipped.

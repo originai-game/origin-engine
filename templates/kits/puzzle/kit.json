@@ -1,0 +1,1 @@
+{ "name": "puzzle", "forms": ["2d"], "summary": "Push two crates onto their goals in a compact warehouse puzzle.", "controls": "WASD moves one cell and pushes crates. New game resets a stuck board." }

@@ -149,8 +149,8 @@ fn cooked() -> Result<&'static PathBuf, String> {
         };
         write("lift.vox", &keyed_vox())?;
         for (file, text) in [
-            ("og-project.json", r#"{"name":"Vox","engine":"0.9.0"}"#),
-            ("project.ts", "import {defineProject} from '@origingame/engine/author';export default defineProject({id:'vox',entry:'src/main.ts'});"),
+            ("og-project.json", r#"{"engine":"0.9.0"}"#),
+            ("project.ts", "import {defineProject} from '@origingame/engine/author';export default defineProject({name:'vox',id:'vox',entry:'src/main.ts'});"),
             ("src/main.ts", "export default {};"),
             ("content/models/lift.ts", "import {file} from '@origingame/engine/author';export default file.import({kind:'model',source:'assets/models/lift.vox',voxScale:0.25});"),
         ] {

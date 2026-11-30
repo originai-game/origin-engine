@@ -1,5 +1,5 @@
-//! A project's flows as facts, read from its sources (`og flow list` and
-//! `og flow routes`): each dialogue with a flow node (an `og-flow` header),
+//! A project's flows as facts, read from its sources (`og inspect flow` and
+//! `og inspect flow --routes`): each dialogue with a flow node (an `og-flow` header),
 //! its nodes with their segments, footage and scenes, and where each
 //! choice leads; and the routes from its start to each ending. Where a
 //! choice leads is og.flow's own rule (`og_story::graph::flow_reach`),
@@ -119,7 +119,7 @@ fn footage(root: &Path, id: &str, problems: &mut Vec<String>) -> Value {
     }
 }
 
-/// `og flow list`: every flow dialogue and its nodes, as JSON.
+/// `og inspect flow`: every flow dialogue and its nodes, as JSON.
 pub fn list(root: &Path) -> Result<Value, String> {
     let (declared, flows) = flows(root)?;
     let timelines = super::timeline::read(root)?;
@@ -249,7 +249,7 @@ fn ways<'a>(graph: &'a [GraphNode], n: &'a GraphNode) -> Vec<(Value, Vec<&'a str
         .collect()
 }
 
-/// `og flow routes`: per flow dialogue, every route from its start to an
+/// `og inspect flow --routes`: per flow dialogue, every route from its start to an
 /// ending (a node with `og-flow-ending`, or one that leads nowhere), as
 /// the steps a test takes, without passing a node twice, plus detected
 /// cycles and unreachable flow nodes.
@@ -387,7 +387,7 @@ fn sample_frame_rgb(media: &Path, at_seconds: Option<f64>) -> Result<Vec<u8>, St
     Ok(out.stdout[start..].to_vec())
 }
 
-/// `og flow check-cuts`: measures visual continuity (mean luminance delta and
+/// Cut facts reported by `og check`: visual continuity (mean luminance delta and
 /// mean RGB pixel distance in `[0, 1]`) across every footage-to-footage cut
 /// edge in the project's flows. Reports facts only; the caller decides.
 pub fn check_cuts(root: &Path) -> Result<Value, String> {

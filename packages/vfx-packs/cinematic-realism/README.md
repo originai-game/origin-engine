@@ -1,7 +1,7 @@
 # Cinematic realism
 
 89 realistic visual mechanisms, independent of any look or creation preset.
-Install with `og vfx add cinematic-realism`; spawn
+Install with `og add vfx cinematic-realism`; spawn
 `base/vfx/cinematic-realism/<name>`. This downloadable pack adds nothing to
 a game that does not install it. There are no game rules, damage, rewards
 or automatic UI actions: an effect draws, lights, shakes the camera and

@@ -1,5 +1,15 @@
 use super::*;
 
+fn terminal_json(out: &Output) -> serde_json::Value {
+    serde_json::from_str(
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .last()
+            .unwrap_or_else(|| panic!("no JSON result: {}", text(out))),
+    )
+    .unwrap_or_else(|error| panic!("invalid terminal JSON: {error}: {}", text(out)))
+}
+
 /// Material libraries use one checked declaration for cook and the author tools,
 /// including module-owned images, actual derived IDs and warm invalidation.
 #[test]
@@ -10,13 +20,10 @@ fn typed_material_libraries_generate_maps_and_drive_author_tools() {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     };
-    write(
-        "og-project.json",
-        r#"{"name":"Materials","engine":"0.9.0"}"#,
-    );
+    write("og-project.json", r#"{"engine":"0.9.0"}"#);
     write(
         "project.ts",
-        "import {defineProject} from '@origingame/engine/author';export default defineProject({id:'materials',entry:'src/main.ts',modules:[{id:'north',root:'modules/north',dependsOn:['base']}]});",
+        "import {defineProject} from '@origingame/engine/author';export default defineProject({name:'materials',id:'materials',entry:'src/main.ts',modules:[{id:'north',root:'modules/north',dependsOn:['base']}]});",
     );
     write("src/main.ts", "");
     write(
@@ -109,15 +116,17 @@ fn typed_material_libraries_generate_maps_and_drive_author_tools() {
     // Briefs consume the last successful checked look report. Cook it before
     // make writes author images that deliberately collide with derived maps.
     write(
-        "og-project.json",
-        r#"{"name":"Materials","engine":"0.9.0","look":"pixel"}"#,
+        "project.ts",
+        &std::fs::read_to_string(root.join("project.ts"))
+            .unwrap()
+            .replace("name:'materials'", "name:'Materials',look:'pixel'"),
     );
     let out = cook();
     assert!(out.status.success(), "{}", text(&out));
     let run = || {
         og().args([
+            "bake",
             "materials",
-            "make",
             "modules/north/content/library.ts",
             "--json",
         ])
@@ -127,19 +136,19 @@ fn typed_material_libraries_generate_maps_and_drive_author_tools() {
     };
     let out = run();
     assert!(out.status.success(), "{}", text(&out));
-    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let report = terminal_json(&out);
     assert_eq!(report["made"][0]["density"], serde_json::json!([4.0, 8.0]));
     assert_eq!(report["made"][0]["written"].as_array().unwrap().len(), 4);
     assert!(root.join("modules/north/assets/stone.png").exists());
     assert!(!root.join("assets/stone.png").exists());
     let out = run();
     assert!(out.status.success(), "{}", text(&out));
-    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let report = terminal_json(&out);
     assert_eq!(report["made"][0]["cached"], true);
     let out = og()
         .args([
-            "materials",
             "brief",
+            "materials",
             "modules/north/content/library.ts",
             "--json",
         ])
@@ -149,7 +158,7 @@ fn typed_material_libraries_generate_maps_and_drive_author_tools() {
         .output()
         .unwrap();
     assert!(out.status.success(), "{}", text(&out));
-    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let report = terminal_json(&out);
     assert_eq!(report["requests"][0]["source"], "source.svg");
     assert_eq!(report["requests"][0]["tile"], serde_json::json!([4.0, 1.0]));
     assert!(
@@ -202,7 +211,7 @@ fn typed_material_libraries_generate_maps_and_drive_author_tools() {
         "OGT material libraries were accepted"
     );
     let out = og()
-        .args(["materials", "make", "assets/old.ogt", "--json"])
+        .args(["bake", "materials", "assets/old.ogt", "--json"])
         .current_dir(&root)
         .output()
         .unwrap();
@@ -221,10 +230,10 @@ fn rig2d_cooks_native_fields_imports_and_captured_parts() {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     };
-    write("og-project.json", r#"{"name":"Rig","engine":"0.9.0"}"#);
+    write("og-project.json", r#"{"engine":"0.9.0"}"#);
     write(
         "project.ts",
-        "import {defineProject} from '@origingame/engine/author';export default defineProject({id:'rig',entry:'src/main.ts',modules:[{id:'north',root:'modules/north',dependsOn:['base']}]});",
+        "import {defineProject} from '@origingame/engine/author';export default defineProject({name:'rig',id:'rig',entry:'src/main.ts',modules:[{id:'north',root:'modules/north',dependsOn:['base']}]});",
     );
     write("src/main.ts", "");
     write("lib/unit.ts", "export const unit=7;");
@@ -399,10 +408,10 @@ fn lightmap_bakes_roundtrip_typed_sources_and_module_ownership() {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     };
-    write("og-project.json", r#"{"name":"Lighting","engine":"0.9.0"}"#);
+    write("og-project.json", r#"{"engine":"0.9.0"}"#);
     write(
         "project.ts",
-        "import {defineProject} from '@origingame/engine/author';export default defineProject({id:'lighting',entry:'src/main.ts',modules:[{id:'north',root:'modules/north',dependsOn:['base']}]});",
+        "import {defineProject} from '@origingame/engine/author';export default defineProject({name:'lighting',id:'lighting',entry:'src/main.ts',modules:[{id:'north',root:'modules/north',dependsOn:['base']}]});",
     );
     write("src/main.ts", "");
     write("modules/north/lib/empty.ts", "");
@@ -504,24 +513,24 @@ fn lightmap_bakes_roundtrip_typed_sources_and_module_ownership() {
     assert!(out.status.success(), "{}", text(&out));
 }
 
-/// Extraction and UI eject author typed literals through the public tools,
+/// String synchronization and UI copies author typed literals through the public tools,
 /// preserving source bytes outside edits and refusing computed/colliding data.
 #[test]
-fn typed_locale_tools_extract_and_eject_without_overwriting_sources() {
+fn typed_locale_tools_sync_and_copy_without_overwriting_sources() {
     let root = TempDir::new("og-locale-tools");
     let write = |file: &str, text: &str| {
         let path = root.join(file);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     };
-    write("og-project.json", r#"{"name":"Locales","engine":"0.9.0"}"#);
+    write("og-project.json", r#"{"engine":"0.9.0"}"#);
     write(
         "project.ts",
-        "import {defineProject} from '@origingame/engine/author';export default defineProject({id:'locales',entry:'src/main.ts',modules:[{id:'north',root:'modules/north',dependsOn:['base']}]});",
+        "import {defineProject} from '@origingame/engine/author';export default defineProject({name:'locales',id:'locales',entry:'src/main.ts',modules:[{id:'north',root:'modules/north',dependsOn:['base']}]});",
     );
     write(
         "src/main.ts",
-        "import {Confirm} from '@origingame/engine/ui/screens/confirm';export {Confirm};",
+        "import {Confirm} from '@origingame/engine/ui/screens/confirm.tsx';export {Confirm};",
     );
     let declaration = "import {file} from '@origingame/engine/author';\n// keep this comment and spacing\nexport default file.strings({locale:'en',base:true,entries:{keep:'Untouched'}});\n";
     write("modules/north/content/labels.ts", declaration);
@@ -540,19 +549,159 @@ fn typed_locale_tools_extract_and_eject_without_overwriting_sources() {
             .output()
             .unwrap()
     };
-    let out = run(&["i18n", "extract", "--write", "--json"]);
+    let out = run(&["add", "strings", "--sync", "--json"]);
     assert!(out.status.success(), "{}", text(&out));
-    let extracted: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(extracted["errors"], serde_json::json!([]), "{}", text(&out));
+    let synced = terminal_json(&out);
+    assert_eq!(synced["ok"], true, "{}", text(&out));
+    assert_eq!(synced["kind"], "strings", "{}", text(&out));
     let saved = std::fs::read_to_string(root.join("modules/north/content/labels.ts")).unwrap();
     assert!(saved.contains("// keep this comment and spacing"));
     assert!(saved.contains("keep:'Untouched'"));
-    let out = run(&["i18n", "tables", "--json"]);
+    let out = run(&["inspect", "i18n", "--tables", "--json"]);
     assert!(out.status.success(), "{}", text(&out));
-    let data: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let data = terminal_json(&out);
     assert_eq!(data["tables"][0]["id"], "north/labels");
     assert_eq!(data["tables"][0]["entries"]["hello"], "Hello, 北!");
     assert!(!root.join("content/strings/en.ts").exists());
+    // Translation checks include TSX in other modules, import aliases and
+    // each call's arguments, not a union that hides an incomplete call.
+    write(
+        "modules/north/src/labels.tsx",
+        "import {t as tx} from '@origingame/engine/ui';import {og,og as game,type World} from '@origingame/engine';declare const world:World;type Engine=typeof og;export const label=<>{tx('greeting',{who:'North'})}{tx('greeting')}{tx('missing')}{og.i18n.t(world,'engine-missing')}{game.i18n.t(world,'alias-missing')}</>;function local(tx:(k:string)=>string,og:Engine,game:Engine){return tx('not-a-translation')+og.i18n.t(world,'not-a-translation-og')+game.i18n.t(world,'not-a-translation-alias');}",
+    );
+    write(
+        "content/extra.ts",
+        "import {file} from '@origingame/engine/author';export default file.strings({locale:'en',entries:{greeting:'Hello {who}'}});",
+    );
+    let check_report = |out: &Output| -> serde_json::Value {
+        let report = terminal_json(out);
+        assert_eq!(report["event"], "check", "{}", text(out));
+        report
+    };
+    let out = run(&["check", "--json"]);
+    assert!(!out.status.success(), "{}", text(&out));
+    let data = check_report(&out);
+    let translations: Vec<_> = data["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|diagnostic| diagnostic["code"] == 9117)
+        .collect();
+    assert_eq!(translations.len(), 4, "{data}");
+    for message in [
+        "missing translation `missing`",
+        "missing translation `engine-missing`",
+        "missing translation `alias-missing`",
+        "`greeting` requires argument {who}, absent at a known use",
+    ] {
+        assert!(
+            translations
+                .iter()
+                .any(|diagnostic| diagnostic["message"].as_str().unwrap().contains(message)),
+            "{data}"
+        );
+    }
+    assert!(
+        data["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|diagnostic| !diagnostic["message"]
+                .as_str()
+                .unwrap()
+                .contains("not-a-translation")),
+        "{data}"
+    );
+    write(
+        "modules/north/src/labels.tsx",
+        "import * as ui from '@origingame/engine/ui';export const label=<>{ui.t('greeting',{who:'North'})}</>;",
+    );
+    let out = run(&["check", "--json"]);
+    assert!(out.status.success(), "{}", text(&out));
+    assert_eq!(check_report(&out)["diagnostics"], serde_json::json!([]));
+    std::fs::remove_file(root.join("modules/north/src/labels.tsx")).unwrap();
+    std::fs::remove_file(root.join("content/extra.ts")).unwrap();
+    // The root extractor retains every use: a quest objective supplying who
+    // must not hide its sibling, the Yarn line, or scalar/list table cells.
+    let project_source = std::fs::read_to_string(root.join("project.ts")).unwrap();
+    write(
+        "project.ts",
+        &project_source.replace(
+            "entry:'src/main.ts',",
+            "entry:'src/main.ts',schemas:['src/schema/labels.ts'],",
+        ),
+    );
+    write(
+        "src/schema/labels.ts",
+        "import * as s from '@origingame/engine/schema';export const Labels=s.defineComponent('Labels',{label:s.str(64),labels:s.list(s.str(64),4)});",
+    );
+    write(
+        "modules/north/content/labels.ts",
+        "import {file} from '@origingame/engine/author';export default file.strings({locale:'en',base:true,entries:{keep:'Untouched',hello:'Hello {who}'}});",
+    );
+    write(
+        "content/story/quest.ts",
+        "import {file} from '@origingame/engine/author';export default file.quest({id:'greeting',title:'keep',stages:[{id:'start',objectives:[{id:'supplied',text:{key:'hello',args:{who:{kind:'literal',value:'North'}}}},{id:'missing',text:{key:'hello'}}]}]});",
+    );
+    write(
+        "content/labels.ts",
+        "import {file} from '@origingame/engine/author';export default file.table({record:'Labels',rows:[{id:'one',values:{label:{text:{key:'hello',base:'Hello'}},labels:[{text:{key:'hello',base:'Hello'}}]}}]});",
+    );
+    let extracted = og_cook::cook::strings_extract::extract(&root).unwrap();
+    assert!(extracted.errors.is_empty(), "{:?}", extracted.errors);
+    assert!(extracted.keys["hello"].args.iter().any(|arg| arg == "who"));
+    assert_eq!(
+        extracted
+            .uses
+            .iter()
+            .filter(|usage| usage.key == "hello")
+            .count(),
+        5
+    );
+    assert_eq!(
+        extracted.tables[0]
+            .unpassed
+            .iter()
+            .filter(|(key, arg)| key == "hello" && arg == "who")
+            .count(),
+        4
+    );
+    assert!(!extracted.complete());
+    let out = run(&["inspect", "i18n", "--json"]);
+    assert!(out.status.success(), "{}", text(&out));
+    let data = terminal_json(&out);
+    assert_eq!(data["complete"], false);
+    assert_eq!(
+        data["tables"][0]["unpassed"],
+        serde_json::json!([{"key":"hello","arg":"who"}])
+    );
+    assert_eq!(
+        data["uses"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|usage| usage["key"] == "hello")
+            .count(),
+        5
+    );
+    write(
+        "modules/north/content/labels.ts",
+        "import {file} from '@origingame/engine/author';export default file.strings({locale:'en',base:true,entries:{keep:'Untouched',hello:'Hello'}});",
+    );
+    assert!(
+        og_cook::cook::strings_extract::extract(&root)
+            .unwrap()
+            .complete()
+    );
+    for file in [
+        "content/story/quest.ts",
+        "content/labels.ts",
+        "src/schema/labels.ts",
+    ] {
+        std::fs::remove_file(root.join(file)).unwrap();
+    }
+    write("project.ts", &project_source);
+    write("modules/north/content/labels.ts", &saved);
     write(
         "sources/story/hello.yarn",
         "#og-profile:yarn-spinner-3.2.2\n#og-name:hello\ntitle: Start\n---\nMore #line:more\n===\n",
@@ -563,7 +712,7 @@ fn typed_locale_tools_extract_and_eject_without_overwriting_sources() {
     );
     let computed = "import {file} from '@origingame/engine/author';import {entries} from '../lib/messages.ts';export default file.strings({locale:'en',base:true,entries});";
     write("modules/north/content/labels.ts", computed);
-    let out = run(&["i18n", "extract", "--write", "--json"]);
+    let out = run(&["add", "strings", "--sync", "--json"]);
     assert!(
         !out.status.success() && text(&out).contains("computed-source"),
         "{}",
@@ -577,17 +726,19 @@ fn typed_locale_tools_extract_and_eject_without_overwriting_sources() {
         "modules/north/lib/messages.ts",
         "throw new Error('index must not execute content');export const entries={keep:'Shared'};",
     );
-    let out = run(&["i18n", "tables", "--index", "--json"]);
+    let out = run(&["inspect", "i18n", "--tables", "--index", "--json"]);
     assert!(out.status.success(), "{}", text(&out));
-    let data: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let data = terminal_json(&out);
     assert_eq!(
         data["tables"],
         serde_json::json!([{"id":"north/labels","path":"modules/north/content/labels.ts"}])
     );
     write("modules/north/content/labels.ts", declaration);
-    let out = run(&["ui", "eject", "screens/confirm"]);
+    let out = run(&["add", "ui", "screens/confirm"]);
     assert!(out.status.success(), "{}", text(&out));
     assert!(root.join("src/ui/screens/confirm.tsx").is_file());
+    let copied = std::fs::read_to_string(root.join("src/ui/screens/confirm.tsx")).unwrap();
+    assert!(copied.contains("@origingame/engine/ui/controls/button.tsx"));
     assert!(
         root.join("content/ui/screens/confirm.en.strings.ts")
             .is_file()
@@ -596,9 +747,9 @@ fn typed_locale_tools_extract_and_eject_without_overwriting_sources() {
         root.join("content/ui/screens/confirm.zh-CN.strings.ts")
             .is_file()
     );
-    let out = run(&["i18n", "tables", "--json"]);
+    let out = run(&["inspect", "i18n", "--tables", "--json"]);
     assert!(out.status.success(), "{}", text(&out));
-    let data: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let data = terminal_json(&out);
     let table = data["tables"]
         .as_array()
         .unwrap()
@@ -609,13 +760,105 @@ fn typed_locale_tools_extract_and_eject_without_overwriting_sources() {
         table["entries"]["game.screen.confirm.undone"],
         "Cannot be undone"
     );
+    // Component tables are fragments, not exhaustive translations of Yarn.
+    // Its authored base line remains a runtime fallback in every locale.
+    let extracted = og_cook::cook::strings_extract::extract(&root).unwrap();
+    assert!(extracted.keys.contains_key("more"));
+    assert_eq!(extracted.tables.len(), 2);
+    assert!(extracted.complete(), "{extracted:?}");
+    assert!(
+        extracted
+            .tables
+            .iter()
+            .all(|table| table.missing.is_empty())
+    );
+    // An explicit fallback is resolved before the base. Validate every use's
+    // arguments against that message, not a union of its sibling's arguments.
+    write(
+        "content/fallback-base.ts",
+        "import {file} from '@origingame/engine/author';export default file.strings({locale:'en',entries:{'needs-name':'No argument'}});",
+    );
+    write(
+        "content/fallback-zh.ts",
+        "import {file} from '@origingame/engine/author';export default file.strings({locale:'zh-CN',entries:{'needs-name':'Hi {who}'}});",
+    );
+    write(
+        "content/fallback-fr.ts",
+        "import {file} from '@origingame/engine/author';export default file.strings({locale:'fr',fallback:'zh-CN',entries:{}});",
+    );
+    write(
+        "content/fallback-uses.ts",
+        "import {file} from '@origingame/engine/author';export default file.quest({id:'fallback',title:'keep',stages:[{id:'start',objectives:[{id:'supplied',text:{key:'needs-name',args:{who:{kind:'literal',value:'North'}}}},{id:'missing',text:{key:'needs-name'}}]}]});",
+    );
+    let extracted = og_cook::cook::strings_extract::extract(&root).unwrap();
+    assert!(!extracted.complete(), "{extracted:?}");
+    for table in &extracted.tables {
+        assert!(table.missing.is_empty(), "{table:?}");
+        if table.locale == "en" {
+            assert!(table.unpassed.is_empty(), "{table:?}");
+        } else {
+            assert_eq!(
+                table.unpassed,
+                vec![("needs-name".to_string(), "who".to_string())],
+                "{table:?}"
+            );
+        }
+    }
+    assert_eq!(extracted.tables.len(), 3);
+    write(
+        "content/fallback-zh.ts",
+        "import {file} from '@origingame/engine/author';export default file.strings({locale:'zh-CN',entries:{'needs-name':'Hi'}});",
+    );
+    let extracted = og_cook::cook::strings_extract::extract(&root).unwrap();
+    assert!(extracted.complete(), "{extracted:?}");
+    for file in [
+        "content/fallback-base.ts",
+        "content/fallback-zh.ts",
+        "content/fallback-fr.ts",
+        "content/fallback-uses.ts",
+    ] {
+        std::fs::remove_file(root.join(file)).unwrap();
+    }
     let before = std::fs::read(root.join("src/ui/screens/confirm.tsx")).unwrap();
-    let out = run(&["ui", "eject", "screens/confirm"]);
+    let out = run(&["add", "ui", "screens/confirm"]);
     assert!(!out.status.success(), "{}", text(&out));
     assert_eq!(
         std::fs::read(root.join("src/ui/screens/confirm.tsx")).unwrap(),
         before
     );
+    // A requested locale with no declaration has a coverage diagnostic at
+    // project.ts, not an editable strings file. Creation must use the index.
+    let configuration = std::fs::read_to_string(root.join("project.ts")).unwrap();
+    let configuration = configuration.replace(
+        "entry:'src/main.ts',",
+        "entry:'src/main.ts',create:{lang:['en','fr']},",
+    );
+    write("project.ts", &configuration);
+    let english = std::fs::read(root.join("content/ui/screens/confirm.en.strings.ts")).unwrap();
+    let out = run(&["add", "strings", "--locale", "fr", "--json"]);
+    assert!(out.status.success(), "{}", text(&out));
+    let out = run(&["add", "strings", "--locale", "fr", "--sync", "--json"]);
+    assert!(out.status.success(), "{}", text(&out));
+    assert_eq!(
+        std::fs::read_to_string(root.join("project.ts")).unwrap(),
+        configuration
+    );
+    assert_eq!(
+        std::fs::read(root.join("content/ui/screens/confirm.en.strings.ts")).unwrap(),
+        english
+    );
+    let out = run(&["inspect", "i18n", "--tables", "--json"]);
+    assert!(out.status.success(), "{}", text(&out));
+    let tables = terminal_json(&out);
+    let french = tables["tables"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|table| table["locale"] == "fr")
+        .unwrap();
+    assert_eq!(french["path"], "content/strings/fr.ts");
+    assert_eq!(french["base"], false);
+    assert_eq!(french["entries"]["more"], "More");
     assert!(!root.join("assets/ui").exists());
 }
 
@@ -630,19 +873,16 @@ fn typed_terrains_load_module_images_noise_and_ordered_edit_stages() {
         std::fs::write(path, text).unwrap();
     };
     for prefix in ["", "materials/"] {
-        write(
-            &format!("{prefix}og-project.json"),
-            r#"{"name":"Terrain","engine":"0.9.0"}"#,
-        );
+        write(&format!("{prefix}og-project.json"), r#"{"engine":"0.9.0"}"#);
         write(&format!("{prefix}src/main.ts"), "export default {};");
     }
     write(
         "project.ts",
-        "import {defineProject} from '@origingame/engine/author'; export default defineProject({id:'terrain',entry:'src/main.ts',cook:{uses:['materials/cooked']},modules:[{id:'north',root:'modules/north',dependsOn:['base']}]});",
+        "import {defineProject} from '@origingame/engine/author'; export default defineProject({name:'terrain',id:'terrain',entry:'src/main.ts',cook:{uses:['materials/cooked']},modules:[{id:'north',root:'modules/north',dependsOn:['base']}]});",
     );
     write(
         "materials/project.ts",
-        "import {defineProject} from '@origingame/engine/author'; export default defineProject({id:'materials',entry:'src/main.ts'});",
+        "import {defineProject} from '@origingame/engine/author'; export default defineProject({name:'materials',id:'materials',entry:'src/main.ts'});",
     );
     write(
         "materials/content/materials.ts",
@@ -807,10 +1047,10 @@ fn typed_timelines_load_tracks_captions_and_module_references() {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, contents).unwrap();
     };
-    write("og-project.json", r#"{"name":"Timeline","engine":"0.9.0"}"#);
+    write("og-project.json", r#"{"engine":"0.9.0"}"#);
     write(
         "project.ts",
-        "import {defineProject} from '@origingame/engine/author'; export default defineProject({id:'timeline',entry:'src/main.ts',modules:[{id:'north',root:'modules/north',dependsOn:['base']}]});",
+        "import {defineProject} from '@origingame/engine/author'; export default defineProject({name:'timeline',id:'timeline',entry:'src/main.ts',modules:[{id:'north',root:'modules/north',dependsOn:['base']}]});",
     );
     write("src/main.ts", "export default {};");
     write(
@@ -1013,8 +1253,8 @@ fn typed_videos_cook_module_media_and_localized_audio() {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     };
-    write("og-project.json", r#"{"name":"Video","engine":"0.9.0"}"#);
-    let project = "import {defineProject,ref} from '@origingame/engine/author'; export default defineProject({id:'video',entry:'src/main.ts',roots:[ref('base/clips/intro#frames#layer1')],modules:[{id:'north',root:'modules/north',dependsOn:['base']}]});";
+    write("og-project.json", r#"{"engine":"0.9.0"}"#);
+    let project = "import {defineProject,ref} from '@origingame/engine/author'; export default defineProject({name:'video',id:'video',entry:'src/main.ts',roots:[ref('base/clips/intro#frames#layer1')],modules:[{id:'north',root:'modules/north',dependsOn:['base']}]});";
     write("project.ts", project);
     write("src/main.ts", "export default {};");
     write("lib/clip.ts", "export const limit=0.5;");
@@ -1145,7 +1385,14 @@ fn typed_videos_cook_module_media_and_localized_audio() {
     // The source tools execute the declaration, including imported expressions,
     // instead of looking for textual source/maxSeconds lines.
     let edges = og()
-        .args(["video", "edges", "content/clips/intro.ts", "--out", "edges"])
+        .args([
+            "inspect",
+            "video",
+            "content/clips/intro.ts",
+            "--edges",
+            "--out",
+            "edges",
+        ])
         .current_dir(&root)
         .output()
         .unwrap();
@@ -1165,7 +1412,7 @@ fn typed_videos_cook_module_media_and_localized_audio() {
         "#og-profile:yarn-spinner-3.2.2\n#og-name:intro\ntitle: intro\nog-flow: base/segments/intro\n---\n===\n",
     );
     let out = og()
-        .args(["flow", "list", ".", "--json"])
+        .args(["inspect", "flow", "--json"])
         .current_dir(&root)
         .output()
         .unwrap();
@@ -1239,10 +1486,10 @@ fn typed_icons_load_module_svg_aliases_and_builtin_styles() {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     };
-    write("og-project.json", r#"{"name":"Icons","engine":"0.9.0"}"#);
+    write("og-project.json", r#"{"engine":"0.9.0"}"#);
     write(
         "project.ts",
-        "import {defineProject} from '@origingame/engine/author'; export default defineProject({id:'icons',entry:'src/main.ts',modules:[{id:'north',root:'modules/north',dependsOn:['base']}]});",
+        "import {defineProject} from '@origingame/engine/author'; export default defineProject({name:'icons',id:'icons',entry:'src/main.ts',modules:[{id:'north',root:'modules/north',dependsOn:['base']}]});",
     );
     write("src/main.ts", "export default {};");
     let declaration = "import {file} from '@origingame/engine/author'; export default file.icons({source:'sources/icons',size:24,range:5,join:'round',sticker:[0.6,-1,2],icons:[['gate/界','nested/gate'],['alias','nested/gate']]});";
@@ -1411,13 +1658,10 @@ fn typed_environments_cook_module_images_and_refresh_cached_maps() {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     };
-    write(
-        "og-project.json",
-        r#"{"name":"Environments","engine":"0.9.0"}"#,
-    );
+    write("og-project.json", r#"{"engine":"0.9.0"}"#);
     write(
         "project.ts",
-        "import {defineProject} from '@origingame/engine/author'; export default defineProject({id:'environments',entry:'src/main.ts',modules:[{id:'north',root:'modules/north',dependsOn:['base']}]});",
+        "import {defineProject} from '@origingame/engine/author'; export default defineProject({name:'environments',id:'environments',entry:'src/main.ts',modules:[{id:'north',root:'modules/north',dependsOn:['base']}]});",
     );
     write("src/main.ts", "export default {};");
     let source = "import {file} from '@origingame/engine/author'; export default file.environment({source:{equirect:'assets/sky.hdr'},size:16,intensity:1.3,rotation:37,samples:16});";
@@ -1584,10 +1828,10 @@ fn typed_vectors_cook_explicit_svg_inputs_and_inline_geometry() {
         std::fs::create_dir_all(at.parent().unwrap()).unwrap();
         std::fs::write(at, text).unwrap();
     };
-    write("og-project.json", r#"{"name":"Vectors","engine":"0.9.0"}"#);
+    write("og-project.json", r#"{"engine":"0.9.0"}"#);
     write(
         "project.ts",
-        "import {defineProject} from '@origingame/engine/author'; export default defineProject({id:'vectors',entry:'src/main.ts',modules:[{id:'island',root:'modules/island',dependsOn:['base']}]});",
+        "import {defineProject} from '@origingame/engine/author'; export default defineProject({name:'vectors',id:'vectors',entry:'src/main.ts',modules:[{id:'island',root:'modules/island',dependsOn:['base']}]});",
     );
     write("src/main.ts", "export default {};\n");
     let file = "import {file} from '@origingame/engine/author'; export default file.vector({source:'assets/emblem.svg',tolerance:0.05});";
@@ -1713,8 +1957,8 @@ fn typed_texture_arrays_cook_module_inputs_and_real_layers() {
         std::fs::create_dir_all(at.parent().unwrap()).unwrap();
         std::fs::write(at, text).unwrap();
     };
-    write("og-project.json", r#"{"name":"Arrays","engine":"0.9.0"}"#);
-    let project = "import {defineProject,ref} from '@origingame/engine/author'; export default defineProject({id:'arrays',entry:'src/main.ts',modules:[{id:'island',root:'modules/island',dependsOn:['base']}],roots:[ref('base/nested/tiles#layer1'),ref('island/nested/tiles#layer0')]});";
+    write("og-project.json", r#"{"engine":"0.9.0"}"#);
+    let project = "import {defineProject,ref} from '@origingame/engine/author'; export default defineProject({name:'arrays',id:'arrays',entry:'src/main.ts',modules:[{id:'island',root:'modules/island',dependsOn:['base']}],roots:[ref('base/nested/tiles#layer1'),ref('island/nested/tiles#layer0')]});";
     write("project.ts", project);
     write("src/main.ts", "export default {};\n");
     let source = "import {file} from '@origingame/engine/author'; export default file['texture-array']({kind:'color',layers:['assets/a.png','assets/b.png']});";
@@ -1968,7 +2212,7 @@ fn checked_project_startup_is_fresh_and_metadata_is_read_only() {
         std::fs::create_dir_all(at.parent().unwrap()).unwrap();
         std::fs::write(at, text).unwrap();
     };
-    let metadata = "{\n  \"name\": \"港口\", \"engine\": \"0.1.3\",\n  \"look\": {\"$ogRef\":\"base/looks/harbor\"}\n}\n";
+    let metadata = "{\n  \"engine\": \"0.1.3\"\n}\n";
     write("og-project.json", metadata);
     write("project.ogt", "THIS MUST NOT BE PARSED");
     write("src/main.ts", "throw new Error('GAME_EXECUTED');");
@@ -1989,20 +2233,20 @@ fn checked_project_startup_is_fresh_and_metadata_is_read_only() {
         "content/dialogue/arrival.ts",
         "import {file} from '@origingame/engine/author';export default file.dialogue({name:'arrival',start:'Start',nodes:[{id:'Start',steps:[{kind:'line',id:'welcome',text:{key:'arrival.welcome'}}]}]});",
     );
-    let source = "import {defineProject,ref} from '@origingame/engine/author';\nimport {timing} from './lib/timing.ts';\nexport default defineProject({id:'startup',entry:'src/main.ts',...timing,saveVersion:4,scene:'harbor',scenes:{harbor:ref('base/scenes/harbor'),inland:ref('base/scenes/inland')},create:{form:'2.5d'},publish:{out:'export',fit:'letterbox',aspect:'4:3',dprCap:1.5,loading:'game'},flow:{source:ref('base/dialogue/arrival'),screen:'game'}});\n";
+    let source = "import {defineProject,ref} from '@origingame/engine/author';\nimport {timing} from './lib/timing.ts';\nexport default defineProject({name:'港口',look:ref('base/looks/harbor'),id:'startup',entry:'src/main.ts',...timing,saveVersion:4,scene:'harbor',scenes:{harbor:ref('base/scenes/harbor'),inland:ref('base/scenes/inland')},create:{form:'2.5d'},publish:{out:'export',fit:'letterbox',aspect:'4:3',dprCap:1.5,loading:'game'},flow:{source:ref('base/dialogue/arrival'),screen:'game'}});\n";
     write("project.ts", source);
     let snapshot = || {
-        og().args(["project", "src", "--json"])
+        og().args(["inspect", "project", "--project", "src", "--json"])
             .current_dir(&root)
             .output()
             .unwrap()
     };
     let first = snapshot();
     assert!(first.status.success(), "{}", text(&first));
-    let value: serde_json::Value = serde_json::from_slice(&first.stdout).unwrap();
-    assert_eq!(value["name"], "港口");
+    let value = terminal_json(&first);
+    assert_eq!(value["input"]["name"], "港口");
     assert_eq!(value["engine"], "0.1.3");
-    assert_eq!(value["id"], "startup");
+    assert_eq!(value["input"]["id"], "startup");
     assert_eq!(
         value["startup"],
         json!({
@@ -2020,9 +2264,13 @@ fn checked_project_startup_is_fresh_and_metadata_is_read_only() {
     for file in ["og-project.json", "project.ts", "lib/timing.ts"] {
         assert!(dependencies.contains(&json!(file)), "{value}");
     }
-    assert!(value["input"].get("name").is_none());
+    assert!(value.get("name").is_none());
+    assert!(value.get("id").is_none());
     assert!(value["input"].get("engine").is_none());
-    assert!(value["input"].get("look").is_none());
+    assert_eq!(
+        value["input"]["look"],
+        json!({"$ogRef":"base/looks/harbor"})
+    );
     assert_eq!(
         std::fs::read_to_string(root.join("og-project.json")).unwrap(),
         metadata
@@ -2030,7 +2278,7 @@ fn checked_project_startup_is_fresh_and_metadata_is_read_only() {
     write("lib/timing.ts", "export const timing = {tick:24, seed:0};");
     let changed = snapshot();
     assert!(changed.status.success(), "{}", text(&changed));
-    let changed: serde_json::Value = serde_json::from_slice(&changed.stdout).unwrap();
+    let changed = terminal_json(&changed);
     assert_eq!(changed["startup"]["tick"], 24);
     assert_eq!(changed["startup"]["seed"], 0);
     write(
@@ -2054,12 +2302,12 @@ fn checked_project_startup_is_fresh_and_metadata_is_read_only() {
     );
     write(
         "project.ts",
-        "import {defineProject} from '@origingame/engine/author'; export default defineProject({id:'startup',entry:'src/main.ts'});",
+        "import {defineProject} from '@origingame/engine/author'; export default defineProject({name:'startup',id:'startup',entry:'src/main.ts'});",
     );
-    write("og-project.json", r#"{"name":"Minimal","engine":"0.9.0"}"#);
+    write("og-project.json", r#"{"engine":"0.9.0"}"#);
     let minimal = snapshot();
     assert!(minimal.status.success(), "{}", text(&minimal));
-    let minimal: serde_json::Value = serde_json::from_slice(&minimal.stdout).unwrap();
+    let minimal = terminal_json(&minimal);
     assert_eq!(minimal["startup"], json!({"profile":"3d"}));
     write(
         "project.ts",
@@ -2086,12 +2334,12 @@ fn project_types_refresh_without_merging_module_roles() {
         std::fs::create_dir_all(at.parent().unwrap()).unwrap();
         std::fs::write(at, text).unwrap();
     };
-    write("og-project.json", r#"{"name":"Types","engine":"0.9.0"}"#);
+    write("og-project.json", r#"{"engine":"0.9.0"}"#);
     write(
         "project.ts",
         &format!(
             "import {{defineProject}} from '@origingame/engine/author'; export default defineProject({});",
-            serde_json::json!({"id":"types","entry":"src/main.ts",
+            serde_json::json!({"name":"Fixture","id":"types","entry":"src/main.ts",
         "schemas":["src/schema/base.ts","modules/north/src/schema/local.ts"],
         "modules":[{"id":"north","root":"modules/north","dependsOn":["base"]}]})
         ),
@@ -2103,7 +2351,9 @@ fn project_types_refresh_without_merging_module_roles() {
     );
     let local = "import {defineComponent,f32} from '@origingame/engine/schema'; export const Local=defineComponent('north.Local',{power:f32(7)});";
     write("modules/north/src/schema/local.ts", local);
-    let base = "import {file} from '@origingame/engine/author'; throw new Error('CONTENT_EXECUTED'); export default file.scene({entities:[{name:'base',components:{'game.Base':{hp:11}}}]});";
+    // Unified check also validates captured content; only game execution is
+    // forbidden here. Each content module still gets isolated record types.
+    let base = "import {file} from '@origingame/engine/author'; export default file.scene({entities:[{name:'base',components:{'game.Base':{hp:11}}}]});";
     write("content/main.ts", base);
     let north = "import {file} from '@origingame/engine/author'; export default file.scene({entities:[{name:'north',components:{'game.Base':{hp:3},'north.Local':{power:13}}}]});";
     write("modules/north/content/main.ts", north);
@@ -2148,7 +2398,11 @@ fn project_types_refresh_without_merging_module_roles() {
     );
     let leaked = check();
     assert!(!leaked.status.success(), "base acquired north's records");
-    let report: serde_json::Value = serde_json::from_slice(&leaked.stdout).unwrap();
+    let report = String::from_utf8_lossy(&leaked.stdout)
+        .lines()
+        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+        .find(|event| event["event"] == "check")
+        .unwrap_or_else(|| panic!("no check report: {}", text(&leaked)));
     assert!(
         report["diagnostics"]
             .as_array()
@@ -2256,6 +2510,198 @@ fn author_literal_edits_preserve_source_identity() {
         json!({"label": "南'\\\"\n", "samples": [3,19,11], "a/b~c": {"enabled": true}, "empty": {"optional": null,"other": [2,17]}, "shared": {"weight":13}, "computed":10, "new":23})
     );
     assert_eq!(program.run().unwrap(), before);
+
+    // Direct author references round-trip through the same AST authority as
+    // other literals, including import aliases, nested values and unsetting.
+    let old_ref = json!({"$ogRef":"base/model/old"});
+    let new_ref = json!({"$ogRef":"base/model/new'北"});
+    let nested = json!({"items":[new_ref.clone(), {"texture":new_ref.clone()}],
+        "ordinary":{"$ogRef":"not a reference", "extra":true}, "number":{"$ogRef":7.0}});
+    let declaration = format!(
+        "import {{ref as asset}} from '@origingame/engine/author'; export default {};",
+        og_cook::cook::generator::source::author_literal(&nested, "asset")
+    );
+    assert_eq!(
+        Source::new("references.ts", &declaration)
+            .field("")
+            .unwrap()
+            .value,
+        Some(nested.clone())
+    );
+    for (imports, call, binding) in [
+        (
+            "import {ref} from '@origingame/engine/author';",
+            "ref",
+            "ref",
+        ),
+        (
+            "import {ref as asset} from '@origingame/engine/author';",
+            "asset",
+            "asset",
+        ),
+        (
+            "import * as author from '@origingame/engine/author';",
+            "author.ref",
+            "ref",
+        ),
+    ] {
+        let text = format!(
+            "{imports}\r\n// keep reference comment\r\nexport default {{asset: {call}('base/model/old'), nested: null, list: [{call}('base/model/old')]}};\r\n"
+        );
+        let source = Source::new("references.ts", &text);
+        assert_eq!(source.field("/asset").unwrap().value, Some(old_ref.clone()));
+        let patched = source
+            .patch(
+                &text,
+                &[
+                    Edit {
+                        path: "/asset".into(),
+                        expected: Some(old_ref.clone()),
+                        value: new_ref.clone(),
+                    },
+                    Edit {
+                        path: "/nested".into(),
+                        expected: Some(json!(null)),
+                        value: nested.clone(),
+                    },
+                    Edit {
+                        path: "/list/1".into(),
+                        expected: None,
+                        value: new_ref.clone(),
+                    },
+                ],
+            )
+            .unwrap();
+        assert!(patched.contains(&format!("{binding}('base/model/new\\'北')")));
+        assert!(patched.contains("// keep reference comment\r\n"));
+        assert!(patched.contains(imports));
+        assert!(!patched.replace("\r\n", "").contains('\n'));
+        let source = Source::new("references.ts", &patched);
+        assert_eq!(source.field("/nested").unwrap().value, Some(nested.clone()));
+        assert_eq!(source.field("/asset").unwrap().value, Some(new_ref.clone()));
+        assert_eq!(
+            source.field("/list/1").unwrap().value,
+            Some(new_ref.clone())
+        );
+        let unset = source.unset(&patched, "/asset").unwrap();
+        let unset = Source::new("references.ts", &unset)
+            .unset(&unset, "/list/0")
+            .unwrap();
+        std::fs::write(root.join("references.ts"), &unset).unwrap();
+        let mut evaluated = Program::prepare_value(&root, "references.ts")
+            .unwrap()
+            .run()
+            .unwrap();
+        // TS has one numeric type: the AST reader returns f64 JSON numbers,
+        // while evaluation may encode an integral value as an integer. Check
+        // numeric meaning before normalizing that representation for equality.
+        assert_eq!(
+            evaluated["nested"]["number"]["$ogRef"].as_f64(),
+            nested["number"]["$ogRef"].as_f64()
+        );
+        evaluated["nested"]["number"]["$ogRef"] = nested["number"]["$ogRef"].clone();
+        assert_eq!(
+            evaluated,
+            json!({"nested":nested.clone(), "list":[new_ref.clone()]})
+        );
+    }
+    // A new import must not collide with locals, type imports, or capture a
+    // currently unresolved use. Existing source bytes are otherwise untouched.
+    for prelude in [
+        "const ref = 1; const ref1 = 2;",
+        "import type {ref} from '@origingame/engine/author'; type ref1 = string;",
+        "function keep() { return ref + ref1; }",
+    ] {
+        let text = format!(
+            "#!/usr/bin/env node\n'use strict';\n// keep\n{prelude}\nexport default {{asset: null}};"
+        );
+        let patched = Source::new("references.ts", &text)
+            .patch(
+                &text,
+                &[Edit {
+                    path: "/asset".into(),
+                    expected: Some(json!(null)),
+                    value: new_ref.clone(),
+                }],
+            )
+            .unwrap();
+        assert!(patched.starts_with("#!/usr/bin/env node\n'use strict';\n// keep\n"));
+        assert!(patched.contains("import { ref as ref2 } from '@origingame/engine/author';"));
+        assert!(patched.contains(prelude));
+        assert_eq!(
+            Source::new("references.ts", &patched)
+                .field("/asset")
+                .unwrap()
+                .value,
+            Some(new_ref.clone())
+        );
+    }
+    for (prelude, call) in [
+        (
+            "const ref = (id: string) => ({$ogRef:id});",
+            "ref('base/model/old')",
+        ),
+        (
+            "import {ref as asset} from './other.ts';",
+            "asset('base/model/old')",
+        ),
+        (
+            "import type {ref} from '@origingame/engine/author';",
+            "ref('base/model/old')",
+        ),
+        (
+            "import {type ref} from '@origingame/engine/author';",
+            "ref('base/model/old')",
+        ),
+        (
+            "import {ref} from '@origingame/engine/author'; const alias = ref;",
+            "alias('base/model/old')",
+        ),
+        (
+            "import {ref as asset} from '@origingame/engine/author'; const ref = (id: string) => id;",
+            "ref('base/model/old')",
+        ),
+        (
+            "import {ref} from '@origingame/engine/author';",
+            "ref?.('base/model/old')",
+        ),
+        (
+            "import {ref} from '@origingame/engine/author';",
+            "ref(...['base/model/old'])",
+        ),
+        (
+            "import {ref} from '@origingame/engine/author'; const id = 'base/model/old';",
+            "ref(id)",
+        ),
+    ] {
+        let text = format!("{prelude}\nexport default {{asset: {call}}};");
+        let source = Source::new("references.ts", &text);
+        assert_eq!(
+            source.field("/asset").unwrap_err().code,
+            "computed-source",
+            "{text}"
+        );
+        assert_eq!(
+            source
+                .patch(
+                    &text,
+                    &[Edit {
+                        path: "/asset".into(),
+                        expected: Some(old_ref.clone()),
+                        value: new_ref.clone()
+                    },]
+                )
+                .unwrap_err()
+                .code,
+            "computed-source",
+            "{text}"
+        );
+        assert_eq!(
+            source.unset(&text, "/asset").unwrap_err().code,
+            "computed-source",
+            "{text}"
+        );
+    }
 
     let valid = Edit {
         path: "/samples/0".into(),
@@ -2439,12 +2885,8 @@ fn generated_effect_sources_cook_and_link() {
     std::fs::create_dir_all(&assets).unwrap();
     std::fs::create_dir_all(root.join("src")).unwrap();
     std::fs::write(root.join("src/main.ts"), "export default {};\n").unwrap();
-    std::fs::write(
-        root.join("og-project.json"),
-        r#"{"name":"Effects","engine":"0.9.0"}"#,
-    )
-    .unwrap();
-    std::fs::write(root.join("project.ts"), "import {defineProject,ref} from '@origingame/engine/author'; export default defineProject({id:'effects',entry:'src/main.ts',roots:[ref('base/volume#array'),ref('base/volume#emission#array#layer2')]});").unwrap();
+    std::fs::write(root.join("og-project.json"), r#"{"engine":"0.9.0"}"#).unwrap();
+    std::fs::write(root.join("project.ts"), "import {defineProject,ref} from '@origingame/engine/author'; export default defineProject({name:'effects',id:'effects',entry:'src/main.ts',roots:[ref('base/volume#array'),ref('base/volume#emission#array#layer2')]});").unwrap();
     std::fs::create_dir_all(root.join("content")).unwrap();
     let volume = r#"import {file} from '@origingame/engine/author';
 export default file['effect-texture']({
@@ -2574,12 +3016,8 @@ fn animation_graph_cooks_with_tracked_clip_bindings() {
     std::fs::create_dir_all(&assets).unwrap();
     std::fs::create_dir_all(root.join("src")).unwrap();
     std::fs::write(root.join("src/main.ts"), "export default {};\n").unwrap();
-    std::fs::write(
-        root.join("og-project.json"),
-        r#"{"name":"Graph","engine":"0.9.0"}"#,
-    )
-    .unwrap();
-    std::fs::write(root.join("project.ts"), "import {defineProject} from '@origingame/engine/author'; export default defineProject({id:'graph',entry:'src/main.ts'});").unwrap();
+    std::fs::write(root.join("og-project.json"), r#"{"engine":"0.9.0"}"#).unwrap();
+    std::fs::write(root.join("project.ts"), "import {defineProject} from '@origingame/engine/author'; export default defineProject({name:'graph',id:'graph',entry:'src/main.ts'});").unwrap();
     let model =
         std::fs::read(repo().join("tests/fixtures/anim-markers/assets/models/walker.glb")).unwrap();
     std::fs::write(assets.join("walker.glb"), &model).unwrap();
@@ -2790,12 +3228,8 @@ fn generated_fields_load_losslessly_and_feed_particles() {
     std::fs::create_dir_all(root.join("content")).unwrap();
     std::fs::create_dir_all(root.join("lib")).unwrap();
     std::fs::write(root.join("src/main.ts"), "export default {};\n").unwrap();
-    std::fs::write(
-        root.join("og-project.json"),
-        r#"{"name":"Field","engine":"0.9.0"}"#,
-    )
-    .unwrap();
-    std::fs::write(root.join("project.ts"), "import {defineProject} from '@origingame/engine/author'; export default defineProject({id:'field',entry:'src/main.ts'});").unwrap();
+    std::fs::write(root.join("og-project.json"), r#"{"engine":"0.9.0"}"#).unwrap();
+    std::fs::write(root.join("project.ts"), "import {defineProject} from '@origingame/engine/author'; export default defineProject({name:'field',id:'field',entry:'src/main.ts'});").unwrap();
     std::fs::write(root.join("content/source.ts"), "import {file,input} from '@origingame/engine/author'; import {samples} from '../lib/field.ts'; export default file.field({dimensions: [2, 2, 2], channels: 3, origin: [-3, 2, 7], spacing: [0.5, 2, 3], values: samples(input.bytes('assets/input.bin')[0])});").unwrap();
     std::fs::write(assets.join("input.bin"), [7]).unwrap();
     std::fs::write(
@@ -2950,6 +3384,7 @@ fn script_tracks_its_closed_inputs_and_rejects_ambient_authority() {
     let root = TempDir::new("og-script");
     let run = |name: &str, params: &str| {
         og().args([
+            "process",
             "script",
             name,
             "--params",
@@ -2964,7 +3399,7 @@ fn script_tracks_its_closed_inputs_and_rejects_ambient_authority() {
     };
     let value = |out: &Output| -> serde_json::Value {
         assert!(out.status.success(), "{}", text(out));
-        serde_json::from_slice(&out.stdout).unwrap()
+        terminal_json(out)
     };
     std::fs::write(root.join("input.bin"), [7, 11]).unwrap();
     std::fs::write(root.join("shape.ts"), "export const offset: number = 3;\n").unwrap();
@@ -2993,6 +3428,7 @@ fn script_tracks_its_closed_inputs_and_rejects_ambient_authority() {
     }
     let output = og()
         .args([
+            "process",
             "script",
             "main.ts",
             "--params",
@@ -3133,6 +3569,7 @@ fn script_tracks_its_closed_inputs_and_rejects_ambient_authority() {
 
     let exported = og()
         .args([
+            "process",
             "script",
             "mechanisms.ts",
             "--out",
@@ -3190,7 +3627,16 @@ fn script_tracks_its_closed_inputs_and_rejects_ambient_authority() {
             "accepted forbidden generator {code}: {}",
             text(&out)
         );
-        assert!(out.stdout.is_empty(), "partial result for {code}");
+        let error = terminal_json(&out);
+        assert_eq!(error["ok"], false, "partial result for {code}: {error}");
+        assert!(
+            error.get("data").is_none(),
+            "partial result for {code}: {error}"
+        );
+        assert!(
+            error.get("key").is_none(),
+            "partial result for {code}: {error}"
+        );
     }
     std::fs::write(
         root.join("denied.ts"),
@@ -3206,6 +3652,7 @@ fn script_tracks_its_closed_inputs_and_rejects_ambient_authority() {
     assert!(text(&run("denied.ts", "{}")).contains("denied.ts:2:22: dynamic import"));
     let refused = og()
         .args([
+            "process",
             "script",
             "denied.ts",
             "--out",
@@ -3505,12 +3952,8 @@ fn generated_tilemap_cooks_loads_and_rejects_invalid_grids() {
     std::fs::create_dir_all(&assets).unwrap();
     std::fs::create_dir_all(root.join("src")).unwrap();
     std::fs::write(root.join("src/main.ts"), "export default {};\n").unwrap();
-    std::fs::write(
-        root.join("og-project.json"),
-        r#"{"name":"Map","engine":"0.9.0"}"#,
-    )
-    .unwrap();
-    std::fs::write(root.join("project.ts"), "import {defineProject} from '@origingame/engine/author'; export default defineProject({id:'map',entry:'src/main.ts'});").unwrap();
+    std::fs::write(root.join("og-project.json"), r#"{"engine":"0.9.0"}"#).unwrap();
+    std::fs::write(root.join("project.ts"), "import {defineProject} from '@origingame/engine/author'; export default defineProject({name:'map',id:'map',entry:'src/main.ts'});").unwrap();
     std::fs::create_dir_all(root.join("content")).unwrap();
     std::fs::write(root.join("content/tiles.ts"), "import {file} from '@origingame/engine/author';export default file.tileset({tileWidth:8,tileHeight:8,columns:3,rows:1});").unwrap();
     let map = r#"import {file,ref,input} from '@origingame/engine/author';
@@ -3622,12 +4065,8 @@ fn generated_pcm_cooks_as_an_authored_sound() {
     std::fs::create_dir_all(&assets).unwrap();
     std::fs::create_dir_all(root.join("src")).unwrap();
     std::fs::write(root.join("src/main.ts"), "export default {};\n").unwrap();
-    std::fs::write(
-        root.join("og-project.json"),
-        r#"{"name":"PCM","engine":"0.9.0"}"#,
-    )
-    .unwrap();
-    std::fs::write(root.join("project.ts"), "import {defineProject} from '@origingame/engine/author'; export default defineProject({id:'pcm',entry:'src/main.ts'});").unwrap();
+    std::fs::write(root.join("og-project.json"), r#"{"engine":"0.9.0"}"#).unwrap();
+    std::fs::write(root.join("project.ts"), "import {defineProject} from '@origingame/engine/author'; export default defineProject({name:'pcm',id:'pcm',entry:'src/main.ts'});").unwrap();
     std::fs::create_dir_all(root.join("content")).unwrap();
     std::fs::write(root.join("content/made.ts"), "import {file} from '@origingame/engine/author'; export default file.sound({rate: 22050, channels: 2, samples: Float32Array.from({length: 600}, (_, i) => [-2, 0.25, 0.5, -0.75, 2, -0.5][i % 6])});").unwrap();
     let mut writer = hound::WavWriter::create(
@@ -3681,14 +4120,14 @@ fn generated_pcm_cooks_as_an_authored_sound() {
     // Cross the automatic QOA streaming boundary with a compact typed buffer.
     // The graph and planner must agree about the real last chunk.
     std::fs::write(root.join("content/long.ts"), "import {file} from '@origingame/engine/author'; export default file.sound({rate:192000,channels:1,samples:new Float32Array(2600000).fill(0.25)});").unwrap();
-    std::fs::write(root.join("project.ts"), "import {defineProject,ref} from '@origingame/engine/author'; export default defineProject({id:'pcm',entry:'src/main.ts',roots:[ref('base/long#chunk3')]});").unwrap();
+    std::fs::write(root.join("project.ts"), "import {defineProject,ref} from '@origingame/engine/author'; export default defineProject({name:'pcm',id:'pcm',entry:'src/main.ts',roots:[ref('base/long#chunk3')]});").unwrap();
     let streamed = cook();
     assert!(streamed.status.success(), "{}", text(&streamed));
     let bundle = og_cook::runtime::Bundle::open(&root.join("cooked")).unwrap();
     assert!(bundle.read("base/long#chunk3").is_ok());
     assert!(bundle.read("base/long#chunk4").is_err());
     std::fs::remove_file(root.join("content/long.ts")).unwrap();
-    std::fs::write(root.join("project.ts"), "import {defineProject} from '@origingame/engine/author'; export default defineProject({id:'pcm',entry:'src/main.ts'});").unwrap();
+    std::fs::write(root.join("project.ts"), "import {defineProject} from '@origingame/engine/author'; export default defineProject({name:'pcm',id:'pcm',entry:'src/main.ts'});").unwrap();
     for source in [
         "({rate: 22050, channels: 2, samples: [0, 0.5, 1]})",
         "({rate: 7999, channels: 1, samples: [0]})",
@@ -3772,11 +4211,20 @@ fn generated_pcm_cooks_as_an_authored_sound() {
 
     // Distinct canonical IDs let the generated declaration and listening WAV
     // coexist while describing the same sound.
-    for out in ["content/preset.ts", "assets/listening-preset.wav"] {
+    for args in [
+        &["add", "sfx", "laser", "--id", "base/preset"][..],
+        &[
+            "export",
+            "sfx",
+            "laser",
+            "--out",
+            "assets/listening-preset.wav",
+        ][..],
+    ] {
         let generated = og()
+            .args(args)
             .args([
-                "sfx", "laser", "--seed", "23", "--pitch", "1.17", "--length", "0.6", "--volume",
-                "0.65", "--out", out,
+                "--seed", "23", "--pitch", "1.17", "--length", "0.6", "--volume", "0.65",
             ])
             .current_dir(&root)
             .output()
@@ -3842,12 +4290,8 @@ fn generated_mesh_cooks_with_attributes_and_placed_frames() {
     std::fs::create_dir_all(root.join("content")).unwrap();
     std::fs::create_dir_all(root.join("lib")).unwrap();
     std::fs::write(root.join("src/main.ts"), "export default {};\n").unwrap();
-    std::fs::write(
-        root.join("og-project.json"),
-        r#"{"name":"Mesh","engine":"0.9.0"}"#,
-    )
-    .unwrap();
-    std::fs::write(root.join("project.ts"), "import {defineProject} from '@origingame/engine/author'; export default defineProject({id:'mesh',entry:'src/main.ts'});").unwrap();
+    std::fs::write(root.join("og-project.json"), r#"{"engine":"0.9.0"}"#).unwrap();
+    std::fs::write(root.join("project.ts"), "import {defineProject} from '@origingame/engine/author'; export default defineProject({name:'mesh',id:'mesh',entry:'src/main.ts'});").unwrap();
     std::fs::write(
         root.join("content/mesh.ts"),
         r#"import {file} from '@origingame/engine/author';
@@ -4031,14 +4475,10 @@ fn generated_scene_cooks_as_authored_declarations() {
     std::fs::create_dir_all(root.join("src")).unwrap();
     std::fs::create_dir_all(root.join("content")).unwrap();
     std::fs::write(root.join("src/main.ts"), "export default {};\n").unwrap();
-    std::fs::write(
-        root.join("og-project.json"),
-        r#"{"name":"Scene","engine":"0.9.0"}"#,
-    )
-    .unwrap();
+    std::fs::write(root.join("og-project.json"), r#"{"engine":"0.9.0"}"#).unwrap();
     std::fs::create_dir_all(root.join("src/schema")).unwrap();
     std::fs::write(root.join("src/schema/records.ts"), "import * as s from '@origingame/engine/schema';export const Stats=s.defineComponent('Stats',{weight:s.f32()});export const Run=s.defineResource('Run',{count:s.u32(),enabled:s.bool(),weights:s.list(s.f32(),4)});").unwrap();
-    std::fs::write(root.join("project.ts"), "import {defineProject} from '@origingame/engine/author'; export default defineProject({id:'scene',entry:'src/main.ts',schemas:['src/schema/records.ts']});").unwrap();
+    std::fs::write(root.join("project.ts"), "import {defineProject} from '@origingame/engine/author'; export default defineProject({name:'scene',id:'scene',entry:'src/main.ts',schemas:['src/schema/records.ts']});").unwrap();
     std::fs::write(
         root.join("content/sub.ts"),
         "import {file} from '@origingame/engine/author';export default file.scene({entities:[{name:'nested'}]});",
@@ -4116,10 +4556,10 @@ fn source_commands_generate_and_edit_checked_declarations() {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     };
-    write("og-project.json", r#"{"name":"Source","engine":"0.9.0"}"#);
+    write("og-project.json", r#"{"engine":"0.9.0"}"#);
     write(
         "project.ts",
-        "import {defineProject} from '@origingame/engine/author';export default defineProject({id:'source',entry:'src/main.ts',schemas:['src/schema/records.ts']});",
+        "import {defineProject} from '@origingame/engine/author';export default defineProject({name:'source',id:'source',entry:'src/main.ts',schemas:['src/schema/records.ts']});",
     );
     write("src/main.ts", "export default {};\n");
     write(
@@ -4131,7 +4571,7 @@ fn source_commands_generate_and_edit_checked_declarations() {
         (
             "base/pieces/marker",
             "prefab",
-            json!({"entity":{"name":"marker","components":{"Stats":{"weight":2}}}}),
+            json!({"entity":{"name":"marker","components":{"Stats":{"weight":2}},"children":[{"name":"leaf","components":{"Stats":{"weight":4}}}]}}),
         ),
         (
             "base/room",
@@ -4160,6 +4600,54 @@ fn source_commands_generate_and_edit_checked_declarations() {
         ]);
         assert!(!again.status.success(), "overwrote declaration");
     }
+    let out = call(&[
+        "inspect",
+        "prefab",
+        "base/pieces/marker",
+        "--project",
+        root.to_str().unwrap(),
+        "--json",
+    ]);
+    assert!(out.status.success(), "{}", text(&out));
+    let inspected = terminal_json(&out);
+    assert_eq!(inspected["tree"]["components"]["Stats"]["weight"], 2);
+    assert_eq!(
+        inspected["tree"]["children"][0]["components"]["Stats"]["weight"],
+        4
+    );
+    assert_eq!(
+        inspected["tree"]["origins"][0]["source"],
+        "base/pieces/marker"
+    );
+    assert_eq!(
+        inspected["tree"]["sites"]["Stats.weight"]["file"],
+        "content/pieces/marker.ts"
+    );
+    write(
+        "content/preview.ts",
+        "import {file,ref} from '@origingame/engine/author';export default file.scene({entities:[{name:'preview',prefab:ref('base/pieces/marker'),edits:[{kind:'override',path:'leaf',components:{Stats:{weight:6}}},{kind:'override',path:'gone',components:{Stats:{weight:9}}}]}]});",
+    );
+    let out = call(&[
+        "inspect",
+        "prefab",
+        "base/pieces/marker",
+        "--scene",
+        "base/preview",
+        "--instance",
+        "preview",
+        "--project",
+        root.to_str().unwrap(),
+        "--json",
+    ]);
+    assert!(out.status.success(), "{}", text(&out));
+    let inspected = terminal_json(&out);
+    let child = &inspected["tree"]["children"][0];
+    assert_eq!(child["components"]["Stats"]["weight"], 6);
+    assert_eq!(child["origins"][0]["source"], "base/preview override");
+    assert_eq!(child["sites"]["Stats.weight"]["file"], "content/preview.ts");
+    assert_eq!(child["link"]["prefab"], "base/pieces/marker");
+    assert_eq!(inspected["orphans"][0]["node"], "gone");
+    std::fs::remove_file(root.join("content/preview.ts")).unwrap();
     let out = call(&[
         "add",
         "source",
@@ -4320,12 +4808,10 @@ fn source_commands_generate_and_edit_checked_declarations() {
         "--json",
     ]);
     assert!(out.status.success(), "{}", text(&out));
-    let event: Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(event["file"], "content/pieces/marker.ts");
-    assert_eq!(
-        (event["old"].as_f64(), event["new"].as_f64()),
-        (Some(2.0), Some(7.0))
-    );
+    let event = terminal_json(&out);
+    assert_eq!(event["kind"], "set");
+    assert_eq!(event["files"], json!(["content/pieces/marker.ts"]));
+    assert_eq!(event["cooked"], true);
     let source = std::fs::read(root.join("content/pieces/marker.ts")).unwrap();
     let invalid = call(&[
         "set",
@@ -4341,6 +4827,173 @@ fn source_commands_generate_and_edit_checked_declarations() {
         std::fs::read(root.join("content/pieces/marker.ts")).unwrap(),
         source
     );
+    // Batch edits share one validation/rollback boundary, including project.ts.
+    let project_source = std::fs::read(root.join("project.ts")).unwrap();
+    write(
+        "batch.json",
+        &json!([
+            {"id":"project","path":"/seed","value":42},
+            {"id":"base/pieces/marker","path":"/entity/components/Stats/weight","value":"heavy"}
+        ])
+        .to_string(),
+    );
+    let out = call(&["set", "--batch", "batch.json", "--json"]);
+    assert!(!out.status.success(), "{}", text(&out));
+    assert_eq!(
+        std::fs::read(root.join("project.ts")).unwrap(),
+        project_source
+    );
+    assert_eq!(
+        std::fs::read(root.join("content/pieces/marker.ts")).unwrap(),
+        source
+    );
+    write(
+        "batch.json",
+        &json!([
+            {"id":"project","path":"/seed","value":42},
+            {"id":"base/pieces/marker","path":"/entity/components/Stats/weight","value":8}
+        ])
+        .to_string(),
+    );
+    let out = call(&["set", "--batch", "batch.json", "--json"]);
+    assert!(out.status.success(), "{}", text(&out));
+    let event = terminal_json(&out);
+    assert_eq!(
+        event["files"],
+        json!(["content/pieces/marker.ts", "project.ts"])
+    );
+    let out = call(&["set", "project", "/seed", "--unset", "--json"]);
+    assert!(out.status.success(), "{}", text(&out));
+    let project_text = std::fs::read_to_string(root.join("project.ts")).unwrap();
+    assert_eq!(
+        og_cook::cook::generator::source::Source::new("project.ts", &project_text)
+            .field("/seed")
+            .unwrap()
+            .value,
+        None
+    );
+    let out = call(&["mv", "base/pieces/marker", "base/pieces/moved", "--json"]);
+    assert!(out.status.success(), "{}", text(&out));
+    assert!(!root.join("content/pieces/marker.ts").exists());
+    assert!(
+        std::fs::read_to_string(root.join("content/room.ts"))
+            .unwrap()
+            .contains("base/pieces/moved")
+    );
+    let out = call(&["rm", "base/pieces/moved", "--json"]);
+    assert!(!out.status.success(), "{}", text(&out));
+    let refusal = terminal_json(&out);
+    assert_eq!(refusal["code"], "in_use");
+    assert_eq!(refusal["referencedBy"], json!(["content/room.ts"]));
+    // A computed loader alone keeps matching content live, independent of the
+    // spelling of its imported binding. Escaped loaders can address any ID.
+    let room_source = std::fs::read_to_string(root.join("content/room.ts")).unwrap();
+    write(
+        "content/room.ts",
+        "import {file} from '@origingame/engine/author'; export default file.scene({entities:[]});",
+    );
+    for (imports, use_loader, prefix) in [
+        (
+            "import {og as engine} from '@origingame/engine';",
+            "engine.load.prefab(world, `base/pieces/${selection}`);",
+            "base/pieces/",
+        ),
+        (
+            "import * as engine from '@origingame/engine';",
+            "engine.og.load.prefab(world, `base/pieces/${selection}`);",
+            "base/pieces/",
+        ),
+        // Unreflected loader methods cannot establish a safe path-argument
+        // position; keep the namespace live rather than silently ignoring it.
+        (
+            "import {og as engine} from '@origingame/engine';",
+            "engine.load.model(world, `base/models/${selection}`);",
+            "",
+        ),
+        (
+            "import {og as engine} from '@origingame/engine';",
+            "const load = engine.load.prefab; load(world, selection);",
+            "",
+        ),
+        (
+            "import {og as engine} from '@origingame/engine';",
+            "const {prefab} = engine.load; prefab(world, selection);",
+            "",
+        ),
+        (
+            "import * as engine from '@origingame/engine';",
+            "const api = engine.og; api.load.prefab(world, selection);",
+            "",
+        ),
+        (
+            "import {og as engine} from '@origingame/engine';",
+            "const api = engine; api.load.prefab(world, selection);",
+            "",
+        ),
+    ] {
+        let code = format!(
+            "{imports}\ndeclare const world: any; declare const selection: string;\n{use_loader}\n"
+        );
+        let refs =
+            og_cook::cook::ts_refs::parse(std::path::Path::new("src/loads.ts"), &code).unwrap();
+        assert_eq!(
+            refs.computed
+                .iter()
+                .map(|c| c.prefix.as_str())
+                .collect::<Vec<_>>(),
+            vec![prefix],
+            "{code}"
+        );
+        write("src/loads.ts", &code);
+        let out = call(&["rm", "base/pieces/moved", "--json"]);
+        assert!(!out.status.success(), "{code}: {}", text(&out));
+        let refusal = terminal_json(&out);
+        assert_eq!(refusal["code"], "in_use", "{code}");
+        assert_eq!(refusal["referencedBy"], json!(["src/loads.ts"]), "{code}");
+        assert!(root.join("content/pieces/moved.ts").exists());
+    }
+    write("content/room.ts", &room_source);
+    for code in [
+        "import {og as engine} from '@origingame/engine'; function local(engine: any) { engine.load.prefab(world, `base/pieces/${selection}`); }",
+        "import * as engine from '@origingame/engine'; function local(engine: any) { engine.og.load.prefab(world, `base/pieces/${selection}`); }",
+        "const og = {load: {prefab: (...args: any[]) => {}}}; og.load.prefab(world, `base/pieces/${selection}`);",
+        "import type {og as engine} from '@origingame/engine'; engine.load.prefab(world, `base/pieces/${selection}`);",
+        "import {og as engine} from './other'; engine.load.prefab(world, `base/pieces/${selection}`);",
+        "import {og as engine} from '@origingame/engine'; engine.world.create();",
+    ] {
+        let refs =
+            og_cook::cook::ts_refs::parse(std::path::Path::new("src/loads.ts"), code).unwrap();
+        assert!(refs.computed.is_empty(), "{code}");
+        write("src/loads.ts", code);
+        let out = call(&["rm", "base/pieces/moved", "--json"]);
+        assert!(!out.status.success(), "{}", text(&out));
+        assert_eq!(
+            terminal_json(&out)["referencedBy"],
+            json!(["content/room.ts"]),
+            "{code}"
+        );
+    }
+    std::fs::remove_file(root.join("src/loads.ts")).unwrap();
+    let moved_source = std::fs::read_to_string(root.join("content/pieces/moved.ts")).unwrap();
+    let out = call(&["rm", "base/pieces/moved", "--force", "--json"]);
+    assert!(out.status.success(), "{}", text(&out));
+    let removal = terminal_json(&out);
+    assert_eq!(removal["ok"], true);
+    assert_eq!(removal["cooked"], false);
+    assert_eq!(removal["validated"], false);
+    assert!(!removal["diagnostics"].as_array().unwrap().is_empty());
+    assert!(!root.join("content/pieces/moved.ts").exists());
+    assert!(!root.join(".og/cook-index").exists());
+    assert!(
+        og_cook::cook::assets::Index::read(&root)
+            .unwrap()
+            .assets
+            .is_empty()
+    );
+    // Restore the identity used by the provenance checks below.
+    write("content/pieces/moved.ts", &moved_source);
+    let out = call(&["mv", "base/pieces/moved", "base/pieces/marker", "--json"]);
+    assert!(out.status.success(), "{}", text(&out));
     write(
         "content/computed.ts",
         "import {file} from '@origingame/engine/author';\nexport default file.scene({entities:[{name:'computed',components:{Stats:{weight:2+3}}}]});\n",
@@ -4356,7 +5009,7 @@ fn source_commands_generate_and_edit_checked_declarations() {
         "--json",
     ]);
     assert!(!out.status.success(), "{}", text(&out));
-    let diagnostic: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let diagnostic = terminal_json(&out);
     assert_eq!(diagnostic["code"], "computed-source");
     assert_eq!(diagnostic["file"], "content/computed.ts");
     assert_eq!(diagnostic["line"], 2);

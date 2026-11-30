@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { create, creationDocument, resolveCreationChoices } from "../../create/bin/create.ts";
+import { createProject, creationDocument, resolveCreationChoices } from "../../create/bin/create.ts";
 
 test("creation offers the lookless engine default and only explicit style words select stylisation", () => {
   for (const form of ["2d", "2.5d", "3d"] as const) {
@@ -41,7 +41,7 @@ test.skipIf(!process.env.OG_BIN)("a fresh scaffold writes no look for any form o
     for (const form of ["2d", "2.5d", "3d"] as const) {
       for (const genre of ["shooter", "interactive-film"] as const) {
         const root = join(dir, `${form}-${genre}`);
-        const made = create({ dir: root, id: "lookless", choices: { form, genre } });
+        const made = createProject({ dir: root, id: "lookless", choices: { form, genre } });
         expect(made.choices.look).toBeUndefined();
         expect(JSON.parse(readFileSync(join(root, "og-project.json"), "utf8"))).not.toHaveProperty("look");
         expect(existsSync(join(root, "content/looks"))).toBe(false);

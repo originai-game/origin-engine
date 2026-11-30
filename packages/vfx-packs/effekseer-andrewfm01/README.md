@@ -2,7 +2,7 @@
 
 15 Effekseer sample effects by **AndrewFM01**. Source: https://effekseer.github.io/en/contributes/AndrewFM01/index.html
 (the Effekseer sample effects, CC0 1.0). Credit: "Effekseer and AndrewFM01". Install with
-`og vfx add effekseer-andrewfm01`; declarations land in `content/vfx/effekseer-andrewfm01/`.
+`og add vfx effekseer-andrewfm01`; declarations land in `content/vfx/effekseer-andrewfm01/`.
 
 Converted by `og vfx import` into the engine's own `file.vfx` effects,
 emitters and effect materials; spawn one as `base/vfx/effekseer-andrewfm01/<Effect>`.

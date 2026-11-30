@@ -2,7 +2,7 @@
 
 12 Effekseer sample effects by **Pierre02**. Source: https://effekseer.github.io/en/contributes/Pierre02/index.html
 (the Effekseer sample effects, CC0 1.0). Credit: "Effekseer and Pierre02". Install with
-`og vfx add effekseer-pierre02`; declarations land in `content/vfx/effekseer-pierre02/`.
+`og add vfx effekseer-pierre02`; declarations land in `content/vfx/effekseer-pierre02/`.
 
 Converted by `og vfx import` into the engine's own `file.vfx` effects,
 emitters and effect materials; spawn one as `base/vfx/effekseer-pierre02/<Effect>`.

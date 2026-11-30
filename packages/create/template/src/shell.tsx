@@ -19,6 +19,7 @@ import { FlowChaptersScreen } from "@origingame/engine/ui/screens/flow-chapters.
 import { FlowGalleryScreen } from "@origingame/engine/ui/screens/flow-gallery.tsx";
 import { shellConfig } from "./shell-config.ts";
 import { shellStores, shellReset, sendShell } from "./shell-state.ts";
+import screenRoutes from "./shell-routes.tsx";
 import "./shell-locales.ts";
 
 export function mountShell(world: World) {
@@ -129,6 +130,9 @@ export function mountShell(world: World) {
     // and focus. TitleScreen and MainMenuScreen set scheme-dark over key art;
     // the rest inherit the game's configured theme scheme.
     return <View class="absolute inset-0 overflow-hidden" focusGroup="wrap" focusMemory label={shellConfig.name}>
+      {Object.entries(screenRoutes).map(([name, Screen]) => <Show when={view() === name}>
+        <View class="absolute inset-0" modal onAction={{ back: () => send("back") }}><Screen /></View>
+      </Show>)}
       <Show when={view() === "title"}>
         <View class="absolute inset-0" modal>
           <TitleScreen {...identity()} legal="" onStart={() => send("menu")} />
@@ -240,4 +244,5 @@ export function mountShell(world: World) {
     return <ToastStack toasts={notice() === "" ? [] : [{ id: notice(), title: t(notice()), tone: notice() === "shell.failed" ? "danger" : undefined }]}
       onDismiss={() => sendShell(world, "dismiss")} />;
   }, {}, { layer: "toast" });
+  return stores;
 }

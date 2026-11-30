@@ -104,7 +104,7 @@ pub const FLOW_HEADER: &str = "og-flow";
 /// The flow nodes (those with an `og-flow` header) reachable from `to`
 /// without passing another flow node: through logic nodes, every branch
 /// of their conditions and choices counting. In the order a depth-first
-/// walk meets them, each once. What og.flow warms and what `og flow`
+/// walk meets them, each once. What og.flow warms and what `og inspect flow`
 /// lists as where a choice leads.
 pub fn flow_reach<'a>(graph: &'a [GraphNode], to: &'a [String]) -> Vec<&'a str> {
     let by_title: BTreeMap<&str, &GraphNode> =

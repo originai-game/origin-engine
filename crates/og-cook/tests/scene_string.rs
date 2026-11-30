@@ -14,7 +14,7 @@ fn native_scene_prefab_records_round_trip_and_reject_invalid_source() {
     };
     write(
         "project.ts",
-        "import {defineProject} from '@origingame/engine/author'; export default defineProject({id:'native-scenes',entry:'src/main.ts',schemas:['src/schema/records.ts']});",
+        "import {defineProject} from '@origingame/engine/author'; export default defineProject({name:'native-scenes',id:'native-scenes',entry:'src/main.ts',schemas:['src/schema/records.ts']});",
     );
     write(
         "src/schema/records.ts",

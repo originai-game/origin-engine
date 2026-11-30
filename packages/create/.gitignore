@@ -1,5 +1,5 @@
 /template-2d/
 node_modules/
 /archetypes/
-# Copied from templates/film at prepack (scripts/pack-template.ts).
-/film/
+# Copied from templates/kits at prepack (scripts/pack-template.ts).
+/kits/

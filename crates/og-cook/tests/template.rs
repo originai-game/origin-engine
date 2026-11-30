@@ -26,13 +26,10 @@ fn typed_styles_load_native_layers_and_refresh_inherited_inputs() {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     };
-    write(
-        "og-project.json",
-        r#"{"name":"Styles","engine":"0.9.0","ui":{"pack":{"$ogRef":"base/styles/child"}}}"#,
-    );
+    write("og-project.json", r#"{"engine":"0.9.0"}"#);
     write(
         "project.ts",
-        "import {defineProject} from '@origingame/engine/author';export default defineProject({id:'styles',entry:'src/main.ts',dependsOn:['north'],modules:[{id:'north',root:'modules/north'}]});",
+        "import {defineProject} from '@origingame/engine/author';export default defineProject({name:'Styles',ui:{pack:{$ogRef:'base/styles/child'}},id:'styles',entry:'src/main.ts',dependsOn:['north'],modules:[{id:'north',root:'modules/north'}]});",
     );
     write(
         "modules/north/content/parent.ts",
@@ -55,7 +52,7 @@ fn typed_styles_load_native_layers_and_refresh_inherited_inputs() {
         .unwrap();
     let load = || {
         let bundle = Bundle::open(&root.join("cooked")).unwrap();
-        // og-project.json's ui.pack is a root of the game, as its look is.
+        // project.ts's ui.pack is a root of the game, as its look is.
         let bytes = bundle.read("base/styles/child").unwrap();
         let data = bundle.pack_data("base/styles/child", &bytes).unwrap();
         let layer = Layer::from_bytes(&data).unwrap();
@@ -271,7 +268,7 @@ fn typed_behaviours_inline_native_trees_and_refresh_machine_consumers() {
     };
     write(
         "project.ts",
-        "import {defineProject} from '@origingame/engine/author';export default defineProject({id:'ai',entry:'src/main.ts',dependsOn:['north'],modules:[{id:'north',root:'modules/north'}]});",
+        "import {defineProject} from '@origingame/engine/author';export default defineProject({name:'ai',id:'ai',entry:'src/main.ts',dependsOn:['north'],modules:[{id:'north',root:'modules/north'}]});",
     );
     let machine = "import {file,ref} from '@origingame/engine/author';export default file.behaviour({name:'guard😀',keys:{rank:7},routes:{a:[[1,2,3]]},root:{kind:'machine',initial:'active',states:[{name:'idle',transitions:[{to:'active',after:0.25}]},{name:'active',enter:[{kind:'set',key:'rank',value:11}],exit:[{kind:'stop'}],body:{kind:'subtree',source:ref('north/patrol')},transitions:[{to:'idle',checks:[{operand:'Health.hp',op:'below',against:'Tuning.flee'}]}]}]}});";
     let patrol = "import {file,ref} from '@origingame/engine/author';export default file.behaviour({name:'patrol',keys:{rank:1,point:[2,3,7]},routes:{z:[[-3,5,8],[9,-2,4]]},root:{kind:'tree',node:{kind:'sequence',name:'route then pause',children:[{kind:'action',action:{kind:'patrol',route:'z',wait:0.125,speed:'Tuning.speed',loops:false}},{kind:'subtree',source:ref('north/leaf')}]}}});";
@@ -437,7 +434,7 @@ fn typed_stories_and_explicit_yarn_cook_native_and_resume() {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     };
-    let project = "import {defineProject} from '@origingame/engine/author';export default defineProject({id:'stories',entry:'src/main.ts',storyFunctions:{price:{returns:'number',parameters:[{name:'cost',kind:'number'},{name:'discount',kind:'number'}],body:{kind:'binary',op:'sub',left:{kind:'variable',name:'cost'},right:{kind:'binary',op:'mul',left:{kind:'variable',name:'discount'},right:{kind:'literal',value:2}}}}}});";
+    let project = "import {defineProject} from '@origingame/engine/author';export default defineProject({name:'stories',id:'stories',entry:'src/main.ts',storyFunctions:{price:{returns:'number',parameters:[{name:'cost',kind:'number'},{name:'discount',kind:'number'}],body:{kind:'binary',op:'sub',left:{kind:'variable',name:'cost'},right:{kind:'binary',op:'mul',left:{kind:'variable',name:'discount'},right:{kind:'literal',value:2}}}}}});";
     write("project.ts", project);
     std::fs::create_dir_all(root.join("assets")).unwrap();
     image::RgbaImage::from_pixel(2, 2, image::Rgba([17, 89, 231, 255]))
@@ -581,7 +578,7 @@ fn delivery_packs_partition_loadable_assets_and_keep_partial_cooks_scoped() {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     };
-    let project = "import {defineProject,ref} from '@origingame/engine/author';export default defineProject({id:'packs',entry:'src/main.ts',scenes:{main:ref('base/boot')},scene:'main',packs:[{id:'base',dependsOn:['shared']},{id:'shared',include:['base/shared/**'],roots:[ref('base/shared/room')]},{id:'north',include:['base/north/**'],dependsOn:['shared'],roots:[ref('base/north/room')]},{id:'expansion',include:['base/expansion/**'],dependsOn:['base'],optional:true,roots:[ref('base/expansion/room')]}]});";
+    let project = "import {defineProject,ref} from '@origingame/engine/author';export default defineProject({name:'packs',id:'packs',entry:'src/main.ts',scenes:{main:ref('base/boot')},scene:'main',packs:[{id:'base',dependsOn:['shared']},{id:'shared',include:['base/shared/**'],roots:[ref('base/shared/room')]},{id:'north',include:['base/north/**'],dependsOn:['shared'],roots:[ref('base/north/room')]},{id:'expansion',include:['base/expansion/**'],dependsOn:['base'],optional:true,roots:[ref('base/expansion/room')]}]});";
     write("project.ts", project);
     let scene = "import {file} from '@origingame/engine/author';export default file.scene({name:'shared',entities:[{name:'shared-marker'}]});";
     write("content/shared/room.ts", scene);
@@ -891,7 +888,7 @@ fn typed_tables_pack_rows_and_validate_cross_table_identities() {
     };
     write(
         "project.ts",
-        "import {defineProject} from '@origingame/engine/author';export default defineProject({id:'tables',entry:'src/main.ts',schemas:['src/schema/items.ts']});",
+        "import {defineProject} from '@origingame/engine/author';export default defineProject({name:'tables',id:'tables',entry:'src/main.ts',schemas:['src/schema/items.ts']});",
     );
     let schema = "import * as s from '@origingame/engine/schema';export const Item=s.defineComponent('Item',{power:s.u32(17,{min:1,max:90}),label:s.str(24,'北'),icon:s.str(64),image:s.Texture(),next:s.TableRow(),links:s.list(s.TableRow(),4)});";
     write("src/schema/items.ts", schema);
@@ -996,7 +993,7 @@ fn typed_flipbooks_cook_native_sheets_and_arrays() {
     };
     write(
         "project.ts",
-        "import {defineProject,ref} from '@origingame/engine/author';export default defineProject({id:'flipbooks',entry:'src/main.ts',roots:[ref('base/grid#array#layer5'),ref('base/animated#array')]});",
+        "import {defineProject,ref} from '@origingame/engine/author';export default defineProject({name:'flipbooks',id:'flipbooks',entry:'src/main.ts',roots:[ref('base/grid#array#layer5'),ref('base/animated#array')]});",
     );
     std::fs::create_dir_all(root.join("assets")).unwrap();
     std::fs::create_dir_all(root.join("sources")).unwrap();
@@ -1200,8 +1197,13 @@ fn typed_pixel_effects_cook_native_frames_and_events() {
         .to_texture_data()
         .unwrap();
     write(
-        "og-project.json",
-        r#"{"name":"Pixel effects","engine":"0.9.0","look":{"$ogRef":"base/look"}}"#,
+        "project.ts",
+        &std::fs::read_to_string(root.join("project.ts"))
+            .unwrap()
+            .replace(
+                "name:'flipbooks'",
+                "name:'Pixel effects',look:{$ogRef:'base/look'}",
+            ),
     );
     write(
         "content/look.ts",
@@ -1259,7 +1261,7 @@ fn typed_grammars_build_districts_and_reject_invalid_rules() {
     };
     write(
         "project.ts",
-        "import {defineProject} from '@origingame/engine/author';export default defineProject({id:'grammar',entry:'src/main.ts',modules:[{id:'north',root:'modules/north',dependsOn:['base']}]});",
+        "import {defineProject} from '@origingame/engine/author';export default defineProject({name:'grammar',id:'grammar',entry:'src/main.ts',modules:[{id:'north',root:'modules/north',dependsOn:['base']}]});",
     );
     write(
         "content/materials.ts",
@@ -1458,7 +1460,7 @@ fn typed_tilesets_preserve_shapes_animation_terrain_and_import_bindings() {
     };
     write(
         "project.ts",
-        "import {defineProject} from '@origingame/engine/author';export default defineProject({id:'tiles',entry:'src/main.ts',modules:[{id:'north',root:'modules/north',dependsOn:['base']}]});",
+        "import {defineProject} from '@origingame/engine/author';export default defineProject({name:'tiles',id:'tiles',entry:'src/main.ts',modules:[{id:'north',root:'modules/north',dependsOn:['base']}]});",
     );
     std::fs::create_dir_all(root.join("assets")).unwrap();
     image::RgbaImage::from_pixel(53, 31, image::Rgba([17, 83, 149, 255]))
@@ -1615,8 +1617,10 @@ fn typed_tilesets_preserve_shapes_animation_terrain_and_import_bindings() {
     );
     std::fs::remove_file(root.join("assets/old.ogt")).unwrap();
     write(
-        "og-project.json",
-        r#"{"name":"Tiles","engine":"0.9.0","look":{"$ogRef":"base/look"}}"#,
+        "project.ts",
+        &std::fs::read_to_string(root.join("project.ts"))
+            .unwrap()
+            .replace("name:'tiles'", "name:'Tiles',look:{$ogRef:'base/look'}"),
     );
     write(
         "content/look.ts",
@@ -1667,7 +1671,7 @@ fn typed_lightmaps_preserve_bindings_and_capture_page_dependencies() {
     };
     write(
         "project.ts",
-        "import {defineProject} from '@origingame/engine/author';export default defineProject({id:'lighting',entry:'src/main.ts',modules:[{id:'north',root:'modules/north',dependsOn:['base']}]});",
+        "import {defineProject} from '@origingame/engine/author';export default defineProject({name:'lighting',id:'lighting',entry:'src/main.ts',modules:[{id:'north',root:'modules/north',dependsOn:['base']}]});",
     );
     write(
         "content/room.ts",
@@ -2014,7 +2018,7 @@ fn typed_rigs_load_native_maps_and_refresh_model_consumers() {
     };
     write(
         "project.ts",
-        "import {defineProject} from '@origingame/engine/author';export default defineProject({id:'rigs',entry:'src/main.ts',dependsOn:['cast'],modules:[{id:'cast',root:'modules/cast'}]});",
+        "import {defineProject} from '@origingame/engine/author';export default defineProject({name:'rigs',id:'rigs',entry:'src/main.ts',dependsOn:['cast'],modules:[{id:'cast',root:'modules/cast'}]});",
     );
     let fixture =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/motion/assets");
@@ -2229,7 +2233,7 @@ fn typed_navigation_bakes_captured_geometry_and_preserves_profiles_and_links() {
     };
     write(
         "project.ts",
-        "import {defineProject} from '@origingame/engine/author';export default defineProject({id:'nav',entry:'src/main.ts',modules:[{id:'north',root:'modules/north',dependsOn:['base']}]});",
+        "import {defineProject} from '@origingame/engine/author';export default defineProject({name:'nav',id:'nav',entry:'src/main.ts',modules:[{id:'north',root:'modules/north',dependsOn:['base']}]});",
     );
     write("assets/platform.gltf", &serde_json::json!({
         "asset":{"version":"2.0"}, "scene":0, "scenes":[{"nodes":[0]}],

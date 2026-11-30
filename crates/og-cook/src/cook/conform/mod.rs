@@ -55,7 +55,7 @@ impl ConformAction {
 }
 
 /// What a texture is to conformance (docs/art.md §2.3): which pass holds
-/// it to the art contract, and how `og style check-project` judges it.
+/// it to the art contract, and how `og inspect art` measures it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextureRole {
     /// Drawn whole as a sprite (the 2D pass).
@@ -78,7 +78,7 @@ pub enum TextureRole {
 /// own (`.ktx2` files, which the cook passes through, and images whose
 /// import settings do not read are left out): the decision the cook's
 /// passes make, read from the project's sources as the cook reads them,
-/// for `og style check-project`.
+/// for `og inspect art`.
 pub fn texture_roles(root: &Path) -> Result<BTreeMap<String, TextureRole>, String> {
     let assets = root.join("assets");
     let mut sources = super::scan(&assets).map_err(|e| e.0)?.sources;
@@ -122,8 +122,8 @@ pub enum ModelRole {
     Character,
     /// An effect's mesh (a `type vfx` mesh element's, an emitter's `render
     /// mesh`): drawn through its effect material, not a prop, so no face
-    /// budget holds or simplifies it. `og vfx import` says it of every mesh
-    /// it writes.
+    /// budget holds or simplifies it. `og add asset --to` says it of every mesh
+    /// it writes when converting Effekseer effects.
     Effect,
     /// Generated architecture: a scatter's roads, a district's or
     /// buildings' model and collision. One mesh spans a whole settlement
@@ -136,7 +136,7 @@ pub enum ModelRole {
 /// ([`model_role`]), by asset id: what the cook holds to
 /// `ArtShape.characterFaces` besides the skinned ones, and the effect
 /// meshes no face budget holds, read from the project's sources as the
-/// cook reads them, for `og style check-project`.
+/// cook reads them, for `og inspect art`.
 pub fn model_roles(root: &Path) -> Result<BTreeMap<String, ModelRole>, String> {
     let mut sources = super::scan(&root.join("assets")).map_err(|e| e.0)?.sources;
     let project = super::source_project::Project::open(root).map_err(|e| e.to_string())?;

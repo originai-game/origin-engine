@@ -36,13 +36,10 @@ fn cooked() -> CookedTexture {
         .save(root.join("assets/tex/grad.png"))
         .expect("write the png");
     for (file, text) in [
-        (
-            "og-project.json",
-            r#"{"name":"Device formats","engine":"0.9.0"}"#,
-        ),
+        ("og-project.json", r#"{"engine":"0.9.0"}"#),
         (
             "project.ts",
-            "import {defineProject} from '@origingame/engine/author';export default defineProject({id:'device-formats',entry:'src/main.ts'});",
+            "import {defineProject} from '@origingame/engine/author';export default defineProject({name:'device-formats',id:'device-formats',entry:'src/main.ts'});",
         ),
         ("src/main.ts", "export default {};"),
         (

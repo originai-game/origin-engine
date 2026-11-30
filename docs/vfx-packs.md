@@ -14,7 +14,7 @@ revision. Every drawn/played dependency belongs to the pack; references use
 canonical IDs, not sibling-file guessing. Synthesized audio uses checked
 `file.sfx` declarations in `content/`.
 
-`og vfx add <directory-or-name> [project]` installs declarations under
+`og add vfx <directory-or-name> --project <root>` installs declarations under
 `content/vfx/<name>/` and raw files under `assets/vfx/<name>/`. An existing root,
 invalid metadata, unsupported `minEngine` or unsafe path refuses installation;
 failure rolls back both roots. `--any-engine` permits checking an unreleased
@@ -30,7 +30,7 @@ not a quality score. Review the images on a real GPU ([CI](ci.md#the-gpu-host)).
 ```sh
 bun scripts/vfx-pack.ts manifest <pack> --spec <spec.json>
 bun scripts/vfx-pack.ts preview <pack>
-og vfx preview base/fx/hit
+og preview vfx base/fx/hit
 ```
 
 The script's types and help own spec fields, stages, filters and cover options.
@@ -41,8 +41,8 @@ Game previews write to `og-out/vfx-preview/`.
 ## Distribution
 
 Bundled packs live in `packages/engine/extensions/`; downloadable packs live
-only in [`packages/vfx-packs/`](../packages/vfx-packs/README.md). Discover current
-effects with `og vfx list`; each pack's own metadata owns its catalogue.
+only in [`packages/vfx-packs/`](../packages/vfx-packs/README.md). Discover built-in
+packs with `og api list --kind vfx`; each pack's own metadata owns its catalogue.
 
 A [release](release.md) lists downloadable archives in `manifest.json.vfx`.
 The installer verifies minisign's signed checksum list, the manifest and archive

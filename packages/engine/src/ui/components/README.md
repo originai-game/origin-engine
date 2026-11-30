@@ -17,6 +17,6 @@ rewards and outcomes. Exported `fixtures` provide named states for the gallery:
 `bun packages/engine/src/node/gallery.ts --only hud/` from repository root.
 Visual acceptance requires inspecting the relevant schemes, sizes and states.
 
-`og ui eject hud/stat-bar` copies that component and locale tables and rewrites
-matching game imports, not engine-internal imports. New imports name the copy.
+`og add ui hud/stat-bar` copies that component and locale tables into the game.
+New imports name the project-owned copy.
 Use command help for paths and overwrite options.

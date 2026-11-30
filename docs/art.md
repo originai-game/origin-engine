@@ -3,7 +3,7 @@
 A project without a look uses the engine's realistic rendering, with no
 stylised asset constraints. Genre does not select a style. A checked
 `file.look` declaration adds render resources and an asset contract; it is the
-scene alone. The UI's pack and seed colours are og-project.json's own `ui`
+scene alone. The UI's pack and seed colours are project.ts's own `ui`
 (absent, the default pack), independent of the look: neither implies the
 other ([UI](ui.md) §3.2). The IDL's [`art.rs`](../crates/og-api/api/art.rs) owns
 fields and defaults; a zero constraint imposes none.
@@ -15,7 +15,7 @@ fields and defaults; a zero constraint imposes none.
 The seven resources are `ArtPalette`, `ArtPixels`, `ArtTexels`, `ArtShape`,
 `ArtLine`, `ArtMotion` and `ArtCamera`: palette, pixel grid, texel density,
 geometry, outlines, animation sampling and camera defaults. Presets live under
-`templates/looks/`; game looks extend and override them. `og-project.json`
+`templates/looks/`; game looks extend and override them. `project.ts`
 names the optional look as a preset or canonical content reference, and the
 optional `ui` beside it.
 
@@ -48,7 +48,7 @@ provide treatment that cannot be baked. Frame grading belongs to the look.
 
 ### 2.5 Checking
 
-`og style check-project` reports measurements against the contract. It does not
+`og inspect art` reports measurements against the contract. It does not
 judge taste or refuse publication on a style score. The author judges assets
 and captured frames. [UI](ui.md) owns packs, slots and UI acceptance.
 
@@ -60,7 +60,7 @@ authored-art requirements. Layers are `frame`, `conform`, `runtime`, `authored`;
 support and missing-content descriptions must match what is available.
 
 Five looks, every one offered to a new game, with the UI pack `og create` pairs
-with each (written as og-project.json's `ui.pack` with the style's `uiSeeds`
+with each (written as project.ts's `ui.pack` with the style's `uiSeeds`
 unless `--ui` picks another), as the catalogue's `ui`
 line names: low-poly (candy); cartoon (cartoon); anime (anime); pixel (pixel); neon (neon).
 Realistic is the lookless default, not a sixth preset.
@@ -72,11 +72,11 @@ GPU and match its creation document ([release](release.md)).
 
 ### 2.7 Authored sources
 
-Material-library generation uses `og materials brief <library.ts> --json`.
+Material-library generation uses `og brief materials <library.ts> --json`.
 Each request identifies its material/tile, source and requestHash and includes
 the art brief. `material` images wrap both axes; `facade` wraps horizontally
 and keeps ground/roof distinct. The author stores accepted sources under the
-owning module's assets and records provenance; `og materials make` prepares
+owning module's assets and records provenance; `og bake materials` prepares
 periodic colour and optional authored data maps. The engine performs no
 runtime inference.
 

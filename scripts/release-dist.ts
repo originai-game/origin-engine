@@ -33,7 +33,7 @@
 //   files/<path>         the overlay's distribution.json binaries, from create-game's template/, sha256-verified
 //   bin/og, bin/og.exe   the og tool
 //   engine/              @origingame/engine as packed, with native/origin-engine.<platform>.node
-//   create/              @origingame/create-game as packed (`og new` runs its bin/create.ts, which reads engine/knowledge's brief.ts)
+//   create/              @origingame/create-game as packed (`og create` runs its bin/create.ts, which reads engine/knowledge's brief.ts)
 //   design/              @origingame/design as packed (when <dir> has it; npm never had it)
 //   node_modules/@tsrs/<tsrs platform>/   the type checker og check finds beside the engine (none on Windows: tsgo)
 //
@@ -243,6 +243,11 @@ export function checkLayout(dir: string, t: Target): void {
     "engine/dist/web-publish/origin-engine-lanes.js",
     `engine/native/origin-engine.${platform}.node`,
     "create/bin/create.ts",
+    "create/bin/kits.ts",
+    ...["shooter", "rpg", "platformer", "arena", "strategy", "card", "racing", "puzzle", "idle", "rhythm", "interactive-film"]
+      .map(name => `create/kits/${name}/kit.json`),
+    "create/kits/_shared/src/main.ts",
+    "create/kits/interactive-film/assets/clips/opening.mp4",
     "create/template/og-project.json",
     "create/template/project.ts",
     ...(tsrs ? [`node_modules/@tsrs/${tsrs}/${exe === "og.exe" ? "tsrs.exe" : "tsrs"}`] : []),
@@ -273,7 +278,7 @@ export function writeVfxArchives(dir: string, version: string, packs: string): R
     const m = JSON.parse(readFileSync(join(packs, name, "extension.json"), "utf8")) as { kind?: string; name?: string; version?: string; minEngine?: string };
     if (m.kind !== "vfx" || m.name !== name || !/^\d+\.\d+\.\d+$/.test(m.version ?? "")) throw new Error(`${join(packs, name)}/extension.json is not the vfx pack ${name} at an x.y.z version`);
     const bytes = packArchive(join(packs, name), name);
-    if (bytes.length > MAX_ARCHIVE) throw new Error(`${archivePath(name)} is ${bytes.length} bytes; og vfx add takes at most ${MAX_ARCHIVE}`);
+    if (bytes.length > MAX_ARCHIVE) throw new Error(`${archivePath(name)} is ${bytes.length} bytes; og add vfx takes at most ${MAX_ARCHIVE}`);
     mkdirSync(join(dir, "vfx"), { recursive: true });
     writeFileSync(join(dir, archivePath(name)), bytes);
     out[name] = { url: `${DOWNLOADS}/${version}/${archivePath(name)}`, sha256: createHash("sha256").update(bytes).digest("hex"), size: bytes.length, version: m.version!, minEngine: m.minEngine ?? null };

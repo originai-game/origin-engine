@@ -517,7 +517,7 @@ function write(pack: string, spec: Pack): number {
   writeFileSync(join(d, "extension.json"), JSON.stringify(ext, null, 2) + "\n");
   writeFileSync(join(d, "README.md"), `# ${spec.title} 2D effects
 
-Install with \`og vfx add ${pack}\`; spawn \`base/vfx/${pack}/<name>\` as an
+Install with \`og add vfx ${pack}\`; spawn \`base/vfx/${pack}/<name>\` as an
 og.Sprite flipbook (\`og api show anim\`). ${spec.description}
 
 Every effect is a \`file.vfx2d\` recipe drawn supersampled (\`supersample: 4\`):

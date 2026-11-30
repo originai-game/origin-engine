@@ -1,5 +1,5 @@
 // A downloads tree laid out like https://origingame.ai/downloads/engine for
-// og vfx add's tests: <downloads>/<version>/ with vfx/spark-pack.tar.gz,
+// og add vfx's tests: <downloads>/<version>/ with vfx/spark-pack.tar.gz,
 // manifest.json and SHA256SUMS written by scripts/release-dist.ts's own
 // writeVfxArchives and finish, then SHA256SUMS signed (minisign's format)
 // with a fresh test key. Prints `pubkey <key line>` last.

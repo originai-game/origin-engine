@@ -30,7 +30,7 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `saveVersion` | `number` | `1` | ≥ 1 | — | — | The game's save version, written into every save: raise it when a release changes a saved type, and add the step from the old version to GameDesc.migrations. Left unset, checked project.ts startup saveVersion (else 1); conflicting explicit values refuse the engine. |
 | `migrations` | `readonly SaveMigration[]` | `[]` | — | — | — | The game's explicit save edits: world.restore runs each one whose `from` lies between the save's version and saveVersion, in order. Saves must match the current engine build and og-save: envelope; other builds are refused. Engine records and state are never upgraded. |
 | `explore` | `ExploreDesc` | `{}` | — | — | — | How `og explore` searches this game's states: what a cell reads and which inputs it presses. Left out, cells come from every field of the game's resources and components and the inputs from its own button actions and none of the intents. Read by the tool only; the engine and the world never see it. |
-| `look` | `string` | `""` | — | — | — | A cooked asset ID (og.load.look), applied after the first scene spawned, before start; its antialias applies when render leaves it out. Left unset, checked startup look from og-project.json (whose art contract the cook reads), else none; conflicting explicit values refuse the engine. |
+| `look` | `string` | `""` | — | — | — | A cooked asset ID (og.load.look), applied after the first scene spawned, before start; its antialias applies when render leaves it out. Left unset, checked startup look from project.ts (whose art contract the cook reads), else none; conflicting explicit values refuse the engine. |
 
 ```rust
 /// A game: its tick, scenes, systems and commands.
@@ -83,7 +83,7 @@ pub struct GameDesc {
     pub migrations: List<SaveMigration>,
     /// How `og explore` searches this game's states: what a cell reads and which inputs it presses. Left out, cells come from every field of the game's resources and components and the inputs from its own button actions and none of the intents. Read by the tool only; the engine and the world never see it.
     pub explore: ExploreDesc,
-    /// A cooked asset ID (og.load.look), applied after the first scene spawned, before start; its antialias applies when render leaves it out. Left unset, checked startup look from og-project.json (whose art contract the cook reads), else none; conflicting explicit values refuse the engine.
+    /// A cooked asset ID (og.load.look), applied after the first scene spawned, before start; its antialias applies when render leaves it out. Left unset, checked startup look from project.ts (whose art contract the cook reads), else none; conflicting explicit values refuse the engine.
     pub look: String,
 }
 ```

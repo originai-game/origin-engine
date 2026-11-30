@@ -8,9 +8,9 @@
 //! In `assets/` an Effekseer file is a composed effect under its own path
 //! (`og.load.vfx(world, "fx/hit.efkproj")`); what it generates joins the
 //! cook as `<path>#<name>`, and the textures and models it names are read
-//! relative to it. `og vfx import` writes the same conversion as TypeScript to
+//! relative to it. `og add asset --to` writes the same conversion as TypeScript to
 //! edit. What the engine cannot express is a finding: a warning of the
-//! cook, a line of `og vfx import`.
+//! cook, a finding of `og add asset --to`.
 
 mod convert;
 mod curve;
@@ -29,7 +29,7 @@ use std::path::{Path, PathBuf};
 /// The extensions of Effekseer's project files.
 pub const EXTENSIONS: [&str; 2] = ["efkproj", "efkefc"];
 
-/// The folder of `og vfx import`'s output its effects' textures share.
+/// The folder of `og add asset --to`'s Effekseer output its effects' textures share.
 const TEXTURES: &str = "textures/";
 
 /// Whether `rel` is an Effekseer project.
@@ -220,7 +220,7 @@ pub(crate) fn warnings(
     }
 }
 
-/// What `og vfx import` wrote.
+/// What an Effekseer conversion through `og add asset --to` wrote.
 #[derive(Clone, Debug, Default)]
 pub struct Imported {
     /// Every file written, the effect first.
@@ -230,7 +230,7 @@ pub struct Imported {
     pub findings: Vec<Finding>,
 }
 
-/// `og vfx import`: converts `file` and writes into `out` the effect as
+/// Effekseer conversion for `og add asset --to`: writes into `out` the effect as
 /// `<stem>.ts` and beside it `<stem>/`: its emitters and effect materials.
 /// Textures and models are copied under the project's matching `assets/`
 /// path, with explicit `file.import` declarations under `content/`.

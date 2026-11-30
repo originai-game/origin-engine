@@ -8,7 +8,7 @@
 //! native sheet directly, so the rest of the cook (the art contract, arrays, the
 //! runtime) sees an ordinary sheet.
 //!
-//! [`inspect`] measures a decoded animation (`og sprite inspect`): frame
+//! [`inspect`] measures a decoded animation (`og inspect sprite`): frame
 //! count, delays, per-frame bounds and centroid and their drift, the loop
 //! seam and the alpha edge fringe. Measurements only, never a verdict.
 
@@ -676,7 +676,7 @@ pub struct FrameReport {
     pub duplicate_of: Option<usize>,
 }
 
-/// What `og sprite inspect` reports of an animation.
+/// What `og inspect sprite` reports of an animation.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Inspection {
     pub format: &'static str,

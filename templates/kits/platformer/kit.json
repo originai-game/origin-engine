@@ -1,0 +1,1 @@
+{ "name": "platformer", "forms": ["2d", "2.5d"], "summary": "Jump between ledges, collect three coins and reach the exit without falling.", "controls": "A/D move; Space jumps with project-configured coyote time and input buffering. New game resets the run." }

@@ -216,19 +216,19 @@ motion retains opacity timing but removes `zoom`'s scaling.
 
 ### 3.2 Packs and schemes
 
-The project names its pack and optional layout in og-project.json, independent of its look:
+The project names its pack and optional layout in project.ts's `defineProject`, independent of its look:
 
-```json
-{ "ui": { "pack": "@themes/candy", "layout": "@layouts/standard", "seeds": { "primary": "#2f9c8a" } } }
+```ts
+ui: { pack: "@themes/candy", layout: "@layouts/standard", seeds: { primary: "#2f9c8a" } }
 ```
 
-`pack` is `@themes/<slug>`, `@styles/<slug>` or `{"$ogRef": "<pack>"}` for a
-project pack; `layout` is `@layouts/<slug>` or `{"$ogRef": "<layout>"}` for a
+`pack` is `@themes/<slug>`, `@styles/<slug>` or `ref("<pack>")` for a
+project pack; `layout` is `@layouts/<slug>` or `ref("<layout>")` for a
 project `file.layout`; `seeds` are UiSeeds' names in sRGB `#rrggbb` over the pack's own.
 Any field may be left out; without `ui` the game uses the default pack and baseline
 layout in its own colours. The engine gives them to og.ui.configure before
 GameDesc.start, so the game's own configure calls merge over them; a look never
-changes the UI. A built-in pack or layout is bundled when og-project.json or the
+changes the UI. A built-in pack or layout is bundled when project.ts or the
 game's code (`og.load.style("@themes/neon")`, `og.load.layout("@layouts/editorial")`)
 names it. The generated default pack is layered with that pack's exact canonical ID.
 Themes resolve `extends`, ordered mixins and local values, then compile to a
@@ -293,7 +293,7 @@ fades near its target instead of falling through the viewport.
 ### 3.4 Font packs
 
 Script packs under `templates/fonts/` install checked content declarations and
-raw font/dictionary files together. `og font add` and creation language choices
+raw font/dictionary files together. `og add font` and creation language choices
 install them without overwriting conflicting roots. `file['font-extension']`
 declares faces and dictionaries; `extension.json` is discovery metadata.
 Faces and dictionaries ship on demand. Missing dictionaries or glyphs warn;
@@ -306,19 +306,20 @@ The [component barrel](../packages/engine/src/ui/components/index.tsx),
 [component catalogue](../packages/engine/src/ui/components/README.md) and
 [screen catalogue](../packages/engine/src/ui/screens/README.md) locate the
 built-ins. Their props are defined in their TSX sources; do not maintain a
-second signature catalogue here. `og ui eject` copies a control, component or
-screen and locale tables into a game, rewriting game imports only.
+second signature catalogue here. `og add ui` and `og add screen` copy built-in
+sources and locale tables into a game as project-owned code.
 
 ## 5. Package lifecycle
 
-`og ui` lists, checks, previews and ejects UI resources; command help owns the
-options. Content dependencies, art and licences cook with their declarations.
+`og api` discovers UI resources; `og inspect ui`, `og preview ui` and `og add ui`
+measure, preview and copy them. Command help owns the options.
+Content dependencies, art and licences cook with their declarations.
 Engine UI changes belong in the shared component; a game ejection belongs to
 the game. Packs restyle components without importing game state.
 
 ## 6. Acceptance and debugging
 
-Component fixtures provide representative states for `og ui preview` and the
+Component fixtures provide representative states for `og preview ui` and the
 gallery. Inspect light/dark schemes, desktop/phone layouts, keyboard/pad/touch
 input and non-default states as applicable. Text must remain readable over
 the actual scene. Motion is interruptible and respects reduced motion.

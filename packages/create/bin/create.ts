@@ -2,12 +2,12 @@
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { creationDocument, lookForms } from "./creation.ts";
-import type { PreviewFile } from "./creation.ts";
+import { lookForms } from "./creation.ts";
 import { CREATION_CHOICES, FILM_GENRE, FORM_VIEWS, formOf, inferCreationChoices, parseCreationInput, profileOf, readStringTables } from "./knowledge.ts";
 import type { CreationChoices, CreationInput, View } from "./knowledge.ts";
 import { fontPackFor } from "./languages.ts";
 import type { FontPackLanguages } from "./languages.ts";
+import { installKit, kitManifest } from "./kits.ts";
 
 export { CREATION_CHOICES, CREATION_FIELDS, creationSchema, defaultView, FILM_GENRE, FORM_VIEWS, formOf, GENRE_VIEWS, inferCreationChoices, parseCreationInput } from "./knowledge.ts";
 export type { CreationChoices, CreationInput, Form, Genre, View } from "./knowledge.ts";
@@ -35,6 +35,8 @@ export interface CreateOptions {
   readonly look?: string;
   readonly premise?: string;
   readonly catalogue?: string;
+  readonly kit?: string;
+  readonly og?: string;
 }
 
 export interface Created {
@@ -43,6 +45,7 @@ export interface Created {
   readonly id: string;
   readonly choices: CreationChoices;
   readonly files: readonly string[];
+  readonly kit?: string;
 }
 
 export type Profile = "2d" | "3d";
@@ -54,7 +57,7 @@ export interface Style {
   readonly premise: Readonly<Record<string, string>>;
   readonly look: { readonly presetReady: boolean; readonly support: string; readonly profiles: readonly Profile[]; readonly views: readonly string[]; readonly mood: string; readonly missing: readonly string[] };
   readonly ui: string;
-  /** The seed colours a game created in this style gives its UI (og-project.json's `ui.seeds`). */
+  /** The seed colours a game created in this style gives its UI (project.ts's `ui.seeds`). */
   readonly uiSeeds?: Readonly<Record<string, string>>;
   readonly preview?: string;
   readonly variants?: readonly { readonly name: string; readonly title: string; readonly descriptor: string; readonly mood: string }[];
@@ -155,15 +158,6 @@ export function skeletonFiles(): string[] {
   return skeleton;
 }
 
-/** The flow skeleton, what `genre interactive-film` adds over template/ (og api show flow): templates/film in a checkout, the package's film/ once packed. */
-export function filmDir(): string {
-  const here = dirname(fileURLToPath(import.meta.url));
-  for (const candidate of [join(here, "..", "..", "..", "templates", "film"), join(here, "..", "film")]) {
-    if (existsSync(candidate)) return candidate;
-  }
-  throw new Error(`no film skeleton next to ${here}; reinstall the engine distribution`);
-}
-
 /**
  * Resolve the agent's choices without writing any project files. The look
  * must draw the form (a 2D look for a 2D game, catalogue `views`), and the
@@ -217,10 +211,13 @@ function readPacks(packs: string): ({ dir: string } & FontPackLanguages)[] {
     .map((e) => ({ dir: join(packs, e.name), ...(JSON.parse(readFileSync(join(packs, e.name, "extension.json"), "utf8")) as FontPackLanguages) }));
 }
 
-export function create(options: CreateOptions): Created {
+export function createProject(options: CreateOptions): Created {
   const choices = resolveCreationChoices(options.premise ?? "", {
     ...options.choices, ...(options.look === undefined ? {} : { look: options.look }),
   }, options.catalogue);
+  if (options.kit !== undefined && !kitManifest(options.kit).forms.includes(choices.form)) {
+    throw new Error(`kit ${options.kit} does not support ${choices.form}; choose ${kitManifest(options.kit).forms.join(", ")}`);
+  }
   const dir = resolve(options.dir);
   const id = options.id ?? slug(options.name ?? basename(dir));
   if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(id)) throw new Error(`'${id}' is not a game id: use lowercase letters, digits and single hyphens`);
@@ -234,12 +231,6 @@ export function create(options: CreateOptions): Created {
   for (const name of new Set(choices.lang.map((l) => fontPackFor(l, readPacks(packs))).filter((n) => n !== undefined))) {
     const missing = missingPins(packs, `fonts/${name}`);
     if (missing.length) throw new Error(`${missing.length} pinned file(s) of the checkout's templates/fonts/${name} are not installed (${missing[0]}); run bun scripts/assets.ts ensure templates`);
-  }
-  // The film's placeholder clip is pinned like the fonts (templates/og-assets.json).
-  const film = choices.genre === FILM_GENRE;
-  if (film) {
-    const missing = missingPins(filmDir(), "film");
-    if (missing.length) throw new Error(`${missing.length} pinned file(s) of the checkout's templates/film are not installed (${missing[0]}); run bun scripts/assets.ts ensure templates`);
   }
   const template = templateDir();
   const written: string[] = [];
@@ -261,7 +252,7 @@ export function create(options: CreateOptions): Created {
     cpSync(join(template, file), target);
     written.push(relative(dir, target));
   }
-  // The font packs its languages are written in, as `og font add` installs
+  // The font packs its languages are written in, as `og add font` installs
   // them (assets/fonts/<pack>/); og.i18n puts them in the fallback chain.
   const available = readPacks(packs);
   for (const name of new Set(choices.lang.map((l) => fontPackFor(l, available)).filter((n) => n !== undefined))) {
@@ -275,8 +266,6 @@ export function create(options: CreateOptions): Created {
       written.push(relative(dir, target));
     }
   }
-  // An interactive film adds its story, segments and placeholder clip, run by project.ts's `flow` (og api show flow).
-  if (film) copy(filmDir(), dir);
   // One shell for every genre: only its identity, device defaults and locale tables differ.
   const config = "src/shell-config.ts";
   writeFileSync(join(dir, config), `// Creation choices configure the shell here; changing project.ts alone does not regenerate code.\nexport const shellConfig = ${JSON.stringify({ name, platform: choices.platform, input: choices.input, lang: choices.lang, genre: choices.genre, languageNames: Object.fromEntries(choices.lang.map((l) => [l, new Intl.DisplayNames([l], { type: "language" }).of(l) ?? l])) }, null, 2)};\n`);
@@ -332,49 +321,51 @@ export function create(options: CreateOptions): Created {
   const ui = { ...(choices.ui === "default" ? {} : { pack: `@themes/${choices.ui}` }), ...(seeds ? { seeds } : {}) };
   const manifest = join(dir, "og-project.json");
   const metadata = JSON.parse(readFileSync(manifest, "utf8"));
-  delete metadata.look;
-  delete metadata.ui;
-  writeFileSync(manifest, `${JSON.stringify({ ...metadata, name, ...(choices.look === undefined ? {} : { look: { $ogRef: `base/looks/${id}` } }), ...(Object.keys(ui).length ? { ui } : {}) }, null, 2)}\n`);
-  writeFileSync(join(dir, "project.ts"), `import { defineProject } from "@origingame/engine/author";\n\nexport default defineProject(${JSON.stringify({
-    id, entry: "src/main.ts", tick: 60, seed: 1,
-    publish: { probe: "player", out: "dist" }, create: choices,
-    ...(film ? { flow: { source: { $ogRef: "base/story/film" } } } : {}),
-  }, null, 2)});\n`);
+  writeFileSync(manifest, `${JSON.stringify({ engine: metadata.engine }, null, 2)}\n`);
+  writeFileSync(join(dir, "project.ts"), `import { defineProject${choices.look === undefined ? "" : ", ref"} } from "@origingame/engine/author";\n\nexport default defineProject({
+  name: ${JSON.stringify(name)},
+  id: ${JSON.stringify(id)},
+  entry: "src/main.ts",
+  tick: 60,
+  seed: 1,
+  screens: ${JSON.stringify(Object.fromEntries(["title", "menu", "playing", "paused", "settings", "controls", "credits"].map(name => [name, `0:shell_show:${name}`])), null, 2)},
+${choices.look === undefined ? "" : `  look: ref(${JSON.stringify(`base/looks/${id}`)}),\n`}${Object.keys(ui).length ? `  ui: ${JSON.stringify(ui, null, 2)},\n` : ""}  publish: { probe: "player", out: "dist" },
+  create: ${JSON.stringify(choices, null, 2)},
+});\n`);
   const pkg = join(dir, "package.json");
   const data = JSON.parse(readFileSync(pkg, "utf8"));
   data.name = id;
   writeFileSync(pkg, `${JSON.stringify(data, null, 2)}\n`);
-  return { dir, name, id, files: [...new Set(written)], choices };
+  if (options.kit !== undefined) {
+    const installed = installKit({ name: options.kit, project: dir, ...(options.force === undefined ? {} : { force: options.force }), ...(options.og === undefined ? {} : { og: options.og }) });
+    written.push(...installed.files);
+  }
+  return { dir, name, id, files: [...new Set(written)], choices, ...(options.kit === undefined ? {} : { kit: options.kit }) };
 }
 
-const USAGE = `usage: create [dir] [--name "Name"] [--id slug] [--premise "one line"] [--form 2d|2.5d|3d] [--look slug] [--force]
-       create --creation [--previews previews.json]
+const USAGE = `usage: create [dir] [--name "Name"] [--id slug] [--premise "one line"] [--form 2d|2.5d|3d] [--look slug] [--kit name] [--force]
 
 Writes an Origin Engine project with a connected menu shell (default: ./origin-game).
 The create block configures the shell's platform, input and languages.
 Without a look, rendering and UI use the engine defaults, with no stylised art contract.
 Only --look or explicit style words select stylisation; genres never do. --look none clears it.
-The optional look, variant and UI configure its look file; no gameplay is generated.
+The optional look, variant and UI configure presentation. Only an explicit --kit adds gameplay.
   --form      2d, 2.5d or 3d: the world's form, the view one of the form's
-  --genre     interactive-film adds a flow (og.flow): a Yarn story, two segments and a
-              placeholder clip, run by project.ts's \`flow\` and drawn by the engine's
-              FlowScreen; its form is 3d unless named and its view may be left out
+  --kit       install a project-owned gameplay kit after the generic shell;
+              list names and compatible forms with og api list --kind kit
   --genre --view --look --variant --ui --platform --input --players --lang --music
               creation choices; --lang en,zh accepts comma-separated tags. A look must
               draw the form; a variant must be one of the look's. --mood is refused:
               a look draws in its own mood (write mood "<word>" in the look file)
   --no-prompt accept inferred choices without prompting (it never prompts without a terminal)
   --force     overwrite skeleton files in a nonempty directory
-  --json      print the created directory, identity, choices and file list as JSON; never prompt
-  --creation  print the creation document (every option, label, preview slot, compat rule
-              and default; packages/create/README.md) as JSON and write nothing.
-              --previews fills each slot from a JSON map of path -> { url, sha256, size, engine }`;
+  --json      print the created directory, identity, choices and file list as JSON; never prompt`;
 
 const FIELDS = ["form", "genre", "view", "look", "variant", "ui", "platform", "input", "players", "lang", "music"] as const;
 
 function main(argv: string[]): number {
-  let dir: string | undefined, name: string | undefined, id: string | undefined, premise: string | undefined;
-  let force = false, ask = true, document = false, asJson = false, previews: string | undefined;
+  let dir: string | undefined, name: string | undefined, id: string | undefined, premise: string | undefined, kit: string | undefined;
+  let force = false, ask = true, asJson = false;
   let choices: Record<string, unknown> = {};
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
@@ -386,22 +377,16 @@ function main(argv: string[]): number {
     if (a === "--name") name = value();
     else if (a === "--id") id = value();
     else if (a === "--premise") premise = value();
+    else if (a === "--kit") kit = value();
     else if (a === "--force") force = true;
     else if (a === "--no-prompt") ask = false;
     else if (a === "--json") asJson = true;
-    else if (a === "--creation") document = true;
-    else if (a === "--previews") previews = value();
     else if (a === "--mood") throw new Error('--mood is no longer a creation choice: a look draws in its own mood (its preset\'s or variant\'s); to change it, write mood "<word>" in the game\'s look file');
     else if (a === "--look" || a === "--variant" || a === "--lang" || Object.keys(CREATION_CHOICES).some(key => a === `--${key}`)) choices[a.slice(2)] = a === "--lang" ? value().split(",") : value();
     else if (a === "-h" || a === "--help") { console.log(USAGE); return 0; }
     else if (a.startsWith("-")) throw new Error(`unknown option ${a}. ${USAGE}`);
     else if (dir === undefined) dir = a;
     else throw new Error(`one directory only, got '${dir}' and '${a}'`);
-  }
-  if (document) {
-    const filled = previews === undefined ? undefined : JSON.parse(readFileSync(previews, "utf8")) as Record<string, PreviewFile>;
-    process.stdout.write(`${JSON.stringify(creationDocument(filled), null, 2)}\n`);
-    return 0;
   }
   if (ask && !asJson && process.stdin.isTTY && process.stdout.isTTY && typeof globalThis.prompt === "function") {
     premise ??= globalThis.prompt("What is the game, in one line (genre, mood, setting)?") ?? "";
@@ -431,9 +416,9 @@ function main(argv: string[]): number {
       }
     }
   }
-  const made = create({ dir: dir ?? id ?? (name ? slug(name) : "origin-game"), ...(name === undefined ? {} : { name }), ...(id === undefined ? {} : { id }), ...(premise === undefined ? {} : { premise }), choices: parseCreationInput(choices), force });
+  const made = createProject({ dir: dir ?? id ?? (name ? slug(name) : "origin-game"), ...(name === undefined ? {} : { name }), ...(id === undefined ? {} : { id }), ...(premise === undefined ? {} : { premise }), ...(kit === undefined ? {} : { kit }), choices: parseCreationInput(choices), force });
   if (asJson) { console.log(JSON.stringify({ ok: true, ...made })); return 0; }
-  console.log(`Created ${made.name} (${made.id}) in ${relative(process.cwd(), made.dir) || "."}: ${made.files.length} files.\nIdentity and engine pin are in og-project.json; creation choices are in project.ts. ${made.choices.genre === FILM_GENRE ? "Write the story and segments (og api show flow), replace the placeholder clip" : "Build the game with the engine API"}, then run og check and og run .`);
+  console.log(`Created ${made.name} (${made.id}) in ${relative(process.cwd(), made.dir) || "."}: ${made.files.length} files.\nThe engine pin is in og-project.json; name, look, UI and creation choices are in project.ts. ${made.kit === undefined ? "Build the game with the engine API" : `Edit the project-owned ${made.kit} kit`}, then run og check and og run .`);
   return 0;
 }
 

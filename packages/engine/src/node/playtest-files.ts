@@ -6,7 +6,7 @@
 // `collectPlaytests` runs a file the same way with `OG_PLAYTEST_COLLECT`
 // set: each runPlaytest call records its PlaytestDesc and plays nothing,
 // for the tools that read a playtest's script without running the game
-// (og ui check's default screens, the web reference page).
+// (og inspect ui's default screens, the web reference page).
 
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";

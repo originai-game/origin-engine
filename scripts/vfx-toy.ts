@@ -971,7 +971,7 @@ function write(v: Variant): { effects: number; files: number } {
   writeFileSync(join(d, "extension.json"), JSON.stringify(ext, null, 2) + "\n");
   writeFileSync(join(d, "README.md"), `# ${v.title} 3D effects
 
-Install with \`og vfx add ${v.pack}\`; spawn \`base/vfx/${v.pack}/<name>\`
+Install with \`og add vfx ${v.pack}\`; spawn \`base/vfx/${v.pack}/<name>\`
 with og.vfx.spawn. ${v.description}
 
 Every effect is solid matter, the way a toy world is built: puffs, pieces,

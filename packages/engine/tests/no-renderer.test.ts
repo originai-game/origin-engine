@@ -37,7 +37,7 @@ interface Result {
   failureCaptures: { tick: number | null; world: string | null; snapshot: string | null; frame: { status: "captured"; path: string } | { status: "unavailable"; reason: string }; files: { path: string; tick: number | null; what: string }[] }[];
 }
 
-const result = (stdout: string): Result => JSON.parse(stdout.split("\n").find((l) => l.startsWith('{"playtest"'))!);
+const result = (stdout: string): Result => stdout.trim().split("\n").map((line) => JSON.parse(line)).find((event) => event.event === "playtest");
 
 const SURFACE = `import { expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
@@ -81,7 +81,7 @@ test("missing GPU reports unchecked frames, while simulation checks still run an
   expect(blind.frameChecks).toBe(0);
   expect(blind.unchecked).toEqual(["surface.png"]);
   expect(blind.failures).toEqual([]);
-  const aggregate = JSON.parse(none.stdout.split("\n").find((l) => l.startsWith("{") && JSON.parse(l).event === "test")!);
+  const aggregate = JSON.parse(none.stdout.trim().split("\n").at(-1)!);
   expect(aggregate).toMatchObject({ ok: true, passed: 0, failed: 0, uncheckedSuites: 1, unchecked: 1, renderer: "none" });
   expect(none.out).toContain("WARNING missing GPU");
   expect(none.out).not.toContain("unexpected");
@@ -90,7 +90,7 @@ test("missing GPU reports unchecked frames, while simulation checks still run an
 
   const strict = run([...command, "--require-checked"], false);
   expect(strict.code).toBe(1);
-  const strictAggregate = JSON.parse(strict.stdout.split("\n").find((l) => l.startsWith("{") && JSON.parse(l).event === "test")!);
+  const strictAggregate = JSON.parse(strict.stdout.trim().split("\n").at(-1)!);
   expect(strictAggregate).toMatchObject({ ok: false, failed: 0, uncheckedSuites: 1, uncheckedCount: 1, unchecked: 1 });
   const runCommand = [ogBin(), "run", game, "--headless", "--no-check", "--json", "--commands", "0.1:screenshot:strict.png;0.2:quit"];
   expect(run(runCommand, false).code).toBe(0);
@@ -98,13 +98,13 @@ test("missing GPU reports unchecked frames, while simulation checks still run an
   expect(strictRun.code).toBe(1);
   expect(JSON.parse(strictRun.stdout.trim().split("\n").at(-1)!)).toMatchObject({ uncheckedCount: 1 });
 
-  const uiCommand = [ogBin(), "ui", "check", game, "--screen", "start=", "--breakpoints", "desktop", "--locales", "game", "--scales", "100", "--settle", "0.1", "--json"];
+  const uiCommand = [ogBin(), "inspect", "ui", "--project", game, "--screen", "start=", "--breakpoints", "desktop", "--locales", "game", "--scales", "100", "--settle", "0.1", "--json"];
   const ui = run(uiCommand, false);
   expect(ui.code).toBe(0);
-  expect(JSON.parse(ui.stdout.trim())).toMatchObject({ uncheckedCount: 1 });
+  expect(JSON.parse(ui.stdout.trim().split("\n").at(-1)!)).toMatchObject({ uncheckedCount: 1 });
   const strictUi = run([...uiCommand, "--require-checked"], false);
   expect(strictUi.code).toBe(1);
-  expect(JSON.parse(strictUi.stdout.trim())).toMatchObject({ uncheckedCount: 1 });
+  expect(JSON.parse(strictUi.stdout.trim().split("\n").at(-1)!)).toMatchObject({ uncheckedCount: 1 });
 
   writeFileSync(join(game, "tests/logic.og.ts"), `import { expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";

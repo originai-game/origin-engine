@@ -42,7 +42,7 @@ downloads to a temporary directory and atomically installs under
 `$ORIGIN_ENGINE_CACHE/engines/<version>/<target>/` (default cache
 `~/.cache/origin-engine`). It runs that version with `OG_ENGINE_PACKAGE` set
 and maintains the project's ignored engine package link. Installs are immutable.
-`og new`, `og upgrade`, and `og engine install|list|path|prune` are the public
+`og create`, `og upgrade`, and `og engine install|list|path|prune` are the public
 entry points; command help owns their options.
 
 **Project identity.** `og-project.json` alone marks a project. Its current

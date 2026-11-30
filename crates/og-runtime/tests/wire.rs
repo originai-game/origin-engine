@@ -122,7 +122,7 @@ fn delivery_dependencies_are_pinned_and_asset_identities_are_global() {
     let root = temp::TempDir::new("runtime-delivery");
     crate::init_project(&root);
     std::fs::create_dir_all(root.join("content")).unwrap();
-    std::fs::write(root.join("project.ts"), "import {defineProject,ref} from '@origingame/engine/author';export default defineProject({id:'delivery',entry:'src/main.ts',packs:[{id:'shared',include:['base/shared'],roots:[ref('base/shared')]},{id:'north',include:['base/north'],dependsOn:['shared'],roots:[ref('base/north')]}]});").unwrap();
+    std::fs::write(root.join("project.ts"), "import {defineProject,ref} from '@origingame/engine/author';export default defineProject({name:'delivery',id:'delivery',entry:'src/main.ts',packs:[{id:'shared',include:['base/shared'],roots:[ref('base/shared')]},{id:'north',include:['base/north'],dependsOn:['shared'],roots:[ref('base/north')]}]});").unwrap();
     for name in ["shared", "north"] {
         std::fs::write(root.join(format!("content/{name}.ts")), format!("import {{file}} from '@origingame/engine/author';export default file.scene({{entities:[{{name:'{name}',components:{{'og.Transform':{{position:[2,3,0],quaternion:[0,0,0,1],scale:[1,1,1]}}}}}}]}});")).unwrap();
     }

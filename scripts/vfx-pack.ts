@@ -19,7 +19,7 @@
 //                                 "keywords": ["..."]}}
 //   }
 //
-// `preview` installs the pack into a scratch game and has `og vfx preview`
+// `preview` installs the pack into a scratch game and has `og preview vfx`
 // (crates/og-cli/src/commands/vfx_preview.rs, which owns the stage, the
 // camera, the shots, the timing and the size) play the pack's effects there,
 // then writes, per effect, preview/<effect>.png (six 960x540 frames in time
@@ -31,10 +31,10 @@
 // its draws, particle slots and measured bounds) and preview/cover.png, and
 // its timing back into assets.json's effects:
 //
-// 1. the shots, `og vfx preview --no-cost` for the pack's effects in one
+// 1. the shots, `og preview vfx --no-cost` for the pack's effects in one
 //    call (the command runs them a few at a time itself), holding one GPU
 //    slot (scripts/lock.sh's og_gpu_acquire) for it;
-// 2. the cost, `og vfx preview --cost-only` per effect, holding every slot
+// 2. the cost, `og preview vfx --cost-only` per effect, holding every slot
 //    (og_gpu_acquire_all) for that call only.
 //
 // The script takes its locks itself, each for one call, so a pack never holds
@@ -187,23 +187,23 @@ function scratchGame(pack: string, og: string): { root: string; game: string; na
   const ext = readJson(join(pack, "extension.json"));
   // A vfx2d effect plays only in a 2D project.
   const form = ext.tags?.dim === "2d" ? ["--form", "2d"] : [];
-  // create runs og itself (og i18n tables): the og under review, not one on PATH.
+  // create runs og itself (og inspect i18n --tables): the og under review, not one on PATH.
   const made = spawnSync("bun", [join(ROOT, "packages/create/bin/create.ts"), game, ...form], { encoding: "utf8", env: { ...process.env, OG_BIN: og } });
   if (made.status !== 0) fail(made.stdout + made.stderr);
   mkdirSync(join(game, "assets"), { recursive: true });
-  const r = spawnSync(og, ["vfx", "add", pack, game, "--any-engine"], { encoding: "utf8" });
+  const r = spawnSync(og, ["add", "vfx", pack, "--project", game, "--any-engine"], { encoding: "utf8" });
   if (r.status !== 0) fail(r.stdout + r.stderr);
   return { root, game, name: ext.name };
 }
 
-/** One `og vfx preview` of `ids`, holding one GPU slot (`""`,
+/** One `og preview vfx` of `ids`, holding one GPU slot (`""`,
  * og_gpu_acquire) or every slot (`"_all"`, og_gpu_acquire_all) for this
  * call only: scripts/lock.sh's own functions, taken by the shell that runs
  * og and released by its exit trap when og ends. Its error text, or null. */
 function ogPreview(og: string, game: string, out: string, ids: string[], flags: string[], suffix: "" | "_all", label: string): string | null {
   const r = spawnSync("bash", [
     "-c", `. "$0" && og_gpu_acquire${suffix} "$1" && shift && "$@"`, LOCK_SH, label,
-    og, "vfx", "preview", ...ids, "--project", game, "--out", out, "--json", ...flags,
+    og, "preview", "vfx", ...ids, "--project", game, "--out", out, "--json", ...flags,
   ], { encoding: "utf8", timeout: 3600_000, maxBuffer: 1 << 28 });
   return r.status === 0 ? null : (r.stdout ?? "").slice(-2000) + (r.stderr ?? "").slice(-2000);
 }
@@ -220,7 +220,7 @@ function deviceName(): string {
 
 const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
-/** An 8-bit, non-interlaced RGB or RGBA PNG (what `og vfx preview` writes)
+/** An 8-bit, non-interlaced RGB or RGBA PNG (what `og preview vfx` writes)
  * as RGB rows. */
 function readPngRgb(path: string): { w: number; h: number; rgb: Buffer } {
   const png = readFileSync(path);
@@ -430,7 +430,7 @@ function main() {
   }
   if (cmd !== "preview") fail(usage);
   const stage = flag("--stage") ?? "dusk";
-  if (stage !== "dusk" && stage !== "day") fail("--stage: dusk or day (og vfx preview --stage)");
+  if (stage !== "dusk" && stage !== "day") fail("--stage: dusk or day (og preview vfx --stage)");
   const frame = flag("--cover-frame");
   if (frame !== undefined && !/^[0-5]$/.test(frame)) fail("--cover-frame: 0 to 5 (default: its impact's, else the third)");
   preview({

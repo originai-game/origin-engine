@@ -107,8 +107,8 @@ pub fn facts(n: &Node) -> Facts {
     }
 }
 
-/// The whole tree now, for a reader that asks once (the probe, `og ui
-/// check`): each node's facts by arena id, and the focus order, the
+/// The whole tree now, for a reader that asks once (the probe, `og inspect ui`):
+/// each node's facts by arena id, and the focus order, the
 /// focusable nodes in tree order. Builds the tree whole; nothing is kept.
 pub fn snapshot(
     arena: &Arena,

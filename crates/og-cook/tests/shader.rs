@@ -27,7 +27,7 @@ fn a_shader_cooks_for_every_back_end_and_loads() {
     write(
         &root,
         "project.ts",
-        "import {defineProject} from '@origingame/engine/author';export default defineProject({id:'shaders',entry:'src/main.ts',modules:[{id:'north',root:'modules/north'}]});",
+        "import {defineProject} from '@origingame/engine/author';export default defineProject({name:'shaders',id:'shaders',entry:'src/main.ts',modules:[{id:'north',root:'modules/north'}]});",
     );
     write(&root, "modules/north/content/dissolve.ts", DISSOLVE);
     write(&root, "modules/north/content/copy.ts", DISSOLVE);

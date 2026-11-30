@@ -10,7 +10,7 @@ The dialogue started before GameDesc.start; no source code or pack metadata.
 
 | Field | Type | Default | Range | Unit | Notes | Doc |
 |---|---|---|---|---|---|---|
-| `dialogue` | `string` | `""` | — | — | — | The dialogue's physical cooked ID, resolved by og project from its checked project ref. |
+| `dialogue` | `string` | `""` | — | — | — | The dialogue's physical cooked ID, resolved by og inspect project from its checked project ref. |
 | `screen` | `ProjectFlowScreen` | `"engine"` | — | — | optional | Who draws the flow; omitted means engine. |
 | `fit` | `BackgroundFit` | `"cover"` | — | — | optional | How the flow's video plate fits the viewport (`cover` default, or `contain`). |
 
@@ -18,7 +18,7 @@ The dialogue started before GameDesc.start; no source code or pack metadata.
 /// The dialogue started before GameDesc.start; no source code or pack metadata.
 #[og::strict]
 pub struct ProjectStartupFlow {
-    /// The dialogue's physical cooked ID, resolved by og project from its checked project ref.
+    /// The dialogue's physical cooked ID, resolved by og inspect project from its checked project ref.
     pub dialogue: String,
     /// Who draws the flow; omitted means engine.
     #[og::optional]

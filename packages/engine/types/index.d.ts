@@ -2729,7 +2729,9 @@ export type ProjectFlowScreen = "engine" | "game";
 
 /** The dialogue started before GameDesc.start; no source code or pack metadata. */
 export interface ProjectStartupFlow {
-  /** The dialogue's physical cooked ID, resolved by og project from its checked project ref. */
+  /**
+   * The dialogue's physical cooked ID, resolved by og inspect project from its checked project ref.
+   */
   readonly dialogue: string;
   /** Who draws the flow; omitted means engine. */
   readonly screen?: ProjectFlowScreen;
@@ -2742,7 +2744,7 @@ export interface ProjectStartupFlow {
  */
 export interface ProjectStartupUi {
   /**
-   * The pack's physical cooked ID (`@themes/<slug>`, `@styles/<slug>` or a project pack's), resolved by og project; omitted means the default pack.
+   * The pack's physical cooked ID (`@themes/<slug>`, `@styles/<slug>` or a project pack's), resolved by og inspect project; omitted means the default pack.
    */
   readonly pack?: string;
   /**
@@ -2768,12 +2770,14 @@ export interface ProjectStartup {
   /** The project's deterministic seed; CreateOptions.seed is a separate replay override. */
   readonly seed?: number;
   /**
-   * Startup scene names to physical cooked IDs, resolved by og project from checked project refs; no scene contents or pack assembly.
+   * Startup scene names to physical cooked IDs, resolved by og inspect project from checked project refs; no scene contents or pack assembly.
    */
   readonly scenes?: Readonly<Record<string, string>>;
   /** Initial scene name. */
   readonly scene?: string;
-  /** The look's physical cooked ID, resolved by og project from its checked project ref. */
+  /**
+   * The look's physical cooked ID, resolved by og inspect project from its checked project ref.
+   */
   readonly look?: string;
   /** The UI's pack and seeds; omitted means the default pack in its own colours. */
   readonly ui?: ProjectStartupUi;
@@ -40119,7 +40123,7 @@ export interface ArtTexels {
  */
 export interface ArtShape {
   /**
-   * The most triangles one prop may have (50 to 500 for faceted low poly); 0 is no budget. An effect's mesh (`conform effect` in its import settings, as og vfx import writes) has none.
+   * The most triangles one prop may have (50 to 500 for faceted low poly); 0 is no budget. An effect's mesh (`conform effect` in its import settings, as og add asset --to writes for Effekseer effects) has none.
    *
    * @range 0..
    */

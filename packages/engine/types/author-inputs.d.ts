@@ -2379,7 +2379,7 @@ readonly "facetAngle"?: (number);
 readonly "normalAngle"?: (number);
 /** How models are shaded across their faces: any (no constraint), smooth, flat, or angle (split past normalAngle). */
 readonly "normals"?: ("any" | "smooth" | "flat" | "angle") & (string);
-/** The most triangles one prop may have (50 to 500 for faceted low poly); 0 is no budget. An effect's mesh (`conform effect` in its import settings, as og vfx import writes) has none. */
+/** The most triangles one prop may have (50 to 500 for faceted low poly); 0 is no budget. An effect's mesh (`conform effect` in its import settings, as og add asset --to writes for Effekseer effects) has none. */
 readonly "propFaces"?: (number);
 /** The thinnest feature a model's silhouette keeps at the style's scale: thinner detail does not read and is left out; 0 is no constraint. */
 readonly "silhouette"?: (number);
@@ -5242,7 +5242,7 @@ readonly "fill"?: (((Input_packDefinitions["Adaptive14"])) | ((null)));
 readonly "repeat"?: (((Input_packDefinitions["Adaptive15"])) | ((null)));
 /** The image's size in pixels, `[width, height]`, that `slice` is
 measured in: an image put in its place (a generated one of the same
-name) is drawn at this size, so the slice stays (`og style validate`
+name) is drawn at this size, so the slice stays (`og check`
 checks it). */
 readonly "size"?: ((ReadonlyArray<(number)> & { readonly length: 2 }) | (null));
 readonly "slice": (Input_packDefinitions["Adaptive13"]);
@@ -7495,7 +7495,7 @@ readonly "fill"?: (((Input_themeDefinitions["Adaptive14"])) | ((null)));
 readonly "repeat"?: (((Input_themeDefinitions["Adaptive15"])) | ((null)));
 /** The image's size in pixels, `[width, height]`, that `slice` is
 measured in: an image put in its place (a generated one of the same
-name) is drawn at this size, so the slice stays (`og style validate`
+name) is drawn at this size, so the slice stays (`og check`
 checks it). */
 readonly "size"?: ((ReadonlyArray<(number)> & { readonly length: 2 }) | (null));
 readonly "slice": (Input_themeDefinitions["Adaptive13"]);

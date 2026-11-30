@@ -207,7 +207,7 @@ const mod = (await import(pathToFileURL(resolve(entry)).href)) as { default?: Ga
 if (!mod.default) fail(`${entry} has no default export: export default og.game({ ... })`);
 
 const project = readProject(root);
-const projectId = project?.id ?? null;
+const projectId = project?.input.id ?? null;
 
 const created = createEngine(mod.default!, {
   ...(seed === undefined ? {} : { seed }),

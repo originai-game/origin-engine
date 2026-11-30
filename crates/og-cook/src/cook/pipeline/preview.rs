@@ -1,4 +1,4 @@
-//! A generated terrain seen without a GPU or a game: `og gen preview`.
+//! A generated terrain seen without a GPU or a game: `og preview terrain`.
 //!
 //! The terrain is made as the cook makes it, from the project's checked
 //! content (only its closure and the scatters' are evaluated; nothing is
@@ -757,7 +757,7 @@ pub struct Copy {
 
 /// A scatter's copies as the cook places them, and the largest radius of
 /// each kind's layers (index by kind; 0 for a kind no layer places):
-/// `og gen pin` turns them into pin edits.
+/// `og set --pin-at` or `og set --pin-area` turns them into pin edits.
 pub fn scatter_copies(root: &Path, id: &str) -> Result<(Vec<Copy>, Vec<f32>), String> {
     let project = Project::open(root).map_err(|e| e.to_string())?;
     let entries =

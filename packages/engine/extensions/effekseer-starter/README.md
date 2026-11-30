@@ -1,13 +1,13 @@
 # effekseer-starter
 
 A curated starter set of Effekseer sample effects, bundled with the engine:
-`og vfx add effekseer-starter` installs declarations into `content/vfx/effekseer-starter/`
+`og add vfx effekseer-starter` installs declarations into `content/vfx/effekseer-starter/`
 and resources into `assets/vfx/effekseer-starter/`.
 Each effect comes from one contributor's sample zip at
 https://effekseer.github.io/en/contributes/<contributor>/index.html (the
 Effekseer sample effects, CC0 1.0). Credit: "Effekseer and <contributor>".
 The full per-contributor packs (`effekseer-<contributor>`) download with
-`og vfx add effekseer-<contributor>`.
+`og add vfx effekseer-<contributor>`.
 
 Converted into checked `file.vfx`, `file.particles` and `file.effect`
 declarations; spawn one as `base/vfx/effekseer-starter/<Effect>`.

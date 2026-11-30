@@ -1,4 +1,4 @@
-//! Part-local metric texture transfer, shared by cook and `og model bake --from`.
+//! Part-local metric texture transfer, shared by cook and `og bake textures --from`.
 use super::{Level, Paint, Texel, Texels};
 use glam::{IVec3, Vec3};
 use std::collections::BTreeMap;
