@@ -1,6 +1,78 @@
 {
   "files": [
     {
+      "path": "assets/terrain/textures/rock_face_03_grey_1k.jpg",
+      "sha256": "f8d1789bb735784817cfef8f70b9278cd667a395664847cbb6f133e5ca6087a8",
+      "size": 268076,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/terrain/textures/rock_face_03_nor_gl_1k.jpg",
+      "sha256": "077fba3895cf8cc656b5a7c956f1a67a62116a69e897c1a92ca7dcab6967de24",
+      "size": 657054,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/textures/ashlar-ao.png",
+      "sha256": "b6947170ae3912b0cfb16990dd78afd5f724f281d9c6656f4bf079c00712980d",
+      "size": 91179,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/textures/ashlar-mr.png",
+      "sha256": "5ce5d7b07a16186aec29804535f0b2271fee5111eed27562962953a3e8f3fb24",
+      "size": 21934,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/textures/ashlar-n.png",
+      "sha256": "8ca43da735d0d49b01f3b9ecd5d3440f263ce8799a1e8f2eefff0a55e21716fc",
+      "size": 209183,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/textures/ashlar.png",
+      "sha256": "3298661a44bb8d7fa921a684b8e71455b080e8b951ff2771c79cacb0ed47e9ce",
+      "size": 84572,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/textures/planks-ao.png",
+      "sha256": "8209d7961b1da5b595f9962a42f3944d8a1dd7a08307ad97a4525706f76cf8b9",
+      "size": 63317,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/textures/planks-mr.png",
+      "sha256": "18f93a68520ec34829cd28401c7bb190f260a5561922d09b2a9e05ff8511304b",
+      "size": 48555,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/textures/planks-n.png",
+      "sha256": "2e4deb762ad1a682e391738b8156da2d9841e87c1fe2b7edcd1ddfbd131498e3",
+      "size": 301369,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/textures/planks.png",
+      "sha256": "fabf9d29c8f7406d9a9c1a8f09c9a71b9a67636be85d9170f94ab8a554f8c4a7",
+      "size": 156782,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/textures/scree-n.png",
+      "sha256": "9d21269002ede1f26155230427a1cbe91aab314842813204027b786940f615cf",
+      "size": 425096,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/textures/scree.png",
+      "sha256": "ba713278a79beaaf83c32935c6bb68dc87a72fe7bbf260c31179df2ea0d6fff5",
+      "size": 213148,
+      "visibility": "public"
+    },
+    {
       "path": "assets/textures/terrain-grass.png",
       "sha256": "9fbe37e1856b1f85209f422ef7f8e5d595c694837e19393b035079218da39872",
       "size": 35934,
@@ -10,18 +82,6 @@
       "path": "assets/textures/terrain-path.png",
       "sha256": "7550b0245288dd34e435c6ca52a61ddffd4ffc16773cacb61932f452744f3300",
       "size": 32278,
-      "visibility": "public"
-    },
-    {
-      "path": "assets/textures/terrain-rock.png",
-      "sha256": "561e1fcf73f54ba15d47cd1f2f2738c7e6b87782b139e6e55e407b56741efcb2",
-      "size": 36203,
-      "visibility": "public"
-    },
-    {
-      "path": "assets/textures/terrain-sand.png",
-      "sha256": "bb7e879e1730d4a3fb913b8563bc14b6eb12780ee5e3c9e58b313e983548b0a9",
-      "size": 32745,
       "visibility": "public"
     }
   ]

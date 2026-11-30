@@ -2,8 +2,9 @@ import { file, ref } from "@origingame/engine/author";
 
 // A 256 m valley: ridged hills worn by water into valleys and spurs,
 // slumped where steep, a path routed up from the valley floor, the stream
-// and pools its drainage makes, and its layers placed by the ground (sand
-// by the water, rock on the steep, grass elsewhere).
+// and pools its drainage makes, and its layers placed by the ground (gravel
+// by the water and scree under the cliffs, rock on the steep, grass
+// elsewhere).
 export default file.terrain({
   generate: {
     size: { x: 256, y: 256 }, columns: 257, rows: 257, seed: 4, sea: 1,
@@ -21,8 +22,8 @@ export default file.terrain({
       ] } }] },
       { kind: "shore", width: 1.5 },
       { kind: "water", source: 3000, width: 1.2, maxWidth: 6, depth: 0.3, maxDepth: 1.2, bank: 2, minLength: 20, lakeArea: 200, lakeDepth: 0.5 },
-      { kind: "roads", points: [{ x: -40, y: 36 }, { x: 50, y: -60 }, { x: -75, y: -30 }], cost: { grade: 0.12, bridge: 30, bridgeCost: 4 }, ford: 1000, deep: 3000, smooth: 12, section: { width: 3, shoulder: 0.5, reach: 6, cutSlope: 1.5 }, parts: [{ to: 2, layer: 1 }] },
-      { kind: "cliffs", slope: 50, height: 4, bed: 1.2, joint: 2.5, layer: 2 },
+      { kind: "roads", points: [{ x: -40, y: 36 }, { x: 50, y: -60 }, { x: -75, y: -30 }], cost: { grade: 0.12, bridge: 30 }, ford: 1000, deep: 3000, smooth: 12, section: { width: 3, shoulder: 0.5, reach: 6, cutSlope: 1.5 }, parts: [{ to: 2, layer: 1 }] },
+      { kind: "cliffs", slope: 50, height: 4, bed: 1.2, joint: 2.5, layer: 2, apron: 3 },
       { kind: "materials", breakup: { wavelength: 24 }, rules: [
         { layer: 0, bands: [{ input: "height", min: 3.4, fade: 0.8, breakup: 0.5 }, { input: "slope", max: 30, fade: 4, breakup: 3 }] },
         { layer: 2, bands: [{ input: "slope", min: 32, max: 90, fade: 4, breakup: 3 }] },
@@ -35,7 +36,17 @@ export default file.terrain({
   layers: [
     { albedo: ref("base/textures/terrain-grass"), tile: 5 },
     { albedo: ref("base/textures/terrain-path"), tile: 3 },
-    { albedo: ref("base/textures/terrain-rock"), tile: 9, triplanar: true },
-    { albedo: ref("base/textures/terrain-sand"), tile: 4 },
+    // Grey limestone (Poly Haven Rock Face 03), on the steep ground and the
+    // cliffs' faces.
+    {
+      albedo: ref("base/terrain/textures/rock_face_03_grey_1k"), normal: ref("base/terrain/textures/rock_face_03_nor_gl_1k"),
+      color: [0.82, 0.8, 0.77], roughness: 0.9, tile: 8, triplanar: true, antiTiling: 0.5, normalStrength: 1.4, macroVariation: 0.5, far: 4,
+    },
+    // Limestone scree and gravel: the stream's banks and the cliffs' talus
+    // aprons.
+    {
+      albedo: ref("base/textures/terrain-scree"), normal: ref("base/textures/terrain-scree-n"),
+      roughness: 0.95, tile: 4, antiTiling: 0.6, normalStrength: 1.2, macroVariation: 0.3,
+    },
   ],
 });

@@ -1,7 +1,9 @@
-// Tileable road textures: asphalt and gravel, albedo/normal/mr/ao PNGs.
+// Tileable road textures: asphalt and gravel, and a bridge's oak planks
+// and ashlar, and a cliff's scree, albedo/normal/mr/ao PNGs.
 //
-// Run from the repository root:
-// bun scripts/road-textures.ts tests/fixtures/settlement-slope/assets/textures
+// Run from the repository root, naming the textures to make (default all):
+// bun scripts/road-textures.ts tests/fixtures/settlement-slope/assets/textures asphalt gravel
+// bun scripts/road-textures.ts tests/fixtures/terrain-stream/assets/textures planks ashlar scree
 //
 // Each stone is a cell of a periodic Voronoi diagram, its top the lowest
 // of a few tilted planes through its middle (a crushed stone's facets), its
@@ -225,7 +227,152 @@ function gravel(out: string): void {
   }, s.height, i => 0.93 + 0.04 * Math.max(-1, Math.min(1, dust[i]!)) - 0.05 * s.exposed[i]!, 0.6);
 }
 
-const out = process.argv[2];
-if (!out) throw new Error("usage: bun scripts/road-textures.ts <out-dir>");
-asphalt(out);
-gravel(out);
+/**
+ * Courses of blocks a tile across: `courses` rows, each its own height
+ * share and `blocks` blocks long on a staggered bond, cut by joints
+ * `joint` texels wide. Each texel's block (a seed-stable index), its
+ * distance in texels to the nearest joint, and its place in its block
+ * (0..1 along and across).
+ */
+function courses(rows: number, blocks: number, joint: number, seed: number): { id: Int32Array; edge: Float64Array; along: Float64Array; across: Float64Array } {
+  const r = rng(seed);
+  // Row heights vary a little and sum to the tile.
+  const share = Array.from({ length: rows }, () => 0.8 + 0.4 * r());
+  const total = share.reduce((a, b) => a + b, 0);
+  const tops = [0];
+  for (const s of share) tops.push(tops[tops.length - 1]! + (s / total) * N);
+  // Each row's joints: evenly spaced with a jitter, the row's offset half a
+  // block from the last (a running bond).
+  const ends = share.map((_, j) => {
+    const offset = ((j % 2) * 0.5 + (r() - 0.5) * 0.2) * (N / blocks);
+    return Array.from({ length: blocks }, (_, k) => (((offset + (k + (r() - 0.5) * 0.3) * (N / blocks)) % N) + N) % N).sort((a, b) => a - b);
+  });
+  const id = new Int32Array(N * N), edge = new Float64Array(N * N), along = new Float64Array(N * N), across = new Float64Array(N * N);
+  for (let y = 0; y < N; y++) {
+    let j = 0;
+    while (y >= tops[j + 1]!) j++;
+    const y0 = tops[j]!, y1 = tops[j + 1]!;
+    const row = ends[j]!;
+    for (let x = 0; x < N; x++) {
+      // The joint at or left of x, wrapping the tile.
+      let k = row.length - 1;
+      for (let q = 0; q < row.length; q++) if (row[q]! <= x) k = q;
+      const left = row[k]! <= x ? row[k]! : row[k]! - N;
+      const right = k + 1 < row.length && row[k]! <= x ? row[k + 1]! : row[0]! + (row[0]! > x ? 0 : N);
+      const i = y * N + x;
+      id[i] = j * blocks + k;
+      edge[i] = Math.min(x - left, right - x, y - y0, y1 - y) - joint / 2;
+      along[i] = (x - left) / (right - left);
+      across[i] = (y - y0) / (y1 - y0);
+    }
+  }
+  return { id, edge, along, across };
+}
+
+/** A tile's rows as its columns. */
+function transpose(a: Float64Array): Float64Array {
+  const out = new Float64Array(N * N);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) out[x * N + y] = a[y * N + x]!;
+  return out;
+}
+
+function planks(out: string): void {
+  // Oak deck boards across the road (image x), ten a tile, each half a
+  // tile long, the butt joints staggered row to row, its grain run along it with
+  // knots, its edges arrised into a dark gap, nail pairs over each
+  // bearer.
+  const b = courses(10, 2, 3, 41);
+  const grainFine = fbm(64, 3, 43), streak = fbm(8, 3, 47), warp = fbm(4, 3, 53);
+  const r = rng(59);
+  const tone = Array.from({ length: 64 }, () => r() * 2 - 1);
+  const knots: [number, number, number][] = Array.from({ length: 9 }, () => [r() * N, r() * N, 4 + 6 * r()]);
+  const h = new Float64Array(N * N), lum = new Float64Array(N * N);
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const i = y * N + x;
+      const e = b.edge[i]!;
+      // The grain: thin lines along the board, wavy by a low-frequency warp.
+      const line = Math.sin((y + warp[i]! * 18) * 1.9 + tone[b.id[i]! % 64]! * 7);
+      let knot = 0;
+      for (const [kx, ky, kr] of knots) {
+        const dx = ((x - kx + N * 1.5) % N) - N / 2, dy = ((y - ky + N * 1.5) % N) - N / 2;
+        knot = Math.max(knot, Math.exp(-(dx * dx * 0.15 + dy * dy) / (kr * kr)));
+      }
+      // Each board a little cupped and worn in the middle of its run.
+      const cup = 0.6 * Math.sin(Math.PI * b.across[i]!);
+      const nail = [0.12, 0.88].some(a => Math.hypot((b.along[i]! - a) * (N / 2), (b.across[i]! - 0.5) * (N / 10) * 0.9) < 2.2) ? 1 : 0;
+      h[i] = e < 0 ? -2 : Math.min(2, e) + cup + line * 0.12 + grainFine[i]! * 0.15 - knot * 0.4 - nail * 0.5;
+      lum[i] = e < 0 ? -1 : tone[b.id[i]! % 64]! * 0.3 + line * 0.1 + streak[i]! * 0.3 - knot * 0.45 - nail * 0.6 - Math.max(0, 1.5 - e) * 0.25;
+    }
+  }
+  const oak = [0.2, 0.14, 0.09], gap = [0.02, 0.017, 0.014];
+  save(out, "planks", i => {
+    if (lum[i]! <= -1) return gap as [number, number, number];
+    const l = 1 + lum[i]!;
+    // Weathered oak greys toward the boards' worn tops.
+    return oak.map((c, k) => c * l * (k === 2 ? 1.05 : 1)) as [number, number, number];
+  }, h, i => (lum[i]! <= -1 ? 0.95 : 0.78 - 0.08 * Math.max(0, h[i]!) / 2.6), 1.2);
+}
+
+function ashlar(out: string): void {
+  // Dressed limestone: five courses a tile with two or three blocks each,
+  // lime joints set back, each block's face tooled and its arrises worn.
+  // The courses run down the image (v, along a road), so a parapet's
+  // courses follow the road on its sides and top.
+  const b = courses(5, 3, 6, 61);
+  const tool = fbm(48, 3, 67), patch = fbm(6, 4, 71), lichen = fbm(16, 3, 73);
+  const r = rng(79);
+  const tone = Array.from({ length: 64 }, () => r() * 2 - 1);
+  const hRows = new Float64Array(N * N), toneRows = new Float64Array(N * N), joint = new Float64Array(N * N);
+  for (let i = 0; i < N * N; i++) {
+    const e = b.edge[i]!;
+    // A block's face rises out of the mortar over its worn arris, its
+    // middle a little proud and tooled.
+    const face = Math.min(1, Math.max(0, e / 7));
+    hRows[i] = e < 0 ? -1.5 : face * face * (3 - 2 * face) * 3 + 0.5 * Math.sin(Math.PI * b.across[i]!) * Math.sin(Math.PI * b.along[i]!) + tool[i]! * 0.5;
+    toneRows[i] = tone[b.id[i]! % 64]!;
+    joint[i] = e < 0 ? 1 : Math.max(0, 1 - e / 2);
+  }
+  const h = transpose(hRows), t = transpose(toneRows), jt = transpose(joint);
+  const stone = [0.42, 0.39, 0.34], mortar = [0.2, 0.19, 0.17], moss = [0.22, 0.23, 0.13];
+  save(out, "ashlar", i => {
+    const l = 1 + t[i]! * 0.16 + patch[i]! * 0.22 - Math.max(0, 1 - h[i]! / 3) * 0.12;
+    const green = Math.min(0.6, Math.max(0, lichen[i]! - 0.4) * 2);
+    return [0, 1, 2].map(k => {
+      const s = (stone[k]! * l) * (1 - green) + moss[k]! * green;
+      return s * (1 - jt[i]!) + mortar[k]! * jt[i]!;
+    }) as [number, number, number];
+  }, h, i => 0.86 + 0.06 * jt[i]! + 0.04 * patch[i]!, 0.8);
+}
+
+function scree(out: string): void {
+  // Talus under a cliff: angular clasts of the cliff's grey limestone, a
+  // few a hand across among many smaller, lying in rock dust and grit, the
+  // larger ones lit on their tops and the fines between them darker.
+  const big = stones(9, [12, 22], 5, 0.6, 1.5, 2.5, 2, 0.12, 83);
+  const small = stones(30, [4, 8], 4, 0.6, 1.4, 1.2, 0.8, 0.1, 89);
+  const dust = fbm(4, 4, 97), grit = fbm(96, 2, 101);
+  const h = new Float64Array(N * N);
+  for (let i = 0; i < N * N; i++) h[i] = Math.max(big.height[i]!, small.height[i]! * 0.8) + grit[i]! * 0.3;
+  const pale = [0.5, 0.48, 0.45], dark = [0.3, 0.29, 0.27], fines = [0.24, 0.22, 0.19];
+  save(out, "scree", i => {
+    const onBig = big.height[i]! >= small.height[i]! * 0.8;
+    const t = (onBig ? big.tone[i]! : small.tone[i]!) * 0.5 + 0.5;
+    const e = Math.max(big.exposed[i]!, small.exposed[i]!);
+    const lift = 0.85 + 0.25 * Math.min(1, h[i]! / 18);
+    return [0, 1, 2].map(k => {
+      const stone = (pale[k]! * t + dark[k]! * (1 - t)) * lift;
+      const bed = fines[k]! * (1 + 0.25 * dust[i]! + 0.1 * grit[i]!);
+      return stone * e + bed * (1 - e);
+    }) as [number, number, number];
+  }, h, i => 0.9 + 0.05 * Math.max(-1, Math.min(1, dust[i]!)), 0.9);
+}
+
+const [out, ...names] = process.argv.slice(2);
+if (!out) throw new Error("usage: bun scripts/road-textures.ts <out-dir> [asphalt|gravel|planks|ashlar|scree ...]");
+const all: Record<string, (out: string) => void> = { asphalt, gravel, planks, ashlar, scree };
+for (const name of names.length ? names : Object.keys(all)) {
+  const make = all[name];
+  if (!make) throw new Error(`no texture \`${name}\` (${Object.keys(all).join(", ")})`);
+  make(out);
+}

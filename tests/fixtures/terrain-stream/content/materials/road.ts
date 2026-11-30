@@ -1,7 +1,13 @@
 import { file } from "@origingame/engine/author";
 
-// The path's bridge: an oak deck between stone kerbs.
+// The path's bridge: oak boards over a dressed-stone deck between ashlar
+// parapets. Each material's maps come from `scripts/road-textures.ts`,
+// drawn at `tile` metres across and along the road.
+const maps = (stem: string) => ({
+  map: `textures/${stem}.png`, normalMap: `textures/${stem}-n.png`,
+  metalnessMap: `textures/${stem}-mr.png`, aoMap: `textures/${stem}-ao.png`, roughness: 1, stochastic: 1,
+});
 export default file.materials({ materials: [
-  { name: "deck", labels: ["deck"], tile: [2, 2], surface: { color: [0.34, 0.24, 0.15], roughness: 0.8 } },
-  { name: "kerb", labels: ["kerb"], tile: [1, 1], surface: { color: [0.5, 0.49, 0.46], roughness: 0.9 } },
+  { name: "boards", labels: ["deck"], tile: [2, 2], surface: { ...maps("planks"), color: [1, 1, 1] } },
+  { name: "ashlar", labels: ["parapet", "coping"], tile: [1.6, 1.6], surface: { ...maps("ashlar"), color: [0.6, 0.56, 0.5] } },
 ] });
