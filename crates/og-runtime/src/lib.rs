@@ -256,6 +256,26 @@ pub fn ui_next_dump(engine: u32) -> (Vec<og_probe::UiElement>, Vec<String>, Vec<
     rs.ui_next.as_ref().map(|n| n.op_dump()).unwrap_or_default()
 }
 
+/// Paint observations (overlaps, drawn text lines, fills, draw count) read off
+/// the freshest painted arena for `og ui check` (og-host-node `og_node_ui_frame`).
+pub fn ui_next_check_paint(engine: u32) -> present::ui_next::CheckPaint {
+    let Ok(eng) = engine::engine(engine) else {
+        return Default::default();
+    };
+    let Ok(rs) = eng.render.try_borrow() else {
+        return Default::default();
+    };
+    let Some(next) = rs.ui_next.as_ref() else {
+        return Default::default();
+    };
+    let paint = if rs.scene.ui.paint.generation >= next.paint.generation {
+        &rs.scene.ui.paint
+    } else {
+        &next.paint
+    };
+    next.check_paint(paint)
+}
+
 /// The inspector's panel values since the last call (empty: unchanged;
 /// `null`: closed), for the runtime's TSX panel.
 pub fn og_engine_inspector_panel(engine: u32) -> og_api::wire::InspectorPanelUpdate {

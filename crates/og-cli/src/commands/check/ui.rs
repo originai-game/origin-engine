@@ -452,12 +452,12 @@ mod tests {
         let mut classes = class_resolver(&pack).unwrap();
         let found = nsh_jsx::unknown_classes_with(
             "a.tsx",
-            r#"<View class="scheme-dark scheme-light aspect-[3.2] data-active:text-white aspect-3.2 scheme-dakr" />"#,
+            r#"<View class="scheme-dark scheme-light aspect-[3.2] data-active:text-white p-safe-4 top-hud-4 @container @sm:flex-row @max-sm:grid-cols-2 phone-portrait:p-2 ultrawide:px-8 aspect-3.2 scheme-dakr p-saf-4 ultrawid:p-2" />"#,
             |s| classes.unknown(s),
         );
         assert_eq!(
             found.iter().map(|f| f.class.as_str()).collect::<Vec<_>>(),
-            ["aspect-3.2", "scheme-dakr"]
+            ["aspect-3.2", "scheme-dakr", "p-saf-4", "ultrawid:p-2"]
         );
     }
 

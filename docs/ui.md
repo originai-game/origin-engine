@@ -9,8 +9,8 @@ boundaries are in [CONVENTIONS](../crates/og-ui-next/CONVENTIONS.md).
 ## 1. Scope and ownership
 
 - Core owns elements, layout, text, input, focus, scrolling, motion and accessibility.
-- The built-in TSX library owns controls, presentation patterns and screens.
-- Checked `file.pack` and `file.theme` declarations own visual treatment and feedback.
+- The built-in TSX library owns controls, layout primitives, presentation patterns and screens.
+- Checked `file.pack`, `file.theme` and `file.layout` declarations own visual treatment, feedback and responsive spatial topology.
 - Games own content, domain validation and the gameplay consequences of UI intents.
 - The platform owns accounts and money, reached through providers, not UI internals.
 
@@ -71,14 +71,22 @@ Current sampled vectors and button pressed states are semantic readouts.
 With `TouchControls id="thumbs"`, child IDs are `thumbs-move`, `thumbs-look`
 and `thumbs-action-<action.id>`; a standalone ActionButton accepts its own ID.
 All controls retain the existing Touch pack slots and physical feedback.
+`TouchControls` applies `pb-hud px-hud` by default; pass `inset={false}` when
+placed inside `<HudStage touch={...}>` (which already applies `p-hud`).
 
-`HudEditorScreen` regions publish `position` with normalized safe-area
-centre coordinates (`"x y"`, x right/y down), clamped to 0..1 and snapped
-with the drag grid. Pixel grids use the measured safe-area size. The operation
-requests `onRegionChange`; the game must pass the updated region back.
-Without that callback, regions remain selectable but publish no position
-operation. Their semantic value is the current normalized centre, not a pending
-request. With screen `id="layout"`, a region target is `layout-region-<id>`.
+`HudEditorScreen`, `HudLayout` and `HudPlace` place each `HudRegion` by a
+semantic anchor `zone` (`UiHudZone`: `top-start`, `top-center`, `top-end`,
+`center-start`, `center`, `center-end`, `bottom-start`, `bottom-center`,
+`bottom-end`, `floating`) plus CSS-pixel offsets (`offsetX`, `offsetY`) inside
+the `p-hud-4` safe/ultrawide stage so HUD regions keep their corner or edge
+across desktop, ultrawide and 9:16 portrait viewports. Regions publish
+`position` (`"offsetX offsetY"` CSS px relative to the active zone anchor,
+snapped to the drag grid) and `anchor` (a `UiHudZone` name). Both request
+`onRegionChange`; the game must pass the updated region back. Without that
+callback, regions remain selectable but publish no position or anchor action.
+Their semantic value is the current zone and offset, not a pending request.
+With screen `id="layout"`, a region target is `layout-region-<id>`.
+`serializeHudLayout` / `deserializeHudLayout` persist `{ id, label, zone, offsetX, offsetY, width, height, scale, opacity, hidden }`.
 The HUD inspector stays within its dock; narrow layouts stack the selected
 region's controls and let sliders fill their rows. Its empty-selection hint
 wraps within the panel. Short layouts give the heading and footer their own
@@ -96,7 +104,8 @@ Neither semantic surface changes the existing pack art.
 Its separator range is 0..1 of the pane room excluding the divider, with
 0.01 steps. No callback disables resizing and withdraws its agent actions.
 Both panes and the divider share one clipped interior, inset by `Panel.body`
-inside `Panel.frame`; neither pane paints an independent card.
+inside `Panel.frame`; neither pane paints an independent card. Both panes are
+`@container` roots so child panels respond to pane width.
 `SplitView.divider` owns an opaque well paired with `SplitView.grip` ink;
 read-only dims only the grip, not its contrasting ground.
 `og.ui.nodeRect(world, ref.id)` reads last-painted retained-node bounds in
@@ -138,6 +147,51 @@ the web shell supplies browser text input and an accessibility mirror; native
 preview supplies AccessKit updates to the host's adapter
 ([shared frames](design.md#26-renderer)).
 
+### 2.2 Responsive layout system
+
+Spatial topology is separated from component TSX and visual skins through three
+layers: responsive utilities, declarative `file.layout` assets and layout
+primitives.
+
+- **Dual-track insets**: `p-safe[-*]`, `px-safe[-*]`, `pt-safe[-*]`, `top-safe[-*]`,
+  `inset-safe[-*]` (and margin equivalents) track raw device safe-area insets
+  plus the player shell's covered control; `p-hud[-*]`, `px-hud[-*]`,
+  `top-hud[-*]`, `inset-hud[-*]` add ultrawide aspect capping (configured by
+  `hud.maxAspect`, default `16/9`). Both are evaluated dynamically on resize
+  and inset changes without regenerating class strings.
+- **Unified device breakpoints and container queries**: `phone:`,
+  `phone-portrait:`, `phone-landscape:`, `tablet:`, `desktop:` and `ultrawide:`
+  match `Viewport.breakpoint()` / ultrawide aspect across CSS and runtime;
+  `compact:` and `narrow:` remain as ergonomic aliases. `@container` and named
+  `@container/<name>` mark container-query ancestors; `@sm:`, `@max-sm:`,
+  `@md/panel:` and `@[400px]:` resolve against the nearest matching ancestor's
+  laid-out width in zero steady-state frame allocations.
+- **Declarative layouts (`file.layout` and `@layouts/*`)**: Checked `file.layout`
+  content declarations cook to `og.UiLayout` blobs and compose in order:
+  engine defaults → active theme/pack layout → configured layout
+  (`og-project.json` `ui.layout` or `og.ui.configure({ layout })`). Each layer
+  sets optional `extends`, `density` (`auto`, `compact`, `comfortable`,
+  `touch`, `pad`), `hud` (`maxAspect`, `margin`, `gap`, `touchClearance`,
+  per-slot `zone`/`order`/`gap`/`align`/`direction`/`compact`/`scale`/`opacity`/`hidden`
+  with per-breakpoint `overrides`), `screens` (`arrangement`, `measure`,
+  `padding`, `gap`, `showAside`, `showFooter` with per-breakpoint `overrides`)
+  and `variants` (pack slot overrides). Five topology presets ship under
+  `@layouts/standard`, `@layouts/corners`, `@layouts/docked-bottom`,
+  `@layouts/editorial` and `@layouts/compact-mobile`. Theme packs may also pick
+  a `layout` dimension (`rail`, `centered`, `arcade`, `compact`) and `density`.
+  Runtime code loads project or preset layouts with `og.load.layout` and reads
+  the active resolved layout with `og.ui.layout` / `og.ui.frameLayout`.
+- **Reactive hooks and layout primitives**: `useViewport()`, `useLayout()` and
+  `useHudSlot(name)` expose reactive viewport and resolved-layout signals inside
+  components. `<ScreenStage screen="...">` wraps full-screen UI with `p-hud`
+  insets, breakpoint-driven arrangement (`rail-start`, `rail-end`, `center`,
+  `split`, `bottom-stack`, `sheet`), width measure, and in-flow `header`,
+  `aside` and `footer` slots. `<HudStage>` and `<HudDock slot="...">` dock HUD
+  widgets into nine semantic zones plus a `floating` layer and clear on-screen
+  `touch` controls according to `hud.touchClearance` (`stack`, `inset`,
+  `overlay`). `<AdaptiveSplit>` switches two panes from stacked to side-by-side
+  at a container-query breakpoint (`@sm`..`@xl`).
+
 ## 3. Style contract
 
 ### 3.1 Tokens and literal values
@@ -162,22 +216,23 @@ motion retains opacity timing but removes `zoom`'s scaling.
 
 ### 3.2 Packs and schemes
 
-The project names its pack in og-project.json, independent of its look:
+The project names its pack and optional layout in og-project.json, independent of its look:
 
 ```json
-{ "ui": { "pack": "@themes/candy", "seeds": { "primary": "#2f9c8a" } } }
+{ "ui": { "pack": "@themes/candy", "layout": "@layouts/standard", "seeds": { "primary": "#2f9c8a" } } }
 ```
 
 `pack` is `@themes/<slug>`, `@styles/<slug>` or `{"$ogRef": "<pack>"}` for a
-project pack; `seeds` are UiSeeds' names in sRGB `#rrggbb` over the pack's own.
-Either may be left out; without `ui` the game uses the default pack in its own
-colours. The engine gives both to og.ui.configure before GameDesc.start, so the
-game's own configure calls merge over them; a look never changes the UI. A
-built-in pack is bundled when og-project.json or the game's code
-(`og.load.style("@themes/neon")`) names it. The generated default pack is
-layered with that pack's exact canonical ID.
+project pack; `layout` is `@layouts/<slug>` or `{"$ogRef": "<layout>"}` for a
+project `file.layout`; `seeds` are UiSeeds' names in sRGB `#rrggbb` over the pack's own.
+Any field may be left out; without `ui` the game uses the default pack and baseline
+layout in its own colours. The engine gives them to og.ui.configure before
+GameDesc.start, so the game's own configure calls merge over them; a look never
+changes the UI. A built-in pack or layout is bundled when og-project.json or the
+game's code (`og.load.style("@themes/neon")`, `og.load.layout("@layouts/editorial")`)
+names it. The generated default pack is layered with that pack's exact canonical ID.
 Themes resolve `extends`, ordered mixins and local values, then compile to a
-pack and generated art. Runtime configuration can change style, scheme and
+pack and generated art. Runtime configuration can change style, layout, scheme and
 seeds without reparsing a document. `scheme-dark`/`scheme-light` fixes a subtree
 for scheme-specific art. Nine-slice art, materials, emitters, icons, fonts and
 feedback travel with their owning pack and licences.
@@ -271,7 +326,9 @@ Missing-art placeholders are not finished art. Frames are judged for quality,
 not distance from a reference; new pack art needs owner sign-off.
 
 The development UI debugger exposes the retained tree, warnings, layout and
-style provenance. Probe `pickUi` identifies a visible or interactive element,
+style provenance. `og ui check` inspects elements, focus order, overlaps, drawn
+text lines, fills and draw commands from `og-ui-next`'s retained paint arena.
+Probe `pickUi` identifies a visible or interactive element,
 its rectangle and source/rules; empty layout containers are not pick targets.
 Tooling changes runtime memory, not author source.
 

@@ -1,11 +1,9 @@
 //! `og ui check`'s member (packages/engine/src/node/ui-check.ts, docs/ui.md
-//! §16.5), development only: `og_node_ui_frame` is an engine's last laid-out
+//! §6), development only: `og_node_ui_frame` is an engine's last laid-out
 //! UI read between ticks, as OGWire: the TSX tree's elements (CSS px), its
-//! accessibility nodes and focus order, and the viewport and theme facts the
-//! rules read (safe area, covered region, pointer, contrast mode, the pack's
-//! sounds). The drawn text lines, fills, grounds and overlaps come with the
-//! paint list's reading; until then they are empty and the rules that need
-//! them are "not checkable yet" (ui-check.ts RULES).
+//! accessibility nodes and focus order, drawn text lines, fills, overlaps,
+//! draw count, and the viewport and theme facts the rules read (safe area,
+//! covered region, pointer, contrast mode, the pack's sounds).
 
 // napi registers the exports outside `cfg(test)` only.
 #![cfg_attr(test, allow(dead_code))]
@@ -25,6 +23,7 @@ fn frame(engine: u32) -> Result<NativeUiFrame, String> {
         .map(|e| (e.to_string(), sounds.iter().any(|s| s == e)))
         .collect();
     let (elements, focus_order, warnings) = og_runtime::ui_next_dump(engine);
+    let paint = og_runtime::ui_next_check_paint(engine);
     let c = vp.covered;
     let s = vp.safe_area;
     let a11y = NativeUiA11y {
@@ -83,16 +82,16 @@ fn frame(engine: u32) -> Result<NativeUiFrame, String> {
                 detail: e.detail.into_iter().map(|(k, v)| (k, v.into())).collect(),
             })
             .collect(),
-        overlaps: Vec::new(),
+        overlaps: paint.overlaps,
         stats: NativeUiStats {
             elements: count,
             rebuilt: 0,
             laid_out: 0,
-            kept_commands: 0,
+            kept_commands: paint.draws,
         },
-        draws: 0,
-        texts: Vec::new(),
-        fills: Vec::new(),
+        draws: paint.draws,
+        texts: paint.texts,
+        fills: paint.fills,
         a11y,
         motion: Vec::new(),
         warnings,

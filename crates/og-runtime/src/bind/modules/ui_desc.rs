@@ -240,21 +240,35 @@ pub fn og_ui_frame_layout() -> Vec<u8> {
     let layout_key = crate::present::ui_next::layout_id(id);
     answered(|a| {
         let last = a.map(|a| &mut a.layout);
-        if let Some(Some((sk, lk, lbp, luw, bytes))) = last.as_deref()
-            && *sk == style_key
-            && *lk == layout_key
-            && *lbp == bp
-            && *luw == ultrawide
+        if let Some(Some(cached)) = last.as_deref()
+            && cached.style == style_key
+            && cached.layout == layout_key
+            && cached.breakpoint == bp
+            && cached.ultrawide == ultrawide
         {
-            return bytes.clone();
+            return cached.bytes.clone();
         }
         let (active_id, layout) = crate::present::ui_next::active_layout(id);
         let bytes = wire::encode_value(&layout_wire(&layout.resolve(active_id, bp, ultrawide)));
         if let Some(last) = last {
-            *last = Some((style_key, layout_key, bp, ultrawide, bytes.clone()));
+            *last = Some(CachedLayout {
+                style: style_key,
+                layout: layout_key,
+                breakpoint: bp,
+                ultrawide,
+                bytes: bytes.clone(),
+            });
         }
         bytes
     })
+}
+
+struct CachedLayout {
+    style: Option<String>,
+    layout: Option<String>,
+    breakpoint: og_ui_model::Breakpoint,
+    ultrawide: bool,
+    bytes: Vec<u8>,
 }
 
 /// The frame answers an engine's UI gave last, each with what it was made
@@ -263,13 +277,7 @@ pub fn og_ui_frame_layout() -> Vec<u8> {
 pub(crate) struct UiAnswers {
     viewport: Option<(Viewport, f32, Vec<u8>)>,
     theme: Option<(super::UiSettings, String, Vec<u8>)>,
-    layout: Option<(
-        Option<String>,
-        Option<String>,
-        og_ui_model::Breakpoint,
-        bool,
-        Vec<u8>,
-    )>,
+    layout: Option<CachedLayout>,
 }
 
 /// Runs `f` on the kept answers of the engine whose UI frame is open (else

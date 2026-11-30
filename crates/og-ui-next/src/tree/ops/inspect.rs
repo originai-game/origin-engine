@@ -63,6 +63,10 @@ pub struct OpNode<'a> {
     pub drop_target: bool,
     /// The hold-to-confirm duration, progress and current held state.
     pub hold: Option<og_api::wire::UiHoldState>,
+    /// Whether this node participates in normal layout flow (not `position: absolute`).
+    pub in_flow: bool,
+    /// Whether the author declared `data-og-overlap` to permit intentional overlaps.
+    pub allow_overlap: bool,
 }
 
 impl Tree {
@@ -213,6 +217,8 @@ impl Tree {
                     draggable: self.input.per(e as u32).is_some_and(|p| !p.drag.is_empty()),
                     drop_target: self.input.per(e as u32).is_some_and(|p| !p.drop.is_empty()),
                     hold: self.hold_state(e as u32),
+                    in_flow: el.record.layout.position() != taffy::Position::Absolute,
+                    allow_overlap: el.attrs.iter().any(|a| a.as_ref() == "og-overlap"),
                 })
             })
             .collect()

@@ -4,7 +4,7 @@
 // `@origingame/engine/ui-check`, on the frames a `dump_ui:<name>.uicheck.json`
 // step saved). It reads one laid-out frame (`og_node_ui_frame`, the native
 // host's reading of the TSX tree: elements, the accessibility tree,
-// viewport and theme; drawn text, fills and overlaps are pending)
+// viewport, theme, drawn text lines, fills, overlaps and draw count)
 // and, where there is one, the rendered frame (contrast on pixels).
 //
 // A finding is a fact about the frame that holds whatever the game's taste
@@ -205,11 +205,11 @@ export interface UiRule {
 }
 
 export const RULES: readonly UiRule[] = [
-  { id: "overlap", kind: "finding", title: "overlap (§6.2), across breakpoints and locales", status: "not checkable yet", note: "the frame carries no drawn text lines, fills, grounds or overlaps until the native reading takes them from og-ui-next's paint list" },
-  { id: "text-cut", kind: "finding", title: "text clipped without an ellipsis, or drawn past its box (at any text scale)", status: "not checkable yet", note: "the frame carries no drawn text lines, fills, grounds or overlaps until the native reading takes them from og-ui-next's paint list" },
-  { id: "text-truncated", kind: "finding", title: "text truncated with an ellipsis but without a tooltip", status: "not checkable yet", note: "the frame carries no drawn text lines, fills, grounds or overlaps until the native reading takes them from og-ui-next's paint list" },
+  { id: "overlap", kind: "finding", title: "overlap (§6.2), across breakpoints and locales", status: "checked" },
+  { id: "text-cut", kind: "finding", title: "text clipped without an ellipsis, or drawn past its box (at any text scale)", status: "checked" },
+  { id: "text-truncated", kind: "finding", title: "text truncated with an ellipsis but without a tooltip", status: "checked" },
   { id: "offscreen", kind: "finding", title: "an interactive element laid out past the screen with nothing to scroll to it", status: "checked" },
-  { id: "pseudo-overflow", kind: "finding", title: "overflow under the pseudo-locale (+40 % length, accents, brackets)", status: "not checkable yet", note: "the frame carries no drawn text lines, fills, grounds or overlaps until the native reading takes them from og-ui-next's paint list (the pseudo cells run, but the text rules they feed are pending)" },
+  { id: "pseudo-overflow", kind: "finding", title: "overflow under the pseudo-locale (+40 % length, accents, brackets)", status: "checked" },
   { id: "safe-area", kind: "finding", title: "elements outside the safe area", status: "checked" },
   { id: "covered", kind: "finding", title: "elements under the shell's covered region", status: "checked" },
   { id: "focus-reach", kind: "finding", title: "an interactive element unreachable by pad from the default focus", status: "checked" },
@@ -218,12 +218,12 @@ export const RULES: readonly UiRule[] = [
   { id: "feedback", kind: "finding", title: "an interactive element without hover or press states, or a style without a hover or press sound", status: "partial", note: "og-ui's widgets carry their hover and press; a custom interactive container is checked for declared visual states (frame.motion), its resolved states arrive with U3's dump_ui" },
   { id: "motion", kind: "finding", title: "durations outside the style's bounds, missing reduced-motion fallbacks, input refused longer than the entrance", status: "not checkable yet", note: "the style's motion bounds and per-element fallbacks are U4's style v2 tokens on U2's states; the frame does not carry a transition's duration or its reduced variant yet" },
   { id: "art-slot", kind: "finding", title: "art slots still on their placeholder; focal points outside the crop", status: "not checkable yet", note: "slots are specified (og_ui::slot) but not built into a frame or drawn from the style yet (U1, U4); nothing lists a slot's art" },
-  { id: "contrast", kind: "measure", title: "each live text's contrast on the drawn pixels, :1: its ink against the composited ground behind its line", status: "not checkable yet", note: "the frame carries no drawn text lines, fills, grounds or overlaps until the native reading takes them from og-ui-next's paint list" },
-  { id: "text-size", kind: "measure", title: "each text's size, CSS px (dense when its element is marked dense, og-ui's Props::dense)", status: "not checkable yet", note: "the frame carries no drawn text lines, fills, grounds or overlaps until the native reading takes them from og-ui-next's paint list" },
+  { id: "contrast", kind: "measure", title: "each live text's contrast on the drawn pixels, :1: its ink against the composited ground behind its line", status: "checked" },
+  { id: "text-size", kind: "measure", title: "each text's size, CSS px (dense when its element is marked dense, og-ui's Props::dense)", status: "checked" },
   { id: "touch-target", kind: "measure", title: "each control's shorter side on a coarse pointer, CSS px", status: "checked", note: "an element's hitSlop is not in the frame; a link inside a rich text's sentence is marked inline" },
-  { id: "text-scale", kind: "measure", title: "each text's size at the cell's text scale, as a percentage of its size at 100 %", status: "not checkable yet", note: "the frame carries no drawn text lines, fills, grounds or overlaps until the native reading takes them from og-ui-next's paint list" },
-  { id: "primary-actions", kind: "measure", title: "the buttons filled with the palette's primary, per layer", status: "not checkable yet", note: "the frame carries no drawn text lines, fills, grounds or overlaps until the native reading takes them from og-ui-next's paint list; the palette's primary is not in it either" },
-  { id: "elements", kind: "measure", title: "the frame's element count and draw commands", status: "partial", note: "the element count is the TSX tree's; its draw commands come with the paint list's reading (0 until then); per-tick times are the perf lane's" },
+  { id: "text-scale", kind: "measure", title: "each text's size at the cell's text scale, as a percentage of its size at 100 %", status: "checked" },
+  { id: "primary-actions", kind: "measure", title: "the buttons filled with the palette's primary, per layer", status: "not checkable yet", note: "the frame carries fills from og-ui-next's paint list, but does not yet carry the active palette's primary swatch" },
+  { id: "elements", kind: "measure", title: "the frame's element count and draw commands", status: "checked" },
 ];
 
 const ruleOf = new Map(RULES.map((r) => [r.id, r]));
@@ -605,7 +605,7 @@ export function checkFrame(frame: UiFrameSnapshot, cell: UiCell, opts: CheckOpti
         unit: "CSS px²",
         measured: `${r1(outside)} CSS px² outside the safe area (${safe.map(r1).join(", ")})`,
         prop: `${paths[i]!}: its insets`,
-        fix: "inset it by env(-og-hud-inset-*) (a HUD: the safe area, narrowed to the HUD band on an ultrawide) or env(safe-area-inset-*) in its document's CSS (position: fixed; left: calc(env(-og-hud-inset-left) + 16px))",
+        fix: "inset it with `p-hud` / `top-hud-*` (a HUD or screen inside the safe + ultrawide band) or `p-safe` / `top-safe-*` (raw device safe area), or wrap the screen in `<ScreenStage>` / `<HudStage>`",
       });
     }
     const c = v.covered;
@@ -616,7 +616,7 @@ export function checkFrame(frame: UiFrameSnapshot, cell: UiCell, opts: CheckOpti
         rect: under,
         measured: `${r1(under[2])}×${r1(under[3])} CSS px under the shell's control at ${c.map(r1).join(", ")}`,
         prop: `${paths[i]!}: its placement`,
-        fix: "inset it by env(-og-hud-inset-*) or env(safe-area-inset-*) in its document's CSS: the insets clear the player shell's Back (Viewport.covered)",
+        fix: "inset it with `p-hud` / `p-safe` (or `<ScreenStage>` / `<HudStage>`): both clear the player shell's Back (`Viewport.covered`)",
       });
     }
   }
