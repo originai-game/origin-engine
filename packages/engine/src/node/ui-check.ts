@@ -122,6 +122,8 @@ export interface UiCell {
   locale: string;
   /** The style the screen wore ("" the game's own). */
   style: string;
+  /** The layout applied to this cell; absent or "" keeps the game's own. */
+  layout?: string;
   /** Text scale, percent. */
   scale: number;
   /** Laid out in high-contrast mode. */
@@ -849,7 +851,7 @@ export function measureScale(baseFrame: UiFrameSnapshot, scaledFrame: UiFrameSna
 }
 
 export function cellName(c: UiCell): string {
-  return [c.screen, c.state || null, c.breakpoint, c.locale || "game locale", c.style || null, c.scale !== 100 ? `${c.scale} %` : null, c.highContrast ? "high contrast" : null].filter(Boolean).join(" ");
+  return [c.screen, c.state || null, c.breakpoint, c.locale || "game locale", c.style || null, c.layout || null, c.scale !== 100 ? `${c.scale} %` : null, c.highContrast ? "high contrast" : null].filter(Boolean).join(" ");
 }
 
 /** The same finding in several cells, once: by rule, paths and prop. */

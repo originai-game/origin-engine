@@ -154,7 +154,7 @@ pub fn commands() -> Vec<CommandSpec> {
         c!(
             "inspect ui",
             "",
-            "screen=string... show=string styles=string style-cmd=string breakpoints=string locales=string scales=string high-contrast settle=number out=string require-checked",
+            "screen=string... show=string styles=string layouts=string style-cmd=string breakpoints=string locales=string scales=string high-contrast settle=number out=string require-checked",
             "Measure UI layout across screens, locales and breakpoints",
             ui::inspect
         ),
@@ -203,7 +203,7 @@ pub fn commands() -> Vec<CommandSpec> {
         c!(
             "preview ui",
             "",
-            "screen=string... show=string styles=string style-cmd=string breakpoints=string locales=string scales=string high-contrast settle=number film=string at=string out=string require-checked",
+            "screen=string... show=string styles=string layouts=string style-cmd=string breakpoints=string locales=string scales=string high-contrast settle=number film=string at=string out=string require-checked",
             "Render UI contact sheets or a timed filmstrip",
             ui::preview
         ),

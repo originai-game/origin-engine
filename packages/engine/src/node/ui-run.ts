@@ -1,5 +1,5 @@
 // `og inspect ui` and `og preview ui` (docs/ui.md §6): a game's
-// screens laid out over a matrix of cells (styles × breakpoints × locales ×
+// screens laid out over a matrix of cells (styles × layouts × breakpoints × locales ×
 // text scale), each cell an engine of its own on the native host driven by
 // a command script as `og run --commands` drives one, its UI frame read
 // (`og_node_ui_frame`) and its frame captured. `check` runs the checker
@@ -11,7 +11,8 @@
 //   bun src/node/ui-run.ts check|preview --entry <bundle> --root <project> --out <dir>
 //       [--screen <name>[=<commands>]]... [--show <template, default show:{screen}>]
 //       [--styles a,b] [--style-cmd <template, default style:{style}>]
-//       [--breakpoints desktop,phonePortrait,phoneLandscape,tablet] [--locales game,pseudo,ja,ar]
+//       [--layouts @layouts/standard,base/ui/hud]
+//       [--breakpoints desktop,ultrawide,phonePortrait,phoneLandscape,tablet] [--locales game,pseudo,ja,ar]
 //       [--scales 100,150] [--high-contrast] [--settle S] [--film <commands> --at t,t,...] [--json]
 //
 // A screen's commands are `t:action[:args];...` from the cell's start (a
@@ -45,6 +46,7 @@ import { readNativeUiFrame } from "./ui-frame.ts";
 export const BREAKPOINTS: Record<string, { width: number; height: number; dpr: number; safeArea: { left: number; top: number; right: number; bottom: number }; coarsePointer: boolean }> = {
   desktop: { width: 1280, height: 720, dpr: 1, safeArea: { left: 0, top: 0, right: 0, bottom: 0 }, coarsePointer: false },
   desktopHd: { width: 1920, height: 1080, dpr: 1, safeArea: { left: 0, top: 0, right: 0, bottom: 0 }, coarsePointer: false },
+  ultrawide: { width: 2560, height: 1080, dpr: 1, safeArea: { left: 0, top: 0, right: 0, bottom: 0 }, coarsePointer: false },
   phonePortrait: { width: 390, height: 844, dpr: 2, safeArea: { left: 0, top: 47, right: 0, bottom: 34 }, coarsePointer: true },
   phoneLandscape: { width: 844, height: 390, dpr: 2, safeArea: { left: 47, top: 0, right: 47, bottom: 21 }, coarsePointer: true },
   tablet: { width: 820, height: 1180, dpr: 2, safeArea: { left: 0, top: 24, right: 0, bottom: 20 }, coarsePointer: true },
@@ -128,7 +130,8 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
   });
   const styles = list("--styles", "");
   const styleCmd = opt("--style-cmd") ?? "style:{style}";
-  const bps = list("--breakpoints", "desktop,phonePortrait,phoneLandscape,tablet");
+  const layouts = list("--layouts", "");
+  const bps = list("--breakpoints", "desktop,ultrawide,phonePortrait,phoneLandscape,tablet");
   for (const b of bps) if (!BREAKPOINTS[b]) fail(`--breakpoints: '${b}' is not one of ${Object.keys(BREAKPOINTS).join(", ")}`);
   // The locales: the game's own, pseudo, then a CJK and a right-to-left one the game has strings for.
   const have = readProject(inputRoot) ? [...new Set(readStringTables(inputRoot).map(t => t.locale))] : [];
@@ -177,7 +180,7 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
   };
 
   /** Run a cell's script, then read its UI frame and captures. */
-  const runCell = async (bp: string, locale: string, steps: string[], shots: Array<{ at: number; name: string }>, scale = 100): Promise<{ frame: UiFrameSnapshot | null; images: Map<string, Image>; warnings: string[]; tier: string }> => {
+  const runCell = async (bp: string, locale: string, steps: string[], shots: Array<{ at: number; name: string }>, scale = 100, layout = ""): Promise<{ frame: UiFrameSnapshot | null; images: Map<string, Image>; warnings: string[]; tier: string }> => {
     const vp = BREAKPOINTS[bp]!;
     let engine: Engine | undefined;
     const warnings: string[] = [];
@@ -198,6 +201,11 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
       }
       // The player's text size: configure keeps it through the game's own configure calls.
       if (scale !== 100) og.ui.configure(engine.world, { textScale: scale / 100 });
+      if (layout) {
+        const loaded = og.load.layout(engine.world, layout);
+        if (!loaded.ok) fail(`--layouts: '${layout}': ${loaded.reason}`);
+        og.ui.configure(engine.world, { layout: loaded.value });
+      }
       og.ui.previewViewport(engine.world, { width: vp.width, height: vp.height, dpr: vp.dpr, safeArea: vp.safeArea, coarsePointer: vp.coarsePointer, highContrast, breakpoint: bp } as never);
       // The probe takes a script in time order: a capture before a later step goes before it.
       const script = [...steps, ...shots.map((s) => `${s.at}:screenshot:${s.name}.png`)].sort((a, b) => parseFloat(a) - parseFloat(b));
@@ -277,7 +285,8 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
     const base = [...(styles[0] ? timed(styleCmd.replaceAll("{style}", styles[0])) : []), ...timed(screen.commands)];
     const start = Math.max(settle, 0);
     const steps = [...base, ...timed(film, start)];
-    const r = await runCell(bp, locales[0] ?? "", steps, at.map((t, i) => ({ at: Number((start + t).toFixed(4)), name: `film-${i}` })));
+    const layout = layouts[0] ?? "";
+    const r = await runCell(bp, locales[0] ?? "", steps, at.map((t, i) => ({ at: Number((start + t).toFixed(4)), name: `film-${i}` })), 100, layout);
     const rate = 60;
     const cells: SheetCell[] = at.map((t, i) => ({ image: r.images.get(`film-${i}`) ?? null, lines: [`+${t}S`, `TICK ${Math.round((start + t) * rate)}`] }));
     const img = sheet(cells, at.length, 260, `FILM ${screen.name} ${bp}: ${film}`.slice(0, 120));
@@ -285,7 +294,7 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
     writeFileSync(file, encodePng(img));
     const software = r.tier === "vulkan-cpu";
     const uncheckedCount = software ? at.length : at.filter((_, i) => !r.images.has(`film-${i}`)).length;
-    const index = { film, screen: screen.name, breakpoint: bp, start, tier: r.tier, uncheckedCount, frames: at.map((t, i) => ({ t, tick: Math.round((start + t) * rate), shown: r.images.has(`film-${i}`) })), warnings: r.warnings };
+    const index = { film, screen: screen.name, layout, breakpoint: bp, start, tier: r.tier, uncheckedCount, frames: at.map((t, i) => ({ t, tick: Math.round((start + t) * rate), shown: r.images.has(`film-${i}`) })), warnings: r.warnings };
     writeFileSync(join(outDir, "film.json"), JSON.stringify(index, null, 1) + "\n");
     process.stdout.write(argv.includes("--json") ? JSON.stringify({ film: file, index: join(outDir, "film.json"), uncheckedCount }) + "\n" : `${command}: filmstrip ${file}\n`);
     if (uncheckedCount > 0) process.stderr.write(`${command}: ${uncheckedCount} GPU captures unchecked${software ? " (software adapter vulkan-cpu)" : ""}\n`);
@@ -298,16 +307,16 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
   const measures: UiMeasure[] = [];
   const images: Image[] = [];
   const t0 = performance.now();
-  for (const screen of screens) for (const style of styles.length ? styles : [""]) for (const bp of bps) {
+  for (const screen of screens) for (const style of styles.length ? styles : [""]) for (const layout of layouts.length ? layouts : [""]) for (const bp of bps) {
     for (const locale of locales) {
       let unscaled: UiFrameSnapshot | undefined;
       for (const scale of scales) {
         if (scale !== 100 && !scalesGiven && locale !== "" && locale !== "pseudo") continue;
         const steps = [...(style ? timed(styleCmd.replaceAll("{style}", style)) : []), ...timed(screen.commands)];
-        const run = await runCell(bp, locale, steps, [{ at: screen.at ?? settle, name: "cell" }], scale);
+        const run = await runCell(bp, locale, steps, [{ at: screen.at ?? settle, name: "cell" }], scale, layout);
         {
           const r = { frame: run.frame, image: run.images.get("cell") ?? null };
-          const cell: UiCell = { screen: screen.name, breakpoint: bp, locale, style, scale, highContrast };
+          const cell: UiCell = { screen: screen.name, breakpoint: bp, locale, style, layout, scale, highContrast };
           const index = cells.length;
           const uiFrame = join("cells", `${index}.uiframe.json`);
           const img = r.image;
@@ -345,21 +354,21 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
   const project_ = basename(resolve(root!));
   const rules = RULES.map((r) => (r.kind === "finding" ? { ...r, findings: findings.filter((f) => f.rule === r.id).length } : { ...r, measures: measures.filter((m) => m.measure === r.id).length }));
   // Every cell's frame, so a reader holds a finding's `at` against the frame it was measured on.
-  const frames = cells.map((c) => ({ cell: cellName(c), screen: c.screen, breakpoint: c.breakpoint, viewport: [BREAKPOINTS[c.breakpoint]!.width, BREAKPOINTS[c.breakpoint]!.height], frame: c.frame ? join(outDir, c.frame) : null }));
+  const frames = cells.map((c) => ({ cell: cellName(c), screen: c.screen, layout: c.layout, breakpoint: c.breakpoint, viewport: [BREAKPOINTS[c.breakpoint]!.width, BREAKPOINTS[c.breakpoint]!.height], frame: c.frame ? join(outDir, c.frame) : null }));
   writeFileSync(join(outDir, "check.json"), JSON.stringify({ project: project_, cells: cells.length, uncheckedCount, findings, measures, rules, frames, cellList: cells.map((c) => ({ index: c.index, cell: cellName(c), dpr: c.dpr, frame: c.frame, uiFrame: c.uiFrame })) }, null, 1) + "\n");
-  writeFileSync(join(outDir, "check.txt"), formatText(findings, `og inspect ui: ${project_}, ${cells.length} cell(s) (${screens.length} screen(s) × ${Math.max(1, styles.length)} style(s) × ${bps.length} breakpoint(s) × ${locales.length} locale(s) × ${scales.length} scale(s))`, measures));
+  writeFileSync(join(outDir, "check.txt"), formatText(findings, `og inspect ui: ${project_}, ${cells.length} cell(s) (${screens.length} screen(s) × ${Math.max(1, styles.length)} style(s) × ${Math.max(1, layouts.length)} layout(s) × ${bps.length} breakpoint(s) × ${locales.length} locale(s) × ${scales.length} scale(s))`, measures));
   if (mode === "preview") {
-    // One sheet per screen and style: a row per breakpoint, a column per locale and scale.
+    // One sheet per screen, style and layout: a row per breakpoint, a column per locale and scale.
     const sheets: string[] = [];
-    for (const screen of screens) for (const style of styles.length ? styles : [""]) {
-      const mine = cells.filter((c) => c.screen === screen.name && c.style === style);
+    for (const screen of screens) for (const style of styles.length ? styles : [""]) for (const layout of layouts.length ? layouts : [""]) {
+      const mine = cells.filter((c) => c.screen === screen.name && c.style === style && c.layout === layout);
       const sc: SheetCell[] = mine.map((c) => ({ image: images[c.index] ?? null, flagged: c.findings > 0, lines: [`#${c.index} ${c.breakpoint} ${c.locale || "GAME"}${c.scale !== 100 ? ` ${c.scale}%` : ""}`, `${c.findings} FINDING${c.findings === 1 ? "" : "S"}`] }));
-      const img = sheet(sc, locales.length * scales.length, 300, `${screen.name}${style ? ` ${style}` : ""}`);
-      const file = join(outDir, `sheet-${screen.name}${style ? `-${style}` : ""}.png`);
+      const img = sheet(sc, locales.length * scales.length, 300, `${screen.name}${style ? ` ${style}` : ""}${layout ? ` ${layout}` : ""}`);
+      const file = join(outDir, `sheet-${screen.name}${style ? `-${style}` : ""}${layout ? `-${encodeURIComponent(layout)}` : ""}.png`);
       writeFileSync(file, encodePng(img));
       sheets.push(file);
     }
-    writeFileSync(join(outDir, "index.json"), JSON.stringify({ project: project_, sheets: sheets.map((s) => basename(s)), axes: { screens: screens.map((s) => s.name), styles, breakpoints: bps, locales: locales.map((l) => l || "game"), scales }, cells: cells.map((c) => ({ ...c, locale: c.locale || "game" })) }, null, 1) + "\n");
+    writeFileSync(join(outDir, "index.json"), JSON.stringify({ project: project_, sheets: sheets.map((s) => basename(s)), axes: { screens: screens.map((s) => s.name), styles, layouts, breakpoints: bps, locales: locales.map((l) => l || "game"), scales }, cells: cells.map((c) => ({ ...c, locale: c.locale || "game" })) }, null, 1) + "\n");
     if (argv.includes("--json")) process.stdout.write(JSON.stringify({ sheets, index: join(outDir, "index.json"), cells: cells.length, findings: findings.length, uncheckedCount }) + "\n");
     else process.stdout.write(`${command}: ${cells.length} cell(s) in ${((performance.now() - t0) / 1000).toFixed(1)} s; ${sheets.map((s) => basename(s)).join(", ")}; ${join(outDir, "index.json")}\n`);
     return exitCode;

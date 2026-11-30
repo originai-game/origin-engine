@@ -326,8 +326,10 @@ the actual scene. Motion is interruptible and respects reduced motion.
 Missing-art placeholders are not finished art. Frames are judged for quality,
 not distance from a reference; new pack art needs owner sign-off.
 
+`og inspect ui` and `og preview ui` cross screens, styles, layouts, breakpoints, locales and text scales. `--layouts` takes comma-separated canonical IDs (`@layouts/standard,base/ui/hud`), loaded with `og.load.layout` and applied with `og.ui.configure` to each fresh cell; omitting it keeps the game's layout. The default breakpoints include `ultrawide` (2560×1080, DPR 1), alongside desktop, phone portrait/landscape and tablet; `desktopHd` is also available explicitly. Reports identify each layout, and previews write a separate sheet per screen/style/layout combination. `--film` uses the first layout, as it uses the first screen/style/breakpoint/locale. Command help owns the remaining options.
+
 The development UI debugger exposes the retained tree, warnings, layout and
-style provenance. `og ui check` inspects elements, focus order, overlaps, drawn
+style provenance. `og inspect ui` inspects elements, focus order, overlaps, drawn
 text lines, fills and draw commands from `og-ui-next`'s retained paint arena.
 Probe `pickUi` identifies a visible or interactive element,
 its rectangle and source/rules; empty layout containers are not pick targets.
