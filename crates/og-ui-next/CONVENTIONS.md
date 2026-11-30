@@ -35,6 +35,7 @@ evaluator or a second store graph.
 - [`text`](src/text.rs): UI integration with `og-text` shaping/layout.
 - [`motion`](src/motion/): presentation animation and feedback.
 - [`a11y`](src/a11y.rs): accessibility data for host mirrors/adapters.
+- [`layout`](src/layout.rs): declarative responsive layouts (`file.layout`, `@layouts/*`), per-breakpoint screen rules and HUD slot docking.
 - [`pack`](src/pack/), [`theme`](src/theme.rs): style layers and theme values.
 
 Class strings resolve against the active pack and scheme and are cached by
@@ -56,8 +57,9 @@ chooses rewards or implements game rules. Stable keys identify repeated rows.
 Structural classes precede `packClass` treatment. A slot painting a surface
 owns its ink; artwork frames own their edges. Colour/type/spacing/motion use
 named theme steps rather than embedded design literals.
-Pack and theme declarations are checked author TS, cooked to native binary
-values. Canonical content IDs are used unchanged by look UI and style loading.
+Pack, theme and layout declarations are checked author TS, cooked to native
+binary values (`og.UiPack`, `og.UiLayout`). Canonical content IDs are used
+unchanged by look UI, style and layout loading.
 Theme dimensions live in [templates/themes/dimensions](../../templates/themes/dimensions/README.md).
 
 The default pack is generated from [design tokens](../../packages/design/README.md).

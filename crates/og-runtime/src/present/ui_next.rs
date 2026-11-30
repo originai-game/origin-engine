@@ -135,6 +135,7 @@ mod style;
 pub(crate) use checkpoint::{
     cover, cursor, node_rect, set_virtual_cursor, sighting, virtual_cursor,
 };
+pub use probe::CheckPaint;
 use style::{Resolved, TextureSize};
 pub(crate) use style::{
     active_layout, configured_seeds, durations, glyph_of, layout_id, pack_images, pack_layer,

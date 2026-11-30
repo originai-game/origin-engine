@@ -3,6 +3,36 @@
 
 use super::*;
 
+/// The roles a player operates: what the model may press or move.
+const CONTROLS: &[&str] = &[
+    "button",
+    "link",
+    "checkbox",
+    "radio",
+    "switch",
+    "slider",
+    "scrollbar",
+    "textbox",
+    "combobox",
+    "option",
+    "tab",
+    "spinbutton",
+    "menuitem",
+    "listbox",
+    "grid",
+    "tree",
+    "radiogroup",
+];
+
+/// Paint observations read off the latest laid-out UI frame for `og ui check`.
+#[derive(Clone, Debug, Default)]
+pub struct CheckPaint {
+    pub overlaps: Vec<og_api::wire::NativeUiOverlap>,
+    pub texts: Vec<og_api::wire::NativeUiText>,
+    pub fills: Vec<og_api::wire::NativeUiFill>,
+    pub draws: u32,
+}
+
 impl Next {
     /// The focused `Input` for the host shell's text-entry overlay
     /// (`packages/engine/src/web/text-input.ts`), in CSS px, or `Value::Null`.
@@ -128,26 +158,6 @@ impl Next {
     /// box and text; a control's `role`; `disabled`, `checked` and
     /// `focused` among its states; its name only where its text is not it.
     fn op_elements(tree: &Tree, unit: f32) -> (Vec<og_probe::UiElement>, Vec<String>, Vec<String>) {
-        /// The roles a player operates: what the model may press or move.
-        const CONTROLS: &[&str] = &[
-            "button",
-            "link",
-            "checkbox",
-            "radio",
-            "switch",
-            "slider",
-            "scrollbar",
-            "textbox",
-            "combobox",
-            "option",
-            "tab",
-            "spinbutton",
-            "menuitem",
-            "listbox",
-            "grid",
-            "tree",
-            "radiogroup",
-        ];
         const STATES: &[&str] = &["disabled", "checked", "focused"];
         let (facts, order) = tree.a11y_snapshot();
         let ops = tree.dump_ops();
@@ -322,6 +332,185 @@ impl Next {
             .as_ref()
             .map(|tree| Self::op_elements(tree, self.unit))
             .unwrap_or_default()
+    }
+
+    /// Paint observations (overlaps, drawn text lines, fills, draw count) read
+    /// from the freshest painted arena and retained op tree: for `og ui check`.
+    pub(crate) fn check_paint(&self, paint: &og_render::paint::Paint) -> CheckPaint {
+        let unit = self.unit;
+        let draws = paint.quads.len() as u32;
+        let fills: Vec<og_api::wire::NativeUiFill> = paint
+            .quads
+            .iter()
+            .filter(|q| {
+                let is_fill = q.kind == og_render::paint::PaintKind::Solid as u32
+                    || q.kind == og_render::paint::PaintKind::Gradient as u32
+                    || q.kind == og_render::paint::PaintKind::Image as u32;
+                is_fill && q.rect[2] * unit >= 8.0 && q.rect[3] * unit >= 8.0 && q.color[3] > 0.0
+            })
+            .map(|q| og_api::wire::NativeUiFill {
+                rect: q.rect.map(|v| v * unit).to_vec(),
+                color: q.color.to_vec(),
+            })
+            .collect();
+        let Some(tree) = self.tree.as_ref() else {
+            return CheckPaint {
+                draws,
+                fills,
+                ..Default::default()
+            };
+        };
+        let (facts, _) = tree.a11y_snapshot();
+        let ops = tree.dump_ops();
+        let (vw, vh) = tree.size();
+        let (vw, vh) = (vw * unit, vh * unit);
+        let parent: std::collections::HashMap<u32, u32> =
+            ops.iter().map(|n| (n.id, n.parent)).collect();
+        let path = |mut id: u32| {
+            let mut ids = vec![id];
+            while let Some(&p) = parent.get(&id).filter(|&&p| p != 0) {
+                ids.push(p);
+                id = p;
+            }
+            ids.iter()
+                .rev()
+                .map(u32::to_string)
+                .collect::<Vec<_>>()
+                .join("/")
+        };
+        let within = |p: &str, anc: &str| {
+            p == anc
+                || p.strip_prefix(anc)
+                    .is_some_and(|rest| rest.starts_with('/'))
+        };
+        let paths: Vec<String> = ops.iter().map(|n| path(n.id)).collect();
+        let top_modal: Option<&str> = ops
+            .iter()
+            .zip(&paths)
+            .filter(|(n, _)| n.shown && n.modal)
+            .map(|(_, p)| p.as_str())
+            .next_back();
+        let allow_overlap_paths: Vec<&str> = ops
+            .iter()
+            .zip(&paths)
+            .filter(|(n, _)| n.allow_overlap)
+            .map(|(_, p)| p.as_str())
+            .collect();
+
+        struct BoxEntry<'a> {
+            path: &'a str,
+            rect: [f32; 4],
+            in_flow: bool,
+        }
+        let mut texts = Vec::new();
+        let mut boxes: Vec<BoxEntry<'_>> = Vec::new();
+        let surface_area = vw * vh;
+
+        for (n, p) in ops.iter().zip(&paths) {
+            if !n.shown {
+                continue;
+            }
+            if let Some(m) = top_modal
+                && !within(p, m)
+            {
+                continue;
+            }
+            if !n.lines.is_empty() && !n.text.is_empty() {
+                let clip_rect = match n.clip {
+                    Some([cx0, cy0, cx1, cy1]) => {
+                        [cx0, cy0, (cx1 - cx0).max(0.0), (cy1 - cy0).max(0.0)].map(|v| v * unit)
+                    }
+                    None => [0.0, 0.0, vw, vh],
+                };
+                for &[lx, ly, lw, lh] in &n.lines {
+                    let bounds = match n.transform {
+                        None => [lx, ly, lw, lh].map(|v| v * unit),
+                        Some([a, b, c, d, tx, ty]) => {
+                            let mut o = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+                            for [cx, cy] in
+                                [[lx, ly], [lx + lw, ly], [lx, ly + lh], [lx + lw, ly + lh]]
+                            {
+                                let sx = a * cx + c * cy + tx;
+                                let sy = b * cx + d * cy + ty;
+                                o = [o[0].min(sx), o[1].min(sy), o[2].max(sx), o[3].max(sy)];
+                            }
+                            [o[0], o[1], (o[2] - o[0]).max(0.0), (o[3] - o[1]).max(0.0)]
+                                .map(|v| v * unit)
+                        }
+                    };
+                    texts.push(og_api::wire::NativeUiText {
+                        text: n.text.to_owned(),
+                        size: n.size * unit,
+                        bounds: bounds.to_vec(),
+                        clip: clip_rect.to_vec(),
+                        color: n.ink.to_vec(),
+                        source: Some(og_api::wire::NativeUiTextSource {
+                            path: Some(p.clone()),
+                            clipped: n.clipped,
+                        }),
+                    });
+                }
+            }
+            let fully_clipped =
+                n.clipped && (n.visible[2] <= n.visible[0] || n.visible[3] <= n.visible[1]);
+            if fully_clipped {
+                continue;
+            }
+            let f = facts.get(&n.node);
+            let control =
+                f.is_some_and(|f| CONTROLS.contains(&f.role) || f.states.contains(&"focusable"));
+            if !control && n.lines.is_empty() {
+                continue;
+            }
+            if allow_overlap_paths.iter().any(|ap| within(p, ap)) {
+                continue;
+            }
+            let r = n.visible.map(|v| v * unit);
+            let w = r[2] - r[0];
+            let h = r[3] - r[1];
+            if w <= 0.5 || h <= 0.5 {
+                continue;
+            }
+            if surface_area > 0.0 && w * h >= 0.85 * surface_area {
+                continue;
+            }
+            boxes.push(BoxEntry {
+                path: p.as_str(),
+                rect: r,
+                in_flow: n.in_flow,
+            });
+        }
+
+        let mut overlaps = Vec::new();
+        for i in 0..boxes.len() {
+            let a = &boxes[i];
+            for b in &boxes[i + 1..] {
+                if within(a.path, b.path) || within(b.path, a.path) {
+                    continue;
+                }
+                let ix0 = a.rect[0].max(b.rect[0]);
+                let iy0 = a.rect[1].max(b.rect[1]);
+                let ix1 = a.rect[2].min(b.rect[2]);
+                let iy1 = a.rect[3].min(b.rect[3]);
+                let iw = ix1 - ix0;
+                let ih = iy1 - iy0;
+                if iw > 1.0 && ih > 1.0 && iw * ih > 2.0 {
+                    overlaps.push(og_api::wire::NativeUiOverlap {
+                        path: a.path.to_owned(),
+                        other: b.path.to_owned(),
+                        rect: vec![ix0, iy0, iw, ih],
+                        in_flow: a.in_flow && b.in_flow,
+                    });
+                }
+            }
+        }
+
+        CheckPaint {
+            overlaps,
+            texts,
+            fills,
+            draws,
+        }
     }
 
     /// Whether the TSX tree's motion is still on its way to rest (finite
