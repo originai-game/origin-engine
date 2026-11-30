@@ -9,8 +9,8 @@
 //! its addon) the Rust and wasm-bindgen checks are skipped, and node is
 //! optional when bun is present (bun loads the addon itself).
 //!
-//! `og doctor --project <dir> [--json]` checks a project instead: its cook
-//! report against its budgets (`doctor_project.rs`).
+//! `--project <dir>` selects the environment and engine pin to diagnose.
+//! Content contracts and cooked asset budgets belong to `og check`.
 
 use std::path::Path;
 use std::process::{Command, ExitCode};
@@ -136,27 +136,46 @@ impl Out {
 }
 
 pub fn run(args: &[&str]) -> ExitCode {
-    // `og doctor --project <dir> [--json]`: the project's diagnostics.
-    if args.contains(&"--project") {
-        return crate::doctor_project::run(args);
-    }
     let json = args.contains(&"--json");
     let require_checked = args.contains(&"--require-checked");
-    if let Some(a) = args
-        .iter()
-        .find(|a| !matches!(**a, "--json" | "--require-checked"))
-    {
-        eprintln!(
-            "og doctor: unexpected argument `{a}`; og doctor takes --json (or --project <dir> [--json])."
-        );
-        return ExitCode::from(2);
+    let mut project = None;
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        match *arg {
+            "--json" | "--require-checked" => {}
+            "--project" => match args.next().filter(|a| !a.starts_with('-')) {
+                Some(dir) => project = Some(Path::new(dir)),
+                None => {
+                    eprintln!("og doctor: --project needs a directory");
+                    return ExitCode::from(2);
+                }
+            },
+            a => {
+                eprintln!(
+                    "og doctor: unexpected argument `{a}`; usage: og doctor [--project <dir>] [--json]"
+                );
+                return ExitCode::from(2);
+            }
+        }
     }
     let mut out = Out {
         json,
         checks: Vec::new(),
         problems: 0,
     };
-    let cwd = std::env::current_dir().unwrap_or_else(|_| ".".into());
+    let cwd = match project {
+        Some(dir) => match dir.canonicalize() {
+            Ok(dir) if dir.join("og-project.json").is_file() => dir,
+            _ => {
+                eprintln!(
+                    "og doctor: {}: no project directory with og-project.json",
+                    dir.display()
+                );
+                return ExitCode::from(2);
+            }
+        },
+        None => std::env::current_dir().unwrap_or_else(|_| ".".into()),
+    };
     let root = crate::find_root(&cwd);
     let toolchain = root.as_deref().and_then(rust_channel);
     let bindgen = root.as_deref().and_then(wasm_bindgen_lock);
@@ -200,7 +219,34 @@ pub fn run(args: &[&str]) -> ExitCode {
             Pin::None => None,
         };
         // rustup resolves rust-toolchain.toml from the working directory.
-        let found = version_of(tool.name, root.as_deref().unwrap_or(&cwd));
+        let dir = root.as_deref().unwrap_or(&cwd);
+        let mut found = version_of(tool.name, dir);
+        if found.is_some()
+            && matches!(tool.pin, Pin::RustToolchain)
+            && pin.is_some_and(|p| p.starts_with("nightly") || p.starts_with("beta"))
+        {
+            // A dated rustup channel is not the compiler's release number.
+            // Compare the selected channel, while still requiring the tool
+            // itself to execute successfully above.
+            if let Ok(output) = Command::new("rustup")
+                .args(["show", "active-toolchain"])
+                .current_dir(dir)
+                .output()
+                && output.status.success()
+                && let Some(active) = String::from_utf8_lossy(&output.stdout)
+                    .split_whitespace()
+                    .next()
+            {
+                let expected = pin.expect("channel pin");
+                found = Some(
+                    if active == expected || active.starts_with(&format!("{expected}-")) {
+                        expected.to_string()
+                    } else {
+                        active.to_string()
+                    },
+                );
+            }
+        }
         match (found, pin) {
             (None, _) if tool.name == "node" && bun => {
                 out.check(
@@ -353,8 +399,10 @@ fn version_of(tool: &str, dir: &Path) -> Option<String> {
     text.split_whitespace()
         .map(|w| w.trim_start_matches('v'))
         .find(|w| {
-            w.split('.').count() >= 2
-                && w.split('.')
+            let release = w.split('-').next().unwrap_or(w);
+            release.split('.').count() >= 2
+                && release
+                    .split('.')
                     .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
         })
         .map(str::to_string)
@@ -516,10 +564,23 @@ fn engine_checks(out: &mut Out, cwd: &Path) -> EngineReport {
     // In a project: its pin against the installed package (docs/release.md
     // §3): compatible when the installed version is in the pin's minor, not
     // older, and no version crossed carries a breaking entry.
-    if let Ok(p) = crate::project::Project::open(cwd)
-        && p.manifest
+    if let Some(root) = cwd
+        .ancestors()
+        .find(|p| p.join("og-project.json").is_file())
     {
-        match (p.engine.as_deref(), installed.as_deref()) {
+        let metadata = og_cook::cook::source_metadata::Metadata::read(root);
+        if let Err(error) = &metadata {
+            out.check(
+                "broken",
+                "pin",
+                &error.to_string(),
+                Some("fix the engine pin in og-project.json".into()),
+            );
+        }
+        match (
+            metadata.as_ref().ok().map(|m| m.engine.as_str()),
+            installed.as_deref(),
+        ) {
             (Some(pinned), Some(inst)) => {
                 let why = crate::project::compatible(pinned, inst, &package).err();
                 let compatible = why.is_none();

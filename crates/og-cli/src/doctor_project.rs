@@ -1,23 +1,10 @@
-//! `og doctor --project <dir> [--json]`: a project's diagnostics as data.
-//! Reads the cook's report (`og-out/cook-report.json`, written by `og cook
-//! --report`) and checks it against the project's budgets (project.ts's
-//! `budgets { }`, read now, so a budget moved since the cook applies), then
-//! prints one finding per problem — each with its severity, a code, the
-//! asset, the budget, the limit and the value where they apply, and the fix
-//! — as lines, or with `--json` as one JSON document. One more line is the
-//! style (`code` `style`): the cooked assets measured against the look's
-//! art contract, as `og style check-project` measures them (`info` when they meet
-//! it or the project names no look, `warning` when one does not). The exit status is 1
-//! when any finding is an error (an asset that failed to cook, no report, a
-//! texture past the device limit), 0 otherwise: an asset over one of the
-//! project's own budgets is a warning, a number to read, never a gate.
+//! Cooked asset facts for `og check` and inspection. Reads the last cook
+//! report against today's project budgets without cooking or measuring layout.
+//! Authored budgets are warnings; invalid inputs and device limits are errors.
 
 use og_cook::cook::stats::{self, Budgets};
 use serde_json::{Value, json};
 use std::path::Path;
-use std::process::ExitCode;
-
-const USAGE: &str = "usage: og doctor --project <dir> [--json]";
 
 fn finding(severity: &str, code: &str, message: String, fix: &str) -> Value {
     json!({ "severity": severity, "code": code, "message": message, "fix": fix })
@@ -47,21 +34,30 @@ pub fn findings(root: &Path) -> Vec<Value> {
                     "error",
                     "report-unreadable",
                     format!("{}: {e}", path.display()),
-                    "run `og doctor --project .` to refresh diagnostics",
+                    "run `og cook --report` to refresh asset facts",
                 ));
                 return out;
             }
         },
-        Err(_) => {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             out.push(finding(
-                "error",
+                "info",
                 "no-report",
                 format!(
                     "{} has no cook report ({})",
                     root.display(),
                     crate::cook::COOK_REPORT
                 ),
-                "run `og doctor --project .` to refresh diagnostics",
+                "run `og cook --report` to collect asset facts",
+            ));
+            return out;
+        }
+        Err(e) => {
+            out.push(finding(
+                "error",
+                "report-unreadable",
+                format!("{}: {e}", path.display()),
+                "make the cook report readable, or run `og cook --report` to refresh asset facts",
             ));
             return out;
         }
@@ -77,7 +73,7 @@ pub fn findings(root: &Path) -> Vec<Value> {
             "warning",
             "stale-report",
             "cooked/ changed after the cook report was written".into(),
-            "run `og doctor --project .` to refresh diagnostics",
+            "run `og cook --report` to refresh asset facts",
         ));
     }
     for a in report["assets"].as_array().into_iter().flatten() {
@@ -174,9 +170,6 @@ pub fn findings(root: &Path) -> Vec<Value> {
         }
         out.push(f);
     }
-    // The style against the look's art contract (docs/art.md §2.5): the
-    // assets as cooked, the opt-outs of this report.
-    out.push(crate::style_check::doctor_finding(root, Some(&report)));
     out
 }
 
@@ -202,80 +195,5 @@ fn fix_for(budget: &str) -> &'static str {
             "resize the largest textures, cook them compressed (not rgba8), stream levels in groups (og.stream), or raise budgets.gpuBytes"
         }
         _ => "reduce the project's assets, or raise budgets.totalBytes",
-    }
-}
-
-pub fn run(args: &[&str]) -> ExitCode {
-    let mut dir = None;
-    let mut as_json = false;
-    let mut i = 0;
-    while i < args.len() {
-        match args[i] {
-            "--project" => {
-                let Some(d) = args.get(i + 1) else {
-                    eprintln!("og doctor: --project needs a directory. {USAGE}");
-                    return ExitCode::from(2);
-                };
-                dir = Some(d.to_string());
-                i += 1;
-            }
-            "--json" => as_json = true,
-            a => {
-                eprintln!("og doctor: unexpected argument `{a}`. {USAGE}");
-                return ExitCode::from(2);
-            }
-        }
-        i += 1;
-    }
-    let Some(dir) = dir else {
-        eprintln!("og doctor: {USAGE}");
-        return ExitCode::from(2);
-    };
-    let root = Path::new(&dir);
-    let refreshed = crate::cook::cook(root, 0, false).and_then(|report| {
-        crate::cook::write_cook_report(root, &report, &root.join(crate::cook::COOK_REPORT))
-            .map(|_| ())
-    });
-    if let Err(error) = refreshed {
-        if as_json {
-            println!(
-                "{}",
-                json!({"errors":1,"findings":[finding("error", "cook-failed", error, "fix the named source diagnostic and retry og doctor --project .")]})
-            );
-        } else {
-            eprintln!("og doctor: {error}");
-        }
-        return ExitCode::FAILURE;
-    }
-    let found = findings(root);
-    let errors = found.iter().filter(|f| f["severity"] == "error").count();
-    let warnings = found.iter().filter(|f| f["severity"] == "warning").count();
-    if as_json {
-        let doc = json!({
-            "project": root.display().to_string(),
-            "report": crate::cook::COOK_REPORT,
-            "errors": errors,
-            "warnings": warnings,
-            "findings": found,
-        });
-        println!("{doc}");
-    } else {
-        println!("og doctor --project {}", root.display());
-        if errors + warnings == 0 {
-            println!("ok          every asset within the project's budgets");
-        }
-        for f in &found {
-            println!(
-                "{:<11} {}\n            fix: {}",
-                f["severity"].as_str().unwrap_or(""),
-                f["message"].as_str().unwrap_or(""),
-                f["fix"].as_str().unwrap_or("")
-            );
-        }
-    }
-    if errors > 0 {
-        ExitCode::FAILURE
-    } else {
-        ExitCode::SUCCESS
     }
 }

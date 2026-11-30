@@ -254,7 +254,7 @@ fn scan(path: &Path, text: &str) -> Vec<(u32, u32, String)> {
         let delegates = scan.uses.iter().any(|(s, n)| inside(s) && n == builtin);
         if host && !delegates {
             scan.found.push((span.start, SCREEN, format!(
-                "`{name}` is a locally defined screen-role candidate (matched by name), composes View/Text, and has no direct {builtin} use. Built-in: @origingame/engine/ui/screens/{path}.tsx; customize with `og ui eject screens/{path}`. If replacing the whole screen, record the reason in a code comment; see og api show screens."
+                "`{name}` is a locally defined screen-role candidate (matched by name), composes View/Text, and has no direct {builtin} use. Built-in: @origingame/engine/ui/screens/{path}.tsx; customize a project-owned copy of that source. If replacing the whole screen, record the reason in a code comment; see og api show screens."
             )));
         }
     }

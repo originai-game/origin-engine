@@ -86,7 +86,7 @@ pub(super) fn locale_fonts_lint(p: &Project, json: bool, to_stderr: bool) {
         return;
     }
     let message = format!(
-        "{}: no font pack and no locale table with a font chain is installed for it. Install the pack with `og font add <pack>` (`og font list` names them; og.i18n chains an installed pack with no code), or declare a table's canonical font refs in its fonts array. Verify rendered glyphs.",
+        "{}: no font pack and no locale table with a font chain is installed for it. Install the pack with `og add font <pack>` (`og api list --kind font` names them; og.i18n chains an installed pack with no code), or declare a table's canonical font refs in its fonts array. Verify rendered glyphs.",
         missing.join(", ")
     );
     let text = if json {
@@ -136,7 +136,7 @@ pub(super) fn font_packs_lint(p: &Project, json: bool, to_stderr: bool) {
     }
     differ.sort();
     let message = format!(
-        "{}: the installed font pack's faces differ from this engine's pack of that name (an older engine's copy shadows it and may lack characters it draws). Remove assets/fonts/<pack> and content/fonts/<pack>, then run `og font add <pack>` to install this engine's.",
+        "{}: the installed font pack's faces differ from this engine's pack of that name (an older engine's copy shadows it and may lack characters it draws). Remove assets/fonts/<pack> and content/fonts/<pack>, then run `og add font <pack>` to install this engine's.",
         differ.join(", ")
     );
     let text = if json {

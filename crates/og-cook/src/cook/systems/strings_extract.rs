@@ -1,14 +1,15 @@
-//! `og i18n extract`: every og.i18n key a project's dialogues, quests and
+//! `og inspect i18n`: every og.i18n key a project's dialogues, quests and
 //! tables show (`file.dialogue`, `file.quest`, `file.table`), with the arguments they pass and
-//! where, checked against each typed `file.strings` table: per locale,
-//! the keys it lacks and the messages that take an argument nothing
-//! passes. [`write_base`] adds the keys the base table lacks to it, each
+//! where, checked against typed `file.strings` fragments aggregated per locale,
+//! through the runtime's fallback chain and authored base text. Each use must
+//! supply the arguments of the message that locale actually resolves.
+//! [`write_base`] adds the keys the base table lacks to it, each
 //! as its own key for a writer to replace.
 
 use crate::cook::{
     generator, source_content, source_index, source_project, source_schemas, source_transaction,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 /// Read a shipped declaration in the same closed evaluator as cook. Project
@@ -64,17 +65,44 @@ pub struct Key {
     pub sources: Vec<String>,
 }
 
-/// One string table against the stories' keys.
+/// One translation use, never a union of the arguments other uses supply.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Use {
+    pub key: String,
+    /// Known argument names; None for a dynamic TS/TSX argument object.
+    /// Story and table uses always carry Some, including an empty list.
+    pub args: Option<Vec<String>>,
+    /// Author declaration and line, retaining each occurrence independently.
+    pub source: String,
+}
+
+impl Use {
+    /// Required message arguments absent at this use. Dynamic argument objects
+    /// are unknown, not evidence that an argument is missing.
+    pub fn missing_arguments(&self, message: &og_i18n::Message) -> Vec<String> {
+        let Some(args) = &self.args else {
+            return Vec::new();
+        };
+        message
+            .arguments()
+            .into_iter()
+            .filter(|arg| !args.contains(arg))
+            .collect()
+    }
+}
+
+/// One locale's effective catalogue against the extracted keys.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Table {
     pub locale: String,
     pub base: bool,
     /// Its path under the project, `content/strings/ja.ts`.
     pub path: String,
-    /// Keys the stories show that it lacks (a non-base table falls back to
-    /// the base for them).
+    /// Keys absent after combining locale fragments, fallback tables and
+    /// authored base strings.
     pub missing: Vec<String>,
-    /// `(key, argument)`: its message takes the argument, nothing passes it.
+    /// `(key, argument)`: its message takes an argument absent at a use.
+    /// Repeated failures at separate uses remain separate entries.
     pub unpassed: Vec<(String, String)>,
 }
 
@@ -82,6 +110,9 @@ pub struct Table {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Extract {
     pub keys: BTreeMap<String, Key>,
+    /// Individual dialogue, quest, and table text occurrences. `keys.args`
+    /// remains a summary for extraction/writing, never validation evidence.
+    pub uses: Vec<Use>,
     /// The dialogues and quests read, by path.
     pub stories: Vec<String>,
     /// Stories that do not parse: (path, error).
@@ -90,7 +121,7 @@ pub struct Extract {
 }
 
 impl Extract {
-    /// Whether every table has every key, with its arguments passed.
+    /// Whether every checked locale resolves every key, with its arguments passed.
     pub fn complete(&self) -> bool {
         self.errors.is_empty()
             && !self.tables.is_empty()
@@ -98,6 +129,89 @@ impl Extract {
                 .tables
                 .iter()
                 .all(|t| t.missing.is_empty() && t.unpassed.is_empty())
+    }
+
+    /// Shared by content extraction and the CLI after it adds TS/TSX uses.
+    /// Preserve each failing use; presentation may deduplicate diagnostics.
+    pub fn check_locales(
+        &mut self,
+        tables: &[(String, og_i18n::StringTable)],
+        locales: impl IntoIterator<Item = String>,
+    ) -> Result<(), String> {
+        let parsed: Vec<_> = tables.iter().map(|(_, t)| t.clone()).collect();
+        let base = og_i18n::base_table(&parsed);
+        let base_locale = base.map(|t| t.locale.as_str()).unwrap_or("en");
+        let base_path = tables
+            .iter()
+            .find(|(_, t)| Some(t) == base)
+            .map(|(path, _)| path);
+        let mut merged: BTreeMap<String, og_i18n::StringTable> = BTreeMap::new();
+        for (_, fragment) in tables {
+            let table = merged
+                .entry(fragment.locale.clone())
+                .or_insert_with(|| fragment.clone());
+            table.base |= fragment.base;
+            if fragment.fallback.is_some() {
+                table.fallback.clone_from(&fragment.fallback);
+            }
+            table.entries.extend(fragment.entries.clone());
+        }
+        let mut locales: BTreeSet<_> = locales
+            .into_iter()
+            .map(|l| og_i18n::locale::canonical(&l))
+            .collect();
+        locales.extend(merged.keys().cloned());
+        let mut catalog = og_i18n::Catalog::default();
+        for table in merged.into_values() {
+            catalog.insert(table);
+        }
+        // Dialogue and data-table base text is registered by the runtime too.
+        // Explicit translations win over it, including their ICU arguments.
+        let authored = self
+            .keys
+            .iter()
+            .filter_map(|(key, value)| value.text.as_ref().map(|text| (key.clone(), text.clone())))
+            .collect();
+        catalog.extend_base(base_locale, &authored)?;
+        self.tables.clear();
+        for locale in locales {
+            catalog.request(&[&locale]);
+            let mut missing = Vec::new();
+            let mut messages = BTreeMap::new();
+            for key in self.keys.keys() {
+                match catalog.source(key) {
+                    Some(source) => {
+                        messages.insert(
+                            key.clone(),
+                            og_i18n::Message::parse(source).map_err(|e| e.to_string())?,
+                        );
+                    }
+                    None => missing.push(key.clone()),
+                }
+            }
+            let mut unpassed = Vec::new();
+            for usage in &self.uses {
+                if let Some(message) = messages.get(&usage.key) {
+                    for arg in usage.missing_arguments(message) {
+                        unpassed.push((usage.key.clone(), arg));
+                    }
+                }
+            }
+            let path = tables
+                .iter()
+                .find(|(path, t)| t.locale == locale && Some(path) == base_path)
+                .or_else(|| tables.iter().find(|(_, t)| t.locale == locale))
+                .map(|(path, _)| path.clone())
+                .unwrap_or_else(|| "project.ts".into());
+            self.tables.push(Table {
+                base: locale == base_locale,
+                locale,
+                path,
+                missing,
+                unpassed,
+            });
+        }
+        Ok(())
     }
 }
 
@@ -142,13 +256,19 @@ pub fn extract(project: &Path) -> Result<Extract, String> {
         match keys {
             Ok(keys) => {
                 for (key, args, line) in keys {
-                    let k = x.keys.entry(key).or_default();
-                    for a in args {
-                        if !k.args.contains(&a) {
-                            k.args.push(a);
+                    let source = format!("{rel}:{line}");
+                    let k = x.keys.entry(key.clone()).or_default();
+                    for a in &args {
+                        if !k.args.contains(a) {
+                            k.args.push(a.clone());
                         }
                     }
-                    k.sources.push(format!("{rel}:{line}"));
+                    k.sources.push(source.clone());
+                    x.uses.push(Use {
+                        key,
+                        args: Some(args),
+                        source,
+                    });
                 }
                 x.stories.push(rel);
             }
@@ -170,23 +290,38 @@ pub fn extract(project: &Path) -> Result<Extract, String> {
                     content.data().decode_file_value()?;
                 for (i, row) in input.rows.iter().enumerate() {
                     for (name, value) in &row.values {
-                        if let Some(text) = value.get("text") {
+                        let cells = value
+                            .as_array()
+                            .map(Vec::as_slice)
+                            .unwrap_or_else(|| std::slice::from_ref(value));
+                        for (j, cell) in cells.iter().enumerate() {
+                            let Some(text) = cell.get("text") else {
+                                continue;
+                            };
                             let key = text["key"].as_str().expect("checked text");
                             let base = text["base"].as_str().expect("checked text");
                             let k = x.keys.entry(key.into()).or_default();
                             k.text = Some(base.into());
-                            let pointer = format!(
+                            let mut pointer = format!(
                                 "/rows/{i}/values/{}",
                                 name.replace('~', "~0").replace('/', "~1")
                             );
+                            if value.is_array() {
+                                pointer.push_str(&format!("/{j}"));
+                            }
                             let at = source_content::diagnostic(
                                 content.source(),
                                 &entry.file,
                                 &pointer,
                                 "",
                             );
-                            k.sources
-                                .push(format!("{}:{}", entry.file, at.location.line));
+                            let source = format!("{}:{}", entry.file, at.location.line);
+                            k.sources.push(source.clone());
+                            x.uses.push(Use {
+                                key: key.into(),
+                                args: Some(Vec::new()),
+                                source,
+                            });
                         }
                     }
                 }
@@ -195,33 +330,15 @@ pub fn extract(project: &Path) -> Result<Extract, String> {
             Err(e) => x.errors.push((entry.file.clone(), e.to_string())),
         }
     }
-    let parsed: Vec<og_i18n::StringTable> = tables.iter().map(|(_, t)| t.clone()).collect();
-    let base = og_i18n::base_table(&parsed).map(|t| t.locale.clone());
-    for (path, t) in tables {
-        let missing = x
-            .keys
-            .keys()
-            .filter(|k| !t.entries.contains_key(*k))
-            .cloned()
-            .collect();
-        let mut unpassed = Vec::new();
-        for (key, k) in &x.keys {
-            if let Some((_, m)) = t.entries.get(key) {
-                for a in m.arguments() {
-                    if !k.args.contains(&a) {
-                        unpassed.push((key.clone(), a));
-                    }
-                }
-            }
-        }
-        x.tables.push(Table {
-            base: base.as_deref() == Some(t.locale.as_str()),
-            locale: t.locale,
-            path,
-            missing,
-            unpassed,
-        });
-    }
+    let locales = source
+        .input
+        .create
+        .as_ref()
+        .and_then(|c| c.lang.as_ref())
+        .into_iter()
+        .flatten()
+        .cloned();
+    x.check_locales(&tables, locales)?;
     Ok(x)
 }
 
@@ -230,13 +347,28 @@ pub fn extract(project: &Path) -> Result<Extract, String> {
 /// `content/strings/en.ts` as the base when the project has no table.
 /// Answers the base table's path and how many keys it added.
 pub fn write_base(project: &Path, x: &Extract) -> Result<(String, usize), String> {
-    let (path, missing): (String, Vec<String>) = match x.tables.iter().find(|t| t.base) {
-        Some(t) => (t.path.clone(), t.missing.clone()),
-        None => (
-            "content/strings/en.ts".to_string(),
-            x.keys.keys().cloned().collect(),
-        ),
-    };
+    let configuration = source_project::Project::open(project).map_err(|e| e.to_string())?;
+    let index = source_index::Index::open(project, &configuration).map_err(|e| e.to_string())?;
+    let tables = read_tables(project, &configuration, &index)?;
+    // The authoring command can select a non-base locale for synchronization.
+    let selected = x.tables.iter().find(|table| table.base);
+    let locale = selected.map(|table| table.locale.as_str()).unwrap_or("en");
+    let path = selected
+        .map(|table| table.path.clone())
+        .unwrap_or_else(|| "content/strings/en.ts".into());
+    let present: BTreeSet<_> = tables
+        .iter()
+        .filter(|(_, table)| table.locale == locale)
+        .flat_map(|(_, table)| table.entries.keys())
+        .collect();
+    // Sync materializes author text even when runtime fallback already renders
+    // it. A sibling fragment's keys must not be copied into this declaration.
+    let missing: Vec<_> = x
+        .keys
+        .keys()
+        .filter(|key| !present.contains(key))
+        .cloned()
+        .collect();
     if missing.is_empty() {
         return Ok((path, 0));
     }
@@ -250,10 +382,7 @@ pub fn write_base(project: &Path, x: &Extract) -> Result<(String, usize), String
         og_i18n::Message::parse(&msg).map_err(|e| format!("{path}: {k}: {e}"))?;
         entries.insert(k.clone(), msg);
     }
-    if x.tables.iter().any(|t| t.path == path) {
-        let configuration = source_project::Project::open(project).map_err(|e| e.to_string())?;
-        let index =
-            source_index::Index::open(project, &configuration).map_err(|e| e.to_string())?;
+    if tables.iter().any(|(file, _)| *file == path) {
         let entry = index
             .entries
             .values()

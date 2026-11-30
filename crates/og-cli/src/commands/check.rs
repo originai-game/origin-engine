@@ -1,5 +1,7 @@
 //! `og check [project|entry|tsconfig] [--json] [--checkers N] [--tool tsrs|tsgo]`:
-//! type-checks game code, with the diagnostics as values.
+//! the static/code and content contract gate, with diagnostics as values.
+//! Prefabs, styles and translations are checked without running gameplay.
+//! Cooked asset budgets and footage cuts report facts, never taste thresholds.
 //!
 //! The checker is tsrs (the Rust port of TypeScript 7), a pinned binary run
 //! as a child process, never linked: an upgrade is a new pinned binary, not
@@ -145,7 +147,7 @@ impl Target {
         // checkout's own). A bare entry has no link of its own.
         if !p.manifest && !root.ancestors().any(|d| d.join(project::LINK).exists()) {
             return Err(format!(
-                "{} is in no project (no og-project.json above it): the engine resolves for a type check through a project's {}; check it in a project (og new), or pass --no-check",
+                "{} is in no project (no og-project.json above it): the engine resolves for a type check through a project's {}; check it in a project (og create), or pass --no-check",
                 p.entry.display(),
                 project::LINK
             ));
@@ -256,31 +258,182 @@ pub fn gate(p: &Project, package: &Path, json: bool) -> Result<Report, String> {
     }
     let targets = Target::all(p)?;
     let mut report = Report::combine(targets.iter().map(|t| checker.check(t, default_checkers())))?;
-    module_state(p, &mut report);
-    unknown_classes(p, &mut report);
-    pack_grounds(p, &mut report);
-    missing_tables(&p.root, &project_dirs(p), &mut report);
-    fields::check(p, &mut report);
+    let findings = project_contracts(p, &mut report);
+    project_warnings(p, json, true);
     if json {
-        println!("{}", report.json());
+        let mut event = report.json();
+        event["findings"] = serde_json::json!(findings);
+        println!("{event}");
     } else {
         eprint!("{}", report.raw);
+        print_findings(&findings, true);
         eprintln!("{}", report.summary());
     }
-    lockstep_lint(p, json, true);
-    locale_fonts_lint(p, json, true);
-    font_packs_lint(p, json, true);
-    shader_capabilities_lint(p, json, true);
-    screens::lint(p, json);
     Ok(report)
 }
 
 /// The directories whose sources a project's check reads.
 fn project_dirs(p: &Project) -> Vec<PathBuf> {
-    vec![
-        p.entry.parent().unwrap_or(&p.root).to_path_buf(),
-        p.root.join("assets/ui"),
-    ]
+    let mut dirs = vec![p.entry.parent().unwrap_or(&p.root).to_path_buf()];
+    if p.manifest
+        && let Ok(project) = og_cook::cook::source_project::Project::open(&p.root)
+    {
+        dirs.extend(
+            project
+                .modules
+                .values()
+                .map(|m| p.root.join(&m.root).join("src")),
+        );
+    }
+    dirs.sort();
+    dirs.dedup();
+    dirs
+}
+
+fn error(report: &mut Report, code: u32, file: Option<String>, message: String) {
+    if report
+        .diagnostics
+        .iter()
+        .any(|d| d.file == file && d.message == message)
+    {
+        return;
+    }
+    report.raw.push_str(&format!(
+        "{}: error OG{code}: {message}\n",
+        file.as_deref().unwrap_or("project.ts")
+    ));
+    report.diagnostics.push(Diagnostic {
+        file,
+        line: None,
+        col: None,
+        code,
+        message,
+    });
+}
+
+/// All content contracts in the project gate. Findings retain numeric budget
+/// and cut facts; only source/contract failures enter the refusing diagnostics.
+/// No cook or gameplay process is started here.
+pub fn content(p: &Project, report: &mut Report) -> Vec<serde_json::Value> {
+    if !p.manifest {
+        return Vec::new();
+    }
+    match crate::prefab::validate(&p.root) {
+        Ok(problems) => {
+            for message in problems {
+                error(report, 9115, None, message);
+            }
+        }
+        Err(message) => error(report, 9115, None, message),
+    }
+    match crate::style::validate_project(&p.root) {
+        Ok(problems) => {
+            for (file, message) in problems {
+                error(report, 9116, Some(file), message);
+            }
+        }
+        Err(message) => error(report, 9116, None, message),
+    }
+    match crate::i18n::extract(&p.root) {
+        Ok(x) => {
+            for (file, message) in x.errors {
+                error(report, 9117, Some(file), message);
+            }
+            if !x.keys.is_empty() && x.tables.is_empty() {
+                error(report, 9117, None, "translations are used but no string table is declared; run `og add strings --sync`".into());
+            }
+            for table in x.tables {
+                for key in table.missing {
+                    error(
+                        report,
+                        9117,
+                        Some(table.path.clone()),
+                        format!("{}: missing translation `{key}`", table.locale),
+                    );
+                }
+                for (key, arg) in table.unpassed {
+                    error(
+                        report,
+                        9117,
+                        Some(table.path.clone()),
+                        format!(
+                            "{}: `{key}` requires argument {{{arg}}}, absent at a known use",
+                            table.locale
+                        ),
+                    );
+                }
+            }
+        }
+        Err(message) => error(report, 9117, None, message),
+    }
+    // Last-cook failures and budget measurements are historical facts, not
+    // validation of today's source. Keep them visible without blocking a fix.
+    let mut findings = crate::doctor_project::findings(&p.root);
+    match og_cook::cook::flow::check_cuts(&p.root) {
+        Ok(facts) => {
+            for flow in facts["flows"].as_array().into_iter().flatten() {
+                for cut in flow["cuts"].as_array().into_iter().flatten() {
+                    if let Some(message) = cut["error"].as_str() {
+                        error(
+                            report,
+                            9118,
+                            flow["file"].as_str().map(str::to_owned),
+                            format!("{} -> {}: {message}", cut["from"], cut["to"]),
+                        );
+                    }
+                    findings.push(serde_json::json!({"severity":"info", "code":"flow-cut", "dialogue":flow["dialogue"], "file":flow["file"], "cut":cut}));
+                }
+            }
+        }
+        Err(message) => error(report, 9118, None, message),
+    }
+    findings
+}
+
+fn project_contracts(p: &Project, report: &mut Report) -> Vec<serde_json::Value> {
+    module_state(p, report);
+    unknown_classes(p, report);
+    pack_grounds(p, report);
+    missing_tables(&p.root, &project_dirs(p), report);
+    fields::check(p, report);
+    content(p, report)
+}
+
+fn project_warnings(p: &Project, json: bool, to_stderr: bool) {
+    lockstep_lint(p, json, to_stderr);
+    locale_fonts_lint(p, json, to_stderr);
+    font_packs_lint(p, json, to_stderr);
+    shader_capabilities_lint(p, json, to_stderr);
+    let dirs = project_dirs(p);
+    let dirs: Vec<_> = dirs.iter().map(PathBuf::as_path).collect();
+    ui_grounds_lint(&p.root, &dirs, p.manifest, json);
+    crate::ui_data::lint(&p.root, &dirs, json);
+    crate::ui_styles::lint(&p.root, &dirs, json);
+    ui::pack_slots(p, &dirs, json);
+    screens::lint(p, json);
+}
+
+fn print_findings(findings: &[serde_json::Value], to_stderr: bool) {
+    for f in findings {
+        let text = if f["code"] == "flow-cut" {
+            format!("flow cut {}: {}", f["dialogue"], f["cut"])
+        } else {
+            format!(
+                "{}: {}{}",
+                f["severity"].as_str().unwrap_or("info"),
+                f["message"].as_str().unwrap_or(""),
+                f["fix"]
+                    .as_str()
+                    .map(|fix| format!("; {fix}"))
+                    .unwrap_or_default()
+            )
+        };
+        if to_stderr {
+            eprintln!("{text}");
+        } else {
+            println!("{text}");
+        }
+    }
 }
 
 /// `gate`, and `Err` on a type error as well: what stops a bundle.
@@ -397,12 +550,8 @@ pub fn run(args: &[&str]) -> ExitCode {
         Ok(r) => r,
         Err(e) => return fail(e),
     };
-    if let Some(p) = &project {
-        module_state(p, &mut report);
-        unknown_classes(p, &mut report);
-        pack_grounds(p, &mut report);
-        missing_tables(&p.root, &project_dirs(p), &mut report);
-        fields::check(p, &mut report);
+    let findings = if let Some(p) = &project {
+        project_contracts(p, &mut report)
     } else {
         // A configuration (packages/engine): every source under it, so an
         // engine component's bad import fails the engine's own typecheck.
@@ -412,32 +561,24 @@ pub fn run(args: &[&str]) -> ExitCode {
             std::slice::from_ref(&target.root),
             &mut report,
         );
-    }
-    if json {
-        println!("{}", report.json());
-    } else {
-        print!("{}", report.raw);
-        println!("{}", report.summary());
-    }
+        Vec::new()
+    };
     if let Some(p) = &project {
-        lockstep_lint(p, json, false);
-        locale_fonts_lint(p, json, false);
-        font_packs_lint(p, json, false);
-        shader_capabilities_lint(p, json, false);
-        let dirs = [
-            p.entry.parent().unwrap_or(&p.root),
-            &p.root.join("assets/ui"),
-        ];
-        ui_grounds_lint(&p.root, &dirs, true, json);
-        crate::ui_data::lint(&p.root, &dirs, json);
-        crate::ui_styles::lint(&p.root, &dirs, json);
-        ui::pack_slots(p, &dirs, json);
-        screens::lint(p, json);
+        project_warnings(p, json, false);
     } else {
         let target = &targets[0];
         ui_grounds_lint(&target.root, &[&target.root], false, json);
         crate::ui_data::lint(&target.root, &[&target.root], json);
         crate::ui_styles::lint(&target.root, &[&target.root], json);
+    }
+    if json {
+        let mut event = report.json();
+        event["findings"] = serde_json::json!(findings);
+        println!("{event}");
+    } else {
+        print!("{}", report.raw);
+        print_findings(&findings, false);
+        println!("{}", report.summary());
     }
     if report.ok() {
         ExitCode::SUCCESS
