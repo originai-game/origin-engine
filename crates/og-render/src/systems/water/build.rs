@@ -284,26 +284,6 @@ impl WaterRenderer {
                 })
             })
         };
-        let spray_pipeline = crate::deferred_hdr(
-            device,
-            &pl,
-            module.clone(),
-            samples,
-            move |layout, module| crate::HdrPipeline {
-                alpha_to_coverage: false,
-                label: "water spray",
-                layout,
-                module,
-                vs: "vs_spray",
-                fs: "fs_spray",
-                buffers: &[],
-                cull: None,
-                depth_write: false,
-                depth_compare: wgpu::CompareFunction::Greater,
-                blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                samples,
-            },
-        );
         let fall_pipeline = crate::deferred_hdr(
             device,
             &pl,
@@ -429,7 +409,6 @@ impl WaterRenderer {
             layout,
             pipeline,
             mesh_pipeline,
-            spray_pipeline,
             waterline_pipeline,
             ao_depth_pipelines,
             sampler,

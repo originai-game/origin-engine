@@ -279,7 +279,7 @@ impl WaterRenderer {
                 foam_uv: foam_uv(origin, water.wind, seconds),
                 swell,
                 shore: shore_gpu(water, seconds),
-                spray: spray_gpu(water, drawn_sea.is_some(), seconds, quality),
+                clock: clock_gpu(seconds),
                 waterline: [
                     f32::from(line == Some(index)),
                     water.underwater_density.max(0.0),
@@ -444,11 +444,6 @@ impl WaterRenderer {
                 },
                 bounds,
                 mesh,
-                spray: if gpu.spray[0] > 0.0 {
-                    2 * SPRAY_SLOTS
-                } else {
-                    0
-                },
                 waterline: line == Some(index),
                 falls: river.and_then(|m| m.falls.clone()),
             });

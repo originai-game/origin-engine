@@ -237,13 +237,6 @@ pub struct Water {
     #[og::unit(ratio)]
     #[og::tunable]
     pub dynamicWaves: f32,
-    /// How much spray a sea's breaking crests throw (0: none): droplets torn off where the foam is freshest and the crests steepest, carried by the wind and falling back, more of them as the wind rises past a moderate breeze. Rendering only; the tick never sees them.
-    #[og::default(1)]
-    #[og::min(0)]
-    #[og::max(4)]
-    #[og::unit(ratio)]
-    #[og::tunable]
-    pub spray: f32,
 }
 
 /// Draws the og.WaterLine on the same entity in the sprite order: the body from its surface down, a gradient from the top colour to the bottom one, and a bright lip along the surface.

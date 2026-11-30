@@ -60,9 +60,9 @@ struct WaterUniform {
   // columns and rows, the shore trains' wavenumber and amplitude; [2] their angular frequency and phase now, the surf's
   // foam.
   shore: array<vec4<f32>, 3>,
-  // W4: the sea's spray (water.rs spray_gpu): x how much (0: none), y its clock (the sea's seconds folded into
-  // SPRAY_FOLD), z the droplets of each population drawn, w the water's own clock folded so (every surface).
-  spray: vec4<f32>,
+  // x the water's clock (water.rs clock_gpu): its seconds folded over CLOCK_FOLD, so a long session keeps f32
+  // precision; yzw unused.
+  clock: vec4<f32>,
   // W2: the water's absorption and scattering per metre (rgb; w 1 for the physical body, water_optics).
   optics: array<vec4<f32>, 2>,
   // W6: x 1 when the near plane crosses the surface (water.rs waterline), y the underwater fog's density, z the
@@ -865,8 +865,8 @@ if (flowing) {
     // offset to tell the copies apart. A drift of f·t grew without bound and lost its precision in a long session
     // (at 10⁶ s and 1 m/s the noise's lattice was read in steps of 1/16 m).
     let period = 8.0;
-    let ph0 = fract(water.spray.w / period);
-    let ph1 = fract(water.spray.w / period + 0.5);
+    let ph0 = fract(water.clock.x / period);
+    let ph1 = fract(water.clock.x / period + 0.5);
     let pa = bank_patches(in.local - f * (ph0 * period), foot);
     let pb = bank_patches(in.local - f * (ph1 * period) + vec2<f32>(17.3, 9.1), foot);
     let patches = mix(pa, pb, abs(ph0 - 0.5) * 2.0);
@@ -909,8 +909,8 @@ if (flowing) {
     // carried out on the pool's current and down the channel, bursting as it goes.
     let ft = flow_texel(in.uv);
     let current = (ft.rg * 2.0 - 1.0) * length(water.normals.yz);
-    let ph0 = fract(water.spray.w / 8.0);
-    let ph1 = fract(water.spray.w / 8.0 + 0.5);
+    let ph0 = fract(water.clock.x / 8.0);
+    let ph1 = fract(water.clock.x / 8.0 + 0.5);
     // The patches drawn out along the current, at least two of the coarse octave's cells where the churn is
     // thickest and more as it thins: white water is torn into streaks down the current.
     let along = normalize(current + vec2<f32>(1e-5, 0.0));

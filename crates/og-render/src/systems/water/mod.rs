@@ -215,8 +215,6 @@ pub struct Water {
     /// W4: how strongly the sea's ageing foam is drawn into streaks along
     /// the wind (its lace gathered into windrows; 0: none).
     pub foam_streaks: f32,
-    /// W4: how much spray its breaking crests throw (0: none).
-    pub spray: f32,
     /// W3: how high the waves the bodies in it raise are drawn (their bow
     /// waves, Kelvin wakes and contact foam; 0: none, not simulated): on a
     /// sea's surface, in a lake's or a river's normal and foam.
@@ -302,7 +300,6 @@ impl Default for Water {
             absorption: Vec3::ZERO,
             scattering: Vec3::ZERO,
             foam_streaks: 1.0,
-            spray: 1.0,
             dynamic_waves: 1.0,
             meniscus: 2.0,
             endless: false,
@@ -420,8 +417,8 @@ struct WaterGpu {
     /// the frame's xz, its cell, 1 with one; its columns and rows, the
     /// trains' wavenumber and amplitude; their phase now, the surf's foam.
     shore: [[f32; 4]; 3],
-    /// W4: the sea's spray ([`spray_gpu`]).
-    spray: [f32; 4],
+    /// The water's folded clock ([`clock_gpu`]).
+    clock: [f32; 4],
     /// W2: the water's absorption and scattering per metre (rgb; w 1 when
     /// either is set: the physical body).
     optics: [[f32; 4]; 2],
@@ -438,30 +435,14 @@ struct WaterGpu {
     pools: [[f32; 4]; crate::water_pool::POOLS],
 }
 
-/// The spray's droplet slots per population (`SPRAY_SLOTS` in
-/// water_spray.wgsl): the fine droplets, then the spume.
-const SPRAY_SLOTS: u32 = 4096;
-/// The water's clocks fold over this many seconds (f64 here, so a long
+/// The water's clock folds over this many seconds (f64 here, so a long
 /// game keeps its precision in the shader's f32): a whole number of every
-/// period they drive (the bank foam's 8 s), so the fold does not show.
-const SPRAY_FOLD: f64 = 4096.0;
+/// period it drives (the bank foam's 8 s), so the fold does not show.
+const CLOCK_FOLD: f64 = 4096.0;
 
-/// [`WaterGpu::spray`] of `water` at the tick's `seconds`: how much (0
-/// without a sea), its clock, the slots of each population drawn (half on
-/// the low tier); w the water's clock folded the same way, for every
-/// surface (its bank foam's two phases: f32 seconds lose their precision
-/// in a long session).
-fn spray_gpu(water: &Water, sea: bool, seconds: f64, quality: &crate::RenderQuality) -> [f32; 4] {
-    let clock = seconds.rem_euclid(SPRAY_FOLD) as f32;
-    if !sea || water.spray <= 0.0 {
-        return [0.0, 0.0, 0.0, clock];
-    }
-    let slots = if sea_tier(quality).1 < 3 {
-        SPRAY_SLOTS / 2
-    } else {
-        SPRAY_SLOTS
-    };
-    [water.spray, clock, slots as f32, clock]
+/// [`WaterGpu::clock`] at the tick's `seconds`: x the folded clock.
+fn clock_gpu(seconds: f64) -> [f32; 4] {
+    [seconds.rem_euclid(CLOCK_FOLD) as f32, 0.0, 0.0, 0.0]
 }
 
 /// The Jacobians under which the drawn sea of `water` lays down foam that
@@ -561,9 +542,6 @@ pub(crate) struct WaterRenderer {
     pub(crate) pipeline: Lit,
     /// For surfaces drawn over a mesh ([`Water::mesh`]).
     pub(crate) mesh_pipeline: Lit,
-    /// A sea's spray (W4: `vs_spray`, `fs_spray`), premultiplied over the
-    /// water, tested against its depth and writing none.
-    spray_pipeline: crate::deferred::Sampled<wgpu::RenderPipeline>,
     /// W6: the waterline (`vs_waterline`, `fs_waterline`), a full-screen
     /// triangle premultiplied over the frame, untested.
     waterline_pipeline: crate::deferred::Sampled<wgpu::RenderPipeline>,
@@ -665,8 +643,6 @@ struct FftSea {
 pub(crate) struct WaterDraw {
     group: wgpu::BindGroup,
     vertices: u32,
-    /// The spray's sprites after it (W4; 0: none).
-    spray: u32,
     /// W6: the waterline pass after it (the near plane crosses it).
     waterline: bool,
     /// A river's falls' curtains after it: their vertices, indices and

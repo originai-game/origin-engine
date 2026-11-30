@@ -3,7 +3,7 @@ use super::*;
 impl WaterRenderer {
     /// Starts compiling the pipelines `waters` draw with on worker threads
     /// (deferred.rs): the grid's or the mesh's (including rivers), plus
-    /// auxiliary spray, waterline, and front-depth pipelines as needed.
+    /// auxiliary waterline, and front-depth pipelines as needed.
     /// `features`: the frame's (pipeline_features.rs).
     pub(crate) fn start(&self, waters: &[Water], features: Features) {
         if waters.is_empty() {
@@ -24,9 +24,6 @@ impl WaterRenderer {
                 crate::deferred::Start::start(fill);
             }
         }
-        if waters.iter().any(|w| ocean(w).is_some() && w.spray > 0.0) {
-            crate::deferred::Start::start(&self.spray_pipeline);
-        }
         if waters
             .iter()
             .any(|w| w.underwater_density > 0.0 && w.meniscus >= 0.0)
@@ -41,7 +38,6 @@ impl WaterRenderer {
         let mut items: Vec<&dyn crate::deferred::Warm> = vec![
             self.pipeline.full(),
             self.mesh_pipeline.full(),
-            &self.spray_pipeline,
             &self.fall_pipeline,
             &self.waterline_pipeline,
             &self.ao_depth_pipelines,
@@ -164,8 +160,6 @@ impl WaterRenderer {
                         grid_segments(water) * grid_segments(water) * 6
                     },
                     mesh,
-                    // The spray is the camera's alone (its droplets are about the view), as the waterline is.
-                    spray: 0,
                     falls: river.and_then(|m| m.falls.clone()),
                     waterline: false,
                     bounds: (center, ((hi - lo) * 0.5).length()),
@@ -245,16 +239,6 @@ impl WaterRenderer {
             pass.draw_indexed(0..*count, 0, 0..1);
             calls += 1;
         }
-        // The spray over every surface (it lies in front of the water it leaves).
-        for d in draws.iter().filter(|d| d.spray > 0) {
-            let Some(spray) = self.spray_pipeline.get() else {
-                break;
-            };
-            pass.set_pipeline(spray);
-            pass.set_bind_group(1, &d.group, &[]);
-            pass.draw(0..6, 0..d.spray);
-            calls += 1;
-        }
         // The waterline over all of it.
         for d in draws.iter().filter(|d| d.waterline) {
             let Some(waterline) = self.waterline_pipeline.get() else {
@@ -295,7 +279,6 @@ fn water_parts() -> String {
         wgsl!("water_sea.wgsl"),
         wgsl!("water_detail.wgsl"),
         wgsl!("water_below.wgsl"),
-        wgsl!("water_spray.wgsl"),
         wgsl!("water_fall.wgsl"),
         wgsl!("water_waterline.wgsl"),
     ]

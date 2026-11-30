@@ -133,7 +133,6 @@ pub(crate) fn read_water<R: Rec>(rec: &R) -> record::Water {
         foam_streaks: f("foamStreaks", d.foam_streaks),
         meniscus: f("meniscus", d.meniscus),
         dynamic_waves: f("dynamicWaves", d.dynamic_waves),
-        spray: f("spray", d.spray),
     }
 }
 
@@ -438,7 +437,6 @@ pub(super) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
                 swell: row.swell,
                 choppiness: row.choppiness,
                 foam_streaks: row.foam_streaks.max(0.0),
-                spray: row.spray.max(0.0),
                 dynamic_waves: row.dynamic_waves.max(0.0),
                 meniscus: row.meniscus,
                 endless: row.endless,
