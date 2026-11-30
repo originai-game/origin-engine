@@ -7,6 +7,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { LAUNCHER_VERSION, config, install, installed } from "../og.ts";
+import { installers } from "../build.ts";
 
 const fixtures = join(import.meta.dir, "fixtures");
 // Retries in this file wait milliseconds, not seconds.
@@ -114,6 +115,18 @@ function served(ch: ReturnType<typeof channel>) {
 }
 
 describe.if(unix)("install events", () => {
+  test("the installed launcher carries its generated project-input metadata", () => {
+    const home = scratch("og-installer-");
+    const file = join(home, "install.sh");
+    writeFileSync(file, installers().sh);
+    const install = spawnSync("sh", [file], { env: { ...process.env, ORIGIN_HOME: home }, encoding: "utf8" });
+    expect(install.status).toBe(0);
+    const version = spawnSync(join(home, "bin/og"), ["--launcher-version", "--json"], { encoding: "utf8" });
+    expect(version.stderr).toBe("");
+    expect(version.status).toBe(0);
+    expect(JSON.parse(version.stdout)).toEqual({ ok: true, launcherVersion: LAUNCHER_VERSION });
+  });
+
   const og = join(import.meta.dir, "../og.ts");
   const run = async (ch: ReturnType<typeof channel>, downloads: string, args: string[], cwd: string, extra: Record<string, string> = {}) => {
     const p = Bun.spawn(["bun", og, ...args], {
@@ -326,6 +339,9 @@ describe.if(unix)("install events", () => {
     const projectArgs = [
       ...["run", "dev", "test", "check", "build", "explore", "render", "cost", "cook"].map((cmd) => [cmd, game]),
       ["run", "--headless", "--out", trace, game],
+      ["dev", "--reset-db", "--allow-data-loss", game],
+      ["render", "--audio", game],
+      ["serve", "--allow-data-loss", "--dev", "--port", "8080", game],
       ["build", "--publish", "--out", cwd, game],
       ["replay", "record", game, "--out", trace],
       ["replay", "compare", trace, game],

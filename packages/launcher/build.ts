@@ -23,7 +23,9 @@ export function pinnedKey(): string | undefined {
 }
 
 export function installers(): { sh: string; ps1: string } {
-  const launcher = readFileSync(join(here, "og.ts"), "utf8");
+  const inputs = readFileSync(join(here, "project-inputs.json"), "utf8");
+  const launcher = readFileSync(join(here, "og.ts"), "utf8")
+    .replace('import projectInputs from "./project-inputs.json";', `const projectInputs = ${inputs.trim()};`);
   const minisign = readFileSync(join(here, "..", "engine", "src", "node", "minisign.ts"), "utf8");
   const project = readFileSync(join(here, "..", "engine", "src", "node", "project-metadata.ts"), "utf8");
   if (pinnedKey() !== ENGINE_PUBKEY) throw new Error(`og.ts pins ${ENGINE_PUBKEY}; docs/release.md states ${pinnedKey()}`);

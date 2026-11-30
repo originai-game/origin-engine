@@ -130,6 +130,7 @@ fn api_gen(root: &Path, wiki: bool) -> ExitCode {
         }
     }
     if !wiki {
+        files.push(crate::spec::launcher_project_inputs());
         match author_declarations() {
             Ok(file) => files.push(file),
             Err(e) => {
@@ -568,6 +569,7 @@ fn api_check(root: &Path, include_examples: bool) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    ui.push(crate::spec::launcher_project_inputs());
     match author_declarations() {
         Ok(file) => ui.push(file),
         Err(e) => {

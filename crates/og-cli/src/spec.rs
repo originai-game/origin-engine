@@ -1712,6 +1712,33 @@ pub fn dispatch(args: &[&str]) -> ExitCode {
     (spec.execute)(&rest)
 }
 
+/// The launcher's bootstrap parser is generated from this same command tree.
+pub fn launcher_project_inputs() -> og_idl::Generated {
+    let inputs = commands()
+        .into_iter()
+        .filter_map(|command| {
+            let input = command
+                .positional
+                .split_whitespace()
+                .position(|p| p == "input?")?;
+            let flags = command
+                .fields()
+                .into_iter()
+                .filter(|(_, ty, _)| *ty == "boolean")
+                .map(|(name, _, _)| name)
+                .collect::<Vec<_>>();
+            Some((
+                command.path.to_string(),
+                json!({"input":input,"flags":flags}),
+            ))
+        })
+        .collect::<std::collections::BTreeMap<_, _>>();
+    og_idl::Generated {
+        path: "packages/launcher/project-inputs.json".into(),
+        contents: serde_json::to_string_pretty(&inputs).expect("launcher command metadata") + "\n",
+    }
+}
+
 /// The advertised CLI/MCP contracts must themselves be valid JSON Schemas,
 /// even for commands whose handlers are not exercised by a particular test.
 #[test]

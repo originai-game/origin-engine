@@ -1,0 +1,117 @@
+{
+  "bake lightmaps": {
+    "flags": [
+      "json"
+    ],
+    "input": 0
+  },
+  "bake probes": {
+    "flags": [
+      "json"
+    ],
+    "input": 0
+  },
+  "build": {
+    "flags": [
+      "publish",
+      "no-check",
+      "json"
+    ],
+    "input": 0
+  },
+  "check": {
+    "flags": [
+      "require-checked",
+      "json"
+    ],
+    "input": 0
+  },
+  "cook": {
+    "flags": [
+      "watch",
+      "json"
+    ],
+    "input": 0
+  },
+  "cost": {
+    "flags": [
+      "json"
+    ],
+    "input": 0
+  },
+  "dev": {
+    "flags": [
+      "web",
+      "engine",
+      "reset-db",
+      "allow-data-loss",
+      "json"
+    ],
+    "input": 0
+  },
+  "explore": {
+    "flags": [
+      "first",
+      "no-shrink",
+      "json"
+    ],
+    "input": 0
+  },
+  "render": {
+    "flags": [
+      "audio",
+      "keyframes",
+      "no-check",
+      "json"
+    ],
+    "input": 0
+  },
+  "replay compare": {
+    "flags": [
+      "json"
+    ],
+    "input": 1
+  },
+  "replay record": {
+    "flags": [
+      "json"
+    ],
+    "input": 0
+  },
+  "run": {
+    "flags": [
+      "headless",
+      "gpu-serial",
+      "no-render",
+      "capture-only",
+      "no-check",
+      "require-checked",
+      "headed",
+      "json"
+    ],
+    "input": 0
+  },
+  "serve": {
+    "flags": [
+      "allow-data-loss",
+      "dev",
+      "json"
+    ],
+    "input": 0
+  },
+  "test": {
+    "flags": [
+      "no-check",
+      "require-checked",
+      "json"
+    ],
+    "input": 0
+  },
+  "upgrade": {
+    "flags": [
+      "dry-run",
+      "json"
+    ],
+    "input": 0
+  }
+}
