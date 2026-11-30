@@ -95,6 +95,19 @@ impl<'a> Library<'a> {
                 self.by_label.keys().copied().collect::<Vec<_>>().join(", ")
             ));
         };
+        // A building's glazing is seen through: its rooms, furnished and
+        // lit, stand behind it.
+        if label == "glass"
+            && let Some(m) = options
+                .iter()
+                .map(|&i| &self.materials[i])
+                .find(|m| m.fields.opacity.unwrap_or(1.0) >= 1.0)
+        {
+            return Err(format!(
+                "{whose} glazes its openings with `{}`, which is opaque: give the library's glass materials an opacity below 1",
+                m.name
+            ));
+        }
         let weights: Vec<f64> = options.iter().map(|&i| self.materials[i].weight).collect();
         // Keyed by the materials it chooses among, not the label: labels
         // the same materials cover (a wall and its window jambs) draw the
