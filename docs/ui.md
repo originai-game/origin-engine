@@ -177,8 +177,12 @@ primitives.
   change arrangement independently. Targets use `touch` or `control*`, icons
   use `icon*`, dots use `dot*`, bars use `meter*`, rules use `line*` or
   `indicator`, and panels use `pane-*`; packs can restyle each role.
-  Built-in components size and offset their parts only through these roles;
-  data-driven geometry stays in style expressions.
+  `og check` reports OG9119 for a raw numeric dimension or offset or an
+  arbitrary length bracket in a class (`class`, `classList`, `*Class` props,
+  the `const` strings they name and `definePrimitive` slot defaults), and for
+  a constant px/rem/em or bare-number length in a `style` object. Zero, full,
+  fractions, intrinsic constraints and spacing-scale padding, margins and gaps
+  stay valid; data-driven geometry stays in style expressions.
 - **Declarative layouts (`file.layout` and `@layouts/*`)**: Checked `file.layout`
   content declarations cook to `og.UiLayout` blobs and compose in order:
   engine defaults → active theme/pack layout → configured layout

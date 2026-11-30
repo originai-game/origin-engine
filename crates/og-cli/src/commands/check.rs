@@ -403,6 +403,10 @@ fn project_contracts(p: &Project, report: &mut Report) -> Vec<serde_json::Value>
     let dirs: Vec<_> = dirs.iter().map(PathBuf::as_path).collect();
     crate::ui_data::check(&p.root, &dirs, report);
     crate::ui_styles::check(&p.root, &dirs, report);
+    let assets_ui = p.root.join("assets/ui");
+    let mut length_dirs = dirs.clone();
+    length_dirs.push(&assets_ui);
+    crate::ui_lengths::check(&p.root, &length_dirs, report);
     fields::check(p, report);
     content(p, report)
 }
@@ -557,6 +561,7 @@ pub fn run(args: &[&str]) -> ExitCode {
         );
         crate::ui_data::check(&target.root, &[&target.root], &mut report);
         crate::ui_styles::check(&target.root, &[&target.root], &mut report);
+        crate::ui_lengths::check(&target.root, &[&target.root], &mut report);
         Vec::new()
     };
     if json {

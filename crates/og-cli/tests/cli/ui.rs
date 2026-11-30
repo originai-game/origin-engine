@@ -454,8 +454,28 @@ fn check_reports_ui_correctness_errors_without_refusing_custom_styles() {
         ),
         (
             "custom literal style",
-            "<View style={{backgroundColor:'#c84020',width:137,height:43}} />",
+            "<View style={{backgroundColor:'#c84020',width:'50%'}} />",
             None,
+        ),
+        (
+            "theme-owned lengths",
+            r#"<View class="min-h-touch top-xs w-full w-2/5 size-0 p-3 gap-2 -translate-x-1/2" />"#,
+            None,
+        ),
+        (
+            "raw class length",
+            r#"<View class="p-3 w-52" />"#,
+            Some((9119, "w-52")),
+        ),
+        (
+            "raw classList length",
+            r#"<View classList={{"size-7": true}} />"#,
+            Some((9119, "size-7")),
+        ),
+        (
+            "raw style length",
+            "<View style={{backgroundColor:'#c84020',height:43}} />",
+            Some((9119, "height")),
         ),
         (
             "ignored style property",
