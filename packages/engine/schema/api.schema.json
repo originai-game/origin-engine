@@ -28417,7 +28417,7 @@
           "items": {
             "$ref": "#/$defs/TerrainStage"
           },
-          "description": "The steps, in order.",
+          "description": "The steps, in order, in phases: relief (erosion, thermal, terraces, shore, clamp, channels, preserve), then water, then roads and plots, then materials; edit layers stand anywhere before the materials (after them, only paint).",
           "default": []
         },
         "detail": {

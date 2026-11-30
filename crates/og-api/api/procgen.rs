@@ -1969,7 +1969,7 @@ pub struct TerrainDesc {
     pub sea: Option<f32>,
     /// The noise source; absent, the heights given beside the desc are the source.
     pub noise: Option<TerrainNoiseDesc>,
-    /// The steps, in order.
+    /// The steps, in order, in phases: relief (erosion, thermal, terraces, shore, clamp, channels, preserve), then water, then roads and plots, then materials; edit layers stand anywhere before the materials (after them, only paint).
     pub stages: List<TerrainStage>,
     /// A tiled world: the source and stages above are its macro level over the whole size, and these its detail tiles. Absent, the terrain is one field of columns × rows.
     pub detail: Option<TerrainDetailDesc>,

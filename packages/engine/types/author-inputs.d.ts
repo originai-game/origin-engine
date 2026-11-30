@@ -6858,7 +6858,7 @@ readonly "sea"?: (((number)) | ((null)));
 readonly "seed"?: (number);
 /** World extent along x and z; the samples span it edge to edge. */
 readonly "size"?: (Input_terrainDefinitions["og.Vector2"]);
-/** The steps, in order. */
+/** The steps, in order, in phases: relief (erosion, thermal, terraces, shore, clamp, channels, preserve), then water, then roads and plots, then materials; edit layers stand anywhere before the materials (after them, only paint). */
 readonly "stages"?: (ReadonlyArray<(Input_terrainDefinitions["og.TerrainStage"])> | (number extends ((Input_terrainDefinitions["og.TerrainStage"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
 });
 /** A terrain larger than one field, as two levels. The TerrainDesc's columns × rows are then the macro map over the whole size: its source and stages run once over the world, so erosion, drainage and rivers organise the continent. The world is cut into tilesX × tilesZ tiles of samples × samples fine samples, neighbours sharing their edge samples; each tile reads the macro map under it (bicubic), adds the detail noise and runs the detail stages. The terrain then has tilesX × (samples - 1) + 1 columns (at most 16385), and neighbouring tiles agree at their edges bit for bit. */

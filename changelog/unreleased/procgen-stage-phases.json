@@ -1,0 +1,9 @@
+{
+  "breaking": [
+    {
+      "member": "TerrainDesc.stages",
+      "change": "A terrain's stages run in phases and are refused out of them: relief (erosion, thermal, terraces, shore, clamp, channels, preserve), then water, then roads and plots, then materials. A relief or water stage after a roads or plots stage reshaped or re-routed the ground the roads were laid on. Edit layers may stand anywhere before the materials.",
+      "fix": "List relief stages before the water stage and both before roads and plots."
+    }
+  ]
+}

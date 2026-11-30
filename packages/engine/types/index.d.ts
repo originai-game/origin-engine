@@ -6763,7 +6763,7 @@ export interface TerrainDesc {
    */
   readonly noise?: TerrainNoiseDesc | null;
   /**
-   * The steps, in order.
+   * The steps, in order, in phases: relief (erosion, thermal, terraces, shore, clamp, channels, preserve), then water, then roads and plots, then materials; edit layers stand anywhere before the materials (after them, only paint).
    *
    * @default []
    */

@@ -299,6 +299,7 @@ impl Recipe {
             ));
         }
         let mut watered = false;
+        let mut reached = 0usize;
         let mut slumped = false;
         // The latest materials step: it reads the final ground, so no
         // later step may move it.
@@ -325,6 +326,29 @@ impl Recipe {
                     "stages[{i}]: {} changes the ground under the water; list it before the water stage",
                     step.kind()
                 ));
+            }
+            // The phases run in order: relief, water, corridors (roads,
+            // plots, a host's shapes), materials. A corridor is laid on the
+            // ground the relief and the water left, so nothing reshapes or
+            // re-routes it after; an edit layer may sculpt the relief or
+            // dress the corridors, wherever it stands before the materials.
+            let phase = match step {
+                Step::Water(_) => Some(1),
+                Step::Roads { .. } | Step::Plots { .. } | Step::Shape(_) => Some(2),
+                Step::Materials(_) | Step::Edit(_) => None,
+                _ => Some(0),
+            };
+            if let Some(p) = phase {
+                if p < reached {
+                    const PHASES: [&str; 3] = ["relief", "water", "corridors"];
+                    return Err(format!(
+                        "stages[{i}]: {} is a {} stage after a {} stage; the phases run relief, water, corridors, materials",
+                        step.kind(),
+                        PHASES[p],
+                        PHASES[reached]
+                    ));
+                }
+                reached = p;
             }
             match step {
                 Step::Erosion(e) => e.check().map_err(|e| format!("stages[{i}]: {e}"))?,
