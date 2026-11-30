@@ -11,3 +11,5 @@ export const list = ((of, capacity, options) =>
 export const defineComponent = ((name, fields) => defineRecord("component", name, fields)) as typeof Api.defineComponent;
 export const defineResource = ((name, fields) => defineRecord("resource", name, fields)) as typeof Api.defineResource;
 export const defineEvent = ((name, fields) => defineRecord("event", name, fields)) as typeof Api.defineEvent;
+
+export * from "./server-schema.ts";

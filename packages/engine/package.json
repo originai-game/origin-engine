@@ -38,6 +38,11 @@
       "default": "./src/author.js"
     },
     "./schema": "./src/schema.ts",
+    "./server": "./src/server/index.ts",
+    "./server-client": {
+      "types": "./src/server-client.d.ts",
+      "default": "./src/server-client.ts"
+    },
     "./sourcemap": "./src/sourcemap.ts",
     "./ui": {
       "og-source": "./src/ui/index.ts",
