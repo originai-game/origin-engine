@@ -3998,7 +3998,12 @@
         "BuildingRoof",
         "BuildingStairs",
         "BuildingInterior",
+        "BuildingRole",
         "BuildingFurnishAt",
+        "BuildingFurniture",
+        "BuildingGroupSide",
+        "BuildingGroupFacing",
+        "BuildingSatellite",
         "BuildingFurnish",
         "BuildingSteps",
         "BuildingDesc",
@@ -30180,7 +30185,7 @@
           "items": {
             "$ref": "#/$defs/BuildingFurnish"
           },
-          "description": "The pieces its rooms take, rule by rule in order: each places among what the rules before it placed."
+          "description": "The groups of pieces its rooms take by role, rule by rule in order: each places among what the rules before it placed."
         }
       },
       "required": [
@@ -30193,10 +30198,32 @@
       ],
       "additionalProperties": false
     },
+    "BuildingRole": {
+      "x-og-kind": "enum",
+      "x-og-module": "procgen",
+      "description": "What a room is for, read from its storey's plan: the room the ground floor's first outer door opens into is the `hall` (even when the stair well is in it); the room holding a storey's stair well is `stair`. Of the rest, the smallest room on an upper storey of three rooms or more and any room under 4 m² is a `store`; on the ground floor the largest left is `living`, the next largest sharing 0.5 m of wall with it or the hall `kitchen`, others `bedroom`; above, every other room is a `bedroom`. Ties go to the earlier room.",
+      "type": "string",
+      "enum": [
+        "hall",
+        "living",
+        "kitchen",
+        "bedroom",
+        "store",
+        "stair"
+      ],
+      "x-og-variants": {
+        "hall": "The room the entrance opens into.",
+        "living": "The ground floor's largest room.",
+        "kitchen": "The ground floor's next largest, beside the living room or the hall.",
+        "bedroom": "A room to sleep in.",
+        "store": "A small room.",
+        "stair": "The room holding the stair well."
+      }
+    },
     "BuildingFurnishAt": {
       "x-og-kind": "enum",
       "x-og-module": "procgen",
-      "description": "Where a furnishing rule stands its pieces in a room.",
+      "description": "Where a furnishing group's main piece stands in a room.",
       "type": "string",
       "enum": [
         "wall",
@@ -30206,23 +30233,135 @@
       "x-og-variants": {
         "wall": "Back to a wall, facing into the room.",
         "corner": "Back to a wall and one side to the next, in a corner whose two walls are both free.",
-        "middle": "In the open, square to the room's longest wall and `clear` from every wall."
+        "middle": "In the open, square to the room's longest wall and `clear` from every wall, nearest the room's middle first."
       }
+    },
+    "BuildingFurniture": {
+      "x-og-kind": "struct",
+      "x-og-module": "procgen",
+      "description": "One piece of a furnishing group: its kinds by weight and its `width` × `depth` footprint on the floor (`depth` along the way it faces).",
+      "type": "object",
+      "properties": {
+        "pieces": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ModularPick"
+          },
+          "description": "The pieces, each drawn by weight; empty: nothing stands here (a group with no main piece places nothing)."
+        },
+        "width": {
+          "type": "number",
+          "description": "Its footprint across the way it faces.",
+          "default": 1,
+          "minimum": 0.001,
+          "x-og-unit": "m"
+        },
+        "depth": {
+          "type": "number",
+          "description": "Its footprint along the way it faces.",
+          "default": 0.5,
+          "minimum": 0.001,
+          "x-og-unit": "m"
+        },
+        "height": {
+          "type": "number",
+          "description": "Its height: it stands under a window only if no taller than the sill.",
+          "default": 1,
+          "minimum": 0,
+          "x-og-unit": "m"
+        }
+      },
+      "required": [
+        "pieces",
+        "width",
+        "depth",
+        "height"
+      ],
+      "additionalProperties": false
+    },
+    "BuildingGroupSide": {
+      "x-og-kind": "enum",
+      "x-og-module": "procgen",
+      "description": "Which side of a group's main piece a satellite stands at.",
+      "type": "string",
+      "enum": [
+        "front",
+        "back",
+        "left",
+        "right"
+      ],
+      "x-og-variants": {
+        "front": "The side the main piece faces.",
+        "back": "Its back.",
+        "left": "Its own left: its frame's +x, with +z the way it faces.",
+        "right": "Its own right."
+      }
+    },
+    "BuildingGroupFacing": {
+      "x-og-kind": "enum",
+      "x-og-module": "procgen",
+      "description": "Which way a satellite faces.",
+      "type": "string",
+      "enum": [
+        "toward",
+        "along"
+      ],
+      "x-og-variants": {
+        "toward": "Toward the main piece (chairs round a table, a low table before a sofa).",
+        "along": "The way the main piece faces (side tables at a bed's head, counters in a run)."
+      }
+    },
+    "BuildingSatellite": {
+      "x-og-kind": "struct",
+      "x-og-module": "procgen",
+      "description": "A piece standing at a side of a group's main piece, its footprint `gap` metres off the main piece's.",
+      "type": "object",
+      "properties": {
+        "piece": {
+          "$ref": "#/$defs/BuildingFurniture",
+          "description": "The piece."
+        },
+        "side": {
+          "$ref": "#/$defs/BuildingGroupSide",
+          "description": "The side it stands at."
+        },
+        "facing": {
+          "$ref": "#/$defs/BuildingGroupFacing",
+          "description": "The way it faces."
+        },
+        "offset": {
+          "type": "number",
+          "description": "Metres from the middle of that side: toward the main piece's front at its left or right (a bed's side tables at its head: minus half the bed's depth less half the table's), toward its left at its front or back.",
+          "x-og-unit": "m"
+        },
+        "gap": {
+          "type": "number",
+          "description": "Metres between the main piece's footprint and its own.",
+          "minimum": 0,
+          "x-og-unit": "m"
+        }
+      },
+      "required": [
+        "piece",
+        "side",
+        "facing",
+        "offset",
+        "gap"
+      ],
+      "additionalProperties": false
     },
     "BuildingFurnish": {
       "x-og-kind": "struct",
       "x-og-module": "procgen",
-      "description": "Pieces a room takes (beds, tables, shelves): each a `width` × `depth` footprint on the floor that keeps `clear` metres from doors, the stairs and the other pieces, and stands under a window only below its sill. Places up to `count` per room, as many as fit.",
+      "description": "A group of pieces a room takes, placed whole or not at all: a main piece `at` a wall, a corner or the middle, with its satellites round it (a table and its chairs, a bed and its side tables). Every piece keeps clear of each door's swing and the 0.85 m before it, a 0.8 m way between the room's doors and stair landings, and the stairs; stays `clear` metres from doorways, the stairs and earlier groups; and stands under a window only below its sill. Seeded candidates (in the open, nearest the middle first) are tried and the first that fits is taken, up to `count` per room.",
       "type": "object",
       "properties": {
-        "rooms": {
+        "roles": {
           "type": "array",
           "items": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 4294967295
+            "$ref": "#/$defs/BuildingRole"
           },
-          "description": "The rooms it furnishes, their indices in BuildingInterior.rooms; empty: every room."
+          "description": "The roles of the rooms it furnishes; empty: every room."
         },
         "from": {
           "type": "integer",
@@ -30239,60 +30378,41 @@
         },
         "at": {
           "$ref": "#/$defs/BuildingFurnishAt",
-          "description": "Where each piece stands."
+          "description": "Where the main piece stands."
         },
-        "pieces": {
+        "main": {
+          "$ref": "#/$defs/BuildingFurniture",
+          "description": "The main piece."
+        },
+        "satellites": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/ModularPick"
+            "$ref": "#/$defs/BuildingSatellite"
           },
-          "description": "The pieces, each drawn by weight."
-        },
-        "width": {
-          "type": "number",
-          "description": "Its footprint along the wall.",
-          "default": 1,
-          "minimum": 0.001,
-          "x-og-unit": "m"
-        },
-        "depth": {
-          "type": "number",
-          "description": "Its footprint out from the wall.",
-          "default": 0.5,
-          "minimum": 0.001,
-          "x-og-unit": "m"
-        },
-        "height": {
-          "type": "number",
-          "description": "Its height: it stands under a window only if no taller than the sill.",
-          "default": 1,
-          "minimum": 0,
-          "x-og-unit": "m"
+          "description": "The pieces round it."
         },
         "count": {
           "type": "integer",
           "minimum": 0,
           "maximum": 4294967295,
-          "description": "The most it places in one room.",
+          "description": "The most groups it places in one room.",
           "default": 1
         },
         "clear": {
           "type": "number",
-          "description": "Metres it keeps from doorways (either side), the stairs and the other pieces.",
+          "description": "Metres every piece keeps from doorways (either side), the stairs and the other groups; in the open, from the walls too.",
           "default": 0.6,
           "minimum": 0,
           "x-og-unit": "m"
         }
       },
       "required": [
-        "rooms",
+        "roles",
         "from",
         "to",
         "at",
-        "pieces",
-        "width",
-        "depth",
-        "height",
+        "main",
+        "satellites",
         "count",
         "clear"
       ],
@@ -30557,7 +30677,7 @@
         },
         "position": {
           "$ref": "#/$defs/Vector3",
-          "description": "The opening's bottom middle, the corner's foot, or a furnishing's footprint's middle on its floor."
+          "description": "The opening's bottom middle, the corner's foot, or a furnishing piece's footprint's middle on its floor."
         },
         "yaw": {
           "type": "number",
@@ -30608,6 +30728,10 @@
           "maximum": 4294967295,
           "description": "Its index in BuildingInterior.rooms."
         },
+        "role": {
+          "$ref": "#/$defs/BuildingRole",
+          "description": "What it is for, read from the storey's plan."
+        },
         "floor": {
           "type": "number",
           "description": "Its floor's height.",
@@ -30624,6 +30748,7 @@
       "required": [
         "storey",
         "room",
+        "role",
         "floor",
         "polygon"
       ],
@@ -30763,7 +30888,7 @@
           "items": {
             "$ref": "#/$defs/BuildingPiece"
           },
-          "description": "The pieces to place: in the outer openings and at corners, then in the inner doors, then the furnishings."
+          "description": "The pieces to place: in the outer openings and at corners, then in the inner doors, then the furnishings (each group's main piece, then its satellites)."
         },
         "rooms": {
           "type": "array",

@@ -7998,39 +7998,40 @@ export interface BuildingInterior {
   /** Stairs up to each next storey; absent, none. */
   readonly stairs: BuildingStairs | null;
   /**
-   * The pieces its rooms take, rule by rule in order: each places among what the rules before it placed.
+   * The groups of pieces its rooms take by role, rule by rule in order: each places among what the rules before it placed.
    */
   readonly furnish: readonly BuildingFurnish[];
 }
 
 /**
- * Where a furnishing rule stands its pieces in a room.
+ * What a room is for, read from its storey's plan: the room the ground floor's first outer door opens into is the `hall` (even when the stair well is in it); the room holding a storey's stair well is `stair`. Of the rest, the smallest room on an upper storey of three rooms or more and any room under 4 m² is a `store`; on the ground floor the largest left is `living`, the next largest sharing 0.5 m of wall with it or the hall `kitchen`, others `bedroom`; above, every other room is a `bedroom`. Ties go to the earlier room.
+ * - `"hall"`: The room the entrance opens into.
+ * - `"living"`: The ground floor's largest room.
+ * - `"kitchen"`: The ground floor's next largest, beside the living room or the hall.
+ * - `"bedroom"`: A room to sleep in.
+ * - `"store"`: A small room.
+ * - `"stair"`: The room holding the stair well.
+ */
+export type BuildingRole = "hall" | "living" | "kitchen" | "bedroom" | "store" | "stair";
+
+/**
+ * Where a furnishing group's main piece stands in a room.
  * - `"wall"`: Back to a wall, facing into the room.
  * - `"corner"`: Back to a wall and one side to the next, in a corner whose two walls are both free.
- * - `"middle"`: In the open, square to the room's longest wall and `clear` from every wall.
+ * - `"middle"`: In the open, square to the room's longest wall and `clear` from every wall, nearest the room's middle first.
  */
 export type BuildingFurnishAt = "wall" | "corner" | "middle";
 
 /**
- * Pieces a room takes (beds, tables, shelves): each a `width` × `depth` footprint on the floor that keeps `clear` metres from doors, the stairs and the other pieces, and stands under a window only below its sill. Places up to `count` per room, as many as fit.
+ * One piece of a furnishing group: its kinds by weight and its `width` × `depth` footprint on the floor (`depth` along the way it faces).
  */
-export interface BuildingFurnish {
-  /** The rooms it furnishes, their indices in BuildingInterior.rooms; empty: every room. */
-  readonly rooms: readonly number[];
-  /** The first storey, from 0. */
-  readonly from: number;
+export interface BuildingFurniture {
   /**
-   * The last storey.
-   *
-   * @default 4294967295
+   * The pieces, each drawn by weight; empty: nothing stands here (a group with no main piece places nothing).
    */
-  readonly to: number;
-  /** Where each piece stands. */
-  readonly at: BuildingFurnishAt;
-  /** The pieces, each drawn by weight. */
   readonly pieces: readonly ModularPick[];
   /**
-   * Its footprint along the wall.
+   * Its footprint across the way it faces.
    *
    * @default 1
    * @range 0.001..
@@ -8038,7 +8039,7 @@ export interface BuildingFurnish {
    */
   readonly width: number;
   /**
-   * Its footprint out from the wall.
+   * Its footprint along the way it faces.
    *
    * @default 0.5
    * @range 0.001..
@@ -8053,14 +8054,77 @@ export interface BuildingFurnish {
    * @unit m (metres)
    */
   readonly height: number;
+}
+
+/**
+ * Which side of a group's main piece a satellite stands at.
+ * - `"front"`: The side the main piece faces.
+ * - `"back"`: Its back.
+ * - `"left"`: Its own left: its frame's +x, with +z the way it faces.
+ * - `"right"`: Its own right.
+ */
+export type BuildingGroupSide = "front" | "back" | "left" | "right";
+
+/**
+ * Which way a satellite faces.
+ * - `"toward"`: Toward the main piece (chairs round a table, a low table before a sofa).
+ * - `"along"`: The way the main piece faces (side tables at a bed's head, counters in a run).
+ */
+export type BuildingGroupFacing = "toward" | "along";
+
+/**
+ * A piece standing at a side of a group's main piece, its footprint `gap` metres off the main piece's.
+ */
+export interface BuildingSatellite {
+  /** The piece. */
+  readonly piece: BuildingFurniture;
+  /** The side it stands at. */
+  readonly side: BuildingGroupSide;
+  /** The way it faces. */
+  readonly facing: BuildingGroupFacing;
   /**
-   * The most it places in one room.
+   * Metres from the middle of that side: toward the main piece's front at its left or right (a bed's side tables at its head: minus half the bed's depth less half the table's), toward its left at its front or back.
+   *
+   * @unit m (metres)
+   */
+  readonly offset: number;
+  /**
+   * Metres between the main piece's footprint and its own.
+   *
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly gap: number;
+}
+
+/**
+ * A group of pieces a room takes, placed whole or not at all: a main piece `at` a wall, a corner or the middle, with its satellites round it (a table and its chairs, a bed and its side tables). Every piece keeps clear of each door's swing and the 0.85 m before it, a 0.8 m way between the room's doors and stair landings, and the stairs; stays `clear` metres from doorways, the stairs and earlier groups; and stands under a window only below its sill. Seeded candidates (in the open, nearest the middle first) are tried and the first that fits is taken, up to `count` per room.
+ */
+export interface BuildingFurnish {
+  /** The roles of the rooms it furnishes; empty: every room. */
+  readonly roles: readonly BuildingRole[];
+  /** The first storey, from 0. */
+  readonly from: number;
+  /**
+   * The last storey.
+   *
+   * @default 4294967295
+   */
+  readonly to: number;
+  /** Where the main piece stands. */
+  readonly at: BuildingFurnishAt;
+  /** The main piece. */
+  readonly main: BuildingFurniture;
+  /** The pieces round it. */
+  readonly satellites: readonly BuildingSatellite[];
+  /**
+   * The most groups it places in one room.
    *
    * @default 1
    */
   readonly count: number;
   /**
-   * Metres it keeps from doorways (either side), the stairs and the other pieces.
+   * Metres every piece keeps from doorways (either side), the stairs and the other groups; in the open, from the walls too.
    *
    * @default 0.6
    * @range 0..
@@ -8228,7 +8292,7 @@ export interface BuildingPiece {
   /** Its kind. */
   readonly kind: number;
   /**
-   * The opening's bottom middle, the corner's foot, or a furnishing's footprint's middle on its floor.
+   * The opening's bottom middle, the corner's foot, or a furnishing piece's footprint's middle on its floor.
    */
   readonly position: Vector3;
   /**
@@ -8257,6 +8321,8 @@ export interface BuildingRoom {
   readonly storey: number;
   /** Its index in BuildingInterior.rooms. */
   readonly room: number;
+  /** What it is for, read from the storey's plan. */
+  readonly role: BuildingRole;
   /**
    * Its floor's height.
    *
@@ -8332,7 +8398,7 @@ export interface BuildingResult {
    */
   readonly walkable: BuildingShape;
   /**
-   * The pieces to place: in the outer openings and at corners, then in the inner doors, then the furnishings.
+   * The pieces to place: in the outer openings and at corners, then in the inner doors, then the furnishings (each group's main piece, then its satellites).
    */
   readonly pieces: readonly BuildingPiece[];
   /** Every storey's rooms. */

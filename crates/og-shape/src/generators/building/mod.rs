@@ -32,9 +32,14 @@
 //!   they stand over a fall.
 //! - **Eaves.** A pitched roof's soffit never cuts the top storey's
 //!   openings: its walls rise (a knee wall) until it clears them.
-//! - **Furnishing.** The game's rules stand its pieces in the rooms
-//!   (`furnish.rs`): against a wall, in a corner or in the open, clear of
-//!   doorways, stairs and each other, under a window only below its sill.
+//! - **Roles.** Each room takes a role from its storey's plan
+//!   (`rooms::roles`): the hall the entrance opens into, the stair room,
+//!   then living room, kitchen, bedrooms and stores by size and adjacency.
+//! - **Furnishing.** The game's rules stand groups of its pieces in the
+//!   rooms of the roles they name (`furnish.rs`): a main piece against a
+//!   wall, in a corner or in the open with its satellites round it, clear
+//!   of door swings, the ways between doors, the stairs and each other,
+//!   under a window only below its sill.
 //!
 //! It makes meshes by label (`wall`, `interior`, `reveal`, `floor`,
 //! `ceiling`, `terrace`, `foundation`, `roof`, `gable`, `eave`, `fascia`,
@@ -56,11 +61,12 @@ use glam::{DVec2, DVec3};
 use og_core::math::double;
 
 use self::acc::{Acc, FLOOR, SOLID, at, dir};
-pub use self::furnish::{Furnish, FurnishAt};
+pub use self::furnish::{Facing, Furnish, FurnishAt, Furniture, PATH, Satellite, Side};
+pub use self::rooms::{Role, STORE};
 pub use self::trim::{Course, Dressing, Fill, Quoins, Trim};
 use super::Mesh;
 use super::grammar::face::{self, EPS, Face, Uv};
-use super::grammar::roof::{self, Pitch, Role};
+use super::grammar::roof::{self, Pitch};
 use super::grammar::split;
 pub use super::grammar::{RoofKind, Size};
 
@@ -261,12 +267,14 @@ pub struct Piece {
     pub storey: u32,
 }
 
-/// A room: its storey, its index in the interior's list, its floor's
-/// height and its polygon in x and z (counter-clockwise from above).
+/// A room: its storey, its index in the interior's list, its role, its
+/// floor's height and its polygon in x and z (counter-clockwise from
+/// above).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Room {
     pub storey: u32,
     pub room: u32,
+    pub role: Role,
     pub floor: f64,
     pub polygon: Vec<DVec2>,
 }
@@ -934,13 +942,30 @@ pub fn build(b: &Building) -> Result<Built, String> {
     // Interior walls, doors and stairs.
     if let Some(int) = &b.interior {
         let door = &b.openings[int.door];
+        // The hall: the room the ground floor's first outer door opens into.
+        let hall = out
+            .doors
+            .iter()
+            .find(|d| d.storey == 0 && d.rooms[1] == OUTSIDE && d.rooms[0] != OUTSIDE)
+            .map(|d| d.rooms[0] as usize);
+        let mut roles = Vec::with_capacity(plans.len());
         for (k, p) in plans.iter().enumerate() {
             let l = &laid[k];
             partitions(&mut acc, p, int.partition, door, l, k as u32, &mut out)?;
+            // The well: the flight climbing from here, else the one arriving.
+            let holder = flights[k]
+                .as_ref()
+                .or_else(|| k.checked_sub(1).and_then(|j| flights[j].as_ref()))
+                .and_then(|f| {
+                    let mid = (f.rect[0] + f.rect[1] + f.rect[2] + f.rect[3]) / 4.0;
+                    p.rooms.iter().position(|r| rooms::inside(r, mid))
+                });
+            let role = rooms::roles(&p.rooms, k == 0, hall.filter(|_| k == 0), holder);
             for (r, poly) in p.rooms.iter().enumerate() {
                 out.rooms.push(Room {
                     storey: k as u32,
                     room: r as u32,
+                    role: role[r],
                     floor: l.floor,
                     polygon: poly.iter().map(|q| DVec2::new(q.x, -q.y)).collect(),
                 });
@@ -955,6 +980,7 @@ pub fn build(b: &Building) -> Result<Built, String> {
                     &laid[k + 1].inner,
                 );
             }
+            roles.push(role);
         }
         // Then the furnishings, among the doors and stairs.
         for (k, p) in plans.iter().enumerate() {
@@ -971,29 +997,26 @@ pub fn build(b: &Building) -> Result<Built, String> {
             }
             // The flights here and their landings, and the landing the one
             // from below arrives on.
-            let mut stairs: Vec<[DVec2; 4]> = Vec::new();
+            let (mut stairs, mut landings) = (Vec::new(), Vec::new());
             if let Some(f) = &flights[k] {
                 stairs.push(f.rect);
-                stairs.push([
-                    f.a - f.e * LANDING,
-                    f.a,
-                    f.a + f.side * f.width,
-                    f.a - f.e * LANDING + f.side * f.width,
-                ]);
+                landings.push(f.start());
             }
             if let Some(f) = k.checked_sub(1).and_then(|j| flights[j].as_ref()) {
                 stairs.push(f.rect);
-                stairs.push(f.landing());
+                landings.push(f.landing());
             }
             out.pieces.extend(
                 furnish::furnish(
                     &int.furnish,
                     k,
                     &p.rooms,
+                    &roles[k],
                     &laid[k].inner,
                     int.partition,
                     &doorways,
                     &stairs,
+                    &landings,
                     laid[k].floor,
                     b.seed ^ (k as u64).wrapping_mul(0xd1b5_4a32_d192_ed03),
                 )
@@ -1027,10 +1050,10 @@ pub fn build(b: &Building) -> Result<Built, String> {
         };
         for (role, piece) in roof::roof(&f, b.roof.kind, &pitch, base)? {
             let label = match role {
-                Role::Slope => "roof",
-                Role::Gable => "gable",
-                Role::Eave => "eave",
-                Role::Fascia => "fascia",
+                roof::Role::Slope => "roof",
+                roof::Role::Gable => "gable",
+                roof::Role::Eave => "eave",
+                roof::Role::Fascia => "fascia",
             };
             let pts: Vec<DVec3> = piece.poly.iter().map(|p| piece.world(*p)).collect();
             let map = |p: DVec3| {

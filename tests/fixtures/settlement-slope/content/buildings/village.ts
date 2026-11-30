@@ -30,24 +30,34 @@ const uses = [
 const storey = (height: number, slab: number) => ({ height, inset: 0, slab });
 const course = (label: string, from: number, to: number, bottom: number, height: number, projection: number) =>
   ({ label, from, to, bottom, height, projection });
-// Furniture: kinds 3 to 7 of `pieces`, each a footprint the rooms keep
-// clear of doors, the stairs and each other.
-const fit = (at: "wall" | "corner" | "middle", kind: number, rooms: number[], from: number, to: number,
-  width: number, depth: number, height: number, clear: number) =>
-  ({ at, pieces: [{ kind, weight: 1 }], rooms, from, to, width, depth, height, count: 1, clear });
-// Each footprint is its model's widest (the cupboard's cornice, the
-// chest's lid), so no piece stands in a wall.
-const furnish = (n: number) => [
-  fit("middle", 3, [0], 0, 0, 1.2, 0.7, 0.8, 0.85),
-  fit("wall", 5, [0], 0, 0, 1.06, 0.59, 1.95, 0.4),
-  fit("wall", 7, [1, 2, 3, 4], 0, 0, 1.0, 0.35, 1.8, 0.3),
-  fit("corner", 4, [0, 2, 3, 4], 1, 9, 1.0, 2.0, 1.0, 0.5),
-  fit("wall", 6, [0, 2, 3, 4], 1, 9, 0.94, 0.49, 0.52, 0.3),
-].map((f) => ({ ...f, rooms: f.rooms.filter((r) => r < n) }));
+// Furniture: kinds 3 to 7 of `pieces`, placed in groups by the rooms'
+// roles, every piece clear of doors, the ways between them, the stairs
+// and the other groups. Each footprint is its model's widest (the
+// cupboard's cornice, the chest's lid), so no piece stands in a wall.
+type Role = "hall" | "living" | "kitchen" | "bedroom" | "store" | "stair";
+const piece = (kind: number, width: number, depth: number, height: number) =>
+  ({ pieces: [{ kind, weight: 1 }], width, depth, height });
+const table = piece(3, 1.2, 0.7, 0.8), bed = piece(4, 1.0, 2.0, 1.0), cupboard = piece(5, 1.06, 0.59, 1.95);
+const chest = piece(6, 0.94, 0.49, 0.52), shelves = piece(7, 1.0, 0.35, 1.8);
+const group = (roles: Role[], at: "wall" | "corner" | "middle", from: number, to: number, main: ReturnType<typeof piece>,
+  satellites: { piece: ReturnType<typeof piece>; side: "front" | "back" | "left" | "right"; facing: "toward" | "along"; offset: number; gap: number }[],
+  clear: number) => ({ roles, at, from, to, main, satellites, count: 1, clear });
+const furnish = [
+  // The living room's table with a chest for a bench either long side.
+  group(["living"], "middle", 0, 0, table, [
+    { piece: chest, side: "front", facing: "toward", offset: 0, gap: 0.15 },
+    { piece: chest, side: "back", facing: "toward", offset: 0, gap: 0.15 },
+  ], 0.6),
+  // The kitchen's run of cupboard and shelves along one wall.
+  group(["kitchen"], "wall", 0, 0, cupboard, [{ piece: shelves, side: "left", facing: "along", offset: -0.12, gap: 0.02 }], 0.4),
+  group(["hall", "stair", "store"], "wall", 0, 9, shelves, [], 0.3),
+  // A bed, its head to the wall, with a chest at its foot.
+  group(["bedroom"], "wall", 0, 9, bed, [{ piece: chest, side: "front", facing: "along", offset: 0, gap: 0.05 }], 0.5),
+];
 const interior = (rooms: number[]) => ({
   rooms, partition: 0.12, door: 2, loops: 0.25,
   stairs: { room: 1, width: 0.95, riser: 0.18, tread: 0.27 },
-  furnish: furnish(rooms.length),
+  furnish,
 });
 // The openings' kinds (0 to 2) place nothing; the furniture stands and
 // collides as boxes.

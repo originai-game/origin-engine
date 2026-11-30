@@ -294,6 +294,100 @@ fn shared(cut: &Cut, l: &[DVec2], h: &[DVec2], wall: f64, door: f64) -> Option<(
     best
 }
 
+/// What a room is for, read from its storey's plan ([`roles`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    Hall,
+    Living,
+    Kitchen,
+    Bedroom,
+    Store,
+    Stair,
+}
+
+/// Square metres of floor under which a room is a store.
+pub const STORE: f64 = 4.0;
+
+/// Metres of wall two rooms share to be beside each other.
+const BESIDE: f64 = 0.5;
+
+/// Each room's role, from the plan alone: `hall` the room the entrance
+/// opens into, `well` the room holding the stair well. The hall is `Hall`
+/// even when the well is in it; else the well's room is `Stair`. Of the
+/// rest, a room under [`STORE`] m² is `Store`. On the ground floor the
+/// largest left is `Living`, the next largest beside it or the hall
+/// `Kitchen`, any others `Bedroom`; above, every room left is `Bedroom`,
+/// the smallest room other than the hall and the stair room `Store` when
+/// the storey has three rooms or more. Ties go to the earlier room.
+pub(super) fn roles(
+    rooms: &[Vec<DVec2>],
+    ground: bool,
+    hall: Option<usize>,
+    well: Option<usize>,
+) -> Vec<Role> {
+    let mut out: Vec<Option<Role>> = vec![None; rooms.len()];
+    if let Some(h) = hall {
+        out[h] = Some(Role::Hall);
+    }
+    if let Some(w) = well
+        && out[w].is_none()
+    {
+        out[w] = Some(Role::Stair);
+    }
+    let areas: Vec<f64> = rooms.iter().map(|r| area(r)).collect();
+    if !ground
+        && rooms.len() >= 3
+        && let Some(s) = (0..rooms.len())
+            .filter(|&i| out[i].is_none())
+            .min_by(|&a, &b| areas[a].total_cmp(&areas[b]))
+    {
+        out[s] = Some(Role::Store);
+    }
+    for (i, r) in out.iter_mut().enumerate() {
+        if r.is_none() && areas[i] < STORE {
+            *r = Some(Role::Store);
+        }
+    }
+    if ground {
+        let mut free: Vec<usize> = (0..rooms.len()).filter(|&i| out[i].is_none()).collect();
+        free.sort_by(|&a, &b| areas[b].total_cmp(&areas[a]));
+        if let Some(&living) = free.first() {
+            out[living] = Some(Role::Living);
+            let next = free[1..].iter().copied().find(|&j| {
+                beside(&rooms[j], &rooms[living])
+                    || hall.is_some_and(|h| beside(&rooms[j], &rooms[h]))
+            });
+            if let Some(kitchen) = next {
+                out[kitchen] = Some(Role::Kitchen);
+            }
+        }
+    }
+    out.into_iter()
+        .map(|r| r.unwrap_or(Role::Bedroom))
+        .collect()
+}
+
+/// Whether two rooms share [`BESIDE`] m of wall.
+fn beside(p: &[DVec2], q: &[DVec2]) -> bool {
+    let (n, m) = (p.len(), q.len());
+    (0..n).any(|i| {
+        let (a0, a1) = (p[i], p[(i + 1) % n]);
+        let len = a0.distance(a1);
+        if len <= 1e-9 {
+            return false;
+        }
+        let t = (a1 - a0) / len;
+        (0..m).any(|j| {
+            let (b0, b1) = (q[j], q[(j + 1) % m]);
+            if t.perp_dot(b0 - a0).abs() > 1e-6 || t.perp_dot(b1 - a0).abs() > 1e-6 {
+                return false;
+            }
+            let (s, e) = (t.dot(b0 - a0), t.dot(b1 - a0));
+            e.max(s).min(len) - e.min(s).max(0.0) >= BESIDE
+        })
+    })
+}
+
 /// Whether `p` lies in `poly` (counter-clockwise), its edges included.
 pub(super) fn inside(poly: &[DVec2], p: DVec2) -> bool {
     let n = poly.len();

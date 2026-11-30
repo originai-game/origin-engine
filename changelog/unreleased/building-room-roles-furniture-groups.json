@@ -1,0 +1,18 @@
+{
+  "breaking": [
+    {
+      "member": "BuildingFurnish",
+      "change": "A furnishing rule is a group: a `main` piece (a BuildingFurniture: `pieces`, `width`, `depth`, `height`) standing `at` a wall, a corner or the middle, and `satellites` round it (BuildingSatellite: `piece`, `side` front/back/left/right of the main piece, `facing` toward it or along it, `offset`, `gap`), placed whole or not at all. It names the `roles` of the rooms it furnishes instead of their indices (`rooms` is gone), and every piece keeps clear of each door's swing, a 0.8 m way between each two of a room's doors and stair landings, and the stairs and their landings.",
+      "fix": "Write `{ roles: [\"bedroom\"], at, from, to, main: { pieces, width, depth, height }, satellites: [], count, clear }` for an old `{ rooms, at, from, to, pieces, width, depth, height, count, clear }`; put the pieces that belong together (chairs round a table, side tables at a bed's head) in one rule's `satellites`.",
+      "find": [
+        "furnish"
+      ]
+    }
+  ],
+  "added": [
+    {
+      "member": "BuildingRoom.role",
+      "summary": "each room reports its BuildingRole (`hall`, `living`, `kitchen`, `bedroom`, `store`, `stair`), read from its storey's plan: the room the entrance opens into is the hall (even holding the stair well), the stair well's room is `stair`, then the ground floor's largest room `living` and the next beside it or the hall `kitchen`; above, bedrooms, the smallest a store on a storey of three rooms or more; any room under 4 m² is a store."
+    }
+  ]
+}

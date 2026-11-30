@@ -15,7 +15,7 @@ Each storey's floor planned into rooms by recursive cuts square to the front, ea
 | `door` | `number` | `0` | — | — | — | The opening of every inner door, its index in BuildingDesc.openings. |
 | `loops` | `number` | `0` | 0 … 1 | `ratio` | — | The chance two rooms beside one cut, other than the pair it already joins, get a door too. |
 | `stairs` | `BuildingStairs \| null` | `null` | — | — | — | Stairs up to each next storey; absent, none. |
-| `furnish` | `readonly BuildingFurnish[]` | `[]` | — | — | — | The pieces its rooms take, rule by rule in order: each places among what the rules before it placed. |
+| `furnish` | `readonly BuildingFurnish[]` | `[]` | — | — | — | The groups of pieces its rooms take by role, rule by rule in order: each places among what the rules before it placed. |
 
 ```rust
 /// Each storey's floor planned into rooms by recursive cuts square to the front, each cut a partition wall with a door, so every room is reached. The facades are solved first: a cut meets the outer walls between their openings (on a pier), never across the 1.1 m hall behind an outer door, never through the stair well below.
@@ -36,7 +36,7 @@ pub struct BuildingInterior {
     pub loops: f64,
     /// Stairs up to each next storey; absent, none.
     pub stairs: Option<BuildingStairs>,
-    /// The pieces its rooms take, rule by rule in order: each places among what the rules before it placed.
+    /// The groups of pieces its rooms take by role, rule by rule in order: each places among what the rules before it placed.
     pub furnish: List<BuildingFurnish>,
 }
 ```

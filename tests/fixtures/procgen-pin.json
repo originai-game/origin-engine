@@ -147,9 +147,9 @@
       "uses": [{ "facade": 0, "from": 0, "to": 9, "sides": "all" }, { "facade": 1, "from": 0, "to": 0, "sides": "front" }],
       "interior": { "rooms": [3, 2, 2, 1.5, 1], "partition": 0.12, "door": 2, "loops": 0.3, "stairs": { "room": 1, "width": 1, "riser": 0.19, "tread": 0.27 },
         "furnish": [
-          { "rooms": [], "from": 0, "to": 9, "at": "corner", "pieces": [{ "kind": 5, "weight": 1 }], "width": 1, "depth": 2, "height": 1, "count": 1, "clear": 0.5 },
-          { "rooms": [0], "from": 0, "to": 0, "at": "middle", "pieces": [{ "kind": 6, "weight": 2 }, { "kind": 7, "weight": 1 }], "width": 1.2, "depth": 0.7, "height": 0.8, "count": 1, "clear": 0.8 },
-          { "rooms": [], "from": 0, "to": 9, "at": "wall", "pieces": [{ "kind": 8, "weight": 1 }], "width": 0.9, "depth": 0.45, "height": 0.5, "count": 2, "clear": 0.3 }
+          { "roles": ["bedroom", "store"], "from": 0, "to": 9, "at": "corner", "main": { "pieces": [{ "kind": 5, "weight": 1 }], "width": 1, "depth": 2, "height": 1 }, "satellites": [], "count": 1, "clear": 0.5 },
+          { "roles": ["living"], "from": 0, "to": 0, "at": "middle", "main": { "pieces": [{ "kind": 6, "weight": 2 }, { "kind": 7, "weight": 1 }], "width": 1.2, "depth": 0.7, "height": 0.8 }, "satellites": [{ "piece": { "pieces": [{ "kind": 8, "weight": 1 }], "width": 0.45, "depth": 0.45, "height": 0.9 }, "side": "front", "facing": "toward", "offset": 0, "gap": 0.1 }, { "piece": { "pieces": [{ "kind": 8, "weight": 1 }], "width": 0.45, "depth": 0.45, "height": 0.9 }, "side": "back", "facing": "toward", "offset": 0, "gap": 0.1 }], "count": 1, "clear": 0.6 },
+          { "roles": [], "from": 0, "to": 9, "at": "wall", "main": { "pieces": [{ "kind": 8, "weight": 1 }], "width": 0.9, "depth": 0.45, "height": 0.5 }, "satellites": [], "count": 2, "clear": 0.3 }
         ] },
       "steps": { "riser": 0.17, "tread": 0.3, "margin": 0.4 },
       "corner": 4

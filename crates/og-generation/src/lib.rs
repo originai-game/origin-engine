@@ -1924,6 +1924,27 @@ pub fn settlement(
     }
 }
 
+fn role_of(r: wire::BuildingRole) -> og_shape::generators::building::Role {
+    use og_shape::generators::building::Role;
+    match r {
+        wire::BuildingRole::Hall => Role::Hall,
+        wire::BuildingRole::Living => Role::Living,
+        wire::BuildingRole::Kitchen => Role::Kitchen,
+        wire::BuildingRole::Bedroom => Role::Bedroom,
+        wire::BuildingRole::Store => Role::Store,
+        wire::BuildingRole::Stair => Role::Stair,
+    }
+}
+
+fn furniture(f: &wire::BuildingFurniture) -> og_shape::generators::building::Furniture {
+    og_shape::generators::building::Furniture {
+        pieces: f.pieces.iter().map(|p| (p.kind, p.weight)).collect(),
+        width: f.width,
+        depth: f.depth,
+        height: f.height,
+    }
+}
+
 /// The generator's building from its IDL desc (`og.procgen.building`'s and a
 /// cooked `file.buildings`' shared reading).
 pub fn building_of(
@@ -1979,7 +2000,7 @@ pub fn building_of(
                 .furnish
                 .iter()
                 .map(|f| b::Furnish {
-                    rooms: f.rooms.iter().map(|r| *r as usize).collect(),
+                    roles: f.roles.iter().map(|r| role_of(*r)).collect(),
                     from: f.from,
                     to: f.to,
                     at: match f.at {
@@ -1987,10 +2008,26 @@ pub fn building_of(
                         wire::BuildingFurnishAt::Corner => b::FurnishAt::Corner,
                         wire::BuildingFurnishAt::Middle => b::FurnishAt::Middle,
                     },
-                    pieces: f.pieces.iter().map(|p| (p.kind, p.weight)).collect(),
-                    width: f.width,
-                    depth: f.depth,
-                    height: f.height,
+                    main: furniture(&f.main),
+                    satellites: f
+                        .satellites
+                        .iter()
+                        .map(|s| b::Satellite {
+                            piece: furniture(&s.piece),
+                            side: match s.side {
+                                wire::BuildingGroupSide::Front => b::Side::Front,
+                                wire::BuildingGroupSide::Back => b::Side::Back,
+                                wire::BuildingGroupSide::Left => b::Side::Left,
+                                wire::BuildingGroupSide::Right => b::Side::Right,
+                            },
+                            facing: match s.facing {
+                                wire::BuildingGroupFacing::Toward => b::Facing::Toward,
+                                wire::BuildingGroupFacing::Along => b::Facing::Along,
+                            },
+                            offset: s.offset,
+                            gap: s.gap,
+                        })
+                        .collect(),
                     count: f.count,
                     clear: f.clear,
                 })
@@ -2172,6 +2209,14 @@ pub fn og_procgen_building(desc: Option<&[u8]>) -> Result<wire::BuildingResult, 
             .map(|r| wire::BuildingRoom {
                 storey: r.storey,
                 room: r.room,
+                role: match r.role {
+                    b::Role::Hall => wire::BuildingRole::Hall,
+                    b::Role::Living => wire::BuildingRole::Living,
+                    b::Role::Kitchen => wire::BuildingRole::Kitchen,
+                    b::Role::Bedroom => wire::BuildingRole::Bedroom,
+                    b::Role::Store => wire::BuildingRole::Store,
+                    b::Role::Stair => wire::BuildingRole::Stair,
+                },
                 floor: r.floor,
                 polygon: r.polygon.iter().map(|q| q.as_vec2()).collect(),
             })

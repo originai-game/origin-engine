@@ -689,36 +689,47 @@ readonly "level": (Input_buildingsDefinitions["og.BuildingLevel"]);
 /** Metres the ground floor stands above its level. */
 readonly "plinth": (number);
 });
-/** Pieces a room takes (beds, tables, shelves): each a `width` × `depth` footprint on the floor that keeps `clear` metres from doors, the stairs and the other pieces, and stands under a window only below its sill. Places up to `count` per room, as many as fit. */
+/** A group of pieces a room takes, placed whole or not at all: a main piece standing `at` a wall, a corner or the middle, and its satellites round it (a table and its chairs, a bed and its side tables, a sofa facing a low table, a run of counters along a wall). Every piece keeps clear of every passage (each door's swing, as deep as the door is wide, and 0.85 m before it on both sides; a 0.8 m way between each two of the room's doors and stair landings; the stairs and their landings) and `clear` metres from doorways, the stairs and the groups placed before it, and stands under a window only below its sill. Candidates are tried in a seeded order (in the open, nearest the middle first) and the first that fits is taken, up to `count` per room. */
 readonly "og.BuildingFurnish": ({
-/** Where each piece stands. */
+/** Where the main piece stands. */
 readonly "at": (Input_buildingsDefinitions["og.BuildingFurnishAt"]);
-/** Metres it keeps from doorways (either side), the stairs and the other pieces. */
+/** Metres every piece keeps from doorways (either side), the stairs and the other groups; in the open, from the walls too. */
 readonly "clear": (number);
-/** The most it places in one room. */
+/** The most groups it places in one room. */
 readonly "count": (number);
-/** Its footprint out from the wall. */
-readonly "depth": (number);
 /** The first storey, from 0. */
 readonly "from": (number);
-/** Its height: it stands under a window only if no taller than the sill. */
-readonly "height": (number);
-/** The pieces, each drawn by weight. */
-readonly "pieces": (ReadonlyArray<(Input_buildingsDefinitions["og.ModularPick"])> | (number extends ((Input_buildingsDefinitions["og.ModularPick"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
-/** The rooms it furnishes, their indices in BuildingInterior.rooms; empty: every room. */
-readonly "rooms": (ReadonlyArray<(number)> | (number extends ((number)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+/** The main piece. */
+readonly "main": (Input_buildingsDefinitions["og.BuildingFurniture"]);
+/** The roles of the rooms it furnishes; empty: every room. */
+readonly "roles": (ReadonlyArray<(Input_buildingsDefinitions["og.BuildingRole"])> | (number extends ((Input_buildingsDefinitions["og.BuildingRole"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+/** The pieces round it. */
+readonly "satellites": (ReadonlyArray<(Input_buildingsDefinitions["og.BuildingSatellite"])> | (number extends ((Input_buildingsDefinitions["og.BuildingSatellite"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
 /** The last storey. */
 readonly "to": (number);
-/** Its footprint along the wall. */
+});
+/** Where a furnishing group's main piece stands in a room. */
+readonly "og.BuildingFurnishAt": ("wall" | "corner" | "middle") & (string);
+/** One piece of a furnishing group: its kinds by weight and its `width` × `depth` footprint on the floor (`depth` along the way it faces). */
+readonly "og.BuildingFurniture": ({
+/** Its footprint along the way it faces. */
+readonly "depth": (number);
+/** Its height: it stands under a window only if no taller than the sill. */
+readonly "height": (number);
+/** The pieces, each drawn by weight; empty: nothing stands here (a group with no main piece places nothing). */
+readonly "pieces": (ReadonlyArray<(Input_buildingsDefinitions["og.ModularPick"])> | (number extends ((Input_buildingsDefinitions["og.ModularPick"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+/** Its footprint across the way it faces. */
 readonly "width": (number);
 });
-/** Where a furnishing rule stands its pieces in a room. */
-readonly "og.BuildingFurnishAt": ("wall" | "corner" | "middle") & (string);
+/** Which way a satellite faces. */
+readonly "og.BuildingGroupFacing": ("toward" | "along") & (string);
+/** Which side of a group's main piece a satellite stands at. */
+readonly "og.BuildingGroupSide": ("front" | "back" | "left" | "right") & (string);
 /** Each storey's floor planned into rooms by recursive cuts square to the front, each cut a partition wall with a door, so every room is reached. The facades are solved first: a cut meets the outer walls between their openings (on a pier), never across the 1.1 m hall behind an outer door, never through the stair well below. */
 readonly "og.BuildingInterior": ({
 /** The opening of every inner door, its index in BuildingDesc.openings. */
 readonly "door": (number);
-/** The pieces its rooms take, rule by rule in order: each places among what the rules before it placed. */
+/** The groups of pieces its rooms take by role, rule by rule in order: each places among what the rules before it placed. */
 readonly "furnish": (ReadonlyArray<(Input_buildingsDefinitions["og.BuildingFurnish"])> | (number extends ((Input_buildingsDefinitions["og.BuildingFurnish"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
 /** The chance two rooms beside one cut, other than the pair it already joins, get a door too. */
 readonly "loops": (number);
@@ -759,6 +770,8 @@ readonly "projection": (number);
 /** A short block's. */
 readonly "short": (number);
 });
+/** What a room is for, read from its storey's plan: the room the ground floor's first outer door opens into is the `hall` (even when the stair well is in it); the room holding a storey's stair well is `stair`. Of the rest, the smallest room on an upper storey of three rooms or more and any room under 4 m² is a `store`; on the ground floor the largest left is `living`, the next largest sharing 0.5 m of wall with it or the hall `kitchen`, others `bedroom`; above, every other room is a `bedroom`. Ties go to the earlier room. */
+readonly "og.BuildingRole": ("hall" | "living" | "kitchen" | "bedroom" | "store" | "stair") & (string);
 /** A building's roof over its top storey. */
 readonly "og.BuildingRoof": ({
 /** Degrees from level. */
@@ -780,6 +793,19 @@ readonly "upper": (number);
 });
 /** A roof kind. Every one but flat and shed is built over the footprint's straight skeleton, so any simple footprint (an L, T or U) takes it. */
 readonly "og.BuildingRoofKind": ("flat" | "gable" | "hip" | "gambrel" | "mansard" | "shed") & (string);
+/** A piece standing at a side of a group's main piece, its footprint `gap` metres off the main piece's. */
+readonly "og.BuildingSatellite": ({
+/** The way it faces. */
+readonly "facing": (Input_buildingsDefinitions["og.BuildingGroupFacing"]);
+/** Metres between the main piece's footprint and its own. */
+readonly "gap": (number);
+/** Metres from the middle of that side: toward the main piece's front at its left or right (a bed's side tables at its head: minus half the bed's depth less half the table's), toward its left at its front or back. */
+readonly "offset": (number);
+/** The piece. */
+readonly "piece": (Input_buildingsDefinitions["og.BuildingFurniture"]);
+/** The side it stands at. */
+readonly "side": (Input_buildingsDefinitions["og.BuildingGroupSide"]);
+});
 /** Which walls of a storey a facade goes on. */
 readonly "og.BuildingSides": ("all" | "front" | "back" | "sides") & (string);
 /** How a facade part takes its length along a wall. */

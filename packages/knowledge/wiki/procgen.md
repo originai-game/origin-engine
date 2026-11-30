@@ -158,8 +158,13 @@ Weighted picks and shuffles are og.Rng's own; og.tilemap.fill writes Int32Array 
 | [`BuildingRoof`](procgen/type-BuildingRoof.md) | struct |  | A building's roof over its top storey. |
 | [`BuildingStairs`](procgen/type-BuildingStairs.md) | struct |  | A straight flight of stairs from each storey up to the next, with a landing 1.1 m deep before its first step and past its last, clear of 0.85 m before every door and of the flight below and its landi… |
 | [`BuildingInterior`](procgen/type-BuildingInterior.md) | struct |  | Each storey's floor planned into rooms by recursive cuts square to the front, each cut a partition wall with a door, so every room is reached. |
-| [`BuildingFurnishAt`](procgen/type-BuildingFurnishAt.md) | enum |  | Where a furnishing rule stands its pieces in a room. |
-| [`BuildingFurnish`](procgen/type-BuildingFurnish.md) | struct |  | Pieces a room takes (beds, tables, shelves): each a `width` × `depth` footprint on the floor that keeps `clear` metres from doors, the stairs and the other pieces, and stands under a window only belo… |
+| [`BuildingRole`](procgen/type-BuildingRole.md) | enum |  | What a room is for, read from its storey's plan: the room the ground floor's first outer door opens into is the `hall` (even when the stair well is in it); the room holding a storey's stair well is `… |
+| [`BuildingFurnishAt`](procgen/type-BuildingFurnishAt.md) | enum |  | Where a furnishing group's main piece stands in a room. |
+| [`BuildingFurniture`](procgen/type-BuildingFurniture.md) | struct |  | One piece of a furnishing group: its kinds by weight and its `width` × `depth` footprint on the floor (`depth` along the way it faces). |
+| [`BuildingGroupSide`](procgen/type-BuildingGroupSide.md) | enum |  | Which side of a group's main piece a satellite stands at. |
+| [`BuildingGroupFacing`](procgen/type-BuildingGroupFacing.md) | enum |  | Which way a satellite faces. |
+| [`BuildingSatellite`](procgen/type-BuildingSatellite.md) | struct |  | A piece standing at a side of a group's main piece, its footprint `gap` metres off the main piece's. |
+| [`BuildingFurnish`](procgen/type-BuildingFurnish.md) | struct |  | A group of pieces a room takes, placed whole or not at all: a main piece `at` a wall, a corner or the middle, with its satellites round it (a table and its chairs, a bed and its side tables). |
 | [`BuildingSteps`](procgen/type-BuildingSteps.md) | struct |  | Steps down from each ground-floor door to the ground where they end (riser 0: none), inside BuildingDesc.plot: straight out, else from a 1.1 m landing along the facade; every open side standing over … |
 | [`BuildingDesc`](procgen/type-BuildingDesc.md) | desc struct |  | A building from a footprint (a plot): foundation on the ground, storeys, facades split into parts with openings, a roof, rooms, doors and stairs. |
 | [`BuildingPart`](procgen/type-BuildingPart.md) | struct |  | One label's triangles: wall, interior, reveal, floor, ceiling, terrace, foundation, roof, gable, eave, fascia, coping, stairs, rail, steps, frame, glass, sill, lintel, canopy, quoin, or a course's ow… |

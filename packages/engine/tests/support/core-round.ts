@@ -282,7 +282,7 @@ if (which === "startup") {
       ...b.parts.flatMap((p) => [...new TextEncoder().encode(p.label), ...f32s(p.mesh.positions), ...f32s(p.mesh.normals), ...f32s(p.mesh.uvs), ...u32s(p.mesh.indices)]),
       ...f32s(b.collision.positions), ...u32s(b.collision.indices), ...f32s(b.walkable.positions), ...u32s(b.walkable.indices),
       ...b.pieces.flatMap((p) => [...u32s([p.kind, p.storey]), ...f32s([p.position.x, p.position.y, p.position.z, p.yaw, p.width, p.height])]),
-      ...b.rooms.flatMap((r) => [...u32s([r.storey, r.room]), ...f32s([r.floor, ...r.polygon.flatMap((q) => [q.x, q.y])])]),
+      ...b.rooms.flatMap((r) => [...u32s([r.storey, r.room]), ...new TextEncoder().encode(r.role), ...f32s([r.floor, ...r.polygon.flatMap((q) => [q.x, q.y])])]),
       ...b.doors.flatMap((d) => [...u32s([d.storey, d.a, d.b]), ...f32s([d.position.x, d.position.y, d.position.z, d.width])]),
       ...f32s([b.floor, b.top]),
     ];

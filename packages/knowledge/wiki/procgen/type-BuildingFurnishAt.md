@@ -6,7 +6,7 @@ Module [`procgen`](../procgen.md) · [index](../index.md)
 
 ### `BuildingFurnishAt` (enum)
 
-Where a furnishing rule stands its pieces in a room.
+Where a furnishing group's main piece stands in a room.
 
 A string: one of the variants below. The zero value is `"wall"`.
 
@@ -14,18 +14,18 @@ A string: one of the variants below. The zero value is `"wall"`.
 |---|---|
 | `"wall"` | Back to a wall, facing into the room. |
 | `"corner"` | Back to a wall and one side to the next, in a corner whose two walls are both free. |
-| `"middle"` | In the open, square to the room's longest wall and `clear` from every wall. |
+| `"middle"` | In the open, square to the room's longest wall and `clear` from every wall, nearest the room's middle first. |
 
 ```rust
-/// Where a furnishing rule stands its pieces in a room.
+/// Where a furnishing group's main piece stands in a room.
 pub enum BuildingFurnishAt {
     /// Back to a wall, facing into the room.
     wall,
     /// Back to a wall and one side to the next, in a corner whose two walls are both free.
     corner,
-    /// In the open, square to the room's longest wall and `clear` from every wall.
+    /// In the open, square to the room's longest wall and `clear` from every wall, nearest the room's middle first.
     middle,
 }
 ```
 
-<sub>Module `procgen` line 2866</sub>
+<sub>Module `procgen` line 2882</sub>
