@@ -2,11 +2,13 @@
 // Both browser gfx suites use this one build/receipt path.
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { buildEnv } from "../../../../scripts/build-env.ts";
 
-export function buildGfxWasm(run: (command: string[]) => string, targetDir: string, profile: string): string {
+export function buildGfxWasm(run: (command: string[], env?: Record<string, string | undefined>) => string, targetDir: string, profile: string): string {
+  const env = { ...process.env, ...buildEnv("wasm", 1, profile) };
   const build = ["cargo", "build", "--profile", profile, "--target", "wasm32-unknown-unknown", "--target-dir", targetDir, "-p", "og-tests-web", "--lib", "--message-format=json-render-diagnostics"];
   for (let attempt = 0; attempt < 2; attempt++) {
-    const artifact = run(build).split("\n")
+    const artifact = run(build, env).split("\n")
       .filter((line) => line.startsWith("{"))
       .map((line) => JSON.parse(line) as { reason: string; target?: { name: string }; filenames?: string[]; fresh: boolean })
       .find((message) => message.reason === "compiler-artifact" && message.target?.name === "og_tests_web");
@@ -32,7 +34,7 @@ export function buildGfxWasm(run: (command: string[]) => string, targetDir: stri
     console.error(`discarding invalid or unverified cached wasm product: ${raw}`);
     // Invalidate only this package/profile. Cargo must relink before a new
     // hash can attest its output; never bless a fresh but unverified file.
-    run(["cargo", "clean", "--profile", profile, "--target", "wasm32-unknown-unknown", "--target-dir", targetDir, "-p", "og-tests-web"]);
+    run(["cargo", "clean", "--profile", profile, "--target", "wasm32-unknown-unknown", "--target-dir", targetDir, "-p", "og-tests-web"], env);
   }
   throw new Error("cargo did not produce a verified og_tests_web.wasm");
 }

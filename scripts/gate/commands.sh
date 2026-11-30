@@ -84,6 +84,9 @@ step_clippy() {
 # (`-og-host-web/publish`).
 wasm_build() {
   local variant="$1" features="$2"; shift 2
+  local build_env
+  build_env="$(bun "$OG_ROOT/scripts/build-env.ts" wasm)" || return 1
+  eval "$build_env"
   local args=() c f name dest cargo=(cargo build --target "$WASM_TRIPLE")
   for c in "$@"; do args+=(-p "$c"); done
   case "$features" in -*) args+=(--no-default-features); features="${features#-}" ;; esac
@@ -185,7 +188,9 @@ EOF_LANES
 # wasm-test profile (sharing a single wasm32 target graph with wasm-build).
 step_wasm_check() {
   skip_unchanged wasm-check "wasm-check" "$(bun scripts/gate/inputs.ts crates og-tests-web og-host-web og-render)" && return $SKIP
-  local profile="${OG_WASM_PROFILE:-$WASM_PROFILE_DEFAULT}"
+  local profile="${OG_WASM_PROFILE:-$WASM_PROFILE_DEFAULT}" build_env
+  build_env="$(bun "$OG_ROOT/scripts/build-env.ts" wasm)" || return 1
+  eval "$build_env"
   og_say "wasm check: og-render + og-tests-web ($WASM_TRIPLE, profile $profile)"
   cargo check --locked --profile "$profile" --target "$WASM_TRIPLE" -p og-render -p og-tests-web --lib || return 1
 }
@@ -211,14 +216,19 @@ step_wasm_build() {
     og_err "rust target $WASM_TRIPLE is not installed (rust-toolchain.toml lists it; run 'rustup target add $WASM_TRIPLE')"
     return 1
   fi
-  local required pending c
+  local required pending c groups=1 build_env
   required="$(og_wasm_crates required)"
   pending="$(og_wasm_crates pending)"
   if [ -z "$required$pending" ]; then
     og_say "scripts/wasm-crates.txt lists no crate; nothing to build"
     return 0
   fi
+  build_env="$(bun "$OG_ROOT/scripts/build-env.ts" wasm)" || return 1
+  eval "$build_env"
+  if [ "$variants" != dev ] && [ -n "$(og_wasm_lanes_crates)" ] && [ "$CARGO_BUILD_JOBS" -ge 2 ]; then groups=2; fi
   (
+  build_env="$(bun "$OG_ROOT/scripts/build-env.ts" wasm "$groups")" || exit 1
+  eval "$build_env"
   if [ -n "$required" ]; then
     og_say "required: $(printf '%s\n' "$required" | og_words)"
     # shellcheck disable=SC2086
@@ -242,7 +252,12 @@ EOF_VARIANTS
   done
   ) > "$OG_WASM_OUT/normal.log" 2>&1 &
   local normal_pid=$!
+  # Independent target graphs can overlap only when the memory budget admits
+  # two compiler groups. Each gets a share of the same Cargo job budget.
+  if [ "$groups" = 1 ]; then wait "$normal_pid" || { cat "$OG_WASM_OUT/normal.log"; return 1; }; fi
   (
+  build_env="$(bun "$OG_ROOT/scripts/build-env.ts" wasm "$groups")" || exit 1
+  eval "$build_env"
   [ "$variants" != dev ] || exit 0
   for c in $(og_wasm_lanes_crates); do
     v="$(og_wasm_lanes_variants "$c")"
@@ -261,7 +276,7 @@ EOF_LANES
   done
   ) > "$OG_WASM_OUT/lanes.log" 2>&1 &
   local lanes_pid=$! failed=0
-  wait "$normal_pid" || failed=1
+  if [ "$groups" != 1 ]; then wait "$normal_pid" || failed=1; fi
   wait "$lanes_pid" || failed=1
   cat "$OG_WASM_OUT/normal.log" "$OG_WASM_OUT/lanes.log"
   [ "$failed" = 0 ] || return 1
@@ -317,17 +332,27 @@ wasm_bindgen_one() {
 # remote-frame twins ship whole. The size gate measures the whole modules:
 # the largest download is a game that uses every module.
 wasm_split() {
-  local d name pids=() failed=0
+  local d name pid pids=() failed=0 workers=0 limit="${OG_BUILD_CONCURRENCY:-1}" cores="${OG_BUILD_CORES:-1}"
   rm -rf "$OG_WASM_OUT/split"
+  for d in "$OG_WASM_OUT"/bindgen/og_host_web-publish* "$OG_WASM_OUT"/bindgen/og_host_web-lanes*; do
+    [ ! -d "$d" ] || workers=$((workers + 1))
+  done
+  [ "$workers" -le "$limit" ] || workers="$limit"
+  [ "$workers" -le "$cores" ] || workers="$cores"
+  [ "$workers" -gt 0 ] || return 0
   for d in "$OG_WASM_OUT"/bindgen/og_host_web-publish* "$OG_WASM_OUT"/bindgen/og_host_web-lanes*; do
     [ -d "$d" ] || continue
     name="$(basename "$d")"
     og_need wasm-split || return 1
     og_need rustfilt || return 1
     mkdir -p "$OG_WASM_OUT/split/$name"
-    wasm_product split "$name" "$d" "$OG_WASM_OUT/split/$name" \
+    BINARYEN_CORES="$((cores / workers))" wasm_product split "$name" "$d" "$OG_WASM_OUT/split/$name" \
       bun "$OG_ROOT/packages/engine/scripts/wasm-split.ts" "$d" "$OG_WASM_OUT/split/$name" "$OG_WASM_OUT/raw/$name.wasm" > "$OG_WASM_OUT/split/$name.log" 2>&1 &
     pids+=($!)
+    if [ "${#pids[@]}" -ge "$workers" ]; then
+      for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+      pids=()
+    fi
   done
   for d in "${pids[@]:-}"; do [ -z "$d" ] || wait "$d" || failed=1; done
   for d in "$OG_WASM_OUT"/split/*.log; do [ -f "$d" ] && sed "s|^|split $(basename "$d" .log): |" "$d"; done
@@ -867,6 +892,9 @@ step_web_reference() {
 step_shape_wasm32() {
   skip_unchanged shape-wasm32 "shape-wasm32" "$(bun scripts/gate/inputs.ts crates og-shape)" && return $SKIP
   command -v wasmtime >/dev/null || { og_err "shape-wasm32: no wasmtime; run scripts/install-tools.sh"; return 1; }
+  local build_env
+  build_env="$(bun "$OG_ROOT/scripts/build-env.ts" wasm 1 release)" || return 1
+  eval "$build_env"
   CARGO_TARGET_WASM32_WASIP1_RUNNER=wasmtime \
     cargo test --locked --release --target wasm32-wasip1 -p og-shape --test tests determinism
 }

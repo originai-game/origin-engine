@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Release preparation and size check, also called by release.sh pack's build.
-# --development prepares bindgen-only modules for standalone development.
+# --development prepares functional modules; --perf uses the fixed timing profile.
 set -u -o pipefail
 . "$(dirname "$0")/lib.sh"
 cd "$OG_ROOT" || exit 1
@@ -8,16 +8,22 @@ og_admission_acquire shared "release wasm ($PWD)"
 og_lock_acquire "$OG_TARGET_DIR" "release wasm ($PWD)"
 SKIP=3
 WASM_TRIPLE=wasm32-unknown-unknown WASM_PROFILE_DEFAULT=wasm
-export OG_WASM_PROFILE=wasm
+case "${1:-}" in
+  '') export OG_WASM_PROFILE=wasm ;;
+  --development) export OG_WASM_PROFILE=wasm-test ;;
+  --perf) export OG_WASM_PROFILE=perf ;;
+  *) og_err 'usage: release-wasm.sh [--development|--perf]'; exit 2 ;;
+esac
 export OG_WASM_VARIANTS=all
-[ "${1:-}" != --development ] || export OG_WASM_PROFILE=wasm-test
+build_env="$(bun scripts/build-env.ts wasm)" || exit 1
+eval "$build_env"
 # The release wasm is the same bytes on any host (Linux or macOS, any user
 # or checkout), so the frame archives pinned by hash rebuild anywhere:
 # og-repro-rustc gives each wasm32 unit a crate id of its own identity
 # instead of cargo's host-dependent one, and remaps the cargo and rustup
 # homes, build-std's sources (to /rustc/<commit>, as rustc's own std) and
 # the checkout (crates/og-repro-rustc, `reproducible`).
-if [ "${1:-}" != --development ]; then
+if [ "$OG_WASM_PROFILE" = wasm ]; then
   export RUSTC_WRAPPER=og-repro-rustc
   sysroot="$(rustc --print sysroot)" commit="$(rustc -vV | sed -n 's/^commit-hash: //p')"
   OG_WASM_REPRODUCIBLE="${RUSTUP_HOME:-$HOME/.rustup}=/rustup
@@ -33,5 +39,5 @@ skip_unchanged() { return 1; }
 rule_wasm() { echo crates Cargo.toml Cargo.lock rust-toolchain.toml .cargo scripts; }
 . "$OG_ROOT/scripts/gate/commands.sh"
 step_wasm_build && step_wasm_bindgen || exit 1
-[ "${1:-}" != --development ] || exit 0
+[ "$OG_WASM_PROFILE" = wasm ] || exit 0
 step_size_gate

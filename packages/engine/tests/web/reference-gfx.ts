@@ -110,15 +110,15 @@ const checkTaau = args.includes("--check-taau");
 const checksOnly = checkShaders || checkScatter || checkTaau;
 const perfOut = opt("--perf-out");
 
-function run(cmd: string[]): string {
-  const r = spawnSync(cmd[0]!, cmd.slice(1), { cwd: repo, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+function run(cmd: string[], env = process.env): string {
+  const r = spawnSync(cmd[0]!, cmd.slice(1), { cwd: repo, env, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   if (r.status !== 0) throw new Error(`${cmd.join(" ")}: ${r.error?.message ?? r.stderr.slice(-4000)}`);
   return r.stdout;
 }
 
 // --build-only builds the module and its page (dist/test-gfx/site) and stops; --prebuilt serves
 // the one there without building, on a host with no Rust (the final L4 pass's bundle carries it).
-// Functional frames use wasm-test; explicit timing uses the shipping profile.
+// Functional frames use wasm-test; timings and recorded references use perf.
 // Then wasm-bindgen for the browser. Its own
 // target dir: og-tests-web unifies og-render's features differently from the
 // gate's wasm-build, and cargo keeps one fingerprint per unit whatever its
@@ -128,7 +128,7 @@ const t0 = performance.now();
 const dist = join(work, "site");
 if (!args.includes("--prebuilt")) {
   const targetDir = join(process.env.CARGO_TARGET_DIR ? resolve(repo, process.env.CARGO_TARGET_DIR) : join(repo, "target"), "wasm-gfx");
-  const profile = opt("--time") || perfOut ? "wasm" : "wasm-test";
+  const profile = record || opt("--time") || perfOut || process.env.OG_PERF === "1" ? "perf" : "wasm-test";
   const raw = buildGfxWasm(run, targetDir, profile);
   const lock = /name = "wasm-bindgen"\nversion = "([^"]+)"/.exec(readFileSync(join(repo, "Cargo.lock"), "utf8"))?.[1];
   const have = run(["wasm-bindgen", "--version"]).trim().split(" ")[1];

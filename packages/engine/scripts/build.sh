@@ -25,8 +25,11 @@
 #                                           release.yml; the release wasm is the same
 #                                           bytes on every host, scripts/release-wasm.sh,
 #                                           and is built once)
+#   OG_PERF=1 sh scripts/build.sh [--native]  fixed performance profile,
+#                                           never a shipping package
 #
-# Three modes (AGENTS.md §Build and gate discipline, docs/ci.md):
+# Modes (AGENTS.md §Build and gate discipline, docs/ci.md):
+# - OG_PERF=1: the fixed perf profile for both hosts, without release packing.
 # - OG_GATE=1: dev addon and og; the wasm is what the gate's wasm-build and
 #   wasm-bindgen steps left in $OG_WASM_OUT (default <target>/og-wasm).
 #   Only a completed rust-build in OG_GATE_RAN lets this copy native outputs
@@ -39,7 +42,7 @@
 #   compiled here, holding the gate lock (scripts/lock.sh) so it never
 #   compiles beside a running gate.
 #
-# native/build-profile records the mode (dev or release); scripts/pack.sh
+# native/build-profile records the mode (dev, release or perf); scripts/pack.sh
 # packs only a release build.
 set -eu
 here="$(cd "$(dirname "$0")/.." && pwd)"
@@ -59,13 +62,16 @@ for a in "$@"; do
     *) echo "build.sh: unknown argument '$a' (takes --native and --linux-x64)" >&2; exit 2 ;;
   esac
 done
-if [ "$native_only" = 1 ] && [ "${OG_RELEASE:-}" != 1 ] && [ "${OG_GATE:-}" != 1 ]; then
+if [ "${OG_PERF:-}" = 1 ] && { [ "${OG_RELEASE:-}" = 1 ] || [ "${OG_GATE:-}" = 1 ]; }; then
+  echo 'build.sh: OG_PERF is separate from OG_RELEASE and OG_GATE' >&2; exit 2
+fi
+if [ "$native_only" = 1 ] && [ "${OG_RELEASE:-}" != 1 ] && [ "${OG_GATE:-}" != 1 ] && [ "${OG_PERF:-}" != 1 ]; then
   echo "build.sh: --native is a release build (OG_RELEASE=1 sh scripts/build.sh --native), or the gate's dev addon and og (OG_GATE=1)" >&2
   exit 2
 fi
 gate_built=0
 case " ${OG_GATE_RAN:-} " in *' rust-build '*) gate_built=1 ;; esac
-if [ "${OG_GATE:-}" != 1 ] && [ "${OG_RELEASE:-}" != 1 ] && [ "$linux_x64" != 1 ] \
+if [ "${OG_GATE:-}" != 1 ] && [ "${OG_RELEASE:-}" != 1 ] && [ "${OG_PERF:-}" != 1 ] && [ "$linux_x64" != 1 ] \
     && [ -s "$gate_wasm/dev-all.txt" ] && [ -f "$target/debug/og$exe" ] \
     && { [ -f "$target/debug/libog_host_node.dylib" ] || [ -f "$target/debug/libog_host_node.so" ] || [ -f "$target/debug/og_host_node.dll" ]; }; then
   echo "build.sh: the gate has built here, so this is the OG_GATE=1 build (dev addon and og, the gate's wasm); OG_RELEASE=1 sh scripts/build.sh builds release" >&2
@@ -82,6 +88,11 @@ platform="$(node -p 'process.platform + "-" + process.arch' 2>/dev/null || bun -
 # host's newer glibc, overwritten a moment later.
 host_build=1
 [ "$linux_x64" = 1 ] && [ "$platform" = linux-x64 ] && [ "${OG_GATE:-}" != 1 ] && host_build=0
+profile=release
+[ "${OG_GATE:-}" != 1 ] || profile=dev
+[ "${OG_PERF:-}" != 1 ] || profile=perf
+build_env="$(bun "$root/scripts/build-env.ts" native 1 "$profile")"
+eval "$build_env"
 if [ "${OG_GATE:-}" = 1 ]; then
   # Under the gate, rust-build (scripts/gate/native.ts) built the dev addon
   # and og before any step that runs this one: OG_GATE_RAN records that
@@ -92,11 +103,12 @@ if [ "${OG_GATE:-}" = 1 ]; then
   bindir="$target/debug"
   profile=dev
 else
-  og_admission_acquire shared "packages/engine/scripts/build.sh (release)"
-  og_lock_acquire "$target" "packages/engine/scripts/build.sh (release)"
-  [ "$host_build" = 0 ] || cargo build --release -q -p og-host-node -p og-cli
-  bindir="$target/release"
   profile=release
+  [ "${OG_PERF:-}" != 1 ] || profile=perf
+  og_admission_acquire shared "packages/engine/scripts/build.sh ($profile)"
+  og_lock_acquire "$target" "packages/engine/scripts/build.sh ($profile)"
+  [ "$host_build" = 0 ] || cargo build --profile "$profile" -q -p og-host-node -p og-cli
+  bindir="$target/$profile"
 fi
 mkdir -p "$here/native" "$here/dist/web" "$here/dist/web-publish"
 echo "$profile" > "$here/native/build-profile"
@@ -134,9 +146,11 @@ if [ "$host_build" != 0 ] && ! { [ "${OG_GATE:-}" = 1 ] && [ "${OG_GATE_NATIVE_R
 fi
 if [ "$linux_x64" = 1 ]; then
   triple=x86_64-unknown-linux-gnu
-  cargo zigbuild --release -q -p og-host-node -p og-cli --target "$triple.2.31"
-  cp "$target/$triple/release/libog_host_node.so" "$here/native/origin-engine.linux-x64.node"
-  cp "$target/$triple/release/og" "$here/native/og.linux-x64"
+  profile_dir="$profile"
+  [ "$profile" != dev ] || profile_dir=debug
+  cargo zigbuild --profile "$profile" -q -p og-host-node -p og-cli --target "$triple.2.31"
+  cp "$target/$triple/$profile_dir/libog_host_node.so" "$here/native/origin-engine.linux-x64.node"
+  cp "$target/$triple/$profile_dir/og" "$here/native/og.linux-x64"
 fi
 # --native: the addon and og are built; the wasm is another job's (the
 # release workflow) or an earlier build's.
@@ -145,7 +159,9 @@ fi
 # only the player-facing probe members (dist/web-publish, `og build --publish`).
 # Both builds write the same og_host_web.wasm, so each is bound before the next.
 gate_modules="$gate_wasm/dev"
-if [ "${OG_RELEASE:-}" = 1 ]; then
+if [ "${OG_PERF:-}" = 1 ]; then
+  bash "$root/scripts/release-wasm.sh" --perf
+elif [ "${OG_RELEASE:-}" = 1 ]; then
   bash "$root/scripts/release-wasm.sh"
 elif [ "${OG_GATE:-}" != 1 ]; then
   bash "$root/scripts/release-wasm.sh" --development
@@ -174,6 +190,7 @@ if [ -f "$gate_wasm/bindgen/og_host_web/origin-engine_bg.wasm" ] \
     && { [ -f "$gate_modules/og_host_web-publish.wasm" ] || [ "$variants" = dev ]; }; then
   rm -rf "$here/dist/web-publish"/* "$here/dist/web"/*
   cp "$gate_wasm/bindgen/og_host_web/"* "$here/dist/web/"
+  cp "$gate_wasm/profile" "$here/dist/web/build-profile"
   [ "$variants" != dev ] || exit 0
   cp "$gate_wasm/bindgen/og_host_web-publish/"* "$here/dist/web-publish/"
   cp "$gate_modules/og_host_web-publish.wasm" "$here/dist/web-publish/origin-engine_bg.wasm"

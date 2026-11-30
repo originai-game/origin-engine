@@ -112,6 +112,15 @@ The header of [`scripts/release.sh`](../scripts/release.sh) lists every verb.
 Use [CI](ci.md#toolchain)'s toolchain. Publication is an explicit outward action,
 never part of a gate. Staging is private transport, not publication.
 
+Native release builds keep fixed `release` codegen (opt-level 3, thin LTO,
+one codegen unit, no incremental compilation, four frontend threads);
+`OG_RELEASE=1 sh packages/engine/scripts/build.sh` packages those binaries.
+Shipping wasm uses the fixed `wasm` profile and `og-repro-rustc` path/identity
+normalization, so its bytes do not depend on the build host's core count.
+Only job scheduling scales with the host. The separate `perf` profile is for
+timings and L4 references, never a shipping archive; see
+[build resources](ci.md#resources-and-evidence).
+
 1. Run `release.sh check`; `release.sh bump` selects the next version from
    unreleased fragments: breaking bumps minor, otherwise patch. Empty history
    starts at `0.1.0`; nobody supplies a version. `bun scripts/release-bump.ts

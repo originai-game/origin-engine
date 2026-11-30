@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # The perf suite (docs/ci.md §What runs where; `make perf`): og-tests' frame
-# times (crates/og-tests/perf/<tier>-<adapter>/), release profile, each
+# times (crates/og-tests/perf/<tier>-<adapter>/), perf profile, each
 # against this machine's committed baseline with a 15 % tolerance; and the
 # wall-clock room stall (packages/engine/tests/rooms.test.ts). The
-# release test binaries are built first with no GPU slot; then one test runs
+# perf test binaries are built first with no GPU slot; then one test runs
 # at a time (cargo test's parallel threads skew each other's frame times)
 # under every GPU slot (og_gpu_acquire_all, scripts/lock.sh), held for this
 # run only.
@@ -40,17 +40,19 @@ fi
 
 og_admission_acquire exclusive "scripts/perf.sh ($PWD)" || exit 1
 og_lock_acquire "$OG_TARGET_DIR" "scripts/perf.sh ($PWD)" || exit 1
+build_env="$(bun scripts/build-env.ts native 1 perf)" || exit 1
+eval "$build_env"
 t0="$(date +%s)"
-cargo test -p og-tests --release --no-run 2>&1 | tee "$out/perf.log"
+cargo test -p og-tests --profile perf --no-run 2>&1 | tee "$out/perf.log"
 rc="${PIPESTATUS[0]}"
 if [ "$rc" = 0 ]; then
-  (cd packages/engine && OG_RELEASE=1 sh scripts/build.sh --native) 2>&1 | tee -a "$out/perf.log"
+  (cd packages/engine && OG_PERF=1 sh scripts/build.sh --native) 2>&1 | tee -a "$out/perf.log"
   rc="${PIPESTATUS[0]}"
 fi
 if [ "$rc" = 0 ]; then
   og_gpu_acquire_all "scripts/perf.sh ($PWD)" || exit 1
   og_say "perf: holding every GPU slot"
-  cargo test -p og-tests --release --no-fail-fast -- --ignored perf --nocapture --test-threads=1 2>&1 | tee -a "$out/perf.log"
+  cargo test -p og-tests --profile perf --no-fail-fast -- --ignored perf --nocapture --test-threads=1 2>&1 | tee -a "$out/perf.log"
   rc="${PIPESTATUS[0]}"
   # Real-time room behaviour paced on the wall clock (a peer stalled past
   # stallTimeoutMs), which a loaded gate cannot pace.

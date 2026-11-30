@@ -37,12 +37,22 @@ if [ "${1:-}" = check ]; then
   command=check
   shift
 fi
+profile="${OG_WASM_PROFILE:-wasm-test}"
+previous=''
+for arg in "$@"; do
+  [ "$previous" != --profile ] || profile="$arg"
+  case "$arg" in --release) profile=release ;; --profile=*) profile="${arg#--profile=}" ;; esac
+  previous="$arg"
+done
+build_env="$(bun "$root/scripts/build-env.ts" wasm 1 "$profile")"
+eval "$build_env"
 lanes_flags="-C target-feature=+atomics,+bulk-memory -C link-arg=--shared-memory -C link-arg=--import-memory -C link-arg=--max-memory=4294967296 -C link-arg=--export=__wasm_init_tls -C link-arg=--export=__tls_size -C link-arg=--export=__tls_align -C link-arg=--export=__tls_base"
-# The caller's RUSTFLAGS stay, with the lanes flags after them. Cargo reads
-# CARGO_ENCODED_RUSTFLAGS before RUSTFLAGS, so one inherited from an outer
-# cargo (a build script, `cargo run` of a tool that builds) would drop the
-# lanes flags silently: it is unset, and its flags are not carried over.
-unset CARGO_ENCODED_RUSTFLAGS
+# Shipping lanes historically override Cargo's default rustflags entirely.
+# Keep that exact flag set; development and perf use their selected frontend.
+case "$profile" in wasm|release) CARGO_ENCODED_RUSTFLAGS="$(printf '%s' "${RUSTFLAGS:-}" | tr ' ' '\037')" ;; esac
+# Preserve encoded caller flags and the machine's frontend budget while adding
+# lanes' target features. RUSTFLAGS alone loses to CARGO_ENCODED_RUSTFLAGS.
+CARGO_ENCODED_RUSTFLAGS="${CARGO_ENCODED_RUSTFLAGS:+$CARGO_ENCODED_RUSTFLAGS$(printf '\037')}$(printf '%s' "$lanes_flags" | tr ' ' '\037')"
+export CARGO_ENCODED_RUSTFLAGS
 RUSTC_BOOTSTRAP=1 CARGO_TARGET_DIR="$dir" \
-RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }$lanes_flags" \
   exec cargo "$command" --target wasm32-unknown-unknown -Z build-std=panic_abort,std "$@"

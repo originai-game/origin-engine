@@ -41,13 +41,16 @@ bundle() {
   cd "$root"
   git rev-parse HEAD > "$b/sha"
   git status --porcelain --untracked-files=no | grep -q . && echo "final-l4-pass: bundle: the checkout has uncommitted changes; the pass names $(cut -c1-9 "$b/sha") anyway" >&2
-  cargo build -q -p og-cli -p og-host-node -p og-tests-cooked --bin og --bin og-gfx --lib || die "bundle: cargo build failed"
-  cp "$target/debug/og" "$target/debug/og-gfx" "$b/bin/"
-  cp "$target/debug/libog_host_node.so" "$b/bin/og-addon.node"
+  local build_env
+  build_env="$(bun scripts/build-env.ts native 1 perf)" || die "bundle: machine sizing failed"
+  eval "$build_env"
+  cargo build --profile perf -q -p og-cli -p og-host-node -p og-tests-cooked --bin og --bin og-gfx --lib || die "bundle: cargo build failed"
+  cp "$target/perf/og" "$target/perf/og-gfx" "$b/bin/"
+  cp "$target/perf/libog_host_node.so" "$b/bin/og-addon.node"
   # The GPU test binaries; the run finds them by name.
   local pkg exe
   for pkg in og-render og-runtime og-tests og-tests-cooked; do
-    exe="$(cargo test -q -p "$pkg" --test tests --no-run --message-format=json 2>/dev/null \
+    exe="$(cargo test --profile perf -q -p "$pkg" --test tests --no-run --message-format=json 2>/dev/null \
       | bun -e 'for (const line of (await Bun.stdin.text()).trim().split("\n").filter(Boolean)) {
   const m = JSON.parse(line);
   if (m.reason === "compiler-artifact" && m.executable && JSON.stringify(m.target.kind) === "[\"test\"]") console.log(m.executable);
@@ -56,12 +59,11 @@ bundle() {
     cp "$exe" "$b/bin/t/deps/$pkg-tests"
   done
   strip -g "$b/bin/og" "$b/bin/og-gfx" "$b/bin/og-addon.node" "$b"/bin/t/deps/* 2>/dev/null
-  # The web build the web groups serve, with the 3D publish pair lane-panic loads (the gate's
-  # reference variants: OG_GATE_SKIP=web-reference scripts/check.sh full --only web-reference).
-  [ -f packages/engine/dist/web-publish/origin-engine.js ] || die "bundle: no packages/engine/dist/web-publish; run OG_GATE_SKIP=web-reference scripts/check.sh full --only web-reference first"
+  # Recorded L4 references and timings use the same fixed profile on both hosts.
+  OG_PERF=1 sh packages/engine/scripts/build.sh || die "bundle: perf package build failed"
   rm -rf "$b/web" && mkdir -p "$b/web" && cp -r packages/engine/dist/web packages/engine/dist/web-publish packages/engine/native "$b/web/"
   # og-tests' gfx scenes as wasm, which the web gfx group serves: built here, where Rust is.
-  (cd packages/engine && bun tests/web/reference-gfx.ts --build-only >/dev/null) || die "bundle: reference-gfx.ts --build-only failed"
+  (cd packages/engine && OG_PERF=1 bun tests/web/reference-gfx.ts --build-only >/dev/null) || die "bundle: reference-gfx.ts --build-only failed"
   cp -r packages/engine/dist/test-gfx/site "$b/web/test-gfx-site"
   # Ignored assets the checkout's sync leaves behind (the template fonts the text section's Chrome
   # sheets use, every fixture's footage and models, the environment section's sky): fetched here,

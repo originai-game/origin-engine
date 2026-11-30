@@ -6,6 +6,7 @@
 #   rustfilt          rustc-demangle's CLI, pinned by RUSTFILT_VERSION: names
 #                     the raw wasm's functions as wasm-bindgen does, so
 #                     wasm-split.ts moves each module's data with it
+#   cargo-sweep       removes unused artifacts through clean-targets.sh
 #   brotli            the size gate's compressor
 #   bun               the TypeScript packages' test runner, pinned by BUN_VERSION
 #   ShellCheck        the gate scripts' linter, pinned by SHELLCHECK_VERSION (an
@@ -69,6 +70,7 @@ ZIG_VERSION="${ZIG_VERSION:-0.17.0}"
 ZIG_SHA256=1cbe9df9f27e6b78d14ccbca43b6703a404ef79ef1c463de901d7f088d4e2026
 CARGO_ZIGBUILD_VERSION="${CARGO_ZIGBUILD_VERSION:-0.23.4}"
 CARGO_ZIGBUILD_SHA256=6b69963040818ca1ef573d8135a95aa902e17cf7f873c32c6426642dadfe7f59
+CARGO_SWEEP_VERSION="${CARGO_SWEEP_VERSION:-0.8.0}"
 WASMTIME_VERSION="${WASMTIME_VERSION:-51.0.0}"
 BIN="${OG_TOOLS_BIN:-$HOME/.local/bin}"
 mkdir -p "$BIN"
@@ -87,6 +89,19 @@ if [ "$os" = Linux ] && ! command -v mold >/dev/null; then
   if [ "$(id -u)" -eq 0 ]; then apt-get update -qq && apt-get install -y -qq mold
   else sudo apt-get update -qq && sudo apt-get install -y -qq mold; fi
 fi
+
+# Bun supplies machine sizing before any Cargo installation or compilation.
+if command -v bun >/dev/null && [ "$(bun --version)" = "$BUN_VERSION" ]; then
+  og_say "bun $BUN_VERSION: present"
+else
+  og_say "bun $BUN_VERSION: installing"
+  fetch https://bun.sh/install "$tmp/bun-install.sh"
+  BUN_INSTALL="$tmp/bun" bash "$tmp/bun-install.sh" "bun-v$BUN_VERSION" >/dev/null
+  cp "$tmp/bun/bin/bun" "$BIN/bun"
+  bun --version
+fi
+build_env="$(bun "$OG_ROOT/scripts/build-env.ts" native 1 release)"
+eval "$build_env"
 
 # wasm-bindgen-cli (web/release)
 if [ "$need_web" = 1 ]; then
@@ -138,17 +153,6 @@ else
   else sudo apt-get update -qq && sudo apt-get install -y -qq brotli; fi
 fi
 fi # need_release
-
-# bun
-if command -v bun >/dev/null && [ "$(bun --version)" = "$BUN_VERSION" ]; then
-  og_say "bun $BUN_VERSION: present"
-else
-  og_say "bun $BUN_VERSION: installing"
-  fetch https://bun.sh/install "$tmp/bun-install.sh"
-  BUN_INSTALL="$tmp/bun" bash "$tmp/bun-install.sh" "bun-v$BUN_VERSION" >/dev/null
-  cp "$tmp/bun/bin/bun" "$BIN/bun"
-  bun --version
-fi
 
 # ShellCheck (release): the release binary on Linux, Homebrew's on macOS
 if [ "$need_release" = 1 ]; then
@@ -281,6 +285,14 @@ if command -v cargo-nextest >/dev/null; then
 else
   og_say "cargo-nextest: installing (cargo install --locked)"
   cargo install --locked cargo-nextest >/dev/null
+fi
+
+# Available in every installation profile, including new orbs' --dev setup.
+if command -v cargo-sweep >/dev/null && [ "$(cargo sweep --version | awk '{print $2}')" = "$CARGO_SWEEP_VERSION" ]; then
+  og_say "cargo-sweep $CARGO_SWEEP_VERSION: present"
+else
+  cargo install --locked --version "$CARGO_SWEEP_VERSION" cargo-sweep --root "$tmp/cargo"
+  cp "$tmp/cargo/bin/cargo-sweep" "$BIN/"
 fi
 
 # wasmtime (release): runs og-shape's determinism tests built for wasm32-wasip1

@@ -7,7 +7,7 @@ declare module "node:module" {
 }
 
 declare module "node:child_process" {
-  export function spawnSync(command: string, args: string[], options: { encoding: "utf8"; maxBuffer?: number; timeout?: number; cwd?: string }): {
+  export function spawnSync(command: string, args: string[], options: { encoding: "utf8"; maxBuffer?: number; timeout?: number; cwd?: string; env?: Record<string, string | undefined> }): {
     status: number | null;
     signal: string | null;
     error?: Error;
@@ -56,6 +56,7 @@ declare module "node:os" {
   export function networkInterfaces(): Record<string, Array<{ address: string; family: string | number; internal: boolean }> | undefined>;
   export function tmpdir(): string;
   export function homedir(): string;
+  export function totalmem(): number;
 }
 
 declare module "node:crypto" {

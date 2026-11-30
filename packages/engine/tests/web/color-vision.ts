@@ -22,7 +22,7 @@ import { serve } from "./serve.ts";
 import { buildGfxWasm } from "../support/gfx-build.ts";
 
 declare const Bun: {
-  spawnSync(cmd: string[], o?: { cwd?: string; stdout?: string; stderr?: string }): { exitCode: number; stdout: Uint8Array; stderr: Uint8Array };
+  spawnSync(cmd: string[], o?: { cwd?: string; env?: Record<string, string | undefined>; stdout?: string; stderr?: string }): { exitCode: number; stdout: Uint8Array; stderr: Uint8Array };
 };
 
 const args = process.argv.slice(2);
@@ -32,8 +32,8 @@ const repo = join(pkg, "..", "..");
 const work = join(pkg, "dist", "test-color-vision");
 mkdirSync(work, { recursive: true });
 
-function run(cmd: string[]): string {
-  const r = Bun.spawnSync(cmd, { cwd: repo, stdout: "pipe", stderr: "pipe" });
+function run(cmd: string[], env = process.env): string {
+  const r = Bun.spawnSync(cmd, { cwd: repo, env, stdout: "pipe", stderr: "pipe" });
   if (r.exitCode !== 0) throw new Error(`${cmd.join(" ")}: ${new TextDecoder().decode(r.stderr).slice(-4000)}`);
   return new TextDecoder().decode(r.stdout);
 }

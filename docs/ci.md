@@ -90,7 +90,16 @@ by `og-cli` and the hosts), so edits do not invalidate `og-core`.
 The gate owns admission and locks through `scripts/lock.sh`. Source that file
 for other GPU callers; do not duplicate its locking. `OG_GATE_JOBS` bounds
 concurrent steps (default 4, with at most one heavy Cargo step active at a
-time) and `OG_GATE_THREADS` gives each gate its full share of CPU cores. GPU
+time). Gate, package, wasm and tool-install entry points use
+`scripts/build-env.ts`: affinity and cgroup CPU/memory limits size Cargo jobs;
+development frontend threads and codegen units use the available cores.
+Concurrent gates share that budget; independent wasm graphs divide its jobs,
+and wasm splitting divides Binaryen's cores among its workers.
+`OG_GATE_THREADS` overrides gate jobs, `CARGO_BUILD_JOBS` standalone jobs.
+Release, shipping wasm and perf retain fixed codegen and frontend flags (four
+threads except shipping lanes/AV1's existing overrides); only crate jobs scale.
+Bare Cargo retains fixed defaults; source the exports
+from `bun scripts/build-env.ts native` for machine-sized dev/check builds. GPU
 slots are GiB memory credits, not test counts; undeclared work reserves the
 whole adapter. `OG_GPU_SLOTS` overrides capacity. Hosts without a memory query
 need a measured usable budget; the fallback is one credit. Timing runs reserve
@@ -142,6 +151,14 @@ assets, then commit manifests in a batch with what the frames now show.
 `scripts/perf.sh` runs explicit serial performance checks; do not use a
 software adapter for a baseline.
 
+Timings and recorded L4 references use the fixed `perf` profile (opt-level 3,
+thin LTO, one codegen unit, no incremental compilation), separate from the
+shipping `release` profile. Build hosts with `OG_PERF=1 sh
+packages/engine/scripts/build.sh` (`--native` omits wasm). GPU capture accepts
+any source-identity-matching profile for quality review; timing intent requires
+`profile: "perf", purpose: "timing"`. WebGPU timing also requires perf wasm;
+the package build records that profile beside `dist/web`.
+
 ## The asset store
 
 Binary assets are SHA-256 objects at the platform's
@@ -184,3 +201,7 @@ Ordinary Cargo builds call rustc directly. Only release wasm builds set
 `RUSTC_WRAPPER=og-repro-rustc` in `scripts/release-wasm.sh`; the wrapper
 normalizes wasm crate identities and paths for host-independent bytes.
 `scripts/install-tools.sh` installs it from this checkout on every host.
+Shipping wasm fixes its output-affecting profile settings; hardware sizing
+changes scheduling, not those settings. `--development` uses `wasm-test`;
+`--perf` uses the fixed timing profile. `scripts/install-tools.sh` installs
+`cargo-sweep` for `scripts/clean-targets.sh` in every tool profile.

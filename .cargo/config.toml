@@ -1,4 +1,6 @@
 # Every target and profile uses rustc's LLVM backend.
+# Shipping defaults stay fixed; development entry points size compiler work
+# to the machine through scripts/build-env.ts.
 [build]
 rustflags = ["-Zthreads=4"]
 

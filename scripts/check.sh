@@ -26,24 +26,18 @@ export OG_GATE_TREE="$(og_worktree_tree)"
 bun scripts/assets.ts ensure >/dev/null
 export OG_GATE_ASSETS_ENSURED=1
 [ -f packages/engine/src/build-identity.ts ] || bun scripts/build-identity.ts . >/dev/null
-# Heavy Cargo steps are serialized by scripts/gate/run.ts (max 1 at a time),
-# so each gate takes its full share of cores instead of halving them for
-# lightweight steps running alongside it.
-if [ -z "${OG_GATE_THREADS:-}" ]; then
-  og_cores="$(sysctl -n hw.perflevel0.logicalcpu 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || nproc)"
-  og_gates=0
-  [ -n "${OG_LANDING_RECHECK:-}" ] || for og_gate in "$og_gpu_root/admission/active/"*; do
-    if [ -d "$og_gate" ] && og_owner_alive "$og_gate"; then og_gates=$((og_gates + 1)); fi
-  done
-  [ "$og_gates" -gt 0 ] || og_gates=1
-  OG_GATE_THREADS=$((og_cores / og_gates))
-  [ "$OG_GATE_THREADS" -ge 2 ] || OG_GATE_THREADS=2
-fi
-export OG_GATE_THREADS
-export CARGO_BUILD_JOBS="$OG_GATE_THREADS"
-export NEXTEST_TEST_THREADS="$OG_GATE_THREADS"
-export RUST_TEST_THREADS="$OG_GATE_THREADS"
-export RAYON_NUM_THREADS="$OG_GATE_THREADS"
+# Heavy Cargo steps are serialized; share the machine between admitted gates,
+# not between a Cargo build and lightweight typechecking alongside it.
+OG_BUILD_SHARES=0
+[ -n "${OG_LANDING_RECHECK:-}" ] || for og_gate in "$og_gpu_root/admission/active/"*; do
+  if [ -d "$og_gate" ] && og_owner_alive "$og_gate"; then OG_BUILD_SHARES=$((OG_BUILD_SHARES + 1)); fi
+done
+[ "$OG_BUILD_SHARES" -gt 0 ] || OG_BUILD_SHARES=1
+export OG_BUILD_SHARES
+[ -z "${OG_GATE_THREADS:-}" ] || export CARGO_BUILD_JOBS="$OG_GATE_THREADS"
+og_build_env="$(bun scripts/build-env.ts native)"
+eval "$og_build_env"
+export OG_GATE_THREADS="$CARGO_BUILD_JOBS"
 bun scripts/gate/run.ts "$@" &
 runner=$!
 # Keep admission and target ownership until the scheduler drains its children.
