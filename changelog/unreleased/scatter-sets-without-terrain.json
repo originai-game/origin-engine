@@ -1,0 +1,8 @@
+{
+  "fixed": [
+    {
+      "member": "og.TerrainScatter",
+      "summary": "A scatter's instance set (`instances`) draws in a world with no terrain loaded, and a set's copies and og.ScatterClearing boxes move with the scene's origin when it shifts in a large world instead of staying at the old origin's place."
+    }
+  ]
+}

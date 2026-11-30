@@ -82,7 +82,8 @@ impl RenderScene {
     /// coordinates: subtracts it from every world-space position the frame
     /// draws (instances, the camera and secondary cameras, lights, sprites,
     /// text, particle systems, debris, trails, ribbons, beams, lines and points,
-    /// decals, probes and light volumes, water, terrains, fog heights, 2D
+    /// decals, probes and light volumes, water, terrains, scatters' instance
+    /// sets and clearings, fog heights, 2D
     /// lights and fluids, wind motors, grass pushers) and adds it to [`RenderScene::origin`]. Screen
     /// lines, screen points and the overlay are screen space and stay.
     /// `origin` should lie on a grid coarse enough that `p - origin` is
@@ -295,6 +296,17 @@ impl RenderScene {
         }
         for t in &mut self.world.terrains {
             moved(&mut t.transform, d);
+        }
+        // A set's copies stand in their scatter's frame, and the clearings
+        // in the scene's: left unmoved, both stayed at the old origin's
+        // place (a set's copies drawn kilometres off their ground).
+        for s in &mut self.world.scatters {
+            if let Some(i) = &mut s.instances {
+                moved(&mut i.transform, d);
+            }
+        }
+        for c in &mut self.world.scatter_clearings {
+            moved(&mut c.transform, d);
         }
         for w in &mut self.sprite.water_2d {
             w.origin += d2;

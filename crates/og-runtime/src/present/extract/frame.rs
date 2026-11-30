@@ -330,15 +330,19 @@ fn settings(world: &World, rs: &mut RenderState, b: &Begun, exposure: f32) {
     }
 }
 
-/// Whether the frame has a terrain to extract: one loaded, one drawn last
-/// frame, or an og.Terrain (which names no loaded terrain yet).
+/// Whether the frame has terrain work to extract: a terrain loaded, one
+/// drawn last frame, an og.Terrain (which names no loaded terrain yet), or
+/// an og.TerrainScatter, whose instance set stands without any terrain
+/// (skipped with none, a world of scattered sets drew no copies).
 fn uses_terrain(world: &World, rs: &RenderState) -> bool {
-    let named = rs
-        .draw
-        .terrain
-        .as_ref()
-        .is_some_and(|l| !super::column_rows(world, l).is_empty());
-    rs.terrain.loaded.iter().next().is_some() || !rs.scene.world.terrains.is_empty() || named
+    let rows = |l: &Option<Layout>| {
+        l.as_ref()
+            .is_some_and(|l| !super::column_rows(world, l).is_empty())
+    };
+    rs.terrain.loaded.iter().next().is_some()
+        || !rs.scene.world.terrains.is_empty()
+        || rows(&rs.draw.terrain)
+        || rows(&rs.draw.scatter)
 }
 
 /// The effects games declare, the atmosphere, the environment, probes,
