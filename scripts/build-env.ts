@@ -1,4 +1,9 @@
-/** Shared CPU/memory admission for Cargo, rustc and Binaryen. Emits POSIX exports. */
+/**
+ * Shared CPU/memory admission for Cargo, rustc and Binaryen. Emits POSIX exports.
+ * Only parallelism scales with the machine: compiler flags and codegen units
+ * stay in .cargo/config.toml and Cargo.toml, so every Cargo call (bare, setup,
+ * the gate) shares one fingerprint and one warm target.
+ */
 import { readFileSync } from "node:fs";
 import { availableParallelism, totalmem } from "node:os";
 
@@ -30,20 +35,7 @@ export function buildEnv(mode: "native" | "wasm", groups = 1, profile = mode ===
   // (the earlier release peak was 6.3 GiB; peaks do not overlap uniformly).
   const capacity = Math.max(1, Math.min(cores, Math.floor((memory / shares - GiB) / ((development ? 1 : 2) * GiB))));
   const jobs = Math.max(1, Math.floor((positive(env.CARGO_BUILD_JOBS, "CARGO_BUILD_JOBS") ?? capacity) / groups));
-  // Preserve caller flags across nested native/wasm entry points, not our own
-  // generated flags: a native mold argument must never leak into wasm-ld.
-  const supplied = env.OG_BUILD_BASE_FLAGS !== undefined || env.CARGO_ENCODED_RUSTFLAGS !== undefined || env.RUSTFLAGS !== undefined;
-  const base = env.OG_BUILD_BASE_FLAGS ?? env.CARGO_ENCODED_RUSTFLAGS ?? env.RUSTFLAGS?.split(/\s+/).filter(Boolean).join("\x1f") ?? "";
-  const defaults = env.OG_BUILD_DEFAULT_FLAGS ?? String(!supplied);
-  const flags = base ? base.split("\x1f") : [];
-  flags.push(`-Zthreads=${development ? cores : 4}`);
-  if (defaults === "true" && mode === "native" && process.platform === "linux") flags.push("-C", "link-arg=-fuse-ld=mold");
   const result: Record<string, string> = {
-    OG_BUILD_BASE_FLAGS: base,
-    // Remember whether an empty base meant Cargo's defaults, rather than an
-    // explicit empty RUSTFLAGS, so nested calls keep the native linker.
-    OG_BUILD_DEFAULT_FLAGS: defaults,
-    CARGO_ENCODED_RUSTFLAGS: flags.join("\x1f"),
     CARGO_BUILD_JOBS: String(jobs),
     OG_BUILD_CORES: String(cores),
     OG_BUILD_CONCURRENCY: String(jobs),
@@ -52,10 +44,6 @@ export function buildEnv(mode: "native" | "wasm", groups = 1, profile = mode ===
     RUST_TEST_THREADS: env.RUST_TEST_THREADS ?? String(jobs),
     RAYON_NUM_THREADS: env.RAYON_NUM_THREADS ?? String(jobs),
   };
-  for (const profile of ["DEV", "TEST", "WASM_TEST"]) {
-    const key = `CARGO_PROFILE_${profile}_CODEGEN_UNITS`;
-    result[key] = String(positive(env[key], key) ?? cores);
-  }
   return result;
 }
 

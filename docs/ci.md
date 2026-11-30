@@ -97,15 +97,13 @@ The gate owns admission and locks through `scripts/lock.sh`. Source that file
 for other GPU callers; do not duplicate its locking. `OG_GATE_JOBS` bounds
 concurrent steps (default 4, with at most one heavy Cargo step active at a
 time). Gate, package, wasm and tool-install entry points use
-`scripts/build-env.ts`: affinity and cgroup CPU/memory limits size Cargo jobs;
-development frontend threads and codegen units use the available cores.
-Concurrent gates share that budget; independent wasm graphs divide its jobs,
-and wasm splitting divides Binaryen's cores among its workers.
+`scripts/build-env.ts`: affinity and cgroup CPU/memory limits size Cargo jobs
+and test threads. Concurrent gates share that budget; independent wasm graphs
+divide its jobs, and wasm splitting divides Binaryen's cores among its workers.
 `OG_GATE_THREADS` overrides gate jobs, `CARGO_BUILD_JOBS` standalone jobs.
-Release, shipping wasm and perf retain fixed codegen and frontend flags (four
-threads except shipping lanes/AV1's existing overrides); only crate jobs scale.
-Bare Cargo retains fixed defaults; source the exports
-from `bun scripts/build-env.ts native` for machine-sized dev/check builds. GPU
+It never changes compiler flags or codegen units (those live in
+`.cargo/config.toml` and `Cargo.toml`), so bare Cargo and the gate share one
+warm target. GPU
 slots are GiB memory credits, not test counts; undeclared work reserves the
 whole adapter. `OG_GPU_SLOTS` overrides capacity. Hosts without a memory query
 need a measured usable budget; the fallback is one credit. Timing runs reserve
