@@ -9,7 +9,7 @@ export default file.theme({
   "about": "Candy: glossy toy plastic pills with a deep lip and a soft shadow, a pink primary, a yellow pill under a white rim for the current choice, fat rounded lettering, bouncy motion (Fall Guys, Astro's Playroom).",
   "color": { "source": "#e0185f", "accent": "#ffd23a", "neutral": "#5b3fb0", "variant": "vibrant", "scheme": "light" },
   "material": "plastic", "shape": "round", "type": "bubble", "motion": "bouncy", "ornament": "none", "effects": "sheen", "sound": "cute", "icons": "sticker", "density": "touch",
-  "frame": "lipped", "selection": "sticker", "pattern": "stripes", "heading": "drop",
+  "frame": "lipped", "selection": "sticker", "pattern": "stripes", "heading": "drop", "layout": "centered",
   "params": {
     "outline-down": "active:nine-button-down", "toggle-on": "aria-pressed:text-part-on aria-pressed:text-stroke-2 aria-pressed:text-stroke-part-fg checked:text-part-on checked:text-stroke-2 checked:text-stroke-part-fg",
     "heading-ink": "text-part-on", "heading-stroke": "text-stroke-part-pink", "wordmark-stroke": "4",

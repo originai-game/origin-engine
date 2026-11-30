@@ -204,6 +204,7 @@ fn kinds() -> &'static [(&'static str, u64)] {
             Animation,
             Lut,
             Pack,
+            UiLayout,
             Shader,
             Post,
             UiMaterial,

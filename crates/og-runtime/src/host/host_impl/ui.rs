@@ -18,11 +18,17 @@ macro_rules! __og_host_bindings_ui {
             fn og_ui_theme(&self, world: u32) -> Self::Bytes {
                 $crate::host_impl::value::<Self, _>($crate::og_ui_theme(world))
             }
+            fn og_ui_layout(&self, world: u32) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_ui_layout(world))
+            }
             fn og_ui_frame_theme(&self) -> Self::Bytes {
                 <Self as $crate::host_impl::HostWire>::bytes_out($crate::og_ui_frame_theme())
             }
             fn og_ui_frame_viewport(&self) -> Self::Bytes {
                 <Self as $crate::host_impl::HostWire>::bytes_out($crate::og_ui_frame_viewport())
+            }
+            fn og_ui_frame_layout(&self) -> Self::Bytes {
+                <Self as $crate::host_impl::HostWire>::bytes_out($crate::og_ui_frame_layout())
             }
             fn og_ui_has_icon(&self, name: String) -> bool {
                 $crate::og_ui_has_icon(name)

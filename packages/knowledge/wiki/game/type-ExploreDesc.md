@@ -35,4 +35,4 @@ pub struct ExploreDesc {
 }
 ```
 
-<sub>Module `game` line 567</sub>
+<sub>Module `game` line 565</sub>

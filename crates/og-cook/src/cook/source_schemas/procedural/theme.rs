@@ -33,6 +33,8 @@ pub struct ThemeInput {
     pub pattern: Option<String>,
     /// The display lettering of headings and the wordmark (`drop`, `outline`, `glow`, `slant`).
     pub heading: Option<String>,
+    /// The spatial layout defaults (`rail`, `centered`, `arcade`, `compact`).
+    pub layout: Option<String>,
     /// Values for the holes (`{panel-pad}`) the picked dimensions' slot
     /// classes leave, over the dimensions' own defaults.
     pub params: Option<std::collections::BTreeMap<String, String>>,

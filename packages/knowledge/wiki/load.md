@@ -10,7 +10,7 @@ The bundle opens before GameDesc.scene spawns. Manifests and blobs may still be 
 
 - **TypeScript**: functions are the namespace `og.load`; components, resources and events are tokens on `og`.
 - **Publish builds**: kept (members may override).
-- **Core** (what most games use): `og.load.gltf`, `og.load.font`, `og.load.emitter`, `og.load.texture`, `og.load.animation`, `og.load.rig`, `og.load.flipbook`, `og.load.tilemap`, `og.load.vfx`; 82 more are advanced (`og api show load --all`).
+- **Core** (what most games use): `og.load.gltf`, `og.load.font`, `og.load.emitter`, `og.load.texture`, `og.load.animation`, `og.load.rig`, `og.load.flipbook`, `og.load.tilemap`, `og.load.vfx`; 85 more are advanced (`og api show load --all`).
 - **Index**: [every module](index.md).
 
 ```rust
@@ -36,12 +36,14 @@ The bundle opens before GameDesc.scene spawns. Manifests and blobs may still be 
 | [`Font`](load/type-Font.md) | handle |  | A cooked font: its file, which text is laid out and rastered from at the size it is drawn, or an icon set. |
 | [`Sound`](load/type-Sound.md) | handle |  | A cooked sound: QOA-encoded PCM the audio module plays. |
 | [`Style`](load/type-Style.md) | handle |  | A cooked UI style: its values, atlas, fonts, icons and sounds loaded with it, for og.ui.configure. |
+| [`Layout`](load/type-Layout.md) | handle |  | A cooked UI layout: declarative screen arrangements, HUD docking slots, density and breakpoint overrides, for og.ui.configure. |
 | [`TextureArray`](load/type-TextureArray.md) | handle |  | A cooked texture array: same-sized layers uploaded as one 2D-array texture (og.load.textureArray). |
 | [`TextureArray()`](#column-TextureArray) | column kind |  | A TextureArray handle field (0 is none). |
 | [`Asset()`](#column-Asset) | column kind |  | An Asset handle field. |
 | [`Sound()`](#column-Sound) | column kind |  | A Sound handle field. |
 | [`Font()`](#column-Font) | column kind |  | A Font handle field (0 is none): a font og.load.font answered, kept for og.render.text or og.ui.configure. |
 | [`Style()`](#column-Style) | column kind |  | A Style handle field (0 is none): a UI style og.load.style answered, kept for og.ui.configure. |
+| [`Layout()`](#column-Layout) | column kind |  | A Layout handle field (0 is none): a UI layout og.load.layout answered, kept for og.ui.configure. |
 | [`LoadStatus`](load/type-LoadStatus.md) | enum |  | Where a load is. |
 | [`GltfDesc`](load/type-GltfDesc.md) | desc struct |  | How to load a glTF, as three.js GLTFLoader options where they apply. |
 | [`GltfPart`](load/type-GltfPart.md) | struct |  | One placed primitive in the model's default scene. |
@@ -79,6 +81,7 @@ The bundle opens before GameDesc.scene spawns. Manifests and blobs may still be 
 | [`og.load.texture`](load/fn-texture.md) | function | `(world: World, path: string): Result<Texture>` | Load a cooked texture for og.render.sprite and a document's `<img>`, as three.js TextureLoader.load. |
 | [`og.load.textureArray`](load/fn-textureArray.md) | function | `(world: World, path: string): Result<TextureArrayInfo>` | Load a cooked TS file['texture-array'] declaration as one 2D-array texture: 1..256 equally sized images, in declaration order, encoded for their kind. |
 | [`og.load.style`](load/fn-style.md) | function | `(world: World, path: string): Result<Style>` | Load the exact canonical pack content ID for UiDesc.style. |
+| [`og.load.layout`](load/fn-layout.md) | function | `(world: World, path: string): Result<Layout>` | Load a cooked declarative UI layout (`file.layout` or built-in `@layouts/<slug>`) for UiDesc.layout. |
 | [`og.load.look`](load/fn-look.md) | function | `(world: World, path: string): Result<Look>` | Load a cooked file.look TypeScript declaration by canonical content ID. |
 | [`og.load.lookInfo`](load/fn-lookInfo.md) | function | `(world: World, look: Look): Result<LookInfo>` | What a loaded look holds and sets. |
 | [`og.load.palette`](load/fn-palette.md) | function | `(world: World, path: string): Result<Palette>` | A colour palette for Stylise.palette, from a cooked `.hex` (one RRGGBB per line, as palette sites publish them) or GIMP `.gpl` file: up to 256 sRGB colours, in file order. |
@@ -133,6 +136,7 @@ Each is a factory, `TextureArray(value?, options?)`, that makes one field of a c
 | <a id="column-Sound"></a>`Sound` | `Sound` | `Uint32Array` | 2 | A Sound handle field. |
 | <a id="column-Font"></a>`Font` | `Font` | `Uint32Array` | 2 | A Font handle field (0 is none): a font og.load.font answered, kept for og.render.text or og.ui.configure. |
 | <a id="column-Style"></a>`Style` | `Style` | `Uint32Array` | 2 | A Style handle field (0 is none): a UI style og.load.style answered, kept for og.ui.configure. |
+| <a id="column-Layout"></a>`Layout` | `Layout` | `Uint32Array` | 2 | A Layout handle field (0 is none): a UI layout og.load.layout answered, kept for og.ui.configure. |
 
 ```rust
 /// A TextureArray handle field (0 is none).
@@ -140,7 +144,7 @@ Each is a factory, `TextureArray(value?, options?)`, that makes one field of a c
 pub struct TextureArray;
 ```
 
-<sub>Module `load` line 53</sub>
+<sub>Module `load` line 57</sub>
 
 ```rust
 /// An Asset handle field.
@@ -148,7 +152,7 @@ pub struct TextureArray;
 pub struct Asset;
 ```
 
-<sub>Module `load` line 57</sub>
+<sub>Module `load` line 61</sub>
 
 ```rust
 /// A Sound handle field.
@@ -156,7 +160,7 @@ pub struct Asset;
 pub struct Sound;
 ```
 
-<sub>Module `load` line 61</sub>
+<sub>Module `load` line 65</sub>
 
 ```rust
 /// A Font handle field (0 is none): a font og.load.font answered, kept for og.render.text or og.ui.configure.
@@ -164,7 +168,7 @@ pub struct Sound;
 pub struct Font;
 ```
 
-<sub>Module `load` line 65</sub>
+<sub>Module `load` line 69</sub>
 
 ```rust
 /// A Style handle field (0 is none): a UI style og.load.style answered, kept for og.ui.configure.
@@ -172,4 +176,12 @@ pub struct Font;
 pub struct Style;
 ```
 
-<sub>Module `load` line 69</sub>
+<sub>Module `load` line 73</sub>
+
+```rust
+/// A Layout handle field (0 is none): a UI layout og.load.layout answered, kept for og.ui.configure.
+#[og::column(array = Uint32Array, stride = 2, value = Layout)]
+pub struct Layout;
+```
+
+<sub>Module `load` line 77</sub>

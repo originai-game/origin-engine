@@ -50,6 +50,10 @@ pub struct PackInput<R = String> {
     pub sounds: BTreeMap<String, SoundBinding<R>>,
     #[serde(default)]
     pub haptics: BTreeMap<String, HapticBinding>,
+    /// Target control and spacing density (`auto`, `compact`, `comfortable`, `touch`, `pad`).
+    pub density: Option<crate::layout::LayoutDensity>,
+    /// Optional inline spatial layout patch (screen rules, HUD slots, and layout variant classes).
+    pub layout: Option<crate::layout::LayoutPatchInput>,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -426,6 +430,12 @@ impl super::Layer {
                 .collect(),
             icon_set: input.icon_set.as_ref().map(&id),
             variants: input.variants,
+            density: input.density,
+            layout: input
+                .layout
+                .map(crate::layout::Layout::from_patch)
+                .transpose()
+                .map_err(|e| format!("layout.{e}"))?,
             ..Layer::default()
         };
         for (key, class) in &mut layer.variants {

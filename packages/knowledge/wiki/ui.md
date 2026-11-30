@@ -28,12 +28,24 @@ Lengths are CSS pixels of the play surface (origin top left, y down), the unit o
 | [`Insets`](ui/type-Insets.md) | struct |  | Padding or margins on four sides. |
 | [`Viewport`](ui/type-Viewport.md) | struct |  | The play surface the UI lays out in, in CSS px and device pixels per CSS px. |
 | [`UiDesc`](ui/type-UiDesc.md) | desc struct |  | How the UI looks: the scheme, its fonts, the contrast, the seed colours its palette is derived from, motion, transparency, the icon atlas, the style and the sounds. |
+| [`UiDensity`](ui/type-UiDensity.md) | enum |  | Target control and spacing density resolved from the active UI layout and style pack. |
+| [`UiHudZone`](ui/type-UiHudZone.md) | enum |  | Semantic docking region inside a HudStage or anchor for a HudRegion. |
+| [`UiTouchClearance`](ui/type-UiTouchClearance.md) | enum |  | How bottom HUD slots clear on-screen touch controls on coarse-pointer surfaces. |
+| [`UiLayoutAlign`](ui/type-UiLayoutAlign.md) | enum |  | Cross-axis alignment inside a HUD zone or screen region. |
+| [`UiFlowDirection`](ui/type-UiFlowDirection.md) | enum |  | Stacking direction inside a HUD slot or zone. |
+| [`UiScreenArrangement`](ui/type-UiScreenArrangement.md) | enum |  | Spatial arrangement of a ScreenStage. |
+| [`UiLayoutMeasure`](ui/type-UiLayoutMeasure.md) | enum |  | Primary column width cap for a ScreenStage. |
+| [`UiHudSlot`](ui/type-UiHudSlot.md) | struct |  | Resolved placement and presentation rules for one named HUD slot at the active breakpoint. |
+| [`UiHudLayout`](ui/type-UiHudLayout.md) | struct |  | Resolved HUD band topology at the active breakpoint. |
+| [`UiScreenRule`](ui/type-UiScreenRule.md) | struct |  | Resolved ScreenStage layout rule for one screen role at the active breakpoint. |
+| [`UiLayout`](ui/type-UiLayout.md) | struct |  | Resolved declarative UI layout for the active viewport size class (engine defaults → active style pack's layout → configured layout). |
 | [`UiSeeds`](ui/type-UiSeeds.md) | desc struct |  | The colours a UI palette is derived from (packages/design/tokens/seed.css): every ground, ink, accent, state, status and team colour follows them, each scheme keeping its text and team inks at 4.5:1,… |
 | [`UiSounds`](ui/type-UiSounds.md) | desc struct |  | Sounds the UI plays through og-audio (the ui bus) on its events; null is silent. |
 | [`UiTheme`](ui/type-UiTheme.md) | struct |  | What the UI draws with, read-only: the style pack's theme (the default pack with the game's over it) in the scheme and contrast in effect, in the design tokens' own names, and the player's settings i… |
 | [`og.ui.configure`](ui/fn-configure.md) | function | `(world: World, desc?: UiDesc): Result<void>` | Set how the UI looks (the scheme, fonts, style, sounds, motion…), typically in GameDesc.start; it takes effect from the next tick. |
 | [`og.ui.viewport`](ui/fn-viewport.md) | function | `(world: World): Viewport` | This tick's play surface as the UI lays out on it: the render target's size, safe area and covered region in CSS px and device pixels per CSS px, from what the host reports. |
 | [`og.ui.theme`](ui/fn-theme.md) | function | `(world: World): UiTheme` | The style values the UI draws with. |
+| [`og.ui.layout`](ui/fn-layout.md) | function | `(world: World): UiLayout` | The resolved UI layout (screen arrangements, HUD docking slots, touch clearance, density) for this tick's viewport. |
 | [`TextSpan`](ui/type-TextSpan.md) | struct |  | A named attribute range in plain text for presentation stores and rich text. |
 | [`Breakpoint`](ui/type-Breakpoint.md) | enum |  | The play surface's size class. |
 | [`ColorVision`](ui/type-ColorVision.md) | enum |  | A colour vision deficiency filter (UiDesc.colorVision). |
@@ -51,6 +63,7 @@ Lengths are CSS pixels of the play surface (origin top left, y down), the unit o
 | [`og.ui.seconds`](ui/fn-seconds.md) | function | `(): number` | The UI's clock in seconds: frames built over the tick rate (simulation time, never the wall clock). |
 | [`og.ui.frameDirection`](ui/fn-frameDirection.md) | function | `(): string` | The writing direction of the frame being built, `ltr` or `rtl` (og.i18n's locale sets it): code that draws its own arrows, chevrons or progress along a line mirrors them by it; layout mirrors rows an… |
 | [`og.ui.frameTheme`](ui/fn-frameTheme.md) | function | `(): UiTheme` | The style values of the frame being built: og.ui.theme without the world, for code that only builds UI (the components and patterns). |
+| [`og.ui.frameLayout`](ui/fn-frameLayout.md) | function | `(): UiLayout` | The resolved UI layout of the frame being built: og.ui.layout without the world, for ScreenStage, HudStage and layout hooks. |
 | [`VirtualCursorDesc`](ui/type-VirtualCursorDesc.md) | desc struct |  | A pad's virtual cursor (docs/ui.md §2.1). |
 | [`og.ui.setVirtualCursor`](ui/fn-setVirtualCursor.md) | function | `(desc: VirtualCursorDesc \| null): void` | A pad's virtual cursor, for a screen built for the pointer (a map, a shop grid, a strategy HUD) played on a pad: pad 0's left stick moves it instead of the focus, slowing and sticking over controls; … |
 | [`VirtualCursor`](ui/type-VirtualCursor.md) | struct |  | Where a pad's virtual cursor is. |
@@ -106,7 +119,7 @@ Each is a factory, `VectorArt(value?, options?)`, that makes one field of a comp
 pub struct VectorArt;
 ```
 
-<sub>Module `ui` line 608</sub>
+<sub>Module `ui` line 800</sub>
 
 ```rust
 /// A UiMaterial handle field (0 is none): a UI material handle og.load.uiMaterial answered.
@@ -114,4 +127,4 @@ pub struct VectorArt;
 pub struct UiMaterial;
 ```
 
-<sub>Module `ui` line 612</sub>
+<sub>Module `ui` line 804</sub>

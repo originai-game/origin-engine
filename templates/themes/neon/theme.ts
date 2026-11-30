@@ -8,7 +8,7 @@ export default file.theme({
   "about": "Neon: glowing cyan line frames over dark glass, wide technical capitals, a magenta underline and a yellow chevron for the current choice, snappy motion (Thumper, Octahedron, RUINER).",
   "color": { "source": "#36f1ff", "accent": "#ff2bd6", "neutral": "#1a1830", "variant": "vibrant", "scheme": "dark" },
   "material": "glass", "shape": "cut4", "type": "techno", "motion": "snappy", "ornament": "none", "effects": "glow", "sound": "arcade", "icons": "glow",
-  "frame": "line", "selection": "underline", "pattern": "grid", "heading": "glow",
+  "frame": "line", "selection": "underline", "pattern": "grid", "heading": "glow", "layout": "arcade",
   "params": {
     "lit": "text-shadow-neon", "row-art": "nine-row-on", "lit-hot": "text-shadow-neon-hot", "switch-art": "nine-track", "switch-fill": "nine-button-primary",
     "dialog-title": "font-display font-bold text-xl leading-tight uppercase tracking-label text-part-magenta text-shadow-neon-hot"

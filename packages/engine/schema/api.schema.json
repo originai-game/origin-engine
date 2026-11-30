@@ -7321,12 +7321,14 @@
         "Font",
         "Sound",
         "Style",
+        "Layout",
         "TextureArray",
         "TextureArray",
         "Asset",
         "Sound",
         "Font",
         "Style",
+        "Layout",
         "LoadStatus",
         "GltfDesc",
         "GltfPart",
@@ -7883,6 +7885,27 @@
           ],
           "returns": "Result<Style>",
           "returnsDoc": "Refused if the exact ID is absent, is not a native pack, or its native fields fail validation. Use matching engine tools and hosts.",
+          "publish": true
+        },
+        {
+          "name": "layout",
+          "doc": "Load a cooked declarative UI layout (`file.layout` or built-in `@layouts/<slug>`) for UiDesc.layout. The cook validates every field and flattens `extends` into a native binary payload. Loaded once per ID.",
+          "params": [
+            {
+              "name": "world",
+              "type": "World",
+              "optional": false,
+              "doc": "The world whose UI uses it."
+            },
+            {
+              "name": "path",
+              "type": "String",
+              "optional": false,
+              "doc": "The exact canonical layout ID, such as base/ui/hud or @layouts/standard."
+            }
+          ],
+          "returns": "Result<Layout>",
+          "returnsDoc": "Refused if the exact ID is absent, is not a native layout, or its native fields fail validation.",
           "publish": true
         },
         {
@@ -13738,6 +13761,17 @@
         "Insets",
         "Viewport",
         "UiDesc",
+        "UiDensity",
+        "UiHudZone",
+        "UiTouchClearance",
+        "UiLayoutAlign",
+        "UiFlowDirection",
+        "UiScreenArrangement",
+        "UiLayoutMeasure",
+        "UiHudSlot",
+        "UiHudLayout",
+        "UiScreenRule",
+        "UiLayout",
         "UiSeeds",
         "UiSounds",
         "UiTheme",
@@ -13832,6 +13866,20 @@
           "publish": true
         },
         {
+          "name": "layout",
+          "doc": "The resolved UI layout (screen arrangements, HUD docking slots, touch clearance, density) for this tick's viewport.",
+          "params": [
+            {
+              "name": "world",
+              "type": "World",
+              "optional": false,
+              "doc": "The world."
+            }
+          ],
+          "returns": "UiLayout",
+          "publish": true
+        },
+        {
           "name": "framePointer",
           "doc": "The primary pointer of the frame being built, without the world: for a component that hit-tests a shape it draws itself (a pie's wedges, a wheel's slices) by angle and radius rather than by rectangles. Keys and pads reach the same choices through focusable parts.",
           "params": [],
@@ -13905,6 +13953,13 @@
           "doc": "The style values of the frame being built: og.ui.theme without the world, for code that only builds UI (the components and patterns).",
           "params": [],
           "returns": "UiTheme",
+          "publish": true
+        },
+        {
+          "name": "frameLayout",
+          "doc": "The resolved UI layout of the frame being built: og.ui.layout without the world, for ScreenStage, HudStage and layout hooks.",
+          "params": [],
+          "returns": "UiLayout",
           "publish": true
         },
         {
@@ -21341,12 +21396,16 @@
     "ProjectStartupUi": {
       "x-og-kind": "struct",
       "x-og-module": "game",
-      "description": "og-project.json's `ui`: the UI's pack and seed colours, independent of the look, given to og.ui.configure before GameDesc.start (the game's own og.ui.configure calls merge over them).",
+      "description": "og-project.json's `ui`: the UI's pack, layout and seed colours, independent of the look, given to og.ui.configure before GameDesc.start (the game's own og.ui.configure calls merge over them).",
       "type": "object",
       "properties": {
         "pack": {
           "type": "string",
           "description": "The pack's physical cooked ID (`@themes/<slug>`, `@styles/<slug>` or a project pack's), resolved by og project; omitted means the default pack."
+        },
+        "layout": {
+          "type": "string",
+          "description": "The layout's physical cooked ID (`@layouts/<slug>` or a project `file.layout`), resolved by og project; omitted means the pack's layout over the engine default."
         },
         "seeds": {
           "type": "object",
@@ -44551,6 +44610,13 @@
       "type": "integer",
       "minimum": 0
     },
+    "Layout": {
+      "x-og-kind": "handle",
+      "x-og-module": "load",
+      "description": "A cooked UI layout: declarative screen arrangements, HUD docking slots, density and breakpoint overrides, for og.ui.configure.",
+      "type": "integer",
+      "minimum": 0
+    },
     "TextureArray": {
       "x-og-kind": "handle",
       "x-og-module": "load",
@@ -62288,6 +62354,18 @@
           "description": "A UI style from og.load.style: its palette, radii, type ramp, fonts, icons, frames, ornaments, motion and sounds replace the default style (fonts, icons and a primary colour given here still win); null is the default style, the design language the engine shares with origin-agent.",
           "default": null
         },
+        "layout": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Layout"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A UI layout from og.load.layout: declarative screen arrangements, HUD docking slots, touch clearance, ultrawide cap, density and breakpoint overrides laid over the style's layout and engine defaults; null clears back to the style's layout.",
+          "default": null
+        },
         "sounds": {
           "anyOf": [
             {
@@ -62301,6 +62379,325 @@
           "default": null
         }
       },
+      "additionalProperties": false
+    },
+    "UiDensity": {
+      "x-og-kind": "enum",
+      "x-og-module": "ui",
+      "description": "Target control and spacing density resolved from the active UI layout and style pack.",
+      "type": "string",
+      "enum": [
+        "auto",
+        "compact",
+        "comfortable",
+        "touch",
+        "pad"
+      ],
+      "x-og-variants": {
+        "auto": "Follow the viewport and pointer class.",
+        "compact": "Tighter control heights and margins.",
+        "comfortable": "Generous spacing for menus and desktop reading.",
+        "touch": "44-point touch-friendly hit targets.",
+        "pad": "Gamepad-oriented generous spacing."
+      }
+    },
+    "UiHudZone": {
+      "x-og-kind": "enum",
+      "x-og-module": "ui",
+      "description": "Semantic docking region inside a HudStage or anchor for a HudRegion.",
+      "type": "string",
+      "enum": [
+        "top-start",
+        "top-center",
+        "top-end",
+        "center-start",
+        "center",
+        "center-end",
+        "bottom-start",
+        "bottom-center",
+        "bottom-end",
+        "floating"
+      ],
+      "x-og-variants": {
+        "top-start": "Top-leading corner of the HUD band.",
+        "top-center": "Top-centre edge of the HUD band.",
+        "top-end": "Top-trailing corner of the HUD band.",
+        "center-start": "Middle-leading edge of the HUD band.",
+        "center": "Centre of the HUD band (interaction prompts, crosshairs).",
+        "center-end": "Middle-trailing edge of the HUD band.",
+        "bottom-start": "Bottom-leading corner of the HUD band.",
+        "bottom-center": "Bottom-centre edge of the HUD band.",
+        "bottom-end": "Bottom-trailing corner of the HUD band.",
+        "floating": "Free-floating layer inside the HUD band."
+      }
+    },
+    "UiTouchClearance": {
+      "x-og-kind": "enum",
+      "x-og-module": "ui",
+      "description": "How bottom HUD slots clear on-screen touch controls on coarse-pointer surfaces.",
+      "type": "string",
+      "enum": [
+        "stack",
+        "inset",
+        "overlay"
+      ],
+      "x-og-variants": {
+        "stack": "Bottom corner slots sit in a dedicated row above the touch band.",
+        "inset": "Bottom slots gain extra bottom padding above the touch band.",
+        "overlay": "Touch controls overlay without shifting bottom HUD slots."
+      }
+    },
+    "UiLayoutAlign": {
+      "x-og-kind": "enum",
+      "x-og-module": "ui",
+      "description": "Cross-axis alignment inside a HUD zone or screen region.",
+      "type": "string",
+      "enum": [
+        "start",
+        "center",
+        "end",
+        "stretch"
+      ],
+      "x-og-variants": {
+        "start": "Align to the leading edge.",
+        "center": "Centre along the cross axis.",
+        "end": "Align to the trailing edge.",
+        "stretch": "Stretch to fill the cross axis."
+      }
+    },
+    "UiFlowDirection": {
+      "x-og-kind": "enum",
+      "x-og-module": "ui",
+      "description": "Stacking direction inside a HUD slot or zone.",
+      "type": "string",
+      "enum": [
+        "row",
+        "column"
+      ],
+      "x-og-variants": {
+        "row": "Lay children out horizontally.",
+        "column": "Stack children vertically."
+      }
+    },
+    "UiScreenArrangement": {
+      "x-og-kind": "enum",
+      "x-og-module": "ui",
+      "description": "Spatial arrangement of a ScreenStage.",
+      "type": "string",
+      "enum": [
+        "rail-start",
+        "rail-end",
+        "center",
+        "split",
+        "bottom-stack",
+        "sheet"
+      ],
+      "x-og-variants": {
+        "rail-start": "Leading rail anchored to the start edge with optional trailing aside.",
+        "rail-end": "Trailing rail anchored to the end edge with optional leading aside.",
+        "center": "Centred single column bounded by measure.",
+        "split": "Two-column split (main and aside).",
+        "bottom-stack": "Bottom-anchored stack (portrait menus, loading footers).",
+        "sheet": "Full-width bottom sheet anchored to the bottom edge."
+      }
+    },
+    "UiLayoutMeasure": {
+      "x-og-kind": "enum",
+      "x-og-module": "ui",
+      "description": "Primary column width cap for a ScreenStage.",
+      "type": "string",
+      "enum": [
+        "xs",
+        "sm",
+        "md",
+        "lg",
+        "xl",
+        "full"
+      ],
+      "x-og-variants": {
+        "xs": "Extra-narrow rail (about 20 rem).",
+        "sm": "Narrow rail (about 26 rem).",
+        "md": "Medium column (about 34 rem).",
+        "lg": "Wide column (about 48 rem).",
+        "xl": "Extra-wide stage (about 64 rem).",
+        "full": "Full HUD band width."
+      }
+    },
+    "UiHudSlot": {
+      "x-og-kind": "struct",
+      "x-og-module": "ui",
+      "description": "Resolved placement and presentation rules for one named HUD slot at the active breakpoint.",
+      "type": "object",
+      "properties": {
+        "zone": {
+          "$ref": "#/$defs/UiHudZone",
+          "description": "Semantic docking zone."
+        },
+        "order": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647,
+          "description": "Ordering inside the docking zone (ascending)."
+        },
+        "gap": {
+          "type": "number",
+          "description": "Gap between items inside the slot, in CSS px.",
+          "x-og-unit": "cssPx"
+        },
+        "align": {
+          "$ref": "#/$defs/UiLayoutAlign",
+          "description": "Cross-axis alignment."
+        },
+        "direction": {
+          "$ref": "#/$defs/UiFlowDirection",
+          "description": "Stacking direction."
+        },
+        "compact": {
+          "type": "boolean",
+          "description": "Compact presentation requested for the active breakpoint."
+        },
+        "scale": {
+          "type": "number",
+          "description": "Uniform visual scale multiplier."
+        },
+        "opacity": {
+          "type": "number",
+          "description": "Opacity multiplier, 0 to 1."
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "Whether the slot is hidden at the active breakpoint."
+        }
+      },
+      "required": [
+        "zone",
+        "order",
+        "gap",
+        "align",
+        "direction",
+        "compact",
+        "scale",
+        "opacity",
+        "hidden"
+      ],
+      "additionalProperties": false
+    },
+    "UiHudLayout": {
+      "x-og-kind": "struct",
+      "x-og-module": "ui",
+      "description": "Resolved HUD band topology at the active breakpoint.",
+      "type": "object",
+      "properties": {
+        "maxAspect": {
+          "type": "number",
+          "description": "Maximum HUD aspect ratio on ultrawide screens; 0 disables capping."
+        },
+        "margin": {
+          "type": "number",
+          "description": "Outer safe margin inside the HUD band, in CSS px.",
+          "x-og-unit": "cssPx"
+        },
+        "gap": {
+          "type": "number",
+          "description": "Default gap between HUD items, in CSS px.",
+          "x-og-unit": "cssPx"
+        },
+        "touchClearance": {
+          "$ref": "#/$defs/UiTouchClearance",
+          "description": "How bottom HUD slots clear on-screen touch controls."
+        },
+        "slots": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/UiHudSlot"
+          },
+          "description": "Resolved named HUD slots (`vitals`, `minimap`, `abilities`, `ammo`, …)."
+        }
+      },
+      "required": [
+        "maxAspect",
+        "margin",
+        "gap",
+        "touchClearance",
+        "slots"
+      ],
+      "additionalProperties": false
+    },
+    "UiScreenRule": {
+      "x-og-kind": "struct",
+      "x-og-module": "ui",
+      "description": "Resolved ScreenStage layout rule for one screen role at the active breakpoint.",
+      "type": "object",
+      "properties": {
+        "arrangement": {
+          "$ref": "#/$defs/UiScreenArrangement",
+          "description": "Spatial arrangement."
+        },
+        "measure": {
+          "$ref": "#/$defs/UiLayoutMeasure",
+          "description": "Width cap for the primary content column."
+        },
+        "padding": {
+          "type": "number",
+          "description": "Stage outer padding, in CSS px.",
+          "x-og-unit": "cssPx"
+        },
+        "gap": {
+          "type": "number",
+          "description": "Gap between stage sections, in CSS px.",
+          "x-og-unit": "cssPx"
+        },
+        "showAside": {
+          "type": "boolean",
+          "description": "Whether the secondary aside rail is shown at the active breakpoint."
+        },
+        "showFooter": {
+          "type": "boolean",
+          "description": "Whether the in-flow footer bar is shown at the active breakpoint."
+        }
+      },
+      "required": [
+        "arrangement",
+        "measure",
+        "padding",
+        "gap",
+        "showAside",
+        "showFooter"
+      ],
+      "additionalProperties": false
+    },
+    "UiLayout": {
+      "x-og-kind": "struct",
+      "x-og-module": "ui",
+      "description": "Resolved declarative UI layout for the active viewport size class (engine defaults → active style pack's layout → configured layout).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Active layout asset ID, or empty for engine/pack defaults."
+        },
+        "density": {
+          "$ref": "#/$defs/UiDensity",
+          "description": "Resolved control and spacing density."
+        },
+        "hud": {
+          "$ref": "#/$defs/UiHudLayout",
+          "description": "Resolved HUD topology and docking slots."
+        },
+        "screens": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/UiScreenRule"
+          },
+          "description": "Resolved screen stage rules by screen role (`main-menu`, `pause`, `settings`, …)."
+        }
+      },
+      "required": [
+        "id",
+        "density",
+        "hud",
+        "screens"
+      ],
       "additionalProperties": false
     },
     "UiSeeds": {

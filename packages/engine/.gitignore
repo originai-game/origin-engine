@@ -9,6 +9,8 @@ knowledge/
 /styles/
 # Copied from templates/themes at pack (scripts/pack.sh).
 /themes/
+# Copied from templates/layouts at pack (scripts/pack.sh).
+/layouts/
 /fonts/
 # Copied from templates/ui-kit for on-demand review sheets.
 ui-sheet/

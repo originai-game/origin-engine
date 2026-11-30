@@ -28,4 +28,4 @@ pub enum ImageKind {
 }
 ```
 
-<sub>Module `load` line 775</sub>
+<sub>Module `load` line 795</sub>

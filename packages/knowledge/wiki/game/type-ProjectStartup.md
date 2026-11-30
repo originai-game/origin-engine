@@ -23,7 +23,6 @@ Checked project.ts startup data for CreateOptions.project on both hosts. Not pro
 
 ```rust
 /// Checked project.ts startup data for CreateOptions.project on both hosts. Not project source text or the full manifest. Omitted simulation fields retain GameDesc defaults; conflicting explicit values refuse creation.
-#[og::strict]
 pub struct ProjectStartup {
     /// Fixed ticks per second, 1 to 240.
     #[og::min(1)]
@@ -61,4 +60,4 @@ pub struct ProjectStartup {
 }
 ```
 
-<sub>Module `game` line 451</sub>
+<sub>Module `game` line 450</sub>

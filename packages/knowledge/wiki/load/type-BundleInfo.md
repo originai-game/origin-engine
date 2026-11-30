@@ -26,4 +26,4 @@ pub struct BundleInfo {
 }
 ```
 
-<sub>Module `load` line 141</sub>
+<sub>Module `load` line 149</sub>

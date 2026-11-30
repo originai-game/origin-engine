@@ -33,4 +33,4 @@ pub struct UiInlineImage {
 }
 ```
 
-<sub>Module `ui` line 336</sub>
+<sub>Module `ui` line 525</sub>

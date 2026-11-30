@@ -6,6 +6,7 @@ pub mod district;
 pub mod geometry;
 pub mod grammar;
 pub mod import;
+pub mod layout;
 pub mod localization;
 pub mod materials;
 pub mod model;
@@ -61,6 +62,10 @@ pub(super) const KINDS: &[Kind] = &[
     Kind {
         name: "pack",
         schema: || pack::schema(),
+    },
+    Kind {
+        name: "layout",
+        schema: || layout::schema(),
     },
     Kind {
         name: "field",

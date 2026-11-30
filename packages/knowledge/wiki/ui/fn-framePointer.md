@@ -21,4 +21,4 @@ Binding symbol `og_ui_frame_pointer` · publish builds: kept
 pub fn framePointer() -> UiPointer {}
 ```
 
-<sub>Module `ui` line 374</sub>
+<sub>Module `ui` line 563</sub>

@@ -1,0 +1,39 @@
+{
+  "about": "Tight-margin corner HUD keeping the playfield open, punchy centered screens.",
+  "variants": {
+    "Screen.stage": "",
+    "Screen.main": "",
+    "Hud.stage": "",
+    "Hud.zone": ""
+  },
+  "layout": {
+    "hud": {
+      "maxAspect": 2.0,
+      "margin": 12,
+      "gap": 8,
+      "touchClearance": "stack"
+    },
+    "screens": {
+      "main-menu": {
+        "arrangement": "center",
+        "measure": "md",
+        "padding": 24,
+        "gap": 14,
+        "showAside": false,
+        "overrides": {
+          "phonePortrait": {
+            "arrangement": "bottom-stack",
+            "measure": "full",
+            "padding": 16
+          }
+        }
+      },
+      "pause": {
+        "arrangement": "center",
+        "measure": "sm",
+        "padding": 24,
+        "gap": 12
+      }
+    }
+  }
+}

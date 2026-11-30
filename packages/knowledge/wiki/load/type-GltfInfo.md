@@ -41,4 +41,4 @@ pub struct GltfInfo {
 }
 ```
 
-<sub>Module `load` line 121</sub>
+<sub>Module `load` line 129</sub>

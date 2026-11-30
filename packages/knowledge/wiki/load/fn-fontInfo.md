@@ -33,4 +33,4 @@ pub fn fontInfo(
 }
 ```
 
-<sub>Module `load` line 372</sub>
+<sub>Module `load` line 380</sub>

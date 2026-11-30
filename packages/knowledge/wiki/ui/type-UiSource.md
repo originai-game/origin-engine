@@ -14,7 +14,7 @@ pub trait UiSource {
   // members follow, each quoted below
 ```
 
-<sub>Module `ui` line 617</sub>
+<sub>Module `ui` line 809</sub>
 
 <a id="member-UiSource-scope"></a>
 
@@ -33,7 +33,7 @@ readonly scope: string
 const scope: String;
 ```
 
-<sub>Module `ui` line 619</sub>
+<sub>Module `ui` line 811</sub>
 
 <a id="member-UiSource-id"></a>
 
@@ -52,4 +52,4 @@ readonly id: string
 const id: String;
 ```
 
-<sub>Module `ui` line 623</sub>
+<sub>Module `ui` line 815</sub>

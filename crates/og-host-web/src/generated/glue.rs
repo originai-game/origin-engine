@@ -1534,6 +1534,11 @@ pub fn og_load_style(world: u32, path: String) -> Vec<u8> {
 }
 
 #[wasm_bindgen]
+pub fn og_load_layout(world: u32, path: String) -> Vec<u8> {
+    <Host as LoadApi>::og_load_layout(&Host, world, path)
+}
+
+#[wasm_bindgen]
 pub fn og_load_look(world: u32, path: String) -> Vec<u8> {
     <Host as LoadApi>::og_load_look(&Host, world, path)
 }
@@ -2679,6 +2684,11 @@ pub fn og_ui_theme(world: u32) -> Vec<u8> {
 }
 
 #[wasm_bindgen]
+pub fn og_ui_layout(world: u32) -> Vec<u8> {
+    <Host as UiApi>::og_ui_layout(&Host, world)
+}
+
+#[wasm_bindgen]
 pub fn og_ui_frame_pointer() -> Vec<u8> {
     <Host as UiApi>::og_ui_frame_pointer(&Host)
 }
@@ -2716,6 +2726,11 @@ pub fn og_ui_frame_direction() -> String {
 #[wasm_bindgen]
 pub fn og_ui_frame_theme() -> Vec<u8> {
     <Host as UiApi>::og_ui_frame_theme(&Host)
+}
+
+#[wasm_bindgen]
+pub fn og_ui_frame_layout() -> Vec<u8> {
+    <Host as UiApi>::og_ui_frame_layout(&Host)
 }
 
 #[wasm_bindgen]

@@ -2051,6 +2051,124 @@ readonly "name": (string);
 });
 readonly "VoxOrigin": ("center" | "bottom") & (string);
 }
+/** Checked `file.layout` author declaration. */
+export type Input_layout = ({
+/** Ignored author annotation. */
+readonly "about"?: unknown;
+/** Target spacing and hit-target density. */
+readonly "density"?: (((Input_layoutDefinitions["LayoutDensity"])) | ((null)));
+/** Parent layout (`@layouts/<slug>` or a `ref(...)` to a `file.layout`). */
+readonly "extends"?: (((Input_layoutDefinitions["LayoutBase"])) | ((null)));
+/** HUD band, safe margins, touch clearance, and named docking slots. */
+readonly "hud"?: (((Input_layoutDefinitions["HudLayoutSpec"])) | ((null)));
+/** Per-screen stage rules keyed by kebab-case screen name (`main-menu`, `pause`, …). */
+readonly "screens"?: (Readonly<Record<string, (Input_layoutDefinitions["ScreenRuleSpec"])>>);
+/** Slot class overrides (`Screen.*`, `Hud.*`, or any `Component.slot[.variant]`). */
+readonly "variants"?: (Readonly<Record<string, (string)>>);
+});
+export interface Input_layoutDefinitions {
+/** Per-breakpoint refinement table shared by HUD slots and screen rules. */
+readonly "BreakpointOverrides": ({
+readonly "desktop"?: (((Input_layoutDefinitions["HudSlotPatch"])) | ((null)));
+readonly "phoneLandscape"?: (((Input_layoutDefinitions["HudSlotPatch"])) | ((null)));
+readonly "phonePortrait"?: (((Input_layoutDefinitions["HudSlotPatch"])) | ((null)));
+readonly "tablet"?: (((Input_layoutDefinitions["HudSlotPatch"])) | ((null)));
+readonly "ultrawide"?: (((Input_layoutDefinitions["HudSlotPatch"])) | ((null)));
+});
+/** Per-breakpoint refinement table shared by HUD slots and screen rules. */
+readonly "BreakpointOverrides2": ({
+readonly "desktop"?: (((Input_layoutDefinitions["ScreenRulePatch"])) | ((null)));
+readonly "phoneLandscape"?: (((Input_layoutDefinitions["ScreenRulePatch"])) | ((null)));
+readonly "phonePortrait"?: (((Input_layoutDefinitions["ScreenRulePatch"])) | ((null)));
+readonly "tablet"?: (((Input_layoutDefinitions["ScreenRulePatch"])) | ((null)));
+readonly "ultrawide"?: (((Input_layoutDefinitions["ScreenRulePatch"])) | ((null)));
+});
+/** A content identity, never a runtime handle or an instruction to evaluate
+another entry. The project graph validates names, existence, subresources,
+module access and target kinds. A field declares its allowed kinds with
+`x-og-ref-kinds` schema metadata, not a second kind inside this token.
+`x-og-ref-factories` instead requires an original declaration (no suffix),
+for source consumers such as parameterized model programs or theme recipes. */
+readonly "ContentRef": ({
+readonly "$ogRef": (string);
+});
+/** Authored HUD topology configuration. */
+readonly "HudLayoutSpec": ({
+/** Default gap between items inside HUD docking zones in CSS px. */
+readonly "gap"?: ((number) | (null));
+/** Outer safe margin inside the HUD band in CSS px. */
+readonly "margin"?: ((number) | (null));
+/** Maximum HUD aspect ratio on ultrawide displays (`0` disables capping;
+unset uses the engine default 16:9). */
+readonly "maxAspect"?: ((number) | (null));
+/** Named HUD docking slots (`vitals`, `minimap`, `abilities`, `ammo`, …). */
+readonly "slots"?: (Readonly<Record<string, (Input_layoutDefinitions["HudSlotSpec"])>>);
+/** How bottom HUD zones clear touch controls on coarse pointers. */
+readonly "touchClearance"?: (((Input_layoutDefinitions["HudTouchClearance"])) | ((null)));
+});
+/** Sparse patch for one HUD slot (used both inline and inside breakpoint overrides). */
+readonly "HudSlotPatch": ({
+readonly "align"?: (((Input_layoutDefinitions["LayoutAlign"])) | ((null)));
+readonly "compact"?: ((boolean) | (null));
+readonly "direction"?: (((Input_layoutDefinitions["LayoutFlowDirection"])) | ((null)));
+readonly "gap"?: ((number) | (null));
+readonly "hidden"?: ((boolean) | (null));
+readonly "opacity"?: ((number) | (null));
+readonly "order"?: ((number) | (null));
+readonly "scale"?: ((number) | (null));
+readonly "zone"?: (((Input_layoutDefinitions["HudZone"])) | ((null)));
+});
+/** Authored HUD slot rule with optional per-breakpoint overrides. */
+readonly "HudSlotSpec": ({
+readonly "align"?: (((Input_layoutDefinitions["LayoutAlign"])) | ((null)));
+readonly "compact"?: ((boolean) | (null));
+readonly "direction"?: (((Input_layoutDefinitions["LayoutFlowDirection"])) | ((null)));
+readonly "gap"?: ((number) | (null));
+readonly "hidden"?: ((boolean) | (null));
+readonly "opacity"?: ((number) | (null));
+readonly "order"?: ((number) | (null));
+readonly "overrides"?: (((Input_layoutDefinitions["BreakpointOverrides"])) | ((null)));
+readonly "scale"?: ((number) | (null));
+readonly "zone"?: (((Input_layoutDefinitions["HudZone"])) | ((null)));
+});
+/** How corner and bottom HUD slots clear on-screen touch controls when a touch
+surface is active. */
+readonly "HudTouchClearance": ((("stack") & (string)) | (("inset") & (string)) | (("overlay") & (string)));
+/** Semantic docking region inside a `<HudStage>` or anchor for a HUD region. */
+readonly "HudZone": ("top-start" | "top-center" | "top-end" | "center-start" | "center" | "center-end" | "bottom-start" | "bottom-center" | "bottom-end" | "floating") & (string);
+/** Cross-axis alignment inside a HUD zone or screen region. */
+readonly "LayoutAlign": ("start" | "center" | "end" | "stretch") & (string);
+/** Parent layout extended by a `file.layout` declaration. */
+readonly "LayoutBase": (((string)) | ((Input_layoutDefinitions["ContentRef"])));
+/** Target control and spacing density emitted as `density-<name>` data on the
+UI root (`Auto` leaves density to viewport/pointer variants). */
+readonly "LayoutDensity": ("auto" | "compact" | "comfortable" | "touch" | "pad") & (string);
+/** Main-axis stacking direction for items inside a HUD slot or zone. */
+readonly "LayoutFlowDirection": ("row" | "column") & (string);
+/** Width cap for `<ScreenStage>`'s primary column. */
+readonly "LayoutMeasure": ("xs" | "sm" | "md" | "lg" | "xl" | "full") & (string);
+/** Spatial arrangement of a `<ScreenStage>`. */
+readonly "ScreenArrangement": ((("rail-start") & (string)) | (("rail-end") & (string)) | (("center") & (string)) | (("split") & (string)) | (("bottom-stack") & (string)) | (("sheet") & (string)));
+/** Sparse patch for one screen stage rule. */
+readonly "ScreenRulePatch": ({
+readonly "arrangement"?: (((Input_layoutDefinitions["ScreenArrangement"])) | ((null)));
+readonly "gap"?: ((number) | (null));
+readonly "measure"?: (((Input_layoutDefinitions["LayoutMeasure"])) | ((null)));
+readonly "padding"?: ((number) | (null));
+readonly "showAside"?: ((boolean) | (null));
+readonly "showFooter"?: ((boolean) | (null));
+});
+/** Authored `<ScreenStage>` rule with optional per-breakpoint overrides. */
+readonly "ScreenRuleSpec": ({
+readonly "arrangement"?: (((Input_layoutDefinitions["ScreenArrangement"])) | ((null)));
+readonly "gap"?: ((number) | (null));
+readonly "measure"?: (((Input_layoutDefinitions["LayoutMeasure"])) | ((null)));
+readonly "overrides"?: (((Input_layoutDefinitions["BreakpointOverrides2"])) | ((null)));
+readonly "padding"?: ((number) | (null));
+readonly "showAside"?: ((boolean) | (null));
+readonly "showFooter"?: ((boolean) | (null));
+});
+}
 export type Input_lightmap = ({
 readonly "models"?: (ReadonlyArray<(Input_lightmapDefinitions["BakedModel"])> | (number extends ((Input_lightmapDefinitions["BakedModel"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
 /** External RGBA16F KTX2 array, consumed by this lightmap only. */
@@ -4879,6 +4997,8 @@ export type Input_pack = ({
 /** Ignored author annotation, deliberately arbitrary JSON data. */
 readonly "about"?: unknown;
 readonly "contrast"?: (((Input_packDefinitions["Theme"])) | ((null)));
+/** Target control and spacing density (`auto`, `compact`, `comfortable`, `touch`, `pad`). */
+readonly "density"?: (((Input_packDefinitions["LayoutDensity"])) | ((null)));
 /** Named UI particle resources; seed, delay and restart belong to the node. */
 readonly "emitters"?: (Readonly<Record<string, (Input_packDefinitions["Adaptive12"])>>);
 /** Ordered font faces; family, weight and style belong to each face. */
@@ -4888,6 +5008,8 @@ readonly "iconSet"?: (((Input_packDefinitions["ContentRef"])) | ((null)));
 readonly "icons"?: (Readonly<Record<string, (Input_packDefinitions["ContentRef"])>>);
 /** Named nine-slice art; names are kebab-case. */
 readonly "images"?: (Readonly<Record<string, (Input_packDefinitions["Adaptive11"])>>);
+/** Optional inline spatial layout patch (screen rules, HUD slots, and layout variant classes). */
+readonly "layout"?: (((Input_packDefinitions["LayoutPatchInput"])) | ((null)));
 /** Named subtree shaders; parameters belong to each checked material. */
 readonly "materials"?: (Readonly<Record<string, (Input_packDefinitions["Adaptive12"])>>);
 readonly "scheme"?: (((Input_packDefinitions["Scheme"])) | ((null)));
@@ -4929,6 +5051,22 @@ readonly "Adaptive7": (((Input_packDefinitions["Schemes7"])) | ((Input_packDefin
 readonly "Adaptive8": (((Input_packDefinitions["Schemes8"])) | ((Readonly<Record<string, (Input_packDefinitions["Adaptive"])>>)));
 /** A shared value or an explicit complete light/dark pair. */
 readonly "Adaptive9": (((Input_packDefinitions["Schemes9"])) | ((Readonly<Record<string, (Input_packDefinitions["Adaptive10"])>>)));
+/** Per-breakpoint refinement table shared by HUD slots and screen rules. */
+readonly "BreakpointOverrides": ({
+readonly "desktop"?: (((Input_packDefinitions["HudSlotPatch"])) | ((null)));
+readonly "phoneLandscape"?: (((Input_packDefinitions["HudSlotPatch"])) | ((null)));
+readonly "phonePortrait"?: (((Input_packDefinitions["HudSlotPatch"])) | ((null)));
+readonly "tablet"?: (((Input_packDefinitions["HudSlotPatch"])) | ((null)));
+readonly "ultrawide"?: (((Input_packDefinitions["HudSlotPatch"])) | ((null)));
+});
+/** Per-breakpoint refinement table shared by HUD slots and screen rules. */
+readonly "BreakpointOverrides2": ({
+readonly "desktop"?: (((Input_packDefinitions["ScreenRulePatch"])) | ((null)));
+readonly "phoneLandscape"?: (((Input_packDefinitions["ScreenRulePatch"])) | ((null)));
+readonly "phonePortrait"?: (((Input_packDefinitions["ScreenRulePatch"])) | ((null)));
+readonly "tablet"?: (((Input_packDefinitions["ScreenRulePatch"])) | ((null)));
+readonly "ultrawide"?: (((Input_packDefinitions["ScreenRulePatch"])) | ((null)));
+});
 /** A content identity, never a runtime handle or an instruction to evaluate
 another entry. The project graph validates names, existence, subresources,
 module access and target kinds. A field declares its allowed kinds with
@@ -4987,7 +5125,68 @@ readonly "unlock"?: (((Input_packDefinitions["Haptic"])) | ((null)));
 readonly "FontSize": (((number)) | ((ReadonlyArray<(number)> & { readonly length: 2 })));
 readonly "Haptic": ("tick" | "tap" | "thud" | "double" | "buzz" | "success" | "warning" | "error" | "none") & (string);
 readonly "HapticBinding": (((Input_packDefinitions["Haptic"])) | ((Input_packDefinitions["Events2"])));
+/** Authored HUD topology configuration. */
+readonly "HudLayoutSpec": ({
+/** Default gap between items inside HUD docking zones in CSS px. */
+readonly "gap"?: ((number) | (null));
+/** Outer safe margin inside the HUD band in CSS px. */
+readonly "margin"?: ((number) | (null));
+/** Maximum HUD aspect ratio on ultrawide displays (`0` disables capping;
+unset uses the engine default 16:9). */
+readonly "maxAspect"?: ((number) | (null));
+/** Named HUD docking slots (`vitals`, `minimap`, `abilities`, `ammo`, …). */
+readonly "slots"?: (Readonly<Record<string, (Input_packDefinitions["HudSlotSpec"])>>);
+/** How bottom HUD zones clear touch controls on coarse pointers. */
+readonly "touchClearance"?: (((Input_packDefinitions["HudTouchClearance"])) | ((null)));
+});
+/** Sparse patch for one HUD slot (used both inline and inside breakpoint overrides). */
+readonly "HudSlotPatch": ({
+readonly "align"?: (((Input_packDefinitions["LayoutAlign"])) | ((null)));
+readonly "compact"?: ((boolean) | (null));
+readonly "direction"?: (((Input_packDefinitions["LayoutFlowDirection"])) | ((null)));
+readonly "gap"?: ((number) | (null));
+readonly "hidden"?: ((boolean) | (null));
+readonly "opacity"?: ((number) | (null));
+readonly "order"?: ((number) | (null));
+readonly "scale"?: ((number) | (null));
+readonly "zone"?: (((Input_packDefinitions["HudZone"])) | ((null)));
+});
+/** Authored HUD slot rule with optional per-breakpoint overrides. */
+readonly "HudSlotSpec": ({
+readonly "align"?: (((Input_packDefinitions["LayoutAlign"])) | ((null)));
+readonly "compact"?: ((boolean) | (null));
+readonly "direction"?: (((Input_packDefinitions["LayoutFlowDirection"])) | ((null)));
+readonly "gap"?: ((number) | (null));
+readonly "hidden"?: ((boolean) | (null));
+readonly "opacity"?: ((number) | (null));
+readonly "order"?: ((number) | (null));
+readonly "overrides"?: (((Input_packDefinitions["BreakpointOverrides"])) | ((null)));
+readonly "scale"?: ((number) | (null));
+readonly "zone"?: (((Input_packDefinitions["HudZone"])) | ((null)));
+});
+/** How corner and bottom HUD slots clear on-screen touch controls when a touch
+surface is active. */
+readonly "HudTouchClearance": ((("stack") & (string)) | (("inset") & (string)) | (("overlay") & (string)));
+/** Semantic docking region inside a `<HudStage>` or anchor for a HUD region. */
+readonly "HudZone": ("top-start" | "top-center" | "top-end" | "center-start" | "center" | "center-end" | "bottom-start" | "bottom-center" | "bottom-end" | "floating") & (string);
 readonly "Insets": (((Input_packDefinitions["Nonnegative"])) | ((ReadonlyArray<(Input_packDefinitions["Nonnegative"])> & { readonly length: 4 })));
+/** Cross-axis alignment inside a HUD zone or screen region. */
+readonly "LayoutAlign": ("start" | "center" | "end" | "stretch") & (string);
+/** Target control and spacing density emitted as `density-<name>` data on the
+UI root (`Auto` leaves density to viewport/pointer variants). */
+readonly "LayoutDensity": ("auto" | "compact" | "comfortable" | "touch" | "pad") & (string);
+/** Main-axis stacking direction for items inside a HUD slot or zone. */
+readonly "LayoutFlowDirection": ("row" | "column") & (string);
+/** Width cap for `<ScreenStage>`'s primary column. */
+readonly "LayoutMeasure": ("xs" | "sm" | "md" | "lg" | "xl" | "full") & (string);
+/** Inline layout patch carried inside a `file.pack` or theme `layout` dimension
+(no `extends` or `about`). */
+readonly "LayoutPatchInput": ({
+readonly "density"?: (((Input_packDefinitions["LayoutDensity"])) | ((null)));
+readonly "hud"?: (((Input_packDefinitions["HudLayoutSpec"])) | ((null)));
+readonly "screens"?: (Readonly<Record<string, (Input_packDefinitions["ScreenRuleSpec"])>>);
+readonly "variants"?: (Readonly<Record<string, (string)>>);
+});
 readonly "NineSlice": ({
 /** The art-brief kind a replacement is drawn to (`styleFrame`,
 `styleButton`, `ornament`), as the shell's key art and logo name
@@ -5074,6 +5273,27 @@ readonly "light": (Readonly<Record<string, (Input_packDefinitions["Adaptive"])>>
 readonly "Schemes9": ({
 readonly "dark": (Readonly<Record<string, (Input_packDefinitions["Adaptive10"])>>);
 readonly "light": (Readonly<Record<string, (Input_packDefinitions["Adaptive10"])>>);
+});
+/** Spatial arrangement of a `<ScreenStage>`. */
+readonly "ScreenArrangement": ((("rail-start") & (string)) | (("rail-end") & (string)) | (("center") & (string)) | (("split") & (string)) | (("bottom-stack") & (string)) | (("sheet") & (string)));
+/** Sparse patch for one screen stage rule. */
+readonly "ScreenRulePatch": ({
+readonly "arrangement"?: (((Input_packDefinitions["ScreenArrangement"])) | ((null)));
+readonly "gap"?: ((number) | (null));
+readonly "measure"?: (((Input_packDefinitions["LayoutMeasure"])) | ((null)));
+readonly "padding"?: ((number) | (null));
+readonly "showAside"?: ((boolean) | (null));
+readonly "showFooter"?: ((boolean) | (null));
+});
+/** Authored `<ScreenStage>` rule with optional per-breakpoint overrides. */
+readonly "ScreenRuleSpec": ({
+readonly "arrangement"?: (((Input_packDefinitions["ScreenArrangement"])) | ((null)));
+readonly "gap"?: ((number) | (null));
+readonly "measure"?: (((Input_packDefinitions["LayoutMeasure"])) | ((null)));
+readonly "overrides"?: (((Input_packDefinitions["BreakpointOverrides2"])) | ((null)));
+readonly "padding"?: ((number) | (null));
+readonly "showAside"?: ((boolean) | (null));
+readonly "showFooter"?: ((boolean) | (null));
 });
 readonly "Seeds": ({
 readonly "accent"?: (((Input_packDefinitions["Adaptive"])) | ((null)));
@@ -7034,6 +7254,8 @@ readonly "frame"?: ((string) | (null));
 /** The display lettering of headings and the wordmark (`drop`, `outline`, `glow`, `slant`). */
 readonly "heading"?: ((string) | (null));
 readonly "icons"?: ((string) | (null));
+/** The spatial layout defaults (`rail`, `centered`, `arcade`, `compact`). */
+readonly "layout"?: ((string) | (null));
 readonly "material"?: ((string) | (null));
 readonly "motion"?: ((string) | (null));
 readonly "ornament"?: (((Input_themeDefinitions["OrnamentInput"])) | ((null)));
@@ -7082,6 +7304,22 @@ readonly "Adaptive7": (((Input_themeDefinitions["Schemes7"])) | ((Input_themeDef
 readonly "Adaptive8": (((Input_themeDefinitions["Schemes8"])) | ((Readonly<Record<string, (Input_themeDefinitions["Adaptive"])>>)));
 /** A shared value or an explicit complete light/dark pair. */
 readonly "Adaptive9": (((Input_themeDefinitions["Schemes9"])) | ((Readonly<Record<string, (Input_themeDefinitions["Adaptive10"])>>)));
+/** Per-breakpoint refinement table shared by HUD slots and screen rules. */
+readonly "BreakpointOverrides": ({
+readonly "desktop"?: (((Input_themeDefinitions["HudSlotPatch"])) | ((null)));
+readonly "phoneLandscape"?: (((Input_themeDefinitions["HudSlotPatch"])) | ((null)));
+readonly "phonePortrait"?: (((Input_themeDefinitions["HudSlotPatch"])) | ((null)));
+readonly "tablet"?: (((Input_themeDefinitions["HudSlotPatch"])) | ((null)));
+readonly "ultrawide"?: (((Input_themeDefinitions["HudSlotPatch"])) | ((null)));
+});
+/** Per-breakpoint refinement table shared by HUD slots and screen rules. */
+readonly "BreakpointOverrides2": ({
+readonly "desktop"?: (((Input_themeDefinitions["ScreenRulePatch"])) | ((null)));
+readonly "phoneLandscape"?: (((Input_themeDefinitions["ScreenRulePatch"])) | ((null)));
+readonly "phonePortrait"?: (((Input_themeDefinitions["ScreenRulePatch"])) | ((null)));
+readonly "tablet"?: (((Input_themeDefinitions["ScreenRulePatch"])) | ((null)));
+readonly "ultrawide"?: (((Input_themeDefinitions["ScreenRulePatch"])) | ((null)));
+});
 /** A content identity, never a runtime handle or an instruction to evaluate
 another entry. The project graph validates names, existence, subresources,
 module access and target kinds. A field declares its allowed kinds with
@@ -7140,7 +7378,68 @@ readonly "unlock"?: (((Input_themeDefinitions["Haptic"])) | ((null)));
 readonly "FontSize": (((number)) | ((ReadonlyArray<(number)> & { readonly length: 2 })));
 readonly "Haptic": ("tick" | "tap" | "thud" | "double" | "buzz" | "success" | "warning" | "error" | "none") & (string);
 readonly "HapticBinding": (((Input_themeDefinitions["Haptic"])) | ((Input_themeDefinitions["Events2"])));
+/** Authored HUD topology configuration. */
+readonly "HudLayoutSpec": ({
+/** Default gap between items inside HUD docking zones in CSS px. */
+readonly "gap"?: ((number) | (null));
+/** Outer safe margin inside the HUD band in CSS px. */
+readonly "margin"?: ((number) | (null));
+/** Maximum HUD aspect ratio on ultrawide displays (`0` disables capping;
+unset uses the engine default 16:9). */
+readonly "maxAspect"?: ((number) | (null));
+/** Named HUD docking slots (`vitals`, `minimap`, `abilities`, `ammo`, …). */
+readonly "slots"?: (Readonly<Record<string, (Input_themeDefinitions["HudSlotSpec"])>>);
+/** How bottom HUD zones clear touch controls on coarse pointers. */
+readonly "touchClearance"?: (((Input_themeDefinitions["HudTouchClearance"])) | ((null)));
+});
+/** Sparse patch for one HUD slot (used both inline and inside breakpoint overrides). */
+readonly "HudSlotPatch": ({
+readonly "align"?: (((Input_themeDefinitions["LayoutAlign"])) | ((null)));
+readonly "compact"?: ((boolean) | (null));
+readonly "direction"?: (((Input_themeDefinitions["LayoutFlowDirection"])) | ((null)));
+readonly "gap"?: ((number) | (null));
+readonly "hidden"?: ((boolean) | (null));
+readonly "opacity"?: ((number) | (null));
+readonly "order"?: ((number) | (null));
+readonly "scale"?: ((number) | (null));
+readonly "zone"?: (((Input_themeDefinitions["HudZone"])) | ((null)));
+});
+/** Authored HUD slot rule with optional per-breakpoint overrides. */
+readonly "HudSlotSpec": ({
+readonly "align"?: (((Input_themeDefinitions["LayoutAlign"])) | ((null)));
+readonly "compact"?: ((boolean) | (null));
+readonly "direction"?: (((Input_themeDefinitions["LayoutFlowDirection"])) | ((null)));
+readonly "gap"?: ((number) | (null));
+readonly "hidden"?: ((boolean) | (null));
+readonly "opacity"?: ((number) | (null));
+readonly "order"?: ((number) | (null));
+readonly "overrides"?: (((Input_themeDefinitions["BreakpointOverrides"])) | ((null)));
+readonly "scale"?: ((number) | (null));
+readonly "zone"?: (((Input_themeDefinitions["HudZone"])) | ((null)));
+});
+/** How corner and bottom HUD slots clear on-screen touch controls when a touch
+surface is active. */
+readonly "HudTouchClearance": ((("stack") & (string)) | (("inset") & (string)) | (("overlay") & (string)));
+/** Semantic docking region inside a `<HudStage>` or anchor for a HUD region. */
+readonly "HudZone": ("top-start" | "top-center" | "top-end" | "center-start" | "center" | "center-end" | "bottom-start" | "bottom-center" | "bottom-end" | "floating") & (string);
 readonly "Insets": (((Input_themeDefinitions["Nonnegative"])) | ((ReadonlyArray<(Input_themeDefinitions["Nonnegative"])> & { readonly length: 4 })));
+/** Cross-axis alignment inside a HUD zone or screen region. */
+readonly "LayoutAlign": ("start" | "center" | "end" | "stretch") & (string);
+/** Target control and spacing density emitted as `density-<name>` data on the
+UI root (`Auto` leaves density to viewport/pointer variants). */
+readonly "LayoutDensity": ("auto" | "compact" | "comfortable" | "touch" | "pad") & (string);
+/** Main-axis stacking direction for items inside a HUD slot or zone. */
+readonly "LayoutFlowDirection": ("row" | "column") & (string);
+/** Width cap for `<ScreenStage>`'s primary column. */
+readonly "LayoutMeasure": ("xs" | "sm" | "md" | "lg" | "xl" | "full") & (string);
+/** Inline layout patch carried inside a `file.pack` or theme `layout` dimension
+(no `extends` or `about`). */
+readonly "LayoutPatchInput": ({
+readonly "density"?: (((Input_themeDefinitions["LayoutDensity"])) | ((null)));
+readonly "hud"?: (((Input_themeDefinitions["HudLayoutSpec"])) | ((null)));
+readonly "screens"?: (Readonly<Record<string, (Input_themeDefinitions["ScreenRuleSpec"])>>);
+readonly "variants"?: (Readonly<Record<string, (string)>>);
+});
 readonly "NineSlice": ({
 /** The art-brief kind a replacement is drawn to (`styleFrame`,
 `styleButton`, `ornament`), as the shell's key art and logo name
@@ -7176,6 +7475,8 @@ readonly "PackInput": ({
 /** Ignored author annotation, deliberately arbitrary JSON data. */
 readonly "about"?: unknown;
 readonly "contrast"?: (((Input_themeDefinitions["Theme"])) | ((null)));
+/** Target control and spacing density (`auto`, `compact`, `comfortable`, `touch`, `pad`). */
+readonly "density"?: (((Input_themeDefinitions["LayoutDensity"])) | ((null)));
 /** Named UI particle resources; seed, delay and restart belong to the node. */
 readonly "emitters"?: (Readonly<Record<string, (Input_themeDefinitions["Adaptive12"])>>);
 /** Ordered font faces; family, weight and style belong to each face. */
@@ -7185,6 +7486,8 @@ readonly "iconSet"?: (((Input_themeDefinitions["ContentRef"])) | ((null)));
 readonly "icons"?: (Readonly<Record<string, (Input_themeDefinitions["ContentRef"])>>);
 /** Named nine-slice art; names are kebab-case. */
 readonly "images"?: (Readonly<Record<string, (Input_themeDefinitions["Adaptive11"])>>);
+/** Optional inline spatial layout patch (screen rules, HUD slots, and layout variant classes). */
+readonly "layout"?: (((Input_themeDefinitions["LayoutPatchInput"])) | ((null)));
 /** Named subtree shaders; parameters belong to each checked material. */
 readonly "materials"?: (Readonly<Record<string, (Input_themeDefinitions["Adaptive12"])>>);
 readonly "scheme"?: (((Input_themeDefinitions["Scheme"])) | ((null)));
@@ -7261,6 +7564,27 @@ readonly "light": (Readonly<Record<string, (Input_themeDefinitions["Adaptive"])>
 readonly "Schemes9": ({
 readonly "dark": (Readonly<Record<string, (Input_themeDefinitions["Adaptive10"])>>);
 readonly "light": (Readonly<Record<string, (Input_themeDefinitions["Adaptive10"])>>);
+});
+/** Spatial arrangement of a `<ScreenStage>`. */
+readonly "ScreenArrangement": ((("rail-start") & (string)) | (("rail-end") & (string)) | (("center") & (string)) | (("split") & (string)) | (("bottom-stack") & (string)) | (("sheet") & (string)));
+/** Sparse patch for one screen stage rule. */
+readonly "ScreenRulePatch": ({
+readonly "arrangement"?: (((Input_themeDefinitions["ScreenArrangement"])) | ((null)));
+readonly "gap"?: ((number) | (null));
+readonly "measure"?: (((Input_themeDefinitions["LayoutMeasure"])) | ((null)));
+readonly "padding"?: ((number) | (null));
+readonly "showAside"?: ((boolean) | (null));
+readonly "showFooter"?: ((boolean) | (null));
+});
+/** Authored `<ScreenStage>` rule with optional per-breakpoint overrides. */
+readonly "ScreenRuleSpec": ({
+readonly "arrangement"?: (((Input_themeDefinitions["ScreenArrangement"])) | ((null)));
+readonly "gap"?: ((number) | (null));
+readonly "measure"?: (((Input_themeDefinitions["LayoutMeasure"])) | ((null)));
+readonly "overrides"?: (((Input_themeDefinitions["BreakpointOverrides2"])) | ((null)));
+readonly "padding"?: ((number) | (null));
+readonly "showAside"?: ((boolean) | (null));
+readonly "showFooter"?: ((boolean) | (null));
 });
 readonly "Seeds": ({
 readonly "accent"?: (((Input_themeDefinitions["Adaptive"])) | ((null)));
@@ -9225,6 +9549,7 @@ readonly "font-extension": Input_font_extension;
 readonly "grammar": Input_grammar;
 readonly "icons": Input_icons;
 readonly "import": Input_import;
+readonly "layout": Input_layout;
 readonly "lightmap": Input_lightmap;
 readonly "look": Input_look;
 readonly "materials": Input_materials;

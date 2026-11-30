@@ -32,10 +32,13 @@ pub(crate) struct Next {
     dark: bool,
     /// The style pack the resolver lays over the defaults (its id), if any.
     pack: Option<String>,
+    /// The composed declarative UI layout active on this tree (engine defaults
+    /// → active style pack → configured `UiDesc.layout`), refreshed on resolve.
+    layout: og_ui_next::layout::Layout,
     tree: Option<Tree>,
     /// What the tree's class resolver was made for ([`Next::sized`]): the
-    /// pack, the seeds ([`configured_seeds`]), the scheme (dark), high
-    /// contrast, the UI box's size class and its exact size when a class
+    /// pack, the layout, the seeds ([`configured_seeds`]), the scheme (dark),
+    /// high contrast, the UI box's size class and its exact size when a class
     /// reads it.
     resolved: Option<Resolved>,
     /// Whether a class the resolver resolved reads the window's exact size
@@ -134,7 +137,8 @@ pub(crate) use checkpoint::{
 };
 use style::{Resolved, TextureSize};
 pub(crate) use style::{
-    configured_seeds, durations, glyph_of, pack_images, pack_layer, pack_theme, style_id,
+    active_layout, configured_seeds, durations, glyph_of, layout_id, pack_images, pack_layer,
+    pack_theme, style_id,
 };
 
 /// Engine `engine`'s UI frame, as og.ui.begin recorded it last; the
@@ -152,15 +156,18 @@ fn layout_settings(
     engine: u32,
     frame: &crate::bind::modules::UiFrame,
     text_scale: f32,
+    layout: &og_ui_next::layout::Layout,
 ) {
     let v = frame.viewport();
     tree.resize(v.width, v.height);
     let safe = v.env_insets();
-    let hud = v.hud_insets(og_ui_model::HUD_MAX_ASPECT);
+    let max_aspect = layout.hud.max_aspect.unwrap_or(og_ui_model::HUD_MAX_ASPECT);
+    let hud = v.hud_insets(max_aspect);
     tree.set_insets(
         [safe.top, safe.right, safe.bottom, safe.left],
         [hud.top, hud.right, hud.bottom, hud.left],
     );
+    tree.set_density(layout.density.and_then(|d| d.as_token()));
     let dpr = if frame.css.dpr > 0.0 {
         frame.css.dpr
     } else {
@@ -195,10 +202,15 @@ fn allocations() -> usize {
 }
 
 impl Next {
+    pub(crate) fn invalidate_resolver(&mut self) {
+        self.resolved = None;
+    }
+
     pub(crate) fn new() -> Next {
         Next {
             dark: true,
             pack: None,
+            layout: og_ui_next::layout::Layout::builtin_default(),
             tree: None,
             resolved: None,
             sized: Rc::default(),
@@ -295,11 +307,12 @@ impl Next {
         self.pack = style_id(engine);
         self.build(engine, &crate::author::probe::now_ms);
         self.resolve(engine);
+        let layout = &self.layout;
         let tree = self.tree.as_mut().expect("built above");
         match tree.apply(ops) {
             Ok(()) => {
                 if tree.has_layout_listeners() {
-                    layout_settings(tree, engine, &frame_of(engine), settings.text_scale);
+                    layout_settings(tree, engine, &frame_of(engine), settings.text_scale, layout);
                     tree.measure(&mut faces.collection);
                 }
                 og_api::wire::UiPatchReply {
@@ -499,7 +512,7 @@ impl Next {
             tree.repaint_images();
         }
         let v = frame.viewport();
-        layout_settings(tree, engine, &frame, settings.text_scale);
+        layout_settings(tree, engine, &frame, settings.text_scale, &self.layout);
         tree.set_time(time, settings.reduced_motion);
         // The `<Particles>` nodes step to the tick's number, and one that
         // waits for its emitter reads it from the loaded ones

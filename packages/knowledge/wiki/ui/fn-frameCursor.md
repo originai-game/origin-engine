@@ -21,4 +21,4 @@ Binding symbol `og_ui_frame_cursor` · publish builds: kept
 pub fn frameCursor() -> Cursor {}
 ```
 
-<sub>Module `ui` line 377</sub>
+<sub>Module `ui` line 566</sub>

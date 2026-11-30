@@ -1104,6 +1104,20 @@ impl Bundle {
         Ok(data.to_vec())
     }
 
+    /// A UI layout's native payload, decoded by og-ui-next's Layout::from_bytes.
+    pub fn layout_data(&self, id: &str, bytes: &[u8]) -> Result<Vec<u8>, LoadError> {
+        let blob = self.blob::<format::UiLayout>(id, bytes)?;
+        let meta = one::<format::LayoutMeta>(&blob)?;
+        let data = blob.raw("data")?;
+        if data.len() != meta.data_bytes as usize {
+            return Err(invalid(
+                &blob,
+                "native layout payload length differs from metadata",
+            ));
+        }
+        Ok(data.to_vec())
+    }
+
     /// Decodes a sound blob (the QOA or Opus stays encoded until
     /// [`CookedSound::decode`]).
     pub fn sound(&self, id: &str, bytes: &[u8]) -> Result<CookedSound, LoadError> {

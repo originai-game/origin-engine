@@ -127,6 +127,9 @@ macro_rules! __og_host_bindings_assets {
             fn og_load_style(&self, world: u32, path: String) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_load_style(world, path))
             }
+            fn og_load_layout(&self, world: u32, path: String) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_load_layout(world, path))
+            }
             fn og_load_look(&self, world: u32, path: String) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_load_look(world, path))
             }

@@ -9,7 +9,7 @@ export default file.theme({
   "about": "High fantasy: planed walnut with a carved bevel in a burnished gold rim, an oxblood banner for titles, a gilded spearhead at the current choice, a classic serif, runes on panels (Divinity: Original Sin 2, Pillars of Eternity, Baldur's Gate 3).",
   "color": { "source": "#c8902e", "accent": "#e3b65a", "neutral": "#7a5233", "variant": "tonal", "scheme": "dark" },
   "material": "wood", "shape": "round", "type": "classic-serif", "motion": "standard", "ornament": { "panel": "runes" }, "effects": "dust", "sound": "wood", "icons": "sticker",
-  "frame": "flat", "selection": "cursor", "pattern": "grain", "heading": "engraved",
+  "frame": "flat", "selection": "cursor", "pattern": "grain", "heading": "engraved", "layout": "rail",
   "params": {
     "toggle-on": "aria-pressed:text-part-night checked:text-part-night", "radio-dot": "size-3.5",
     "primary-ink": "text-part-night", "warning-ink": "text-part-night", "tab-ink": "text-part-fg", "tab-on": "selected:text-part-night", "menu-ink": "text-fg-muted",

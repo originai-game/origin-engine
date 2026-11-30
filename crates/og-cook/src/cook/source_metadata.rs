@@ -1,5 +1,5 @@
 //! Ordinary project identity, authored in og-project.json, never generated.
-use super::source_schemas::procedural::{LookBase, UiPack};
+use super::source_schemas::procedural::{LookBase, UiLayout, UiPack};
 use serde::Deserialize;
 use serde_json::Value;
 use std::{fmt, fs, path::Path};
@@ -31,18 +31,21 @@ pub struct Metadata {
     pub name: String,
     /// The scene's look: absent, the engine's realistic rendering.
     pub look: Option<LookBase>,
-    /// The UI's pack and seed colours, independent of the look: absent,
-    /// the default pack in its own colours.
+    /// The UI's pack, layout and seed colours, independent of the look: absent,
+    /// the default pack and layout in their own colours.
     pub ui: Option<ProjectUi>,
 }
 
 /// og-project.json's `ui`: `{ "pack"?: "@themes/<slug>" | "@styles/<slug>"
-/// | { "$ogRef": "<pack>" }, "seeds"?: { "<seed>": "#rrggbb" } }`.
+/// | { "$ogRef": "<pack>" }, "layout"?: "@layouts/<slug>" | { "$ogRef": "<layout>" },
+/// "seeds"?: { "<seed>": "#rrggbb" } }`.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProjectUi {
     /// The pack: absent, the default pack.
     pub pack: Option<UiPack>,
+    /// The declarative layout: absent, the pack's layout over the engine default.
+    pub layout: Option<UiLayout>,
     /// The UI's seed colours ([`og_bundle::look::UI_SEEDS`] names, sRGB
     /// hex), laid over the pack's own.
     #[serde(default)]
@@ -58,6 +61,15 @@ fn builtin_pack(id: &str) -> bool {
     else {
         return false;
     };
+    is_slug(slug)
+}
+
+/// `@layouts/<slug>`, its slug lower-case words joined by single hyphens.
+fn builtin_layout(id: &str) -> bool {
+    id.strip_prefix("@layouts/").is_some_and(is_slug)
+}
+
+fn is_slug(slug: &str) -> bool {
     !slug.is_empty()
         && slug.split('-').all(|w| {
             !w.is_empty()
@@ -75,7 +87,7 @@ pub fn version(value: &str) -> bool {
 
 impl Metadata {
     /// The content refs og-project.json makes roots of the game: its
-    /// look and its UI pack, by JSON pointer, ID and the kind they must be.
+    /// look, UI pack and UI layout, by JSON pointer, ID and the kind they must be.
     pub fn refs(&self) -> Vec<(&'static str, &str, &'static str)> {
         let look = match &self.look {
             Some(LookBase::Asset(r)) => Some(("/look", r.id.as_str(), "look")),
@@ -85,7 +97,11 @@ impl Metadata {
             Some(UiPack::Asset(r)) => Some(("/ui/pack", r.id.as_str(), "pack")),
             _ => None,
         };
-        look.into_iter().chain(pack).collect()
+        let layout = match self.ui.as_ref().and_then(|ui| ui.layout.as_ref()) {
+            Some(UiLayout::Asset(r)) => Some(("/ui/layout", r.id.as_str(), "layout")),
+            _ => None,
+        };
+        look.into_iter().chain(pack).chain(layout).collect()
     }
 
     pub fn parse(bytes: &[u8]) -> Result<Self, Error> {
@@ -120,9 +136,9 @@ impl Metadata {
             return Err(invalid("name must not be empty"));
         }
         if let Some(ui) = &metadata.ui {
-            if ui.pack.is_none() && ui.seeds.is_empty() {
+            if ui.pack.is_none() && ui.layout.is_none() && ui.seeds.is_empty() {
                 return Err(invalid(
-                    "ui names neither a pack nor seeds: leave it out for the default pack",
+                    "ui names neither a pack, layout nor seeds: leave it out for the default pack",
                 ));
             }
             match &ui.pack {
@@ -133,6 +149,17 @@ impl Metadata {
                 }
                 Some(UiPack::Asset(reference)) if reference.id.is_empty() => {
                     return Err(invalid("ui.pack must not be empty"));
+                }
+                _ => {}
+            }
+            match &ui.layout {
+                Some(UiLayout::Builtin(id)) if !builtin_layout(id) => {
+                    return Err(invalid(format!(
+                        "ui.layout '{id}': expected @layouts/<slug> or a {{\"$ogRef\"}} to a layout"
+                    )));
+                }
+                Some(UiLayout::Asset(reference)) if reference.id.is_empty() => {
+                    return Err(invalid("ui.layout must not be empty"));
                 }
                 _ => {}
             }

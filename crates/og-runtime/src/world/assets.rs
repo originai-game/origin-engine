@@ -169,6 +169,8 @@ pub(crate) struct Assets {
     pub sound_handles: Vec<u64>,
     /// og.load.style's styles, by handle index.
     pub styles: Vec<crate::bind::modules::LoadedStyle>,
+    /// og.load.layout's layouts, by handle index.
+    pub layouts: Vec<crate::bind::modules::LoadedLayout>,
     pub warnings: Vec<String>,
     /// The game bundle's streaming groups.
     pub stream: crate::world::stream::Streams,

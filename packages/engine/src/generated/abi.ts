@@ -635,6 +635,8 @@ export interface HostAbi<V> {
   og_load_texture_array(world: number, path: string): Uint8Array;
   /** `og.load.style` */
   og_load_style(world: number, path: string): Uint8Array;
+  /** `og.load.layout` */
+  og_load_layout(world: number, path: string): Uint8Array;
   /** `og.load.look` */
   og_load_look(world: number, path: string): Uint8Array;
   /** `og.load.lookInfo` */
@@ -1093,6 +1095,8 @@ export interface HostAbi<V> {
   og_ui_viewport(world: number): Uint8Array;
   /** `og.ui.theme` */
   og_ui_theme(world: number): Uint8Array;
+  /** `og.ui.layout` */
+  og_ui_layout(world: number): Uint8Array;
   /** `og.ui.framePointer` */
   og_ui_frame_pointer(): Uint8Array;
   /** `og.ui.frameCursor` */
@@ -1109,6 +1113,8 @@ export interface HostAbi<V> {
   og_ui_frame_direction(): string;
   /** `og.ui.frameTheme` */
   og_ui_frame_theme(): Uint8Array;
+  /** `og.ui.frameLayout` */
+  og_ui_frame_layout(): Uint8Array;
   /** `og.ui.setVirtualCursor` */
   og_ui_set_virtual_cursor(desc: Uint8Array): void;
   /** `og.ui.virtualCursor` */
@@ -1722,6 +1728,7 @@ export const SYMBOLS: readonly string[] = [
   "og_load_texture",
   "og_load_texture_array",
   "og_load_style",
+  "og_load_layout",
   "og_load_look",
   "og_load_look_info",
   "og_load_palette",
@@ -1951,6 +1958,7 @@ export const SYMBOLS: readonly string[] = [
   "og_ui_configure",
   "og_ui_viewport",
   "og_ui_theme",
+  "og_ui_layout",
   "og_ui_frame_pointer",
   "og_ui_frame_cursor",
   "og_ui_frame_viewport",
@@ -1959,6 +1967,7 @@ export const SYMBOLS: readonly string[] = [
   "og_ui_seconds",
   "og_ui_frame_direction",
   "og_ui_frame_theme",
+  "og_ui_frame_layout",
   "og_ui_set_virtual_cursor",
   "og_ui_virtual_cursor",
   "og_ui_feedback",

@@ -164,6 +164,8 @@ pub struct Pack {
     pub emitters: [BTreeMap<String, String>; 2],
     pub sounds: BTreeMap<String, Sounds>,
     pub haptics: BTreeMap<String, Haptics>,
+    pub density: Option<crate::layout::LayoutDensity>,
+    pub layout: Option<crate::layout::Layout>,
 }
 
 impl Pack {
@@ -188,6 +190,8 @@ impl Pack {
             emitters: Default::default(),
             sounds: BTreeMap::new(),
             haptics: BTreeMap::new(),
+            density: None,
+            layout: None,
         };
         let seeds: Vec<_> = layers.iter().flat_map(|l| &l.seeds).collect();
         let derived = (!seeds.is_empty()).then(|| {
@@ -206,6 +210,13 @@ impl Pack {
         });
         for (n, layer) in layers.iter().enumerate() {
             pack.scheme = layer.scheme.or(pack.scheme);
+            pack.density = layer.density.or(pack.density);
+            if let Some(layout) = &layer.layout {
+                pack.layout = Some(match &pack.layout {
+                    Some(have) => have.overlay(layout),
+                    None => layout.clone(),
+                });
+            }
             for (i, theme) in themes.iter_mut().enumerate() {
                 for (section, v) in &layer.theme[i] {
                     let v = match (n, section.as_str(), &derived) {

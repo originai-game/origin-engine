@@ -38,4 +38,4 @@ pub struct WebVideoStreamIndex {
 }
 ```
 
-<sub>Module `game` line 673</sub>
+<sub>Module `game` line 671</sub>

@@ -340,6 +340,23 @@ impl BlobKind for Pack {
 }
 
 row!(
+    /// The root of a checked UI layout (`file.layout`, `@layouts/*`).
+    LayoutMeta, "og.UiLayout" {
+        /// Bytes of the native layout in `data`.
+        data_bytes: u32,
+    }
+);
+
+/// Native UI layout fields, flattened across `extends` at cook time.
+pub struct UiLayout;
+impl BlobKind for UiLayout {
+    const NAME: &'static str = "og.UiLayout";
+    fn schemas() -> Vec<Schema> {
+        vec![LayoutMeta::schema()]
+    }
+}
+
+row!(
     /// A checked file.shader declaration, with no author text in the blob.
     ShaderMeta, "og.MaterialShader" {
         code_bytes: u32,

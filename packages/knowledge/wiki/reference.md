@@ -16,6 +16,7 @@
 - [`file:grammar`](reference/file-grammar.md)
 - [`file:icons`](reference/file-icons.md)
 - [`file:import`](reference/file-import.md)
+- [`file:layout`](reference/file-layout.md)
 - [`file:lightmap`](reference/file-lightmap.md)
 - [`file:look`](reference/file-look.md)
 - [`file:materials`](reference/file-materials.md)

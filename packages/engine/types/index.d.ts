@@ -271,6 +271,10 @@ export interface ColumnKinds {
    * A Style handle field (0 is none): a UI style og.load.style answered, kept for og.ui.configure.
    */
   Style: { readonly array: Uint32Array; readonly stride: 2; readonly value: Style };
+  /**
+   * A Layout handle field (0 is none): a UI layout og.load.layout answered, kept for og.ui.configure.
+   */
+  Layout: { readonly array: Uint32Array; readonly stride: 2; readonly value: Layout };
   /** A RigidBodyType field: the variant's index. */
   RigidBodyType: { readonly array: Uint32Array; readonly stride: 1; readonly value: RigidBodyType };
   /** A ColliderShape field: the variant's index. */
@@ -2734,13 +2738,17 @@ export interface ProjectStartupFlow {
 }
 
 /**
- * og-project.json's `ui`: the UI's pack and seed colours, independent of the look, given to og.ui.configure before GameDesc.start (the game's own og.ui.configure calls merge over them).
+ * og-project.json's `ui`: the UI's pack, layout and seed colours, independent of the look, given to og.ui.configure before GameDesc.start (the game's own og.ui.configure calls merge over them).
  */
 export interface ProjectStartupUi {
   /**
    * The pack's physical cooked ID (`@themes/<slug>`, `@styles/<slug>` or a project pack's), resolved by og project; omitted means the default pack.
    */
   readonly pack?: string;
+  /**
+   * The layout's physical cooked ID (`@layouts/<slug>` or a project `file.layout`), resolved by og project; omitted means the pack's layout over the engine default.
+   */
+  readonly layout?: string;
   /**
    * The UI's seed colours by seed name (UiSeeds' fields), each sRGB `#rrggbb`, over the pack's own.
    */
@@ -19654,6 +19662,13 @@ export type Sound = number & { readonly [handleType]: "Sound" };
 export type Style = number & { readonly [handleType]: "Style" };
 
 /**
+ * A cooked UI layout: declarative screen arrangements, HUD docking slots, density and breakpoint overrides, for og.ui.configure.
+ *
+ * A generational handle: a number the engine hands out. A dead handle is an error value, never a crash.
+ */
+export type Layout = number & { readonly [handleType]: "Layout" };
+
+/**
  * A cooked texture array: same-sized layers uploaded as one 2D-array texture (og.load.textureArray).
  *
  * A generational handle: a number the engine hands out. A dead handle is an error value, never a crash.
@@ -19704,6 +19719,15 @@ export declare function Font(value?: Font, options?: FieldOptions): FieldSpec<"F
  * @param options Range, unit, label, docs and the tunable flag.
  */
 export declare function Style(value?: Style, options?: FieldOptions): FieldSpec<"Style">;
+
+/**
+ * A Layout handle field (0 is none): a UI layout og.load.layout answered, kept for og.ui.configure.
+ *
+ * A `Layout` field: stored in a `Uint32Array` with stride 2.
+ * @param value The field's default; omitted, the column's zero value.
+ * @param options Range, unit, label, docs and the tunable flag.
+ */
+export declare function Layout(value?: Layout, options?: FieldOptions): FieldSpec<"Layout">;
 
 /**
  * Where a load is.
@@ -20066,6 +20090,7 @@ export interface EnvironmentSunTurn {
    */
   readonly elevation: number;
 }
+
 
 
 
@@ -33736,11 +33761,176 @@ export interface UiDesc {
    */
   readonly style?: Style | null;
   /**
+   * A UI layout from og.load.layout: declarative screen arrangements, HUD docking slots, touch clearance, ultrawide cap, density and breakpoint overrides laid over the style's layout and engine defaults; null clears back to the style's layout.
+   *
+   * @default null
+   */
+  readonly layout?: Layout | null;
+  /**
    * Sounds for UI events (they win over the style's).
    *
    * @default null
    */
   readonly sounds?: UiSounds | null;
+}
+
+/**
+ * Target control and spacing density resolved from the active UI layout and style pack.
+ * - `"auto"`: Follow the viewport and pointer class.
+ * - `"compact"`: Tighter control heights and margins.
+ * - `"comfortable"`: Generous spacing for menus and desktop reading.
+ * - `"touch"`: 44-point touch-friendly hit targets.
+ * - `"pad"`: Gamepad-oriented generous spacing.
+ */
+export type UiDensity = "auto" | "compact" | "comfortable" | "touch" | "pad";
+
+/**
+ * Semantic docking region inside a HudStage or anchor for a HudRegion.
+ * - `"top-start"`: Top-leading corner of the HUD band.
+ * - `"top-center"`: Top-centre edge of the HUD band.
+ * - `"top-end"`: Top-trailing corner of the HUD band.
+ * - `"center-start"`: Middle-leading edge of the HUD band.
+ * - `"center"`: Centre of the HUD band (interaction prompts, crosshairs).
+ * - `"center-end"`: Middle-trailing edge of the HUD band.
+ * - `"bottom-start"`: Bottom-leading corner of the HUD band.
+ * - `"bottom-center"`: Bottom-centre edge of the HUD band.
+ * - `"bottom-end"`: Bottom-trailing corner of the HUD band.
+ * - `"floating"`: Free-floating layer inside the HUD band.
+ */
+export type UiHudZone = "top-start" | "top-center" | "top-end" | "center-start" | "center" | "center-end" | "bottom-start" | "bottom-center" | "bottom-end" | "floating";
+
+/**
+ * How bottom HUD slots clear on-screen touch controls on coarse-pointer surfaces.
+ * - `"stack"`: Bottom corner slots sit in a dedicated row above the touch band.
+ * - `"inset"`: Bottom slots gain extra bottom padding above the touch band.
+ * - `"overlay"`: Touch controls overlay without shifting bottom HUD slots.
+ */
+export type UiTouchClearance = "stack" | "inset" | "overlay";
+
+/**
+ * Cross-axis alignment inside a HUD zone or screen region.
+ * - `"start"`: Align to the leading edge.
+ * - `"center"`: Centre along the cross axis.
+ * - `"end"`: Align to the trailing edge.
+ * - `"stretch"`: Stretch to fill the cross axis.
+ */
+export type UiLayoutAlign = "start" | "center" | "end" | "stretch";
+
+/**
+ * Stacking direction inside a HUD slot or zone.
+ * - `"row"`: Lay children out horizontally.
+ * - `"column"`: Stack children vertically.
+ */
+export type UiFlowDirection = "row" | "column";
+
+/**
+ * Spatial arrangement of a ScreenStage.
+ * - `"rail-start"`: Leading rail anchored to the start edge with optional trailing aside.
+ * - `"rail-end"`: Trailing rail anchored to the end edge with optional leading aside.
+ * - `"center"`: Centred single column bounded by measure.
+ * - `"split"`: Two-column split (main and aside).
+ * - `"bottom-stack"`: Bottom-anchored stack (portrait menus, loading footers).
+ * - `"sheet"`: Full-width bottom sheet anchored to the bottom edge.
+ */
+export type UiScreenArrangement = "rail-start" | "rail-end" | "center" | "split" | "bottom-stack" | "sheet";
+
+/**
+ * Primary column width cap for a ScreenStage.
+ * - `"xs"`: Extra-narrow rail (about 20 rem).
+ * - `"sm"`: Narrow rail (about 26 rem).
+ * - `"md"`: Medium column (about 34 rem).
+ * - `"lg"`: Wide column (about 48 rem).
+ * - `"xl"`: Extra-wide stage (about 64 rem).
+ * - `"full"`: Full HUD band width.
+ */
+export type UiLayoutMeasure = "xs" | "sm" | "md" | "lg" | "xl" | "full";
+
+/**
+ * Resolved placement and presentation rules for one named HUD slot at the active breakpoint.
+ */
+export interface UiHudSlot {
+  /** Semantic docking zone. */
+  readonly zone: UiHudZone;
+  /** Ordering inside the docking zone (ascending). */
+  readonly order: number;
+  /**
+   * Gap between items inside the slot, in CSS px.
+   *
+   * @unit cssPx (CSS pixels of the play surface, origin at the top left)
+   */
+  readonly gap: number;
+  /** Cross-axis alignment. */
+  readonly align: UiLayoutAlign;
+  /** Stacking direction. */
+  readonly direction: UiFlowDirection;
+  /** Compact presentation requested for the active breakpoint. */
+  readonly compact: boolean;
+  /** Uniform visual scale multiplier. */
+  readonly scale: number;
+  /** Opacity multiplier, 0 to 1. */
+  readonly opacity: number;
+  /** Whether the slot is hidden at the active breakpoint. */
+  readonly hidden: boolean;
+}
+
+/** Resolved HUD band topology at the active breakpoint. */
+export interface UiHudLayout {
+  /** Maximum HUD aspect ratio on ultrawide screens; 0 disables capping. */
+  readonly maxAspect: number;
+  /**
+   * Outer safe margin inside the HUD band, in CSS px.
+   *
+   * @unit cssPx (CSS pixels of the play surface, origin at the top left)
+   */
+  readonly margin: number;
+  /**
+   * Default gap between HUD items, in CSS px.
+   *
+   * @unit cssPx (CSS pixels of the play surface, origin at the top left)
+   */
+  readonly gap: number;
+  /** How bottom HUD slots clear on-screen touch controls. */
+  readonly touchClearance: UiTouchClearance;
+  /** Resolved named HUD slots (`vitals`, `minimap`, `abilities`, `ammo`, …). */
+  readonly slots: Readonly<Record<string, UiHudSlot>>;
+}
+
+/** Resolved ScreenStage layout rule for one screen role at the active breakpoint. */
+export interface UiScreenRule {
+  /** Spatial arrangement. */
+  readonly arrangement: UiScreenArrangement;
+  /** Width cap for the primary content column. */
+  readonly measure: UiLayoutMeasure;
+  /**
+   * Stage outer padding, in CSS px.
+   *
+   * @unit cssPx (CSS pixels of the play surface, origin at the top left)
+   */
+  readonly padding: number;
+  /**
+   * Gap between stage sections, in CSS px.
+   *
+   * @unit cssPx (CSS pixels of the play surface, origin at the top left)
+   */
+  readonly gap: number;
+  /** Whether the secondary aside rail is shown at the active breakpoint. */
+  readonly showAside: boolean;
+  /** Whether the in-flow footer bar is shown at the active breakpoint. */
+  readonly showFooter: boolean;
+}
+
+/**
+ * Resolved declarative UI layout for the active viewport size class (engine defaults → active style pack's layout → configured layout).
+ */
+export interface UiLayout {
+  /** Active layout asset ID, or empty for engine/pack defaults. */
+  readonly id: string;
+  /** Resolved control and spacing density. */
+  readonly density: UiDensity;
+  /** Resolved HUD topology and docking slots. */
+  readonly hud: UiHudLayout;
+  /** Resolved screen stage rules by screen role (`main-menu`, `pause`, `settings`, …). */
+  readonly screens: Readonly<Record<string, UiScreenRule>>;
 }
 
 /**
@@ -33892,6 +34082,7 @@ export interface UiTheme {
   /** Its severity, 0 to 1. */
   readonly colorVisionStrength: number;
 }
+
 
 
 
@@ -34084,6 +34275,7 @@ export interface UiPointer {
   /** An Alt (Option) key is held. */
   readonly alt: boolean;
 }
+
 
 
 
@@ -45654,6 +45846,14 @@ export declare namespace og {
      */
     function style(world: World, path: string): Result<Style>;
     /**
+     * Load a cooked declarative UI layout (`file.layout` or built-in `@layouts/<slug>`) for UiDesc.layout. The cook validates every field and flattens `extends` into a native binary payload. Loaded once per ID.
+     *
+     * @param world The world whose UI uses it.
+     * @param path The exact canonical layout ID, such as base/ui/hud or @layouts/standard.
+     * @returns Refused if the exact ID is absent, is not a native layout, or its native fields fail validation.
+     */
+    function layout(world: World, path: string): Result<Layout>;
+    /**
      * Load a cooked file.look TypeScript declaration by canonical content ID. Its name, extends (preset slugs or typed look refs), antialias and reflected resource patches bind a frame's art direction as data; it names no UI (that is og-project.json's `ui`). The cook validates every field and flattens extends into a native binary payload. The textures, LUTs, palettes and environment map it names are loaded with it. Loaded once per ID.
      *
      * @param world The world whose renderer owns it.
@@ -47862,6 +48062,12 @@ export declare namespace og {
      */
     function theme(world: World): UiTheme;
     /**
+     * The resolved UI layout (screen arrangements, HUD docking slots, touch clearance, density) for this tick's viewport.
+     *
+     * @param world The world.
+     */
+    function layout(world: World): UiLayout;
+    /**
      * The primary pointer of the frame being built, without the world: for a component that hit-tests a shape it draws itself (a pie's wedges, a wheel's slices) by angle and radius rather than by rectangles. Keys and pads reach the same choices through focusable parts.
      */
     function framePointer(): UiPointer;
@@ -47898,6 +48104,10 @@ export declare namespace og {
      * The style values of the frame being built: og.ui.theme without the world, for code that only builds UI (the components and patterns).
      */
     function frameTheme(): UiTheme;
+    /**
+     * The resolved UI layout of the frame being built: og.ui.layout without the world, for ScreenStage, HudStage and layout hooks.
+     */
+    function frameLayout(): UiLayout;
     /**
      * A pad's virtual cursor, for a screen built for the pointer (a map, a shop grid, a strategy HUD) played on a pad: pad 0's left stick moves it instead of the focus, slowing and sticking over controls; its A presses where it points as the mouse's button does (drags, sliders and long presses work); its right stick scrolls under it. The style draws it and the system cursor hides (og.ui.frameCursor answers none). The real pointer moving hides it and the stick shows it again. Declare it every tick the screen shows; it takes effect from the next tick. Null turns it off.
      *

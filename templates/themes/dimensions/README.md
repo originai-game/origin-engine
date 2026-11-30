@@ -18,13 +18,14 @@ files give, keys are ones the default pack declares, and the art draws.
 | `selection` (sticker, ribbon, cursor, underline) | `variants` (the menu's current entry and a selected row), `params` | `variants` |
 | `pattern` (stripes, sunburst, speed-lines, scanlines, grid, grain) | `variants` (the screen's backdrop, glow and texture), `params` | `variants` |
 | `heading` (drop, outline, glow, slant, engraved) | `variants` (the screen heading, the title wordmark and the note), `params` | `variants` |
+| `layout` (rail, centered, arcade, compact) | `variants` (`Screen.*` and `Hud.*` layout slots), `layout` (default HUD band, screen arrangements and breakpoint overrides) | `variants`, `layout` |
 | `ornament` | `art` (one ornament: `kind`, `size`, `alpha`, `inset`); a recipe names one per slot | the art spec's `ornament` |
 | `effects` | `textures` (particle textures), `textGlow`, `shadow` (`glow`, `drop`, `soft`, `none`), optional `ink` and `pixel` | the effect presets' textures, glow and shadow tokens |
 | `icons` | `set` (the icon set), `colors` (the `icon-*` tokens; a bare name is a colour role) | `iconSet`, `theme.colors` |
 | `sound` | `sounds` (per event: `clips`, `volume`, `pitch`), in pack format | `sounds` |
-| `density` | `density` (`compact`, `comfortable` or `touch`) | the root's `data-density` |
+| `density` | `density` (`compact`, `comfortable` or `touch`) | `density`, emitted onto the UI root as `density-<name>` |
 
-The four slot dimensions (`frame`, `selection`, `pattern`, `heading`)
+The five slot dimensions (`frame`, `selection`, `pattern`, `heading`, `layout`)
 write classes with holes: `{scheme}` is the recipe's scheme and `{name}`
 a param. A value's `params` give each hole a default (a param may hold
 holes itself); the type, motion and density values may refine one, and the

@@ -1145,6 +1145,14 @@ pub enum UiPack {
     Builtin(#[schemars(regex(pattern = "^@(themes|styles)/[a-z0-9]+(-[a-z0-9]+)*$"))] String),
     Asset(#[schemars(extend("x-og-ref-kinds" = ["pack"]))] ContentRef),
 }
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(crate = "og_core::reflect::source::schemars")]
+#[serde(untagged)]
+pub enum UiLayout {
+    /// A built-in spatial layout preset: `@layouts/<slug>`.
+    Builtin(#[schemars(regex(pattern = "^@layouts/[a-z0-9]+(-[a-z0-9]+)*$"))] String),
+    Asset(#[schemars(extend("x-og-ref-kinds" = ["layout"]))] ContentRef),
+}
 pub(super) const KINDS: &[Kind] = &[
     Kind {
         name: "effect-texture",
