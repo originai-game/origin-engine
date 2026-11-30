@@ -16522,6 +16522,37 @@
     },
     {
       "id": 51,
+      "name": "ServerAnswered",
+      "schema": "og.ServerAnswered",
+      "module": "server",
+      "fields": [
+        {
+          "name": "request",
+          "type": "u32",
+          "default": 0
+        },
+        {
+          "name": "ok",
+          "type": "bool",
+          "default": false
+        }
+      ]
+    },
+    {
+      "id": 52,
+      "name": "ServerNotice",
+      "schema": "og.ServerNotice",
+      "module": "server",
+      "fields": [
+        {
+          "name": "notice",
+          "type": "u32",
+          "default": 0
+        }
+      ]
+    },
+    {
+      "id": 53,
       "name": "CellEvent",
       "schema": "og.CellEvent",
       "module": "stream",
@@ -16544,7 +16575,7 @@
       ]
     },
     {
-      "id": 52,
+      "id": 54,
       "name": "StreamEvent",
       "schema": "og.StreamEvent",
       "module": "stream",
@@ -16562,7 +16593,7 @@
       ]
     },
     {
-      "id": 53,
+      "id": 55,
       "name": "MediaIntent",
       "schema": "og.MediaIntent",
       "module": "video",
@@ -16598,7 +16629,7 @@
       ]
     },
     {
-      "id": 54,
+      "id": 56,
       "name": "TimelineStarted",
       "schema": "og.TimelineStarted",
       "module": "timeline",
@@ -16619,7 +16650,7 @@
       ]
     },
     {
-      "id": 55,
+      "id": 57,
       "name": "TimelineMarker",
       "schema": "og.TimelineMarker",
       "module": "timeline",
@@ -16650,7 +16681,7 @@
       ]
     },
     {
-      "id": 56,
+      "id": 58,
       "name": "TimelineEnded",
       "schema": "og.TimelineEnded",
       "module": "timeline",
@@ -16671,7 +16702,7 @@
       ]
     },
     {
-      "id": 57,
+      "id": 59,
       "name": "Desync",
       "schema": "og.Desync",
       "module": "net",
@@ -16697,7 +16728,7 @@
       ]
     },
     {
-      "id": 58,
+      "id": 60,
       "name": "SeatDropped",
       "schema": "og.SeatDropped",
       "module": "net",
@@ -16728,7 +16759,7 @@
       ]
     },
     {
-      "id": 59,
+      "id": 61,
       "name": "SeatRejoined",
       "schema": "og.SeatRejoined",
       "module": "net",
@@ -16754,7 +16785,7 @@
       ]
     },
     {
-      "id": 60,
+      "id": 62,
       "name": "PeerStalled",
       "schema": "og.PeerStalled",
       "module": "net",
@@ -16780,7 +16811,7 @@
       ]
     },
     {
-      "id": 61,
+      "id": 63,
       "name": "SharedJoined",
       "schema": "og.SharedJoined",
       "module": "shared",
@@ -16806,7 +16837,7 @@
       ]
     },
     {
-      "id": 62,
+      "id": 64,
       "name": "SharedLeft",
       "schema": "og.SharedLeft",
       "module": "shared",
@@ -16822,7 +16853,7 @@
       ]
     },
     {
-      "id": 63,
+      "id": 65,
       "name": "PresenceEntered",
       "schema": "og.PresenceEntered",
       "module": "shared",
@@ -16853,7 +16884,7 @@
       ]
     },
     {
-      "id": 64,
+      "id": 66,
       "name": "PresenceLeft",
       "schema": "og.PresenceLeft",
       "module": "shared",
@@ -16874,7 +16905,7 @@
       ]
     },
     {
-      "id": 65,
+      "id": 67,
       "name": "SharedCorrected",
       "schema": "og.SharedCorrected",
       "module": "shared",
@@ -16890,7 +16921,7 @@
       ]
     },
     {
-      "id": 66,
+      "id": 68,
       "name": "SharedObjectChanged",
       "schema": "og.SharedObjectChanged",
       "module": "shared",
@@ -16916,7 +16947,7 @@
       ]
     },
     {
-      "id": 67,
+      "id": 69,
       "name": "SharedObjectGone",
       "schema": "og.SharedObjectGone",
       "module": "shared",
@@ -16937,7 +16968,7 @@
       ]
     },
     {
-      "id": 68,
+      "id": 70,
       "name": "SharedOpAnswered",
       "schema": "og.SharedOpAnswered",
       "module": "shared",
@@ -16963,7 +16994,7 @@
       ]
     },
     {
-      "id": 69,
+      "id": 71,
       "name": "Fractured",
       "schema": "og.Fractured",
       "module": "destruction",
@@ -17014,7 +17045,7 @@
       ]
     },
     {
-      "id": 70,
+      "id": 72,
       "name": "PixelDetached",
       "schema": "og.PixelDetached",
       "module": "destruction",
@@ -17055,7 +17086,7 @@
       ]
     },
     {
-      "id": 71,
+      "id": 73,
       "name": "VfxEvent",
       "schema": "og.VfxEvent",
       "module": "vfx",
@@ -17083,7 +17114,7 @@
       ]
     },
     {
-      "id": 72,
+      "id": 74,
       "name": "FlowSegment",
       "schema": "og.FlowSegment",
       "module": "flow",
@@ -17111,7 +17142,7 @@
       ]
     },
     {
-      "id": 73,
+      "id": 75,
       "name": "FlowChoice",
       "schema": "og.FlowChoice",
       "module": "flow",
@@ -17144,7 +17175,7 @@
       ]
     },
     {
-      "id": 74,
+      "id": 76,
       "name": "FlowChapter",
       "schema": "og.FlowChapter",
       "module": "flow",
@@ -17172,7 +17203,7 @@
       ]
     },
     {
-      "id": 75,
+      "id": 77,
       "name": "FlowEnded",
       "schema": "og.FlowEnded",
       "module": "flow",
@@ -17200,7 +17231,7 @@
       ]
     },
     {
-      "id": 76,
+      "id": 78,
       "name": "FlowInspected",
       "schema": "og.FlowInspected",
       "module": "flow",
@@ -17228,7 +17259,7 @@
       ]
     },
     {
-      "id": 77,
+      "id": 79,
       "name": "FlowQteResult",
       "schema": "og.FlowQteResult",
       "module": "flow",
@@ -17261,7 +17292,7 @@
       ]
     },
     {
-      "id": 78,
+      "id": 80,
       "name": "SceneChanged",
       "schema": "og.SceneChanged",
       "module": "scene",
@@ -17289,7 +17320,7 @@
       ]
     },
     {
-      "id": 79,
+      "id": 81,
       "name": "HitEvent",
       "schema": "og.HitEvent",
       "module": "play",
@@ -17340,7 +17371,7 @@
       ]
     },
     {
-      "id": 80,
+      "id": 82,
       "name": "Damaged",
       "schema": "og.Damaged",
       "module": "combat",
@@ -17396,7 +17427,7 @@
       ]
     },
     {
-      "id": 81,
+      "id": 83,
       "name": "Died",
       "schema": "og.Died",
       "module": "combat",
@@ -17414,7 +17445,7 @@
       ]
     },
     {
-      "id": 82,
+      "id": 84,
       "name": "Interacted",
       "schema": "og.Interacted",
       "module": "interact",
@@ -17432,7 +17463,7 @@
       ]
     },
     {
-      "id": 83,
+      "id": 85,
       "name": "PickedUp",
       "schema": "og.PickedUp",
       "module": "inventory",
@@ -17460,7 +17491,7 @@
       ]
     },
     {
-      "id": 84,
+      "id": 86,
       "name": "AbilityUsed",
       "schema": "og.AbilityUsed",
       "module": "abilities",
@@ -27609,6 +27640,148 @@
     {
       "id": 466,
       "kind": "fn",
+      "path": "og.server.query",
+      "symbol": "og_server_query",
+      "module": "server",
+      "name": "query",
+      "params": [
+        {
+          "name": "world",
+          "type": "World",
+          "optional": false
+        },
+        {
+          "name": "method",
+          "type": "String",
+          "optional": false
+        },
+        {
+          "name": "args",
+          "type": "WireValue",
+          "optional": true
+        }
+      ],
+      "returns": "Result<u32>",
+      "publish": true
+    },
+    {
+      "id": 467,
+      "kind": "fn",
+      "path": "og.server.mutate",
+      "symbol": "og_server_mutate",
+      "module": "server",
+      "name": "mutate",
+      "params": [
+        {
+          "name": "world",
+          "type": "World",
+          "optional": false
+        },
+        {
+          "name": "method",
+          "type": "String",
+          "optional": false
+        },
+        {
+          "name": "args",
+          "type": "WireValue",
+          "optional": true
+        }
+      ],
+      "returns": "Result<u32>",
+      "publish": true
+    },
+    {
+      "id": 468,
+      "kind": "fn",
+      "path": "og.server.action",
+      "symbol": "og_server_action",
+      "module": "server",
+      "name": "action",
+      "params": [
+        {
+          "name": "world",
+          "type": "World",
+          "optional": false
+        },
+        {
+          "name": "method",
+          "type": "String",
+          "optional": false
+        },
+        {
+          "name": "args",
+          "type": "WireValue",
+          "optional": true
+        }
+      ],
+      "returns": "Result<u32>",
+      "publish": true
+    },
+    {
+      "id": 469,
+      "kind": "fn",
+      "path": "og.server.result",
+      "symbol": "og_server_result",
+      "module": "server",
+      "name": "result",
+      "params": [
+        {
+          "name": "world",
+          "type": "World",
+          "optional": false
+        },
+        {
+          "name": "request",
+          "type": "u32",
+          "optional": false
+        }
+      ],
+      "returns": "Option<ServerResult>",
+      "publish": true
+    },
+    {
+      "id": 470,
+      "kind": "fn",
+      "path": "og.server.notice",
+      "symbol": "og_server_notice",
+      "module": "server",
+      "name": "notice",
+      "params": [
+        {
+          "name": "world",
+          "type": "World",
+          "optional": false
+        },
+        {
+          "name": "notice",
+          "type": "u32",
+          "optional": false
+        }
+      ],
+      "returns": "Option<ServerNoticeData>",
+      "publish": true
+    },
+    {
+      "id": 471,
+      "kind": "fn",
+      "path": "og.server.info",
+      "symbol": "og_server_info",
+      "module": "server",
+      "name": "info",
+      "params": [
+        {
+          "name": "world",
+          "type": "World",
+          "optional": false
+        }
+      ],
+      "returns": "ServerInfo",
+      "publish": true
+    },
+    {
+      "id": 472,
+      "kind": "fn",
       "path": "og.i18n.load",
       "symbol": "og_i18n_load",
       "module": "i18n",
@@ -27629,7 +27802,7 @@
       "publish": true
     },
     {
-      "id": 467,
+      "id": 473,
       "kind": "fn",
       "path": "og.i18n.setLocale",
       "symbol": "og_i18n_set_locale",
@@ -27651,7 +27824,7 @@
       "publish": true
     },
     {
-      "id": 468,
+      "id": 474,
       "kind": "fn",
       "path": "og.i18n.locale",
       "symbol": "og_i18n_locale",
@@ -27668,7 +27841,7 @@
       "publish": true
     },
     {
-      "id": 469,
+      "id": 475,
       "kind": "fn",
       "path": "og.i18n.t",
       "symbol": "og_i18n_t",
@@ -27695,7 +27868,7 @@
       "publish": true
     },
     {
-      "id": 470,
+      "id": 476,
       "kind": "fn",
       "path": "og.i18n.has",
       "symbol": "og_i18n_has",
@@ -27717,7 +27890,7 @@
       "publish": true
     },
     {
-      "id": 471,
+      "id": 477,
       "kind": "fn",
       "path": "og.i18n.formatNumber",
       "symbol": "og_i18n_format_number",
@@ -27744,7 +27917,7 @@
       "publish": true
     },
     {
-      "id": 472,
+      "id": 478,
       "kind": "fn",
       "path": "og.i18n.formatCompact",
       "symbol": "og_i18n_format_compact",
@@ -27771,7 +27944,7 @@
       "publish": true
     },
     {
-      "id": 473,
+      "id": 479,
       "kind": "fn",
       "path": "og.i18n.formatCurrency",
       "symbol": "og_i18n_format_currency",
@@ -27798,7 +27971,7 @@
       "publish": true
     },
     {
-      "id": 474,
+      "id": 480,
       "kind": "fn",
       "path": "og.i18n.formatDate",
       "symbol": "og_i18n_format_date",
@@ -27825,7 +27998,7 @@
       "publish": true
     },
     {
-      "id": 475,
+      "id": 481,
       "kind": "fn",
       "path": "og.i18n.formatTime",
       "symbol": "og_i18n_format_time",
@@ -27852,7 +28025,7 @@
       "publish": true
     },
     {
-      "id": 476,
+      "id": 482,
       "kind": "fn",
       "path": "og.i18n.formatDuration",
       "symbol": "og_i18n_format_duration",
@@ -27879,7 +28052,7 @@
       "publish": true
     },
     {
-      "id": 477,
+      "id": 483,
       "kind": "fn",
       "path": "og.ui.configure",
       "symbol": "og_ui_configure",
@@ -27901,7 +28074,7 @@
       "publish": true
     },
     {
-      "id": 478,
+      "id": 484,
       "kind": "fn",
       "path": "og.ui.viewport",
       "symbol": "og_ui_viewport",
@@ -27918,7 +28091,7 @@
       "publish": true
     },
     {
-      "id": 479,
+      "id": 485,
       "kind": "fn",
       "path": "og.ui.theme",
       "symbol": "og_ui_theme",
@@ -27935,7 +28108,7 @@
       "publish": true
     },
     {
-      "id": 480,
+      "id": 486,
       "kind": "fn",
       "path": "og.ui.framePointer",
       "symbol": "og_ui_frame_pointer",
@@ -27946,7 +28119,7 @@
       "publish": true
     },
     {
-      "id": 481,
+      "id": 487,
       "kind": "fn",
       "path": "og.ui.frameCursor",
       "symbol": "og_ui_frame_cursor",
@@ -27957,7 +28130,7 @@
       "publish": true
     },
     {
-      "id": 482,
+      "id": 488,
       "kind": "fn",
       "path": "og.ui.frameViewport",
       "symbol": "og_ui_frame_viewport",
@@ -27968,7 +28141,7 @@
       "publish": true
     },
     {
-      "id": 483,
+      "id": 489,
       "kind": "fn",
       "path": "og.ui.nodeRect",
       "symbol": "og_ui_node_rect",
@@ -27990,7 +28163,7 @@
       "publish": true
     },
     {
-      "id": 484,
+      "id": 490,
       "kind": "fn",
       "path": "og.ui.hasIcon",
       "symbol": "og_ui_has_icon",
@@ -28007,7 +28180,7 @@
       "publish": true
     },
     {
-      "id": 485,
+      "id": 491,
       "kind": "fn",
       "path": "og.ui.seconds",
       "symbol": "og_ui_seconds",
@@ -28018,7 +28191,7 @@
       "publish": true
     },
     {
-      "id": 486,
+      "id": 492,
       "kind": "fn",
       "path": "og.ui.frameDirection",
       "symbol": "og_ui_frame_direction",
@@ -28029,7 +28202,7 @@
       "publish": true
     },
     {
-      "id": 487,
+      "id": 493,
       "kind": "fn",
       "path": "og.ui.frameTheme",
       "symbol": "og_ui_frame_theme",
@@ -28040,7 +28213,7 @@
       "publish": true
     },
     {
-      "id": 488,
+      "id": 494,
       "kind": "fn",
       "path": "og.ui.setVirtualCursor",
       "symbol": "og_ui_set_virtual_cursor",
@@ -28057,7 +28230,7 @@
       "publish": true
     },
     {
-      "id": 489,
+      "id": 495,
       "kind": "fn",
       "path": "og.ui.virtualCursor",
       "symbol": "og_ui_virtual_cursor",
@@ -28068,7 +28241,7 @@
       "publish": true
     },
     {
-      "id": 490,
+      "id": 496,
       "kind": "fn",
       "path": "og.ui.feedback",
       "symbol": "og_ui_feedback",
@@ -28090,7 +28263,7 @@
       "publish": true
     },
     {
-      "id": 491,
+      "id": 497,
       "kind": "fn",
       "path": "og.ui.setHaptics",
       "symbol": "og_ui_set_haptics",
@@ -28107,7 +28280,7 @@
       "publish": true
     },
     {
-      "id": 492,
+      "id": 498,
       "kind": "fn",
       "path": "og.ui.tick",
       "symbol": "og_ui_tick",
@@ -28118,7 +28291,7 @@
       "publish": true
     },
     {
-      "id": 493,
+      "id": 499,
       "kind": "fn",
       "path": "og.ui.previewViewport",
       "symbol": "og_ui_preview_viewport",
@@ -28140,7 +28313,7 @@
       "publish": true
     },
     {
-      "id": 494,
+      "id": 500,
       "kind": "fn",
       "path": "og.commands.register",
       "symbol": "og_commands_register",
@@ -28167,7 +28340,7 @@
       "publish": false
     },
     {
-      "id": 495,
+      "id": 501,
       "kind": "fn",
       "path": "og.commands.parse",
       "symbol": "og_commands_parse",
@@ -28184,7 +28357,7 @@
       "publish": false
     },
     {
-      "id": 496,
+      "id": 502,
       "kind": "fn",
       "path": "og.commands.help",
       "symbol": "og_commands_help",
@@ -28201,7 +28374,7 @@
       "publish": false
     },
     {
-      "id": 497,
+      "id": 503,
       "kind": "fn",
       "path": "og.commands.schedule",
       "symbol": "og_commands_schedule",
@@ -28223,7 +28396,7 @@
       "publish": false
     },
     {
-      "id": 498,
+      "id": 504,
       "kind": "prop",
       "path": "RuntimeProbe.engineBuild",
       "symbol": "og_runtime_probe_get_engine_build",
@@ -28234,7 +28407,7 @@
       "publish": true
     },
     {
-      "id": 499,
+      "id": 505,
       "kind": "method",
       "path": "RuntimeProbe.tick",
       "symbol": "og_runtime_probe_tick",
@@ -28246,7 +28419,7 @@
       "publish": true
     },
     {
-      "id": 500,
+      "id": 506,
       "kind": "method",
       "path": "RuntimeProbe.state",
       "symbol": "og_runtime_probe_state",
@@ -28258,7 +28431,7 @@
       "publish": true
     },
     {
-      "id": 501,
+      "id": 507,
       "kind": "method",
       "path": "RuntimeProbe.advance",
       "symbol": "og_runtime_probe_advance",
@@ -28276,7 +28449,7 @@
       "publish": false
     },
     {
-      "id": 502,
+      "id": 508,
       "kind": "method",
       "path": "RuntimeProbe.pause",
       "symbol": "og_runtime_probe_pause",
@@ -28288,7 +28461,7 @@
       "publish": false
     },
     {
-      "id": 503,
+      "id": 509,
       "kind": "method",
       "path": "RuntimeProbe.resume",
       "symbol": "og_runtime_probe_resume",
@@ -28300,7 +28473,7 @@
       "publish": false
     },
     {
-      "id": 504,
+      "id": 510,
       "kind": "method",
       "path": "RuntimeProbe.input",
       "symbol": "og_runtime_probe_input",
@@ -28318,7 +28491,7 @@
       "publish": true
     },
     {
-      "id": 505,
+      "id": 511,
       "kind": "method",
       "path": "RuntimeProbe.accepted",
       "symbol": "og_runtime_probe_accepted",
@@ -28330,7 +28503,7 @@
       "publish": false
     },
     {
-      "id": 506,
+      "id": 512,
       "kind": "method",
       "path": "RuntimeProbe.pick",
       "symbol": "og_runtime_probe_pick",
@@ -28353,7 +28526,7 @@
       "publish": true
     },
     {
-      "id": 507,
+      "id": 513,
       "kind": "method",
       "path": "RuntimeProbe.entity",
       "symbol": "og_runtime_probe_entity",
@@ -28371,7 +28544,7 @@
       "publish": true
     },
     {
-      "id": 508,
+      "id": 514,
       "kind": "method",
       "path": "RuntimeProbe.bounds",
       "symbol": "og_runtime_probe_bounds",
@@ -28389,7 +28562,7 @@
       "publish": false
     },
     {
-      "id": 509,
+      "id": 515,
       "kind": "method",
       "path": "RuntimeProbe.patch",
       "symbol": "og_runtime_probe_patch",
@@ -28417,7 +28590,7 @@
       "publish": false
     },
     {
-      "id": 510,
+      "id": 516,
       "kind": "method",
       "path": "RuntimeProbe.run",
       "symbol": "og_runtime_probe_run",
@@ -28435,7 +28608,7 @@
       "publish": false
     },
     {
-      "id": 511,
+      "id": 517,
       "kind": "method",
       "path": "EngineProbe.hello",
       "symbol": "og_engine_probe_hello",
@@ -28447,7 +28620,7 @@
       "publish": true
     },
     {
-      "id": 512,
+      "id": 518,
       "kind": "method",
       "path": "EngineProbe.capture",
       "symbol": "og_engine_probe_capture",
@@ -28483,7 +28656,7 @@
       "publish": true
     },
     {
-      "id": 513,
+      "id": 519,
       "kind": "method",
       "path": "EngineProbe.captureViews",
       "symbol": "og_engine_probe_capture_views",
@@ -28519,7 +28692,7 @@
       "publish": false
     },
     {
-      "id": 514,
+      "id": 520,
       "kind": "method",
       "path": "EngineProbe.visible",
       "symbol": "og_engine_probe_visible",
@@ -28537,7 +28710,7 @@
       "publish": false
     },
     {
-      "id": 515,
+      "id": 521,
       "kind": "method",
       "path": "EngineProbe.marks",
       "symbol": "og_engine_probe_marks",
@@ -28556,7 +28729,7 @@
       "publish": false
     },
     {
-      "id": 516,
+      "id": 522,
       "kind": "method",
       "path": "EngineProbe.timeline",
       "symbol": "og_engine_probe_timeline",
@@ -28568,7 +28741,7 @@
       "publish": false
     },
     {
-      "id": 517,
+      "id": 523,
       "kind": "method",
       "path": "EngineProbe.sweep",
       "symbol": "og_engine_probe_sweep",
@@ -28587,7 +28760,7 @@
       "publish": false
     },
     {
-      "id": 518,
+      "id": 524,
       "kind": "method",
       "path": "EngineProbe.reload",
       "symbol": "og_engine_probe_reload",
@@ -28599,7 +28772,7 @@
       "publish": false
     },
     {
-      "id": 519,
+      "id": 525,
       "kind": "method",
       "path": "EngineProbe.snapshot",
       "symbol": "og_engine_probe_snapshot",
@@ -28611,7 +28784,7 @@
       "publish": false
     },
     {
-      "id": 520,
+      "id": 526,
       "kind": "method",
       "path": "EngineProbe.restore",
       "symbol": "og_engine_probe_restore",
@@ -28629,7 +28802,7 @@
       "publish": false
     },
     {
-      "id": 521,
+      "id": 527,
       "kind": "method",
       "path": "EngineProbe.dump",
       "symbol": "og_engine_probe_dump",
@@ -28648,7 +28821,7 @@
       "publish": false
     },
     {
-      "id": 522,
+      "id": 528,
       "kind": "method",
       "path": "EngineProbe.commands",
       "symbol": "og_engine_probe_commands",
@@ -28666,7 +28839,7 @@
       "publish": false
     },
     {
-      "id": 523,
+      "id": 529,
       "kind": "method",
       "path": "EngineProbe.listen",
       "symbol": "og_engine_probe_listen",
@@ -28685,7 +28858,7 @@
       "publish": false
     },
     {
-      "id": 524,
+      "id": 530,
       "kind": "method",
       "path": "EngineProbe.memory",
       "symbol": "og_engine_probe_memory",
@@ -28697,7 +28870,7 @@
       "publish": false
     },
     {
-      "id": 525,
+      "id": 531,
       "kind": "method",
       "path": "EngineProbe.describe",
       "symbol": "og_engine_probe_describe",
@@ -28716,7 +28889,7 @@
       "publish": false
     },
     {
-      "id": 526,
+      "id": 532,
       "kind": "method",
       "path": "EngineProbe.expect",
       "symbol": "og_engine_probe_expect",
@@ -28734,7 +28907,7 @@
       "publish": false
     },
     {
-      "id": 527,
+      "id": 533,
       "kind": "method",
       "path": "EngineProbe.expectations",
       "symbol": "og_engine_probe_expectations",
@@ -28746,7 +28919,7 @@
       "publish": false
     },
     {
-      "id": 528,
+      "id": 534,
       "kind": "method",
       "path": "EngineProbe.assertions",
       "symbol": "og_engine_probe_assertions",
@@ -28765,7 +28938,7 @@
       "publish": false
     },
     {
-      "id": 529,
+      "id": 535,
       "kind": "method",
       "path": "EngineProbe.assertionEvents",
       "symbol": "og_engine_probe_assertion_events",
@@ -28777,7 +28950,7 @@
       "publish": false
     },
     {
-      "id": 530,
+      "id": 536,
       "kind": "method",
       "path": "EngineProbe.observe",
       "symbol": "og_engine_probe_observe",
@@ -28801,7 +28974,7 @@
       "publish": false
     },
     {
-      "id": 531,
+      "id": 537,
       "kind": "method",
       "path": "EngineProbe.pickUi",
       "symbol": "og_engine_probe_pick_ui",
@@ -28824,7 +28997,7 @@
       "publish": false
     },
     {
-      "id": 532,
+      "id": 538,
       "kind": "method",
       "path": "EngineProbe.ui",
       "symbol": "og_engine_probe_ui",
@@ -28842,7 +29015,7 @@
       "publish": false
     },
     {
-      "id": 533,
+      "id": 539,
       "kind": "method",
       "path": "EngineProbe.uiAct",
       "symbol": "og_engine_probe_ui_act",
@@ -28860,7 +29033,7 @@
       "publish": false
     },
     {
-      "id": 534,
+      "id": 540,
       "kind": "method",
       "path": "EngineProbe.logs",
       "symbol": "og_engine_probe_logs",
@@ -28879,7 +29052,7 @@
       "publish": false
     },
     {
-      "id": 535,
+      "id": 541,
       "kind": "method",
       "path": "EngineProbe.set",
       "symbol": "og_engine_probe_set",
@@ -28902,7 +29075,7 @@
       "publish": false
     },
     {
-      "id": 536,
+      "id": 542,
       "kind": "method",
       "path": "EngineProbe.get",
       "symbol": "og_engine_probe_get",
@@ -28920,7 +29093,7 @@
       "publish": false
     },
     {
-      "id": 537,
+      "id": 543,
       "kind": "fn",
       "path": "og.terrain.load",
       "symbol": "og_terrain_load",
@@ -28942,7 +29115,7 @@
       "publish": true
     },
     {
-      "id": 538,
+      "id": 544,
       "kind": "fn",
       "path": "og.terrain.create",
       "symbol": "og_terrain_create",
@@ -28964,7 +29137,7 @@
       "publish": true
     },
     {
-      "id": 539,
+      "id": 545,
       "kind": "fn",
       "path": "og.terrain.sample",
       "symbol": "og_terrain_sample",
@@ -28986,7 +29159,7 @@
       "publish": true
     },
     {
-      "id": 540,
+      "id": 546,
       "kind": "fn",
       "path": "og.terrain.bounds",
       "symbol": "og_terrain_bounds",
@@ -29023,7 +29196,7 @@
       "publish": true
     },
     {
-      "id": 541,
+      "id": 547,
       "kind": "fn",
       "path": "og.terrain.edit",
       "symbol": "og_terrain_edit",
@@ -29050,7 +29223,7 @@
       "publish": true
     },
     {
-      "id": 542,
+      "id": 548,
       "kind": "fn",
       "path": "og.terrain.stamp",
       "symbol": "og_terrain_stamp",
@@ -29072,7 +29245,7 @@
       "publish": true
     },
     {
-      "id": 543,
+      "id": 549,
       "kind": "fn",
       "path": "og.terrain.unstamp",
       "symbol": "og_terrain_unstamp",
@@ -29099,7 +29272,7 @@
       "publish": true
     },
     {
-      "id": 544,
+      "id": 550,
       "kind": "fn",
       "path": "og.terrain.layer",
       "symbol": "og_terrain_layer",
@@ -29126,7 +29299,7 @@
       "publish": true
     },
     {
-      "id": 545,
+      "id": 551,
       "kind": "fn",
       "path": "og.terrain.setLayer",
       "symbol": "og_terrain_set_layer",
@@ -29158,7 +29331,7 @@
       "publish": true
     },
     {
-      "id": 546,
+      "id": 552,
       "kind": "fn",
       "path": "og.stream.status",
       "symbol": "og_stream_status",
@@ -29180,7 +29353,7 @@
       "publish": true
     },
     {
-      "id": 547,
+      "id": 553,
       "kind": "fn",
       "path": "og.stream.request",
       "symbol": "og_stream_request",
@@ -29202,7 +29375,7 @@
       "publish": true
     },
     {
-      "id": 548,
+      "id": 554,
       "kind": "fn",
       "path": "og.stream.release",
       "symbol": "og_stream_release",
@@ -29224,7 +29397,7 @@
       "publish": true
     },
     {
-      "id": 549,
+      "id": 555,
       "kind": "fn",
       "path": "og.stream.budget",
       "symbol": "og_stream_budget",
@@ -29241,7 +29414,7 @@
       "publish": true
     },
     {
-      "id": 550,
+      "id": 556,
       "kind": "fn",
       "path": "og.stream.setBudget",
       "symbol": "og_stream_set_budget",
@@ -29263,7 +29436,7 @@
       "publish": true
     },
     {
-      "id": 551,
+      "id": 557,
       "kind": "fn",
       "path": "og.video.capabilities",
       "symbol": "og_video_capabilities",
@@ -29280,7 +29453,7 @@
       "publish": true
     },
     {
-      "id": 552,
+      "id": 558,
       "kind": "fn",
       "path": "og.video.setQuality",
       "symbol": "og_video_set_quality",
@@ -29302,7 +29475,7 @@
       "publish": true
     },
     {
-      "id": 553,
+      "id": 559,
       "kind": "fn",
       "path": "og.video.buffering",
       "symbol": "og_video_buffering",
@@ -29319,7 +29492,7 @@
       "publish": true
     },
     {
-      "id": 554,
+      "id": 560,
       "kind": "fn",
       "path": "og.debug.line",
       "symbol": "og_debug_line",
@@ -29351,7 +29524,7 @@
       "publish": false
     },
     {
-      "id": 555,
+      "id": 561,
       "kind": "fn",
       "path": "og.debug.box",
       "symbol": "og_debug_box",
@@ -29383,7 +29556,7 @@
       "publish": false
     },
     {
-      "id": 556,
+      "id": 562,
       "kind": "fn",
       "path": "og.debug.sphere",
       "symbol": "og_debug_sphere",
@@ -29415,7 +29588,7 @@
       "publish": false
     },
     {
-      "id": 557,
+      "id": 563,
       "kind": "fn",
       "path": "og.debug.arrow",
       "symbol": "og_debug_arrow",
@@ -29447,7 +29620,7 @@
       "publish": false
     },
     {
-      "id": 558,
+      "id": 564,
       "kind": "fn",
       "path": "og.debug.axes",
       "symbol": "og_debug_axes",
@@ -29479,7 +29652,7 @@
       "publish": false
     },
     {
-      "id": 559,
+      "id": 565,
       "kind": "fn",
       "path": "og.debug.text",
       "symbol": "og_debug_text",
@@ -29511,7 +29684,7 @@
       "publish": false
     },
     {
-      "id": 560,
+      "id": 566,
       "kind": "fn",
       "path": "og.debug.clear",
       "symbol": "og_debug_clear",
@@ -29528,7 +29701,7 @@
       "publish": false
     },
     {
-      "id": 561,
+      "id": 567,
       "kind": "fn",
       "path": "og.debug.setView",
       "symbol": "og_debug_set_view",
@@ -29550,7 +29723,7 @@
       "publish": false
     },
     {
-      "id": 562,
+      "id": 568,
       "kind": "fn",
       "path": "og.debug.view",
       "symbol": "og_debug_view",
@@ -29567,7 +29740,7 @@
       "publish": false
     },
     {
-      "id": 563,
+      "id": 569,
       "kind": "fn",
       "path": "og.debug.setEnabled",
       "symbol": "og_debug_set_enabled",
@@ -29589,7 +29762,7 @@
       "publish": false
     },
     {
-      "id": 564,
+      "id": 570,
       "kind": "fn",
       "path": "og.debug.enabled",
       "symbol": "og_debug_enabled",
@@ -29606,7 +29779,7 @@
       "publish": false
     },
     {
-      "id": 565,
+      "id": 571,
       "kind": "fn",
       "path": "og.assert.record",
       "symbol": "og_assert_record",
@@ -29628,7 +29801,7 @@
       "publish": false
     },
     {
-      "id": 566,
+      "id": 572,
       "kind": "fn",
       "path": "og.path.create",
       "symbol": "og_path_create",
@@ -29650,7 +29823,7 @@
       "publish": true
     },
     {
-      "id": 567,
+      "id": 573,
       "kind": "fn",
       "path": "og.path.find",
       "symbol": "og_path_find",
@@ -29672,7 +29845,7 @@
       "publish": true
     },
     {
-      "id": 568,
+      "id": 574,
       "kind": "fn",
       "path": "og.path.sample",
       "symbol": "og_path_sample",
@@ -29699,7 +29872,7 @@
       "publish": true
     },
     {
-      "id": 569,
+      "id": 575,
       "kind": "fn",
       "path": "og.path.length",
       "symbol": "og_path_length",
@@ -29721,7 +29894,7 @@
       "publish": true
     },
     {
-      "id": 570,
+      "id": 576,
       "kind": "fn",
       "path": "og.path.nearest",
       "symbol": "og_path_nearest",
@@ -29748,7 +29921,7 @@
       "publish": true
     },
     {
-      "id": 571,
+      "id": 577,
       "kind": "fn",
       "path": "og.timeline.captions",
       "symbol": "og_timeline_captions",
@@ -29765,7 +29938,7 @@
       "publish": true
     },
     {
-      "id": 572,
+      "id": 578,
       "kind": "fn",
       "path": "og.timeline.info",
       "symbol": "og_timeline_info",
@@ -29787,7 +29960,7 @@
       "publish": true
     },
     {
-      "id": 573,
+      "id": 579,
       "kind": "fn",
       "path": "og.timeline.play",
       "symbol": "og_timeline_play",
@@ -29809,7 +29982,7 @@
       "publish": true
     },
     {
-      "id": 574,
+      "id": 580,
       "kind": "fn",
       "path": "og.timeline.pause",
       "symbol": "og_timeline_pause",
@@ -29831,7 +30004,7 @@
       "publish": true
     },
     {
-      "id": 575,
+      "id": 581,
       "kind": "fn",
       "path": "og.timeline.seek",
       "symbol": "og_timeline_seek",
@@ -29858,7 +30031,7 @@
       "publish": true
     },
     {
-      "id": 576,
+      "id": 582,
       "kind": "fn",
       "path": "og.timeline.stop",
       "symbol": "og_timeline_stop",
@@ -29880,7 +30053,7 @@
       "publish": true
     },
     {
-      "id": 577,
+      "id": 583,
       "kind": "fn",
       "path": "og.net.submit",
       "symbol": "og_net_submit",
@@ -29902,7 +30075,7 @@
       "publish": true
     },
     {
-      "id": 578,
+      "id": 584,
       "kind": "fn",
       "path": "og.net.shape",
       "symbol": "og_net_shape",
@@ -29924,7 +30097,7 @@
       "publish": true
     },
     {
-      "id": 579,
+      "id": 585,
       "kind": "fn",
       "path": "og.net.submitInput",
       "symbol": "og_net_submit_input",
@@ -29957,7 +30130,7 @@
       "publish": true
     },
     {
-      "id": 580,
+      "id": 586,
       "kind": "fn",
       "path": "og.net.command",
       "symbol": "og_net_command",
@@ -29990,7 +30163,7 @@
       "publish": true
     },
     {
-      "id": 581,
+      "id": 587,
       "kind": "fn",
       "path": "og.net.commands",
       "symbol": "og_net_commands",
@@ -30018,7 +30191,7 @@
       "publish": true
     },
     {
-      "id": 582,
+      "id": 588,
       "kind": "fn",
       "path": "og.net.status",
       "symbol": "og_net_status",
@@ -30035,7 +30208,7 @@
       "publish": true
     },
     {
-      "id": 583,
+      "id": 589,
       "kind": "fn",
       "path": "og.net.resimulating",
       "symbol": "og_net_resimulating",
@@ -30052,7 +30225,7 @@
       "publish": true
     },
     {
-      "id": 584,
+      "id": 590,
       "kind": "fn",
       "path": "og.net.finalHash",
       "symbol": "og_net_final_hash",
@@ -30074,7 +30247,7 @@
       "publish": true
     },
     {
-      "id": 585,
+      "id": 591,
       "kind": "fn",
       "path": "og.net.hash",
       "symbol": "og_net_hash",
@@ -30091,7 +30264,7 @@
       "publish": true
     },
     {
-      "id": 586,
+      "id": 592,
       "kind": "fn",
       "path": "og.shared.shape",
       "symbol": "og_shared_shape",
@@ -30113,7 +30286,7 @@
       "publish": true
     },
     {
-      "id": 587,
+      "id": 593,
       "kind": "fn",
       "path": "og.shared.join",
       "symbol": "og_shared_join",
@@ -30135,7 +30308,7 @@
       "publish": true
     },
     {
-      "id": 588,
+      "id": 594,
       "kind": "fn",
       "path": "og.shared.leave",
       "symbol": "og_shared_leave",
@@ -30152,7 +30325,7 @@
       "publish": true
     },
     {
-      "id": 589,
+      "id": 595,
       "kind": "fn",
       "path": "og.shared.teleport",
       "symbol": "og_shared_teleport",
@@ -30174,7 +30347,7 @@
       "publish": true
     },
     {
-      "id": 590,
+      "id": 596,
       "kind": "fn",
       "path": "og.shared.send",
       "symbol": "og_shared_send",
@@ -30207,7 +30380,7 @@
       "publish": true
     },
     {
-      "id": 591,
+      "id": 597,
       "kind": "fn",
       "path": "og.shared.events",
       "symbol": "og_shared_events",
@@ -30235,7 +30408,7 @@
       "publish": true
     },
     {
-      "id": 592,
+      "id": 598,
       "kind": "fn",
       "path": "og.shared.put",
       "symbol": "og_shared_put",
@@ -30278,7 +30451,7 @@
       "publish": true
     },
     {
-      "id": 593,
+      "id": 599,
       "kind": "fn",
       "path": "og.shared.remove",
       "symbol": "og_shared_remove",
@@ -30305,7 +30478,7 @@
       "publish": true
     },
     {
-      "id": 594,
+      "id": 600,
       "kind": "fn",
       "path": "og.shared.object",
       "symbol": "og_shared_object",
@@ -30327,7 +30500,7 @@
       "publish": true
     },
     {
-      "id": 595,
+      "id": 601,
       "kind": "fn",
       "path": "og.shared.remote",
       "symbol": "og_shared_remote",
@@ -30349,7 +30522,7 @@
       "publish": true
     },
     {
-      "id": 596,
+      "id": 602,
       "kind": "fn",
       "path": "og.shared.status",
       "symbol": "og_shared_status",
@@ -30366,7 +30539,7 @@
       "publish": true
     },
     {
-      "id": 597,
+      "id": 603,
       "kind": "fn",
       "path": "og.motion.pose",
       "symbol": "og_motion_pose",
@@ -30393,7 +30566,7 @@
       "publish": true
     },
     {
-      "id": 598,
+      "id": 604,
       "kind": "fn",
       "path": "og.motion.place",
       "symbol": "og_motion_place",
@@ -30420,7 +30593,7 @@
       "publish": true
     },
     {
-      "id": 599,
+      "id": 605,
       "kind": "fn",
       "path": "og.motion.face",
       "symbol": "og_motion_face",
@@ -30447,7 +30620,7 @@
       "publish": true
     },
     {
-      "id": 600,
+      "id": 606,
       "kind": "fn",
       "path": "og.motion.walkTo",
       "symbol": "og_motion_walk_to",
@@ -30474,7 +30647,7 @@
       "publish": true
     },
     {
-      "id": 601,
+      "id": 607,
       "kind": "fn",
       "path": "og.motion.jump",
       "symbol": "og_motion_jump",
@@ -30501,7 +30674,7 @@
       "publish": true
     },
     {
-      "id": 602,
+      "id": 608,
       "kind": "fn",
       "path": "og.motion.clear",
       "symbol": "og_motion_clear",
@@ -30523,7 +30696,7 @@
       "publish": true
     },
     {
-      "id": 603,
+      "id": 609,
       "kind": "fn",
       "path": "og.motion.lookAt",
       "symbol": "og_motion_look_at",
@@ -30550,7 +30723,7 @@
       "publish": true
     },
     {
-      "id": 604,
+      "id": 610,
       "kind": "fn",
       "path": "og.motion.react",
       "symbol": "og_motion_react",
@@ -30577,7 +30750,7 @@
       "publish": true
     },
     {
-      "id": 605,
+      "id": 611,
       "kind": "fn",
       "path": "og.motion.status",
       "symbol": "og_motion_status",
@@ -30599,7 +30772,7 @@
       "publish": true
     },
     {
-      "id": 606,
+      "id": 612,
       "kind": "fn",
       "path": "og.motion.capabilities",
       "symbol": "og_motion_capabilities",
@@ -30616,7 +30789,7 @@
       "publish": true
     },
     {
-      "id": 607,
+      "id": 613,
       "kind": "fn",
       "path": "og.motion.setBackend",
       "symbol": "og_motion_set_backend",
@@ -30638,7 +30811,7 @@
       "publish": true
     },
     {
-      "id": 608,
+      "id": 614,
       "kind": "fn",
       "path": "og.motion.presentation",
       "symbol": "og_motion_presentation",
@@ -30660,7 +30833,7 @@
       "publish": true
     },
     {
-      "id": 609,
+      "id": 615,
       "kind": "fn",
       "path": "og.motion.poses",
       "symbol": "og_motion_poses",
@@ -30671,7 +30844,7 @@
       "publish": true
     },
     {
-      "id": 610,
+      "id": 616,
       "kind": "fn",
       "path": "og.destruction.damage",
       "symbol": "og_destruction_damage",
@@ -30698,7 +30871,7 @@
       "publish": true
     },
     {
-      "id": 611,
+      "id": 617,
       "kind": "fn",
       "path": "og.destruction.explode",
       "symbol": "og_destruction_explode",
@@ -30720,7 +30893,7 @@
       "publish": true
     },
     {
-      "id": 612,
+      "id": 618,
       "kind": "fn",
       "path": "og.destruction.fracture",
       "symbol": "og_destruction_fracture",
@@ -30742,7 +30915,7 @@
       "publish": true
     },
     {
-      "id": 613,
+      "id": 619,
       "kind": "fn",
       "path": "og.destruction.info",
       "symbol": "og_destruction_info",
@@ -30764,7 +30937,7 @@
       "publish": true
     },
     {
-      "id": 614,
+      "id": 620,
       "kind": "fn",
       "path": "og.destruction.material",
       "symbol": "og_destruction_material",
@@ -30786,7 +30959,7 @@
       "publish": true
     },
     {
-      "id": 615,
+      "id": 621,
       "kind": "fn",
       "path": "og.destruction.capabilities",
       "symbol": "og_destruction_capabilities",
@@ -30803,7 +30976,7 @@
       "publish": true
     },
     {
-      "id": 616,
+      "id": 622,
       "kind": "fn",
       "path": "og.destruction.carve2d",
       "symbol": "og_destruction_carve2d",
@@ -30830,7 +31003,7 @@
       "publish": true
     },
     {
-      "id": 617,
+      "id": 623,
       "kind": "fn",
       "path": "og.destruction.fill2d",
       "symbol": "og_destruction_fill2d",
@@ -30857,7 +31030,7 @@
       "publish": true
     },
     {
-      "id": 618,
+      "id": 624,
       "kind": "fn",
       "path": "og.destruction.explode2d",
       "symbol": "og_destruction_explode2d",
@@ -30879,7 +31052,7 @@
       "publish": true
     },
     {
-      "id": 619,
+      "id": 625,
       "kind": "fn",
       "path": "og.destruction.fracture2d",
       "symbol": "og_destruction_fracture2d",
@@ -30906,7 +31079,7 @@
       "publish": true
     },
     {
-      "id": 620,
+      "id": 626,
       "kind": "fn",
       "path": "og.destruction.cell2d",
       "symbol": "og_destruction_cell2d",
@@ -30933,7 +31106,7 @@
       "publish": true
     },
     {
-      "id": 621,
+      "id": 627,
       "kind": "fn",
       "path": "og.vfx.spawn",
       "symbol": "og_vfx_spawn",
@@ -30955,7 +31128,7 @@
       "publish": true
     },
     {
-      "id": 622,
+      "id": 628,
       "kind": "fn",
       "path": "og.vfx.info",
       "symbol": "og_vfx_info",
@@ -30977,7 +31150,7 @@
       "publish": true
     },
     {
-      "id": 623,
+      "id": 629,
       "kind": "fn",
       "path": "og.sight.visible",
       "symbol": "og_sight_visible",
@@ -31004,7 +31177,7 @@
       "publish": true
     },
     {
-      "id": 624,
+      "id": 630,
       "kind": "fn",
       "path": "og.sight.explored",
       "symbol": "og_sight_explored",
@@ -31031,7 +31204,7 @@
       "publish": true
     },
     {
-      "id": 625,
+      "id": 631,
       "kind": "fn",
       "path": "og.sight.reveal",
       "symbol": "og_sight_reveal",
@@ -31063,7 +31236,7 @@
       "publish": true
     },
     {
-      "id": 626,
+      "id": 632,
       "kind": "fn",
       "path": "og.sight.forget",
       "symbol": "og_sight_forget",
@@ -31085,7 +31258,7 @@
       "publish": true
     },
     {
-      "id": 627,
+      "id": 633,
       "kind": "fn",
       "path": "og.flow.load",
       "symbol": "og_flow_load",
@@ -31107,7 +31280,7 @@
       "publish": true
     },
     {
-      "id": 628,
+      "id": 634,
       "kind": "fn",
       "path": "og.flow.start",
       "symbol": "og_flow_start",
@@ -31129,7 +31302,7 @@
       "publish": true
     },
     {
-      "id": 629,
+      "id": 635,
       "kind": "fn",
       "path": "og.flow.current",
       "symbol": "og_flow_current",
@@ -31146,7 +31319,7 @@
       "publish": true
     },
     {
-      "id": 630,
+      "id": 636,
       "kind": "fn",
       "path": "og.flow.view",
       "symbol": "og_flow_view",
@@ -31168,7 +31341,7 @@
       "publish": true
     },
     {
-      "id": 631,
+      "id": 637,
       "kind": "fn",
       "path": "og.flow.choose",
       "symbol": "og_flow_choose",
@@ -31195,7 +31368,7 @@
       "publish": true
     },
     {
-      "id": 632,
+      "id": 638,
       "kind": "fn",
       "path": "og.flow.advance",
       "symbol": "og_flow_advance",
@@ -31222,7 +31395,7 @@
       "publish": true
     },
     {
-      "id": 633,
+      "id": 639,
       "kind": "fn",
       "path": "og.flow.play",
       "symbol": "og_flow_play",
@@ -31244,7 +31417,7 @@
       "publish": true
     },
     {
-      "id": 634,
+      "id": 640,
       "kind": "fn",
       "path": "og.flow.pause",
       "symbol": "og_flow_pause",
@@ -31266,7 +31439,7 @@
       "publish": true
     },
     {
-      "id": 635,
+      "id": 641,
       "kind": "fn",
       "path": "og.flow.setSpeed",
       "symbol": "og_flow_set_speed",
@@ -31293,7 +31466,7 @@
       "publish": true
     },
     {
-      "id": 636,
+      "id": 642,
       "kind": "fn",
       "path": "og.flow.setFit",
       "symbol": "og_flow_set_fit",
@@ -31320,7 +31493,7 @@
       "publish": true
     },
     {
-      "id": 637,
+      "id": 643,
       "kind": "fn",
       "path": "og.flow.seek",
       "symbol": "og_flow_seek",
@@ -31347,7 +31520,7 @@
       "publish": true
     },
     {
-      "id": 638,
+      "id": 644,
       "kind": "fn",
       "path": "og.flow.inspect",
       "symbol": "og_flow_inspect",
@@ -31374,7 +31547,7 @@
       "publish": true
     },
     {
-      "id": 639,
+      "id": 645,
       "kind": "fn",
       "path": "og.flow.gesture",
       "symbol": "og_flow_gesture",
@@ -31401,7 +31574,7 @@
       "publish": true
     },
     {
-      "id": 640,
+      "id": 646,
       "kind": "fn",
       "path": "og.flow.setMusic",
       "symbol": "og_flow_set_music",
@@ -31428,7 +31601,7 @@
       "publish": true
     },
     {
-      "id": 641,
+      "id": 647,
       "kind": "fn",
       "path": "og.flow.history",
       "symbol": "og_flow_history",
@@ -31450,7 +31623,7 @@
       "publish": true
     },
     {
-      "id": 642,
+      "id": 648,
       "kind": "fn",
       "path": "og.flow.checkpoint",
       "symbol": "og_flow_checkpoint",
@@ -31472,7 +31645,7 @@
       "publish": true
     },
     {
-      "id": 643,
+      "id": 649,
       "kind": "fn",
       "path": "og.flow.jump",
       "symbol": "og_flow_jump",
@@ -31499,7 +31672,7 @@
       "publish": true
     },
     {
-      "id": 644,
+      "id": 650,
       "kind": "fn",
       "path": "og.flow.skip",
       "symbol": "og_flow_skip",
@@ -31521,7 +31694,7 @@
       "publish": true
     },
     {
-      "id": 645,
+      "id": 651,
       "kind": "fn",
       "path": "og.flow.chart",
       "symbol": "og_flow_chart",
@@ -31543,7 +31716,7 @@
       "publish": true
     },
     {
-      "id": 646,
+      "id": 652,
       "kind": "fn",
       "path": "og.flow.stop",
       "symbol": "og_flow_stop",
@@ -31565,7 +31738,7 @@
       "publish": true
     },
     {
-      "id": 647,
+      "id": 653,
       "kind": "fn",
       "path": "og.scene.preload",
       "symbol": "og_scene_preload",
@@ -31587,7 +31760,7 @@
       "publish": true
     },
     {
-      "id": 648,
+      "id": 654,
       "kind": "fn",
       "path": "og.scene.progress",
       "symbol": "og_scene_progress",
@@ -31609,7 +31782,7 @@
       "publish": true
     },
     {
-      "id": 649,
+      "id": 655,
       "kind": "fn",
       "path": "og.scene.release",
       "symbol": "og_scene_release",
@@ -31631,7 +31804,7 @@
       "publish": true
     },
     {
-      "id": 650,
+      "id": 656,
       "kind": "fn",
       "path": "og.scene.change",
       "symbol": "og_scene_change",
@@ -31653,7 +31826,7 @@
       "publish": true
     },
     {
-      "id": 651,
+      "id": 657,
       "kind": "fn",
       "path": "og.scene.current",
       "symbol": "og_scene_current",
@@ -31670,7 +31843,7 @@
       "publish": true
     },
     {
-      "id": 652,
+      "id": 658,
       "kind": "fn",
       "path": "og.loading.stage",
       "symbol": "og_loading_stage",
@@ -31692,7 +31865,7 @@
       "publish": true
     },
     {
-      "id": 653,
+      "id": 659,
       "kind": "fn",
       "path": "og.loading.done",
       "symbol": "og_loading_done",
@@ -31709,7 +31882,7 @@
       "publish": true
     },
     {
-      "id": 654,
+      "id": 660,
       "kind": "fn",
       "path": "og.loading.idle",
       "symbol": "og_loading_idle",
@@ -31726,7 +31899,7 @@
       "publish": true
     },
     {
-      "id": 655,
+      "id": 661,
       "kind": "fn",
       "path": "og.loading.status",
       "symbol": "og_loading_status",
@@ -31743,7 +31916,7 @@
       "publish": true
     },
     {
-      "id": 656,
+      "id": 662,
       "kind": "fn",
       "path": "og.play.candidates",
       "symbol": "og_play_candidates",
@@ -31765,7 +31938,7 @@
       "publish": true
     },
     {
-      "id": 657,
+      "id": 663,
       "kind": "fn",
       "path": "og.table.load",
       "symbol": "og_table_load",
@@ -31798,7 +31971,7 @@
       "publish": true
     },
     {
-      "id": 658,
+      "id": 664,
       "kind": "fn",
       "path": "og.table.replace",
       "symbol": "og_table_replace",
@@ -31836,7 +32009,7 @@
       "publish": true
     },
     {
-      "id": 659,
+      "id": 665,
       "kind": "fn",
       "path": "og.table.row",
       "symbol": "og_table_row",
@@ -31863,7 +32036,7 @@
       "publish": true
     },
     {
-      "id": 660,
+      "id": 666,
       "kind": "fn",
       "path": "og.table.rows",
       "symbol": "og_table_rows",
@@ -31885,7 +32058,7 @@
       "publish": true
     },
     {
-      "id": 661,
+      "id": 667,
       "kind": "fn",
       "path": "og.table.get",
       "symbol": "og_table_get",
@@ -31918,7 +32091,7 @@
       "publish": true
     },
     {
-      "id": 662,
+      "id": 668,
       "kind": "fn",
       "path": "og.table.name",
       "symbol": "og_table_name",
@@ -31940,7 +32113,7 @@
       "publish": true
     },
     {
-      "id": 663,
+      "id": 669,
       "kind": "fn",
       "path": "og.table.missing",
       "symbol": "og_table_missing",

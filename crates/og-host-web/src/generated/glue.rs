@@ -154,6 +154,26 @@ pub fn og_platform_notify(engine: u32, notice: Vec<u8>) -> bool {
 }
 
 #[wasm_bindgen]
+pub fn og_server_take(engine: u32) -> Vec<u8> {
+    <Host as Lifecycle>::og_server_take(&Host, engine)
+}
+
+#[wasm_bindgen]
+pub fn og_server_answer(engine: u32, request: u32, answer: Vec<u8>) -> bool {
+    <Host as Lifecycle>::og_server_answer(&Host, engine, request, answer)
+}
+
+#[wasm_bindgen]
+pub fn og_server_set_host(engine: u32, info: Vec<u8>) {
+    <Host as Lifecycle>::og_server_set_host(&Host, engine, info)
+}
+
+#[wasm_bindgen]
+pub fn og_server_notify(engine: u32, notice: Vec<u8>) -> bool {
+    <Host as Lifecycle>::og_server_notify(&Host, engine, notice)
+}
+
+#[wasm_bindgen]
 pub fn og_room_take(engine: u32) -> Vec<u8> {
     <Host as Lifecycle>::og_room_take(&Host, engine)
 }
@@ -2556,6 +2576,36 @@ pub fn og_platform_room_info(world: u32) -> Vec<u8> {
 #[wasm_bindgen]
 pub fn og_platform_room_message(world: u32, message: u32) -> Vec<u8> {
     <Host as PlatformApi>::og_platform_room_message(&Host, world, message)
+}
+
+#[wasm_bindgen]
+pub fn og_server_query(world: u32, method: String, args: Option<Vec<u8>>) -> Vec<u8> {
+    <Host as ServerApi>::og_server_query(&Host, world, method, args)
+}
+
+#[wasm_bindgen]
+pub fn og_server_mutate(world: u32, method: String, args: Option<Vec<u8>>) -> Vec<u8> {
+    <Host as ServerApi>::og_server_mutate(&Host, world, method, args)
+}
+
+#[wasm_bindgen]
+pub fn og_server_action(world: u32, method: String, args: Option<Vec<u8>>) -> Vec<u8> {
+    <Host as ServerApi>::og_server_action(&Host, world, method, args)
+}
+
+#[wasm_bindgen]
+pub fn og_server_result(world: u32, request: u32) -> Vec<u8> {
+    <Host as ServerApi>::og_server_result(&Host, world, request)
+}
+
+#[wasm_bindgen]
+pub fn og_server_notice(world: u32, notice: u32) -> Vec<u8> {
+    <Host as ServerApi>::og_server_notice(&Host, world, notice)
+}
+
+#[wasm_bindgen]
+pub fn og_server_info(world: u32) -> Vec<u8> {
+    <Host as ServerApi>::og_server_info(&Host, world)
 }
 
 #[wasm_bindgen]

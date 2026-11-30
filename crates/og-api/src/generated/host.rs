@@ -83,6 +83,14 @@ pub trait Lifecycle: Wire {
     fn og_platform_set_host(&self, engine: u32, info: Self::Bytes);
     /// Unasked host input as an OGWire PlatformHostNotice, applied at the start of the next tick (og.PlatformNotice) and logged with the answers. False for a malformed notice or an unknown kind.
     fn og_platform_notify(&self, engine: u32, notice: Self::Bytes) -> bool;
+    /// The server calls made since the last call, oldest first, as OGWire List<ServerHostCall>. The host answers each with og_server_answer.
+    fn og_server_take(&self, engine: u32) -> Self::Bytes;
+    /// Answer one server call with an OGWire ServerHostAnswer, applied at the start of the next tick (og.server sends ServerAnswered). False for an unknown or answered request, or a malformed answer.
+    fn og_server_answer(&self, engine: u32, request: u32, answer: Self::Bytes) -> bool;
+    /// Say what answers this engine's server calls with an OGWire ServerHostInfo, as og.server.info reports.
+    fn og_server_set_host(&self, engine: u32, info: Self::Bytes);
+    /// Deliver a server-pushed notice as an OGWire ServerHostNotice, applied at the start of the next tick (og.ServerNotice) and journaled. False for a malformed notice.
+    fn og_server_notify(&self, engine: u32, notice: Self::Bytes) -> bool;
     /// Ordered room operations as an OGWire list of RoomHostOp. Binary payloads are Uint8Array, never base64. Channels starting `og.` belong to the engine.
     fn og_room_take(&self, engine: u32) -> Self::Bytes;
     /// Deliver one OGWire RoomHostEvent. Lockstep acts between ticks immediately; game events wait for the next tick. Returns an OGWire Result, including malformed input errors.
@@ -1139,6 +1147,22 @@ pub trait PlatformApi: Wire {
     fn og_platform_room_message(&self, world: u32, message: u32) -> Self::Bytes;
 }
 
+/// `server`: packages/knowledge/wiki/server.md.
+pub trait ServerApi: Wire {
+    /// `og.server.query`
+    fn og_server_query(&self, world: u32, method: String, args: Option<Self::Bytes>) -> Self::Bytes;
+    /// `og.server.mutate`
+    fn og_server_mutate(&self, world: u32, method: String, args: Option<Self::Bytes>) -> Self::Bytes;
+    /// `og.server.action`
+    fn og_server_action(&self, world: u32, method: String, args: Option<Self::Bytes>) -> Self::Bytes;
+    /// `og.server.result`
+    fn og_server_result(&self, world: u32, request: u32) -> Self::Bytes;
+    /// `og.server.notice`
+    fn og_server_notice(&self, world: u32, notice: u32) -> Self::Bytes;
+    /// `og.server.info`
+    fn og_server_info(&self, world: u32) -> Self::Bytes;
+}
+
 /// `i18n`: packages/knowledge/wiki/i18n.md.
 pub trait I18nApi: Wire {
     /// `og.i18n.load`
@@ -1624,9 +1648,9 @@ pub trait TableApi: Wire {
 }
 
 /// Every trait: a host is a type that implements all of them.
-pub trait Host: Lifecycle + Present + ReflectApi + WorldApi + SystemApi + GameApi + TransformApi + TimeApi + RngApi + ProcgenApi + InputApi + CameraApi + RenderApi + LoadApi + PhysicsApi + AtmosphereApi + AnimApi + TweenApi + TilemapApi + AudioApi + NavApi + AiApi + StoryApi + PlatformApi + I18nApi + UiApi + CommandsApi + ProbeApi + TerrainApi + StreamApi + VideoApi + DebugApi + AssertApi + PathApi + TimelineApi + NetApi + SharedApi + MotionApi + DestructionApi + VfxApi + SightApi + FlowApi + SceneApi + LoadingApi + PlayApi + TableApi {}
+pub trait Host: Lifecycle + Present + ReflectApi + WorldApi + SystemApi + GameApi + TransformApi + TimeApi + RngApi + ProcgenApi + InputApi + CameraApi + RenderApi + LoadApi + PhysicsApi + AtmosphereApi + AnimApi + TweenApi + TilemapApi + AudioApi + NavApi + AiApi + StoryApi + PlatformApi + ServerApi + I18nApi + UiApi + CommandsApi + ProbeApi + TerrainApi + StreamApi + VideoApi + DebugApi + AssertApi + PathApi + TimelineApi + NetApi + SharedApi + MotionApi + DestructionApi + VfxApi + SightApi + FlowApi + SceneApi + LoadingApi + PlayApi + TableApi {}
 
-impl<T: Lifecycle + Present + ReflectApi + WorldApi + SystemApi + GameApi + TransformApi + TimeApi + RngApi + ProcgenApi + InputApi + CameraApi + RenderApi + LoadApi + PhysicsApi + AtmosphereApi + AnimApi + TweenApi + TilemapApi + AudioApi + NavApi + AiApi + StoryApi + PlatformApi + I18nApi + UiApi + CommandsApi + ProbeApi + TerrainApi + StreamApi + VideoApi + DebugApi + AssertApi + PathApi + TimelineApi + NetApi + SharedApi + MotionApi + DestructionApi + VfxApi + SightApi + FlowApi + SceneApi + LoadingApi + PlayApi + TableApi> Host for T {}
+impl<T: Lifecycle + Present + ReflectApi + WorldApi + SystemApi + GameApi + TransformApi + TimeApi + RngApi + ProcgenApi + InputApi + CameraApi + RenderApi + LoadApi + PhysicsApi + AtmosphereApi + AnimApi + TweenApi + TilemapApi + AudioApi + NavApi + AiApi + StoryApi + PlatformApi + ServerApi + I18nApi + UiApi + CommandsApi + ProbeApi + TerrainApi + StreamApi + VideoApi + DebugApi + AssertApi + PathApi + TimelineApi + NetApi + SharedApi + MotionApi + DestructionApi + VfxApi + SightApi + FlowApi + SceneApi + LoadingApi + PlayApi + TableApi> Host for T {}
 
 /// Every binding symbol, in binding-table order (`bindings.json` ids).
 pub const SYMBOLS: &[&str] = &[
@@ -2096,6 +2120,12 @@ pub const SYMBOLS: &[&str] = &[
     "og_platform_room_peers",
     "og_platform_room_info",
     "og_platform_room_message",
+    "og_server_query",
+    "og_server_mutate",
+    "og_server_action",
+    "og_server_result",
+    "og_server_notice",
+    "og_server_info",
     "og_i18n_load",
     "og_i18n_set_locale",
     "og_i18n_locale",

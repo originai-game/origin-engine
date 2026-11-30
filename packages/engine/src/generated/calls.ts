@@ -870,6 +870,14 @@ export const og = Object.freeze({
     roomInfo: (world: { readonly id: number }): unknown => decodeWire(abi().og_platform_room_info(world.id)),
     roomMessage: (world: { readonly id: number }, message: number): unknown => custom.platform.roomMessage(world, message),
   }),
+  server: Object.freeze({
+    query: (world: { readonly id: number }, method: string, args?: unknown): unknown => decodeWire(abi().og_server_query(world.id, method, encodeWireOpt(args))),
+    mutate: (world: { readonly id: number }, method: string, args?: unknown): unknown => decodeWire(abi().og_server_mutate(world.id, method, encodeWireOpt(args))),
+    action: (world: { readonly id: number }, method: string, args?: unknown): unknown => decodeWire(abi().og_server_action(world.id, method, encodeWireOpt(args))),
+    result: (world: { readonly id: number }, request: number): unknown => decodeWire(abi().og_server_result(world.id, request)),
+    notice: (world: { readonly id: number }, notice: number): unknown => decodeWire(abi().og_server_notice(world.id, notice)),
+    info: (world: { readonly id: number }): unknown => decodeWire(abi().og_server_info(world.id)),
+  }),
   i18n: Object.freeze({
     load: (world: { readonly id: number }, path: string): unknown => decodeWire(abi().og_i18n_load(world.id, path)),
     setLocale: (world: { readonly id: number }, locale: string): unknown => decodeWire(abi().og_i18n_set_locale(world.id, locale)),

@@ -3,6 +3,7 @@ import { type Custom, EngineProbe, RuntimeProbe } from "../generated/calls.ts";
 import { DISPATCH_COMMAND, DISPATCH_CONDITION, DISPATCH_FACTS, DISPATCH_HOOK, DISPATCH_PLATFORM, DISPATCH_SYSTEM, DISPATCH_UI, type Dispatcher } from "../generated/abi.ts";
 import type { A11yUpdate } from "../web/a11y.ts";
 import { type PlatformAnswer, type PlatformCall, type PlatformHost, type PlatformLink, type PlatformNotice, noPlatform } from "../platform-local.ts";
+import { type ServerAnswer, type ServerCall, type ServerHost, type ServerLink, type ServerNoticePayload, noServer } from "../server-host.ts";
 import { type GameToken, callbacks, conditions, engineGames, engineRoots, gameHandles, hookEntries, systems } from "./declare.ts";
 import { abi } from "./host.ts";
 import { checkedProbe } from "./probe-params.ts";
@@ -39,7 +40,9 @@ export const dispatch: Dispatcher = (kind, engine, id, query, tick, dt, elapsed,
 function dispatchCall(kind: number, engine: number, id: number, query: number, tick: number, dt: number, elapsed: number, payload: unknown): Result<unknown> {
   if (kind === DISPATCH_PLATFORM) {
     try {
-      engines.get(engine)?.pumpPlatform();
+      const eng = engines.get(engine);
+      eng?.pumpPlatform();
+      eng?.pumpServer();
       pumpInspector(engine);
       // Stores the host wrote outside a TS call (the probe server's
       // restore, a rollback) reach their subscribers before the UI's ops.
@@ -290,6 +293,7 @@ export class Engine {
   readonly probe: Api.EngineProbe;
 
   #platform: PlatformHost = noPlatform;
+  #server: ServerHost = noServer;
   #clock: HostClock = systemClock();
 
   constructor(id: number, game: GameToken) {
@@ -299,6 +303,7 @@ export class Engine {
     this.probe = makeProbe(id) as unknown as Api.EngineProbe;
     learnBuild(id);
     this.attachPlatform(noPlatform);
+    this.attachServer(noServer);
     engines.set(id, this);
   }
 
@@ -338,6 +343,19 @@ export class Engine {
     abi().og_platform_set_host(this.id, encodeWire({ host: host.host, capabilities: host.capabilities, time: host.time ?? this.#clock.now(), clock: host.time === undefined ? this.#clock.kind : "player" }));
   }
 
+  /** Attach what answers og.server's calls (standalone HTTP/WebSocket server or web shell bridge). */
+  attachServer(host: ServerHost): void {
+    if (this.#server !== host) this.#server.close?.();
+    this.#server = host;
+    abi().og_server_set_host(this.id, encodeWire({
+      host: host.host,
+      connected: host.connected,
+      player: host.player ?? "",
+      name: host.name ?? "",
+    }));
+    host.attach?.(this.#serverLink);
+  }
+
   /** Set the clock og.platform tells the game (before attachPlatform, which tells it the time). */
   setClock(clock: HostClock): void {
     this.#clock = clock;
@@ -350,6 +368,16 @@ export class Engine {
     const host = this.#platform;
     if (calls.length === 0 && !host.poll) return;
     const link = this.#link;
+    if (calls.length > 0) host.handle(calls, link.answer, link);
+    host.poll?.(link);
+  }
+
+  /** Hand queued og.server calls to the attached game server host. */
+  pumpServer(): void {
+    const calls = decodeWire<ServerCall[]>(abi().og_server_take(this.id));
+    const host = this.#server;
+    if (calls.length === 0 && !host.poll) return;
+    const link = this.#serverLink;
     if (calls.length > 0) host.handle(calls, link.answer, link);
     host.poll?.(link);
   }
@@ -368,10 +396,28 @@ export class Engine {
     };
   })();
 
+  readonly #serverLink: ServerLink = (() => {
+    const engine = this;
+    return {
+      get tick() {
+        return engine.world.tick;
+      },
+      answer: (request: number, answer: ServerAnswer) => void engine.answerServer(request, answer),
+      notify: (notice: ServerNoticePayload) => void engine.notifyServer(notice),
+      setHost: (info) => void abi().og_server_set_host(engine.id, encodeWire(info)),
+    };
+  })();
+
   /** Unasked host input (a purchase settled, entitlements changed, an invite): applied at the start of the next tick as og.PlatformNotice. */
   notifyPlatform(notice: PlatformNotice): boolean {
     const timed = typeof notice.time === "number" ? { ...notice, clock: "player" } : { ...notice, time: this.#clock.now() };
     return abi().og_platform_notify(this.id, encodeWire(timed));
+  }
+
+  /** Deliver a server-pushed notice; applied at the start of the next tick as og.ServerNotice. */
+  notifyServer(notice: ServerNoticePayload): boolean {
+    const timed = typeof notice.time === "number" ? notice : { ...notice, time: this.#clock.now() };
+    return abi().og_server_notify(this.id, encodeWire(timed));
   }
 
   /** og.platform's calls the world has no answer to yet: in flight at the host, or answered and applied at the next tick's start. */
@@ -379,11 +425,22 @@ export class Engine {
     return (decodeWire<{ pending?: number }>(abi().og_platform_info(this.id)).pending ?? 0) as number;
   }
 
+  /** og.server's calls still awaiting answers or tick-boundary application. */
+  serverPending(): number {
+    return (decodeWire<{ pending?: number }>(abi().og_server_info(this.id)).pending ?? 0) as number;
+  }
+
   /** Answer one platform call; applied at the start of the next tick. */
   answerPlatform(request: number, answer: PlatformAnswer): boolean {
     // An answer that carries no time (a Player before the time ask, the local platform) gets the host clock's.
     const timed = typeof answer.time === "number" ? { ...answer, clock: "player" } : { ...answer, time: this.#clock.now() };
     return abi().og_platform_answer(this.id, request, encodeWire(timed));
+  }
+
+  /** Answer one server call; applied at the start of the next tick. */
+  answerServer(request: number, answer: ServerAnswer): boolean {
+    const timed = typeof answer.time === "number" ? answer : { ...answer, time: this.#clock.now() };
+    return abi().og_server_answer(this.id, request, encodeWire(timed));
   }
 
   /** Take fixed steps: the tick reached, or the first failing system with its tick. */
@@ -411,15 +468,18 @@ export class Engine {
     const answer = decodeWire<Result<void>>(abi().og_engine_command(this.id, action, encodeWire(args)));
     rt.epoch++;
     this.pumpPlatform();
+    this.pumpServer();
     return answer;
   }
 
   /** A harness's frame: tick by `elapsedMs` of its own clock (through the probe: due command steps run), then render. */
   frame(elapsedMs: number): FrameAnswer {
     this.pumpPlatform();
+    this.pumpServer();
     const answer = decodeWire<FrameAnswer>(abi().og_engine_frame(this.id, elapsedMs));
     rt.epoch++;
     this.pumpPlatform();
+    this.pumpServer();
     return answer;
   }
 
@@ -430,9 +490,13 @@ export class Engine {
    */
   present(nowMs: number): FrameAnswer & { drawn: boolean; nextMs: number } {
     this.pumpPlatform();
+    this.pumpServer();
     const answer = decodeWire<FrameAnswer & { drawn: boolean; nextMs: number }>(abi().og_present_frame(this.id, nowMs));
     rt.epoch++;
-    if (answer.drawn) this.pumpPlatform();
+    if (answer.drawn) {
+      this.pumpPlatform();
+      this.pumpServer();
+    }
     return answer;
   }
 
@@ -476,6 +540,7 @@ export class Engine {
 
   destroy(): boolean {
     rt.epoch++;
+    this.#server.close?.();
     disposeInspector(this.id);
     disposeRenderer(this.id);
     for (const scope of uiReactors.get(this.id)?.scopes.values() ?? []) scope.dispose();

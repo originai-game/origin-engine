@@ -13289,6 +13289,168 @@
       "callbacks": []
     },
     {
+      "name": "server",
+      "doc": "Authoritative game server RPC and notices: queries, transactional mutations, external actions and server pushes. Calls return a request number immediately and their answers arrive at the start of a later tick (og.ServerAnswered, og.server.result) so simulation remains deterministic and replayable through og.platform.journal. Game code names methods and payloads, never URLs or credentials.",
+      "place": "namespace",
+      "publish": true,
+      "types": [
+        "ServerCallKind",
+        "ServerError",
+        "ServerHostInfo",
+        "ServerHostCall",
+        "ServerHostError",
+        "ServerHostAnswer",
+        "ServerHostNotice",
+        "ServerAnswered",
+        "ServerNotice",
+        "ServerResult",
+        "ServerNoticeData",
+        "ServerInfo"
+      ],
+      "consts": [],
+      "functions": [
+        {
+          "name": "query",
+          "doc": "Call a read-only server query method.",
+          "params": [
+            {
+              "name": "world",
+              "type": "World",
+              "optional": false,
+              "doc": "The world."
+            },
+            {
+              "name": "method",
+              "type": "String",
+              "optional": false,
+              "doc": "The contract query method name (1 to 64 of letters, digits, '.', '_' and '-')."
+            },
+            {
+              "name": "args",
+              "type": "WireValue",
+              "optional": true,
+              "doc": "Method arguments; omitted sends an empty object."
+            }
+          ],
+          "returns": "Result<u32>",
+          "returnsDoc": "The request number. Refused for a malformed method name, oversized arguments or too many pending calls.",
+          "publish": true
+        },
+        {
+          "name": "mutate",
+          "doc": "Call a transactional server mutation method with an automatic idempotency key.",
+          "params": [
+            {
+              "name": "world",
+              "type": "World",
+              "optional": false,
+              "doc": "The world."
+            },
+            {
+              "name": "method",
+              "type": "String",
+              "optional": false,
+              "doc": "The contract mutation method name (1 to 64 of letters, digits, '.', '_' and '-')."
+            },
+            {
+              "name": "args",
+              "type": "WireValue",
+              "optional": true,
+              "doc": "Method arguments; omitted sends an empty object."
+            }
+          ],
+          "returns": "Result<u32>",
+          "returnsDoc": "The request number. Refused for a malformed method name, oversized arguments or too many pending calls.",
+          "publish": true
+        },
+        {
+          "name": "action",
+          "doc": "Call an external-IO server action method.",
+          "params": [
+            {
+              "name": "world",
+              "type": "World",
+              "optional": false,
+              "doc": "The world."
+            },
+            {
+              "name": "method",
+              "type": "String",
+              "optional": false,
+              "doc": "The contract action method name (1 to 64 of letters, digits, '.', '_' and '-')."
+            },
+            {
+              "name": "args",
+              "type": "WireValue",
+              "optional": true,
+              "doc": "Method arguments; omitted sends an empty object."
+            }
+          ],
+          "returns": "Result<u32>",
+          "returnsDoc": "The request number. Refused for a malformed method name, oversized arguments or too many pending calls.",
+          "publish": true
+        },
+        {
+          "name": "result",
+          "doc": "Read the answer to a server call once it has arrived at a tick boundary.",
+          "params": [
+            {
+              "name": "world",
+              "type": "World",
+              "optional": false,
+              "doc": "The world."
+            },
+            {
+              "name": "request",
+              "type": "u32",
+              "optional": false,
+              "doc": "The request number returned by query, mutate or action."
+            }
+          ],
+          "returns": "Option<ServerResult>",
+          "returnsDoc": "Null while in flight, for an unknown request, or inside a lockstep system that writes shared state.",
+          "publish": true
+        },
+        {
+          "name": "notice",
+          "doc": "Read a server notice announced by og.ServerNotice. The engine keeps the last 256.",
+          "params": [
+            {
+              "name": "world",
+              "type": "World",
+              "optional": false,
+              "doc": "The world."
+            },
+            {
+              "name": "notice",
+              "type": "u32",
+              "optional": false,
+              "doc": "og.ServerNotice.notice."
+            }
+          ],
+          "returns": "Option<ServerNoticeData>",
+          "returnsDoc": "Null for an unknown or evicted notice, or inside a lockstep system that writes shared state.",
+          "publish": true
+        },
+        {
+          "name": "info",
+          "doc": "Status of the game server connection and pending calls.",
+          "params": [
+            {
+              "name": "world",
+              "type": "World",
+              "optional": false,
+              "doc": "The world."
+            }
+          ],
+          "returns": "ServerInfo",
+          "publish": true
+        }
+      ],
+      "interfaces": [],
+      "callbacks": []
+    },
+    {
       "name": "i18n",
       "doc": "Localization: one file.strings declaration per locale under content/, messages in a subset of ICU MessageFormat with CLDR plural rules, and the locale the host asks for. The active locale is the best loaded table for the request, else the base table; a key it lacks is read from its fallback table, then the base. It also sets the UI's font chain and direction.\nFormatting writes from a CLDR subset built into the engine. A date or time is milliseconds since 1970-01-01 00:00 UTC that the game passes in: nothing reads a clock, so the same value gives the same text on every host and in a replay.",
       "place": "namespace",
@@ -61285,6 +61447,377 @@
         "from",
         "message",
         "binary"
+      ],
+      "additionalProperties": false
+    },
+    "ServerCallKind": {
+      "x-og-kind": "enum",
+      "x-og-module": "server",
+      "description": "Server call kind: read-only query, transactional mutation or external action.",
+      "type": "string",
+      "enum": [
+        "query",
+        "mutation",
+        "action"
+      ],
+      "x-og-variants": {
+        "query": "Read-only database query.",
+        "mutation": "Atomic transactional database mutation.",
+        "action": "External I/O action that may run queries and mutations."
+      }
+    },
+    "ServerError": {
+      "x-og-kind": "struct",
+      "x-og-module": "server",
+      "description": "Why a server call failed.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "description": "Stable error code: offline, timeout, invalid, unauthorized, not_found, conflict, too_large, rate_limited, unavailable or failed."
+        },
+        "message": {
+          "type": "string",
+          "description": "Human-readable error message."
+        },
+        "retryable": {
+          "type": "boolean",
+          "description": "Whether the same call may succeed if retried later."
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "retryable"
+      ],
+      "additionalProperties": false
+    },
+    "ServerHostInfo": {
+      "x-og-kind": "struct",
+      "x-og-module": "server",
+      "description": "Host attachment carried by og_server_set_host as OGWire.",
+      "type": "object",
+      "properties": {
+        "host": {
+          "type": "string",
+          "description": "The server transport name (`http`, `memory`, or `none`).",
+          "default": "none"
+        },
+        "connected": {
+          "type": "boolean",
+          "description": "Whether the server transport is currently connected."
+        },
+        "player": {
+          "type": "string",
+          "description": "Authenticated opaque player id assigned by the server, or empty."
+        },
+        "name": {
+          "type": "string",
+          "description": "Display name assigned by the server, or empty."
+        }
+      },
+      "required": [
+        "host",
+        "connected",
+        "player",
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "ServerHostCall": {
+      "x-og-kind": "struct",
+      "x-og-module": "server",
+      "description": "One queued server call carried by og_server_take as OGWire.",
+      "type": "object",
+      "properties": {
+        "request": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "The call's request number."
+        },
+        "kind": {
+          "$ref": "#/$defs/ServerCallKind",
+          "description": "`query`, `mutation` or `action`."
+        },
+        "method": {
+          "type": "string",
+          "description": "The contract method name."
+        },
+        "args": {
+          "$ref": "#/$defs/WireValue",
+          "description": "The method arguments as a WireValue."
+        },
+        "idempotencyKey": {
+          "type": "string",
+          "description": "Deterministic idempotency key for safe mutation retries."
+        },
+        "tick": {
+          "type": "number",
+          "description": "The tick that made the request."
+        }
+      },
+      "required": [
+        "request",
+        "kind",
+        "method",
+        "args",
+        "idempotencyKey",
+        "tick"
+      ],
+      "additionalProperties": false
+    },
+    "ServerHostError": {
+      "x-og-kind": "struct",
+      "x-og-module": "server",
+      "description": "A server host's refusal; omitted retryability follows the error code.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "description": "Stable error code.",
+          "default": "failed"
+        },
+        "message": {
+          "type": "string",
+          "description": "Human-readable error message."
+        },
+        "retryable": {
+          "type": "boolean",
+          "description": "Whether retrying may succeed; omitted follows the error code."
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "additionalProperties": false
+    },
+    "ServerHostAnswer": {
+      "x-og-kind": "struct",
+      "x-og-module": "server",
+      "description": "A server host's answer carried by og_server_answer as OGWire.",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean",
+          "description": "Whether the call succeeded; an absent discriminator is refused."
+        },
+        "data": {
+          "$ref": "#/$defs/WireValue",
+          "description": "The method result on success."
+        },
+        "error": {
+          "$ref": "#/$defs/ServerHostError",
+          "description": "The error on failure."
+        },
+        "time": {
+          "type": "number",
+          "description": "The server's UTC clock in milliseconds, when known."
+        }
+      },
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false
+    },
+    "ServerHostNotice": {
+      "x-og-kind": "struct",
+      "x-og-module": "server",
+      "description": "A server-pushed notice carried by og_server_notify as OGWire.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "The contract notice name."
+        },
+        "data": {
+          "$ref": "#/$defs/WireValue",
+          "description": "The notice payload."
+        },
+        "time": {
+          "type": "number",
+          "description": "The server's UTC clock in milliseconds, when known."
+        }
+      },
+      "required": [
+        "name",
+        "data"
+      ],
+      "additionalProperties": false
+    },
+    "ServerAnswered": {
+      "x-og-kind": "event",
+      "x-og-module": "server",
+      "description": "A server answer arrived at the start of this tick; read it with og.server.result.",
+      "type": "object",
+      "properties": {
+        "request": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "The call's request number."
+        },
+        "ok": {
+          "type": "boolean",
+          "description": "Whether the call succeeded."
+        }
+      },
+      "required": [
+        "request",
+        "ok"
+      ],
+      "additionalProperties": false
+    },
+    "ServerNotice": {
+      "x-og-kind": "event",
+      "x-og-module": "server",
+      "description": "A server-pushed notice arrived at the start of this tick; read it with og.server.notice.",
+      "type": "object",
+      "properties": {
+        "notice": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "The notice's sequence number, for og.server.notice."
+        }
+      },
+      "required": [
+        "notice"
+      ],
+      "additionalProperties": false
+    },
+    "ServerResult": {
+      "x-og-kind": "struct",
+      "x-og-module": "server",
+      "description": "The answer to one server call.",
+      "type": "object",
+      "properties": {
+        "request": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "The call's request number."
+        },
+        "method": {
+          "type": "string",
+          "description": "The contract method name."
+        },
+        "kind": {
+          "type": "string",
+          "description": "`query`, `mutation` or `action`."
+        },
+        "ok": {
+          "type": "boolean",
+          "description": "Whether the call succeeded."
+        },
+        "data": {
+          "$ref": "#/$defs/WireValue",
+          "description": "The returned data on success; null on failure."
+        },
+        "error": {
+          "$ref": "#/$defs/ServerError",
+          "description": "Why it failed."
+        },
+        "tick": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "The tick the answer was applied at."
+        },
+        "time": {
+          "type": "number",
+          "description": "The server's UTC clock in milliseconds when it answered, or 0.",
+          "x-og-unit": "ms"
+        }
+      },
+      "required": [
+        "request",
+        "method",
+        "kind",
+        "ok",
+        "data",
+        "tick",
+        "time"
+      ],
+      "additionalProperties": false
+    },
+    "ServerNoticeData": {
+      "x-og-kind": "struct",
+      "x-og-module": "server",
+      "description": "A notice announced by og.ServerNotice.",
+      "type": "object",
+      "properties": {
+        "notice": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Its sequence number."
+        },
+        "name": {
+          "type": "string",
+          "description": "The contract notice name."
+        },
+        "data": {
+          "$ref": "#/$defs/WireValue",
+          "description": "The notice payload."
+        },
+        "tick": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "The tick it was applied at."
+        },
+        "time": {
+          "type": "number",
+          "description": "The server's UTC clock in milliseconds, or 0.",
+          "x-og-unit": "ms"
+        }
+      },
+      "required": [
+        "notice",
+        "name",
+        "data",
+        "tick",
+        "time"
+      ],
+      "additionalProperties": false
+    },
+    "ServerInfo": {
+      "x-og-kind": "struct",
+      "x-og-module": "server",
+      "description": "Status of the attached game server host.",
+      "type": "object",
+      "properties": {
+        "host": {
+          "type": "string",
+          "description": "The host name (`http`, `memory`, or `none`)."
+        },
+        "connected": {
+          "type": "boolean",
+          "description": "Whether the server host is connected."
+        },
+        "pending": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Number of in-flight calls awaiting answers."
+        },
+        "player": {
+          "type": "string",
+          "description": "Authenticated opaque player id, or empty."
+        },
+        "name": {
+          "type": "string",
+          "description": "Player display name, or empty."
+        }
+      },
+      "required": [
+        "host",
+        "connected",
+        "pending",
+        "player",
+        "name"
       ],
       "additionalProperties": false
     },

@@ -89,7 +89,10 @@ const KEEP_NOTICES: usize = 256;
 /// system that writes shared state in a lockstep session never hears
 /// ([`withheld`]).
 pub(crate) fn is_platform_event(event: &str) -> bool {
-    event == ANSWERED || event == NOTICE
+    event == ANSWERED
+        || event == NOTICE
+        || event == crate::host::server::ANSWERED
+        || event == crate::host::server::NOTICE
 }
 
 /// One notice the host sent (og_platform_notify).

@@ -83,6 +83,14 @@ export interface HostAbi<V> {
   og_platform_set_host(engine: number, info: Uint8Array): void;
   /** Unasked host input as an OGWire PlatformHostNotice, applied at the start of the next tick (og.PlatformNotice) and logged with the answers. False for a malformed notice or an unknown kind. */
   og_platform_notify(engine: number, notice: Uint8Array): boolean;
+  /** The server calls made since the last call, oldest first, as OGWire List<ServerHostCall>. The host answers each with og_server_answer. */
+  og_server_take(engine: number): Uint8Array;
+  /** Answer one server call with an OGWire ServerHostAnswer, applied at the start of the next tick (og.server sends ServerAnswered). False for an unknown or answered request, or a malformed answer. */
+  og_server_answer(engine: number, request: number, answer: Uint8Array): boolean;
+  /** Say what answers this engine's server calls with an OGWire ServerHostInfo, as og.server.info reports. */
+  og_server_set_host(engine: number, info: Uint8Array): void;
+  /** Deliver a server-pushed notice as an OGWire ServerHostNotice, applied at the start of the next tick (og.ServerNotice) and journaled. False for a malformed notice. */
+  og_server_notify(engine: number, notice: Uint8Array): boolean;
   /** Ordered room operations as an OGWire list of RoomHostOp. Binary payloads are Uint8Array, never base64. Channels starting `og.` belong to the engine. */
   og_room_take(engine: number): Uint8Array;
   /** Deliver one OGWire RoomHostEvent. Lockstep acts between ticks immediately; game events wait for the next tick. Returns an OGWire Result, including malformed input errors. */
@@ -1045,6 +1053,18 @@ export interface HostAbi<V> {
   og_platform_room_info(world: number): Uint8Array;
   /** `og.platform.roomMessage` */
   og_platform_room_message(world: number, message: number): Uint8Array;
+  /** `og.server.query` */
+  og_server_query(world: number, method: string, args: Uint8Array | undefined): Uint8Array;
+  /** `og.server.mutate` */
+  og_server_mutate(world: number, method: string, args: Uint8Array | undefined): Uint8Array;
+  /** `og.server.action` */
+  og_server_action(world: number, method: string, args: Uint8Array | undefined): Uint8Array;
+  /** `og.server.result` */
+  og_server_result(world: number, request: number): Uint8Array;
+  /** `og.server.notice` */
+  og_server_notice(world: number, notice: number): Uint8Array;
+  /** `og.server.info` */
+  og_server_info(world: number): Uint8Array;
   /** `og.i18n.load` */
   og_i18n_load(world: number, path: string): Uint8Array;
   /** `og.i18n.setLocale` */
@@ -1911,6 +1931,12 @@ export const SYMBOLS: readonly string[] = [
   "og_platform_room_peers",
   "og_platform_room_info",
   "og_platform_room_message",
+  "og_server_query",
+  "og_server_mutate",
+  "og_server_action",
+  "og_server_result",
+  "og_server_notice",
+  "og_server_info",
   "og_i18n_load",
   "og_i18n_set_locale",
   "og_i18n_locale",
@@ -2138,6 +2164,10 @@ export const SYMBOLS: readonly string[] = [
   "og_platform_answer",
   "og_platform_set_host",
   "og_platform_notify",
+  "og_server_take",
+  "og_server_answer",
+  "og_server_set_host",
+  "og_server_notify",
   "og_room_take",
   "og_room_deliver",
   "og_room_set_host",

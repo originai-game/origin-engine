@@ -54,7 +54,7 @@ import { answerLocally, fail, localPlatform, SERVICE_METHODS, type LocalDocument
 export { storagePersistence } from "../src/platform-local.ts";
 import type { PlayerResult } from "./player.ts";
 import type { RoomHost } from "../src/web/shell.ts";
-import { staticSession, unavailable, type PlatformProvider, type Providers, type RoomProvider, type SessionProvider } from "../src/provider.ts";
+import { httpServerHost, staticSession, unavailable, type PlatformProvider, type Providers, type RoomProvider, type ServerHost, type SessionProvider } from "../src/provider.ts";
 import type { RoomHostEvent } from "../types/index.d.ts";
 import { relayRooms } from "../src/web/relay-rooms.ts";
 import { roomEventFromJson, roomOpToJson } from "../src/room-transport.ts";
@@ -293,14 +293,14 @@ export function playerRooms(player: PlayerLink): (RoomHost & { push(event: Recor
  * never fakes a purchase). Each part named takes the place of the browser's storage (the
  * platform) or of no rooms; a Player that frames the page still answers what it answers.
  */
-export function pageProviders(given: unknown, build: "publish" | "dev", warn: (line: string) => void = () => {}): { platform?: PlatformProvider; rooms?: RoomProvider; sessions?: SessionProvider } {
+export function pageProviders(given: unknown, build: "publish" | "dev", warn: (line: string) => void = () => {}): { platform?: PlatformProvider; rooms?: RoomProvider; sessions?: SessionProvider; server?: ServerHost } {
   if (given === undefined || given === null) return {};
   if (typeof given !== "object") {
-    warn("warn: the page's provider is not an object { platform?, rooms?, sessions? }: ignored");
+    warn("warn: the page's provider is not an object { platform?, rooms?, sessions?, server? }: ignored");
     return {};
   }
   const p = given as Providers;
-  const out: { platform?: PlatformProvider; rooms?: RoomProvider; sessions?: SessionProvider } = {};
+  const out: { platform?: PlatformProvider; rooms?: RoomProvider; sessions?: SessionProvider; server?: ServerHost } = {};
   const platform = p.platform as Partial<PlatformProvider> | undefined;
   if (platform !== undefined) {
     if (platform && typeof platform.host === "string" && platform.host !== "" && Array.isArray(platform.capabilities) && typeof platform.handle === "function") {
@@ -328,6 +328,17 @@ export function pageProviders(given: unknown, build: "publish" | "dev", warn: (l
   } else if (sessions !== undefined) {
     if (sessions && typeof sessions.host === "string" && sessions.host !== "" && typeof sessions.connect === "function") out.sessions = sessions as SessionProvider;
     else warn("warn: the page's provider.sessions is not a SessionProvider { host, connect } or a world server URL: this page hosts no shared worlds");
+  }
+  const server = p.server as Partial<ServerHost> | string | undefined;
+  if (typeof server === "string") {
+    try {
+      out.server = httpServerHost(server);
+    } catch (e) {
+      warn(`warn: the page's provider.server: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  } else if (server !== undefined) {
+    if (server && typeof server.host === "string" && server.host !== "" && typeof server.handle === "function") out.server = server as ServerHost;
+    else warn("warn: the page's provider.server is not a ServerHost { host, handle } or a server URL: this page has no game server");
   }
   return out;
 }

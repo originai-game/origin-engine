@@ -45,6 +45,7 @@ pub const PARTS: &[&str] = &[
     "ai.rs",
     "story.rs",
     "platform.rs",
+    "server.rs",
     "i18n.rs",
     "ui_core.rs",
     "ui_core_motion.rs",

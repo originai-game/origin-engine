@@ -40,7 +40,7 @@ import { mountWire } from "./wire.ts";
 import { connectPlayer } from "./player.ts";
 import { connectPage, pageGame, type PageConnection, type PageInfo } from "./transport.ts";
 import { deferredPlatform, HELLO_WAIT_MS, pageProviders, playerPlatform, playerRooms, storagePersistence } from "./platform.ts";
-import type { Providers } from "../src/provider.ts";
+import { httpServerHost, type Providers } from "../src/provider.ts";
 import { localPlatform, memoryPersistence, type PlatformHost, type PlatformNotice } from "../src/platform-local.ts";
 import type { HostError } from "../src/web/shell.ts";
 import type { FrameStats } from "./telemetry.ts";
@@ -93,6 +93,8 @@ export interface ShellConfig {
   readonly bootScreen?: "engine" | "game" | "page";
   /** project.ts `publish { pipelines }` (src/web/pipelines.ts): "sync"; "async", the frame pipelines with createRenderPipelineAsync; "prewarm", only the warm-up behind the gate's; absent: auto, picked at the adapter. */
   readonly pipelines?: "sync" | "async" | "prewarm";
+  /** Whether the build includes a game server served at `./_server`. */
+  readonly server?: boolean;
   /** Bytes the boot fetches; `lanes` is the lanes variant's module, 0 when the build ships none. */
   readonly expect: { readonly wasm: number; readonly cooked: number; readonly lanes: number };
   /**
@@ -1009,6 +1011,16 @@ export async function play(options: PlayOptions = {}): Promise<PlayHandle> {
   if (!byPlayer && (provided.rooms || roomLink)) shell.setRooms(provided.rooms ?? null, roomLink);
   // og.shared's sessions: the page's provider (a Player's own comes with its protocol), else none.
   shell.setSessions(provided.sessions ?? null);
+  // og.server: explicit provider, else same-origin `./_server` when the build includes a game server.
+  if (provided.server) {
+    shell.setServer(provided.server);
+  } else if (config.server) {
+    const devPlayer = query.get("player") ?? undefined;
+    shell.setServer(httpServerHost(new URL("./_server", location.href).href, {
+      ...(devPlayer ? { player: devPlayer } : {}),
+      storageKey: `og.server.token:${location.pathname}:${devPlayer ?? "default"}`,
+    }));
+  }
 
   /** The play gate: its button, and the tap, click, Enter or Space that passes it. */
   function openGate(): void {

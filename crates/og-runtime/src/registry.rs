@@ -16,8 +16,8 @@ use crate::{
     bind::agents, bind::destruction, bind::destruction2d, bind::flow, bind::forces, bind::i18n,
     bind::modules, bind::motion, bind::net, bind::particles, bind::shared, bind::sight,
     bind::story, bind::table, bind::terrain, bind::timeline, bind::vfx, bind::video, bind::wind,
-    engine::invariants, host::platform, present::atmosphere, present::loading, world::origin,
-    world::scenes, world::stream,
+    engine::invariants, host::platform, host::server, present::atmosphere, present::loading,
+    world::origin, world::scenes, world::stream,
 };
 use og_core::Reflect;
 use og_ecs::World;
@@ -42,6 +42,7 @@ pub(crate) struct Modules {
     pub story: story::ModuleState,
     pub flow: flow::ModuleState,
     pub platform: platform::ModuleState,
+    pub server: server::ModuleState,
     pub net: net::ModuleState,
     pub i18n: i18n::ModuleState,
     pub docs: modules::docs::ModuleState,
@@ -143,6 +144,24 @@ pub(crate) const LAZY: &[Lazy] = &[
     Lazy {
         name: crate::host::platform::GRANTS,
         enable: |w, _| crate::host::platform::enable_grants(w),
+    },
+    Lazy {
+        name: crate::host::server::ANSWERED,
+        enable: |w, _| {
+            w.grant(
+                crate::host::server::SERVER_SYSTEM,
+                &[crate::host::server::ANSWERED],
+            )
+        },
+    },
+    Lazy {
+        name: crate::host::server::NOTICE,
+        enable: |w, _| {
+            w.grant(
+                crate::host::server::SERVER_SYSTEM,
+                &[crate::host::server::NOTICE],
+            )
+        },
     },
     Lazy {
         name: "og.SoftBody",
@@ -766,6 +785,7 @@ pub(crate) type MountFn = fn(&mut World, &Assembly<'_>) -> Result<(), String>;
 pub(crate) const FRONT: &[MountFn] = &[
     |w, a| terrain::mount(w, a.mount),
     |w, a| platform::mount(w, a.mount),
+    |w, a| server::mount(w, a.mount),
     |w, a| stream::mount(w, a.mount),
     |w, a| net::mount(w, a.mount),
     |w, a| story::mount(w, a.mount),

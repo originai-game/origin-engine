@@ -332,5 +332,53 @@ macro_rules! __og_host_bindings_platform {
                 $crate::host_impl::value::<Self, _>($crate::og_net_final_hash(world, tick))
             }
         }
+
+        impl $crate::host_impl::api::ServerApi for $host {
+            fn og_server_query(
+                &self,
+                world: u32,
+                method: String,
+                args: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_server_query(
+                    world,
+                    method,
+                    args.as_deref(),
+                ))
+            }
+            fn og_server_mutate(
+                &self,
+                world: u32,
+                method: String,
+                args: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_server_mutate(
+                    world,
+                    method,
+                    args.as_deref(),
+                ))
+            }
+            fn og_server_action(
+                &self,
+                world: u32,
+                method: String,
+                args: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_server_action(
+                    world,
+                    method,
+                    args.as_deref(),
+                ))
+            }
+            fn og_server_result(&self, world: u32, request: u32) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_server_result(world, request))
+            }
+            fn og_server_notice(&self, world: u32, notice: u32) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_server_notice(world, notice))
+            }
+            fn og_server_info(&self, world: u32) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_server_info(world))
+            }
+        }
     };
 }

@@ -3,6 +3,7 @@
 
 import { boundHost, type Engine } from "../../runtime.ts";
 import type { PlatformHost } from "../../platform-local.ts";
+import type { ServerHost } from "../../server-host.ts";
 import type { PlatformCounter } from "../settle.ts";
 import type { WorkerScope } from "./messages.ts";
 
@@ -31,6 +32,19 @@ export function toPage(host: string, capabilities: readonly string[], counter: P
     handle: (calls) => {
       counter.sent(calls);
       self.postMessage({ type: "platform", calls });
+    },
+  };
+}
+
+/** og.server's host in the Worker: calls cross to the page, whose answers come back as `server-answer`. */
+export function serverToPage(host: string, connected: boolean, player = "", name = ""): ServerHost {
+  return {
+    host,
+    connected,
+    player,
+    name,
+    handle: (calls) => {
+      self.postMessage({ type: "server", calls });
     },
   };
 }

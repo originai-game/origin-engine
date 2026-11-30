@@ -58,7 +58,7 @@ import { callsOf } from "./worker/calls.ts";
 import { Gate } from "./worker/gate.ts";
 import { FrameLoop } from "./worker/loop.ts";
 import type { WorkerScope } from "./worker/messages.ts";
-import { pumpRoom, toPage } from "./worker/platform.ts";
+import { pumpRoom, serverToPage, toPage } from "./worker/platform.ts";
 import { pumpShared, sharedHost, sharedSession } from "./worker/shared.ts";
 import { Run } from "./worker/run.ts";
 import { start } from "./worker/start.ts";
@@ -147,6 +147,9 @@ export function startWorker(game: GameToken): void {
     }
     if (data.type === "platform-notice") engine.notifyPlatform(data.notice);
     if (data.type === "platform-host") engine.attachPlatform({ ...toPage(data.host, data.capabilities, run.platformCounter), time: data.time });
+    if (data.type === "server-answer") engine.answerServer(data.request, data.answer);
+    if (data.type === "server-notice") engine.notifyServer(data.notice);
+    if (data.type === "server-host") engine.attachServer(serverToPage(data.host, data.connected, data.player, data.name));
     if (data.type === "room-host") {
       engine.setRoomHost(data.host, data.join);
       // A Play link's join leaves now, not with the next frame (the page may be behind its gate).

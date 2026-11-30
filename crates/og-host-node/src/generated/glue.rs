@@ -183,6 +183,30 @@ pub fn og_platform_notify(env: Env, engine: u32, notice: crate::NodeBytes) -> bo
     <Host as Lifecycle>::og_platform_notify(&Host, engine, notice)
 }
 
+#[napi(js_name = "og_server_take")]
+pub fn og_server_take(env: Env, engine: u32) -> crate::NodeBytes {
+    let _env = crate::EnvScope::enter(&env);
+    <Host as Lifecycle>::og_server_take(&Host, engine)
+}
+
+#[napi(js_name = "og_server_answer")]
+pub fn og_server_answer(env: Env, engine: u32, request: u32, answer: crate::NodeBytes) -> bool {
+    let _env = crate::EnvScope::enter(&env);
+    <Host as Lifecycle>::og_server_answer(&Host, engine, request, answer)
+}
+
+#[napi(js_name = "og_server_set_host")]
+pub fn og_server_set_host(env: Env, engine: u32, info: crate::NodeBytes) {
+    let _env = crate::EnvScope::enter(&env);
+    <Host as Lifecycle>::og_server_set_host(&Host, engine, info)
+}
+
+#[napi(js_name = "og_server_notify")]
+pub fn og_server_notify(env: Env, engine: u32, notice: crate::NodeBytes) -> bool {
+    let _env = crate::EnvScope::enter(&env);
+    <Host as Lifecycle>::og_server_notify(&Host, engine, notice)
+}
+
 #[napi(js_name = "og_room_take")]
 pub fn og_room_take(env: Env, engine: u32) -> crate::NodeBytes {
     let _env = crate::EnvScope::enter(&env);
@@ -3067,6 +3091,42 @@ pub fn og_platform_room_info(env: Env, world: u32) -> crate::NodeBytes {
 pub fn og_platform_room_message(env: Env, world: u32, message: u32) -> crate::NodeBytes {
     let _env = crate::EnvScope::enter(&env);
     <Host as PlatformApi>::og_platform_room_message(&Host, world, message)
+}
+
+#[napi(js_name = "og_server_query")]
+pub fn og_server_query(env: Env, world: u32, method: String, args: Option<crate::NodeBytes>) -> crate::NodeBytes {
+    let _env = crate::EnvScope::enter(&env);
+    <Host as ServerApi>::og_server_query(&Host, world, method, args)
+}
+
+#[napi(js_name = "og_server_mutate")]
+pub fn og_server_mutate(env: Env, world: u32, method: String, args: Option<crate::NodeBytes>) -> crate::NodeBytes {
+    let _env = crate::EnvScope::enter(&env);
+    <Host as ServerApi>::og_server_mutate(&Host, world, method, args)
+}
+
+#[napi(js_name = "og_server_action")]
+pub fn og_server_action(env: Env, world: u32, method: String, args: Option<crate::NodeBytes>) -> crate::NodeBytes {
+    let _env = crate::EnvScope::enter(&env);
+    <Host as ServerApi>::og_server_action(&Host, world, method, args)
+}
+
+#[napi(js_name = "og_server_result")]
+pub fn og_server_result(env: Env, world: u32, request: u32) -> crate::NodeBytes {
+    let _env = crate::EnvScope::enter(&env);
+    <Host as ServerApi>::og_server_result(&Host, world, request)
+}
+
+#[napi(js_name = "og_server_notice")]
+pub fn og_server_notice(env: Env, world: u32, notice: u32) -> crate::NodeBytes {
+    let _env = crate::EnvScope::enter(&env);
+    <Host as ServerApi>::og_server_notice(&Host, world, notice)
+}
+
+#[napi(js_name = "og_server_info")]
+pub fn og_server_info(env: Env, world: u32) -> crate::NodeBytes {
+    let _env = crate::EnvScope::enter(&env);
+    <Host as ServerApi>::og_server_info(&Host, world)
 }
 
 #[napi(js_name = "og_i18n_load")]

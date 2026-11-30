@@ -377,19 +377,24 @@ export function tokenEndpoint(url: string, init: { readonly headers?: Readonly<R
 
 // ── the page's choice ──────────────────────────────────────────────────
 
+import type { ServerHost } from "./server-host.ts";
+
 /**
  * The page's providers (`play({ provider })`, or `window.__OG_PROVIDER` before play.js loads):
  * each one named replaces the default for its part. `rooms` may be an `og relay` URL
  * (`wss://relay.example/`), carried by relayRooms; `sessions` may be a world server's URL,
- * a staticSession without a token.
+ * a staticSession without a token; `server` may be a standalone game server URL (`/_server`
+ * or `https://api.example/`), carried by httpServerHost.
  */
 export interface Providers {
   readonly platform?: PlatformProvider;
   readonly rooms?: RoomProvider | string;
   readonly sessions?: SessionProvider | string;
+  readonly server?: ServerHost | string;
 }
 
 export { relayRooms } from "./web/relay-rooms.ts";
+export { httpServerHost, noServer, type HttpServerOptions, type ServerAnswer, type ServerCall, type ServerCallKind, type ServerHost, type ServerLink, type ServerNoticePayload } from "./server-host.ts";
 
 // ── conformance ────────────────────────────────────────────────────────
 
