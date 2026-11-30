@@ -4,16 +4,16 @@
 
 The main camera, as a resource with three.js PerspectiveCamera and OrthographicCamera parameter names.
 
-Camera controllers are components (OrbitCamera, FollowCamera, Follow2D, FramingCamera) on the entity the camera orbits, follows or frames; the systems that drive them ship in TypeScript as og.systems.cameras.
+Camera controllers are components (OrbitCamera, FollowCamera, Follow2D, FirstPersonCamera, PanCamera, FramingCamera) on the entity the camera orbits, follows, looks from, pans around or frames; the systems that drive them ship in TypeScript as og.systems.cameras.
 
 - **TypeScript**: functions are the namespace `og.camera`; components, resources and events are tokens on `og`.
 - **Publish builds**: kept (members may override).
-- **Core** (what most games use): `og.Camera`, `og.Follow2D`, `og.camera.shake`; 22 more are advanced (`og api show camera --all`).
+- **Core** (what most games use): `og.Camera`, `og.Follow2D`, `og.camera.shake`; 24 more are advanced (`og api show camera --all`).
 - **Index**: [every module](index.md).
 
 ```rust
 //! The main camera, as a resource with three.js PerspectiveCamera and OrthographicCamera parameter names.
-//! Camera controllers are components (OrbitCamera, FollowCamera, Follow2D, FramingCamera) on the entity the camera orbits, follows or frames; the systems that drive them ship in TypeScript as og.systems.cameras.
+//! Camera controllers are components (OrbitCamera, FollowCamera, Follow2D, FirstPersonCamera, PanCamera, FramingCamera) on the entity the camera orbits, follows, looks from, pans around or frames; the systems that drive them ship in TypeScript as og.systems.cameras.
 #![og::module(camera, core(Camera, Follow2D, shake))]
   // declarations follow, each on its own page
 ```
@@ -37,9 +37,11 @@ Camera controllers are components (OrbitCamera, FollowCamera, Follow2D, FramingC
 | [`CameraLensStatus()`](#column-CameraLensStatus) | column kind |  | A CameraLensStatus field. |
 | [`MAX_CAMERA_COC_SOURCES`](#const-MAX_CAMERA_COC_SOURCES) | constant |  | Maximum distinct primitive CoC sources in an interrupted camera blend; identical sources coalesce before overflow selection. |
 | [`og.CameraCocDropped`](camera/record-CameraCocDropped.md) | event |  | A camera CoC blend exceeded MAX_CAMERA_COC_SOURCES after identical-source coalescing. |
-| [`og.OrbitCamera`](camera/record-OrbitCamera.md) | component |  | Orbits og.Camera around the entity carrying it, as three.js OrbitControls: a left-button drag on the play surface turns it, the wheel zooms, autoRotate turns it on its own. |
-| [`og.FollowCamera`](camera/record-FollowCamera.md) | component |  | Chases the entity carrying it with og.Camera: a third-person 3D view that eases towards a point offset from the entity and looks at it. |
+| [`og.OrbitCamera`](camera/record-OrbitCamera.md) | component |  | Orbits og.Camera (or `vcam`'s og.Transform) around its entity: `lookAction` turns it (or left-button drag when empty), `zoomAction` or the wheel zooms, `shoulderOffset` frames over-the-shoulder views… |
+| [`og.FollowCamera`](camera/record-FollowCamera.md) | component |  | Chases the entity carrying it with og.Camera (or `vcam`'s og.Transform): a third-person or isometric 3D view that eases towards a point offset from the entity, looks at it and optionally pulls clear … |
 | [`og.Follow2D`](camera/record-Follow2D.md) | component |  | Keeps og.Camera on the entity carrying it in the xy plane, for 2D games: the camera moves only when the entity leaves the dead zone, eases by smoothTime (smoothTimeY for y when set) and, with clamp, … |
+| [`og.FirstPersonCamera`](camera/record-FirstPersonCamera.md) | component |  | First-person 3D camera anchored at the entity's position plus `eyeOffset`: reads a two-axis `lookAction` (pointer-locked mouse, gamepad right stick or touch look pad) to update `yaw` and clamped `pit… |
+| [`og.PanCamera`](camera/record-PanCamera.md) | component |  | Tactical / strategy / map camera that pans and zooms over a 2D xy plane (orthographic) or 3D xz ground plane (perspective): reads `panAction` (two-axis), `zoomAction` (one-axis, else wheel) and optio… |
 | [`og.FramingCamera`](camera/record-FramingCamera.md) | component |  | Frames the entity carrying it with og.Camera by beats, as a shot list states them: per beat the subject's height as a fraction of the frame's, where its centre sits, and the view's yaw and pitch. |
 | [`og.CameraZone`](camera/record-CameraZone.md) | component |  | A rectangle of the xy plane (min to max, world units, not moved by the entity's Transform) that keeps a 2D view inside it while the entity followed by og.Follow2D is in it: rooms, arenas, a level's b… |
 | [`og.CameraRail`](camera/record-CameraRail.md) | component |  | Moves og.Camera along a spline through p0 to p(points - 1) (Catmull-Rom, through every point) to the point nearest the entity carrying it, easing by smoothTime: a corridor, a side-scroller's track, a… |

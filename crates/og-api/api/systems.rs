@@ -1,7 +1,7 @@
 //! Systems the engine ships as TypeScript: game-level code, listed explicitly in GameDesc.systems like the game's own, so the schedule (and dump_world) shows them and nothing runs that the game did not ask for.
 #![og::module(systems, core(cameras))]
 
-/// The camera controllers, in order: og.orbitCamera, og.followCamera, og.follow2D and og.framingCamera, one per component of the name. Each moves og.Camera only while an entity carries its component. List them before the game's systems that read og.Camera: `systems: [...og.systems.cameras, ...yours]`.
+/// Camera controllers in order: og.orbitCamera, og.followCamera, og.follow2D, og.firstPersonCamera, og.panCamera, og.framingCamera. Each drives og.Camera (or `vcam`'s Transform) when its component is present: `systems: [...og.systems.cameras, ...yours]`.
 #[og::value]
 pub const cameras: List<System> = value;
 

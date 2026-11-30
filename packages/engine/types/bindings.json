@@ -914,6 +914,27 @@
           }
         },
         {
+          "name": "lookAction",
+          "column": "str",
+          "capacity": 32,
+          "default": ""
+        },
+        {
+          "name": "zoomAction",
+          "column": "str",
+          "capacity": 32,
+          "default": ""
+        },
+        {
+          "name": "shoulderOffset",
+          "column": "Vector2",
+          "default": {
+            "x": 0,
+            "y": 0
+          },
+          "tunable": true
+        },
+        {
           "name": "distance",
           "column": "f32",
           "default": 10,
@@ -964,6 +985,12 @@
           "tunable": true
         },
         {
+          "name": "smoothTime",
+          "column": "f32",
+          "default": 0,
+          "tunable": true
+        },
+        {
           "name": "autoRotate",
           "column": "bool",
           "default": false
@@ -973,6 +1000,32 @@
           "column": "f32",
           "default": 0.5,
           "tunable": true
+        },
+        {
+          "name": "collide",
+          "column": "bool",
+          "default": false
+        },
+        {
+          "name": "radius",
+          "column": "f32",
+          "default": 0.2
+        },
+        {
+          "name": "recoverTime",
+          "column": "f32",
+          "default": 0.25,
+          "tunable": true
+        },
+        {
+          "name": "collisionMask",
+          "column": "u32",
+          "default": 0
+        },
+        {
+          "name": "vcam",
+          "column": "Entity",
+          "default": 0
         },
         {
           "name": "enabled",
@@ -992,6 +1045,28 @@
             "x": 0,
             "y": 0
           },
+          "readonly": true
+        },
+        {
+          "name": "eased",
+          "column": "Vector3",
+          "default": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          },
+          "readonly": true
+        },
+        {
+          "name": "pull",
+          "column": "f32",
+          "default": 0,
+          "readonly": true
+        },
+        {
+          "name": "primed",
+          "column": "bool",
+          "default": false,
           "readonly": true
         }
       ]
@@ -1021,6 +1096,15 @@
           }
         },
         {
+          "name": "focusOffset",
+          "column": "Vector3",
+          "default": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          }
+        },
+        {
           "name": "followRotation",
           "column": "bool",
           "default": false
@@ -1030,6 +1114,54 @@
           "column": "f32",
           "default": 0.25,
           "tunable": true
+        },
+        {
+          "name": "collide",
+          "column": "bool",
+          "default": false
+        },
+        {
+          "name": "radius",
+          "column": "f32",
+          "default": 0.2
+        },
+        {
+          "name": "recoverTime",
+          "column": "f32",
+          "default": 0.25,
+          "tunable": true
+        },
+        {
+          "name": "collisionMask",
+          "column": "u32",
+          "default": 0
+        },
+        {
+          "name": "vcam",
+          "column": "Entity",
+          "default": 0
+        },
+        {
+          "name": "eased",
+          "column": "Vector3",
+          "default": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          },
+          "readonly": true
+        },
+        {
+          "name": "pull",
+          "column": "f32",
+          "default": 0,
+          "readonly": true
+        },
+        {
+          "name": "primed",
+          "column": "bool",
+          "default": false,
+          "readonly": true
         }
       ]
     },
@@ -1041,6 +1173,14 @@
       "fields": [
         {
           "name": "offset",
+          "column": "Vector2",
+          "default": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "name": "focusOffset",
           "column": "Vector2",
           "default": {
             "x": 0,
@@ -1125,11 +1265,260 @@
             "x": 0,
             "y": 0
           }
+        },
+        {
+          "name": "primed",
+          "column": "bool",
+          "default": false,
+          "readonly": true
         }
       ]
     },
     {
       "id": 8,
+      "name": "FirstPersonCamera",
+      "schema": "og.FirstPersonCamera",
+      "module": "camera",
+      "fields": [
+        {
+          "name": "eyeOffset",
+          "column": "Vector3",
+          "default": {
+            "x": 0,
+            "y": 1.6,
+            "z": 0
+          },
+          "tunable": true
+        },
+        {
+          "name": "lookAction",
+          "column": "str",
+          "capacity": 32,
+          "default": ""
+        },
+        {
+          "name": "yaw",
+          "column": "f32",
+          "default": 0,
+          "tunable": true
+        },
+        {
+          "name": "pitch",
+          "column": "f32",
+          "default": 0,
+          "tunable": true
+        },
+        {
+          "name": "minPitch",
+          "column": "f32",
+          "default": -1.4835,
+          "tunable": true
+        },
+        {
+          "name": "maxPitch",
+          "column": "f32",
+          "default": 1.4835,
+          "tunable": true
+        },
+        {
+          "name": "sensitivity",
+          "column": "f32",
+          "default": 0.003,
+          "tunable": true
+        },
+        {
+          "name": "syncBodyYaw",
+          "column": "bool",
+          "default": true
+        },
+        {
+          "name": "vcam",
+          "column": "Entity",
+          "default": 0
+        },
+        {
+          "name": "enabled",
+          "column": "bool",
+          "default": true
+        },
+        {
+          "name": "primed",
+          "column": "bool",
+          "default": false,
+          "readonly": true
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "name": "PanCamera",
+      "schema": "og.PanCamera",
+      "module": "camera",
+      "fields": [
+        {
+          "name": "panAction",
+          "column": "str",
+          "capacity": 32,
+          "default": ""
+        },
+        {
+          "name": "zoomAction",
+          "column": "str",
+          "capacity": 32,
+          "default": ""
+        },
+        {
+          "name": "dragButton",
+          "column": "str",
+          "capacity": 16,
+          "default": ""
+        },
+        {
+          "name": "panSpeed",
+          "column": "f32",
+          "default": 12,
+          "tunable": true
+        },
+        {
+          "name": "zoomSpeed",
+          "column": "f32",
+          "default": 1,
+          "tunable": true
+        },
+        {
+          "name": "smoothTime",
+          "column": "f32",
+          "default": 0.12,
+          "tunable": true
+        },
+        {
+          "name": "distance",
+          "column": "f32",
+          "default": 18,
+          "tunable": true
+        },
+        {
+          "name": "minDistance",
+          "column": "f32",
+          "default": 6
+        },
+        {
+          "name": "maxDistance",
+          "column": "f32",
+          "default": 60
+        },
+        {
+          "name": "pitch",
+          "column": "f32",
+          "default": 0.95,
+          "tunable": true
+        },
+        {
+          "name": "yaw",
+          "column": "f32",
+          "default": 0,
+          "tunable": true
+        },
+        {
+          "name": "minZoom",
+          "column": "f32",
+          "default": 0.4,
+          "tunable": true
+        },
+        {
+          "name": "maxZoom",
+          "column": "f32",
+          "default": 3,
+          "tunable": true
+        },
+        {
+          "name": "clamp",
+          "column": "bool",
+          "default": false
+        },
+        {
+          "name": "boundsMin",
+          "column": "Vector2",
+          "default": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "name": "boundsMax",
+          "column": "Vector2",
+          "default": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "name": "vcam",
+          "column": "Entity",
+          "default": 0
+        },
+        {
+          "name": "enabled",
+          "column": "bool",
+          "default": true
+        },
+        {
+          "name": "target",
+          "column": "Vector3",
+          "default": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          },
+          "readonly": true
+        },
+        {
+          "name": "eased",
+          "column": "Vector3",
+          "default": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          },
+          "readonly": true
+        },
+        {
+          "name": "goalZoom",
+          "column": "f32",
+          "default": 1,
+          "readonly": true
+        },
+        {
+          "name": "goalDistance",
+          "column": "f32",
+          "default": 18,
+          "readonly": true
+        },
+        {
+          "name": "dragging",
+          "column": "bool",
+          "default": false,
+          "readonly": true
+        },
+        {
+          "name": "pointer",
+          "column": "Vector2",
+          "default": {
+            "x": 0,
+            "y": 0
+          },
+          "readonly": true
+        },
+        {
+          "name": "primed",
+          "column": "bool",
+          "default": false,
+          "readonly": true
+        }
+      ]
+    },
+    {
+      "id": 10,
       "name": "FramingCamera",
       "schema": "og.FramingCamera",
       "module": "camera",
@@ -1183,7 +1572,7 @@
       ]
     },
     {
-      "id": 9,
+      "id": 11,
       "name": "CameraZone",
       "schema": "og.CameraZone",
       "module": "camera",
@@ -1217,7 +1606,7 @@
       ]
     },
     {
-      "id": 10,
+      "id": 12,
       "name": "CameraRail",
       "schema": "og.CameraRail",
       "module": "camera",
@@ -1313,7 +1702,7 @@
       ]
     },
     {
-      "id": 11,
+      "id": 13,
       "name": "VirtualCamera",
       "schema": "og.VirtualCamera",
       "module": "camera",
@@ -1517,7 +1906,7 @@
       ]
     },
     {
-      "id": 12,
+      "id": 14,
       "name": "Mesh",
       "schema": "og.Mesh",
       "module": "render",
@@ -1576,7 +1965,7 @@
       ]
     },
     {
-      "id": 13,
+      "id": 15,
       "name": "DirectionalLight",
       "schema": "og.DirectionalLight",
       "module": "render",
@@ -1656,7 +2045,7 @@
       ]
     },
     {
-      "id": 14,
+      "id": 16,
       "name": "PointLight",
       "schema": "og.PointLight",
       "module": "render",
@@ -1706,7 +2095,7 @@
       ]
     },
     {
-      "id": 15,
+      "id": 17,
       "name": "SpotLight",
       "schema": "og.SpotLight",
       "module": "render",
@@ -1767,7 +2156,7 @@
       ]
     },
     {
-      "id": 16,
+      "id": 18,
       "name": "Interpolation",
       "schema": "og.Interpolation",
       "module": "render",
@@ -1780,7 +2169,7 @@
       ]
     },
     {
-      "id": 17,
+      "id": 19,
       "name": "Light2D",
       "schema": "og.Light2D",
       "module": "render",
@@ -1849,7 +2238,7 @@
       ]
     },
     {
-      "id": 18,
+      "id": 20,
       "name": "Occluder2D",
       "schema": "og.Occluder2D",
       "module": "render",
@@ -1878,7 +2267,7 @@
       ]
     },
     {
-      "id": 19,
+      "id": 21,
       "name": "LightMask2D",
       "schema": "og.LightMask2D",
       "module": "render",
@@ -1891,7 +2280,7 @@
       ]
     },
     {
-      "id": 20,
+      "id": 22,
       "name": "Decal",
       "schema": "og.Decal",
       "module": "render",
@@ -1980,7 +2369,7 @@
       ]
     },
     {
-      "id": 21,
+      "id": 23,
       "name": "ParticleSystem",
       "schema": "og.ParticleSystem",
       "module": "render",
@@ -2037,7 +2426,7 @@
       ]
     },
     {
-      "id": 22,
+      "id": 24,
       "name": "Trail",
       "schema": "og.Trail",
       "module": "render",
@@ -2125,7 +2514,7 @@
       ]
     },
     {
-      "id": 23,
+      "id": 25,
       "name": "EffectMesh",
       "schema": "og.EffectMesh",
       "module": "render",
@@ -2179,7 +2568,7 @@
       ]
     },
     {
-      "id": 24,
+      "id": 26,
       "name": "Beam",
       "schema": "og.Beam",
       "module": "render",
@@ -2262,7 +2651,7 @@
       ]
     },
     {
-      "id": 25,
+      "id": 27,
       "name": "Sprite",
       "schema": "og.Sprite",
       "module": "render",
@@ -2495,7 +2884,7 @@
       ]
     },
     {
-      "id": 26,
+      "id": 28,
       "name": "Afterimage",
       "schema": "og.Afterimage",
       "module": "render",
@@ -2538,7 +2927,7 @@
       ]
     },
     {
-      "id": 27,
+      "id": 29,
       "name": "ReflectionProbe",
       "schema": "og.ReflectionProbe",
       "module": "render",
@@ -2572,7 +2961,7 @@
       ]
     },
     {
-      "id": 28,
+      "id": 30,
       "name": "Lines",
       "schema": "og.Lines",
       "module": "render",
@@ -2641,7 +3030,7 @@
       ]
     },
     {
-      "id": 29,
+      "id": 31,
       "name": "Points",
       "schema": "og.Points",
       "module": "render",
@@ -2695,7 +3084,7 @@
       ]
     },
     {
-      "id": 30,
+      "id": 32,
       "name": "CameraView",
       "schema": "og.CameraView",
       "module": "render",
@@ -2799,7 +3188,7 @@
       ]
     },
     {
-      "id": 31,
+      "id": 33,
       "name": "Mirror",
       "schema": "og.Mirror",
       "module": "render",
@@ -2837,7 +3226,7 @@
       ]
     },
     {
-      "id": 32,
+      "id": 34,
       "name": "RectLight",
       "schema": "og.RectLight",
       "module": "render",
@@ -2887,7 +3276,7 @@
       ]
     },
     {
-      "id": 33,
+      "id": 35,
       "name": "LightVolume",
       "schema": "og.LightVolume",
       "module": "render",
@@ -2900,7 +3289,7 @@
       ]
     },
     {
-      "id": 34,
+      "id": 36,
       "name": "RealtimeLightVolume",
       "schema": "og.RealtimeLightVolume",
       "module": "render",
@@ -2922,7 +3311,7 @@
       ]
     },
     {
-      "id": 35,
+      "id": 37,
       "name": "Model",
       "schema": "og.Model",
       "module": "load",
@@ -3002,7 +3391,7 @@
       ]
     },
     {
-      "id": 36,
+      "id": 38,
       "name": "PrefabLink",
       "schema": "og.PrefabLink",
       "module": "load",
@@ -3028,7 +3417,7 @@
       ]
     },
     {
-      "id": 37,
+      "id": 39,
       "name": "RigidBody",
       "schema": "og.RigidBody",
       "module": "physics",
@@ -3125,7 +3514,7 @@
       ]
     },
     {
-      "id": 38,
+      "id": 40,
       "name": "Collider",
       "schema": "og.Collider",
       "module": "physics",
@@ -3261,7 +3650,7 @@
       ]
     },
     {
-      "id": 39,
+      "id": 41,
       "name": "ForceField",
       "schema": "og.ForceField",
       "module": "physics",
@@ -3297,7 +3686,7 @@
       ]
     },
     {
-      "id": 40,
+      "id": 42,
       "name": "Velocity",
       "schema": "og.Velocity",
       "module": "physics",
@@ -3328,7 +3717,7 @@
       ]
     },
     {
-      "id": 41,
+      "id": 43,
       "name": "ContactHook",
       "schema": "og.ContactHook",
       "module": "physics",
@@ -3376,7 +3765,7 @@
       ]
     },
     {
-      "id": 42,
+      "id": 44,
       "name": "Joint",
       "schema": "og.Joint",
       "module": "physics",
@@ -3535,7 +3924,7 @@
       ]
     },
     {
-      "id": 43,
+      "id": 45,
       "name": "CharacterController",
       "schema": "og.CharacterController",
       "module": "physics",
@@ -3769,7 +4158,7 @@
       ]
     },
     {
-      "id": 44,
+      "id": 46,
       "name": "PlatformerController",
       "schema": "og.PlatformerController",
       "module": "physics",
@@ -4103,7 +4492,7 @@
       ]
     },
     {
-      "id": 45,
+      "id": 47,
       "name": "Vehicle",
       "schema": "og.Vehicle",
       "module": "physics",
@@ -4434,7 +4823,7 @@
       ]
     },
     {
-      "id": 46,
+      "id": 48,
       "name": "VehicleWheel",
       "schema": "og.VehicleWheel",
       "module": "physics",
@@ -4517,7 +4906,7 @@
       ]
     },
     {
-      "id": 47,
+      "id": 49,
       "name": "Rope",
       "schema": "og.Rope",
       "module": "physics",
@@ -4641,7 +5030,7 @@
       ]
     },
     {
-      "id": 48,
+      "id": 50,
       "name": "Cloth",
       "schema": "og.Cloth",
       "module": "physics",
@@ -4780,7 +5169,7 @@
       ]
     },
     {
-      "id": 49,
+      "id": 51,
       "name": "Garment",
       "schema": "og.Garment",
       "module": "physics",
@@ -4914,7 +5303,7 @@
       ]
     },
     {
-      "id": 50,
+      "id": 52,
       "name": "SoftBody",
       "schema": "og.SoftBody",
       "module": "physics",
@@ -5055,7 +5444,7 @@
       ]
     },
     {
-      "id": 51,
+      "id": 53,
       "name": "Fluid2D",
       "schema": "og.Fluid2D",
       "module": "physics",
@@ -5195,7 +5584,7 @@
       ]
     },
     {
-      "id": 52,
+      "id": 54,
       "name": "Fluid3D",
       "schema": "og.Fluid3D",
       "module": "physics",
@@ -5402,7 +5791,7 @@
       ]
     },
     {
-      "id": 53,
+      "id": 55,
       "name": "Ragdoll",
       "schema": "og.Ragdoll",
       "module": "physics",
@@ -5497,7 +5886,7 @@
       ]
     },
     {
-      "id": 54,
+      "id": 56,
       "name": "WaterSurface",
       "schema": "og.WaterSurface",
       "module": "physics",
@@ -5567,7 +5956,7 @@
       ]
     },
     {
-      "id": 55,
+      "id": 57,
       "name": "WaterLine",
       "schema": "og.WaterLine",
       "module": "physics",
@@ -5619,7 +6008,7 @@
       ]
     },
     {
-      "id": 56,
+      "id": 58,
       "name": "Buoyancy",
       "schema": "og.Buoyancy",
       "module": "physics",
@@ -5659,7 +6048,7 @@
       ]
     },
     {
-      "id": 57,
+      "id": 59,
       "name": "FogVolume",
       "schema": "og.FogVolume",
       "module": "atmosphere",
@@ -5691,7 +6080,7 @@
       ]
     },
     {
-      "id": 58,
+      "id": 60,
       "name": "WindMotor",
       "schema": "og.WindMotor",
       "module": "atmosphere",
@@ -5719,7 +6108,7 @@
       ]
     },
     {
-      "id": 59,
+      "id": 61,
       "name": "Water",
       "schema": "og.Water",
       "module": "atmosphere",
@@ -6025,7 +6414,7 @@
       ]
     },
     {
-      "id": 60,
+      "id": 62,
       "name": "Water2D",
       "schema": "og.Water2D",
       "module": "atmosphere",
@@ -6081,7 +6470,7 @@
       ]
     },
     {
-      "id": 61,
+      "id": 63,
       "name": "Skeleton",
       "schema": "og.Skeleton",
       "module": "anim",
@@ -6136,7 +6525,7 @@
       ]
     },
     {
-      "id": 62,
+      "id": 64,
       "name": "BoneAttachment",
       "schema": "og.BoneAttachment",
       "module": "anim",
@@ -6149,7 +6538,7 @@
       ]
     },
     {
-      "id": 63,
+      "id": 65,
       "name": "CrowdAnimation",
       "schema": "og.CrowdAnimation",
       "module": "anim",
@@ -6197,7 +6586,7 @@
       ]
     },
     {
-      "id": 64,
+      "id": 66,
       "name": "AnimationPlayer",
       "schema": "og.AnimationPlayer",
       "module": "anim",
@@ -6250,7 +6639,7 @@
       ]
     },
     {
-      "id": 65,
+      "id": 67,
       "name": "AnimationGraph",
       "schema": "og.AnimationGraph",
       "module": "anim",
@@ -6335,7 +6724,7 @@
       ]
     },
     {
-      "id": 66,
+      "id": 68,
       "name": "Blendshapes",
       "schema": "og.Blendshapes",
       "module": "anim",
@@ -6407,7 +6796,7 @@
       ]
     },
     {
-      "id": 67,
+      "id": 69,
       "name": "IkChain",
       "schema": "og.IkChain",
       "module": "anim",
@@ -6486,7 +6875,7 @@
       ]
     },
     {
-      "id": 68,
+      "id": 70,
       "name": "LookAt",
       "schema": "og.LookAt",
       "module": "anim",
@@ -6586,7 +6975,7 @@
       ]
     },
     {
-      "id": 69,
+      "id": 71,
       "name": "JointLimit",
       "schema": "og.JointLimit",
       "module": "anim",
@@ -6631,7 +7020,7 @@
       ]
     },
     {
-      "id": 70,
+      "id": 72,
       "name": "FootLock",
       "schema": "og.FootLock",
       "module": "anim",
@@ -6691,7 +7080,7 @@
       ]
     },
     {
-      "id": 71,
+      "id": 73,
       "name": "Hang",
       "schema": "og.Hang",
       "module": "anim",
@@ -6766,7 +7155,7 @@
       ]
     },
     {
-      "id": 72,
+      "id": 74,
       "name": "SpringBone",
       "schema": "og.SpringBone",
       "module": "anim",
@@ -6869,7 +7258,7 @@
       ]
     },
     {
-      "id": 73,
+      "id": 75,
       "name": "SpringCollider",
       "schema": "og.SpringCollider",
       "module": "anim",
@@ -6921,7 +7310,7 @@
       ]
     },
     {
-      "id": 74,
+      "id": 76,
       "name": "Flipbook",
       "schema": "og.Flipbook",
       "module": "anim",
@@ -6973,7 +7362,7 @@
       ]
     },
     {
-      "id": 75,
+      "id": 77,
       "name": "Skeleton2D",
       "schema": "og.Skeleton2D",
       "module": "anim",
@@ -7044,7 +7433,7 @@
       ]
     },
     {
-      "id": 76,
+      "id": 78,
       "name": "IkTarget2D",
       "schema": "og.IkTarget2D",
       "module": "anim",
@@ -7093,7 +7482,7 @@
       ]
     },
     {
-      "id": 77,
+      "id": 79,
       "name": "Tilemap",
       "schema": "og.Tilemap",
       "module": "tilemap",
@@ -7158,7 +7547,7 @@
       ]
     },
     {
-      "id": 78,
+      "id": 80,
       "name": "AudioSource",
       "schema": "og.AudioSource",
       "module": "audio",
@@ -7314,7 +7703,7 @@
       ]
     },
     {
-      "id": 79,
+      "id": 81,
       "name": "AudioListener",
       "schema": "og.AudioListener",
       "module": "audio",
@@ -7339,7 +7728,7 @@
       ]
     },
     {
-      "id": 80,
+      "id": 82,
       "name": "AudioBusFx",
       "schema": "og.AudioBusFx",
       "module": "audio",
@@ -7511,7 +7900,7 @@
       ]
     },
     {
-      "id": 81,
+      "id": 83,
       "name": "AudioBusNode",
       "schema": "og.AudioBusNode",
       "module": "audio",
@@ -7535,7 +7924,7 @@
       ]
     },
     {
-      "id": 82,
+      "id": 84,
       "name": "AudioSnapshot",
       "schema": "og.AudioSnapshot",
       "module": "audio",
@@ -7578,7 +7967,7 @@
       ]
     },
     {
-      "id": 83,
+      "id": 85,
       "name": "AudioEvent",
       "schema": "og.AudioEvent",
       "module": "audio",
@@ -7710,7 +8099,7 @@
       ]
     },
     {
-      "id": 84,
+      "id": 86,
       "name": "ReverbZone",
       "schema": "og.ReverbZone",
       "module": "audio",
@@ -7747,7 +8136,7 @@
       ]
     },
     {
-      "id": 85,
+      "id": 87,
       "name": "Music",
       "schema": "og.Music",
       "module": "audio",
@@ -7795,7 +8184,7 @@
       ]
     },
     {
-      "id": 86,
+      "id": 88,
       "name": "NavAgent",
       "schema": "og.NavAgent",
       "module": "nav",
@@ -7923,7 +8312,7 @@
       ]
     },
     {
-      "id": 87,
+      "id": 89,
       "name": "Steering",
       "schema": "og.Steering",
       "module": "nav",
@@ -8042,7 +8431,7 @@
       ]
     },
     {
-      "id": 88,
+      "id": 90,
       "name": "NavFilter",
       "schema": "og.NavFilter",
       "module": "nav",
@@ -8065,7 +8454,7 @@
       ]
     },
     {
-      "id": 89,
+      "id": 91,
       "name": "Crowd",
       "schema": "og.Crowd",
       "module": "nav",
@@ -8100,7 +8489,7 @@
       ]
     },
     {
-      "id": 90,
+      "id": 92,
       "name": "AiAgent",
       "schema": "og.AiAgent",
       "module": "ai",
@@ -8150,7 +8539,7 @@
       ]
     },
     {
-      "id": 91,
+      "id": 93,
       "name": "Perception",
       "schema": "og.Perception",
       "module": "ai",
@@ -8264,7 +8653,7 @@
       ]
     },
     {
-      "id": 92,
+      "id": 94,
       "name": "Perceivable",
       "schema": "og.Perceivable",
       "module": "ai",
@@ -8285,7 +8674,7 @@
       ]
     },
     {
-      "id": 93,
+      "id": 95,
       "name": "Terrain",
       "schema": "og.Terrain",
       "module": "terrain",
@@ -8339,7 +8728,7 @@
       ]
     },
     {
-      "id": 94,
+      "id": 96,
       "name": "TerrainStamp",
       "schema": "og.TerrainStamp",
       "module": "terrain",
@@ -8376,7 +8765,7 @@
       ]
     },
     {
-      "id": 95,
+      "id": 97,
       "name": "TerrainScatter",
       "schema": "og.TerrainScatter",
       "module": "terrain",
@@ -8565,7 +8954,7 @@
       ]
     },
     {
-      "id": 96,
+      "id": 98,
       "name": "Grass",
       "schema": "og.Grass",
       "module": "terrain",
@@ -8769,7 +9158,7 @@
       ]
     },
     {
-      "id": 97,
+      "id": 99,
       "name": "GrassType",
       "schema": "og.GrassType",
       "module": "terrain",
@@ -8822,7 +9211,7 @@
       ]
     },
     {
-      "id": 98,
+      "id": 100,
       "name": "GrassPusher",
       "schema": "og.GrassPusher",
       "module": "terrain",
@@ -8852,7 +9241,7 @@
       ]
     },
     {
-      "id": 99,
+      "id": 101,
       "name": "ScatterClearing",
       "schema": "og.ScatterClearing",
       "module": "terrain",
@@ -8872,7 +9261,7 @@
       ]
     },
     {
-      "id": 100,
+      "id": 102,
       "name": "StreamCell",
       "schema": "og.StreamCell",
       "module": "stream",
@@ -8916,7 +9305,7 @@
       ]
     },
     {
-      "id": 101,
+      "id": 103,
       "name": "StreamAnchor",
       "schema": "og.StreamAnchor",
       "module": "stream",
@@ -8934,7 +9323,7 @@
       ]
     },
     {
-      "id": 102,
+      "id": 104,
       "name": "CellMember",
       "schema": "og.CellMember",
       "module": "stream",
@@ -8948,7 +9337,7 @@
       ]
     },
     {
-      "id": 103,
+      "id": 105,
       "name": "VideoPlayer",
       "schema": "og.VideoPlayer",
       "module": "video",
@@ -9018,7 +9407,7 @@
       ]
     },
     {
-      "id": 104,
+      "id": 106,
       "name": "PathFollower",
       "schema": "og.PathFollower",
       "module": "path",
@@ -9072,7 +9461,7 @@
       ]
     },
     {
-      "id": 105,
+      "id": 107,
       "name": "Timeline",
       "schema": "og.Timeline",
       "module": "timeline",
@@ -9124,7 +9513,7 @@
       ]
     },
     {
-      "id": 106,
+      "id": 108,
       "name": "PlayerInput",
       "schema": "og.PlayerInput",
       "module": "net",
@@ -9171,7 +9560,7 @@
       ]
     },
     {
-      "id": 107,
+      "id": 109,
       "name": "SharedAvatar",
       "schema": "og.SharedAvatar",
       "module": "shared",
@@ -9187,7 +9576,7 @@
       ]
     },
     {
-      "id": 108,
+      "id": 110,
       "name": "RemoteAvatar",
       "schema": "og.RemoteAvatar",
       "module": "shared",
@@ -9222,7 +9611,7 @@
       ]
     },
     {
-      "id": 109,
+      "id": 111,
       "name": "SharedObject",
       "schema": "og.SharedObject",
       "module": "shared",
@@ -9239,7 +9628,7 @@
       ]
     },
     {
-      "id": 110,
+      "id": 112,
       "name": "MotionAgent",
       "schema": "og.MotionAgent",
       "module": "motion",
@@ -9272,7 +9661,7 @@
       ]
     },
     {
-      "id": 111,
+      "id": 113,
       "name": "Destructible",
       "schema": "og.Destructible",
       "module": "destruction",
@@ -9374,7 +9763,7 @@
       ]
     },
     {
-      "id": 112,
+      "id": 114,
       "name": "Chunk",
       "schema": "og.Chunk",
       "module": "destruction",
@@ -9416,7 +9805,7 @@
       ]
     },
     {
-      "id": 113,
+      "id": 115,
       "name": "PixelTerrain",
       "schema": "og.PixelTerrain",
       "module": "destruction",
@@ -9532,7 +9921,7 @@
       ]
     },
     {
-      "id": 114,
+      "id": 116,
       "name": "PixelPiece",
       "schema": "og.PixelPiece",
       "module": "destruction",
@@ -9574,7 +9963,7 @@
       ]
     },
     {
-      "id": 115,
+      "id": 117,
       "name": "Vfx",
       "schema": "og.Vfx",
       "module": "vfx",
@@ -9649,7 +10038,7 @@
       ]
     },
     {
-      "id": 116,
+      "id": 118,
       "name": "SightMap",
       "schema": "og.SightMap",
       "module": "sight",
@@ -9695,7 +10084,7 @@
       ]
     },
     {
-      "id": 117,
+      "id": 119,
       "name": "Sight",
       "schema": "og.Sight",
       "module": "sight",
@@ -9717,7 +10106,7 @@
       ]
     },
     {
-      "id": 118,
+      "id": 120,
       "name": "SightBlocker",
       "schema": "og.SightBlocker",
       "module": "sight",
@@ -9733,7 +10122,7 @@
       ]
     },
     {
-      "id": 119,
+      "id": 121,
       "name": "Flow",
       "schema": "og.Flow",
       "module": "flow",
@@ -9850,7 +10239,7 @@
       ]
     },
     {
-      "id": 120,
+      "id": 122,
       "name": "FlowDeck",
       "schema": "og.FlowDeck",
       "module": "flow",
@@ -9875,7 +10264,7 @@
       ]
     },
     {
-      "id": 121,
+      "id": 123,
       "name": "HitVolume",
       "schema": "og.HitVolume",
       "module": "play",
@@ -9981,7 +10370,7 @@
       ]
     },
     {
-      "id": 122,
+      "id": 124,
       "name": "HurtVolume",
       "schema": "og.HurtVolume",
       "module": "play",
@@ -10045,7 +10434,7 @@
       ]
     },
     {
-      "id": 123,
+      "id": 125,
       "name": "Attack",
       "schema": "og.Attack",
       "module": "combat",
@@ -10105,7 +10494,7 @@
       ]
     },
     {
-      "id": 124,
+      "id": 126,
       "name": "AttackMove",
       "schema": "og.AttackMove",
       "module": "combat",
@@ -10158,7 +10547,7 @@
       ]
     },
     {
-      "id": 125,
+      "id": 127,
       "name": "AttackLink",
       "schema": "og.AttackLink",
       "module": "combat",
@@ -10187,7 +10576,7 @@
       ]
     },
     {
-      "id": 126,
+      "id": 128,
       "name": "Projectile",
       "schema": "og.Projectile",
       "module": "combat",
@@ -10218,7 +10607,7 @@
       ]
     },
     {
-      "id": 127,
+      "id": 129,
       "name": "Health",
       "schema": "og.Health",
       "module": "combat",
@@ -10237,7 +10626,7 @@
       ]
     },
     {
-      "id": 128,
+      "id": 130,
       "name": "Hurt",
       "schema": "og.Hurt",
       "module": "combat",
@@ -10273,7 +10662,7 @@
       ]
     },
     {
-      "id": 129,
+      "id": 131,
       "name": "Interactable",
       "schema": "og.Interactable",
       "module": "interact",
@@ -10297,7 +10686,7 @@
       ]
     },
     {
-      "id": 130,
+      "id": 132,
       "name": "Interactor",
       "schema": "og.Interactor",
       "module": "interact",
@@ -10365,7 +10754,7 @@
       ]
     },
     {
-      "id": 131,
+      "id": 133,
       "name": "Door",
       "schema": "og.Door",
       "module": "interact",
@@ -10405,7 +10794,7 @@
       ]
     },
     {
-      "id": 132,
+      "id": 134,
       "name": "Toggle",
       "schema": "og.Toggle",
       "module": "interact",
@@ -10423,7 +10812,7 @@
       ]
     },
     {
-      "id": 133,
+      "id": 135,
       "name": "Grab",
       "schema": "og.Grab",
       "module": "interact",
@@ -10452,7 +10841,7 @@
       ]
     },
     {
-      "id": 134,
+      "id": 136,
       "name": "Container",
       "schema": "og.Container",
       "module": "inventory",
@@ -10472,7 +10861,7 @@
       ]
     },
     {
-      "id": 135,
+      "id": 137,
       "name": "ItemStack",
       "schema": "og.ItemStack",
       "module": "inventory",
@@ -10502,7 +10891,7 @@
       ]
     },
     {
-      "id": 136,
+      "id": 138,
       "name": "Pickup",
       "schema": "og.Pickup",
       "module": "inventory",
@@ -10515,7 +10904,7 @@
       ]
     },
     {
-      "id": 137,
+      "id": 139,
       "name": "Collector",
       "schema": "og.Collector",
       "module": "inventory",
@@ -10528,7 +10917,7 @@
       ]
     },
     {
-      "id": 138,
+      "id": 140,
       "name": "Ability",
       "schema": "og.Ability",
       "module": "abilities",
@@ -10593,7 +10982,7 @@
       ]
     },
     {
-      "id": 139,
+      "id": 141,
       "name": "Stat",
       "schema": "og.Stat",
       "module": "abilities",
@@ -10612,7 +11001,7 @@
       ]
     },
     {
-      "id": 140,
+      "id": 142,
       "name": "Modifier",
       "schema": "og.Modifier",
       "module": "abilities",
@@ -10635,7 +11024,7 @@
       ]
     },
     {
-      "id": 141,
+      "id": 143,
       "name": "Status",
       "schema": "og.Status",
       "module": "abilities",

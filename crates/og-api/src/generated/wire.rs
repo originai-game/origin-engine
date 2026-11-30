@@ -72186,6 +72186,9 @@ pub mod record {
         #[derive(Clone, Debug, PartialEq)]
         pub struct OrbitCamera {
             pub target: Vec3,
+            pub look_action: String,
+            pub zoom_action: String,
+            pub shoulder_offset: Vec2,
             pub distance: f32,
             pub min_distance: f32,
             pub max_distance: f32,
@@ -72195,17 +72198,29 @@ pub mod record {
             pub max_polar_angle: f32,
             pub rotate_speed: f32,
             pub zoom_speed: f32,
+            pub smooth_time: f32,
             pub auto_rotate: bool,
             pub auto_rotate_speed: f32,
+            pub collide: bool,
+            pub radius: f32,
+            pub recover_time: f32,
+            pub collision_mask: u32,
+            pub vcam: u64,
             pub enabled: bool,
             pub dragging: bool,
             pub pointer: Vec2,
+            pub eased: Vec3,
+            pub pull: f32,
+            pub primed: bool,
         }
 
         impl Default for OrbitCamera {
             fn default() -> Self {
                 Self {
                     target: Default::default(),
+                    look_action: Default::default(),
+                    zoom_action: Default::default(),
+                    shoulder_offset: Default::default(),
                     distance: 10.0_f32,
                     min_distance: 1.0_f32,
                     max_distance: 100.0_f32,
@@ -72215,11 +72230,20 @@ pub mod record {
                     max_polar_angle: 3.0916_f32,
                     rotate_speed: 1.0_f32,
                     zoom_speed: 1.0_f32,
+                    smooth_time: Default::default(),
                     auto_rotate: Default::default(),
                     auto_rotate_speed: 0.5_f32,
+                    collide: Default::default(),
+                    radius: 0.2_f32,
+                    recover_time: 0.25_f32,
+                    collision_mask: Default::default(),
+                    vcam: Default::default(),
                     enabled: true,
                     dragging: Default::default(),
                     pointer: Default::default(),
+                    eased: Default::default(),
+                    pull: Default::default(),
+                    primed: Default::default(),
                 }
             }
         }
@@ -72233,6 +72257,9 @@ pub mod record {
                 for _ in 0..count {
                     match r.read_key()? {
                         "target" => out.target = wire_field_over(r, "target", out.target)?,
+                        "lookAction" => out.look_action = wire_field_over(r, "lookAction", out.look_action)?,
+                        "zoomAction" => out.zoom_action = wire_field_over(r, "zoomAction", out.zoom_action)?,
+                        "shoulderOffset" => out.shoulder_offset = wire_field_over(r, "shoulderOffset", out.shoulder_offset)?,
                         "distance" => out.distance = wire_field_over(r, "distance", out.distance)?,
                         "minDistance" => out.min_distance = wire_field_over(r, "minDistance", out.min_distance)?,
                         "maxDistance" => out.max_distance = wire_field_over(r, "maxDistance", out.max_distance)?,
@@ -72242,11 +72269,20 @@ pub mod record {
                         "maxPolarAngle" => out.max_polar_angle = wire_field_over(r, "maxPolarAngle", out.max_polar_angle)?,
                         "rotateSpeed" => out.rotate_speed = wire_field_over(r, "rotateSpeed", out.rotate_speed)?,
                         "zoomSpeed" => out.zoom_speed = wire_field_over(r, "zoomSpeed", out.zoom_speed)?,
+                        "smoothTime" => out.smooth_time = wire_field_over(r, "smoothTime", out.smooth_time)?,
                         "autoRotate" => out.auto_rotate = wire_field_over(r, "autoRotate", out.auto_rotate)?,
                         "autoRotateSpeed" => out.auto_rotate_speed = wire_field_over(r, "autoRotateSpeed", out.auto_rotate_speed)?,
+                        "collide" => out.collide = wire_field_over(r, "collide", out.collide)?,
+                        "radius" => out.radius = wire_field_over(r, "radius", out.radius)?,
+                        "recoverTime" => out.recover_time = wire_field_over(r, "recoverTime", out.recover_time)?,
+                        "collisionMask" => out.collision_mask = wire_field_over(r, "collisionMask", out.collision_mask)?,
+                        "vcam" => out.vcam = wire_field_over(r, "vcam", out.vcam)?,
                         "enabled" => out.enabled = wire_field_over(r, "enabled", out.enabled)?,
                         "dragging" => out.dragging = wire_field_over(r, "dragging", out.dragging)?,
                         "pointer" => out.pointer = wire_field_over(r, "pointer", out.pointer)?,
+                        "eased" => out.eased = wire_field_over(r, "eased", out.eased)?,
+                        "pull" => out.pull = wire_field_over(r, "pull", out.pull)?,
+                        "primed" => out.primed = wire_field_over(r, "primed", out.primed)?,
                         _ => r.skip_value()?,
                     }
                 }
@@ -72259,8 +72295,17 @@ pub mod record {
         pub struct FollowCamera {
             pub offset: Vec3,
             pub look_offset: Vec3,
+            pub focus_offset: Vec3,
             pub follow_rotation: bool,
             pub smooth_time: f32,
+            pub collide: bool,
+            pub radius: f32,
+            pub recover_time: f32,
+            pub collision_mask: u32,
+            pub vcam: u64,
+            pub eased: Vec3,
+            pub pull: f32,
+            pub primed: bool,
         }
 
         impl Default for FollowCamera {
@@ -72268,8 +72313,17 @@ pub mod record {
                 Self {
                     offset: Vec3::new(0.0_f32, 2.0_f32, 6.0_f32),
                     look_offset: Vec3::new(0.0_f32, 1.0_f32, 0.0_f32),
+                    focus_offset: Default::default(),
                     follow_rotation: Default::default(),
                     smooth_time: 0.25_f32,
+                    collide: Default::default(),
+                    radius: 0.2_f32,
+                    recover_time: 0.25_f32,
+                    collision_mask: Default::default(),
+                    vcam: Default::default(),
+                    eased: Default::default(),
+                    pull: Default::default(),
+                    primed: Default::default(),
                 }
             }
         }
@@ -72284,8 +72338,17 @@ pub mod record {
                     match r.read_key()? {
                         "offset" => out.offset = wire_field_over(r, "offset", out.offset)?,
                         "lookOffset" => out.look_offset = wire_field_over(r, "lookOffset", out.look_offset)?,
+                        "focusOffset" => out.focus_offset = wire_field_over(r, "focusOffset", out.focus_offset)?,
                         "followRotation" => out.follow_rotation = wire_field_over(r, "followRotation", out.follow_rotation)?,
                         "smoothTime" => out.smooth_time = wire_field_over(r, "smoothTime", out.smooth_time)?,
+                        "collide" => out.collide = wire_field_over(r, "collide", out.collide)?,
+                        "radius" => out.radius = wire_field_over(r, "radius", out.radius)?,
+                        "recoverTime" => out.recover_time = wire_field_over(r, "recoverTime", out.recover_time)?,
+                        "collisionMask" => out.collision_mask = wire_field_over(r, "collisionMask", out.collision_mask)?,
+                        "vcam" => out.vcam = wire_field_over(r, "vcam", out.vcam)?,
+                        "eased" => out.eased = wire_field_over(r, "eased", out.eased)?,
+                        "pull" => out.pull = wire_field_over(r, "pull", out.pull)?,
+                        "primed" => out.primed = wire_field_over(r, "primed", out.primed)?,
                         _ => r.skip_value()?,
                     }
                 }
@@ -72297,6 +72360,7 @@ pub mod record {
         #[derive(Clone, Debug, PartialEq)]
         pub struct Follow2D {
             pub offset: Vec2,
+            pub focus_offset: Vec2,
             pub dead_zone: Vec2,
             pub smooth_time: f32,
             pub smooth_time_y: f32,
@@ -72308,12 +72372,14 @@ pub mod record {
             pub clamp: bool,
             pub bounds_min: Vec2,
             pub bounds_max: Vec2,
+            pub primed: bool,
         }
 
         impl Default for Follow2D {
             fn default() -> Self {
                 Self {
                     offset: Default::default(),
+                    focus_offset: Default::default(),
                     dead_zone: Default::default(),
                     smooth_time: 0.15_f32,
                     smooth_time_y: -1.0_f32,
@@ -72325,6 +72391,7 @@ pub mod record {
                     clamp: Default::default(),
                     bounds_min: Default::default(),
                     bounds_max: Default::default(),
+                    primed: Default::default(),
                 }
             }
         }
@@ -72338,6 +72405,7 @@ pub mod record {
                 for _ in 0..count {
                     match r.read_key()? {
                         "offset" => out.offset = wire_field_over(r, "offset", out.offset)?,
+                        "focusOffset" => out.focus_offset = wire_field_over(r, "focusOffset", out.focus_offset)?,
                         "deadZone" => out.dead_zone = wire_field_over(r, "deadZone", out.dead_zone)?,
                         "smoothTime" => out.smooth_time = wire_field_over(r, "smoothTime", out.smooth_time)?,
                         "smoothTimeY" => out.smooth_time_y = wire_field_over(r, "smoothTimeY", out.smooth_time_y)?,
@@ -72349,6 +72417,169 @@ pub mod record {
                         "clamp" => out.clamp = wire_field_over(r, "clamp", out.clamp)?,
                         "boundsMin" => out.bounds_min = wire_field_over(r, "boundsMin", out.bounds_min)?,
                         "boundsMax" => out.bounds_max = wire_field_over(r, "boundsMax", out.bounds_max)?,
+                        "primed" => out.primed = wire_field_over(r, "primed", out.primed)?,
+                        _ => r.skip_value()?,
+                    }
+                }
+                Ok(out)
+            }
+        }
+
+        /// `FirstPersonCamera`: packages/knowledge/wiki/camera.md.
+        #[derive(Clone, Debug, PartialEq)]
+        pub struct FirstPersonCamera {
+            pub eye_offset: Vec3,
+            pub look_action: String,
+            pub yaw: f32,
+            pub pitch: f32,
+            pub min_pitch: f32,
+            pub max_pitch: f32,
+            pub sensitivity: f32,
+            pub sync_body_yaw: bool,
+            pub vcam: u64,
+            pub enabled: bool,
+            pub primed: bool,
+        }
+
+        impl Default for FirstPersonCamera {
+            fn default() -> Self {
+                Self {
+                    eye_offset: Vec3::new(0.0_f32, 1.6_f32, 0.0_f32),
+                    look_action: Default::default(),
+                    yaw: Default::default(),
+                    pitch: Default::default(),
+                    min_pitch: -1.4835_f32,
+                    max_pitch: 1.4835_f32,
+                    sensitivity: 0.003_f32,
+                    sync_body_yaw: true,
+                    vcam: Default::default(),
+                    enabled: true,
+                    primed: Default::default(),
+                }
+            }
+        }
+
+        impl FromWire for FirstPersonCamera {
+            fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+                Self::from_wire_over(r, Self::default())
+            }
+            fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+                let count = r.read_map_len()?;
+                for _ in 0..count {
+                    match r.read_key()? {
+                        "eyeOffset" => out.eye_offset = wire_field_over(r, "eyeOffset", out.eye_offset)?,
+                        "lookAction" => out.look_action = wire_field_over(r, "lookAction", out.look_action)?,
+                        "yaw" => out.yaw = wire_field_over(r, "yaw", out.yaw)?,
+                        "pitch" => out.pitch = wire_field_over(r, "pitch", out.pitch)?,
+                        "minPitch" => out.min_pitch = wire_field_over(r, "minPitch", out.min_pitch)?,
+                        "maxPitch" => out.max_pitch = wire_field_over(r, "maxPitch", out.max_pitch)?,
+                        "sensitivity" => out.sensitivity = wire_field_over(r, "sensitivity", out.sensitivity)?,
+                        "syncBodyYaw" => out.sync_body_yaw = wire_field_over(r, "syncBodyYaw", out.sync_body_yaw)?,
+                        "vcam" => out.vcam = wire_field_over(r, "vcam", out.vcam)?,
+                        "enabled" => out.enabled = wire_field_over(r, "enabled", out.enabled)?,
+                        "primed" => out.primed = wire_field_over(r, "primed", out.primed)?,
+                        _ => r.skip_value()?,
+                    }
+                }
+                Ok(out)
+            }
+        }
+
+        /// `PanCamera`: packages/knowledge/wiki/camera.md.
+        #[derive(Clone, Debug, PartialEq)]
+        pub struct PanCamera {
+            pub pan_action: String,
+            pub zoom_action: String,
+            pub drag_button: String,
+            pub pan_speed: f32,
+            pub zoom_speed: f32,
+            pub smooth_time: f32,
+            pub distance: f32,
+            pub min_distance: f32,
+            pub max_distance: f32,
+            pub pitch: f32,
+            pub yaw: f32,
+            pub min_zoom: f32,
+            pub max_zoom: f32,
+            pub clamp: bool,
+            pub bounds_min: Vec2,
+            pub bounds_max: Vec2,
+            pub vcam: u64,
+            pub enabled: bool,
+            pub target: Vec3,
+            pub eased: Vec3,
+            pub goal_zoom: f32,
+            pub goal_distance: f32,
+            pub dragging: bool,
+            pub pointer: Vec2,
+            pub primed: bool,
+        }
+
+        impl Default for PanCamera {
+            fn default() -> Self {
+                Self {
+                    pan_action: Default::default(),
+                    zoom_action: Default::default(),
+                    drag_button: Default::default(),
+                    pan_speed: 12.0_f32,
+                    zoom_speed: 1.0_f32,
+                    smooth_time: 0.12_f32,
+                    distance: 18.0_f32,
+                    min_distance: 6.0_f32,
+                    max_distance: 60.0_f32,
+                    pitch: 0.95_f32,
+                    yaw: Default::default(),
+                    min_zoom: 0.4_f32,
+                    max_zoom: 3.0_f32,
+                    clamp: Default::default(),
+                    bounds_min: Default::default(),
+                    bounds_max: Default::default(),
+                    vcam: Default::default(),
+                    enabled: true,
+                    target: Default::default(),
+                    eased: Default::default(),
+                    goal_zoom: 1.0_f32,
+                    goal_distance: 18.0_f32,
+                    dragging: Default::default(),
+                    pointer: Default::default(),
+                    primed: Default::default(),
+                }
+            }
+        }
+
+        impl FromWire for PanCamera {
+            fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+                Self::from_wire_over(r, Self::default())
+            }
+            fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+                let count = r.read_map_len()?;
+                for _ in 0..count {
+                    match r.read_key()? {
+                        "panAction" => out.pan_action = wire_field_over(r, "panAction", out.pan_action)?,
+                        "zoomAction" => out.zoom_action = wire_field_over(r, "zoomAction", out.zoom_action)?,
+                        "dragButton" => out.drag_button = wire_field_over(r, "dragButton", out.drag_button)?,
+                        "panSpeed" => out.pan_speed = wire_field_over(r, "panSpeed", out.pan_speed)?,
+                        "zoomSpeed" => out.zoom_speed = wire_field_over(r, "zoomSpeed", out.zoom_speed)?,
+                        "smoothTime" => out.smooth_time = wire_field_over(r, "smoothTime", out.smooth_time)?,
+                        "distance" => out.distance = wire_field_over(r, "distance", out.distance)?,
+                        "minDistance" => out.min_distance = wire_field_over(r, "minDistance", out.min_distance)?,
+                        "maxDistance" => out.max_distance = wire_field_over(r, "maxDistance", out.max_distance)?,
+                        "pitch" => out.pitch = wire_field_over(r, "pitch", out.pitch)?,
+                        "yaw" => out.yaw = wire_field_over(r, "yaw", out.yaw)?,
+                        "minZoom" => out.min_zoom = wire_field_over(r, "minZoom", out.min_zoom)?,
+                        "maxZoom" => out.max_zoom = wire_field_over(r, "maxZoom", out.max_zoom)?,
+                        "clamp" => out.clamp = wire_field_over(r, "clamp", out.clamp)?,
+                        "boundsMin" => out.bounds_min = wire_field_over(r, "boundsMin", out.bounds_min)?,
+                        "boundsMax" => out.bounds_max = wire_field_over(r, "boundsMax", out.bounds_max)?,
+                        "vcam" => out.vcam = wire_field_over(r, "vcam", out.vcam)?,
+                        "enabled" => out.enabled = wire_field_over(r, "enabled", out.enabled)?,
+                        "target" => out.target = wire_field_over(r, "target", out.target)?,
+                        "eased" => out.eased = wire_field_over(r, "eased", out.eased)?,
+                        "goalZoom" => out.goal_zoom = wire_field_over(r, "goalZoom", out.goal_zoom)?,
+                        "goalDistance" => out.goal_distance = wire_field_over(r, "goalDistance", out.goal_distance)?,
+                        "dragging" => out.dragging = wire_field_over(r, "dragging", out.dragging)?,
+                        "pointer" => out.pointer = wire_field_over(r, "pointer", out.pointer)?,
+                        "primed" => out.primed = wire_field_over(r, "primed", out.primed)?,
                         _ => r.skip_value()?,
                     }
                 }

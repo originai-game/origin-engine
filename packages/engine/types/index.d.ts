@@ -11095,7 +11095,7 @@ export interface A11yAction {
 
 // ── camera ──────────────────────────────────────────────────────
 // The main camera, as a resource with three.js PerspectiveCamera and OrthographicCamera parameter names.
-// Camera controllers are components (OrbitCamera, FollowCamera, Follow2D, FramingCamera) on the entity the camera orbits, follows or frames; the systems that drive them ship in TypeScript as og.systems.cameras.
+// Camera controllers are components (OrbitCamera, FollowCamera, Follow2D, FirstPersonCamera, PanCamera, FramingCamera) on the entity the camera orbits, follows, looks from, pans around or frames; the systems that drive them ship in TypeScript as og.systems.cameras.
 
 /**
  * How a camera or flow video plate fits the viewport.
@@ -11532,9 +11532,7 @@ export interface CameraCocDropped {
 }
 
 /**
- * Orbits og.Camera around the entity carrying it, as three.js OrbitControls: a left-button drag on the play surface turns it, the wheel zooms, autoRotate turns it on its own.
- * Driven by og.systems.cameras; the first entity carrying one, in query order, drives the camera.
- * The camera sits `distance` from the orbited point (the entity's position plus `target`) in the direction given by `azimuth` about +Y and `polar` from +Y, and looks at the point. Every angle is computed with deterministic arithmetic, so a replay moves the camera identically on every host.
+ * Orbits og.Camera (or `vcam`'s og.Transform) around its entity: `lookAction` turns it (or left-button drag when empty), `zoomAction` or the wheel zooms, `shoulderOffset` frames over-the-shoulder views and `collide` sweeps a sphere clear of walls. Driven by og.systems.cameras (first entity in query order), using deterministic arithmetic.
  *
  * The value of the `OrbitCamera` component (token `og.OrbitCamera`).
  */
@@ -11547,6 +11545,26 @@ export interface OrbitCamera {
    */
   target: Vector3;
   /**
+   * Two-axis input action that turns azimuth (x) and polar (y): mouse movement, gamepad right stick or a touch look pad. Empty falls back to left-button pointer drag.
+   *
+   * @capacity 32 bytes of UTF-8 (str(32)); longer text is refused, never truncated
+   */
+  lookAction: string;
+  /**
+   * One-axis input action that changes distance (positive zooms out); empty reads the mouse wheel.
+   *
+   * @capacity 32 bytes of UTF-8 (str(32)); longer text is refused, never truncated
+   */
+  zoomAction: string;
+  /**
+   * Screen-space right (x) and up (y) pivot offset in metres, for third-person over-the-shoulder framing.
+   *
+   * @unit m (metres)
+   * @worldspace none (how og.WorldOrigin's shift moves it)
+   * @tunable
+   */
+  shoulderOffset: Vector2;
+  /**
    * How far the camera is from the orbited point, as three.js OrbitControls' distance.
    *
    * @default 10
@@ -11556,7 +11574,7 @@ export interface OrbitCamera {
    */
   distance: number;
   /**
-   * The closest the wheel zooms in, as three.js OrbitControls.minDistance.
+   * The closest zoom reaches, as three.js OrbitControls.minDistance.
    *
    * @default 1
    * @range 0.01..
@@ -11564,7 +11582,7 @@ export interface OrbitCamera {
    */
   minDistance: number;
   /**
-   * The farthest the wheel zooms out, as three.js OrbitControls.maxDistance.
+   * The farthest zoom reaches, as three.js OrbitControls.maxDistance.
    *
    * @default 100
    * @range 0.01..
@@ -11588,7 +11606,7 @@ export interface OrbitCamera {
    */
   polar: number;
   /**
-   * The smallest polar angle a drag reaches, as three.js OrbitControls.minPolarAngle.
+   * The smallest polar angle a turn reaches, as three.js OrbitControls.minPolarAngle.
    *
    * @default 0.05
    * @range 0..3.1416
@@ -11596,7 +11614,7 @@ export interface OrbitCamera {
    */
   minPolarAngle: number;
   /**
-   * The largest polar angle a drag reaches, as three.js OrbitControls.maxPolarAngle.
+   * The largest polar angle a turn reaches, as three.js OrbitControls.maxPolarAngle.
    *
    * @default 3.0916
    * @range 0..3.1416
@@ -11604,7 +11622,7 @@ export interface OrbitCamera {
    */
   maxPolarAngle: number;
   /**
-   * Drag sensitivity, as three.js OrbitControls.rotateSpeed: at 1, dragging the play surface's height turns a full circle.
+   * Look/drag sensitivity: with `lookAction`, multiplies 0.003 rad per unit; with pointer drag, dragging the play surface's height turns a full circle at 1.
    *
    * @default 1
    * @range 0..
@@ -11612,13 +11630,21 @@ export interface OrbitCamera {
    */
   rotateSpeed: number;
   /**
-   * Wheel sensitivity, as three.js OrbitControls.zoomSpeed: at 1, 100 CSS pixels of wheel change the distance by a tenth.
+   * Zoom sensitivity: at 1, 100 CSS pixels of wheel (or 1 second of full zoomAction) changes distance by a tenth.
    *
    * @default 1
    * @range 0..
    * @tunable
    */
   zoomSpeed: number;
+  /**
+   * Roughly how long the orbit pivot takes to catch up with the entity; 0 snaps every tick.
+   *
+   * @range 0..
+   * @unit s (seconds of simulation time)
+   * @tunable
+   */
+  smoothTime: number;
   /**
    * Turn about the point on its own while not dragged, as three.js OrbitControls.autoRotate.
    */
@@ -11632,7 +11658,34 @@ export interface OrbitCamera {
    */
   autoRotateSpeed: number;
   /**
-   * Read the pointer and the wheel; false keeps only autoRotate and the fields' own values.
+   * Keep a sphere of `radius` clear of solid colliders between the entity's pivot and the camera eye: pulls in immediately and eases back over `recoverTime`.
+   */
+  collide: boolean;
+  /**
+   * The sphere radius spring-arm collision keeps clear.
+   *
+   * @default 0.2
+   * @range 0..
+   * @unit m (metres)
+   */
+  radius: number;
+  /**
+   * Roughly how long the camera takes to ease back out once the obstruction clears; 0 snaps.
+   *
+   * @default 0.25
+   * @range 0..
+   * @unit s (seconds of simulation time)
+   * @tunable
+   */
+  recoverTime: number;
+  /** Physics layers spring-arm collision considers; 0 considers every solid layer. */
+  collisionMask: number;
+  /**
+   * Optional entity (typically carrying og.VirtualCamera) whose og.Transform receives the solved eye pose so og.CameraBrain blends it; 0 writes og.Camera directly.
+   */
+  vcam: Entity;
+  /**
+   * Read input; false keeps only autoRotate and the fields' own values.
    *
    * @default true
    */
@@ -11651,10 +11704,31 @@ export interface OrbitCamera {
    * @readonly written by the engine
    */
   readonly pointer: Vector2;
+  /**
+   * Controller state: smoothed pivot position in world space.
+   *
+   * @unit m (metres)
+   * @worldspace world (how og.WorldOrigin's shift moves it)
+   * @readonly written by the engine
+   */
+  readonly eased: Vector3;
+  /**
+   * Controller state: how far spring-arm collision currently pulls the eye towards the pivot.
+   *
+   * @unit m (metres)
+   * @readonly written by the engine
+   */
+  readonly pull: number;
+  /**
+   * Controller state: initialized on the first tick so smoothing snaps cleanly instead of flying from the origin.
+   *
+   * @readonly written by the engine
+   */
+  readonly primed: boolean;
 }
 
 /**
- * Chases the entity carrying it with og.Camera: a third-person 3D view that eases towards a point offset from the entity and looks at it. Driven by og.systems.cameras; the first entity carrying one, in query order, drives the camera.
+ * Chases the entity carrying it with og.Camera (or `vcam`'s og.Transform): a third-person or isometric 3D view that eases towards a point offset from the entity, looks at it and optionally pulls clear of walls (`collide`). Driven by og.systems.cameras; the first entity carrying one, in query order, drives the camera.
  *
  * The value of the `FollowCamera` component (token `og.FollowCamera`).
  */
@@ -11674,6 +11748,13 @@ export interface FollowCamera {
    */
   lookOffset: Vector3;
   /**
+   * Extra world-space offset added to both the camera goal and look point (aim peek or movement lead).
+   *
+   * @unit m (metres)
+   * @worldspace none (how og.WorldOrigin's shift moves it)
+   */
+  focusOffset: Vector3;
+  /**
    * Turn the offset with the entity's rotation, so the camera stays behind it: an entity faces its local +Z, and the offset's z counts backwards from there.
    */
   followRotation: boolean;
@@ -11686,10 +11767,58 @@ export interface FollowCamera {
    * @tunable
    */
   smoothTime: number;
+  /**
+   * Keep a sphere of `radius` clear of solid colliders between the look point and the camera eye: pulls in immediately and eases back over `recoverTime`.
+   */
+  collide: boolean;
+  /**
+   * The sphere radius spring-arm collision keeps clear.
+   *
+   * @default 0.2
+   * @range 0..
+   * @unit m (metres)
+   */
+  radius: number;
+  /**
+   * Roughly how long the camera takes to ease back out once the obstruction clears; 0 snaps.
+   *
+   * @default 0.25
+   * @range 0..
+   * @unit s (seconds of simulation time)
+   * @tunable
+   */
+  recoverTime: number;
+  /** Physics layers spring-arm collision considers; 0 considers every solid layer. */
+  collisionMask: number;
+  /**
+   * Optional entity (typically carrying og.VirtualCamera) whose og.Transform receives the solved pose so og.CameraBrain blends it; 0 writes og.Camera directly.
+   */
+  vcam: Entity;
+  /**
+   * Controller state: smoothed camera eye position before spring-arm pull, in world space.
+   *
+   * @unit m (metres)
+   * @worldspace world (how og.WorldOrigin's shift moves it)
+   * @readonly written by the engine
+   */
+  readonly eased: Vector3;
+  /**
+   * Controller state: how far spring-arm collision currently pulls the eye towards the look point.
+   *
+   * @unit m (metres)
+   * @readonly written by the engine
+   */
+  readonly pull: number;
+  /**
+   * Controller state: initialized on the first tick so smoothing snaps cleanly instead of flying from the origin.
+   *
+   * @readonly written by the engine
+   */
+  readonly primed: boolean;
 }
 
 /**
- * Keeps og.Camera on the entity carrying it in the xy plane, for 2D games: the camera moves only when the entity leaves the dead zone, eases by smoothTime (smoothTimeY for y when set) and, with clamp, stays inside the bounds; lookAhead leads it in the direction the entity moves. The camera keeps its z, rotation and projection. Driven by og.systems.cameras; og.CameraZone entities then keep the view inside the zone the entity is in.
+ * Keeps og.Camera on the entity carrying it in the xy plane, for 2D games: the camera moves only when the entity leaves the dead zone, eases by smoothTime (smoothTimeY for y when set) and, with clamp, stays inside the bounds; lookAhead leads it in the direction the entity moves and focusOffset shifts it towards an aim point. The camera keeps its z, rotation and projection. Driven by og.systems.cameras; og.CameraZone entities then keep the view inside the zone the entity is in.
  *
  * The value of the `Follow2D` component (token `og.Follow2D`).
  */
@@ -11700,6 +11829,13 @@ export interface Follow2D {
    * @unit m (metres)
    */
   offset: Vector2;
+  /**
+   * Extra xy offset added to the followed target (e.g. aim look-ahead towards a crosshair).
+   *
+   * @unit m (metres)
+   * @worldspace none (how og.WorldOrigin's shift moves it)
+   */
+  focusOffset: Vector2;
   /**
    * Half the width and height of the box around the camera centre inside which the entity moves without moving the camera.
    *
@@ -11779,6 +11915,284 @@ export interface Follow2D {
    * @worldspace world (how og.WorldOrigin's shift moves it)
    */
   boundsMax: Vector2;
+  /**
+   * Controller state: initialized on the first tick so smoothing snaps cleanly and passing (0, 0) never resets look-ahead.
+   *
+   * @readonly written by the engine
+   */
+  readonly primed: boolean;
+}
+
+/**
+ * First-person 3D camera anchored at the entity's position plus `eyeOffset`: reads a two-axis `lookAction` (pointer-locked mouse, gamepad right stick or touch look pad) to update `yaw` and clamped `pitch`, optionally turns the entity's horizontal facing to match (`syncBodyYaw`), and writes og.Camera (or `vcam`'s og.Transform). Driven by og.systems.cameras; the first entity carrying one, in query order, drives the camera.
+ *
+ * The value of the `FirstPersonCamera` component (token `og.FirstPersonCamera`).
+ */
+export interface FirstPersonCamera {
+  /**
+   * Eye position relative to the entity's og.Transform.position.
+   *
+   * @default { x: 0, y: 1.6, z: 0 }
+   * @unit m (metres)
+   * @worldspace none (how og.WorldOrigin's shift moves it)
+   * @tunable
+   */
+  eyeOffset: Vector3;
+  /**
+   * Two-axis input action turning yaw (x right) and pitch (y up); empty disables look input.
+   *
+   * @capacity 32 bytes of UTF-8 (str(32)); longer text is refused, never truncated
+   */
+  lookAction: string;
+  /**
+   * Horizontal camera rotation about +Y: 0 looks down -Z, decreasing turns right towards +X.
+   *
+   * @unit rad (radians: every rotation, heading, yaw, joint or steering limit, arc, uv rotation and cone; a cone is given as its half-angle)
+   * @tunable
+   */
+  yaw: number;
+  /**
+   * Vertical look angle above the horizon (positive looks up).
+   *
+   * @unit rad (radians: every rotation, heading, yaw, joint or steering limit, arc, uv rotation and cone; a cone is given as its half-angle)
+   * @tunable
+   */
+  pitch: number;
+  /**
+   * Lowest pitch allowed.
+   *
+   * @default -1.4835
+   * @range -1.57..1.57
+   * @unit rad (radians: every rotation, heading, yaw, joint or steering limit, arc, uv rotation and cone; a cone is given as its half-angle)
+   * @tunable
+   */
+  minPitch: number;
+  /**
+   * Highest pitch allowed.
+   *
+   * @default 1.4835
+   * @range -1.57..1.57
+   * @unit rad (radians: every rotation, heading, yaw, joint or steering limit, arc, uv rotation and cone; a cone is given as its half-angle)
+   * @tunable
+   */
+  maxPitch: number;
+  /**
+   * Radians per unit of `lookAction`.
+   *
+   * @default 0.003
+   * @range 0..
+   * @tunable
+   */
+  sensitivity: number;
+  /**
+   * Keep the entity's own og.Transform.quaternion turned horizontally (+Z) along the camera's forward direction.
+   *
+   * @default true
+   */
+  syncBodyYaw: boolean;
+  /**
+   * Optional entity (typically carrying og.VirtualCamera) whose og.Transform receives the solved eye pose so og.CameraBrain blends it; 0 writes og.Camera directly.
+   */
+  vcam: Entity;
+  /**
+   * Read look input while true.
+   *
+   * @default true
+   */
+  enabled: boolean;
+  /**
+   * Controller state: initialized on the first tick.
+   *
+   * @readonly written by the engine
+   */
+  readonly primed: boolean;
+}
+
+/**
+ * Tactical / strategy / map camera that pans and zooms over a 2D xy plane (orthographic) or 3D xz ground plane (perspective): reads `panAction` (two-axis), `zoomAction` (one-axis, else wheel) and optional pointer drag (`dragButton`), clamps within `boundsMin`..`boundsMax` and eases by `smoothTime`. Driven by og.systems.cameras; the first entity carrying one, in query order, drives the camera.
+ *
+ * The value of the `PanCamera` component (token `og.PanCamera`).
+ */
+export interface PanCamera {
+  /**
+   * Two-axis input action panning across the play plane (x right, y forward/up).
+   *
+   * @capacity 32 bytes of UTF-8 (str(32)); longer text is refused, never truncated
+   */
+  panAction: string;
+  /**
+   * One-axis input action zooming in/out (positive zooms out in perspective, zooms in or out consistently with wheel); empty reads the mouse wheel.
+   *
+   * @capacity 32 bytes of UTF-8 (str(32)); longer text is refused, never truncated
+   */
+  zoomAction: string;
+  /**
+   * Optional mouse button (`"middle"`, `"right"` or `"left"`) that drags the view while held; empty disables pointer drag.
+   *
+   * @capacity 16 bytes of UTF-8 (str(16)); longer text is refused, never truncated
+   */
+  dragButton: string;
+  /**
+   * World units per second at full `panAction`.
+   *
+   * @default 12
+   * @range 0..
+   * @unit mps (metres per second)
+   * @tunable
+   */
+  panSpeed: number;
+  /**
+   * Zoom sensitivity for `zoomAction` and the mouse wheel.
+   *
+   * @default 1
+   * @range 0..
+   * @tunable
+   */
+  zoomSpeed: number;
+  /**
+   * Roughly how long panning and zooming take to settle; 0 snaps every tick.
+   *
+   * @default 0.12
+   * @range 0..
+   * @unit s (seconds of simulation time)
+   * @tunable
+   */
+  smoothTime: number;
+  /**
+   * Perspective distance from the ground target along the view ray.
+   *
+   * @default 18
+   * @range 0.1..
+   * @unit m (metres)
+   * @tunable
+   */
+  distance: number;
+  /**
+   * Closest perspective distance.
+   *
+   * @default 6
+   * @range 0.1..
+   * @unit m (metres)
+   */
+  minDistance: number;
+  /**
+   * Farthest perspective distance.
+   *
+   * @default 60
+   * @range 0.1..
+   * @unit m (metres)
+   */
+  maxDistance: number;
+  /**
+   * Perspective pitch above the horizontal xz plane (rad).
+   *
+   * @default 0.95
+   * @range 0.1..1.55
+   * @unit rad (radians: every rotation, heading, yaw, joint or steering limit, arc, uv rotation and cone; a cone is given as its half-angle)
+   * @tunable
+   */
+  pitch: number;
+  /**
+   * Perspective yaw about +Y (rad).
+   *
+   * @unit rad (radians: every rotation, heading, yaw, joint or steering limit, arc, uv rotation and cone; a cone is given as its half-angle)
+   * @tunable
+   */
+  yaw: number;
+  /**
+   * Minimum orthographic zoom (og.Camera.zoom).
+   *
+   * @default 0.4
+   * @range 0.05..
+   * @tunable
+   */
+  minZoom: number;
+  /**
+   * Maximum orthographic zoom (og.Camera.zoom).
+   *
+   * @default 3
+   * @range 0.05..
+   * @tunable
+   */
+  maxZoom: number;
+  /**
+   * Keep the focus target inside boundsMin..boundsMax (xy in orthographic, xz in perspective).
+   */
+  clamp: boolean;
+  /**
+   * Lower corner of the focus bounds.
+   *
+   * @unit m (metres)
+   * @worldspace world (how og.WorldOrigin's shift moves it)
+   */
+  boundsMin: Vector2;
+  /**
+   * Upper corner of the focus bounds.
+   *
+   * @unit m (metres)
+   * @worldspace world (how og.WorldOrigin's shift moves it)
+   */
+  boundsMax: Vector2;
+  /**
+   * Optional entity (typically carrying og.VirtualCamera) whose og.Transform receives the solved eye pose so og.CameraBrain blends it; 0 writes og.Camera directly.
+   */
+  vcam: Entity;
+  /**
+   * Read pan/zoom input while true.
+   *
+   * @default true
+   */
+  enabled: boolean;
+  /**
+   * Controller state: target focus position in world space (initialized from the entity's Transform.position).
+   *
+   * @unit m (metres)
+   * @worldspace world (how og.WorldOrigin's shift moves it)
+   * @readonly written by the engine
+   */
+  readonly target: Vector3;
+  /**
+   * Controller state: smoothed focus position in world space.
+   *
+   * @unit m (metres)
+   * @worldspace world (how og.WorldOrigin's shift moves it)
+   * @readonly written by the engine
+   */
+  readonly eased: Vector3;
+  /**
+   * Controller state: goal orthographic zoom.
+   *
+   * @default 1
+   * @readonly written by the engine
+   */
+  readonly goalZoom: number;
+  /**
+   * Controller state: goal perspective distance.
+   *
+   * @default 18
+   * @readonly written by the engine
+   */
+  readonly goalDistance: number;
+  /**
+   * Controller state: a drag on `dragButton` is in progress.
+   *
+   * @readonly written by the engine
+   */
+  readonly dragging: boolean;
+  /**
+   * Controller state: previous pointer CSS px during a drag.
+   *
+   * @unit cssPx (CSS pixels of the play surface, origin at the top left)
+   * @worldspace none (how og.WorldOrigin's shift moves it)
+   * @readonly written by the engine
+   */
+  readonly pointer: Vector2;
+  /**
+   * Controller state: initialized on the first tick.
+   *
+   * @readonly written by the engine
+   */
+  readonly primed: boolean;
 }
 
 /**
@@ -11819,7 +12233,7 @@ export interface FramingCamera {
   /** Beat times count ticks instead of seconds. */
   ticks: boolean;
   /**
-   * The clock the beats are read on: a tick frames the time it holds, then advances it by `speed` seconds (ticks with `ticks`), so the first tick after adding the component frames time 0. A game may set it, such as to the second of a clip a state stands for.
+   * The clock the beats are read on: a tick frames the time it holds, then advances it by `speed` seconds (ticks with `ticks`) while time moves, so the first tick after adding the component frames time 0. A game may set it, such as to the second of a clip a state stands for.
    *
    * @tunable
    */
@@ -45216,19 +45630,25 @@ export declare namespace og {
    */
   const CameraCocDropped: EventType<CameraCocDropped>;
   /**
-   * Orbits og.Camera around the entity carrying it, as three.js OrbitControls: a left-button drag on the play surface turns it, the wheel zooms, autoRotate turns it on its own.
-   * Driven by og.systems.cameras; the first entity carrying one, in query order, drives the camera.
-   * The camera sits `distance` from the orbited point (the entity's position plus `target`) in the direction given by `azimuth` about +Y and `polar` from +Y, and looks at the point. Every angle is computed with deterministic arithmetic, so a replay moves the camera identically on every host.
+   * Orbits og.Camera (or `vcam`'s og.Transform) around its entity: `lookAction` turns it (or left-button drag when empty), `zoomAction` or the wheel zooms, `shoulderOffset` frames over-the-shoulder views and `collide` sweeps a sphere clear of walls. Driven by og.systems.cameras (first entity in query order), using deterministic arithmetic.
    */
-  const OrbitCamera: ComponentType<{ readonly target: FieldSpec<"Vector3">; readonly distance: FieldSpec<"f32">; readonly minDistance: FieldSpec<"f32">; readonly maxDistance: FieldSpec<"f32">; readonly azimuth: FieldSpec<"f32">; readonly polar: FieldSpec<"f32">; readonly minPolarAngle: FieldSpec<"f32">; readonly maxPolarAngle: FieldSpec<"f32">; readonly rotateSpeed: FieldSpec<"f32">; readonly zoomSpeed: FieldSpec<"f32">; readonly autoRotate: FieldSpec<"bool">; readonly autoRotateSpeed: FieldSpec<"f32">; readonly enabled: FieldSpec<"bool">; readonly dragging: FieldSpec<"bool">; readonly pointer: FieldSpec<"Vector2"> }, OrbitCamera>;
+  const OrbitCamera: ComponentType<{ readonly target: FieldSpec<"Vector3">; readonly lookAction: FieldSpec<"str">; readonly zoomAction: FieldSpec<"str">; readonly shoulderOffset: FieldSpec<"Vector2">; readonly distance: FieldSpec<"f32">; readonly minDistance: FieldSpec<"f32">; readonly maxDistance: FieldSpec<"f32">; readonly azimuth: FieldSpec<"f32">; readonly polar: FieldSpec<"f32">; readonly minPolarAngle: FieldSpec<"f32">; readonly maxPolarAngle: FieldSpec<"f32">; readonly rotateSpeed: FieldSpec<"f32">; readonly zoomSpeed: FieldSpec<"f32">; readonly smoothTime: FieldSpec<"f32">; readonly autoRotate: FieldSpec<"bool">; readonly autoRotateSpeed: FieldSpec<"f32">; readonly collide: FieldSpec<"bool">; readonly radius: FieldSpec<"f32">; readonly recoverTime: FieldSpec<"f32">; readonly collisionMask: FieldSpec<"u32">; readonly vcam: FieldSpec<"Entity">; readonly enabled: FieldSpec<"bool">; readonly dragging: FieldSpec<"bool">; readonly pointer: FieldSpec<"Vector2">; readonly eased: FieldSpec<"Vector3">; readonly pull: FieldSpec<"f32">; readonly primed: FieldSpec<"bool"> }, OrbitCamera>;
   /**
-   * Chases the entity carrying it with og.Camera: a third-person 3D view that eases towards a point offset from the entity and looks at it. Driven by og.systems.cameras; the first entity carrying one, in query order, drives the camera.
+   * Chases the entity carrying it with og.Camera (or `vcam`'s og.Transform): a third-person or isometric 3D view that eases towards a point offset from the entity, looks at it and optionally pulls clear of walls (`collide`). Driven by og.systems.cameras; the first entity carrying one, in query order, drives the camera.
    */
-  const FollowCamera: ComponentType<{ readonly offset: FieldSpec<"Vector3">; readonly lookOffset: FieldSpec<"Vector3">; readonly followRotation: FieldSpec<"bool">; readonly smoothTime: FieldSpec<"f32"> }, FollowCamera>;
+  const FollowCamera: ComponentType<{ readonly offset: FieldSpec<"Vector3">; readonly lookOffset: FieldSpec<"Vector3">; readonly focusOffset: FieldSpec<"Vector3">; readonly followRotation: FieldSpec<"bool">; readonly smoothTime: FieldSpec<"f32">; readonly collide: FieldSpec<"bool">; readonly radius: FieldSpec<"f32">; readonly recoverTime: FieldSpec<"f32">; readonly collisionMask: FieldSpec<"u32">; readonly vcam: FieldSpec<"Entity">; readonly eased: FieldSpec<"Vector3">; readonly pull: FieldSpec<"f32">; readonly primed: FieldSpec<"bool"> }, FollowCamera>;
   /**
-   * Keeps og.Camera on the entity carrying it in the xy plane, for 2D games: the camera moves only when the entity leaves the dead zone, eases by smoothTime (smoothTimeY for y when set) and, with clamp, stays inside the bounds; lookAhead leads it in the direction the entity moves. The camera keeps its z, rotation and projection. Driven by og.systems.cameras; og.CameraZone entities then keep the view inside the zone the entity is in.
+   * Keeps og.Camera on the entity carrying it in the xy plane, for 2D games: the camera moves only when the entity leaves the dead zone, eases by smoothTime (smoothTimeY for y when set) and, with clamp, stays inside the bounds; lookAhead leads it in the direction the entity moves and focusOffset shifts it towards an aim point. The camera keeps its z, rotation and projection. Driven by og.systems.cameras; og.CameraZone entities then keep the view inside the zone the entity is in.
    */
-  const Follow2D: ComponentType<{ readonly offset: FieldSpec<"Vector2">; readonly deadZone: FieldSpec<"Vector2">; readonly smoothTime: FieldSpec<"f32">; readonly smoothTimeY: FieldSpec<"f32">; readonly lookAhead: FieldSpec<"f32">; readonly lookAheadMax: FieldSpec<"Vector2">; readonly lookAheadSmoothing: FieldSpec<"f32">; readonly lead: FieldSpec<"Vector2">; readonly last: FieldSpec<"Vector2">; readonly clamp: FieldSpec<"bool">; readonly boundsMin: FieldSpec<"Vector2">; readonly boundsMax: FieldSpec<"Vector2"> }, Follow2D>;
+  const Follow2D: ComponentType<{ readonly offset: FieldSpec<"Vector2">; readonly focusOffset: FieldSpec<"Vector2">; readonly deadZone: FieldSpec<"Vector2">; readonly smoothTime: FieldSpec<"f32">; readonly smoothTimeY: FieldSpec<"f32">; readonly lookAhead: FieldSpec<"f32">; readonly lookAheadMax: FieldSpec<"Vector2">; readonly lookAheadSmoothing: FieldSpec<"f32">; readonly lead: FieldSpec<"Vector2">; readonly last: FieldSpec<"Vector2">; readonly clamp: FieldSpec<"bool">; readonly boundsMin: FieldSpec<"Vector2">; readonly boundsMax: FieldSpec<"Vector2">; readonly primed: FieldSpec<"bool"> }, Follow2D>;
+  /**
+   * First-person 3D camera anchored at the entity's position plus `eyeOffset`: reads a two-axis `lookAction` (pointer-locked mouse, gamepad right stick or touch look pad) to update `yaw` and clamped `pitch`, optionally turns the entity's horizontal facing to match (`syncBodyYaw`), and writes og.Camera (or `vcam`'s og.Transform). Driven by og.systems.cameras; the first entity carrying one, in query order, drives the camera.
+   */
+  const FirstPersonCamera: ComponentType<{ readonly eyeOffset: FieldSpec<"Vector3">; readonly lookAction: FieldSpec<"str">; readonly yaw: FieldSpec<"f32">; readonly pitch: FieldSpec<"f32">; readonly minPitch: FieldSpec<"f32">; readonly maxPitch: FieldSpec<"f32">; readonly sensitivity: FieldSpec<"f32">; readonly syncBodyYaw: FieldSpec<"bool">; readonly vcam: FieldSpec<"Entity">; readonly enabled: FieldSpec<"bool">; readonly primed: FieldSpec<"bool"> }, FirstPersonCamera>;
+  /**
+   * Tactical / strategy / map camera that pans and zooms over a 2D xy plane (orthographic) or 3D xz ground plane (perspective): reads `panAction` (two-axis), `zoomAction` (one-axis, else wheel) and optional pointer drag (`dragButton`), clamps within `boundsMin`..`boundsMax` and eases by `smoothTime`. Driven by og.systems.cameras; the first entity carrying one, in query order, drives the camera.
+   */
+  const PanCamera: ComponentType<{ readonly panAction: FieldSpec<"str">; readonly zoomAction: FieldSpec<"str">; readonly dragButton: FieldSpec<"str">; readonly panSpeed: FieldSpec<"f32">; readonly zoomSpeed: FieldSpec<"f32">; readonly smoothTime: FieldSpec<"f32">; readonly distance: FieldSpec<"f32">; readonly minDistance: FieldSpec<"f32">; readonly maxDistance: FieldSpec<"f32">; readonly pitch: FieldSpec<"f32">; readonly yaw: FieldSpec<"f32">; readonly minZoom: FieldSpec<"f32">; readonly maxZoom: FieldSpec<"f32">; readonly clamp: FieldSpec<"bool">; readonly boundsMin: FieldSpec<"Vector2">; readonly boundsMax: FieldSpec<"Vector2">; readonly vcam: FieldSpec<"Entity">; readonly enabled: FieldSpec<"bool">; readonly target: FieldSpec<"Vector3">; readonly eased: FieldSpec<"Vector3">; readonly goalZoom: FieldSpec<"f32">; readonly goalDistance: FieldSpec<"f32">; readonly dragging: FieldSpec<"bool">; readonly pointer: FieldSpec<"Vector2">; readonly primed: FieldSpec<"bool"> }, PanCamera>;
   /**
    * Frames the entity carrying it with og.Camera by beats, as a shot list states them: per beat the subject's height as a fraction of the frame's, where its centre sits, and the view's yaw and pitch. It solves the camera's distance and place from og.Camera's fov and the play surface's aspect, easing between beats (smoothstep); before the first the first holds, after the last the last. Perspective only. Driven by og.systems.cameras; the first entity carrying one, in query order, drives the camera.
    */
@@ -45255,7 +45675,7 @@ export declare namespace og {
   const CameraCut: EventType<CameraCut>;
   /**
    * The main camera, as a resource with three.js PerspectiveCamera and OrthographicCamera parameter names.
-   * Camera controllers are components (OrbitCamera, FollowCamera, Follow2D, FramingCamera) on the entity the camera orbits, follows or frames; the systems that drive them ship in TypeScript as og.systems.cameras.
+   * Camera controllers are components (OrbitCamera, FollowCamera, Follow2D, FirstPersonCamera, PanCamera, FramingCamera) on the entity the camera orbits, follows, looks from, pans around or frames; the systems that drive them ship in TypeScript as og.systems.cameras.
    */
   namespace camera {
     /**
@@ -48377,7 +48797,7 @@ export declare namespace og {
    */
   namespace systems {
     /**
-     * The camera controllers, in order: og.orbitCamera, og.followCamera, og.follow2D and og.framingCamera, one per component of the name. Each moves og.Camera only while an entity carries its component. List them before the game's systems that read og.Camera: `systems: [...og.systems.cameras, ...yours]`.
+     * Camera controllers in order: og.orbitCamera, og.followCamera, og.follow2D, og.firstPersonCamera, og.panCamera, og.framingCamera. Each drives og.Camera (or `vcam`'s Transform) when its component is present: `systems: [...og.systems.cameras, ...yours]`.
      */
     const cameras: readonly System[];
     /**

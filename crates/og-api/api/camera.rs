@@ -1,5 +1,5 @@
 //! The main camera, as a resource with three.js PerspectiveCamera and OrthographicCamera parameter names.
-//! Camera controllers are components (OrbitCamera, FollowCamera, Follow2D, FramingCamera) on the entity the camera orbits, follows or frames; the systems that drive them ship in TypeScript as og.systems.cameras.
+//! Camera controllers are components (OrbitCamera, FollowCamera, Follow2D, FirstPersonCamera, PanCamera, FramingCamera) on the entity the camera orbits, follows, looks from, pans around or frames; the systems that drive them ship in TypeScript as og.systems.cameras.
 #![og::module(camera, core(Camera, Follow2D, shake))]
 
 /// How a camera or flow video plate fits the viewport.

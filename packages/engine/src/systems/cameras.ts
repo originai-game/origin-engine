@@ -1,19 +1,21 @@
 // The camera controllers of og.systems.cameras (IDL `camera`: og.OrbitCamera,
-// og.FollowCamera, og.Follow2D, og.FramingCamera). They are game-level systems the engine ships
-// in TypeScript: a game lists them in GameDesc.systems, so the schedule shows
+// og.FollowCamera, og.Follow2D, og.FirstPersonCamera, og.PanCamera,
+// og.FramingCamera). They are game-level systems the engine ships in
+// TypeScript: a game lists them in GameDesc.systems, so the schedule shows
 // them and nothing moves the camera unless the game asked. Each drives
-// og.Camera from the first entity in query order that carries its component.
+// og.Camera (or its `vcam` entity's og.Transform when set, so og.CameraBrain
+// blends it) from the first entity in query order that carries its component.
 //
 // The engine's og.camera system (Rust, after the game's systems) adds what
-// needs more than one query: og.CameraRail, og.CameraZone (on the frame), and
-// the decay of shake, punch and kick.
+// needs more than one query: og.CameraRail, og.CameraZone (on the frame),
+// og.VirtualCamera / og.CameraBrain, and the decay of shake, punch and kick.
 //
 // og.Camera is world state (snapshots, the world hash), so every number here
 // comes from + - * / and sqrt, which JavaScript engines round identically:
 // angles go through `sincos` (math.ts), never Math.sin, and rotations through
-// og.transform.lookAt, which the engine computes.
+// og.transform.lookAt / og.transform.face, which the engine computes.
 
-import type { World } from "@origingame/engine";
+import type { Entity, World } from "@origingame/engine";
 import { sincos } from "../math.ts";
 import { calls, defineSystem, ui, BUILTINS, type SystemToken, type Token } from "../runtime.ts";
 
@@ -24,16 +26,73 @@ const Camera = T.Camera!;
 const OrbitCamera = T.OrbitCamera!;
 const FollowCamera = T.FollowCamera!;
 const Follow2D = T.Follow2D!;
+const FirstPersonCamera = T.FirstPersonCamera!;
+const PanCamera = T.PanCamera!;
 const FramingCamera = T.FramingCamera!;
 
 const PI = 3.141592653589793;
 const TAU = 2 * PI;
-
+const DEG = PI / 180;
+const LOOK_SCALE = 0.003;
 
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
+/** The fraction of the gap a smoothed follower closes in one tick. */
+const ease = (dt: number, smoothTime: number) => (smoothTime > 0 ? Math.min(1, dt / smoothTime) : 1);
 
+type W = { readonly id: number };
+type V2 = { x: number; y: number };
 type V3 = { x: number; y: number; z: number };
 type Q = { x: number; y: number; z: number; w: number };
+type Got<V> = { ok: true; value: V } | { ok: false; reason?: string };
+
+interface TransformValue {
+  position: V3;
+  quaternion: Q;
+}
+
+interface CameraValue {
+  position: V3;
+  quaternion: Q;
+  fov: number;
+  zoom: number;
+  orthographic: boolean;
+  height: number;
+}
+
+interface InputValue {
+  pointer: V2;
+  pointerInside: boolean;
+  wheel: V2;
+  buttonDown(b: string): boolean;
+  buttonJustPressed(b: string): boolean;
+}
+
+interface ShapeCastHit {
+  distance: number;
+}
+
+interface QueryLike {
+  archetypes(): readonly {
+    readonly count: number;
+    entity(i: number): number;
+  }[];
+}
+
+function get<V>(world: World, e: Entity, token: Token): V | null {
+  if (!e) return null;
+  const r = (world.get as (e: Entity, t: Token) => Got<V>)(e, token);
+  return r.ok ? r.value : null;
+}
+
+function set(world: World, e: Entity, token: Token, value: object, owner: string): void {
+  const r = (world.set as (e: Entity, t: Token, v: object) => Got<unknown>)(e, token, value);
+  if (!r.ok) throw new Error(`${owner}: ${r.reason}`);
+}
+
+function camera(world: World): CameraValue | null {
+  const c = world.resource(Camera as never);
+  return c.ok ? (c.value as unknown as CameraValue) : null;
+}
 
 /** q * v * q^-1. */
 function rotate(q: Q, v: V3): V3 {
@@ -47,168 +106,549 @@ function rotate(q: Q, v: V3): V3 {
   };
 }
 
-/** The fraction of the gap a smoothed follower closes in one tick. */
-const ease = (dt: number, smoothTime: number) => (smoothTime > 0 ? Math.min(1, dt / smoothTime) : 1);
-
-interface CameraValue {
-  position: V3;
-  quaternion: Q;
-}
-
-function camera(world: World): CameraValue | null {
-  const c = world.resource(Camera as never);
-  return c.ok ? (c.value as unknown as CameraValue) : null;
-}
-
-function aim(cam: CameraValue, eye: V3, target: V3): void {
+/** Write the solved camera pose to `vcam`'s Transform when alive, else directly to og.Camera. */
+function deliver(world: World, vcam: Entity, eye: V3, target: V3, owner: string): void {
+  const quaternion = calls.transform.lookAt(eye, target) as Q;
+  if (vcam && get<TransformValue>(world, vcam, Transform)) {
+    set(world, vcam, Transform, { position: eye, quaternion }, owner);
+    return;
+  }
+  const cam = camera(world);
+  if (!cam) return;
   cam.position = eye;
-  cam.quaternion = calls.transform.lookAt(eye, target) as Q;
+  cam.quaternion = quaternion;
 }
 
-interface ArchetypeLike {
-  readonly count: number;
-  column(t: Token): Record<string, ArrayLike<number> & { [i: number]: number }>;
-}
-interface QueryLike {
-  archetypes(): readonly ArchetypeLike[];
-}
-interface InputValue {
-  pointer: { x: number; y: number };
-  pointerInside: boolean;
-  wheel: { x: number; y: number };
-  buttonDown(b: string): boolean;
-  buttonJustPressed(b: string): boolean;
+/** Spring-arm sphere sweep from `origin` towards `desiredEye`, pulling in immediately and recovering over `recoverTime`. */
+function resolveSpringArm(
+  world: World,
+  origin: V3,
+  desiredEye: V3,
+  exclude: Entity,
+  collide: boolean,
+  radius: number,
+  mask: number,
+  prevPull: number,
+  recoverTime: number,
+  dt: number,
+  snap: boolean,
+): { eye: V3; pull: number } {
+  if (!collide) return { eye: desiredEye, pull: 0 };
+  const dx = desiredEye.x - origin.x;
+  const dy = desiredEye.y - origin.y;
+  const dz = desiredEye.z - origin.z;
+  const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+  if (dist <= 1e-4) return { eye: desiredEye, pull: 0 };
+  const dir = { x: dx / dist, y: dy / dist, z: dz / dist };
+  const cast = (
+    radius > 0
+      ? calls.physics.castShape(world as unknown as W, {
+          shape: { shape: "sphere", radius },
+          position: origin,
+          direction: dir,
+          maxDistance: dist,
+          filter: { mask, includeSensors: false, exclude },
+        })
+      : calls.physics.castRay(world as unknown as W, {
+          origin,
+          direction: dir,
+          maxDistance: dist,
+          solid: true,
+          filter: { mask, includeSensors: false, exclude },
+        })
+  ) as Got<ShapeCastHit | null>;
+  const clear = cast.ok && cast.value ? clamp(cast.value.distance, 0, dist) : dist;
+  const want = dist - clear;
+  const held = Math.max(0, prevPull);
+  let pull = snap || want >= held ? want : held + (want - held) * ease(dt, recoverTime);
+  pull = clamp(pull, 0, dist);
+  const finalDist = dist - pull;
+  return {
+    eye: { x: origin.x + dir.x * finalDist, y: origin.y + dir.y * finalDist, z: origin.z + dir.z * finalDist },
+    pull,
+  };
 }
 
-/** og.orbitCamera: OrbitControls over og.Input. */
+interface OrbitValue {
+  target: V3;
+  lookAction: string;
+  zoomAction: string;
+  shoulderOffset: V2;
+  distance: number;
+  minDistance: number;
+  maxDistance: number;
+  azimuth: number;
+  polar: number;
+  minPolarAngle: number;
+  maxPolarAngle: number;
+  rotateSpeed: number;
+  zoomSpeed: number;
+  smoothTime: number;
+  autoRotate: boolean;
+  autoRotateSpeed: number;
+  collide: boolean;
+  radius: number;
+  recoverTime: number;
+  collisionMask: number;
+  vcam: Entity;
+  enabled: boolean;
+  dragging: boolean;
+  pointer: V2;
+  eased: V3;
+  pull: number;
+  primed: boolean;
+}
+
+/** og.orbitCamera: third-person action/mouse-look orbit with shoulder offset, smoothing and spring-arm collision, or OrbitControls pointer drag. */
 export const orbitCamera = defineSystem(
   "og.orbitCamera",
-  { reads: [Transform, Input], writes: [OrbitCamera, Camera] },
-  (q: QueryLike, time: { dt: number }, world: World) => {
+  { reads: [Input], writes: [Transform, OrbitCamera, Camera] },
+  (q: QueryLike, time: { scaledDt: number }, world: World) => {
     for (const a of q.archetypes()) {
       if (a.count === 0) continue;
-      const o = a.column(OrbitCamera);
-      const p = a.column(Transform).position;
-      let azimuth = o.azimuth[0]!;
-      let polar = o.polar[0]!;
-      let distance = o.distance[0]!;
-      const input = world.resource(Input as never);
-      if (o.enabled[0] && input.ok) {
-        const i = input.value as unknown as InputValue;
-        const ptr = o.pointer;
-        if (i.buttonJustPressed("left") && i.pointerInside) {
-          o.dragging[0] = 1;
-          ptr[0] = i.pointer.x;
-          ptr[1] = i.pointer.y;
+      const e = a.entity(0) as Entity;
+      const o = get<OrbitValue>(world, e, OrbitCamera);
+      const tr = get<TransformValue>(world, e, Transform);
+      if (!o || !tr) return;
+      const dt = time.scaledDt;
+      const snap = !o.primed;
+      const moving = dt > 0;
+      let azimuth = o.azimuth;
+      let polar = o.polar;
+      let distance = o.distance;
+      let dragging = o.dragging;
+      let pointer = o.pointer;
+      if (moving && o.enabled) {
+        if (o.lookAction) {
+          const look = calls.input.actionVector(world as unknown as W, o.lookAction) as V2;
+          const k = LOOK_SCALE * o.rotateSpeed;
+          azimuth -= look.x * k;
+          polar += look.y * k;
+          dragging = false;
+        } else {
+          const input = world.resource(Input as never);
+          if (input.ok) {
+            const i = input.value as unknown as InputValue;
+            if (i.buttonJustPressed("left") && i.pointerInside) {
+              dragging = true;
+              pointer = { x: i.pointer.x, y: i.pointer.y };
+            }
+            if (dragging && i.buttonDown("left")) {
+              const height = Math.max(1, (ui.viewport(world as never) as { height: number }).height);
+              const k = (TAU / height) * o.rotateSpeed;
+              azimuth -= (i.pointer.x - pointer.x) * k;
+              polar -= (i.pointer.y - pointer.y) * k;
+              pointer = { x: i.pointer.x, y: i.pointer.y };
+            }
+            if (!i.buttonDown("left")) dragging = false;
+          }
         }
-        if (o.dragging[0] && i.buttonDown("left")) {
-          const height = Math.max(1, (ui.viewport(world as never) as { height: number }).height);
-          const k = (TAU / height) * o.rotateSpeed[0]!;
-          azimuth -= (i.pointer.x - ptr[0]!) * k;
-          polar -= (i.pointer.y - ptr[1]!) * k;
-          ptr[0] = i.pointer.x;
-          ptr[1] = i.pointer.y;
+        if (o.zoomAction) {
+          const z = calls.input.actionValue(world as unknown as W, o.zoomAction);
+          if (z !== 0) distance *= clamp(1 + z * o.zoomSpeed * dt, 0.5, 2);
+        } else {
+          const input = world.resource(Input as never);
+          if (input.ok) {
+            const i = input.value as unknown as InputValue;
+            if (i.wheel.y !== 0) distance *= clamp(1 + 0.001 * i.wheel.y * o.zoomSpeed, 0.5, 2);
+          }
         }
-        if (!i.buttonDown("left")) o.dragging[0] = 0;
-        if (i.wheel.y !== 0) distance *= clamp(1 + 0.001 * i.wheel.y * o.zoomSpeed[0]!, 0.5, 2);
+      } else if (!moving) {
+        dragging = false;
       }
-      if (o.autoRotate[0] && !o.dragging[0]) azimuth += o.autoRotateSpeed[0]! * time.dt;
+      if (moving && o.autoRotate && !dragging) azimuth += o.autoRotateSpeed * dt;
       azimuth -= Math.floor(azimuth / TAU) * TAU;
-      polar = clamp(polar, o.minPolarAngle[0]!, o.maxPolarAngle[0]!);
-      distance = clamp(distance, o.minDistance[0]!, o.maxDistance[0]!);
-      o.azimuth[0] = azimuth;
-      o.polar[0] = polar;
-      o.distance[0] = distance;
+      polar = clamp(polar, o.minPolarAngle, o.maxPolarAngle);
+      distance = clamp(distance, o.minDistance, Math.max(o.minDistance, o.maxDistance));
+      const baseGoal = { x: tr.position.x + o.target.x, y: tr.position.y + o.target.y, z: tr.position.z + o.target.z };
+      const kPos = snap ? 1 : moving ? ease(dt, o.smoothTime) : 0;
+      const eased = snap
+        ? baseGoal
+        : {
+            x: o.eased.x + (baseGoal.x - o.eased.x) * kPos,
+            y: o.eased.y + (baseGoal.y - o.eased.y) * kPos,
+            z: o.eased.z + (baseGoal.z - o.eased.z) * kPos,
+          };
       const [sa, ca] = sincos(azimuth);
       const [sp, cp] = sincos(polar);
-      const t = o.target;
-      const point = { x: p[0]! + t[0]!, y: p[1]! + t[1]!, z: p[2]! + t[2]! };
-      const eye = { x: point.x + distance * sp * sa, y: point.y + distance * cp, z: point.z + distance * sp * ca };
-      const cam = camera(world);
-      if (cam) aim(cam, eye, point);
+      const shoulder = {
+        x: ca * o.shoulderOffset.x,
+        y: o.shoulderOffset.y,
+        z: -sa * o.shoulderOffset.x,
+      };
+      const lookPoint = { x: eased.x + shoulder.x, y: eased.y + shoulder.y, z: eased.z + shoulder.z };
+      const desiredEye = {
+        x: lookPoint.x + distance * sp * sa,
+        y: lookPoint.y + distance * cp,
+        z: lookPoint.z + distance * sp * ca,
+      };
+      // Sweep from the body's unshifted pivot so shoulderOffset cannot peek through walls.
+      const resolved =
+        moving || snap
+          ? resolveSpringArm(world, eased, desiredEye, e, o.collide, o.radius, o.collisionMask, o.pull, o.recoverTime, dt, snap)
+          : { eye: desiredEye, pull: o.pull };
+      let eye = resolved.eye;
+      if (!moving && !snap && o.collide && o.pull > 0) {
+        const dx = desiredEye.x - eased.x;
+        const dy = desiredEye.y - eased.y;
+        const dz = desiredEye.z - eased.z;
+        const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        if (dist > 1e-4) {
+          const d = Math.max(0, dist - o.pull);
+          eye = { x: eased.x + (dx / dist) * d, y: eased.y + (dy / dist) * d, z: eased.z + (dz / dist) * d };
+        }
+      }
+      set(world, e, OrbitCamera, { azimuth, polar, distance, dragging, pointer, eased, pull: resolved.pull, primed: true }, "og.orbitCamera");
+      deliver(world, o.vcam, eye, lookPoint, "og.orbitCamera");
       return;
     }
   },
 );
 
-/** og.followCamera: a smoothed chase camera. */
+interface FollowValue {
+  offset: V3;
+  lookOffset: V3;
+  focusOffset: V3;
+  followRotation: boolean;
+  smoothTime: number;
+  collide: boolean;
+  radius: number;
+  recoverTime: number;
+  collisionMask: number;
+  vcam: Entity;
+  eased: V3;
+  pull: number;
+  primed: boolean;
+}
+
+/** og.followCamera: a smoothed 3D chase / isometric camera with optional spring-arm collision. */
 export const followCamera = defineSystem(
   "og.followCamera",
-  { reads: [Transform, FollowCamera], writes: [Camera] },
-  (q: QueryLike, time: { dt: number }, world: World) => {
+  { reads: [], writes: [Transform, FollowCamera, Camera] },
+  (q: QueryLike, time: { scaledDt: number }, world: World) => {
     for (const a of q.archetypes()) {
       if (a.count === 0) continue;
-      const f = a.column(FollowCamera);
-      const tr = a.column(Transform);
-      const p = tr.position;
-      const r = tr.quaternion;
-      const pos = { x: p[0]!, y: p[1]!, z: p[2]! };
-      let offset = { x: f.offset[0]!, y: f.offset[1]!, z: f.offset[2]! };
+      const e = a.entity(0) as Entity;
+      const f = get<FollowValue>(world, e, FollowCamera);
+      const tr = get<TransformValue>(world, e, Transform);
+      if (!f || !tr) return;
+      const dt = time.scaledDt;
+      const snap = !f.primed;
+      const moving = dt > 0;
+      const pos = tr.position;
+      let offset = f.offset;
       // With followRotation the offset is right, up and behind the entity: an entity faces its +Z with its
       // right at -X, so the offset turns with it after a half turn about +Y.
-      if (f.followRotation[0]) offset = rotate({ x: r[0]!, y: r[1]!, z: r[2]!, w: r[3]! }, { x: -offset.x, y: offset.y, z: -offset.z });
-      const cam = camera(world);
-      if (!cam) return;
-      const k = ease(time.dt, f.smoothTime[0]!);
-      const c = cam.position;
-      const eye = {
-        x: c.x + (pos.x + offset.x - c.x) * k,
-        y: c.y + (pos.y + offset.y - c.y) * k,
-        z: c.z + (pos.z + offset.z - c.z) * k,
+      if (f.followRotation) offset = rotate(tr.quaternion, { x: -offset.x, y: offset.y, z: -offset.z });
+      const goal = {
+        x: pos.x + f.focusOffset.x + offset.x,
+        y: pos.y + f.focusOffset.y + offset.y,
+        z: pos.z + f.focusOffset.z + offset.z,
       };
-      aim(cam, eye, { x: pos.x + f.lookOffset[0]!, y: pos.y + f.lookOffset[1]!, z: pos.z + f.lookOffset[2]! });
+      const k = snap ? 1 : moving ? ease(dt, f.smoothTime) : 0;
+      const eased = snap
+        ? goal
+        : {
+            x: f.eased.x + (goal.x - f.eased.x) * k,
+            y: f.eased.y + (goal.y - f.eased.y) * k,
+            z: f.eased.z + (goal.z - f.eased.z) * k,
+          };
+      const lookPoint = {
+        x: pos.x + f.lookOffset.x + f.focusOffset.x,
+        y: pos.y + f.lookOffset.y + f.focusOffset.y,
+        z: pos.z + f.lookOffset.z + f.focusOffset.z,
+      };
+      const resolved =
+        moving || snap
+          ? resolveSpringArm(world, lookPoint, eased, e, f.collide, f.radius, f.collisionMask, f.pull, f.recoverTime, dt, snap)
+          : { eye: eased, pull: f.pull };
+      let eye = resolved.eye;
+      if (!moving && !snap && f.collide && f.pull > 0) {
+        const dx = eased.x - lookPoint.x;
+        const dy = eased.y - lookPoint.y;
+        const dz = eased.z - lookPoint.z;
+        const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        if (dist > 1e-4) {
+          const d = Math.max(0, dist - f.pull);
+          eye = { x: lookPoint.x + (dx / dist) * d, y: lookPoint.y + (dy / dist) * d, z: lookPoint.z + (dz / dist) * d };
+        }
+      }
+      set(world, e, FollowCamera, { eased, pull: resolved.pull, primed: true }, "og.followCamera");
+      deliver(world, f.vcam, eye, lookPoint, "og.followCamera");
       return;
     }
   },
 );
 
-/** og.follow2D: a dead-zone follower in the xy plane, with look-ahead and per-axis smoothing. */
+interface Follow2DValue {
+  offset: V2;
+  focusOffset: V2;
+  deadZone: V2;
+  smoothTime: number;
+  smoothTimeY: number;
+  lookAhead: number;
+  lookAheadMax: V2;
+  lookAheadSmoothing: number;
+  lead: V2;
+  last: V2;
+  clamp: boolean;
+  boundsMin: V2;
+  boundsMax: V2;
+  primed: boolean;
+}
+
+/** og.follow2D: a dead-zone follower in the xy plane, with look-ahead, focusOffset and per-axis smoothing. */
 export const follow2D = defineSystem(
   "og.follow2D",
   { reads: [Transform], writes: [Follow2D, Camera] },
-  (q: QueryLike, time: { dt: number }, world: World) => {
+  (q: QueryLike, time: { scaledDt: number }, world: World) => {
     for (const a of q.archetypes()) {
       if (a.count === 0) continue;
-      const f = a.column(Follow2D);
-      const p = a.column(Transform).position;
+      const e = a.entity(0) as Entity;
+      const f = get<Follow2DValue>(world, e, Follow2D);
+      const tr = get<TransformValue>(world, e, Transform);
       const cam = camera(world);
-      if (!cam) return;
+      if (!f || !tr || !cam) return;
+      const dt = time.scaledDt;
+      const snap = !f.primed;
+      const px = tr.position.x;
+      const py = tr.position.y;
+      if (!snap && dt <= 0) return;
       const c = cam.position;
       const goal = (cur: number, target: number, dead: number) => {
         const d = target - cur;
         return d > dead ? target - dead : d < -dead ? target + dead : cur;
       };
-      // Look-ahead: lead by the entity's velocity times lookAhead, eased.
-      const last = f.last;
-      const lead = f.lead;
-      const px = p[0]!;
-      const py = p[1]!;
-      const la = f.lookAhead[0]!;
-      if (la > 0 && time.dt > 0) {
-        const fresh = last[0] === 0 && last[1] === 0;
-        const vx = fresh ? 0 : (px - last[0]!) / time.dt;
-        const vy = fresh ? 0 : (py - last[1]!) / time.dt;
-        const max = f.lookAheadMax;
-        const k = ease(time.dt, f.lookAheadSmoothing[0]!);
-        lead[0] = lead[0]! + (clamp(vx * la, -max[0]!, max[0]!) - lead[0]!) * k;
-        lead[1] = lead[1]! + (clamp(vy * la, -max[1]!, max[1]!) - lead[1]!) * k;
+      let leadX = f.lead.x;
+      let leadY = f.lead.y;
+      if (f.lookAhead > 0 && dt > 0 && !snap) {
+        const vx = (px - f.last.x) / dt;
+        const vy = (py - f.last.y) / dt;
+        const k = ease(dt, f.lookAheadSmoothing);
+        leadX = leadX + (clamp(vx * f.lookAhead, -f.lookAheadMax.x, f.lookAheadMax.x) - leadX) * k;
+        leadY = leadY + (clamp(vy * f.lookAhead, -f.lookAheadMax.y, f.lookAheadMax.y) - leadY) * k;
+      } else if (f.lookAhead <= 0 || snap) {
+        leadX = 0;
+        leadY = 0;
+      }
+      const targetX = px + f.offset.x + f.focusOffset.x + leadX;
+      const targetY = py + f.offset.y + f.focusOffset.y + leadY;
+      let x: number;
+      let y: number;
+      if (snap) {
+        x = targetX;
+        y = targetY;
       } else {
-        lead[0] = 0;
-        lead[1] = 0;
+        const kx = ease(dt, f.smoothTime);
+        const ky = ease(dt, f.smoothTimeY >= 0 ? f.smoothTimeY : f.smoothTime);
+        x = c.x + (goal(c.x, targetX, f.deadZone.x) - c.x) * kx;
+        y = c.y + (goal(c.y, targetY, f.deadZone.y) - c.y) * ky;
       }
-      last[0] = px;
-      last[1] = py;
-      const st = f.smoothTime[0]!;
-      const sy = f.smoothTimeY[0]!;
-      const kx = ease(time.dt, st);
-      const ky = ease(time.dt, sy >= 0 ? sy : st);
-      let x = c.x + (goal(c.x, px + f.offset[0]! + lead[0]!, f.deadZone[0]!) - c.x) * kx;
-      let y = c.y + (goal(c.y, py + f.offset[1]! + lead[1]!, f.deadZone[1]!) - c.y) * ky;
-      if (f.clamp[0]) {
-        x = clamp(x, f.boundsMin[0]!, Math.max(f.boundsMin[0]!, f.boundsMax[0]!));
-        y = clamp(y, f.boundsMin[1]!, Math.max(f.boundsMin[1]!, f.boundsMax[1]!));
+      if (f.clamp) {
+        x = clamp(x, f.boundsMin.x, Math.max(f.boundsMin.x, f.boundsMax.x));
+        y = clamp(y, f.boundsMin.y, Math.max(f.boundsMin.y, f.boundsMax.y));
       }
+      set(world, e, Follow2D, { lead: { x: leadX, y: leadY }, last: { x: px, y: py }, primed: true }, "og.follow2D");
       if (x !== c.x || y !== c.y) cam.position = { x, y, z: c.z };
+      return;
+    }
+  },
+);
+
+interface FirstPersonValue {
+  eyeOffset: V3;
+  lookAction: string;
+  yaw: number;
+  pitch: number;
+  minPitch: number;
+  maxPitch: number;
+  sensitivity: number;
+  syncBodyYaw: boolean;
+  vcam: Entity;
+  enabled: boolean;
+  primed: boolean;
+}
+
+/** og.firstPersonCamera: first-person eye camera with lookAction yaw/pitch and optional body yaw sync. */
+export const firstPersonCamera = defineSystem(
+  "og.firstPersonCamera",
+  { reads: [Input], writes: [Transform, FirstPersonCamera, Camera] },
+  (q: QueryLike, time: { scaledDt: number }, world: World) => {
+    for (const a of q.archetypes()) {
+      if (a.count === 0) continue;
+      const e = a.entity(0) as Entity;
+      const fp = get<FirstPersonValue>(world, e, FirstPersonCamera);
+      const tr = get<TransformValue>(world, e, Transform);
+      if (!fp || !tr) return;
+      const dt = time.scaledDt;
+      const snap = !fp.primed;
+      const moving = dt > 0;
+      let yaw = fp.yaw;
+      let pitch = fp.pitch;
+      if (moving && fp.enabled && fp.lookAction) {
+        const look = calls.input.actionVector(world as unknown as W, fp.lookAction) as V2;
+        yaw -= look.x * fp.sensitivity;
+        pitch += look.y * fp.sensitivity;
+      }
+      yaw -= Math.floor(yaw / TAU) * TAU;
+      pitch = clamp(pitch, fp.minPitch, Math.max(fp.minPitch, fp.maxPitch));
+      const [sy, cy] = sincos(yaw);
+      const [sp, cp] = sincos(pitch);
+      const forward = { x: -sy * cp, y: sp, z: -cy * cp };
+      const eye = {
+        x: tr.position.x + fp.eyeOffset.x,
+        y: tr.position.y + fp.eyeOffset.y,
+        z: tr.position.z + fp.eyeOffset.z,
+      };
+      if (fp.syncBodyYaw && (moving || snap)) {
+        const facing = calls.transform.face(tr.position, { x: tr.position.x - sy, y: tr.position.y, z: tr.position.z - cy }) as Q;
+        set(world, e, Transform, { quaternion: facing }, "og.firstPersonCamera");
+      }
+      set(world, e, FirstPersonCamera, { yaw, pitch, primed: true }, "og.firstPersonCamera");
+      deliver(world, fp.vcam, eye, { x: eye.x + forward.x, y: eye.y + forward.y, z: eye.z + forward.z }, "og.firstPersonCamera");
+      return;
+    }
+  },
+);
+
+interface PanValue {
+  panAction: string;
+  zoomAction: string;
+  dragButton: string;
+  panSpeed: number;
+  zoomSpeed: number;
+  smoothTime: number;
+  distance: number;
+  minDistance: number;
+  maxDistance: number;
+  pitch: number;
+  yaw: number;
+  minZoom: number;
+  maxZoom: number;
+  clamp: boolean;
+  boundsMin: V2;
+  boundsMax: V2;
+  vcam: Entity;
+  enabled: boolean;
+  target: V3;
+  eased: V3;
+  goalZoom: number;
+  goalDistance: number;
+  dragging: boolean;
+  pointer: V2;
+  primed: boolean;
+}
+
+/** og.panCamera: tactical / strategy / map pan & zoom camera for 2D orthographic and 3D perspective views. */
+export const panCamera = defineSystem(
+  "og.panCamera",
+  { reads: [Input], writes: [Transform, PanCamera, Camera] },
+  (q: QueryLike, time: { scaledDt: number }, world: World) => {
+    for (const a of q.archetypes()) {
+      if (a.count === 0) continue;
+      const e = a.entity(0) as Entity;
+      const p = get<PanValue>(world, e, PanCamera);
+      const tr = get<TransformValue>(world, e, Transform);
+      const cam = camera(world);
+      if (!p || !tr || !cam) return;
+      const dt = time.scaledDt;
+      const snap = !p.primed;
+      const moving = dt > 0;
+      const ortho = cam.orthographic;
+      let target = snap ? { ...tr.position } : { ...p.target };
+      let goalZoom = snap ? clamp(cam.zoom, p.minZoom, Math.max(p.minZoom, p.maxZoom)) : p.goalZoom;
+      let goalDistance = snap ? clamp(p.distance, p.minDistance, Math.max(p.minDistance, p.maxDistance)) : p.goalDistance;
+      let distance = p.distance;
+      let dragging = p.dragging;
+      let pointer = p.pointer;
+      const [sy, cy] = sincos(p.yaw);
+      const right = { x: cy, z: -sy };
+      const forward = { x: -sy, z: -cy };
+      if (moving && p.enabled) {
+        if (p.panAction) {
+          const pan = calls.input.actionVector(world as unknown as W, p.panAction) as V2;
+          if (ortho) {
+            target.x += pan.x * p.panSpeed * dt;
+            target.y += pan.y * p.panSpeed * dt;
+          } else {
+            target.x += (right.x * pan.x + forward.x * pan.y) * p.panSpeed * dt;
+            target.z += (right.z * pan.x + forward.z * pan.y) * p.panSpeed * dt;
+          }
+        }
+        const input = world.resource(Input as never);
+        if (p.dragButton && input.ok) {
+          const i = input.value as unknown as InputValue;
+          if (i.buttonJustPressed(p.dragButton) && i.pointerInside) {
+            dragging = true;
+            pointer = { x: i.pointer.x, y: i.pointer.y };
+          }
+          if (dragging && i.buttonDown(p.dragButton)) {
+            const height = Math.max(1, (ui.viewport(world as never) as { height: number }).height);
+            const dx = i.pointer.x - pointer.x;
+            const dy = i.pointer.y - pointer.y;
+            pointer = { x: i.pointer.x, y: i.pointer.y };
+            if (ortho) {
+              const worldPerPx = cam.height / Math.max(0.01, cam.zoom) / height;
+              target.x -= dx * worldPerPx;
+              target.y += dy * worldPerPx;
+            } else {
+              const worldPerPx = (distance * 1.2) / height;
+              target.x += (-right.x * dx + forward.x * dy) * worldPerPx;
+              target.z += (-right.z * dx + forward.z * dy) * worldPerPx;
+            }
+          }
+          if (!i.buttonDown(p.dragButton)) dragging = false;
+        } else {
+          dragging = false;
+        }
+        let zoomDelta = 0;
+        if (p.zoomAction) {
+          zoomDelta = calls.input.actionValue(world as unknown as W, p.zoomAction) * p.zoomSpeed * dt;
+        } else if (input.ok) {
+          const i = input.value as unknown as InputValue;
+          if (i.wheel.y !== 0) zoomDelta = 0.001 * i.wheel.y * p.zoomSpeed;
+        }
+        if (zoomDelta !== 0) {
+          if (ortho) goalZoom = clamp(goalZoom * clamp(1 - zoomDelta, 0.5, 2), p.minZoom, Math.max(p.minZoom, p.maxZoom));
+          else goalDistance = clamp(goalDistance * clamp(1 + zoomDelta, 0.5, 2), p.minDistance, Math.max(p.minDistance, p.maxDistance));
+        }
+      } else if (!moving) {
+        dragging = false;
+      }
+      if (p.clamp) {
+        if (ortho) {
+          target.x = clamp(target.x, p.boundsMin.x, Math.max(p.boundsMin.x, p.boundsMax.x));
+          target.y = clamp(target.y, p.boundsMin.y, Math.max(p.boundsMin.y, p.boundsMax.y));
+        } else {
+          target.x = clamp(target.x, p.boundsMin.x, Math.max(p.boundsMin.x, p.boundsMax.x));
+          target.z = clamp(target.z, p.boundsMin.y, Math.max(p.boundsMin.y, p.boundsMax.y));
+        }
+      }
+      const k = snap ? 1 : moving ? ease(dt, p.smoothTime) : 0;
+      const eased = snap
+        ? { ...target }
+        : {
+            x: p.eased.x + (target.x - p.eased.x) * k,
+            y: p.eased.y + (target.y - p.eased.y) * k,
+            z: p.eased.z + (target.z - p.eased.z) * k,
+          };
+      if (ortho) {
+        const nextZoom = snap ? goalZoom : cam.zoom + (goalZoom - cam.zoom) * k;
+        if (nextZoom !== cam.zoom) cam.zoom = nextZoom;
+        if (eased.x !== cam.position.x || eased.y !== cam.position.y) {
+          cam.position = { x: eased.x, y: eased.y, z: cam.position.z };
+        }
+      } else {
+        distance = snap ? goalDistance : distance + (goalDistance - distance) * k;
+        const [sp, cp] = sincos(p.pitch);
+        const eye = {
+          x: eased.x + distance * cp * sy,
+          y: eased.y + distance * sp,
+          z: eased.z + distance * cp * cy,
+        };
+        deliver(world, p.vcam, eye, eased, "og.panCamera");
+      }
+      set(world, e, PanCamera, { distance, target, eased, goalZoom, goalDistance, dragging, pointer, primed: true }, "og.panCamera");
       return;
     }
   },
@@ -218,17 +658,12 @@ interface FramingValue {
   height: number;
   centre: V3;
   beats: readonly number[];
-  area: { x: number; y: number };
+  area: V2;
   ticks: boolean;
   time: number;
   speed: number;
 }
-interface ProjectionValue {
-  fov: number;
-  orthographic: boolean;
-}
 
-const DEG = PI / 180;
 /** Numbers per beat in og.FramingCamera.beats: time, screen height, x, y, yaw, pitch. */
 const BEAT = 6;
 
@@ -259,12 +694,10 @@ const dot = (a: V3, b: V3) => a.x * b.x + a.y * b.y + a.z * b.z;
  * solved for the bounds' centre. Fixed iteration counts keep it deterministic.
  */
 function frameArea(c: V3, width: number, depth: number, sy: number, cy: number, forward: V3, side: V3, up: V3, tx: number, ty: number, h: number, nx: number, ny: number): V3 {
-  // The corners relative to c, in the view's axes: k across, m up, z along the view.
   const k: number[] = [];
   const m: number[] = [];
   const z: number[] = [];
   for (const [i, j] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
-    // Across the view is the screen's right (-cy, 0, sy); ahead on the ground is (sy, 0, cy).
     const v = { x: (-cy * i * width + sy * j * depth) / 2, y: 0, z: (sy * i * width + cy * j * depth) / 2 };
     k.push(dot(v, side));
     m.push(dot(v, up));
@@ -273,7 +706,6 @@ function frameArea(c: V3, width: number, depth: number, sy: number, cy: number, 
   const near = Math.max(...z.map((v) => -v)) + 1e-3 * (width + depth);
   let shiftX = 0;
   let shiftY = 0;
-  // The bounds' fill at distance l, after solving the shift that centres them where the beat says.
   const fill = (l: number): number => {
     const mean = l + (z[0]! + z[1]! + z[2]! + z[3]!) / 4;
     let w = 0;
@@ -289,7 +721,6 @@ function frameArea(c: V3, width: number, depth: number, sy: number, cy: number, 
       }
       w = (x1 - x0) / 2;
       t = (y1 - y0) / 2;
-      // Moving the eye right moves every corner left by about 1/(depth tx).
       shiftX += ((x0 + x1) / 2 - nx) * mean * tx;
       shiftY += ((y0 + y1) / 2 - ny) * mean * ty;
     }
@@ -315,47 +746,43 @@ function frameArea(c: V3, width: number, depth: number, sy: number, cy: number, 
 export const framingCamera = defineSystem(
   "og.framingCamera",
   { reads: [Transform], writes: [FramingCamera, Camera] },
-  (q: { archetypes(): readonly { count: number; column(t: Token): Record<string, ArrayLike<number>>; entity(i: number): number }[] }, time: { dt: number }, world: World) => {
+  (q: QueryLike, time: { scaledDt: number }, world: World) => {
     for (const a of q.archetypes()) {
       if (a.count === 0) continue;
-      // This tick frames the clock as it stands; then the clock moves on.
-      const e = a.entity(0);
-      const got = (world.get as (e: number, t: Token) => { ok: true; value: FramingValue } | { ok: false })(e, FramingCamera);
-      if (!got.ok) return;
-      const f = got.value;
+      const e = a.entity(0) as Entity;
+      const f = get<FramingValue>(world, e, FramingCamera);
+      const tr = get<TransformValue>(world, e, Transform);
+      if (!f || !tr) return;
       const now = f.time;
-      const moved = (world.set as (e: number, t: Token, v: object) => { ok: boolean; reason?: string })(e, FramingCamera, { ...f, time: now + f.speed * (f.ticks ? 1 : time.dt) });
-      if (!moved.ok) throw new Error(`og.framingCamera: ${moved.reason}`);
+      if (time.scaledDt > 0) {
+        set(world, e, FramingCamera, { time: now + f.speed * (f.ticks ? 1 : time.scaledDt) }, "og.framingCamera");
+      }
       const beats = f.beats;
       const cam = camera(world);
-      const projection = cam as unknown as ProjectionValue | null;
       const area = f.area.x > 0 && f.area.y > 0;
-      if (!cam || projection!.orthographic || !(area || f.height > 0) || beats.length < BEAT) return;
+      if (!cam || cam.orthographic || !(area || f.height > 0) || beats.length < BEAT) return;
       for (let k = 1; k < beats.length; k += BEAT) if (!(beats[k]! > 0)) return;
-      const p = a.column(Transform).position;
       const b = framing(beats, now);
       const [sy, cy] = sincos(b.yaw);
       const [sp, cp] = sincos(b.pitch);
       const forward = { x: sy * cp, y: sp, z: cy * cp };
-      // The screen's right and up: looking along +Z, the right is -X.
       const side = { x: -cy, y: 0, z: sy };
       const up = {
         x: side.y * forward.z - side.z * forward.y,
         y: side.z * forward.x - side.x * forward.z,
         z: side.x * forward.y - side.y * forward.x,
       };
-      const [sf, cf] = sincos((projection!.fov * DEG) / 2);
+      const [sf, cf] = sincos((cam.fov * DEG) / 2);
       const ty = sf / cf;
       const view = ui.viewport(world as never) as { width: number; height: number };
       const tx = ty * (view.height > 0 ? view.width / view.height : 1);
       const nx = 2 * b.x - 1;
       const ny = 1 - 2 * b.y;
-      const c = { x: p[0]! + f.centre.x, y: p[1]! + f.centre.y, z: p[2]! + f.centre.z };
+      const c = { x: tr.position.x + f.centre.x, y: tr.position.y + f.centre.y, z: tr.position.z + f.centre.z };
       let eye: V3;
       if (area) {
         eye = frameArea(c, f.area.x, f.area.y, sy, cy, forward, side, up, tx, ty, b.h, nx, ny);
       } else {
-        // At depth d along the view the subject's height fills h of the frame.
         const d = f.height / (2 * ty * b.h);
         const ray = {
           x: forward.x + nx * tx * side.x + ny * ty * up.x,
@@ -364,11 +791,18 @@ export const framingCamera = defineSystem(
         };
         eye = { x: c.x - d * ray.x, y: c.y - d * ray.y, z: c.z - d * ray.z };
       }
-      aim(cam, eye, { x: eye.x + forward.x, y: eye.y + forward.y, z: eye.z + forward.z });
+      deliver(world, 0 as Entity, eye, { x: eye.x + forward.x, y: eye.y + forward.y, z: eye.z + forward.z }, "og.framingCamera");
       return;
     }
   },
 );
 
 /** og.systems.cameras, in the IDL's order. */
-export const cameras: readonly SystemToken[] = Object.freeze([orbitCamera, followCamera, follow2D, framingCamera]);
+export const cameras: readonly SystemToken[] = Object.freeze([
+  orbitCamera,
+  followCamera,
+  follow2D,
+  firstPersonCamera,
+  panCamera,
+  framingCamera,
+]);

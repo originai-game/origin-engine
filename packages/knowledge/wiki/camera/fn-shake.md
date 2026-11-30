@@ -37,4 +37,4 @@ pub fn shake(
 }
 ```
 
-<sub>Module `camera` line 820</sub>
+<sub>Module `camera` line 1065</sub>
