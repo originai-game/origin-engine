@@ -4,12 +4,23 @@ use super::*;
 use crate::{bind, host::api, present};
 use og_ecs::World;
 
+pub(super) fn has_entity_ref(value: &Value) -> bool {
+    match value {
+        Value::Object(m) => m.contains_key("$ogEntityIndex") || m.values().any(has_entity_ref),
+        Value::Array(a) => a.iter().any(has_entity_ref),
+        _ => false,
+    }
+}
+
 pub(super) fn preload(eng: &Engine, records: &[(String, Map<String, Value>)]) -> Vec<String> {
     // Runtime bundles fetch on demand and acquire handles only at the held
     // spawn tick, never according to one host's file-arrival timing.
     fn boot(a: &Assets, value: &Value) -> bool {
         match value {
             Value::Object(fields) => {
+                if fields.contains_key("$ogEntityIndex") {
+                    return false;
+                }
                 if let Some(id) = fields.get("$ogRef").and_then(Value::as_str) {
                     let mut pending = vec![id];
                     let mut seen = std::collections::BTreeSet::new();
@@ -50,7 +61,7 @@ pub(super) fn preload(eng: &Engine, records: &[(String, Map<String, Value>)]) ->
             let assets = eng.assets.borrow();
             fields
                 .iter()
-                .filter(|(_, v)| boot(&assets, v))
+                .filter(|(_, v)| !has_entity_ref(v) && boot(&assets, v))
                 .map(|(k, v)| (k.clone(), v.clone()))
                 .collect()
         };
@@ -75,6 +86,9 @@ pub(crate) fn apply(
     value: &mut Value,
 ) -> Result<(), String> {
     for (name, reference) in fields {
+        if has_entity_ref(reference) {
+            continue;
+        }
         let (_, field) = layout
             .field(name)
             .ok_or_else(|| format!("{}.{}: no registered column", layout.schema, name))?;
@@ -82,6 +96,42 @@ pub(crate) fn apply(
             .map_err(|e| format!("{}.{}: {e}", layout.schema, name))?;
     }
     Ok(())
+}
+
+pub(super) fn apply_entities(
+    layout: &Layout,
+    fields: &Map<String, Value>,
+    spawned: &[Entity],
+    value: &mut Value,
+) -> Result<bool, String> {
+    fn resolve(v: &Value, spawned: &[Entity]) -> Result<Value, String> {
+        if let Some(values) = v.as_array() {
+            return values.iter().map(|item| resolve(item, spawned)).collect();
+        }
+        if let Some(idx) = v.get("$ogEntityIndex").and_then(Value::as_u64) {
+            let entity = spawned.get(idx as usize).ok_or_else(|| {
+                format!(
+                    "entity reference index {idx} out of range ({})",
+                    spawned.len()
+                )
+            })?;
+            return Ok(Value::from(entity.to_bits()));
+        }
+        Ok(v.clone())
+    }
+    let mut changed = false;
+    for (name, reference) in fields {
+        if !has_entity_ref(reference) {
+            continue;
+        }
+        let _ = layout
+            .field(name)
+            .ok_or_else(|| format!("{}.{}: no registered column", layout.schema, name))?;
+        value[name] =
+            resolve(reference, spawned).map_err(|e| format!("{}.{}: {e}", layout.schema, name))?;
+        changed = true;
+    }
+    Ok(changed)
 }
 
 fn load(eng: &Engine, world: &mut World, column: &str, value: &Value) -> Result<Value, String> {
@@ -102,6 +152,16 @@ fn load(eng: &Engine, world: &mut World, column: &str, value: &Value) -> Result<
             .find(|c| c.name == name)
             .map(|c| Value::from(c.clip))
             .ok_or_else(|| format!("{path}: no animation clip '{name}'"));
+    }
+    if column == "TableRow" {
+        let path = value["table"]["$ogRef"]
+            .as_str()
+            .ok_or("table row needs a table reference")?;
+        let row = value["row"].as_str().ok_or("table row needs a row id")?;
+        return Ok(Value::from(og_core::table::row_handle(
+            og_bundle::runtime::asset_id(path),
+            row,
+        )));
     }
     let path = value["$ogRef"]
         .as_str()
@@ -162,6 +222,7 @@ fn load(eng: &Engine, world: &mut World, column: &str, value: &Value) -> Result<
         "GraphAsset" => Value::from(bind::anim::og_load_animgraph(engine, path)?),
         "SkeletonAsset" => Value::from(bind::anim::load_animation(eng, &path)?.skeleton),
         "Behaviour" => json!(bind::ai::load(engine, &path, Some(world))?.behaviour),
+        "Navigation" => Value::from(bind::nav::bind_navmesh(eng, world, &path)?),
         "Palette" => Value::from(api::og_load_palette(engine, path)?),
         "Lut" => Value::from(api::og_load_lut(engine, path)?),
         _ => return Err(format!("{column} is not a loadable content column")),

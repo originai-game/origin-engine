@@ -61,6 +61,8 @@ pub struct Link {
 #[derive(Clone, Debug)]
 pub struct Node {
     pub name: String,
+    /// Unprefixed node name within its parent, preserved even after scene-instance prefixing.
+    pub local_name: String,
     pub model: Option<String>,
     pub subscene: Option<String>,
     pub static_model: Option<bool>,
@@ -303,6 +305,7 @@ impl<'a> Flattener<'a> {
         }
         let mut node = Node {
             name: e.name.clone(),
+            local_name: e.name.clone(),
             model: e.model.as_ref().map(|r| r.id.clone()),
             subscene: e.scene.as_ref().map(|r| r.id.clone()),
             static_model: e.static_model,
@@ -485,6 +488,7 @@ impl<'a> Flattener<'a> {
             )?);
         }
         root.name = e.name.clone();
+        root.local_name = e.name.clone();
         root.line = line;
         root.file = doc.file.clone();
         if scene {

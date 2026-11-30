@@ -245,6 +245,29 @@ pub(crate) fn column_schema(
         asset["x-og-ref-kinds"] = json!(["model"]);
         json!({"type":"object", "properties":{"asset":asset,"clip":{"type":"string","minLength":1}},
             "required":["asset","clip"],"additionalProperties":false})
+    } else if column == "TableRow" {
+        let mut table = schemars::schema_for!(super::ContentRef).to_value();
+        table["x-og-ref-kinds"] = json!(["table"]);
+        json!({
+            "type": "object",
+            "properties": {"table": table, "row": {"type": "string", "minLength": 1}},
+            "required": ["table", "row"],
+            "additionalProperties": false,
+            "x-og-handle-column": "TableRow"
+        })
+    } else if column == "Entity" {
+        json!({
+            "anyOf": [
+                {"type": "integer", "minimum": 0, "maximum": u64::MAX},
+                {
+                    "type": "object",
+                    "properties": {"entity": {"type": "string", "minLength": 1}},
+                    "required": ["entity"],
+                    "additionalProperties": false
+                }
+            ],
+            "x-og-handle-column": "Entity"
+        })
     } else if column == "Ease" {
         json!({"type": "string", "description": "Named or CSS timing curve; validated by the native easing parser."})
     } else if !variants.is_empty() {
@@ -318,6 +341,7 @@ fn content_kinds(column: &str) -> Option<&'static [&'static str]> {
         "GraphAsset" => &["animgraph"],
         "ClipAsset" | "SkeletonAsset" => &["model"],
         "Behaviour" => &["behaviour"],
+        "Navigation" => &["navmesh"],
         // Palette/LUT are loaded binary sources, not new author factory kinds.
         "Palette" => &["palette"],
         "Lut" => &["lut"],
@@ -328,17 +352,14 @@ fn content_kinds(column: &str) -> Option<&'static [&'static str]> {
 fn runtime_handle(column: &str) -> bool {
     matches!(
         column,
-        "Entity"
-            | "Geometry"
+        "Geometry"
             | "Material"
             | "Asset"
             | "RenderTarget"
-            | "Navigation"
             | "Path"
             | "Tween"
             | "SharedState"
             | "Simulation"
-            | "TableRow"
     )
 }
 

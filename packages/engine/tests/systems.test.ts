@@ -4,10 +4,16 @@
 // - og.StatusTicked periodic ticks (DoT/HoT) and Ability.owner defaulting to og.Parent
 // - Collector.container defaulting to self when carrying og.Container
 import { beforeAll, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { spawnSync } from "node:child_process";
 import { og, defineResource, defineSystem, u32 } from "@origingame/engine";
 import type { Entity, World } from "@origingame/engine";
 import { loadNativeHost } from "../src/node/index.ts";
 import { createEngine, type Engine, type GameToken } from "../src/runtime.ts";
+import { ogBin } from "./support/og-bin.ts";
 
 beforeAll(() => {
   loadNativeHost();
@@ -137,3 +143,211 @@ test("StatusTicked fires periodically and Ability.owner defaults to Parent", () 
   expect(t.stacksSum).toBe(6);
   engine.destroy();
 });
+
+test("scenes and prefabs cook and bind TableRow and intra-tree Entity references, rejecting bad targets", () => {
+  const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
+  const dir = mkdtempSync(join(tmpdir(), "og-scene-refs-"));
+  const ogExe = ogBin();
+  try {
+    mkdirSync(join(dir, "src/schema"), { recursive: true });
+    mkdirSync(join(dir, "content"), { recursive: true });
+    mkdirSync(join(dir, "tests"), { recursive: true });
+    writeFileSync(join(dir, "og-project.json"), JSON.stringify({ engine: "0.9.0" }) + "\n");
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({ name: "scene-refs", type: "module", dependencies: { "@origingame/engine": `file:${join(repoRoot, "packages/engine")}` } }) + "\n",
+    );
+    writeFileSync(
+      join(dir, "tsconfig.json"),
+      JSON.stringify({
+        compilerOptions: {
+          target: "ES2022",
+          module: "ESNext",
+          moduleResolution: "bundler",
+          strict: true,
+          noEmit: true,
+          paths: { "@origingame/engine": [join(repoRoot, "packages/engine/types/index.d.ts")], "@origingame/engine/author": [join(repoRoot, "packages/engine/src/author.d.ts")], "@origingame/engine/schema": [join(repoRoot, "packages/engine/src/schema.d.ts")] },
+        },
+        include: ["project.ts", "src/**/*", "content/**/*", "tests/**/*"],
+      }) + "\n",
+    );
+    writeFileSync(
+      join(dir, "project.ts"),
+      `import { defineProject, ref } from "@origingame/engine/author";
+export default defineProject({
+  name: "Scene Refs",
+  id: "scene-refs",
+  entry: "src/main.ts",
+  schemas: ["src/schema/items.ts"],
+  scenes: { main: ref("base/stage") },
+  scene: "main",
+});
+`,
+    );
+    writeFileSync(
+      join(dir, "src/schema/items.ts"),
+      `import { defineComponent, u32 } from "@origingame/engine/schema";
+export const RefItem = defineComponent("RefItem", { maxStack: u32(10) });
+`,
+    );
+    writeFileSync(
+      join(dir, "content/items.ts"),
+      `import { file } from "@origingame/engine/author";
+export default file.table({ record: "RefItem", rows: [{ id: "herb", values: { maxStack: 5 } }] });
+`,
+    );
+    writeFileSync(
+      join(dir, "content/fighter.ts"),
+      `import { file } from "@origingame/engine/author";
+export default file.prefab({
+  entity: {
+    name: "fighter",
+    components: {
+      "og.Attack": { starters: [{ entity: "toLight" }], volumes: [{ entity: "blade" }] },
+    },
+    children: [
+      { name: "blade", components: { "og.HitVolume": { shape: "box", team: 1 } } },
+      { name: "light", components: { "og.AttackMove": { startup: 2, active: 2, recovery: 4, damage: 10, volumes: 1 } } },
+      { name: "toLight", components: { "og.AttackLink": { action: "attack", to: { entity: "../light" } } } },
+    ],
+  },
+});
+`,
+    );
+    writeFileSync(
+      join(dir, "content/stage.ts"),
+      `import { file, ref } from "@origingame/engine/author";
+export default file.scene({
+  name: "Stage",
+  entities: [
+    { name: "fighter-a", prefab: ref("base/fighter") },
+    { name: "fighter-b", prefab: ref("base/fighter") },
+    {
+      name: "hero",
+      components: {
+        "og.Container": { slots: 4, stack: "maxStack" },
+        "og.Collector": {},
+        "og.RigidBody": { kind: "kinematic" },
+        "og.Collider": { shape: "box", size: [0.5, 0.5, 0.5] },
+      },
+    },
+    {
+      name: "herb-drop",
+      components: {
+        "og.Transform": { position: [0, 0, 0] },
+        "og.Collider": { shape: "box", size: [0.5, 0.5, 0.5], sensor: true },
+        "og.ItemStack": { item: { table: ref("base/items"), row: "herb" }, count: 2 },
+        "og.Pickup": { partial: false },
+      },
+    },
+    { name: "gate", components: { "og.Door": { toggle: { entity: "plate" } } } },
+    { name: "plate", components: { "og.Toggle": { on: true } } },
+  ],
+});
+`,
+    );
+    writeFileSync(
+      join(dir, "src/main.ts"),
+      `import { og } from "@origingame/engine";
+import { RefItem } from "./schema/items.ts";
+export { RefItem } from "./schema/items.ts";
+export default og.game({
+  systems: [...og.systems.combat, ...og.systems.inventory, ...og.systems.interact],
+  start(world) {
+    const r = og.table.load(world, "base/items", RefItem);
+    if (!r.ok) throw new Error(r.reason);
+  },
+  facts(world) {
+    const fa = world.find("fighter-a")!, fb = world.find("fighter-b")!;
+    const aa = world.get(fa, og.Attack), ab = world.get(fb, og.Attack);
+    if (!aa.ok || !ab.ok) throw new Error("missing Attack");
+    const linkA = world.get(world.find("fighter-a/toLight")!, og.AttackLink);
+    const linkB = world.get(world.find("fighter-b/toLight")!, og.AttackLink);
+    if (!linkA.ok || !linkB.ok) throw new Error("missing AttackLink");
+    const gate = world.get(world.find("gate")!, og.Door);
+    if (!gate.ok) throw new Error("missing Door");
+    const herb = og.table.row(world, "base/items", "herb");
+    const hero = world.find("hero")!;
+    return {
+      aStartersOk: aa.value.starters[0] === world.find("fighter-a/toLight") ? 1 : 0,
+      bStartersOk: ab.value.starters[0] === world.find("fighter-b/toLight") ? 1 : 0,
+      aVolumesOk: aa.value.volumes[0] === world.find("fighter-a/blade") ? 1 : 0,
+      bVolumesOk: ab.value.volumes[0] === world.find("fighter-b/blade") ? 1 : 0,
+      isolated: aa.value.volumes[0] !== ab.value.volumes[0] ? 1 : 0,
+      aLinkOk: linkA.value.to === world.find("fighter-a/light") ? 1 : 0,
+      bLinkOk: linkB.value.to === world.find("fighter-b/light") ? 1 : 0,
+      gateToggleOk: gate.value.toggle === world.find("plate") && gate.value.open ? 1 : 0,
+      pickedUpHerbs: herb.ok ? og.inventory.count(world, hero, herb.value) : 0,
+    };
+  },
+});
+`,
+    );
+    writeFileSync(
+      join(dir, "tests/refs.og.ts"),
+      `import { test, expect } from "bun:test";
+import { runPlaytest } from ${JSON.stringify(join(repoRoot, "packages/engine/src/playtest.ts"))};
+test("binds TableRow, Collector self, and intra-prefab/intra-scene Entity refs", async () => {
+  const run = await runPlaytest({
+    runs: 2,
+    commands: [
+      "0.2:expect:state:aStartersOk==1",
+      "0.2:expect:state:bStartersOk==1",
+      "0.2:expect:state:aVolumesOk==1",
+      "0.2:expect:state:bVolumesOk==1",
+      "0.2:expect:state:isolated==1",
+      "0.2:expect:state:aLinkOk==1",
+      "0.2:expect:state:bLinkOk==1",
+      "0.2:expect:state:gateToggleOk==1",
+      "0.2:expect:state:pickedUpHerbs==2",
+      "0.3:quit",
+    ].join(";"),
+  });
+  expect(run.quit).toBe(true);
+  expect(run.hashes[0]).toBe(run.hashes[1]!);
+}, 30_000);
+`,
+    );
+
+    const runTest = spawnSync(ogExe, ["test", "--no-check", dir], {
+      encoding: "utf8",
+      env: { ...process.env, OG_RENDERER: "none" },
+    });
+    expect(runTest.status, `${runTest.stdout}\n${runTest.stderr}`).toBe(0);
+
+    // Invalid table row must fail cook.
+    writeFileSync(
+      join(dir, "content/stage.ts"),
+      `import { file, ref } from "@origingame/engine/author";
+export default file.scene({
+  name: "Stage",
+  entities: [
+    { name: "bad-drop", components: { "og.ItemStack": { item: { table: ref("base/items"), row: "does-not-exist" }, count: 1 } } },
+  ],
+});
+`,
+    );
+    const badRow = spawnSync(ogExe, ["cook", "--json", dir], { encoding: "utf8" });
+    expect(badRow.status).not.toBe(0);
+    expect(`${badRow.stdout}\n${badRow.stderr}`).toContain("has no row 'does-not-exist'");
+
+    // Invalid entity reference must fail cook.
+    writeFileSync(
+      join(dir, "content/stage.ts"),
+      `import { file } from "@origingame/engine/author";
+export default file.scene({
+  name: "Stage",
+  entities: [
+    { name: "gate", components: { "og.Door": { toggle: { entity: "no-such-plate" } } } },
+  ],
+});
+`,
+    );
+    const badEntity = spawnSync(ogExe, ["cook", "--json", dir], { encoding: "utf8" });
+    expect(badEntity.status).not.toBe(0);
+    expect(`${badEntity.stdout}\n${badEntity.stderr}`).toContain("unknown entity reference 'no-such-plate'");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 60_000);
+

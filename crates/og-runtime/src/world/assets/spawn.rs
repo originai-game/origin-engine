@@ -171,6 +171,7 @@ pub(super) fn refresh_scene(
             if !selected.is_empty() {
                 super::bindings::apply(eng, eng.world()?, layout, &selected, &mut value)?;
             }
+            let has_entity_bindings = selected.values().any(super::bindings::has_entity_ref);
             let world = eng.world()?;
             let sid = world
                 .id_by_name(&layout.schema)
@@ -183,6 +184,21 @@ pub(super) fn refresh_scene(
                 let Ok(current) = world.get_bytes(entity, sid) else {
                     continue;
                 };
+                let mut instance_value = value.clone();
+                if has_entity_bindings {
+                    let spawned: Vec<Entity> = instance
+                        .entities
+                        .iter()
+                        .copied()
+                        .map(Entity::from_bits)
+                        .collect();
+                    super::bindings::apply_entities(
+                        layout,
+                        &selected,
+                        &spawned,
+                        &mut instance_value,
+                    )?;
+                }
                 let cell = instance.root.map(Entity::from_bits).filter(|root| {
                     layout.schema == "og.Transform"
                         && after.entities[*row].parent.is_none()
@@ -193,15 +209,17 @@ pub(super) fn refresh_scene(
                 });
                 let placed = cell.map(|cell| {
                     let pose = crate::world::stream::cells::pose_of(world, layout, cell);
-                    let mut placed = crate::world::stream::cells::placed(pose, &value);
+                    let mut placed = crate::world::stream::cells::placed(pose, &instance_value);
                     placed
                         .as_object_mut()
                         .expect("record value")
-                        .retain(|field, _| value.get(field).is_some());
+                        .retain(|field, _| instance_value.get(field).is_some());
                     placed
                 });
-                let patched =
-                    layout.encode(Some(&current), Some(placed.as_ref().unwrap_or(&value)))?;
+                let patched = layout.encode(
+                    Some(&current),
+                    Some(placed.as_ref().unwrap_or(&instance_value)),
+                )?;
                 world
                     .insert_bytes(entity, sid, &patched)
                     .map_err(|e| e.reason().to_string())?;
@@ -508,6 +526,36 @@ pub(crate) fn spawn_part(
     if spawned.len() < scene.entities.len() {
         return Ok(());
     }
+    // Intra-scene/intra-prefab entity references (`{ entity: "..." }`) resolve
+    // now that every entity in this placement has a live Entity id.
+    for (&i, records) in &scene.bindings {
+        let Some(&entity) = spawned.get(i) else {
+            continue;
+        };
+        for (comp_name, fields) in records {
+            if !fields.values().any(super::bindings::has_entity_ref) {
+                continue;
+            }
+            let Some(layout) = resolve(&layouts, comp_name) else {
+                continue;
+            };
+            let mut patch = json!({});
+            if !super::bindings::apply_entities(layout, fields, spawned, &mut patch)? {
+                continue;
+            }
+            let world = eng.world()?;
+            let sid = world
+                .id_by_name(&layout.schema)
+                .map_err(|e| e.reason().to_string())?;
+            let Ok(current) = world.get_bytes(entity, sid) else {
+                continue;
+            };
+            let encoded = layout.encode(Some(&current), Some(&patch))?;
+            world
+                .insert_bytes(entity, sid, &encoded)
+                .map_err(|e| e.reason().to_string())?;
+        }
+    }
     // Sub-scenes, once the scene's own entities are in: a cell's handle
     // set for it to load; any other spawned under its entity now.
     for (i, e) in scene.entities.iter().enumerate() {
@@ -537,7 +585,7 @@ pub(crate) fn spawn_part(
         };
         spawn_placed(eng, &desc, Placement::Under(Some(entity)))?;
     }
-    apply_resources(eng, scene, &layouts, &mut dropped)?;
+    apply_resources(eng, scene, &layouts, spawned, &mut dropped)?;
     if !dropped.is_empty() {
         eng.assets.borrow_mut().warnings.push(format!(
             "{}: dropped {}",
@@ -568,6 +616,7 @@ fn apply_resources(
     eng: &Engine,
     scene: &SceneDesc,
     layouts: &BTreeMap<String, Layout>,
+    spawned: &[Entity],
     dropped: &mut Vec<String>,
 ) -> Result<(), String> {
     for r in &scene.resources {
@@ -585,6 +634,7 @@ fn apply_resources(
         let mut value = migrate(&r.schema, &r.bytes, layout, dropped);
         if let Some(fields) = scene.resource_bindings.get(&r.name) {
             super::bindings::apply(eng, eng.world()?, layout, fields, &mut value)?;
+            super::bindings::apply_entities(layout, fields, spawned, &mut value)?;
         }
         let world = eng.world()?;
         // A lazy resource (og.Lighting2D) a scene sets is registered then.

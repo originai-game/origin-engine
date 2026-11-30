@@ -783,6 +783,17 @@ pub(crate) fn sources(
     let graph = graph.finish().map_err(|e| CookError(e.to_string()))?;
     look::bind(sources, &graph)?;
     table::prepare(sources, &graph, &packed, &table_sources)?;
+    let table_rows: BTreeMap<String, BTreeSet<String>> = sources
+        .iter()
+        .filter_map(|s| {
+            s.table.as_ref().map(|t| {
+                (
+                    graph.outputs[&s.rel].asset.clone(),
+                    t.rows.iter().map(|r| r.id.clone()).collect(),
+                )
+            })
+        })
+        .collect();
     let mut lightmap_scenes = BTreeSet::new();
     for source in sources.iter_mut() {
         if source.kind == &ui_packs::PACK {
@@ -810,9 +821,10 @@ pub(crate) fn sources(
                 .map_err(|e| CookError(format!("{}: {e}", source.rel)))?;
         }
         if let Some(doc) = &mut source.scene {
-            std::sync::Arc::get_mut(doc)
-                .expect("unshared author scene")
-                .bind(&graph);
+            let doc = std::sync::Arc::get_mut(doc).expect("unshared author scene");
+            doc.bind(&graph);
+            validate_scene_table_rows(doc, &table_rows)
+                .map_err(|e| CookError(format!("{}: {e}", source.rel)))?;
         }
         if let Some(map) = &mut source.tilemap {
             for tileset in &mut map.tilesets {
@@ -879,4 +891,83 @@ pub(crate) fn sources(
     // Buildings read the terrains' cooked plots, so they expand last.
     district::buildings::expand(root, sources, &graph, consumed).map_err(CookError)?;
     Ok(graph)
+}
+
+fn validate_scene_table_rows(
+    doc: &scene::Document,
+    table_rows: &BTreeMap<String, BTreeSet<String>>,
+) -> Result<(), String> {
+    fn check_value(
+        value: &serde_json::Value,
+        table_rows: &BTreeMap<String, BTreeSet<String>>,
+        where_at: &str,
+    ) -> Result<(), String> {
+        if let Some(arr) = value.as_array() {
+            for v in arr {
+                check_value(v, table_rows, where_at)?;
+            }
+            return Ok(());
+        }
+        let Some(table) = value
+            .get("table")
+            .and_then(|t| t.get("$ogRef"))
+            .and_then(serde_json::Value::as_str)
+        else {
+            return Ok(());
+        };
+        let Some(row) = value.get("row").and_then(serde_json::Value::as_str) else {
+            return Ok(());
+        };
+        if !table_rows.get(table).is_some_and(|rows| rows.contains(row)) {
+            return Err(format!("{where_at}: table '{table}' has no row '{row}'"));
+        }
+        Ok(())
+    }
+    fn check_components(
+        records: &BTreeMap<String, crate::cook::source_records::PackedRecord>,
+        components: &BTreeMap<String, serde_json::Map<String, serde_json::Value>>,
+        table_rows: &BTreeMap<String, BTreeSet<String>>,
+        scope: &str,
+    ) -> Result<(), String> {
+        for (comp, fields) in components {
+            let Some(record) = records.get(comp) else {
+                continue;
+            };
+            for (field, value) in fields {
+                if record.column(field) == Some("TableRow") {
+                    check_value(value, table_rows, &format!("{scope} {comp}.{field}"))?;
+                }
+            }
+        }
+        Ok(())
+    }
+    fn check_entity(
+        records: &BTreeMap<String, crate::cook::source_records::PackedRecord>,
+        e: &crate::cook::source_schemas::world::scene::EntityInput,
+        table_rows: &BTreeMap<String, BTreeSet<String>>,
+    ) -> Result<(), String> {
+        let scope = if e.name.is_empty() {
+            "entity".to_string()
+        } else {
+            format!("entity '{}'", e.name)
+        };
+        check_components(records, &e.components, table_rows, &scope)?;
+        for edit in &e.edits {
+            if let crate::cook::source_schemas::world::scene::PrefabEdit::Override {
+                components,
+                ..
+            } = edit
+            {
+                check_components(records, components, table_rows, &scope)?;
+            }
+        }
+        for child in &e.children {
+            check_entity(records, child, table_rows)?;
+        }
+        Ok(())
+    }
+    for e in &doc.scene.entities {
+        check_entity(&doc.records, e, table_rows)?;
+    }
+    check_components(&doc.records, &doc.scene.resources, table_rows, "resource")
 }

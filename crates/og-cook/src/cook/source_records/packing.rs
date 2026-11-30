@@ -116,7 +116,11 @@ impl PackedRecord {
             let column = &self.columns[name];
             fn reference(value: &Value) -> bool {
                 match value {
-                    Value::Object(m) => m.contains_key("$ogRef") || m.values().any(reference),
+                    Value::Object(m) => {
+                        m.contains_key("$ogRef")
+                            || m.contains_key("$ogEntityIndex")
+                            || m.values().any(reference)
+                    }
                     Value::Array(a) => a.iter().any(reference),
                     _ => false,
                 }

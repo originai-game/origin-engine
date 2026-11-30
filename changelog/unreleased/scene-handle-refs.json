@@ -1,0 +1,8 @@
+{
+  "added": [
+    {
+      "member": "file.scene",
+      "summary": "Scenes and prefabs now accept typed TableRow ({ table: ref(...), row }), Navigation (ref(...)) and intra-tree Entity ({ entity: \"...\" }) references on components and resources, validated at cook and bound at spawn."
+    }
+  ]
+}

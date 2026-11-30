@@ -100,6 +100,140 @@ pub fn cook(
         doc.scene.name.as_deref().unwrap_or_default()
     };
     let (name_offset, name_len) = add(name);
+    // Pre-flatten in the exact DFS order entities are emitted so forward,
+    // sibling, parent and scene-wide `{ entity: "..." }` references resolve
+    // deterministically before packing.
+    let mut ordered: Vec<(&prefab::Node, u32)> = Vec::new();
+    let mut parent_of: Vec<u32> = Vec::new();
+    let mut children_of: Vec<Vec<(String, u32)>> = Vec::new();
+    let mut roots: Vec<(String, u32)> = Vec::new();
+    let mut instance_root_by_id: BTreeMap<u32, u32> = BTreeMap::new();
+    let mut instance_root_of: Vec<Option<u32>> = Vec::new();
+    let mut scene_by_name: BTreeMap<String, Vec<u32>> = BTreeMap::new();
+    {
+        let mut walk_stack: Vec<_> = flat.iter().rev().map(|n| (n, NONE)).collect();
+        while let Some((node, parent)) = walk_stack.pop() {
+            let idx = ordered.len() as u32;
+            ordered.push((node, parent));
+            parent_of.push(parent);
+            children_of.push(Vec::new());
+            if parent == NONE {
+                if !node.local_name.is_empty() {
+                    roots.push((node.local_name.clone(), idx));
+                }
+            } else if !node.local_name.is_empty() {
+                children_of[parent as usize].push((node.local_name.clone(), idx));
+            }
+            let inst_root = node
+                .link
+                .as_ref()
+                .map(|l| *instance_root_by_id.entry(l.instance).or_insert(idx));
+            instance_root_of.push(inst_root);
+            if !doc.prefab && !node.name.is_empty() {
+                scene_by_name
+                    .entry(node.name.clone())
+                    .or_default()
+                    .push(idx);
+            }
+            walk_stack.extend(node.children.iter().rev().map(|n| (n, idx)));
+        }
+    }
+    let resolve_entity = |query: &str, from: Option<u32>| -> Result<u32, String> {
+        let walk_from = |start: u32, parts: &[&str]| -> Option<u32> {
+            let mut cur = start;
+            for &part in parts {
+                match part {
+                    "." => {}
+                    ".." => {
+                        let p = parent_of[cur as usize];
+                        if p == NONE {
+                            return None;
+                        }
+                        cur = p;
+                    }
+                    "" => return None,
+                    name => {
+                        let mut matches = children_of[cur as usize]
+                            .iter()
+                            .filter(|(n, _)| n == name)
+                            .map(|(_, i)| *i);
+                        let first = matches.next()?;
+                        if matches.next().is_some() {
+                            return None;
+                        }
+                        cur = first;
+                    }
+                }
+            }
+            Some(cur)
+        };
+        let parts: Vec<&str> = query.split('/').collect();
+        if parts.is_empty() || parts.iter().any(|p| p.is_empty()) {
+            return Err(format!("invalid entity reference '{query}'"));
+        }
+        if let Some(idx) = from {
+            if let Some(found) = walk_from(idx, &parts) {
+                return Ok(found);
+            }
+            if !query.starts_with('.')
+                && let Some(root_idx) = instance_root_of[idx as usize]
+                && let Some(found) = walk_from(root_idx, &parts)
+            {
+                return Ok(found);
+            }
+        }
+        if !doc.prefab && !query.starts_with('.') {
+            let mut root_matches = roots.iter().filter(|(n, _)| n == parts[0]).map(|(_, i)| *i);
+            if let Some(r0) = root_matches.next()
+                && root_matches.next().is_none()
+                && let Some(found) = walk_from(r0, &parts[1..])
+            {
+                return Ok(found);
+            }
+            if !query.contains('/')
+                && let Some(list) = scene_by_name.get(query)
+            {
+                return match list.as_slice() {
+                    [only] => Ok(*only),
+                    _ => Err(format!(
+                        "ambiguous entity reference '{query}': {} entities share that name; use a relative or full path",
+                        list.len()
+                    )),
+                };
+            }
+        }
+        Err(format!("unknown entity reference '{query}'"))
+    };
+    let rewrite_entity_patch = |record: &crate::cook::source_records::PackedRecord,
+                                patch: &mut Map<String, Value>,
+                                from: Option<u32>|
+     -> Result<(), String> {
+        fn rewrite_val(
+            v: &mut Value,
+            resolve: &dyn Fn(&str) -> Result<u32, String>,
+        ) -> Result<(), String> {
+            if let Some(arr) = v.as_array_mut() {
+                for item in arr {
+                    rewrite_val(item, resolve)?;
+                }
+                return Ok(());
+            }
+            if let Some(target) = v.get("entity").and_then(Value::as_str) {
+                let idx = resolve(target)?;
+                *v = serde_json::json!({ "$ogEntityIndex": idx });
+            }
+            Ok(())
+        }
+        let r = |q: &str| resolve_entity(q, from);
+        for (field, value) in patch.iter_mut() {
+            if record.column(field) == Some("Entity") {
+                rewrite_val(value, &r)
+                    .map_err(|e| format!("{}.{field}: {e}", record.schema.name))?;
+            }
+        }
+        Ok(())
+    };
+
     let mut entities = Vec::new();
     let mut lines = Vec::new();
     let mut origins = Vec::new();
@@ -115,9 +249,8 @@ pub fn cook(
     // Sparse typed relocations: entity -> record -> field -> content token.
     let mut bindings: BTreeMap<u32, BTreeMap<String, Map<String, Value>>> = BTreeMap::new();
     let mut resource_bindings: BTreeMap<String, Map<String, Value>> = BTreeMap::new();
-    let mut stack: Vec<_> = flat.iter().rev().map(|n| (n, NONE)).collect();
-    while let Some((node, parent)) = stack.pop() {
-        let index = entities.len() as u32;
+    for (idx, (node, parent)) in ordered.into_iter().enumerate() {
+        let index = idx as u32;
         origins.push(node.file.clone());
         sites.push(&node.sites);
         if node.link.is_some() {
@@ -188,13 +321,15 @@ pub fn cook(
                 )));
             }
         }
-        for (name, patch) in &components {
+        for (name, patch) in &mut components {
             let record = doc.records.get(name).ok_or_else(|| {
                 CookError(format!(
                     "{}:{}: no declared record {name}",
                     doc.file, node.line
                 ))
             })?;
+            rewrite_entity_patch(record, patch, Some(index))
+                .map_err(|e| CookError(format!("{}:{}: {e}", doc.file, node.line)))?;
             let (bytes, relocations) = record
                 .pack(patch)
                 .map_err(|e| CookError(format!("{}:{}: {e}", doc.file, node.line)))?;
@@ -241,7 +376,6 @@ pub fn cook(
             }
         };
         prefab_rows.push(origin);
-        stack.extend(node.children.iter().rev().map(|n| (n, index)));
     }
     let mut components = Vec::new();
     let mut payloads = Vec::new();
@@ -269,7 +403,9 @@ pub fn cook(
     let mut resource_payloads = Vec::new();
     for (name, patch) in &doc.scene.resources {
         let record = &doc.records[name];
-        let (packed, relocations) = record.pack(patch).map_err(CookError)?;
+        let mut patch = patch.clone();
+        rewrite_entity_patch(record, &mut patch, None).map_err(CookError)?;
+        let (packed, relocations) = record.pack(&patch).map_err(CookError)?;
         if !relocations.is_empty() {
             resource_bindings.insert(name.clone(), relocations);
         }

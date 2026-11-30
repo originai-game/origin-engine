@@ -697,6 +697,52 @@ pub fn og_nav_load(
     })
 }
 
+/// Loads a cooked navmesh's default profile once per engine asset id for scene
+/// and prefab `Navigation` column bindings, sharing the handle across agents.
+pub(crate) fn bind_navmesh(eng: &Engine, world: &mut World, path: &str) -> Result<u64, String> {
+    let id = og_bundle::runtime::asset_id(path).to_string();
+    {
+        let agents = eng.modules.agents.borrow();
+        if let Some(&h) = agents.nav_assets.get(&id)
+            && lock(&agents.navs).get(h).is_some()
+        {
+            return Ok(h);
+        }
+    }
+    let (field, tiles, areas, links) = {
+        let assets = eng.assets.borrow();
+        let (bytes, bundle) = assets.blob(&id)?;
+        let bytes = bundle
+            .navmesh_profile(&id, bytes.bytes(), "")
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| format!("{id} has no default navmesh profile"))?;
+        let (field, tiles) = bundle.navmesh(&id, bytes).map_err(|e| e.to_string())?;
+        let areas = bundle
+            .navmesh_areas(&id, bytes)
+            .map_err(|e| e.to_string())?;
+        let links = bundle
+            .navmesh_links(&id, bytes)
+            .map_err(|e| e.to_string())?;
+        (field, tiles, areas, links)
+    };
+    let mesh = NavMesh::from_tiles_with_areas(field, tiles, areas)
+        .ok_or_else(|| {
+            format!("{id}: the navmesh's tiles do not fit its heightfield; cook it again")
+        })?
+        .with_links(links.clone());
+    if !links.is_empty() {
+        crate::engine::lazy::ensure(
+            eng,
+            world,
+            <og_ai::nav::NavLinkReached as og_core::Reflect>::NAME,
+        )?;
+    }
+    let mut agents = eng.modules.agents.borrow_mut();
+    let h = lock(&agents.navs).insert(Nav::Mesh(Box::new(mesh)));
+    agents.nav_assets.insert(id, h);
+    Ok(h)
+}
+
 pub fn og_nav_build(
     world: u32,
     desc: Option<&[u8]>,
