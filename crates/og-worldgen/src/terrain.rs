@@ -22,7 +22,7 @@ mod tiled;
 pub use constraints::Channel;
 pub use recipe::{Outputs, Recipe, Source, Step};
 pub use tiled::{Detail, DetailBreakup, DetailNoise, DetailStep, Macro, Tile, Tiled};
-pub use water::{Lake, RiverPoint, Water, Waters, is_fall};
+pub use water::{Lake, Reach, RiverPoint, Water, Waters, is_fall};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Mask {

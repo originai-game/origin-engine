@@ -1339,10 +1339,11 @@ struct WaterStage {
     water: Water,
 }
 
-const RIVER_COLUMNS: [&str; 9] = [
-    "river", "x", "z", "level", "width", "depth", "speed", "white", "bank",
+const RIVER_COLUMNS: [&str; 10] = [
+    "river", "from", "x", "z", "level", "width", "depth", "speed", "white", "bank",
 ];
-const LAKE_COLUMNS: [&str; 3] = ["level", "area", "depth"];
+/// A lake without an outlet has NaN for its outlet's x and z.
+const LAKE_COLUMNS: [&str; 5] = ["level", "area", "depth", "outlet_x", "outlet_z"];
 
 fn table(columns: &[&str], data: Vec<u32>) -> Layer {
     Layer::Table(Table {
@@ -1363,25 +1364,29 @@ pub(super) fn decode_waters(
         return Err("the water stage's tables have the wrong columns".into());
     }
     let f = f32::from_bits;
-    let mut out: Vec<Vec<RiverPoint>> = Vec::new();
+    let mut out: Vec<(Option<u32>, Vec<RiverPoint>)> = Vec::new();
     for row in rivers.data.as_chunks::<{ RIVER_COLUMNS.len() }>().0 {
         let k = row[0] as usize;
         if k >= out.len() {
-            out.resize_with(k + 1, Vec::new);
+            out.resize_with(k + 1, Default::default);
         }
-        out[k].push(RiverPoint {
-            x: f(row[1]),
-            z: f(row[2]),
-            level: f(row[3]),
-            width: f(row[4]),
-            depth: f(row[5]),
-            speed: f(row[6]),
-            white: f(row[7]),
-            bank: f(row[8]),
+        out[k].0 = (row[1] != u32::MAX).then_some(row[1]);
+        out[k].1.push(RiverPoint {
+            x: f(row[2]),
+            z: f(row[3]),
+            level: f(row[4]),
+            width: f(row[5]),
+            depth: f(row[6]),
+            speed: f(row[7]),
+            white: f(row[8]),
+            bank: f(row[9]),
         });
     }
     Ok(Waters {
-        rivers: out,
+        rivers: out
+            .into_iter()
+            .map(|(from, stations)| water::Reach::new(stations, from))
+            .collect(),
         lakes: lakes
             .data
             .as_chunks::<{ LAKE_COLUMNS.len() }>()
@@ -1391,6 +1396,7 @@ pub(super) fn decode_waters(
                 level: f(r[0]),
                 area: f(r[1]),
                 depth: f(r[2]),
+                outlet: (!f(r[3]).is_nan()).then(|| [f(r[3]), f(r[4])]),
             })
             .collect(),
         lake_map,
@@ -1435,9 +1441,10 @@ impl Stage for WaterStage {
         let (cols, rows) = (cx.region.columns(), cx.region.rows());
         let made = water::water(v, cols, rows, cell(cx), self.sea, &self.water);
         let mut rivers = Vec::new();
-        for (k, line) in made.waters.rivers.iter().enumerate() {
-            for p in line {
+        for (k, reach) in made.waters.rivers.iter().enumerate() {
+            for p in &reach.stations {
                 rivers.push(k as u32);
+                rivers.push(reach.from.unwrap_or(u32::MAX));
                 rivers.extend(
                     [
                         p.x, p.z, p.level, p.width, p.depth, p.speed, p.white, p.bank,
@@ -1450,7 +1457,10 @@ impl Stage for WaterStage {
             .waters
             .lakes
             .iter()
-            .flat_map(|l| [l.level, l.area, l.depth].map(f32::to_bits))
+            .flat_map(|l| {
+                let [x, z] = l.outlet.unwrap_or([f32::NAN; 2]);
+                [l.level, l.area, l.depth, x, z].map(f32::to_bits)
+            })
             .collect();
         Ok(vec![
             heights(cx, made.heights),

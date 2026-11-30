@@ -125,6 +125,79 @@ pub struct RiverPoint {
     pub bank: f32,
 }
 
+/// One river from its source (or a lake's outlet) to its mouth: a corridor
+/// whose section is its channel ([`Reach::section`]), widening and
+/// deepening down its stations.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Reach {
+    /// Its centreline from its source down.
+    pub stations: Vec<RiverPoint>,
+    /// The water it carries at its mouth (m³/s): its current there over its
+    /// channel's area, a parabola's two thirds of width by depth.
+    pub discharge: f32,
+    /// Its waterline's width and its depth at its mouth (m).
+    pub width: f32,
+    pub depth: f32,
+    /// The kept lake it leaves by that lake's outlet.
+    pub from: Option<u32>,
+}
+
+impl Reach {
+    /// The reach along `stations`, leaving lake `from`.
+    pub fn new(stations: Vec<RiverPoint>, from: Option<u32>) -> Reach {
+        let mouth = stations.last().copied().unwrap_or_default();
+        Reach {
+            discharge: mouth.speed * (2.0 / 3.0) * mouth.width * mouth.depth,
+            width: mouth.width,
+            depth: mouth.depth,
+            stations,
+            from,
+        }
+    }
+
+    /// Its channel at station `j`, a corridor section laid under its water
+    /// ([`Under::Shaped`](crate::corridor::Under::Shaped)): a bowl of two
+    /// `bed` parts from its depth mid-stream to the waterline (the
+    /// parabola `depth·(1 − u²)` at u = 0, 0.6 and 1), then a `bank` part
+    /// a levee wide rising up to `rise` over the water, so the water never
+    /// stands over lower ground beside it; past that the bank is cut no
+    /// steeper than [`BANK_RUN`] out to the station's bank reach, and
+    /// filled where the ground falls away. `small` is the stage's spacing,
+    /// the narrowest a levee is.
+    pub fn section(&self, j: usize, rise: f32, small: f32) -> crate::corridor::Section {
+        channel(&self.stations[j], rise, small)
+    }
+}
+
+/// The channel section under `p` ([`Reach::section`]).
+fn channel(p: &RiverPoint, rise: f32, small: f32) -> crate::corridor::Section {
+    use crate::corridor::{On, Part, Section, Under};
+    let half = (0.5 * p.width).max(1e-3);
+    let levee = (2.0 * small).max(0.5 * half);
+    let part = |name: &str, width: f32, top: [f32; 2]| Part {
+        name: name.into(),
+        width,
+        top,
+        layer: None,
+        on: On::All,
+    };
+    Section {
+        parts: vec![
+            part("bed", 0.6 * half, [-p.depth, -0.64 * p.depth]),
+            part("bed", 0.4 * half, [-0.64 * p.depth, 0.0]),
+            part("bank", levee, [0.0, (levee / BANK_RUN).min(rise)]),
+        ],
+        clearance: 0.0,
+        under: Under::Shaped,
+        cut: 1.0 / BANK_RUN,
+        fill: LEVEE_FALL,
+        reach: (p.bank - levee).max(0.0),
+        round: small,
+        lower: true,
+        raise: true,
+    }
+}
+
 /// A basin of still water at its spill level.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Lake {
@@ -133,13 +206,17 @@ pub struct Lake {
     pub area: f32,
     /// Its deepest point below the level (m).
     pub depth: f32,
+    /// Where all its water leaves (lattice metres): its spill point, the
+    /// pass at its level its river starts on; none where it spills off the
+    /// terrain's edge or into the sea.
+    pub outlet: Option<[f32; 2]>,
 }
 
 /// The rivers and lakes a water stage made.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Waters {
-    /// Each river's centreline from its source down.
-    pub rivers: Vec<Vec<RiverPoint>>,
+    /// Each river from its source down.
+    pub rivers: Vec<Reach>,
     pub lakes: Vec<Lake>,
     /// Per sample: the lake it lies in, plus one (0: none).
     pub lake_map: Vec<u32>,
@@ -169,6 +246,10 @@ const G: f32 = 9.81;
 /// The bank's steepest run per metre the river cut below the ground:
 /// 1.4 m per metre is about 35°, a soil bank's angle of repose.
 pub(crate) const BANK_RUN: f32 = 1.4;
+/// The fall per metre of the ground a channel's levee is filled out to
+/// where the ground beside it lies lower: 2 m per metre (about 63°), a
+/// natural levee's steep outer face, so the fill stays near the water.
+const LEVEE_FALL: f32 = 2.0;
 /// The slowest and fastest current drawn (m/s): Manning's law has no
 /// floor on a dead-flat reach, and above some 6 m/s natural channels
 /// armour and widen rather than run faster.
@@ -897,16 +978,16 @@ fn tuck(line: &mut [Vertex], level: f32, run: f32, from: bool) {
 #[derive(Clone, Copy, Debug)]
 struct Segment {
     ends: [[f32; 2]; 2],
-    level: [f32; 2],
-    half: [f32; 2],
-    depth: [f32; 2],
-    bank: [f32; 2],
+    points: [RiverPoint; 2],
 }
 
-/// The rivers' channels as one profile per sample ([`Carve::at`]): the
-/// water stage carves its heights with it, and a tiled terrain's detail
-/// level carves its fine samples with the same channels, so the two agree
-/// wherever they both stand.
+/// The rivers' channels as one profile per sample ([`Carve::at`]), each
+/// the cross-section of its reach's corridor ([`Reach::section`]) graded
+/// by the corridor's own rules ([`crate::corridor::Section`]: its shaped
+/// bed, its rounded cut and fill banks and their fade past the reach).
+/// The water stage carves its heights with it, and a tiled terrain's
+/// detail level carves its fine samples with the same channels, so the two
+/// agree wherever they both stand.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Carve {
     segments: Vec<Segment>,
@@ -935,17 +1016,13 @@ pub(crate) struct Carved {
 impl Carve {
     /// The channels of `rivers`, their levees `rise` metres over the water;
     /// `small` is the water stage's spacing, the finest a bank fades over.
-    pub fn new(rivers: &[Vec<RiverPoint>], rise: f32, small: f32) -> Carve {
+    pub fn new(rivers: &[Reach], rise: f32, small: f32) -> Carve {
         let mut segments = Vec::new();
-        for line in rivers {
-            for w in line.windows(2) {
-                let (a, b) = (w[0], w[1]);
+        for reach in rivers {
+            for w in reach.stations.windows(2) {
                 segments.push(Segment {
-                    ends: [[a.x, a.z], [b.x, b.z]],
-                    level: [a.level, b.level],
-                    half: [0.5 * a.width, 0.5 * b.width],
-                    depth: [a.depth, b.depth],
-                    bank: [a.bank, b.bank],
+                    ends: [[w[0].x, w[0].z], [w[1].x, w[1].z]],
+                    points: [w[0], w[1]],
                 });
             }
         }
@@ -960,18 +1037,18 @@ impl Carve {
         c
     }
 
-    /// The metres past its waterline a segment reaches, at most.
+    /// The metres past its waterline a segment reaches, at most: its
+    /// section's levee, banks and their fade.
     fn reach(&self, s: &Segment) -> f32 {
-        let half = s.half[0].max(s.half[1]);
-        let bank = s.bank[0].max(s.bank[1]);
-        let fade = (0.25 * bank).max(self.small);
-        half + (bank + fade).max(2.0 * self.levee(half))
-    }
-
-    /// The levee's width past the waterline of water `half` metres across
-    /// its centre.
-    fn levee(&self, half: f32) -> f32 {
-        (2.0 * self.small).max(0.5 * half)
+        s.points
+            .iter()
+            .map(|p| {
+                let c = channel(p, self.rise, self.small);
+                let out = c.half() - 0.5 * f64::from(p.width);
+                (out + f64::from(c.reach) + c.fade(f64::from(self.small))) as f32
+            })
+            .fold(0.0, f32::max)
+            + 0.5 * s.points[0].width.max(s.points[1].width)
     }
 
     fn index(&mut self) {
@@ -1033,16 +1110,18 @@ impl Carve {
         }
     }
 
-    /// The ground `g` at lattice metres `(x, z)` carved by every channel
-    /// reaching it. Under a river's water its bed is a bowl from the
-    /// waterline to its depth mid-stream; past the waterline its bank rises
-    /// no steeper than [`BANK_RUN`] up to the bank's reach, fading out over
-    /// a quarter of it, so ground above that is cut and nothing else
-    /// lowered. Within a levee's width of the waterline, ground lower than
-    /// the levee (the water's level and up to `rise` over it, rising at the
-    /// bank's slope) is raised to it, unless the point lies under another
-    /// river's water or in a lake (`lake`): the water never stands over
-    /// lower ground beside it, and its edge always meets rising ground.
+    /// The ground `g` at lattice metres `(x, z)` graded by every channel
+    /// reaching it, each by its reach's section there. Under a river's
+    /// water its bed is the section's shaped bed, from its depth
+    /// mid-stream up to the waterline; past the waterline the section's cut
+    /// bank rises no steeper than [`BANK_RUN`] up to the bank's reach,
+    /// fading out past it, so ground above that is cut and nothing else
+    /// lowered. Within the levee part, ground lower than the levee (the
+    /// water's level and up to `rise` over it) is filled up to it, its
+    /// fill bank falling away at [`LEVEE_FALL`], unless the point lies
+    /// under another river's water or in a lake (`lake`): the water never
+    /// stands over lower ground beside it, and its edge always meets rising
+    /// ground.
     pub fn at(&self, x: f32, z: f32, g: f32, lake: bool) -> Carved {
         let mut out = Carved {
             height: g,
@@ -1060,9 +1139,8 @@ impl Carve {
         }
         let b = bz as usize * self.size[0] + bx as usize;
         let items = &self.items[self.start[b] as usize..self.start[b + 1] as usize];
-        // Each channel's section at the point:
-        // its signed distance to the waterline, level, half width, depth
-        // and bank.
+        // Each channel's section at the point, from its segment's nearest
+        // point, and the distance across the ground to its centreline.
         let section = |k: u32| {
             let s = &self.segments[k as usize];
             let [a, e] = s.ends;
@@ -1075,61 +1153,69 @@ impl Carve {
             };
             let (px, pz) = (a[0] + dx * t - x, a[1] + dz * t - z);
             let d = (px * px + pz * pz).sqrt();
-            let lerp = |p: [f32; 2]| p[0] + (p[1] - p[0]) * t;
-            let half = lerp(s.half);
-            let reach = self.reach(s) - half;
-            (
-                d - half,
-                lerp(s.level),
-                half,
-                lerp(s.depth),
-                lerp(s.bank),
-                d,
-                reach,
-            )
+            let [p, q] = s.points;
+            let lerp = |u: f32, v: f32| u + (v - u) * t;
+            let at = RiverPoint {
+                level: lerp(p.level, q.level),
+                width: lerp(p.width, q.width),
+                depth: lerp(p.depth, q.depth),
+                bank: lerp(p.bank, q.bank),
+                ..p
+            };
+            (at, channel(&at, self.rise, self.small), f64::from(d))
         };
         // The beds of the channels whose water covers the point, and the
-        // banks of every channel reaching it, the lowest standing. Under a
-        // river's water only a bed shapes the ground: a fall's pool lies a
-        // few metres from its lip, and the pool's bank cut through the lip
-        // pool's bed, the water above it standing over a pit.
-        let (mut bed, mut banks) = (f32::INFINITY, g);
+        // cut banks of every channel reaching it, the lowest standing.
+        // Under a river's water only a bed shapes the ground: a fall's pool
+        // lies a few metres from its lip, and the pool's bank cut through
+        // the lip pool's bed, the water above it standing over a pit.
+        let ground = f64::from(g);
+        let (mut bed, mut banks) = (f64::INFINITY, ground);
+        let cell = f64::from(self.small);
         for &k in items {
-            let (off, level, half, depth, bank, d, reach) = section(k);
-            if off > reach {
+            let (p, c, d) = section(k);
+            let half = 0.5 * f64::from(p.width);
+            let level = f64::from(p.level);
+            let off = d - half;
+            if off > f64::from(self.reach(&self.segments[k as usize]) - p.width * 0.5) {
                 continue;
             }
             if off <= 0.0 {
-                let u = d / half;
-                bed = bed.min(level - depth * (1.0 - u * u));
+                bed = bed.min(c.bed(level, d));
             } else {
-                let fade = (0.25 * bank).max(self.small);
-                let cut = level + off * (1.0 / BANK_RUN);
-                let keep = smoothstep((bank + fade - off) / fade);
-                banks = banks.min(g + (g.min(cut) - g) * keep);
+                let reach = c.half() - half + f64::from(c.reach);
+                let keep = smoothstep(((reach - off) / c.fade(cell)) as f32) as f64;
+                let hi = level + c.cone(off, f64::from(c.cut));
+                let cut = hi + (ground - hi).max(0.0) * (1.0 - keep);
+                banks = banks.min(c.meet(ground, cut, f64::NEG_INFINITY, level));
             }
-            out.edge = out.edge.min(off);
+            out.edge = out.edge.min(off as f32);
         }
-        out.height = if bed.is_finite() { g.min(bed) } else { banks };
-        // The levees: every channel whose levee reaches the point raises it,
-        // unless it lies under water. Only the nearest's, a lower channel's
-        // bank close by cut through a higher one's levee (a river along a
-        // terrace's top over its own reach below the fall), and the higher
-        // water hung over the riser.
+        let mut v = if bed.is_finite() {
+            ground.min(bed)
+        } else {
+            banks
+        };
+        // The levees: every channel whose levee reaches the point fills it,
+        // unless it lies under water.
         if out.edge > 0.0 && !lake {
             for &k in items {
-                let (off, level, half, ..) = section(k);
-                let w = self.levee(half);
-                if off >= 2.0 * w {
+                let (p, c, d) = section(k);
+                let half = 0.5 * f64::from(p.width);
+                let level = f64::from(p.level);
+                let levee = c.half() - half;
+                let off = d - half;
+                if off <= 0.0 || off >= 2.0 * levee {
                     continue;
                 }
-                let top = level + (off * (1.0 / BANK_RUN)).min(self.rise);
-                let keep = 1.0 - smoothstep((off - w) / w);
-                if out.height < top {
-                    out.height += (top - out.height) * keep;
-                }
+                let top = c.bed(level, d.min(c.half()));
+                let lo = top - c.cone((off - levee).max(0.0), f64::from(c.fill));
+                let keep = 1.0 - smoothstep(((off - levee) / levee) as f32) as f64;
+                let filled = c.meet(v, f64::INFINITY, lo, top);
+                v += (filled - v) * keep;
             }
         }
+        out.height = v as f32;
         out
     }
 }
@@ -1141,7 +1227,16 @@ fn smoothstep(t: f32) -> f32 {
 
 /// The kept lakes of a drainage: each one's [`Lake`], the lake map (kept
 /// lakes plus one, 0 elsewhere) and each drainage lake's kept index.
-fn lakes(d: &Drainage, h: &[f32], cell: [f32; 2], p: &Water) -> (Vec<Lake>, Vec<u32>, Vec<u32>) {
+/// A lake's outlet is exact: where the ground between its outlet sample
+/// and the sample it spills to falls through its level, the pass its river
+/// starts on.
+fn lakes(
+    d: &Drainage,
+    h: &[f32],
+    cols: usize,
+    cell: [f32; 2],
+    p: &Water,
+) -> (Vec<Lake>, Vec<u32>, Vec<u32>) {
     let k = d.outlets.len();
     let (mut count, mut deepest) = (vec![0u32; k], vec![0.0f32; k]);
     for (i, &l) in d.lake.iter().enumerate() {
@@ -1157,10 +1252,27 @@ fn lakes(d: &Drainage, h: &[f32], cell: [f32; 2], p: &Water) -> (Vec<Lake>, Vec<
         let a = count[l] as f32 * area;
         if a >= p.lake_area && deepest[l] >= p.lake_depth {
             index[l] = kept.len() as u32;
+            let o = d.outlets[l] as usize;
+            let level = d.level[o];
+            let position = |c: usize| [(c % cols) as f32 * cell[0], (c / cols) as f32 * cell[1]];
+            let outlet = match d.main(o) {
+                NONE => None,
+                to => {
+                    let (a, b) = (position(o), position(to as usize));
+                    let (ha, hb) = (h[o], h[to as usize]);
+                    let t = if ha > hb {
+                        ((ha - level) / (ha - hb)).clamp(0.0, 1.0)
+                    } else {
+                        0.0
+                    };
+                    Some([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t])
+                }
+            };
             kept.push(Lake {
-                level: d.level[d.outlets[l] as usize],
+                level,
                 area: a,
                 depth: deepest[l],
+                outlet,
             });
         }
     }
@@ -1199,7 +1311,7 @@ pub(super) fn water(
     let mut d = Drainage::default();
     d.solve(h, cols, rows, cell, &root, None);
     let downstream: Vec<u32> = (0..n).map(|i| d.main(i)).collect();
-    let (lakes, lake_map, kept) = lakes(&d, h, cell, p);
+    let (lakes, lake_map, kept) = lakes(&d, h, cols, cell, p);
     let lake = |i: usize| (lake_map[i] != 0).then(|| lake_map[i] as usize - 1);
     // A kept lake's outlet: where all its water leaves.
     let mut outlet_of = vec![None; n];
@@ -1417,6 +1529,11 @@ pub(super) fn water(
         }
         if let Some(l) = routes[k].from {
             line[0].level = lakes[l].level - UNDER;
+            // It leaves by the lake's exact outlet, its pass.
+            if let Some(o) = lakes[l].outlet {
+                line[0].at = o;
+                remeasure(line);
+            }
         }
         for j in 1..m {
             line[j].level = line[j].level.min(line[j - 1].level);
@@ -1522,7 +1639,7 @@ pub(super) fn water(
     // slope of its water around each point, white where it breaks.
     let mut rivers = Vec::new();
     let mut length = 0.0f32;
-    for line in lines.iter().filter(|l| l.len() >= 2) {
+    for (route, line) in routes.iter().zip(&lines).filter(|(_, l)| l.len() >= 2) {
         let m = line.len();
         length += line[m - 1].along;
         let points: Vec<RiverPoint> = (0..m)
@@ -1548,7 +1665,7 @@ pub(super) fn water(
                 }
             })
             .collect();
-        rivers.push(points);
+        rivers.push(Reach::new(points, route.from.map(|l| l as u32)));
     }
 
     // The channels, one profile per sample.

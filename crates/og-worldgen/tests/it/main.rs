@@ -952,7 +952,7 @@ fn tiles_agree_at_their_edges() {
         .rivers
         .iter()
         .find_map(|r| {
-            r.windows(2).find_map(|p| {
+            r.stations.windows(2).find_map(|p| {
                 lines.iter().find_map(|&(x, l)| {
                     let (va, vb) = if x {
                         (p[0].x, p[1].x)
@@ -976,7 +976,7 @@ fn tiles_agree_at_their_edges() {
         let (d, level, ours) = water
             .rivers
             .iter()
-            .flat_map(|r| r.windows(2).map(move |p| (r, p)))
+            .flat_map(|r| r.stations.windows(2).map(move |p| (r, p)))
             .map(|(r, p)| {
                 let (a, b) = (p[0], p[1]);
                 let (dx, dz) = (b.x - a.x, b.z - a.z);

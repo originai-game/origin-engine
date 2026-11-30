@@ -559,7 +559,7 @@ fn sills(
     let unit = |h: u64| og_core::hash::unit24_of64(og_core::hash::mix64(h));
     let mut out = Vec::new();
     for (r, line) in waters.rivers.iter().enumerate() {
-        for (i, w) in line.windows(2).enumerate() {
+        for (i, w) in line.stations.windows(2).enumerate() {
             let (a, b) = (&w[0], &w[1]);
             let drop = a.level - b.level;
             let t = Vec2::new(b.x - a.x, b.z - a.z);
@@ -825,7 +825,7 @@ impl Water {
         let [ox, oz] = [size[0] * 0.5, size[1] * 0.5];
         let mut out = Water::default();
         for (k, line) in w.rivers.iter().enumerate() {
-            for p in line {
+            for p in &line.stations {
                 out.rivers.push(format::TerrainRiverRow {
                     river: k as u32,
                     x: p.x - ox,
