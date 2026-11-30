@@ -145,9 +145,10 @@ pub struct UiNodeOp {
 pub struct UiControlOp {
     /// Renderer node ID of a touchStick, touchPad, touchLook or touchButton.
     pub id: u32,
-    /// Held input, or null to release. Stick/pad coordinates are normalized
-    /// deflection before the zone's dead zone, x right and y up. Look values
-    /// are CSS pixels per tick; a button holds while a value is present.
+    /// Held input, or null to release. Stick/pad coordinates and an aimed
+    /// button's aim are normalized deflection before the zone's dead zone,
+    /// x right and y up. Look values are CSS pixels per tick; a button holds
+    /// while a value is present.
     pub value: Option<Vector2>,
 }
 /// A component string table.

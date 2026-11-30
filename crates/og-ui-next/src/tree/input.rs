@@ -100,6 +100,9 @@ pub(super) struct Per {
     /// with `deadZone` a stick's dead zone.
     pub zone: Option<(og_input::ZoneKind, Box<str>)>,
     pub dead_zone: f32,
+    /// `touchAim`: a touch button's drag feeds this two-axis action,
+    /// og-input's aimed button.
+    pub aim: Box<str>,
     /// A semantic source held on this control, independent of real pointers.
     pub zone_input: Option<og_core::glam::Vec2>,
     pub floating_stick: bool,

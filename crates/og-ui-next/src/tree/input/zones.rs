@@ -1,4 +1,5 @@
-//! On-screen touch control zones (`touchStick`, `touchPad`, `touchButton`).
+//! On-screen touch control zones (`touchStick`, `touchPad`, `touchButton`,
+//! `touchLook`, `touchCancel`).
 
 use super::*;
 
@@ -26,6 +27,15 @@ impl Tree {
                 continue;
             };
             let b = self.arena.box_of(self.els[e].node);
+            // The ring its knob rides in sets how far a drag reaches: a
+            // stick's ring, an aimed button's aim ring (0: the zone's).
+            let ring = self.knob_ring(e as u32);
+            let reach = if ring == NONE {
+                0.0
+            } else {
+                let r = self.arena.box_of(self.els[ring as usize].node);
+                r.w.min(r.h) / 2.0
+            };
             if self.els[e].dead
                 || self.disabled(e as u32)
                 || !self.reachable(e as u32)
@@ -40,7 +50,9 @@ impl Tree {
                     && *z.action == **action
                     && z.floating == p.floating_stick
                     && z.input == p.zone_input
-                    && [z.x, z.y, z.width, z.height, z.dead_zone] == [x, y, b.w, b.h, p.dead_zone]
+                    && *z.aim == *p.aim
+                    && [z.x, z.y, z.width, z.height, z.dead_zone, z.reach]
+                        == [x, y, b.w, b.h, p.dead_zone, reach]
             };
             let next = || og_input::ControlZone {
                 action: action.to_string(),
@@ -51,6 +63,8 @@ impl Tree {
                 height: b.h,
                 dead_zone: p.dead_zone,
                 floating: p.floating_stick,
+                aim: p.aim.to_string(),
+                reach,
                 input: p.zone_input,
             };
             match self.input.zone_from.get_mut(k) {
@@ -77,7 +91,7 @@ impl Tree {
         }
         for &e in &was {
             if !self.input.zone_from.contains(&e) && !self.els[e as usize].dead {
-                self.zone_state(e, false, [0.0; 2], [0.0; 2]);
+                self.zone_state(e, false, [0.0; 2], [0.0; 2], [false; 2]);
             }
         }
         self.input.zone_was = was;
@@ -91,7 +105,10 @@ impl Tree {
     /// its knob moves the nodes marked `knob` in it, as Unity's
     /// OnScreenStick draws from its control, and a held d-pad carries the
     /// way it reads as `data-dir-up|right|down|left` (two on a diagonal,
-    /// none in its dead middle), which its classes read.
+    /// none in its dead middle), which its classes read. An aimed button
+    /// carries `data-aiming` while held and `data-cancel` while its finger
+    /// is over a cancel target; a cancel target `data-aiming` while any
+    /// aimed button is held and `data-cancel` while a finger is over it.
     pub fn zone_states<'a>(
         &mut self,
         states: impl IntoIterator<Item = &'a og_input::ZoneState>,
@@ -101,26 +118,32 @@ impl Tree {
         for k in 0..self.input.zone_from.len() {
             let e = self.input.zone_from[k];
             let zone = &self.input.zones[k];
-            let (held, knob, value, centre) = match states.next() {
+            let (held, knob, value, centre, marks) = match states.next() {
                 Some(s) => (
                     s.pointer.is_some() || zone.input.is_some(),
                     [s.knob.x / scale, s.knob.y / scale],
                     [s.value.x, s.value.y],
                     if s.pointer.is_some() && zone.floating {
-                        [
-                            s.centre.x / scale - zone.x - zone.width / 2.0,
-                            s.centre.y / scale - zone.y - zone.height / 2.0,
-                        ]
+                        // From where its ring rests to where the finger
+                        // landed: the ring comes to the thumb.
+                        let [rx, ry] = self.ring_centre(e);
+                        [s.centre.x / scale - rx, s.centre.y / scale - ry]
                     } else {
                         [0.0; 2]
                     },
+                    [
+                        s.aiming
+                            || ((s.pointer.is_some() || zone.input.is_some())
+                                && !zone.aim.is_empty()),
+                        s.cancel,
+                    ],
                 ),
-                None => (false, [0.0; 2], [0.0; 2], [0.0; 2]),
+                None => (false, [0.0; 2], [0.0; 2], [0.0; 2], [false; 2]),
             };
             if self.els[e as usize].dead {
                 continue;
             }
-            self.zone_state(e, held, knob, value);
+            self.zone_state(e, held, knob, value, marks);
             if self.input.per[e as usize].stick_centre != centre {
                 self.input.per[e as usize].stick_centre = centre;
                 self.paint = true;
@@ -129,9 +152,46 @@ impl Tree {
         self.refresh_data();
     }
 
+    /// The element the knob in control `e` rides inside (the knob's
+    /// parent), NONE when it has no knob.
+    fn knob_ring(&self, e: u32) -> u32 {
+        for &c in &self.els[e as usize].children {
+            if self.input.per(c).is_some_and(|p| p.rides_knob) {
+                return self.els[c as usize].parent;
+            }
+            let r = self.knob_ring(c);
+            if r != NONE {
+                return r;
+            }
+        }
+        NONE
+    }
+
+    /// Where control `e`'s knob ring rests, surface tree units: its laid
+    /// out centre, else the control's.
+    fn ring_centre(&self, e: u32) -> [f32; 2] {
+        let ring = match self.knob_ring(e) {
+            NONE => e,
+            r => r,
+        };
+        let (x, y, _, _) = self.abs.get(ring as usize).copied().unwrap_or_default();
+        let b = self.arena.box_of(self.els[ring as usize].node);
+        [x + b.w / 2.0, y + b.h / 2.0]
+    }
+
     /// One control as og-input read it: whether a pointer holds it, its
-    /// knob in tree units and the value it gives its action (y up).
-    fn zone_state(&mut self, e: u32, held: bool, knob: [f32; 2], value: [f32; 2]) {
+    /// knob in tree units, the value it gives its action (y up) and its
+    /// aiming and cancel marks.
+    fn zone_state(
+        &mut self,
+        e: u32,
+        held: bool,
+        knob: [f32; 2],
+        value: [f32; 2],
+        [aiming, cancel]: [bool; 2],
+    ) {
+        self.mark(e, "aiming", aiming);
+        self.mark(e, "cancel", cancel);
         self.set_state(e, PRESSED, held);
         let node = self.els[e as usize].node;
         if matches!(
@@ -165,9 +225,11 @@ impl Tree {
     }
 
     /// The knob offset node `e` moves by at paint: its control's, when it
-    /// is marked `knob`, held inside the control's ring (its radius less
-    /// the knob's, each half its box's smaller side): og-input keeps the
-    /// finger's offset to the ring's edge, and the knob is drawn art.
+    /// is marked `knob`, held inside the ring it sits in (its parent's
+    /// radius less the knob's, each half its box's smaller side; the
+    /// control itself for a stick, an aimed button's aim ring): og-input
+    /// keeps the finger's offset to the ring's edge, and the knob is drawn
+    /// art.
     /// A floating stick itself moves its ring and subtree to the sampled
     /// centre at paint only; its laid-out activation box stays put.
     pub(in crate::tree) fn knob_of(&self, e: u32) -> [f32; 2] {
@@ -188,7 +250,8 @@ impl Tree {
                     let b = self.arena.box_of(self.els[el as usize].node);
                     b.w.min(b.h) / 2.0
                 };
-                let room = (radius(c) - radius(e)).max(0.0);
+                let ring = self.els[e as usize].parent;
+                let room = (radius(ring) - radius(e)).max(0.0);
                 let [x, y] = p.knob;
                 let len = (x * x + y * y).sqrt();
                 return if len > room {

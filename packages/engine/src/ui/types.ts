@@ -116,9 +116,9 @@ export interface HostProps {
   onAgent?: Handler;
   /** A `Scroll`'s own bar (`Scrollbar.track`, `Scrollbar.thumb`): its thumb follows the scroll and drags it; `false` hides it. Default true. */
   scrollbar?: boolean | undefined;
-  /** An on-screen stick: its box feeds this input action's x and y (from its centre, y up), with no handler. Like `touchPad` and `touchButton`, it is `active:` while a touch holds it. */
+  /** An on-screen stick: its box feeds this input action's x and y (from its centre, y up, over the radius of the ring its `knob` node rides in), with no handler. Like `touchPad` and `touchButton`, it is `active:` while a touch holds it. */
   touchStick?: string | undefined;
-  /** Centre a `touchStick` where its finger lands. Its box remains the activation zone. */
+  /** Centre a `touchStick` where its finger lands: its knob's ring moves there from where it rests. Its box remains the activation zone. */
   floatingStick?: boolean | undefined;
   /** A look pad: feed this action the drag since the last fixed tick in CSS px (x right, y up), not a stick deflection. Holding still reads zero. */
   touchLook?: string | undefined;
@@ -126,7 +126,11 @@ export interface HostProps {
   touchPad?: string | undefined;
   /** An on-screen button: its box presses this input action while a touch that started on it is held. */
   touchButton?: string | undefined;
-  /** A `touchStick`'s dead zone, a ratio of its radius from 0 to 0.95; 0 is the default 0.15. */
+  /** A `touchButton`'s aim: its drag feeds this two-axis action (from its centre, y up, past `deadZone`) out to the ring its `knob` node rides in. Held, it carries `data-aiming`, and `data-cancel` while the finger is over a `touchCancel`. */
+  touchAim?: string | undefined;
+  /** A cancel target for aimed buttons: an aimed `touchButton` let go over its box releases as cancelled (`ActionState.cancelled`) and aims nothing while over it. It carries `data-aiming` while any aimed button is held and `data-cancel` while one's finger is over it. The value names it; it feeds no action. */
+  touchCancel?: string | undefined;
+  /** A `touchStick`'s or a `touchAim`'s dead zone, a ratio of its reach (the ring its `knob` node rides in, else its radius) from 0 to 0.95; 0 is the default 0.15. */
   deadZone?: number | undefined;
   /** Inside a `touchStick`: it moves with the stick's knob as og-input reads it. */
   knob?: boolean | undefined;

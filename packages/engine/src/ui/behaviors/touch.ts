@@ -4,22 +4,26 @@ import type { UiNode } from "../types.ts";
 import { definePrimitive } from "./primitive.ts";
 
 interface TouchOptions {
-  kind: "stick" | "pad" | "look" | "button";
+  kind: "stick" | "pad" | "look" | "button" | "cancel";
   action: string;
   disabled?: boolean | undefined;
   deadZone?: number | undefined;
   floating?: boolean | undefined;
+  /** A button's drag feeds this two-axis action, out to the ring its `knob` rides in. */
+  aim?: string | undefined;
 }
 
 /** A retained input zone, driven by real touch or semantic held input.
- * `vector` takes normalized stick/pad deflection before the dead zone,
- * or CSS pixels per tick for a look pad. `release` clears only the
- * semantic source; a real finger continues to own its zone while held.
- * No gameplay state or pack art is owned by this primitive.
+ * `vector` takes normalized stick/pad deflection or a button's aim before
+ * the dead zone, or CSS pixels per tick for a look pad. `release` clears
+ * only the semantic source; a real finger continues to own its zone while
+ * held. A `cancel` zone reads nothing: an aimed button released over it
+ * releases as cancelled. No gameplay state or pack art is owned by this
+ * primitive.
  */
 export const TouchPrimitive = definePrimitive({
   name: "TouchControl",
-  options: { kind: "string", action: "string", disabled: "boolean", deadZone: "number", floating: "boolean" },
+  options: { kind: "string", action: "string", disabled: "boolean", deadZone: "number", floating: "boolean", aim: "string" },
   state: (_o: TouchOptions) => ({}),
   api: (ctx) => {
     const renderer = useContext(RendererContext)!;
@@ -27,12 +31,20 @@ export const TouchPrimitive = definePrimitive({
     const drive = (value: { x: number; y: number } | null) => {
       if (node && (!ctx.options().disabled || value === null)) renderer.control(node.id, value);
     };
+    const aimed = () => ctx.options().kind === "button" && (ctx.options().aim ?? "") !== "";
     return {
       bind: (bound: UiNode) => { node = bound; return () => { node = undefined; }; },
-      available: (): ("hold" | "vector" | "release")[] => !ctx.options().disabled && ctx.options().action
-        ? [ctx.options().kind === "button" ? "hold" : "vector", "release"] : [],
-      hold: () => { if (ctx.options().kind === "button") drive({ x: 1, y: 0 }); },
-      vector: ([x, y]: [number, number]) => { if (ctx.options().kind !== "button") drive({ x, y }); },
+      available: (): ("hold" | "vector" | "release")[] => {
+        const o = ctx.options();
+        if (o.disabled || !o.action || o.kind === "cancel") return [];
+        if (o.kind !== "button") return ["vector", "release"];
+        return aimed() ? ["hold", "vector", "release"] : ["hold", "release"];
+      },
+      hold: () => { if (ctx.options().kind === "button") drive({ x: 0, y: 0 }); },
+      vector: ([x, y]: [number, number]) => {
+        const kind = ctx.options().kind;
+        if ((kind !== "button" && kind !== "cancel") || aimed()) drive({ x, y });
+      },
       release: () => drive(null),
     };
   },
@@ -46,6 +58,8 @@ export const TouchPrimitive = definePrimitive({
       touchPad: p.props.kind === "pad" ? p.props.action : "",
       touchLook: p.props.kind === "look" ? p.props.action : "",
       touchButton: p.props.kind === "button" ? p.props.action : "",
+      touchCancel: p.props.kind === "cancel" ? p.props.action : "",
+      touchAim: p.props.kind === "button" ? p.props.aim ?? "" : "",
       deadZone: p.props.deadZone,
       floatingStick: p.props.floating,
     }),

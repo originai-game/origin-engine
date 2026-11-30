@@ -200,11 +200,12 @@ impl Tree {
                         "hold" => {
                             self.input.per[e as usize].hold = value.trim().parse().unwrap_or(0.0);
                         }
-                        "touchStick" | "touchPad" | "touchButton" | "touchLook" => {
+                        "touchStick" | "touchPad" | "touchButton" | "touchLook" | "touchCancel" => {
                             let kind = match name {
                                 "touchStick" => og_input::ZoneKind::Stick,
                                 "touchPad" => og_input::ZoneKind::Pad,
                                 "touchLook" => og_input::ZoneKind::Look,
+                                "touchCancel" => og_input::ZoneKind::Cancel,
                                 _ => og_input::ZoneKind::Button,
                             };
                             let action = value.trim();
@@ -340,6 +341,9 @@ impl Tree {
                         "floatingStick" => {
                             self.input.per[e as usize].floating_stick =
                                 !matches!(value, "" | "false" | "0" | "null");
+                        }
+                        "touchAim" => {
+                            self.input.per[e as usize].aim = value.trim().into();
                         }
                         "deadZone" => {
                             self.input.per[e as usize].dead_zone =
