@@ -308,6 +308,12 @@ impl Motion {
     /// `id`'s record changed from `old` to `new` (a class, a state, the
     /// theme). The new record's transition runs the change, as in CSS.
     pub fn restyle(&mut self, id: Id, old: &Record, new: &Record) {
+        // Focus and hover clear when a removed node stops taking input.
+        // Their ordinary styles must not retarget its active exit. Only
+        // reinsertion (enter_after) can turn a departing node back around.
+        if self.exiting(id) {
+            return;
+        }
         let replay =
             new.motion.animate.map(|a| a.keyframes) != old.motion.animate.map(|a| a.keyframes);
         self.go(id, &new.motion, &old.skin, &new.skin, replay);

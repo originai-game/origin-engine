@@ -99,6 +99,50 @@ fn pack_tree() -> Tree {
     t
 }
 
+#[test]
+fn removing_a_focused_modal_finishes_its_exit_after_focus_moves() {
+    let mut tree = pack_tree();
+    let mut fonts = face();
+    let mut atlas = Atlas::default();
+    let icons = IconAtlas::default();
+    let mut b = Batch::default();
+    b.create(1, UiHostTag::View);
+    b.class(1, "absolute inset-0");
+    b.prop(1, "modal", "true");
+    b.create(2, UiHostTag::View);
+    b.class(2, "absolute inset-0 transition ease-spring-[300,18] starting:opacity-0 starting:scale-95 exit:opacity-0 exit:duration-120 exit:ease-exit focus-visible:bg-accent");
+    b.prop(2, "autofocus", "true");
+    b.listen(2, UiEventKind::Press);
+    b.create(3, UiHostTag::View);
+    b.class(3, "absolute inset-0 bg-surface");
+    b.insert(2, 3);
+    b.insert(1, 2);
+    b.insert(0, 1);
+    tree.apply(b.ops()).unwrap();
+    tree.present(&mut fonts, &mut atlas, &icons);
+    tree.set_time(0.1, false);
+    tree.present(&mut fonts, &mut atlas, &icons);
+    tree.set_device(false, true);
+    tree.input_done(false);
+    tree.key("Tab", false, false, false, false);
+    tree.present(&mut fonts, &mut atlas, &icons);
+    assert_eq!(tree.focused_id(), Some(2));
+
+    let mut b = Batch::default();
+    b.remove(0, 1);
+    b.release(1);
+    tree.apply(b.ops()).unwrap();
+    // Closing the modal clears focus and its focus-visible style while
+    // the screen is leaving. That must not restore the ordinary opacity.
+    for tick in 7..=36 {
+        tree.set_time(f64::from(tick) / 60.0, false);
+        tree.present(&mut fonts, &mut atlas, &icons);
+        tree.input_done(false);
+    }
+    assert!(tree.focused_id().is_none());
+    assert!(tree.drawn.quads.is_empty());
+}
+
 fn face() -> og_text::fonts::Collection {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
