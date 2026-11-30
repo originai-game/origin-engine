@@ -7,7 +7,7 @@ export interface FlourishProps {
   /** Its plays, each { id } (the tick it fired, as text): a new id plays it again; a kept one plays once. highlight needs none. */
   shots?: ReadonlyArray<{ id: string }>;
   /** reveal: the rarity whose colour and tier it takes (common, uncommon, rare, epic, legendary, mythic); empty is legendary. */
-  rarity?: string;
+  rarity?: string | undefined;
   /** collect: where the coins start, px from its centre ([x, y], y down); default [0, 240], below it. */
   from?: readonly [number, number];
   /** collect: the icon that flies (a currency); default coin. */

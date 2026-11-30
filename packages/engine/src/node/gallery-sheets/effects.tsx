@@ -1,9 +1,9 @@
 // The UI gallery's effect sheet: each Flourish (components/hud/flourish.tsx, the engine's UI effect
 // presets) played once over what it decorates, centred on a dark game backdrop, as a phone shows it.
 // Not a component: the gallery records its plays.
-import { Flourish } from "@origingame/engine/ui/components/hud/flourish";
+import { Flourish } from "@origingame/engine/ui/components/hud/flourish.tsx";
 import { Icon, Text, View } from "@origingame/engine/ui";
-import { Button } from "@origingame/engine/ui/controls/button";
+import { Button } from "@origingame/engine/ui/controls/button.tsx";
 
 export interface EffectSheetProps {
   /** Which effect, and for reveal which rarity. */

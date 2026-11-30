@@ -3,14 +3,14 @@
 // sliders, switches and a checkbox, a dialog, a toast, a tooltip and the HUD bars), so a pack is
 // judged on one picture. Not a component: the gallery copies it into its project.
 import { Text, View, packClass } from "@origingame/engine/ui";
-import { Button } from "@origingame/engine/ui/controls/button";
-import { Checkbox } from "@origingame/engine/ui/controls/checkbox";
-import { MenuEntry, MenuList } from "@origingame/engine/ui/controls/menu-list";
-import { Panel } from "@origingame/engine/ui/controls/panel";
-import { Slider } from "@origingame/engine/ui/controls/slider";
-import { Switch } from "@origingame/engine/ui/controls/switch";
-import { Tab, Tabs } from "@origingame/engine/ui/controls/tabs";
-import { HudBar } from "@origingame/engine/ui/components/hud/bar";
+import { Button } from "@origingame/engine/ui/controls/button.tsx";
+import { Checkbox } from "@origingame/engine/ui/controls/checkbox.tsx";
+import { MenuEntry, MenuList } from "@origingame/engine/ui/controls/menu-list.tsx";
+import { Panel } from "@origingame/engine/ui/controls/panel.tsx";
+import { Slider } from "@origingame/engine/ui/controls/slider.tsx";
+import { Switch } from "@origingame/engine/ui/controls/switch.tsx";
+import { Tab, Tabs } from "@origingame/engine/ui/controls/tabs.tsx";
+import { HudBar } from "@origingame/engine/ui/components/hud/bar.tsx";
 
 export interface OverviewSheetProps {
   /** The frame's shape: a wide screen's columns, or a phone's single column. */
