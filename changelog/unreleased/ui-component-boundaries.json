@@ -1,9 +1,0 @@
-{
-  "breaking": [
-    {
-      "member": "UI component module paths",
-      "change": "Generic data and HUD components no longer live under ui/screens. Card, KeyValues, Pagination and StarRating live under ui/components/base; Table, DataList, Tree and Calendar under ui/components/panels; Banner and ObjectiveTracker under ui/components/hud.",
-      "fix": "Import from @origingame/engine/ui/components, or use each component's new ui/components/base, panels or hud path. The aggregate component names are unchanged; ui/screens contains screen and overlay compositions only."
-    }
-  ]
-}
