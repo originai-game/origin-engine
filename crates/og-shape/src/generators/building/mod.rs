@@ -84,7 +84,9 @@ pub struct Ground {
 }
 
 impl Ground {
-    /// The height at x, z, bilinear, held at the lattice's edge.
+    /// The height at x, z on the triangle its cell is split into, as the
+    /// terrain draws and collides with it
+    /// (`og_core::math::heightfield_triangle`), held at the lattice's edge.
     pub fn sample(&self, x: f64, z: f64) -> f64 {
         let fx = (x / self.spacing.x - self.start.x).clamp(0.0, (self.columns - 1) as f64);
         let fz = (z / self.spacing.y - self.start.y).clamp(0.0, (self.rows - 1) as f64);
@@ -92,11 +94,10 @@ impl Ground {
             (fx.floor() as usize).min(self.columns - 2),
             (fz.floor() as usize).min(self.rows - 2),
         );
-        let (tx, tz) = (fx - i as f64, fz - j as f64);
-        let h = |i: usize, j: usize| f64::from(self.heights[j * self.columns + i]);
-        let a = h(i, j) + (h(i + 1, j) - h(i, j)) * tx;
-        let b = h(i, j + 1) + (h(i + 1, j + 1) - h(i, j + 1)) * tx;
-        a + (b - a) * tz
+        let (tx, tz) = ((fx - i as f64) as f32, (fz - j as f64) as f32);
+        let h = |i: usize, j: usize| self.heights[j * self.columns + i];
+        let corners = [h(i, j), h(i + 1, j), h(i, j + 1), h(i + 1, j + 1)];
+        f64::from(og_core::math::heightfield_triangle(corners, tx, tz).0)
     }
 }
 

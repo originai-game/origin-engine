@@ -12,6 +12,11 @@
 //!   and its ground's slope (a least-squares plane) is within `slope`.
 //!   With `level`, each plot's ground is levelled to its mean height, blended
 //!   back to the ground over `bank` metres around it (never on a road).
+//!   Without it the plot keeps its slope for a foundation to stand on, the
+//!   ground above its mean cut down to it (the terrain cut a slope
+//!   foundation stands in, banked back over `bank` metres): a building's
+//!   ground floor stands at its highest ground, so its plinth shows only
+//!   below the mean downhill.
 //!
 //! A plot is the interface buildings and placement fill: its footprint
 //! (four corners, counter-clockwise seen from above, the first edge its
@@ -266,9 +271,10 @@ pub struct Plots {
     pub gap: f32,
     /// The steepest a plot's ground may be, degrees.
     pub slope: f32,
-    /// Level each plot to its mean height.
+    /// Level each plot to its mean height; otherwise only cut the ground
+    /// above its mean down to it.
     pub level: bool,
-    /// Metres the levelled pad blends back to the ground over.
+    /// Metres the levelled or cut pad blends back to the ground over.
     pub bank: f32,
 }
 
@@ -541,13 +547,13 @@ pub fn plots(
             }
         }
     }
-    if p.level {
+    {
         let pads: Vec<Pad> = out
             .iter()
             .zip(&samples_of)
             .map(|(plot, at)| (&plot.footprint[..], &at[..]))
             .collect();
-        level_pads(lattice, height, blocked, &pads, p.bank);
+        level_pads(lattice, height, blocked, &pads, p.bank, !p.level);
         for (plot, at) in out.iter_mut().zip(&samples_of) {
             let (mean, low, high, slope) = ground(lattice, height, at);
             (plot.height, plot.low, plot.high, plot.slope) = (mean, low, high, slope);
@@ -569,8 +575,9 @@ pub fn plots(
 type Pad<'a> = (&'a [[f64; 2]], &'a [(usize, usize)]);
 
 /// Levels each of `pads` (a convex counter-clockwise footprint and the
-/// samples inside it, none shared) to its samples' mean height, blending
-/// back to the ground over `bank` metres. Roads and water (`blocked`) and
+/// samples inside it, none shared) to its samples' mean height, or with
+/// `cut` only lowers the ground above it, blending back to the ground over
+/// `bank` metres. Roads and water (`blocked`) and
 /// the other pads keep their ground; where two banks meet, the one nearer
 /// its pad wins.
 fn level_pads(
@@ -579,6 +586,7 @@ fn level_pads(
     blocked: &Field<bool>,
     pads: &[Pad],
     bank: f32,
+    cut: bool,
 ) {
     let region = height.region;
     let cols = region.columns();
@@ -611,7 +619,8 @@ fn level_pads(
             };
             let w = t * t * (3.0 - 2.0 * t);
             let g = f64::from(ground0[i]);
-            let v = g + (pad - g) * w;
+            let to = if cut { pad.min(g) } else { pad };
+            let v = g + (to - g) * w;
             if w >= 1.0 || (f64::from(height.data[i]) - g).abs() < (v - g).abs() {
                 height.data[i] = v as f32;
             }
@@ -647,5 +656,5 @@ pub fn level(
         }
     }
     let pads: Vec<Pad> = inside.iter().map(|(q, at)| (*q, &at[..])).collect();
-    level_pads(lattice, height, blocked, &pads, bank);
+    level_pads(lattice, height, blocked, &pads, bank, false);
 }

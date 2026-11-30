@@ -1470,7 +1470,7 @@ pub struct PlotsDesc {
     #[og::max(90)]
     #[og::unit(deg)]
     pub slope: f32,
-    /// Level each plot to its mean height.
+    /// Level each plot to its mean height. Off, a plot keeps its slope for a foundation and only the ground above its mean is cut down to it, so a building's plinth shows only below the mean downhill.
     #[og::default(true)]
     pub level: bool,
     /// Metres a levelled plot blends back to the ground over.
