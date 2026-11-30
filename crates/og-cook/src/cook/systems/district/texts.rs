@@ -62,21 +62,6 @@ pub(super) fn placed(
     e
 }
 
-pub(super) fn collider(name: &str, p: DVec3, q: DQuat, c: &PropCollider) -> EntityInput {
-    let PropCollider::Box(s) = c else {
-        unreachable!("a building collides as a box")
-    };
-    let mut e = entity(name, p, q);
-    e.components.insert(
-        "og.Collider".into(),
-        json!({"shape":"box","size":numbers(s)})
-            .as_object()
-            .unwrap()
-            .clone(),
-    );
-    e
-}
-
 pub(super) fn cell(
     name: &str,
     scene: &str,

@@ -4,8 +4,9 @@
 //! cells and HLOD proxies are the existing ones.
 //!
 //! - og-shape's `layout` lays out the streets, blocks, lots and prop sites;
-//!   og-shape's `grammar` builds each lot's building from the rules the
-//!   district names (checked `file.grammar`), every part with its label.
+//!   og-shape's `building` builds each lot's building by the district's
+//!   rules, as a `file.buildings` plot's ([`buildings`]), every part with
+//!   its label.
 //! - A material library (`file.materials`) gives each label its
 //!   materials: each building draws one per label by weight from its own
 //!   seed (labels covered by the same materials, a wall and its jambs,
@@ -16,22 +17,22 @@
 //!   everything; with one, each cell of `size` metres that holds anything
 //!   is an og.StreamCell whose sub-scene (`<district>#cell-<i>-<j>`)
 //!   is its own cell group, with the district's `hlod` block. A cell's
-//!   buildings, streets and pavements are one model per cell
-//!   (`<district>#cell-<i>-<j>#model`, a primitive per material), or one per
-//!   building with `merge false`; props and the models a grammar inserts
-//!   are entities placing their own model, so copies draw instanced.
-//!   Every building collides as the box round its lot and its height, a
-//!   prop as the shape its `collider` line states. Every entity is named
-//!   under the district's id (`<district>/building-<k>`), as names are
-//!   unique in the whole world, across cells and districts.
+//!   streets and pavements are one model per cell
+//!   (`<district>#cell-<i>-<j>#model`, a primitive per material); each
+//!   building is its own entity (`<district>/building-<k>`) with its
+//!   storeys' models, a probe per storey, its trimesh collider and its
+//!   doors' og.Door leaves, streamed with its cell; props and pieces are
+//!   entities placing their own model, so copies draw instanced. A prop
+//!   collides as the shape its `collider` line states. Every entity is
+//!   named under the district's id, as names are unique in the whole
+//!   world, across cells and districts.
 //!
-//! The grammars and the library are part of the district (consumed); the
-//! textures the library names are read by each model, as a glTF's are.
+//! The library is part of the district (consumed); the textures it names
+//! are read by each model, as a glTF's are.
 
 mod build;
 pub(crate) mod buildings;
 pub(crate) mod glb;
-pub(crate) mod grammar;
 pub(crate) mod parse;
 pub(crate) mod terrain;
 mod texts;
@@ -48,15 +49,6 @@ pub(crate) static DISTRICT: KindDef = KindDef {
     plan: plan_nothing,
 };
 
-/// A grammar: part of the districts that name it.
-pub(crate) static GRAMMAR: KindDef = KindDef {
-    name: "grammar",
-    extensions: &[],
-    by_content: false,
-    streams: false,
-    plan: plan_nothing,
-};
-
 /// A material library: part of the districts that name it.
 pub(crate) static MATERIALS: KindDef = KindDef {
     name: "materials",
@@ -67,7 +59,7 @@ pub(crate) static MATERIALS: KindDef = KindDef {
 };
 
 /// The kinds this module cooks.
-pub(crate) static KINDS: &[&KindDef] = &[&DISTRICT, &GRAMMAR, &MATERIALS];
+pub(crate) static KINDS: &[&KindDef] = &[&DISTRICT, &MATERIALS];
 
 fn plan_nothing<'a>(
     _: &Cx<'a>,
@@ -79,7 +71,7 @@ fn plan_nothing<'a>(
 }
 
 /// A library no district names cooks nothing, but a mistake in it is still
-/// reported. Grammars are checked when their TS declarations enter the cook.
+/// reported.
 fn plan_check<'a>(
     _: &Cx<'a>,
     state: &mut PlanState,
@@ -169,13 +161,12 @@ pub(crate) fn library_images(
     Ok(images)
 }
 
-/// Every district becomes a scene and the sources it places; the grammars
-/// and libraries they name are consumed.
+/// Every district becomes a scene and the sources it places; the
+/// libraries they name are consumed.
 pub(crate) fn expand(
     root: &Path,
     sources: &mut Vec<Source>,
     consumed: &mut BTreeSet<String>,
-    grammars: &BTreeMap<String, og_shape::generators::grammar::Grammar>,
     records: &crate::cook::source_records::Records,
     declarations: &BTreeMap<String, crate::cook::source_content::Content>,
     terrains: &super::terrain::Terrains,
@@ -226,9 +217,8 @@ pub(crate) fn expand(
             images = library_images(&s.rel, materials, module, &generated)?;
             // What it names is part of it, built or not.
             consumed.insert(d.materials.clone());
-            consumed.extend(d.buildings.rules.iter().map(|r| r.grammar.clone()));
             let relief = d.terrain.as_ref().map(|on| &reliefs[&on.id]);
-            build::build(&s.rel, &d, &plan, materials, grammars, relief)
+            build::build(&s.rel, &d, &plan, materials, relief)
         })()
         .map_err(|e| located(&s.rel, e))?;
         let mut doc = scene::Document::scene(out.scene);
@@ -255,8 +245,11 @@ pub(crate) fn expand(
         let images: std::collections::BTreeMap<String, std::sync::Arc<[u8]>> =
             images.into_iter().map(|(k, v)| (k, v.into())).collect();
         for (rel, glb) in out.models {
+            let collision = rel.ends_with("#collision");
             let mut source = made(rel, &crate::cook::model::MODEL, glb);
-            source.settings.files = images.clone();
+            if !collision {
+                source.settings.files = images.clone();
+            }
             source.settings.role = crate::cook::conform::ModelRole::Architecture;
             extra.push(source);
         }

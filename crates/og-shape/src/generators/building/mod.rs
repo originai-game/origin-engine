@@ -14,7 +14,7 @@
 //!   cut through the wall's thickness with its reveals, and placed as a
 //!   piece (the game's window or door model). Which facade a wall takes
 //!   is the last of the game's uses naming its storey and side.
-//! - **Roof.** Any of the grammar's roofs over the top storey's footprint
+//! - **Roof.** Any of the roofs (`grammar::roof`) over the top storey's footprint
 //!   (the straight skeleton's, so any simple footprint), or flat with a
 //!   parapet.
 //! - **Interior.** The facades are solved first; each storey's floor is

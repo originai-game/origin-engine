@@ -1248,11 +1248,12 @@ fn typed_pixel_effects_cook_native_frames_and_events() {
     assert!(!cook_project(&root, &opts).unwrap().ok());
 }
 
-/// Grammars cross the author/native boundary once, including unreferenced
-/// validation, imported parameters and warm-cache district dependencies.
+/// A district's lots take building rules as a buildings asset's plots do:
+/// one entity per building, its storeys streamed with its cell, imported
+/// rule parameters invalidating warm cooks.
 #[test]
-fn typed_grammars_build_districts_and_reject_invalid_rules() {
-    let root = crate::temp::TempDir::new("typed-grammar");
+fn district_buildings_cook_from_building_rules() {
+    let root = crate::temp::TempDir::new("district-buildings");
     crate::init_project(&root);
     let write = |file: &str, text: &str| {
         let path = root.join(file);
@@ -1261,63 +1262,56 @@ fn typed_grammars_build_districts_and_reject_invalid_rules() {
     };
     write(
         "project.ts",
-        "import {defineProject} from '@origingame/engine/author';export default defineProject({name:'grammar',id:'grammar',entry:'src/main.ts',modules:[{id:'north',root:'modules/north',dependsOn:['base']}]});",
+        "import {defineProject} from '@origingame/engine/author';export default defineProject({name:'district',id:'district',entry:'src/main.ts',modules:[{id:'north',root:'modules/north',dependsOn:['base']}]});",
     );
     write(
         "content/materials.ts",
-        "import {file} from '@origingame/engine/author';export default file.materials({materials:[{name:'stone',labels:['stone','road','pavement','ground','kerb'],surface:{color:[0.2,0.4,0.7],map:'surface.png'}}]});",
+        "import {file} from '@origingame/engine/author';export default file.materials({materials:[{name:'stone',labels:['wall','interior','reveal','floor','ceiling','foundation','roof','gable','eave','fascia','steps','road','pavement','ground','kerb'],surface:{color:[0.2,0.4,0.7],map:'surface.png'}}]});",
     );
     std::fs::create_dir_all(root.join("assets")).unwrap();
     image::RgbaImage::from_pixel(2, 3, image::Rgba([17, 89, 231, 255]))
         .save(root.join("assets/surface.png"))
         .unwrap();
-    let district = "import {file,ref} from '@origingame/engine/author';export default file.district({seed:7,region:{kind:'along',street:{points:[[0,0],[0,24]],width:4,sidewalk:1},depth:10},lots:{width:[6,6],depth:[8,8]},buildings:{density:1,rules:[{grammar:ref('north/building')}]},materials:ref('base/materials')});";
+    crate::declare_import(&root, "surface", "texture", "assets/surface.png");
+    let district = "import {file,ref} from '@origingame/engine/author';import {building} from '../lib/building.ts';export default file.district({seed:7,region:{kind:'along',street:{points:[[0,0],[0,24]],width:4,sidewalk:1},depth:10},lots:{width:[6,6],depth:[8,8]},buildings:{density:1,rules:[{building}]},materials:ref('base/materials')});";
     write("modules/north/content/town.ts", district);
-    write(
-        "assets/gate.gltf",
-        r#"{"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"name":"Root"}]}"#,
-    );
-    crate::declare_import(&root, "gate", "model", "assets/gate.gltf");
-    let source = "import {file,ref} from '@origingame/engine/author';\nimport {height} from '../lib/height.ts';\nexport default file.grammar({params:{height},start:'Lot',rules:{\nLot:[{op:'detail',level:0},{op:'extrude',depth:'height',faces:{sides:'Wall',top:'Gate'}}],\nWall:[{op:'label',label:'stone'}],\nGate:[{op:'insert',model:ref('base/gate')}],\nUnused:[{op:'insert',model:ref('base/gate')}]}});";
-    write("modules/north/content/building.ts", source);
+    let building = |height: u32| {
+        format!(
+            "export const building={{foundation:{{level:'lowest',height:0,plinth:0,depth:0.5}},storeys:[{{height:{height},inset:0,slab:0}}],openings:[],facades:[],uses:[],roof:{{kind:'flat',angle:0,upper:0,rise:0,overhang:0,thickness:0,parapet:0,coping:0}},steps:{{riser:0,tread:0.3,margin:0}},courses:[]}};"
+        )
+    };
     let mut options = CookOptions {
         schemas: og_cook::cook::engine_schemas(),
         ..Default::default()
     };
     let mut previous = None;
-    for height in [7, 11] {
-        write(
-            "modules/north/lib/height.ts",
-            &format!("export const height={height};"),
-        );
+    for height in [3, 5] {
+        write("modules/north/lib/building.ts", &building(height));
         for threads in [1, 3] {
             options.threads = threads;
             let report = cook_project(&root, &options).unwrap();
             assert!(report.ok(), "{:?}", report.errors());
             let bundle = Bundle::open(&root.join("cooked")).unwrap();
             let scene = bundle.load_scene("north/town").unwrap();
-            assert!(
-                scene
-                    .entities
-                    .iter()
-                    .any(|e| e.instance.as_deref() == Some("base/gate")),
-                "grammar insert did not bind the actual imported model output"
-            );
-            let id = scene
+            let houses: Vec<_> = scene
                 .entities
                 .iter()
-                .filter(|e| e.instance.as_deref() != Some("gate.gltf"))
-                .find_map(|e| e.instance.as_ref())
-                .expect("generated district model");
-            let model = bundle.load_model(id).unwrap();
-            assert_eq!(model.min.y, 0.0);
-            assert_eq!(
-                model.max.y, height as f32,
-                "imported grammar parameter was stale"
+                .filter(|e| e.name.starts_with("north/town/building-"))
+                .collect();
+            assert!(!houses.is_empty(), "no lot took a building");
+            let storey = scene
+                .entities
+                .iter()
+                .filter_map(|e| e.instance.as_deref())
+                .find(|m| m.contains("#building-") && m.contains("#storey-0"))
+                .expect("a building's storey model");
+            let model = bundle.load_model(storey).unwrap();
+            assert!(
+                (model.max.y - height as f32).abs() < 1e-3,
+                "imported building parameter was stale: {}",
+                model.max.y
             );
-            assert!(!model.primitives.is_empty());
-            assert!(model.primitives.iter().all(|p| !p.indices.is_empty()));
-            let bytes = bundle.read(id).unwrap().to_vec();
+            let bytes = bundle.read(storey).unwrap().to_vec();
             if threads == 3 {
                 assert_eq!(
                     previous.as_ref().unwrap(),
@@ -1331,70 +1325,42 @@ fn typed_grammars_build_districts_and_reject_invalid_rules() {
         }
     }
     // Streamed outputs must be discovered before authored scenes bind their
-    // references. A module root is not the assets root of its material maps.
-    for merge in [true, false] {
-        write(
-            "modules/north/content/town.ts",
-            &district.replace(
-                "seed:7",
-                &format!("seed:7,cells:{{size:16,load:37}},merge:{merge}"),
-            ),
-        );
-        let report = cook_project(&root, &options).unwrap();
-        assert!(report.ok(), "{:?}", report.errors());
-        let bundle = Bundle::open(&root.join("cooked")).unwrap();
-        let scene = bundle.load_scene("north/town").unwrap();
-        let cells: Vec<_> = scene
+    // references; a cell streams its buildings' models with its own.
+    write(
+        "modules/north/content/town.ts",
+        &district.replace("seed:7", "seed:7,cells:{size:16,load:37}"),
+    );
+    let report = cook_project(&root, &options).unwrap();
+    assert!(report.ok(), "{:?}", report.errors());
+    let bundle = Bundle::open(&root.join("cooked")).unwrap();
+    let scene = bundle.load_scene("north/town").unwrap();
+    let cells: Vec<_> = scene
+        .entities
+        .iter()
+        .filter_map(|e| e.subscene.as_deref())
+        .collect();
+    assert!(cells.len() > 1, "district did not stream across cells");
+    let mut generated = 0;
+    for id in cells {
+        assert!(id.starts_with("north/town#cell-"), "{id}");
+        let cell = bundle.load_scene(id).unwrap();
+        for model in cell
             .entities
             .iter()
-            .filter_map(|e| e.subscene.as_deref())
-            .collect();
-        assert!(cells.len() > 1, "district did not stream across cells");
-        let mut generated = 0;
-        for id in cells {
-            assert!(id.starts_with("north/town#cell-"), "{id}");
-            let cell = bundle.load_scene(id).unwrap();
-            let model_names: Vec<_> = cell
-                .entities
-                .iter()
-                .filter(|e| {
-                    e.instance
-                        .as_deref()
-                        .is_some_and(|m| m.starts_with("north/town#"))
-                })
-                .map(|e| e.name.as_str())
-                .collect();
-            if merge {
-                assert_eq!(model_names, [format!("{id}/model")]);
-            } else {
-                assert!(model_names.iter().all(|name| {
-                    *name == format!("{id}/model")
-                        || (name.starts_with(&format!("{id}.")) && name.ends_with("/model"))
-                }));
-            }
-            for model in cell
-                .entities
-                .iter()
-                .filter_map(|e| e.instance.as_deref())
-                .filter(|id| id.starts_with("north/town#"))
-            {
-                assert!(bundle.load_model(model).is_ok(), "{model}");
-                generated += 1;
-            }
+            .filter_map(|e| e.instance.as_deref())
+            .filter(|id| id.starts_with("north/town#"))
+        {
+            assert!(bundle.load_model(model).is_ok(), "{model}");
+            generated += 1;
         }
-        assert!(generated > 1);
     }
-    write("modules/north/content/town.ts", district);
+    assert!(generated > 1);
     for (from, to, expected) in [
         ("width:[6,6]", "width:[8,4]", "width"),
-        (
-            "density:1,rules:[{grammar:ref('north/building')}]",
-            "density:1",
-            "grammar rule",
-        ),
+        ("density:1,rules:[{building}]", "density:1", "building rule"),
         (
             "ref('base/materials')",
-            "ref('base/gate')",
+            "ref('base/surface')",
             "material library",
         ),
     ] {
@@ -1409,41 +1375,11 @@ fn typed_grammars_build_districts_and_reject_invalid_rules() {
         );
     }
     write("modules/north/content/town.ts", district);
-    // Unreachable rules still validate; otherwise a broken helper could hide
-    // indefinitely behind a seed or a district's rule selection.
-    for (from, to, expected) in [
-        ("depth:'height'", "depth:'missing'", "param `missing`"),
-        ("sides:'Wall'", "sides:'Absent'", "rule `Absent`"),
-        ("op:'detail',level:0", "op:'drop'", "exactly one"),
-        (
-            "Unused:[{op:'insert',model:ref('base/gate')}]",
-            "Unused:[{op:'recess',depth:1}]",
-            "exactly one",
-        ),
-        ("ref('base/gate')", "ref('base/absent')", "base/absent"),
-    ] {
-        write(
-            "modules/north/content/building.ts",
-            &source.replace(from, to),
-        );
-        let error = match cook_project(&root, &options) {
-            Err(e) => e.to_string(),
-            Ok(report) => format!("{:?}", report.errors()),
-        };
-        assert!(error.contains(expected), "{error}");
-        assert!(error.contains("content/building.ts:"), "{error}");
-    }
-    write("modules/north/content/building.ts", source);
-    for old in [
-        "type grammar\n---\nstart A\nrule A {\n drop\n}\n",
-        "type district\n---\n",
-    ] {
-        write("assets/old.ogt", old);
-        assert!(
-            !cook_project(&root, &options).unwrap().ok(),
-            "old author input was accepted"
-        );
-    }
+    write("assets/old.ogt", "type district\n---\n");
+    assert!(
+        !cook_project(&root, &options).unwrap().ok(),
+        "old author input was accepted"
+    );
 }
 
 /// Checked tileset data, cross-module atlas references and embedded imported

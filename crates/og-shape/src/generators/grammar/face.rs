@@ -50,15 +50,6 @@ impl Uv {
             dv: self.du * o.x + self.dv * o.y,
         }
     }
-
-    /// The same mapping seen from behind (x negated).
-    pub fn mirrored(&self) -> Uv {
-        Uv {
-            base: self.base,
-            du: -self.du,
-            dv: self.dv,
-        }
-    }
 }
 
 /// A planar shape: `poly` counter-clockwise in its frame (`x` and `y`,
@@ -75,8 +66,6 @@ pub(crate) struct Face {
     /// reached it.
     pub id: u64,
     pub detail: u32,
-    /// Its part and the parts' count in the last split along x, then y.
-    pub index: [(u32, u32); 2],
 }
 
 impl Face {
@@ -98,7 +87,6 @@ impl Face {
             uv,
             id,
             detail,
-            index: [(0, 1); 2],
         }
     }
 
@@ -109,11 +97,6 @@ impl Face {
     /// A direction in its plane, in the world.
     pub fn along(&self, d: DVec2) -> DVec3 {
         self.x * d.x + self.y * d.y
-    }
-
-    /// Its least and greatest coordinates.
-    pub fn bounds(&self) -> (DVec2, DVec2) {
-        bounds(&self.poly)
     }
 
     /// The id of its `k`th child made by the operation tagged `tag`.
@@ -128,25 +111,6 @@ impl Face {
             id,
             ..self.clone()
         }
-    }
-
-    /// Seen from behind: its frame's x negated, its polygon mirrored.
-    pub fn flipped(&self, id: u64) -> Face {
-        let poly = self
-            .poly
-            .iter()
-            .rev()
-            .map(|p| DVec2::new(-p.x, p.y))
-            .collect();
-        Face::new(
-            self.origin,
-            -self.x,
-            self.y,
-            poly,
-            self.uv.mirrored(),
-            id,
-            self.detail,
-        )
     }
 }
 
@@ -249,9 +213,4 @@ pub(crate) fn offset(poly: &[DVec2], w: f64) -> Option<Vec<DVec2>> {
         (out[(i + 1) % n] - out[i]).dot(e) <= EPS
     });
     (!turned && area2(&out) > EPS).then_some(out)
-}
-
-/// A draw in [0, 1) from a hash.
-pub(crate) fn unit(h: u64) -> f64 {
-    (h >> 11) as f64 / (1u64 << 53) as f64
 }

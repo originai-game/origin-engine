@@ -4,7 +4,6 @@ use super::Kind;
 pub mod bake;
 pub mod district;
 pub mod geometry;
-pub mod grammar;
 pub mod import;
 pub mod layout;
 pub mod localization;
@@ -38,10 +37,6 @@ pub(super) const KINDS: &[Kind] = &[
     Kind {
         name: "district",
         schema: || district::DistrictInput::schema(),
-    },
-    Kind {
-        name: "grammar",
-        schema: || grammar::GrammarInput::schema(),
     },
     Kind {
         name: "navmesh",

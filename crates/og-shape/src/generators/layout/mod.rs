@@ -1,7 +1,7 @@
 //! A town's ground plan from rules and a seed: streets, the blocks between
 //! them, the lots along each block's street edges and the places on the
-//! pavement where props stand. What stands on a lot is a grammar's
-//! (`generators::grammar`); this module decides only where.
+//! pavement where props stand. What stands on a lot is a building
+//! (`generators::building`); this module decides only where.
 //!
 //! - **Blocks.** A region is cut by a grid of streets (Parish and Müller,
 //!   *Procedural Modeling of Cities*, 2001, its grid pattern), turned and
@@ -149,7 +149,7 @@ pub struct Lot {
     pub frontage: f64,
     /// The depth of its block's ring of lots.
     pub depth: f64,
-    /// What a grammar draws its choices from.
+    /// What the lot's building draws its choices from.
     pub seed: u64,
 }
 

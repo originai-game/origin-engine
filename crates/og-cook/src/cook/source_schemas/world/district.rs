@@ -1,5 +1,5 @@
 //! District layout inputs. Polygon validity, least/greatest ordering, nonzero
-//! density's grammar requirement and named rule/prop dependencies remain domain
+//! density's rule requirement and named rule/prop dependencies remain domain
 //! checks. No inferred buildings or hidden gameplay composition are added.
 use super::{super::ContentRef, scene::HlodInput};
 use crate::cook::source_schemas::desc::Desc;
@@ -23,8 +23,6 @@ pub struct DistrictInput {
     pub materials: ContentRef,
     pub cells: Option<Cells>,
     pub hlod: Option<HlodInput>,
-    /// Omitted: merge generated static geometry.
-    pub merge: Option<bool>,
     pub terrain: Option<Terrain>,
 }
 
@@ -95,38 +93,49 @@ pub struct Lots {
     pub depth: [f64; 2],
 }
 
-#[derive(Deserialize, JsonSchema)]
-#[schemars(crate = "og_core::reflect::source::schemars")]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Buildings {
-    #[schemars(range(min = 0, max = 1))]
-    pub density: Option<f64>,
-    #[schemars(inner(range(min = 0)), extend("x-og-unit" = "m"))]
-    pub height: Option<[f64; 2]>,
-    pub height_noise: Option<HeightNoise>,
-    #[serde(default)]
-    pub rules: Vec<RuleUse>,
-}
-
+/// The lots' buildings: each lot takes one with chance `density`, by the
+/// rules as a file.buildings plot does (og.procgen.building's mechanism,
+/// one entity per building with its storeys' models, probes, trimesh
+/// collider and og.Door leaves), standing on the lot's ground.
 #[derive(Deserialize, JsonSchema)]
 #[schemars(crate = "og_core::reflect::source::schemars")]
 #[serde(deny_unknown_fields)]
-pub struct HeightNoise {
-    #[schemars(range(min = 0), extend("x-og-unit" = "1/m"))]
-    pub frequency: f64,
+pub struct Buildings {
     #[schemars(range(min = 0, max = 1))]
-    pub share: f64,
+    pub density: Option<f64>,
+    /// The rules, in order.
+    #[serde(default)]
+    pub rules: Vec<RuleUse>,
+    /// The model each piece kind (an opening's, corner's or furnishing's
+    /// `kind`) places, by index, as an entity; null places nothing of
+    /// that kind; absent, no pieces are placed.
+    #[schemars(length(max = 65_536), extend("x-og-ref-kinds" = ["model"]))]
+    pub pieces: Option<Vec<Option<ContentRef>>>,
 }
 
+/// A rule: which lots it takes and the building it puts on one.
 #[derive(Deserialize, JsonSchema)]
 #[schemars(crate = "og_core::reflect::source::schemars")]
 #[serde(deny_unknown_fields)]
 pub struct RuleUse {
-    #[schemars(extend("x-og-ref-kinds" = ["grammar"]))]
-    pub grammar: ContentRef,
-    #[schemars(extend("exclusiveMinimum" = 0))]
+    /// Its share among the rules that take a lot (default 1).
+    #[schemars(range(min = 0))]
     pub weight: Option<f64>,
+    /// Only lots on this street.
     pub street: Option<String>,
+    /// The lot areas it takes, least and most.
+    #[schemars(extend("x-og-unit" = "m²"))]
+    pub area: Option<[f64; 2]>,
+    /// The frontages it takes (the lot's street edge), least and most.
+    #[schemars(extend("x-og-unit" = "m"))]
+    pub frontage: Option<[f64; 2]>,
+    /// Metres the footprint stands in from the lot's front, sides and back.
+    #[schemars(extend("x-og-unit" = "m"))]
+    pub setback: Option<[f64; 3]>,
+    /// The building: og.procgen.building's BuildingDesc. Its footprint,
+    /// plot and ground are the lot's (left out here) and its seed is the
+    /// lot's.
+    pub building: Desc<wire::BuildingDesc>,
 }
 
 #[derive(Deserialize, JsonSchema)]

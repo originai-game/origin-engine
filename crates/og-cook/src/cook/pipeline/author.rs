@@ -32,7 +32,6 @@ pub(crate) const KINDS: &[(&str, Kind)] = &[
     ("lightmap", &lightmap::LIGHTMAP),
     ("tileset", &tilemap::TILESET),
     ("tilemap", &tilemap::TILEMAP),
-    ("grammar", &district::GRAMMAR),
     ("animgraph", &animgraph::GRAPH),
     ("vfx2d", &flipbook::FLIPBOOK),
     ("rig2d", &rig2d::RIG2D),
@@ -455,7 +454,6 @@ pub(crate) fn sources(
     let mut evaluator = source_content::Evaluator::default();
     let mut fields = field::Fields::new();
     let mut terrains = BTreeMap::new();
-    let mut grammars = BTreeMap::new();
     let mut flipbooks = BTreeMap::new();
     let mut deferred_flipbooks = BTreeMap::new();
     let mut table_sources = BTreeMap::new();
@@ -591,21 +589,6 @@ pub(crate) fn sources(
                 } else {
                     BTreeMap::new()
                 })
-            }
-            "grammar" => {
-                let grammar = district::grammar::declaration(source.input()?, |name| {
-                    let escaped = name.replace('~', "~0").replace('/', "~1");
-                    source_content::diagnostic(
-                        content.source(),
-                        &entry.file,
-                        &format!("/rules/{escaped}"),
-                        "",
-                    )
-                    .location
-                    .line
-                })?;
-                grammars.insert(entry.id.clone(), grammar);
-                Ok(BTreeMap::new())
             }
             "tilemap" => {
                 source.tilemap = Some(tilemap::map_declaration(source.input()?)?);
@@ -780,10 +763,8 @@ pub(crate) fn sources(
             })?,
         );
     }
-    district::expand(
-        root, sources, consumed, &grammars, &records, &districts, &prepared,
-    )
-    .map_err(CookError)?;
+    district::expand(root, sources, consumed, &records, &districts, &prepared)
+        .map_err(CookError)?;
     for (id, p) in prepared.iter_mut() {
         p.settle(
             sources

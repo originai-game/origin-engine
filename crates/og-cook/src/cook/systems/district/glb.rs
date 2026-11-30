@@ -1,11 +1,5 @@
-//! A cell's (or a building's) meshes as one glTF binary: a primitive per
-//! material, and levels of detail when its grammars mark parts with
-//! `detail`.
-//!
-//! Level 0 draws every part. A part of detail `d` above 0 is drawn in the
-//! levels under `d` and left out from level `d` on (a sill of `detail 1`
-//! is gone from level 1); the model has a level for each detail its parts
-//! name, as glTF `MSFT_lod` nodes, and the cook keeps them as its levels.
+//! A cell's streets, a building's storey or a road's meshes as one glTF
+//! binary: a primitive per material.
 
 use og_shape::generators::Mesh;
 
@@ -44,20 +38,6 @@ pub(super) fn primitive(bin: &mut Bin, m: &Mesh, material: usize) -> serde_json:
         serde_json::json!({ "componentType": 5125, "count": m.indices.len(), "type": "SCALAR" }),
     );
     serde_json::json!({ "attributes": attributes, "indices": indices, "material": material })
-}
-
-/// Joins meshes into one.
-fn joined<'a>(parts: impl Iterator<Item = &'a Mesh>) -> Mesh {
-    let mut out = Mesh::default();
-    for m in parts {
-        let first = out.positions.len() as u32;
-        out.positions.extend(&m.positions);
-        out.normals.extend(&m.normals);
-        out.uvs.extend(&m.uvs);
-        out.colors.extend(&m.colors);
-        out.indices.extend(m.indices.iter().map(|i| first + i));
-    }
-    out
 }
 
 /// The glb of `acc`, its materials `materials` (each map named by asset
@@ -109,41 +89,19 @@ pub(crate) fn write(
             .position(|m| m.name == name)
             .expect("a used material")
     };
-    let top = acc.keys().map(|(_, d)| *d).max().unwrap_or(0);
     let mut bin = Bin::default();
-    let mut meshes = Vec::new();
-    for level in 0..=top {
-        // Each material's parts drawn at this level, joined.
-        let mut prims = Vec::new();
-        for m in materials {
-            let mesh = joined(
-                acc.iter()
-                    .filter(|((name, d), _)| name == &m.name && (*d == 0 || level < *d))
-                    .map(|(_, mesh)| mesh),
-            );
-            if !mesh.indices.is_empty() {
-                prims.push(primitive(&mut bin, &mesh, index(&m.name)));
-            }
-        }
-        if prims.is_empty() {
-            break;
-        }
-        meshes.push(serde_json::json!({ "name": format!("lod {level}"), "primitives": prims }));
-    }
-    let mut nodes = vec![serde_json::json!({ "name": "district", "mesh": 0 })];
-    if meshes.len() > 1 {
-        let ids: Vec<usize> = (1..meshes.len()).collect();
-        for i in &ids {
-            nodes.push(serde_json::json!({ "name": format!("lod {i}"), "mesh": i }));
-        }
-        nodes[0]["extensions"] = serde_json::json!({ "MSFT_lod": { "ids": ids } });
-    }
+    let prims: Vec<serde_json::Value> = materials
+        .iter()
+        .filter_map(|m| acc.get(&m.name).map(|mesh| (m, mesh)))
+        .filter(|(_, mesh)| !mesh.indices.is_empty())
+        .map(|(m, mesh)| primitive(&mut bin, mesh, index(&m.name)))
+        .collect();
     let mut json = serde_json::json!({
         "asset": { "version": "2.0", "generator": "og-cook type district" },
         "scene": 0,
         "scenes": [{ "nodes": [0] }],
-        "nodes": nodes,
-        "meshes": meshes,
+        "nodes": [{ "name": "district", "mesh": 0 }],
+        "meshes": [{ "name": "district", "primitives": prims }],
         "materials": mats,
     });
     if !images.is_empty() {
@@ -153,9 +111,6 @@ pub(crate) fn write(
         json["samplers"] = serde_json::json!([{ "wrapS": 10497, "wrapT": 10497 }]);
     }
     let mut used = model_text::extensions_used(&json);
-    if json["nodes"][0]["extensions"].is_object() && !used.contains(&"MSFT_lod".to_string()) {
-        used.push("MSFT_lod".into());
-    }
     let has_tex_transform = json["materials"].as_array().is_some_and(|ms| {
         ms.iter().any(|mat| {
             [

@@ -456,7 +456,7 @@ fn cooked_examples(dir: &Path) -> Result<Vec<Example>, String> {
             .filter(|a| a.source == entry.id || a.source.starts_with(&sub))
             .map(|a| a.outputs.len())
             .sum();
-        // Source-only content (a grammar, a material library) makes no blob
+        // Source-only content (a material library) makes no blob
         // of its own: it is checked by the cooks of the examples that read it.
         let cooked = if outputs > 0 {
             format!(

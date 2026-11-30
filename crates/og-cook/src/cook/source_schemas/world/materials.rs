@@ -97,7 +97,7 @@ pub struct MaterialsInput {
 pub struct LibraryMaterial {
     #[schemars(length(min = 1))]
     pub name: String,
-    /// Material labels produced by grammar surfaces.
+    /// Material labels produced by building, district and road surfaces.
     #[schemars(length(min = 1), inner(length(min = 1)))]
     pub labels: Vec<String>,
     #[schemars(extend("exclusiveMinimum" = 0))]

@@ -623,7 +623,7 @@ pub struct StandardMaterialDesc {
         "Surface variation",
         "Authored surface aging, independent of the weather. Zero amounts leave the surface unchanged."
     )]
-    /// Ground-up dirt cover. Its height is -TEXCOORD_0.v in metres before texture transforms: v=0 at the base, negative upwards, as district grammars emit it.
+    /// Ground-up dirt cover. Its height is -TEXCOORD_0.v in metres before texture transforms: v=0 at the base, negative upwards, as generated buildings emit it.
     #[og::min(0)]
     #[og::max(1)]
     pub grime: f32,

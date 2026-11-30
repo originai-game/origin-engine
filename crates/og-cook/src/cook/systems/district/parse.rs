@@ -21,22 +21,19 @@ pub(crate) struct Prop {
     pub collider: Option<PropCollider>,
 }
 
-/// A grammar the buildings take.
+/// A building rule, on the lots of one street or all.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct RuleUse {
-    pub grammar: String,
-    pub weight: f64,
+    pub rule: super::buildings::Rule,
     pub street: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Buildings {
     pub density: f64,
-    pub height: [f64; 2],
-    /// `heightNoise`: the noise's frequency per metre and its share of
-    /// the draw (the rest is each lot's own).
-    pub noise: [f64; 2],
     pub rules: Vec<RuleUse>,
+    /// The model each piece kind places (None: nothing); None: no pieces.
+    pub pieces: Option<Vec<Option<String>>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -73,7 +70,6 @@ pub(crate) struct District {
     pub cells: Option<Cells>,
     /// The `hlod` block, given to each cell's sub-scene as written.
     pub hlod: Option<crate::cook::source_schemas::world::scene::HlodInput>,
-    pub merge: bool,
     /// The terrain it is laid on, in the terrain's own metres.
     pub terrain: Option<OnTerrain>,
 }
@@ -115,30 +111,38 @@ pub(crate) fn district(d: input::DistrictInput) -> Result<District, String> {
     let buildings = match d.buildings {
         Some(b) => Buildings {
             density: b.density.unwrap_or(0.0),
-            height: b.height.unwrap_or([0.0; 2]),
-            noise: b.height_noise.map_or([0.0; 2], |n| [n.frequency, n.share]),
             rules: b
                 .rules
                 .into_iter()
-                .map(|r| RuleUse {
-                    grammar: r.grammar.id,
-                    weight: r.weight.unwrap_or(1.0),
-                    street: r.street,
+                .enumerate()
+                .map(|(i, r)| {
+                    Ok(RuleUse {
+                        rule: super::buildings::Rule {
+                            weight: r.weight.unwrap_or(1.0),
+                            area: r.area,
+                            frontage: r.frontage,
+                            // A lot is level.
+                            slope: None,
+                            setback: r.setback,
+                            building: og_generation::building_of(&r.building.0)
+                                .map_err(|e| format!("building rule {i}: {e}"))?,
+                        },
+                        street: r.street,
+                    })
                 })
-                .collect(),
+                .collect::<Result<_, String>>()?,
+            pieces: b
+                .pieces
+                .map(|p| p.into_iter().map(|m| m.map(|m| m.id)).collect()),
         },
         None => Buildings {
             density: 0.0,
-            height: [0.0; 2],
-            noise: [0.0; 2],
             rules: Vec::new(),
+            pieces: None,
         },
     };
-    if buildings.height[0] > buildings.height[1] {
-        return Err("building height is a least and a greatest, the least first".into());
-    }
     if buildings.density > 0.0 && buildings.rules.is_empty() {
-        return Err("nonzero building density needs at least one grammar rule".into());
+        return Err("nonzero building density needs at least one building rule".into());
     }
     let mut names = BTreeSet::new();
     let mut props = Vec::new();
@@ -182,7 +186,6 @@ pub(crate) fn district(d: input::DistrictInput) -> Result<District, String> {
             load: c.load.unwrap_or(0.0),
         }),
         hlod: d.hlod,
-        merge: d.merge.unwrap_or(true),
         terrain: d
             .terrain
             .map(|t| -> Result<OnTerrain, String> {

@@ -1,18 +1,20 @@
-//! A district built: its plan, its buildings and streets as meshes by
-//! material, and the entities that place them, cell by cell.
+//! A district built: its plan, its streets as meshes by material, its
+//! buildings (the generator's, as a buildings asset stands them) and
+//! the entities that place them, cell by cell.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use glam::{DQuat, DVec2, DVec3};
 use og_core::hash::{hash_bytes, splitmix64, splitmix64_next};
 use og_shape::generators::Mesh;
+use og_shape::generators::building::Ground;
 use og_shape::generators::earcut::earcut;
-use og_shape::generators::grammar::{self, Grammar};
 use og_shape::generators::layout::{self, Layout, LayoutDesc, Poly, Region};
 
-use super::parse::{District, Material, PropCollider};
+use super::buildings::{Raiser, Rule, raise};
+use super::parse::{District, Material};
 use super::terrain::Relief;
-use super::{glb, parse, texts};
+use super::{glb, texts};
 
 /// What a district expands to: its scene, its cells' scenes and its
 /// models, by asset id.
@@ -25,14 +27,16 @@ pub(super) struct Output {
     pub models: Vec<(String, Vec<u8>)>,
 }
 
-/// Triangles by material and detail level.
-pub(crate) type Acc = BTreeMap<(String, u32), Mesh>;
+/// Triangles by material.
+pub(crate) type Acc = BTreeMap<String, Mesh>;
 
 /// What one cell holds (the whole district without cells).
 #[derive(Default)]
 struct Cell {
-    /// Its models by the suffix of their asset id ("" the cell's own).
-    models: BTreeMap<String, Acc>,
+    /// Its streets, pavements and yards.
+    model: Acc,
+    /// Its buildings' models, streamed with it.
+    assets: Vec<String>,
     entities: Vec<crate::cook::source_schemas::world::scene::EntityInput>,
     top: f64,
 }
@@ -110,7 +114,7 @@ impl<'a> Library<'a> {
         Ok(Look {
             material: m.name.clone(),
             tile: DVec2::new(m.tile[0], if m.metric_height { 1.0 } else { m.tile[1] }),
-            // Grammar v is negative height: a facade's bottom row is
+            // A wall's v is negative height: a facade's bottom row is
             // at ground level (v=1), never slid to a random storey.
             phase: DVec2::new(
                 d.unit(),
@@ -137,8 +141,8 @@ pub(super) struct Look {
 
 /// Appends a mesh whose uvs are in metres, as `look` draws it, moved by
 /// `-origin`.
-pub(super) fn add_mesh(acc: &mut Acc, look: &Look, detail: u32, m: &Mesh, origin: DVec3) {
-    let out = acc.entry((look.material.clone(), detail)).or_default();
+pub(super) fn add_mesh(acc: &mut Acc, look: &Look, m: &Mesh, origin: DVec3) {
+    let out = acc.entry(look.material.clone()).or_default();
     let first = out.positions.len() as u32;
     let o = origin.as_vec3();
     for (i, p) in m.positions.iter().enumerate() {
@@ -263,6 +267,30 @@ fn level_at(m: Mesh, relief: Option<&Relief>, lift: f64) -> Mesh {
     }
 }
 
+/// The ground round `q` as a building stands on it: the heights `height`
+/// gives on a lattice `step` metres apart, two samples past it.
+fn lattice(q: &[DVec2], step: f64, height: &dyn Fn(DVec2) -> f64) -> Ground {
+    let lo = q.iter().fold(DVec2::INFINITY, |a, p| a.min(*p));
+    let hi = q.iter().fold(DVec2::NEG_INFINITY, |a, p| a.max(*p));
+    let (i0, j0) = ((lo.x / step).floor() - 2.0, (lo.y / step).floor() - 2.0);
+    let (i1, j1) = ((hi.x / step).ceil() + 2.0, (hi.y / step).ceil() + 2.0);
+    let (columns, rows) = ((i1 - i0) as usize + 1, (j1 - j0) as usize + 1);
+    let mut heights = Vec::with_capacity(columns * rows);
+    for j in 0..rows {
+        for i in 0..columns {
+            let p = DVec2::new(i0 + i as f64, j0 + j as f64) * step;
+            heights.push(height(p) as f32);
+        }
+    }
+    Ground {
+        spacing: DVec2::splat(step),
+        start: DVec2::new(i0, j0),
+        columns,
+        rows,
+        heights,
+    }
+}
+
 fn at(p: DVec2, y: f64) -> DVec3 {
     DVec3::new(p.x, y, p.y)
 }
@@ -312,11 +340,6 @@ fn yaw(a: f64) -> DQuat {
     DQuat::from_xyzw(0.0, s, 0.0, c)
 }
 
-/// The yaw that turns +x to `e` (in x and z).
-fn yaw_x(e: DVec2) -> DQuat {
-    yaw(og_core::math::double::atan2(-e.y, e.x))
-}
-
 /// The yaw that turns +z (a model's front) to `f` (in x and z).
 fn yaw_z(f: DVec2) -> DQuat {
     yaw(og_core::math::double::atan2(f.x, f.y))
@@ -341,7 +364,6 @@ pub(super) fn build(
     d: &District,
     plan: &Layout,
     materials: &[Material],
-    prepared: &BTreeMap<String, Grammar>,
     relief: Option<&Relief>,
 ) -> Result<Output, String> {
     let library = Library::new(materials);
@@ -355,20 +377,12 @@ pub(super) fn build(
         .filter(|_| relief.is_some())
         .map_or(0.0, |t| f64::from(t.section.clearance));
     let surface = |p: DVec2| relief_at(p) + depth;
-    let mut grammars: BTreeMap<&str, &Grammar> = BTreeMap::new();
-    for r in &d.buildings.rules {
-        let g = prepared
-            .get(&r.grammar)
-            .ok_or_else(|| format!("{}: not a checked grammar content ID", r.grammar))?;
-        grammars.insert(&r.grammar, g);
-    }
-    for r in &d.buildings.rules {
+    for (i, r) in d.buildings.rules.iter().enumerate() {
         if let Some(n) = &r.street
             && !plan.streets.iter().any(|s| &s.name == n)
         {
             return Err(format!(
-                "rule `{}` names street `{n}`, which the district does not have",
-                r.grammar
+                "building rule {i} names street `{n}`, which the district does not have"
             ));
         }
     }
@@ -433,18 +447,7 @@ pub(super) fn build(
             let look = street_look("road")?;
             let pts: Vec<DVec3> = poly.iter().map(|p| at(*p, 0.0)).collect();
             let m = level_at(polygon(&pts, &[], DVec3::Y, &level), relief, depth);
-            add_mesh(
-                cells
-                    .entry(c)
-                    .or_default()
-                    .models
-                    .entry(String::new())
-                    .or_default(),
-                &look,
-                0,
-                &m,
-                centre(c),
-            );
+            add_mesh(&mut cells.entry(c).or_default().model, &look, &m, centre(c));
         }
     }
 
@@ -452,19 +455,13 @@ pub(super) fn build(
     for block in &plan.blocks {
         let mid = block.poly.points.iter().copied().sum::<DVec2>() / block.poly.len() as f64;
         let c = cell_of(mid);
-        let acc = cells
-            .entry(c)
-            .or_default()
-            .models
-            .entry(String::new())
-            .or_default();
+        let acc = &mut cells.entry(c).or_default().model;
         let pave: Vec<DVec3> = block.pavement.iter().map(|p| at(*p, kerb)).collect();
         let own: Vec<DVec3> = block.poly.points.iter().map(|p| at(*p, kerb)).collect();
         if block.pavement != block.poly.points {
             add_mesh(
                 acc,
                 &street_look("pavement")?,
-                0,
                 &level_at(polygon(&pave, &own, DVec3::Y, &level), relief, depth + kerb),
                 centre(c),
             );
@@ -474,7 +471,6 @@ pub(super) fn build(
             add_mesh(
                 acc,
                 &street_look("ground")?,
-                0,
                 &polygon(&own, &[], DVec3::Y, &level),
                 centre(c),
             );
@@ -513,7 +509,7 @@ pub(super) fn build(
                             let foot = DVec2::new(x.x, x.z);
                             DVec2::new((foot - p).dot(e) % (len + 1.0), -(x.y - surface(foot)))
                         });
-                        add_mesh(acc, &look, 0, &m, centre(c));
+                        add_mesh(acc, &look, &m, centre(c));
                     }
                 }
                 Ok(())
@@ -532,123 +528,78 @@ pub(super) fn build(
         }
     }
 
-    // Each lot's building, or none.
+    // Each lot's building, or none: the rules naming its street (or none)
+    // take it as a buildings asset's take a plot (a lot is level), on the
+    // ground under it: the relief, else level with the pavement.
     let b = &d.buildings;
-    let mut inserts = 0usize;
+    let mut raiser = Raiser::new(materials, rel);
+    let ground = |q: &[DVec2]| match relief {
+        Some(r) => lattice(q, r.spacing(), &|p| r.at(p)),
+        None => lattice(q, 1.0, &|_| kerb),
+    };
+    let mut pieces = 0usize;
     for (k, lot) in plan.lots.iter().enumerate() {
         let mut draw = Draw::new(lot.seed, "building");
         if b.rules.is_empty() || draw.unit() >= b.density {
             continue;
         }
         let street = &plan.streets[lot.street].name;
-        let fits: Vec<&parse::RuleUse> = b
+        let fits: Vec<&Rule> = b
             .rules
             .iter()
             .filter(|r| r.street.as_ref().is_none_or(|s| s == street))
+            .map(|r| &r.rule)
             .collect();
-        if fits.is_empty() {
+        let Some((desc, made)) = raise(&fits, &lot.footprint, 0.0, draw.0, lot.seed, &ground)
+        else {
             continue;
-        }
-        let rule = fits[draw.pick(&fits.iter().map(|r| r.weight).collect::<Vec<_>>())];
-        let g = &grammars[rule.grammar.as_str()];
+        };
         let mid = lot.footprint.iter().copied().sum::<DVec2>() / lot.footprint.len() as f64;
-        // Noise over the town (tall streets and low ones) mixed with the
-        // lot's own draw, by the share the district states.
-        let [freq, share] = b.noise;
-        let n =
-            og_core::noise::perlin2(d.seed as u32, (mid.x * freq) as f32, (mid.y * freq) as f32);
-        let n = (0.5 + 0.5 * f64::from(n)).clamp(0.0, 1.0);
-        let t = n * share + draw.unit() * (1.0 - share);
-        let height = b.height[0] + (b.height[1] - b.height[0]) * t;
-        let params: BTreeMap<String, f64> =
-            if g.params.contains_key("height") && (b.height[0] > 0.0 || b.height[1] > 0.0) {
-                BTreeMap::from([("height".into(), height)])
-            } else {
-                BTreeMap::new()
-            };
-        // It stands at its lowest corner: its front's on the pavement, on
-        // relief its others' on its levelled lot. On a slope its uphill
-        // side runs into the ground, as a terrace's does.
-        let base = lot
-            .footprint
-            .iter()
-            .enumerate()
-            .map(|(i, p)| match relief {
-                Some(r) if i >= 2 => r.at(*p),
-                _ => surface(*p) + kerb,
-            })
-            .fold(f64::INFINITY, f64::min);
-        let built = grammar::build(
-            g,
-            &grammar::Lot {
-                footprint: lot.footprint.clone(),
-                base,
-                seed: lot.seed,
-            },
-            &params,
-        )
-        .map_err(|e| format!("{}: lot {k}: {e}", rule.grammar))?;
         let c = cell_of(mid);
         let o = centre(c);
+        let foot = desc.footprint.iter().copied().sum::<DVec2>() / desc.footprint.len() as f64;
+        let whose = format!("lot {k}");
+        let first = raiser.models.len();
+        let (entity, top) = raiser.entity(
+            &desc,
+            &made,
+            &format!("{rel}#building-{k}"),
+            &format!("{rel}/building-{k}"),
+            DVec3::new(foot.x, made.floor, foot.y) - o,
+            &whose,
+        )?;
         let cell = cells.entry(c).or_default();
-        let key = if d.merge {
-            String::new()
-        } else {
-            format!("b{k}")
-        };
-        let whose = format!("grammar `{}`", rule.grammar);
-        let mut top = base;
-        for part in &built.parts {
-            let look = library.draw(&part.label, lot.seed, &whose)?;
-            top = part
-                .mesh
-                .positions
+        cell.assets.extend(
+            raiser.models[first..]
                 .iter()
-                .fold(top, |t, p| t.max(f64::from(p[1])));
-            add_mesh(
-                cell.models.entry(key.clone()).or_default(),
-                &look,
-                part.detail,
-                &part.mesh,
-                o,
-            );
-        }
+                .map(|(id, _)| id.clone())
+                .filter(|id| id.starts_with(&format!("{rel}#building-"))),
+        );
+        cell.entities
+            .push(serde_json::from_value(entity).map_err(|e| e.to_string())?);
         cell.top = cell.top.max(top);
-        for ins in &built.inserts {
-            let q = DQuat::from_mat3(&glam::DMat3::from_cols(ins.x, ins.y, ins.z));
-            let p = ins.origin + ins.x * (ins.size.x / 2.0) - o;
+        // Without `pieces` the openings stay bare holes.
+        for p in made.pieces.iter().filter(|_| b.pieces.is_some()) {
+            let kinds = b.pieces.as_deref().unwrap_or_default();
+            let Some(model) = kinds.get(p.kind as usize).ok_or_else(|| {
+                format!(
+                    "{whose}: a piece of kind {} is not among the {} pieces",
+                    p.kind,
+                    kinds.len()
+                )
+            })?
+            else {
+                continue;
+            };
             cell.entities.push(texts::placed(
-                &format!("{rel}/insert-{inserts}"),
-                &ins.asset,
-                p,
-                q,
+                &format!("{rel}/piece-{pieces}"),
+                model,
+                p.position - o,
+                yaw(p.yaw),
                 None,
             ));
-            inserts += 1;
+            pieces += 1;
         }
-        // It collides as the box round its lot, as tall as it stands.
-        let (e, n) = {
-            let e = (lot.footprint[1] - lot.footprint[0]).normalize();
-            (e, e.perp())
-        };
-        let span = |a: DVec2| {
-            lot.footprint
-                .iter()
-                .fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), p| {
-                    let x = (*p - lot.footprint[0]).dot(a);
-                    (l.min(x), h.max(x))
-                })
-        };
-        let (ue, un) = (span(e), span(n));
-        let foot = lot.footprint[0] + e * ((ue.0 + ue.1) / 2.0) + n * ((un.0 + un.1) / 2.0);
-        let size = DVec3::new(ue.1 - ue.0, top - base, un.1 - un.0);
-        let p = DVec3::new(foot.x, base + size.y / 2.0, foot.y) - o;
-        cell.entities.push(texts::collider(
-            &format!("{rel}/building-{k}"),
-            p,
-            yaw_x(e),
-            &PropCollider::Box(size.to_array()),
-        ));
     }
 
     // Each prop where the plan stands it.
@@ -684,27 +635,17 @@ pub(super) fn build(
         };
         let mut entities = Vec::new();
         let mut ids = Vec::new();
-        for (suffix, acc) in &cell.models {
-            let id = if suffix.is_empty() {
-                format!("{base}#model")
-            } else {
-                format!("{base}#model-{suffix}")
-            };
-            let used: BTreeSet<&str> = acc.keys().map(|(m, _)| m.as_str()).collect();
+        if !cell.model.is_empty() {
+            let id = format!("{base}#model");
             let mats: Vec<&Material> = materials
                 .iter()
-                .filter(|m| used.contains(m.name.as_str()))
+                .filter(|m| cell.model.contains_key(&m.name))
                 .collect();
-            out.models.push((id.clone(), glb::write(acc, &mats, &uri)?));
+            out.models
+                .push((id.clone(), glb::write(&cell.model, &mats, &uri)?));
             // Entity names are game-visible, independent of blob IDs.
-            // Keep the cell/building name when the output suffix changes.
-            let name = if suffix.is_empty() {
-                format!("{base}/model")
-            } else {
-                format!("{base}.{suffix}/model")
-            };
             entities.push(texts::placed(
-                &name,
+                &format!("{base}/model"),
                 &id,
                 DVec3::ZERO,
                 DQuat::IDENTITY,
@@ -712,6 +653,7 @@ pub(super) fn build(
             ));
             ids.push(id);
         }
+        ids.extend(cell.assets.iter().cloned());
         entities.extend(cell.entities.iter().cloned());
         match (&d.cells, size) {
             (Some(cells_desc), Some(s)) => {
@@ -739,5 +681,6 @@ pub(super) fn build(
         d.hlod.as_ref()
     };
     out.scene = texts::scene(rel, hlod, None, &placed);
+    out.models.extend(raiser.models);
     Ok(out)
 }

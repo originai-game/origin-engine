@@ -385,44 +385,26 @@ valueModel.desc.items.push({name:"p",input:{kind:"pivot",desc:{}}});
 }
 
 #[test]
-fn district_and_grammar_author_contracts() {
-    let grammar = json!({"params":{"floor":3.2},"start":"Lot","rules":{
-        "Lot":[{"op":"recess","depth":0.1,"jamb":"Wall"},{"op":"detail","level":2},
-            {"op":"extrude","depth":"floor","faces":{"sides":"Facade","top":"Roof"}}],
-        "Facade":[{"op":"split","axis":"y","parts":[{"size":"abs","length":1,"rule":"Wall"},
-            {"size":"repeat","length":"floor","rule":"Wall"},{"size":"fill","length":1,"rule":"Wall"}]}],
-        "Wall":[{"op":"label","label":"stone"}],
-        "Roof":[{"op":"roof","roof":{"kind":"gable","angle":35},"slope":"Wall","overhang":0.2}],
-        "Hip":[{"op":"roof","roof":{"kind":"hip","angle":25},"slope":"Wall"}],
-        "Flat":[{"op":"roof","roof":{"kind":"flat"},"slope":"Wall"}],
-        "Inset":[{"op":"inset","width":0.2,"border":"Wall","inner":"Wall"}],
-        "Insert":[{"op":"insert","model":{"$ogRef":"base/model/gate"}}],
-        "Pick":[{"op":"pick","options":[{"weight":2,"rule":"Wall"}]}],
-        "Case":[{"op":"case","arms":[{"condition":{"kind":"wider","value":4},"rule":"Wall"},
-            {"condition":{"kind":"taller","value":5},"rule":"Wall"},
-            {"condition":{"kind":"param","name":"floor","value":3.2},"rule":"Wall"}],"otherwise":"Wall"}],
-        "Empty":[{"op":"drop"}]}});
+fn district_author_contracts() {
+    let building = json!({"foundation":{"level":"lowest","height":0,"plinth":0.2,"depth":0.5},
+        "storeys":[{"height":3,"inset":0,"slab":0}],"openings":[],"facades":[],"uses":[],
+        "roof":{"kind":"hip","angle":30,"upper":0,"rise":0,"overhang":0.3,"thickness":0.1,"parapet":0,"coping":0},
+        "steps":{"riser":0.17,"tread":0.3,"margin":0.2},"courses":[]});
     let district = json!({"seed":7,"region":{"kind":"area","points":[[0,0],[100,0],[0,60]]},
         "streets":{"grid":{"size":[15,22],"turn":35},"kerb":0.15,
             "streets":[{"name":"market","points":[[1,2],[30,7]],"width":4}]},
         "lots":{"width":[3,7],"depth":[4,8]},"materials":{"$ogRef":"base/materials/stone"},
-        "buildings":{"density":0.6,"height":[3,12],"heightNoise":{"frequency":0.03,"share":0.7},
-            "rules":[{"grammar":{"$ogRef":"base/grammar/blocks"},"weight":2}]},
+        "buildings":{"density":0.6,"pieces":[null,{"$ogRef":"base/model/door"}],
+            "rules":[{"building":building,"weight":2,"street":"market","area":[20,90],"setback":[1,0.5,2]}]},
         "props":[{"name":"lamp","model":{"$ogRef":"base/model/lamp"},"collider":{"kind":"box","size":[1,3,2]}}],
-        "cells":{"size":64,"load":90},"terrain":{"terrain":{"$ogRef":"base/terrain/north"},"section":{"depth":0.3},"smooth":30,
-            "parts":[{"to":3,"layer":2}]}});
-    let mut ts = String::new();
-    for (kind, name, value) in [
-        ("grammar", "Grammar", grammar),
-        ("district", "District", district.clone()),
-    ] {
-        let schema = (source_schemas::get(kind).unwrap().schema)();
-        schema
-            .check(&value)
-            .unwrap_or_else(|e| panic!("{kind}: {e}"));
-        ts.push_str(&typescript(schema.document(), name).unwrap());
-        ts.push_str(&format!("const value{name}: {name} = {value};\n"));
-    }
+        "cells":{"size":64,"load":90},"terrain":{"terrain":{"$ogRef":"base/terrain/north"},
+            "section":{"clearance":0.3,"parts":[{"name":"roadway","layer":2}]},"smooth":30}});
+    let schema = (source_schemas::get("district").unwrap().schema)();
+    schema
+        .check(&district)
+        .unwrap_or_else(|e| panic!("district: {e}"));
+    let mut ts = typescript(schema.document(), "District").unwrap();
+    ts.push_str(&format!("const valueDistrict: District = {district};\n"));
     let mut along = district.clone();
     along["region"] = json!({"kind":"along","street":{"points":[[0,0],[0,15]]},"depth":10});
     along["props"][0]["collider"] = json!({"kind":"capsule","radius":0.4,"height":0});
@@ -431,12 +413,11 @@ fn district_and_grammar_author_contracts() {
         .unwrap();
     ts.push_str(&format!("const along: District = {along};\n"));
     for (path, bad) in [
-        ("/buildings/height", json!([-1, 5])),
+        ("/buildings/rules/0/weight", json!(-1)),
         ("/buildings/density", json!(1.01)),
         ("/props/0/collider/size", json!([1, 0, 2])),
         ("/cells/size", json!(7.99)),
         ("/terrain/smooth", json!(1e39)),
-        ("/terrain/parts/0/layer", json!(16)),
         ("/materials", json!("base/materials/stone")),
         (
             "/region",
@@ -452,35 +433,13 @@ fn district_and_grammar_author_contracts() {
             "accepted {invalid}"
         );
     }
-    for op in [
-        json!({"op":"detail","level":17}),
-        json!({"op":"insert","model":3}),
-        json!({"op":"pick","options":[]}),
-        json!({"op":"drop","depth":2}),
-        json!({"op":"roof","roof":{"kind":"flat","angle":30},"slope":"Wall"}),
-        json!({"op":"split","axis":"z","parts":[]}),
-    ] {
-        assert!(
-            source_schemas::world::grammar::GrammarInput::schema()
-                .decode(json!({"start":"A","rules":{"A":[op]}}))
-                .is_err()
-        );
-    }
     ts.push_str(r#"
 // @ts-expect-error Branches are closed; area cannot include an along street.
 const mixedRegion: District["region"] = {kind:"area",points:[],street:{points:[]}};
-// @ts-expect-error No parser source-text escape hatch.
-const rawGrammar: Grammar = {source:"rule A { drop }"};
-// @ts-expect-error Each operation has its own fields.
-const mixedOperation: Grammar = {start:"A",rules:{A:[{op:"drop",depth:2}]}};
-// @ts-expect-error Flat roofs cannot carry an angle.
-const flatAngle: Grammar = {start:"A",rules:{A:[{op:"roof",roof:{kind:"flat",angle:30},slope:"A"}]}};
-// @ts-expect-error Model dependencies are content references, not handles.
-const handle: Grammar = {start:"A",rules:{A:[{op:"insert",model:3}]}};
-// @ts-expect-error Rules retain readonly operation order.
-valueGrammar.rules.Lot.push({op:"drop"});
+// @ts-expect-error A district's buildings come from building rules, not grammars.
+const grammarRule: District = {...valueDistrict, buildings: {rules: [{grammar: {$ogRef: "base/grammar/blocks"}}]}};
 "#);
-    let dir = temp::TempDir::new("district-grammar-schema");
+    let dir = temp::TempDir::new("district-schema");
     std::fs::write(dir.join("inputs.ts"), ts).unwrap();
     let result = std::process::Command::new("tsrs")
         .args(["--ignoreConfig", "--strict", "--noEmit", "inputs.ts"])

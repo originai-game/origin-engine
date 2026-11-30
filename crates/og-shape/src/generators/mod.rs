@@ -24,7 +24,7 @@ pub mod building;
 pub mod earcut;
 pub mod extrude;
 pub mod frames;
-pub mod grammar;
+mod grammar;
 pub mod hull;
 pub mod lathe;
 pub mod layout;
