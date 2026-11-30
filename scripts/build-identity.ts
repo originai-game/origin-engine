@@ -23,7 +23,7 @@ const areas: Record<string, string[]> = {
   nav: ["crates/og-ai", "crates/og-cook/src/cook/systems/navmesh.rs"],
   look: ["crates/og-cook/src/cook/systems/look", "templates/looks"],
   shader: ["crates/og-cook/src/cook/systems/shader_check.rs"],
-  ui: ["crates/og-ui-model", "crates/og-ui-next", "crates/og-cook/src/cook/ui_packs.rs"],
+  ui: ["crates/og-ui-model", "crates/og-ui-next", "crates/og-cook/src/cook/ui_packs.rs", "crates/og-cook/src/cook/ui_layouts.rs"],
   effect: ["crates/og-cook/src/cook/systems/effect", "crates/og-cook/src/cook/systems/vfx2d", "crates/og-cook/src/cook/systems/flipbook"],
   lighting: ["crates/og-bake", "crates/og-cook/src/cook/systems/environment.rs"],
   terrain: ["crates/og-cook/src/cook/systems/terrain"],

@@ -29,4 +29,4 @@ pub struct AssetFailed {
 }
 ```
 
-<sub>Module `load` line 1047</sub>
+<sub>Module `load` line 1067</sub>

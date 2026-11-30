@@ -133,6 +133,11 @@ done
 rm -rf "$here/themes"
 cp -R "$here/../../templates/themes" "$here/themes"
 [ -d "$here/themes/dimensions/material" ] || { echo "pack: theme dimensions were not copied into themes/" >&2; exit 1; }
+# The built-in UI layout presets (templates/layouts) ship in layouts/,
+# beside themes/: og's cook resolves @layouts/<slug> against them.
+rm -rf "$here/layouts"
+cp -R "$here/../../templates/layouts" "$here/layouts"
+[ -f "$here/layouts/standard.layout.ts" ] || { echo "pack: built-in layouts were not copied into layouts/" >&2; exit 1; }
 # The font packs (templates/fonts: one directory per script, its faces,
 # import settings, manifest and licence) ship as files in fonts/, which
 # og font add and og create --lang install from; the copy is ignored by Git.

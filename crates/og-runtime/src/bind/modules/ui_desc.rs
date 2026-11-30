@@ -44,7 +44,12 @@ pub fn og_ui_viewport(world: u32) -> crate::host::wire::Viewport {
     // In og-ui units, as the frame lays out (og.ui.frameViewport).
     let css = viewport_of(world);
     let unit = engine(world).map_or(1.0, |e| unit_of(&e, &css));
-    viewport_wire(&css.zoomed(unit))
+    let max_aspect = crate::present::ui_next::active_layout(world)
+        .1
+        .hud
+        .max_aspect
+        .unwrap_or(og_ui_model::HUD_MAX_ASPECT);
+    viewport_wire(&css.zoomed(unit), max_aspect)
 }
 
 pub fn og_ui_theme(world: u32) -> crate::host::wire::UiTheme {
@@ -58,9 +63,18 @@ pub fn og_ui_theme(world: u32) -> crate::host::wire::UiTheme {
     theme_wire(world, &settings)
 }
 
+pub fn og_ui_layout(world: u32) -> crate::host::wire::UiLayout {
+    let css = viewport_of(world);
+    let unit = engine(world).map_or(1.0, |e| unit_of(&e, &css));
+    let v = css.zoomed(unit);
+    let (id, layout) = crate::present::ui_next::active_layout(world);
+    let ultrawide = og_ui_next::classes::is_ultrawide(v.width, v.height);
+    layout_wire(&layout.resolve(id, v.breakpoint(), ultrawide))
+}
+
 /// A viewport as og.ui.viewport answers it, with its HUD band (at most
-/// [`og_ui_model::HUD_MAX_ASPECT`] wide).
-fn viewport_wire(v: &Viewport) -> crate::host::wire::Viewport {
+/// `max_aspect` wide, or uncapped when `max_aspect <= 0`).
+fn viewport_wire(v: &Viewport, max_aspect: f32) -> crate::host::wire::Viewport {
     let [small, large] = v.extremes();
     wire::Viewport {
         width: v.width,
@@ -86,25 +100,158 @@ fn viewport_wire(v: &Viewport) -> crate::host::wire::Viewport {
             og_ui_model::Breakpoint::Tablet => wire::Breakpoint::Tablet,
             og_ui_model::Breakpoint::Desktop => wire::Breakpoint::Desktop,
         },
-        hud: Some(rect_wire(&v.hud_rect(og_ui_model::HUD_MAX_ASPECT))),
+        hud: Some(rect_wire(&v.hud_rect(max_aspect))),
+    }
+}
+
+fn layout_wire(r: &og_ui_next::layout::ResolvedLayout) -> crate::host::wire::UiLayout {
+    use og_ui_next::layout::{
+        HudTouchClearance, HudZone, LayoutAlign, LayoutDensity, LayoutFlowDirection, LayoutMeasure,
+        ScreenArrangement,
+    };
+    wire::UiLayout {
+        id: r.id.clone(),
+        density: match r.density {
+            LayoutDensity::Auto => wire::UiDensity::Auto,
+            LayoutDensity::Compact => wire::UiDensity::Compact,
+            LayoutDensity::Comfortable => wire::UiDensity::Comfortable,
+            LayoutDensity::Touch => wire::UiDensity::Touch,
+            LayoutDensity::Pad => wire::UiDensity::Pad,
+        },
+        hud: wire::UiHudLayout {
+            max_aspect: r.hud.max_aspect,
+            margin: r.hud.margin,
+            gap: r.hud.gap,
+            touch_clearance: match r.hud.touch_clearance {
+                HudTouchClearance::Stack => wire::UiTouchClearance::Stack,
+                HudTouchClearance::Inset => wire::UiTouchClearance::Inset,
+                HudTouchClearance::Overlay => wire::UiTouchClearance::Overlay,
+            },
+            slots: r
+                .hud
+                .slots
+                .iter()
+                .map(|(k, s)| {
+                    (
+                        k.clone(),
+                        wire::UiHudSlot {
+                            zone: match s.zone {
+                                HudZone::TopStart => wire::UiHudZone::TopStart,
+                                HudZone::TopCenter => wire::UiHudZone::TopCenter,
+                                HudZone::TopEnd => wire::UiHudZone::TopEnd,
+                                HudZone::CenterStart => wire::UiHudZone::CenterStart,
+                                HudZone::Center => wire::UiHudZone::Center,
+                                HudZone::CenterEnd => wire::UiHudZone::CenterEnd,
+                                HudZone::BottomStart => wire::UiHudZone::BottomStart,
+                                HudZone::BottomCenter => wire::UiHudZone::BottomCenter,
+                                HudZone::BottomEnd => wire::UiHudZone::BottomEnd,
+                                HudZone::Floating => wire::UiHudZone::Floating,
+                            },
+                            order: s.order,
+                            gap: s.gap,
+                            align: match s.align {
+                                LayoutAlign::Start => wire::UiLayoutAlign::Start,
+                                LayoutAlign::Center => wire::UiLayoutAlign::Center,
+                                LayoutAlign::End => wire::UiLayoutAlign::End,
+                                LayoutAlign::Stretch => wire::UiLayoutAlign::Stretch,
+                            },
+                            direction: match s.direction {
+                                LayoutFlowDirection::Row => wire::UiFlowDirection::Row,
+                                LayoutFlowDirection::Column => wire::UiFlowDirection::Column,
+                            },
+                            compact: s.compact,
+                            scale: s.scale,
+                            opacity: s.opacity,
+                            hidden: s.hidden,
+                        },
+                    )
+                })
+                .collect(),
+        },
+        screens: r
+            .screens
+            .iter()
+            .map(|(k, s)| {
+                (
+                    k.clone(),
+                    wire::UiScreenRule {
+                        arrangement: match s.arrangement {
+                            ScreenArrangement::RailStart => wire::UiScreenArrangement::RailStart,
+                            ScreenArrangement::RailEnd => wire::UiScreenArrangement::RailEnd,
+                            ScreenArrangement::Center => wire::UiScreenArrangement::Center,
+                            ScreenArrangement::Split => wire::UiScreenArrangement::Split,
+                            ScreenArrangement::BottomStack => {
+                                wire::UiScreenArrangement::BottomStack
+                            }
+                            ScreenArrangement::Sheet => wire::UiScreenArrangement::Sheet,
+                        },
+                        measure: match s.measure {
+                            LayoutMeasure::Xs => wire::UiLayoutMeasure::Xs,
+                            LayoutMeasure::Sm => wire::UiLayoutMeasure::Sm,
+                            LayoutMeasure::Md => wire::UiLayoutMeasure::Md,
+                            LayoutMeasure::Lg => wire::UiLayoutMeasure::Lg,
+                            LayoutMeasure::Xl => wire::UiLayoutMeasure::Xl,
+                            LayoutMeasure::Full => wire::UiLayoutMeasure::Full,
+                        },
+                        padding: s.padding,
+                        gap: s.gap,
+                        show_aside: s.show_aside,
+                        show_footer: s.show_footer,
+                    },
+                )
+            })
+            .collect(),
     }
 }
 
 pub fn og_ui_frame_viewport() -> Vec<u8> {
+    let id = ui_engine().unwrap_or(u32::MAX);
     let v = with_frame("og.ui.frameViewport", UiFrame::viewport).unwrap_or_default();
+    let max_aspect = crate::present::ui_next::active_layout(id)
+        .1
+        .hud
+        .max_aspect
+        .unwrap_or(og_ui_model::HUD_MAX_ASPECT);
     // The UI kit asks many times a tick (each component that adapts to the
     // surface) and the viewport rarely changes: the last answer is kept with
     // what it was made from, as og_ui_frame_theme's is.
     answered(|a| {
         let last = a.map(|a| &mut a.viewport);
-        if let Some(Some((lv, bytes))) = last.as_deref()
+        if let Some(Some((lv, lm, bytes))) = last.as_deref()
             && *lv == v
+            && lm.to_bits() == max_aspect.to_bits()
         {
             return bytes.clone();
         }
-        let bytes = wire::encode_value(&viewport_wire(&v));
+        let bytes = wire::encode_value(&viewport_wire(&v, max_aspect));
         if let Some(last) = last {
-            *last = Some((v, bytes.clone()));
+            *last = Some((v, max_aspect, bytes.clone()));
+        }
+        bytes
+    })
+}
+
+pub fn og_ui_frame_layout() -> Vec<u8> {
+    let id = ui_engine().unwrap_or(u32::MAX);
+    let v = with_frame("og.ui.frameLayout", UiFrame::viewport).unwrap_or_default();
+    let bp = v.breakpoint();
+    let ultrawide = og_ui_next::classes::is_ultrawide(v.width, v.height);
+    let style_key = crate::present::ui_next::style_id(id);
+    let layout_key = crate::present::ui_next::layout_id(id);
+    answered(|a| {
+        let last = a.map(|a| &mut a.layout);
+        if let Some(Some((sk, lk, lbp, luw, bytes))) = last.as_deref()
+            && *sk == style_key
+            && *lk == layout_key
+            && *lbp == bp
+            && *luw == ultrawide
+        {
+            return bytes.clone();
+        }
+        let (active_id, layout) = crate::present::ui_next::active_layout(id);
+        let bytes = wire::encode_value(&layout_wire(&layout.resolve(active_id, bp, ultrawide)));
+        if let Some(last) = last {
+            *last = Some((style_key, layout_key, bp, ultrawide, bytes.clone()));
         }
         bytes
     })
@@ -114,8 +261,15 @@ pub fn og_ui_frame_viewport() -> Vec<u8> {
 /// from (`State::ui_answers`).
 #[derive(Default)]
 pub(crate) struct UiAnswers {
-    viewport: Option<(Viewport, Vec<u8>)>,
+    viewport: Option<(Viewport, f32, Vec<u8>)>,
     theme: Option<(super::UiSettings, String, Vec<u8>)>,
+    layout: Option<(
+        Option<String>,
+        Option<String>,
+        og_ui_model::Breakpoint,
+        bool,
+        Vec<u8>,
+    )>,
 }
 
 /// Runs `f` on the kept answers of the engine whose UI frame is open (else

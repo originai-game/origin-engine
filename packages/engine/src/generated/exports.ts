@@ -78,6 +78,7 @@ export const Asset = ((value = 0 as Api.Asset, options) => spec("Asset", value, 
 export const Sound = ((value = 0 as Api.Sound, options) => spec("Sound", value, options)) as typeof Api.Sound;
 export const Font = ((value = 0 as Api.Font, options) => spec("Font", value, options)) as typeof Api.Font;
 export const Style = ((value = 0 as Api.Style, options) => spec("Style", value, options)) as typeof Api.Style;
+export const Layout = ((value = 0 as Api.Layout, options) => spec("Layout", value, options)) as typeof Api.Layout;
 
 // physics
 export const RigidBodyType = ((value = "dynamic" as Api.RigidBodyType, options) => spec("RigidBodyType", value, options)) as typeof Api.RigidBodyType;

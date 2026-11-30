@@ -29,6 +29,10 @@ pub struct Layer {
     /// Global events under "", slot-local events under Component.slot[.variant].
     pub sounds: BTreeMap<String, Sounds>,
     pub haptics: BTreeMap<String, Haptics>,
+    /// Target spacing/control density emitted onto the UI root (`density-<name>`).
+    pub density: Option<crate::layout::LayoutDensity>,
+    /// Optional spatial layout defaults carried by the pack or theme's `layout` dimension.
+    pub layout: Option<crate::layout::Layout>,
 }
 
 impl Layer {

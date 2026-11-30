@@ -19,9 +19,9 @@ pub(super) const ART_SLOTS: [(&str, &str); 9] = [
     ("Field.area", "field"),
 ];
 
-/// The dimensions that carry only slot classes, their holes' defaults and
-/// theme values, in the order their params resolve.
-pub const SLOT_DIMENSIONS: [&str; 4] = ["frame", "selection", "pattern", "heading"];
+/// The dimensions that carry slot classes, their holes' defaults, theme values,
+/// and (for `layout`) inline layout defaults, in the order their params resolve.
+pub const SLOT_DIMENSIONS: [&str; 5] = ["frame", "selection", "pattern", "heading", "layout"];
 
 /// `classes` with each `{name}` hole replaced by its param (a param may
 /// itself hold holes) and `{scheme}` by the recipe's scheme, its spaces
@@ -476,6 +476,7 @@ pub fn compile(recipe: &Map<String, Value>, read: &mut Read) -> Result<Theme, St
         .as_ref()
         .and_then(|d| d.get("density").and_then(Value::as_str))
     {
+        pack.insert("density".into(), json!(d));
         let extra: &[(&str, &str)] = match d {
             "comfortable" => &[
                 ("Button.plate", "min-h-11 px-4"),

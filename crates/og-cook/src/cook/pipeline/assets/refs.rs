@@ -44,6 +44,7 @@ pub(super) fn retained(
             | "og.PostPass"
             | "og.Rig"
             | "og.SoundChunk"
+            | "og.UiLayout"
             | "og.UiMaterial"
             | "og.Vector"
             | "og.VideoChunk"

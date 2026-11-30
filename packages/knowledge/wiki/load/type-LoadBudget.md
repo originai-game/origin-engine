@@ -40,4 +40,4 @@ pub struct LoadBudget {
 }
 ```
 
-<sub>Module `load` line 754</sub>
+<sub>Module `load` line 774</sub>

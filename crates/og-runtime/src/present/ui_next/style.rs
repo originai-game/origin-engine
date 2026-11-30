@@ -11,6 +11,48 @@ pub(crate) fn style_id(engine: u32) -> Option<String> {
     Some(eng.assets.borrow().styles.get(i)?.id.clone())
 }
 
+/// The id of the layout `og.ui.configure` set, none for engine/pack defaults.
+pub(crate) fn layout_id(engine: u32) -> Option<String> {
+    let eng = crate::engine::engine(engine).ok()?;
+    let handle = eng.state.borrow().ui_desc.layout?;
+    let i = crate::world::assets::index_of(handle as f64)?;
+    Some(eng.assets.borrow().layouts.get(i)?.id.clone())
+}
+
+/// Composes the active declarative UI layout: engine defaults → active style
+/// pack's layout + density → explicitly configured `UiDesc.layout`.
+pub(crate) fn active_layout(engine: u32) -> (String, og_ui_next::layout::Layout) {
+    let mut layout = og_ui_next::layout::Layout::builtin_default();
+    let mut id = String::new();
+    let Ok(eng) = crate::engine::engine(engine) else {
+        return (id, layout);
+    };
+    let (style_handle, layout_handle) = {
+        let st = eng.state.borrow();
+        (st.ui_desc.style, st.ui_desc.layout)
+    };
+    let assets = eng.assets.borrow();
+    if let Some(handle) = style_handle
+        && let Some(i) = crate::world::assets::index_of(handle as f64)
+        && let Some(style) = assets.styles.get(i)
+    {
+        if let Some(pack_layout) = &style.layout {
+            layout = layout.overlay(pack_layout);
+        }
+        if let Some(density) = style.density {
+            layout.density = Some(density);
+        }
+    }
+    if let Some(handle) = layout_handle
+        && let Some(i) = crate::world::assets::index_of(handle as f64)
+        && let Some(loaded) = assets.layouts.get(i)
+    {
+        id = loaded.id.clone();
+        layout = layout.overlay(&loaded.layout);
+    }
+    (id, layout)
+}
+
 /// Loads the textures of the active pack's nine-slice images (both
 /// schemes', over the default pack's) when the pack changed, so the
 /// class resolver draws them from the first frame they are named in.
@@ -317,11 +359,12 @@ pub(crate) type TextureSize<'a> = dyn Fn(og_render::TextureHandle) -> Option<(u3
 /// tall, wider than tall, its device `Breakpoint`, and whether it is ultrawide.
 type SizeClass = (u16, bool, bool, og_ui_model::Breakpoint, bool);
 
-/// What a class resolver was made for: the pack, the dark scheme, high
-/// contrast, the size class, the window when a class it resolved
-/// reads the window's exact size, the locale's direction, touch device mode,
-/// and reduced-motion preference.
+/// What a class resolver was made for: the pack, the active layout, the
+/// font roles, the seeds, the dark scheme, high contrast, the size class, the
+/// window when a class it resolved reads the window's exact size, the locale's
+/// direction, touch device mode, and reduced-motion preference.
 pub(super) type Resolved = (
+    Option<String>,
     Option<String>,
     [String; 4],
     String,
@@ -367,13 +410,14 @@ fn sync_thresholds(dst: &RefCell<Vec<f32>>, src: &[f32]) {
 }
 
 /// The op nodes' class resolver: the default pack with style `pack`'s
-/// and the configured seeds over it ([`layers`]), its theme in the
-/// scheme, for a UI box of `window` CSS px; and the widths that theme
-/// breaks at.
+/// and the configured seeds over it ([`layers`]), plus any active layout's
+/// slot `variants`, its theme in the scheme, for a UI box of `window` CSS px;
+/// and the widths that theme breaks at.
 #[allow(clippy::too_many_arguments)]
 fn resolver(
     engine: u32,
     pack: Option<&str>,
+    layout_variants: BTreeMap<String, String>,
     dark: bool,
     high_contrast: bool,
     touch: bool,
@@ -409,8 +453,11 @@ fn resolver(
             .or_else(|_| og_ui_next::classes::Classes::new(None))
             .expect("the default theme reads")
             .0;
-        // `packClass` at runtime: `@Component.slot[.variant]` tokens.
-        classes.set_variants(pack.variants().clone());
+        // `packClass` at runtime: `@Component.slot[.variant]` tokens, with the
+        // active layout's slot overrides applied over the pack's variants.
+        let mut variants = pack.variants().clone();
+        variants.extend(layout_variants.clone());
+        classes.set_variants(variants);
         // `nine-<name>`: the pack's images, their textures loaded ahead
         // ([`pack_images`]).
         classes.set_images(
@@ -464,8 +511,9 @@ fn resolver(
 }
 
 impl Next {
-    /// Gives the tree the class resolver of the pack, the scheme and the
-    /// box's size class, when it has another one: every op node restyles.
+    /// Gives the tree the class resolver of the pack, the active layout, the
+    /// scheme and the box's size class, when any input changed: every op node
+    /// restyles.
     pub(super) fn resolve(&mut self, engine: u32) {
         let Some(tree) = &mut self.tree else { return };
         let v = frame_of(engine).viewport();
@@ -480,11 +528,13 @@ impl Next {
         let seeds = configured_seeds(engine);
         let rtl = crate::bind::i18n::rtl(engine);
         let roles = crate::present::faces::roles(engine);
+        let layout_key = layout_id(engine);
         if self
             .resolved
             .as_ref()
-            .is_some_and(|(p, r, s, d, h, c, w, l, t, rm)| {
+            .is_some_and(|(p, lk, r, s, d, h, c, w, l, t, rm)| {
                 *p == self.pack
+                    && *lk == layout_key
                     && *r == roles
                     && *s == seeds
                     && *d == dark
@@ -498,6 +548,9 @@ impl Next {
         {
             return;
         }
+        let (_, composed_layout) = active_layout(engine);
+        let layout_variants = composed_layout.variants.clone();
+        self.layout = composed_layout;
         let sized = Rc::new(std::cell::Cell::new(false));
         let mut materials = BTreeMap::new();
         for (src, handle) in &self.pack_materials {
@@ -515,6 +568,7 @@ impl Next {
         let (resolve, widths) = resolver(
             engine,
             self.pack.as_deref(),
+            layout_variants,
             dark,
             high,
             touch,
@@ -531,6 +585,7 @@ impl Next {
         self.sized = sized;
         self.resolved = Some((
             self.pack.clone(),
+            layout_key,
             roles,
             seeds,
             dark,

@@ -5,11 +5,12 @@ use crate::engine::{Engine, engine};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
-/// The styles one engine loaded: their cooked hashes, by load index (a
+/// The styles and layouts one engine loaded: their cooked hashes, by load index (a
 /// hot reload re-applies an edited one).
 #[derive(Default)]
 pub(crate) struct Docs {
     styles: BTreeMap<usize, u64>,
+    layouts: BTreeMap<usize, u64>,
 }
 
 pub(crate) type ModuleState = RefCell<Docs>;
@@ -30,10 +31,10 @@ fn hash_of(eng: &Engine, id: &str) -> u64 {
         .unwrap_or(0)
 }
 
-/// After a hot reload (`og dev`): every style the UI is configured with
+/// After a hot reload (`og dev`): every style or layout the UI is configured with
 /// that changed is applied again, the UI's state kept.
 /// `fresh_ui`: the UI is a new one (a hot reload's rebuilt world), so the
-/// configured style is applied to it whatever changed. Each step's time
+/// configured style and layout are applied to it whatever changed. Each step's time
 /// goes to `laps`.
 pub(crate) fn refresh(
     eng: &Engine,
@@ -74,8 +75,32 @@ pub(crate) fn refresh(
             Err(e) => failed.push(format!("og dev: {e} (the old style stays)")),
         }
     }
+    let layouts: Vec<(usize, String)> = eng
+        .assets
+        .borrow()
+        .layouts
+        .iter()
+        .enumerate()
+        .map(|(i, l)| (i, l.id.clone()))
+        .collect();
+    for (i, id) in layouts {
+        let now = hash_of(eng, &id);
+        let before = with(eng.id, |d| d.layouts.get(&i).copied());
+        if before.is_none_or(|b| b == now) {
+            continue;
+        }
+        match super::ui_config::read_layout(eng, &id) {
+            Ok(layout) => {
+                eng.assets.borrow_mut().layouts[i] = layout;
+                with(eng.id, |d| d.layouts.insert(i, now));
+                changed = true;
+            }
+            Err(e) => failed.push(format!("og dev: {e} (the old layout stays)")),
+        }
+    }
     lap(laps, "styles");
-    if (changed || (fresh_ui && configured_style(eng).is_some()))
+    if (changed
+        || (fresh_ui && (configured_style(eng).is_some() || configured_layout(eng).is_some())))
         && let Err(reason) = super::og_ui_configure(eng.id, None)
     {
         failed.push(format!("og dev: the style did not apply: {reason}"));
@@ -87,6 +112,12 @@ pub(crate) fn refresh(
 /// merged and read it).
 fn configured_style(eng: &Engine) -> Option<u64> {
     eng.state.borrow().ui_desc.style
+}
+
+/// The layout the last og.ui.configure named (its UiDesc, as configure
+/// merged and read it).
+fn configured_layout(eng: &Engine) -> Option<u64> {
+    eng.state.borrow().ui_desc.layout
 }
 
 /// The style hashes as loaded (so the first refresh compares against them).
@@ -103,6 +134,24 @@ pub(crate) fn note_styles(eng: &Engine) {
         let h = hash_of(eng, &id);
         with(eng.id, |d| {
             d.styles.entry(i).or_insert(h);
+        });
+    }
+}
+
+/// The layout hashes as loaded (so the first refresh compares against them).
+pub(crate) fn note_layouts(eng: &Engine) {
+    let ids: Vec<(usize, String)> = eng
+        .assets
+        .borrow()
+        .layouts
+        .iter()
+        .enumerate()
+        .map(|(i, l)| (i, l.id.clone()))
+        .collect();
+    for (i, id) in ids {
+        let h = hash_of(eng, &id);
+        with(eng.id, |d| {
+            d.layouts.entry(i).or_insert(h);
         });
     }
 }

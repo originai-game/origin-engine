@@ -4080,6 +4080,7 @@ pub mod game {
     #[derive(Clone, Debug, PartialEq)]
     pub struct ProjectStartupUi {
         pub pack: Option<String>,
+        pub layout: Option<String>,
         pub seeds: Option<BTreeMap<String, String>>,
     }
 
@@ -4087,6 +4088,7 @@ pub mod game {
         fn default() -> Self {
             Self {
                 pack: Default::default(),
+                layout: Default::default(),
                 seeds: Default::default(),
             }
         }
@@ -4101,6 +4103,7 @@ pub mod game {
             for _ in 0..count {
                 match r.read_key()? {
                     "pack" => out.pack = wire_field_over(r, "pack", out.pack)?,
+                    "layout" => out.layout = wire_field_over(r, "layout", out.layout)?,
                     "seeds" => out.seeds = wire_field_over(r, "seeds", out.seeds)?,
                     _ => r.skip_value()?,
                 }
@@ -4115,6 +4118,11 @@ pub mod game {
             let mut n = 0u32;
             if let Some(x) = &self.pack {
                 w.write_key("pack");
+                x.to_wire(w);
+                n += 1;
+            }
+            if let Some(x) = &self.layout {
+                w.write_key("layout");
                 x.to_wire(w);
                 n += 1;
             }
@@ -4140,6 +4148,9 @@ pub mod game {
             let mut o = Map::new();
             if let Some(x) = &self.pack {
                 o.insert("pack".into(), x.to_json());
+            }
+            if let Some(x) = &self.layout {
+                o.insert("layout".into(), x.to_json());
             }
             if let Some(x) = &self.seeds {
                 o.insert("seeds".into(), x.to_json());
@@ -47000,6 +47011,7 @@ pub mod ui {
         pub icons: Option<IconAtlasDesc>,
         pub images: Vec<UiInlineImage>,
         pub style: Option<u64>,
+        pub layout: Option<u64>,
         pub sounds: Option<UiSounds>,
     }
 
@@ -47023,6 +47035,7 @@ pub mod ui {
                 icons: Default::default(),
                 images: Default::default(),
                 style: Default::default(),
+                layout: Default::default(),
                 sounds: Default::default(),
             }
         }
@@ -47053,6 +47066,7 @@ pub mod ui {
                     "icons" => out.icons = wire_field_over(r, "icons", out.icons)?,
                     "images" => out.images = wire_field_over(r, "images", out.images)?,
                     "style" => out.style = wire_field_over(r, "style", out.style)?,
+                    "layout" => out.layout = wire_field_over(r, "layout", out.layout)?,
                     "sounds" => out.sounds = wire_field_over(r, "sounds", out.sounds)?,
                     _ => r.skip_value()?,
                 }
@@ -47116,6 +47130,9 @@ pub mod ui {
             w.write_key("style");
             self.style.to_wire(w);
             n += 1;
+            w.write_key("layout");
+            self.layout.to_wire(w);
+            n += 1;
             w.write_key("sounds");
             self.sounds.to_wire(w);
             n += 1;
@@ -47151,7 +47168,706 @@ pub mod ui {
             o.insert("icons".into(), self.icons.to_json());
             o.insert("images".into(), self.images.to_json());
             o.insert("style".into(), self.style.to_json());
+            o.insert("layout".into(), self.layout.to_json());
             o.insert("sounds".into(), self.sounds.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `UiDensity`: packages/knowledge/wiki/ui.md.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+    pub enum UiDensity {
+        #[default]
+        Auto,
+        Compact,
+        Comfortable,
+        Touch,
+        Pad,
+    }
+
+    impl UiDensity {
+        /// The variants' IDL names, in index order.
+        pub const NAMES: &'static [&'static str] = &["auto", "compact", "comfortable", "touch", "pad"];
+        /// Every variant, in index order.
+        pub const ALL: &'static [Self] = &[Self::Auto, Self::Compact, Self::Comfortable, Self::Touch, Self::Pad];
+        /// The IDL name.
+        pub fn as_str(self) -> &'static str {
+            Self::NAMES[self as usize]
+        }
+        /// The variant named `s`, or a refusal naming them all.
+        pub fn parse(s: &str) -> Result<Self, String> {
+            match Self::NAMES.iter().position(|n| *n == s) {
+                Some(i) => Ok(Self::ALL[i]),
+                None => Err(unknown_variant("UiDensity", s, Self::NAMES)),
+            }
+        }
+    }
+
+    impl FromWire for UiDensity {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::parse(wire_variant(r, "UiDensity", Self::NAMES)?)
+        }
+    }
+
+    impl ToWire for UiDensity {
+        fn to_wire(&self, w: &mut WireWriter) {
+            w.write_str(self.as_str());
+        }
+    }
+
+    impl ToJson for UiDensity {
+        fn to_json(&self) -> Value {
+            Value::String(self.as_str().into())
+        }
+    }
+
+    /// `UiHudZone`: packages/knowledge/wiki/ui.md.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+    pub enum UiHudZone {
+        #[default]
+        TopStart,
+        TopCenter,
+        TopEnd,
+        CenterStart,
+        Center,
+        CenterEnd,
+        BottomStart,
+        BottomCenter,
+        BottomEnd,
+        Floating,
+    }
+
+    impl UiHudZone {
+        /// The variants' IDL names, in index order.
+        pub const NAMES: &'static [&'static str] = &["top-start", "top-center", "top-end", "center-start", "center", "center-end", "bottom-start", "bottom-center", "bottom-end", "floating"];
+        /// Every variant, in index order.
+        pub const ALL: &'static [Self] = &[Self::TopStart, Self::TopCenter, Self::TopEnd, Self::CenterStart, Self::Center, Self::CenterEnd, Self::BottomStart, Self::BottomCenter, Self::BottomEnd, Self::Floating];
+        /// The IDL name.
+        pub fn as_str(self) -> &'static str {
+            Self::NAMES[self as usize]
+        }
+        /// The variant named `s`, or a refusal naming them all.
+        pub fn parse(s: &str) -> Result<Self, String> {
+            match Self::NAMES.iter().position(|n| *n == s) {
+                Some(i) => Ok(Self::ALL[i]),
+                None => Err(unknown_variant("UiHudZone", s, Self::NAMES)),
+            }
+        }
+    }
+
+    impl FromWire for UiHudZone {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::parse(wire_variant(r, "UiHudZone", Self::NAMES)?)
+        }
+    }
+
+    impl ToWire for UiHudZone {
+        fn to_wire(&self, w: &mut WireWriter) {
+            w.write_str(self.as_str());
+        }
+    }
+
+    impl ToJson for UiHudZone {
+        fn to_json(&self) -> Value {
+            Value::String(self.as_str().into())
+        }
+    }
+
+    /// `UiTouchClearance`: packages/knowledge/wiki/ui.md.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+    pub enum UiTouchClearance {
+        #[default]
+        Stack,
+        Inset,
+        Overlay,
+    }
+
+    impl UiTouchClearance {
+        /// The variants' IDL names, in index order.
+        pub const NAMES: &'static [&'static str] = &["stack", "inset", "overlay"];
+        /// Every variant, in index order.
+        pub const ALL: &'static [Self] = &[Self::Stack, Self::Inset, Self::Overlay];
+        /// The IDL name.
+        pub fn as_str(self) -> &'static str {
+            Self::NAMES[self as usize]
+        }
+        /// The variant named `s`, or a refusal naming them all.
+        pub fn parse(s: &str) -> Result<Self, String> {
+            match Self::NAMES.iter().position(|n| *n == s) {
+                Some(i) => Ok(Self::ALL[i]),
+                None => Err(unknown_variant("UiTouchClearance", s, Self::NAMES)),
+            }
+        }
+    }
+
+    impl FromWire for UiTouchClearance {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::parse(wire_variant(r, "UiTouchClearance", Self::NAMES)?)
+        }
+    }
+
+    impl ToWire for UiTouchClearance {
+        fn to_wire(&self, w: &mut WireWriter) {
+            w.write_str(self.as_str());
+        }
+    }
+
+    impl ToJson for UiTouchClearance {
+        fn to_json(&self) -> Value {
+            Value::String(self.as_str().into())
+        }
+    }
+
+    /// `UiLayoutAlign`: packages/knowledge/wiki/ui.md.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+    pub enum UiLayoutAlign {
+        #[default]
+        Start,
+        Center,
+        End,
+        Stretch,
+    }
+
+    impl UiLayoutAlign {
+        /// The variants' IDL names, in index order.
+        pub const NAMES: &'static [&'static str] = &["start", "center", "end", "stretch"];
+        /// Every variant, in index order.
+        pub const ALL: &'static [Self] = &[Self::Start, Self::Center, Self::End, Self::Stretch];
+        /// The IDL name.
+        pub fn as_str(self) -> &'static str {
+            Self::NAMES[self as usize]
+        }
+        /// The variant named `s`, or a refusal naming them all.
+        pub fn parse(s: &str) -> Result<Self, String> {
+            match Self::NAMES.iter().position(|n| *n == s) {
+                Some(i) => Ok(Self::ALL[i]),
+                None => Err(unknown_variant("UiLayoutAlign", s, Self::NAMES)),
+            }
+        }
+    }
+
+    impl FromWire for UiLayoutAlign {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::parse(wire_variant(r, "UiLayoutAlign", Self::NAMES)?)
+        }
+    }
+
+    impl ToWire for UiLayoutAlign {
+        fn to_wire(&self, w: &mut WireWriter) {
+            w.write_str(self.as_str());
+        }
+    }
+
+    impl ToJson for UiLayoutAlign {
+        fn to_json(&self) -> Value {
+            Value::String(self.as_str().into())
+        }
+    }
+
+    /// `UiFlowDirection`: packages/knowledge/wiki/ui.md.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+    pub enum UiFlowDirection {
+        #[default]
+        Row,
+        Column,
+    }
+
+    impl UiFlowDirection {
+        /// The variants' IDL names, in index order.
+        pub const NAMES: &'static [&'static str] = &["row", "column"];
+        /// Every variant, in index order.
+        pub const ALL: &'static [Self] = &[Self::Row, Self::Column];
+        /// The IDL name.
+        pub fn as_str(self) -> &'static str {
+            Self::NAMES[self as usize]
+        }
+        /// The variant named `s`, or a refusal naming them all.
+        pub fn parse(s: &str) -> Result<Self, String> {
+            match Self::NAMES.iter().position(|n| *n == s) {
+                Some(i) => Ok(Self::ALL[i]),
+                None => Err(unknown_variant("UiFlowDirection", s, Self::NAMES)),
+            }
+        }
+    }
+
+    impl FromWire for UiFlowDirection {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::parse(wire_variant(r, "UiFlowDirection", Self::NAMES)?)
+        }
+    }
+
+    impl ToWire for UiFlowDirection {
+        fn to_wire(&self, w: &mut WireWriter) {
+            w.write_str(self.as_str());
+        }
+    }
+
+    impl ToJson for UiFlowDirection {
+        fn to_json(&self) -> Value {
+            Value::String(self.as_str().into())
+        }
+    }
+
+    /// `UiScreenArrangement`: packages/knowledge/wiki/ui.md.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+    pub enum UiScreenArrangement {
+        #[default]
+        RailStart,
+        RailEnd,
+        Center,
+        Split,
+        BottomStack,
+        Sheet,
+    }
+
+    impl UiScreenArrangement {
+        /// The variants' IDL names, in index order.
+        pub const NAMES: &'static [&'static str] = &["rail-start", "rail-end", "center", "split", "bottom-stack", "sheet"];
+        /// Every variant, in index order.
+        pub const ALL: &'static [Self] = &[Self::RailStart, Self::RailEnd, Self::Center, Self::Split, Self::BottomStack, Self::Sheet];
+        /// The IDL name.
+        pub fn as_str(self) -> &'static str {
+            Self::NAMES[self as usize]
+        }
+        /// The variant named `s`, or a refusal naming them all.
+        pub fn parse(s: &str) -> Result<Self, String> {
+            match Self::NAMES.iter().position(|n| *n == s) {
+                Some(i) => Ok(Self::ALL[i]),
+                None => Err(unknown_variant("UiScreenArrangement", s, Self::NAMES)),
+            }
+        }
+    }
+
+    impl FromWire for UiScreenArrangement {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::parse(wire_variant(r, "UiScreenArrangement", Self::NAMES)?)
+        }
+    }
+
+    impl ToWire for UiScreenArrangement {
+        fn to_wire(&self, w: &mut WireWriter) {
+            w.write_str(self.as_str());
+        }
+    }
+
+    impl ToJson for UiScreenArrangement {
+        fn to_json(&self) -> Value {
+            Value::String(self.as_str().into())
+        }
+    }
+
+    /// `UiLayoutMeasure`: packages/knowledge/wiki/ui.md.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+    pub enum UiLayoutMeasure {
+        #[default]
+        Xs,
+        Sm,
+        Md,
+        Lg,
+        Xl,
+        Full,
+    }
+
+    impl UiLayoutMeasure {
+        /// The variants' IDL names, in index order.
+        pub const NAMES: &'static [&'static str] = &["xs", "sm", "md", "lg", "xl", "full"];
+        /// Every variant, in index order.
+        pub const ALL: &'static [Self] = &[Self::Xs, Self::Sm, Self::Md, Self::Lg, Self::Xl, Self::Full];
+        /// The IDL name.
+        pub fn as_str(self) -> &'static str {
+            Self::NAMES[self as usize]
+        }
+        /// The variant named `s`, or a refusal naming them all.
+        pub fn parse(s: &str) -> Result<Self, String> {
+            match Self::NAMES.iter().position(|n| *n == s) {
+                Some(i) => Ok(Self::ALL[i]),
+                None => Err(unknown_variant("UiLayoutMeasure", s, Self::NAMES)),
+            }
+        }
+    }
+
+    impl FromWire for UiLayoutMeasure {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::parse(wire_variant(r, "UiLayoutMeasure", Self::NAMES)?)
+        }
+    }
+
+    impl ToWire for UiLayoutMeasure {
+        fn to_wire(&self, w: &mut WireWriter) {
+            w.write_str(self.as_str());
+        }
+    }
+
+    impl ToJson for UiLayoutMeasure {
+        fn to_json(&self) -> Value {
+            Value::String(self.as_str().into())
+        }
+    }
+
+    /// `UiHudSlot`: packages/knowledge/wiki/ui.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct UiHudSlot {
+        pub zone: UiHudZone,
+        pub order: i32,
+        pub gap: f32,
+        pub align: UiLayoutAlign,
+        pub direction: UiFlowDirection,
+        pub compact: bool,
+        pub scale: f32,
+        pub opacity: f32,
+        pub hidden: bool,
+    }
+
+    impl Default for UiHudSlot {
+        fn default() -> Self {
+            Self {
+                zone: Default::default(),
+                order: Default::default(),
+                gap: Default::default(),
+                align: Default::default(),
+                direction: Default::default(),
+                compact: Default::default(),
+                scale: Default::default(),
+                opacity: Default::default(),
+                hidden: Default::default(),
+            }
+        }
+    }
+
+    impl FromWire for UiHudSlot {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "zone" => out.zone = wire_field_over(r, "zone", out.zone)?,
+                    "order" => out.order = wire_field_over(r, "order", out.order)?,
+                    "gap" => out.gap = wire_field_over(r, "gap", out.gap)?,
+                    "align" => out.align = wire_field_over(r, "align", out.align)?,
+                    "direction" => out.direction = wire_field_over(r, "direction", out.direction)?,
+                    "compact" => out.compact = wire_field_over(r, "compact", out.compact)?,
+                    "scale" => out.scale = wire_field_over(r, "scale", out.scale)?,
+                    "opacity" => out.opacity = wire_field_over(r, "opacity", out.opacity)?,
+                    "hidden" => out.hidden = wire_field_over(r, "hidden", out.hidden)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl UiHudSlot {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("zone");
+            self.zone.to_wire(w);
+            n += 1;
+            w.write_key("order");
+            self.order.to_wire(w);
+            n += 1;
+            w.write_key("gap");
+            self.gap.to_wire(w);
+            n += 1;
+            w.write_key("align");
+            self.align.to_wire(w);
+            n += 1;
+            w.write_key("direction");
+            self.direction.to_wire(w);
+            n += 1;
+            w.write_key("compact");
+            self.compact.to_wire(w);
+            n += 1;
+            w.write_key("scale");
+            self.scale.to_wire(w);
+            n += 1;
+            w.write_key("opacity");
+            self.opacity.to_wire(w);
+            n += 1;
+            w.write_key("hidden");
+            self.hidden.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for UiHudSlot {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for UiHudSlot {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("zone".into(), self.zone.to_json());
+            o.insert("order".into(), self.order.to_json());
+            o.insert("gap".into(), self.gap.to_json());
+            o.insert("align".into(), self.align.to_json());
+            o.insert("direction".into(), self.direction.to_json());
+            o.insert("compact".into(), self.compact.to_json());
+            o.insert("scale".into(), self.scale.to_json());
+            o.insert("opacity".into(), self.opacity.to_json());
+            o.insert("hidden".into(), self.hidden.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `UiHudLayout`: packages/knowledge/wiki/ui.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct UiHudLayout {
+        pub max_aspect: f32,
+        pub margin: f32,
+        pub gap: f32,
+        pub touch_clearance: UiTouchClearance,
+        pub slots: BTreeMap<String, UiHudSlot>,
+    }
+
+    impl Default for UiHudLayout {
+        fn default() -> Self {
+            Self {
+                max_aspect: Default::default(),
+                margin: Default::default(),
+                gap: Default::default(),
+                touch_clearance: Default::default(),
+                slots: Default::default(),
+            }
+        }
+    }
+
+    impl FromWire for UiHudLayout {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "maxAspect" => out.max_aspect = wire_field_over(r, "maxAspect", out.max_aspect)?,
+                    "margin" => out.margin = wire_field_over(r, "margin", out.margin)?,
+                    "gap" => out.gap = wire_field_over(r, "gap", out.gap)?,
+                    "touchClearance" => out.touch_clearance = wire_field_over(r, "touchClearance", out.touch_clearance)?,
+                    "slots" => out.slots = wire_field_over(r, "slots", out.slots)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl UiHudLayout {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("maxAspect");
+            self.max_aspect.to_wire(w);
+            n += 1;
+            w.write_key("margin");
+            self.margin.to_wire(w);
+            n += 1;
+            w.write_key("gap");
+            self.gap.to_wire(w);
+            n += 1;
+            w.write_key("touchClearance");
+            self.touch_clearance.to_wire(w);
+            n += 1;
+            w.write_key("slots");
+            self.slots.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for UiHudLayout {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for UiHudLayout {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("maxAspect".into(), self.max_aspect.to_json());
+            o.insert("margin".into(), self.margin.to_json());
+            o.insert("gap".into(), self.gap.to_json());
+            o.insert("touchClearance".into(), self.touch_clearance.to_json());
+            o.insert("slots".into(), self.slots.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `UiScreenRule`: packages/knowledge/wiki/ui.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct UiScreenRule {
+        pub arrangement: UiScreenArrangement,
+        pub measure: UiLayoutMeasure,
+        pub padding: f32,
+        pub gap: f32,
+        pub show_aside: bool,
+        pub show_footer: bool,
+    }
+
+    impl Default for UiScreenRule {
+        fn default() -> Self {
+            Self {
+                arrangement: Default::default(),
+                measure: Default::default(),
+                padding: Default::default(),
+                gap: Default::default(),
+                show_aside: Default::default(),
+                show_footer: Default::default(),
+            }
+        }
+    }
+
+    impl FromWire for UiScreenRule {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "arrangement" => out.arrangement = wire_field_over(r, "arrangement", out.arrangement)?,
+                    "measure" => out.measure = wire_field_over(r, "measure", out.measure)?,
+                    "padding" => out.padding = wire_field_over(r, "padding", out.padding)?,
+                    "gap" => out.gap = wire_field_over(r, "gap", out.gap)?,
+                    "showAside" => out.show_aside = wire_field_over(r, "showAside", out.show_aside)?,
+                    "showFooter" => out.show_footer = wire_field_over(r, "showFooter", out.show_footer)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl UiScreenRule {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("arrangement");
+            self.arrangement.to_wire(w);
+            n += 1;
+            w.write_key("measure");
+            self.measure.to_wire(w);
+            n += 1;
+            w.write_key("padding");
+            self.padding.to_wire(w);
+            n += 1;
+            w.write_key("gap");
+            self.gap.to_wire(w);
+            n += 1;
+            w.write_key("showAside");
+            self.show_aside.to_wire(w);
+            n += 1;
+            w.write_key("showFooter");
+            self.show_footer.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for UiScreenRule {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for UiScreenRule {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("arrangement".into(), self.arrangement.to_json());
+            o.insert("measure".into(), self.measure.to_json());
+            o.insert("padding".into(), self.padding.to_json());
+            o.insert("gap".into(), self.gap.to_json());
+            o.insert("showAside".into(), self.show_aside.to_json());
+            o.insert("showFooter".into(), self.show_footer.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `UiLayout`: packages/knowledge/wiki/ui.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct UiLayout {
+        pub id: String,
+        pub density: UiDensity,
+        pub hud: UiHudLayout,
+        pub screens: BTreeMap<String, UiScreenRule>,
+    }
+
+    impl Default for UiLayout {
+        fn default() -> Self {
+            Self {
+                id: Default::default(),
+                density: Default::default(),
+                hud: Default::default(),
+                screens: Default::default(),
+            }
+        }
+    }
+
+    impl FromWire for UiLayout {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "id" => out.id = wire_field_over(r, "id", out.id)?,
+                    "density" => out.density = wire_field_over(r, "density", out.density)?,
+                    "hud" => out.hud = wire_field_over(r, "hud", out.hud)?,
+                    "screens" => out.screens = wire_field_over(r, "screens", out.screens)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl UiLayout {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("id");
+            self.id.to_wire(w);
+            n += 1;
+            w.write_key("density");
+            self.density.to_wire(w);
+            n += 1;
+            w.write_key("hud");
+            self.hud.to_wire(w);
+            n += 1;
+            w.write_key("screens");
+            self.screens.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for UiLayout {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for UiLayout {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("id".into(), self.id.to_json());
+            o.insert("density".into(), self.density.to_json());
+            o.insert("hud".into(), self.hud.to_json());
+            o.insert("screens".into(), self.screens.to_json());
             Value::Object(o)
         }
     }

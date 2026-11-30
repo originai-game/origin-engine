@@ -16,4 +16,4 @@ A generational handle: a number the engine hands out. A dead handle is an error 
 pub struct TextureArray;
 ```
 
-<sub>Module `load` line 49</sub>
+<sub>Module `load` line 53</sub>

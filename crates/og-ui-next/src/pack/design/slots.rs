@@ -1600,6 +1600,41 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "",
     ),
     (
+        "Screen.stage",
+        "a full-screen built-in's layout root around header, main, aside and footer (ScreenStage)",
+        "",
+    ),
+    (
+        "Screen.header",
+        "the header band of a full-screen stage (ScreenStage)",
+        "",
+    ),
+    (
+        "Screen.main",
+        "the primary content column or panel of a full-screen stage (ScreenStage)",
+        "",
+    ),
+    (
+        "Screen.aside",
+        "the secondary preview or detail rail of a full-screen stage (ScreenStage)",
+        "",
+    ),
+    (
+        "Screen.footer",
+        "the in-flow footer bar of a full-screen stage (ScreenStage, HintBar)",
+        "",
+    ),
+    (
+        "Hud.stage",
+        "the HUD safe-band overlay container around docking zones (HudStage)",
+        "",
+    ),
+    (
+        "Hud.zone",
+        "one edge or corner docking container inside a HudStage",
+        "",
+    ),
+    (
         "Row.frame",
         "a row of a list, table or feed",
         "rounded-control bg-layer-3 text-fg",

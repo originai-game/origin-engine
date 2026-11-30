@@ -44,4 +44,4 @@ pub fn gltf(
 }
 ```
 
-<sub>Module `load` line 311</sub>
+<sub>Module `load` line 319</sub>

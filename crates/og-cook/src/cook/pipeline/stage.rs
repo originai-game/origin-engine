@@ -162,9 +162,17 @@ pub(crate) fn reachable_sources(
             .map(|s| crate::runtime::asset_id(s).to_owned()),
     );
     roots.extend(code.ids.iter().cloned());
-    // og-project.json's built-in UI pack (a project pack is a content root).
+    // og-project.json's built-in UI pack and layout (project assets are content roots).
     if let Some(source_schemas::procedural::UiPack::Builtin(id)) =
         project.metadata.ui.as_ref().and_then(|ui| ui.pack.as_ref())
+    {
+        roots.insert(id.clone());
+    }
+    if let Some(source_schemas::procedural::UiLayout::Builtin(id)) = project
+        .metadata
+        .ui
+        .as_ref()
+        .and_then(|ui| ui.layout.as_ref())
     {
         roots.insert(id.clone());
     }
@@ -279,6 +287,16 @@ pub(crate) fn scan_sources(
         inputs: pack_inputs,
         notes: pack_notes,
     } = ui_packs::sources(root, &prepared, styles)?;
+    let layouts = ui_layouts::project(
+        root,
+        &project.source,
+        &mut prepared,
+        code.ids.iter().map(String::as_str),
+    )?;
+    let ui_layouts::Sources {
+        sources: layout_sources,
+        inputs: layout_inputs,
+    } = ui_layouts::sources(root, &prepared, layouts)?;
     let Scan {
         mut sources,
         ignored,
@@ -294,7 +312,9 @@ pub(crate) fn scan_sources(
     )?;
     sources.extend(look_sources);
     sources.extend(pack_sources);
+    sources.extend(layout_sources);
     external.extend(pack_inputs);
+    external.extend(layout_inputs);
     warnings.extend(pack_notes);
     cook_index.note_external(&external);
     let mut consumed: BTreeSet<String> = BTreeSet::new();

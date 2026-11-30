@@ -61,6 +61,7 @@ fn merged_ui_desc(
             "icons" => desc.icons = None,
             "images" => desc.images.clear(),
             "style" => desc.style = defaults.style,
+            "layout" => desc.layout = defaults.layout,
             "sounds" => desc.sounds = None,
             _ => {}
         }
@@ -228,6 +229,7 @@ fn apply_ui_desc(eng: &Engine, u: wire::UiDesc, explicit: bool) -> Result<(), St
     let mut st = eng.state.borrow_mut();
     st.ui_desc = u.clone();
     st.ui_scheme_explicit = explicit;
+    st.ui_answers = UiAnswers::default();
     // i18n::apply draws a role nothing backs in the default face.
     let fontless = u.font.is_none()
         && u.display_font.is_none()
@@ -249,6 +251,9 @@ fn apply_ui_desc(eng: &Engine, u: wire::UiDesc, explicit: bool) -> Result<(), St
         }
     }
     drop(st);
+    if let Some(next) = &mut eng.render.borrow_mut().ui_next {
+        next.invalidate_resolver();
+    }
     crate::bind::i18n::apply(eng)?;
     Ok(())
 }
@@ -264,6 +269,16 @@ pub(crate) struct LoadedStyle {
     /// Its pack's `scheme` is light: its art was drawn for a light page,
     /// which the UI takes while the game names no scheme of its own.
     pub light: bool,
+    /// Its pack's `density` dimension, if set.
+    pub density: Option<og_ui_next::layout::LayoutDensity>,
+    /// Its pack's `layout` patch, if set.
+    pub layout: Option<og_ui_next::layout::Layout>,
+}
+
+/// A loaded declarative UI layout (`og.load.layout`).
+pub(crate) struct LoadedLayout {
+    pub id: String,
+    pub layout: og_ui_next::layout::Layout,
 }
 
 /// `og.load.style`: a cooked UI style, its atlas, fonts, icons and sounds loaded with it.
@@ -278,9 +293,21 @@ pub fn og_load_style(world: u32, path: String) -> Result<u64, String> {
     }
 }
 
+/// `og.load.layout`: a cooked UI layout (`file.layout` or `@layouts/*`).
+pub fn og_load_layout(world: u32, path: String) -> Result<u64, String> {
+    match engine(world).and_then(|eng| {
+        let i = load_layout(&eng, &path)?;
+        docs::note_layouts(&eng);
+        Ok(i)
+    }) {
+        Ok(i) => Ok(super::assets::handle(i)),
+        Err(e) => Err(e),
+    }
+}
+
 /// og-project.json's `ui` (ProjectStartup.ui), before GameDesc.start: its
-/// pack loaded and given to og.ui.configure with its seeds, so the game's
-/// own configure calls merge over them. Neither field, nothing.
+/// pack, layout and seeds loaded and given to og.ui.configure, so the game's
+/// own configure calls merge over them. None set, nothing.
 pub(crate) fn configure_project(
     eng: &Engine,
     ui: &og_api::wire::ProjectStartupUi,
@@ -289,7 +316,14 @@ pub(crate) fn configure_project(
     let mut changed = false;
     if let Some(pack) = &ui.pack {
         let i = load_style(eng, pack)?;
+        docs::note_styles(eng);
         desc.style = Some(super::assets::handle(i));
+        changed = true;
+    }
+    if let Some(layout) = &ui.layout {
+        let i = load_layout(eng, layout)?;
+        docs::note_layouts(eng);
+        desc.layout = Some(super::assets::handle(i));
         changed = true;
     }
     let mut seeds = wire::UiSeeds::default();
@@ -353,5 +387,34 @@ pub(super) fn read_style(eng: &Engine, id: &str) -> Result<LoadedStyle, String> 
         files: layer.fonts,
         fallback_fonts: layer.fallback_fonts,
         light: layer.scheme == Some(og_ui_next::pack::Scheme::Light),
+        density: layer.density,
+        layout: layer.layout,
+    })
+}
+
+/// `og.load.layout`: the layout's load index, loaded once per path.
+pub(crate) fn load_layout(eng: &Engine, path: &str) -> Result<usize, String> {
+    let id = path.to_string();
+    if let Some(i) = eng.assets.borrow().layouts.iter().position(|l| l.id == id) {
+        return Ok(i);
+    }
+    let layout = read_layout(eng, &id)?;
+    let mut a = eng.assets.borrow_mut();
+    a.layouts.push(layout);
+    Ok(a.layouts.len() - 1)
+}
+
+pub(super) fn read_layout(eng: &Engine, id: &str) -> Result<LoadedLayout, String> {
+    let data = {
+        let assets = eng.assets.borrow();
+        let (bytes, bundle) = assets.blob(id)?;
+        bundle
+            .layout_data(id, bytes.bytes())
+            .map_err(|e| e.to_string())?
+    };
+    let layout = og_ui_next::layout::Layout::from_bytes(&data).map_err(|e| format!("{id}: {e}"))?;
+    Ok(LoadedLayout {
+        id: id.to_owned(),
+        layout,
     })
 }

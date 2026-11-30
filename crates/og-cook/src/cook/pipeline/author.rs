@@ -52,6 +52,7 @@ pub(crate) const KINDS: &[(&str, Kind)] = &[
     ("look", &look::LOOK),
     ("pack", &ui_packs::PACK),
     ("theme", &ui_packs::PACK),
+    ("layout", &ui_layouts::LAYOUT),
 ];
 
 /// Bind project-only canonical refs through actual scanned domain entries.

@@ -12,6 +12,7 @@ pub mod classes;
 pub mod cover;
 pub mod default_icons;
 pub mod icons;
+pub mod layout;
 pub mod motion;
 pub mod nav;
 pub mod pack;

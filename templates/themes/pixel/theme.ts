@@ -9,7 +9,7 @@ export default file.theme({
   "about": "Retro pixel: carved wood frames around parchment, a sword cursor, gold for the current choice, a pixel face, stepped motion (Stardew Valley, Blasphemous, Sonic Mania).",
   "color": { "source": "#e89a44", "accent": "#ffd23d", "neutral": "#6b3415", "variant": "fidelity", "scheme": "light" },
   "material": "pixel", "shape": "pixel", "type": "pixel", "motion": "stepped", "effects": "pixel-burst", "sound": "chiptune", "icons": "pixel",
-  "frame": "flat", "selection": "cursor", "pattern": "scanlines", "heading": "outline",
+  "frame": "flat", "selection": "cursor", "pattern": "scanlines", "heading": "outline", "layout": "compact",
   "params": { "prompt-ink": "text-part-night", "chip": "bg-part-fg text-part-on", "row-art": "nine-button-primary", "radio": "bg-part-on inset-ring-regular inset-ring-part-fg group-hover/radio:inset-ring-accent",
     "toggle-pad": "px-4 pb-1", "toggle-art": "nine-button text-part-fg", "toggle-on-art": "aria-pressed:nine-button-primary checked:nine-button-primary" },
   "pack": {

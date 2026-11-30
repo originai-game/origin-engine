@@ -8,7 +8,7 @@ export default file.theme({
   "about": "Anime RPG: dusk-violet glass with cut corners and a lit top edge, an angled display face over a rounded text face, the current choice on a slanted ribbon with a coral edge, standard motion (Honkai: Star Rail, Genshin Impact).",
   "color": { "source": "#f2c46d", "accent": "#ff6f91", "neutral": "#3b2a5c", "variant": "tonal", "scheme": "dark" },
   "material": "glass", "shape": "cut", "type": "anime", "motion": "standard", "ornament": { "panel": "hairline" }, "effects": "glow", "sound": "glass", "icons": "glow", "density": "comfortable",
-  "selection": "ribbon", "pattern": "speed-lines", "heading": "slant",
+  "selection": "ribbon", "pattern": "speed-lines", "heading": "slant", "layout": "rail",
   "pack": {
     "images": { "celebrate-crest": { "src": ref('@styles/shared/fx/anime/reward-crest.svg'), "slice": 0 } },
     "materials": { "celebrate-light": ref('@styles/shared/fx/anime/reward.ui-material.ts') },

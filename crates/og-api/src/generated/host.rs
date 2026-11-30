@@ -679,6 +679,8 @@ pub trait LoadApi: Wire {
     fn og_load_texture_array(&self, world: u32, path: String) -> Self::Bytes;
     /// `og.load.style`
     fn og_load_style(&self, world: u32, path: String) -> Self::Bytes;
+    /// `og.load.layout`
+    fn og_load_layout(&self, world: u32, path: String) -> Self::Bytes;
     /// `og.load.look`
     fn og_load_look(&self, world: u32, path: String) -> Self::Bytes;
     /// `og.load.lookInfo`
@@ -1173,6 +1175,8 @@ pub trait UiApi: Wire {
     fn og_ui_viewport(&self, world: u32) -> Self::Bytes;
     /// `og.ui.theme`
     fn og_ui_theme(&self, world: u32) -> Self::Bytes;
+    /// `og.ui.layout`
+    fn og_ui_layout(&self, world: u32) -> Self::Bytes;
     /// `og.ui.framePointer`
     fn og_ui_frame_pointer(&self) -> Self::Bytes;
     /// `og.ui.frameCursor`
@@ -1189,6 +1193,8 @@ pub trait UiApi: Wire {
     fn og_ui_frame_direction(&self) -> String;
     /// `og.ui.frameTheme`
     fn og_ui_frame_theme(&self) -> Self::Bytes;
+    /// `og.ui.frameLayout`
+    fn og_ui_frame_layout(&self) -> Self::Bytes;
     /// `og.ui.setVirtualCursor`
     fn og_ui_set_virtual_cursor(&self, desc: Self::Bytes);
     /// `og.ui.virtualCursor`
@@ -1887,6 +1893,7 @@ pub const SYMBOLS: &[&str] = &[
     "og_load_texture",
     "og_load_texture_array",
     "og_load_style",
+    "og_load_layout",
     "og_load_look",
     "og_load_look_info",
     "og_load_palette",
@@ -2110,6 +2117,7 @@ pub const SYMBOLS: &[&str] = &[
     "og_ui_configure",
     "og_ui_viewport",
     "og_ui_theme",
+    "og_ui_layout",
     "og_ui_frame_pointer",
     "og_ui_frame_cursor",
     "og_ui_frame_viewport",
@@ -2118,6 +2126,7 @@ pub const SYMBOLS: &[&str] = &[
     "og_ui_seconds",
     "og_ui_frame_direction",
     "og_ui_frame_theme",
+    "og_ui_frame_layout",
     "og_ui_set_virtual_cursor",
     "og_ui_virtual_cursor",
     "og_ui_feedback",

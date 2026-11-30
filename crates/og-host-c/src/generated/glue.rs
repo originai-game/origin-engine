@@ -1514,6 +1514,11 @@ unsafe extern "C" fn og_load_style(args: *const crate::OgValue, out: *mut crate:
     unsafe { crate::IntoC::into_c(r, out) }
 }
 
+unsafe extern "C" fn og_load_layout(args: *const crate::OgValue, out: *mut crate::OgValue) {
+    let r = <Host as LoadApi>::og_load_layout(&Host, unsafe { crate::arg(args, 0) }, unsafe { crate::arg(args, 1) });
+    unsafe { crate::IntoC::into_c(r, out) }
+}
+
 unsafe extern "C" fn og_load_look(args: *const crate::OgValue, out: *mut crate::OgValue) {
     let r = <Host as LoadApi>::og_load_look(&Host, unsafe { crate::arg(args, 0) }, unsafe { crate::arg(args, 1) });
     unsafe { crate::IntoC::into_c(r, out) }
@@ -2629,6 +2634,11 @@ unsafe extern "C" fn og_ui_theme(args: *const crate::OgValue, out: *mut crate::O
     unsafe { crate::IntoC::into_c(r, out) }
 }
 
+unsafe extern "C" fn og_ui_layout(args: *const crate::OgValue, out: *mut crate::OgValue) {
+    let r = <Host as UiApi>::og_ui_layout(&Host, unsafe { crate::arg(args, 0) });
+    unsafe { crate::IntoC::into_c(r, out) }
+}
+
 unsafe extern "C" fn og_ui_frame_pointer(args: *const crate::OgValue, out: *mut crate::OgValue) {
     let r = <Host as UiApi>::og_ui_frame_pointer(&Host);
     unsafe { crate::IntoC::into_c(r, out) }
@@ -2666,6 +2676,11 @@ unsafe extern "C" fn og_ui_frame_direction(args: *const crate::OgValue, out: *mu
 
 unsafe extern "C" fn og_ui_frame_theme(args: *const crate::OgValue, out: *mut crate::OgValue) {
     let r = <Host as UiApi>::og_ui_frame_theme(&Host);
+    unsafe { crate::IntoC::into_c(r, out) }
+}
+
+unsafe extern "C" fn og_ui_frame_layout(args: *const crate::OgValue, out: *mut crate::OgValue) {
+    let r = <Host as UiApi>::og_ui_frame_layout(&Host);
     unsafe { crate::IntoC::into_c(r, out) }
 }
 
@@ -3899,6 +3914,7 @@ pub static SYMBOLS: &[crate::Symbol] = &[
     crate::Symbol { name: c"og_load_texture", arity: 2, call: og_load_texture },
     crate::Symbol { name: c"og_load_texture_array", arity: 2, call: og_load_texture_array },
     crate::Symbol { name: c"og_load_style", arity: 2, call: og_load_style },
+    crate::Symbol { name: c"og_load_layout", arity: 2, call: og_load_layout },
     crate::Symbol { name: c"og_load_look", arity: 2, call: og_load_look },
     crate::Symbol { name: c"og_load_look_info", arity: 2, call: og_load_look_info },
     crate::Symbol { name: c"og_load_palette", arity: 2, call: og_load_palette },
@@ -4122,6 +4138,7 @@ pub static SYMBOLS: &[crate::Symbol] = &[
     crate::Symbol { name: c"og_ui_configure", arity: 2, call: og_ui_configure },
     crate::Symbol { name: c"og_ui_viewport", arity: 1, call: og_ui_viewport },
     crate::Symbol { name: c"og_ui_theme", arity: 1, call: og_ui_theme },
+    crate::Symbol { name: c"og_ui_layout", arity: 1, call: og_ui_layout },
     crate::Symbol { name: c"og_ui_frame_pointer", arity: 0, call: og_ui_frame_pointer },
     crate::Symbol { name: c"og_ui_frame_cursor", arity: 0, call: og_ui_frame_cursor },
     crate::Symbol { name: c"og_ui_frame_viewport", arity: 0, call: og_ui_frame_viewport },
@@ -4130,6 +4147,7 @@ pub static SYMBOLS: &[crate::Symbol] = &[
     crate::Symbol { name: c"og_ui_seconds", arity: 0, call: og_ui_seconds },
     crate::Symbol { name: c"og_ui_frame_direction", arity: 0, call: og_ui_frame_direction },
     crate::Symbol { name: c"og_ui_frame_theme", arity: 0, call: og_ui_frame_theme },
+    crate::Symbol { name: c"og_ui_frame_layout", arity: 0, call: og_ui_frame_layout },
     crate::Symbol { name: c"og_ui_set_virtual_cursor", arity: 1, call: og_ui_set_virtual_cursor },
     crate::Symbol { name: c"og_ui_virtual_cursor", arity: 0, call: og_ui_virtual_cursor },
     crate::Symbol { name: c"og_ui_feedback", arity: 2, call: og_ui_feedback },

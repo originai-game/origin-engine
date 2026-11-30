@@ -26,4 +26,4 @@ pub struct AssetReady {
 }
 ```
 
-<sub>Module `load` line 1038</sub>
+<sub>Module `load` line 1058</sub>

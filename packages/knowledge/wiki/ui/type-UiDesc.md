@@ -31,6 +31,7 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `icons` | `IconAtlasDesc \| null` | `null` | — | — | — | The icon atlas a document's `<og-icon>` draws from; null takes the style's. |
 | `images` | `readonly UiInlineImage[]` | `[]` | — | — | — | Pictures rich text draws inline by name ([img=<name>]): a portrait in a line of dialogue, an item's art in a tooltip. Any texture, not only the icon atlas's cells; each one em tall at its aspect, in its own colours. |
 | `style` | `Style \| null` | `null` | — | — | — | A UI style from og.load.style: its palette, radii, type ramp, fonts, icons, frames, ornaments, motion and sounds replace the default style (fonts, icons and a primary colour given here still win); null is the default style, the design language the engine shares with origin-agent. |
+| `layout` | `Layout \| null` | `null` | — | — | — | A UI layout from og.load.layout: declarative screen arrangements, HUD docking slots, touch clearance, ultrawide cap, density and breakpoint overrides laid over the style's layout and engine defaults; null clears back to the style's layout. |
 | `sounds` | `UiSounds \| null` | `null` | — | — | — | Sounds for UI events (they win over the style's). |
 
 ```rust
@@ -86,6 +87,8 @@ pub struct UiDesc {
     pub images: List<UiInlineImage>,
     /// A UI style from og.load.style: its palette, radii, type ramp, fonts, icons, frames, ornaments, motion and sounds replace the default style (fonts, icons and a primary colour given here still win); null is the default style, the design language the engine shares with origin-agent.
     pub style: Option<Style>,
+    /// A UI layout from og.load.layout: declarative screen arrangements, HUD docking slots, touch clearance, ultrawide cap, density and breakpoint overrides laid over the style's layout and engine defaults; null clears back to the style's layout.
+    pub layout: Option<Layout>,
     /// Sounds for UI events (they win over the style's).
     pub sounds: Option<UiSounds>,
 }

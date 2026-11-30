@@ -1815,6 +1815,12 @@ pub fn og_load_style(env: Env, world: u32, path: String) -> crate::NodeBytes {
     <Host as LoadApi>::og_load_style(&Host, world, path)
 }
 
+#[napi(js_name = "og_load_layout")]
+pub fn og_load_layout(env: Env, world: u32, path: String) -> crate::NodeBytes {
+    let _env = crate::EnvScope::enter(&env);
+    <Host as LoadApi>::og_load_layout(&Host, world, path)
+}
+
 #[napi(js_name = "og_load_look")]
 pub fn og_load_look(env: Env, world: u32, path: String) -> crate::NodeBytes {
     let _env = crate::EnvScope::enter(&env);
@@ -3153,6 +3159,12 @@ pub fn og_ui_theme(env: Env, world: u32) -> crate::NodeBytes {
     <Host as UiApi>::og_ui_theme(&Host, world)
 }
 
+#[napi(js_name = "og_ui_layout")]
+pub fn og_ui_layout(env: Env, world: u32) -> crate::NodeBytes {
+    let _env = crate::EnvScope::enter(&env);
+    <Host as UiApi>::og_ui_layout(&Host, world)
+}
+
 #[napi(js_name = "og_ui_frame_pointer")]
 pub fn og_ui_frame_pointer(env: Env) -> crate::NodeBytes {
     let _env = crate::EnvScope::enter(&env);
@@ -3199,6 +3211,12 @@ pub fn og_ui_frame_direction(env: Env) -> String {
 pub fn og_ui_frame_theme(env: Env) -> crate::NodeBytes {
     let _env = crate::EnvScope::enter(&env);
     <Host as UiApi>::og_ui_frame_theme(&Host)
+}
+
+#[napi(js_name = "og_ui_frame_layout")]
+pub fn og_ui_frame_layout(env: Env) -> crate::NodeBytes {
+    let _env = crate::EnvScope::enter(&env);
+    <Host as UiApi>::og_ui_frame_layout(&Host)
 }
 
 #[napi(js_name = "og_ui_set_virtual_cursor")]

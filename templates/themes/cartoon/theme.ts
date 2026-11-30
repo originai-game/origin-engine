@@ -13,7 +13,7 @@ export default file.theme({
   "about": "Cartoon: a thick warm-dark outline, glossy coloured buttons with a lip, a cream panel under an orange header, an orange button under a white halo for the current choice, chunky capitals, bouncy motion (Brawl Stars, Castle Crashers, Rayman Legends).",
   "color": { "source": "#ff7a1a", "accent": "#2a6fe0", "neutral": "#8a7560", "variant": "vibrant", "scheme": "light" },
   "material": "flat", "shape": "round", "type": "cartoon", "motion": "bouncy", "ornament": "none", "effects": "sheen", "sound": "cute", "icons": "sticker", "density": "touch",
-  "frame": "lipped", "selection": "sticker", "pattern": "sunburst", "heading": "drop",
+  "frame": "lipped", "selection": "sticker", "pattern": "sunburst", "heading": "drop", "layout": "centered",
   "params": {
     "panel-pad": "px-7 pt-5 pb-9", "small": "font-bold",
     "title": "self-center -mt-1 px-8 pt-2 pb-3 nine-header font-display text-2xl leading-none text-part-on text-stroke-3 text-stroke-part-fg text-shadow-pop",

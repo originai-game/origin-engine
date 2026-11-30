@@ -46,6 +46,10 @@ pub struct Sound;
 #[og::handle]
 pub struct Style;
 
+/// A cooked UI layout: declarative screen arrangements, HUD docking slots, density and breakpoint overrides, for og.ui.configure.
+#[og::handle]
+pub struct Layout;
+
 /// A cooked texture array: same-sized layers uploaded as one 2D-array texture (og.load.textureArray).
 #[og::handle]
 pub struct TextureArray;
@@ -69,6 +73,10 @@ pub struct Font;
 /// A Style handle field (0 is none): a UI style og.load.style answered, kept for og.ui.configure.
 #[og::column(array = Uint32Array, stride = 2, value = Style)]
 pub struct Style;
+
+/// A Layout handle field (0 is none): a UI layout og.load.layout answered, kept for og.ui.configure.
+#[og::column(array = Uint32Array, stride = 2, value = Layout)]
+pub struct Layout;
 
 /// Where a load is.
 pub enum LoadStatus {
@@ -564,6 +572,18 @@ pub fn style(
     /// The exact canonical pack ID, such as base/styles/main or @themes/candy.
     path: String,
 ) -> Result<Style> {
+}
+
+/// Load a cooked declarative UI layout (`file.layout` or built-in `@layouts/<slug>`) for UiDesc.layout. The cook validates every field and flattens `extends` into a native binary payload. Loaded once per ID.
+#[og::returns(
+    "Refused if the exact ID is absent, is not a native layout, or its native fields fail validation."
+)]
+pub fn layout(
+    /// The world whose UI uses it.
+    world: World,
+    /// The exact canonical layout ID, such as base/ui/hud or @layouts/standard.
+    path: String,
+) -> Result<Layout> {
 }
 
 /// Load a cooked file.look TypeScript declaration by canonical content ID. Its name, extends (preset slugs or typed look refs), antialias and reflected resource patches bind a frame's art direction as data; it names no UI (that is og-project.json's `ui`). The cook validates every field and flattens extends into a native binary payload. The textures, LUTs, palettes and environment map it names are loaded with it. Loaded once per ID.
