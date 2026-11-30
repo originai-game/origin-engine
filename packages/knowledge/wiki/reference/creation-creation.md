@@ -184,6 +184,87 @@ Creation options, labels, defaults and compatibility matrix.
         "first-person-3d"
       ]
     },
+    "kits": {
+      "action-platformer": {
+        "forms": [
+          "2d",
+          "2.5d",
+          "3d"
+        ],
+        "views": [
+          "side-2d",
+          "isometric-2.5d",
+          "third-person-3d"
+        ]
+      },
+      "arena": {
+        "forms": [
+          "2d"
+        ]
+      },
+      "idle": {
+        "forms": [
+          "2d"
+        ]
+      },
+      "interactive-film": {
+        "forms": [
+          "2d",
+          "2.5d",
+          "3d"
+        ]
+      },
+      "puzzle-match": {
+        "forms": [
+          "2d"
+        ]
+      },
+      "racing": {
+        "forms": [
+          "2d"
+        ]
+      },
+      "rhythm": {
+        "forms": [
+          "2d"
+        ]
+      },
+      "roguelike-card": {
+        "forms": [
+          "2d"
+        ]
+      },
+      "rpg": {
+        "forms": [
+          "3d",
+          "2.5d",
+          "2d"
+        ],
+        "views": [
+          "third-person-3d",
+          "isometric-2.5d",
+          "top-down-2d"
+        ]
+      },
+      "shooter": {
+        "forms": [
+          "3d",
+          "2.5d",
+          "2d"
+        ],
+        "views": [
+          "third-person-3d",
+          "first-person-3d",
+          "isometric-2.5d",
+          "top-down-2d"
+        ]
+      },
+      "strategy-tower-defense": {
+        "forms": [
+          "2d"
+        ]
+      }
+    },
     "looks": {
       "anime": {
         "forms": [

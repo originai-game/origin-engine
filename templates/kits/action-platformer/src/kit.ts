@@ -1,55 +1,264 @@
-import { og, defineResource, defineSystem, u32, CHARACTER_JUMPED } from "@origingame/engine";
-import type { World } from "@origingame/engine";
-import { must, setup, rect, position, held, sound, red } from "./kit-support.ts";
-import { kitForm } from "./kit-config.ts";
+import { og, math, defineResource, defineSystem, f32, u32, CHARACTER_JUMPED, type World } from "@origingame/engine";
+import type { DamageHit } from "@origingame/engine/ui/components/hud/damage-numbers.tsx";
+import { must, position, sound } from "./kit-support.ts";
+import { finishKitRun } from "./kit-outcome.ts";
+import { actionHeld, actionPressed, registerRigInput } from "./rig/input.ts";
+import { attachRigCamera, rigCameraSystems, rigMeta, rigMoveDirection } from "./rig/rig.ts";
+import { CollectibleRow } from "./schema/items.ts";
 import { platformerHud } from "./hud-state.ts";
 
-// Ledges, coins, exit and jump forgiveness live in checked scene/prefab content.
-const Run = defineResource("PlatformRun", { coins: u32(), ended: u32(), jumps: u32() });
-const Play = defineSystem("KitPlatformer", {
-  state: "session", value: "playing", reads: [og.Input, og.CharacterEvent], writes: [Run, og.CharacterController, og.Transform, og.Sprite],
-}, (_q, _time, world) => {
-  const r = must(world.resource(Run)), hero = world.find("kit-player")!;
-  must(world.set(hero, og.CharacterController, { move: { x: r.ended ? 0 : (held(world, "right") - held(world, "left")) * 4.8, y: 0, z: 0 }, jump: !r.ended && held(world, "act") > 0 }));
-  if (r.ended) return;
-  for (const e of world.events(og.CharacterEvent)) {
-    if (e.entity === hero && e.kind === CHARACTER_JUMPED) { r.jumps++; sound(world); og.assert.reachable("platformer jumped"); }
-  }
-  const { x, y } = position(world, hero);
-  for (let i = 0; i < 3; i++) {
-    const coin = world.find(`coin-${i}`); if (coin === null) continue;
-    const p = position(world, coin);
-    if (Math.abs(x - p.x) < 0.7 && Math.abs(y - p.y) < 0.9) {
-      r.coins++; must(world.despawn(coin)); sound(world); og.assert.reachable("coin collected");
-    }
-  }
-  if (y < -7) r.ended = 2;
-  const exit = position(world, world.find("exit")!);
-  if (Math.abs(x - exit.x) < 1 && Math.abs(y - exit.y) < 1 && r.coins === 3) { r.ended = 1; og.assert.reachable("platformer cleared"); }
-  must(platformerHud(world).set({ coins: r.coins, coinGoal: 3, jumps: r.jumps, ended: r.ended }));
+export { CollectibleRow } from "./schema/items.ts";
+
+const GEM_GOAL = 3;
+const RUN_SPEED = 5.0;
+const DASH_SPEED = 11.5;
+
+const Run = defineResource("PlatformerRun", {
+  gems: u32(),
+  jumps: u32(),
+  swings: u32(),
+  comboHits: u32(),
+  comboWindow: u32(),
+  lastSwing: u32(),
+  dashTicks: u32(),
+  dashCooldown: u32(),
+  facing: f32(1),
+  gateLatched: u32(),
+  checkpointX: f32(-6.8),
+  checkpointY: f32(-1.3),
+  ended: u32(),
+  hitSeq: u32(),
 });
-export const kit = {
-  resources: [Run], systems: [Play],
-  start(world: World) {
-    setup(world); platformerHud(world);
-    rect(world, "pit", 0, -6.5, 22, 0.1, red);
-    if (kitForm === "2.5d") {
-      // Same checked course and controller on the XY rail, with genuine depth.
-      // Geometry dimensions leave Transform.scale (and collider sizes) unchanged.
-      for (const name of ["kit-backdrop", "kit-player", "pit", "exit", ...Array.from({ length: 5 }, (_, i) => `ledge-${i}`), ...Array.from({ length: 3 }, (_, i) => `coin-${i}`)]) {
-        const entity = world.find(name)!, sprite = must(world.get(entity, og.Sprite));
-        const geometry = must(og.render.boxGeometry(world, { width: sprite.width, height: sprite.height, depth: name.startsWith("ledge") ? 1 : 0.4 }));
-        const material = must(og.render.standardMaterial(world, { color: sprite.color, roughness: 0.8 }));
-        must(world.remove(entity, og.Sprite));
-        must(world.insert(entity, og.Mesh, { geometry, material, castShadow: name !== "kit-backdrop", receiveShadow: true }));
-      }
-      const camera = must(world.resource(og.Camera));
-      camera.position = { x: 3, y: 2, z: 22 }; camera.height = 15;
-      camera.lookAt({ x: 0, y: -1, z: 0 });
-      const light = must(world.spawn({ name: "kit-key-light", quaternion: og.transform.fromAxisAngle({ x: 1, y: 0, z: 0 }, -0.7) }));
-      must(world.insert(light, og.DirectionalLight, { color: { r: 0.85, g: 0.92, b: 1 }, intensity: 3 }));
+
+const Play = defineSystem("KitActionPlatformer", {
+  state: "session",
+  value: "playing",
+  after: ["og.combat", "og.interact", "og.inventory"],
+  reads: [og.Input, og.OrbitCamera, og.FirstPersonCamera, og.Container, og.ItemStack, og.CharacterEvent, og.PickedUp, og.Damaged, og.Died, og.Attack, og.Door],
+  writes: [Run, og.CharacterController, og.Transform, og.Collider, og.Health, og.Hurt, og.Damaged, og.Died],
+}, (_q, time, world) => {
+  const r = must(world.resource(Run));
+  const hero = world.find("kit-player");
+  if (hero === null || r.ended) return;
+
+  if (r.dashCooldown) r.dashCooldown--;
+  if (actionPressed(world, "kit.dash") && !r.dashCooldown) {
+    r.dashTicks = 9;
+    r.dashCooldown = 48;
+    sound(world);
+    og.assert.reachable("platformer dashed");
+  }
+  const move = rigMoveDirection(world, hero);
+  if (Math.abs(move.x) > 0.1) r.facing = move.x > 0 ? 1 : -1;
+
+  const speed = r.dashTicks ? DASH_SPEED : RUN_SPEED;
+  const vx = r.dashTicks ? r.facing * DASH_SPEED : move.x * speed;
+  const vz = rigMeta.view === "third-person-3d" ? move.z * speed : 0;
+  if (r.dashTicks) r.dashTicks--;
+
+  const jumping = actionHeld(world, "kit.jump");
+  must(world.set(hero, og.CharacterController, { move: { x: vx, y: 0, z: vz }, jump: jumping }));
+
+  // Keep melee blade hitbox on the hero's facing side.
+  const blade = world.find("kit-player/blade");
+  if (blade !== null) {
+    must(world.set(blade, og.Transform, { position: { x: r.facing * 0.85, y: 0.05, z: 0 } }));
+  }
+
+  for (const e of world.events(og.CharacterEvent)) {
+    if (e.entity === hero && e.kind === CHARACTER_JUMPED) {
+      r.jumps++;
+      sound(world);
+      og.assert.reachable("platformer jumped");
     }
+  }
+
+  const attack = world.get(hero, og.Attack);
+  if (attack.ok && attack.value.swing > r.lastSwing) {
+    r.lastSwing = attack.value.swing;
+    r.swings++;
+    sound(world);
+    og.assert.reachable("melee swung");
+  }
+
+  const hits: DamageHit[] = [];
+  for (const dmg of world.events(og.Damaged)) {
+    r.hitSeq++;
+    const p = position(world, dmg.target);
+    if (dmg.target !== hero) {
+      r.comboHits++;
+      r.comboWindow = 120;
+      og.time.hitStop(world, 3);
+      og.camera.shake(world, 0.22);
+      og.assert.reachable("combo hit landed");
+    } else {
+      og.camera.shake(world, 0.32);
+    }
+    hits.push({
+      id: `hit-${r.hitSeq}`,
+      entity: 0,
+      at: `${p.x.toFixed(2)} ${(p.y + 0.9).toFixed(2)} ${p.z.toFixed(2)}`,
+      amount: Math.round(dmg.amount),
+      kind: dmg.amount >= 2 ? "crit" : "",
+    });
+  }
+  for (const death of world.events(og.Died)) {
+    if (death.entity !== hero) {
+      must(world.despawn(death.entity));
+      sound(world);
+    }
+  }
+  if (r.comboWindow) r.comboWindow--;
+
+  // Count gems directly from the player's self-bound og.Container.
+  const gemRow = must(og.table.row(world, "base/kit/tables/items", "gem"));
+  for (const picked of world.events(og.PickedUp)) {
+    if (picked.collector === hero) {
+      sound(world);
+      og.assert.reachable("gem collected");
+    }
+  }
+  r.gems = og.inventory.count(world, hero, gemRow);
+
+  // Moving platform oscillates deterministically along X.
+  const mover = world.find("moving-platform");
+  if (mover !== null) {
+    const s = math.sin(time.scaledElapsed * 1.4);
+    must(world.set(mover, og.Transform, { position: { x: 3.2 + s * 0.9, y: -0.8, z: 0 } }));
+  }
+
+  // Patrolling sentinel on ledge-1.
+  const sentinel = world.find("sentinel");
+  const heroPos = position(world, hero);
+  if (sentinel !== null) {
+    const s = math.sin(time.scaledElapsed * 1.6);
+    const sx = -1.4 + s * 1.3;
+    const sp = position(world, sentinel);
+    must(world.set(sentinel, og.Transform, { position: { x: sx, y: sp.y, z: 0 } }));
+    const dx = heroPos.x - sx, dy = heroPos.y - sp.y, dz = heroPos.z - sp.z;
+    if (dx * dx + dy * dy + dz * dz < 0.72) {
+      og.combat.damage(world, { target: hero, amount: 1, source: sentinel });
+    }
+  }
+
+  // Pressure plate opens the linked og.Door gate and latches it open.
+  const gate = world.find("gate");
+  if (gate !== null) {
+    const door = world.get(gate, og.Door);
+    if (door.ok && door.value.open && !r.gateLatched) {
+      r.gateLatched = 1;
+      sound(world);
+      must(world.set(gate, og.Collider, { enabled: false }));
+      const gp = position(world, gate);
+      must(world.set(gate, og.Transform, { position: { x: gp.x, y: gp.y + 2.4, z: gp.z } }));
+      og.assert.reachable("gate opened");
+    }
+  }
+
+  // Mid-course checkpoint on ledge-1.
+  if (heroPos.x >= -2.5 && heroPos.y >= -1.2 && r.checkpointX < -2.5) {
+    r.checkpointX = -2.2;
+    r.checkpointY = -0.3;
+  }
+
+  // Falling into the pit costs 1 HP and respawns at the last checkpoint.
+  if (heroPos.y < -6.5) {
+    og.combat.damage(world, { target: hero, amount: 1, bypassInvulnerability: true });
+    const hp = must(world.get(hero, og.Health));
+    if (hp.value > 0) {
+      must(world.set(hero, og.Transform, { position: { x: r.checkpointX, y: r.checkpointY, z: 0 } }));
+    }
+  }
+
+  const healthComp = must(world.get(hero, og.Health));
+  const health = Math.max(0, Math.round(healthComp.value));
+  const healthMax = Math.max(1, Math.round(healthComp.max || 4));
+
+  if (health <= 0) {
+    r.ended = 2;
+    finishKitRun(world, {
+      won: false,
+      title: "kit.platformer.defeat",
+      grade: "",
+      score: r.gems * 100 + r.comboHits * 50,
+      best: r.gems * 100 + r.comboHits * 50,
+      stats: [
+        { id: "gems", name: "kit.platformer.stat.gems", value: r.gems, best: false },
+        { id: "jumps", name: "kit.platformer.stat.jumps", value: r.jumps, best: false },
+      ],
+    });
+  } else {
+    const exit = world.find("exit");
+    if (exit !== null) {
+      const ep = position(world, exit);
+      if (Math.abs(heroPos.x - ep.x) < 1.1 && Math.abs(heroPos.y - ep.y) < 1.3 && r.gems >= GEM_GOAL) {
+        r.ended = 1;
+        og.assert.reachable("platformer cleared");
+        const grade = health === healthMax ? "S" : health >= 3 ? "A" : "B";
+        finishKitRun(world, {
+          won: true,
+          title: "kit.platformer.victory",
+          grade,
+          score: r.gems * 100 + r.comboHits * 50,
+          best: r.gems * 100 + r.comboHits * 50,
+          stats: [
+            { id: "gems", name: "kit.platformer.stat.gems", value: r.gems, best: true },
+            { id: "jumps", name: "kit.platformer.stat.jumps", value: r.jumps, best: false },
+            { id: "hits", name: "kit.platformer.stat.hits", value: r.comboHits, best: false },
+          ],
+        });
+      }
+    }
+  }
+
+  must(platformerHud(world).update((prev) => ({
+    health,
+    healthMax,
+    gems: r.gems,
+    gemGoal: GEM_GOAL,
+    jumps: r.jumps,
+    gateOpen: r.gateLatched > 0,
+    comboCount: r.comboWindow > 0 ? r.comboHits : 0,
+    comboRemaining: r.comboWindow > 0 ? r.comboWindow / 120 : -1,
+    comboState: r.comboWindow > 0 ? "active" : "idle",
+    hits: hits.length ? [...prev.hits.slice(-4), ...hits] : prev.hits.slice(-4),
+  })));
+});
+
+export const kit = {
+  resources: [Run],
+  systems: [...rigCameraSystems, ...og.systems.combat, ...og.systems.interact, ...og.systems.inventory, Play],
+  start(world: World) {
+    registerRigInput(world, [
+      { name: "kit.jump", label: "Jump", bindings: [{ control: "Space" }, { control: "pad.a" }] },
+      { name: "kit.attack", label: "Attack", bindings: [{ control: "KeyJ" }, { control: "mouse.left" }, { control: "pad.x" }], bufferTicks: 10 },
+      { name: "kit.dash", label: "Dash", bindings: [{ control: "ShiftLeft" }, { control: "KeyK" }, { control: "pad.b" }] },
+    ]);
+    must(og.table.load(world, "base/kit/tables/items", CollectibleRow));
+    platformerHud(world);
+    const hero = world.find("kit-player")!;
+    attachRigCamera(world, hero, {
+      height: 11,
+      distance: 9.5,
+      polar: 1.32,
+      shoulderX: 0,
+      shoulderY: 0.4,
+      offset: { x: 0, y: 4.8, z: 14 },
+      lookOffset: { x: 0.6, y: 0.6, z: 0 },
+    });
   },
   commands: {},
-  facts(world: World) { const r = must(world.resource(Run)); return { coins: r.coins, jumps: r.jumps, ended: r.ended, x: position(world, world.find("kit-player")!).x }; },
+  facts(world: World) {
+    const r = must(world.resource(Run));
+    const hero = world.find("kit-player")!;
+    return {
+      gems: r.gems,
+      jumps: r.jumps,
+      swings: r.swings,
+      comboHits: r.comboHits,
+      gateOpen: r.gateLatched,
+      ended: r.ended,
+      x: position(world, hero).x,
+    };
+  },
 };

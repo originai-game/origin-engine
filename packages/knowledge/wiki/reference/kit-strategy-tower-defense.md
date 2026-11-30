@@ -1,7 +1,7 @@
 <!-- Generated from the built-in catalogue owners by og api gen. -->
 
-<a id="kit-strategy"></a>
-### `strategy`
+<a id="kit-strategy-tower-defense"></a>
+### `strategy-tower-defense`
 
 Recruit a lane army, advance turns and capture the enemy fortress before raiders overwhelm yours.
 
@@ -11,7 +11,7 @@ Recruit a lane army, advance turns and capture the enemy fortress before raiders
   "forms": [
     "2d"
   ],
-  "name": "strategy",
+  "name": "strategy-tower-defense",
   "summary": "Recruit a lane army, advance turns and capture the enemy fortress before raiders overwhelm yours."
 }
 ```

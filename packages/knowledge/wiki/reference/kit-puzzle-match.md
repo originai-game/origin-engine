@@ -1,7 +1,7 @@
 <!-- Generated from the built-in catalogue owners by og api gen. -->
 
-<a id="kit-puzzle"></a>
-### `puzzle`
+<a id="kit-puzzle-match"></a>
+### `puzzle-match`
 
 Push two crates onto their goals in a compact warehouse puzzle.
 
@@ -11,7 +11,7 @@ Push two crates onto their goals in a compact warehouse puzzle.
   "forms": [
     "2d"
   ],
-  "name": "puzzle",
+  "name": "puzzle-match",
   "summary": "Push two crates onto their goals in a compact warehouse puzzle."
 }
 ```

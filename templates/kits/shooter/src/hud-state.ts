@@ -1,14 +1,60 @@
-import { og } from "@origingame/engine";
-import type { World } from "@origingame/engine";
-import type { CombatHud, ShooterRadar } from "@origingame/engine/ui/components";
+import { og, type World } from "@origingame/engine";
+import type { DamageHit } from "@origingame/engine/ui/components/hud/damage-numbers.tsx";
+import type { AbilitySlotData } from "@origingame/engine/ui/components/shooter/abilities.tsx";
 
-export interface ShooterPresentation {
-  combat: Parameters<typeof CombatHud>[0];
-  radar: Parameters<typeof ShooterRadar>[0];
-  reticle: { x: number; y: number; visible: boolean };
+export interface ShooterHudState {
+  readonly health: number;
+  readonly healthMax: number;
+  readonly weaponKey: string;
+  readonly mode: string;
+  readonly magazine: number;
+  readonly capacity: number;
+  readonly reserve: number;
+  readonly reloading: number;
+  readonly spread: number;
+  readonly aimed: boolean;
+  readonly hit: string;
+  readonly hitAt: number;
+  readonly wave: number;
+  readonly kills: number;
+  readonly total: number;
+  readonly reticle: {
+    readonly x: number;
+    readonly y: number;
+    readonly visible: boolean;
+    readonly centered: boolean;
+  };
+  readonly radar: {
+    readonly centerX: number;
+    readonly centerY: number;
+    readonly zoom: number;
+    readonly heading: number;
+    readonly blips: { id: string; kind: string; x: number; y: number; label: string; pinned: boolean }[];
+  };
+  readonly abilities: readonly AbilitySlotData[];
+  readonly hits: readonly DamageHit[];
 }
-export const shooterHud = (world: World) => og.ui.scope(world, "kit").writable<ShooterPresentation>("combat", {
-  combat: { health: 3, healthMax: 3, weapon: "Sector repeater", magazine: 24, capacity: 24, reserve: 96 },
-  radar: { zoom: 1, blips: [] },
-  reticle: { x: 0, y: 0, visible: false },
-});
+
+export function shooterHud(world: World) {
+  return og.ui.scope(world, "shooter").writable<ShooterHudState>("hud", {
+    health: 5,
+    healthMax: 5,
+    weaponKey: "kit.shooter.weapon.pulse",
+    mode: "auto",
+    magazine: 24,
+    capacity: 24,
+    reserve: 96,
+    reloading: -1,
+    spread: 0,
+    aimed: false,
+    hit: "none",
+    hitAt: 0,
+    wave: 1,
+    kills: 0,
+    total: 9,
+    reticle: { x: 0, y: 0, visible: false, centered: true },
+    radar: { centerX: 0.5, centerY: 0.5, zoom: 1, heading: 0, blips: [] },
+    abilities: [],
+    hits: [],
+  });
+}

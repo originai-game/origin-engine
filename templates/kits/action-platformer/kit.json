@@ -1,1 +1,9 @@
-{ "name": "action-platformer", "forms": ["2d", "2.5d"], "summary": "Jump between ledges, collect three coins and reach the exit without falling.", "controls": "A/D move; Space jumps with project-configured coyote time and input buffering. New game resets the run." }
+{
+  "name": "action-platformer",
+  "forms": ["2d", "2.5d", "3d"],
+  "views": ["side-2d", "isometric-2.5d", "third-person-3d"],
+  "rigs": true,
+  "schemas": ["src/schema/items.ts"],
+  "summary": "Side-scrolling 2D and 3D action platformer with coyote-time jumps, prefab-authored 2-hit melee combo, pressure-plate gate puzzle, moving platform, collectible gems, checkpoint and outcome screens.",
+  "controls": "WASD/Arrows move; Space jumps; J/Left Click performs a 2-hit melee combo; Shift/K dashes. Step on the pressure plate to unlock the gate, gather all three gems and reach the exit."
+}

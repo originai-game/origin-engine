@@ -3,18 +3,26 @@
 <a id="kit-rpg"></a>
 ### `rpg`
 
-Accept the healer's quest, forage three herbs and bring them home while avoiding the guardian.
+Action RPG across 3D third-person, isometric 2.5D and top-down 2D with NPC dialogue, multi-stage quest tracker, world item pickups into a live backpack, periodic heal-over-time status effects, guardian combat and outcome screens.
 
 ```json
 {
-  "controls": "WASD move; E speaks to the healer or gathers a nearby herb; Space spends an herb to heal.",
+  "controls": "WASD move; E speaks with the healer; J/Left Click strikes the guardian; F/Space consumes a herb for periodic heal-over-time; I/Tab toggles the backpack.",
   "forms": [
+    "3d",
+    "2.5d",
     "2d"
   ],
   "name": "rpg",
+  "rigs": true,
   "schemas": [
     "src/schema/items.ts"
   ],
-  "summary": "Accept the healer's quest, forage three herbs and bring them home while avoiding the guardian."
+  "summary": "Action RPG across 3D third-person, isometric 2.5D and top-down 2D with NPC dialogue, multi-stage quest tracker, world item pickups into a live backpack, periodic heal-over-time status effects, guardian combat and outcome screens.",
+  "views": [
+    "third-person-3d",
+    "isometric-2.5d",
+    "top-down-2d"
+  ]
 }
 ```

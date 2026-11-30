@@ -1,0 +1,35 @@
+import { file, ref } from "@origingame/engine/author";
+
+export default file.scene({
+  name: "Action Platformer Course 2D",
+  entities: [
+    { name: "kit-backdrop", prefab: ref("base/kit/backdrop") },
+    { name: "kit-player", prefab: ref("base/kit/player"), components: { "og.Transform": { position: [-6.8, -1.3, 0] } } },
+    { name: "ledge-0", prefab: ref("base/kit/ledge"), components: { "og.Transform": { position: [-6.5, -2.5, 0] } } },
+    { name: "ledge-1", prefab: ref("base/kit/ledge"), components: { "og.Transform": { position: [-1.4, -1.5, 0] } } },
+    {
+      name: "moving-platform",
+      prefab: ref("base/kit/ledge"),
+      components: {
+        "og.Transform": { position: [3.2, -0.8, 0] },
+        "og.RigidBody": { kind: "kinematic" },
+      },
+    },
+    { name: "ledge-2", prefab: ref("base/kit/ledge"), components: { "og.Transform": { position: [7.8, -0.4, 0] } } },
+    { name: "ledge-3", prefab: ref("base/kit/ledge"), components: { "og.Transform": { position: [12.8, 0.2, 0] } } },
+    { name: "sentinel", prefab: ref("base/kit/enemy"), components: { "og.Transform": { position: [-1.4, -0.6, 0] } } },
+    { name: "plate", prefab: ref("base/kit/plate"), components: { "og.Transform": { position: [6.5, 0.25, 0] } } },
+    {
+      name: "gate",
+      prefab: ref("base/kit/gate"),
+      components: {
+        "og.Transform": { position: [8.6, 1.1, 0] },
+        "og.Door": { toggle: { entity: "plate" } },
+      },
+    },
+    { name: "gem-0", prefab: ref("base/kit/coin"), components: { "og.Transform": { position: [-5.1, -1.45, 0] } } },
+    { name: "gem-1", prefab: ref("base/kit/coin"), components: { "og.Transform": { position: [0.0, -0.45, 0] } } },
+    { name: "gem-2", prefab: ref("base/kit/coin"), components: { "og.Transform": { position: [7.5, 0.75, 0] } } },
+    { name: "exit", prefab: ref("base/kit/end"), components: { "og.Transform": { position: [13.5, 1.55, 0] } } },
+  ],
+});

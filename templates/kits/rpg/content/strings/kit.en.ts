@@ -1,7 +1,34 @@
 import { file } from "@origingame/engine/author";
-export default file.strings({ locale: "en", entries: {
-  "kit.quest.title": "Medicine for the village",
-  "kit.quest.deliver": "Deliver three herbs to the healer",
-  "kit.healer.request": "Bring me three herbs from the garden. If wounded, consume one to heal, but leave enough for the village.",
-  "kit.healer.thanks": "These herbs will heal the village. Thank you!",
-} });
+
+export default file.strings({
+  locale: "en",
+  entries: {
+    "kit.rpg.hero": "Wayfarer",
+    "kit.rpg.healer.name": "Village Healer",
+    "kit.rpg.healer.request": "Gather three healing herbs from the garden and bring them back to me. Watch out for the stone guardian.",
+    "kit.rpg.healer.remind": "You still need three herbs in your satchel. Walk over the glowing herbs to collect them.",
+    "kit.rpg.healer.thanks": "These fresh herbs will save the village. Thank you, traveler!",
+    "kit.rpg.quest.label": "Main Quest",
+    "kit.rpg.quest.title": "Medicine for the Village",
+    "kit.rpg.quest.forage": "Gather three herbs in the garden",
+    "kit.rpg.quest.deliver": "Return to the healer",
+    "kit.rpg.quest.talk": "Speak with the healer",
+    "kit.rpg.prompt.talk": "Talk",
+    "kit.rpg.item.herb": "Silver Herb",
+    "kit.rpg.item.elixir": "Sun Elixir",
+    "kit.rpg.item.blade": "Iron Blade",
+    "kit.rpg.bag.title": "Satchel",
+    "kit.rpg.bag.kicker": "Inventory",
+    "kit.rpg.bag.all": "All",
+    "kit.rpg.skill.strike": "Strike",
+    "kit.rpg.skill.heal": "Herb Regen",
+    "kit.rpg.skill.bag": "Satchel",
+    "kit.rpg.reason.noHerbs": "No herbs",
+    "kit.rpg.reason.fullHp": "Full health",
+    "kit.rpg.victory": "Quest Complete",
+    "kit.rpg.defeat": "Expedition Fallen",
+    "kit.rpg.stat.herbs": "Herbs Gathered",
+    "kit.rpg.stat.heals": "Regen Ticks",
+    "kit.rpg.stat.hits": "Guardian Hits",
+  },
+});

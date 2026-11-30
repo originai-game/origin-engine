@@ -1,7 +1,79 @@
-import { file } from "@origingame/engine/author";
-export default file.prefab({ entity: { name: "player", components: {
-  "og.Sprite": { width: 0.5, height: 0.8, color: [0.15, 0.8, 0.95] },
-  "og.Collider": { shape: "box", size: [0.5, 0.8, 0.5] },
-  // All movement forgiveness is project-owned data, executed by the engine.
-  "og.CharacterController": { jumpSpeed: 9, gravityScale: 1, coyoteTime: 0.12, jumpBuffer: 0.14, stepHeight: 0, snapDistance: 0.08, pushBodies: false },
-} } });
+import { file, ref } from "@origingame/engine/author";
+
+export default file.prefab({
+  entity: {
+    name: "player",
+    model: ref("base/kit/hero-model"),
+    components: {
+      "og.Collider": { shape: "capsule", radius: 0.3, height: 0.65 },
+      "og.CharacterController": {
+        jumpSpeed: 9.2,
+        gravityScale: 2.2,
+        coyoteTime: 0.14,
+        jumpBuffer: 0.14,
+        stepHeight: 0.25,
+        snapDistance: 0.1,
+        pushBodies: false,
+      },
+      "og.Health": { value: 4, max: 4 },
+      "og.Hurt": { invulnerableTicks: 40 },
+      "og.HurtVolume": { shape: "box", size: [0.65, 1.25, 0.65], team: 1 },
+      "og.Container": { slots: 4, stack: "maxStack" },
+      "og.Collector": {},
+      "og.Attack": {
+        starters: [{ entity: "to-slash-1" }],
+        volumes: [{ entity: "blade" }],
+      },
+    },
+    children: [
+      {
+        name: "blade",
+        components: {
+          "og.Transform": { position: [0.85, 0.05, 0] },
+          "og.HitVolume": { shape: "box", size: [1.2, 1.0, 1.4], team: 1 },
+        },
+      },
+      {
+        name: "slash-1",
+        components: {
+          "og.AttackMove": {
+            startup: 3,
+            active: 6,
+            recovery: 9,
+            damage: 1,
+            volumes: 1,
+            cancelOpen: 10,
+            cancelClose: 18,
+            links: [{ entity: "../to-slash-2" }],
+          },
+        },
+      },
+      {
+        name: "slash-2",
+        components: {
+          "og.AttackMove": {
+            startup: 4,
+            active: 7,
+            recovery: 11,
+            damage: 2,
+            volumes: 1,
+            cancelOpen: 12,
+            cancelClose: 22,
+          },
+        },
+      },
+      {
+        name: "to-slash-1",
+        components: {
+          "og.AttackLink": { action: "kit.attack", to: { entity: "../slash-1" } },
+        },
+      },
+      {
+        name: "to-slash-2",
+        components: {
+          "og.AttackLink": { action: "kit.attack", to: { entity: "../slash-2" }, open: 5, close: 17 },
+        },
+      },
+    ],
+  },
+});

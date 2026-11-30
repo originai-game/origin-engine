@@ -1,7 +1,7 @@
 <!-- Generated from the built-in catalogue owners by og api gen. -->
 
-<a id="kit-card"></a>
-### `card`
+<a id="kit-roguelike-card"></a>
+### `roguelike-card`
 
 A deterministic push-your-luck card duel: draw to approach 21, or stand and let the dealer play.
 
@@ -11,7 +11,7 @@ A deterministic push-your-luck card duel: draw to approach 21, or stand and let 
   "forms": [
     "2d"
   ],
-  "name": "card",
+  "name": "roguelike-card",
   "summary": "A deterministic push-your-luck card duel: draw to approach 21, or stand and let the dealer play."
 }
 ```

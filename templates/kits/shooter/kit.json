@@ -1,1 +1,9 @@
-{ "name": "shooter", "forms": ["3d"], "summary": "Aim across a three-dimensional top-down sector, defeat three waves, reload and dash using charge-limited abilities.", "controls": "WASD move on the ground; point the mouse or use arrow keys to aim; left mouse/Space fires; R reloads; E spends a dash charge. New game resets the run." }
+{
+  "name": "shooter",
+  "forms": ["3d", "2.5d", "2d"],
+  "views": ["third-person-3d", "first-person-3d", "isometric-2.5d", "top-down-2d"],
+  "rigs": true,
+  "schemas": ["src/schema/weapons.ts"],
+  "summary": "Tactical cover shooter across 3D third-person, 3D first-person, isometric 2.5D and top-down 2D with checked weapon tables, projectile and hitscan fire, charge-limited dash, waves and results/game-over screens.",
+  "controls": "WASD move; mouse/right stick/arrows aim or look; Left Click/Space fires; Q/1 switches weapons; R reloads; Shift/E dashes. New game resets the run."
+}
