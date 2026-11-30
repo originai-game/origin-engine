@@ -69,7 +69,9 @@ Platform contracts implemented here:
   stack limit). A game lists each system it uses by name, sets every number
   (a zero value does nothing) and may copy a system's source to change it.
   Nothing the engine ships holds a level, a rule set, a balance or a
-  genre's composition.
+  genre's gameplay composition. Presentation presets may be named for a
+  genre (a `@layouts/shooter` HUD arrangement, a built-in genre
+  component); they place and style UI and decide no rule.
 - **Fix at the root; port the state of the art.** A problem is fixed where it
   arises, never worked around in a game, component or test. A missing feature
   starts from current papers and permissive implementations; keep their
