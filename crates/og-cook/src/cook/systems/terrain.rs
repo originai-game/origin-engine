@@ -632,6 +632,93 @@ fn sills(
     Ok(out)
 }
 
+/// How far a foundation's top stands over its plot's cut (m): a step's
+/// rise at the least, so the plinth's top never lies in the cut's plane.
+const FOUNDATION_RISE: f32 = 0.15;
+/// How far its sides reach below the plot's lowest ground (m), a skirt
+/// under the bank the lattice's triangles can lie below between samples.
+const FOUNDATION_SINK: f32 = 0.6;
+
+/// Each slope plot's foundation (a plots stage with `level` off and a
+/// `foundation` layer): a plinth over its footprint, its top
+/// [`FOUNDATION_RISE`] over the plot's cut and its sides down to
+/// [`FOUNDATION_SINK`] below its lowest ground, drawn with the terrain as
+/// a stamp and collided with its height field, like a cliff's face. Flat
+/// faces, wound so each triangle's normal is its face's; the faces' uvs
+/// are metres along the footprint and up; in the lattice's frame, as the
+/// cliffs' faces (the plots stand about the terrain's centre).
+fn foundations(
+    d: &og_api::wire::TerrainDesc,
+    plots: &[og_worldgen::terrain::Plot],
+) -> Result<Vec<og_worldgen::cliffs::CliffMesh>, String> {
+    let layer = d.stages.iter().find_map(|s| match s {
+        og_api::wire::TerrainStage::Plots(p) if !p.level => p.foundation,
+        _ => None,
+    });
+    let Some(layer) = layer else {
+        return Ok(Vec::new());
+    };
+    if layer as usize >= og_render_data::MAX_TERRAIN_LAYERS {
+        return Err(format!(
+            "plots: foundation is a layer, 0 to 15; got {layer}"
+        ));
+    }
+    let mut out = Vec::new();
+    for plot in plots {
+        let q = plot
+            .footprint
+            .map(|p| [p[0] + 0.5 * d.size.x, p[1] + 0.5 * d.size.y]);
+        let (top, bottom) = (plot.height + FOUNDATION_RISE, plot.low - FOUNDATION_SINK);
+        let mut m = og_worldgen::cliffs::CliffMesh {
+            layer: Some(layer),
+            bed: 0.6,
+            ..Default::default()
+        };
+        let mut quad = |corners: [[f32; 3]; 4], normal: [f32; 3], uvs: [[f32; 2]; 4]| {
+            let base = m.positions.len() as u32;
+            m.positions.extend(corners);
+            m.normals.extend([normal; 4]);
+            m.uvs.extend(uvs);
+            m.indices
+                .extend([base, base + 2, base + 1, base, base + 3, base + 2]);
+        };
+        // The top: the footprint's order has the plane's normal down, so
+        // its triangles run against it.
+        quad(
+            q.map(|p| [p[0], top, p[1]]),
+            [0.0, 1.0, 0.0],
+            q.map(|p| [p[0], p[1]]),
+        );
+        let mut along = 0.0;
+        for i in 0..4 {
+            let (a, b) = (q[i], q[(i + 1) % 4]);
+            let (ex, ez) = (b[0] - a[0], b[1] - a[1]);
+            let len = (ex * ex + ez * ez).sqrt().max(1e-6);
+            // Outward of a positive-area footprint, its inside on the left.
+            let normal = [ez / len, 0.0, -ex / len];
+            // a below, b below, b above, a above: turned outward.
+            quad(
+                [
+                    [a[0], bottom, a[1]],
+                    [b[0], bottom, b[1]],
+                    [b[0], top, b[1]],
+                    [a[0], top, a[1]],
+                ],
+                normal,
+                [
+                    [along, bottom],
+                    [along + len, bottom],
+                    [along + len, top],
+                    [along, top],
+                ],
+            );
+            along += len;
+        }
+        out.push(m);
+    }
+    Ok(out)
+}
+
 /// The least drop, and the least slope, of a course's riser that gets
 /// keystones: a tenth of a metre at 1 in 4 (a step-pool's riser runs
 /// 1.5 times its height, `og_worldgen`'s `step_pools`).
@@ -1239,7 +1326,12 @@ pub(crate) fn field(
             settled,
             water: made.water.as_ref().map(|w| Water::of(w, size)),
             cliffs: Cliffs::of(
-                &[made.cliffs.as_slice(), &sills(d, made.water.as_ref())?].concat(),
+                &[
+                    made.cliffs.as_slice(),
+                    &sills(d, made.water.as_ref())?,
+                    &foundations(d, &made.plots)?,
+                ]
+                .concat(),
                 size,
             ),
             shore: made.shore,

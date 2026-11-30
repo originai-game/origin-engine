@@ -1480,6 +1480,8 @@ pub struct PlotsDesc {
     pub bank: f32,
     /// The layer the plots paint into the terrain's paint overlay, laid over the materials, over earlier stages' paint and under later ones' (0 to 15); absent paints none.
     pub layer: Option<u32>,
+    /// With `level` off, the layer each plot's foundation is drawn with (0 to 15): a plinth over its footprint standing in its terrain cut, its top a little over the cut and its sides down past the plot's lowest ground, drawn as a stamp of the terrain (taking the ground's look where it meets it, the layer's on its faces) and collided as part of its height field, so a building on the slope stands on a terrace. Absent: none.
+    pub foundation: Option<u32>,
 }
 
 /// A road network routed over the heights as they stand and conformed into them: the places in `points` joined by a spanning tree of roads (plus `loops`), and the roads in `paths` laid where they are given. Rivers come from the drainage of the ground the roads are laid on, the sea from the terrain's sea level.

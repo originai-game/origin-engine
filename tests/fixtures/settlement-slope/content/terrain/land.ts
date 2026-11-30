@@ -1,8 +1,9 @@
 import { file, ref } from "@origingame/engine/author";
 
 // Rolling ground with a village laid on it: one site, roads to two given
-// places, plots along them. The plots keep their slope (level false), so
-// each building's foundation meets it.
+// places, plots along them. The plots keep their slope (level false), the
+// ground above each one's mean cut down to it, and each stands on a stone
+// plinth over its cut (its foundation, drawn with the rock layer).
 export default file.terrain({
   generate: {
     size: { x: 480, y: 480 }, columns: 241, rows: 241, seed: 7,
@@ -22,7 +23,7 @@ export default file.terrain({
         ] },
       },
       { kind: "plots", seed: 3, radius: 110, minWidth: 11, maxWidth: 16, minDepth: 15,
-        maxDepth: 22, setback: 6, gap: 3, slope: 16, level: false, layer: 2 },
+        maxDepth: 22, setback: 6, gap: 3, slope: 16, level: false, layer: 2, foundation: 1 },
       { kind: "materials", rules: [
         { layer: 0, bands: [{ input: "slope", max: 26, fade: 6, breakup: 4 }] },
         { layer: 1, bands: [{ input: "slope", min: 26, max: 90, fade: 6, breakup: 4 }] },
