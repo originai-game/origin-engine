@@ -708,15 +708,11 @@ fn authored(
         early_errors,
         mut consumed,
         warnings: scan_warnings,
-        mut prepared,
+        prepared,
     } = scan_sources(&project, cook_index, &options.code)?;
     laps.lap("scan");
-    let (rig_content, rigs) = pipeline::author::rigs(root, &project.source)?;
-    prepared.extend(rig_content);
-    materials::prepare(root, &project.source, &mut sources, &mut prepared)?;
-    imports::prepare(root, &project.source, &mut sources, &mut prepared)?;
-    pipeline::author::models(root, &project.source, &mut sources, &mut prepared)?;
-    let model_bindings = pipeline::author::bindings(root, &project.source, &sources)?;
+    let (prepared, rigs, model_bindings) =
+        pipeline::author::prepare(root, &project.source, &mut sources, prepared)?;
     let mut imported = import(
         &mut sources,
         &mut consumed,

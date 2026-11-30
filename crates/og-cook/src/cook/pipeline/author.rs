@@ -136,6 +136,35 @@ fn catalogue(
     Ok(bindings)
 }
 
+/// What every cook of a project's content prepares before importing its
+/// scanned `sources`: the rigs, the material libraries, the imports and the
+/// models, then the bindings they make. The full cook and the partial ones
+/// (`og check`'s timelines) share it, so district expansion finds the same
+/// libraries in both. Answers the prepared content, the rigs and the
+/// bindings.
+#[allow(clippy::type_complexity)]
+pub(crate) fn prepare(
+    root: &Path,
+    project: &source_project::Project,
+    sources: &mut Vec<Source>,
+    mut prepared: BTreeMap<String, source_content::Content>,
+) -> Result<
+    (
+        BTreeMap<String, source_content::Content>,
+        anim::Rigs,
+        BTreeMap<String, source_content::Output>,
+    ),
+    CookError,
+> {
+    let (rig_content, rigs) = rigs(root, project)?;
+    prepared.extend(rig_content);
+    crate::cook::materials::prepare(root, project, sources, &mut prepared)?;
+    imports::prepare(root, project, sources, &mut prepared)?;
+    models(root, project, sources, &mut prepared)?;
+    let bindings = bindings(root, project, sources)?;
+    Ok((prepared, rigs, bindings))
+}
+
 /// Rig maps are inputs of model preparation, which runs before terrain and
 /// navigation can consume imported meshes. Retain their checked content for
 /// the graph so the author entry is never evaluated again during this cook.
