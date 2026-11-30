@@ -1,0 +1,17 @@
+{
+  "simulation": "unchanged",
+  "added": [
+    {
+      "member": "og.server",
+      "summary": "Added deterministic game-to-server RPC and push notice API (`og.server.query`, `mutate`, `action`, `result`, `notice`, `info`, with `og.ServerAnswered` and `og.ServerNotice` tick-boundary events), generated across both native and web hosts over OGWire and withheld from shared lockstep writes."
+    },
+    {
+      "member": "@origingame/engine/server",
+      "summary": "Added standalone Bun game server runtime (`defineServer`, `startGameServer`) with zero-trust contract validation (`@origingame/engine/schema`), standalone HS256/JWKS authentication, ACID mutations with idempotency keys and transactional outbox WebSocket notices, leased crons, live reload, and forced-index SQLite WAL / PostgreSQL database drivers with declarative schema diff."
+    },
+    {
+      "member": "og serve",
+      "summary": "Added `og serve` standalone production host for `dist/` + `dist/server/server.js`, integrated `project.ts` `server: { entry, contract, db }` into `og check` (shared `.og/types/server/index.d.ts` typegen + isolated `server/` target), `og dev` / `og dev --web` (live reload + `/_server/*` same-origin proxy + `--reset-db`), `og test` (isolated `:memory:` server per playtest), and `og build`."
+    }
+  ]
+}

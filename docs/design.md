@@ -160,6 +160,26 @@ engine-only. Game messages are limited to 64 KiB; engine messages to 16 MiB.
 `room.*`. Relay clients reconnect and rejoin; sends while disconnected are not
 retained. A web Play link's `?room=` requests a join.
 
+**Game server.** A project may declare an optional `server` block in
+`project.ts` (`entry`, `contract`, `db`). Pure contract (`defineContract`) and
+database (`defineDatabase`) declarations from `@origingame/engine/schema` are
+evaluated by `og-cook`'s closed realm to emit `.og/types/server/index.d.ts`
+(augmenting `@origingame/engine/server-client`) and an isolated `server/`
+checker target. Game code calls `og.server` (`query`, `mutate`, `action`,
+`result`, `notice`, `info`); requests and replies cross the host ABI in OGWire,
+arrive at fixed tick boundaries (`og.ServerAnswered`, `og.ServerNotice`), record
+into `og.platform.journal`, and are withheld from shared lockstep write systems.
+[`@origingame/engine/server`](../packages/engine/src/server/index.ts) runs on
+Bun with standalone HS256/JWKS authentication, zero-trust schema validation,
+ACID mutations with idempotency keys and transactional outbox WebSocket notices,
+leased crons, and a forced-index database layer (`bun:sqlite` WAL by default,
+`Bun.sql` PostgreSQL via `--database-url`, declarative schema diff that refuses
+destructive changes without `--allow-data-loss`). `og dev` and `og dev --web`
+start and hot-reload the server alongside the game (proxying `/_server/*` on
+the same origin for web), `og test` runs an isolated `:memory:` server per
+playtest, `og build` emits `dist/server/server.js`, and `og serve` hosts `dist/`
+and its backend standalone.
+
 ### 2.9 The video producer
 
 `og render` plays a command script at the fixed tick and captures frames and
