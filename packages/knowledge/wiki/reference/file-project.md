@@ -35,6 +35,8 @@ readonly "schemas"?: (ReadonlyArray<(string)> | (number extends ((string)) ? Rea
 /** Named command scripts used by UI and style capture tools. */
 readonly "screens"?: (Readonly<Record<string, (string)>>);
 readonly "seed"?: ((number) | (null));
+/** Optional standalone TypeScript game backend (Bun runtime + engine database). */
+readonly "server"?: (((InputDefinitions["ProjectServer"])) | ((null)));
 /** Pure structured expression functions, checked before story compilation. */
 readonly "storyFunctions"?: (Readonly<Record<string, (InputDefinitions["StoryFunction"])>>);
 readonly "tick"?: ((number) | (null));
@@ -180,6 +182,15 @@ readonly "ProjectFlow": ({
 readonly "fit"?: (((InputDefinitions["FlowFit"])) | ((null)));
 readonly "screen"?: (((InputDefinitions["FlowScreen"])) | ((null)));
 readonly "source": (InputDefinitions["ContentRef"]);
+});
+/** Standalone TypeScript game backend declared in `project.ts`. */
+readonly "ProjectServer": ({
+/** Pure contract declaration (`defineContract(...)`) used for shared client/server types. */
+readonly "contract"?: ((string) | (null));
+/** Pure database schema declaration (`defineDatabase(...)`). */
+readonly "db"?: ((string) | (null));
+/** Project-relative TypeScript server entry (`defineServer(...)`). */
+readonly "entry": (string);
 });
 readonly "Publish": ({
 readonly "aspect"?: ((string) | (null));

@@ -11,8 +11,8 @@ mod commands;
 use commands::{
     api, assets, bake_lightmaps, bake_probes, bake_projection, bundle, cache, check, compare, cook,
     cost, create, dev, doctor, explore, export, flow, frame, gen_preview, i18n, materials, mcp,
-    migrate, model, prefab, probe, render, replay, run, script, serve_relay, session, sfx, source,
-    sprite, style, test, ui, upgrade, vfx_import, vfx_preview, video, world_server,
+    migrate, model, prefab, probe, render, replay, run, script, serve, serve_relay, session, sfx,
+    source, sprite, style, test, ui, upgrade, vfx_import, vfx_preview, video, world_server,
 };
 mod api_lookup;
 mod author_types;
@@ -155,15 +155,22 @@ commands:
                       build, create, explore, replay, ui, style, model, assets, prefab, doctor,
                       render, compare, frame, cost, vfx, sfx, sprite, materials, gen_preview, i18n,
                       flow, font, add, set, api_find, api_show and api_list, with the same JSON as the commands
-  dev [project] [--port P] [--exit-after N] [--json] [--engine]
-                      watch src/ and assets/, rebuild and re-cook, hot-reload through the probe,
-                      report each reload against the 300 ms budget and type-check each src/ change
+  dev [project] [--port P] [--exit-after N] [--reset-db] [--allow-data-loss] [--json] [--engine]
+                      watch src/, server/ and assets/, rebuild and re-cook, hot-reload through the probe
+                      (and hot-reload server/ in place when project.ts declares server.entry),
+                      report each reload against the 300 ms budget and type-check each change
                       beside the rebuild (reported, never refusing the reload)
-  dev [project] --web [--port P] [--host H]
+  dev [project] --web [--port P] [--host H] [--reset-db] [--allow-data-loss]
                       serve the development web build on http://H:P/ (default 127.0.0.1:47810;
-                      the inspector, Tune, Pause and Step, the probe) with every edit pushed to
+                      the inspector, Tune, Pause and Step, the probe, and same-origin /_server/*
+                      proxy when project.ts declares server.entry) with every edit pushed to
                       the open page: assets and UI applied in place, code swapped with the world
                       kept, a reload when project.ts or og-project.json changes
+  serve [dist|project] [--port P] [--host H] [--db FILE | --database-url URL]
+      [--auth standalone|hs256|jwks] [--secret-file F] [--jwks URL] [--audience A] [--issuer I]
+      [--world-secret-file F] [--server FILE] [--allow-data-loss] [--dev]
+                      serve the built web game (dist/) with COOP/COEP headers and its standalone
+                      Bun backend (dist/server/server.js) on the same origin under /_server/*
   check [project|entry|tsconfig.json] [--json] [--checkers N] [--tool tsrs|tsgo] [--require-checked]
                       type-check the game code with tsrs (tsgo where tsrs has no package);
                       --json prints NDJSON (`check` plus optional `ui-check`/`style-check` events);
@@ -544,6 +551,7 @@ fn main() -> ExitCode {
         ["model", rest @ ..] => model::run(rest),
         ["cost", rest @ ..] => cost::run(rest),
         ["migrate", rest @ ..] => migrate::run(rest),
+        ["serve", rest @ ..] => serve::run(rest),
         ["relay", rest @ ..] => serve_relay::run(rest),
         ["world-server", rest @ ..] => world_server::run(rest),
         ["probe", rest @ ..] => probe::run(rest),

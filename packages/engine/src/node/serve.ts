@@ -1,0 +1,175 @@
+// `og serve [dist|project]`: standalone self-hosted production server.
+// Serves the built web game (with COOP/COEP/CORP and cache headers) and its
+// game server under same-origin `/_server/*` in one Bun process, using either
+// built-in SQLite WAL or built-in PostgreSQL (`--database-url` / `OG_DATABASE_URL`).
+//
+//   bun src/node/serve.ts --dir <dist> [--server <server.js>] [--port 8080] [--host 0.0.0.0]
+//       [--db <server.sqlite>] [--database-url <postgres://...>]
+//       [--auth standalone|hs256|jwks] [--secret-file <f>] [--jwks <url>]
+//       [--audience <game>] [--issuer <iss>] [--world-secret-file <f>]
+//       [--allow-data-loss] [--dev]
+
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import {
+  type AuthMode,
+  type GameServerDef,
+  loadOrCreateSecret,
+  startGameServer,
+} from "../server/index.ts";
+
+declare const Bun: {
+  file(path: string): Blob;
+};
+
+function arg(name: string): string | undefined {
+  const i = process.argv.indexOf(name);
+  return i >= 0 ? process.argv[i + 1] : undefined;
+}
+function hasFlag(name: string): boolean {
+  return process.argv.includes(name);
+}
+
+const dir = resolve(arg("--dir") ?? "dist");
+const explicitServer = arg("--server");
+const serverEntry = explicitServer
+  ? resolve(explicitServer)
+  : existsSync(join(dir, "server", "server.js"))
+    ? join(dir, "server", "server.js")
+    : existsSync(join(dir, "server.js"))
+      ? join(dir, "server.js")
+      : null;
+
+if (!serverEntry || !existsSync(serverEntry)) {
+  process.stderr.write(`og serve: no built server found under ${dir} (expected server/server.js; run \`og build\` first or pass --server <file>)\n`);
+  process.exit(1);
+}
+
+const port = Number(arg("--port") ?? process.env["PORT"] ?? 8080);
+const host = arg("--host") ?? "0.0.0.0";
+const databaseUrl = arg("--database-url") ?? process.env["OG_DATABASE_URL"];
+const dbPath = resolve(arg("--db") ?? join(dir, "server.sqlite"));
+const authMode = (arg("--auth") ?? "standalone") as AuthMode;
+if (authMode !== "standalone" && authMode !== "hs256" && authMode !== "jwks") {
+  process.stderr.write(`og serve: --auth must be standalone, hs256, or jwks (got '${authMode}')\n`);
+  process.exit(2);
+}
+const secretFile = arg("--secret-file") ?? (authMode === "standalone" ? join(dir, "server.secret") : undefined);
+const jwksUrl = arg("--jwks");
+const audience = arg("--audience");
+const issuer = arg("--issuer");
+const worldSecretFile = arg("--world-secret-file");
+const allowDataLoss = hasFlag("--allow-data-loss");
+const dev = hasFlag("--dev");
+
+const MIME: Record<string, string> = {
+  html: "text/html; charset=utf-8",
+  js: "text/javascript; charset=utf-8",
+  mjs: "text/javascript; charset=utf-8",
+  css: "text/css; charset=utf-8",
+  wasm: "application/wasm",
+  json: "application/json; charset=utf-8",
+  webmanifest: "application/manifest+json; charset=utf-8",
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  webp: "image/webp",
+  svg: "image/svg+xml",
+  ico: "image/x-icon",
+  ogb: "application/octet-stream",
+  ktx2: "application/octet-stream",
+  qoa: "application/octet-stream",
+  woff2: "font/woff2",
+  ttf: "font/ttf",
+  map: "application/json; charset=utf-8",
+};
+
+const hasStatic = existsSync(join(dir, "index.html"));
+const isolationHeaders: Record<string, string> = existsSync(join(dir, "_headers"))
+  ? parseIsolationHeaders(readFileSync(join(dir, "_headers"), "utf8"))
+  : {
+      "cross-origin-opener-policy": "same-origin",
+      "cross-origin-embedder-policy": "require-corp",
+      "cross-origin-resource-policy": "same-origin",
+    };
+
+function parseIsolationHeaders(text: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const raw of text.split("\n")) {
+    const line = raw.trim();
+    const m = /^(Cross-Origin-Opener-Policy|Cross-Origin-Embedder-Policy|Cross-Origin-Resource-Policy)\s*:\s*(.+)$/i.exec(line);
+    if (m) out[m[1]!.toLowerCase()] = m[2]!.trim();
+  }
+  return out;
+}
+
+function serveStatic(req: Request): Response {
+  if (!hasStatic) return new Response("not found", { status: 404 });
+  if (req.method !== "GET" && req.method !== "HEAD") {
+    return new Response("method not allowed", { status: 405 });
+  }
+  const url = new URL(req.url);
+  let rel = decodeURIComponent(url.pathname).replace(/^\/+/, "");
+  if (rel === "" || rel.endsWith("/")) rel = `${rel}index.html`;
+  if (rel.split("/").includes("..") || rel.startsWith("server/") || rel.startsWith("sourcemaps/") || rel.endsWith(".sqlite") || rel.endsWith(".secret")) {
+    return new Response("not found", { status: 404 });
+  }
+  const target = join(dir, rel);
+  let isFile = false;
+  try {
+    isFile = statSync(target).isFile();
+  } catch {
+    isFile = false;
+  }
+  if (!isFile) return new Response("not found", { status: 404 });
+  const ext = rel.slice(rel.lastIndexOf(".") + 1).toLowerCase();
+  const isHashed = /\.[0-9a-f]{12}\.[a-z0-9]+$/i.test(rel);
+  const headers: Record<string, string> = {
+    "content-type": MIME[ext] ?? "application/octet-stream",
+    "cache-control": isHashed ? "public, max-age=31536000, immutable" : "no-cache",
+    ...isolationHeaders,
+  };
+  return new Response(Bun.file(target), { headers });
+}
+
+const mod = (await import(pathToFileURL(serverEntry).href)) as { default?: unknown };
+const def = mod.default as Partial<GameServerDef> | undefined;
+if (!def || def.$ogKind !== "game-server") {
+  process.stderr.write(`og serve: ${serverEntry} default export must be defineServer({...})\n`);
+  process.exit(1);
+}
+
+const worldSecret = worldSecretFile ? loadOrCreateSecret(resolve(worldSecretFile)) : undefined;
+
+const running = await startGameServer({
+  server: def as GameServerDef,
+  port,
+  host,
+  ...(databaseUrl ? { databaseUrl } : { dbPath }),
+  allowDataLoss,
+  auth: {
+    mode: authMode,
+    ...(secretFile ? { secretFile } : {}),
+    ...(jwksUrl ? { jwksUrl } : {}),
+    ...(audience ? { audience } : {}),
+    ...(issuer ? { issuer } : {}),
+    dev,
+  },
+  ...(worldSecret ? { worldSecret } : {}),
+  fallbackFetch: serveStatic,
+});
+
+process.stdout.write(
+  `og serve: http://${host === "0.0.0.0" ? "127.0.0.1" : host}:${running.port}/ (api: /_server, db: ${running.driver.kind}, auth: ${running.auth.mode})\n`,
+);
+
+let stopping = false;
+async function shutdown(): Promise<void> {
+  if (stopping) return;
+  stopping = true;
+  await running.stop();
+  process.exit(0);
+}
+process.on("SIGINT", () => void shutdown());
+process.on("SIGTERM", () => void shutdown());

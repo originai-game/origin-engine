@@ -20,6 +20,10 @@ pub fn modules() -> Result<&'static BTreeMap<String, String>, String> {
                     include_str!("../../../../../packages/engine/src/records.ts"),
                 ),
                 (
+                    "@origingame/engine/server-schema.ts",
+                    include_str!("../../../../../packages/engine/src/server-schema.ts"),
+                ),
+                (
                     "@origingame/engine/generated/exports.ts",
                     include_str!("../../../../../packages/engine/src/generated/exports.ts"),
                 ),
@@ -58,4 +62,5 @@ pub fn builtin(path: &str) -> bool {
         || path == MODULE
         || path.starts_with("@origingame/engine/generated/")
         || path == "@origingame/engine/records.ts"
+        || path == "@origingame/engine/server-schema.ts"
 }

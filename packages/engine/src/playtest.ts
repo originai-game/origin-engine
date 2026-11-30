@@ -264,6 +264,11 @@ export interface PlaytestDesc {
    */
   readonly platform?: LocalFake;
   /**
+   * Game server for playtests of projects with `server.entry`: defaults to an isolated `:memory:`
+   * server running on the playtest clock; pass `false` to disable or `{ player, clock }` to override.
+   */
+  readonly server?: boolean | { readonly player?: string; readonly clock?: number };
+  /**
    * The content base og.load.data reads catalogs from in every process of the playtest
    * (`og run --content`): a directory, relative to the project's root. Omitted: a data load
    * fails `unavailable`.

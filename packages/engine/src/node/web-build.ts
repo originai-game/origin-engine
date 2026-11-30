@@ -1199,6 +1199,10 @@ export async function webBuild(project: string, entry: string, out: string, publ
   // The build id a crash report names: the bundles whose stacks the maps resolve.
   const bundles = ["game.js", "play.js", "audio-worklet.js"];
   const buildId = sha256(bundles.map((f) => `${f}\0${sha256(new Uint8Array(readFileSync(join(out, served(f)))))}\n`).join("")).slice(0, 16);
+  const checkedProject = readProject(project);
+  const projectServer = (checkedProject?.input as { server?: { entry?: string; contract?: string; db?: string } } | undefined)?.server;
+  const serverEntry = projectServer?.entry ? resolve(project, projectServer.entry) : null;
+  const hasServer = Boolean(serverEntry && existsSync(serverEntry));
   const config = {
     engine: ENGINE_VERSION,
     buildId,
@@ -1217,6 +1221,7 @@ export async function webBuild(project: string, entry: string, out: string, publ
     gate: p.gate,
     madeWith: p.madeWith,
     ...(p.pipelines !== "auto" ? { pipelines: p.pipelines } : {}),
+    ...(hasServer ? { server: true } : {}),
     ...(p.loading !== "engine" ? { bootScreen: p.loading } : {}),
     ...(p.loadingLabels ? { stageLabels: p.loadingLabels } : {}),
     serviceWorker: publish,
@@ -1250,8 +1255,52 @@ export async function webBuild(project: string, entry: string, out: string, publ
     writeFileSync(join(out, "manifest.webmanifest"), JSON.stringify(webmanifest, null, 2) + "\n");
   }
 
+  if (hasServer && serverEntry) {
+    const serverOutDir = join(out, "server");
+    mkdirSync(serverOutDir, { recursive: true });
+    const built = await (Bun.build as unknown as (o: {
+      entrypoints: string[];
+      target: string;
+      format: string;
+      minify?: boolean;
+      external?: string[];
+    }) => Promise<{ success: boolean; logs: unknown[]; outputs: Array<{ text(): Promise<string> }> }>)({
+      entrypoints: [serverEntry],
+      target: "bun",
+      format: "esm",
+      minify: publish,
+      external: ["bun:sqlite"],
+    });
+    if (!built.success || built.outputs.length === 0) {
+      return fail(`server bundle failed: ${built.logs.map(String).join("; ")}`);
+    }
+    const serverCode = await built.outputs[0]!.text();
+    writeFileSync(join(serverOutDir, "server.js"), serverCode);
+    writeFileSync(
+      join(serverOutDir, "og-server.json"),
+      JSON.stringify(
+        {
+          engine: ENGINE_VERSION,
+          engineBuild: ENGINE_BUILD,
+          game: settings.id,
+          entry: "server.js",
+          source: projectServer?.entry ?? "server/main.ts",
+          ...(projectServer?.contract ? { contract: projectServer.contract } : {}),
+          ...(projectServer?.db ? { db: projectServer.db } : {}),
+          sha256: sha256(serverCode),
+        },
+        null,
+        2,
+      ) + "\n",
+    );
+  }
+
   const fileRows = (): BuildFile[] =>
     walk(out)
+      .filter((path) => {
+        const rel = relative(out, path).split("\\").join("/");
+        return !rel.startsWith("server/");
+      })
       .map((path) => {
         const bytes = new Uint8Array(readFileSync(path));
         return { path: relative(out, path).split("\\").join("/"), bytes: bytes.length, sha256: sha256(bytes) };
