@@ -18,7 +18,7 @@ export function Table(props: TableProps) {
   const cols = () => Math.max(1, props.columns.length);
   const template = () => ({ gridTemplateColumns: ["2fr", ...Array.from({ length: cols() - 1 }, () => "1fr")].join(" ") });
   return (
-    <View class={`w-full p-0 overflow-hidden ${packClass("Panel", "frame")}`} role="table" label={props.label}>
+    <View class={`w-full overflow-hidden ${packClass("Panel", "frame", "flush")}`} role="table" label={props.label}>
       <View class={`min-h-12 border-b border-border-muted grid w-full p-2`} style={template()} role="row">
         <For each={props.columns}>
           {(c, i) => (

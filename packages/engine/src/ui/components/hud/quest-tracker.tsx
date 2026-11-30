@@ -24,15 +24,15 @@ export function RpgQuestTracker(props: RpgQuestTrackerProps) {
     <View class={`gap-y-1.5 gap-x-2 w-62.5 max-w-full px-3 py-2.5 data-empty:hidden compact:w-full ${packClass("Plate", "frame")}`} role="status" label={props.label !== '' ? props.label : t("rpg.quests.main")} data-empty={!props.name}>
       <Show when={props.name}>
         <View class="gap-y-0.5 pb-1 border-b border-border-muted compact:hidden">
-          <Text class={`text-xs font-semibold tracking-label uppercase text-gold whitespace-nowrap text-shadow-xs text-shadow-bg overflow-hidden`}>
+          <Text class={`text-xs font-semibold tracking-label uppercase text-gold whitespace-nowrap text-shadow-lift text-shadow-bg overflow-hidden`}>
             {props.label !== '' ? props.label : t("rpg.quests.main")}
           </Text>
           <View class="flex-row items-baseline gap-1.5">
-            <Text class={`shrink min-w-0 text-base font-semibold whitespace-nowrap truncate text-fg text-shadow-xs text-shadow-bg`}>
+            <Text class={`shrink min-w-0 text-base font-semibold whitespace-nowrap truncate text-fg text-shadow-lift text-shadow-bg`}>
               {props.name}
             </Text>
             <Show when={props.distance}>
-              <Text class={`shrink-0 max-w-9/20 text-xs font-bold tabular-nums whitespace-nowrap text-ellipsis py-0 px-1.5 overflow-hidden ${packClass("Chip", "frame")}`}>
+              <Text class={`shrink-0 max-w-9/20 text-xs font-bold tabular-nums whitespace-nowrap text-ellipsis overflow-hidden ${packClass("Chip", "frame")}`}>
                 {props.distance}
               </Text>
             </Show>
@@ -43,11 +43,11 @@ export function RpgQuestTracker(props: RpgQuestTrackerProps) {
             {(s, i) => (
             <View class={`group/step flex-row items-center opacity-quiet gap-1.5 compact:hidden data-current:opacity-100 compact:data-current:flex`} data-done={s().done} data-current={i() === firstUndone()}>
               <View class={`shrink-0 rotate-45 inset-ring-regular inset-ring-gold mx-0.5 size-2 group-data-done/step:bg-none group-data-done/step:bg-gold`} />
-              <Text class={`shrink min-w-0 text-caption font-semibold whitespace-nowrap truncate text-fg text-shadow-xs text-shadow-bg group-data-done/step:line-through`}>
+              <Text class={`shrink min-w-0 text-caption font-semibold whitespace-nowrap truncate text-fg text-shadow-lift text-shadow-bg group-data-done/step:line-through`}>
                 {s().text}
               </Text>
               <Show when={s().tag}>
-                <Text class={`shrink-0 max-w-9/20 text-xs font-bold tabular-nums whitespace-nowrap text-ellipsis py-0 px-1.5 overflow-hidden ${packClass("Chip", "frame")}`}>
+                <Text class={`shrink-0 max-w-9/20 text-xs font-bold tabular-nums whitespace-nowrap text-ellipsis overflow-hidden ${packClass("Chip", "frame")}`}>
                   {s().tag}
                 </Text>
               </Show>

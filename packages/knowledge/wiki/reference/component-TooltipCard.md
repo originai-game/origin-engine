@@ -23,6 +23,6 @@ Dropped against the .svelte: the socket's octagon (no clip-path here; a square w
 | `footer` | `string` | A last line (Sell for 120, a flavour quote) in the muted ink; empty: none. |
 | `hints` | `ReadonlyArray<{ id: string; text: string; action: string }>` | Action hints (Right-click to equip), a keyed collection of { id, text, action }: action an input action whose glyph leads the hint; empty: none. |
 
-Pack slots: `Chip.frame`, `Panel.frame`.
+Pack slots: `Chip.frame`, `Panel.frame.tight`.
 
 Fixtures: `default`, `comparison`.

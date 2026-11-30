@@ -50,7 +50,7 @@ export interface PassTrackProps {
  */
 export function PassTrack(props: PassTrackProps) {
   return (
-    <View class={`grow shrink basis-0 w-full p-4 gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")}`} label={props.title || t("meta.pass.title")} busy={(props.loading ?? false)}>
+    <View class={`grow shrink basis-0 w-full gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")}`} label={props.title || t("meta.pass.title")} busy={(props.loading ?? false)}>
       <View class="absolute left-4 right-3/10 top-0 h-px bg-linear-to-r from-sheen to-transparent to-70% pointer-events-none" />
       <View class={`flex-row flex-wrap items-end min-h-12 border-b border-border-muted w-full py-1 px-4 gap-3`}>
         <View class="grow shrink basis-40 gap-0.5 compact:basis-full">
@@ -126,7 +126,7 @@ export function PassTrack(props: PassTrackProps) {
                               </Show>
                               <Show when={r().state === 'claimed'} fallback={
                                   <Show when={r().state === 'available' && (props.premiumUnlocked ?? false)} fallback={
-                                      <View class={`flex-row items-center mt-auto text-xs font-bold tracking-label uppercase text-fg-muted py-0.5 px-1 gap-0.5 ${packClass("Chip", "frame")}`}>
+                                      <View class={`flex-row items-center mt-auto text-xs font-bold tracking-label uppercase text-fg-muted gap-0.5 ${packClass("Chip", "frame")}`}>
                                         <Text class="whitespace-nowrap">{t("meta.locked")}</Text>
                                       </View>
                                   }>
@@ -135,7 +135,7 @@ export function PassTrack(props: PassTrackProps) {
                                     </Button>
                                   </Show>
                               }>
-                                <View class={`flex-row items-center mt-auto text-xs font-bold tracking-label uppercase text-fg-muted py-0.5 px-1 gap-0.5 data-kind-claimed:bg-none data-kind-claimed:bg-success data-kind-claimed:nine-none data-kind-claimed:text-success-fg ${packClass("Chip", "frame")}`} data-kind-claimed={true}>
+                                <View class={`flex-row items-center mt-auto text-xs font-bold tracking-label uppercase text-fg-muted gap-0.5 data-kind-claimed:bg-none data-kind-claimed:bg-success data-kind-claimed:nine-none data-kind-claimed:text-success-fg ${packClass("Chip", "frame")}`} data-kind-claimed={true}>
                                   <Icon class="size-3" name="check" />
                                   <Text class="whitespace-nowrap">{t("meta.claimed")}</Text>
                                 </View>
@@ -172,7 +172,7 @@ export function PassTrack(props: PassTrackProps) {
                               </Show>
                               <Show when={r().state === 'claimed'} fallback={
                                   <Show when={r().state === 'available'} fallback={
-                                      <View class={`flex-row items-center mt-auto text-xs font-bold tracking-label uppercase text-fg-muted py-0.5 px-1 gap-0.5 ${packClass("Chip", "frame")}`}>
+                                      <View class={`flex-row items-center mt-auto text-xs font-bold tracking-label uppercase text-fg-muted gap-0.5 ${packClass("Chip", "frame")}`}>
                                         <Text class="whitespace-nowrap">{t("meta.locked")}</Text>
                                       </View>
                                   }>
@@ -181,7 +181,7 @@ export function PassTrack(props: PassTrackProps) {
                                     </Button>
                                   </Show>
                               }>
-                                <View class={`flex-row items-center mt-auto text-xs font-bold tracking-label uppercase text-fg-muted py-0.5 px-1 gap-0.5 data-kind-claimed:bg-none data-kind-claimed:bg-success data-kind-claimed:nine-none data-kind-claimed:text-success-fg ${packClass("Chip", "frame")}`} data-kind-claimed={true}>
+                                <View class={`flex-row items-center mt-auto text-xs font-bold tracking-label uppercase text-fg-muted gap-0.5 data-kind-claimed:bg-none data-kind-claimed:bg-success data-kind-claimed:nine-none data-kind-claimed:text-success-fg ${packClass("Chip", "frame")}`} data-kind-claimed={true}>
                                   <Icon class="size-3" name="check" />
                                   <Text class="whitespace-nowrap">{t("meta.claimed")}</Text>
                                 </View>

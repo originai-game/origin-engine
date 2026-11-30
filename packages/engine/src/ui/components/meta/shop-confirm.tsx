@@ -49,7 +49,7 @@ export interface ShopConfirmProps {
  */
 export function ShopConfirm(props: ShopConfirmProps) {
   return (
-    <View class={`group/confirm grow shrink basis-0 w-full max-w-105 max-h-full p-4 gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame")}`} label={props.title !== '' ? props.title : t("general.confirm.name")} busy={props.busy} onAction={{ back: (e) => props.onCancel?.(e) }} data-tier-common={(props.rarity ||'common') === "common"} data-tier-uncommon={props.rarity === "uncommon"} data-tier-rare={props.rarity === "rare"} data-tier-epic={props.rarity === "epic"} data-tier-legendary={props.rarity === "legendary"} data-tier-mythic={props.rarity === "mythic"}>
+    <View class={`group/confirm grow shrink basis-0 w-full max-w-105 max-h-full gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame")}`} label={props.title !== '' ? props.title : t("general.confirm.name")} busy={props.busy} onAction={{ back: (e) => props.onCancel?.(e) }} data-tier-common={(props.rarity ||'common') === "common"} data-tier-uncommon={props.rarity === "uncommon"} data-tier-rare={props.rarity === "rare"} data-tier-epic={props.rarity === "epic"} data-tier-legendary={props.rarity === "legendary"} data-tier-mythic={props.rarity === "mythic"}>
       <View class="absolute left-4 right-3/10 top-0 h-px bg-linear-to-r from-sheen to-transparent to-70% pointer-events-none" />
       <View class={`min-h-12 border-b border-border-muted w-full items-start text-start py-1 px-4 gap-0.5`}>
         <Text class={`font-display text-xs font-semibold leading-tight tracking-kicker uppercase text-fg-subtle m-0`}>

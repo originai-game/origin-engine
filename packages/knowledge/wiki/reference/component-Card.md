@@ -16,7 +16,7 @@ A card: a picture across its top, a heading, a line or two under it, a badge at 
 | `actions?` | `(() => JSX.Element) \| undefined` | Content the caller supplies (was the actions snippet). |
 | `onOpen?` | `(e: UiEvent, key?: string) => void` | The open event, with the row's key where it comes from a row. |
 
-Pack slots: `Panel.frame`.
+Pack slots: `Panel.frame.flush`.
 
 Fixtures: `default`.
 

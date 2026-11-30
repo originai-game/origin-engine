@@ -95,7 +95,7 @@ export function RacingGarage(props: RacingGarageProps) {
               </View>
             </View>
           </View>
-          <View class={`grow-[0.6] max-w-full flex-col gap-3 p-3 bg-raised-pressed compact:w-full compact:shrink-0 compact:p-2 ${packClass("Panel", "frame")}`}>
+          <View class={`grow-[0.6] max-w-full flex-col gap-3 bg-raised-pressed compact:w-full compact:shrink-0 ${packClass("Panel", "frame", "tight")}`}>
             <View class="flex-col gap-3" role="list" label={t("racing.garage.stats")}>
               <For each={stats()} key={(s) => s.id}>
                 {(s) => (
@@ -161,7 +161,7 @@ export function RacingGarage(props: RacingGarageProps) {
                   <View class="flex-col gap-1 w-full items-start">
                     <Text class={`w-full text-left text-caption leading-tight font-bold text-fg`}>{v().title}</Text>
                     <Text
-                      class={`max-w-full py-0 px-1 text-xs leading-normal font-bold tracking-label uppercase data-locked:text-fg-muted data-price:text-gold ${v().id === props.chosen ? "rounded-control bg-hud-accent text-hud-accent-fg" : packClass("Chip", "frame")}`}
+                      class={`max-w-full text-xs leading-normal font-bold tracking-label uppercase data-locked:text-fg-muted data-price:text-gold ${v().id === props.chosen ? "rounded-control bg-hud-accent text-hud-accent-fg" : packClass("Chip", "frame")}`}
                       data-locked={v().locked && v().id !== props.chosen}
                       data-price={!v().locked && v().id !== props.chosen && !v().owned}
                     >

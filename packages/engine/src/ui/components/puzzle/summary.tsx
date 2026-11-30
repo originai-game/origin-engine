@@ -43,7 +43,7 @@ export interface PuzzleSummaryProps {
  */
 export function PuzzleSummary(props: PuzzleSummaryProps) {
   return (
-    <View class={`pt-6 pb-4 transition duration-control w-full max-w-115.5 px-6 gap-3 compact:pt-4 compact:pb-3 compact:px-3 compact:gap-1 data-selected:inset-ring-regular data-selected:inset-ring-accent data-down:opacity-dim ${packClass("Panel", "frame")}`} label={props.result === 'win' ? t("puzzle.summary.win") : t("puzzle.summary.lose")} onAction={{ back: (e) => props.onMenu?.(e) }} data-result-lose={(props.result) === 'lose'}>
+    <View class={`transition duration-control w-full max-w-115.5 gap-3 compact:gap-1 data-selected:inset-ring-regular data-selected:inset-ring-accent data-down:opacity-dim ${packClass("Panel", "frame")}`} label={props.result === 'win' ? t("puzzle.summary.win") : t("puzzle.summary.lose")} onAction={{ back: (e) => props.onMenu?.(e) }} data-result-lose={(props.result) === 'lose'}>
       <View class={`group/band items-center p-0 gap-0.5`} data-result-lose={(props.result) === 'lose'}>
         <Text class={`font-display text-display-sm font-bold leading-tight tracking-sm uppercase text-gold-hi text-center m-0 group-data-result-lose/band:text-danger`}>
           {props.result === 'win' ? t("puzzle.summary.win") : t("puzzle.summary.lose")}

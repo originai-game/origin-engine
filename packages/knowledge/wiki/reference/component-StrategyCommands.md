@@ -13,6 +13,6 @@ The command card at the bottom right: abilities, orders and buildings as square 
 | `focused` | `string` | The command whose info card stands over the grid (the one under the pointer, as the game decides); empty shows none. A phone shows none. |
 | `onCommand?` | `(e: UiEvent, id: string) => void` | Command. |
 
-Pack slots: `Button.plate`, `Chip.frame`, `Panel.frame`.
+Pack slots: `Button.plate`, `Chip.frame`, `Chip.frame.tight`, `Panel.frame.tight`.
 
 Fixtures: `default`, `unaffordable`, `cooling`, `overflow`.

@@ -55,7 +55,7 @@ export const RatingPrimitive = definePrimitive({
     star: slot<{ value: number; clearable?: boolean | undefined }>({
       render: "icon",
       // The star icon is toned (its gold is its own), so an unlit star is greyed and dimmed rather than inked.
-      class: (s, p) => `size-7 transition duration-instant data-preview:scale-110 ${Number(p.key) <= (s.hover ?? s.value) ? "" : "grayscale opacity-40"}`,
+      class: (s, p) => `size-7 transition duration-instant data-preview:scale-110 ${Number(p.key) <= (s.hover ?? s.value) ? "" : "grayscale opacity-dim"}`,
       attrs: () => ({ name: "star" }),
       state: (s, p) => ({ on: Number(p.key) <= (s.hover ?? s.value), preview: s.hover !== null && Number(p.key) <= s.hover }),
       on: {

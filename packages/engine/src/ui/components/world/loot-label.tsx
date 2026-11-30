@@ -79,7 +79,7 @@ export function LootLabel(props: LootLabelProps) {
       data-mythic={rarity() === "mythic"}
     >
       <View
-        class={`group/chip relative overflow-hidden flex-row items-center gap-x-1.5 min-w-0 max-w-full shrink-0 py-0.75 pr-2.25 pl-2.75 text-caption leading-tight font-semibold whitespace-nowrap animate-pop hover:scale-lift hover:bg-tile group-data-uncommon:text-uncommon group-data-rare:text-rare group-data-epic:text-epic group-data-legendary:font-bold group-data-legendary:text-gold group-data-legendary:bg-tile group-data-mythic:font-bold group-data-mythic:text-mythic group-data-mythic:bg-tile data-hovered:scale-lift data-hovered:bg-tile ${packClass("Chip", "frame")}`}
+        class={`group/chip relative overflow-hidden flex-row items-center gap-x-1.5 min-w-0 max-w-full shrink-0 text-caption leading-tight font-semibold whitespace-nowrap animate-pop hover:scale-lift hover:bg-tile group-data-uncommon:text-uncommon group-data-rare:text-rare group-data-epic:text-epic group-data-legendary:font-bold group-data-legendary:text-gold group-data-legendary:bg-tile group-data-mythic:font-bold group-data-mythic:text-mythic group-data-mythic:bg-tile data-hovered:scale-lift data-hovered:bg-tile ${packClass("Chip", "frame")}`}
         data-more={more() > 0}
         data-hovered={props.hovered}
         role="button"

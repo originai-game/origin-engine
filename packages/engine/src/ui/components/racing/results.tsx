@@ -43,7 +43,7 @@ export function RacingResults(props: RacingResultsProps) {
   const rows = () => props.rows ?? [];
   const playerRow = () => rows().find((r) => r.player);
   return (
-    <View class={`flex-col gap-3 w-full h-full p-4 ${packClass("Panel", "frame")}`} label={heading()}>
+    <View class={`flex-col gap-3 w-full h-full ${packClass("Panel", "frame")}`} label={heading()}>
       <View class="flex-row w-full shrink-0">
         <Text class={`flex-1 min-w-0 text-display-xl leading-flat font-bold tracking-sm uppercase text-fg compact:text-display-sm`}>{heading()}</Text>
       </View>
@@ -101,10 +101,10 @@ export function RacingResults(props: RacingResultsProps) {
                       <View class="flex-1 min-w-0 flex-row flex-wrap items-center gap-x-0.5 gap-y-0.5">
                         <Text class={`flex-1 basis-full text-left text-reading font-semibold compact:text-caption`}>{r().name}</Text>
                         <Show when={r().player}>
-                          <Text class={`shrink-0 py-0 px-1 text-xs font-bold tracking-label uppercase whitespace-nowrap compact:tracking-sm compact:text-xs ${packClass("Chip", "frame")}`}>{t("racing.results.you")}</Text>
+                          <Text class={`shrink-0 text-xs font-bold tracking-label uppercase whitespace-nowrap compact:tracking-sm compact:text-xs ${packClass("Chip", "frame")}`}>{t("racing.results.you")}</Text>
                         </Show>
                         <Show when={r().fastest}>
-                          <Text class={`shrink-0 py-0 px-1 text-xs font-bold tracking-label uppercase whitespace-nowrap text-epic ${packClass("Chip", "frame")}`} label={t("racing.results.fastest")}>{t("racing.results.fastest")}</Text>
+                          <Text class={`shrink-0 text-xs font-bold tracking-label uppercase whitespace-nowrap text-epic ${packClass("Chip", "frame")}`} label={t("racing.results.fastest")}>{t("racing.results.fastest")}</Text>
                         </Show>
                       </View>
                       <Show
@@ -113,7 +113,7 @@ export function RacingResults(props: RacingResultsProps) {
                           <Text class={`shrink-0 w-27.5 text-right text-title font-bold tabular-nums whitespace-nowrap compact:w-21.5 compact:text-caption`}>{r().time}</Text>
                         }
                       >
-                        <Text class={`shrink-0 ml-auto py-0 px-1 text-xs font-bold tracking-label uppercase whitespace-nowrap text-foe-ink ${packClass("Chip", "frame")}`} label={r().state === "dsq" ? t("racing.results.dsqName") : t("racing.results.dnfName")}>
+                        <Text class={`shrink-0 ml-auto text-xs font-bold tracking-label uppercase whitespace-nowrap text-foe-ink ${packClass("Chip", "frame")}`} label={r().state === "dsq" ? t("racing.results.dsqName") : t("racing.results.dnfName")}>
                           {r().state === "dsq" ? t("racing.results.dsq") : t("racing.results.dnf")}
                         </Text>
                       </Show>

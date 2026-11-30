@@ -54,7 +54,7 @@ export interface RpgBackpackProps {
  */
 export function RpgBackpack(props: RpgBackpackProps) {
   return (
-    <View class={`grow shrink basis-0 p-4 gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame")}`} label={props.title}>
+    <View class={`grow shrink basis-0 gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame")}`} label={props.title}>
       <View class="absolute left-4 right-3/10 top-0 h-px bg-linear-to-r from-slot-selected-edge to-transparent to-70% pointer-events-none" />
       <View class={`flex-row flex-wrap items-end min-h-12 border-b border-border-muted w-full py-1 px-4 gap-3 compact:py-1`}>
         <View class="grow shrink basis-30 gap-0.5">
@@ -68,7 +68,7 @@ export function RpgBackpack(props: RpgBackpackProps) {
           </Text>
         </View>
         <Show when={props.gold}>
-          <View class={`flex-row items-center pr-2 pl-0.5 py-0.5 gap-1 ${packClass("Chip", "frame")}`} label={t("rpg.backpack.gold", { gold: props.gold })}>
+          <View class={`flex-row items-center gap-1 ${packClass("Chip", "frame")}`} label={t("rpg.backpack.gold", { gold: props.gold })}>
             <Icon class="size-5.5 text-gold" name="coin" />
             <Text class={`tabular-nums whitespace-nowrap font-bold shrink`}>
               {props.gold}
@@ -124,7 +124,7 @@ export function RpgBackpack(props: RpgBackpackProps) {
                   </Show>
                 </View>
                 <Show when={i().count > 1}>
-                  <Text class={`font-bold text-xs leading-snug tabular-nums transition duration-control absolute whitespace-nowrap right-1 bottom-2 py-0 px-0.5 group-data-broken/cell:bottom-7.5 ${packClass("Chip", "frame")}`} label={formatNumber(i().count)}>
+                  <Text class={`font-bold text-xs leading-snug tabular-nums transition duration-control absolute whitespace-nowrap right-1 bottom-2 group-data-broken/cell:bottom-7.5 ${packClass("Chip", "frame")}`} label={formatNumber(i().count)}>
                     {formatCompact(i().count)}
                   </Text>
                 </Show>
@@ -134,7 +134,7 @@ export function RpgBackpack(props: RpgBackpackProps) {
                   </Text>
                 </Show>
                 <Show when={i().locked}>
-                  <View class={`absolute items-center justify-center right-1 top-1 p-0 size-5 ${packClass("Chip", "frame")}`} label={t("rpg.backpack.locked")}>
+                  <View class={`absolute items-center justify-center right-1 top-1 size-5 ${packClass("Chip", "frame")}`} label={t("rpg.backpack.locked")}>
                     <Icon class="size-16/25" name="lock" />
                   </View>
                 </Show>

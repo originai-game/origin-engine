@@ -102,13 +102,13 @@ export function StrategySelection(props: StrategySelectionProps) {
             <Show when={(props.stats ?? []).length || props.status !== ""}>
               <View class={`flex-row flex-wrap items-center justify-end gap-x-1.25 gap-y-1 min-w-0`} role="list" label={t("strategy.selection.stats")}>
                 <Show when={props.status !== ""}>
-                  <Text class={`shrink min-w-0 py-0 px-1.5 leading-loose text-xs font-bold whitespace-nowrap overflow-hidden text-gold ${packClass("Chip", "frame")}`} role="status">
+                  <Text class={`shrink min-w-0 leading-loose text-xs font-bold whitespace-nowrap overflow-hidden text-gold ${packClass("Chip", "frame")}`} role="status">
                     {props.status}
                   </Text>
                 </Show>
                 <For each={props.stats ?? []} key={(s) => s.id}>
                   {(s) => (
-                  <Text class={`shrink min-w-0 py-0 px-1.5 leading-loose text-xs font-bold whitespace-nowrap overflow-hidden ${packClass("Chip", "frame")}`} role="listitem" label={t("strategy.selection.stat", { label: s().label, value: s().value })}>
+                  <Text class={`shrink min-w-0 leading-loose text-xs font-bold whitespace-nowrap overflow-hidden ${packClass("Chip", "frame")}`} role="listitem" label={t("strategy.selection.stat", { label: s().label, value: s().value })}>
                     {t("strategy.selection.stat", { label: s().label, value: s().value })}
                   </Text>
                   )}
@@ -141,7 +141,7 @@ export function StrategySelection(props: StrategySelectionProps) {
                       <Image class="absolute inset-0 size-full" src={u().portrait} />
                     </Show>
                     <Show when={u().count > 1}>
-                      <Text class={`absolute right-0 top-0 py-0 px-0.5 leading-tight text-xs font-bold whitespace-nowrap ${packClass("Chip", "frame")}`}>
+                      <Text class={`absolute right-0 top-0 leading-tight text-xs font-bold whitespace-nowrap ${packClass("Chip", "frame", "tight")}`}>
                         {t("strategy.selection.count", { count: u().count })}
                       </Text>
                     </Show>

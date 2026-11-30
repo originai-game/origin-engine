@@ -36,7 +36,7 @@ export interface RhythmSongSelectProps {
 export function RhythmSongSelect(props: RhythmSongSelectProps) {
   return (
     <View
-      class={`flex-col gap-3 w-full h-full min-w-0 p-4 ${packClass("Panel", "frame")}`}
+      class={`flex-col gap-3 w-full h-full min-w-0 ${packClass("Panel", "frame")}`}
       label={props.title !== "" ? props.title : t("rhythm.songs.title")}
       busy={props.status === "loading"}
       data-status-loading={props.status === "loading"}
@@ -96,12 +96,12 @@ export function RhythmSongSelect(props: RhythmSongSelectProps) {
                             <Show when={s().id === props.selected || s().id === props.previewing || s().fresh || s().cleared || s().locked}>
                               <View class={`flex flex-row flex-wrap gap-0.5 mt-0.75`}>
                                 <Show when={s().id === props.selected}>
-                                  <View class={`flex-row items-center shrink py-0 px-1 text-hud-accent-ink ${packClass("Chip", "frame")}`} data-tag-selected={true}>
+                                  <View class={`flex-row items-center shrink text-hud-accent-ink ${packClass("Chip", "frame")}`} data-tag-selected={true}>
                                     <Text class={`text-xs font-bold tracking-label uppercase whitespace-nowrap`}>{t("rhythm.songs.selected")}</Text>
                                   </View>
                                 </Show>
                                 <Show when={s().id === props.previewing}>
-                                  <View class={`flex-row items-center gap-1 shrink py-0 px-1 text-hud-accent-ink ${packClass("Chip", "frame")}`} data-tag-previewing={true}>
+                                  <View class={`flex-row items-center gap-1 shrink text-hud-accent-ink ${packClass("Chip", "frame")}`} data-tag-previewing={true}>
                                     <View class={`shrink flex-row items-end gap-0.5 h-2.75`}>
                                       <View class={`w-0.75 h-3/5 bg-hud-accent animate-pulse`} />
                                       <View class={`w-0.75 h-full bg-hud-accent animate-pulse`} />
@@ -116,12 +116,12 @@ export function RhythmSongSelect(props: RhythmSongSelectProps) {
                                   </View>
                                 </Show>
                                 <Show when={s().cleared}>
-                                  <View class={`flex-row items-center shrink py-0 px-1 text-boon-ink ${packClass("Chip", "frame")}`} data-tag-cleared={true}>
+                                  <View class={`flex-row items-center shrink text-boon-ink ${packClass("Chip", "frame")}`} data-tag-cleared={true}>
                                     <Text class={`text-xs font-bold tracking-label uppercase whitespace-nowrap`}>{t("rhythm.songs.cleared")}</Text>
                                   </View>
                                 </Show>
                                 <Show when={s().locked}>
-                                  <View class={`flex-row items-center gap-1 shrink py-0 px-1 ${packClass("Chip", "frame")}`} data-tag-locked={true}>
+                                  <View class={`flex-row items-center gap-1 shrink ${packClass("Chip", "frame")}`} data-tag-locked={true}>
                                     <Icon class={`size-4 opacity-quiet`} name="lock" />
                                     <Text class={`text-xs font-bold tracking-label uppercase whitespace-nowrap opacity-quiet`}>{t("rhythm.songs.locked")}</Text>
                                   </View>
@@ -150,7 +150,7 @@ export function RhythmSongSelect(props: RhythmSongSelectProps) {
                       label={s().title}
                       data-previewing={s().id === props.previewing}
                       data-locked={s().locked}
-                      class={`group/detail flex-[4] min-w-0 min-h-0 p-1 compact:flex-none compact:w-full compact:p-0 ${packClass("Panel", "frame")}`}
+                      class={`group/detail flex-[4] min-w-0 min-h-0 compact:flex-none compact:w-full ${packClass("Panel", "frame", "flush")}`}
                     >
                       <View class={`flex-row items-start gap-4 w-full min-w-0 compact:items-center`}>
                         <View class={`shrink-0 w-21/50 max-w-75 compact:w-23 compact:max-w-none aspect-square rounded-sheet bg-linear-to-b from-sheen to-hud-accent shadow-glow p-0.75 group-data-locked/detail:from-rim-strong group-data-locked/detail:via-rim group-data-locked/detail:to-rim-soft group-data-locked/detail:shadow-none`}>
@@ -174,7 +174,7 @@ export function RhythmSongSelect(props: RhythmSongSelectProps) {
                                 </View>
                               </Show>
                               <Show when={s().locked}>
-                                <View class={`flex-row items-center gap-1 shrink py-0 px-1 ${packClass("Chip", "frame")}`} data-tag-locked={true}>
+                                <View class={`flex-row items-center gap-1 shrink ${packClass("Chip", "frame")}`} data-tag-locked={true}>
                                   <Icon class={`size-4 opacity-quiet`} name="lock" />
                                   <Text class={`text-xs font-bold tracking-label uppercase whitespace-nowrap opacity-quiet`}>{t("rhythm.songs.locked")}</Text>
                                 </View>

@@ -50,11 +50,11 @@ export function SaveLoadScreen(props: SaveLoadScreenProps) {
           </Button>
         </Show>
         <Show when={props.mode === "save"} fallback={
-            <Text class={`font-display text-display-lg font-bold leading-tight tracking-xs text-fg text-shadow-xs text-shadow-bg shrink m-0 compact:text-3xl narrow:grow narrow:shrink-0 narrow:basis-full`}>
+            <Text class={`font-display text-display-lg font-bold leading-tight tracking-xs text-fg text-shadow-lift text-shadow-bg shrink m-0 compact:text-3xl narrow:grow narrow:shrink-0 narrow:basis-full`}>
               {t("screen.save-load.loadTitle")}
             </Text>
         }>
-          <Text class={`font-display text-display-lg font-bold leading-tight tracking-xs text-fg text-shadow-xs text-shadow-bg shrink m-0 compact:text-3xl narrow:grow narrow:shrink-0 narrow:basis-full`}>
+          <Text class={`font-display text-display-lg font-bold leading-tight tracking-xs text-fg text-shadow-lift text-shadow-bg shrink m-0 compact:text-3xl narrow:grow narrow:shrink-0 narrow:basis-full`}>
             {t("screen.save-load.saveTitle")}
           </Text>
         </Show>
@@ -98,7 +98,7 @@ export function SaveLoadScreen(props: SaveLoadScreenProps) {
             </For>
           </View>
         </Scroll>
-        <Scroll class={`gap-y-2 p-4 narrow:bg-none narrow:bg-transparent narrow:shadow-none narrow:inset-ring-0 narrow:p-0 data-blank:bg-none data-blank:bg-transparent data-blank:shadow-none data-blank:inset-ring-0 ${packClass("Panel", "frame")}`} data-blank={props.selected === ""}>
+        <Scroll class={`gap-y-2 narrow:bg-none narrow:bg-transparent narrow:shadow-none narrow:inset-ring-0 data-blank:bg-none data-blank:bg-transparent data-blank:shadow-none data-blank:inset-ring-0 ${packClass("Panel", "frame")}`} data-blank={props.selected === ""}>
           <For each={props.slots}>
             {(s) => (
             <Show when={s().id === props.selected}>

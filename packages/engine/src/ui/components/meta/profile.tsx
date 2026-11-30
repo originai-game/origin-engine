@@ -45,7 +45,7 @@ export interface ProfileProps {
  */
 export function Profile(props: ProfileProps) {
   return (
-    <View class={`w-full p-4 gap-3 compact:p-2 ${packClass("Panel", "frame")}`} label={t("profile.title")} busy={props.loading}>
+    <View class={`w-full gap-3 ${packClass("Panel", "frame")}`} label={t("profile.title")} busy={props.loading}>
       <Show when={props.loading} fallback={
           <Show when={props.error} fallback={
               <Show when={props.empty} fallback={

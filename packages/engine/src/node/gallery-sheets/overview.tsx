@@ -22,7 +22,7 @@ const change = () => {};
 
 function Menu() {
   return (
-    <MenuList label="Main menu" class={`w-full p-3 ${packClass("Panel", "frame")}`}>
+    <MenuList label="Main menu" class={`w-full ${packClass("Panel", "frame", "tight")}`}>
       <MenuEntry id="continue" label="Continue" line="Chapter 3 · 4h 12m" onPress={press} autofocus />
       <MenuEntry id="newGame" label="New game" onPress={press} />
       <MenuEntry id="settings" label="Settings" onPress={press} />

@@ -44,7 +44,7 @@ export function ModeSelectScreen(props: ModeSelectScreenProps) {
             </View>
           </Button>
         </Show>
-        <Text class={`font-display text-display-lg font-bold leading-tight tracking-xs text-fg text-shadow-xs text-shadow-bg shrink m-0 narrow:text-3xl narrow:grow narrow:shrink-0 narrow:basis-full`}>
+        <Text class={`font-display text-display-lg font-bold leading-tight tracking-xs text-fg text-shadow-lift text-shadow-bg shrink m-0 narrow:text-3xl narrow:grow narrow:shrink-0 narrow:basis-full`}>
           {t("screen.mode-select.title")}
         </Text>
         <View class="grow shrink basis-0 h-px bg-linear-to-r from-sheen to-transparent to-80% m-0 compact:hidden" />
@@ -58,12 +58,12 @@ export function ModeSelectScreen(props: ModeSelectScreenProps) {
                 <Art class="absolute object-cover inset-0 size-full" kind="levelThumb" src={mode().texture} />
                 <View class={`absolute bg-linear-to-b from-transparent from-35% via-scrim via-60% to-shade-deep inset-0`} />
                 <Show when={mode().tag}>
-                  <Text class={`text-shadow-tag absolute top-4 right-4 text-xs font-bold tracking-label uppercase whitespace-nowrap text-ellipsis py-0.5 px-2 overflow-hidden data-fresh:bg-hud-accent data-fresh:bg-none data-fresh:nine-none data-fresh:text-hud-accent-fg compact:top-2 compact:right-2 ${packClass("Chip", "frame")}`} data-fresh={!mode().locked}>
+                  <Text class={`text-shadow-tag absolute top-4 right-4 text-xs font-bold tracking-label uppercase whitespace-nowrap text-ellipsis overflow-hidden data-fresh:bg-hud-accent data-fresh:bg-none data-fresh:nine-none data-fresh:text-hud-accent-fg compact:top-2 compact:right-2 ${packClass("Chip", "frame")}`} data-fresh={!mode().locked}>
                     {mode().tag}
                   </Text>
                 </Show>
                 <View class="gap-y-1 p-6 compact:gap-y-0.5 compact:p-3">
-                  <Text class={`tracking-xs text-shadow-xs text-shadow-bg text-6xl leading-tight font-bold m-0 compact:text-display-sm`}>
+                  <Text class={`tracking-xs text-shadow-lift text-shadow-bg text-6xl leading-tight font-bold m-0 compact:text-display-sm`}>
                     {mode().name}
                   </Text>
                   <Text class="text-base leading-snug text-fg-muted line-clamp-2 m-0 compact:text-base">

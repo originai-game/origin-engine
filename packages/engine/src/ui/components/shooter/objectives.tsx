@@ -51,7 +51,7 @@ export function ShooterObjectives(props: ShooterObjectivesProps) {
                 {g().text}
               </Text>
               <Show when={g().tag}>
-                <Text class={`shrink-0 py-0 px-1 text-xs font-bold tabular-nums whitespace-nowrap ${packClass("Chip", "frame")}`}>
+                <Text class={`shrink-0 text-xs font-bold tabular-nums whitespace-nowrap ${packClass("Chip", "frame")}`}>
                   {g().tag}
                 </Text>
               </Show>

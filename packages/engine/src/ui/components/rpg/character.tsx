@@ -38,7 +38,7 @@ export interface RpgCharacterProps {
 export function RpgCharacter(props: RpgCharacterProps) {
   return (
     <View
-      class={`group/sheet flex-col p-4 compact:p-2 ${packClass("Panel", "frame")}`}
+      class={`group/sheet flex-col ${packClass("Panel", "frame")}`}
       label={props.title !== "" ? props.title : props.name}
       data-narrow={props.compact}
       data-dense={props.dense}

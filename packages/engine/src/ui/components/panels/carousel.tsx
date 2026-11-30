@@ -31,7 +31,7 @@ export function Carousel(props: CarouselProps) {
     return Math.min(Math.max(raw, 0), n - 1);
   };
   return (
-    <View class={`w-90 max-w-full items-center p-3 gap-2 ${packClass("Panel", "frame")}`} role="region" label={props.label || t("component.carousel.name")}>
+    <View class={`w-90 max-w-full items-center gap-2 ${packClass("Panel", "frame", "tight")}`} role="region" label={props.label || t("component.carousel.name")}>
       <View class="w-full overflow-hidden">
         <Show when={!props.pages.length}>
           <Text class={`text-caption text-fg-muted p-3 m-0 shrink`} role="status">

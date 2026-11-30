@@ -20,6 +20,6 @@ A tower's inspector: its picture, name and level, its current stats with the val
 | `onUpgrade?` | `(e: UiEvent, id: string) => void` | Upgrade. |
 | `onSell?` | `(e: UiEvent) => void` | Sell. |
 
-Pack slots: `Button.plate`, `Button.plate.…`, `Chip.frame`, `Panel.frame`.
+Pack slots: `Button.plate`, `Button.plate.…`, `Chip.frame`, `Panel.frame.tight`.
 
 Fixtures: `default`, `maxed`, `disabled`, `empty`, `overflow`.

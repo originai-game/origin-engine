@@ -128,7 +128,7 @@ export function RpgWorldMap(props: RpgWorldMapProps) {
                       </Match>
                     </Switch>
                   </View>
-                  <Text class={`absolute left-1/2 -translate-x-1/2 top-10.25 py-0.5 px-1 whitespace-nowrap text-sm font-semibold compact:hidden compact:group-data-selected/marker:block group-data-selected/marker:top-11.5 group-data-selected/marker:text-base ${packClass("Chip", "frame")}`}>
+                  <Text class={`absolute left-1/2 -translate-x-1/2 top-10.25 whitespace-nowrap text-sm font-semibold compact:hidden compact:group-data-selected/marker:block group-data-selected/marker:top-11.5 group-data-selected/marker:text-base ${packClass("Chip", "frame")}`}>
                     {m().label}
                   </Text>
                 </View>

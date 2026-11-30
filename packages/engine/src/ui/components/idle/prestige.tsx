@@ -45,7 +45,7 @@ export interface IdlePrestigeProps {
  */
 export function IdlePrestige(props: IdlePrestigeProps) {
   return (
-    <View class={`grow shrink basis-0 w-full h-auto max-h-full p-4 gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")}`} label={props.title !== '' ? props.title : t("idle.prestige.name")} data-confirming={props.confirming === true} data-met={props.met === true}>
+    <View class={`grow shrink basis-0 w-full h-auto max-h-full gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")}`} label={props.title !== '' ? props.title : t("idle.prestige.name")} data-confirming={props.confirming === true} data-met={props.met === true}>
       <View class="absolute left-4 right-3/10 top-0 h-px bg-linear-to-r from-sheen to-transparent to-70% pointer-events-none" />
       <View class={`min-h-12 border-b border-border-muted w-full items-start py-1 px-4 gap-0`}>
         <Text class={`whitespace-nowrap text-ellipsis text-xs font-semibold tracking-kicker uppercase text-fg-muted overflow-hidden`}>
@@ -105,7 +105,7 @@ export function IdlePrestige(props: IdlePrestigeProps) {
             <View class={`bg-tile inset-ring-hairline inset-ring-border p-2 gap-1`} data-met={props.met === true}>
               <View class="flex-row items-center w-full gap-1">
                 <Text class="grow shrink basis-0 text-start text-fg">{props.requirement}</Text>
-                <View class={`flex-row items-center text-xs font-semibold tracking-label uppercase text-fg-muted py-0 px-1 gap-0.5 data-met:bg-success data-met:bg-none data-met:nine-none data-met:text-success-fg ${packClass("Chip", "frame")}`} data-met={props.met === true}>
+                <View class={`flex-row items-center text-xs font-semibold tracking-label uppercase text-fg-muted gap-0.5 data-met:bg-success data-met:bg-none data-met:nine-none data-met:text-success-fg ${packClass("Chip", "frame")}`} data-met={props.met === true}>
                   <Icon class="text-shadow-tag size-3" name={props.met ? 'check' : 'lock'} />
                   <Text class="whitespace-nowrap text-shadow-tag shrink">
                     {props.met ? t("idle.prestige.met") : t("idle.prestige.notMet")}

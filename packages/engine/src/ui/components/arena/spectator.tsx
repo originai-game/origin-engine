@@ -64,7 +64,7 @@ export function ArenaSpectator(props: ArenaSpectatorProps) {
   const followed = (id: string) => !props.freeCamera && props.selected == id;
   return (
     <View
-      class={`flex-col gap-y-2 w-full max-h-full p-3 ${packClass("Panel", "frame")}`}
+      class={`flex-col gap-y-2 w-full max-h-full ${packClass("Panel", "frame", "tight")}`}
       label={heading()}
       busy={props.loading}
     >

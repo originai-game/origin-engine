@@ -82,15 +82,15 @@ function renderEntries(entries: () => Entry[]) {
         {(l) => (
           <View class="group/line items-center gap-0.5" data-past={l().past}>
             <Show when={l().speaker}>
-              <Text class="text-sm font-bold uppercase tracking-wide text-gold text-shadow-xs text-shadow-bg">{l().speaker}</Text>
+              <Text class="text-sm font-bold uppercase tracking-wide text-gold text-shadow-lift text-shadow-bg">{l().speaker}</Text>
             </Show>
             <Show
               when={l().runs.length > 1 || l().runs[0]?.bold || l().runs[0]?.italic || Boolean(l().runs[0]?.color)}
               fallback={
-                <Text class="text-2xl font-semibold leading-snug text-center text-fg text-shadow-sm text-shadow-bg group-data-past/line:text-sm compact:text-xl">{l().text}</Text>
+                <Text class="text-2xl font-semibold leading-snug text-center text-fg text-shadow-soft text-shadow-bg group-data-past/line:text-sm compact:text-xl">{l().text}</Text>
               }
             >
-              <Text class="text-2xl font-semibold leading-snug text-center text-fg text-shadow-sm text-shadow-bg group-data-past/line:text-sm compact:text-xl">
+              <Text class="text-2xl font-semibold leading-snug text-center text-fg text-shadow-soft text-shadow-bg group-data-past/line:text-sm compact:text-xl">
                 <For each={l().runs} key={(r) => r.key}>
                   {(r) => (
                     <Text

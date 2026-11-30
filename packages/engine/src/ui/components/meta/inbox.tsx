@@ -38,13 +38,13 @@ export interface InboxProps {
  */
 export function Inbox(props: InboxProps) {
   return (
-    <View class={`grow shrink basis-0 h-auto p-4 gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")}`} label={props.title || t("meta.inbox.title")} busy={(props.loading ?? false) || (props.busy ?? false)}>
+    <View class={`grow shrink basis-0 h-auto gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")}`} label={props.title || t("meta.inbox.title")} busy={(props.loading ?? false) || (props.busy ?? false)}>
       <View class={`flex-row flex-wrap items-center min-h-12 border-b border-border-muted py-1 px-4 gap-2`}>
         <Text class={`grow shrink basis-0 font-display text-base font-bold leading-tight text-fg m-0`}>
           {props.title || t("meta.inbox.title")}
         </Text>
         <Show when={props.summary}>
-          <Text class={`text-caption py-0.5 px-2 shrink ${packClass("Chip", "frame")}`}>
+          <Text class={`text-caption shrink ${packClass("Chip", "frame")}`}>
             {props.summary}
           </Text>
         </Show>
@@ -118,7 +118,7 @@ export function Inbox(props: InboxProps) {
                                   <For each={(props.attachments ?? [])}>
                                     {(attachment) => (
                                     <Show when={attachment().message === message().id}>
-                                      <View class={`flex-row items-center pr-3 pl-2 py-1 gap-2 shrink ${packClass("Chip", "frame")}`}>
+                                      <View class={`flex-row items-center gap-2 shrink ${packClass("Chip", "frame")}`}>
                                         <Icon class={`text-gold size-4`} name={attachment().icon} />
                                         <View class={`shrink`}>
                                           <Text>{attachment().name}</Text>

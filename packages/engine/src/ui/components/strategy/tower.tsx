@@ -35,7 +35,7 @@ export interface StrategyTowerProps {
  */
 export function StrategyTower(props: StrategyTowerProps) {
   return (
-    <View class={`w-full max-h-full min-h-0 flex-col py-3 px-4 gap-y-4 ${packClass("Panel", "frame")}`} label={props.name !== "" ? props.name : t("strategy.tower.name")}>
+    <View class={`w-full max-h-full min-h-0 flex-col gap-y-4 ${packClass("Panel", "frame", "tight")}`} label={props.name !== "" ? props.name : t("strategy.tower.name")}>
       <View class="flex-row items-center gap-x-2.5">
         <View class="shrink flex-row items-center justify-center p-0.5 size-12 overflow-hidden rounded-control bg-hud-accent">
           <Show when={props.portrait} fallback={
@@ -48,7 +48,7 @@ export function StrategyTower(props: StrategyTowerProps) {
           {props.name !== "" ? props.name : t("strategy.tower.name")}
         </Text>
         <Show when={props.level > 0}>
-          <Text class={`shrink whitespace-nowrap py-0 px-1 leading-loose text-xs font-bold tabular-nums text-gold ${packClass("Chip", "frame")}`}>
+          <Text class={`shrink whitespace-nowrap leading-loose text-xs font-bold tabular-nums text-gold ${packClass("Chip", "frame")}`}>
             {t("strategy.tower.level", { level: props.level })}
           </Text>
         </Show>
@@ -110,7 +110,7 @@ export function StrategyTower(props: StrategyTowerProps) {
               <View class={`flex-row items-center justify-center gap-1 shrink min-h-11 min-w-31 max-w-2/5 py-0.5 px-3 compact:col-start-2 compact:min-w-0 compact:max-w-none compact:py-1 compact:px-2 ${packClass("Button", "plate", p().state === "affordable" ? "primary" : undefined)}`} role="button" label={t("strategy.tower.upgrade", { name: p().name })} description={p().state === "locked" ? p().reason : p().cost} disabled={p().state !== "affordable"} data-affordable={p().state === "affordable"} data-locked={p().state === "locked"} data-maxed={p().state === "maxed"} data-unaffordable={p().state === "unaffordable"} onPress={(e) => props.onUpgrade?.(e, p().id)}>
                 <View class="flex-col items-center gap-y-0.5">
                   <Show when={p().state !== "affordable"}>
-                    <Text class={`max-w-full whitespace-nowrap py-0 px-0.5 leading-loose text-xs font-bold tabular-nums text-danger data-maxed:text-gold ${packClass("Chip", "frame")}`} data-maxed={p().state === "maxed"}>
+                    <Text class={`max-w-full whitespace-nowrap leading-loose text-xs font-bold tabular-nums text-danger data-maxed:text-gold ${packClass("Chip", "frame")}`} data-maxed={p().state === "maxed"}>
                       {p().state === "maxed" ? t("strategy.tower.maxed") : p().state === "locked" ? t("strategy.tower.locked") : t("strategy.tower.short")}
                     </Text>
                   </Show>

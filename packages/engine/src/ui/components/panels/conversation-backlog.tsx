@@ -33,7 +33,7 @@ export interface RpgConversationBacklogProps {
  */
 export function RpgConversationBacklog(props: RpgConversationBacklogProps) {
   return (
-    <View class={`w-full p-4 gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")}`} label={props.title || t("rpg.talk.history")} busy={(props.loading ?? false)} onAction={{ back: (e) => props.onClose?.(e) }}>
+    <View class={`w-full gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")}`} label={props.title || t("rpg.talk.history")} busy={(props.loading ?? false)} onAction={{ back: (e) => props.onClose?.(e) }}>
       <View class={`flex-row flex-wrap items-center gap-2`}>
         <Text class={`grow shrink font-display text-base font-bold leading-tight text-fg m-0`}>
           {props.title || t("rpg.talk.history")}

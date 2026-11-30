@@ -95,7 +95,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
             {t("screen.settings.title")}
           </Text>
         </View>
-        <View class={`shrink min-h-0 flex-col gap-y-4 px-7 pt-5 pb-6 compact:px-4 compact:pt-4 compact:pb-4 ${packClass("Panel", "frame")}`}>
+        <View class={`shrink min-h-0 flex-col gap-y-4 ${packClass("Panel", "frame")}`}>
           <Show when={props.page}>
             <View class="flex-row items-center gap-x-3">
               <InputGlyph class="flex-none" action="tabPrev" size="lg" />

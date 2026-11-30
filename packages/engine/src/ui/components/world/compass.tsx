@@ -85,7 +85,7 @@ function PoiCopy(props: { poi: CompassPoi; wrap: number; units: string }) {
         <View class="size-1.25 rotate-45 border-r-regular border-b-regular border-fg" />
       </Show>
       <Show when={(props.poi.distance ?? -1) >= 0}>
-        <Text class="text-caption leading-tight font-bold tabular-nums whitespace-nowrap text-fg text-shadow-xs">{`${formatNumber(props.poi.distance ?? 0, { decimals: 0 })}${props.units}`}</Text>
+        <Text class="text-caption leading-tight font-bold tabular-nums whitespace-nowrap text-fg text-shadow-lift">{`${formatNumber(props.poi.distance ?? 0, { decimals: 0 })}${props.units}`}</Text>
       </Show>
     </View>
   );

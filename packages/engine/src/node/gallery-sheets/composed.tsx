@@ -68,7 +68,7 @@ const Inventory = definePrimitive({
     row: slot({ class: "flex-row gap-2" }),
     slot: slot<{ id: string }>({
       pack: "Slot.frame",
-      class: "relative flex items-center justify-center size-16 transition duration-instant data-carried:opacity-40 data-accepts:shadow-glow data-accepts:shadow-success data-accepts:scale-105 data-refuses:opacity-50 data-refuses:grayscale",
+      class: "relative flex items-center justify-center size-16 transition duration-instant data-carried:opacity-dim data-accepts:shadow-glow data-accepts:shadow-success data-accepts:scale-105 data-refuses:opacity-dim data-refuses:grayscale",
       attrs: (s, p) => {
         const it = p.api.item(p.key);
         const c = s.carrying;

@@ -64,7 +64,7 @@ export function RpgTrade(props: RpgTradeProps) {
   const locked = () => (props.loading ?? false) || (props.busy ?? false);
   return (
     <View
-      class={`relative grow shrink basis-0 min-h-0 p-4 gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")}`}
+      class={`relative grow shrink basis-0 min-h-0 gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")}`}
       label={props.title || t("rpg.trade.title")}
       busy={locked()}
     >

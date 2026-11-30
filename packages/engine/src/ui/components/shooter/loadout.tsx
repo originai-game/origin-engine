@@ -58,7 +58,7 @@ export function Loadout(props: LoadoutProps) {
   const KEY = "shrink-0 pointer-coarse:hidden text-xl leading-none";
   const BUTTON = `flex-row items-center justify-center gap-x-1 min-h-11 px-4 min-w-26.25 text-caption font-bold tracking-label uppercase bg-raised-lo hover:bg-raised-hover-lo disabled:opacity-dim compact:flex-1 ${packClass("Button", "plate")}`;
   return (
-    <View class={`flex-col w-full h-full max-w-full gap-y-4 p-4 ${packClass("Panel", "frame")}`} role="group" label={heading()}>
+    <View class={`flex-col w-full h-full max-w-full gap-y-4 ${packClass("Panel", "frame")}`} role="group" label={heading()}>
       <Text class="max-w-full text-display-xl leading-none font-bold uppercase tracking-sm compact:text-display-sm">{heading()}</Text>
       <View class="flex-1 min-h-0 flex-col gap-y-4">
         <Scroll class="flex-1 min-h-0 w-full pr-4">

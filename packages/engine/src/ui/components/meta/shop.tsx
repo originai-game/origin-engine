@@ -66,7 +66,7 @@ export interface ShopProps {
  */
 export function Shop(props: ShopProps) {
   return (
-    <View class={`grow shrink basis-0 min-h-0 p-4 gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title !== '' ? props.title : t("general.shop.name")} busy={props.loading}>
+    <View class={`grow shrink basis-0 min-h-0 gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title !== '' ? props.title : t("general.shop.name")} busy={props.loading}>
       <View class="absolute left-4 right-3/10 top-0 h-px bg-linear-to-r from-sheen to-transparent to-70% pointer-events-none" />
       <View class={`flex-row flex-wrap items-end min-h-12 border-b border-border-muted w-full py-1 px-4 gap-3`}>
         <View class="grow shrink basis-30 gap-0.5 compact:basis-full">
@@ -176,18 +176,18 @@ export function Shop(props: ShopProps) {
                                   )}
                                 </For>
                                 <Show when={o().soldOut}>
-                                  <View class={`flex-row items-center ml-auto text-xs font-bold tracking-label uppercase text-fg-muted py-0.5 px-1 gap-0.5 ${packClass("Chip", "frame")}`}>
+                                  <View class={`flex-row items-center ml-auto text-xs font-bold tracking-label uppercase text-fg-muted gap-0.5 ${packClass("Chip", "frame")}`}>
                                     <Text class="whitespace-nowrap shrink">{t("general.shop.soldOut")}</Text>
                                   </View>
                                 </Show>
                                 <Show when={o().owned && !o().soldOut}>
-                                  <View class={`flex-row items-center ml-auto text-xs font-bold tracking-label uppercase text-fg-muted py-0.5 px-1 gap-0.5 data-kind-owned:bg-none data-kind-owned:bg-success data-kind-owned:nine-none data-kind-owned:text-success-fg ${packClass("Chip", "frame")}`} data-kind-owned={true}>
+                                  <View class={`flex-row items-center ml-auto text-xs font-bold tracking-label uppercase text-fg-muted gap-0.5 data-kind-owned:bg-none data-kind-owned:bg-success data-kind-owned:nine-none data-kind-owned:text-success-fg ${packClass("Chip", "frame")}`} data-kind-owned={true}>
                                     <Icon class="size-3" name="check" />
                                     <Text class="whitespace-nowrap shrink">{t("general.shop.owned")}</Text>
                                   </View>
                                 </Show>
                                 <Show when={!o().affordable && !o().soldOut && !o().owned}>
-                                  <View class={`flex-row items-center ml-auto text-xs font-bold tracking-label uppercase text-fg-muted py-0.5 px-1 gap-0.5 data-kind-short:bg-none data-kind-short:bg-danger data-kind-short:nine-none data-kind-short:text-danger-fg ${packClass("Chip", "frame")}`} data-kind-short={true}>
+                                  <View class={`flex-row items-center ml-auto text-xs font-bold tracking-label uppercase text-fg-muted gap-0.5 data-kind-short:bg-none data-kind-short:bg-danger data-kind-short:nine-none data-kind-short:text-danger-fg ${packClass("Chip", "frame")}`} data-kind-short={true}>
                                     <Text class="whitespace-nowrap shrink">{t("general.shop.short")}</Text>
                                   </View>
                                 </Show>

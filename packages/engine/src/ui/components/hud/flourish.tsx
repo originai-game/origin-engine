@@ -141,7 +141,7 @@ export function Flourish(props: FlourishProps) {
                     const startX = () => snap((props.from?.[0] ?? 0) + dx);
                     const startY = () => snap((props.from?.[1] ?? 240) + dy);
                     return (
-                      <View class={`absolute items-center justify-center transition-transform duration-[${ms(FLIGHT)}ms] delay-[${ms(at)}ms] ease-in starting:translate-x-[${startX()}px] starting:translate-y-[${startY()}px] starting:scale-swell`}>
+                      <View class={`absolute items-center justify-center transition-transform duration-[${ms(FLIGHT)}ms] delay-[${ms(at)}ms] ease-exit starting:translate-x-[${startX()}px] starting:translate-y-[${startY()}px] starting:scale-swell`}>
                         <Icon class={`size-7 transition-opacity duration-instant delay-[${ms(at + FLIGHT)}ms] starting:opacity-100 opacity-0`} name={props.icon ?? "coin"} />
                       </View>
                     );

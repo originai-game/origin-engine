@@ -39,9 +39,9 @@ export function SplashScreen(props: SplashScreenProps) {
       <View class="items-center gap-y-6 w-full mt-auto">
         <For each={props.marks}>
           {(m) => (
-          <View class={`items-center gap-y-3 w-full transition-opacity duration-base ease-out data-away:hidden data-away:transition-opacity data-away:duration-fast data-away:ease-in data-away:opacity-0 starting:opacity-0 data-hidden:hidden`} data-hidden={m().id !== props.mark} label={m().name} data-away={m().id !== props.mark}>
+          <View class={`items-center gap-y-3 w-full transition-opacity duration-base ease-out data-away:hidden data-away:transition-opacity data-away:duration-fast data-away:ease-exit data-away:opacity-0 starting:opacity-0 data-hidden:hidden`} data-hidden={m().id !== props.mark} label={m().name} data-away={m().id !== props.mark}>
             <Show when={m().texture !== 0} fallback={
-                <Text class="max-w-full text-3xl leading-tight font-bold tracking-kicker uppercase text-center text-shadow-sm text-shadow-bg m-0">
+                <Text class="max-w-full text-3xl leading-tight font-bold tracking-kicker uppercase text-center text-shadow-soft text-shadow-bg m-0">
                   {m().name}
                 </Text>
             }>

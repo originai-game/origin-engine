@@ -26,7 +26,7 @@ export interface CalendarProps {
  */
 export function Calendar(props: CalendarProps) {
   return (
-    <View class={`w-full max-w-90 p-3 gap-2 ${packClass("Panel", "frame")}`} label={props.month}>
+    <View class={`w-full max-w-90 gap-2 ${packClass("Panel", "frame", "tight")}`} label={props.month}>
       <View class={`flex-row min-h-12 border-b border-border-muted items-center py-1 px-4 gap-1`}>
         <Button class={`bg-tile inset-ring-hairline inset-ring-border min-w-11 min-h-11 p-0 rounded-control`} onPress={(e) => props.onPrevious?.(e)} label={props.previousLabel ?? props.month}>
           <Icon class="size-4 rtl:-scale-x-100" name="chevronLeft" />

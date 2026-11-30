@@ -24,7 +24,7 @@ export interface CardProps {
  */
 export function Card(props: CardProps) {
   return (
-    <View class={`w-70 max-w-full p-0 gap-2 overflow-hidden disabled:text-fg-subtle ${packClass("Panel", "frame")}`}>
+    <View class={`w-70 max-w-full gap-2 overflow-hidden disabled:text-fg-subtle ${packClass("Panel", "frame", "flush")}`}>
       <Button variant="ghost" class="w-full text-start p-3 rounded-panel" onPress={(e) => props.onOpen?.(e)} label={props.title}>
         <View class="w-full gap-2">
           <Image class="w-full aspect-16/9 rounded-card data-hidden:hidden" src={props.image} data-hidden={props.image === 0} />

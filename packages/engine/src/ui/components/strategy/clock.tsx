@@ -36,12 +36,12 @@ export function StrategyClock(props: StrategyClockProps) {
       </Text>
       <Show when={props.paused} fallback={
           <Show when={props.speed !== ""}>
-            <Text class={`shrink min-w-5.5 py-0 px-1.5 leading-normal text-xs font-bold tabular-nums text-center whitespace-nowrap ${packClass("Chip", "frame")}`}>
+            <Text class={`shrink min-w-5.5 leading-normal text-xs font-bold tabular-nums text-center whitespace-nowrap ${packClass("Chip", "frame")}`}>
               {props.speed}
             </Text>
           </Show>
       }>
-        <Text class={`shrink min-w-5.5 py-0 px-1.5 leading-normal text-xs font-bold tabular-nums text-center whitespace-nowrap text-gold ${packClass("Chip", "frame")}`} role="status">
+        <Text class={`shrink min-w-5.5 leading-normal text-xs font-bold tabular-nums text-center whitespace-nowrap text-gold ${packClass("Chip", "frame")}`} role="status">
           {t("strategy.clock.paused")}
         </Text>
       </Show>

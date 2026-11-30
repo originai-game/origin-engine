@@ -235,7 +235,7 @@ export function HudEditorScreen(props: HudEditorScreenProps) {
         </View>
       </Show>
       <Show when={props.showHint}>
-        <View class={`absolute w-max top-6 py-3 px-6 mx-auto inset-x-0 compact:top-12 ${packClass("Panel", "frame")}`}>
+        <View class={`absolute w-max top-6 mx-auto inset-x-0 compact:top-12 ${packClass("Panel", "frame")}`}>
           <Text class={`text-center line-clamp-2 text-reading font-semibold text-fg m-0`}>
             {t("screen.hud-editor.hint")}
           </Text>
@@ -243,7 +243,7 @@ export function HudEditorScreen(props: HudEditorScreenProps) {
       </Show>
       <View class={`absolute w-max max-w-full bottom-6 mx-auto inset-x-0 flex-col items-center gap-2 px-4 narrow:left-4 narrow:right-4 narrow:w-auto narrow:bottom-8 narrow:mx-0 short:left-24 short:right-0 short:w-auto short:mx-0`}>
         <Show when={hasRegions()}>
-          <View class={`min-w-0 max-w-full flex-row flex-wrap items-center justify-center gap-x-4 gap-y-2 py-7 px-6 short:w-full short:flex-col short:flex-nowrap ${packClass("Panel", "frame")}`}>
+          <View class={`min-w-0 max-w-full flex-row flex-wrap items-center justify-center gap-x-4 gap-y-2 short:w-full short:flex-col short:flex-nowrap ${packClass("Panel", "frame")}`}>
             <Show
               when={activeRegion()}
               fallback={

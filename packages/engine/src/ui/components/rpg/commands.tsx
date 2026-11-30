@@ -17,7 +17,7 @@ export interface RpgCommandsProps {
 export function RpgCommands(props: RpgCommandsProps) {
   return (
     <View
-      class={`flex-col w-full p-2 gap-y-2 ${packClass("Panel", "frame")}`}
+      class={`flex-col w-full gap-y-2 ${packClass("Panel", "frame", "tight")}`}
       label={t("rpg.commands.name")}
     >
       <View class={`flex-row items-center justify-center w-full shrink-0 min-h-8 py-0.5 px-3 inset-shadow-underline inset-shadow-rim-soft`}>

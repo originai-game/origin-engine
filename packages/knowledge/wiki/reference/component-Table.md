@@ -14,7 +14,7 @@ A HUD plate of plain rows: the first column a name, the others figures.
 | `label` | `string` | The table's accessible name. |
 | `onChoose?` | `(e: UiEvent, key?: string) => void` | The choose event, with the row's key where it comes from a row. |
 
-Pack slots: `Panel.frame`.
+Pack slots: `Panel.frame.flush`.
 
 Fixtures: `default`.
 

@@ -26,7 +26,7 @@ The creator's tools on the HUD's smoked glass: the four tools a segmented switch
 | `onTool?` | `(e: UiEvent, key?: string) => void` | A tool pressed, with its key (select, move, rotate or scale): the game sets `tool`. |
 | `onPanel?` | `(e: UiEvent, key?: string) => void` | A panel tab pressed on a phone, with its key (hierarchy, inspector or catalogue): the game sets `panel`. |
 
-Pack slots: `Panel.frame`, `Screen.frame`.
+Pack slots: `Panel.frame.tight`, `Screen.frame`.
 
 Fixtures: `default`.
 

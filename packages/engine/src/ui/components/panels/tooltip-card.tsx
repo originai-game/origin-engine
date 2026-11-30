@@ -55,7 +55,7 @@ export function TooltipCard(props: TooltipCardProps) {
   return (
     <View class="flex-row flex-wrap items-start max-w-full text-fg gap-2 compact:flex-col-reverse compact:flex-nowrap compact:items-stretch" role="tooltip" label={props.title} description={props.body}>
       <Show when={props.compareTitle !== ""}>
-        <View class={`from-raised-pressed inset-shadow-lit inset-ring-hairline inset-ring-border w-75 max-w-full py-3 px-4 gap-2 compact:w-auto shrink ${packClass("Panel", "frame")}`}>
+        <View class={`from-raised-pressed inset-shadow-lit inset-ring-hairline inset-ring-border w-75 max-w-full gap-2 compact:w-auto shrink ${packClass("Panel", "frame", "tight")}`}>
           <Text class="font-semibold text-xs leading-snug text-fg-subtle tracking-label uppercase">
             {props.compareTitle}
           </Text>
@@ -77,7 +77,7 @@ export function TooltipCard(props: TooltipCardProps) {
         </View>
       </Show>
       <View
-        class={`group/card relative from-raised-pressed data-common:text-common data-uncommon:text-uncommon data-rare:text-rare data-epic:text-epic data-legendary:text-legendary data-mythic:text-mythic w-75 max-w-full py-3 px-4 gap-2 compact:w-auto shrink overflow-hidden ${packClass("Panel", "frame")}`}
+        class={`group/card relative from-raised-pressed data-common:text-common data-uncommon:text-uncommon data-rare:text-rare data-epic:text-epic data-legendary:text-legendary data-mythic:text-mythic w-75 max-w-full gap-2 compact:w-auto shrink overflow-hidden ${packClass("Panel", "frame", "tight")}`}
         data-common={tier() === "common"}
         data-uncommon={tier() === "uncommon"}
         data-rare={tier() === "rare"}
@@ -157,7 +157,7 @@ export function TooltipCard(props: TooltipCardProps) {
                       </View>
                     </Show>
                   }>
-                    <Text class={`font-bold text-2xs leading-snug text-success tracking-label whitespace-nowrap py-0.5 px-1 group-data-change-removed/row:text-fg-subtle ${packClass("Chip", "frame")}`}>
+                    <Text class={`font-bold text-2xs leading-snug text-success tracking-label whitespace-nowrap group-data-change-removed/row:text-fg-subtle ${packClass("Chip", "frame")}`}>
                       {s().change === "added" ? t("tooltip.change.added") : t("tooltip.change.removed")}
                     </Text>
                   </Show>

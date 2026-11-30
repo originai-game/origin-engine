@@ -18,6 +18,6 @@ Choosing a song: the game's list (jacket, title, artist, BPM, with New, Cleared,
 | `onPreview?` | `(e: UiEvent, key: string) => void` | Preview; the details action (X, pad Y) on a focused row, with that row's key, and the Preview button with the selected song's key. |
 | `onRetry?` | `(e: UiEvent) => void` | Retry; offered only while status is error. |
 
-Pack slots: `Button.plate`, `Button.plate.primary`, `Chip.frame`, `Panel.frame`, `Plate.frame`.
+Pack slots: `Button.plate`, `Button.plate.primary`, `Chip.frame`, `Panel.frame`, `Panel.frame.flush`, `Plate.frame`.
 
 Fixtures: `default`, `selected`, `disabled`, `empty`, `loading`, `error`, `overflow`.

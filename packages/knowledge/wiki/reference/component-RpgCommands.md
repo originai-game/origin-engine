@@ -13,6 +13,6 @@ A turn's commands as a row of plates, each an icon over its label; the selected 
 | `selected` | `string` | The command the focus rests on; it takes the primary plate. |
 | `onChoose?` | `(e: UiEvent, id: string) => void` | The choose event, with the command's key. |
 
-Pack slots: `Button.plate.…`, `Panel.frame`.
+Pack slots: `Button.plate.…`, `Panel.frame.tight`.
 
 Fixtures: `default`.

@@ -89,7 +89,7 @@ export function PuzzleLevelPath(props: PuzzleLevelPathProps) {
                         >
                           <View class="items-center max-w-105 mx-auto gap-2 size-full">
                             <Show when={l().state === 'locked'} fallback={
-                                <Text class={`text-4xl leading-flat font-bold tabular-nums whitespace-nowrap text-shadow-xs text-shadow-bg group-data-state-current/node:text-display-lg group-data-state-current/node:text-shadow-none`} data-length-long={(l().number >= 10000 ? 'longer' : l().number >= 1000 ? 'long' : null) === 'long'} data-length-longer={(l().number >= 10000 ? 'longer' : l().number >= 1000 ? 'long' : null) === 'longer'}>
+                                <Text class={`text-4xl leading-flat font-bold tabular-nums whitespace-nowrap text-shadow-lift text-shadow-bg group-data-state-current/node:text-display-lg group-data-state-current/node:text-shadow-none`} data-length-long={(l().number >= 10000 ? 'longer' : l().number >= 1000 ? 'long' : null) === 'long'} data-length-longer={(l().number >= 10000 ? 'longer' : l().number >= 1000 ? 'long' : null) === 'longer'}>
                                   {formatNumber(l().number)}
                                 </Text>
                             }>

@@ -50,7 +50,7 @@ export interface RevealProps {
  */
 export function Reveal(props: RevealProps) {
   return (
-    <View class={`grow shrink basis-0 w-full p-4 gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")}`} label={props.title || t("meta.reveal.title")} busy={(props.state ?? "sealed") === 'loading'|| (props.state ?? "sealed") === 'revealing'}>
+    <View class={`grow shrink basis-0 w-full gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")}`} label={props.title || t("meta.reveal.title")} busy={(props.state ?? "sealed") === 'loading'|| (props.state ?? "sealed") === 'revealing'}>
       <View class="absolute left-4 right-3/10 top-0 h-px bg-linear-to-r from-sheen to-transparent to-70% pointer-events-none" />
       <View class={`min-h-12 border-b border-border-muted w-full items-center text-center py-1 px-4 gap-0.5`}>
         <Show when={props.kicker}>
@@ -90,7 +90,7 @@ export function Reveal(props: RevealProps) {
                                 <Icon class="size-7/10" name={reward().icon} />
                                 <View class="absolute bottom-0 h-0.75 text-common bg-current inset-x-2 group-data-tier-uncommon/reward:text-uncommon group-data-tier-rare/reward:text-rare group-data-tier-epic/reward:text-epic group-data-tier-legendary/reward:text-legendary group-data-tier-mythic/reward:text-mythic" />
                                 <Show when={reward().amount}>
-                                  <Text class={`absolute right-1 bottom-2 text-xs font-bold leading-snug whitespace-nowrap py-0 px-0.5 ${packClass("Chip", "frame")}`}>
+                                  <Text class={`absolute right-1 bottom-2 text-xs font-bold leading-snug whitespace-nowrap ${packClass("Chip", "frame", "tight")}`}>
                                     {reward().amount}
                                   </Text>
                                 </Show>

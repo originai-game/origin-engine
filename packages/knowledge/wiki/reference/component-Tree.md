@@ -13,7 +13,7 @@ A HUD plate of rows (ui-sdk's `Tree`), the `TreePrimitive`: each row indented by
 | `label` | `string` | The tree's accessible name. |
 | `class?` | `string \| undefined` | Classes after its own. |
 
-Pack slots: `Panel.frame`.
+Pack slots: `Panel.frame.flush`.
 
 Fixtures: `default`, `overflow`.
 

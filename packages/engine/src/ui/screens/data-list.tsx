@@ -19,7 +19,7 @@ export interface DataListProps {
  */
 export function DataList(props: DataListProps) {
   return (
-    <View class={`w-full p-0 ${packClass("Panel", "frame")}`} busy={props.loading}>
+    <View class={`w-full ${packClass("Panel", "frame", "flush")}`} busy={props.loading}>
       <Scroll class="grow shrink basis-0 w-full">
         <Show when={(props.rows ?? []).length} fallback={
             <Text class={`text-center text-fg-muted m-6`}>{props.loading ? props.busy : props.empty}</Text>

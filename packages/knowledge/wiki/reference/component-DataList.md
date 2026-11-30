@@ -15,7 +15,7 @@ A HUD plate of rows: a name, its detail and its figure.
 | `busy` | `string` | What a loading list says. |
 | `onChoose?` | `(e: UiEvent, key?: string) => void` | The choose event, with the row's key where it comes from a row. |
 
-Pack slots: `Panel.frame`.
+Pack slots: `Panel.frame.flush`.
 
 Fixtures: `default`.
 

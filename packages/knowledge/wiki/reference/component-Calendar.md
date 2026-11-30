@@ -18,7 +18,7 @@ A HUD plate: the month between cut arrow keys, the days dark recesses, today lit
 | `onPick?` | `(e: UiEvent, key?: string) => void` | The pick event, with the row's key where it comes from a row. |
 | `onPrevious?` | `(e: UiEvent, key?: string) => void` | The previous event, with the row's key where it comes from a row. |
 
-Pack slots: `Panel.frame`.
+Pack slots: `Panel.frame.tight`.
 
 Fixtures: `default`.
 

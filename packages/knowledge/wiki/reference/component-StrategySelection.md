@@ -23,7 +23,7 @@ The selection panel at the foot: the portrait in a tile with a lit edge, its hea
 | `focused` | `string` | The card whose unit or subgroup the panel shows (its edge lit, aria-selected); empty none. |
 | `onChoose?` | `(e: UiEvent, id: string) => void` | Choose a card (its key: show that unit or subgroup). |
 
-Pack slots: `Button.plate`, `Chip.frame`.
+Pack slots: `Button.plate`, `Chip.frame`, `Chip.frame.tight`.
 
 A piece of a panel: drawn on a panel's ground.
 

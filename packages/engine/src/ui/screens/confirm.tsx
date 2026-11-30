@@ -33,14 +33,14 @@ export function Confirm(props: ConfirmProps) {
     <Show when={props.open}>
       <View class="absolute inset-0 flex p-4" modal={true} onAction={{ back: cancel }}>
         <View class={packClass("Modal", "scrim")} tabIndex={-1} onPress={cancel} />
-        <View class={`group/confirm shrink min-h-0 m-auto w-115 max-w-full h-auto pt-6 pb-4 px-6 gap-2 short:min-w-105 short:w-fit short:max-w-180 compact:p-4 ${packClass("Panel", "frame")} ${packClass("Modal", "frame")}`} role="alertdialog" label={props.title} sound="open" exitSound="close" data-danger={props.danger === true}>
+        <View class={`group/confirm shrink min-h-0 m-auto w-115 max-w-full h-auto gap-2 short:min-w-105 short:w-fit short:max-w-180 ${packClass("Panel", "frame")} ${packClass("Modal", "frame")}`} role="alertdialog" label={props.title} sound="open" exitSound="close" data-danger={props.danger === true}>
           <Show when={props.danger}>
             <View class={`flex-row items-center gap-x-2 text-xs font-bold tracking-label uppercase text-danger`}>
               <View class="rotate-45 bg-danger size-2 shrink-0" />
               <Text class="shrink">{t("screen.confirm.undone")}</Text>
             </View>
           </Show>
-          <Text class={`font-display text-3xl font-bold leading-tight tracking-xs text-fg text-shadow-xs text-shadow-bg m-0 compact:text-2xl`} role="heading" level={2}>
+          <Text class={`font-display text-3xl font-bold leading-tight tracking-xs text-fg text-shadow-lift text-shadow-bg m-0 compact:text-2xl`} role="heading" level={2}>
             {props.title}
           </Text>
           <Scroll class="min-h-5.75 shrink gap-2 data-hidden:hidden" data-hidden={props.body === ""}>

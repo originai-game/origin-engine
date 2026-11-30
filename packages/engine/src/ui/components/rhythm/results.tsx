@@ -40,7 +40,7 @@ export interface RhythmResultsProps {
 export function RhythmResults(props: RhythmResultsProps) {
   return (
     <View
-      class={`flex-col gap-4 w-full h-full min-w-0 p-4 ${packClass("Panel", "frame")}`}
+      class={`flex-col gap-4 w-full h-full min-w-0 ${packClass("Panel", "frame")}`}
       label={props.song !== "" ? props.song : t("rhythm.results.title")}
       data-mark-fullcombo={props.mark === "fullCombo"}
       data-mark-allperfect={props.mark === "allPerfect"}

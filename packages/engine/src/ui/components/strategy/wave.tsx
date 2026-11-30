@@ -61,7 +61,7 @@ export function StrategyWave(props: StrategyWaveProps) {
                 : (props.name !== "" ? t("strategy.wave.titleNamed", { wave: props.wave, name: props.name }) : t("strategy.wave.title", { wave: props.wave }))}
             </Text>
             <Show when={props.finalWave}>
-              <Text class={`shrink py-0 px-1.25 leading-normal text-xs font-bold whitespace-nowrap text-gold ${packClass("Chip", "frame")}`}>
+              <Text class={`shrink leading-normal text-xs font-bold whitespace-nowrap text-gold ${packClass("Chip", "frame")}`}>
                 {t("strategy.wave.final")}
               </Text>
             </Show>
@@ -95,7 +95,7 @@ export function StrategyWave(props: StrategyWaveProps) {
                 {e().scouted ? e().name : t("strategy.wave.unknown")}
               </Text>
               <Show when={e().boss}>
-                <Text class={`shrink py-0 px-1.25 leading-normal text-xs font-bold whitespace-nowrap text-danger ${packClass("Chip", "frame")}`}>
+                <Text class={`shrink leading-normal text-xs font-bold whitespace-nowrap text-danger ${packClass("Chip", "frame")}`}>
                   {t("strategy.wave.boss")}
                 </Text>
               </Show>

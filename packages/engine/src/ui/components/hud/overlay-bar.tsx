@@ -48,11 +48,11 @@ export function OverlayBar(props: OverlayBarProps) {
               role="status"
               label={`${o().name}: ${o().low ?? ""} – ${o().high ?? ""}`}
             >
-              <Text class="text-sm font-semibold whitespace-nowrap text-fg text-shadow-xs">{o().name}</Text>
+              <Text class="text-sm font-semibold whitespace-nowrap text-fg text-shadow-lift">{o().name}</Text>
               <View class="h-2 w-full rounded-control" style={{ backgroundImage: `linear-gradient(90deg, ${o().ramp ?? ""})` }} />
               <View class="flex-row w-full gap-x-3">
-                <Text class="min-w-0 text-xs font-semibold tracking-label uppercase text-fg-muted text-shadow-xs">{o().low ?? ""}</Text>
-                <Text class="min-w-0 flex-1 text-end text-xs font-semibold tracking-label uppercase text-fg-muted text-shadow-xs">{o().high ?? ""}</Text>
+                <Text class="min-w-0 text-xs font-semibold tracking-label uppercase text-fg-muted text-shadow-lift">{o().low ?? ""}</Text>
+                <Text class="min-w-0 flex-1 text-end text-xs font-semibold tracking-label uppercase text-fg-muted text-shadow-lift">{o().high ?? ""}</Text>
               </View>
             </View>
           </Show>
@@ -79,7 +79,7 @@ export function OverlayBar(props: OverlayBarProps) {
                 }>
                   <Image class="size-12 rounded-control" src={o().image} />
                 </Show>
-                <Text class="text-caption font-semibold whitespace-nowrap text-fg text-shadow-xs">{o().name}</Text>
+                <Text class="text-caption font-semibold whitespace-nowrap text-fg text-shadow-lift">{o().name}</Text>
               </View>
             )}
           </For>

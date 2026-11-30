@@ -52,7 +52,7 @@ export function RpgLoot(props: RpgLootProps) {
   const busy = () => props.busy ?? false;
   return (
     <View
-      class={`relative grow shrink basis-0 min-h-0 p-4 gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")}`}
+      class={`relative grow shrink basis-0 min-h-0 gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")}`}
       label={props.title || t("rpg.loot.title")}
       busy={loading() || busy()}
       onAction={{ back: (e) => props.onClose?.(e) }}

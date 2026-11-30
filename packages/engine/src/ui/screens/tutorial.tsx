@@ -45,7 +45,7 @@ function StepCard(props: TutorialScreenProps) {
     <View
       anchor={target() || undefined}
       lift={target() ? [0, 1, 0] : undefined}
-      class={`data-target:translate-y-3 w-full max-w-100 transition duration-base ease-out absolute py-4 px-6 gap-2 narrow:w-auto narrow:max-w-none narrow:inset-x-3 starting:opacity-0 starting:scale-enter ${packClass("Panel", "frame")} shadow-overlay inset-shadow-overline inset-ring-hud-accent`}
+      class={`data-target:translate-y-3 w-full max-w-100 transition duration-base ease-out absolute gap-2 narrow:w-auto narrow:max-w-none narrow:inset-x-3 starting:opacity-0 starting:scale-enter ${packClass("Panel", "frame")} shadow-overlay inset-shadow-overline inset-ring-hud-accent`}
       data-target={target() !== ""}
       style={target() ? undefined : { left: `${props.x}px`, top: `${props.y}px` }}
     >

@@ -1,4 +1,5 @@
-import { For, Icon, packClass, t, Text, View, type UiEvent, Show } from "@origingame/engine/ui";
+import { For, packClass, t, Text, View, type UiEvent, Show } from "@origingame/engine/ui";
+import { IconButton } from "../../controls/icon-button";
 import "./rpg.en.strings.ts";
 
 export interface RpgMenuBarProps {
@@ -29,7 +30,7 @@ export function RpgMenuBar(props: RpgMenuBarProps) {
         <View class="flex-row w-full">
           <For each={props.tabs ?? []} key={(c) => c.id}>
             {(c) => (
-            <View class={`group/tab flex-1 min-w-0 compact:flex-none compact:basis-auto flex-row items-center justify-center min-h-11 px-4 compact:px-3 whitespace-nowrap text-base compact:text-caption font-bold tracking-wide compact:tracking-sm uppercase focus-visible:inset-ring-regular focus-visible:inset-ring-knob ${packClass("Tab", "item")}`} role="tab" label={c().label} selected={c().id === props.tab} data-selected={c().id === props.tab} onPress={(e) => props.onChoose?.(e, c().id)}>
+            <View class={`group/tab flex-1 min-w-0 compact:flex-none compact:basis-auto flex-row items-center justify-center min-h-11 whitespace-nowrap text-base compact:text-caption font-bold tracking-wide compact:tracking-sm uppercase focus-visible:inset-ring-regular focus-visible:inset-ring-knob ${packClass("Tab", "item")}`} role="tab" label={c().label} selected={c().id === props.tab} data-selected={c().id === props.tab} onPress={(e) => props.onChoose?.(e, c().id)}>
               <Show when={c().id === props.tab}><View class={`absolute inset-x-1 bottom-0 h-0.75 bg-hud-accent shadow-glow pointer-events-none ${packClass("Tab", "indicator")}`} /></Show>
               <Text class="whitespace-nowrap overflow-hidden">
                 {c().label}
@@ -39,9 +40,7 @@ export function RpgMenuBar(props: RpgMenuBarProps) {
           </For>
         </View>
       </View>
-      <View class={`shrink-0 size-11 flex-row items-center justify-center ${packClass("Button", "plate")}`} role="button" label={t("rpg.menu.close")} onPress={(e) => props.onClose?.(e)}>
-        <Icon class="size-1/2" name="close" />
-      </View>
+      <IconButton icon="close" variant="neutral" label={t("rpg.menu.close")} onPress={(e) => props.onClose?.(e)} />
     </View>
   );
 }

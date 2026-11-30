@@ -24,7 +24,7 @@ A reward reveal: a kicker naming the source over the title; sealed, the prize la
 | `onOpen?` | `(e: UiEvent, key?: string) => void` | The open event, with the row's key where it comes from a row. |
 | `onSkip?` | `(e: UiEvent, key?: string) => void` | The skip event, with the row's key where it comes from a row. |
 
-Pack slots: `Chip.frame`, `Panel.frame`, `Slot.frame`.
+Pack slots: `Chip.frame.tight`, `Panel.frame`, `Slot.frame`.
 
 Fixtures: `default`, `loading`, `revealing`, `revealed`, `empty`, `error`.
 

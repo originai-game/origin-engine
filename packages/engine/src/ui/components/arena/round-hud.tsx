@@ -108,7 +108,7 @@ export function ArenaRoundHud(props: ArenaRoundHudProps) {
       </View>
       <View class="w-full flex-row justify-center" role="status" live="assertive">
         <Show when={ended() ? `${props.outcome}:${props.at ?? 0}` : false} keyed>
-          <View class={`flex-col items-center gap-y-1 max-w-full py-3 px-8 animate-stamp compact:py-2 compact:px-4 ${packClass("Panel", "frame")}`}>
+          <View class={`flex-col items-center gap-y-1 max-w-full animate-stamp ${packClass("Panel", "frame")}`}>
             <Text
               class={`max-w-full text-center text-8xl leading-none font-bold uppercase tracking-xs text-gold text-stroke-2 text-stroke-bg text-shadow-tag data-lost:text-danger`}
               data-lost={props.outcome == "lost"}

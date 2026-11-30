@@ -23,7 +23,7 @@ Each row is its own plate; the chosen row's wash is one flat colour.
 | `onChoose?` | `(e: UiEvent, key?: string) => void` | The choose event, with the row's key where it comes from a row. |
 | `onRetry?` | `(e: UiEvent, key?: string) => void` | The retry event, with the row's key where it comes from a row. |
 
-Pack slots: `Panel.frame`, `Row.frame`, `Row.frame.selected`.
+Pack slots: `Panel.frame.flush`, `Row.frame`, `Row.frame.selected`.
 
 Fixtures: `default`, `loading`, `error`, `empty`, `selected`.
 

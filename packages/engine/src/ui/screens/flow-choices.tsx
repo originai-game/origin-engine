@@ -183,7 +183,7 @@ export function FlowChoices(props: FlowChoicesProps) {
             <View class="w-full items-center pb-6 px-12 compact:px-4 compact:pb-4 pointer-events-none">
               <View class="w-full max-w-240 gap-2 pointer-events-none" role="group" label={t("screen.flow-choices.label")}>
                 <Show when={!now().held}>
-                  <Progress value={now().left * 100} class="h-1 rounded-none" />
+                  <Progress value={now().left * 100} class="h-1" />
                 </Show>
                 <View class="flex-row flex-wrap gap-2 compact:flex-col compact:flex-nowrap pointer-events-none">
                   <For each={now().choices} key={(c) => c.index}>
@@ -218,12 +218,12 @@ export function FlowChoices(props: FlowChoicesProps) {
                           </Show>
                           <Text class="text-lg font-semibold leading-snug text-center">{c().text}</Text>
                           <Show when={c().check}>
-                            <Text class={`px-1.5 py-0.5 text-xs font-bold uppercase ${packClass("Chip", "frame")}`}>
+                            <Text class={`text-xs font-bold uppercase ${packClass("Chip", "frame")}`}>
                               {`${c().check!.stat} ${Math.round(c().check!.chance * 100)}%`}
                             </Text>
                           </Show>
                           <Show when={c().visited}>
-                            <Text class={`px-1.5 py-0.5 text-xs font-semibold uppercase tracking-wide ${packClass("Chip", "frame")}`}>
+                            <Text class={`text-xs font-semibold uppercase tracking-wide ${packClass("Chip", "frame")}`}>
                               {t("screen.flow-choices.visited")}
                             </Text>
                           </Show>
@@ -242,7 +242,7 @@ export function FlowChoices(props: FlowChoicesProps) {
                                     <Progress
                                       value={c().qte!.progress * 100}
                                       label={t(qtePromptKey(c().qte!.kind))}
-                                      class="w-full h-1.5 rounded-none"
+                                      class="w-full h-1.5"
                                     />
                                   </View>
                                 }

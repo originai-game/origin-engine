@@ -96,11 +96,11 @@ export function RadialMenu(props: RadialMenuProps) {
                   <Show when={(item().icon ?? "") !== ""}>
                     <Icon class="size-6 text-fg group-data-chosen/radialitem:text-accent-fg group-data-chosen/radialitem:scale-lift group-data-disabled/radialitem:opacity-dim" name={item().icon} />
                   </Show>
-                  <Text class="max-w-full text-caption whitespace-nowrap truncate text-fg text-shadow-xs group-data-chosen/radialitem:text-accent-fg group-data-disabled/radialitem:opacity-dim">{item().label}</Text>
+                  <Text class="max-w-full text-caption whitespace-nowrap truncate text-fg text-shadow-lift group-data-chosen/radialitem:text-accent-fg group-data-disabled/radialitem:opacity-dim">{item().label}</Text>
                   <Show when={(item().cost ?? "") !== ""}>
                     <View class="flex-row items-center gap-x-0.5">
                       <Icon class="size-3.5 text-fg" name="coin" />
-                      <Text class={`${item().unaffordable ? "text-danger" : "text-warn"} text-xs font-bold tabular-nums whitespace-nowrap text-shadow-xs`}>{item().cost}</Text>
+                      <Text class={`${item().unaffordable ? "text-danger" : "text-warn"} text-xs font-bold tabular-nums whitespace-nowrap text-shadow-lift`}>{item().cost}</Text>
                     </View>
                   </Show>
                 </View>
@@ -112,10 +112,10 @@ export function RadialMenu(props: RadialMenuProps) {
       <View class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 size-24 rounded-full bg-glass backdrop-blur-thin inset-ring-hairline inset-ring-border shadow-plate flex-col items-center justify-center p-2 pointer-events-none">
         <Show when={(props.detail ?? "") !== ""} fallback={
           <For each={items().filter((item) => item.id === chosen())} key={(item) => item.id}>
-            {(item) => <Text class="text-center text-caption font-semibold text-fg text-shadow-xs line-clamp-2">{item().label}</Text>}
+            {(item) => <Text class="text-center text-caption font-semibold text-fg text-shadow-lift line-clamp-2">{item().label}</Text>}
           </For>
         }>
-          <Text class="text-center text-caption text-fg-muted text-shadow-xs line-clamp-3">{props.detail}</Text>
+          <Text class="text-center text-caption text-fg-muted text-shadow-lift line-clamp-3">{props.detail}</Text>
         </Show>
       </View>
     </View>

@@ -22,6 +22,6 @@ Choosing a car: the shown car large (its picture, name and class) with arrows to
 | `onSelect?` | `(e: UiEvent, id: string) => void` | Drive the shown car. |
 | `onBuy?` | `(e: UiEvent, id: string) => void` | Buy the shown car. |
 
-Pack slots: `Button.plate`, `Button.plate.primary`, `Chip.frame`, `Panel.frame`, `Plate.frame`.
+Pack slots: `Button.plate`, `Button.plate.primary`, `Chip.frame`, `Panel.frame.tight`, `Plate.frame`.
 
 Fixtures: `default`, `selected`, `buy`, `short`, `locked`, `empty`, `overflow`.

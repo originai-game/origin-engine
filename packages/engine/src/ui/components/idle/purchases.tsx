@@ -28,7 +28,7 @@ export interface IdlePurchasesProps {
  */
 export function IdlePurchases(props: IdlePurchasesProps) {
   return (
-    <View class={`grow shrink basis-0 w-full p-4 gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")}`} label={props.title !== '' ? props.title : t("idle.purchases.name")}>
+    <View class={`grow shrink basis-0 w-full gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")}`} label={props.title !== '' ? props.title : t("idle.purchases.name")}>
       <View class="absolute left-4 right-3/10 top-0 h-px bg-linear-to-r from-sheen to-transparent to-70% pointer-events-none" />
       <View class={`flex-row flex-wrap items-end min-h-12 border-b border-border-muted w-full py-1 px-4 gap-3`}>
         <Text class={`grow shrink basis-0 font-display text-base font-bold leading-tight text-fg whitespace-nowrap text-ellipsis m-0 overflow-hidden`}>
@@ -68,7 +68,7 @@ export function IdlePurchases(props: IdlePurchasesProps) {
                         {u().name}
                       </Text>
                       <Show when={u().level > 0}>
-                        <Text class={`font-bold text-xs leading-4.5 tabular-nums text-fg-muted transition duration-control whitespace-nowrap py-0 px-1 ${packClass("Chip", "frame")} rounded-capsule`} data-tag-level={true}>
+                        <Text class={`font-bold text-xs leading-4.5 tabular-nums text-fg-muted transition duration-control whitespace-nowrap ${packClass("Chip", "frame")} rounded-capsule`} data-tag-level={true}>
                           {t("idle.purchases.level", { level: formatNumber(u().level) })}
                         </Text>
                       </Show>
@@ -79,17 +79,17 @@ export function IdlePurchases(props: IdlePurchasesProps) {
                   </View>
                   <View class="items-end max-w-1/2 gap-1 compact:flex-row compact:grow compact:shrink-0 compact:basis-full compact:items-center compact:max-w-full compact:justify-end">
                     <Show when={u().maxed}>
-                      <Text class={`font-bold text-xs leading-4.5 tabular-nums text-fg-muted transition duration-control whitespace-nowrap tracking-label uppercase py-0 px-1 ${packClass("Chip", "frame")}`}>
+                      <Text class={`font-bold text-xs leading-4.5 tabular-nums text-fg-muted transition duration-control whitespace-nowrap tracking-label uppercase ${packClass("Chip", "frame")}`}>
                         {t("idle.purchases.maxed")}
                       </Text>
                     </Show>
                     <Show when={!u().maxed && u().locked}>
-                      <Text class={`font-bold text-xs leading-4.5 tabular-nums text-fg-muted transition duration-control whitespace-nowrap tracking-label uppercase py-0 px-1 ${packClass("Chip", "frame")}`}>
+                      <Text class={`font-bold text-xs leading-4.5 tabular-nums text-fg-muted transition duration-control whitespace-nowrap tracking-label uppercase ${packClass("Chip", "frame")}`}>
                         {t("idle.purchases.locked")}
                       </Text>
                     </Show>
                     <Show when={!u().maxed && !u().locked && !u().affordable}>
-                      <Text class={`font-bold text-xs leading-4.5 tabular-nums text-fg-muted transition duration-control whitespace-nowrap tracking-label uppercase py-0 px-1 data-tag-short:bg-none data-tag-short:bg-danger data-tag-short:nine-none data-tag-short:text-danger-fg ${packClass("Chip", "frame")}`} data-tag-short={true}>
+                      <Text class={`font-bold text-xs leading-4.5 tabular-nums text-fg-muted transition duration-control whitespace-nowrap tracking-label uppercase data-tag-short:bg-none data-tag-short:bg-danger data-tag-short:nine-none data-tag-short:text-danger-fg ${packClass("Chip", "frame")}`} data-tag-short={true}>
                         {t("idle.purchases.short")}
                       </Text>
                     </Show>

@@ -81,7 +81,7 @@ export function RpgQuestDetail(props: RpgQuestDetailProps) {
                           {o().text}
                         </Text>
                         <Show when={o().optional}>
-                          <Text class={`shrink py-0 px-1 whitespace-nowrap text-caption tracking-label uppercase ${packClass("Chip", "frame")} rounded-capsule`}>
+                          <Text class={`shrink whitespace-nowrap text-caption tracking-label uppercase ${packClass("Chip", "frame")} rounded-capsule`}>
                             {t("rpg.quest.optional")}
                           </Text>
                         </Show>
@@ -100,7 +100,7 @@ export function RpgQuestDetail(props: RpgQuestDetailProps) {
                 <View class={`flex-row flex-wrap items-stretch gap-2`} role="list">
                   <For each={props.rewards ?? []} key={(r) => r.id}>
                     {(r) => (
-                      <View class={`group/reward flex-row items-center gap-3 grow min-w-62.5 compact:min-w-0 compact:w-full py-1 pl-1 pr-3 ${packClass("Chip", "frame")}`} role="listitem" data-unique={r().detail !== ""}>
+                      <View class={`group/reward flex-row items-center gap-3 grow min-w-62.5 compact:min-w-0 compact:w-full ${packClass("Chip", "frame")}`} role="listitem" data-unique={r().detail !== ""}>
                         <View class={`relative shrink-0 size-12 rounded-card overflow-hidden bg-tile`}>
                           <View class={`absolute inset-0 rounded-card bg-transparent inset-ring-regular inset-ring-rim group-data-unique/reward:inset-ring-gold`} />
                           <View class={`size-full flex-row items-center justify-center`}>

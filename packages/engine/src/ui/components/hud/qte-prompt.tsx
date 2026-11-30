@@ -51,7 +51,7 @@ export function QtePrompt(props: QtePromptProps) {
       data-state-success={state() === "success"}
       data-state-failed={state() === "failure" || state() === "expired"}
     >
-      <Text class="text-caption font-semibold text-shadow-xs">{(props.label ?? "") !== "" ? props.label : t("hud.qte-prompt.respond")}</Text>
+      <Text class="text-caption font-semibold text-shadow-lift">{(props.label ?? "") !== "" ? props.label : t("hud.qte-prompt.respond")}</Text>
       <View class="relative flex-row items-center justify-center gap-x-2 max-w-full">
         <View class={`${packClass("Qte", "key")} ${packClass("Qte", "key", keyVariant())}`}>
           <Show when={active()}>
@@ -73,7 +73,7 @@ export function QtePrompt(props: QtePromptProps) {
           </Show>
         </View>
         <View
-          class={`relative flex-1 flex-col items-center justify-center min-h-11 min-w-0 max-w-full px-3 gap-y-2 bg-linear-to-b from-plate-hi to-plate-lo shadow-float ring ring-shade-deep rounded-button inset-ring-hairline inset-ring-border-strong overflow-hidden active:bg-none active:bg-tile-pressed disabled:opacity-dim ${hold() ? packClass("Hold", "button") : "py-2"}`}
+          class={`relative flex-1 flex-col items-center justify-center min-h-11 min-w-0 max-w-full gap-y-2 bg-linear-to-b from-plate-hi to-plate-lo shadow-float ring ring-shade-deep rounded-button inset-ring-hairline inset-ring-border-strong overflow-hidden active:bg-none active:bg-tile-pressed disabled:opacity-dim ${hold() ? packClass("Hold", "button") : ""}`}
           role="button"
           label={(props.label ?? "") !== "" ? props.label : t("hud.qte-prompt.respond")}
           hold={hold() ? Math.max(props.holdMs ?? 600, 1) / 1000 : undefined}
@@ -85,7 +85,7 @@ export function QtePrompt(props: QtePromptProps) {
           onAction={action() !== "" && !hold() ? { [action()]: (e) => props.onRespond?.(e) } : undefined}
           disabled={!active()}
         >
-          <Text class="min-w-0 text-xs font-semibold tracking-label uppercase text-shadow-xs">
+          <Text class="min-w-0 text-xs font-semibold tracking-label uppercase text-shadow-lift">
             {hold() ? t("hud.qte-prompt.hold") : (props.mode ?? "press") === "mash" ? t("hud.qte-prompt.mash") : t("hud.qte-prompt.press")}
           </Text>
           <Show when={hold()}>
@@ -101,7 +101,7 @@ export function QtePrompt(props: QtePromptProps) {
         </Text>
       </Show>
       <Show when={state() !== "active" || props.disabled}>
-        <Text class={`text-caption text-center font-semibold text-shadow-xs ${stateInk()}`} role="status">
+        <Text class={`text-caption text-center font-semibold text-shadow-lift ${stateInk()}`} role="status">
           {state() === "success" ? t("hud.qte-prompt.success") : state() === "failure" ? t("hud.qte-prompt.failure") : state() === "expired" ? t("hud.qte-prompt.expired") : state() === "waiting" ? t("hud.qte-prompt.waiting") : t("hud.qte-prompt.disabled")}
         </Text>
       </Show>

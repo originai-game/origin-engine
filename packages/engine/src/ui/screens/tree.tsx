@@ -89,7 +89,7 @@ export function Tree(props: TreeProps): UiChild {
   return inst.part("root", {
     id: props.id,
     label: props.label,
-    class: `w-full py-1 ${packClass("Panel", "frame")} ${props.class ?? ""}`,
+    class: `w-full ${packClass("Panel", "frame", "flush")} ${props.class ?? ""}`,
     children: (
       <For each={inst.api.rows()} key={(r) => r.node.value}>
         {(r) =>

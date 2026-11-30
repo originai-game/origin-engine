@@ -46,7 +46,7 @@ export interface CreatorToolsScreenProps {
 export function CreatorToolsScreen(props: CreatorToolsScreenProps) {
   return (
     <View class={`absolute inset-0 text-fg ${packClass("Screen", "frame")} ${props.class ?? ""}`}>
-      <View class={`flex-row flex-wrap items-center p-2 gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame")}`} role="toolbar">
+      <View class={`flex-row flex-wrap items-center gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame", "tight")}`} role="toolbar">
         <Button class={`bg-tile inset-ring-hairline inset-ring-border h-7 font-semibold tracking-label uppercase px-2.75 narrow:h-8 narrow:py-0 narrow:px-3.75 data-selection-on:bg-none data-selection-on:bg-hud-accent data-selection-on:nine-none data-selection-on:text-hud-accent-fg data-selection-on:inset-shadow-underline data-selection-on:inset-shadow-hud-accent data-selection-on:inset-ring-0 shrink`} data-selection-off={props.tool !== "select"} data-selection-on={props.tool === "select"} onPress={(e) => props.onTool?.(e, "select")}>
           <Text>{t("screen.creator-tools.select")}</Text>
         </Button>
@@ -73,7 +73,7 @@ export function CreatorToolsScreen(props: CreatorToolsScreenProps) {
         </Button>
       </View>
       <View class="grow shrink basis-0 grid grid-cols-[auto_1fr_auto] grid-rows-[1fr_auto] narrow:grid-cols-1 narrow:grid-rows-[minmax(0,2fr)_auto_minmax(0,3fr)]">
-        <View class={`w-70 narrow:w-auto narrow:min-h-70 p-2 gap-2 disabled:text-fg-subtle narrow:hidden narrow:data-chosen:flex ${packClass("Panel", "frame")}`} data-chosen={props.panel === 'hierarchy'}>
+        <View class={`w-70 narrow:w-auto narrow:min-h-70 gap-2 disabled:text-fg-subtle narrow:hidden narrow:data-chosen:flex ${packClass("Panel", "frame", "tight")}`} data-chosen={props.panel === 'hierarchy'}>
           <Text class={`tracking-label uppercase text-fg-muted text-xs font-semibold m-0`}>
             {t("screen.creator-tools.hierarchy")}
           </Text>
@@ -91,7 +91,7 @@ export function CreatorToolsScreen(props: CreatorToolsScreenProps) {
             <Text class="narrow:whitespace-nowrap">{t("screen.creator-tools.catalogue")}</Text>
           </Button>
         </Scroll>
-        <View class={`w-90 narrow:w-auto narrow:min-h-70 p-2 gap-2 disabled:text-fg-subtle narrow:hidden narrow:data-chosen:flex ${packClass("Panel", "frame")}`} data-chosen={props.panel === 'inspector'}>
+        <View class={`w-90 narrow:w-auto narrow:min-h-70 gap-2 disabled:text-fg-subtle narrow:hidden narrow:data-chosen:flex ${packClass("Panel", "frame", "tight")}`} data-chosen={props.panel === 'inspector'}>
           <Text class={`font-display text-base font-bold leading-tight text-fg line-clamp-1 text-ellipsis m-0`}>
             {props.selected}
           </Text>
@@ -99,7 +99,7 @@ export function CreatorToolsScreen(props: CreatorToolsScreenProps) {
             <View class="pb-4">{props.scrollInspector?.()}</View>
           </Scroll>
         </View>
-        <View class={`h-50 narrow:h-auto narrow:min-h-70 p-2 gap-2 disabled:text-fg-subtle narrow:hidden narrow:data-chosen:flex ${packClass("Panel", "frame")}`} data-chosen={props.panel === 'catalogue'}>
+        <View class={`h-50 narrow:h-auto narrow:min-h-70 gap-2 disabled:text-fg-subtle narrow:hidden narrow:data-chosen:flex ${packClass("Panel", "frame", "tight")}`} data-chosen={props.panel === 'catalogue'}>
           <Text class={`tracking-label uppercase text-fg-muted text-xs font-semibold m-0`}>
             {t("screen.creator-tools.catalogue")}
           </Text>

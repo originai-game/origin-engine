@@ -67,7 +67,7 @@ export function RpgItemCard(props: RpgItemCardProps) {
   const tiered = () => tier() !== "common";
   return (
     <View
-      class={`group/card relative self-center shrink w-full max-w-120 transition duration-base ease-out starting:opacity-0 starting:translate-y-4 min-h-0 max-h-full p-5 gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${packClass("Card", "rarity", tiered() ? tier() : undefined)}`}
+      class={`group/card relative self-center shrink w-full max-w-120 transition duration-base ease-out starting:opacity-0 starting:translate-y-4 min-h-0 max-h-full gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${packClass("Card", "rarity", tiered() ? tier() : undefined)}`}
       label={props.name}
       onAction={{ details: (e) => props.onEquip?.(e) }}
       data-tier-common={tier() === "common"}
@@ -95,7 +95,7 @@ export function RpgItemCard(props: RpgItemCardProps) {
                 {props.kind}
               </Text>
             </Show>
-            <Text class="text-fg text-shadow-xs text-shadow-border-strong group-data-tier-uncommon/card:text-uncommon group-data-tier-uncommon/card:text-shadow-uncommon group-data-tier-rare/card:text-rare group-data-tier-rare/card:text-shadow-rare group-data-tier-epic/card:text-epic group-data-tier-epic/card:text-shadow-epic group-data-tier-legendary/card:text-legendary group-data-tier-legendary/card:text-shadow-legendary group-data-tier-mythic/card:text-mythic group-data-tier-mythic/card:text-shadow-mythic font-display text-2xl m-0 compact:line-clamp-2 compact:overflow-hidden" label={props.name}>
+            <Text class="text-fg text-shadow-lift text-shadow-border-strong group-data-tier-uncommon/card:text-uncommon group-data-tier-uncommon/card:text-shadow-uncommon group-data-tier-rare/card:text-rare group-data-tier-rare/card:text-shadow-rare group-data-tier-epic/card:text-epic group-data-tier-epic/card:text-shadow-epic group-data-tier-legendary/card:text-legendary group-data-tier-legendary/card:text-shadow-legendary group-data-tier-mythic/card:text-mythic group-data-tier-mythic/card:text-shadow-mythic font-display text-2xl m-0 compact:line-clamp-2 compact:overflow-hidden" label={props.name}>
               {props.name}
             </Text>
             <Show when={props.line}>

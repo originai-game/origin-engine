@@ -16,6 +16,6 @@ A production queue as one row: what produces in small capitals, the order in pro
 | `full` | `boolean` | The game says no more can be queued: the Queue full word on the count's tag and data-full on the frame. |
 | `onCancel?` | `(e: UiEvent, id: string) => void` | Cancel the order (a slot's key). |
 
-Pack slots: `Button.plate`, `Chip.frame`.
+Pack slots: `Button.plate`, `Chip.frame`, `Chip.frame.tight`.
 
 Fixtures: `default`, `blocked`, `empty`, `full`, `paused`, `overflow`.

@@ -109,7 +109,7 @@ export function ControlsScreen(props: ControlsScreenProps) {
             </View>
           </Button>
         </Show>
-        <Text class="font-display text-display-lg font-bold leading-tight tracking-xs text-fg text-shadow-xs text-shadow-bg shrink m-0 compact:text-3xl">
+        <Text class="font-display text-display-lg font-bold leading-tight tracking-xs text-fg text-shadow-lift text-shadow-bg shrink m-0 compact:text-3xl">
           {t("screen.controls.title")}
         </Text>
         <View class="grow shrink basis-0" />

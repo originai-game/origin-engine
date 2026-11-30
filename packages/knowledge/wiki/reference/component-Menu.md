@@ -17,7 +17,7 @@ Dropped against the .svelte: the CJK heading size (a lang has no class variant h
 | `onBack?` | `(e: UiEvent, key?: string) => void` | The back event, with the row's key where it comes from a row. |
 | `onChoose?` | `(e: UiEvent, key?: string) => void` | The choose event, with the row's key where it comes from a row. |
 
-Pack slots: `Chip.frame`, `Panel.frame`, `Row.frame`.
+Pack slots: `Chip.frame`, `Panel.frame.flush`, `Row.frame`.
 
 Fixtures: `default`.
 

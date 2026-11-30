@@ -67,7 +67,7 @@ export function RhythmSongPlate(props: RhythmSongPlateProps) {
             </Show>
             <For each={props.modifiers ?? []} key={(m) => m.id}>
               {(m) => (
-                <Text class={`max-w-full py-0 px-1 text-xs font-bold tracking-label uppercase whitespace-nowrap text-ellipsis overflow-hidden ${packClass("Chip", "frame")}`}>
+                <Text class={`max-w-full text-xs font-bold tracking-label uppercase whitespace-nowrap text-ellipsis overflow-hidden ${packClass("Chip", "frame")}`}>
                   {m().label}
                 </Text>
               )}

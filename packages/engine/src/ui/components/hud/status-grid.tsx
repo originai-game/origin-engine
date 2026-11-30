@@ -77,12 +77,12 @@ function EffectTile(props: { effect: StatusGridEffect; debuff: boolean }) {
       <Show when={stacks() > 1 || remaining() > 0}>
         <View class="flex-row items-center gap-x-1">
           <Show when={stacks() > 1}>
-            <Text class="bg-raised-pressed inset-ring-hairline inset-ring-border rounded-control px-1 text-xs font-bold tabular-nums whitespace-nowrap text-fg text-shadow-xs">
+            <Text class="bg-raised-pressed inset-ring-hairline inset-ring-border rounded-control px-1 text-xs font-bold tabular-nums whitespace-nowrap text-fg text-shadow-lift">
               {t("component.status-grid.stacks", { count: stacks() })}
             </Text>
           </Show>
           <Show when={remaining() > 0}>
-            <Text class="bg-raised-pressed inset-ring-hairline inset-ring-border rounded-control px-1 text-xs font-bold tabular-nums whitespace-nowrap text-fg text-shadow-xs">
+            <Text class="bg-raised-pressed inset-ring-hairline inset-ring-border rounded-control px-1 text-xs font-bold tabular-nums whitespace-nowrap text-fg text-shadow-lift">
               {effectTime(remaining())}
             </Text>
           </Show>
@@ -109,7 +109,7 @@ export function StatusGrid(props: StatusGridProps) {
         <Show when={(props.more ?? 0) > 0}>
           <View class="flex-col items-center gap-y-0.5 min-w-9">
             <View class="relative size-8 overflow-hidden rounded-control bg-linear-to-b from-raised-lo to-surface ring ring-shade-deep inset-ring-hairline inset-ring-border-strong flex-row items-center justify-center">
-              <Text class="text-reading font-bold tabular-nums whitespace-nowrap text-fg text-shadow-xs">{`+${formatNumber(props.more ?? 0)}`}</Text>
+              <Text class="text-reading font-bold tabular-nums whitespace-nowrap text-fg text-shadow-lift">{`+${formatNumber(props.more ?? 0)}`}</Text>
             </View>
           </View>
         </Show>

@@ -17,7 +17,7 @@ The strip scrolls without snapping to a page; the lit pip follows the index.
 | `onNext?` | `(e: UiEvent, key?: string) => void` | The next event, with the row's key where it comes from a row. |
 | `onPrev?` | `(e: UiEvent, key?: string) => void` | The prev event, with the row's key where it comes from a row. |
 
-Pack slots: `Button.plate`, `Panel.frame`.
+Pack slots: `Button.plate`, `Panel.frame.tight`.
 
 Fixtures: `default`, `empty`, `first`.
 

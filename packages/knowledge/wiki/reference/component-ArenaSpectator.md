@@ -34,6 +34,6 @@ Each `SpectatorTarget`:
 | `detail?` | `string` | A line about them (Alive, Respawning · 4s, Disconnected). |
 | `disabled?` | `boolean` | The game decides which subjects can be followed. |
 
-Pack slots: `Button.plate`, `Panel.frame`, `Row.frame`, `Row.frame.selected`.
+Pack slots: `Button.plate`, `Panel.frame.tight`, `Row.frame`, `Row.frame.selected`.
 
 Fixtures: `default`, `free`, `disabled`, `loading`, `empty`, `overflow`.
