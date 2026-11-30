@@ -223,7 +223,7 @@ readonly "level": (InputDefinitions["og.BuildingLevel"]);
 /** Metres the ground floor stands above its level. */
 readonly "plinth": (number);
 });
-/** A group of pieces a room takes, placed whole or not at all: a main piece standing `at` a wall, a corner or the middle, and its satellites round it (a table and its chairs, a bed and its side tables, a sofa facing a low table, a run of counters along a wall). Every piece keeps clear of every passage (each door's swing, as deep as the door is wide, and 0.85 m before it on both sides; a 0.8 m way between each two of the room's doors and stair landings; the stairs and their landings) and `clear` metres from doorways, the stairs and the groups placed before it, and stands under a window only below its sill. Candidates are tried in a seeded order (in the open, nearest the middle first) and the first that fits is taken, up to `count` per room. */
+/** A group of pieces a room takes, placed whole or not at all: a main piece `at` a wall, a corner or the middle, with its satellites round it (a table and its chairs, a bed and its side tables). Every piece keeps clear of each door's swing and the 0.85 m before it, a 0.8 m way between the room's doors and stair landings, and the stairs; stays `clear` metres from doorways, the stairs and earlier groups; and stands under a window only below its sill. Seeded candidates (in the open, nearest the middle first) are tried and the first that fits is taken, up to `count` per room. */
 readonly "og.BuildingFurnish": ({
 /** Where the main piece stands. */
 readonly "at": (InputDefinitions["og.BuildingFurnishAt"]);
