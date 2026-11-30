@@ -54,7 +54,8 @@ import { answerLocally, fail, localPlatform, SERVICE_METHODS, type LocalDocument
 export { storagePersistence } from "../src/platform-local.ts";
 import type { PlayerResult } from "./player.ts";
 import type { RoomHost } from "../src/web/shell.ts";
-import { httpServerHost, staticSession, unavailable, type PlatformProvider, type Providers, type RoomProvider, type ServerHost, type SessionProvider } from "../src/provider.ts";
+import { staticSession, unavailable, type PlatformProvider, type Providers, type RoomProvider, type ServerHost, type SessionProvider } from "../src/provider.ts";
+import { httpServerHost } from "../src/server-http.ts";
 import type { RoomHostEvent } from "../types/index.d.ts";
 import { relayRooms } from "../src/web/relay-rooms.ts";
 import { roomEventFromJson, roomOpToJson } from "../src/room-transport.ts";

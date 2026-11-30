@@ -93,7 +93,7 @@ import { readCommandsFile } from "./commands-file.ts";
 import { decodePng } from "./png.ts";
 import { readNativeUiFrame } from "./ui-frame.ts";
 import { nativePlatform, readFake } from "./platform.ts";
-import { httpServerHost } from "../server-host.ts";
+import { httpServerHost } from "../server-http.ts";
 import { Trace, unixMs, type TraceDocument } from "../trace.ts";
 import { iteratedSystems } from "../runtime/declare.ts";
 import { decodeWire, encodeWire } from "../runtime/wire.ts";

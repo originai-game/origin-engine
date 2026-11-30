@@ -22,7 +22,7 @@ import {
   startGameServer,
 } from "../src/server/index.ts";
 import { createDbProxy } from "../src/server/db/types.ts";
-import { httpServerHost } from "../src/server-host.ts";
+import { httpServerHost } from "../src/server-http.ts";
 import { defineSystem, og } from "../src/index.ts";
 import { server as serverClient } from "../src/server-client.ts";
 import { createEngine, loadNativeHost } from "../src/node/index.ts";

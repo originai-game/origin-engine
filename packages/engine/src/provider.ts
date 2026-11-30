@@ -394,7 +394,7 @@ export interface Providers {
 }
 
 export { relayRooms } from "./web/relay-rooms.ts";
-export { httpServerHost, noServer, type HttpServerOptions, type ServerAnswer, type ServerCall, type ServerCallKind, type ServerHost, type ServerLink, type ServerNoticePayload } from "./server-host.ts";
+export { noServer, type ServerAnswer, type ServerCall, type ServerCallKind, type ServerHost, type ServerLink, type ServerNoticePayload } from "./server-host.ts";
 
 // ── conformance ────────────────────────────────────────────────────────
 
