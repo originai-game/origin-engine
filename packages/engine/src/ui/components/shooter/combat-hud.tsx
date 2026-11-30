@@ -1,9 +1,10 @@
-import { Show, View, packClass, t } from "@origingame/engine/ui";
+import { View, packClass, t } from "@origingame/engine/ui";
 import { Crosshair } from "../hud/crosshair";
 import { DamageDirection, type DamageDirectionHit } from "../hud/damage-direction";
 import { Killfeed, type KillfeedRow } from "../hud/killfeed";
 import { StatBar } from "../hud/stat-bar";
 import { AmmoCounter } from "../hud/ammo-counter";
+import { HudDock, HudStage } from "../../layout/hud-stage";
 import "./shooter.en.strings.ts";
 
 export interface CombatHudProps {
@@ -44,37 +45,34 @@ export interface CombatHudProps {
 }
 
 /**
- * The shooter's whole HUD: the reticle and the hit directions centred, the
- * killfeed at the top's end, the vitals at the bottom's start and the
- * ammunition at the bottom's end. The edges sit inside a fixed inset, so a
- * phone's notch and home bar are the caller's (the svelte's safe-area
- * insets and its right-to-left mirror are dropped), and a phone's compact
- * reflow keeps the corners.
+ * The shooter's whole HUD: the reticle and incoming hit directions centred
+ * over the playfield, with `feed` (Killfeed), `vitals` (StatBar) and `ammo`
+ * (AmmoCounter) docked through `<HudStage>` and `<HudDock>` so themes and
+ * `file.layout` assets arrange corners, insets and compact reflow per
+ * breakpoint.
  */
 export function CombatHud(props: CombatHudProps) {
   return (
-    <View class="relative inset-0 w-full h-full pointer-events-none">
-      <View class="absolute inset-0">
-        <View class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 size-63 compact:size-42">
-          <DamageDirection hits={props.hits ?? []} />
-        </View>
-        <View class="absolute inset-0 flex-row items-center justify-center">
-          <Crosshair
-            spread={props.spread ?? 0}
-            hit={props.hit}
-            hitAt={props.hitAt}
-            aimed={props.aimed}
-            shape={props.shape}
-          />
-        </View>
+    <HudStage>
+      <View class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 size-63 compact:size-42 pointer-events-none">
+        <DamageDirection hits={props.hits ?? []} />
       </View>
-      <View class="absolute inset-0 pt-[env(hud-inset-top)] pb-[env(hud-inset-bottom)] pl-[env(hud-inset-left)] pr-[env(hud-inset-right)]">
-        <View class="relative w-full h-full">
-          <View class="absolute top-4 right-4 max-w-full compact:top-3 compact:right-3">
-            <Killfeed rows={props.feed ?? []} />
-          </View>
+      <View class="absolute inset-0 flex-row items-center justify-center pointer-events-none">
+        <Crosshair
+          spread={props.spread ?? 0}
+          hit={props.hit}
+          hitAt={props.hitAt}
+          aimed={props.aimed}
+          shape={props.shape}
+        />
+      </View>
+      <HudDock slot="feed">
+        <Killfeed rows={props.feed ?? []} />
+      </HudDock>
+      <HudDock slot="vitals">
+        {(slot) => (
           <View
-            class={`absolute left-4 bottom-4 py-2 px-3 w-70 max-w-full compact:left-3 compact:right-3 compact:bottom-3 compact:w-auto ${packClass("Plate", "frame")}`}
+            class={`py-2 px-3 max-w-full ${slot().compact ? "w-56" : "w-70"} ${packClass("Plate", "frame")}`}
           >
             <StatBar
               value={props.health ?? 0}
@@ -96,20 +94,20 @@ export function CombatHud(props: CombatHudProps) {
               name={t("shooter.hud.health")}
             />
           </View>
-          <View class="absolute right-4 bottom-4 compact:right-3 compact:bottom-16.75">
-            <AmmoCounter
-              weapon={props.weapon ?? ""}
-              mode={props.mode ?? "auto"}
-              magazine={props.magazine ?? 0}
-              capacity={props.capacity ?? 0}
-              reserve={props.reserve ?? 0}
-              reloading={props.reloading ?? -1}
-              low={0.25}
-            />
-          </View>
-        </View>
-      </View>
-    </View>
+        )}
+      </HudDock>
+      <HudDock slot="ammo">
+        <AmmoCounter
+          weapon={props.weapon ?? ""}
+          mode={props.mode ?? "auto"}
+          magazine={props.magazine ?? 0}
+          capacity={props.capacity ?? 0}
+          reserve={props.reserve ?? 0}
+          reloading={props.reloading ?? -1}
+          low={0.25}
+        />
+      </HudDock>
+    </HudStage>
   );
 }
 

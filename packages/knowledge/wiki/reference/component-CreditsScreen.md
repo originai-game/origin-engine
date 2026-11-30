@@ -20,7 +20,7 @@ The credits: the sections' titles and names rolling over the key art's veil, the
 | `onBack?` | `(e: UiEvent, key?: string) => void` | The back event, with the row's key where it comes from a row. |
 | `onFaster?` | `(e: UiEvent, key?: string) => void` | The faster event, with the row's key where it comes from a row. |
 
-Pack slots: `Screen.frame`, `Screen.heading`, `Screen.note`, `Title.wordmark`.
+Pack slots: `Screen.heading`, `Screen.note`, `Title.wordmark`.
 
 Fixtures: `default`.
 

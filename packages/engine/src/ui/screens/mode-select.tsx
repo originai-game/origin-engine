@@ -2,6 +2,7 @@ import type { Texture } from "@origingame/engine";
 import {Scroll, For, Icon, Show, Text, packClass, type UiEvent, View, t} from "@origingame/engine/ui";
 import { Art } from "../controls/art";
 import { Button } from "../controls/button";
+import { ScreenStage } from "../layout/screen-stage";
 import "./mode-select.en.strings.ts";
 
 export interface ModeSelectScreenProps {
@@ -30,47 +31,59 @@ export interface ModeSelectScreenProps {
  */
 export function ModeSelectScreen(props: ModeSelectScreenProps) {
   return (
-    <View class={`absolute inset-0 pt-8 pb-6 text-fg gap-y-6 px-12 overflow-hidden compact:pt-4 compact:pb-3 compact:gap-y-3 compact:px-4 ${packClass("Screen", "frame")} ${props.class ?? ""}`}>
-      <Show when={props.keyArt !== 0}>
-        <Art class="absolute object-cover inset-0 size-full" kind="keyArt" src={props.keyArt} />
-      </Show>
-      <View class={`absolute bg-glass inset-0`} />
-      <View class={`flex-row min-h-12 border-b border-border-muted items-center gap-x-4 py-1 px-4 narrow:flex-wrap narrow:gap-y-1`}>
-        <Show when={props.onBack}>
-          <Button class={`narrow:-ml-2 shrink`} onPress={(e) => props.onBack?.(e)}>
-            <View class="flex-row items-center gap-x-1">
-              <Icon class="size-4 rtl:-scale-x-100 rtl:scale-y-100 shrink" name="chevronLeft" />
-              <Text class="shrink">{t("screen.common.back")}</Text>
-            </View>
+    <ScreenStage
+      screen="mode-select"
+      class={props.class}
+      keyArt={props.keyArt !== 0 ? props.keyArt : undefined}
+      glass
+      mainClass="grow shrink basis-0 min-h-0 gap-y-4 compact:gap-y-3"
+      onAction={{ back: (e) => props.onBack?.(e) }}
+      header={() => (
+        <View class="flex-row min-h-12 border-b border-border-muted items-center gap-x-4 py-1 px-4 narrow:flex-wrap narrow:gap-y-1">
+          <Show when={props.onBack}>
+            <Button class="narrow:-ml-2 shrink" onPress={(e) => props.onBack?.(e)}>
+              <View class="flex-row items-center gap-x-1">
+                <Icon class="size-4 rtl:-scale-x-100 rtl:scale-y-100 shrink" name="chevronLeft" />
+                <Text class="shrink">{t("screen.common.back")}</Text>
+              </View>
+            </Button>
+          </Show>
+          <Text class="font-display text-display-lg font-bold leading-tight tracking-xs text-fg text-shadow-xs text-shadow-bg shrink m-0 narrow:text-3xl narrow:grow narrow:shrink-0 narrow:basis-full">
+            {t("screen.mode-select.title")}
+          </Text>
+          <View class="grow shrink basis-0 h-px bg-linear-to-r from-sheen to-transparent to-80% m-0 compact:hidden" />
+        </View>
+      )}
+      footer={props.onPlay ? () => (
+        <View class="flex-row justify-end">
+          <Button variant="primary" class="min-w-60 h-9 compact:min-w-0 compact:grow compact:shrink compact:basis-0" disabled={props.modes.length === 0} onPress={(e) => props.onPlay?.(e)} onAction={{ confirm: (e) => props.onPlay?.(e) }}>
+            <Text>{t("screen.mode-select.play")}</Text>
           </Button>
-        </Show>
-        <Text class={`font-display text-display-lg font-bold leading-tight tracking-xs text-fg text-shadow-xs text-shadow-bg shrink m-0 narrow:text-3xl narrow:grow narrow:shrink-0 narrow:basis-full`}>
-          {t("screen.mode-select.title")}
-        </Text>
-        <View class="grow shrink basis-0 h-px bg-linear-to-r from-sheen to-transparent to-80% m-0 compact:hidden" />
-      </View>
+        </View>
+      ) : undefined}
+    >
       <Scroll class="grow shrink basis-0 p-4 -m-4 narrow:pb-6">
         <View class="grid grid-cols-3 auto-rows-[1fr] h-full gap-6 narrow:grid-cols-1 narrow:auto-rows-auto narrow:h-auto narrow:gap-3" focusGroup="stop">
           <For each={props.modes}>
             {(mode) => (
-            <View class={`group/mode min-h-80 narrow:min-h-42.5 text-fg transition duration-control data-selected:inset-ring-regular data-selected:inset-ring-accent data-done:inset-ring-regular data-done:inset-ring-success active:inset-ring-regular active:inset-ring-accent disabled:text-fg-subtle disabled:scale-100 active:scale-press active:translate-x-0 active:translate-y-0 data-locked:scale-100 hover:translate-x-0 hover:-translate-y-0.25`} onPress={(e) => props.onSelect?.(e, mode().id)} tabIndex={0} data-selection-off={mode().id !== props.selected} data-selection-on={mode().id === props.selected} data-lock-open={!mode().locked} data-lock-locked={mode().locked}>
-              <View class={`grow shrink justify-end rounded-panel overflow-hidden`}>
+            <View class="group/mode min-h-80 narrow:min-h-42.5 text-fg transition duration-control data-selected:inset-ring-regular data-selected:inset-ring-accent data-done:inset-ring-regular data-done:inset-ring-success active:inset-ring-regular active:inset-ring-accent disabled:text-fg-subtle disabled:scale-100 active:scale-press active:translate-x-0 active:translate-y-0 data-locked:scale-100 hover:translate-x-0 hover:-translate-y-0.25" onPress={(e) => props.onSelect?.(e, mode().id)} tabIndex={0} data-selection-off={mode().id !== props.selected} data-selection-on={mode().id === props.selected} data-lock-open={!mode().locked} data-lock-locked={mode().locked}>
+              <View class="grow shrink justify-end rounded-panel overflow-hidden">
                 <Art class="absolute object-cover inset-0 size-full" kind="levelThumb" src={mode().texture} />
-                <View class={`absolute bg-linear-to-b from-transparent from-35% via-scrim via-60% to-shade-deep inset-0`} />
+                <View class="absolute bg-linear-to-b from-transparent from-35% via-scrim via-60% to-shade-deep inset-0" />
                 <Show when={mode().tag}>
                   <Text class={`text-shadow-tag absolute top-4 right-4 text-xs font-bold tracking-label uppercase whitespace-nowrap text-ellipsis py-0.5 px-2 overflow-hidden data-fresh:bg-hud-accent data-fresh:bg-none data-fresh:nine-none data-fresh:text-hud-accent-fg compact:top-2 compact:right-2 ${packClass("Chip", "frame")}`} data-fresh={!mode().locked}>
                     {mode().tag}
                   </Text>
                 </Show>
                 <View class="gap-y-1 p-6 compact:gap-y-0.5 compact:p-3">
-                  <Text class={`tracking-xs text-shadow-xs text-shadow-bg text-6xl leading-tight font-bold m-0 compact:text-display-sm`}>
+                  <Text class="tracking-xs text-shadow-xs text-shadow-bg text-6xl leading-tight font-bold m-0 compact:text-display-sm">
                     {mode().name}
                   </Text>
                   <Text class="text-base leading-snug text-fg-muted line-clamp-2 m-0 compact:text-base">
                     {mode().line}
                   </Text>
                   <Show when={mode().locked}>
-                    <View class={`flex-row items-center gap-x-1 text-base font-semibold text-warn`}>
+                    <View class="flex-row items-center gap-x-1 text-base font-semibold text-warn">
                       <Icon class="size-4" name="lock" />
                       <Text class="shrink">{mode().reason}</Text>
                     </View>
@@ -83,15 +96,10 @@ export function ModeSelectScreen(props: ModeSelectScreenProps) {
           </For>
         </View>
       </Scroll>
-      <View>{props.detail?.()}</View>
-      <View class="flex-row justify-end">
-        <Show when={props.onPlay}>
-          <Button variant="primary" class={`min-w-60 h-9 compact:min-w-0 compact:grow compact:shrink compact:basis-0`} disabled={props.modes.length === 0} onPress={(e) => props.onPlay?.(e)} onAction={{ confirm: (e) => props.onPlay?.(e) }}>
-            <Text>{t("screen.mode-select.play")}</Text>
-          </Button>
-        </Show>
-      </View>
-    </View>
+      <Show when={props.detail}>
+        <View class="shrink-0">{props.detail?.()}</View>
+      </Show>
+    </ScreenStage>
   );
 }
 

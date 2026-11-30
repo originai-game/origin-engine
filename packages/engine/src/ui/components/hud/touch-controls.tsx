@@ -37,6 +37,8 @@ export interface TouchControlsProps {
   disabled?: boolean;
   /** Mirror the layout: the stick at the end side, the buttons and the look stick at the start side (a left-handed player's setting). */
   leftHanded?: boolean;
+  /** Apply HUD safe-area bottom and side padding (`pb-hud px-hud`). Default `true`; pass `false` inside `<HudStage touch={...}>` which already applies `p-hud`. */
+  inset?: boolean;
 }
 
 /**
@@ -106,7 +108,7 @@ export function TouchControls(props: TouchControlsProps) {
   const dz = () => Math.min(Math.max(props.deadZone ?? 0, 0), 0.95) || ENGINE_DEAD_ZONE;
   const actions = () => props.actions ?? [];
   return (
-    <View class={`w-full pb-[env(hud-inset-bottom)] pl-[env(hud-inset-left)] pr-[env(hud-inset-right)] ${props.always ? "flex" : "hidden pointer-coarse:flex"}`}>
+    <View class={`w-full ${props.inset !== false ? "pb-hud px-hud" : ""} ${props.always ? "flex" : "hidden pointer-coarse:flex"}`}>
     <View
       class={`${props.leftHanded ? "flex-row-reverse" : "flex-row"} items-end justify-between w-full ${packClass("Touch", "bar")}`}
       data-left-handed={props.leftHanded === true}

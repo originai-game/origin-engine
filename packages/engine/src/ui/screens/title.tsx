@@ -3,6 +3,7 @@ import { Show, Text, type UiEvent, View, packClass, t } from "@origingame/engine
 import { Art } from "../controls/art";
 import { Backdrop } from "../controls/backdrop";
 import { InputGlyph } from "../controls/input-glyph";
+import { ScreenStage } from "../layout/screen-stage";
 import "./title.en.strings.ts";
 
 export interface TitleScreenProps {
@@ -34,44 +35,53 @@ export interface TitleScreenProps {
  */
 export function TitleScreen(props: TitleScreenProps) {
   return (
-    <View class={`absolute inset-0 scheme-dark text-fg p-0 overflow-hidden ${packClass("Screen", "frame")} ${props.class ?? ""}`} autofocus onPress={(e) => props.onStart?.(e)} onAction={{ confirm: (e) => props.onStart?.(e) }}>
-      <View class="absolute inset-0 transition-transform duration-orbit ease-out starting:scale-lift">
-        <Backdrop art={props.keyArt} />
-        <View class="absolute inset-0">{props.background?.()}</View>
-      </View>
-      <View class="absolute inset-0 bg-linear-to-b from-material-thin via-transparent via-30% to-transparent" />
-      <View class="absolute inset-0 bg-linear-to-t from-bg via-scrim via-25% to-transparent to-60%" />
-      <View class="grid grid-cols-1 grid-rows-[1fr_auto_1fr_auto_auto] justify-items-center h-full pt-12 pb-8 px-14 portrait:px-8 compact:pt-8 compact:pb-5 compact:px-5">
-        <View class="row-[2] items-center max-w-full transition duration-pulse delay-spring ease-out starting:opacity-0 starting:translate-y-6">
-          <View class="absolute -inset-x-24 -inset-y-16 bg-radial from-bg via-scrim via-30% to-transparent to-70% pointer-events-none compact:-inset-x-8" />
-          <Show when={props.logo === 0 && props.name !== ""} fallback={
-              <Art class={`aspect-12/5 h-auto object-contain compact:w-43/50`} kind="logo" src={props.logo} />
-          }>
-            <Text class={`max-w-full text-center m-0 ${packClass("Title", "wordmark")} text-display-4xl compact:text-display-xl`}>
-              {props.name}
-            </Text>
-          </Show>
-        </View>
-        <Show when={props.onStart}>
-          <View class="row-[4] mb-10 transition duration-bounce delay-breathe ease-out starting:opacity-0 starting:translate-y-3 compact:mb-8">
-            <View class={`animate-pulse ${packClass("Screen", "prompt")}`}>
-              <InputGlyph class="pointer-coarse:hidden" action="confirm" />
-              <Text class="m-0 pointer-coarse:hidden">
-                {t("screen.title.press")}
-              </Text>
-              <Text class="hidden m-0 pointer-coarse:flex">
-                {t("screen.title.tap")}
-              </Text>
-            </View>
+    <ScreenStage
+      screen="title"
+      scheme="dark"
+      class={props.class}
+      autofocus
+      onPress={(e) => props.onStart?.(e)}
+      onAction={{ confirm: (e) => props.onStart?.(e) }}
+      background={() => (
+        <>
+          <View class="absolute inset-0 transition-transform duration-orbit ease-out starting:scale-lift">
+            <Backdrop art={props.keyArt} />
+            <View class="absolute inset-0">{props.background?.()}</View>
           </View>
-        </Show>
-        <View class="row-[5] flex-row justify-between items-end self-stretch gap-x-6 transition-opacity duration-bounce delay-breathe ease-out starting:opacity-0 compact:flex-col compact:items-center compact:gap-y-1">
+          <View class="absolute inset-0 bg-linear-to-b from-material-thin via-transparent via-30% to-transparent" />
+          <View class="absolute inset-0 bg-linear-to-t from-bg via-scrim via-25% to-transparent to-60%" />
+          <View class="absolute inset-0 pointer-events-none bg-bg opacity-0 transition-opacity duration-ping ease-out starting:opacity-100" />
+        </>
+      )}
+      mainClass="grow shrink basis-0 grid grid-cols-1 grid-rows-[1fr_auto_1fr_auto] justify-items-center w-full"
+      footer={() => (
+        <View class="flex-row justify-between items-end self-stretch gap-x-6 transition-opacity duration-bounce delay-breathe ease-out starting:opacity-0 compact:flex-col compact:items-center compact:gap-y-1">
           <Text class={`m-0 compact:text-center ${packClass("Screen", "note")}`}>{props.legal}</Text>
           <Text class={`m-0 tabular-nums ${packClass("Screen", "note")}`}>{props.version}</Text>
         </View>
+      )}
+    >
+      <View class="row-[2] items-center max-w-full transition duration-pulse delay-spring ease-out starting:opacity-0 starting:translate-y-6">
+        <View class="absolute -inset-x-24 -inset-y-16 bg-radial from-bg via-scrim via-30% to-transparent to-70% pointer-events-none compact:-inset-x-8" />
+        <Show
+          when={props.logo === 0 && props.name !== ""}
+          fallback={<Art class={`aspect-12/5 h-auto object-contain compact:w-43/50`} kind="logo" src={props.logo} />}
+        >
+          <Text class={`max-w-full text-center m-0 ${packClass("Title", "wordmark")} text-display-4xl compact:text-display-xl`}>
+            {props.name}
+          </Text>
+        </Show>
       </View>
-      <View class="absolute inset-0 pointer-events-none bg-bg opacity-0 transition-opacity duration-ping ease-out starting:opacity-100" />
-    </View>
+      <Show when={props.onStart}>
+        <View class="row-[4] mb-4 transition duration-bounce delay-breathe ease-out starting:opacity-0 starting:translate-y-3 compact:mb-2">
+          <View class={`animate-pulse ${packClass("Screen", "prompt")}`}>
+            <InputGlyph class="pointer-coarse:hidden" action="confirm" />
+            <Text class="m-0 pointer-coarse:hidden">{t("screen.title.press")}</Text>
+            <Text class="hidden m-0 pointer-coarse:flex">{t("screen.title.tap")}</Text>
+          </View>
+        </View>
+      </Show>
+    </ScreenStage>
   );
 }
 

@@ -1,9 +1,9 @@
 import {For, Icon, Show, Text, packClass, type UiEvent, View, t} from "@origingame/engine/ui";
 import type { Texture } from "@origingame/engine";
 import { Art } from "../controls/art";
-import { Backdrop } from "../controls/backdrop";
 import { HintBar } from "../controls/hint-bar";
 import { Button } from "../controls/button";
+import { ScreenStage } from "../layout/screen-stage";
 import { engineCredits } from "./engine-credits";
 import "./credits.en.strings.ts";
 
@@ -38,9 +38,29 @@ export interface CreditsScreenProps {
  */
 export function CreditsScreen(props: CreditsScreenProps) {
   return (
-    <View class={`absolute inset-0 scheme-dark text-fg overflow-hidden ${packClass("Screen", "frame")} ${props.class ?? ""}`} onPress={(e) => props.onFaster?.(e)} onAction={{ confirm: (e) => props.onFaster?.(e), back: (e) => props.onBack?.(e) }}>
-      <Backdrop art={props.keyArt} veil="full" />
-      <View class="grow shrink basis-0 overflow-hidden mask-[linear-gradient(to_bottom,transparent,black_6%,black_80%,transparent_90%)]">
+    <ScreenStage
+      screen="credits"
+      scheme="dark"
+      keyArt={props.keyArt}
+      veil="full"
+      class={props.class}
+      mainClass="grow shrink basis-0 min-h-0"
+      headerClass="hidden pointer-coarse:flex flex-row justify-start"
+      onPress={(e) => props.onFaster?.(e)}
+      onAction={{ confirm: (e) => props.onFaster?.(e), back: (e) => props.onBack?.(e) }}
+      header={() => (
+        <Button size="sm" onPress={(e) => props.onBack?.(e)}>
+          <Icon class="size-4 rtl:-scale-x-100 rtl:scale-y-100" name="chevronLeft" />
+          <Text>{t("screen.common.back")}</Text>
+        </Button>
+      )}
+      footer={() => (
+        <View class="flex-row justify-end pointer-events-none">
+          <HintBar hints={[{ action: "back", label: t("screen.common.back") }, { action: "confirm", label: t("screen.credits.faster") }]} />
+        </View>
+      )}
+    >
+      <View class="relative grow shrink basis-0 w-full overflow-hidden mask-[linear-gradient(to_bottom,transparent,black_6%,black_80%,transparent_90%)]">
         <View class="absolute top-0 inset-x-0 items-center gap-y-14 pt-24 pb-16 px-6 compact:gap-y-10 compact:pt-16" style={{ translate: `0 ${-props.offset}px` }}>
           <Show when={props.logo === 0} fallback={<Art class="w-full max-w-115 aspect-12/5 h-auto object-contain" kind="logo" src={props.logo} />}>
             <Show when={props.name}>
@@ -74,16 +94,7 @@ export function CreditsScreen(props: CreditsScreenProps) {
           <View class="w-full max-w-140">{props.licences?.()}</View>
         </View>
       </View>
-      <View class="absolute inset-x-0 bottom-0 flex-row justify-end pointer-events-none pb-[calc(env(hud-inset-bottom)+1.5rem)] pr-[calc(env(hud-inset-right)+3rem)] compact:pb-[calc(env(hud-inset-bottom)+0.75rem)] compact:pr-[calc(env(hud-inset-right)+1.25rem)]">
-        <HintBar hints={[{ action: "back", label: t("screen.common.back") }, { action: "confirm", label: t("screen.credits.faster") }]} />
-      </View>
-      <View class="absolute top-0 left-0 pt-[calc(env(hud-inset-top)+1rem)] pl-[calc(env(hud-inset-left)+1rem)] hidden pointer-coarse:flex">
-        <Button size="sm" onPress={(e) => props.onBack?.(e)}>
-          <Icon class="size-4 rtl:-scale-x-100 rtl:scale-y-100" name="chevronLeft" />
-          <Text>{t("screen.common.back")}</Text>
-        </Button>
-      </View>
-    </View>
+    </ScreenStage>
   );
 }
 

@@ -28,7 +28,7 @@ The story so far over the dimmed flow: a band with Back and the title, the chart
 | `onPlay?` | `(e: UiEvent) => void` | Play from the picked node. |
 | `onBack?` | `(e: UiEvent) => void` |  |
 
-Pack slots: `FlowChart.heading`, `Plate.frame`, `Screen.frame`.
+Pack slots: `FlowChart.heading`, `Plate.frame`.
 
 Fixtures: `default`, `unseen`, `none`.
 

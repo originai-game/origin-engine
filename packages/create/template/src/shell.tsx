@@ -153,7 +153,7 @@ export function mountShell(world: World) {
         </View>
       </Show>
       <Show when={view() === "playing"}>
-        <View class="absolute top-4 right-4 mt-[env(hud-inset-top)] mr-[env(hud-inset-right)]">
+        <View class="absolute top-hud-4 right-hud-4">
           <Button onPress={() => send("pause")} label={t("shell.pause")}><Text>{t("shell.pause")}</Text></Button>
         </View>
       </Show>

@@ -24,7 +24,10 @@ export function SemanticCatalogue(props: { children: () => UiChild }) {
   const touchMounted = createSignal(true);
   const touchRemapped = createSignal(false);
   const touchModal = createSignal(false);
-  const hudRegions = createSignal<readonly HudRegion[]>([{ id: "vitals", label: "Vitals", x: 0.2, y: 0.3, scale: 1.1, opacity: 0.8 }, { id: "anchor", label: "Anchor", x: 0.8, y: 0.7 }]);
+  const hudRegions = createSignal<readonly HudRegion[]>([
+    { id: "vitals", label: "Vitals", zone: "top-start", offsetX: 16, offsetY: 24, scale: 1.1, opacity: 0.8 },
+    { id: "anchor", label: "Anchor", zone: "bottom-end", offsetX: 0, offsetY: 0 },
+  ]);
   const hudGrid = createSignal(0.1);
   const hudEditable = createSignal(true);
   const hudAccept = createSignal(true);
@@ -64,7 +67,7 @@ export function SemanticCatalogue(props: { children: () => UiChild }) {
           <Match when={page() === "hud-editor"}>
             <HudEditorScreen id="hud-layout" regions={hudRegions()} gridSize={hudGrid()}
               onRegionChange={hudEditable() ? (e, region) => {
-                intent.set(`hud:${e.key}:${region.id}:${region.x.toFixed(4)},${region.y.toFixed(4)}:${region.scale}:${region.opacity}`);
+                intent.set(`hud:${e.key}:${region.id}:${region.zone}:${(region.offsetX ?? 0).toFixed(1)},${(region.offsetY ?? 0).toFixed(1)}:${region.scale}:${region.opacity}`);
                 if (hudAccept()) hudRegions.set(hudRegions().map(r => r.id === region.id ? region : r));
               } : undefined} />
           </Match>

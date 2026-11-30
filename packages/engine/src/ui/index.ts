@@ -4,7 +4,7 @@
 // as a value. `mount` puts a component on a world's UI; `useStore` reads a store
 // as a signal; `t` and the formatters read the mount's world.
 
-import type { ParticleEmitter, Texture, World } from "@origingame/engine";
+import type { ParticleEmitter, Texture, UiHudSlot, UiLayout, Viewport, World } from "@origingame/engine";
 import { abi } from "../runtime/host.ts";
 import { decodeWire, encodeWireOpt } from "../runtime/wire.ts";
 import { type Renderer, Renderer as UiRenderer, RendererContext, type UiNode as RtUiNode, component, element, insert, spread } from "./rt.ts";
@@ -175,6 +175,63 @@ export function useClock(): Accessor<{ tick: number; dt: number }> {
   return ui.clock;
 }
 
+/**
+ * The active UI viewport (width, height, DPR, safe area, breakpoint and HUD
+ * band), updated reactively at tick boundaries when the surface changes.
+ * Read inside a mount.
+ */
+export function useViewport(): Accessor<Viewport> {
+  const ui = useContext(RendererContext);
+  if (!ui) throw new Error("og.ui: useViewport is read inside a mount");
+  const wid = idOf(ui.world);
+  if (ui.viewport() === null) {
+    ui.syncViewport(abi().og_ui_viewport(wid), (b) => decodeWire<Viewport>(b));
+  }
+  return () => ui.viewport()!;
+}
+
+/**
+ * The resolved declarative UI layout for the active viewport breakpoint
+ * (engine defaults → active style pack → configured `file.layout`), updated
+ * reactively when the viewport breakpoint, style or layout changes. Read inside
+ * a mount.
+ */
+export function useLayout(): Accessor<UiLayout> {
+  const ui = useContext(RendererContext);
+  if (!ui) throw new Error("og.ui: useLayout is read inside a mount");
+  const wid = idOf(ui.world);
+  if (ui.layout() === null) {
+    ui.syncLayout(abi().og_ui_layout(wid), (b) => decodeWire<UiLayout>(b));
+  }
+  return () => ui.layout()!;
+}
+
+/**
+ * The resolved HUD slot placement rule for `name` at the active breakpoint
+ * (zone, order, gap, align, direction, compact, scale, opacity, hidden).
+ * Unknown slot names fall back to a visible default in `top-start`.
+ */
+export function useHudSlot(name: string | Accessor<string>): Accessor<UiHudSlot> {
+  const layout = useLayout();
+  return createMemo(() => {
+    const key = typeof name === "function" ? name() : name;
+    const current = layout();
+    return (
+      current.hud.slots[key] ?? {
+        zone: "top-start",
+        order: 0,
+        gap: current.hud.gap,
+        align: "start",
+        direction: "column",
+        compact: false,
+        scale: 1,
+        opacity: 1,
+        hidden: false,
+      }
+    );
+  });
+}
+
 /** Each world's renderer: its op buffer and handlers. */
 /** @internal */
 export const renderers = new Map<number, Renderer>();
@@ -235,6 +292,16 @@ export function readLocale(ui: Renderer, world: number): void {
   ui.locale.set(`${locale.active}|${locale.locales.join(",")}`);
 }
 
+/** @internal Syncs locale, viewport, and resolved layout into `ui`'s reactive signals in one batch. */
+export function readUiState(ui: Renderer, world: number): void {
+  batch(() => {
+    readLocale(ui, world);
+    const h = abi();
+    ui.syncViewport(h.og_ui_viewport(world), (b) => decodeWire<Viewport>(b));
+    ui.syncLayout(h.og_ui_layout(world), (b) => decodeWire<UiLayout>(b));
+  });
+}
+
 /** The UI layers a mount may be on. */
 export type UiLayer = "hud" | "menu" | "modal" | "popover" | "toast" | "tooltip" | "system";
 
@@ -246,6 +313,7 @@ export function mount<P>(world: World, Component: (props: P) => UiChild, props: 
   const wid = idOf(world);
   const ui = rendererFor(world);
   ui.sendTables();
+  readUiState(ui, wid);
   let dispose!: () => void;
   let root!: RtUiNode;
   try {

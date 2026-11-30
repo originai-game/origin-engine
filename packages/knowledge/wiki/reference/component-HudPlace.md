@@ -3,7 +3,7 @@
 <a id="component-HudPlace"></a>
 ### `HudPlace`
 
-One HUD element placed where a region says: its centre at the region's `x`, `y` across the safe area, at its `scale` and `opacity`, absent while `hidden`. Dressed by `HudLayout.region`.
+One HUD element anchored at its region's semantic `zone` (`top-start`, `bottom-center`, …) plus `(offsetX, offsetY)` in CSS px, at its `scale` and `opacity`, absent while `hidden`. Dressed by `HudLayout.region`.
 
 `import { HudPlace } from "@origingame/engine/ui/components"` (kit `hud`, `packages/engine/src/ui/components/hud/hud-layout.tsx`).
 

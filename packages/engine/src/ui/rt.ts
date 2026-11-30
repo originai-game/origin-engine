@@ -7,7 +7,7 @@
 // batch through og_engine_ui_patch and dispatches the events of its reply to
 // the handlers by node id. Nodes are plain handles: their state lives in Rust.
 
-import type { World, UiOp, UiHostTag, UiEventKind, UiMaterialBinding, UiRect } from "@origingame/engine";
+import type { World, UiLayout, UiOp, UiHostTag, UiEventKind, UiMaterialBinding, UiRect, Viewport } from "@origingame/engine";
 import { decodeUiPatchReply, encodeUiPatch } from "../generated/ui-wire.ts";
 import {
   type Accessor,
@@ -29,6 +29,12 @@ const TAGS: readonly UiHostTag[] = ["view", "text", "image", "scroll", "input", 
 const EVENTS = ["onPress", "onTap", "onPointerDown", "onPointerMove", "onPointerUp", "onWheel", "onFocus", "onBlur", "onKey", "onChange", "onAction", "onLongPress", "onHold", "onDragStart", "onDragMove", "onDragEnd", "onDrop", "onPinch", "onRotate", "onSwipe", "onContextMenu", "onScroll", "onAgent", "onLayout"] as const;
 const EVENT_KIND = new Map<string, UiEventKind>(EVENTS.map(name => [name, (name[2]!.toLowerCase() + name.slice(3)) as UiEventKind]));
 const APPEND = 0xffff_ffff;
+
+function bytesEqual(a: Uint8Array | null, b: Uint8Array): boolean {
+  if (!a || a.byteLength !== b.byteLength) return false;
+  for (let i = 0; i < b.byteLength; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
 
 /** A node the renderer made: a handle on the Rust tree's node `id`. */
 export class UiNode {
@@ -87,6 +93,8 @@ export class Renderer {
   private flushing = false;
   /** How many of the recorded string tables this world was sent. */
   private tablesSent = 0;
+  private viewportBytes: Uint8Array | null = null;
+  private layoutBytes: Uint8Array | null = null;
   errors: string[] = [];
   /**
    * The world's tick and its length in seconds, set at each tick boundary
@@ -100,10 +108,26 @@ export class Renderer {
    * `setLocale` redraws every string the UI shows in the new language.
    */
   readonly locale = createSignal("");
+  /** Current UI viewport, updated only when wire bytes change. */
+  readonly viewport = createSignal<Viewport | null>(null, { equals: false });
+  /** Current resolved declarative UI layout, updated only when wire bytes change. */
+  readonly layout = createSignal<UiLayout | null>(null, { equals: false });
 
   private readonly transport: Transport;
   readonly world: World;
   constructor(transport: Transport, world: World) { this.transport = transport; this.world = world; }
+
+  syncViewport(bytes: Uint8Array, decode: (b: Uint8Array) => Viewport): void {
+    if (bytesEqual(this.viewportBytes, bytes)) return;
+    this.viewportBytes = bytes;
+    this.viewport.set(decode(bytes));
+  }
+
+  syncLayout(bytes: Uint8Array, decode: (b: Uint8Array) => UiLayout): void {
+    if (bytesEqual(this.layoutBytes, bytes)) return;
+    this.layoutBytes = bytes;
+    this.layout.set(decode(bytes));
+  }
 
   /** Whether ops were written since the last flush. */
   get pending(): boolean { return this.ops.length > 0 || this.orphans.size > 0; }
@@ -238,6 +262,8 @@ export class Renderer {
     this.free.length = 0;
     this.errors.length = 0;
     this.ops.length = 0;
+    this.viewportBytes = null;
+    this.layoutBytes = null;
   }
   private forget(id: number): void {
     for (const kid of this.kids.get(id) ?? []) this.forget(kid);

@@ -201,7 +201,7 @@ export function ArenaDraft(props: ArenaDraftProps) {
         </Scroll>
       </Show>
       <Show when={props.phase != "done"}>
-        <View class="flex-none flex-row justify-end w-full pb-[calc(env(hud-inset-bottom)+0px)]">
+        <View class="flex-none flex-row justify-end w-full pb-hud">
           <View
             class={CONFIRM}
             role="button"

@@ -1,5 +1,98 @@
+import type { UiHudZone } from "@origingame/engine";
 import { For, Show, View, packClass } from "@origingame/engine/ui";
 import type { HudRegion } from "../../screens/hud-editor";
+
+export const HUD_ZONES: readonly UiHudZone[] = [
+  "top-start",
+  "top-center",
+  "top-end",
+  "center-start",
+  "center",
+  "center-end",
+  "bottom-start",
+  "bottom-center",
+  "bottom-end",
+  "floating",
+];
+
+const ZONE_SET = new Set<string>(HUD_ZONES);
+
+export function isHudZone(value: unknown): value is UiHudZone {
+  return typeof value === "string" && ZONE_SET.has(value);
+}
+
+/** Nearest 9-grid semantic zone for normalized `(0..1, 0..1)` stage coordinates. */
+export function nearestHudZone(nx: number, ny: number): UiHudZone {
+  const h = nx < 1 / 3 ? "start" : nx > 2 / 3 ? "end" : "center";
+  const v = ny < 1 / 3 ? "top" : ny > 2 / 3 ? "bottom" : "center";
+  return (v === "center" && h === "center" ? "center" : `${v}-${h}`) as UiHudZone;
+}
+
+/** Stage anchor coordinate `(ax, ay)` in CSS px for `zone`. */
+export function hudZoneAnchor(zone: UiHudZone, width: number, height: number): [number, number] {
+  const ax =
+    zone === "top-end" || zone === "center-end" || zone === "bottom-end"
+      ? width
+      : zone === "top-center" || zone === "center" || zone === "bottom-center"
+        ? width / 2
+        : 0;
+  const ay =
+    zone === "bottom-start" || zone === "bottom-center" || zone === "bottom-end"
+      ? height
+      : zone === "center-start" || zone === "center" || zone === "center-end"
+        ? height / 2
+        : 0;
+  return [ax, ay];
+}
+
+const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
+
+/** Shared inline placement style for both `HudPlace` and `HudEditorScreen`. */
+export function hudRegionStyle(
+  region: HudRegion,
+  opts?: { keepOpacityWhenHidden?: boolean },
+): Record<string, string | number | undefined> {
+  const ox = region.offsetX ?? 0;
+  const oy = region.offsetY ?? 0;
+  const zone = region.zone;
+  const hEnd = zone === "top-end" || zone === "center-end" || zone === "bottom-end";
+  const hCenter = zone === "top-center" || zone === "center" || zone === "bottom-center";
+  const vEnd = zone === "bottom-start" || zone === "bottom-center" || zone === "bottom-end";
+  const vCenter = zone === "center-start" || zone === "center" || zone === "center-end";
+
+  const style: Record<string, string | number | undefined> = {};
+  if (hEnd) {
+    style.right = `${-ox}px`;
+  } else if (hCenter) {
+    style.left = "50%";
+    if (ox !== 0) style.marginLeft = `${ox}px`;
+  } else {
+    style.left = `${ox}px`;
+  }
+
+  if (vEnd) {
+    style.bottom = `${-oy}px`;
+  } else if (vCenter) {
+    style.top = "50%";
+    if (oy !== 0) style.marginTop = `${oy}px`;
+  } else {
+    style.top = `${oy}px`;
+  }
+
+  if (region.width) style.width = `${clamp01(region.width) * 100}%`;
+  if (region.height) style.height = `${clamp01(region.height) * 100}%`;
+
+  const scale = region.scale ?? 1;
+  const tx = hCenter ? "-50%" : "0";
+  const ty = vCenter ? "-50%" : "0";
+  if (hCenter || vCenter || scale !== 1) {
+    style.transform = `translate(${tx}, ${ty}) scale(${scale})`;
+  }
+  if (!opts?.keepOpacityWhenHidden || !region.hidden) {
+    style.opacity = region.opacity ?? 1;
+  }
+  return style;
+}
 
 export interface HudLayoutProps {
   /** The regions as the player placed them (the HudEditorScreen's output). */
@@ -18,12 +111,10 @@ export interface HudPlaceProps {
   children?: any;
 }
 
-const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
-
 /**
- * One HUD element placed where a region says: its centre at the region's
- * `x`, `y` across the safe area, at its `scale` and `opacity`, absent while
- * `hidden`. Dressed by `HudLayout.region`.
+ * One HUD element anchored at its region's semantic `zone` (`top-start`,
+ * `bottom-center`, …) plus `(offsetX, offsetY)` in CSS px, at its `scale` and
+ * `opacity`, absent while `hidden`. Dressed by `HudLayout.region`.
  */
 export function HudPlace(props: HudPlaceProps) {
   return (
@@ -31,14 +122,8 @@ export function HudPlace(props: HudPlaceProps) {
       <View
         class={`absolute flex-col items-center justify-center ${packClass("HudLayout", "region")} ${props.class ?? ""}`}
         data-region={props.region.id}
-        style={{
-          left: `${clamp01(props.region.x) * 100}%`,
-          top: `${clamp01(props.region.y) * 100}%`,
-          width: props.region.width ? `${clamp01(props.region.width) * 100}%` : undefined,
-          height: props.region.height ? `${clamp01(props.region.height) * 100}%` : undefined,
-          transform: `translate(-50%, -50%) scale(${props.region.scale ?? 1})`,
-          opacity: props.region.opacity ?? 1,
-        }}
+        data-zone={props.region.zone}
+        style={hudRegionStyle(props.region)}
       >
         {props.children}
       </View>
@@ -47,16 +132,14 @@ export function HudPlace(props: HudPlaceProps) {
 }
 
 /**
- * The gameplay HUD laid out from the regions a player saved in the
- * HudEditorScreen. The stage is the screen's safe area (`env(hud-inset-*)`
- * plus a margin), the same frame the editor shows, so a region sits where
- * the player put it. It takes no input itself; its elements keep theirs.
+ * The gameplay HUD laid out from the anchor-based regions a player saved in the
+ * HudEditorScreen. The stage is the HUD safe band (`p-hud-4`), the same frame
+ * the editor shows, so every anchored region keeps its corner or edge across
+ * desktop, ultrawide and 9:16 portrait viewports.
  */
 export function HudLayout(props: HudLayoutProps) {
   return (
-    <View
-      class={`absolute inset-0 pointer-events-none pt-[calc(env(hud-inset-top)+1rem)] pr-[calc(env(hud-inset-right)+1rem)] pb-[calc(env(hud-inset-bottom)+1rem)] pl-[calc(env(hud-inset-left)+1rem)] ${props.class ?? ""}`}
-    >
+    <View class={`absolute inset-0 pointer-events-none p-hud-4 ${props.class ?? ""}`}>
       <View class="relative size-full">
         <For each={props.regions ?? []} key={(r) => r.id}>
           {(r) => (
@@ -76,8 +159,9 @@ export function serializeHudLayout(regions: ReadonlyArray<HudRegion>): string {
     regions.map((r) => ({
       id: r.id,
       label: r.label,
-      x: r.x,
-      y: r.y,
+      zone: r.zone,
+      ...(r.offsetX ? { offsetX: r.offsetX } : {}),
+      ...(r.offsetY ? { offsetY: r.offsetY } : {}),
       ...(r.width !== undefined ? { width: r.width } : {}),
       ...(r.height !== undefined ? { height: r.height } : {}),
       ...(r.scale !== undefined ? { scale: r.scale } : {}),
@@ -113,8 +197,9 @@ export function deserializeHudLayout(text: string, defaults: ReadonlyArray<HudRe
     if (!s) return d;
     return {
       ...d,
-      x: clamp01(num(s.x, d.x) ?? d.x),
-      y: clamp01(num(s.y, d.y) ?? d.y),
+      zone: isHudZone(s.zone) ? s.zone : d.zone,
+      offsetX: num(s.offsetX, d.offsetX) ?? 0,
+      offsetY: num(s.offsetY, d.offsetY) ?? 0,
       width: num(s.width, d.width),
       height: num(s.height, d.height),
       scale: num(s.scale, d.scale),

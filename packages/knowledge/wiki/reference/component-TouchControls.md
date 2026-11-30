@@ -20,6 +20,7 @@ On-screen controls for touch: a stick (or a d-pad) at the start side feeding a m
 | `always?` | `boolean` | Shown under a mouse too (a touch laptop, a preview). Otherwise the controls show only where the primary pointer is a finger. |
 | `disabled?` | `boolean` | Every control feeds nothing and shows faded (a cutscene, a menu over the HUD). |
 | `leftHanded?` | `boolean` | Mirror the layout: the stick at the end side, the buttons and the look stick at the start side (a left-handed player's setting). |
+| `inset?` | `boolean` | Apply HUD safe-area bottom and side padding (`pb-hud px-hud`). Default `true`; pass `false` inside `<HudStage touch={...}>` which already applies `p-hud`. |
 
 Each `TouchAction`:
 

@@ -27,7 +27,7 @@ After a match: the verdict set large in a lit fill (gold for a win, red for a lo
 | `onReplay?` | `((e: UiEvent, key?: string) => void) \| undefined` | The replay event, with the row's key where it comes from a row. |
 | `onTab?` | `(e: UiEvent, value: string) => void` | The tab switched (onTab), the tab's value (summary, graphs or board). Without it no tab row is drawn, and the page shows `tab`. |
 
-Pack slots: `Count.roll`, `List.cascade`, `List.item`, `Panel.frame`, `Reward.pop`, `Screen.frame`, `Tab.indicator`.
+Pack slots: `Count.roll`, `List.cascade`, `List.item`, `Panel.frame`, `Reward.pop`, `Tab.indicator`.
 
 Fixtures: `default`.
 

@@ -25,7 +25,7 @@ Calibration in three steps: brightness (gamma), the audio offset measured from t
 | `onNext?` | `(e: UiEvent, key?: string) => void` | The next event, with the row's key where it comes from a row. |
 | `onTap?` | `(e: UiEvent, key?: string) => void` | The tap event, with the row's key where it comes from a row. |
 
-Pack slots: `Panel.frame`, `Screen.frame`.
+Pack slots: `Panel.frame`.
 
 Fixtures: `default`.
 

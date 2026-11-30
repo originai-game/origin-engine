@@ -34,7 +34,7 @@ Each `ControlsBinding`:
 | `locked?` | `boolean` | The binding is fixed (pause, the menu key): shown, not offered for rebinding. |
 | `conflict?` | `boolean` | Another action uses the same input: the row is marked, the game decides what that means. |
 
-Pack slots: `Row.frame`, `Screen.frame`.
+Pack slots: `Row.frame`.
 
 Fixtures: `default`, `keyboard`, `empty`.
 

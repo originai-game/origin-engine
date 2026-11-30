@@ -22,7 +22,7 @@ A leaderboard: global, friends and league tabs, the period, the top rows with th
 | `onRow?` | `(e: UiEvent, key?: string) => void` | The row event, with the row's key where it comes from a row. |
 | `onTab?` | `(e: UiEvent, key?: string) => void` | A tab pressed, with its key (global, friends or league): the game sets `tab`. |
 
-Pack slots: `Chip.frame`, `List.cascade`, `List.item`, `Panel.frame`, `Plate.frame`, `Row.frame`, `Row.frame.selected`, `Screen.frame`.
+Pack slots: `Chip.frame`, `List.cascade`, `List.item`, `Panel.frame`, `Plate.frame`, `Row.frame`, `Row.frame.selected`.
 
 Fixtures: `default`.
 
