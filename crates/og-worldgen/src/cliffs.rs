@@ -1,0 +1,797 @@
+//! Cliffs: the steep bands of a terrain's ground cut into scarps, each a
+//! stepped ground under one continuous bedded rock face, a mesh standing
+//! over the heightfield (a stamp drawn with the terrain), because a 2 m
+//! lattice can hold neither a wall nor a ledge, an overhang or a joint.
+//!
+//! A band is a connected run of samples steeper than [`Cliffs::slope`]
+//! that drops at least [`Cliffs::height`]. Its face is traced along the
+//! strike: the contour at the band's middle height (marching squares),
+//! resampled every [`Cliffs::step`] metres. From each station the fall
+//! line is walked down to the band's foot and up to its top, where the
+//! ground eases below half the slope, reading the drawn ground (the same
+//! triangles physics collides with); the feet and tops are smoothed along
+//! the strike.
+//!
+//! The scarp is how a cliff stands (Selby, *Hillslope Materials and
+//! Processes*, 1993, ch. 13): a free face over a talus apron, its rock in
+//! beds, resistant caps over weaker beds that weather back. So the ground
+//! is reshaped as the face needs it: in front of the traced line it is cut
+//! to the foot, under an apron that stands [`Cliffs::talus`] of the drop
+//! against the face and runs out at [`TALUS`] degrees; behind it, it is
+//! filled to the top. The step between lies a cell and a half behind the
+//! traced line, so the 2 m lattice's ramp across it is always behind the
+//! rock, and the ground stays the collision surface, stepping where the
+//! rock does.
+//!
+//! The face stands over the step leaning back [`Cliffs::batter`] degrees,
+//! its middle on the traced line. Every [`Cliffs::bed`] metres a bed whose
+//! upper [`Cliffs::hard`] share juts [`Cliffs::relief`] out of the soft
+//! rock under it, a slight overhang at its underside; vertical joints cut
+//! each bed into blocks some [`Cliffs::joint`] metres long, each standing
+//! out its own amount with a groove at the joint, and buttresses and
+//! gullies metres wide break the line of the wall. The face is one
+//! surface through all of it, so it reads as a cliff, not a row of
+//! blocks. A skirt runs its foot under the apron and a roll carries it
+//! back over its top into the filled ground. Where the band stops being a
+//! cliff (its ends, a low or gentle stretch) the face, the cut and the
+//! fill ease together back to the ground as it was, the face sunk into it.
+//!
+//! The faces are drawn with [`Cliffs::layer`] whatever the slope rules lay
+//! at their normals, their foot and lip taking the ground's look.
+//!
+//! Ground a corridor owns is never a cliff, nor cut or filled: a road's
+//! graded ground, its cut and fill slopes included, and the water's
+//! channel and banks (within [`WATER_CLEAR`] of it), so a river falls over
+//! a ledge between faces, never through one.
+
+use crate::place::drawn;
+use crate::{Field, Lattice};
+use og_core::hash::{mix64, unit24_of64};
+use std::collections::BTreeMap;
+
+/// What a cliffs stage finds and builds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Cliffs {
+    /// The least slope a cliff's ground stands at (degrees).
+    pub slope: f32,
+    /// The least drop of a band to be a cliff (m).
+    pub height: f32,
+    /// Metres between stations along a face.
+    pub step: f32,
+    /// How far a hard bed stands out of the soft rock under it (m).
+    pub relief: f32,
+    /// Metres from one bed to the next, and the share of each that is hard.
+    pub bed: f32,
+    pub hard: f32,
+    /// The mean length of a bed's blocks between joints (m).
+    pub joint: f32,
+    /// Degrees the face leans back from vertical.
+    pub batter: f32,
+    /// How high the talus apron stands against the face, as a share of its
+    /// drop.
+    pub talus: f32,
+    /// The terrain layer the faces are drawn with, and the one painted
+    /// over their talus aprons.
+    pub layer: Option<u32>,
+    pub apron: Option<u32>,
+    pub seed: u32,
+}
+
+/// One face, in the lattice's world frame (metres): positions, normals,
+/// uvs (metres along the strike and up the face), triangles and the layer
+/// it is drawn with.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CliffMesh {
+    pub positions: Vec<[f32; 3]>,
+    pub normals: Vec<[f32; 3]>,
+    pub uvs: Vec<[f32; 2]>,
+    pub indices: Vec<u32>,
+    pub layer: Option<u32>,
+    /// Metres per colour band of its rock (its beds' mean thickness).
+    pub bed: f32,
+}
+
+/// Metres from the water a cliff keeps clear of: the channel's banks and
+/// a fall's lip are the water's to draw.
+pub const WATER_CLEAR: f32 = 1.5;
+
+/// The angle of repose a talus apron runs out at (degrees): angular scree
+/// rests at 34 to 37 (Selby 1993, ch. 13).
+pub const TALUS: f32 = 35.0;
+
+/// The most stations a face has, and rows up it.
+const MAX_STATIONS: usize = 4096;
+const MAX_ROWS: usize = 160;
+/// Metres between rows up a face: a sixth of the thinnest bed's ledge
+/// still shows as a step.
+const ROW: f32 = 0.2;
+/// The longest walk from a station to a face's foot or top (m).
+const REACH: f32 = 60.0;
+/// The metres over which a face's relief and the ground's cut and fill
+/// ease out at its ends.
+const TAPER: f32 = 4.0;
+/// Metres a face eased back to the ground lies sunk in it.
+const SUNK: f32 = 0.3;
+
+/// Finds the cliffs of `field` and builds their faces, cutting and filling
+/// the ground under each.
+/// `owned` holds, per sample, whether a corridor owns it (no cliff there).
+pub fn cliffs(
+    lattice: &Lattice,
+    field: &mut Field<f32>,
+    owned: &[bool],
+    p: &Cliffs,
+) -> Result<Built, String> {
+    let ok = |v: f32| v.is_finite() && v >= 0.0;
+    if !(ok(p.slope)
+        && p.slope < 90.0
+        && ok(p.height)
+        && p.step > 0.0
+        && ok(p.relief)
+        && p.bed > 0.0)
+        || !((0.0..=1.0).contains(&p.hard)
+            && p.joint > 0.0
+            && (0.0..60.0).contains(&p.batter)
+            && (0.0..=1.0).contains(&p.talus))
+        || p.layer.is_some_and(|l| l >= 16)
+        || p.apron.is_some_and(|l| l >= 16)
+    {
+        return Err("cliffs: needs a slope under 90, a finite height and relief, a bed, a joint and a step above 0, a batter under 60, a hard share and talus of 0 to 1 and a layer under 16".into());
+    }
+    let region = field.region;
+    let (w, h) = (region.columns(), region.rows());
+    if w < 3 || h < 3 {
+        return Ok(Built::default());
+    }
+    let [sx, sz] = lattice.spacing;
+    let at = |c: usize, r: usize| {
+        let [x, z] = lattice.position(region.index(c, r));
+        [x as f32, z as f32]
+    };
+    let tan = {
+        let (s, c) = og_core::math::sin_cos(p.slope.to_radians());
+        s / c
+    };
+    let steep: Vec<bool> = (0..w * h)
+        .map(|i| {
+            let (c, r) = (i % w, i / w);
+            let (c0, c1) = (c.saturating_sub(1), (c + 1).min(w - 1));
+            let (r0, r1) = (r.saturating_sub(1), (r + 1).min(h - 1));
+            let dx = (field.at(c1, r) - field.at(c0, r)) / ((c1 - c0) as f64 * sx) as f32;
+            let dz = (field.at(c, r1) - field.at(c, r0)) / ((r1 - r0) as f64 * sz) as f32;
+            !owned[i] && (dx * dx + dz * dz).sqrt() >= tan
+        })
+        .collect();
+    // The bands: 8-connected runs of steep samples.
+    let mut band = vec![u32::MAX; w * h];
+    let mut bands: Vec<Vec<usize>> = Vec::new();
+    for s in 0..w * h {
+        if !steep[s] || band[s] != u32::MAX {
+            continue;
+        }
+        let id = bands.len() as u32;
+        let mut cells = vec![s];
+        band[s] = id;
+        let mut k = 0;
+        while k < cells.len() {
+            let (c, r) = ((cells[k] % w) as i64, (cells[k] / w) as i64);
+            k += 1;
+            for (dc, dr) in [
+                (-1, -1),
+                (0, -1),
+                (1, -1),
+                (-1, 0),
+                (1, 0),
+                (-1, 1),
+                (0, 1),
+                (1, 1),
+            ] {
+                let (nc, nr) = (c + dc, r + dr);
+                if nc < 0 || nr < 0 || nc >= w as i64 || nr >= h as i64 {
+                    continue;
+                }
+                let n = nr as usize * w + nc as usize;
+                if steep[n] && band[n] == u32::MAX {
+                    band[n] = id;
+                    cells.push(n);
+                }
+            }
+        }
+        bands.push(cells);
+    }
+    let before = field.clone();
+    let mut out = Vec::new();
+    let mut aprons = vec![0.0f32; w * h];
+    for (id, cells) in bands.iter().enumerate() {
+        let mut ys: Vec<f32> = cells.iter().map(|&i| before.data[i]).collect();
+        ys.sort_by(f32::total_cmp);
+        let q = |t: f32| ys[((ys.len() - 1) as f32 * t) as usize];
+        if cells.len() < 3 || q(0.95) - q(0.05) < p.height {
+            continue;
+        }
+        let level = q(0.5);
+        // Cells next to the band (a sample of it at a corner, or beside).
+        let near = |c: usize, r: usize| {
+            (0..2).any(|a| (0..2).any(|b| band[(r + b) * w + c + a] == id as u32))
+        };
+        for line in contours(&before, w, h, level, &near) {
+            let xz: Vec<[f32; 2]> = line
+                .iter()
+                .map(|&(c, r)| {
+                    let a = at(0, 0);
+                    [a[0] + c * sx as f32, a[1] + r * sz as f32]
+                })
+                .collect();
+            if let Some(face) = face(
+                lattice,
+                &before,
+                field,
+                &mut aprons,
+                owned,
+                &xz,
+                p,
+                id as u64,
+            ) {
+                out.push(face);
+            }
+        }
+    }
+    Ok(Built { faces: out, aprons })
+}
+
+/// What a cliffs stage builds: its faces and, per sample, how much of it
+/// is a talus apron (0 to 1), which the stage paints with
+/// [`Cliffs::apron`].
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Built {
+    pub faces: Vec<CliffMesh>,
+    pub aprons: Vec<f32>,
+}
+
+/// The beds the faces of one terrain cut: from a fixed origin, so every
+/// face's beds line up, each bed its own thickness (0.55 to 1.6 times
+/// [`Cliffs::bed`]), hard share and how far it stands out, as real
+/// sequences alternate thick and thin, resistant and weak (Selby 1993).
+struct Strata {
+    /// The bottom of each bed from the first, its thickness, hard share
+    /// and stand.
+    beds: Vec<(f32, f32, f32, f32)>,
+    first: i64,
+}
+
+impl Strata {
+    const ORIGIN: f32 = -512.0;
+
+    fn new(p: &Cliffs, lo: f32, hi: f32) -> Strata {
+        let unit = |k: i64, salt: u64| {
+            unit24_of64(mix64((k as u64) ^ mix64(salt ^ u64::from(p.seed) << 8)))
+        };
+        let mut y = Self::ORIGIN;
+        let mut k = 0i64;
+        let mut beds = Vec::new();
+        let mut first = 0;
+        while y < hi.max(Self::ORIGIN) {
+            let thick = p.bed * (0.55 + 1.05 * unit(k, 1));
+            if y + thick >= lo {
+                if beds.is_empty() {
+                    first = k;
+                }
+                // A third of the beds weak throughout, the rest a varied
+                // resistant cap.
+                let hard = if unit(k, 2) < 0.3 {
+                    0.0
+                } else {
+                    (p.hard * (0.6 + 0.8 * unit(k, 3))).clamp(0.1, 0.9)
+                };
+                beds.push((y, thick, hard, 0.45 + 0.8 * unit(k, 4)));
+            }
+            y += thick;
+            k += 1;
+        }
+        Strata { beds, first }
+    }
+
+    /// The bed at height `y`: its index, how far up it `y` is (0 to 1),
+    /// its thickness, hard share and stand.
+    fn at(&self, y: f32) -> (i64, f32, f32, f32, f32) {
+        let j = self
+            .beds
+            .partition_point(|b| b.0 <= y)
+            .saturating_sub(1)
+            .min(self.beds.len().saturating_sub(1));
+        let Some(&(bottom, thick, hard, stand)) = self.beds.get(j) else {
+            return (0, 0.0, 1.0, 0.0, 0.0);
+        };
+        (
+            self.first + j as i64,
+            ((y - bottom) / thick).clamp(0.0, 1.0),
+            thick,
+            hard,
+            stand,
+        )
+    }
+}
+
+/// The contours of `f` at `level` through the cells `near` admits, as
+/// polylines in sample coordinates (column, row), each run end to end.
+fn contours(
+    f: &Field<f32>,
+    w: usize,
+    h: usize,
+    level: f32,
+    near: &dyn Fn(usize, usize) -> bool,
+) -> Vec<Vec<(f32, f32)>> {
+    // Edges by id: a cell's bottom (c, r)-(c+1, r) is 2(r w + c), its
+    // left (c, r)-(c, r+1) is 2(r w + c) + 1.
+    let v = |c: usize, r: usize| f.at(c, r) - level;
+    let point = |e: usize| {
+        let (cell, left) = (e / 2, e % 2 == 1);
+        let (c, r) = (cell % w, cell / w);
+        let (a, b, (c1, r1)) = if left {
+            (v(c, r), v(c, r + 1), (c, r + 1))
+        } else {
+            (v(c, r), v(c + 1, r), (c + 1, r))
+        };
+        let t = (a / (a - b)).clamp(0.0, 1.0);
+        (
+            c as f32 + (c1 - c) as f32 * t,
+            r as f32 + (r1 - r) as f32 * t,
+        )
+    };
+    let mut segs: Vec<[usize; 2]> = Vec::new();
+    for r in 0..h - 1 {
+        for c in 0..w - 1 {
+            if !near(c, r) {
+                continue;
+            }
+            let corner = [v(c, r), v(c + 1, r), v(c + 1, r + 1), v(c, r + 1)];
+            let code = corner
+                .iter()
+                .enumerate()
+                .fold(0, |m, (k, x)| m | (usize::from(*x > 0.0) << k));
+            let (bottom, right, top, left) = (
+                2 * (r * w + c),
+                2 * (r * w + c + 1) + 1,
+                2 * ((r + 1) * w + c),
+                2 * (r * w + c) + 1,
+            );
+            let centre = corner.iter().sum::<f32>() > 0.0;
+            let pairs: &[[usize; 2]] = match code {
+                1 | 14 => &[[left, bottom]],
+                2 | 13 => &[[bottom, right]],
+                3 | 12 => &[[left, right]],
+                4 | 11 => &[[right, top]],
+                6 | 9 => &[[bottom, top]],
+                7 | 8 => &[[left, top]],
+                5 if centre => &[[left, top], [bottom, right]],
+                5 => &[[left, bottom], [right, top]],
+                10 if centre => &[[left, bottom], [right, top]],
+                10 => &[[left, top], [bottom, right]],
+                _ => &[],
+            };
+            segs.extend_from_slice(pairs);
+        }
+    }
+    let mut by_edge: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+    for (k, s) in segs.iter().enumerate() {
+        for e in s {
+            by_edge.entry(*e).or_default().push(k);
+        }
+    }
+    let mut used = vec![false; segs.len()];
+    let mut lines = Vec::new();
+    // Open lines first (from an edge one segment meets), then loops.
+    let starts: Vec<usize> = by_edge
+        .iter()
+        .filter(|(_, s)| s.len() == 1)
+        .map(|(e, _)| *e)
+        .chain(segs.iter().map(|s| s[0]))
+        .collect();
+    for start in starts {
+        let mut edges = vec![start];
+        let mut e = start;
+        while let Some(&k) = by_edge[&e].iter().find(|&&k| !used[k]) {
+            used[k] = true;
+            e = if segs[k][0] == e {
+                segs[k][1]
+            } else {
+                segs[k][0]
+            };
+            edges.push(e);
+        }
+        if edges.len() >= 3 {
+            lines.push(edges.into_iter().map(point).collect());
+        }
+    }
+    lines
+}
+
+/// One scarp along the traced line `xz` (world metres), or `None` where it
+/// is too short or nowhere a cliff: cuts and fills `field` (the ground as
+/// it stands) under it and returns its face. `before` is the ground the
+/// bands were found on, which the stations walk.
+#[allow(clippy::too_many_arguments)]
+fn face(
+    lattice: &Lattice,
+    before: &Field<f32>,
+    field: &mut Field<f32>,
+    aprons: &mut [f32],
+    owned: &[bool],
+    xz: &[[f32; 2]],
+    p: &Cliffs,
+    salt: u64,
+) -> Option<CliffMesh> {
+    let dist = |a: [f32; 2], b: [f32; 2]| {
+        ((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1])).sqrt()
+    };
+    let mut along = vec![0.0f32];
+    for k in 1..xz.len() {
+        along.push(along[k - 1] + dist(xz[k - 1], xz[k]));
+    }
+    let length = *along.last()?;
+    if length < 2.0 * p.step.max(1.0) {
+        return None;
+    }
+    let n = ((length / p.step).ceil() as usize + 1).clamp(2, MAX_STATIONS);
+    let natural = |x: f32, z: f32| drawn(lattice, before, f64::from(x), f64::from(z));
+    let tangent = |deg: f32| {
+        let (s, c) = og_core::math::sin_cos(deg.to_radians());
+        s / c
+    };
+    let (tan, lean, repose) = (tangent(p.slope), tangent(p.batter), tangent(TALUS));
+    // The stations: where each stands on the traced line, the face's way
+    // out (down the ground's gradient, smoothed along the strike so
+    // neighbours never cross), how steep the ground is there and its place
+    // along the strike.
+    let mut stations: Vec<([f32; 2], [f32; 2], f32, f32)> = Vec::with_capacity(n);
+    for i in 0..n {
+        let s = length * i as f32 / (n - 1) as f32;
+        let k = along.partition_point(|&a| a < s).clamp(1, xz.len() - 1);
+        let t = ((s - along[k - 1]) / (along[k] - along[k - 1]).max(1e-6)).clamp(0.0, 1.0);
+        let o = [
+            xz[k - 1][0] + (xz[k][0] - xz[k - 1][0]) * t,
+            xz[k - 1][1] + (xz[k][1] - xz[k - 1][1]) * t,
+        ];
+        let (_, dx, dz) = natural(o[0], o[1])?;
+        let g = (dx * dx + dz * dz).sqrt().max(1e-6);
+        stations.push((o, [-dx / g, -dz / g], g, s));
+    }
+    for _ in 0..4 {
+        let prev: Vec<[f32; 2]> = stations.iter().map(|st| st.1).collect();
+        for (i, st) in stations.iter_mut().enumerate() {
+            let (a, c) = (prev[i.saturating_sub(1)], prev[(i + 1).min(n - 1)]);
+            let v = [
+                a[0] + 2.0 * prev[i][0] + c[0],
+                a[1] + 2.0 * prev[i][1] + c[1],
+            ];
+            let l = (v[0] * v[0] + v[1] * v[1]).sqrt().max(1e-6);
+            st.1 = [v[0] / l, v[1] / l];
+        }
+    }
+    // Each station's foot and top (metres out along the fall line and the
+    // ground's height there): the fall line walked down and up to where
+    // the ground eases below half the slope, smoothed along the strike.
+    let walk = |o: [f32; 2], out: [f32; 2], dir: f32| -> Option<[f32; 2]> {
+        let mut d = 0.0f32;
+        let mut y = natural(o[0], o[1])?.0;
+        while d.abs() < REACH {
+            let e = d + 0.25 * dir;
+            let Some((ye, ax, az)) = natural(o[0] + out[0] * e, o[1] + out[1] * e) else {
+                break;
+            };
+            (d, y) = (e, ye);
+            if (ax * ax + az * az).sqrt() < 0.5 * tan && d.abs() > 1.0 {
+                break;
+            }
+        }
+        Some([d, y])
+    };
+    // Per station: [foot out, foot height, top out (negative), top height].
+    let mut ends: Vec<[f32; 4]> = Vec::with_capacity(n);
+    for &(o, out, _, _) in &stations {
+        let [df, lo] = walk(o, out, 1.0)?;
+        let [dt, hi] = walk(o, out, -1.0)?;
+        ends.push([df, lo, dt, hi]);
+    }
+    for _ in 0..6 {
+        let prev = ends.clone();
+        for (i, e) in ends.iter_mut().enumerate() {
+            let (a, c) = (prev[i.saturating_sub(1)], prev[(i + 1).min(n - 1)]);
+            for j in 0..4 {
+                e[j] = (a[j] + 2.0 * prev[i][j] + c[j]) * 0.25;
+            }
+        }
+    }
+    // How much of a scarp each station is: none at the ends, where the
+    // ground is no cliff or where it drops too little.
+    let weight: Vec<f32> = (0..n)
+        .map(|i| {
+            let (_, _, g, s) = stations[i];
+            let [_, lo, _, hi] = ends[i];
+            smooth(0.0, TAPER, s)
+                * smooth(0.0, TAPER, length - s)
+                * smooth(0.5 * tan, tan, g)
+                * smooth(0.5 * p.height, p.height, hi - lo)
+        })
+        .collect();
+    if weight.iter().all(|&k| k <= 0.0) {
+        return None;
+    }
+    // The face's way out from its middle at height `y` of station `i`
+    // (leaning back by the batter), its foot's and its top's.
+    let mid = |i: usize| 0.5 * (ends[i][1] + ends[i][3]);
+    let wall = |i: usize, y: f32| (mid(i) - y) * lean;
+
+    // The ground: cut to the foot in front of the step, under the apron,
+    // and filled to the top behind it. The step lies `back` behind the
+    // traced line, so the lattice's ramp across it (a cell either way, on
+    // a diagonal) stays behind the rock.
+    let region = field.region;
+    let (w, h) = (region.columns(), region.rows());
+    let [sx, sz] = lattice.spacing;
+    let cell = sx.max(sz) as f32;
+    let back = 1.5 * cell;
+    let reach_of = |i: usize| {
+        let [df, lo, dt, hi] = ends[i];
+        let apron = p.talus * (hi - lo);
+        let front = df.max(wall(i, lo) + apron / repose) + cell;
+        let behind = dt.min(-back) - 2.0 * cell;
+        (apron, front, behind)
+    };
+    let (mut min, mut max, mut margin) = ([f32::MAX; 2], [f32::MIN; 2], 0.0f32);
+    for (i, st) in stations.iter().enumerate() {
+        for k in 0..2 {
+            min[k] = min[k].min(st.0[k]);
+            max[k] = max[k].max(st.0[k]);
+        }
+        let (_, front, behind) = reach_of(i);
+        margin = margin.max(front).max(-behind);
+    }
+    let first = lattice.position(region.index(0, 0));
+    let span = |lo: f32, hi: f32, o: f64, s: f64, count: usize| {
+        let a = ((f64::from(lo - margin) - o) / s).floor().max(0.0) as usize;
+        let b = (((f64::from(hi + margin) - o) / s).ceil().max(0.0) as usize).min(count - 1);
+        a..=b
+    };
+    for r in span(min[1], max[1], first[1], sz, h) {
+        for c in span(min[0], max[0], first[0], sx, w) {
+            let i = r * w + c;
+            if owned[i] {
+                continue;
+            }
+            let [x, z] = lattice.position(region.index(c, r));
+            let q = [x as f32, z as f32];
+            let k = (0..n)
+                .min_by(|&a, &b| dist(q, stations[a].0).total_cmp(&dist(q, stations[b].0)))
+                .unwrap_or(0);
+            if weight[k] <= 0.0 {
+                continue;
+            }
+            let (o, out, _, _) = stations[k];
+            let d = (q[0] - o[0]) * out[0] + (q[1] - o[1]) * out[1];
+            let [_, lo, _, hi] = ends[k];
+            let (apron, front, behind) = reach_of(k);
+            let now = field.data[i];
+            let to = if d > -back && d <= front {
+                // Scree from the foot to the apron's toe, thinning out.
+                let run = (front - wall(k, lo)).max(1e-3);
+                let share = 1.0 - smooth(0.55, 1.0, (d - wall(k, lo)) / run);
+                aprons[i] = aprons[i].max(weight[k] * share);
+                now.min(lo + (apron - (d - wall(k, lo)).max(0.0) * repose).max(0.0))
+            } else if d <= -back && d >= behind {
+                now.max(hi)
+            } else {
+                continue;
+            };
+            field.data[i] = now + (to - now) * weight[k];
+        }
+    }
+    let field: &Field<f32> = field;
+    let ground = |x: f32, z: f32| drawn(lattice, field, f64::from(x), f64::from(z));
+
+    let tallest_lo = (0..n).map(|i| ends[i][1]).fold(f32::MAX, f32::min);
+    let tallest_hi = (0..n).map(|i| ends[i][3]).fold(f32::MIN, f32::max);
+    let strata = Strata::new(
+        p,
+        tallest_lo - 4.0 * p.bed - 2.0,
+        tallest_hi + 4.0 * p.bed + 2.0,
+    );
+    let hash = |a: i64, b: i64| {
+        unit24_of64(mix64(
+            (a as u64) << 32 ^ (b as u64 & 0xffff_ffff) ^ mix64(salt ^ u64::from(p.seed)),
+        ))
+    };
+    // How far the rock stands out at height `y` and `s` along the strike.
+    // The bed lines wave along the strike (a bed is never a ruled line);
+    // each bed is its own thickness, hard share and relief (`Strata`); a
+    // bed's blocks blend into each other over the last fifth of their
+    // length, and their grooves are never narrower than the stations can
+    // draw, so a ledge's outline runs on instead of stepping.
+    let wave_amp = 0.35 * p.bed;
+    let groove_w = (0.6 * p.step / p.joint).clamp(0.06, 0.3);
+    let relief = |y: f32, s: f32| {
+        let yw = y + wave_amp
+            * (0.65 * value(s / 13.0, 0.5, salt ^ 21) + 0.35 * value(s / 4.7, 1.5, salt ^ 22));
+        let (bed, f, thick, hard_share, stand_bed) = strata.at(yw);
+        // The hard upper share stands out with a rounded nose and a slight
+        // undercut; the soft rock under it is recessed.
+        let edge = (0.12 / thick).clamp(0.04, 0.2);
+        let hard = smooth(1.0 - hard_share - edge, 1.0 - hard_share + edge, f)
+            * (1.0 - 0.25 * smooth(1.0 - edge, 1.0, f));
+        let off = hash(bed, -7) * p.joint;
+        let jb = (s + off) / p.joint;
+        let block = jb.floor();
+        let jf = jb - block;
+        let stand_of = |k: f32| 0.6 + 0.4 * hash(bed, k as i64);
+        let stand =
+            stand_of(block) + (stand_of(block + 1.0) - stand_of(block)) * smooth(0.8, 1.0, jf);
+        let groove = 1.0 - 0.35 * (1.0 - smooth(0.0, groove_w, jf.min(1.0 - jf)));
+        // Buttresses and gullies metres wide, so the wall's line wanders.
+        let broad =
+            value(s / 7.0, y / 9.0, salt ^ 3) * 0.35 + value(s / 19.0, y / 23.0, salt ^ 5) * 0.25;
+        // Fine roughness, a weathered surface rather than a cast one.
+        let fine = value(s * 1.7, y * 1.9, salt) * 0.08
+            + value(s * 4.3, y * 3.7, salt ^ 9) * 0.04
+            + value(s * 11.0, y * 9.0, salt ^ 13) * 0.015;
+        p.relief * (stand_bed * hard * stand * groove + 0.12 * (1.0 - hard) + broad)
+            + fine * p.relief.max(0.2)
+    };
+    // Where the ground as it was crosses height `y` on station `i`'s fall
+    // line, no further out than `limit`: the face eased back to it.
+    let cross = |i: usize, y: f32, limit: f32| -> ([f32; 3], f32) {
+        let (o, out, _, _) = stations[i];
+        let at = |d: f32| natural(o[0] + out[0] * d, o[1] + out[1] * d).map(|g| g.0);
+        let y0 = at(0.0).unwrap_or(y);
+        let dir = if y0 > y { 1.0 } else { -1.0 };
+        let mut d = 0.0f32;
+        while d.abs() <= REACH {
+            let Some(yd) = at(d + 0.25 * dir) else { break };
+            d += 0.25 * dir;
+            if (yd - y) * dir <= 0.0 {
+                break;
+            }
+        }
+        let d = d.min(limit);
+        let g = at(d).unwrap_or(y);
+        ([o[0] + out[0] * d, g - SUNK, o[1] + out[1] * d], d)
+    };
+    let tallest = (0..n).map(|i| ends[i][3] - ends[i][1]).fold(0.0, f32::max);
+    let rows = ((tallest / ROW).ceil() as usize + 1).clamp(4, MAX_ROWS);
+    let mut m = CliffMesh {
+        layer: p.layer,
+        bed: p.bed,
+        ..CliffMesh::default()
+    };
+    // Columns: a skirt under the foot, the face, the roll over the top
+    // back into the filled ground.
+    let cols = rows + 4;
+    for (i, &(o, out, _, s)) in stations.iter().enumerate() {
+        let wk = weight[i];
+        let [_, lo, _, hi] = ends[i];
+        let place = |d: f32, y: f32| [o[0] + out[0] * d, y, o[1] + out[1] * d];
+        let lerp = |a: [f32; 3], b: [f32; 3]| {
+            [
+                a[0] + (b[0] - a[0]) * wk,
+                a[1] + (b[1] - a[1]) * wk,
+                a[2] + (b[2] - a[2]) * wk,
+            ]
+        };
+        let mut col: Vec<[f32; 3]> = Vec::with_capacity(cols);
+        let (foot, mut limit) = cross(i, lo, REACH);
+        col.push(lerp(
+            [
+                foot[0] - out[0] * 0.3,
+                foot[1] - 0.6,
+                foot[2] - out[1] * 0.3,
+            ],
+            place(wall(i, lo) - 0.2, lo - 0.8),
+        ));
+        for k in 0..rows {
+            let y = lo + (hi - lo) * k as f32 / (rows - 1) as f32;
+            let (q, d) = cross(i, y, limit);
+            limit = d;
+            col.push(lerp(q, place(wall(i, y) + relief(y, s), y)));
+        }
+        // Back over the top: its lip, then the filled ground, then into it.
+        let top = wall(i, hi);
+        for (by, lift) in [
+            (top - 0.4, 0.05f32),
+            (-(back + 1.0), 0.03),
+            (-(back + 2.0), -0.5),
+        ] {
+            let nat = {
+                let d = limit - (top - by).max(0.4);
+                let q = place(d, 0.0);
+                [
+                    q[0],
+                    natural(q[0], q[2]).map_or(hi, |g| g.0) - SUNK + lift.min(0.0),
+                    q[2],
+                ]
+            };
+            let q = place(by, 0.0);
+            let y = if by > -back {
+                hi + lift
+            } else {
+                ground(q[0], q[2]).map_or(hi, |g| g.0) + lift
+            };
+            col.push(lerp(nat, [q[0], y, q[2]]));
+        }
+        for v in &col {
+            m.positions.push(*v);
+            m.uvs.push([s, v[1]]);
+        }
+    }
+    let stride = cols as u32;
+    for i in 0..(n - 1) as u32 {
+        for k in 0..stride - 1 {
+            let a = i * stride + k;
+            let (b, c, d) = (a + stride, a + 1, a + stride + 1);
+            m.indices.extend_from_slice(&[a, c, b, c, d, b]);
+        }
+    }
+    // Outward winding: flip where the face's middle faces into the rock.
+    let tri = |t: &[u32]| {
+        let [a, b, c] = [t[0], t[1], t[2]].map(|i| m.positions[i as usize]);
+        let (u, v) = (
+            [b[0] - a[0], b[1] - a[1], b[2] - a[2]],
+            [c[0] - a[0], c[1] - a[1], c[2] - a[2]],
+        );
+        [
+            u[1] * v[2] - u[2] * v[1],
+            u[2] * v[0] - u[0] * v[2],
+            u[0] * v[1] - u[1] * v[0],
+        ]
+    };
+    let facing: f32 = (0..n - 1)
+        .flat_map(|i| (1..rows).map(move |k| (i, k)))
+        .map(|(i, k)| {
+            let q = (i * (cols - 1) + k) * 6;
+            let t = tri(&m.indices[q..][..3]);
+            let out = stations[i].1;
+            t[0] * out[0] + t[2] * out[1]
+        })
+        .sum();
+    if facing < 0.0 {
+        for t in m.indices.chunks_mut(3) {
+            t.swap(1, 2);
+        }
+    }
+    let mut normals = vec![[0.0f32; 3]; m.positions.len()];
+    for t in m.indices.chunks(3) {
+        let nn = tri(t);
+        for &i in t {
+            for j in 0..3 {
+                normals[i as usize][j] += nn[j];
+            }
+        }
+    }
+    m.normals = normals
+        .into_iter()
+        .map(|v| {
+            let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(1e-9);
+            [v[0] / l, v[1] / l, v[2] / l]
+        })
+        .collect();
+    Some(m)
+}
+
+fn smooth(a: f32, b: f32, x: f32) -> f32 {
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Value noise in [-1, 1].
+fn value(x: f32, y: f32, salt: u64) -> f32 {
+    let (x0, y0) = (x.floor(), y.floor());
+    let (fx, fy) = (x - x0, y - y0);
+    let (sx, sy) = (fx * fx * (3.0 - 2.0 * fx), fy * fy * (3.0 - 2.0 * fy));
+    let l = |i: f32, j: f32| {
+        unit24_of64(mix64(
+            ((i as i64 as u64) << 32 ^ (j as i64 as u64 & 0xffff_ffff)) ^ salt,
+        )) * 2.0
+            - 1.0
+    };
+    let a = l(x0, y0) + (l(x0 + 1.0, y0) - l(x0, y0)) * sx;
+    let b = l(x0, y0 + 1.0) + (l(x0 + 1.0, y0 + 1.0) - l(x0, y0 + 1.0)) * sx;
+    a + (b - a) * sy
+}

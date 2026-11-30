@@ -72,7 +72,7 @@ struct TerrainStampUniform {
   model: mat4x4<f32>,       // the mesh to the world
   normal: mat3x3<f32>,      // its normals to the world (inverse transpose)
   to_terrain: mat4x4<f32>,  // the world to the terrain's space
-  params: vec4<f32>,        // x: blend (m), y: world metres per unit of the terrain's y
+  params: vec4<f32>,        // x: blend (m), y: world metres per unit of the terrain's y, z: its layer + 1 past the blend (0: the rules decide), w: metres per strata band of its own layer (0: none)
 };
 
 // Positions are in grid units of the finest level's spacing from the

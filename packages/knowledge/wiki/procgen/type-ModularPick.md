@@ -24,4 +24,4 @@ pub struct ModularPick {
 }
 ```
 
-<sub>Module `procgen` line 3193</sub>
+<sub>Module `procgen` line 3257</sub>

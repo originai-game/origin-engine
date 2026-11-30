@@ -13369,6 +13369,7 @@ pub mod procgen {
         Roads(RoadsDesc),
         Plots(PlotsDesc),
         Edit(TerrainEditDesc),
+        Cliffs(CliffsDesc),
     }
 
     impl Default for TerrainStage {
@@ -13380,7 +13381,7 @@ pub mod procgen {
     impl TerrainStage {
         /// The tag key and the cases' tags, in order.
         pub const TAG: &'static str = "kind";
-        pub const TAGS: &'static [&'static str] = &["erosion", "thermal", "terraces", "shore", "water", "clamp", "channels", "preserve", "materials", "roads", "plots", "edit"];
+        pub const TAGS: &'static [&'static str] = &["erosion", "thermal", "terraces", "shore", "water", "clamp", "channels", "preserve", "materials", "roads", "plots", "edit", "cliffs"];
         /// This case's tag.
         pub fn tag(&self) -> &'static str {
             match self {
@@ -13396,6 +13397,7 @@ pub mod procgen {
                 Self::Roads(_) => "roads",
                 Self::Plots(_) => "plots",
                 Self::Edit(_) => "edit",
+                Self::Cliffs(_) => "cliffs",
             }
         }
     }
@@ -13416,6 +13418,7 @@ pub mod procgen {
                 "roads" => Self::Roads(RoadsDesc::from_wire(r)?),
                 "plots" => Self::Plots(PlotsDesc::from_wire(r)?),
                 "edit" => Self::Edit(TerrainEditDesc::from_wire(r)?),
+                "cliffs" => Self::Cliffs(CliffsDesc::from_wire(r)?),
                 t => return Err(at(Self::TAG, wire_unknown_variant("TerrainStage", t, Self::TAGS))),
             })
         }
@@ -13437,6 +13440,7 @@ pub mod procgen {
                 Self::Roads(p) => p.write_wire_fields(w),
                 Self::Plots(p) => p.write_wire_fields(w),
                 Self::Edit(p) => p.write_wire_fields(w),
+                Self::Cliffs(p) => p.write_wire_fields(w),
             };
             w.write_key(Self::TAG);
             w.write_str(self.tag());
@@ -13459,11 +13463,139 @@ pub mod procgen {
                 Self::Roads(p) => p.to_json(),
                 Self::Plots(p) => p.to_json(),
                 Self::Edit(p) => p.to_json(),
+                Self::Cliffs(p) => p.to_json(),
             };
             if let Value::Object(o) = &mut v {
                 o.insert(Self::TAG.into(), Value::String(self.tag().into()));
             }
             v
+        }
+    }
+
+    /// `CliffsDesc`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct CliffsDesc {
+        pub slope: f32,
+        pub height: f32,
+        pub step: f32,
+        pub relief: f32,
+        pub bed: f32,
+        pub hard: f32,
+        pub joint: f32,
+        pub batter: f32,
+        pub talus: f32,
+        pub layer: Option<u32>,
+        pub apron: Option<u32>,
+    }
+
+    impl Default for CliffsDesc {
+        fn default() -> Self {
+            Self {
+                slope: 50.0_f32,
+                height: 4.0_f32,
+                step: 1.0_f32,
+                relief: 1.2_f32,
+                bed: 1.2_f32,
+                hard: 0.45_f32,
+                joint: 3.0_f32,
+                batter: 10.0_f32,
+                talus: 0.15_f32,
+                layer: Default::default(),
+                apron: Default::default(),
+            }
+        }
+    }
+
+    impl FromWire for CliffsDesc {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "slope" => out.slope = wire_field_over(r, "slope", out.slope)?,
+                    "height" => out.height = wire_field_over(r, "height", out.height)?,
+                    "step" => out.step = wire_field_over(r, "step", out.step)?,
+                    "relief" => out.relief = wire_field_over(r, "relief", out.relief)?,
+                    "bed" => out.bed = wire_field_over(r, "bed", out.bed)?,
+                    "hard" => out.hard = wire_field_over(r, "hard", out.hard)?,
+                    "joint" => out.joint = wire_field_over(r, "joint", out.joint)?,
+                    "batter" => out.batter = wire_field_over(r, "batter", out.batter)?,
+                    "talus" => out.talus = wire_field_over(r, "talus", out.talus)?,
+                    "layer" => out.layer = wire_field_over(r, "layer", out.layer)?,
+                    "apron" => out.apron = wire_field_over(r, "apron", out.apron)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl CliffsDesc {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("slope");
+            self.slope.to_wire(w);
+            n += 1;
+            w.write_key("height");
+            self.height.to_wire(w);
+            n += 1;
+            w.write_key("step");
+            self.step.to_wire(w);
+            n += 1;
+            w.write_key("relief");
+            self.relief.to_wire(w);
+            n += 1;
+            w.write_key("bed");
+            self.bed.to_wire(w);
+            n += 1;
+            w.write_key("hard");
+            self.hard.to_wire(w);
+            n += 1;
+            w.write_key("joint");
+            self.joint.to_wire(w);
+            n += 1;
+            w.write_key("batter");
+            self.batter.to_wire(w);
+            n += 1;
+            w.write_key("talus");
+            self.talus.to_wire(w);
+            n += 1;
+            w.write_key("layer");
+            self.layer.to_wire(w);
+            n += 1;
+            w.write_key("apron");
+            self.apron.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for CliffsDesc {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for CliffsDesc {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("slope".into(), self.slope.to_json());
+            o.insert("height".into(), self.height.to_json());
+            o.insert("step".into(), self.step.to_json());
+            o.insert("relief".into(), self.relief.to_json());
+            o.insert("bed".into(), self.bed.to_json());
+            o.insert("hard".into(), self.hard.to_json());
+            o.insert("joint".into(), self.joint.to_json());
+            o.insert("batter".into(), self.batter.to_json());
+            o.insert("talus".into(), self.talus.to_json());
+            o.insert("layer".into(), self.layer.to_json());
+            o.insert("apron".into(), self.apron.to_json());
+            Value::Object(o)
         }
     }
 

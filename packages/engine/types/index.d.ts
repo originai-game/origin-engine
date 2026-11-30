@@ -6537,7 +6537,101 @@ export type TerrainStage =
   /** Plots along the latest roads stage's roads, near its sites; their heights and slope are read from the final ground. */
   | ({ readonly kind: "plots" } & PlotsDesc)
   /** An edit layer over everything before it; one that moves the ground is listed before the water stage, while paint, holes and fills may follow it. */
-  | ({ readonly kind: "edit" } & TerrainEditDesc);
+  | ({ readonly kind: "edit" } & TerrainEditDesc)
+  /** Cliffs: each steep band of the ground as it stands cut into a scarp, the ground stepped and a bedded rock face standing over the step, drawn with the terrain. After the corridors, before the materials. */
+  | ({ readonly kind: "cliffs" } & CliffsDesc);
+
+/**
+ * Cliffs on the ground as it stands: each band steeper than `slope` dropping `height` or more becomes a scarp. The ground is cut to the band's foot in front of it (under a talus apron) and filled to its top behind it, so the collision surface steps where the rock does, and a near-vertical bedded rock face stands over the step: hard beds jutting over recessed soft rock every `bed` metres, cut by joints about `joint` metres apart, drawn with `layer`.
+ *
+ * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
+ */
+export interface CliffsDesc {
+  /**
+   * The least slope a cliff's ground stands at.
+   *
+   * @default 50
+   * @range 10..89
+   * @unit deg (degrees: a field of view (the full angle), a slope, the sky's angles (the sun's path, disc sizes, the aurora), camera roll, and the angles of post effects, styles and the art contract)
+   */
+  readonly slope?: number;
+  /**
+   * The least drop of a band to be a cliff.
+   *
+   * @default 4
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly height?: number;
+  /**
+   * Metres between stations along a face.
+   *
+   * @default 1
+   * @range 0.25..8
+   * @unit m (metres)
+   */
+  readonly step?: number;
+  /**
+   * How far a hard bed juts out of the soft rock under it.
+   *
+   * @default 1.2
+   * @range 0..4
+   * @unit m (metres)
+   */
+  readonly relief?: number;
+  /**
+   * Metres from one bed to the next.
+   *
+   * @default 1.2
+   * @range 0.1..50
+   * @unit m (metres)
+   */
+  readonly bed?: number;
+  /**
+   * The share of each bed that is hard rock.
+   *
+   * @default 0.45
+   * @range 0..1
+   * @unit ratio (a fraction between 0 and 1)
+   */
+  readonly hard?: number;
+  /**
+   * The mean length of a bed's blocks between joints.
+   *
+   * @default 3
+   * @range 0.2..100
+   * @unit m (metres)
+   */
+  readonly joint?: number;
+  /**
+   * How far the face leans back from vertical (0: a sheer wall).
+   *
+   * @default 10
+   * @range 0..40
+   * @unit deg (degrees: a field of view (the full angle), a slope, the sky's angles (the sun's path, disc sizes, the aurora), camera roll, and the angles of post effects, styles and the art contract)
+   */
+  readonly batter?: number;
+  /**
+   * How high the talus apron at the foot stands against the face, as a share of its drop; it runs out at 35 degrees (0: none).
+   *
+   * @default 0.15
+   * @range 0..0.6
+   * @unit ratio (a fraction between 0 and 1)
+   */
+  readonly talus?: number;
+  /**
+   * The terrain layer the faces are drawn with (0 to 15), whatever the layers' slope rules lay there; their foot and lip take the ground's; absent: the rules decide on the face too.
+   *
+   * @default null
+   */
+  readonly layer?: number | null;
+  /**
+   * The layer painted over the talus aprons at the faces' feet (0 to 15), over the materials, thinning out to their toes; absent paints none.
+   *
+   * @default null
+   */
+  readonly apron?: number | null;
+}
 
 /**
  * The detail level's noise: fractal noise in the world frame added to the macro heights, its domain warped, faded in by the macro height from `floor` of it on low ground to all of it from fadeTop, so mountains are more rugged than plains and plains keep relief at walking scale.

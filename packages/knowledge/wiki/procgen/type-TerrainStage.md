@@ -24,6 +24,7 @@ Tagged by `kind`.
 | `kind: "roads"` | [`RoadsDesc`](../procgen/type-RoadsDesc.md#type-RoadsDesc) | Roads routed over the heights and conformed into them; a later stage that moves the ground carries their stations with it, except on bridges. |
 | `kind: "plots"` | [`PlotsDesc`](../procgen/type-PlotsDesc.md#type-PlotsDesc) | Plots along the latest roads stage's roads, near its sites; their heights and slope are read from the final ground. |
 | `kind: "edit"` | [`TerrainEditDesc`](../procgen/type-TerrainEditDesc.md#type-TerrainEditDesc) | An edit layer over everything before it; one that moves the ground is listed before the water stage, while paint, holes and fills may follow it. |
+| `kind: "cliffs"` | [`CliffsDesc`](../procgen/type-CliffsDesc.md#type-CliffsDesc) | Cliffs: each steep band of the ground as it stands cut into a scarp, the ground stepped and a bedded rock face standing over the step, drawn with the terrain. After the corridors, before the materials. |
 
 ```rust
 /// One step of a terrain, run in the order the stages list them; each reads the heights the step before it wrote.
@@ -53,6 +54,8 @@ pub enum TerrainStage {
     plots(PlotsDesc),
     /// An edit layer over everything before it; one that moves the ground is listed before the water stage, while paint, holes and fills may follow it.
     edit(TerrainEditDesc),
+    /// Cliffs: each steep band of the ground as it stands cut into a scarp, the ground stepped and a bedded rock face standing over the step, drawn with the terrain. After the corridors, before the materials.
+    cliffs(CliffsDesc),
 }
 ```
 

@@ -31,4 +31,4 @@ pub enum SplineFacing {
 }
 ```
 
-<sub>Module `procgen` line 2388</sub>
+<sub>Module `procgen` line 2452</sub>

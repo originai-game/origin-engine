@@ -542,6 +542,95 @@ pub(crate) struct Field {
     pub settled: Option<og_api::wire::TerrainSettlement>,
     /// Its water stage's rivers and lakes, about the terrain's centre.
     pub water: Option<Water>,
+    /// Its cliffs stages' faces, about the terrain's centre.
+    pub cliffs: Cliffs,
+}
+
+/// A generated terrain's cliff faces as the terrain blob holds them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Cliffs {
+    pub faces: Vec<format::TerrainCliffRow>,
+    pub vertices: Vec<format::TerrainCliffVertexRow>,
+    pub indices: Vec<u32>,
+}
+
+impl Cliffs {
+    /// The cliffs stages' faces, moved from the lattice's frame (sample 0
+    /// at 0) to the terrain's, centred on its entity.
+    fn of(faces: &[og_worldgen::cliffs::CliffMesh], size: [f32; 2]) -> Cliffs {
+        let [ox, oz] = [size[0] * 0.5, size[1] * 0.5];
+        let mut out = Cliffs::default();
+        for m in faces {
+            out.faces.push(format::TerrainCliffRow {
+                vertex_start: out.vertices.len() as u32,
+                vertex_count: m.positions.len() as u32,
+                index_start: out.indices.len() as u32,
+                index_count: m.indices.len() as u32,
+                layer: m.layer.unwrap_or(u32::MAX),
+                bed: m.bed,
+            });
+            out.vertices.extend((0..m.positions.len()).map(|k| {
+                let ([x, y, z], [nx, ny, nz], [u, v]) = (m.positions[k], m.normals[k], m.uvs[k]);
+                format::TerrainCliffVertexRow {
+                    x: x - ox,
+                    y,
+                    z: z - oz,
+                    nx,
+                    ny,
+                    nz,
+                    u,
+                    v,
+                }
+            }));
+            out.indices.extend_from_slice(&m.indices);
+        }
+        out
+    }
+
+    fn write(&self, blob: &mut BlobWriter) {
+        blob.table(
+            "cliffs",
+            &self.faces,
+            format::row_hash::<format::TerrainCliffRow>(),
+        )
+        .table(
+            "cliff_vertices",
+            &self.vertices,
+            format::row_hash::<format::TerrainCliffVertexRow>(),
+        )
+        .raw(
+            "cliff_indices",
+            self.indices
+                .iter()
+                .flat_map(|i| i.to_le_bytes())
+                .collect::<Vec<u8>>(),
+            16,
+        );
+    }
+
+    fn read(blob: &og_blob::Blob) -> Option<Cliffs> {
+        Some(Cliffs {
+            faces: blob
+                .table("cliffs", format::row_hash::<format::TerrainCliffRow>())
+                .ok()?
+                .into_owned(),
+            vertices: blob
+                .table(
+                    "cliff_vertices",
+                    format::row_hash::<format::TerrainCliffVertexRow>(),
+                )
+                .ok()?
+                .into_owned(),
+            indices: blob
+                .raw("cliff_indices")
+                .ok()?
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|b| u32::from_le_bytes(*b))
+                .collect(),
+        })
+    }
 }
 
 /// A generated terrain's rivers and lakes as the terrain blob holds them.
@@ -721,6 +810,7 @@ impl Field {
             exr,
             generated,
             water,
+            cliffs: Cliffs::read(&blob)?,
         })
     }
 
@@ -768,6 +858,7 @@ impl Field {
         if let Some(w) = &self.water {
             w.write(&mut blob);
         }
+        self.cliffs.write(&mut blob);
         let dir = path.parent().expect("under SURFACE_DIR");
         std::fs::create_dir_all(dir)?;
         let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
@@ -958,6 +1049,7 @@ pub(crate) fn field(
             generated: Some((d.sea, made.river_length)),
             settled,
             water: made.water.as_ref().map(|w| Water::of(w, size)),
+            cliffs: Cliffs::of(&made.cliffs, size),
         });
     }
     let map = base.expect("an ungenerated terrain has a source");
@@ -1015,6 +1107,7 @@ pub(crate) fn field(
         generated: None,
         settled: None,
         water: None,
+        cliffs: Cliffs::default(),
     })
 }
 
@@ -1260,6 +1353,7 @@ pub(crate) fn cook_terrain(
         .raw("heights", packed, 16)
         .raw("control", control_packed, 16);
     water.write(&mut w);
+    source.cliffs.write(&mut w);
     let mut notes = vec![format!(
         "terrain: {columns} × {rows} samples over {} × {} m, heights {lo_all:.2} to {hi_all:.2} m, {} tiles of {} quads in {} levels, {} layer(s){}",
         size[0],

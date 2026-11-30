@@ -46,4 +46,4 @@ pub struct BuildingFurnish {
 }
 ```
 
-<sub>Module `procgen` line 2965</sub>
+<sub>Module `procgen` line 3029</sub>

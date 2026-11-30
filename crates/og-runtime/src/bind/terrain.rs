@@ -184,7 +184,13 @@ pub(crate) struct TerrainState {
     pub waters: crate::bind::terrain_water::Placed,
     /// Each terrain's lakes' meshes in the scene, by load index.
     pub lake_meshes: Vec<(usize, Vec<og_render::MeshHandle>)>,
+    /// Each terrain's cliff faces' meshes in the scene, by load index.
+    pub cliff_meshes: Vec<(usize, Vec<CliffMesh>)>,
 }
+
+/// A cliff face's mesh in the scene and the terrain layer it is drawn with.
+/// And the metres per colour band of its rock.
+pub(crate) type CliffMesh = (og_render::MeshHandle, Option<u32>, f32);
 
 fn band_weight(v: f32, lo: f32, hi: f32, fade: f32) -> f32 {
     let below = if fade > 0.0 {

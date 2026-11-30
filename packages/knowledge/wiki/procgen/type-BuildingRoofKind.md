@@ -37,4 +37,4 @@ pub enum BuildingRoofKind {
 }
 ```
 
-<sub>Module `procgen` line 2785</sub>
+<sub>Module `procgen` line 2849</sub>

@@ -103,6 +103,12 @@ pub struct TerrainStampDraw {
     pub transform: Mat4,
     /// Metres above the ground over which it takes the ground's look (0: none).
     pub blend: f32,
+    /// The terrain layer its faces are drawn with past the blend (a cliff's
+    /// rock), or none: the layers' own rules decide there.
+    pub layer: Option<u32>,
+    /// Metres per colour band of its own layer's rock, strata that wave
+    /// and vary in tone up a cliff (0: none).
+    pub strata: f32,
     pub cast_shadows: bool,
 }
 
@@ -268,7 +274,13 @@ pub(crate) struct StampGpu {
 
 impl StampGpu {
     /// A stamp of `transform` on a terrain placed by `terrain`.
-    pub(crate) fn new(transform: Mat4, terrain: Mat4, blend: f32) -> StampGpu {
+    pub(crate) fn new(
+        transform: Mat4,
+        terrain: Mat4,
+        blend: f32,
+        layer: Option<u32>,
+        strata: f32,
+    ) -> StampGpu {
         let n3 = glam::Mat3::from_mat4(transform).inverse().transpose();
         StampGpu {
             model: transform.to_cols_array_2d(),
@@ -278,7 +290,12 @@ impl StampGpu {
                 n3.z_axis.extend(0.0).to_array(),
             ],
             to_terrain: terrain.inverse().to_cols_array_2d(),
-            params: [blend.max(0.0), terrain.y_axis.truncate().length(), 0.0, 0.0],
+            params: [
+                blend.max(0.0),
+                terrain.y_axis.truncate().length(),
+                layer.map_or(0.0, |l| l as f32 + 1.0),
+                strata.max(0.0),
+            ],
         }
     }
 }

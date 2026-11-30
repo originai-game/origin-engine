@@ -3956,6 +3956,7 @@
         "EditMaskDesc",
         "TerrainEditDesc",
         "TerrainStage",
+        "CliffsDesc",
         "TerrainDetailNoiseDesc",
         "TerrainDetailStage",
         "TerrainDetailDesc",
@@ -27912,8 +27913,229 @@
           ],
           "additionalProperties": false,
           "x-og-payload": "TerrainEditDesc"
+        },
+        {
+          "description": "Cliffs: each steep band of the ground as it stands cut into a scarp, the ground stepped and a bedded rock face standing over the step, drawn with the terrain. After the corridors, before the materials.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "cliffs"
+            },
+            "slope": {
+              "type": "number",
+              "description": "The least slope a cliff's ground stands at.",
+              "default": 50,
+              "minimum": 10,
+              "maximum": 89,
+              "x-og-unit": "deg"
+            },
+            "height": {
+              "type": "number",
+              "description": "The least drop of a band to be a cliff.",
+              "default": 4,
+              "minimum": 0,
+              "x-og-unit": "m"
+            },
+            "step": {
+              "type": "number",
+              "description": "Metres between stations along a face.",
+              "default": 1,
+              "minimum": 0.25,
+              "maximum": 8,
+              "x-og-unit": "m"
+            },
+            "relief": {
+              "type": "number",
+              "description": "How far a hard bed juts out of the soft rock under it.",
+              "default": 1.2,
+              "minimum": 0,
+              "maximum": 4,
+              "x-og-unit": "m"
+            },
+            "bed": {
+              "type": "number",
+              "description": "Metres from one bed to the next.",
+              "default": 1.2,
+              "minimum": 0.1,
+              "maximum": 50,
+              "x-og-unit": "m"
+            },
+            "hard": {
+              "type": "number",
+              "description": "The share of each bed that is hard rock.",
+              "default": 0.45,
+              "minimum": 0,
+              "maximum": 1,
+              "x-og-unit": "ratio"
+            },
+            "joint": {
+              "type": "number",
+              "description": "The mean length of a bed's blocks between joints.",
+              "default": 3,
+              "minimum": 0.2,
+              "maximum": 100,
+              "x-og-unit": "m"
+            },
+            "batter": {
+              "type": "number",
+              "description": "How far the face leans back from vertical (0: a sheer wall).",
+              "default": 10,
+              "minimum": 0,
+              "maximum": 40,
+              "x-og-unit": "deg"
+            },
+            "talus": {
+              "type": "number",
+              "description": "How high the talus apron at the foot stands against the face, as a share of its drop; it runs out at 35 degrees (0: none).",
+              "default": 0.15,
+              "minimum": 0,
+              "maximum": 0.6,
+              "x-og-unit": "ratio"
+            },
+            "layer": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4294967295
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The terrain layer the faces are drawn with (0 to 15), whatever the layers' slope rules lay there; their foot and lip take the ground's; absent: the rules decide on the face too.",
+              "default": null
+            },
+            "apron": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4294967295
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The layer painted over the talus aprons at the faces' feet (0 to 15), over the materials, thinning out to their toes; absent paints none.",
+              "default": null
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "CliffsDesc"
         }
       ]
+    },
+    "CliffsDesc": {
+      "x-og-kind": "desc",
+      "x-og-module": "procgen",
+      "description": "Cliffs on the ground as it stands: each band steeper than `slope` dropping `height` or more becomes a scarp. The ground is cut to the band's foot in front of it (under a talus apron) and filled to its top behind it, so the collision surface steps where the rock does, and a near-vertical bedded rock face stands over the step: hard beds jutting over recessed soft rock every `bed` metres, cut by joints about `joint` metres apart, drawn with `layer`.",
+      "type": "object",
+      "properties": {
+        "slope": {
+          "type": "number",
+          "description": "The least slope a cliff's ground stands at.",
+          "default": 50,
+          "minimum": 10,
+          "maximum": 89,
+          "x-og-unit": "deg"
+        },
+        "height": {
+          "type": "number",
+          "description": "The least drop of a band to be a cliff.",
+          "default": 4,
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "step": {
+          "type": "number",
+          "description": "Metres between stations along a face.",
+          "default": 1,
+          "minimum": 0.25,
+          "maximum": 8,
+          "x-og-unit": "m"
+        },
+        "relief": {
+          "type": "number",
+          "description": "How far a hard bed juts out of the soft rock under it.",
+          "default": 1.2,
+          "minimum": 0,
+          "maximum": 4,
+          "x-og-unit": "m"
+        },
+        "bed": {
+          "type": "number",
+          "description": "Metres from one bed to the next.",
+          "default": 1.2,
+          "minimum": 0.1,
+          "maximum": 50,
+          "x-og-unit": "m"
+        },
+        "hard": {
+          "type": "number",
+          "description": "The share of each bed that is hard rock.",
+          "default": 0.45,
+          "minimum": 0,
+          "maximum": 1,
+          "x-og-unit": "ratio"
+        },
+        "joint": {
+          "type": "number",
+          "description": "The mean length of a bed's blocks between joints.",
+          "default": 3,
+          "minimum": 0.2,
+          "maximum": 100,
+          "x-og-unit": "m"
+        },
+        "batter": {
+          "type": "number",
+          "description": "How far the face leans back from vertical (0: a sheer wall).",
+          "default": 10,
+          "minimum": 0,
+          "maximum": 40,
+          "x-og-unit": "deg"
+        },
+        "talus": {
+          "type": "number",
+          "description": "How high the talus apron at the foot stands against the face, as a share of its drop; it runs out at 35 degrees (0: none).",
+          "default": 0.15,
+          "minimum": 0,
+          "maximum": 0.6,
+          "x-og-unit": "ratio"
+        },
+        "layer": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The terrain layer the faces are drawn with (0 to 15), whatever the layers' slope rules lay there; their foot and lip take the ground's; absent: the rules decide on the face too.",
+          "default": null
+        },
+        "apron": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The layer painted over the talus aprons at the faces' feet (0 to 15), over the materials, thinning out to their toes; absent paints none.",
+          "default": null
+        }
+      },
+      "additionalProperties": false
     },
     "TerrainDetailNoiseDesc": {
       "x-og-kind": "desc",

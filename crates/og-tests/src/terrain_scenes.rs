@@ -1865,6 +1865,8 @@ pub fn steep_scene() -> RenderScene {
                     * Mat4::from_scale(size / unit)
                     * Mat4::from_translation(-mid),
                 blend,
+                layer: None,
+                strata: 0.0,
                 cast_shadows: true,
             });
     };
@@ -2338,6 +2340,8 @@ pub fn cliff_scene(blend: f32, view: &str) -> RenderScene {
             mesh: wall,
             transform: Mat4::IDENTITY,
             blend,
+            layer: None,
+            strata: 0.0,
             cast_shadows: true,
         });
     let ground = |x: f32, z: f32| Vec3::new(x, cliff_ground(x, z), z);
@@ -2376,6 +2380,8 @@ pub fn cliff_scene(blend: f32, view: &str) -> RenderScene {
                     * Mat4::from_scale(size / unit)
                     * Mat4::from_translation(Vec3::new(-mid.x, -base, -mid.z)),
                 blend,
+                layer: None,
+                strata: 0.0,
                 cast_shadows: true,
             });
     };
@@ -2533,6 +2539,8 @@ pub fn cliff_block_scene(blend: f32) -> RenderScene {
             mesh: rock,
             transform: Mat4::from_translation(Vec3::new(0.0, (BLOCK_HEIGHT + 2.0) * 0.5, 0.0)),
             blend,
+            layer: None,
+            strata: 0.0,
             cast_shadows: true,
         });
     plain_light(&mut scene);

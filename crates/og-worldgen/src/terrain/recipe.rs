@@ -121,6 +121,10 @@ pub enum Step {
         streets: crate::road::Streets,
         parts: Vec<Part>,
     },
+    /// The cliffs of the ground as it stands cut into scarps, each a
+    /// stepped ground under a bedded rock face ([`crate::cliffs`]). After
+    /// the corridors, before the materials.
+    Cliffs(crate::cliffs::Cliffs),
 }
 
 impl Step {
@@ -139,6 +143,7 @@ impl Step {
             Step::Materials(_) => "materials",
             Step::Edit(_) => "edit",
             Step::Streets { .. } => "streets",
+            Step::Cliffs(_) => "cliffs",
         }
     }
 }
@@ -168,6 +173,9 @@ pub struct Outputs {
     pub plots: Vec<(Port, Port)>,
     /// The water step's rivers, lakes and lake map.
     pub water: Option<[Port; 3]>,
+    /// Each cliffs step's faces' vertices and triangles (tables) and the
+    /// layer they are drawn with.
+    pub cliffs: Vec<([Port; 2], Option<u32>, f32)>,
     /// The water step's metres to the nearest water (0 in it).
     pub shore: Option<Port>,
     /// The latest flow step's samples gathered through each sample.
@@ -299,7 +307,11 @@ impl Recipe {
             let ground = moves
                 && !matches!(
                     step,
-                    Step::Water(_) | Step::Roads { .. } | Step::Plots { .. } | Step::Streets { .. }
+                    Step::Water(_)
+                        | Step::Roads { .. }
+                        | Step::Plots { .. }
+                        | Step::Streets { .. }
+                        | Step::Cliffs(_)
                 );
             if watered && ground {
                 return Err(format!(
@@ -308,21 +320,23 @@ impl Recipe {
                 ));
             }
             // The phases run in order: relief, water, corridors (roads,
-            // plots, streets), materials. A corridor is laid on the
+            // plots, streets), geology (cliffs, built on the ground the
+            // corridors left), materials. A corridor is laid on the
             // ground the relief and the water left, so nothing reshapes or
             // re-routes it after; an edit layer may sculpt the relief or
             // dress the corridors, wherever it stands before the materials.
             let phase = match step {
                 Step::Water(_) => Some(1),
                 Step::Roads { .. } | Step::Plots { .. } | Step::Streets { .. } => Some(2),
+                Step::Cliffs(_) => Some(3),
                 Step::Materials(_) | Step::Edit(_) => None,
                 _ => Some(0),
             };
             if let Some(p) = phase {
                 if p < reached {
-                    const PHASES: [&str; 3] = ["relief", "water", "corridors"];
+                    const PHASES: [&str; 4] = ["relief", "water", "corridors", "geology"];
                     return Err(format!(
-                        "stages[{i}]: {} is a {} stage after a {} stage; the phases run relief, water, corridors, materials",
+                        "stages[{i}]: {} is a {} stage after a {} stage; the phases run relief, water, corridors, geology, materials",
                         step.kind(),
                         PHASES[p],
                         PHASES[reached]
@@ -331,6 +345,27 @@ impl Recipe {
                 reached = p;
             }
             match step {
+                Step::Cliffs(c) => {
+                    for (k, v, lo, hi) in [
+                        ("slope", c.slope, 10.0, 89.0),
+                        ("height", c.height, 0.0, 1e6),
+                        ("step", c.step, 0.25, 8.0),
+                        ("relief", c.relief, 0.0, 4.0),
+                        ("bed", c.bed, 0.1, 50.0),
+                        ("hard", c.hard, 0.0, 1.0),
+                        ("joint", c.joint, 0.2, 100.0),
+                        ("batter", c.batter, 0.0, 40.0),
+                        ("talus", c.talus, 0.0, 0.6),
+                    ] {
+                        number(&at(k), v, lo, hi)?;
+                    }
+                    if let Some(l) = c.layer.or(c.apron).filter(|&l| l >= 16) {
+                        return Err(format!(
+                            "{}: expected a layer of 0 to 15, got {l}",
+                            at("layer")
+                        ));
+                    }
+                }
                 Step::Erosion(e) => e.check().map_err(|e| format!("stages[{i}]: {e}"))?,
                 Step::Thermal(t) => {
                     t.check().map_err(|e| format!("stages[{i}]: {e}"))?;
@@ -542,6 +577,9 @@ impl Recipe {
         let mut roads = Vec::new();
         let mut sites = Vec::new();
         let mut plots = Vec::new();
+        let mut cliffs = Vec::new();
+        // Every roads and streets step's weight so far, as one.
+        let mut corridor: Option<Port> = None;
         // The latest roads step's blocked field, lines and sites.
         let mut laid: Option<[Port; 3]> = None;
         // The latest thermal step's scree.
@@ -591,6 +629,27 @@ impl Recipe {
                     at
                 }
                 Step::Clamp(range) => g.add(ClampStage(*range), &[heights])?,
+                Step::Cliffs(c) => {
+                    let mut inputs = vec![heights];
+                    inputs.extend(shore);
+                    inputs.extend(corridor);
+                    let stage = CliffsStage {
+                        cliffs: *c,
+                        water: shore.is_some(),
+                        corridor: corridor.is_some(),
+                    };
+                    let at = g.add(stage, &inputs)?;
+                    cliffs.push((
+                        [g.port(at, "vertices")?, g.port(at, "triangles")?],
+                        c.layer,
+                        c.bed,
+                    ));
+                    if let Some(l) = c.apron {
+                        let w = g.port(at, "apron")?;
+                        overlay = paint_step(&mut g, w, l, &overlay)?;
+                    }
+                    at
+                }
                 Step::Channels(c) => {
                     let at = g.add(
                         ChannelsStage {
@@ -640,6 +699,7 @@ impl Recipe {
                         &inputs,
                     )?;
                     let w = g.port(at, "weight")?;
+                    corridor = Some(union(&mut g, corridor, w)?);
                     roads.push((g.port(at, "lines")?, g.port(at, "heights")?, w));
                     sites.push(g.port(at, "sites")?);
                     let distance = g.port(at, "distance")?;
@@ -749,6 +809,8 @@ impl Recipe {
                         .map(|l| l.iter().map(shift).collect())
                         .collect();
                     let at = g.add(StreetsStage(st), &[heights])?;
+                    let w = g.port(at, "weight")?;
+                    corridor = Some(union(&mut g, corridor, w)?);
                     let distance = g.port(at, "distance")?;
                     overlay = paint_parts(&mut g, distance, parts, overlay)?;
                     at
@@ -779,6 +841,7 @@ impl Recipe {
                 sites,
                 plots,
                 water,
+                cliffs,
                 shore,
                 gathered: Some(gathered),
                 holes,
@@ -807,6 +870,7 @@ impl Recipe {
         wanted.extend(&out.sites);
         wanted.extend(out.plots.iter().map(|p| p.0));
         wanted.extend(out.water.iter().flatten());
+        wanted.extend(out.cliffs.iter().flat_map(|c| c.0));
         let region = self.region();
         let eval = g.eval_observed(
             &self.lattice(),
@@ -921,6 +985,22 @@ impl Recipe {
             }
             None => None,
         };
+        let mut cliffs = Vec::new();
+        for (_, layer, bed) in &out.cliffs {
+            let (Some(Layer::Table(v)), Some(Layer::Table(t))) = (layers.next(), layers.next())
+            else {
+                return Err("a cliffs stage's faces are missing".into());
+            };
+            cliffs.extend(
+                decode_cliffs(&v, &t)?
+                    .into_iter()
+                    .map(|f| crate::cliffs::CliffMesh {
+                        layer: *layer,
+                        bed: *bed,
+                        ..f
+                    }),
+            );
+        }
         if control.is_some() {
             stage("materials", &heights);
         }
@@ -932,6 +1012,7 @@ impl Recipe {
             sites,
             plots,
             water,
+            cliffs,
             holes,
         })
     }
@@ -1349,6 +1430,170 @@ impl Stage for WaterStage {
             Layer::Number(f64::from(made.length)),
         ])
     }
+}
+
+const CLIFF_VERTEX_COLUMNS: [&str; 9] = ["face", "x", "y", "z", "nx", "ny", "nz", "u", "v"];
+const CLIFF_TRIANGLE_COLUMNS: [&str; 4] = ["face", "a", "b", "c"];
+
+/// The larger of two weights at each sample, the one before absent.
+fn union(g: &mut Graph, before: Option<Port>, w: Port) -> Result<Port, String> {
+    match before {
+        None => Ok(w),
+        Some(b) => {
+            let at = g.add(UnionStage, &[b, w])?;
+            g.port(at, "weight")
+        }
+    }
+}
+
+struct UnionStage;
+
+impl Stage for UnionStage {
+    slots!("union", ["weight", "weight"], ["weight"], Reach::Local(0));
+    fn params(&self, _: &mut StableHasher) {}
+    fn run(&self, cx: &Context, i: &[&Layer]) -> Result<Vec<Layer>, String> {
+        let (a, b) = (&i[0].f32()?.data, &i[1].f32()?.data);
+        Ok(vec![heights(
+            cx,
+            a.iter().zip(b).map(|(a, b)| a.max(*b)).collect(),
+        )])
+    }
+}
+
+/// A cliffs step ([`crate::cliffs`]): its faces as two tables, vertices
+/// and triangles, each row naming its face. It reads the water's distance
+/// and the corridors' weight when steps before it made them.
+struct CliffsStage {
+    cliffs: crate::cliffs::Cliffs,
+    water: bool,
+    corridor: bool,
+}
+
+impl Stage for CliffsStage {
+    fn kind(&self) -> &'static str {
+        "cliffs"
+    }
+    fn reads(&self) -> &'static [&'static str] {
+        match (self.water, self.corridor) {
+            (true, true) => &["heights", "shore", "weight"],
+            (true, false) => &["heights", "shore"],
+            (false, true) => &["heights", "weight"],
+            (false, false) => &["heights"],
+        }
+    }
+    fn writes(&self) -> &'static [&'static str] {
+        &["heights", "vertices", "triangles", "apron"]
+    }
+    fn reach(&self) -> Reach {
+        Reach::Global
+    }
+    fn params(&self, h: &mut StableHasher) {
+        let c = &self.cliffs;
+        h.write_u32(u32::from(self.water) | u32::from(self.corridor) << 1);
+        float(
+            h,
+            &[
+                c.slope, c.height, c.step, c.relief, c.bed, c.hard, c.joint, c.batter, c.talus,
+            ],
+        );
+        h.write_u32(c.layer.unwrap_or(u32::MAX));
+        h.write_u32(c.apron.unwrap_or(u32::MAX));
+        h.write_u32(c.seed);
+    }
+    fn run(&self, cx: &Context, i: &[&Layer]) -> Result<Vec<Layer>, String> {
+        let mut field = i[0].f32()?.clone();
+        // Faces in the lattice's frame, sample 0 at 0 (as the rivers are).
+        let origin = cx.lattice.position(cx.region.index(0, 0));
+        let mut owned = vec![false; field.data.len()];
+        let mut k = 1;
+        if self.water {
+            for (o, d) in owned.iter_mut().zip(&i[k].f32()?.data) {
+                *o |= *d < crate::cliffs::WATER_CLEAR;
+            }
+            k += 1;
+        }
+        if self.corridor {
+            for (o, w) in owned.iter_mut().zip(&i[k].f32()?.data) {
+                *o |= *w > 0.0;
+            }
+        }
+        let built = crate::cliffs::cliffs(cx.lattice, &mut field, &owned, &self.cliffs)?;
+        let faces = &built.faces;
+        let (mut vertices, mut triangles) = (Vec::new(), Vec::new());
+        for (k, m) in faces.iter().enumerate() {
+            for j in 0..m.positions.len() {
+                let [x, y, z] = m.positions[j];
+                vertices.push(k as u32);
+                vertices.extend(
+                    [
+                        x - origin[0] as f32,
+                        y,
+                        z - origin[1] as f32,
+                        m.normals[j][0],
+                        m.normals[j][1],
+                        m.normals[j][2],
+                        m.uvs[j][0],
+                        m.uvs[j][1],
+                    ]
+                    .map(f32::to_bits),
+                );
+            }
+            for t in m.indices.chunks(3) {
+                triangles.extend([k as u32, t[0], t[1], t[2]]);
+            }
+        }
+        Ok(vec![
+            heights(cx, field.data),
+            table(&CLIFF_VERTEX_COLUMNS, vertices),
+            table(&CLIFF_TRIANGLE_COLUMNS, triangles),
+            Layer::F32(Field {
+                region: cx.region,
+                data: built.aprons,
+            }),
+        ])
+    }
+}
+
+/// A cliffs stage's tables back as its faces.
+fn decode_cliffs(
+    vertices: &Table,
+    triangles: &Table,
+) -> Result<Vec<crate::cliffs::CliffMesh>, String> {
+    if vertices.columns.len() != CLIFF_VERTEX_COLUMNS.len()
+        || triangles.columns.len() != CLIFF_TRIANGLE_COLUMNS.len()
+    {
+        return Err("a cliffs stage's tables have the wrong columns".into());
+    }
+    let f = f32::from_bits;
+    let mut out: Vec<crate::cliffs::CliffMesh> = Vec::new();
+    for r in vertices
+        .data
+        .as_chunks::<{ CLIFF_VERTEX_COLUMNS.len() }>()
+        .0
+    {
+        let k = r[0] as usize;
+        if k >= out.len() {
+            out.resize_with(k + 1, Default::default);
+        }
+        let m = &mut out[k];
+        m.positions.push([f(r[1]), f(r[2]), f(r[3])]);
+        m.normals.push([f(r[4]), f(r[5]), f(r[6])]);
+        m.uvs.push([f(r[7]), f(r[8])]);
+    }
+    for r in triangles
+        .data
+        .as_chunks::<{ CLIFF_TRIANGLE_COLUMNS.len() }>()
+        .0
+    {
+        let m = out
+            .get_mut(r[0] as usize)
+            .ok_or("a cliff triangle names no face")?;
+        if r[1..].iter().any(|&i| i as usize >= m.positions.len()) {
+            return Err("a cliff triangle's vertex is out of range".into());
+        }
+        m.indices.extend_from_slice(&r[1..]);
+    }
+    Ok(out)
 }
 
 /// The distance to water where no water stage ran: everywhere far.

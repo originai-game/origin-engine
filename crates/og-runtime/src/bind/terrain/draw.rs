@@ -104,6 +104,8 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
     let mut settle = std::mem::take(&mut rs.terrain.settle) || rs.terrain.resident;
     let budget = rs.terrain.budget;
     let mut streamed = Vec::new();
+    // The drawn terrains with cooked cliffs: their load and draw indices.
+    let mut cliffed = Vec::new();
     for (e, v) in crate::bind::physics_ext::Reader::World(world)
         .typed_rows::<record::Terrain>(layout.as_ref())
         .unwrap_or_default()
@@ -149,6 +151,9 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
         rs.ids.terrains.push(e);
         if t.cooked.is_some() && !t.edited {
             streamed.push((i, rs.scene.world.terrains.len() - 1));
+        }
+        if t.cooked.as_ref().is_some_and(|c| !c.cliffs.is_empty()) {
+            cliffed.push((i, rs.scene.world.terrains.len() - 1, e));
         }
     }
     if streamed.iter().any(|(i, _)| !rs.terrain.drawn.contains(i)) {
@@ -398,9 +403,32 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
                 mesh,
                 transform: h.world_of(e),
                 blend: v.blend,
+                layer: None,
+                strata: 0.0,
                 cast_shadows: v.cast_shadows,
             });
         rs.ids.stamps.push(e);
+    }
+    // A generated terrain's cliffs: its own stamps, drawn with it.
+    for (i, k, e) in cliffed {
+        let meshes = cliff_meshes(&mut rs.terrain, &mut rs.scene, i);
+        let drawn = &rs.scene.world.terrains[k];
+        let (transform, cast_shadows) = (drawn.transform, drawn.cast_shadows);
+        for (mesh, layer, strata) in meshes {
+            rs.scene
+                .world
+                .terrain_stamps
+                .push(og_render::TerrainStampDraw {
+                    terrain: k,
+                    mesh,
+                    transform,
+                    blend: CLIFF_BLEND,
+                    layer,
+                    strata,
+                    cast_shadows,
+                });
+            rs.ids.stamps.push(e);
+        }
     }
     // og.Grass: fields over the drawn terrain of the same data, generated
     // and drawn by the renderer.
@@ -656,4 +684,45 @@ pub(crate) struct SeabedGrid {
     pub key: u64,
     index: usize,
     m: Mat4,
+}
+
+/// Metres above the ground over which a cliff face takes the ground's
+/// look: its foot and lip meet the ground without a seam, its face is rock.
+const CLIFF_BLEND: f32 = 0.6;
+
+/// The cooked cliffs of the terrain loaded at `index` as meshes of the
+/// scene, added once (`TerrainState::cliff_meshes`).
+fn cliff_meshes(
+    terrains: &mut crate::bind::terrain::TerrainState,
+    scene: &mut og_render::RenderScene,
+    index: usize,
+) -> Vec<crate::bind::terrain::CliffMesh> {
+    if let Some((_, m)) = terrains.cliff_meshes.iter().find(|(i, _)| *i == index) {
+        return m.clone();
+    }
+    let Some(cooked) = terrains.loaded.get(index).and_then(|t| t.cooked.as_ref()) else {
+        return Vec::new();
+    };
+    let meshes: Vec<_> = cooked
+        .cliffs
+        .iter()
+        .map(|c| {
+            let mesh = scene.add_mesh(og_render::MeshData {
+                vertices: (0..c.positions.len())
+                    .map(|k| og_render::Vertex {
+                        position: c.positions[k],
+                        normal: c.normals[k],
+                        uv: c.uvs[k],
+                        color: [1.0; 4],
+                        // Generated from the positions, normals and uvs.
+                        tangent: [0.0; 4],
+                    })
+                    .collect(),
+                indices: c.indices.clone(),
+            });
+            (mesh, c.layer, c.bed)
+        })
+        .collect();
+    terrains.cliff_meshes.push((index, meshes.clone()));
+    meshes
 }

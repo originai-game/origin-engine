@@ -44,6 +44,9 @@ pub struct CookedTerrain {
     /// A generated terrain's rivers and lakes (its water stage), about its
     /// centre.
     pub water: std::sync::Arc<TerrainWater>,
+    /// A generated terrain's cliff faces (its cliffs stage), about its
+    /// centre: drawn as stamps of it.
+    pub cliffs: std::sync::Arc<Vec<TerrainCliff>>,
     /// The range the tiles' 16-bit heights span (TerrainMeta's `steps_*`).
     steps: (f32, f32),
     tiles: std::sync::Arc<TerrainTiles>,
@@ -67,6 +70,19 @@ pub struct TerrainLake {
     pub depth: f32,
     pub positions: Vec<[f32; 3]>,
     pub indices: Vec<u32>,
+}
+
+/// One generated cliff face: its vertices (position, normal, uv),
+/// triangles and the terrain layer it is drawn with.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TerrainCliff {
+    pub positions: Vec<[f32; 3]>,
+    pub normals: Vec<[f32; 3]>,
+    pub uvs: Vec<[f32; 2]>,
+    pub indices: Vec<u32>,
+    pub layer: Option<u32>,
+    /// Metres per colour band of its rock.
+    pub bed: f32,
 }
 
 #[derive(Debug)]
@@ -343,6 +359,41 @@ impl CookedTerrain {
     }
 }
 
+/// A terrain blob's cliff faces, each checked to lie inside it.
+fn terrain_cliffs(blob: &Blob) -> Result<Vec<TerrainCliff>, LoadError> {
+    let cliffs = table::<format::TerrainCliffRow>(blob, "cliffs")?;
+    let vertices = table::<format::TerrainCliffVertexRow>(blob, "cliff_vertices")?;
+    let indices: Vec<u32> = blob
+        .raw("cliff_indices")?
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|b| u32::from_le_bytes(*b))
+        .collect();
+    cliffs
+        .iter()
+        .map(|c| {
+            let v = vertices
+                .get(c.vertex_start as usize..(c.vertex_start + c.vertex_count) as usize)
+                .ok_or_else(|| invalid(blob, "a cliff's vertices are out of range"))?;
+            let i = indices
+                .get(c.index_start as usize..(c.index_start + c.index_count) as usize)
+                .ok_or_else(|| invalid(blob, "a cliff's indices are out of range"))?;
+            if i.iter().any(|&k| k >= c.vertex_count) {
+                return Err(invalid(blob, "a cliff's index is out of range"));
+            }
+            Ok(TerrainCliff {
+                positions: v.iter().map(|p| [p.x, p.y, p.z]).collect(),
+                normals: v.iter().map(|p| [p.nx, p.ny, p.nz]).collect(),
+                uvs: v.iter().map(|p| [p.u, p.v]).collect(),
+                indices: i.to_vec(),
+                layer: (c.layer < 16).then_some(c.layer),
+                bed: c.bed,
+            })
+        })
+        .collect()
+}
+
 /// A terrain blob's rivers and lakes, each checked to lie inside it.
 fn terrain_water(blob: &Blob, m: &format::TerrainMeta) -> Result<TerrainWater, LoadError> {
     let points = table::<format::TerrainRiverRow>(blob, "rivers")?;
@@ -418,6 +469,7 @@ impl Bundle {
         let layers = table::<format::TerrainLayerRow>(&blob, "layers")?;
         let strings = blob.raw("strings")?;
         let water = terrain_water(&blob, &m)?;
+        let cliffs = terrain_cliffs(&blob)?;
         let heights = blob.raw("heights")?.to_vec();
         let control = blob.raw("control")?.to_vec();
         let control_size = (m.control_width > 0).then_some((m.control_width, m.control_height));
@@ -506,6 +558,7 @@ impl Bundle {
             collision: m.collision != 0,
             sea_level: (m.sea != 0).then_some(m.sea_level),
             water: std::sync::Arc::new(water),
+            cliffs: std::sync::Arc::new(cliffs),
             steps: (m.steps_min, m.steps_max),
             tiles: std::sync::Arc::new(TerrainTiles {
                 rows: tiles,

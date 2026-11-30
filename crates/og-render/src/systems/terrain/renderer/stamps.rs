@@ -81,7 +81,13 @@ impl TerrainRenderer {
                     mirrored: crate::mirrors(&st.transform),
                 },
             ));
-            slots.push(StampGpu::new(st.transform, terrain.transform, st.blend));
+            slots.push(StampGpu::new(
+                st.transform,
+                terrain.transform,
+                st.blend,
+                st.layer,
+                st.strata,
+            ));
         }
         if slots.is_empty() {
             return;

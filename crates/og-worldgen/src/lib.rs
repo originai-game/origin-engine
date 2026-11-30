@@ -12,6 +12,7 @@
 
 pub mod analyse;
 pub mod classify;
+pub mod cliffs;
 pub mod climate;
 pub mod edit;
 pub mod graph;

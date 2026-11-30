@@ -302,6 +302,9 @@ impl Tiled {
     pub fn run_macro(&self, store: &mut dyn Store) -> Result<Macro, String> {
         let m = &self.macro_level;
         let (g, out) = m.graph()?;
+        if !out.cliffs.is_empty() {
+            return Err("cliffs: a tiled terrain's detail moves the ground its macro cliffs would stand on; list cliffs on an untiled terrain".into());
+        }
         let mut wanted = vec![out.heights];
         wanted.extend(&out.lengths);
         wanted.extend(out.gathered);
@@ -776,6 +779,7 @@ impl Tiled {
             roads: m.roads.clone(),
             sites: m.sites.clone(),
             plots: m.plots.clone(),
+            cliffs: Vec::new(),
         })
     }
 }

@@ -1819,6 +1819,70 @@ pub enum TerrainStage {
     plots(PlotsDesc),
     /// An edit layer over everything before it; one that moves the ground is listed before the water stage, while paint, holes and fills may follow it.
     edit(TerrainEditDesc),
+    /// Cliffs: each steep band of the ground as it stands cut into a scarp, the ground stepped and a bedded rock face standing over the step, drawn with the terrain. After the corridors, before the materials.
+    cliffs(CliffsDesc),
+}
+
+/// Cliffs on the ground as it stands: each band steeper than `slope` dropping `height` or more becomes a scarp. The ground is cut to the band's foot in front of it (under a talus apron) and filled to its top behind it, so the collision surface steps where the rock does, and a near-vertical bedded rock face stands over the step: hard beds jutting over recessed soft rock every `bed` metres, cut by joints about `joint` metres apart, drawn with `layer`.
+#[og::desc]
+pub struct CliffsDesc {
+    /// The least slope a cliff's ground stands at.
+    #[og::default(50)]
+    #[og::min(10)]
+    #[og::max(89)]
+    #[og::unit(deg)]
+    pub slope: f32,
+    /// The least drop of a band to be a cliff.
+    #[og::default(4)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub height: f32,
+    /// Metres between stations along a face.
+    #[og::default(1)]
+    #[og::min(0.25)]
+    #[og::max(8)]
+    #[og::unit(m)]
+    pub step: f32,
+    /// How far a hard bed juts out of the soft rock under it.
+    #[og::default(1.2)]
+    #[og::min(0)]
+    #[og::max(4)]
+    #[og::unit(m)]
+    pub relief: f32,
+    /// Metres from one bed to the next.
+    #[og::default(1.2)]
+    #[og::min(0.1)]
+    #[og::max(50)]
+    #[og::unit(m)]
+    pub bed: f32,
+    /// The share of each bed that is hard rock.
+    #[og::default(0.45)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub hard: f32,
+    /// The mean length of a bed's blocks between joints.
+    #[og::default(3)]
+    #[og::min(0.2)]
+    #[og::max(100)]
+    #[og::unit(m)]
+    pub joint: f32,
+    /// How far the face leans back from vertical (0: a sheer wall).
+    #[og::default(10)]
+    #[og::min(0)]
+    #[og::max(40)]
+    #[og::unit(deg)]
+    pub batter: f32,
+    /// How high the talus apron at the foot stands against the face, as a share of its drop; it runs out at 35 degrees (0: none).
+    #[og::default(0.15)]
+    #[og::min(0)]
+    #[og::max(0.6)]
+    #[og::unit(ratio)]
+    pub talus: f32,
+    /// The terrain layer the faces are drawn with (0 to 15), whatever the layers' slope rules lay there; their foot and lip take the ground's; absent: the rules decide on the face too.
+    pub layer: Option<u32>,
+    /// The layer painted over the talus aprons at the faces' feet (0 to 15), over the materials, thinning out to their toes; absent paints none.
+    pub apron: Option<u32>,
 }
 
 /// The detail level's noise: fractal noise in the world frame added to the macro heights, its domain warped, faded in by the macro height from `floor` of it on low ground to all of it from fadeTop, so mountains are more rugged than plains and plains keep relief at walking scale.

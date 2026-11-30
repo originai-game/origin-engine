@@ -920,10 +920,41 @@ row!(
     }
 );
 
+row!(
+    /// One generated cliff face (og_worldgen::cliffs): `cliff_vertices`
+    /// rows from `vertex_start` and `cliff_indices` u32s from
+    /// `index_start`, drawn with terrain layer `layer` (u32::MAX: the
+    /// layers' rules decide), its rock banded every `bed` metres.
+    TerrainCliffRow, "og.Terrain.cliff" {
+        vertex_start: u32,
+        vertex_count: u32,
+        index_start: u32,
+        index_count: u32,
+        layer: u32,
+        bed: f32,
+    }
+);
+
+row!(
+    /// One vertex of a cliff face: its position about the terrain's
+    /// centre, its normal and its uv (metres along the face and up it).
+    TerrainCliffVertexRow, "og.Terrain.cliffVertex" {
+        x: f32,
+        y: f32,
+        z: f32,
+        nx: f32,
+        ny: f32,
+        nz: f32,
+        u: f32,
+        v: f32,
+    }
+);
+
 /// The terrain blob: `meta`, `tiles` with their zlib'd heights in
 /// `heights` and control texels in `control`, `layers` naming textures in
-/// `strings`, and a generated terrain's water: `rivers`, `lakes`,
-/// `lake_vertices` and `lake_indices` (raw little-endian u32s).
+/// `strings`, a generated terrain's water: `rivers`, `lakes`,
+/// `lake_vertices` and `lake_indices` (raw little-endian u32s), and its
+/// cliffs: `cliffs`, `cliff_vertices` and `cliff_indices`.
 pub struct Terrain;
 impl BlobKind for Terrain {
     const NAME: &'static str = "og.Terrain";
@@ -935,6 +966,8 @@ impl BlobKind for Terrain {
             TerrainRiverRow::schema(),
             TerrainLakeRow::schema(),
             TerrainLakeVertexRow::schema(),
+            TerrainCliffRow::schema(),
+            TerrainCliffVertexRow::schema(),
         ]
     }
 }

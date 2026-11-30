@@ -815,10 +815,10 @@ fn vs_stamp(v: StampIn) -> StampOut {
 // ground's by the blend, the control channels there and the blend's share.
 struct StampGround {
   normal: vec3<f32>,
-  // The ground's control map within the band; past it, none (1: the
-  // layers' own rules decide, as on a terrain without a control map): the
-  // ground's channels were painted for the surface over the fragment,
-  // not for a cave's wall under it.
+  // The ground's control map within the band; past it the stamp's own
+  // layer, or none (1: the layers' own rules decide, as on a terrain
+  // without a control map): the ground's channels were painted for the
+  // surface over the fragment, not for a cave's wall under it.
   control: array<vec4<f32>, 4>,
   ground: f32,
   // How much of the fragment is a face under the ground's surface (a
@@ -849,8 +849,16 @@ fn stamp_ground(p: vec3<f32>, n_mesh: vec3<f32>) -> StampGround {
   let band = stamp.params.x;
   o.ground = select(0.0, 1.0 - smoothstep(band / 3.0, band, abs(above)), band > 0.0);
   o.normal = normalize(mix(n_mesh, normalize(terrain.normal * m.normal), o.ground));
+  // Past the band: the stamp's own layer alone where it names one (a
+  // cliff's rock, whatever the slope rules lay at that normal), else all
+  // channels open.
+  let own = i32(stamp.params.z) - 1;
   for (var k = 0u; k < 4u; k++) {
-    o.control[k] = mix(vec4<f32>(1.0), m.control[k], o.ground);
+    var past = vec4<f32>(1.0);
+    if (own >= 0) {
+      past = select(vec4<f32>(0.0), vec4<f32>(1.0), vec4<i32>(i32(k) * 4) + vec4<i32>(0, 1, 2, 3) == vec4<i32>(own));
+    }
+    o.control[k] = mix(past, m.control[k], o.ground);
   }
   o.under = select(0.0, 1.0 - o.ground, above < 0.0);
   o.local = local;
@@ -896,13 +904,34 @@ fn stamp_sky(local: vec3<f32>) -> f32 {
   return open / 8.0;
 }
 
+// The tone of a stamp's own rock at `local` (the terrain's space), past its
+// blend (`k`): bands every `params.w` metres up it, each its own shade and
+// waving along the face as its beds do, over patches metres wide, so a cliff
+// of one layer reads as strata at any distance instead of one grey.
+fn stamp_strata(local: vec3<f32>, k: f32) -> vec3<f32> {
+  let band = stamp.params.w;
+  if (band <= 0.0 || k <= 0.0) { return vec3<f32>(1.0); }
+  let along = (local.x + local.z) * 0.7071;
+  let b = (local.y + band * 0.45 * (value_noise(vec2<f32>(along / 13.0, 3.5)) - 0.5)) / band;
+  let i = floor(b);
+  let h0 = hex_hash(vec2<i32>(i32(i), 911));
+  let h1 = hex_hash(vec2<i32>(i32(i) + 1, 911));
+  let edge = smoothstep(0.85, 1.0, b - i);
+  let shade = mix(h0.x, h1.x, edge);
+  let warm = mix(h0.y, h1.y, edge);
+  let tone = vec3<f32>(0.8, 0.79, 0.77) + vec3<f32>(0.34, 0.32, 0.28) * shade + vec3<f32>(0.06, 0.02, -0.04) * (warm - 0.5);
+  let blotch = 0.86 + 0.28 * value_noise(vec2<f32>(along / 9.0, local.y / 11.0));
+  return mix(vec3<f32>(1.0), tone * blotch, k);
+}
+
 @fragment
 fn fs_stamp(in: StampOut) -> @location(0) vec4<f32> {
   let p = in.world;
   let dpx = dpdxFine(p);
   let dpy = dpdyFine(p);
   let g = stamp_ground(p, normalize(in.normal));
-  let look = terrain_look(p, g.normal, stamp_lay(in.normal, g.under), g.normal, 0.0, g.control, dpx, dpy);
+  var look = terrain_look(p, g.normal, stamp_lay(in.normal, g.under), g.normal, 0.0, g.control, dpx, dpy);
+  look.albedo *= stamp_strata(g.local, 1.0 - g.ground);
   var grass = grass_far(look.albedo, p, g.local, g.normal, g.control, max(length(dpx), length(dpy)));
   grass.albedo = mix(look.albedo, grass.albedo, g.ground);
   grass.light = mix(vec2<f32>(1.0), grass.light, g.ground);

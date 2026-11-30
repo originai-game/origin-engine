@@ -558,6 +558,20 @@ pub fn terrain_recipe(
                 lake_area: w.lake_area,
             }),
             wire::TerrainStage::Clamp(c) => Step::Clamp([c.min_height, c.max_height]),
+            wire::TerrainStage::Cliffs(c) => Step::Cliffs(og_worldgen::cliffs::Cliffs {
+                slope: c.slope,
+                height: c.height,
+                step: c.step,
+                relief: c.relief,
+                bed: c.bed,
+                hard: c.hard,
+                joint: c.joint,
+                batter: c.batter,
+                talus: c.talus,
+                layer: c.layer,
+                apron: c.apron,
+                seed: d.seed,
+            }),
             wire::TerrainStage::Channels(c) => Step::Channels(
                 c.lines
                     .iter()
@@ -866,6 +880,7 @@ pub fn og_procgen_terrain_tile(
         roads: m.roads,
         sites,
         plots,
+        cliffs: Vec::new(),
         holes: None,
     };
     heightmap_result(&d, side, side, out)
