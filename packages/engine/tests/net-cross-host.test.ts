@@ -14,16 +14,13 @@
 // og.Desync firing at the first hash. The node-and-node session is the
 // control: it shows the harness itself plays one world.
 //
-// The web side needs a wasm module built from this tree, which only the
-// gate's wasm build makes: with OG_WASM_STALE=1, without dist/web, or with
-// a module older than this tree's ABI (its glue lacks a binding symbol
-// SYMBOLS lists, which bindHost would refuse) the cross-host cases skip.
+// The web side needs a wasm module with this tree's exact build identity.
+// Missing or stale compiled modules skip with their rebuild command.
 import { expect, test } from "bun:test";
-import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { SYMBOLS } from "../src/generated/abi.ts";
 import { ogBin } from "./support/og-bin.ts";
+import { webBuildReason } from "./support/web-build.ts";
 
 declare const Bun: {
   spawn(cmd: string[], o: { cwd: string; stdout: "pipe"; stderr: "pipe"; ipc?: (message: unknown, peer: { send(message: string): void }) => void }): {
@@ -36,18 +33,7 @@ declare const Bun: {
 
 const pkg = join(dirname(fileURLToPath(import.meta.url)), "..");
 const repo = join(pkg, "..", "..");
-const glue = join(pkg, "dist", "web", "origin-engine.js");
-/** Why the web peer cannot run here, or null when the module is this tree's. */
-async function webModule(): Promise<string | null> {
-  if (process.env.OG_WASM_STALE === "1") return "OG_WASM_STALE=1";
-  if (!existsSync(glue) || !existsSync(join(pkg, "dist", "web", "origin-engine_bg.wasm"))) return "no dist/web";
-  // The glue's exports are the web host's ABI as is (src/web/host.ts): importing it starts no wasm.
-  const exports = (await import(glue)) as Record<string, unknown>;
-  const missing = SYMBOLS.filter((s) => typeof exports[s] !== "function");
-  return missing.length > 0 ? `dist/web is stale: it lacks ${missing.length} binding symbol(s), ${missing.slice(0, 3).join(", ")}` : null;
-}
-const NO_WASM = await webModule();
-if (NO_WASM) console.warn(`net-cross-host: the cross-host cases skip (${NO_WASM})`);
+const NO_WASM = await webBuildReason();
 
 type Peer = {
   host: string;
@@ -109,4 +95,3 @@ test.skipIf(NO_WASM !== null)("a native and a web peer play one lockstep session
   expectOneWorld(peers);
   expect(peers.map((p) => p.host)).toEqual(["node", "web"]);
 }, 300_000);
-

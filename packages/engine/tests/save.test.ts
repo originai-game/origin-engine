@@ -29,17 +29,18 @@ import { og, defineComponent, defineResource, defineSystem, f32, u32 } from "@or
 import type { Entity, World } from "@origingame/engine";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { loadNativeHost } from "../src/node/index.ts";
 import { createEngine, type Engine, type GameToken } from "../src/runtime.ts";
+import { webBuildReason } from "./support/web-build.ts";
 
-const STALE_WASM = process.env.OG_WASM_STALE === "1";
+const STALE_WASM = (await webBuildReason()) !== null;
 const pkg = join(dirname(fileURLToPath(import.meta.url)), "..");
 // A landing's gate builds no publish or lanes module (OG_WASM_VARIANTS=dev,
 // docs/ci.md §Lanes): what loads one skips there and runs in the full lane
 // and release packing.
-const NO_PUBLISH_WASM = !existsSync(join(pkg, "dist", "web-publish", "origin-engine_bg.wasm"));
+const NO_PUBLISH_WASM = await webBuildReason("web-publish");
 
 declare const Bun: {
   spawnSync(cmd: string[], o: { cwd: string }): { exitCode: number; stdout: Uint8Array; stderr: Uint8Array };

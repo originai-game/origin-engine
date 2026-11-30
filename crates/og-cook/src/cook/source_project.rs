@@ -132,6 +132,15 @@ impl Project {
             },
         )]);
         let mut folded_roots = BTreeSet::new();
+        for (i, module) in input.modules.iter().enumerate() {
+            if !folded_roots.insert(module.root.to_lowercase()) {
+                return Err(diagnostic(
+                    source,
+                    &format!("/modules/{i}/root"),
+                    "module roots collide after case folding",
+                ));
+            }
+        }
         let mut roots = BTreeMap::new();
         let mut module_edges =
             BTreeMap::from([("base", (input.depends_on.as_slice(), "/dependsOn".into()))]);
@@ -151,13 +160,6 @@ impl Project {
                     source,
                     &format!("{path}/root"),
                     "module root must be a source directory outside reserved source/output/install directories",
-                ));
-            }
-            if !folded_roots.insert(module.root.to_lowercase()) {
-                return Err(diagnostic(
-                    source,
-                    &format!("{path}/root"),
-                    "module roots collide after case folding",
                 ));
             }
             for (j, pattern) in module.inputs.iter().enumerate() {

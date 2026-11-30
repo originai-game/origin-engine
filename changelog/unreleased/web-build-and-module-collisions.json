@@ -1,0 +1,14 @@
+{
+  "breaking": [
+    {
+      "member": "web host loading",
+      "change": "Web hosts must report the TypeScript package's exact source-derived engine build identity before their ABI is bound or lanes start. Missing identities and stale wasm are refused even when their export names match; cross-host tests skip these hosts with a rebuild command.",
+      "fix": "Rebuild development hosts with RUSTC_WRAPPER= scripts/check.sh full --only web-ready. For publish/lanes, run RUSTC_WRAPPER= bash scripts/release-wasm.sh --development then RUSTC_WRAPPER= OG_GATE=1 sh packages/engine/scripts/build.sh, or reinstall the released engine."
+    },
+    {
+      "member": "project.ts modules[].root",
+      "change": "Case-folded module-root collisions are rejected before filesystem lookup, independent of module order and filesystem case sensitivity.",
+      "fix": "Give each module a root distinct after case folding. Do not alias one module directory using case-only spellings."
+    }
+  ]
+}

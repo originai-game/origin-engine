@@ -27,6 +27,15 @@ Rebuild both with `RUSTC_WRAPPER= OG_GATE=1 sh packages/engine/scripts/build.sh
 --native`; rebuilding `og` alone leaves the addon stale. A mismatch is refused
 before any ABI payload is interpreted, with the matching rebuild command.
 
+Web loading checks the wasm's exact build identity before binding its ABI or
+starting a lanes pool. Cross-host tests inspect the compiled wasm, including
+publish, and skip missing or stale hosts with the rebuild command; an
+environment flag or matching export names alone cannot establish freshness.
+Rebuild development hosts with `RUSTC_WRAPPER= scripts/check.sh full --only
+web-ready`. For publish and lanes, run `RUSTC_WRAPPER= bash
+scripts/release-wasm.sh --development`, then `RUSTC_WRAPPER= OG_GATE=1 sh
+packages/engine/scripts/build.sh`.
+
 ## Lanes
 
 The local gate is [`scripts/check.sh`](../scripts/check.sh), not GitHub CI.

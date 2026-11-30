@@ -13,6 +13,7 @@ import type { HostAbi } from "../generated/abi.ts";
 import bindings from "../../types/bindings.json" with { type: "json" };
 import { fetchModuleHost, instantiateSplit, type ModuleHost } from "./split.ts";
 import { fetchResource } from "./fetch.js";
+import { ENGINE_BUILD } from "../build-identity.ts";
 
 export { fetchModuleHost, loadEngineModules, loadedEngineModules, type ModuleHost } from "./split.ts";
 
@@ -58,6 +59,14 @@ export interface WebGlue extends Record<string, unknown> {
   initThreadPool?(threads: number): Promise<unknown>;
   /** The lanes variant only: lanes run on the pool from now on (crates/og-lanes). */
   og_lanes_ready?(threads: number): void;
+}
+
+/** Safe before host binding: the build getter needs no engine or probe. */
+export function webBuildMismatch(glue: Record<string, unknown>, expected = ENGINE_BUILD): string | null {
+  const getBuild = glue.og_runtime_probe_get_engine_build;
+  const actual = typeof getBuild === "function" ? getBuild(0) : undefined;
+  if (actual === expected) return null;
+  return `the web host was built from other engine sources than this engine package: expected build ${expected}, the wasm reports ${actual ?? "none (no build identity)"}. Fix: rebuild development hosts with \`RUSTC_WRAPPER= scripts/check.sh full --only web-ready\` in the engine checkout. For publish/lanes, run \`RUSTC_WRAPPER= bash scripts/release-wasm.sh --development\` then \`RUSTC_WRAPPER= OG_GATE=1 sh packages/engine/scripts/build.sh\`. For an installed release, reinstall the engine`;
 }
 
 /**
@@ -142,6 +151,8 @@ export async function loadWebHost(glue: WebGlue, wasm?: unknown, threads?: numbe
   const host = modules ?? (typeof wasm === "string" || wasm instanceof URL ? fetchModuleHost(wasm) : null);
   const input = typeof wasm === "string" || wasm instanceof URL ? await fetchResource(wasm) : wasm;
   const exports = await instantiateSplit(host, () => glue.default(input === undefined ? undefined : { module_or_path: input }));
+  const mismatch = webBuildMismatch(glue);
+  if (mismatch) throw new Error(mismatch);
   if (threads !== undefined) {
     if (!glue.initThreadPool || !glue.og_lanes_ready) throw new Error("the module is not the lanes variant (no initThreadPool)");
     const init = glue.initThreadPool;

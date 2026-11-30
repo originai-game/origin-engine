@@ -1869,7 +1869,7 @@ fn typed_texture_arrays_cook_module_inputs_and_real_layers() {
 }
 
 #[test]
-fn typed_project_cook_refreshes_helpers_and_rejects_catalogue_collisions() {
+fn typed_project_cook_refreshes_helpers_and_rejects_module_root_collisions() {
     let root = TempDir::new("og-typed-cook");
     for file in [
         "og-project.json",
@@ -1931,27 +1931,32 @@ fn typed_project_cook_refreshes_helpers_and_rejects_catalogue_collisions() {
             samples
         );
     }
-    std::fs::create_dir_all(root.join("content/scenes")).unwrap();
-    std::fs::write(
-        root.join("content/scenes/Harbor.ts"),
-        "import {file} from '@origingame/engine/author'; export default file.scene({entities:[]});",
-    )
-    .unwrap();
-    let collision = cook();
-    assert!(
-        !collision.status.success(),
-        "catalogue silently preferred a source"
-    );
-    assert!(
-        text(&collision).contains("base/scenes/harbor"),
-        "{}",
-        text(&collision)
-    );
-    assert!(
-        text(&collision).contains("after case folding"),
-        "{}",
-        text(&collision)
-    );
+    let project_path = root.join("project.ts");
+    let project = std::fs::read_to_string(&project_path).unwrap();
+    // Reject the declarations before lookup, even when neither spelling exists.
+    for (first, second) in [
+        ("modules/absent", "MODULES/ABSENT"),
+        ("MODULES/ABSENT", "modules/absent"),
+    ] {
+        std::fs::write(
+            &project_path,
+            project.replace(
+                "root: \"modules/island\" }",
+                &format!("root: \"{first}\" }}, {{ id: \"other\", root: \"{second}\" }}"),
+            ),
+        )
+        .unwrap();
+        let collision = cook();
+        assert!(
+            !collision.status.success(),
+            "catalogue silently preferred a source"
+        );
+        assert!(
+            text(&collision).contains("module roots collide after case folding"),
+            "{}",
+            text(&collision)
+        );
+    }
 }
 
 #[test]

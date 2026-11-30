@@ -12,11 +12,10 @@
 import { expect, test } from "bun:test";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { webBuildReason } from "./support/web-build.ts";
 
-// The functional lane may run with a web module older than the native addon
-// (scripts/check.sh bun-functional): the tests that compare the two hosts
-// or load the web module skip there and run in the full lane.
-const STALE_WASM = process.env.OG_WASM_STALE === "1";
+// A missing or stale compiled wasm is not a cross-host check.
+const STALE_WASM = (await webBuildReason()) !== null;
 
 declare const Bun: {
   spawnSync(cmd: string[], o: { cwd: string; env?: Record<string, string | undefined> }): { exitCode: number; stdout: Uint8Array; stderr: Uint8Array };

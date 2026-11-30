@@ -6,11 +6,10 @@ import { expect, test } from "bun:test";
 import { dirname, join } from "node:path";
 import { ENGINE_BUILD } from "../src/build-identity.ts";
 import { ogBin } from "./support/og-bin.ts";
+import { webBuildReason } from "./support/web-build.ts";
 
-// The functional lane may run with a web module older than the native addon
-// (scripts/check.sh bun-functional): the tests that compare the two hosts
-// skip there and run in the full lane.
-const STALE_WASM = process.env.OG_WASM_STALE === "1";
+// Compare compiled identities, not an environment flag or only ABI names.
+const STALE_WASM = (await webBuildReason()) !== null;
 
 declare const Bun: {
   spawnSync(cmd: string[], o: { cwd: string; env?: Record<string, string | undefined> }): { exitCode: number; stdout: Uint8Array; stderr: Uint8Array };
@@ -18,6 +17,24 @@ declare const Bun: {
 };
 
 const pkg = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+test.skipIf(STALE_WASM)("the web host refuses a different build before binding its ABI", () => {
+  const source = `
+    import { readFileSync } from "node:fs";
+    import * as module from "./dist/web/origin-engine.js";
+    import { loadWebHost } from "./src/web/host.ts";
+    const glue = { ...module, og_runtime_probe_get_engine_build: () => "0".repeat(64) };
+    try { await loadWebHost(glue, readFileSync("./dist/web/origin-engine_bg.wasm")); }
+    catch (e) { console.error(e.message); process.exitCode = 1; }
+  `;
+  const result = Bun.spawnSync(["bun", "-e", source], { cwd: pkg });
+  const stderr = new TextDecoder().decode(result.stderr);
+  expect(result.exitCode).not.toBe(0);
+  expect(stderr).toContain("built from other engine sources than this engine package");
+  expect(stderr).toContain("0".repeat(64));
+  expect(stderr).toContain("scripts/check.sh full --only web-ready");
+  expect(stderr).not.toContain("binding symbols");
+}, 120_000);
 
 test("native runtime and JSX bundling refuse a different og build before invoking the addon", () => {
   const expected = "0".repeat(64);
@@ -52,7 +69,7 @@ test.skipIf(STALE_WASM)("a scripted game replays deterministic math identically 
   expect(report.engines[0].hash).not.toBe(report.engines[0].hashAtLoad);
 }, 120_000);
 
-test("development digests agree across hosts and native lanes actually execute in parallel", async () => {
+test.skipIf(STALE_WASM)("development digests agree across hosts and native lanes actually execute in parallel", async () => {
   const run = async (host: string, lanes: string) => {
     const result = Bun.spawn(["env", `OG_LANES=${lanes}`, "bun", "tests/support/determinism.ts", host], { cwd: pkg, stdout: "pipe", stderr: "pipe" });
     const [stdout, stderr, code] = await Promise.all([new Response(result.stdout).text(), new Response(result.stderr).text(), result.exited]);
