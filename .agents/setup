@@ -147,3 +147,7 @@ step bash -lc 'command -v cargo bun og-repro-rustc wasm-bindgen node; test -x "$
 # this script: a warm-target build here cost up to 10 minutes per orb, and the
 # target it left (tens of GB) made snapshots slow to restore and filled small
 # guests' disks. A thread builds what it needs on first use.
+
+# Generated API sources are ignored build outputs (AGENTS.md): generate them
+# so a plain cargo check or TS typecheck works in a fresh orb.
+step sh scripts/gen-api.sh
