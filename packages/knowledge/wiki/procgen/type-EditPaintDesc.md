@@ -39,4 +39,4 @@ pub struct EditPaintDesc {
 }
 ```
 
-<sub>Module `procgen` line 1680</sub>
+<sub>Module `procgen` line 1695</sub>

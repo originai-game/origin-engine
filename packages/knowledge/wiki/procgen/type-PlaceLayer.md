@@ -29,6 +29,9 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `minScale` | `number` | `1` | ≥ 0 | — | — | The smallest instance's uniform scale. |
 | `maxScale` | `number` | `1` | ≥ 0 | — | — | The largest instance's uniform scale. |
 | `scaleSkew` | `number` | `0` | -4 … 4 | — | — | How their scales lean between minScale and maxScale: 0 evenly; above 0 most stand small and a few large, the median at 0.5^(2^scaleSkew) of the way (at 1 a quarter: a wood's many young trees under few old ones); below 0 most stand large. |
+| `scaleJitter` | `number` | `0` | 0 … 1 | `ratio` | — | How far each axis's scale strays from the uniform one, as a share either way (0: uniform): flatter, longer and squatter stones. |
+| `tilt` | `number` | `0` | 0 … 90 | `deg` | — | The most each instance leans from the up it is aligned to, at a random bearing: a stone on its side, a tree's lean. |
+| `sink` | `number` | `0` | 0 … 1 | `ratio` | — | How deep each instance is set into the ground, as a share of its height scale times one plus the ground's gradient: a stone bedded in a slope shows no gap under its downhill side. |
 
 ```rust
 /// One species for og.procgen.place: what it places and by which rules. Every number is the game's; a zero leaves its rule off.
@@ -94,6 +97,21 @@ pub struct PlaceLayer {
     #[og::min(-4)]
     #[og::max(4)]
     pub scaleSkew: f32,
+    /// How far each axis's scale strays from the uniform one, as a share either way (0: uniform): flatter, longer and squatter stones.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub scaleJitter: f32,
+    /// The most each instance leans from the up it is aligned to, at a random bearing: a stone on its side, a tree's lean.
+    #[og::min(0)]
+    #[og::max(90)]
+    #[og::unit(deg)]
+    pub tilt: f32,
+    /// How deep each instance is set into the ground, as a share of its height scale times one plus the ground's gradient: a stone bedded in a slope shows no gap under its downhill side.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub sink: f32,
 }
 ```
 

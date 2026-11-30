@@ -23931,6 +23931,30 @@
           "default": 0,
           "minimum": -4,
           "maximum": 4
+        },
+        "scaleJitter": {
+          "type": "number",
+          "description": "How far each axis's scale strays from the uniform one, as a share either way (0: uniform): flatter, longer and squatter stones.",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "x-og-unit": "ratio"
+        },
+        "tilt": {
+          "type": "number",
+          "description": "The most each instance leans from the up it is aligned to, at a random bearing: a stone on its side, a tree's lean.",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 90,
+          "x-og-unit": "deg"
+        },
+        "sink": {
+          "type": "number",
+          "description": "How deep each instance is set into the ground, as a share of its height scale times one plus the ground's gradient: a stone bedded in a slope shows no gap under its downhill side.",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "x-og-unit": "ratio"
         }
       },
       "additionalProperties": false
@@ -68899,6 +68923,33 @@
           "default": 0,
           "minimum": -4,
           "maximum": 4,
+          "x-og-tunable": true
+        },
+        "scaleJitter": {
+          "type": "number",
+          "description": "How far each axis's scale strays from the uniform one, as a share either way (0: uniform). Placed instances keep their layer's.",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "x-og-unit": "ratio",
+          "x-og-tunable": true
+        },
+        "tilt": {
+          "type": "number",
+          "description": "The most each copy leans from the up it is aligned to, at a random bearing. Placed instances keep their layer's.",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 90,
+          "x-og-unit": "deg",
+          "x-og-tunable": true
+        },
+        "sink": {
+          "type": "number",
+          "description": "How deep each copy is set into the ground, as a share of its height scale times one plus the ground's gradient. Placed instances keep their layer's.",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "x-og-unit": "ratio",
           "x-og-tunable": true
         },
         "colorVariation": {

@@ -7826,6 +7826,9 @@ pub mod procgen {
         pub min_scale: f32,
         pub max_scale: f32,
         pub scale_skew: f32,
+        pub scale_jitter: f32,
+        pub tilt: f32,
+        pub sink: f32,
     }
 
     impl Default for PlaceLayer {
@@ -7848,6 +7851,9 @@ pub mod procgen {
                 min_scale: 1.0_f32,
                 max_scale: 1.0_f32,
                 scale_skew: Default::default(),
+                scale_jitter: Default::default(),
+                tilt: Default::default(),
+                sink: Default::default(),
             }
         }
     }
@@ -7877,6 +7883,9 @@ pub mod procgen {
                     "minScale" => out.min_scale = wire_field_over(r, "minScale", out.min_scale)?,
                     "maxScale" => out.max_scale = wire_field_over(r, "maxScale", out.max_scale)?,
                     "scaleSkew" => out.scale_skew = wire_field_over(r, "scaleSkew", out.scale_skew)?,
+                    "scaleJitter" => out.scale_jitter = wire_field_over(r, "scaleJitter", out.scale_jitter)?,
+                    "tilt" => out.tilt = wire_field_over(r, "tilt", out.tilt)?,
+                    "sink" => out.sink = wire_field_over(r, "sink", out.sink)?,
                     _ => r.skip_value()?,
                 }
             }
@@ -7939,6 +7948,15 @@ pub mod procgen {
             w.write_key("scaleSkew");
             self.scale_skew.to_wire(w);
             n += 1;
+            w.write_key("scaleJitter");
+            self.scale_jitter.to_wire(w);
+            n += 1;
+            w.write_key("tilt");
+            self.tilt.to_wire(w);
+            n += 1;
+            w.write_key("sink");
+            self.sink.to_wire(w);
+            n += 1;
             n
         }
     }
@@ -7971,6 +7989,9 @@ pub mod procgen {
             o.insert("minScale".into(), self.min_scale.to_json());
             o.insert("maxScale".into(), self.max_scale.to_json());
             o.insert("scaleSkew".into(), self.scale_skew.to_json());
+            o.insert("scaleJitter".into(), self.scale_jitter.to_json());
+            o.insert("tilt".into(), self.tilt.to_json());
+            o.insert("sink".into(), self.sink.to_json());
             Value::Object(o)
         }
     }
@@ -81351,6 +81372,9 @@ pub mod record {
             pub min_scale: f32,
             pub max_scale: f32,
             pub scale_skew: f32,
+            pub scale_jitter: f32,
+            pub tilt: f32,
+            pub sink: f32,
             pub color_variation: f32,
             pub hue_variation: f32,
             pub align: f32,
@@ -81385,6 +81409,9 @@ pub mod record {
                     min_scale: 0.8_f32,
                     max_scale: 1.2_f32,
                     scale_skew: Default::default(),
+                    scale_jitter: Default::default(),
+                    tilt: Default::default(),
+                    sink: Default::default(),
                     color_variation: Default::default(),
                     hue_variation: Default::default(),
                     align: Default::default(),
@@ -81426,6 +81453,9 @@ pub mod record {
                         "minScale" => out.min_scale = wire_field_over(r, "minScale", out.min_scale)?,
                         "maxScale" => out.max_scale = wire_field_over(r, "maxScale", out.max_scale)?,
                         "scaleSkew" => out.scale_skew = wire_field_over(r, "scaleSkew", out.scale_skew)?,
+                        "scaleJitter" => out.scale_jitter = wire_field_over(r, "scaleJitter", out.scale_jitter)?,
+                        "tilt" => out.tilt = wire_field_over(r, "tilt", out.tilt)?,
+                        "sink" => out.sink = wire_field_over(r, "sink", out.sink)?,
                         "colorVariation" => out.color_variation = wire_field_over(r, "colorVariation", out.color_variation)?,
                         "hueVariation" => out.hue_variation = wire_field_over(r, "hueVariation", out.hue_variation)?,
                         "align" => out.align = wire_field_over(r, "align", out.align)?,

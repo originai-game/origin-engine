@@ -25,4 +25,4 @@ pub enum BuildingGroupFacing {
 }
 ```
 
-<sub>Module `procgen` line 2925</sub>
+<sub>Module `procgen` line 2940</sub>

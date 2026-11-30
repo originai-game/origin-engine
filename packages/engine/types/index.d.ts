@@ -4235,6 +4235,30 @@ export interface PlaceLayer {
    * @range -4..4
    */
   readonly scaleSkew?: number;
+  /**
+   * How far each axis's scale strays from the uniform one, as a share either way (0: uniform): flatter, longer and squatter stones.
+   *
+   * @default 0
+   * @range 0..1
+   * @unit ratio (a fraction between 0 and 1)
+   */
+  readonly scaleJitter?: number;
+  /**
+   * The most each instance leans from the up it is aligned to, at a random bearing: a stone on its side, a tree's lean.
+   *
+   * @default 0
+   * @range 0..90
+   * @unit deg (degrees: a field of view (the full angle), a slope, the sky's angles (the sun's path, disc sizes, the aurora), camera roll, and the angles of post effects, styles and the art contract)
+   */
+  readonly tilt?: number;
+  /**
+   * How deep each instance is set into the ground, as a share of its height scale times one plus the ground's gradient: a stone bedded in a slope shows no gap under its downhill side.
+   *
+   * @default 0
+   * @range 0..1
+   * @unit ratio (a fraction between 0 and 1)
+   */
+  readonly sink?: number;
 }
 
 /**
@@ -36975,6 +36999,30 @@ export interface TerrainScatter {
    */
   scaleSkew: number;
   /**
+   * How far each axis's scale strays from the uniform one, as a share either way (0: uniform). Placed instances keep their layer's.
+   *
+   * @range 0..1
+   * @unit ratio (a fraction between 0 and 1)
+   * @tunable
+   */
+  scaleJitter: number;
+  /**
+   * The most each copy leans from the up it is aligned to, at a random bearing. Placed instances keep their layer's.
+   *
+   * @range 0..90
+   * @unit deg (degrees: a field of view (the full angle), a slope, the sky's angles (the sun's path, disc sizes, the aurora), camera roll, and the angles of post effects, styles and the art contract)
+   * @tunable
+   */
+  tilt: number;
+  /**
+   * How deep each copy is set into the ground, as a share of its height scale times one plus the ground's gradient. Placed instances keep their layer's.
+   *
+   * @range 0..1
+   * @unit ratio (a fraction between 0 and 1)
+   * @tunable
+   */
+  sink: number;
+  /**
    * How much each copy's brightness varies, lighter or darker by up to this share, its mesh and its impostor alike (from a hash of its place), so a wood of one model does not read as one green. 0: none.
    *
    * @range 0..1
@@ -48304,7 +48352,7 @@ export declare namespace og {
   /**
    * Scatters copies of a mesh (grass, flowers, stones) over a loaded terrain near the camera, where one of its layers shows: on a jittered grid fixed to the terrain, each cell growing one with the probability of the layer's weight there; or draws the copies of an InstanceSet (`instances`). Over the outer `fade` of `distance` copies shrink and thin out. The renderer places them a chunk at a time, once. They grow over the og.Terrain drawing the same data, placed as it is. Drawn only: no colliders, and the copies are not entities.
    */
-  const TerrainScatter: ComponentType<{ readonly data: FieldSpec<"TerrainData">; readonly geometry: FieldSpec<"Geometry">; readonly material: FieldSpec<"Material">; readonly layer: FieldSpec<"u32">; readonly anyLayer: FieldSpec<"bool">; readonly density: FieldSpec<"f32">; readonly distance: FieldSpec<"f32">; readonly fade: FieldSpec<"f32">; readonly minScale: FieldSpec<"f32">; readonly maxScale: FieldSpec<"f32">; readonly scaleSkew: FieldSpec<"f32">; readonly colorVariation: FieldSpec<"f32">; readonly hueVariation: FieldSpec<"f32">; readonly align: FieldSpec<"f32">; readonly seed: FieldSpec<"u32">; readonly castShadows: FieldSpec<"bool">; readonly sway: FieldSpec<"f32">; readonly impostor: FieldSpec<"Asset">; readonly impostorDistance: FieldSpec<"f32">; readonly noiseScale: FieldSpec<"f32">; readonly noiseThreshold: FieldSpec<"f32">; readonly footprint: FieldSpec<"f32">; readonly priority: FieldSpec<"u32">; readonly avoidWater: FieldSpec<"f32">; readonly densityMap: FieldSpec<"Texture">; readonly gpuPlacement: FieldSpec<"bool">; readonly model: FieldSpec<"Asset">; readonly instances: FieldSpec<"InstanceSet">; readonly kind: FieldSpec<"u32"> }, TerrainScatter>;
+  const TerrainScatter: ComponentType<{ readonly data: FieldSpec<"TerrainData">; readonly geometry: FieldSpec<"Geometry">; readonly material: FieldSpec<"Material">; readonly layer: FieldSpec<"u32">; readonly anyLayer: FieldSpec<"bool">; readonly density: FieldSpec<"f32">; readonly distance: FieldSpec<"f32">; readonly fade: FieldSpec<"f32">; readonly minScale: FieldSpec<"f32">; readonly maxScale: FieldSpec<"f32">; readonly scaleSkew: FieldSpec<"f32">; readonly scaleJitter: FieldSpec<"f32">; readonly tilt: FieldSpec<"f32">; readonly sink: FieldSpec<"f32">; readonly colorVariation: FieldSpec<"f32">; readonly hueVariation: FieldSpec<"f32">; readonly align: FieldSpec<"f32">; readonly seed: FieldSpec<"u32">; readonly castShadows: FieldSpec<"bool">; readonly sway: FieldSpec<"f32">; readonly impostor: FieldSpec<"Asset">; readonly impostorDistance: FieldSpec<"f32">; readonly noiseScale: FieldSpec<"f32">; readonly noiseThreshold: FieldSpec<"f32">; readonly footprint: FieldSpec<"f32">; readonly priority: FieldSpec<"u32">; readonly avoidWater: FieldSpec<"f32">; readonly densityMap: FieldSpec<"Texture">; readonly gpuPlacement: FieldSpec<"bool">; readonly model: FieldSpec<"Asset">; readonly instances: FieldSpec<"InstanceSet">; readonly kind: FieldSpec<"u32"> }, TerrainScatter>;
   /**
    * A field of grass over a loaded terrain where one of its layers shows, generated on the GPU every frame out to `distance`: curved blades on a blue-noise pattern fixed to the terrain, growing where the layer's weight is, never over holes, in clumps sharing tint and height; thinning with distance, the terrain under and past them taking `farTint`. Bent by og.Wind. Visual only: nothing in the simulation reads it, and the same tick draws the same blades on every run. It grows over the og.Terrain drawing the same data (a visible one).
    */

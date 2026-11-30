@@ -37,4 +37,4 @@ pub struct WfcTile {
 }
 ```
 
-<sub>Module `procgen` line 532</sub>
+<sub>Module `procgen` line 547</sub>

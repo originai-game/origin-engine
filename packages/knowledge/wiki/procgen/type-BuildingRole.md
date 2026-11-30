@@ -37,4 +37,4 @@ pub enum BuildingRole {
 }
 ```
 
-<sub>Module `procgen` line 2866</sub>
+<sub>Module `procgen` line 2881</sub>

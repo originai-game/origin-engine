@@ -38,4 +38,4 @@ pub struct BuildingFurniture {
 }
 ```
 
-<sub>Module `procgen` line 2892</sub>
+<sub>Module `procgen` line 2907</sub>

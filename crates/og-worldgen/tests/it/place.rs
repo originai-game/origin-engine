@@ -51,6 +51,9 @@ fn layers() -> Vec<place::Layer> {
             align: 0.3,
             scale: [0.8, 1.3],
             scale_skew: 0.0,
+            jitter: 0.0,
+            tilt: 0.0,
+            sink: 0.0,
         },
         place::Layer {
             kind: 1,
@@ -76,6 +79,9 @@ fn layers() -> Vec<place::Layer> {
             align: 1.0,
             scale: [0.5, 0.7],
             scale_skew: 0.0,
+            jitter: 0.0,
+            tilt: 0.0,
+            sink: 0.0,
         },
     ]
 }

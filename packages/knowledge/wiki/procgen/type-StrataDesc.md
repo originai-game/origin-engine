@@ -49,4 +49,4 @@ pub struct StrataDesc {
 }
 ```
 
-<sub>Module `procgen` line 949</sub>
+<sub>Module `procgen` line 964</sub>

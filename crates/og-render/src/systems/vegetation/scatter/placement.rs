@@ -128,11 +128,21 @@ impl Terrain {
             .lerp(normal, s.align.clamp(0.0, 1.0))
             .normalize_or(Vec3::Y);
         let turn = glam::Quat::from_rotation_y(unit(hash(h0 ^ 4)) * std::f32::consts::TAU);
-        let rotation = glam::Quat::from_rotation_arc(Vec3::Y, up) * turn;
-        let at = model.transform_point3(Vec3::new(p.x, g.height(p)?, p.y));
+        let mut rotation = glam::Quat::from_rotation_arc(Vec3::Y, up) * turn;
+        let jitter = |k: u32| 1.0 + s.jitter * (unit(hash(h0 ^ k)) * 2.0 - 1.0);
+        let scale = Vec3::new(jitter(6), jitter(7), jitter(8)) * size;
+        if s.tilt > 0.0 {
+            let bearing = unit(hash(h0 ^ 9)) * std::f32::consts::TAU;
+            let axis = Vec3::new(bearing.cos(), 0.0, bearing.sin());
+            rotation = glam::Quat::from_axis_angle(axis, s.tilt * unit(hash(h0 ^ 10))) * rotation;
+        }
+        let ground = g.normal(p)?;
+        let gradient = (ground.x * ground.x + ground.z * ground.z).sqrt() / ground.y.max(1e-3);
+        let y = g.height(p)? - s.sink * scale.y * (1.0 + gradient);
+        let at = model.transform_point3(Vec3::new(p.x, y, p.y));
         Some(Some((
             key,
-            Mat4::from_scale_rotation_translation(Vec3::splat(size), rotation, at),
+            Mat4::from_scale_rotation_translation(scale, rotation, at),
             p,
         )))
     }

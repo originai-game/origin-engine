@@ -49,4 +49,4 @@ pub enum MaterialInput {
 }
 ```
 
-<sub>Module `procgen` line 1105</sub>
+<sub>Module `procgen` line 1120</sub>

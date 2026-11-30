@@ -26,4 +26,4 @@ pub struct CaveResult {
 }
 ```
 
-<sub>Module `procgen` line 653</sub>
+<sub>Module `procgen` line 668</sub>

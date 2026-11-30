@@ -415,7 +415,7 @@ pub fn meadow_set(scene: &mut RenderScene) {
             scene,
             Vec3::new(p.at[0] as f32, p.at[1] as f32 - 0.3, p.at[2] as f32),
             2.0 * p.rotation[1].atan2(p.rotation[3]),
-            15.5 * p.scale,
+            15.5 * p.scale[1],
         );
     }
 }

@@ -96,6 +96,13 @@ pub struct TerrainScatter {
     /// How their scales lean in it: 0 evenly, else `t^(2^skew)` of it for
     /// a uniform `t` (og-worldgen's `place::skewed`).
     pub scale_skew: f32,
+    /// How far each axis's scale strays from the uniform one, as a share
+    /// either way; the most each leans from its up (radians); how deep
+    /// each is set in, as a share of its height scale times one plus the
+    /// ground's gradient (og-worldgen's `place::Layer`).
+    pub jitter: f32,
+    pub tilt: f32,
+    pub sink: f32,
     /// How far they lean with the ground: 0 upright, 1 along its normal.
     pub align: f32,
     pub seed: u32,
@@ -267,6 +274,9 @@ impl Default for TerrainScatter {
             fade: 0.3,
             scale: [0.8, 1.2],
             scale_skew: 0.0,
+            jitter: 0.0,
+            tilt: 0.0,
+            sink: 0.0,
             align: 0.0,
             seed: 1,
             sway: 1.0,

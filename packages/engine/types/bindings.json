@@ -8446,6 +8446,24 @@
           "tunable": true
         },
         {
+          "name": "scaleJitter",
+          "column": "f32",
+          "default": 0,
+          "tunable": true
+        },
+        {
+          "name": "tilt",
+          "column": "f32",
+          "default": 0,
+          "tunable": true
+        },
+        {
+          "name": "sink",
+          "column": "f32",
+          "default": 0,
+          "tunable": true
+        },
+        {
           "name": "colorVariation",
           "column": "f32",
           "default": 0,

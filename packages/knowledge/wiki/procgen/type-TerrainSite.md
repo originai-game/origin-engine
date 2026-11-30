@@ -24,4 +24,4 @@ pub struct TerrainSite {
 }
 ```
 
-<sub>Module `procgen` line 2032</sub>
+<sub>Module `procgen` line 2047</sub>

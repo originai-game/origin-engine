@@ -167,6 +167,24 @@ pub struct TerrainScatter {
     #[og::max(4)]
     #[og::tunable]
     pub scaleSkew: f32,
+    /// How far each axis's scale strays from the uniform one, as a share either way (0: uniform). Placed instances keep their layer's.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub scaleJitter: f32,
+    /// The most each copy leans from the up it is aligned to, at a random bearing. Placed instances keep their layer's.
+    #[og::min(0)]
+    #[og::max(90)]
+    #[og::unit(deg)]
+    #[og::tunable]
+    pub tilt: f32,
+    /// How deep each copy is set into the ground, as a share of its height scale times one plus the ground's gradient. Placed instances keep their layer's.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub sink: f32,
     /// How much each copy's brightness varies, lighter or darker by up to this share, its mesh and its impostor alike (from a hash of its place), so a wood of one model does not read as one green. 0: none.
     #[og::min(0)]
     #[og::max(1)]

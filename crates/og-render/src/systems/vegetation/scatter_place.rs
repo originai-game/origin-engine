@@ -51,6 +51,9 @@ struct LayerGpu {
     grid: [u32; 4],
     region: [u32; 4],
     bits: [u32; 4],
+    /// x: its per-axis scale jitter, y: its most lean (radians), z: its
+    /// sink.
+    look: [f32; 4],
 }
 
 /// `PlaceJob` in scatter_place.wgsl.
@@ -214,6 +217,7 @@ pub(crate) fn plan(input: &PlaceInput) -> Option<Plan> {
             ],
             region,
             bits: [first, evaluated, s.scale_skew.to_bits(), 0],
+            look: [s.jitter, s.tilt, s.sink, 0.0],
         };
     }
     let rows = (0..n)

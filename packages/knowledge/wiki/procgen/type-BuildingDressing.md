@@ -55,4 +55,4 @@ pub struct BuildingDressing {
 }
 ```
 
-<sub>Module `procgen` line 2609</sub>
+<sub>Module `procgen` line 2624</sub>

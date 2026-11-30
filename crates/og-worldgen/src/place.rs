@@ -144,6 +144,16 @@ pub struct Layer {
     pub scale: [f32; 2],
     /// How their scales lean in that range ([`skewed`]): 0 evenly.
     pub scale_skew: f32,
+    /// How far each axis's scale strays from the uniform one, as a share
+    /// either way (0: uniform): a flatter, longer or squatter stone.
+    pub jitter: f32,
+    /// The most each copy leans from the up it is aligned to (radians), in
+    /// a random direction: a stone fallen on its side, a tree's lean.
+    pub tilt: f32,
+    /// How deep each copy is set into the ground, as a share of its height
+    /// scale times one plus the ground's gradient: a stone bedded in a
+    /// slope shows no gap under its downhill side.
+    pub sink: f32,
 }
 
 /// What the layers are placed over: the lattice, the region (its halo
@@ -167,7 +177,8 @@ pub struct Placed {
     /// A unit quaternion (x, y, z, w): a turn about y, then up along the
     /// aligned normal.
     pub rotation: [f32; 4],
-    pub scale: f32,
+    /// Its scale along its own x, y and z.
+    pub scale: [f32; 3],
     pub kind: u16,
     pub tags: u32,
 }
@@ -389,12 +400,15 @@ pub fn place(ground: &Ground, layers: &[Layer]) -> Result<Vec<Placed>, String> {
             || !(l.footprint.is_finite() && l.footprint >= 0.0)
             || !l.scale.iter().all(|s| s.is_finite() && *s >= 0.0)
             || !(-4.0..=4.0).contains(&l.scale_skew)
+            || !((0.0..=1.0).contains(&l.jitter)
+                && (0.0..=1.6).contains(&l.tilt)
+                && (0.0..=1.0).contains(&l.sink))
             || !l.align.is_finite()
             || l.cluster
                 .is_some_and(|c| !(c.scale.is_finite() && c.scale > 0.0))
         {
             return Err(format!(
-                "layer {i}: needs a finite radius above 0 with radius[1] ≥ radius[0], 1 to 64 rounds, fields and masks among the ground's, polygons of 3 points, paths of 2, a finite footprint, scale and align, a scale skew of -4 to 4 and a cluster scale above 0"
+                "layer {i}: needs a finite radius above 0 with radius[1] ≥ radius[0], 1 to 64 rounds, fields and masks among the ground's, polygons of 3 points, paths of 2, a finite footprint, scale and align, a scale skew of -4 to 4, a jitter and sink of 0 to 1, a tilt of 0 to 1.6 and a cluster scale above 0"
             ));
         }
     }
@@ -714,7 +728,7 @@ pub fn edit(
                 placed.push(Placed {
                     at: [x, y + q.at[1], z],
                     rotation: r.map(|v| v / len),
-                    scale: q.scale,
+                    scale: [q.scale; 3],
                     kind: q.kind,
                     tags: q.tags,
                 });
@@ -858,7 +872,28 @@ fn align(
     // up · turn, with the up rotation's y 0 and the turn (0, s, 0, c).
     let rotation = [qx * c - qz * s, qw * s, qz * c + qx * s, qw * c];
     let t = unit24_of64(splitmix64_next(h));
-    let scale = l.scale[0] + (l.scale[1] - l.scale[0]) * skewed(t, l.scale_skew);
+    let uniform = l.scale[0] + (l.scale[1] - l.scale[0]) * skewed(t, l.scale_skew);
+    let mut scale = [uniform; 3];
+    if l.jitter > 0.0 {
+        for s in &mut scale {
+            *s *= 1.0 + l.jitter * (unit24_of64(splitmix64_next(h)) * 2.0 - 1.0);
+        }
+    }
+    let rotation = if l.tilt > 0.0 {
+        // A lean about a level axis at a random bearing, by up to `tilt`,
+        // taken after the alignment.
+        let bearing = unit24_of64(splitmix64_next(h)) * std::f32::consts::TAU;
+        let half = 0.5 * l.tilt * unit24_of64(splitmix64_next(h));
+        let (az, ax) = og_core::math::sin_cos(bearing);
+        let (s, c) = og_core::math::sin_cos(half);
+        let lean = og_core::glam::Quat::from_xyzw(ax * s, 0.0, az * s, c);
+        (lean * og_core::glam::Quat::from_array(rotation))
+            .normalize()
+            .to_array()
+    } else {
+        rotation
+    };
+    let y = y - l.sink * scale[1] * (1.0 + (dx * dx + dz * dz).sqrt());
     Placed {
         at: [x, f64::from(y), z],
         rotation,
@@ -879,7 +914,7 @@ pub fn pack(placed: &[Placed], origin: [f64; 3]) -> InstanceSet {
                 Instance::new(
                     local.into(),
                     og_core::glam::Quat::from_array(p.rotation),
-                    og_core::glam::Vec3::splat(p.scale),
+                    og_core::glam::Vec3::from_array(p.scale),
                     p.kind,
                     p.tags,
                 )
@@ -1041,6 +1076,9 @@ impl Stage for Place {
             hash_f32(h, l.scale[0]);
             hash_f32(h, l.scale[1]);
             hash_f32(h, l.scale_skew);
+            hash_f32(h, l.jitter);
+            hash_f32(h, l.tilt);
+            hash_f32(h, l.sink);
         }
         h.write_u32(self.edits.len() as u32);
         self.edits.iter().for_each(|e| e.feed(h));

@@ -333,6 +333,21 @@ pub struct PlaceLayer {
     #[og::min(-4)]
     #[og::max(4)]
     pub scaleSkew: f32,
+    /// How far each axis's scale strays from the uniform one, as a share either way (0: uniform): flatter, longer and squatter stones.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub scaleJitter: f32,
+    /// The most each instance leans from the up it is aligned to, at a random bearing: a stone on its side, a tree's lean.
+    #[og::min(0)]
+    #[og::max(90)]
+    #[og::unit(deg)]
+    pub tilt: f32,
+    /// How deep each instance is set into the ground, as a share of its height scale times one plus the ground's gradient: a stone bedded in a slope shows no gap under its downhill side.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub sink: f32,
 }
 
 /// A copy placed by hand: it stands at x and z on the ground, keeps its turn and scale, and holds when the seed or the layers change.

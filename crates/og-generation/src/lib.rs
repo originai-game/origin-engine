@@ -1621,6 +1621,9 @@ pub fn og_procgen_place(desc: Option<&[u8]>) -> Result<wire::PlaceResult, String
             align: l.align,
             scale: [l.min_scale, l.max_scale],
             scale_skew: l.scale_skew,
+            jitter: l.scale_jitter,
+            tilt: l.tilt.to_radians(),
+            sink: l.sink,
         });
     }
     let refs: Vec<&Field<f32>> = fields.iter().collect();

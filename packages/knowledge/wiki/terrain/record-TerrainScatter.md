@@ -23,6 +23,9 @@ Token `og.TerrainScatter`, registered under the schema name `og.TerrainScatter`;
 | `minScale` | `number` | `0.8` | ≥ 0 | — | tunable | The smallest copy's uniform scale. |
 | `maxScale` | `number` | `1.2` | ≥ 0 | — | tunable | The largest copy's uniform scale. |
 | `scaleSkew` | `number` | `0` | -4 … 4 | — | tunable | How copies' scales lean between minScale and maxScale: 0 evenly; above 0 most stand small, the median at 0.5^(2^scaleSkew) of the way (at 1 a quarter: a wood's many young trees under few old ones); below 0 most stand large. Placed instances keep their layer's. |
+| `scaleJitter` | `number` | `0` | 0 … 1 | `ratio` | tunable | How far each axis's scale strays from the uniform one, as a share either way (0: uniform). Placed instances keep their layer's. |
+| `tilt` | `number` | `0` | 0 … 90 | `deg` | tunable | The most each copy leans from the up it is aligned to, at a random bearing. Placed instances keep their layer's. |
+| `sink` | `number` | `0` | 0 … 1 | `ratio` | tunable | How deep each copy is set into the ground, as a share of its height scale times one plus the ground's gradient. Placed instances keep their layer's. |
 | `colorVariation` | `number` | `0` | 0 … 1 | `ratio` | tunable | How much each copy's brightness varies, lighter or darker by up to this share, its mesh and its impostor alike (from a hash of its place), so a wood of one model does not read as one green. 0: none. |
 | `hueVariation` | `number` | `0` | 0 … 1 | `ratio` | tunable | How far each copy's colour turns warmer (towards yellow) or cooler (towards blue) at its brightness, up to this share, its mesh and its impostor alike. 0: none. |
 | `align` | `number` | `0` | 0 … 1 | `ratio` | tunable | How far copies lean with the ground: 0 upright, 1 along its normal. |
@@ -92,6 +95,24 @@ pub struct TerrainScatter {
     #[og::max(4)]
     #[og::tunable]
     pub scaleSkew: f32,
+    /// How far each axis's scale strays from the uniform one, as a share either way (0: uniform). Placed instances keep their layer's.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub scaleJitter: f32,
+    /// The most each copy leans from the up it is aligned to, at a random bearing. Placed instances keep their layer's.
+    #[og::min(0)]
+    #[og::max(90)]
+    #[og::unit(deg)]
+    #[og::tunable]
+    pub tilt: f32,
+    /// How deep each copy is set into the ground, as a share of its height scale times one plus the ground's gradient. Placed instances keep their layer's.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub sink: f32,
     /// How much each copy's brightness varies, lighter or darker by up to this share, its mesh and its impostor alike (from a hash of its place), so a wood of one model does not read as one green. 0: none.
     #[og::min(0)]
     #[og::max(1)]

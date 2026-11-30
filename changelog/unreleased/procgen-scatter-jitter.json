@@ -1,0 +1,8 @@
+{
+  "added": [
+    {
+      "member": "PlaceLayer and TerrainScatter scaleJitter, tilt, sink",
+      "summary": "`scaleJitter` strays each axis's scale from the uniform one (flatter, longer, squatter stones), `tilt` leans each instance up to that many degrees at a random bearing, and `sink` sets it into the ground by a share of its height scale times one plus the ground's gradient, so a stone on a slope shows no gap under its downhill side."
+    }
+  ]
+}

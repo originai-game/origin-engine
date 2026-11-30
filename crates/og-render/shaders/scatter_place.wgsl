@@ -28,6 +28,7 @@ struct PlaceLayer {
   grid: vec4<u32>,    // x: the seed's hash, y: cells along x, z: cells along z, w: the layer
   region: vec4<u32>,  // x, y: its first evaluated cell (column, row), z, w: cells along x and z
   bits: vec4<u32>,    // x: its first word in `bits`, y: 1 when evaluated, z: the scale's skew (f32 bits; og-worldgen place::skewed)
+  look: vec4<f32>,    // x: the per-axis scale jitter, y: the most lean (radians), z: the sink
 };
 
 // scatter_place.rs JobGpu: one chunk's placement, one row per dispatch.
@@ -364,7 +365,7 @@ fn place_copy(li: u32, x: u32, z: u32, transform: bool) -> PlaceCopy {
     let edge = smoothstep(l.rules.y - 0.04, l.rules.y + 0.04, v);
     if (hash_to_unit(hash_lowbias(c.h0 ^ 5u)) >= edge) { return o; }
   }
-  let at = (job.model * vec4<f32>(c.p.x, height, c.p.y, 1.0)).xyz;
+  var at = (job.model * vec4<f32>(c.p.x, height, c.p.y, 1.0)).xyz;
   if (!place_clear(li, c, at)) { return o; }
   o.grows = true;
   if (!transform) { return o; }
@@ -387,11 +388,30 @@ fn place_copy(li: u32, x: u32, z: u32, transform: bool) -> PlaceCopy {
   let turn = hash_to_unit(hash_lowbias(c.h0 ^ 4u)) * PI;
   let ty = vec4<f32>(0.0, sin(turn), 0.0, cos(turn));
   // The product arc · ty.
-  let q = vec4<f32>(
+  var q = vec4<f32>(
     arc.w * ty.x + arc.x * ty.w + arc.y * ty.z - arc.z * ty.y,
     arc.w * ty.y - arc.x * ty.z + arc.y * ty.w + arc.z * ty.x,
     arc.w * ty.z + arc.x * ty.y - arc.y * ty.x + arc.z * ty.w,
     arc.w * ty.w - arc.x * ty.x - arc.y * ty.y - arc.z * ty.z);
+  // A lean about a level axis at the cell's bearing, after the alignment (scatter.rs copy_at's).
+  if (l.look.y > 0.0) {
+    let bearing = hash_to_unit(hash_lowbias(c.h0 ^ 9u)) * 2.0 * PI;
+    let half_lean = 0.5 * l.look.y * hash_to_unit(hash_lowbias(c.h0 ^ 10u));
+    let lq = vec4<f32>(cos(bearing) * sin(half_lean), 0.0, sin(bearing) * sin(half_lean), cos(half_lean));
+    q = vec4<f32>(
+      lq.w * q.x + lq.x * q.w + lq.y * q.z - lq.z * q.y,
+      lq.w * q.y - lq.x * q.z + lq.y * q.w + lq.z * q.x,
+      lq.w * q.z + lq.x * q.y - lq.y * q.x + lq.z * q.w,
+      lq.w * q.w - lq.x * q.x - lq.y * q.y - lq.z * q.z);
+  }
+  // Each axis's scale strayed by the jitter, and the copy set into the ground by its sink.
+  let jit = vec3<f32>(
+    hash_to_unit(hash_lowbias(c.h0 ^ 6u)),
+    hash_to_unit(hash_lowbias(c.h0 ^ 7u)),
+    hash_to_unit(hash_lowbias(c.h0 ^ 8u))) * 2.0 - 1.0;
+  let scale = (vec3<f32>(1.0) + l.look.x * jit) * size;
+  let gradient = length(n.xz) / max(n.y, 1e-3);
+  at = (job.model * vec4<f32>(c.p.x, height - l.look.z * scale.y * (1.0 + gradient), c.p.y, 1.0)).xyz;
   let x2 = q.x + q.x;
   let y2 = q.y + q.y;
   let z2 = q.z + q.z;
@@ -404,9 +424,9 @@ fn place_copy(li: u32, x: u32, z: u32, transform: bool) -> PlaceCopy {
   let wx = q.w * x2;
   let wy = q.w * y2;
   let wz = q.w * z2;
-  o.columns[0] = vec3<f32>(1.0 - (yy + zz), xy + wz, xz - wy) * size;
-  o.columns[1] = vec3<f32>(xy - wz, 1.0 - (xx + zz), yz + wx) * size;
-  o.columns[2] = vec3<f32>(xz + wy, yz - wx, 1.0 - (xx + yy)) * size;
+  o.columns[0] = vec3<f32>(1.0 - (yy + zz), xy + wz, xz - wy) * scale.x;
+  o.columns[1] = vec3<f32>(xy - wz, 1.0 - (xx + zz), yz + wx) * scale.y;
+  o.columns[2] = vec3<f32>(xz + wy, yz - wx, 1.0 - (xx + yy)) * scale.z;
   o.columns[3] = at;
   return o;
 }

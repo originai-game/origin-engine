@@ -26,4 +26,4 @@ pub struct RidgeMaskDesc {
 }
 ```
 
-<sub>Module `procgen` line 909</sub>
+<sub>Module `procgen` line 924</sub>

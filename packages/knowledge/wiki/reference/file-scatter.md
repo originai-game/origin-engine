@@ -269,12 +269,18 @@ maxRadius. */
 readonly "radiusField"?: (((InputDefinitions["ScatterField"])) | ((null)));
 /** Poisson rounds: each fills the gaps the last left. 8 fills about as tight as og.procgen.poissonDisk. */
 readonly "rounds"?: (number);
+/** How far each axis's scale strays from the uniform one, as a share either way (0: uniform): flatter, longer and squatter stones. */
+readonly "scaleJitter"?: (number);
 /** How their scales lean between minScale and maxScale: 0 evenly; above 0 most stand small and a few large, the median at 0.5^(2^scaleSkew) of the way (at 1 a quarter: a wood's many young trees under few old ones); below 0 most stand large. */
 readonly "scaleSkew"?: (number);
 /** The stream's seed: `world.resource(og.Rng)`'s value `.fork("pines").seed`. */
 readonly "seed"?: (number);
+/** How deep each instance is set into the ground, as a share of its height scale times one plus the ground's gradient: a stone bedded in a slope shows no gap under its downhill side. */
+readonly "sink"?: (number);
 /** Bits every one of its instances carries. */
 readonly "tags"?: (number);
+/** The most each instance leans from the up it is aligned to, at a random bearing: a stone on its side, a tree's lean. */
+readonly "tilt"?: (number);
 });
 /** Copies of one kind at given places. */
 readonly "ScatterPoints": ({
@@ -439,12 +445,18 @@ readonly "radius"?: (number);
 readonly "radiusField"?: (((number)) | ((null)));
 /** Poisson rounds: each fills the gaps the last left. 8 fills about as tight as og.procgen.poissonDisk. */
 readonly "rounds"?: (number);
+/** How far each axis's scale strays from the uniform one, as a share either way (0: uniform): flatter, longer and squatter stones. */
+readonly "scaleJitter"?: (number);
 /** How their scales lean between minScale and maxScale: 0 evenly; above 0 most stand small and a few large, the median at 0.5^(2^scaleSkew) of the way (at 1 a quarter: a wood's many young trees under few old ones); below 0 most stand large. */
 readonly "scaleSkew"?: (number);
 /** The stream's seed: `world.resource(og.Rng)`'s value `.fork("pines").seed`. */
 readonly "seed"?: (number);
+/** How deep each instance is set into the ground, as a share of its height scale times one plus the ground's gradient: a stone bedded in a slope shows no gap under its downhill side. */
+readonly "sink"?: (number);
 /** Bits every one of its instances carries. */
 readonly "tags"?: (number);
+/** The most each instance leans from the up it is aligned to, at a random bearing: a stone on its side, a tree's lean. */
+readonly "tilt"?: (number);
 });
 /** A copy placed by hand: it stands at x and z on the ground, keeps its turn and scale, and holds when the seed or the layers change. */
 readonly "og.PlacePin": ({

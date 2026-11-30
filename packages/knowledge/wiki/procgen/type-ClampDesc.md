@@ -28,4 +28,4 @@ pub struct ClampDesc {
 }
 ```
 
-<sub>Module `procgen` line 1267</sub>
+<sub>Module `procgen` line 1282</sub>

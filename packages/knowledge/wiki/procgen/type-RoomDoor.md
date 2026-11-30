@@ -29,4 +29,4 @@ pub struct RoomDoor {
 }
 ```
 
-<sub>Module `procgen` line 769</sub>
+<sub>Module `procgen` line 784</sub>

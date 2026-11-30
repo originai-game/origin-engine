@@ -45,6 +45,11 @@ pub(crate) struct GpuLayer {
     pub seed: u32,
     pub scale: [f32; 2],
     pub scale_skew: f32,
+    /// Its per-axis scale jitter, its most lean (radians) and its sink
+    /// (place::Layer's).
+    pub jitter: f32,
+    pub tilt: f32,
+    pub sink: f32,
     pub align: f32,
     pub footprint: f32,
     pub priority: u32,
@@ -438,6 +443,9 @@ fn layers<'g>(
             align: l.align,
             scale: [l.min_scale, l.max_scale],
             scale_skew: l.scale_skew,
+            jitter: l.scale_jitter,
+            tilt: l.tilt.to_radians(),
+            sink: l.sink,
         });
     }
     for (l, terms) in out.iter_mut().zip(densities) {
@@ -659,11 +667,15 @@ pub(crate) fn placement(s: &Source, graph: &Graph) -> Result<Placement, String> 
             let q = Quat::from_array(p.rotation);
             if roles[p.kind as usize] == ScatterRole::Entity {
                 out.entities
-                    .push((u32::from(p.kind), at, q, Vec3::splat(p.scale)));
+                    .push((u32::from(p.kind), at, q, Vec3::from_array(p.scale)));
             } else {
-                out.set
-                    .instances
-                    .push(Instance::new(at, q, Vec3::splat(p.scale), p.kind, p.tags));
+                out.set.instances.push(Instance::new(
+                    at,
+                    q,
+                    Vec3::from_array(p.scale),
+                    p.kind,
+                    p.tags,
+                ));
             }
         }
     }
@@ -814,6 +826,9 @@ fn gpu_layer(
         seed: l.seed,
         scale: l.scale,
         scale_skew: l.scale_skew,
+        jitter: l.jitter,
+        tilt: l.tilt,
+        sink: l.sink,
         align: l.align,
         footprint: l.footprint,
         priority: l.priority,
@@ -940,6 +955,9 @@ fn make(
                 "minScale": l.scale[0],
                 "maxScale": l.scale[1],
                 "scaleSkew": l.scale_skew,
+                "scaleJitter": l.jitter,
+                "tilt": l.tilt.to_degrees(),
+                "sink": l.sink,
                 "align": l.align,
                 "seed": l.seed,
                 "footprint": l.footprint,
