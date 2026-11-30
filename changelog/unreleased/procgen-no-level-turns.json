@@ -1,0 +1,10 @@
+{
+  "simulation": "changed",
+  "breaking": [
+    {
+      "member": "TerrainStage roads",
+      "change": "A routed road's hairpins are no longer levelled: the stations between a switchback's legs, and every station of a loop or path that turned back near itself, were flattened to one mean height, cutting a level trench across a hill. The road keeps its graded profile through a turn; `hairpinCost` is what keeps the route out of tight turns.",
+      "fix": "Raise `cost.hairpinCost` (or `cost.turnCost`) where a road's switchbacks are too tight for its grade."
+    }
+  ]
+}

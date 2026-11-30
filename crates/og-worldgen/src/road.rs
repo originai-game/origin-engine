@@ -13,8 +13,8 @@
 //!   switchbacks;
 //! - a move costs its length times `1 + slope · (grade of the move /
 //!   grade)²`, plus `turn` metres for each 90° of heading change, plus
-//!   `hairpin` metres for a turn past 90° (a switchback's landing, which
-//!   the road's conform levels);
+//!   `hairpin` metres for a turn past 90° (a switchback's landing: the
+//!   route avoids them, its grade holds through them);
 //! - water is a class per sample: fordable water costs `ford` per metre;
 //!   water that cannot be forded is crossed only by a bridge, a straight
 //!   jump from a dry node across it to the first dry node past it, no
@@ -699,77 +699,6 @@ pub fn network(t: Terrain, n: &Network, points: &[[f64; 2]]) -> Result<Vec<Road>
     Ok(roads)
 }
 
-/// Levels a routed road's hairpins: where two stretches of `line` come
-/// within twice `flat` (its bed and shoulder) of each other across the
-/// ground while their distance along it is more than four times and less
-/// than a turn round a circle of that radius (2π · 2 · `flat`), as a
-/// hairpin's legs and turn do, every station between them takes their
-/// mean height, and the stations either side climb to it no steeper than
-/// `grade`. A hairpin's turn is level, as a built one is; graded, its
-/// legs' beds overlap at different heights and the ground between them is
-/// a bank the carriageway drapes over. A loop that comes back round (a
-/// ring road, a lane round a yard) is longer than a turn and keeps its
-/// grade, and stations on `bridges` keep their deck.
-fn level_turns(line: &mut Line, flat: f64, grade: f64, bridges: &[[f64; 2]]) {
-    let s = &mut line.stations;
-    let n = s.len();
-    if n < 3 || flat <= 0.0 || grade <= 0.0 {
-        return;
-    }
-    let deck = |d: f64| bridges.iter().any(|b| d >= b[0] && d <= b[1]);
-    // The spans between stations that meet, merged.
-    let mut spans: Vec<[usize; 2]> = Vec::new();
-    let near = (2.0 * flat) * (2.0 * flat);
-    let turn = 2.0 * std::f64::consts::PI * 2.0 * flat;
-    for i in 0..n {
-        let mut last = None;
-        for j in i + 1..n {
-            let along = s[j].distance - s[i].distance;
-            if along <= 4.0 * flat {
-                continue;
-            }
-            if along > turn {
-                break;
-            }
-            let (dx, dz) = (s[j].at[0] - s[i].at[0], s[j].at[2] - s[i].at[2]);
-            if dx * dx + dz * dz < near {
-                last = Some(j);
-            }
-        }
-        if let Some(j) = last {
-            match spans.last_mut() {
-                Some(sp) if i <= sp[1] => sp[1] = sp[1].max(j),
-                _ => spans.push([i, j]),
-            }
-        }
-    }
-    if spans.is_empty() {
-        return;
-    }
-    let mut held: Vec<bool> = s.iter().map(|st| deck(st.distance)).collect();
-    for [a, b] in spans {
-        let mean = s[a..=b].iter().map(|st| st.at[1]).sum::<f64>() / (b - a + 1) as f64;
-        for k in a..=b {
-            if !held[k] {
-                s[k].at[1] = mean;
-                held[k] = true;
-            }
-        }
-    }
-    let mut fit = |k: usize, j: usize| {
-        if !held[k] {
-            let run = (s[k].distance - s[j].distance).abs() * grade;
-            s[k].at[1] = s[k].at[1].clamp(s[j].at[1] - run, s[j].at[1] + run);
-        }
-    };
-    for k in 1..n {
-        fit(k, k - 1);
-    }
-    for k in (0..n - 1).rev() {
-        fit(k, k + 1);
-    }
-}
-
 /// Every pair of points, shortest first (ties by index).
 fn pairs(points: &[[f64; 2]]) -> Vec<(usize, usize)> {
     let mut all = vec![];
@@ -997,23 +926,13 @@ impl Roads {
                     .collect()
             };
             let (bridges, fords) = (ranges(&road.bridges), ranges(&road.fords));
-            let mut line = Line::new(
+            let line = Line::new(
                 &curve,
                 &profile,
                 Some(spline::Ground { lattice, height }),
                 step,
                 &bridges,
             )?;
-            // Given paths keep the heights they were drawn over: only the
-            // router's roads level their hairpins.
-            if k < planned {
-                level_turns(
-                    &mut line,
-                    self.section.level(),
-                    f64::from(profile.grade),
-                    &bridges,
-                );
-            }
             spline::conform(
                 lattice,
                 height,
