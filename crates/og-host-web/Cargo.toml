@@ -17,6 +17,7 @@ publish = ["og-runtime/publish"]
 [dependencies]
 og-api = { path = "../og-api" }
 og-core = { path = "../og-core" }
+og-build-id = { path = "../og-build-id" }
 og-runtime = { path = "../og-runtime", default-features = false }
 og-lanes = { path = "../og-lanes" }
 og-render = { path = "../og-render" }

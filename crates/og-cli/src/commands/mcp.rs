@@ -702,7 +702,7 @@ impl Server {
             if let Ok(answer) = super::probe::call_with_timeout(
                 port,
                 "hello",
-                json!({"engineBuild": og_core::build_identity::ENGINE}),
+                json!({"engineBuild": og_core::build_identity::engine()}),
                 Duration::from_secs(2),
             ) && let Some(hello) = answer.get("result")
             {

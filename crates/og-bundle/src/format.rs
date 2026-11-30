@@ -137,8 +137,8 @@ impl Area {
     ];
 
     /// The content identity of the source that writes this area.
-    pub const fn identity(self) -> &'static str {
-        og_core::build_identity::COOK[self as usize]
+    pub fn identity(self) -> &'static str {
+        og_core::build_identity::cook(self as usize)
     }
 }
 

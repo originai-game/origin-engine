@@ -1,25 +1,57 @@
 //! Source-derived identities shared by every host, independent of target.
-pub const ENGINE: &str = env!("OG_BUILD_ID");
+//!
+//! Top-level entry points (`og-cli`, `og-host-node`, `og-host-web`, `og-host-c`)
+//! link `og-build-id` and call [`register`] on startup. Standalone library test
+//! binaries that do not link a host fall back to a deterministic fixed-length
+//! test identity so edits never force `og-core` and its dependents to rebuild.
 
-/// Content hashes of the cook's source areas, never hand-bumped revisions.
-pub const COOK: [&str; 19] = [
-    env!("OG_BUILD_BLOB"),
-    env!("OG_BUILD_TEXTURE"),
-    env!("OG_BUILD_MODEL"),
-    env!("OG_BUILD_ANIM"),
-    env!("OG_BUILD_FRACTURE"),
-    env!("OG_BUILD_AUDIO"),
-    env!("OG_BUILD_FONT"),
-    env!("OG_BUILD_VIDEO"),
-    env!("OG_BUILD_VECTOR"),
-    env!("OG_BUILD_SCENE"),
-    env!("OG_BUILD_DATA"),
-    env!("OG_BUILD_NAV"),
-    env!("OG_BUILD_LOOK"),
-    env!("OG_BUILD_SHADER"),
-    env!("OG_BUILD_UI"),
-    env!("OG_BUILD_EFFECT"),
-    env!("OG_BUILD_LIGHTING"),
-    env!("OG_BUILD_TERRAIN"),
-    env!("OG_BUILD_HLOD"),
+use std::sync::OnceLock;
+
+/// Byte length of the hex-encoded SHA-256 engine build identity.
+pub const ENGINE_LEN: usize = 64;
+
+/// Number of cook source areas tracked by [`cook`].
+pub const COOK_COUNT: usize = 19;
+
+const TEST_ENGINE: &str = "0000000000000000000000000000000000000000000000000000000000000000";
+const TEST_COOK: [&str; COOK_COUNT] = [
+    "0000000000000000",
+    "0000000000000001",
+    "0000000000000002",
+    "0000000000000003",
+    "0000000000000004",
+    "0000000000000005",
+    "0000000000000006",
+    "0000000000000007",
+    "0000000000000008",
+    "0000000000000009",
+    "000000000000000a",
+    "000000000000000b",
+    "000000000000000c",
+    "000000000000000d",
+    "000000000000000e",
+    "000000000000000f",
+    "0000000000000010",
+    "0000000000000011",
+    "0000000000000012",
 ];
+
+static ENGINE_ID: OnceLock<&'static str> = OnceLock::new();
+static COOK_IDS: OnceLock<&'static [&'static str; COOK_COUNT]> = OnceLock::new();
+
+/// Installs the exact source-derived build identities from `og-build-id`.
+pub fn register(engine: &'static str, cook: &'static [&'static str; COOK_COUNT]) {
+    debug_assert_eq!(engine.len(), ENGINE_LEN);
+    let _ = ENGINE_ID.set(engine);
+    let _ = COOK_IDS.set(cook);
+}
+
+/// Exact source-derived identity of this engine build.
+pub fn engine() -> &'static str {
+    ENGINE_ID.get().copied().unwrap_or(TEST_ENGINE)
+}
+
+/// Content hash of one cook source area (`0..COOK_COUNT`).
+pub fn cook(index: usize) -> &'static str {
+    COOK_IDS.get().copied().unwrap_or(&TEST_COOK)[index]
+}

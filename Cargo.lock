@@ -3409,6 +3409,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "og-build-id"
+version = "0.9.0"
+dependencies = [
+ "og-core",
+]
+
+[[package]]
 name = "og-bundle"
 version = "0.9.0"
 dependencies = [
@@ -3442,6 +3449,7 @@ dependencies = [
  "og-anim",
  "og-api",
  "og-bake",
+ "og-build-id",
  "og-cook",
  "og-core",
  "og-env",
@@ -3626,6 +3634,7 @@ dependencies = [
  "libloading 0.8.9",
  "og-api",
  "og-audio",
+ "og-build-id",
  "og-bundle",
  "og-input",
  "og-physics",
@@ -3647,6 +3656,7 @@ dependencies = [
  "nsh-jsx",
  "og-api",
  "og-audio",
+ "og-build-id",
  "og-bundle",
  "og-core",
  "og-net",
@@ -3667,6 +3677,7 @@ dependencies = [
  "log",
  "og-api",
  "og-audio",
+ "og-build-id",
  "og-bundle",
  "og-core",
  "og-lanes",

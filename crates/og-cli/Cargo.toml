@@ -17,6 +17,7 @@ og-api = { path = "../og-api" }
 og-idl = { path = "../og-idl" }
 og-i18n = { path = "../og-i18n" }
 og-core = { path = "../og-core" }
+og-build-id = { path = "../og-build-id" }
 og-cook = { path = "../og-cook" }
 # `og model`: the kernel and its file formats.
 og-shape = { path = "../og-shape" }

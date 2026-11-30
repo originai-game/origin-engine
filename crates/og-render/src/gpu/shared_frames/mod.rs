@@ -374,7 +374,7 @@ impl FrameLink {
             let _ = self.requests.send(Request::Message {
                 connection,
                 msg: Msg::AccessibilityUpdate {
-                    engine_build: og_core::build_identity::ENGINE.into(),
+                    engine_build: og_core::build_identity::engine().into(),
                     generation,
                     seq,
                     update,
@@ -417,7 +417,7 @@ impl FrameLink {
         let _ = self.requests.send(Request::Message {
             connection: host.connection,
             msg: Msg::Cursor {
-                engine_build: og_core::build_identity::ENGINE.into(),
+                engine_build: og_core::build_identity::engine().into(),
                 keyword: keyword.clone(),
                 image: image.clone(),
             },
@@ -558,12 +558,12 @@ impl FrameLink {
                             ));
                         }
                         Msg::AccessibilitySubscribe { engine_build }
-                            if engine_build == og_core::build_identity::ENGINE =>
+                            if engine_build == og_core::build_identity::engine() =>
                         {
                             host.accessibility = true;
                         }
                         Msg::CursorSubscribe { engine_build }
-                            if engine_build == og_core::build_identity::ENGINE =>
+                            if engine_build == og_core::build_identity::engine() =>
                         {
                             host.cursor = true;
                         }
@@ -571,7 +571,7 @@ impl FrameLink {
                             engine_build,
                             request,
                         } if host.accessibility
-                            && engine_build == og_core::build_identity::ENGINE =>
+                            && engine_build == og_core::build_identity::engine() =>
                         {
                             if self.actions.len() < 256 {
                                 self.actions.push(request);

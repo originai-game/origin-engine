@@ -35,7 +35,10 @@ fn main() {
             )
         });
         let name = path.file_name().expect("a file name").to_os_string();
-        std::fs::write(out.join(&name), stripped).expect("a stripped WGSL file");
+        let dest = out.join(&name);
+        if std::fs::read_to_string(&dest).ok().as_deref() != Some(stripped.as_str()) {
+            std::fs::write(&dest, stripped).expect("a stripped WGSL file");
+        }
         names.insert(name);
     }
     for entry in std::fs::read_dir(&out).expect("OUT_DIR/shaders") {

@@ -163,7 +163,7 @@ fn encode(
 ) -> String {
     let ui = serde_json::to_vec(&ui).expect("UI checkpoint contains bytes only");
     let mut body = Vec::with_capacity(snapshot.len() + ui.len() + 4);
-    let engine = og_core::build_identity::ENGINE.as_bytes();
+    let engine = og_core::build_identity::engine().as_bytes();
     body.extend_from_slice(&(engine.len() as u32).to_le_bytes());
     body.extend_from_slice(engine);
     body.extend_from_slice(&(snapshot.len() as u32).to_le_bytes());
@@ -215,10 +215,10 @@ fn decode_save(save: &str) -> Result<Save, String> {
     let engine = body
         .get(4..engine_end)
         .and_then(|b| std::str::from_utf8(b).ok());
-    if engine != Some(og_core::build_identity::ENGINE) {
+    if engine != Some(og_core::build_identity::engine()) {
         return Err(format!(
             "the save is from another engine build; this engine is {}; old engine saves are not supported",
-            og_core::build_identity::ENGINE
+            og_core::build_identity::engine()
         ));
     }
     let body = &body[engine_end..];

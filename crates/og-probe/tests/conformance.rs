@@ -92,9 +92,12 @@ fn every_member_answers_the_current_contract() {
     // hello: who is speaking.
     let hello = t.ok(
         "hello",
-        json!({"engineBuild": og_core::build_identity::ENGINE}),
+        json!({"engineBuild": og_core::build_identity::engine()}),
     );
-    assert_eq!(hello["engineBuild"], json!(og_core::build_identity::ENGINE));
+    assert_eq!(
+        hello["engineBuild"],
+        json!(og_core::build_identity::engine())
+    );
     assert_eq!(hello["substrate"], json!("origin-engine"));
     assert!(
         hello["engine"]
@@ -616,7 +619,7 @@ fn every_member_answers_the_current_contract() {
     assert_eq!(
         bare.ok(
             "hello",
-            json!({"engineBuild": og_core::build_identity::ENGINE})
+            json!({"engineBuild": og_core::build_identity::engine()})
         )["tier"],
         json!("none")
     );

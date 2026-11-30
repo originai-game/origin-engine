@@ -44,7 +44,7 @@ impl Paint {
     pub fn write(&self, w: &mut impl Write) -> std::io::Result<()> {
         w.write_all(MAGIC)?;
         w.write_all(&(self.texels.len() as u64).to_le_bytes())?;
-        w.write_all(og_core::build_identity::ENGINE.as_bytes())?;
+        w.write_all(og_core::build_identity::engine().as_bytes())?;
         let mut buf = Vec::with_capacity(self.texels.len() * 7);
         for t in &self.texels {
             buf.extend_from_slice(&t.rgb);
@@ -62,9 +62,9 @@ impl Paint {
                 "not a paint file",
             ));
         }
-        let mut identity = [0u8; og_core::build_identity::ENGINE.len()];
+        let mut identity = [0u8; og_core::build_identity::ENGINE_LEN];
         r.read_exact(&mut identity)?;
-        if identity != og_core::build_identity::ENGINE.as_bytes() {
+        if identity != og_core::build_identity::engine().as_bytes() {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
                 "paint file belongs to a different engine build; repaint it",

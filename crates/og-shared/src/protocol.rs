@@ -553,7 +553,7 @@ impl ClientMsg {
                     return Err(WireError("not a shared-world hello"));
                 }
                 let engine_build = r.str(64)?.to_string();
-                if engine_build != og_core::build_identity::ENGINE {
+                if engine_build != og_core::build_identity::engine() {
                     return Err(WireError("shared-world peers use different engine builds"));
                 }
                 ClientMsg::Hello(Hello {
@@ -746,7 +746,7 @@ impl ServerMsg {
         match self {
             ServerMsg::Welcome(v) => {
                 w.u8(S_WELCOME);
-                w.str(og_core::build_identity::ENGINE);
+                w.str(og_core::build_identity::engine());
                 w.u64(v.session);
                 w.str(&v.player);
                 w.str(&v.name);
@@ -832,7 +832,7 @@ impl ServerMsg {
         let mut r = Reader::new(b);
         let msg = match r.u8()? {
             S_WELCOME => {
-                if r.str(64)? != og_core::build_identity::ENGINE {
+                if r.str(64)? != og_core::build_identity::engine() {
                     return Err(WireError("shared-world peers use different engine builds"));
                 }
                 ServerMsg::Welcome(Welcome {

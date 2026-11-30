@@ -497,7 +497,7 @@ async fn bot(d: &LoadDesc, i: usize, start: Instant) -> BotReport {
         None => player.clone(),
     };
     let hello = ClientMsg::Hello(Hello {
-        engine_build: og_core::build_identity::ENGINE.into(),
+        engine_build: og_core::build_identity::engine().into(),
         token,
         world: d.world.clone(),
         shape: 1,

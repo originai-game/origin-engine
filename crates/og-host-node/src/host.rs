@@ -21,6 +21,7 @@ impl Wire for NodeHost {
 
 impl HostWire for NodeHost {
     fn install(dispatcher: Self::Function) {
+        og_build_id::init();
         rt::set_hooks(Rc::new(NodeHooks { dispatcher }));
     }
     fn views(columns: Result<Vec<rt::ColumnPtr>, String>) -> Self::Views {

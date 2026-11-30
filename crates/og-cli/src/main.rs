@@ -509,6 +509,7 @@ fn command_help(args: &[&str]) -> Option<String> {
 }
 
 fn main() -> ExitCode {
+    og_build_id::init();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     if args.len() > 1

@@ -1,4 +1,4 @@
-// Cargo's og-core build hook calls this with the checkout root. No Git,
+// Cargo's og-build-id build hook calls this with the checkout root. No Git,
 // timestamps or paths enter the identity, so native and wasm builds agree.
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -33,6 +33,7 @@ const areas: Record<string, string[]> = {
 function walk(dir: string): string[] {
   return readdirSync(join(root, dir), { withFileTypes: true }).flatMap(entry => {
     if (["target", "node_modules", ".git", ".og", "cooked", "og-out", "installs", "references"].includes(entry.name) || entry.isSymbolicLink()) return [];
+    if (dir === "crates" && ["og-tests", "og-tests-cooked", "og-tests-web"].includes(entry.name)) return [];
     const path = `${dir}/${entry.name}`;
     if (entry.isDirectory()) return walk(path);
     return /\.(rs|toml|lock|wgsl|ts|tsx|js|json|c|h|cpp|hpp|cxx|inc|inl|css|glsl|html)$/.test(path) && !path.endsWith("og-assets.json") && path !== "packages/engine/src/build-identity.ts" ? [path] : [];
