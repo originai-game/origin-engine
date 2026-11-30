@@ -38,12 +38,18 @@ const views = [
   { eye: { x: 3025, z: -80, up: 4 }, at: { x: 3025, y: 16, z: -50 } },
   // The short falls below it: 1.3 m at (-17, -61) and 0.5 m at (-13, -71).
   { eye: { x: 2990.5, z: -77, up: 1.8 }, at: { x: 2983.5, y: 6.5, z: -62 } },
+  // The path's bridge over the stream at (-45, 3): from the bank beside
+  // it, its parapets, copings and piers; then along its deck.
+  { eye: { x: 2964, z: -14, up: 4 }, at: { x: 2955, y: 21, z: 3 } },
+  { eye: { x: 2953, z: 1.5, up: 1.7 }, at: { x: 2964, y: 23.5, z: 9 } },
 ];
 
 const fly = defineSystem("Fly", { reads: [og.Terrain], writes: [og.Camera] }, (_query, time, world) => {
   const terrain = must(world.get(world.find("terrain")!, og.Terrain));
   const camera = must(world.resource(og.Camera));
-  const view = time.tick < 150 ? undefined : views[time.tick < 330 ? 0 : time.tick < 510 ? 1 : 2];
+  const view = time.tick < 150
+    ? undefined
+    : views[time.tick < 330 ? 0 : time.tick < 510 ? 1 : time.tick < 630 ? 2 : time.tick < 690 ? 3 : 4];
   if (!view) return aim(world, camera, terrain.data, Math.max(0, 1 - time.tick / 120));
   camera.position = { x: view.eye.x, y: groundAt(world, terrain.data, view.eye.x, view.eye.z) + view.eye.up, z: view.eye.z };
   camera.quaternion = og.transform.lookAt(camera.position, view.at);
@@ -58,6 +64,8 @@ export default og.game({
     world.insert(entity, og.Terrain, { data: info.data });
     // The terrain's stream and pools, from its water stage.
     world.insert(must(world.spawn({ name: "water" })), og.Water, { terrain: entity });
+    // The path's bridges, laid by the terrain's roads stage.
+    must(world.instantiate(must(og.load.scene(world, "base/scatter/path")), { position: { x: 3000, y: 0, z: 0 } }));
     // The sky by scattering: below the horizon, past the valley's edge, it
     // draws hazy green land through the air instead of a flat backdrop.
     const sky = must(world.resource(og.PhysicalSky));
