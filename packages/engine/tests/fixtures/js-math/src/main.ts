@@ -10,7 +10,7 @@ const Calculate = defineSystem("Calculate", { writes: [Results] }, (_q, time, wo
   const result = world.resource(Results);
   if (!result.ok) throw new Error(result.reason);
   const r = result.value;
-  if (og.input.isActionJustPressed(world, "shift")) r.offset += 0.1;
+  if (og.input.isActionJustPressed(world, "shift") || og.input.isActionJustPressed(world, "playingShift")) r.offset += 0.1;
   const x = time.tick / 13 + r.offset;
   const unit = (time.tick % 19 - 9) / 10;
   r.sin = math.sin(x); r.cos = math.cos(x); r.tan = math.tan(x);
@@ -23,5 +23,13 @@ export default og.game({
   start(world) {
     const action = og.input.defineAction(world, { name: "shift", bindings: [{ control: "KeyX" }] });
     if (!action.ok) throw new Error(action.reason);
+  },
+  commands: {
+    // A route's initialization must precede its time-zero input, just as
+    // GameDesc.start must precede the first event on either host.
+    enter_playing(world, args) {
+      const action = og.input.defineAction(world, { name: "playingShift", bindings: [{ control: args[0] ?? "KeyY" }] });
+      if (!action.ok) throw new Error(action.reason);
+    },
   },
 });

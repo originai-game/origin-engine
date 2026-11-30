@@ -14,6 +14,7 @@ export interface WebReplay {
   readonly start: Omit<Start, "type" | "canvas" | "autoplay" | "prime" | "lanes" | "ring" | "rpc">;
   readonly ticks: number;
   readonly inputs?: readonly { readonly tick: number; readonly event: Extract<Message, { type: "input" }>["event"] }[];
+  /** Native probe actions, in order at tick zero, before `inputs` and shots. */
   readonly commands?: readonly { readonly action: string; readonly args?: string[] }[];
   /** Dawn frames taken during the one replay, each at its own tick. */
   readonly capture?: { readonly webgpu: string; readonly warmupFrames: number; readonly shots: readonly WebShot[] };
@@ -143,9 +144,20 @@ export async function replayWeb(replay: WebReplay): Promise<{ host: "web"; jsEng
       void send(data).catch(reject);
     });
     const call = (method: string, args: unknown[] = []) => request({ type: "call", id: 1, method, args });
-    for (const command of replay.commands ?? []) {
-      const result = await call("command", [command.action, command.args ?? []]) as { ok: boolean; reason?: string };
-      if (!result.ok) throw new Error(result.reason);
+    if (replay.commands?.length) {
+      // Engine.command runs registered game/module callbacks only. Native
+      // scripts also have core probe actions (keys, pointers, text, ...):
+      // let that same parser and input injector handle them, not a TS copy.
+      const escape = (word: string) => word.replace(/[\\:;]/g, "\\$&");
+      const script = replay.commands.map(({ action, args = [] }) => ["0", action, ...args].map(escape).join(":")).join(";");
+      const scheduled = await call("probe", ["commands", script]) as { warnings: string[] } | null;
+      if (!scheduled) throw new Error("web replay commands were refused");
+      for (const warning of scheduled.warnings) process.stderr.write(`WARN ${warning}\n`);
+      // Pump the ordered zero-time script without consuming a simulation
+      // tick. Startup/route commands must initialize bindings before raw
+      // tick-zero inputs arrive, even with no capture or warm-up frames.
+      const pumped = await call("frame", [0]) as { ok: boolean; reason?: string };
+      if (!pumped.ok) throw new Error(pumped.reason);
     }
     // Rendering never feeds back into simulation, so a shot between ticks
     // leaves the replay's hashes exactly as they would be without it.

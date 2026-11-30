@@ -134,10 +134,13 @@ WebGPU is verified like Vulkan: `og test --host web --capture` runs the
 shipped Worker and wasm under Node with Dawn on the same GPU. A rendering or
 look head shows frames from both backends, and timings report both.
 One headless replay takes all of a script's shots, each at its own tick with
-an optional `dump_ui`. It owns its Worker and Dawn lifetime: it writes every
-shot before stopping the run, settles pipeline compilation, drains submitted GPU
-work, and closes the devices before returning. Capture wrappers await that
-replay and let Node exit naturally.
+an optional `dump_ui`. Its initial commands use the native probe's script
+actions, including input, in their given order at tick zero; a zero-time
+frame pumps them after startup and before tick-zero recorded inputs or shots,
+without consuming a simulation tick. It owns its Worker and Dawn lifetime:
+it writes every shot before stopping the run, settles pipeline compilation,
+drains submitted GPU work, and closes the devices before returning. Capture
+wrappers await that replay and let Node exit naturally.
 
 Frames are judged by what they show: no black, blank, clipped or lost detail.
 A moved reference does not block landing on pixel difference. Review actual

@@ -1,11 +1,14 @@
 // The two hosts are one engine: the design's hello world (10,000 entities,
 // one Move system) gives the same world hash after 600 ticks on the native
 // addon and on the wasm module. Each host runs in its own process.
-import { existsSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { expect, test } from "bun:test";
 import { dirname, join } from "node:path";
+import { tmpdir } from "node:os";
 import { ENGINE_BUILD } from "../src/build-identity.ts";
+import { bundleGame } from "../src/node/build.ts";
+import type { WebReplay } from "../src/node/web-headless.ts";
 import { ogBin } from "./support/og-bin.ts";
 import { webBuildReason } from "./support/web-build.ts";
 
@@ -83,6 +86,74 @@ test.skipIf(STALE_WASM)("a scripted game replays deterministic math identically 
   expect(report.engines[0].hash).toMatch(/^[0-9a-f]{16}$/);
   expect(report.engines[0].hash).toBe(report.engines[1].hash);
   expect(report.engines[0].hash).not.toBe(report.engines[0].hashAtLoad);
+}, 120_000);
+
+test.skipIf(STALE_WASM)("web replay delivers time-zero input after initialization through the native command path", async () => {
+  const scratch = mkdtempSync(join(tmpdir(), "og-web-input-"));
+  const fixture = join(pkg, "tests/fixtures/js-math/src/main.ts");
+  const run = (args: string[]) => {
+    const result = Bun.spawnSync(args, { cwd: pkg });
+    if (result.exitCode !== 0) throw new Error(new TextDecoder().decode(result.stderr) + new TextDecoder().decode(result.stdout));
+    return JSON.parse(new TextDecoder().decode(result.stdout).trim().split("\n").at(-1)!);
+  };
+  try {
+    const bundle = join(scratch, "game.mjs");
+    const built = await bundleGame(fixture, bundle, "web");
+    expect(built.ok).toBe(true);
+    const adapter = Bun.spawnSync(["bun", "build", join(pkg, "src/node/web-headless.ts"), "--target=node", `--outfile=${join(scratch, "runner.mjs")}`], { cwd: pkg });
+    if (adapter.exitCode !== 0) throw new Error(new TextDecoder().decode(adapter.stderr));
+    for (const source of ["command", "input", "startup"] as const) {
+      const key = source === "startup" ? "KeyX" : "KeyY";
+      const commands = source === "startup" ? [] : [{ action: "enter_playing", args: [key] }];
+      if (source === "command") commands.push({ action: "key_down", args: [`Shift+${key}`] });
+      const inputs: NonNullable<WebReplay["inputs"]> = [
+        ...(source === "command" ? [] : [{ tick: 0, event: { kind: "key", key, action: "down" } } as const]),
+        { tick: 1, event: { kind: "key", key, action: "up" } },
+      ];
+      const replay: WebReplay = {
+        bundle, ticks: 3, commands, inputs,
+        start: {
+          glue: pathToFileURL(join(pkg, "dist/web/origin-engine.js")).href,
+          wasm: pathToFileURL(join(pkg, "dist/web/origin-engine_bg.wasm")).href,
+        },
+      };
+      const file = join(scratch, "replay.json");
+      writeFileSync(file, JSON.stringify(replay));
+      const native = run(["bun", "-e", `
+        import { loadNativeHost } from "./src/node/index.ts";
+        import { createEngine } from "./src/runtime.ts";
+        loadNativeHost();
+        const game = (await import(${JSON.stringify(fixture)})).default;
+        const must = r => { if (!r.ok) throw new Error(r.reason); return r.value; };
+        const e = must(createEngine(game));
+        must(await e.prepare());
+        const commands = ${JSON.stringify(commands)};
+        if (commands.length) {
+          const script = commands.map(c => ["0", c.action, ...c.args].join(":")).join(";");
+          if (!e.probe.commands(script)) throw new Error("script refused");
+          must(e.frame(0));
+        }
+        const hashes = [e.hash()];
+        const offsets = [];
+        for (let tick = 0; tick < 3; tick++) {
+          for (const input of ${JSON.stringify(inputs)}) if (input.tick === tick && !e.probe.input(input.event)) throw new Error("input refused");
+          must(e.advance(1));
+          hashes.push(e.hash());
+          offsets.push(e.probe.get("MathResults.offset"));
+        }
+        console.log(JSON.stringify({ hashes, offsets }));
+      `]);
+      // Equality alone could let both hosts lose the event. It must change
+      // the game's resource on the very first tick, once, not a later tick.
+      expect(native.offsets).toEqual(Array(3).fill({ ok: true, value: 0.1 }));
+      for (const runtime of ["bun", "node"]) {
+        const web = run([runtime, join(scratch, "runner.mjs"), file]);
+        expect(web.hashes).toEqual(native.hashes);
+      }
+    }
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
 }, 120_000);
 
 test.skipIf(STALE_WASM)("development digests agree across hosts and native lanes actually execute in parallel", async () => {
