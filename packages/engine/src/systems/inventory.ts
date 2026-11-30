@@ -417,9 +417,11 @@ export const inventoryStep = defineSystem(
       for (const who of inside.value) {
         if (left === 0) break;
         const c = get<{ container: Entity }>(world, who, Collector);
-        if (!c || !c.container) continue;
+        if (!c) continue;
+        const box = c.container || (get<ContainerValue>(world, who, Container) ? who : (0 as Entity));
+        if (!box) continue;
         const p = new Plan(world);
-        const cells = p.container(c.container);
+        const cells = p.container(box);
         if (!cells.ok) continue;
         const rest = fill(cells.value, stack.item, left);
         if (rest > 0 && !pick.partial) continue;

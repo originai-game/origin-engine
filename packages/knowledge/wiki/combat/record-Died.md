@@ -6,7 +6,7 @@ Module [`combat`](../combat.md) · [index](../index.md)
 
 ### `og.Died` (event)
 
-A target's og.Health reached 0: sent once, the tick the hit was read (og.Health.dead is set).
+A target's og.Health reached 0: sent once when og.Health.dead transitions from false to true.
 
 Also known as: on death, killed, health reached zero, death event
 
@@ -15,18 +15,18 @@ Token `og.Died`, registered under the schema name `og.Died`; its value type is `
 | Field | Type | Default | Range | Unit | Notes | Doc |
 |---|---|---|---|---|---|---|
 | `entity` | `Entity` | `0` | — | — | — | The entity with the og.Health. |
-| `source` | `Entity` | `0` | — | — | — | The attacker whose hit it was, or the og.Projectile's shooter. |
+| `source` | `Entity` | `0` | — | — | — | The attacker, projectile shooter, or CombatDamageDesc.source. |
 
 ```rust
-/// A target's og.Health reached 0: sent once, the tick the hit was read (og.Health.dead is set).
+/// A target's og.Health reached 0: sent once when og.Health.dead transitions from false to true.
 #[og::aliases("on death, killed, health reached zero, death event")]
 #[og::event]
 pub struct Died {
     /// The entity with the og.Health.
     pub entity: Entity,
-    /// The attacker whose hit it was, or the og.Projectile's shooter.
+    /// The attacker, projectile shooter, or CombatDamageDesc.source.
     pub source: Entity,
 }
 ```
 
-<sub>Module `combat` line 187</sub>
+<sub>Module `combat` line 209</sub>

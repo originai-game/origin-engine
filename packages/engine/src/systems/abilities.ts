@@ -27,6 +27,7 @@ const AbilityUsed = T.AbilityUsed!;
 const Stat = T.Stat!;
 const Modifier = T.Modifier!;
 const Status = T.Status!;
+const StatusTicked = T.StatusTicked!;
 const AbilityEntities = T.AbilityEntities!;
 const Parent = T.Parent!;
 
@@ -62,6 +63,8 @@ interface StatusValue {
   stacks: number;
   maxStacks: number;
   strength: number;
+  periodTicks: number;
+  periodElapsedTicks: number;
   applied: boolean;
 }
 interface Lists {
@@ -111,7 +114,8 @@ export function use(world: World, ability: Entity): Done {
     set(world, a.pool, Stat, { base: pool.base - a.cost, value: pool.value - a.cost });
   }
   set(world, ability, Ability, { charges: a.charges - 1, lockLeftTicks: a.lockTicks });
-  (world.emit as (t: Token, v: object) => Got<unknown>)(AbilityUsed, { ability, owner: a.owner });
+  const owner = a.owner || get<{ entity: Entity }>(world, ability, Parent)?.entity || ability;
+  (world.emit as (t: Token, v: object) => Got<unknown>)(AbilityUsed, { ability, owner });
   return { ok: true, value: undefined };
 }
 
@@ -138,7 +142,7 @@ function stepAbility(world: World, e: Entity, moving: boolean): void {
   }
 }
 
-/** Merges each target's statuses of one kind, then counts them down: the statuses it despawned. */
+/** Merges each target's statuses of one kind, fires periodic ticks, then counts them down: the statuses it despawned. */
 function stepStatuses(world: World, list: readonly Entity[], moving: boolean): Set<Entity> {
   const gone = new Set<Entity>();
   const drop = (e: Entity) => {
@@ -180,9 +184,33 @@ function stepStatuses(world: World, list: readonly Entity[], moving: boolean): S
   }
   if (!moving) return gone;
   for (const [e, s] of values) {
-    if (gone.has(e) || s.ticks === 0) continue;
-    if (s.ticks === 1) drop(e);
-    else set(world, e, Status, { ticks: s.ticks - 1 });
+    if (gone.has(e)) continue;
+    let elapsed = s.periodElapsedTicks;
+    let periodChanged = false;
+    if (s.periodTicks > 0) {
+      elapsed += 1;
+      if (elapsed >= s.periodTicks) {
+        elapsed = 0;
+        const target = get<{ entity: Entity }>(world, e, Parent)?.entity ?? (0 as Entity);
+        const er = (world.emit as (t: Token, v: object) => Got<unknown>)(StatusTicked, {
+          status: e,
+          target,
+          kind: s.kind,
+          stacks: s.stacks,
+          strength: s.strength,
+        });
+        if (!er.ok) throw new Error(`og.abilities: ${er.reason}`);
+      }
+      periodChanged = elapsed !== s.periodElapsedTicks;
+    }
+    if (s.ticks === 1) {
+      drop(e);
+    } else if (s.ticks > 1 || periodChanged) {
+      const patch: Partial<StatusValue> = {};
+      if (s.ticks > 1) patch.ticks = s.ticks - 1;
+      if (periodChanged) patch.periodElapsedTicks = elapsed;
+      set(world, e, Status, patch);
+    }
   }
   return gone;
 }
@@ -250,7 +278,7 @@ export const modifierList = lister("og.modifierList", Modifier, "modifiers", ["o
 /** og.abilities: each ability in entity order, then statuses, then stats. */
 export const abilitiesStep = defineSystem(
   "og.abilities",
-  { reads: [Modifier, Parent], writes: [AbilityEntities, Ability, Stat, Status, AbilityUsed], after: ["og.modifierList"] },
+  { reads: [Modifier, Parent], writes: [AbilityEntities, Ability, Stat, Status, AbilityUsed, StatusTicked], after: ["og.modifierList"] },
   (_q: unknown, time: { scaledDt: number }, world: World) => {
     const r = (world.resource as (t: Token) => Got<Lists>)(AbilityEntities);
     if (!r.ok) return;

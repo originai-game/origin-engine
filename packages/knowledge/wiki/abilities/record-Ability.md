@@ -14,7 +14,7 @@ Token `og.Ability`, registered under the schema name `og.Ability`; its value typ
 
 | Field | Type | Default | Range | Unit | Notes | Doc |
 |---|---|---|---|---|---|---|
-| `owner` | `Entity` | `0` | — | — | — | Who uses it, as og.AbilityUsed reports. |
+| `owner` | `Entity` | `0` | — | — | — | Who uses it, as og.AbilityUsed reports; 0 uses its og.Parent entity, else the ability itself. |
 | `action` | `string` | `""` | — | — | `str(32)`: at most 32 bytes of UTF-8 | The input action that uses it; empty: only og.abilities.use. |
 | `maxCharges` | `number` | `0` | ≥ 0 | — | tunable | The charges it holds at most; 0 is never used. |
 | `charges` | `number` | `0` | — | — | — | The charges it has: give its first ones when it is inserted; written as it is used and recharged. |
@@ -32,7 +32,7 @@ Token `og.Ability`, registered under the schema name `og.Ability`; its value typ
 )]
 #[og::component]
 pub struct Ability {
-    /// Who uses it, as og.AbilityUsed reports.
+    /// Who uses it, as og.AbilityUsed reports; 0 uses its og.Parent entity, else the ability itself.
     pub owner: Entity,
     /// The input action that uses it; empty: only og.abilities.use.
     pub action: str<32>,

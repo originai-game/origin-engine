@@ -35,7 +35,7 @@ pub struct ModifierOp;
 )]
 #[og::component]
 pub struct Ability {
-    /// Who uses it, as og.AbilityUsed reports.
+    /// Who uses it, as og.AbilityUsed reports; 0 uses its og.Parent entity, else the ability itself.
     pub owner: Entity,
     /// The input action that uses it; empty: only og.abilities.use.
     pub action: str<32>,
@@ -108,7 +108,7 @@ pub struct Modifier {
     pub amount: f32,
 }
 
-/// An effect on a target, its parent (og.Parent): spawned there to apply it. og.systems.abilities merges it with the target's status of the same kind by that status's `stacking`, counts down `ticks` each tick time moves (its first tick counting) and despawns it, and its modifiers, when they run out.
+/// An effect on a target, its parent (og.Parent): spawned there to apply it. og.systems.abilities merges same-kind statuses by `stacking`, emits og.StatusTicked every `periodTicks` moving ticks when set, and despawns it (and its modifiers) when `ticks` runs out.
 #[og::aliases(
     "status effect, buff, debuff, poison, burn, slow, haste, stun, shield, damage over time, aura"
 )]
@@ -131,9 +131,34 @@ pub struct Status {
     pub maxStacks: u32,
     /// What `strongest` compares.
     pub strength: f32,
+    /// Moving ticks between og.StatusTicked events; 0 emits none.
+    #[og::min(0)]
+    #[og::unit(ticks)]
+    #[og::tunable]
+    pub periodTicks: u32,
+    /// Written: moving ticks elapsed towards the next og.StatusTicked.
+    #[og::unit(ticks)]
+    #[og::readonly]
+    pub periodElapsedTicks: u32,
     /// Written: it has been merged (or found alone) on its target.
     #[og::readonly]
     pub applied: bool,
+}
+
+/// A periodic og.Status ticked (`periodTicks > 0`): sent by og.systems.abilities each time `periodTicks` moving ticks elapse.
+#[og::aliases("status tick, DoT tick, HoT tick, poison tick, burn tick, regen tick")]
+#[og::event]
+pub struct StatusTicked {
+    /// The og.Status entity.
+    pub status: Entity,
+    /// Its target (og.Parent entity, or 0).
+    pub target: Entity,
+    /// The status's kind.
+    pub kind: String,
+    /// Current stacks on the status.
+    pub stacks: u32,
+    /// The status's strength.
+    pub strength: f32,
 }
 
 /// Every og.Ability, og.Stat, og.Status and og.Modifier in entity order, written by og.systems.abilities' first systems each tick for its last.

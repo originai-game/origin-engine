@@ -98,7 +98,7 @@ pub struct AttackLink {
     pub close: u32,
 }
 
-/// A shot's damage beside its og.HitVolume, without an og.Attack: leave the volume's `owner` 0, so each projectile strikes a target once. A hit takes `damage` under the target's og.Hurt, as a move's does. Only a strike that takes damage counts in `struck`: a target without og.Health (a graze volume), a dead one, one in its i-frames or its `shooter` lets it pass. Once `struck` reaches `pierce` og.systems.combat despawns it (with its descendants) before it strikes again. Moving it and a lifetime or range are the game's.
+/// A shot's damage beside its og.HitVolume, without an og.Attack: leave the volume's `owner` 0 so each shot strikes a target once. Optional `velocity`, `gravity` and `lifetimeTicks` are integrated by og.projectiles (zero does nothing); `stopOnCollider` despawns on solid walls without counting pierce.
 #[og::aliases(
     "bullet, shot, missile, bullet damage, piercing shot, shmup bullet, Unity projectile, Godot bullet Area2D"
 )]
@@ -118,9 +118,27 @@ pub struct Projectile {
     /// Written: its strikes that took damage.
     #[og::readonly]
     pub struck: u32,
+    /// World velocity integrated each moving tick by og.projectiles; zero leaves motion to the game.
+    #[og::unit(mps)]
+    pub velocity: Vector3,
+    /// Downward acceleration on velocity.y each moving tick; 0 applies none.
+    #[og::unit(mps2)]
+    #[og::tunable]
+    pub gravity: f32,
+    /// Moving ticks before og.projectiles despawns it; 0 never expires.
+    #[og::min(0)]
+    #[og::unit(ticks)]
+    #[og::tunable]
+    pub lifetimeTicks: u32,
+    /// Despawn on striking a solid collider (og.HitEvent.hurt == 0) without counting pierce.
+    pub stopOnCollider: bool,
+    /// Written: moving ticks elapsed while lifetimeTicks > 0.
+    #[og::unit(ticks)]
+    #[og::readonly]
+    pub ageTicks: u32,
 }
 
-/// What a target has left. og.systems.combat takes a hit's damage from `value` (never below 0) and sets `dead` when it reaches 0, sending og.Died once; it never heals. A dead target takes no more damage.
+/// What a target has left. og.systems.combat and og.combat.damage subtract from `value` (never below 0) and set `dead` at 0, sending og.Died once; og.combat.heal restores up to `max` when max > 0.
 #[og::aliases("hit points, HP, life, health bar value, damageable")]
 #[og::component]
 pub struct Health {
@@ -128,7 +146,11 @@ pub struct Health {
     #[og::min(0)]
     #[og::tunable]
     pub value: f32,
-    /// Set when `value` reached 0; write false (and a value) to revive it.
+    /// Upper bound for og.combat.heal; 0 leaves healing uncapped.
+    #[og::min(0)]
+    #[og::tunable]
+    pub max: f32,
+    /// Set when `value` reached 0; write false (and a value) or call og.combat.heal with revive to revive it.
     pub dead: bool,
 }
 
@@ -159,38 +181,38 @@ pub struct Hurt {
     pub knockback: f32,
 }
 
-/// A hit took damage from a target's og.Health: sent by og.systems.combat the tick it read the og.HitEvent, in event order.
+/// A hit took damage from a target's og.Health: sent by og.systems.combat or og.combat.damage.
 #[og::aliases("on damage, took damage, hit landed, damage event, damage number")]
 #[og::event]
 pub struct Damaged {
     /// The entity with the og.Health.
     pub target: Entity,
-    /// The attacker (og.HitEvent.owner), or the og.Projectile's shooter.
+    /// The attacker (og.HitEvent.owner), the og.Projectile's shooter, or CombatDamageDesc.source.
     pub source: Entity,
-    /// The og.AttackMove whose swing it was; 0 for an og.Projectile.
+    /// The og.AttackMove whose swing it was; 0 for a projectile or scripted damage.
     pub r#move: Entity,
-    /// The attacker's swing (og.HitEvent.swing).
+    /// The attacker's swing (og.HitEvent.swing); 0 for non-swing damage.
     pub swing: u32,
-    /// The damage taken (the move's or the projectile's, whatever was left).
+    /// The damage taken.
     pub amount: f32,
     /// What the target has left.
     pub health: f32,
-    /// Where they met (og.HitEvent.point).
+    /// Where they met (og.HitEvent.point or CombatDamageDesc.point).
     #[og::unit(m)]
     #[og::worldspace(world)]
     pub point: Vector3,
-    /// og.Hurt.knockback along the hit, away from the volume: zero without og.Hurt or a knockback.
+    /// og.Hurt.knockback opposite the hit normal: zero without og.Hurt or a knockback.
     #[og::unit(mps)]
     pub knockback: Vector3,
 }
 
-/// A target's og.Health reached 0: sent once, the tick the hit was read (og.Health.dead is set).
+/// A target's og.Health reached 0: sent once when og.Health.dead transitions from false to true.
 #[og::aliases("on death, killed, health reached zero, death event")]
 #[og::event]
 pub struct Died {
     /// The entity with the og.Health.
     pub entity: Entity,
-    /// The attacker whose hit it was, or the og.Projectile's shooter.
+    /// The attacker, projectile shooter, or CombatDamageDesc.source.
     pub source: Entity,
 }
 
@@ -199,4 +221,63 @@ pub struct Died {
 pub struct CombatAttackers {
     /// The attackers (og.systems.combat writes them; a game reads them).
     pub attackers: List<Entity, 1024>,
+}
+
+/// Parameters for og.combat.damage.
+#[og::desc]
+pub struct CombatDamageDesc {
+    /// The target carrying og.Health.
+    pub target: Entity,
+    /// Damage to subtract; 0 does nothing.
+    #[og::min(0)]
+    pub amount: f32,
+    /// Source reported on og.Damaged and og.Died; 0 for none.
+    pub source: Entity,
+    /// Optional og.AttackMove; 0 for hitscan, hazard or scripted damage.
+    pub r#move: Entity,
+    /// Optional swing counter; 0 for non-swing damage.
+    pub swing: u32,
+    /// World impact point reported on og.Damaged.point.
+    #[og::unit(m)]
+    pub point: Vector3,
+    /// Normal from target towards impact (og.Hurt.knockback pushes opposite it); zero applies no knockback.
+    pub normal: Vector3,
+    /// Ignore og.Hurt.invulnerableUntil when true.
+    pub bypassInvulnerability: bool,
+}
+
+/// Parameters for og.combat.heal.
+#[og::desc]
+pub struct HealDesc {
+    /// The target carrying og.Health.
+    pub target: Entity,
+    /// Health to restore; 0 does nothing.
+    #[og::min(0)]
+    pub amount: f32,
+    /// Clear og.Health.dead and revive a dead target when true.
+    pub revive: bool,
+}
+
+/// Apply damage to a target's og.Health under og.Hurt (i-frames, stagger, knockback), emitting og.Damaged and once og.Died. Systems calling this list og.Health, og.Hurt, og.Damaged and og.Died in writes.
+#[og::aliases("deal damage, hurt entity, apply damage, hitscan damage, hazard damage")]
+#[og::host(false)]
+#[og::returns("True when damage was taken; false when amount is 0, dead, missing og.Health or invulnerable.")]
+pub fn damage(
+    /// The world.
+    world: World,
+    /// The damage parameters.
+    desc: CombatDamageDesc,
+) -> Result<bool> {
+}
+
+/// Restore health to a target's og.Health, clamped to og.Health.max when max > 0. Systems calling this list og.Health in writes.
+#[og::aliases("heal entity, restore health, revive")]
+#[og::host(false)]
+#[og::returns("Health actually restored (0 when dead without revive, missing og.Health, or already at max).")]
+pub fn heal(
+    /// The world.
+    world: World,
+    /// The heal parameters.
+    desc: HealDesc,
+) -> Result<f32> {
 }

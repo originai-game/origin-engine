@@ -44,7 +44,7 @@ pub struct Pickup {
 #[og::aliases("picker, auto loot, magnet, player pickup, vacuum items")]
 #[og::component]
 pub struct Collector {
-    /// The og.Container what it picks up goes into; 0 picks up nothing.
+    /// The og.Container what it picks up goes into; 0 uses the collector's own entity if it carries og.Container.
     pub container: Entity,
 }
 

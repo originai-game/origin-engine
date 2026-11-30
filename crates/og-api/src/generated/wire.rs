@@ -85028,6 +85028,11 @@ pub mod record {
             pub shooter: u64,
             pub pierce: u32,
             pub struck: u32,
+            pub velocity: Vec3,
+            pub gravity: f32,
+            pub lifetime_ticks: u32,
+            pub stop_on_collider: bool,
+            pub age_ticks: u32,
         }
 
         impl Default for Projectile {
@@ -85037,6 +85042,11 @@ pub mod record {
                     shooter: Default::default(),
                     pierce: Default::default(),
                     struck: Default::default(),
+                    velocity: Default::default(),
+                    gravity: Default::default(),
+                    lifetime_ticks: Default::default(),
+                    stop_on_collider: Default::default(),
+                    age_ticks: Default::default(),
                 }
             }
         }
@@ -85053,6 +85063,11 @@ pub mod record {
                         "shooter" => out.shooter = wire_field_over(r, "shooter", out.shooter)?,
                         "pierce" => out.pierce = wire_field_over(r, "pierce", out.pierce)?,
                         "struck" => out.struck = wire_field_over(r, "struck", out.struck)?,
+                        "velocity" => out.velocity = wire_field_over(r, "velocity", out.velocity)?,
+                        "gravity" => out.gravity = wire_field_over(r, "gravity", out.gravity)?,
+                        "lifetimeTicks" => out.lifetime_ticks = wire_field_over(r, "lifetimeTicks", out.lifetime_ticks)?,
+                        "stopOnCollider" => out.stop_on_collider = wire_field_over(r, "stopOnCollider", out.stop_on_collider)?,
+                        "ageTicks" => out.age_ticks = wire_field_over(r, "ageTicks", out.age_ticks)?,
                         _ => r.skip_value()?,
                     }
                 }
@@ -85064,6 +85079,7 @@ pub mod record {
         #[derive(Clone, Debug, PartialEq)]
         pub struct Health {
             pub value: f32,
+            pub max: f32,
             pub dead: bool,
         }
 
@@ -85071,6 +85087,7 @@ pub mod record {
             fn default() -> Self {
                 Self {
                     value: Default::default(),
+                    max: Default::default(),
                     dead: Default::default(),
                 }
             }
@@ -85085,6 +85102,7 @@ pub mod record {
                 for _ in 0..count {
                     match r.read_key()? {
                         "value" => out.value = wire_field_over(r, "value", out.value)?,
+                        "max" => out.max = wire_field_over(r, "max", out.max)?,
                         "dead" => out.dead = wire_field_over(r, "dead", out.dead)?,
                         _ => r.skip_value()?,
                     }
@@ -85915,6 +85933,8 @@ pub mod record {
             pub stacks: u32,
             pub max_stacks: u32,
             pub strength: f32,
+            pub period_ticks: u32,
+            pub period_elapsed_ticks: u32,
             pub applied: bool,
         }
 
@@ -85927,6 +85947,8 @@ pub mod record {
                     stacks: Default::default(),
                     max_stacks: Default::default(),
                     strength: Default::default(),
+                    period_ticks: Default::default(),
+                    period_elapsed_ticks: Default::default(),
                     applied: Default::default(),
                 }
             }
@@ -85946,7 +85968,51 @@ pub mod record {
                         "stacks" => out.stacks = wire_field_over(r, "stacks", out.stacks)?,
                         "maxStacks" => out.max_stacks = wire_field_over(r, "maxStacks", out.max_stacks)?,
                         "strength" => out.strength = wire_field_over(r, "strength", out.strength)?,
+                        "periodTicks" => out.period_ticks = wire_field_over(r, "periodTicks", out.period_ticks)?,
+                        "periodElapsedTicks" => out.period_elapsed_ticks = wire_field_over(r, "periodElapsedTicks", out.period_elapsed_ticks)?,
                         "applied" => out.applied = wire_field_over(r, "applied", out.applied)?,
+                        _ => r.skip_value()?,
+                    }
+                }
+                Ok(out)
+            }
+        }
+
+        /// `StatusTicked`: packages/knowledge/wiki/abilities.md.
+        #[derive(Clone, Debug, PartialEq)]
+        pub struct StatusTicked {
+            pub status: u64,
+            pub target: u64,
+            pub kind: String,
+            pub stacks: u32,
+            pub strength: f32,
+        }
+
+        impl Default for StatusTicked {
+            fn default() -> Self {
+                Self {
+                    status: Default::default(),
+                    target: Default::default(),
+                    kind: Default::default(),
+                    stacks: Default::default(),
+                    strength: Default::default(),
+                }
+            }
+        }
+
+        impl FromWire for StatusTicked {
+            fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+                Self::from_wire_over(r, Self::default())
+            }
+            fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+                let count = r.read_map_len()?;
+                for _ in 0..count {
+                    match r.read_key()? {
+                        "status" => out.status = wire_field_over(r, "status", out.status)?,
+                        "target" => out.target = wire_field_over(r, "target", out.target)?,
+                        "kind" => out.kind = wire_field_over(r, "kind", out.kind)?,
+                        "stacks" => out.stacks = wire_field_over(r, "stacks", out.stacks)?,
+                        "strength" => out.strength = wire_field_over(r, "strength", out.strength)?,
                         _ => r.skip_value()?,
                     }
                 }

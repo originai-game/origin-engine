@@ -29,6 +29,7 @@ The records og.systems.abilities carries out: an og.Ability is used on a press o
 | [`og.Stat`](abilities/record-Stat.md) | component |  | A number something has, on an entity of its own: `value` is `base` with every og.Modifier whose stat it is applied: adds, then percents, then multiplies, each kind in ascending order of what it adds,… |
 | [`og.Modifier`](abilities/record-Modifier.md) | component |  | A change to an og.Stat, on an entity of its own: a child of an og.Status counts its amount once per stack and goes with it; one without counts once until it is despawned. |
 | [`og.Status`](abilities/record-Status.md) | component |  | An effect on a target, its parent (og.Parent): spawned there to apply it. |
+| [`og.StatusTicked`](abilities/record-StatusTicked.md) | event |  | A periodic og.Status ticked (`periodTicks > 0`): sent by og.systems.abilities each time `periodTicks` moving ticks elapse. |
 | [`og.AbilityEntities`](abilities/record-AbilityEntities.md) | resource |  | Every og.Ability, og.Stat, og.Status and og.Modifier in entity order, written by og.systems.abilities' first systems each tick for its last. |
 | [`og.abilities.ready`](abilities/fn-ready.md) | function | `(world: World, ability: Entity): boolean` | Whether an ability can be used now: a charge, no lock, and its pool's value at least its cost. |
 | [`og.abilities.use`](abilities/fn-use.md) | function | `(world: World, ability: Entity): Result<void>` | Use an ability now: a charge, its lock and its cost, then og.AbilityUsed. |

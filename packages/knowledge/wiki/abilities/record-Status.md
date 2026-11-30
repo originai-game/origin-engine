@@ -6,7 +6,7 @@ Module [`abilities`](../abilities.md) · [index](../index.md)
 
 ### `og.Status` (component)
 
-An effect on a target, its parent (og.Parent): spawned there to apply it. og.systems.abilities merges it with the target's status of the same kind by that status's `stacking`, counts down `ticks` each tick time moves (its first tick counting) and despawns it, and its modifiers, when they run out.
+An effect on a target, its parent (og.Parent): spawned there to apply it. og.systems.abilities merges same-kind statuses by `stacking`, emits og.StatusTicked every `periodTicks` moving ticks when set, and despawns it (and its modifiers) when `ticks` runs out.
 
 Also known as: status effect, buff, debuff, poison, burn, slow, haste, stun, shield, damage over time, aura
 
@@ -20,10 +20,12 @@ Token `og.Status`, registered under the schema name `og.Status`; its value type 
 | `stacks` | `number` | `0` | — | — | — | How many stacks it holds: each of its modifiers counts this many times; 0 changes nothing. |
 | `maxStacks` | `number` | `0` | ≥ 0 | — | tunable | The most stacks `stack` adds up to; 0 adds none. |
 | `strength` | `number` | `0` | — | — | — | What `strongest` compares. |
+| `periodTicks` | `number` | `0` | ≥ 0 | `ticks` | tunable | Moving ticks between og.StatusTicked events; 0 emits none. |
+| `periodElapsedTicks` | `number` | `0` | — | `ticks` | read only | Written: moving ticks elapsed towards the next og.StatusTicked. |
 | `applied` | `boolean` | `false` | — | — | read only | Written: it has been merged (or found alone) on its target. |
 
 ```rust
-/// An effect on a target, its parent (og.Parent): spawned there to apply it. og.systems.abilities merges it with the target's status of the same kind by that status's `stacking`, counts down `ticks` each tick time moves (its first tick counting) and despawns it, and its modifiers, when they run out.
+/// An effect on a target, its parent (og.Parent): spawned there to apply it. og.systems.abilities merges same-kind statuses by `stacking`, emits og.StatusTicked every `periodTicks` moving ticks when set, and despawns it (and its modifiers) when `ticks` runs out.
 #[og::aliases(
     "status effect, buff, debuff, poison, burn, slow, haste, stun, shield, damage over time, aura"
 )]
@@ -46,6 +48,15 @@ pub struct Status {
     pub maxStacks: u32,
     /// What `strongest` compares.
     pub strength: f32,
+    /// Moving ticks between og.StatusTicked events; 0 emits none.
+    #[og::min(0)]
+    #[og::unit(ticks)]
+    #[og::tunable]
+    pub periodTicks: u32,
+    /// Written: moving ticks elapsed towards the next og.StatusTicked.
+    #[og::unit(ticks)]
+    #[og::readonly]
+    pub periodElapsedTicks: u32,
     /// Written: it has been merged (or found alone) on its target.
     #[og::readonly]
     pub applied: bool,

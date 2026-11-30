@@ -14319,7 +14319,7 @@
         {
           "name": "combat",
           "type": "List<System>",
-          "doc": "The combat systems, in order: og.combatIndex (lists every og.Attack) and og.combat (last tick's hits as damage, then each og.Attack's move, links and hit volumes). They do nothing until an entity carries og.Attack or og.Health. Usage: `systems: [...og.systems.combat, ...yours]`."
+          "doc": "Combat systems in order: og.combatIndex (lists og.Attack), og.combat (applies HitEvents and steps attacks), and og.projectiles (integrates Projectile velocity, gravity and lifetimeTicks). Usage: `systems: [...og.systems.combat, ...yours]`."
         },
         {
           "name": "interact",
@@ -18563,10 +18563,57 @@
         "Hurt",
         "Damaged",
         "Died",
-        "CombatAttackers"
+        "CombatAttackers",
+        "CombatDamageDesc",
+        "HealDesc"
       ],
       "consts": [],
-      "functions": [],
+      "functions": [
+        {
+          "name": "damage",
+          "doc": "Apply damage to a target's og.Health under og.Hurt (i-frames, stagger, knockback), emitting og.Damaged and once og.Died. Systems calling this list og.Health, og.Hurt, og.Damaged and og.Died in writes.",
+          "params": [
+            {
+              "name": "world",
+              "type": "World",
+              "optional": false,
+              "doc": "The world."
+            },
+            {
+              "name": "desc",
+              "type": "CombatDamageDesc",
+              "optional": true,
+              "doc": "The damage parameters."
+            }
+          ],
+          "returns": "Result<bool>",
+          "returnsDoc": "True when damage was taken; false when amount is 0, dead, missing og.Health or invulnerable.",
+          "publish": true,
+          "host": false
+        },
+        {
+          "name": "heal",
+          "doc": "Restore health to a target's og.Health, clamped to og.Health.max when max > 0. Systems calling this list og.Health in writes.",
+          "params": [
+            {
+              "name": "world",
+              "type": "World",
+              "optional": false,
+              "doc": "The world."
+            },
+            {
+              "name": "desc",
+              "type": "HealDesc",
+              "optional": true,
+              "doc": "The heal parameters."
+            }
+          ],
+          "returns": "Result<f32>",
+          "returnsDoc": "Health actually restored (0 when dead without revive, missing og.Health, or already at max).",
+          "publish": true,
+          "host": false
+        }
+      ],
       "interfaces": [],
       "callbacks": []
     },
@@ -19126,6 +19173,7 @@
         "Stat",
         "Modifier",
         "Status",
+        "StatusTicked",
         "AbilityEntities"
       ],
       "consts": [],
@@ -77935,7 +77983,7 @@
     "Projectile": {
       "x-og-kind": "component",
       "x-og-module": "combat",
-      "description": "A shot's damage beside its og.HitVolume, without an og.Attack: leave the volume's `owner` 0, so each projectile strikes a target once. A hit takes `damage` under the target's og.Hurt, as a move's does. Only a strike that takes damage counts in `struck`: a target without og.Health (a graze volume), a dead one, one in its i-frames or its `shooter` lets it pass. Once `struck` reaches `pierce` og.systems.combat despawns it (with its descendants) before it strikes again. Moving it and a lifetime or range are the game's.",
+      "description": "A shot's damage beside its og.HitVolume, without an og.Attack: leave the volume's `owner` 0 so each shot strikes a target once. Optional `velocity`, `gravity` and `lifetimeTicks` are integrated by og.projectiles (zero does nothing); `stopOnCollider` despawns on solid walls without counting pierce.",
       "type": "object",
       "properties": {
         "damage": {
@@ -77966,6 +78014,47 @@
           "description": "Written: its strikes that took damage.",
           "default": 0,
           "readOnly": true
+        },
+        "velocity": {
+          "$ref": "#/$defs/Vector3",
+          "description": "World velocity integrated each moving tick by og.projectiles; zero leaves motion to the game.",
+          "default": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          },
+          "x-og-unit": "mps"
+        },
+        "gravity": {
+          "type": "number",
+          "description": "Downward acceleration on velocity.y each moving tick; 0 applies none.",
+          "default": 0,
+          "x-og-unit": "mps2",
+          "x-og-tunable": true
+        },
+        "lifetimeTicks": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Moving ticks before og.projectiles despawns it; 0 never expires.",
+          "default": 0,
+          "minimum": 0,
+          "x-og-unit": "ticks",
+          "x-og-tunable": true
+        },
+        "stopOnCollider": {
+          "type": "boolean",
+          "description": "Despawn on striking a solid collider (og.HitEvent.hurt == 0) without counting pierce.",
+          "default": false
+        },
+        "ageTicks": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Written: moving ticks elapsed while lifetimeTicks > 0.",
+          "default": 0,
+          "x-og-unit": "ticks",
+          "readOnly": true
         }
       },
       "additionalProperties": false
@@ -77973,7 +78062,7 @@
     "Health": {
       "x-og-kind": "component",
       "x-og-module": "combat",
-      "description": "What a target has left. og.systems.combat takes a hit's damage from `value` (never below 0) and sets `dead` when it reaches 0, sending og.Died once; it never heals. A dead target takes no more damage.",
+      "description": "What a target has left. og.systems.combat and og.combat.damage subtract from `value` (never below 0) and set `dead` at 0, sending og.Died once; og.combat.heal restores up to `max` when max > 0.",
       "type": "object",
       "properties": {
         "value": {
@@ -77983,9 +78072,16 @@
           "minimum": 0,
           "x-og-tunable": true
         },
+        "max": {
+          "type": "number",
+          "description": "Upper bound for og.combat.heal; 0 leaves healing uncapped.",
+          "default": 0,
+          "minimum": 0,
+          "x-og-tunable": true
+        },
         "dead": {
           "type": "boolean",
-          "description": "Set when `value` reached 0; write false (and a value) to revive it.",
+          "description": "Set when `value` reached 0; write false (and a value) or call og.combat.heal with revive to revive it.",
           "default": false
         }
       },
@@ -78045,7 +78141,7 @@
     "Damaged": {
       "x-og-kind": "event",
       "x-og-module": "combat",
-      "description": "A hit took damage from a target's og.Health: sent by og.systems.combat the tick it read the og.HitEvent, in event order.",
+      "description": "A hit took damage from a target's og.Health: sent by og.systems.combat or og.combat.damage.",
       "type": "object",
       "properties": {
         "target": {
@@ -78054,21 +78150,21 @@
         },
         "source": {
           "$ref": "#/$defs/Entity",
-          "description": "The attacker (og.HitEvent.owner), or the og.Projectile's shooter."
+          "description": "The attacker (og.HitEvent.owner), the og.Projectile's shooter, or CombatDamageDesc.source."
         },
         "move": {
           "$ref": "#/$defs/Entity",
-          "description": "The og.AttackMove whose swing it was; 0 for an og.Projectile."
+          "description": "The og.AttackMove whose swing it was; 0 for a projectile or scripted damage."
         },
         "swing": {
           "type": "integer",
           "minimum": 0,
           "maximum": 4294967295,
-          "description": "The attacker's swing (og.HitEvent.swing)."
+          "description": "The attacker's swing (og.HitEvent.swing); 0 for non-swing damage."
         },
         "amount": {
           "type": "number",
-          "description": "The damage taken (the move's or the projectile's, whatever was left)."
+          "description": "The damage taken."
         },
         "health": {
           "type": "number",
@@ -78076,13 +78172,13 @@
         },
         "point": {
           "$ref": "#/$defs/Vector3",
-          "description": "Where they met (og.HitEvent.point).",
+          "description": "Where they met (og.HitEvent.point or CombatDamageDesc.point).",
           "x-og-unit": "m",
           "x-og-worldspace": "world"
         },
         "knockback": {
           "$ref": "#/$defs/Vector3",
-          "description": "og.Hurt.knockback along the hit, away from the volume: zero without og.Hurt or a knockback.",
+          "description": "og.Hurt.knockback opposite the hit normal: zero without og.Hurt or a knockback.",
           "x-og-unit": "mps"
         }
       },
@@ -78101,7 +78197,7 @@
     "Died": {
       "x-og-kind": "event",
       "x-og-module": "combat",
-      "description": "A target's og.Health reached 0: sent once, the tick the hit was read (og.Health.dead is set).",
+      "description": "A target's og.Health reached 0: sent once when og.Health.dead transitions from false to true.",
       "type": "object",
       "properties": {
         "entity": {
@@ -78110,7 +78206,7 @@
         },
         "source": {
           "$ref": "#/$defs/Entity",
-          "description": "The attacker whose hit it was, or the og.Projectile's shooter."
+          "description": "The attacker, projectile shooter, or CombatDamageDesc.source."
         }
       },
       "required": [
@@ -78133,6 +78229,92 @@
           "maxItems": 1024,
           "description": "The attackers (og.systems.combat writes them; a game reads them).",
           "default": []
+        }
+      },
+      "additionalProperties": false
+    },
+    "CombatDamageDesc": {
+      "x-og-kind": "desc",
+      "x-og-module": "combat",
+      "description": "Parameters for og.combat.damage.",
+      "type": "object",
+      "properties": {
+        "target": {
+          "$ref": "#/$defs/Entity",
+          "description": "The target carrying og.Health.",
+          "default": 0
+        },
+        "amount": {
+          "type": "number",
+          "description": "Damage to subtract; 0 does nothing.",
+          "default": 0,
+          "minimum": 0
+        },
+        "source": {
+          "$ref": "#/$defs/Entity",
+          "description": "Source reported on og.Damaged and og.Died; 0 for none.",
+          "default": 0
+        },
+        "move": {
+          "$ref": "#/$defs/Entity",
+          "description": "Optional og.AttackMove; 0 for hitscan, hazard or scripted damage.",
+          "default": 0
+        },
+        "swing": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Optional swing counter; 0 for non-swing damage.",
+          "default": 0
+        },
+        "point": {
+          "$ref": "#/$defs/Vector3",
+          "description": "World impact point reported on og.Damaged.point.",
+          "default": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          },
+          "x-og-unit": "m"
+        },
+        "normal": {
+          "$ref": "#/$defs/Vector3",
+          "description": "Normal from target towards impact (og.Hurt.knockback pushes opposite it); zero applies no knockback.",
+          "default": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          }
+        },
+        "bypassInvulnerability": {
+          "type": "boolean",
+          "description": "Ignore og.Hurt.invulnerableUntil when true.",
+          "default": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "HealDesc": {
+      "x-og-kind": "desc",
+      "x-og-module": "combat",
+      "description": "Parameters for og.combat.heal.",
+      "type": "object",
+      "properties": {
+        "target": {
+          "$ref": "#/$defs/Entity",
+          "description": "The target carrying og.Health.",
+          "default": 0
+        },
+        "amount": {
+          "type": "number",
+          "description": "Health to restore; 0 does nothing.",
+          "default": 0,
+          "minimum": 0
+        },
+        "revive": {
+          "type": "boolean",
+          "description": "Clear og.Health.dead and revive a dead target when true.",
+          "default": false
         }
       },
       "additionalProperties": false
@@ -78596,7 +78778,7 @@
       "properties": {
         "container": {
           "$ref": "#/$defs/Entity",
-          "description": "The og.Container what it picks up goes into; 0 picks up nothing.",
+          "description": "The og.Container what it picks up goes into; 0 uses the collector's own entity if it carries og.Container.",
           "default": 0
         }
       },
@@ -78813,7 +78995,7 @@
       "properties": {
         "owner": {
           "$ref": "#/$defs/Entity",
-          "description": "Who uses it, as og.AbilityUsed reports.",
+          "description": "Who uses it, as og.AbilityUsed reports; 0 uses its og.Parent entity, else the ability itself.",
           "default": 0
         },
         "action": {
@@ -78959,7 +79141,7 @@
     "Status": {
       "x-og-kind": "component",
       "x-og-module": "abilities",
-      "description": "An effect on a target, its parent (og.Parent): spawned there to apply it. og.systems.abilities merges it with the target's status of the same kind by that status's `stacking`, counts down `ticks` each tick time moves (its first tick counting) and despawns it, and its modifiers, when they run out.",
+      "description": "An effect on a target, its parent (og.Parent): spawned there to apply it. og.systems.abilities merges same-kind statuses by `stacking`, emits og.StatusTicked every `periodTicks` moving ticks when set, and despawns it (and its modifiers) when `ticks` runs out.",
       "type": "object",
       "properties": {
         "kind": {
@@ -79004,6 +79186,25 @@
           "description": "What `strongest` compares.",
           "default": 0
         },
+        "periodTicks": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Moving ticks between og.StatusTicked events; 0 emits none.",
+          "default": 0,
+          "minimum": 0,
+          "x-og-unit": "ticks",
+          "x-og-tunable": true
+        },
+        "periodElapsedTicks": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Written: moving ticks elapsed towards the next og.StatusTicked.",
+          "default": 0,
+          "x-og-unit": "ticks",
+          "readOnly": true
+        },
         "applied": {
           "type": "boolean",
           "description": "Written: it has been merged (or found alone) on its target.",
@@ -79011,6 +79212,44 @@
           "readOnly": true
         }
       },
+      "additionalProperties": false
+    },
+    "StatusTicked": {
+      "x-og-kind": "event",
+      "x-og-module": "abilities",
+      "description": "A periodic og.Status ticked (`periodTicks > 0`): sent by og.systems.abilities each time `periodTicks` moving ticks elapse.",
+      "type": "object",
+      "properties": {
+        "status": {
+          "$ref": "#/$defs/Entity",
+          "description": "The og.Status entity."
+        },
+        "target": {
+          "$ref": "#/$defs/Entity",
+          "description": "Its target (og.Parent entity, or 0)."
+        },
+        "kind": {
+          "type": "string",
+          "description": "The status's kind."
+        },
+        "stacks": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Current stacks on the status."
+        },
+        "strength": {
+          "type": "number",
+          "description": "The status's strength."
+        }
+      },
+      "required": [
+        "status",
+        "target",
+        "kind",
+        "stacks",
+        "strength"
+      ],
       "additionalProperties": false
     },
     "AbilityEntities": {

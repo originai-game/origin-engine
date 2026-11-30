@@ -10603,6 +10603,38 @@
           "column": "u32",
           "default": 0,
           "readonly": true
+        },
+        {
+          "name": "velocity",
+          "column": "Vector3",
+          "default": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          }
+        },
+        {
+          "name": "gravity",
+          "column": "f32",
+          "default": 0,
+          "tunable": true
+        },
+        {
+          "name": "lifetimeTicks",
+          "column": "u32",
+          "default": 0,
+          "tunable": true
+        },
+        {
+          "name": "stopOnCollider",
+          "column": "bool",
+          "default": false
+        },
+        {
+          "name": "ageTicks",
+          "column": "u32",
+          "default": 0,
+          "readonly": true
         }
       ]
     },
@@ -10614,6 +10646,12 @@
       "fields": [
         {
           "name": "value",
+          "column": "f32",
+          "default": 0,
+          "tunable": true
+        },
+        {
+          "name": "max",
           "column": "f32",
           "default": 0,
           "tunable": true
@@ -11061,6 +11099,18 @@
           "name": "strength",
           "column": "f32",
           "default": 0
+        },
+        {
+          "name": "periodTicks",
+          "column": "u32",
+          "default": 0,
+          "tunable": true
+        },
+        {
+          "name": "periodElapsedTicks",
+          "column": "u32",
+          "default": 0,
+          "readonly": true
         },
         {
           "name": "applied",
@@ -17917,6 +17967,39 @@
         {
           "name": "owner",
           "type": "Entity",
+          "default": 0
+        }
+      ]
+    },
+    {
+      "id": 87,
+      "name": "StatusTicked",
+      "schema": "og.StatusTicked",
+      "module": "abilities",
+      "fields": [
+        {
+          "name": "status",
+          "type": "Entity",
+          "default": 0
+        },
+        {
+          "name": "target",
+          "type": "Entity",
+          "default": 0
+        },
+        {
+          "name": "kind",
+          "type": "String",
+          "default": ""
+        },
+        {
+          "name": "stacks",
+          "type": "u32",
+          "default": 0
+        },
+        {
+          "name": "strength",
+          "type": "f32",
           "default": 0
         }
       ]

@@ -43648,7 +43648,7 @@ export interface AttackLink {
 }
 
 /**
- * A shot's damage beside its og.HitVolume, without an og.Attack: leave the volume's `owner` 0, so each projectile strikes a target once. A hit takes `damage` under the target's og.Hurt, as a move's does. Only a strike that takes damage counts in `struck`: a target without og.Health (a graze volume), a dead one, one in its i-frames or its `shooter` lets it pass. Once `struck` reaches `pierce` og.systems.combat despawns it (with its descendants) before it strikes again. Moving it and a lifetime or range are the game's.
+ * A shot's damage beside its og.HitVolume, without an og.Attack: leave the volume's `owner` 0 so each shot strikes a target once. Optional `velocity`, `gravity` and `lifetimeTicks` are integrated by og.projectiles (zero does nothing); `stopOnCollider` despawns on solid walls without counting pierce.
  *
  * The value of the `Projectile` component (token `og.Projectile`).
  */
@@ -43677,10 +43677,40 @@ export interface Projectile {
    * @readonly written by the engine
    */
   readonly struck: number;
+  /**
+   * World velocity integrated each moving tick by og.projectiles; zero leaves motion to the game.
+   *
+   * @unit mps (metres per second)
+   */
+  velocity: Vector3;
+  /**
+   * Downward acceleration on velocity.y each moving tick; 0 applies none.
+   *
+   * @unit mps2 (metres per second squared)
+   * @tunable
+   */
+  gravity: number;
+  /**
+   * Moving ticks before og.projectiles despawns it; 0 never expires.
+   *
+   * @range 0..
+   * @unit ticks (fixed simulation steps)
+   * @tunable
+   */
+  lifetimeTicks: number;
+  /** Despawn on striking a solid collider (og.HitEvent.hurt == 0) without counting pierce. */
+  stopOnCollider: boolean;
+  /**
+   * Written: moving ticks elapsed while lifetimeTicks > 0.
+   *
+   * @unit ticks (fixed simulation steps)
+   * @readonly written by the engine
+   */
+  readonly ageTicks: number;
 }
 
 /**
- * What a target has left. og.systems.combat takes a hit's damage from `value` (never below 0) and sets `dead` when it reaches 0, sending og.Died once; it never heals. A dead target takes no more damage.
+ * What a target has left. og.systems.combat and og.combat.damage subtract from `value` (never below 0) and set `dead` at 0, sending og.Died once; og.combat.heal restores up to `max` when max > 0.
  *
  * The value of the `Health` component (token `og.Health`).
  */
@@ -43692,7 +43722,16 @@ export interface Health {
    * @tunable
    */
   value: number;
-  /** Set when `value` reached 0; write false (and a value) to revive it. */
+  /**
+   * Upper bound for og.combat.heal; 0 leaves healing uncapped.
+   *
+   * @range 0..
+   * @tunable
+   */
+  max: number;
+  /**
+   * Set when `value` reached 0; write false (and a value) or call og.combat.heal with revive to revive it.
+   */
   dead: boolean;
 }
 
@@ -43739,32 +43778,34 @@ export interface Hurt {
 }
 
 /**
- * A hit took damage from a target's og.Health: sent by og.systems.combat the tick it read the og.HitEvent, in event order.
+ * A hit took damage from a target's og.Health: sent by og.systems.combat or og.combat.damage.
  *
  * The payload of the `Damaged` event (token `og.Damaged`).
  */
 export interface Damaged {
   /** The entity with the og.Health. */
   readonly target: Entity;
-  /** The attacker (og.HitEvent.owner), or the og.Projectile's shooter. */
+  /**
+   * The attacker (og.HitEvent.owner), the og.Projectile's shooter, or CombatDamageDesc.source.
+   */
   readonly source: Entity;
-  /** The og.AttackMove whose swing it was; 0 for an og.Projectile. */
+  /** The og.AttackMove whose swing it was; 0 for a projectile or scripted damage. */
   readonly move: Entity;
-  /** The attacker's swing (og.HitEvent.swing). */
+  /** The attacker's swing (og.HitEvent.swing); 0 for non-swing damage. */
   readonly swing: number;
-  /** The damage taken (the move's or the projectile's, whatever was left). */
+  /** The damage taken. */
   readonly amount: number;
   /** What the target has left. */
   readonly health: number;
   /**
-   * Where they met (og.HitEvent.point).
+   * Where they met (og.HitEvent.point or CombatDamageDesc.point).
    *
    * @unit m (metres)
    * @worldspace world (how og.WorldOrigin's shift moves it)
    */
   readonly point: Vector3;
   /**
-   * og.Hurt.knockback along the hit, away from the volume: zero without og.Hurt or a knockback.
+   * og.Hurt.knockback opposite the hit normal: zero without og.Hurt or a knockback.
    *
    * @unit mps (metres per second)
    */
@@ -43772,14 +43813,14 @@ export interface Damaged {
 }
 
 /**
- * A target's og.Health reached 0: sent once, the tick the hit was read (og.Health.dead is set).
+ * A target's og.Health reached 0: sent once when og.Health.dead transitions from false to true.
  *
  * The payload of the `Died` event (token `og.Died`).
  */
 export interface Died {
   /** The entity with the og.Health. */
   readonly entity: Entity;
-  /** The attacker whose hit it was, or the og.Projectile's shooter. */
+  /** The attacker, projectile shooter, or CombatDamageDesc.source. */
   readonly source: Entity;
 }
 
@@ -43796,6 +43837,93 @@ export interface CombatAttackers {
    */
   attackers: readonly Entity[];
 }
+
+/**
+ * Parameters for og.combat.damage.
+ *
+ * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
+ */
+export interface CombatDamageDesc {
+  /**
+   * The target carrying og.Health.
+   *
+   * @default 0
+   */
+  readonly target?: Entity;
+  /**
+   * Damage to subtract; 0 does nothing.
+   *
+   * @default 0
+   * @range 0..
+   */
+  readonly amount?: number;
+  /**
+   * Source reported on og.Damaged and og.Died; 0 for none.
+   *
+   * @default 0
+   */
+  readonly source?: Entity;
+  /**
+   * Optional og.AttackMove; 0 for hitscan, hazard or scripted damage.
+   *
+   * @default 0
+   */
+  readonly move?: Entity;
+  /**
+   * Optional swing counter; 0 for non-swing damage.
+   *
+   * @default 0
+   */
+  readonly swing?: number;
+  /**
+   * World impact point reported on og.Damaged.point.
+   *
+   * @default { x: 0, y: 0, z: 0 }
+   * @unit m (metres)
+   */
+  readonly point?: Vector3;
+  /**
+   * Normal from target towards impact (og.Hurt.knockback pushes opposite it); zero applies no knockback.
+   *
+   * @default { x: 0, y: 0, z: 0 }
+   */
+  readonly normal?: Vector3;
+  /**
+   * Ignore og.Hurt.invulnerableUntil when true.
+   *
+   * @default false
+   */
+  readonly bypassInvulnerability?: boolean;
+}
+
+/**
+ * Parameters for og.combat.heal.
+ *
+ * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
+ */
+export interface HealDesc {
+  /**
+   * The target carrying og.Health.
+   *
+   * @default 0
+   */
+  readonly target?: Entity;
+  /**
+   * Health to restore; 0 does nothing.
+   *
+   * @default 0
+   * @range 0..
+   */
+  readonly amount?: number;
+  /**
+   * Clear og.Health.dead and revive a dead target when true.
+   *
+   * @default false
+   */
+  readonly revive?: boolean;
+}
+
+
 
 // ── interact ────────────────────────────────────────────────────
 // The records og.systems.interact carries out: an og.Interactor focuses one og.Interactable among og.play.candidates by its own rule (nearest, most centred, priority then nearest), uses it on a press of its action or after holding it, and reports og.Interacted. Using an og.Door opens or closes it and its navmesh link, an og.Toggle flips, an og.Grab is picked up and later thrown. Every number is the game's: a zero range focuses nothing.
@@ -44131,7 +44259,9 @@ export interface Pickup {
  * The value of the `Collector` component (token `og.Collector`).
  */
 export interface Collector {
-  /** The og.Container what it picks up goes into; 0 picks up nothing. */
+  /**
+   * The og.Container what it picks up goes into; 0 uses the collector's own entity if it carries og.Container.
+   */
   container: Entity;
 }
 
@@ -44260,7 +44390,9 @@ export declare function ModifierOp(value?: ModifierOp, options?: FieldOptions): 
  * The value of the `Ability` component (token `og.Ability`).
  */
 export interface Ability {
-  /** Who uses it, as og.AbilityUsed reports. */
+  /**
+   * Who uses it, as og.AbilityUsed reports; 0 uses its og.Parent entity, else the ability itself.
+   */
   owner: Entity;
   /**
    * The input action that uses it; empty: only og.abilities.use.
@@ -44365,7 +44497,7 @@ export interface Modifier {
 }
 
 /**
- * An effect on a target, its parent (og.Parent): spawned there to apply it. og.systems.abilities merges it with the target's status of the same kind by that status's `stacking`, counts down `ticks` each tick time moves (its first tick counting) and despawns it, and its modifiers, when they run out.
+ * An effect on a target, its parent (og.Parent): spawned there to apply it. og.systems.abilities merges same-kind statuses by `stacking`, emits og.StatusTicked every `periodTicks` moving ticks when set, and despawns it (and its modifiers) when `ticks` runs out.
  *
  * The value of the `Status` component (token `og.Status`).
  */
@@ -44400,11 +44532,44 @@ export interface Status {
   /** What `strongest` compares. */
   strength: number;
   /**
+   * Moving ticks between og.StatusTicked events; 0 emits none.
+   *
+   * @range 0..
+   * @unit ticks (fixed simulation steps)
+   * @tunable
+   */
+  periodTicks: number;
+  /**
+   * Written: moving ticks elapsed towards the next og.StatusTicked.
+   *
+   * @unit ticks (fixed simulation steps)
+   * @readonly written by the engine
+   */
+  readonly periodElapsedTicks: number;
+  /**
    * Written: it has been merged (or found alone) on its target.
    *
    * @readonly written by the engine
    */
   readonly applied: boolean;
+}
+
+/**
+ * A periodic og.Status ticked (`periodTicks > 0`): sent by og.systems.abilities each time `periodTicks` moving ticks elapse.
+ *
+ * The payload of the `StatusTicked` event (token `og.StatusTicked`).
+ */
+export interface StatusTicked {
+  /** The og.Status entity. */
+  readonly status: Entity;
+  /** Its target (og.Parent entity, or 0). */
+  readonly target: Entity;
+  /** The status's kind. */
+  readonly kind: string;
+  /** Current stacks on the status. */
+  readonly stacks: number;
+  /** The status's strength. */
+  readonly strength: number;
 }
 
 /**
@@ -48801,7 +48966,7 @@ export declare namespace og {
      */
     const cameras: readonly System[];
     /**
-     * The combat systems, in order: og.combatIndex (lists every og.Attack) and og.combat (last tick's hits as damage, then each og.Attack's move, links and hit volumes). They do nothing until an entity carries og.Attack or og.Health. Usage: `systems: [...og.systems.combat, ...yours]`.
+     * Combat systems in order: og.combatIndex (lists og.Attack), og.combat (applies HitEvents and steps attacks), and og.projectiles (integrates Projectile velocity, gravity and lifetimeTicks). Usage: `systems: [...og.systems.combat, ...yours]`.
      */
     const combat: readonly System[];
     /**
@@ -50240,29 +50405,50 @@ export declare namespace og {
    */
   const AttackLink: ComponentType<{ readonly action: FieldSpec<"str">; readonly to: FieldSpec<"Entity">; readonly open: FieldSpec<"u32">; readonly close: FieldSpec<"u32"> }, AttackLink>;
   /**
-   * A shot's damage beside its og.HitVolume, without an og.Attack: leave the volume's `owner` 0, so each projectile strikes a target once. A hit takes `damage` under the target's og.Hurt, as a move's does. Only a strike that takes damage counts in `struck`: a target without og.Health (a graze volume), a dead one, one in its i-frames or its `shooter` lets it pass. Once `struck` reaches `pierce` og.systems.combat despawns it (with its descendants) before it strikes again. Moving it and a lifetime or range are the game's.
+   * A shot's damage beside its og.HitVolume, without an og.Attack: leave the volume's `owner` 0 so each shot strikes a target once. Optional `velocity`, `gravity` and `lifetimeTicks` are integrated by og.projectiles (zero does nothing); `stopOnCollider` despawns on solid walls without counting pierce.
    */
-  const Projectile: ComponentType<{ readonly damage: FieldSpec<"f32">; readonly shooter: FieldSpec<"Entity">; readonly pierce: FieldSpec<"u32">; readonly struck: FieldSpec<"u32"> }, Projectile>;
+  const Projectile: ComponentType<{ readonly damage: FieldSpec<"f32">; readonly shooter: FieldSpec<"Entity">; readonly pierce: FieldSpec<"u32">; readonly struck: FieldSpec<"u32">; readonly velocity: FieldSpec<"Vector3">; readonly gravity: FieldSpec<"f32">; readonly lifetimeTicks: FieldSpec<"u32">; readonly stopOnCollider: FieldSpec<"bool">; readonly ageTicks: FieldSpec<"u32"> }, Projectile>;
   /**
-   * What a target has left. og.systems.combat takes a hit's damage from `value` (never below 0) and sets `dead` when it reaches 0, sending og.Died once; it never heals. A dead target takes no more damage.
+   * What a target has left. og.systems.combat and og.combat.damage subtract from `value` (never below 0) and set `dead` at 0, sending og.Died once; og.combat.heal restores up to `max` when max > 0.
    */
-  const Health: ComponentType<{ readonly value: FieldSpec<"f32">; readonly dead: FieldSpec<"bool"> }, Health>;
+  const Health: ComponentType<{ readonly value: FieldSpec<"f32">; readonly max: FieldSpec<"f32">; readonly dead: FieldSpec<"bool"> }, Health>;
   /**
    * How a target takes a hit, beside its og.Health: for `invulnerableTicks` from a hit (its own tick first) further hits are ignored, for `staggerTicks` its og.Attack plays nothing (the move it played is cut), and og.Damaged carries a knockback of `knockback` away from the volume. A dodge's i-frames: write `invulnerableUntil`.
    */
   const Hurt: ComponentType<{ readonly invulnerableTicks: FieldSpec<"u32">; readonly invulnerableUntil: FieldSpec<"u32">; readonly staggerTicks: FieldSpec<"u32">; readonly staggeredUntil: FieldSpec<"u32">; readonly knockback: FieldSpec<"f32"> }, Hurt>;
   /**
-   * A hit took damage from a target's og.Health: sent by og.systems.combat the tick it read the og.HitEvent, in event order.
+   * A hit took damage from a target's og.Health: sent by og.systems.combat or og.combat.damage.
    */
   const Damaged: EventType<Damaged>;
   /**
-   * A target's og.Health reached 0: sent once, the tick the hit was read (og.Health.dead is set).
+   * A target's og.Health reached 0: sent once when og.Health.dead transitions from false to true.
    */
   const Died: EventType<Died>;
   /**
    * Every og.Attack entity in entity order, written by og.systems.combat's first system each tick for its second, which reads the others' records entity by entity (at most 1,024 attackers).
    */
   const CombatAttackers: ResourceType<{ readonly attackers: ListSpec<"Entity"> }, CombatAttackers>;
+  /**
+   * The records og.systems.combat carries out: an og.Attack plays og.AttackMove entities tick by tick (startup, active, recovery), drives its og.HitVolume entities in the active window, and takes an og.AttackLink when its input action's buffered press lands in the link's window (og.input.consume); an og.HitEvent of a move's swing or an og.Projectile takes its damage from the target's og.Health, unless its og.Hurt says it is invulnerable, and is reported as og.Damaged and, once, og.Died. Every number is the game's: a zero window, damage or invulnerability does nothing.
+   */
+  namespace combat {
+    /**
+     * Apply damage to a target's og.Health under og.Hurt (i-frames, stagger, knockback), emitting og.Damaged and once og.Died. Systems calling this list og.Health, og.Hurt, og.Damaged and og.Died in writes.
+     *
+     * @param world The world.
+     * @param desc The damage parameters.
+     * @returns True when damage was taken; false when amount is 0, dead, missing og.Health or invulnerable.
+     */
+    function damage(world: World, desc?: CombatDamageDesc): Result<boolean>;
+    /**
+     * Restore health to a target's og.Health, clamped to og.Health.max when max > 0. Systems calling this list og.Health in writes.
+     *
+     * @param world The world.
+     * @param desc The heal parameters.
+     * @returns Health actually restored (0 when dead without revive, missing og.Health, or already at max).
+     */
+    function heal(world: World, desc?: HealDesc): Result<number>;
+  }
   /**
    * Something an og.Interactor can focus and use: found by og.play.candidates at its entity's position. With `holdTicks` the action must be held on it that long (a door to force, a body to search); released sooner, nothing happens.
    */
@@ -50490,9 +50676,13 @@ export declare namespace og {
    */
   const Modifier: ComponentType<{ readonly stat: FieldSpec<"Entity">; readonly op: FieldSpec<"ModifierOp">; readonly amount: FieldSpec<"f32"> }, Modifier>;
   /**
-   * An effect on a target, its parent (og.Parent): spawned there to apply it. og.systems.abilities merges it with the target's status of the same kind by that status's `stacking`, counts down `ticks` each tick time moves (its first tick counting) and despawns it, and its modifiers, when they run out.
+   * An effect on a target, its parent (og.Parent): spawned there to apply it. og.systems.abilities merges same-kind statuses by `stacking`, emits og.StatusTicked every `periodTicks` moving ticks when set, and despawns it (and its modifiers) when `ticks` runs out.
    */
-  const Status: ComponentType<{ readonly kind: FieldSpec<"str">; readonly stacking: FieldSpec<"StatusStacking">; readonly ticks: FieldSpec<"u32">; readonly stacks: FieldSpec<"u32">; readonly maxStacks: FieldSpec<"u32">; readonly strength: FieldSpec<"f32">; readonly applied: FieldSpec<"bool"> }, Status>;
+  const Status: ComponentType<{ readonly kind: FieldSpec<"str">; readonly stacking: FieldSpec<"StatusStacking">; readonly ticks: FieldSpec<"u32">; readonly stacks: FieldSpec<"u32">; readonly maxStacks: FieldSpec<"u32">; readonly strength: FieldSpec<"f32">; readonly periodTicks: FieldSpec<"u32">; readonly periodElapsedTicks: FieldSpec<"u32">; readonly applied: FieldSpec<"bool"> }, Status>;
+  /**
+   * A periodic og.Status ticked (`periodTicks > 0`): sent by og.systems.abilities each time `periodTicks` moving ticks elapse.
+   */
+  const StatusTicked: EventType<StatusTicked>;
   /**
    * Every og.Ability, og.Stat, og.Status and og.Modifier in entity order, written by og.systems.abilities' first systems each tick for its last.
    */

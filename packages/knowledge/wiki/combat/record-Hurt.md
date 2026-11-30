@@ -49,4 +49,4 @@ pub struct Hurt {
 }
 ```
 
-<sub>Module `combat` line 135</sub>
+<sub>Module `combat` line 157</sub>

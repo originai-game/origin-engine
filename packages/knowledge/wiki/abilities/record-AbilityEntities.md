@@ -32,4 +32,4 @@ pub struct AbilityEntities {
 }
 ```
 
-<sub>Module `abilities` line 139</sub>
+<sub>Module `abilities` line 164</sub>

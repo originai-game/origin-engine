@@ -14,14 +14,14 @@ Token `og.Collector`, registered under the schema name `og.Collector`; its value
 
 | Field | Type | Default | Range | Unit | Notes | Doc |
 |---|---|---|---|---|---|---|
-| `container` | `Entity` | `0` | — | — | — | The og.Container what it picks up goes into; 0 picks up nothing. |
+| `container` | `Entity` | `0` | — | — | — | The og.Container what it picks up goes into; 0 uses the collector's own entity if it carries og.Container. |
 
 ```rust
 /// What takes an og.Pickup whose sensor it is inside (its entity's collider): into `container`.
 #[og::aliases("picker, auto loot, magnet, player pickup, vacuum items")]
 #[og::component]
 pub struct Collector {
-    /// The og.Container what it picks up goes into; 0 picks up nothing.
+    /// The og.Container what it picks up goes into; 0 uses the collector's own entity if it carries og.Container.
     pub container: Entity,
 }
 ```
