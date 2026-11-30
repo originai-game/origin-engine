@@ -10,7 +10,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ART_KINDS, artBrief, audioBrief, presetLook, readAudioChoices, readLook } from "../scripts/brief.ts";
-import { readProjectOutput } from "../scripts/project-output.ts";
+import { readOgJson } from "../scripts/project-output.ts";
 
 const temps: string[] = [];
 afterAll(() => {
@@ -37,17 +37,18 @@ test("every kind for every preset makes a complete brief", () => {
   expect(() => artBrief(presetLook("pixel"), "sprite", "  ")).toThrow(/subject/);
 });
 
-test("project stdout contains exactly one envelope beside launcher progress and propagates install errors", () => {
-  const project = { startup: { look: "base/looks/t7", profile: "2d" }, input: { create: { music: "ambient" } } };
-  const read = (stdout: string, status = 0, stderr = "") => readProjectOutput({ stdout, status, stderr });
+test("project stdout ends with an ok snapshot after progress and propagates install errors", () => {
+  const project = { ok: true, startup: { look: "base/looks/t7", profile: "2d" }, input: { create: { music: "ambient" } } };
+  const read = (stdout: string, status = 0, stderr = "") => readOgJson({ stdout, status, stderr });
   const native = JSON.stringify(project);
   expect(read(native)).toEqual(project);
   expect(read(`{"event":"resolve","version":"0.1.1"}\r\n{"event":"installed","cached":false}\r\n${native}\r\n`)).toEqual(project);
   expect(read(`{"event":"installed","cached":true}\n${native}\n`)).toEqual(project);
   expect(() => read('{"event":"error","code":"signature","message":"bad signature","retryable":false}\n', 1, "generic exit")).toThrow("signature: bad signature");
   expect(() => read(`{"event":"error","code":"checksum","message":"mismatch"}\n${native}`)).toThrow("checksum: mismatch");
-  expect(() => read(`{"event":"installed"}\n`)).toThrow("no project object");
-  expect(() => read(`${native}\n${native}`)).toThrow("received multiple");
+  expect(() => read(`{"event":"installed"}\n`)).toThrow("missing terminal ok result");
+  expect(read(`{"progress":"checking"}\n${native}\n`)).toEqual(project);
+  expect(() => read(JSON.stringify({ ...project, ok: false }))).toThrow();
   expect(() => read("", 2, "invalid project")).toThrow("invalid project");
   expect(() => read("not JSON")).toThrow();
   expect(() => read("null")).toThrow("expected a JSON object");
@@ -60,10 +61,10 @@ test.skipIf(!process.env.OG_BIN)("project briefs use the restricted JSON/TS boot
   mkdirSync(join(dir, "lib"));
   mkdirSync(join(dir, "content/looks"), { recursive: true });
   mkdirSync(join(dir, "assets/palettes"), { recursive: true });
-  writeFileSync(join(dir, "og-project.json"), JSON.stringify({ engine: "0.9.0", name: "Brief", look: { $ogRef: "base/looks/brief" } }));
+  writeFileSync(join(dir, "og-project.json"), JSON.stringify({ engine: "0.9.0" }));
   writeFileSync(join(dir, "project.ts"), `import { defineProject } from "@origingame/engine/author";
 import { choices } from "./lib/choices.ts";
-export default defineProject({ id: "brief", entry: "src/main.ts", create: choices });`);
+export default defineProject({ name:"Brief", look: {$ogRef: "base/looks/brief"}, id:"brief", entry: "src/main.ts", create: choices });`);
   writeFileSync(join(dir, "src/main.ts"), "throw new Error('GAME_MUST_NOT_EXECUTE');");
   writeFileSync(join(dir, "lib/grade.ts"), 'export const mood = "cold";');
   writeFileSync(join(dir, "content/looks/base.ts"), 'import {file,ref} from "@origingame/engine/author"; export default file.look({extends:["pixel"],ArtPalette:{colors:ref("base/palettes/brief")}});');
@@ -83,6 +84,24 @@ export default defineProject({ id: "brief", entry: "src/main.ts", create: choice
   expect(readAudioChoices(dir)).toEqual({ music: "ambient", genre: "rpg", mood: "cold" });
   const audio = audioBrief(readAudioChoices(dir));
   expect(audio.presets.length).toBeGreaterThan(0);
+  const requested = Bun.spawnSync([process.env.OG_BIN!, "brief", "audio", "--role", "title", "--project", dir, "--premise", "A quiet traveller", "--json"]);
+  const selected = readOgJson<{ cues: { role: string; prompt: string }[]; sfx: unknown[]; presets: unknown[] }>({
+    status: requested.exitCode,
+    stdout: new TextDecoder().decode(requested.stdout),
+    stderr: new TextDecoder().decode(requested.stderr),
+  });
+  expect(selected.cues.map(c => c.role)).toEqual(["title"]);
+  expect(selected.cues[0]?.prompt).toContain("A quiet traveller");
+  expect(selected.sfx).toEqual([]);
+  expect(selected.presets).toEqual([]);
+  const all = Bun.spawnSync([process.env.OG_BIN!, "brief", "audio", "--project", dir, "--json"]);
+  const unfiltered = readOgJson<typeof audio>({
+    status: all.exitCode,
+    stdout: new TextDecoder().decode(all.stdout),
+    stderr: new TextDecoder().decode(all.stderr),
+  });
+  expect(unfiltered.cues).toEqual(audio.cues);
+  expect(unfiltered.sfx).toEqual(audio.sfx);
   for (const preset of audio.presets) {
     expect(preset.file).toBe(`content/audio/${preset.id}.ts`);
     mkdirSync(join(dir, "content/audio"), { recursive: true });
@@ -90,9 +109,13 @@ export default defineProject({ id: "brief", entry: "src/main.ts", create: choice
   }
   const cooked = Bun.spawnSync([process.env.OG_BIN!, "cook", dir, "--json"]);
   expect(cooked.exitCode, new TextDecoder().decode(cooked.stderr)).toBe(0);
-  const indexed = Bun.spawnSync([process.env.OG_BIN!, "assets", "--project", dir, "--json"]);
+  const indexed = Bun.spawnSync([process.env.OG_BIN!, "inspect", "assets", "--project", dir, "--json"]);
   expect(indexed.exitCode).toBe(0);
-  const assets = JSON.parse(new TextDecoder().decode(indexed.stdout)).assets as { id: string; kind: string }[];
+  const { assets } = readOgJson<{ assets: { id: string; kind: string }[] }>({
+    status: indexed.exitCode,
+    stdout: new TextDecoder().decode(indexed.stdout),
+    stderr: new TextDecoder().decode(indexed.stderr),
+  });
   for (const preset of audio.presets) {
     expect(assets.find((a) => a.id === `base/audio/${preset.id}`)?.kind).toBe("sound");
   }
@@ -116,7 +139,8 @@ export default defineProject({ id: "brief", entry: "src/main.ts", create: choice
   expect(readLook(dir).profile).toBe("3d");
   expect(readAudioChoices(dir)).toEqual({ music: "orchestral", genre: "strategy", mood: "cold" });
   // Removing the look must not reuse the old report's pixel/cold contract.
-  writeFileSync(join(dir, "og-project.json"), JSON.stringify({ engine: "0.9.0", name: "Brief" }));
+  const projectSource = join(dir, "project.ts");
+  writeFileSync(projectSource, readFileSync(projectSource, "utf8").replace('look: {$ogRef: "base/looks/brief"}, ', ""));
   for (const form of ["2d", "3d"]) {
     writeFileSync(choices, `export const choices = { form: "${form}", music: "ambient", genre: "rpg" };`);
     const plain = readLook(dir);

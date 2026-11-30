@@ -14,78 +14,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-/// Cached wiki directory and search index, kept in process by `og mcp`
-/// until [`WikiCache::is_current`] says the wiki changed.
-pub struct WikiCache {
-    dir: PathBuf,
-    index: SearchIndex,
-    /// When the index file (or, for a wiki without one, its `index.md`)
-    /// was last written.
-    stamp: Option<std::time::SystemTime>,
-}
-
-/// When `dir`'s search index, or its `index.md` without one, was written.
-fn wiki_stamp(dir: &Path) -> Option<std::time::SystemTime> {
-    let at = |p: PathBuf| std::fs::metadata(p).and_then(|m| m.modified()).ok();
-    at(dir.join(og_idl::search::INDEX_FILE)).or_else(|| at(dir.join("index.md")))
-}
-
-impl WikiCache {
-    pub fn open() -> Result<Self, String> {
-        let dir = wiki_dir().ok_or_else(|| {
-            format!(
-                "no API reference found: {}; or set OG_WIKI_DIR to the knowledge package's wiki/",
-                crate::project::NO_ENGINE
-            )
-        })?;
-        let stamp = wiki_stamp(&dir);
-        let index = index(&dir).map_err(|e| format!("cannot read {}: {e}", dir.display()))?;
-        Ok(Self { dir, index, stamp })
-    }
-
-    /// Whether this is still the wiki `og api` would read: the same
-    /// directory, its index unchanged since it was loaded (an `og api gen`
-    /// or an engine upgrade writes a new one).
-    pub fn is_current(&self) -> bool {
-        wiki_dir().as_deref() == Some(self.dir.as_path()) && wiki_stamp(&self.dir) == self.stamp
-    }
-
-    pub fn find_json(
-        &self,
-        query: &str,
-        kind: Option<&str>,
-        limit: usize,
-    ) -> (serde_json::Value, bool) {
-        let hits = find(&self.index, query, kind);
-        let rows: Vec<serde_json::Value> = hits
-            .iter()
-            .take(limit)
-            .map(|(d, score)| {
-                serde_json::json!({
-                    "name": d.name,
-                    "kind": d.kind,
-                    "page": format!("{}.md", d.page),
-                    "summary": d.summary,
-                    "score": (score.score * 10000.0).round() / 10000.0,
-                    "bm25": score.bm25.map(|b| (b * 1000.0).round() / 1000.0),
-                    "cosine": (f64::from(score.cosine) * 1000.0).round() / 1000.0,
-                })
-            })
-            .collect();
-        (
-            serde_json::json!({ "query": query, "total": hits.len(), "entries": rows }),
-            !hits.is_empty(),
-        )
-    }
-
-    pub fn show_output(&self, query: &str, every: bool, json: bool) -> Result<String, String> {
-        show_formatted(&self.dir, &self.index, query, None, every, json)
-    }
-
-    pub fn list_json(&self, kind: Option<&str>) -> serde_json::Value {
-        list_value(&self.index, kind)
-    }
-}
+pub mod catalogue;
 
 /// The ranked entries for `query`, best first, with their scores.
 pub fn find<'a>(ix: &'a SearchIndex, query: &str, kind: Option<&str>) -> Vec<(&'a Doc, Hit)> {
@@ -165,12 +94,12 @@ fn module_of(page: &str) -> &str {
 /// The entries named `name` (with or without `og.`, any case), matched
 /// against the already-loaded index: a module overview, an exact name,
 /// then a member's last part (`castRay` for `og.physics.castRay`).
-fn match_docs<'a>(ix: &'a SearchIndex, name: &str) -> Vec<&'a Doc> {
+fn match_docs<'a>(ix: &'a SearchIndex, name: &str, kind: Option<&str>) -> Vec<&'a Doc> {
     let trimmed = name.trim();
-    let whole = |kind: &str| -> Vec<&'a Doc> {
+    let whole = |want: &str| -> Vec<&'a Doc> {
         ix.docs
             .iter()
-            .filter(|d| d.kind == kind && d.name == trimmed)
+            .filter(|d| d.kind == want && d.name == trimmed && kind.is_none_or(|k| k == want))
             .collect()
     };
     let found = whole("module");
@@ -178,7 +107,11 @@ fn match_docs<'a>(ix: &'a SearchIndex, name: &str) -> Vec<&'a Doc> {
         return found;
     }
     let want = bare(name);
-    let items: Vec<&Doc> = ix.docs.iter().filter(|d| d.kind != "module").collect();
+    let items: Vec<&Doc> = ix
+        .docs
+        .iter()
+        .filter(|d| d.kind != "module" && kind.is_none_or(|k| d.kind == k))
+        .collect();
     let exact: Vec<&Doc> = items
         .iter()
         .copied()
@@ -240,7 +173,14 @@ fn show_formatted(
     every: bool,
     json: bool,
 ) -> Result<String, String> {
-    let matched = match_docs(ix, query);
+    let matched = if matches!(query, "commands" | "creation") && kind.is_none() {
+        ix.docs
+            .iter()
+            .filter(|d| d.name == query && d.kind == query)
+            .collect()
+    } else {
+        match_docs(ix, query, kind)
+    };
     if matched.is_empty() {
         let near = find(ix, query, kind);
         let mut msg = format!("og api show: no entry named `{query}`.");
@@ -286,6 +226,14 @@ fn show_formatted(
                 "summary": entry.summary,
                 "text": rendered,
             });
+            if let Some(data) = entry
+                .body
+                .split_once("```json\n")
+                .and_then(|(_, rest)| rest.split_once("\n```"))
+                .and_then(|(data, _)| serde_json::from_str::<serde_json::Value>(data).ok())
+            {
+                row["metadata"] = data;
+            }
             if let Some(m) = &module_members
                 && !m.is_empty()
             {
@@ -313,22 +261,34 @@ fn show_formatted(
 }
 
 fn list_value(ix: &SearchIndex, kind: Option<&str>) -> serde_json::Value {
-    let rows = |want| {
-        ix.docs.iter()
-        .filter(|d| d.kind == want && kind.is_none_or(|k| k == want))
-        .map(|d| serde_json::json!({"name": d.name, "page": format!("{}.md", d.page), "summary": d.summary}))
-        .collect::<Vec<_>>()
-    };
-    serde_json::json!({ "modules": rows("module"), "files": rows("file"), "components": rows("component"), "behaviors": rows("behavior") })
+    let mut groups = serde_json::Map::new();
+    for want in KINDS {
+        let rows: Vec<_> = ix.docs.iter()
+            .filter(|d| d.kind == want && kind.is_none_or(|k| k == want))
+            .map(|d| serde_json::json!({"name": d.name, "kind": d.kind, "page": format!("{}.md", d.page), "summary": d.summary}))
+            .collect();
+        groups.insert(group(want), serde_json::json!(rows));
+    }
+    serde_json::Value::Object(groups)
+}
+
+fn group(kind: &str) -> String {
+    match kind {
+        "commands" | "creation" => kind.to_string(),
+        "vfx" | "sfx" => kind.to_string(),
+        _ => format!("{kind}s"),
+    }
 }
 
 /// The wiki directory: `OG_WIKI_DIR`, then the source wiki for a checkout's
 /// engine package or `knowledge/wiki` of an installed package.
-fn wiki_dir() -> Option<PathBuf> {
+fn wiki_dir_for(project: Option<&Path>) -> Option<PathBuf> {
     if let Ok(d) = std::env::var("OG_WIKI_DIR") {
         return Some(PathBuf::from(d));
     }
-    let cwd = std::env::current_dir().ok();
+    let cwd = project
+        .map(Path::to_path_buf)
+        .or_else(|| std::env::current_dir().ok());
     if let Some(pkg) = crate::project::engine_package(cwd.as_deref()) {
         let source = pkg.canonicalize().ok().and_then(|pkg| {
             let root = crate::find_root(&pkg)?;
@@ -394,7 +354,7 @@ pub fn index(dir: &Path) -> std::io::Result<SearchIndex> {
 }
 
 /// The entry kinds `og api find --kind` takes.
-pub const KINDS: [&str; 11] = [
+pub const KINDS: [&str; 23] = [
     "module",
     "fn",
     "record",
@@ -406,20 +366,26 @@ pub const KINDS: [&str; 11] = [
     "component",
     "behavior",
     "file",
+    "screen",
+    "control",
+    "layout",
+    "system",
+    "kit",
+    "look",
+    "theme",
+    "vfx",
+    "font",
+    "sfx",
+    "commands",
+    "creation",
 ];
 
 /// `og api find <words> [--kind K] [--limit N] [--json]`,
 /// `og api show <name> [--all] [--json]`, or
-/// `og api list [--kind module|file|component|behavior] [--json]`.
+/// `og api list [--kind K] [--json]`.
 pub fn run(cmd: &str, args: &[&str]) -> ExitCode {
-    let Some(dir) = wiki_dir() else {
-        eprintln!(
-            "og api {cmd}: no API reference found: {}; or set OG_WIKI_DIR to the knowledge package's wiki/",
-            crate::project::NO_ENGINE
-        );
-        return ExitCode::FAILURE;
-    };
     let mut kind = None;
+    let mut project = None;
     let mut limit = 12usize;
     let mut json = false;
     let mut every = false;
@@ -427,20 +393,19 @@ pub fn run(cmd: &str, args: &[&str]) -> ExitCode {
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match *a {
+            "--project" => match it.next().filter(|value| !value.starts_with("--")) {
+                Some(dir) => project = Some(Path::new(dir)),
+                None => {
+                    eprintln!("og api {cmd}: --project takes a directory");
+                    return ExitCode::from(2);
+                }
+            },
             "--kind" => match it.next() {
-                Some(k)
-                    if (cmd == "list"
-                        && matches!(*k, "module" | "component" | "behavior" | "file"))
-                        || (cmd != "list" && KINDS.contains(k)) =>
-                {
+                Some(k) if KINDS.contains(k) => {
                     kind = Some(*k);
                 }
                 _ => {
-                    if cmd == "list" {
-                        eprintln!("og api list: --kind is module, component or file");
-                    } else {
-                        eprintln!("og api {cmd}: --kind is one of {}", KINDS.join(", "));
-                    }
+                    eprintln!("og api {cmd}: --kind is one of {}", KINDS.join(", "));
                     return ExitCode::from(2);
                 }
             },
@@ -460,6 +425,13 @@ pub fn run(cmd: &str, args: &[&str]) -> ExitCode {
             w => rest.push(w),
         }
     }
+    let Some(dir) = wiki_dir_for(project) else {
+        eprintln!(
+            "og api {cmd}: no API reference found: {}; or set OG_WIKI_DIR to the knowledge package's wiki/",
+            crate::project::NO_ENGINE
+        );
+        return ExitCode::FAILURE;
+    };
     let unreadable = |e: std::io::Error| {
         eprintln!("og api {cmd}: cannot read {}: {e}", dir.display());
         ExitCode::FAILURE
@@ -478,40 +450,17 @@ pub fn run(cmd: &str, args: &[&str]) -> ExitCode {
             println!("{val}");
             return ExitCode::SUCCESS;
         }
-        if let Some(mods) = val["modules"].as_array()
-            && !mods.is_empty()
-        {
-            println!("Modules ({}):", mods.len());
-            for m in mods {
+        for want in KINDS {
+            let key = group(want);
+            let Some(rows) = val[&key].as_array().filter(|rows| !rows.is_empty()) else {
+                continue;
+            };
+            println!("{key} ({}):", rows.len());
+            for row in rows {
                 println!(
                     "  {} — {}",
-                    m["name"].as_str().unwrap_or(""),
-                    m["summary"].as_str().unwrap_or("")
-                );
-            }
-        }
-        if let Some(components) = val["components"].as_array()
-            && !components.is_empty()
-        {
-            if kind.is_none() {
-                println!();
-            }
-            println!("Components ({}):", components.len());
-            for g in components {
-                println!(
-                    "  {} — {}",
-                    g["name"].as_str().unwrap_or(""),
-                    g["summary"].as_str().unwrap_or("")
-                );
-            }
-        }
-        if let Some(files) = val["files"].as_array().filter(|f| !f.is_empty()) {
-            println!("File types ({}):", files.len());
-            for file in files {
-                println!(
-                    "  {} — {}",
-                    file["name"].as_str().unwrap_or(""),
-                    file["summary"].as_str().unwrap_or("")
+                    row["name"].as_str().unwrap_or(""),
+                    row["summary"].as_str().unwrap_or("")
                 );
             }
         }

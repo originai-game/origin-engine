@@ -124,7 +124,7 @@ function wiki(roots: Roots, problems: string[]): void {
     const text = readFileSync(join(dir, name), "utf8");
     if (!text.startsWith(GENERATED)) problems.push(`wiki/${name}: not generated from crates/og-api/api/ (no generated header); wiki pages are never hand-written: run \`og api gen --wiki\``);
     const base = posix.dirname(name);
-    for (const m of text.matchAll(/\]\(((?:\.\.\/)*[a-z0-9_\/-]+\.md)[#)]/gi)) {
+    for (const m of text.matchAll(/\]\(((?:\.\.\/)*[a-z0-9_@\/-]+\.md)[#)]/gi)) {
       const target = posix.normalize(posix.join(base, m[1]!));
       if (target === name) continue;
       linked.add(target);

@@ -24,7 +24,7 @@
 //
 //   bun scripts/brief.ts <kind> "<subject>" [--project <dir> | --look <slug> [--variant <name>]]
 //                        [--reference <path>]... [--metres <n>] [--json]
-//   bun scripts/brief.ts audio [--project <dir>] [--music <style> --mood <mood> --genre <genre>]
+//   bun scripts/brief.ts audio [--role <role>] [--project <dir>] [--music <style> --mood <mood> --genre <genre>]
 //                        [--premise "<line>"] [--json]
 
 import { existsSync, readFileSync } from "node:fs";
@@ -32,7 +32,7 @@ import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { readProjectOutput } from "./project-output.ts";
+import { readOgJson } from "./project-output.ts";
 
 /**
  * The kinds of asset a brief is written for: the game's own (sprite to icon),
@@ -917,12 +917,12 @@ export function profileOf(form: string | undefined): "2d" | "3d" {
 
 /** Use the same restricted bootstrap as cook. This script also runs mounted
  * on its own, so only the installed og executable (or OG_BIN) is required. */
-function checkedProject(dir: string): {
-  startup: { look?: string; profile: "2d" | "3d" };
-  input: { create?: { music?: string; genre?: string } };
-} {
-  const result = spawnSync(process.env.OG_BIN || "og", ["project", resolve(dir), "--json"], { encoding: "utf8" });
-  return readProjectOutput(result);
+function checkedProject(dir: string) {
+  const result = spawnSync(process.env.OG_BIN || "og", ["inspect", "project", "--project", resolve(dir), "--json"], { encoding: "utf8" });
+  return readOgJson<{
+    startup: { look?: string; profile: "2d" | "3d" };
+    input: { create?: { music?: string; genre?: string } };
+  }>(result);
 }
 
 /** The first of `candidates` that exists. */
@@ -1101,7 +1101,7 @@ const USAGE = `usage: bun brief.ts <kind> "<subject>" [--project <dir> | --look 
 Prints the request for one asset in the game's style (docs/art.md §2.2): the
 prompt, then the references and the generator's parameters.
   kind         ${ART_KINDS.join(", ")}
-  --project    the game whose og-project.json names its look (default: .; requires og or OG_BIN)
+  --project    the game whose project.ts names its look (default: .; requires og or OG_BIN)
   --look       a catalogue preset instead of a project
   --variant    with --look, the variant of the preset a game would ask for
   --mood       with --look, the mood a game would ask of it (${MOODS.join(", ")})
@@ -1110,24 +1110,36 @@ prompt, then the references and the generator's parameters.
   --aspect     image aspect, w:h (a UI kind allows only its slot's aspects)
   --json       the whole brief as JSON
 
-audio [--project <dir>] [--music --mood --genre] [--premise "<line>"] [--json]
-prints audioBrief's requests: every music cue and sound effect the game needs
-(the create block's music, mood and genre unless all three are given).`;
+audio [--role <role>] [--project <dir>] [--music --mood --genre] [--premise "<line>"] [--json]
+prints audioBrief's requests, optionally filtered by music role or cue/sound-effect
+id (the project's music, mood and genre unless all three are given).`;
 
-function audioMain(argv: string[]): number {
+function audioMain(rest: string[]): number {
   let project = ".";
+  let role: string | undefined;
   const asked: Record<string, string> = {};
   let json = false;
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i]!;
+  for (let i = 0; i < rest.length; i++) {
+    const a = rest[i]!;
     if (a === "--json") json = true;
-    else if (["--project", "--music", "--mood", "--genre", "--premise"].includes(a) && argv[i + 1] !== undefined) {
-      if (a === "--project") project = argv[++i]!;
-      else asked[a.slice(2)] = argv[++i]!;
+    else if (["--role", "--project", "--music", "--mood", "--genre", "--premise"].includes(a)) {
+      const value = rest[++i];
+      if (value === undefined || value.startsWith("--")) throw new Error(`${a} needs a value. ${USAGE}`);
+      if (a === "--project") project = value;
+      else if (a === "--role") role = value;
+      else asked[a.slice(2)] = value;
     } else throw new Error(`unknown option ${a}. ${USAGE}`);
   }
   const from = asked.music && asked.mood && asked.genre ? {} : readAudioChoices(project);
-  const brief = audioBrief({ ...from, ...asked } as AudioBriefInput);
+  const complete = audioBrief({ ...from, ...asked } as AudioBriefInput);
+  const cues = complete.cues.filter(c => role === undefined || c.role === role || c.id === role);
+  const sfx = complete.sfx.filter(e => role === undefined || e.id === role);
+  if (role !== undefined && !cues.length && !sfx.length) {
+    const roles = [...new Set([...complete.cues.map(c => c.role), ...complete.cues.map(c => c.id), ...complete.sfx.map(e => e.id)])];
+    throw new Error(`unknown audio role '${role}'; choose ${roles.join(", ")}, or omit --role for every request`);
+  }
+  const presets = complete.presets.filter(p => sfx.some(e => e.preset === p.id));
+  const brief = { ...complete, cues, sfx, presets };
   if (json) console.log(JSON.stringify(brief, null, 2));
   else {
     for (const c of brief.cues) console.log(`# music ${c.id} -> assets/${c.file}\n${c.prompt}\n`);
@@ -1190,7 +1202,7 @@ function main(argv: string[]): number {
 
 /**
  * The art a generated UI style asks for: `art-requests.json`, written by
- * `og style new` beside its style declaration (og-ui's `style_gen::art_requests_json`,
+ * `og add style` beside its style declaration (og-ui's `style_gen::art_requests_json`,
  * docs/ui.md §3.3).
  */
 export interface StyleArtRequests {
@@ -1557,7 +1569,7 @@ export interface SfxPresetBrief {
   readonly volume: number;
   /** `content/audio/<id>.ts`, relative to the project root. */
   readonly file: string;
-  /** The `file.sfx` declaration, as `og sfx <preset> --out` writes it. */
+  /** The `file.sfx` declaration, as `og add sfx <preset>` writes it. */
   readonly ts: string;
 }
 

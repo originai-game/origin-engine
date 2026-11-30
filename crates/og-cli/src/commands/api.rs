@@ -308,9 +308,11 @@ fn reference_pages(
     let mut index = String::from(
         "<!-- Generated from crates/og-api/api/ and checked input/component declarations by og api gen. -->\n\n# File and component reference\n\n",
     );
+    let components = crate::ui_components::entries(root)?;
+    let catalogues = crate::api_lookup::catalogue::pages(root, idl, &components)?;
     for (kind, entries) in [
         ("file", og_cook::cook::file_types::entries()?),
-        ("component", crate::ui_components::entries(root)?),
+        ("component", components),
         ("behavior", crate::ui_components::behaviors(root)?),
     ] {
         for (name, mut body) in entries {
@@ -343,9 +345,9 @@ fn reference_pages(
     for pack in &packs {
         let name = &pack.manifest.name;
         let path = format!("reference/vfx-{name}.md");
-        index.push_str(&format!("- [`og vfx add {name}`]({path})\n"));
+        index.push_str(&format!("- [`vfx:{name}`]({path})\n"));
         let mut body = format!(
-            "<!-- Generated from crates/og-api/api/ and checked effect pack catalogues by og api gen. -->\n\n<a id=\"pack-{name}\"></a>\n### `vfx:{name}`\n\n{} {} pack. Install with `og vfx add {name}`; list every effect with `og vfx list`.\n\n",
+            "<!-- Generated from crates/og-api/api/ and checked effect pack catalogues by og api gen. -->\n\n<a id=\"vfx-{name}\"></a>\n### `vfx:{name}`\n\n{} {} pack. Install with `og add vfx {name}`; list effects with `og api list --kind vfx`.\n\n",
             pack.manifest.description,
             if pack.bundled {
                 "Bundled"
@@ -353,6 +355,10 @@ fn reference_pages(
                 "Downloadable"
             }
         );
+        body.push_str(&format!(
+            "```json\n{}\n```\n\n",
+            serde_json::to_string_pretty(pack).map_err(|e| e.to_string())?
+        ));
         for effect in &pack.effects {
             let path = effect["path"]
                 .as_str()
@@ -370,12 +376,22 @@ fn reference_pages(
                         .join(", ")
                 })
                 .unwrap_or_default();
-            body.push_str(&format!("<a id=\"vfx-{}\"></a>\n### `base/vfx/{name}/{path}`\n\n{title}: {category} effect in the {name} pack ({keywords}). Install with `og vfx add {name}`, then preview with `og vfx preview base/vfx/{name}/{path} --no-cost`.\n\n", path.replace('/', "-")));
+            body.push_str(&format!("<a id=\"vfx-{}\"></a>\n### `base/vfx/{name}/{path}`\n\n{title}: {category} effect in the {name} pack ({keywords}). Install with `og add vfx {name}`, then preview with `og preview vfx base/vfx/{name}/{path} --no-cost`.\n\n", path.replace('/', "-")));
         }
         files.push(og_idl::Generated {
             path: format!("{}/{path}", og_idl::WIKI_DIR),
             contents: body,
         });
+    }
+    for page in catalogues {
+        let path = page
+            .path
+            .strip_prefix(&format!("{}/", og_idl::WIKI_DIR))
+            .unwrap_or(&page.path);
+        for entry in og_idl::search::entries(path.trim_end_matches(".md"), &page.contents) {
+            index.push_str(&format!("- [`{}`]({path}) ({})\n", entry.name, entry.kind));
+        }
+        files.push(page);
     }
     files.push(og_idl::Generated {
         path: format!("{}/reference.md", og_idl::WIKI_DIR),
