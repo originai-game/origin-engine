@@ -118,7 +118,7 @@ var<workgroup> raw_depth: array<f32, 128>;
 @compute @workgroup_size(64)
 fn cs_contact(@builtin(workgroup_id) group_id: vec3<u32>, @builtin(local_invocation_index) tid: u32) {
   let size = vec2<i32>(textureDimensions(tex_depth));
-  let params = fxp.contact[3];
+  let params = fxp.contact[4];
   let thickness = params.x;
   let bilinear_threshold = params.y;
   let contrast = params.z;
@@ -238,21 +238,21 @@ fn cs_contact(@builtin(workgroup_id) group_id: vec3<u32>, @builtin(local_invocat
   put(write_xy, size, near, min(hard, dot(shadow, vec4<f32>(0.25))));
 }
 
-// The drawn lights' masks in gba; layer zero keeps AO and bounce light.
+// The sun's mask in r, the drawn local lights' in gba; layer zero keeps AO and bounce light.
 @compute @workgroup_size(8, 8)
 fn cs_contact_compose(@builtin(global_invocation_id) id: vec3<u32>) {
   let size = textureDimensions(composed);
   if (any(id.xy >= size)) { return; }
   let px = vec2<i32>(id.xy);
-  var lit = vec3<f32>(1.0);
+  var lit = vec4<f32>(1.0);
   let screen = size.x * size.y;
   let at = id.y * size.x + id.x;
-  for (var i = 0u; i < 3u; i++) {
+  for (var i = 0u; i < 4u; i++) {
     // A pixel no run wrote this frame lies past the light's reach
     // (contact.rs `light_bounds`): lit.
     let key = mask_keys[i * screen + at];
     let tag = u32(fxp.contact[i].w);
     if (tag != 0u && key >> 24u == tag) { lit[i] = f32(key & 255u) / 255.0; }
   }
-  textureStore(composed, px, vec4<f32>(1.0, lit));
+  textureStore(composed, px, vec4<f32>(lit.w, lit.xyz));
 }

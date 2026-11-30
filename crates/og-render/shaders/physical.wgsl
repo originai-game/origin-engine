@@ -825,6 +825,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   var shadow = 1.0;
   if (shadowed && (n_dot_l > 0.0 || s.translucency > 0.0 || k.subsurface > 0.0 || k.hair > 0.0)) {
     shadow = cascade_shadow(in.world_pos + l * subsurface_reach(k), leaf_shadow_normal(s, geo_n, l), abs(dot(n, l)));
+    if (n_dot_l > 0.0) { shadow *= sun_contact(in.clip.xy); }
   }
   let sun = physical_brdf(s, k, n, v, l);
   let band_aa = style_edge(n_dot_l * shadow);

@@ -698,6 +698,10 @@ impl Renderer {
             cam: &cam,
             view_frustum: &view_frustum,
             contact: effects.contact,
+            sun_contact: effects.contact
+                && has_casters
+                && light.cast_shadows
+                && light.intensity > 0.0,
             reflections: &reflections,
         });
         if let Some(g) = &mut self.gi_probes {

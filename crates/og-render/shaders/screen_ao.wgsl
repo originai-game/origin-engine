@@ -68,6 +68,15 @@ fn screen_occlusion(frag: vec2<f32>) -> ScreenOcclusion {
 // white placeholder (views, reflections), and for a blended surface in the
 // order-independent passes (oit.wgsl `oit_pass`), which the opaque surface's
 // mask behind it would darken.
+// The sun's screen-space contact shadow at fragment coordinate `frag` (contact.wgsl, its mask in ssao_tex layer
+// one's r): what its cascades cannot resolve within their bias of a caster, where a ceiling meets a wall or a stone
+// sits on the ground. 1 where the camera's mask is not drawn (fx.motion.y 0: views, reflections, no contact pass) and
+// for a blended surface in the order-independent passes, as `contact_shadow`.
+fn sun_contact(frag: vec2<f32>) -> f32 {
+  if (fx.motion.y < 0.5 || oit_pass) { return 1.0; }
+  return textureSampleLevel(ssao_tex, fx_sampler, frag * fx.screen.zw, 1, 0.0).r;
+}
+
 fn contact_shadow(light: LocalLight, frag: vec2<f32>) -> f32 {
   let w = light.direction_slot.w;
   let c = i32(round(fract(max(w, 0.0)) * 4.0)) - 1;

@@ -195,10 +195,10 @@ pub(crate) struct FxPostUniform {
     /// Fog of war (`sight::FogOfWar::rows`; zero: none).
     pub sight: [[f32; 4]; 3],
     /// Screen-space contact shadows (contact.wgsl): rows 0 to 2 the
-    /// contact lights' view-space positions (w 1: drawn), row 3 Bend's
-    /// surface thickness, bilinear threshold, shadow contrast and sample
-    /// count.
-    pub contact: [[f32; 4]; 4],
+    /// contact lights' view-space positions (w 1: drawn), row 3 the sun's
+    /// (a point far along its direction), row 4 Bend's surface thickness,
+    /// bilinear threshold, shadow contrast and sample count.
+    pub contact: [[f32; 4]; 5],
 }
 
 /// `struct Stylise` in stylise.wgsl: the post-tonemap stylisation passes'

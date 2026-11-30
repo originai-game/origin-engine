@@ -23,7 +23,9 @@ pub(crate) struct FxUniform {
     /// the reflections' or screen-space GI's reprojection, a custom post):
     /// the prepass then moves each vertex by its material shader's
     /// `vertex_offset` of the frame before too (pbr.wgsl
-    /// `prepass_vertex_from`), 0 when nothing reads them.
+    /// `prepass_vertex_from`), 0 when nothing reads them. y: 1 when the
+    /// sun's contact mask is in the AO texture's layer one, r
+    /// (screen_ao.wgsl `sun_contact`).
     pub motion: [f32; 4],
 }
 
@@ -44,6 +46,8 @@ pub(crate) fn fx_uniform(view_proj: Mat4, prev: Mat4, size: (u32, u32)) -> FxUni
 /// render-to-texture view): every record, walked in order.
 pub(crate) fn unclustered(u: &mut FxUniform) {
     u.decal_info[0] = -u.decal_info[0].abs();
+    // The sun's contact mask is the camera's.
+    u.motion[1] = 0.0;
 }
 
 /// An effect group: `resources` at bindings 0.., then the decal buffers.

@@ -1048,7 +1048,7 @@ pub struct RenderSettings {
     /// PostEffects.ssr draws; false leaves smooth surfaces the reflection probes' and the environment's reflection. PostEffects keeps its settings either way.
     #[og::default(true)]
     pub screenSpaceReflections: bool,
-    /// Screen-space contact shadows for the three nearest shadowed point and spot lights, including while screen-space GI runs. High and medium enable them; low disables them. No extra shadows are invented for lights with castShadow false.
+    /// Screen-space contact shadows for the sun and the three nearest shadowed point and spot lights, including while screen-space GI runs: where a caster meets its receiver closer than a shadow map resolves. High and medium enable them; low disables them. Lights with castShadow false get none.
     #[og::default(true)]
     pub contactShadows: bool,
     /// Reflection ray resolution: postEffects keeps PostEffects.ssrResolution (medium), full traces every pixel (high), half a quarter of them. Low disables SSR but keeps half for an explicit re-enable. The game's SSR switch and roughness limit are unchanged.

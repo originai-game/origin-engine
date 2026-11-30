@@ -8503,7 +8503,7 @@ pub const RECORDS: &[RecordDecl] = &[
                 unit: "",
                 worldspace: "",
                 label: "",
-                doc: doc!("Screen-space contact shadows for the three nearest shadowed point and spot lights, including while screen-space GI runs. High and medium enable them; low disables them. No extra shadows are invented for lights with castShadow false."),
+                doc: doc!("Screen-space contact shadows for the sun and the three nearest shadowed point and spot lights, including while screen-space GI runs: where a caster meets its receiver closer than a shadow map resolves. High and medium enable them; low disables them. Lights with castShadow false get none."),
                 variants: &[],
                 capacity: 0,
                 list: 0,

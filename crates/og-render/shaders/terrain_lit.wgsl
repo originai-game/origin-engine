@@ -672,7 +672,7 @@ fn terrain_shade(clip: vec2<f32>, p: vec3<f32>, reads: Resident, ground: f32, gr
   let l = normalize(frame.light_dir.xyz);
   let n_dot_l = max(dot(n, l), 0.0);
   var shadow = 1.0;
-  if (frame.light_dir.w > 0.5 && n_dot_l > 0.0) { shadow = cascade_shadow(p, n_shadow, n_dot_l); }
+  if (frame.light_dir.w > 0.5 && n_dot_l > 0.0) { shadow = cascade_shadow(p, n_shadow, n_dot_l) * sun_contact(clip); }
   // Past the cascades (and with none) the horizon map shades the ground:
   // the sun behind a ridge, soft over 1.5° (the sun's disc and the bake's
   // reads) widened to half the spread of the four texels the point lies

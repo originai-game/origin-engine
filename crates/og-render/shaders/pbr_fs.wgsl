@@ -436,6 +436,7 @@ fn lit_fragment(in: VertexOut) -> vec4<f32> {
   var shadow = 1.0;
   if (frame.light_dir.w > 0.5 && (n_dot_l > 0.0 || s.translucency > 0.0) && receives) {
     shadow = cascade_shadow(in.world_pos, leaf_shadow_normal(s, geo_n, l), abs(dot(n, l)));
+    if (n_dot_l > 0.0) { shadow *= sun_contact(in.clip.xy); }
   }
   // Inside a tree's crown, what its leaves let through (crown_sun).
   let map_shadow = shadow;

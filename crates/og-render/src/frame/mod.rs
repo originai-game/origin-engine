@@ -358,6 +358,11 @@ fn hemisphere(position: Vec3, range: f32, axis: Vec3) -> Frustum {
 /// The most shadowed lights a frame draws screen-space contact shadows for
 /// (contact.wgsl `cs_contact`): one each in the AO texture's g, b and a.
 pub(crate) const CONTACT_LIGHTS: usize = 3;
+/// The sun's row of the contact pass, after the local lights' (its mask in
+/// the contact layer's r, screen_ao.wgsl `sun_contact`), and the rows the
+/// pass holds with it.
+pub(crate) const SUN_CONTACT: usize = CONTACT_LIGHTS;
+pub(crate) const CONTACT_ROWS: usize = CONTACT_LIGHTS + 1;
 
 /// The shadowed point and spot lights whose contact shadows a frame draws:
 /// the [`CONTACT_LIGHTS`] most important at `eye` (radiance at the camera,

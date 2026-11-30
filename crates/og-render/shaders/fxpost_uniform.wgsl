@@ -34,8 +34,9 @@ struct FxPost {
   // 2 x: 1 drawn, y: 1 the x, y plane (0: the ground, x and z).
   sight: array<vec4<f32>, 3>,
   // Screen-space contact shadows (contact.wgsl): rows 0 to 2 the contact
-  // lights' view-space positions (w the frame's tag in the masks' keys,
-  // 0: not drawn), row 3 Bend's x surface
-  // thickness, y bilinear threshold, z shadow contrast, w sample count.
-  contact: array<vec4<f32>, 4>,
+  // lights' view-space positions, row 3 the sun's (a point far along its
+  // direction; w the frame's tag in the masks' keys, 0: not drawn), row 4
+  // Bend's x surface thickness, y bilinear threshold, z shadow contrast, w
+  // sample count.
+  contact: array<vec4<f32>, 5>,
 };

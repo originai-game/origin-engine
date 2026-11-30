@@ -1,8 +1,9 @@
 //! Screen-space contact shadows (contact.wgsl): Bend Studio's screen-space
 //! shadows (Days Gone; Graham Aldridge, SIGGRAPH 2023;
 //! `third_party/bend-sss`, Apache-2.0) as a compute pass, one dispatch list
-//! per contact light (`frame::contact_lights`, up to [`CONTACT_LIGHTS`]),
-//! then a compose into the contact layer of the screen-effects array.
+//! per contact light (`frame::contact_lights`, up to [`crate::frame::CONTACT_LIGHTS`])
+//! and for the sun (`frame::SUN_CONTACT`), then a compose into the contact
+//! layer of the screen-effects array.
 //!
 //! Bend's `BuildDispatchList` (bend_sss_cpu.h) tiles the screen around the
 //! light's pixel in up to eight dispatches of 64-pixel runs of the lines
@@ -15,7 +16,7 @@
 
 use super::fsr::{self, B};
 use crate::deferred::Deferred;
-use crate::frame::{CONTACT_LIGHTS, CameraFrame};
+use crate::frame::{CONTACT_ROWS, CameraFrame};
 use glam::{Mat4, Vec3, Vec4};
 
 const WGSL: &str = wgsl_library!("fxpost_uniform.wgsl", "contact.wgsl");
@@ -31,7 +32,7 @@ fn mask_buffer(device: &wgpu::Device, size: (u32, u32)) -> wgpu::Buffer {
         device,
         &wgpu::BufferDescriptor {
             label: Some("contact masks"),
-            size: (CONTACT_LIGHTS as u64 * size.0 as u64 * size.1 as u64 * 4).max(4),
+            size: (CONTACT_ROWS as u64 * size.0 as u64 * size.1 as u64 * 4).max(4),
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         },
@@ -359,7 +360,7 @@ impl ContactPasses {
                 device,
                 &wgpu::BufferDescriptor {
                     label: Some("contact dispatches"),
-                    size: (stride as usize * CONTACT_LIGHTS * MAX_DISPATCHES) as u64,
+                    size: (stride as usize * CONTACT_ROWS * MAX_DISPATCHES) as u64,
                     usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                     mapped_at_creation: false,
                 },
@@ -397,8 +398,8 @@ impl ContactPasses {
         queue: &wgpu::Queue,
         cam: &CameraFrame,
         far: f32,
-        rows: &mut [[f32; 4]; 4],
-        ranges: [f32; CONTACT_LIGHTS],
+        rows: &mut [[f32; 4]; 5],
+        ranges: [f32; CONTACT_ROWS],
         size: (u32, u32),
     ) {
         self.lights.clear();
@@ -407,8 +408,8 @@ impl ContactPasses {
         if self.frame == 1 {
             self.needs_clear.set(true);
         }
-        let mut uniforms = Vec::with_capacity(CONTACT_LIGHTS * MAX_DISPATCHES);
-        for (index, row) in rows.iter_mut().take(CONTACT_LIGHTS).enumerate() {
+        let mut uniforms = Vec::with_capacity(CONTACT_ROWS * MAX_DISPATCHES);
+        for (index, row) in rows.iter_mut().take(CONTACT_ROWS).enumerate() {
             if row[3] < 0.5 {
                 continue;
             }

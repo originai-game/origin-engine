@@ -11,10 +11,10 @@ struct Fx {
   ao: vec4<f32>,          // x: 1 when the AO texture is valid, y: intensity
   decal_info: vec4<f32>,  // x: decals (negative: no decal clusters, walk them all), y: 1 with the decals' atlas, z: cos fade width, w: the previous joints' section (0: none; vs_prepass_skinned)
   planar: vec4<f32>,      // the planar reflection's plane (n, n·at); n 0: none, then w -1 while drawing it
-  motion: vec4<f32>,      // x: 1 when the frame's motion vectors are read (TAA, motion blur, SSR, SSGI, a custom post), 0 when nothing reads them
+  motion: vec4<f32>,      // x: 1 when the frame's motion vectors are read (TAA, motion blur, SSR, SSGI, a custom post), 0 when nothing reads them; y: 1 when layer 1's r holds the sun's contact mask
 };
 @group(FX_GROUP) @binding(0) var<uniform> fx: Fx;
-// Layer 0: AO and bounce/bent normals; layer 1: local contact masks.
+// Layer 0: AO and bounce/bent normals; layer 1: the sun's contact mask (r), the local lights' (gba).
 @group(FX_GROUP) @binding(1) var ssao_tex: texture_2d_array<f32>;
 @group(FX_GROUP) @binding(2) var decal_atlas: texture_2d<f32>;
 @group(FX_GROUP) @binding(3) var fx_sampler: sampler;

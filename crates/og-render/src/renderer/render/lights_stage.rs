@@ -10,6 +10,8 @@ pub(super) struct PrepareLightsInputs<'a> {
     pub cam: &'a frame::CameraFrame,
     pub view_frustum: &'a Frustum,
     pub contact: bool,
+    /// The sun takes the contact pass's sun row (its cascades are drawn).
+    pub sun_contact: bool,
     pub reflections: &'a [camera::PlanarReflection],
 }
 
@@ -17,7 +19,7 @@ pub(super) struct PrepareLightsOutputs {
     pub lights_gpu: Vec<frame::LightGpu>,
     pub local_shadows: Vec<frame::LocalShadow>,
     pub shadowed_dropped: u32,
-    pub contact_rows: [[f32; 4]; 4],
+    pub contact_rows: [[f32; 4]; 5],
 }
 
 impl Renderer {
@@ -31,6 +33,7 @@ impl Renderer {
             cam,
             view_frustum,
             contact,
+            sun_contact,
             reflections,
         }: PrepareLightsInputs<'_>,
     ) -> PrepareLightsOutputs {
@@ -67,9 +70,9 @@ impl Renderer {
         // positions for the contact pass, and in their records' shadow
         // slots a quarter per mask channel past the layer, which the lit
         // shaders' `contact_shadow` reads.
-        let mut contact_rows = [[0.0f32; 4]; 4];
+        let mut contact_rows = [[0.0f32; 4]; 5];
         if contact {
-            let mut ranges = [0.0f32; frame::CONTACT_LIGHTS];
+            let mut ranges = [0.0f32; frame::CONTACT_ROWS];
             for (c, ls) in
                 frame::contact_lights(&local_shadows, &scene.lighting.lights, camera.position)
                     .into_iter()
@@ -81,7 +84,25 @@ impl Renderer {
                 ranges[c] = light.range;
                 lights_gpu[ls.record].direction_slot[3] += 0.25 * (c + 1) as f32;
             }
-            contact_rows[3] = CONTACT_PARAMS;
+            // The sun: a point on the far plane along its direction, the
+            // whole screen in its reach (Bend's directional light is the
+            // limit of one; over the 60 pixels a pixel walks the lines from
+            // a point this far are parallel). Its cascades cannot resolve
+            // a caster within their bias of its receiver (a texel, some
+            // centimetres to decimetres), so where a ceiling meets a wall
+            // or a box sits on a floor the sun leaked through as a lit
+            // line; the screen's depths resolve that contact.
+            if sun_contact {
+                let to_light = scene
+                    .lighting
+                    .light
+                    .direction_to_light
+                    .normalize_or(Vec3::Y);
+                let dir = cam.view.transform_vector3(to_light).normalize_or(Vec3::Z);
+                contact_rows[frame::SUN_CONTACT] = (dir * 0.99 * camera.far).extend(1.0).to_array();
+                ranges[frame::SUN_CONTACT] = f32::INFINITY;
+            }
+            contact_rows[frame::CONTACT_ROWS] = CONTACT_PARAMS;
             self.post.contact.prepare(
                 &self.queue,
                 cam,

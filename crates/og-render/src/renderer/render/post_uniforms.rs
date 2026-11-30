@@ -31,7 +31,7 @@ pub(super) struct WriteFramePostUniformsInputs<'a> {
     pub(super) depth_bands: Option<DepthBands>,
     pub(super) screen_blur: Option<ScreenBlur>,
     /// Contact shadows' rows (`FxPostUniform::contact`).
-    pub(super) contact: [[f32; 4]; 4],
+    pub(super) contact: [[f32; 4]; 5],
 }
 
 /// What the post uniforms decided about the frame's history.

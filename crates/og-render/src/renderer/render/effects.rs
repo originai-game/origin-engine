@@ -99,24 +99,27 @@ impl Renderer {
         });
         // The AO passes run (for the AO, the GI or both).
         let ao_target = ao.is_some() || gi.is_some();
-        // Screen-space contact shadows for the shadowed point and spot
-        // lights (contact.wgsl, `post/contact.rs`): they resolve the centimetres
+        // Screen-space contact shadows for the sun and the shadowed point
+        // and spot lights (contact.wgsl, `post/contact.rs`): they resolve the centimetres
         // where a caster meets its receiver, which a local shadow map's
         // texels (a few centimetres at a few metres) cannot. Their masks
         // use their own array layer, so GI never displaces the shadows.
+        // The sun takes them too (lights_stage.rs).
+        let sun = &scene.lighting.light;
         let contact = self.runs(FramePass::Contact)
             && scene.frame.quality.contact_shadows
-            && scene
-                .frame
-                .quality
-                .shadowed_lights
-                .min(self.info.shadowed_lights)
-                > 0
-            && scene
-                .lighting
-                .lights
-                .iter()
-                .any(|l| l.cast_shadows && !matches!(l.kind, LightKind::Rect { .. }));
+            && ((sun.cast_shadows && sun.intensity > 0.0)
+                || scene
+                    .frame
+                    .quality
+                    .shadowed_lights
+                    .min(self.info.shadowed_lights)
+                    > 0
+                    && scene
+                        .lighting
+                        .lights
+                        .iter()
+                        .any(|l| l.cast_shadows && !matches!(l.kind, LightKind::Rect { .. })));
         // GTAO's bent normals for the probe GI (fxpost.wgsl `fs_gtao_bent`):
         // the AO layer holds them in gba, where screen GI's bounce would
         // be, so screen GI takes their place. Contact shadows are separate.
