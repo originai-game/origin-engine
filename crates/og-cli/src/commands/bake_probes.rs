@@ -28,7 +28,10 @@ const USAGE: &str =
 pub fn run(args: &[&str]) -> ExitCode {
     match bake(args) {
         Ok(n) => {
-            println!("og bake probes: {n} probe(s) written under cooked/probes/");
+            println!(
+                "{}",
+                serde_json::json!({"target":"probes","count":n,"out":"cooked/probes"})
+            );
             ExitCode::SUCCESS
         }
         Err(e) => {
@@ -51,7 +54,7 @@ fn bake(args: &[&str]) -> Result<usize, String> {
                 .ok_or(format!("{a} takes a value\n{USAGE}"))
         };
         match a {
-            "probes" => {}
+            "--json" => {}
             "--commands" => commands = value()?.trim_end_matches(';').to_string(),
             "--at" => {
                 at = value()?

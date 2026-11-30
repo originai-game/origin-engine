@@ -1,4 +1,4 @@
-//! `og model measure <program.json | mesh>`: measures as JSON
+//! `og inspect model <content/model.ts | mesh>`: measures as JSON
 //! (`docs/design.md` §7), with no thresholds. A program gives every part
 //! and the whole model at rest (`og_shape::model::program::measures_json`);
 //! with `--posed`, at its pose, with how each joint holds and the
@@ -103,6 +103,10 @@ fn mesh_measures(mesh: &Mesh, d: &MeasureDesc) -> Result<String, Failure> {
     let mut fields = vec![
         ("name", string(&mesh.name)),
         ("format", string(&mesh.format)),
+        (
+            "import",
+            super::report::imported(&mesh.format, &mesh.imported),
+        ),
         ("parts", array(&parts)),
         ("whole", whole),
     ];

@@ -259,7 +259,7 @@ pub fn with_scene<T>(
 
 /// `--views` by name: `<dir>/<stem>.png` a view, transparent off the
 /// model, lit with edges, or with `unlit` each pixel its material's colour
-/// and no edges, as `og model compare` draws it; the report lists each
+/// and no edges, as `og inspect model --compare` draws it; the report lists each
 /// view, its file and its camera ([`views::camera_json`]).
 fn named(
     source: &Source,

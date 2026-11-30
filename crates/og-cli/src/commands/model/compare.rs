@@ -1,9 +1,9 @@
-//! `og model compare <model> --image <view.png> --view <view>`: how a
+//! `og inspect model <model> --compare <view>=<view.png>`: how a
 //! model fits a picture of it, as facts with no thresholds.
 //!
 //! The model is drawn in the named view ([`super::views`]) at the
 //! image's size, unlit (each pixel its material's colour), and its
-//! silhouette is aligned to the image's as `og compare --align` does: the
+//! silhouette is aligned to the image's as `og inspect compare --align` does: the
 //! render's silhouette box scaled uniformly to the image's box area and
 //! centred on it, so a concept's framing does not count against the fit.
 //! The image's silhouette is its alpha (≥ 128) when it has any, else what
@@ -42,7 +42,7 @@ use super::views::{self, Look, View};
 use super::{Failure, failed};
 use crate::commands::compare::{aligned, delta_e00, lab, silhouette};
 
-/// Runs `og model compare`.
+/// Runs model comparison for `og inspect model --compare`.
 pub fn run(a: &Args) -> Result<String, Failure> {
     a.only(&[
         "--image",

@@ -3,7 +3,7 @@
 use super::*;
 
 /// The glTF binary chunk being written: its bytes, buffer views and
-/// accessors (also `og export gltf`'s).
+/// accessors (also `og export model`'s).
 #[derive(Default)]
 pub struct Bin {
     pub bytes: Vec<u8>,

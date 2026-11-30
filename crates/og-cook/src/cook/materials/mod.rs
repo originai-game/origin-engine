@@ -1,5 +1,5 @@
-//! A material library's maps from images an image model drew (`og
-//! materials brief` and `og materials make`). Authoring time only: the
+//! A material library's maps from images an image model drew (`og brief materials`
+//! and `og bake materials`). Authoring time only: the
 //! engine writes the requests and processes what comes back; generating
 //! the images is the platform's (docs/art.md, Briefs and platform boundary).
 //!

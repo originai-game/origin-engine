@@ -19,7 +19,7 @@
 //! The bake names the scene source's hash and each static model's geometry
 //! hash (`og_cook::lightmap::geometry_hash`); a scene or a model's geometry
 //! changed since reads as stale at run time (`og.render.bakedLighting`) and
-//! in `og doctor --project` ([`status`]). A re-cook that leaves them alone
+//! in `og check` ([`status`]). A re-cook that leaves them alone
 //! (a cooker revision, the raycast BVH, a texture option) keeps the bake.
 
 use glam::{Mat4, Quat, Vec2, Vec3};
@@ -46,10 +46,7 @@ struct Options {
 }
 
 pub fn run(args: &[&str]) -> ExitCode {
-    let Some((&"lightmaps", rest)) = args.split_first() else {
-        eprintln!("og bake: what to bake? {USAGE}");
-        return ExitCode::from(2);
-    };
+    let rest = args;
     let mut o = Options {
         project: ".".into(),
         samples: 256,
@@ -64,6 +61,10 @@ pub fn run(args: &[&str]) -> ExitCode {
     let mut i = 0;
     while i < rest.len() {
         let a = rest[i];
+        if a == "--json" {
+            i += 1;
+            continue;
+        }
         let flag = a.starts_with("--");
         let value = if flag { rest.get(i + 1).copied() } else { None };
         if flag && value.is_none() {
@@ -108,7 +109,13 @@ pub fn run(args: &[&str]) -> ExitCode {
         i += if flag { 2 } else { 1 };
     }
     match bake(&o) {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(()) => {
+            println!(
+                "{}",
+                serde_json::json!({"target":"lightmaps","project":o.project,"scene":o.scene,"samples":o.samples,"bounces":o.bounces})
+            );
+            ExitCode::SUCCESS
+        }
         Err(e) => {
             eprintln!("og bake lightmaps: {e}");
             ExitCode::FAILURE

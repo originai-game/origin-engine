@@ -63,6 +63,10 @@ impl<'a> Args<'a> {
         let (mut positional, mut flags) = (Vec::new(), Vec::new());
         let mut i = 0;
         while i < rest.len() {
+            if rest[i] == "--json" {
+                i += 1;
+                continue;
+            }
             if let Some(name) = rest[i].strip_prefix("--") {
                 let v = rest
                     .get(i + 1)

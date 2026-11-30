@@ -1,4 +1,4 @@
-//! The thin-part facts beside a silhouette's IoU (`og model compare`):
+//! The thin-part facts beside a silhouette's IoU (`og inspect model --compare`):
 //! how wide each part is in the image's pixels, and how much IoU a
 //! one-pixel misfit costs at that size, so a low IoU on thin legs reads
 //! as the view's resolution, not as a wrong shape.

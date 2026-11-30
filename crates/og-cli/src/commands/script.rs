@@ -1,4 +1,4 @@
-//! `og script`: the cook's deterministic TS executor, without a world.
+//! `og process script`: the cook's deterministic TS executor, without a world.
 use og_cook::cook::generator::{Program, Spec};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -12,7 +12,7 @@ pub fn run(args: &[&str]) -> ExitCode {
             ExitCode::SUCCESS
         }
         Err(e) => {
-            eprintln!("og script: {e}");
+            eprintln!("og process script: {e}");
             ExitCode::FAILURE
         }
     }
@@ -20,7 +20,7 @@ pub fn run(args: &[&str]) -> ExitCode {
 
 fn execute(args: &[&str]) -> Result<serde_json::Value, String> {
     let Some(file) = args.first().filter(|s| !s.starts_with('-')) else {
-        return Err("usage: og script <file.ts> [--root DIR] [--params JSON] [--seed N] [--input name=path] [--out FILE] [--json]".into());
+        return Err("usage: og process script <file.ts> [--project DIR] [--params JSON] [--seed N] [--input name=path] [--out FILE] [--json]".into());
     };
     let mut spec = Spec {
         script: (*file).into(),
@@ -37,7 +37,7 @@ fn execute(args: &[&str]) -> Result<serde_json::Value, String> {
         }
         let value = it.next().ok_or_else(|| format!("{flag} takes a value"))?;
         match *flag {
-            "--root" => root = value,
+            "--project" => root = value,
             "--params" => {
                 spec.params = serde_json::from_str(value).map_err(|e| format!("--params: {e}"))?;
                 if !spec.params.is_object() {

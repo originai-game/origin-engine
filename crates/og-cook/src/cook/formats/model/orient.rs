@@ -10,7 +10,7 @@
 //! cut, the load, the animation and LOD bakes): each scene's roots go
 //! under one new node holding the turn, so meshes, skins, animations and
 //! fracture chunks all turn together and no index the file holds moves.
-//! The axes read as `og model place --front/--up` reads them.
+//! The axes read as `og process place --front/--up` reads them.
 
 use og_shape::tools::Axis;
 use serde_json::{Value, json};
@@ -21,7 +21,7 @@ pub const NODE: &str = "og:orient";
 /// The model's stated front and up (`None`: it faces as authored). Either
 /// may be left out: up is +y unless the front lies along y; with only up,
 /// the front is the smallest turn's (`+z`, or `-y` for a `+z` up, `+y`
-/// for a `-z` up, as `og model place --z-up`).
+/// for a `-z` up, as `og process place --z-up`).
 pub fn from_input(
     input: Option<&crate::cook::source_schemas::world::import::Model>,
 ) -> Result<Option<(Axis, Axis)>, String> {

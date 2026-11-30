@@ -1,4 +1,4 @@
-//! `og export gltf <asset> [project] -o <file.glb> [--lod N]`: a cooked
+//! `og export model <asset> [--project <dir>] -o <file.glb> [--lod N]`: a cooked
 //! model as a glTF binary, so a model the cook generates (a checked model
 //! of parts or a plant, a `.vox`) leaves the engine for another tool or
 //! renderer, and a glTF comes back as the engine draws it.
@@ -28,13 +28,13 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: og export gltf <asset> [project] -o <file.glb> [--lod N]";
+const USAGE: &str = "usage: og export model <content-id|mesh|program> -o <file.glb|obj|stl|usdz|urdf> [--lod N] [--project DIR] [--json]";
 
 pub fn run(args: &[&str]) -> ExitCode {
-    let ["gltf", rest @ ..] = args else {
-        eprintln!("og export: {USAGE}");
-        return ExitCode::from(2);
-    };
+    let rest = args;
+    if rest.first().is_some_and(|p| Path::new(p).is_file()) {
+        return super::model::execute(rest, super::model::export::run);
+    }
     let mut asset = None;
     let mut project = ".".to_string();
     let mut out = None;
@@ -42,9 +42,18 @@ pub fn run(args: &[&str]) -> ExitCode {
     let mut i = 0;
     while i < rest.len() {
         match rest[i] {
+            "--json" => {}
+            "--project" => {
+                let Some(path) = rest.get(i + 1) else {
+                    eprintln!("--project needs a directory");
+                    return ExitCode::from(2);
+                };
+                project = path.to_string();
+                i += 1;
+            }
             "-o" | "--out" => {
                 let Some(p) = rest.get(i + 1) else {
-                    eprintln!("og export gltf: -o takes a file. {USAGE}");
+                    eprintln!("og export model: -o takes a file. {USAGE}");
                     return ExitCode::from(2);
                 };
                 out = Some(PathBuf::from(p));
@@ -52,14 +61,14 @@ pub fn run(args: &[&str]) -> ExitCode {
             }
             "--lod" => {
                 let Some(n) = rest.get(i + 1).and_then(|v| v.parse().ok()) else {
-                    eprintln!("og export gltf: --lod takes a level number. {USAGE}");
+                    eprintln!("og export model: --lod takes a level number. {USAGE}");
                     return ExitCode::from(2);
                 };
                 lod = n;
                 i += 1;
             }
             a if a.starts_with('-') => {
-                eprintln!("og export gltf: unknown option `{a}`. {USAGE}");
+                eprintln!("og export model: unknown option `{a}`. {USAGE}");
                 return ExitCode::from(2);
             }
             a if asset.is_none() => asset = Some(a.to_string()),
@@ -68,7 +77,7 @@ pub fn run(args: &[&str]) -> ExitCode {
         i += 1;
     }
     let (Some(asset), Some(out)) = (asset, out) else {
-        eprintln!("og export gltf: name the model asset and -o <file.glb>. {USAGE}");
+        eprintln!("og export model: name the model asset and -o <file.glb>. {USAGE}");
         return ExitCode::from(2);
     };
     match export(Path::new(&project), &asset, &out, lod) {
@@ -77,15 +86,15 @@ pub fn run(args: &[&str]) -> ExitCode {
             ExitCode::SUCCESS
         }
         Err(e) => {
-            eprintln!("og export gltf: {e}");
+            eprintln!("og export model: {e}");
             ExitCode::FAILURE
         }
     }
 }
 
-/// Cooks the project at `project`, writes model `asset` to `out` and
-/// answers a line saying what it wrote.
-fn export(project: &Path, asset: &str, out: &Path, lod: usize) -> Result<String, String> {
+/// Cooks the project and exports the selected model LOD through the common
+/// interchange writers; a GLB retains the native cooked animation data.
+fn export(project: &Path, asset: &str, out: &Path, lod: usize) -> Result<Value, String> {
     let p = Project::open(project)?;
     let root = PathBuf::from(&p.root);
     super::cook::cook(&root, 0, false)?;
@@ -143,25 +152,25 @@ fn export(project: &Path, asset: &str, out: &Path, lod: usize) -> Result<String,
     if let Some(dir) = out.parent().filter(|d| !d.as_os_str().is_empty()) {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
-    std::fs::write(out, &glb).map_err(|e| format!("{}: {e}", out.display()))?;
+    let format = super::model::source::extension(out);
+    if format == "glb" {
+        std::fs::write(out, &glb).map_err(|e| format!("{}: {e}", out.display()))?;
+    } else {
+        use super::model::{export, source};
+        let mesh = source::mesh_bytes(
+            &source::Local,
+            Path::new("cooked.glb"),
+            glb,
+            &Default::default(),
+        )
+        .map_err(|e| e.to_string())?;
+        export::export(&source::Local, &source::Source::Mesh(mesh), out)
+            .map_err(|e| e.to_string())?;
+    }
     let triangles: usize = model.primitives.iter().map(|p| p.triangle_count(lod)).sum();
-    Ok(format!(
-        "{}: {id} level {lod} of {levels}, {} primitive(s), {triangles} triangles, {} material(s), {} texture(s){}, {} bytes",
-        out.display(),
-        model.primitives.len(),
-        model.materials.len(),
-        model.textures.len(),
-        match &anim {
-            Some(a) => format!(
-                ", {} skin(s), {} clip(s), {} morph primitive(s)",
-                a.skeleton.skins.len(),
-                a.clips.len(),
-                a.morphs.len()
-            ),
-            None => String::new(),
-        },
-        glb.len()
-    ))
+    Ok(
+        json!({"path":out,"format":format,"id":id,"lod":lod,"levels":levels,"primitives":model.primitives.len(),"triangles":triangles,"materials":model.materials.len(),"textures":model.textures.len(),"bytes":std::fs::metadata(out).map_err(|e|e.to_string())?.len()}),
+    )
 }
 
 const ARRAY_BUFFER: u32 = 34962;
@@ -580,7 +589,7 @@ pub fn to_glb(
         .map(|s| json!({ "name": s.name, "nodes": s.roots }))
         .collect();
     let mut root = json!({
-        "asset": { "version": "2.0", "generator": format!("og export gltf {}", crate::project::own_version()) },
+        "asset": { "version": "2.0", "generator": format!("og export model {}", crate::project::own_version()) },
         "scenes": scenes,
         "nodes": nodes,
         "meshes": meshes,

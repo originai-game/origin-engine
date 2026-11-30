@@ -1,0 +1,9 @@
+{
+  "breaking": [
+    {
+      "member": "og process, og bake and og export",
+      "change": "Geometry processing, deterministic generation scripts, material and texture baking, and interchange exports use action-oriented commands. The old model, materials, script, export gltf and sfx command paths are removed.",
+      "fix": "Use process mesh for the model pipeline, process repair|decimate|unwrap|place|collide|rig|compress|program for atomic operations, and process script for TypeScript generators. Use brief materials, bake materials|textures|lightmaps|probes|projection, export model INPUT -o FILE, or export sfx PRESET -o FILE.wav. Texture view projection remains bake textures INPUT --project VIEW=IMAGE. All reports support --json NDJSON."
+    }
+  ]
+}

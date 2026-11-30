@@ -1,4 +1,4 @@
-//! `og model bake <variant> --from <base>`: a variant's base colour
+//! `og bake textures <variant> --from <base>`: a variant's base colour
 //! carried over from its baked base, never projected again. A variant is
 //! the base program at other parameter values, so its parts are the
 //! base's parts, moved and resized; each keeps its own chart layout (its
@@ -88,7 +88,7 @@ pub fn transfer(files: &dyn Files, d: &TransferDesc) -> Result<String, Failure> 
     let (variant, read) = program_of(files, input)?.ok_or_else(|| not_program(input))?;
     if base.atlas == 0 || !base.materials.iter().any(|m| m.map.is_some()) {
         return Err(Failure::Failed(format!(
-            "{}: not baked (no atlas and no maps): og model bake it with --project first",
+            "{}: not baked (no atlas and no maps): use og bake textures with --project first",
             d.base.display()
         )));
     }

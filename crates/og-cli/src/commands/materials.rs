@@ -1,11 +1,11 @@
-//! `og materials`: a material library's maps from images an image model
+//! `og brief materials` and `og bake materials`: maps from images an image model
 //! draws (og-cook's `cook::materials`).
 //!
-//! - `og materials brief <library.ts> [--json]` lists the images the
+//! - `og brief materials <library.ts> [--json]` lists the images the
 //!   library asks for: each material that states a `brief`, with the art
 //!   brief kind and size to request it at and where the drawn image goes
 //!   (`<map>.source.png`). It calls nothing: drawing is the platform's.
-//! - `og materials make <library.ts> [--json]` makes each map (and normal
+//! - `og bake materials <library.ts> [--json]` makes each map (and normal
 //!   map) from its drawn image, rewriting a file only when its bytes
 //!   change, and reports each seam before and after against the step
 //!   between neighbours inside. An image not drawn yet is listed; the
@@ -20,7 +20,7 @@ use og_cook::cook::materials::{Request, cache_key, hash, make, requests};
 use serde_json::json;
 
 const USAGE: &str =
-    "usage: og materials brief <library.ts> [--json] | og materials make <library.ts> [--json]";
+    "usage: og brief materials <library.ts> [--json] | og bake materials <library.ts> [--json]";
 
 /// Checked requests, module assets and project root share cook's discovery.
 fn library(path: &str) -> Result<(Vec<Request>, PathBuf, PathBuf), String> {
@@ -54,7 +54,7 @@ fn library(path: &str) -> Result<(Vec<Request>, PathBuf, PathBuf), String> {
     Ok((requests(input)?, assets, root))
 }
 
-fn brief(path: &str, as_json: bool) -> Result<bool, String> {
+fn brief_requests(path: &str, as_json: bool) -> Result<bool, String> {
     let (rs, _, root) = library(path)?;
     let package = crate::project::engine_package(Some(&root)).ok_or(crate::project::NO_ENGINE)?;
     let script = [
@@ -215,18 +215,25 @@ fn make_all(path: &str, as_json: bool) -> Result<bool, String> {
         println!("{}", json!({ "made": done, "missing": missing }));
     } else {
         for s in &missing {
-            println!("missing: assets/{s} (not drawn yet: `og materials brief` lists it)");
+            println!("missing: assets/{s} (not drawn yet: `og brief materials` lists it)");
         }
     }
     Ok(missing.is_empty())
 }
 
-pub fn run(args: &[&str]) -> ExitCode {
+pub fn brief(args: &[&str]) -> ExitCode {
+    execute(args, brief_requests)
+}
+
+pub fn bake(args: &[&str]) -> ExitCode {
+    execute(args, make_all)
+}
+
+fn execute(args: &[&str], operation: fn(&str, bool) -> Result<bool, String>) -> ExitCode {
     let as_json = args.contains(&"--json");
     let rest: Vec<&str> = args.iter().copied().filter(|a| *a != "--json").collect();
     let result = match rest.as_slice() {
-        ["brief", lib] => brief(lib, as_json),
-        ["make", lib] => make_all(lib, as_json),
+        [lib] => operation(lib, as_json),
         _ => Err(USAGE.to_string()),
     };
     match result {

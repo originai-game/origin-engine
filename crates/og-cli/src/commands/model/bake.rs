@@ -1,14 +1,14 @@
-//! `og model bake <model> --project <view>=<image.png> … [--out <folder>]`:
+//! `og bake textures <model> --project <view>=<image.png> … [--out <folder>]`:
 //! a model's base colour painted from concept images, one image a view
 //! (`front`, `back`, `left`, `right`, `top`, `three_quarter` or
-//! `camera:{…}`, framed as `og model preview` frames them,
+//! `camera:{…}`, framed as `og preview model` frames them,
 //! [`super::views`]).
 //!
 //! Steps, each named below: [`surface`] lays the model's triangles out as
 //! og-bake's projection level (the GLB's metres, +Y up, glTF UVs, one
 //! label a material); [`view_image`] fits each image onto the model's
 //! silhouette in its view (the image's alpha is its silhouette, as in
-//! `og model compare`); og-bake's `project` writes every texel a view
+//! `og inspect model --compare`); og-bake's `project` writes every texel a view
 //! sees into its material's texture, keeping per texel the view that sees
 //! it most squarely (the cosine of the view angle) and seeing an edge of
 //! the silhouette at less; `fill_unpainted` gives a texel no view saw the
@@ -19,10 +19,10 @@
 //! declaration retains its parameters and overrides, with captured maps under
 //! the owning module's sources/. The original declaration is never rewritten.
 //! A material no view saw keeps its colour. A mesh file keeps its UVs (one without is
-//! refused: `og model process` or `og model unwrap` gives it some), and
+//! refused: `og process mesh` or `og process unwrap` gives it some), and
 //! is rewritten with the textures as its materials' base-colour maps.
 //!
-//! A variant of a baked program (`og model bake content/tall.ts --from
+//! A variant of a baked program (`og bake textures content/tall.ts --from
 //! content/chair.baked.ts`) is not painted from images: [`super::transfer`] carries the
 //! base's maps onto it part by part.
 //!
@@ -99,7 +99,7 @@ pub(super) fn surface(scene: &Scene) -> Result<Surface, Failure> {
         }
         let Some(uvs) = &p.solid.uvs else {
             return Err(Failure::Failed(format!(
-                "part {:?} has no UVs: og model process or og model unwrap gives it some",
+                "part {:?} has no UVs: og process mesh or og process unwrap gives it some",
                 p.name
             )));
         };

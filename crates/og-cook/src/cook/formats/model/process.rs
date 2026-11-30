@@ -1,4 +1,4 @@
-//! Explicit static-mesh preparation through the same kernels as `og model`.
+//! Explicit static-mesh preparation through the same kernels as `og process mesh`.
 //! The file owns the choices; processing never guesses a budget or a rig.
 use crate::cook::source_schemas::world::model::process as input;
 use og_shape::tools::{self, Atlas, Bake, BakeSource, Decimate, Part, Repair, Scene, Unwrap};

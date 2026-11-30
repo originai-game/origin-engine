@@ -1,4 +1,4 @@
-//! `og model preview --axes`: the engine's axes drawn over each view at the
+//! `og preview model --axes`: the engine's axes drawn over each view at the
 //! model's origin, labelled, so the nose can be checked before the model
 //! is used: `+Z FRONT` (blue; the way the object faces and travels),
 //! `+Y UP` (green) and `+X` (red; the object's left). In

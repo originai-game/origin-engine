@@ -45,11 +45,11 @@
 //! convex hulls `sources/<name>.collider.glb`. `--height 1.2` scales it to that
 //! height, `--size x,y,z` (GLB axes, metres, 0 for a free axis) to the
 //! one scale nearest every axis given. The report then adds the facts of
-//! `og model measure` (`size` in metres, `triangles`, the look's facts)
+//! `og inspect model` (`size` in metres, `triangles`, the look's facts)
 //! and `scale`, `leftover`, `textureBytes` (and `textureBytesBefore`, the
 //! file's maps as read), `edges` (open and non-manifold, `before` the
 //! repair and `after`), `lods`, `collider`, `issues` (every problem left,
-//! each with the option that fixes it: `og model measure`'s, and a map
+//! each with the option that fixes it: `og inspect model`'s, and a map
 //! past the look's largest texture) and `next` (those options, or with
 //! none the fit and texture steps). The repair does what its
 //! options ask (`--weld MM`, `--non-manifold`, `--holes N`, …) and nothing
@@ -432,7 +432,7 @@ pub fn process(files: &dyn Files, d: &ProcessDesc) -> Result<String, Failure> {
             "issue": "overTextureSize",
             "count": largest,
             "budget": max,
-            "next": format!("og model process --max-texture {max}"),
+            "next": format!("og process mesh <input> --max-texture {max}"),
         }));
     }
     let mut next: Vec<serde_json::Value> = Vec::new();
@@ -447,10 +447,10 @@ pub fn process(files: &dyn Files, d: &ProcessDesc) -> Result<String, Failure> {
             .map(|p| p.display().to_string())
             .unwrap_or_default();
         next.push(serde_json::json!(format!(
-            "og model compare {glb} --image front=<concept.png> --image left=<concept.png> …"
+            "og inspect model {glb} --compare front=<concept.png> --compare left=<concept.png> …"
         )));
         next.push(serde_json::json!(format!(
-            "og model bake {glb} --project front=<concept.png> … (when it has no texture of its own)"
+            "og bake textures {glb} --project front=<concept.png> … (when it has no texture of its own)"
         )));
     }
     prop["issues"] = serde_json::Value::Array(found);
@@ -521,7 +521,7 @@ pub(super) fn file_stem(name: &str) -> String {
 /// less 1; null for an axis left free), `triangles`, `textureBytes` (the
 /// maps decoded with their mips), `lods` (each level's share and the
 /// triangles it aims at; the cook builds them), `collider` (the hulls'
-/// report, mm) and the look's facts (`og model measure`).
+/// report, mm) and the look's facts (`og inspect model`).
 #[allow(clippy::too_many_arguments)]
 fn prop(
     files: &dyn Files,

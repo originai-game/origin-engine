@@ -243,8 +243,13 @@ fn mesh_file(files: &dyn Files, path: &Path, d: &Import) -> Result<Mesh, Failure
     mesh_bytes(files, path, files.read(path)?, d)
 }
 
-/// [`mesh_file`] with its bytes read.
-fn mesh_bytes(files: &dyn Files, path: &Path, bytes: Vec<u8>, d: &Import) -> Result<Mesh, Failure> {
+/// [`mesh_file`] with its bytes read, also used for cooked model exports.
+pub(crate) fn mesh_bytes(
+    files: &dyn Files,
+    path: &Path,
+    bytes: Vec<u8>,
+    d: &Import,
+) -> Result<Mesh, Failure> {
     #[cfg_attr(target_arch = "wasm32", expect(unused_mut))]
     let mut bytes = bytes;
     #[cfg(not(target_arch = "wasm32"))]

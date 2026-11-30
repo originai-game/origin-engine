@@ -1,16 +1,10 @@
-//! `og sfx`: typed declarations for the procedural sound-preset library.
-//!
-//! - `og sfx` lists the presets;
-//! - `og sfx <preset> [--seed N] [--pitch P] [--length L] [--volume V] --out <file.ts|file.wav>`
-//!   writes the preset as an asset (`og cook` synthesises it into a sound)
-//!   or renders it to a 16-bit WAV;
-//! - `og sfx library <dir>` writes every preset's TS declaration into `dir`.
+//! `og export sfx`: render a procedural sound preset as a WAV.
 
-use og_cook::cook::sfx::{PRESETS, RATE, Variation, preset_ts, render};
+use og_cook::cook::sfx::{PRESETS, RATE, Variation, render};
 use std::path::Path;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: og sfx | og sfx <preset> [--seed N] [--pitch P] [--length L] [--volume V] --out <file.ts|file.wav> | og sfx library <dir>";
+const USAGE: &str = "usage: og export sfx <preset> -o <file.wav> [--seed N] [--pitch P] [--length L] [--volume V] [--json]";
 
 fn wav(samples: &[i16]) -> Vec<u8> {
     let data = (samples.len() * 2) as u32;
@@ -42,28 +36,21 @@ fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
 
 fn go(args: &[&str]) -> Result<(), String> {
     match args {
-        [] => {
-            for (name, what) in PRESETS {
-                println!("{name:<10} {what}");
-            }
-            Ok(())
-        }
-        ["library", dir] => {
-            for (name, _) in PRESETS {
-                let path = Path::new(dir).join(format!("{name}.ts"));
-                write(&path, preset_ts(name, Variation::default()).as_bytes())?;
-            }
-            println!("og sfx: {} presets in {dir}", PRESETS.len());
-            Ok(())
-        }
+        [] => Err(USAGE.into()),
         [name, rest @ ..] => {
             if !PRESETS.iter().any(|p| p.0 == *name) {
-                return Err(format!("no preset '{name}' (`og sfx` lists them). {USAGE}"));
+                return Err(format!(
+                    "no preset '{name}'; use og api list --kind sfx. {USAGE}"
+                ));
             }
             let mut v = Variation::default();
             let mut out = None;
             let mut i = 0;
             while i < rest.len() {
+                if rest[i] == "--json" {
+                    i += 1;
+                    continue;
+                }
                 let value = rest
                     .get(i + 1)
                     .ok_or(format!("{} needs a value. {USAGE}", rest[i]))?;
@@ -97,14 +84,15 @@ fn go(args: &[&str]) -> Result<(), String> {
             let path = Path::new(&out);
             if out.ends_with(".wav") {
                 write(path, &wav(&render(name, v).expect("a listed preset")))?;
-            } else if out.ends_with(".ts") {
-                write(path, preset_ts(name, v).as_bytes())?;
             } else {
                 return Err(format!(
-                    "--out is a .ts content declaration or a .wav. {USAGE}"
+                    "--out must name a .wav; declarations use og add sfx. {USAGE}"
                 ));
             }
-            println!("og sfx: wrote {out}");
+            println!(
+                "{}",
+                serde_json::json!({"preset":name,"path":out,"sampleRate":RATE,"bytes":std::fs::metadata(path).map_err(|e|e.to_string())?.len()})
+            );
             Ok(())
         }
     }
@@ -114,7 +102,7 @@ pub fn run(args: &[&str]) -> ExitCode {
     match go(args) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("og sfx: {e}");
+            eprintln!("og export sfx: {e}");
             ExitCode::from(2)
         }
     }

@@ -1,4 +1,4 @@
-//! The maps `og materials make` writes from one source image: its colour
+//! The maps `og bake materials` writes from one source image: its colour
 //! made periodic, and a tangent-space normal map from its brightness.
 
 use super::periodic::{Plane, low_pass, make_periodic};

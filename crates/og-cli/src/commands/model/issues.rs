@@ -11,7 +11,7 @@
 use serde_json::{Value, json};
 
 /// The issues of a mesh's measures (`og_shape::tools::MeshMeasures` as
-/// JSON) and its look facts (`look` of `og model measure`, if any). Each
+/// JSON) and its look facts (`look` of `og inspect model`, if any). Each
 /// is `{issue, count?, ratio?, next}`; `next` is the option or command
 /// that addresses it. An empty list is a model with none of them.
 pub fn issues(measures: &Value, look: Option<&Value>) -> Vec<Value> {
@@ -21,32 +21,32 @@ pub fn issues(measures: &Value, look: Option<&Value>) -> Vec<Value> {
         (
             "boundary_edges",
             "openEdges",
-            "og model process --holes <rim edges> (or --weld <mm> where the cracks are seams)",
+            "og process mesh <input> --holes <rim edges> (or --weld <mm> where the cracks are seams)",
         ),
         (
             "non_manifold_edges",
             "nonManifoldEdges",
-            "og model process --non-manifold",
+            "og process mesh <input> --non-manifold",
         ),
         (
             "inconsistent_edges",
             "flippedTriangles",
-            "og model repair (it orients every piece)",
+            "og process repair <input> (it orients every piece)",
         ),
         (
             "degenerate_triangles",
             "degenerateTriangles",
-            "og model repair",
+            "og process repair <input>",
         ),
         (
             "duplicate_triangles",
             "duplicateTriangles",
-            "og model repair",
+            "og process repair <input>",
         ),
         (
             "floaters",
             "floatingPieces",
-            "og model process --floaters <share of the diagonal>",
+            "og process mesh <input> --floaters <share of the diagonal>",
         ),
     ] {
         let n = count(key);
@@ -60,13 +60,13 @@ pub fn issues(measures: &Value, look: Option<&Value>) -> Vec<Value> {
             "facesRatio",
             "propFaces",
             "overPropFaces",
-            "og model process --budget <the look's propFaces>",
+            "og process mesh <input> --budget <the look's propFaces>",
         ),
         (
             "characterFacesRatio",
             "characterFaces",
             "overCharacterFaces",
-            "og model process --budget <the look's characterFaces>",
+            "og process mesh <input> --budget <the look's characterFaces>",
         ),
         (
             "coloursRatio",

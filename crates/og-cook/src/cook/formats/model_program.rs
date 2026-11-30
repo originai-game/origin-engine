@@ -58,7 +58,7 @@ pub struct Program {
     /// The material blocks, in order.
     pub materials: Vec<MaterialOver>,
     /// `atlas <px>`: every part's UVs packed into one atlas on this grid
-    /// (what `og model bake` paints its maps on); 0 is none.
+    /// (what `og bake textures` paints its maps on); 0 is none.
     pub atlas: u32,
     /// Captured kernel font/image bytes, keyed by their explicit input name.
     pub inputs: std::collections::BTreeMap<String, (String, Vec<u8>)>,
