@@ -87,6 +87,83 @@ export function unaffected(key: string, paths: Set<string>): boolean {
   const known = crateInputs(meta.packages.filter(p => meta.workspace_members.includes(p.id)).map(p => p.name));
   return [...delta].every(f => inert(f) || (f.endsWith(".rs") && existsSync(f) && statSync(f).isFile() && within(f, known) && !within(f, paths)));
 }
+/**
+ * Workspace crates affected since `key` last passed (changed crates plus their
+ * transitive reverse dependents). Returns null when unknown/non-Rust inputs
+ * changed (caller must check the whole workspace), or an empty list when none.
+ */
+export function affectedCrates(key: string): string[] | null {
+  const delta = changed(key);
+  if (delta === null) return null;
+  const active = [...delta].filter(f => !inert(f));
+  if (!active.length) return [];
+  const meta = metadata();
+  const members = meta.packages.filter(p => meta.workspace_members.includes(p.id));
+  const memberIds = new Set(members.map(p => p.id));
+  const idToName = new Map(members.map(p => [p.id, p.name]));
+  const crateDirs = new Map<string, string>();
+  const known = new Set<string>();
+  for (const pkg of members) {
+    const dir = relative(ROOT, dirname(pkg.manifest_path));
+    if (dir && dir !== ".." && !dir.startsWith("../") && !dir.startsWith("..\\") && !isAbsolute(dir)) {
+      crateDirs.set(pkg.name, dir);
+      known.add(dir);
+      for (const p of pathReads(dir)) known.add(p);
+    }
+  }
+  const direct = new Set<string>();
+  for (const file of active) {
+    if (!file.endsWith(".rs") || !existsSync(file) || !statSync(file).isFile() || !within(file, known)) return null;
+    let matched = false;
+    for (const [name, dir] of crateDirs) {
+      if (file === dir || file.startsWith(dir + "/") || [...pathReads(dir)].some(p => file === p || file.startsWith(p + "/"))) {
+        direct.add(name);
+        matched = true;
+      }
+    }
+    if (!matched) return null;
+  }
+  const reverse = new Map<string, string[]>();
+  for (const node of meta.resolve.nodes) {
+    const from = idToName.get(node.id);
+    if (!from) continue;
+    for (const dep of node.dependencies) {
+      if (!memberIds.has(dep)) continue;
+      const to = idToName.get(dep)!;
+      const list = reverse.get(to) ?? [];
+      list.push(from);
+      reverse.set(to, list);
+    }
+  }
+  const result = new Set(direct);
+  const stack = [...direct];
+  while (stack.length) {
+    const cur = stack.pop()!;
+    for (const dep of reverse.get(cur) ?? []) {
+      if (!result.has(dep)) {
+        result.add(dep);
+        stack.push(dep);
+      }
+    }
+  }
+  return [...result].sort();
+}
+export function driftInputs(): Set<string> {
+  const paths = crateInputs(["og-api", "og-idl", "og-cook"]);
+  for (const p of [
+    "crates/og-cli/src/commands/api.rs",
+    "crates/og-cli/src/commands/ui",
+    "crates/og-cli/src/ui_components.rs",
+    "packages/engine/src/ui",
+    "packages/engine/types",
+    "packages/engine/schema",
+    "packages/engine/src/generated",
+    "packages/knowledge",
+    "packages/vfx-packs",
+    "templates/looks",
+  ]) paths.add(p);
+  return paths;
+}
 export function mark(key: string): void {
   if (!TREE) return;
   mkdirSync(GREEN, { recursive: true });
@@ -95,7 +172,11 @@ export function mark(key: string): void {
 if (import.meta.main) {
   const [action, ...args] = process.argv.slice(2);
   if (action === "crates") console.log([...crateInputs(args)].sort().join(" "));
-  else if (action === "fixture") {
+  else if (action === "drift") console.log([...driftInputs()].sort().join(" "));
+  else if (action === "affected-crates") {
+    const crates = affectedCrates(args[0]!);
+    console.log(crates === null ? "__ALL__" : crates.length ? crates.join(" ") : "__NONE__");
+  } else if (action === "fixture") {
     const paths = crateInputs(["og-cli", "og-host-node"]);
     for (const p of [args[0], "packages/engine", "packages/create"]) paths.add(p);
     const inputs = join(args[0], "inputs");

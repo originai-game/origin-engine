@@ -28,6 +28,11 @@
 #                     pinned by WASMTIME_VERSION and each release archive's
 #                     sha256
 #
+# Profiles:
+#   --dev       minimal daily loop (mold, bun, tsrs, cargo-nextest)
+#   --web       --dev + wasm-bindgen, wasm-split, wasm-opt, rustfilt
+#   --release   all tools including release packing and conformance (default)
+#
 # Each tool is skipped when the right version is already on PATH. Linux x86_64
 # and aarch64 download release binaries into OG_TOOLS_BIN (default
 # ~/.local/bin, appended to $GITHUB_PATH on Actions); brotli comes from
@@ -35,6 +40,24 @@
 set -eu -o pipefail
 # shellcheck source-path=SCRIPTDIR
 . "$(dirname "$0")/lib.sh"
+
+PROFILE=release
+for arg in "$@"; do
+  case "$arg" in
+    --dev) PROFILE=dev ;;
+    --web) PROFILE=web ;;
+    --release|--all) PROFILE=release ;;
+    -h|--help)
+      og_say "usage: scripts/install-tools.sh [--dev | --web | --release]"
+      exit 0 ;;
+    *) og_err "install-tools: unknown option '$arg' (expected --dev, --web or --release)"; exit 2 ;;
+  esac
+done
+need_web=0; need_release=0
+case "$PROFILE" in
+  web) need_web=1 ;;
+  release) need_web=1; need_release=1 ;;
+esac
 
 BUN_VERSION="${BUN_VERSION:-1.4.5}"
 SHELLCHECK_VERSION="${SHELLCHECK_VERSION:-0.11.0}"
@@ -65,7 +88,8 @@ if [ "$os" = Linux ] && ! command -v mold >/dev/null; then
   else sudo apt-get update -qq && sudo apt-get install -y -qq mold; fi
 fi
 
-# wasm-bindgen-cli
+# wasm-bindgen-cli (web/release)
+if [ "$need_web" = 1 ]; then
 wb="$(og_lock_version wasm-bindgen)"
 if [ -z "$wb" ]; then
   og_say "wasm-bindgen: not in Cargo.lock; skipped"
@@ -100,8 +124,10 @@ else
   cp "$tmp/cargo/bin/rustfilt" "$BIN/"
   rustfilt --version
 fi
+fi # need_web
 
-# brotli
+# brotli (release)
+if [ "$need_release" = 1 ]; then
 if command -v brotli >/dev/null; then
   og_say "brotli: present"
 elif [ "$os" = Darwin ]; then
@@ -111,6 +137,7 @@ else
   if [ "$(id -u)" -eq 0 ]; then apt-get update -qq && apt-get install -y -qq brotli
   else sudo apt-get update -qq && sudo apt-get install -y -qq brotli; fi
 fi
+fi # need_release
 
 # bun
 if command -v bun >/dev/null && [ "$(bun --version)" = "$BUN_VERSION" ]; then
@@ -123,7 +150,8 @@ else
   bun --version
 fi
 
-# ShellCheck: the release binary on Linux, Homebrew's on macOS
+# ShellCheck (release): the release binary on Linux, Homebrew's on macOS
+if [ "$need_release" = 1 ]; then
 if command -v shellcheck >/dev/null && [ "$(shellcheck --version | awk '/^version:/ {print $2}')" = "$SHELLCHECK_VERSION" ]; then
   og_say "shellcheck $SHELLCHECK_VERSION: present"
 elif [ "$os" = Darwin ]; then
@@ -137,10 +165,12 @@ else
   cp "$tmp/shellcheck-v$SHELLCHECK_VERSION/shellcheck" "$BIN/"
   shellcheck --version | awk '/^version:/ {print "shellcheck " $2}'
 fi
+fi # need_release
 
-# wasm-split: Binaryen's release archive, checked against its sha256 (the
+# wasm-split (web/release): Binaryen's release archive, checked against its sha256 (the
 # release's own .sha256 files); wasm-split and wasm-opt (whose call graph
 # wasm-split.ts reads) are installed. The macOS binaries need the companion dylib.
+if [ "$need_web" = 1 ]; then
 if command -v wasm-split >/dev/null && [ "$(wasm-split --version | awk '{print $3}')" = "$BINARYEN_VERSION" ] \
     && command -v wasm-opt >/dev/null && [ "$(wasm-opt --version | awk '{print $3}')" = "$BINARYEN_VERSION" ]; then
   og_say "wasm-split and wasm-opt $BINARYEN_VERSION: present"
@@ -168,6 +198,7 @@ else
     wasm-split --version
   fi
 fi
+fi # need_web
 
 # tsrs: the npm platform package @tsrs/<platform> (GitHub releases carry no
 # assets), checked against its pinned dist.integrity (`npm view
@@ -206,11 +237,13 @@ else
   fi
 fi
 
-# zig and cargo-zigbuild: release packing's Linux x86_64 addon and og
+# zig and cargo-zigbuild (release): release packing's Linux x86_64 addon and og
 # (packages/engine/scripts/build.sh --linux-x64). Outside the gate; the
 # release binaries, checked against their pinned sha256.
 sha256_is() { [ "$(sha256sum "$1" | awk '{print $1}')" = "$2" ] || { og_err "$1: sha256 is not the pinned $2"; exit 1; }; }
-if [ "$os-$arch" != Linux-x86_64 ]; then
+if [ "$need_release" != 1 ]; then
+  :
+elif [ "$os-$arch" != Linux-x86_64 ]; then
   og_say "zig, cargo-zigbuild: not installed on $os-$arch (release packing runs on Linux x86_64)"
 elif [ "${OG_TOOLS_NO_PACKING:-}" = 1 ]; then
   # Explicit opt-out for machines that do not pack Linux releases.
@@ -242,8 +275,7 @@ else
   fi
 fi
 
-# cargo-nextest: the gate's parallel test runner (optional; check.sh falls
-# back to cargo test without it)
+# cargo-nextest: the gate's parallel test runner
 if command -v cargo-nextest >/dev/null; then
   og_say "cargo-nextest: present ($(cargo nextest --version | head -1))"
 else
@@ -251,8 +283,9 @@ else
   cargo install --locked cargo-nextest >/dev/null
 fi
 
-# wasmtime: runs og-shape's determinism tests built for wasm32-wasip1 (the
-# shape-wasm32 step); the release archive, checked against its sha256.
+# wasmtime (release): runs og-shape's determinism tests built for wasm32-wasip1
+# (the shape-wasm32 step); the release archive, checked against its sha256.
+if [ "$need_release" = 1 ]; then
 if command -v wasmtime >/dev/null && [ "$(wasmtime --version | awk '{print $2}')" = "$WASMTIME_VERSION" ]; then
   og_say "wasmtime $WASMTIME_VERSION: present"
 else
@@ -276,11 +309,6 @@ else
   fi
 fi
 
-# og-repro-rustc builds og-core, whose build script runs
-# scripts/build-identity.ts with bun and hashes the include_bytes targets,
-# among them the pinned binaries of og-assets.json: so it is built last,
-# after bun, with the pinned assets present.
-bun "$(dirname "$0")/assets.ts" ensure
 # Release-only wrapper, rebuilt from this checkout and renamed into place so
 # a running compiler keeps its executable. Windows uses the .exe on PATH;
 # ordinary Cargo builds need no wrapper in the checkout.
@@ -293,3 +321,4 @@ for exe in "$tmp/wrap/bin/og-repro-rustc" "$tmp/wrap/bin/og-repro-rustc.exe"; do
   mv -f "$BIN/.$name.new" "$BIN/$name"
 done
 command -v og-repro-rustc >/dev/null || { og_err "og-repro-rustc: $BIN is not on PATH"; exit 1; }
+fi # need_release

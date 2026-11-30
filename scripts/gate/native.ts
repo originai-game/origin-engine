@@ -22,7 +22,7 @@ function excluded(): [string[], string[]] {
 }
 function build(): void {
   const [exCrates, exBins] = excluded();
-  if (process.env.OG_GATE_LANE === "quick") exCrates.push("og-tests");
+  if (process.env.OG_GATE_LANE === "dev" || process.env.OG_GATE_LANE === "quick") exCrates.push("og-tests");
   const meta = metadata();
   const allowed = new Set(meta.packages.filter(p => meta.workspace_members.includes(p.id) && p.targets.some(t => t.kind.includes("test")) && !exCrates.includes(p.name)).map(p => p.name));
   let stored: Record<string, Binary>;

@@ -1,8 +1,10 @@
 # Thin wrapper over scripts/; the scripts are the source of truth (docs/ci.md).
-.PHONY: check quick fmt clippy test test-quick wasm size drift bun-test bun-quick tools perf web-reference list
+.PHONY: dev check quick full fmt clippy test test-quick wasm size drift bun-native bun-web bun-quick tools perf web-reference list
 
-check:      ; scripts/check.sh
+dev:        ; scripts/check.sh dev
+check:      ; scripts/check.sh quick
 quick:      ; scripts/check.sh quick
+full:       ; scripts/check.sh full
 fmt:        ; scripts/check.sh fmt
 clippy:     ; scripts/check.sh clippy
 test:       ; scripts/check.sh full
@@ -10,7 +12,8 @@ test-quick: ; scripts/check.sh quick
 wasm:       ; scripts/check.sh wasm-bindgen
 size:       ; bash scripts/release-wasm.sh
 drift:      ; scripts/check.sh drift
-bun-test:   ; scripts/check.sh bun-test
+bun-native: ; scripts/check.sh bun-native
+bun-web:    ; scripts/check.sh bun-web
 bun-quick:  ; scripts/check.sh bun-quick
 tools:      ; scripts/install-tools.sh
 perf:       ; scripts/perf.sh

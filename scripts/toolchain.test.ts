@@ -22,21 +22,6 @@ test("the vendored bun-types, its docs/ci.md pin and BUN_VERSION are one version
   expect(/COPY --from=oven\/bun:(\S+) \/usr\/local\/bin\/bun/.exec(dockerfile)?.[1]).toBe(bun);
 });
 
-// The engine package's own typecheck reads the same vendored file through
-// tsconfig.runtime.json `paths`; a local `declare module "bun:test"` stub once
-// shadowed it, and engine tests used matchers the stub lacked. The pinned
-// tsrs (what `og check` runs) checks the three configs of `bun run typecheck`
-// without the native og, which quick does not build; the runtime config's
-// tests use asymmetric matchers (expect.stringContaining and the like).
-const tsrs = (config: string) => {
-  const r = Bun.spawnSync(["tsrs", "-p", config, "--noEmit", "--pretty", "false"], { cwd: repo });
-  return `${r.stdout}${r.stderr}`.trim() || (r.exitCode === 0 ? "ok" : `exit ${r.exitCode}`);
-};
-
-test.each(["tsconfig.json", "tsconfig.runtime.json", "tsconfig.templates.json"])("packages/engine/%s type-checks", (config) => {
-  expect(tsrs(`packages/engine/${config}`)).toBe("ok");
-}, 60_000);
-
 // quick type-checks without building the web host, so a literal import of a
 // build output (dist/) resolves only in a lane that happens to have one and
 // fails quick in a fresh lane whatever its diff. Import it by a computed path.

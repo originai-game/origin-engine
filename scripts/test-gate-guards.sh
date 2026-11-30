@@ -73,7 +73,7 @@ expect_fail() {
   echo "ok   $2 with $1: fails naming $3"
 }
 
-for step in bun-test size-gate; do
+for step in bun-web size-gate; do
   expect_fail none "$step" "og-wasm/dev-all.txt (absent)"
   expect_fail no-all "$step" "og-wasm/dev-all.txt (absent)"
   expect_fail empty-all "$step" "og-wasm/dev-all.txt (empty)"
@@ -223,40 +223,47 @@ product_guard() (
 product_guard || { echo 'FAIL wasm product cache guards'; exit 1; }
 echo 'ok   wasm product reuse validates both input and every saved output'
 
-# Engine type errors must block both lanes without needing wasm or a GPU.
+# Engine type errors must block all lanes without needing rust-build, wasm or a GPU.
 bun - "$root/scripts/gate/run.ts" <<'TS'
 import assert from "node:assert/strict";
-const { QUICK, FULL, NEEDS, PROJECT_STEPS } = await import(process.argv[2]);
+const { DEV, QUICK, FULL, NEEDS, PROJECT_STEPS, HEAVY_CARGO } = await import(process.argv[2]);
+assert(DEV.includes("engine-typecheck"));
 assert(QUICK.includes("engine-typecheck"));
 assert(FULL.includes("engine-typecheck"));
-assert.deepEqual(NEEDS["engine-typecheck"], ["rust-build"]);
-assert(NEEDS["bun-test"].includes("engine-typecheck"));
-assert(NEEDS["rust-build"].includes("preflight"));
-assert(NEEDS["bun-test"].includes("api-surface"));
+assert(!FULL.includes("doc-tests"));
+assert.deepEqual(NEEDS["engine-typecheck"], ["preflight"]);
+assert.deepEqual(NEEDS["rust-build"], ["preflight"]);
+assert(NEEDS["bun-native"].includes("native-ready"));
+assert(NEEDS["bun-web"].includes("web-ready"));
+assert(NEEDS["bun-web"].includes("engine-typecheck"));
+assert(NEEDS["bun-web"].includes("api-surface"));
 assert(NEEDS.browser.includes("web-ready"));
-assert(!NEEDS.browser.includes("bun-test"));
-assert(!["rust-cpu", "rust-gpu"].some(s => NEEDS["bun-test"].includes(s)));
-assert(["bun-test", "browser", "fixtures"].every(s => PROJECT_STEPS.has(s)));
+assert(!NEEDS.browser.includes("bun-web"));
+assert(!["rust-cpu", "rust-gpu"].some(s => NEEDS["bun-web"].includes(s)));
+assert(["bun-native", "bun-web", "browser", "fixtures"].every(s => PROJECT_STEPS.has(s)));
+assert(["clippy", "rust-build", "wasm-check", "wasm-lanes-check", "wasm-build"].every(s => HEAVY_CARGO.has(s)));
 TS
 if [ "$?" -ne 0 ]; then echo 'FAIL engine typecheck lane coverage'; exit 1; fi
 t="$scratch/typecheck"
-mkdir -p "$t/debug"
-cat > "$t/debug/og" <<'EOF'
+mkdir -p "$t/bin"
+cat > "$t/bin/tsrs" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$OG_TYPECHECK_CALLS"
-[ "${OG_TYPECHECK_FAIL:-}" != "$2" ]
+case "$*" in *"$OG_TYPECHECK_FAIL"*) exit 1 ;; esac
+exit 0
 EOF
-chmod +x "$t/debug/og"
+chmod +x "$t/bin/tsrs"
 for bad in none tsconfig.runtime.json; do
   calls="$scratch/typecheck-$bad.calls"
-  out="$(CARGO_TARGET_DIR="$t" OG_TYPECHECK_CALLS="$calls" OG_TYPECHECK_FAIL="$bad" run_step engine-typecheck 2>&1)"; rc=$?
+  : > "$calls"
+  out="$(PATH="$t/bin:$PATH" CARGO_TARGET_DIR="$t" OG_TYPECHECK_CALLS="$calls" OG_TYPECHECK_FAIL="$bad" run_step engine-typecheck 2>&1)"; rc=$?
   if { [ "$bad" = none ] && [ "$rc" -ne 0 ]; } || { [ "$bad" != none ] && [ "$rc" -eq 0 ]; }; then
     echo "FAIL engine-typecheck with $bad: $out"; exit 1
   fi
-  [ "$(cat "$calls")" = 'check tsconfig.runtime.json' ] ||
-    { echo 'FAIL engine-typecheck did not exercise the real CLI config invocation'; exit 1; }
+  [ "$(wc -l < "$calls" | tr -d ' ')" = 3 ] ||
+    { echo "FAIL engine-typecheck did not check all 3 tsconfigs: $(cat "$calls")"; exit 1; }
 done
-echo 'ok   engine typecheck covers quick/full and propagates runtime errors without wasm'
+echo 'ok   engine typecheck covers dev/quick/full and checks all 3 configs in parallel without rust-build or wasm'
 
 # OG_GATE selects dev outputs, not permission to copy a stale addon. Only
 # a successful rust-build in this gate lets consumers skip the cargo build.

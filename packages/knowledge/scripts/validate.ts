@@ -89,7 +89,7 @@ function packageJson(roots: Roots, problems: string[]): void {
   for (const f of ["wiki", "vfx", "looks", "scaffold", "rules", "knowledge.json"]) {
     if (!p.files?.some((x) => x === f || x === `${f}/`)) problems.push(`package.json: files does not publish ${f}`);
   }
-  if (!p.scripts?.test) problems.push("package.json: no test script, so scripts/check.sh bun-test would skip the package");
+  if (!p.scripts?.test) problems.push("package.json: no test script, so scripts/check.sh bun-quick would skip the package");
 }
 
 /** Every page of the generated wiki, as its path under wiki/ (`physics.md`, `physics/record-CharacterController.md`). */
