@@ -23,7 +23,7 @@ const pkg = join(dirname(fileURLToPath(import.meta.url)), "..");
 test.skipIf(!existsSync(join(pkg, "dist/web/origin-engine.js")) || !existsSync(join(pkg, "dist/web/origin-engine_bg.wasm")))("the wasm build identity is available before binding its ABI", () => {
   const source = `
     import { readFileSync } from "node:fs";
-    import * as module from "./dist/web/origin-engine.js";
+    import * as module from ${JSON.stringify(join(pkg, "dist/web/origin-engine.js"))};
     await module.default({ module_or_path: readFileSync("./dist/web/origin-engine_bg.wasm") });
     console.log(module.og_runtime_probe_get_engine_build(0));
   `;
@@ -37,7 +37,7 @@ test.skipIf(!existsSync(join(pkg, "dist/web/origin-engine.js")) || !existsSync(j
 test.skipIf(STALE_WASM)("the web host refuses a different build before binding its ABI", () => {
   const source = `
     import { readFileSync } from "node:fs";
-    import * as module from "./dist/web/origin-engine.js";
+    import * as module from ${JSON.stringify(join(pkg, "dist/web/origin-engine.js"))};
     import { loadWebHost } from "./src/web/host.ts";
     const glue = { ...module, og_runtime_probe_get_engine_build: () => "0".repeat(64) };
     try { await loadWebHost(glue, readFileSync("./dist/web/origin-engine_bg.wasm")); }
