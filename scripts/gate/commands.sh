@@ -3,7 +3,8 @@
 # fmt and clippy cover every workspace crate except scripts/gate-exclude.txt.
 gate_packages() {  # prints "-p a -p b ..." for the included crates
   local all ex c out=""
-  all="$(og_workspace_crates)" || return 1
+  all="${OG_WORKSPACE_CRATES:-}"
+  [ -n "$all" ] || all="$(og_workspace_crates)" || return 1
   ex=" $(og_gate_excluded | og_words) "
   for c in $all; do
     case "$ex" in *" $c "*) ;; *) out="$out -p $c" ;; esac
@@ -34,11 +35,34 @@ step_fmt() {
 }
 
 step_clippy() {
-  local ex="" c
-  for c in $(og_gate_excluded); do ex="$ex --exclude $c"; done
+  local ex="" c affected="" pk=""
   gate_excluded_note
+  if [ "${FORCE_ALL:-0}" != 1 ] && [ "${OG_GATE_LANE:-quick}" != full ] && [ -n "${GATE_LOGS:-}" ]; then
+    affected="$(bun scripts/gate/inputs.ts affected-crates clippy)" || affected="__ALL__"
+    if [ "$affected" = "__NONE__" ]; then
+      SKIP_NOTE="unchanged Rust inputs"
+      og_say "SKIPPED clippy: $SKIP_NOTE"
+      return $SKIP
+    fi
+    if [ "$affected" != "__ALL__" ]; then
+      ex=" $(og_gate_excluded | og_words) "
+      for c in $affected; do
+        case "$ex" in *" $c "*) ;; *) pk="$pk -p $c" ;; esac
+      done
+      if [ -z "$pk" ]; then
+        SKIP_NOTE="only excluded crates changed"
+        og_say "SKIPPED clippy: $SKIP_NOTE"
+        return $SKIP
+      fi
+      og_say "clippy (affected):$pk"
+      # shellcheck disable=SC2086
+      cargo clippy --locked $pk --all-targets -- -D warnings
+      return $?
+    fi
+  fi
+  for c in $(og_gate_excluded); do ex="$ex --exclude $c"; done
   # shellcheck disable=SC2086
-  cargo clippy --workspace $ex --all-targets -- -D warnings
+  cargo clippy --locked --workspace $ex --all-targets -- -D warnings
 }
 
 # wasm_build VARIANT FEATURES CRATE...: builds scripts/wasm-crates.txt crates
@@ -125,22 +149,18 @@ require_wasm() {
 
 # The lanes variants (wasm atomics) type-checked: under atomics wgpu's web
 # types are not Send, which neither the native build nor the
-# single-threaded wasm32 one (where wgpu marks them Send) can see; a Send
-# bound on a pipeline cell once broke every lanes module while quick
-# passed. Part of step_wasm_check (one wasm32 step, one closure), keeping
-# its own input record so a variant regime change cannot stale-skip it.
-# Cold it takes about 3 minutes, after an og-render change 20 to 50 s a
-# variant.
-lanes_check() {
+# single-threaded wasm32 one (where wgpu marks them Send) can see. Own step in
+# `full` so daily `quick` runs do not pay -Z build-std on every edit.
+step_wasm_lanes_check() {
   # An all-variant build uses the same profile, manifests, flags and feature
   # sets below via wasm-lanes.sh; it type-checks them before linking. A skip
   # or dev-only build cannot provide that evidence.
   if [ "${OG_WASM_VARIANTS:-dev}" = all ] && [[ "${OG_GATE_RAN:- }" == *' wasm-build '* ]]; then
     og_say 'lanes check: covered by the all-variant wasm build in this run'
-    og_green_set wasm-check.lanes
+    og_green_set wasm-lanes-check
     return 0
   fi
-  skip_unchanged wasm-check.lanes "lanes check" "$(rule_wasm)" && return $SKIP
+  skip_unchanged wasm-lanes-check "lanes check" "$(rule_wasm)" && return $SKIP
   local c v vname vfeat
   for c in $(og_wasm_lanes_crates); do
     v="$(og_wasm_lanes_variants "$c")"
@@ -158,37 +178,23 @@ lanes_check() {
 $v
 EOF_LANES
   done
-  og_green_set wasm-check.lanes
+  og_green_set wasm-lanes-check
 }
 
-# The crates that compile only for wasm32 type-checked there: natively they
-# are empty, so the workspace's check and clippy never see them
-# (og-tests-web once stopped compiling for weeks while quick passed). The
-# single-threaded wasm32 target directory wasm-build uses.
+# The crates that compile only for wasm32 type-checked there on one unified
+# wasm-test profile (sharing a single wasm32 target graph with wasm-build).
 step_wasm_check() {
-  # The one wasm32 type check of quick: the wasm-only crates below and the
-  # lanes variants (lanes_check), one step over one
-  # closure (og-tests-web, og-host-web, og-render and their dependencies);
-  # each half keeps its own input record. The crates here compile only for
-  # wasm32 — natively they are empty, so the workspace's check and clippy
-  # never see them (og-tests-web once stopped compiling for weeks while
-  # quick passed) — so this step reruns only when a crate in the closure
-  # changed.
   skip_unchanged wasm-check "wasm-check" "$(bun scripts/gate/inputs.ts crates og-tests-web og-host-web og-render)" && return $SKIP
   local profile="${OG_WASM_PROFILE:-$WASM_PROFILE_DEFAULT}"
-  # Preserve the removed nested test's standalone default-feature dev graph.
-  og_say "wasm check: standalone og-render ($WASM_TRIPLE)"
-  cargo check --locked --target "$WASM_TRIPLE" -p og-render --lib || return 1
-  og_say "wasm check: og-tests-web ($WASM_TRIPLE)"
-  cargo check --profile "$profile" --target "$WASM_TRIPLE" -p og-tests-web --lib || return 1
-  lanes_check
+  og_say "wasm check: og-render + og-tests-web ($WASM_TRIPLE, profile $profile)"
+  cargo check --locked --profile "$profile" --target "$WASM_TRIPLE" -p og-render -p og-tests-web --lib || return 1
 }
 
 # OG_WASM_VARIANTS picks the modules beside the development one, which every
 # build makes: `all` (the default: release packing, release-wasm.sh, and a
 # gate run with the browser step) adds every publish and lanes variant;
 # `reference` (web-reference alone) only the 3D publish pair its panic check
-# loads; `dev` (a landing's bun-test) none (docs/ci.md §Lanes).
+# loads; `dev` (standalone bun-web) none (docs/ci.md §Lanes).
 step_wasm_build() {
   local variants="${OG_WASM_VARIANTS:-all}"
   case "$variants" in all|reference|dev) ;; *) og_err "OG_WASM_VARIANTS must be all, reference or dev, not '$variants'"; return 1 ;; esac
@@ -278,7 +284,7 @@ EOF_LANES
 wasm_product() {
   local kind="$1" variant="$2" source="$3" out="$4" start="$SECONDS" rc
   shift 4
-  if [ "${OG_WASM_PRODUCT_CACHE:-0}" = 1 ] && [ -n "${GATE_LOGS:-}" ] && [ "${OG_GATE:-}" = 1 ]; then
+  if [ "${OG_WASM_PRODUCT_CACHE:-1}" = 1 ] && [ -n "${GATE_LOGS:-}" ] && [ "${OG_GATE:-}" = 1 ]; then
     bun "$OG_ROOT/scripts/gate/wasm-products.ts" "$kind" "$variant" "$source" "$out" "$@"; rc=$?
   else
     "$@"; rc=$?
@@ -384,7 +390,7 @@ step_size_gate() {
 # swapped it in at target/debug/og while other steps ran the first, and a
 # failure of `og --help` read as og having no `api`.
 step_drift() {
-  local required help rc og="$OG_TARGET_DIR/debug/og"
+  local required help rc og="$OG_TARGET_DIR/debug/og" flag=""
   required="$(og_budget drift_check)" || return 1
   if skip_unchanged drift "drift" "$(rule_drift)"; then return $SKIP; fi
   help="$("$og" --help 2>&1)"
@@ -394,7 +400,11 @@ step_drift() {
     return 1
   fi
   if printf '%s\n' "$help" | grep -Eq '^[[:space:]]*api([[:space:]]|$)'; then
-    "$og" api check
+    if [ "${OG_GATE_LANE:-quick}" != full ] && [ "${FORCE_ALL:-0}" != 1 ]; then
+      flag="--no-examples"
+    fi
+    # shellcheck disable=SC2086
+    "$og" api check $flag
     return $?
   fi
   if [ "$required" = required ]; then
@@ -416,9 +426,48 @@ step_check_conformance() {
 }
 
 step_engine_typecheck() {
-  # Preflight checks all three configs directly. This one representative
-  # check also executes the real CLI's checker selection and config handling.
-  (cd packages/engine && "$OG_TARGET_DIR/debug/og" check tsconfig.runtime.json)
+  if skip_unchanged engine-typecheck "engine-typecheck" "packages/engine packages/create/template showcase tests/fixtures"; then
+    return $SKIP
+  fi
+  og_need tsrs || return 1
+  local cfg pids=() logs=() failed=0 i
+  for cfg in tsconfig.json tsconfig.runtime.json tsconfig.templates.json; do
+    local out="${GATE_LOGS:-${TMPDIR:-/tmp}}/typecheck-$cfg.log"
+    logs+=("$out")
+    tsrs -p "$OG_ROOT/packages/engine/$cfg" --noEmit --pretty false > "$out" 2>&1 &
+    pids+=($!)
+  done
+  for i in "${!pids[@]}"; do
+    if ! wait "${pids[$i]}"; then
+      failed=1
+      cat "${logs[$i]}" >&2
+    fi
+  done
+  # Built-in UI components must name theme roles, never literal hex colours.
+  bun -e '
+    import { readdirSync, readFileSync } from "node:fs";
+    import { join } from "node:path";
+    const pkg = join(process.cwd(), "packages/engine");
+    const literal = /(?<![\w-])(?:[\w-]+:)*[a-z]+(?:-[a-z]+)*-\[#[0-9a-fA-F]{3,8}\]/g;
+    let bad = 0;
+    const walk = (dir: string): void => {
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        const file = join(dir, e.name);
+        if (e.isDirectory()) walk(file);
+        else if (e.name.endsWith(".tsx")) {
+          readFileSync(file, "utf8").split("\n").forEach((line, n) => {
+            for (const m of line.matchAll(literal)) {
+              console.error(`${file.slice(pkg.length + 1)}:${n + 1}: \`${m[0]}\` is a literal colour: name its theme role (packages/design/tokens/color.css)`);
+              bad++;
+            }
+          });
+        }
+      }
+    };
+    walk(join(pkg, "src/ui"));
+    process.exit(bad === 0 ? 0 : 1);
+  ' || failed=1
+  return "$failed"
 }
 
 # The tools' pins, checked once: wasm-bindgen must equal Cargo.lock (the
@@ -487,26 +536,40 @@ continuation_key() {
   [ "${FORCE_ALL:-0}" = 1 ] && bun scripts/gate/continuation.ts key "$1"
 }
 
-step_bun_test() {
-  require_web_ready bun-test || return 1
+step_bun_native() {
+  require_ready bun-native native-ready || return 1
   local key rc
-  key="$(continuation_key bun-test)" || key=""
-  if [ -n "$key" ] && bun scripts/gate/continuation.ts reuse bun-test suite "$key"; then return 4; fi
-  bun scripts/gate/bun.ts full; rc=$?
+  key="$(continuation_key bun-native)" || key=""
+  if [ -n "$key" ] && bun scripts/gate/continuation.ts reuse bun-native suite "$key"; then return 4; fi
+  bun scripts/gate/bun.ts native; rc=$?
   if [ "$rc" = 0 ] && [ -n "$key" ]; then
-    bun scripts/gate/continuation.ts pass bun-test suite "$key" || og_err 'bun-test: could not write continuation receipt'
+    bun scripts/gate/continuation.ts pass bun-native suite "$key" || og_err 'bun-native: could not write continuation receipt'
+  fi
+  return "$rc"
+}
+
+step_bun_web() {
+  require_web_ready bun-web || return 1
+  local key rc
+  key="$(continuation_key bun-web)" || key=""
+  if [ -n "$key" ] && bun scripts/gate/continuation.ts reuse bun-web suite "$key"; then return 4; fi
+  bun scripts/gate/bun.ts web; rc=$?
+  if [ "$rc" = 0 ] && [ -n "$key" ]; then
+    bun scripts/gate/continuation.ts pass bun-web suite "$key" || og_err 'bun-web: could not write continuation receipt'
   fi
   return "$rc"
 }
 
 # The test fixtures (tests/fixtures/*/, one per feature, each with its
 # README and a budget of 10 s warm): `og test` in each one whose inputs
-# changed since it last passed (rule_fixture; --all runs every one), each
-# holding one GPU slot (scripts/lock.sh) for its run. A fixture that left a
-# frame unchecked (no renderer) is reported SKIPPED and keeps no green
-# mark, so the next gate with a GPU runs it.
+# changed since it last passed (rule_fixture; --all runs every one). Runs up
+# to OG_FIXTURE_JOBS (default 2) independent fixtures concurrently. A fixture
+# that left a frame unchecked (no renderer) is reported SKIPPED and keeps no
+# green mark, so the next gate with a GPU runs it.
 step_fixtures() {
-  local dir name log rc project ran="" unchanged="" unchecked="" bad="" t0 times=""
+  local dir name log rc ran="" unchanged="" unchecked="" bad="" times=""
+  local jobs="${OG_FIXTURE_JOBS:-2}" running=0
+  local dirs=() names=() pids=()
   require_ready fixtures native-ready || return 1
   # templates/film: the skeleton `og create --genre interactive-film` writes over template/.
   for dir in packages/create/template templates/film tests/fixtures/*/; do
@@ -519,22 +582,46 @@ step_fixtures() {
       continue
     fi
     og_green_clear "fixture.$name"
+    dirs+=("$dir")
+    names+=("$name")
+  done
+  local i=0 total="${#names[@]}"
+  for ((i = 0; i < total; i++)); do
+    dir="${dirs[$i]}"
+    name="${names[$i]}"
     log="$GATE_LOGS/fixtures-$name.txt"
-    t0="$(date +%s)"
     (
+      t0="$(date +%s)"
       project="$dir"
       if [ "$dir" = packages/create/template ]; then
         project="$GATE_LOGS/creation-skeleton"
-        bun packages/create/bin/create.ts "$project" --no-prompt --force || exit 1
+        bun packages/create/bin/create.ts "$project" --no-prompt --force || { printf '%s\n' "$(( $(date +%s) - t0 ))" > "$log.time"; printf '1\n' > "$log.rc"; exit 1; }
       elif [ "$dir" = templates/film ]; then
         project="$GATE_LOGS/creation-film"
-        bun packages/create/bin/create.ts "$project" --genre interactive-film --no-prompt --force || exit 1
+        bun packages/create/bin/create.ts "$project" --genre interactive-film --no-prompt --force || { printf '%s\n' "$(( $(date +%s) - t0 ))" > "$log.time"; printf '1\n' > "$log.rc"; exit 1; }
       fi
       "$OG_TARGET_DIR/debug/og" test "$project"; rc=$?
+      printf '%s\n' "$(( $(date +%s) - t0 ))" > "$log.time"
+      printf '%s\n' "$rc" > "$log.rc"
       exit "$rc"
-    ) 2>&1 | tee "$log"
-    rc="${PIPESTATUS[0]}"
-    times="$times $name=$(( $(date +%s) - t0 ))s"
+    ) > "$log" 2>&1 &
+    pids+=($!)
+    running=$((running + 1))
+    if [ "$running" -ge "$jobs" ]; then
+      wait "${pids[0]}" || true
+      if [ "${#pids[@]}" -gt 1 ]; then pids=("${pids[@]:1}"); else pids=(); fi
+      running=$((running - 1))
+    fi
+  done
+  if [ "${#pids[@]}" -gt 0 ]; then
+    for pid in "${pids[@]}"; do wait "$pid" || true; done
+  fi
+  for ((i = 0; i < total; i++)); do
+    name="${names[$i]}"
+    log="$GATE_LOGS/fixtures-$name.txt"
+    rc="$(cat "$log.rc" 2>/dev/null || echo 1)"
+    times="$times $name=$(cat "$log.time" 2>/dev/null || echo 0)s"
+    cat "$log"
     if [ "$rc" -ne 0 ]; then
       bad="$bad $name"
     elif grep -Eq '[1-9][0-9]* GPU frame/expectation checks unchecked' "$log"; then
@@ -576,7 +663,7 @@ step_looks() {
   require_ready looks native-ready || return 1
   local work="$GATE_LOGS/looks"
   rm -rf "$work"; mkdir -p "$work"
-  bun scripts/assets.ts ensure templates || return 1
+  [ "${OG_GATE_ASSETS_ENSURED:-}" = 1 ] || bun scripts/assets.ts ensure templates || return 1
   # shellcheck disable=SC2016 # the bun script takes its arguments from argv
   bun -e 'const [d, e, o] = process.argv.slice(1); const { creationOf } = await import(`${process.cwd()}/scripts/release-dist.ts`); require("node:fs").writeFileSync(o, JSON.stringify((await creationOf(d, e)).slots))' \
     "$OG_ROOT/packages/create" "$OG_ROOT/packages" "$work/slots.json" || return 1
@@ -600,7 +687,7 @@ step_showcase() {
     fi
     og_green_clear "showcase.$name"
     log="$GATE_LOGS/showcase-$name.txt"
-    { bun scripts/assets.ts ensure "$dir" && "$OG_TARGET_DIR/debug/og" test "$dir"; } 2>&1 | tee "$log"
+    { { [ "${OG_GATE_ASSETS_ENSURED:-}" = 1 ] || bun scripts/assets.ts ensure "$dir"; } && "$OG_TARGET_DIR/debug/og" test "$dir"; } 2>&1 | tee "$log"
     rc="${PIPESTATUS[0]}"
     if [ "$rc" -ne 0 ]; then
       bad="$bad $name"

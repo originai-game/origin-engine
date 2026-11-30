@@ -103,3 +103,24 @@ test("after a failed run only the binaries that ran every test and failed none a
   // og-b failed a test, og-c stopped before its third, og-d never started.
   expect(JSON.parse(run.stdout)).toEqual(["og-a::tests"]);
 });
+
+test("affected-crates returns changed crates and their transitive reverse dependents", () => {
+  const ws = workspace();
+  const root = roots.at(-1)!;
+  const run = (tree: string) =>
+    spawnSync("bun", [script, "affected-crates", "key"], {
+      cwd: root,
+      encoding: "utf8",
+      env: { ...process.env, GATE_LOGS: root, OG_TARGET_DIR: join(root, "target"), OG_GATE_TREE: tree, FORCE_ALL: "0" },
+    }).stdout.trim();
+  // Editing og-a affects og-a and its dependent og-c (not og-b or og-cli).
+  expect(run("refs/heads/changed-1")).toBe("og-a og-c");
+  // Editing og-b/src/shared.rs affects og-b and og-a (path read) and og-c (depends on og-a).
+  expect(run("refs/heads/changed-3")).toBe("og-a og-b og-c");
+  // Editing og-cli affects only og-cli.
+  expect(run("refs/heads/changed-7")).toBe("og-cli");
+  // Editing AGENTS.md affects no Rust crate.
+  expect(run("refs/heads/changed-0")).toBe("__NONE__");
+  // Editing non-Rust data falls back to the full workspace.
+  expect(run("refs/heads/changed-5")).toBe("__ALL__");
+});

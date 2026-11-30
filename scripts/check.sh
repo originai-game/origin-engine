@@ -22,11 +22,13 @@ og_lock_acquire "$OG_TARGET_DIR" "gate $* ($PWD)"
 export OG_TARGET_DIR
 export OG_GATE_TREE="$(og_worktree_tree)"
 # Pinned binaries (og-assets.json) are installed before any step reads or compiles them; a
-# verified cache makes this offline and takes seconds (docs/ci.md §The asset store).
+# verified stat cache makes warm checks sub-second (docs/ci.md §The asset store).
 bun scripts/assets.ts ensure >/dev/null
-# Jobs per step follow the machine: its cores shared between the gates
-# admitted now and each gate's concurrent steps, never fewer than 2. An idle
-# machine gives one gate most of its cores; a busy one falls back to 2.
+export OG_GATE_ASSETS_ENSURED=1
+[ -f packages/engine/src/build-identity.ts ] || bun scripts/build-identity.ts . >/dev/null
+# Heavy Cargo steps are serialized by scripts/gate/run.ts (max 1 at a time),
+# so each gate takes its full share of cores instead of halving them for
+# lightweight steps running alongside it.
 if [ -z "${OG_GATE_THREADS:-}" ]; then
   og_cores="$(sysctl -n hw.perflevel0.logicalcpu 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || nproc)"
   og_gates=0
@@ -34,7 +36,7 @@ if [ -z "${OG_GATE_THREADS:-}" ]; then
     if [ -d "$og_gate" ] && og_owner_alive "$og_gate"; then og_gates=$((og_gates + 1)); fi
   done
   [ "$og_gates" -gt 0 ] || og_gates=1
-  OG_GATE_THREADS=$((og_cores / (og_gates * ${OG_GATE_JOBS:-2})))
+  OG_GATE_THREADS=$((og_cores / og_gates))
   [ "$OG_GATE_THREADS" -ge 2 ] || OG_GATE_THREADS=2
 fi
 export OG_GATE_THREADS

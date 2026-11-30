@@ -3,8 +3,9 @@
 ## Toolchain
 
 Run `.agents/setup` for checkout prerequisites and pinned assets;
-`scripts/install-tools.sh` installs the tools. Pins belong in their source
-files; this table locates them.
+`scripts/install-tools.sh [--dev | --web | --release]` installs the tools
+(`--dev` installs only the daily native loop; default is `--release`). Pins
+belong in their source files; this table locates them.
 
 | Tool | Version | Authority |
 |---|---|---|
@@ -44,6 +45,7 @@ Its DAG and exact step sets are in
 [`scripts/gate/commands.sh`](../scripts/gate/commands.sh).
 
 ```sh
+scripts/check.sh dev
 scripts/check.sh quick
 scripts/check.sh full
 scripts/check.sh quick --only rust-cpu
@@ -51,13 +53,19 @@ scripts/check.sh --all
 scripts/check.sh --list
 ```
 
-`quick` runs formatting, Clippy, native builds and CPU/GPU tests, API drift and
-surface checks, package checks, engine typecheck and wasm checks. `full` adds
-functional wasm builds, engine Bun tests, fixtures, showcases, look previews,
-doctests, browser tests and wasm shape determinism. Default is `full`.
-Web references, Safari and checker conformance are explicitly selected steps.
-Use scoped crate checks while editing; ordinary heads do not run the full gate.
-Landing policy is in [AGENTS.md](../AGENTS.md#streams-and-landing).
+`dev` runs formatting, affected-crate Clippy, native builds and CPU tests,
+fast API drift (`og api check --no-examples`, skipped when IDL/UI/cook inputs
+are unchanged) and parallel engine typecheck (`tsrs`). `quick` (the default
+and what `scripts/land.sh` runs) adds native GPU tests, API surface checks,
+script/package tests, native engine Bun tests (`bun-native`) and single-profile
+`wasm-check`. `full` adds workspace Clippy, full `og api check` (cooking all
+worked examples), `wasm-lanes-check` (`-Z build-std`), functional wasm builds
+(with `OG_WASM_PRODUCT_CACHE=1` by default), cross-host `bun-web` tests,
+parallel `fixtures`, showcases, look previews, browser tests and wasm shape
+determinism. Web references, Safari and checker conformance are explicitly
+selected steps. Use `scripts/check.sh dev` or scoped crate checks while
+editing; ordinary heads do not run the full gate. Landing policy is in
+[AGENTS.md](../AGENTS.md#streams-and-landing).
 
 `--all` forces checks despite passing input snapshots. Never touch or delete
 `target/og-gate/` to force a run. `--resume RUN_ID` can reuse validated receipts
@@ -72,17 +80,21 @@ One Cargo target directory belongs to each checkout. Never set a private
 `scripts/clean-targets.sh`. Tests use already-built `og` via
 `CARGO_BIN_EXE_og` or `packages/engine/tests/support/og-bin.ts`, never invoke Cargo themselves.
 Generated declarations and wiki are written by `og api gen` and checked by
-`og api check`. Token/pack generation is owned by the
-[design package](../packages/design/README.md).
+`og api check` (`--no-examples` skips worked-example cooks). Token/pack
+generation is owned by the [design package](../packages/design/README.md).
+Source-derived build identities live in leaf crate `og-build-id` (linked only
+by `og-cli` and the hosts), so edits do not invalidate `og-core`.
 
 ## Resources and evidence
 
 The gate owns admission and locks through `scripts/lock.sh`. Source that file
 for other GPU callers; do not duplicate its locking. `OG_GATE_JOBS` bounds
-concurrent steps and `OG_GATE_THREADS` bounds CPU workers. GPU slots are GiB
-memory credits, not test counts; undeclared work reserves the whole adapter.
-`OG_GPU_SLOTS` overrides capacity. Hosts without a memory query need a measured
-usable budget; the fallback is one credit. Timing runs reserve the adapter.
+concurrent steps (default 4, with at most one heavy Cargo step active at a
+time) and `OG_GATE_THREADS` gives each gate its full share of CPU cores. GPU
+slots are GiB memory credits, not test counts; undeclared work reserves the
+whole adapter. `OG_GPU_SLOTS` overrides capacity. Hosts without a memory query
+need a measured usable budget; the fallback is one credit. Timing runs reserve
+the adapter.
 
 Logs and reports are under `target/evidence/gate/runs/<timestamp>-<pid>/`
 (`OG_EVIDENCE_DIR` overrides the evidence root). `timings.json` separates
@@ -145,9 +157,12 @@ bun scripts/assets.ts pin <dir> [--private] <path...>
 bun scripts/assets.ts push [dir...]
 ```
 
-`ensure` checks the shared cache, optional `OG_ASSETS_MIRROR`, then the store;
-verified cached objects work offline. `ORIGIN_ENGINE_CACHE` overrides the
-default `~/.cache/origin-engine`. `OG_ASSETS_URL` overrides the store origin.
+`ensure` and `status` reuse a nanosecond `(size, mtime, ctime, ino)` stat
+cache in `$ORIGIN_ENGINE_CACHE/blobs/stat-cache.json` (`OG_ASSETS_NO_STAT_CACHE=1`
+forces full re-hashing; `push` always hashes from disk). `ensure` checks the
+shared cache, optional `OG_ASSETS_MIRROR`, then the store; verified cached
+objects work offline. `ORIGIN_ENGINE_CACHE` overrides the default
+`~/.cache/origin-engine`. `OG_ASSETS_URL` overrides the store origin.
 Private reads and uploads use `OG_ASSETS_KEY`, else
 `OG_PLATFORM_DEVELOPMENT_KEY`. Never print credentials.
 

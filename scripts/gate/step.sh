@@ -12,7 +12,7 @@ export OG_BUN_TEST_TIMEOUT="${OG_BUN_TEST_TIMEOUT:-30000}"
 
 gate_key() { printf '%s' "$1" | tr '-' '_'; }
 rule_wasm() { bun scripts/gate/inputs.ts crates og-host-web og-render; }
-rule_drift() { echo .; }
+rule_drift() { bun scripts/gate/inputs.ts drift; }
 rule_web() { echo .; }
 rule_conformance() { echo .; }
 rule_fixture() { bun scripts/gate/inputs.ts fixture "$1"; }
@@ -27,31 +27,50 @@ skip_unchanged() {
 }
 . "$OG_ROOT/scripts/gate/commands.sh"
 
-if [ -n "${GATE_LOGS:-}" ]; then
-  bun -e 'console.log((performance.timeOrigin + performance.now()) / 1000)' > "$GATE_LOGS/$1.resource-start"
-fi
+now_s() {
+  local t
+  t="$(date +%s.%N 2>/dev/null || true)"
+  case "$t" in
+    *[!0-9.]*|'') bun -e 'console.log((performance.timeOrigin + performance.now()) / 1000)' ;;
+    *) printf '%s\n' "$t" ;;
+  esac
+}
+
 case "$1" in
   # nextest schedules the tests within this reservation by adapter memory.
-  rust-gpu) og_gpu_acquire_all "gate $1 ($PWD)" || exit 1 ;;
-  bun-test|fixtures|showcase|looks|browser|web-reference|safari)
-    og_gpu_acquire "gate $1 ($PWD)" || exit 1 ;;
+  rust-gpu)
+    [ -z "${GATE_LOGS:-}" ] || now_s > "$GATE_LOGS/$1.resource-start"
+    og_gpu_acquire_all "gate $1 ($PWD)" || exit 1
+    [ -z "${GATE_LOGS:-}" ] || now_s > "$GATE_LOGS/$1.command-start" ;;
+  bun-native|bun-web|fixtures|showcase|looks|browser|web-reference|safari)
+    [ -z "${GATE_LOGS:-}" ] || now_s > "$GATE_LOGS/$1.resource-start"
+    og_gpu_acquire "gate $1 ($PWD)" || exit 1
+    [ -z "${GATE_LOGS:-}" ] || now_s > "$GATE_LOGS/$1.command-start" ;;
 esac
-if [ -n "${GATE_LOGS:-}" ]; then
-  bun -e 'console.log((performance.timeOrigin + performance.now()) / 1000)' > "$GATE_LOGS/$1.command-start"
-fi
 case "$1" in
   rust-build) bun scripts/gate/native.ts build; exit $? ;;
   rust-cpu) bun scripts/gate/native.ts cpu; exit $? ;;
   rust-gpu) bun scripts/gate/native.ts gpu; exit $? ;;
-  doc-tests) cargo test --workspace --doc; rc=$? ;;
   bun-quick)
-    # The lock, landing and guard tests read scripts/ alone (a minute).
-    if [ "$FORCE_ALL" != 1 ] && og_unchanged bun-quick.scripts scripts; then
-      echo "SKIPPED script tests: scripts/ unchanged since $OG_GREEN"; rc=0
+    rc=0
+    if [ "$FORCE_ALL" != 1 ] && og_unchanged bun-quick.locks scripts/lock.sh scripts/test-locks.ts; then
+      echo "SKIPPED lock tests: lock scripts unchanged since $OG_GREEN"
     else
-      bun test ./scripts/test-locks.ts ./scripts/test-landing.ts && scripts/test-gate-guards.sh &&
-        og_green_set bun-quick.scripts
-      rc=$?
+      bun test ./scripts/test-locks.ts && og_green_set bun-quick.locks || rc=$?
+    fi
+    if [ "$rc" = 0 ]; then
+      if [ "$FORCE_ALL" != 1 ] && og_unchanged bun-quick.landing scripts/land.sh scripts/lock.sh scripts/rebase-generated.ts scripts/test-landing.ts; then
+        echo "SKIPPED landing tests: landing scripts unchanged since $OG_GREEN"
+      else
+        bun test ./scripts/test-landing.ts && og_green_set bun-quick.landing || rc=$?
+      fi
+    fi
+    if [ "$rc" = 0 ]; then
+      if [ "$FORCE_ALL" != 1 ] && og_unchanged bun-quick.guards scripts/gate scripts/check.sh scripts/lib.sh scripts/size-gate.sh scripts/clean-targets.sh scripts/test-gate-guards.sh packages/engine/scripts/build.sh; then
+        echo "SKIPPED gate guard tests: gate scripts unchanged since $OG_GREEN"
+      else
+        scripts/test-gate-guards.sh && og_green_set bun-quick.guards || rc=$?
+      fi
     fi
     [ "$rc" != 0 ] || {
       # An explicit preflight skip must not also silently skip the toolchain test.

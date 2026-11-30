@@ -162,9 +162,10 @@ Platform contracts implemented here:
   `CARGO_TARGET_DIR`, copy the tree or delete a `target/`; use
   `cargo clean -p` or `scripts/clean-targets.sh`.
 - **The gate is `scripts/check.sh`** (lanes in `docs/ci.md` §Lanes); there
-  is no GitHub CI. `quick` is the loop and what a landing runs; `full` adds
-  every test, fixtures and wasm builds. Use `--all` to force a run, never
-  touch files or delete `target/og-gate/`. GPU steps take slots through
+  is no GitHub CI. `dev` is the fast local loop; `quick` (the default) is
+  what a landing runs; `full` adds workspace Clippy, wasm lanes/builds,
+  cross-host `bun-web`, fixtures and browsers. Use `--all` to force a run,
+  never touch files or delete `target/og-gate/`. GPU steps take slots through
   `scripts/lock.sh` (source it, never copy it).
 - **Tests never run `cargo`.** Rust tests use `env!("CARGO_BIN_EXE_og")`, bun
   tests `tests/support/og-bin.ts`.
@@ -245,7 +246,7 @@ Platform contracts implemented here:
   for an ordinary head.
 - **Landing** is fast: the coordinator lands a head on the author's checks
   plus engine typecheck and the changelog check, as a fast-forward of
-  origin/main. The full gate, fixtures and `bun-test` run periodically on
+  origin/main. The full gate, fixtures and `bun-web` run periodically on
   main, never as a per-head wait; a failure there gets a fix head.
   A head that changes rendering or a look has its frames captured on a real GPU
   and looked at for quality before it lands (a new feature's look needs

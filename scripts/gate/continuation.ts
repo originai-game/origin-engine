@@ -69,7 +69,7 @@ export function fingerprint(scope: string): string | null {
 }
 function main(): number {
   const [action, scope, name, key] = process.argv.slice(2);
-  if (!["browser", "bun-test"].includes(scope)) return 1;
+  if (!["browser", "bun-native", "bun-web"].includes(scope)) return 1;
   const logs = process.env.GATE_LOGS!;
   if (action === "key") {
     const key = fingerprint(scope);

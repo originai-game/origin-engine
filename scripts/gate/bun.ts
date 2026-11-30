@@ -7,7 +7,16 @@ const target = process.env.OG_TARGET_DIR;
 const tree = process.env.OG_GATE_TREE;
 const logs = process.env.GATE_LOGS;
 if (!target || !logs) throw new Error("Run Bun checks through scripts/check.sh");
-const full = process.argv[2] === "full";
+const mode = process.argv[2] ?? "quick";
+if (!["quick", "native", "web"].includes(mode)) throw new Error(`Unknown bun gate mode: ${mode}`);
+const engineMode = mode !== "quick";
+// Only these four engine test files load the wasm/web host.
+const WASM_ENGINE_TESTS = new Set([
+  "tests/core.test.ts",
+  "tests/hosts.test.ts",
+  "tests/net-cross-host.test.ts",
+  "tests/save.test.ts",
+]);
 const graph = new ImportGraph(root);
 const green = join(target, "og-gate", "green");
 mkdirSync(green, { recursive: true });
@@ -26,7 +35,7 @@ async function run(command: string[], cwd = root): Promise<void> {
 for (const entry of readdirSync("packages", { withFileTypes: true })) {
   if (!entry.isDirectory()) continue;
   const pkg = `packages/${entry.name}`;
-  if ((entry.name === "engine") !== full) continue;
+  if ((entry.name === "engine") !== engineMode) continue;
   const manifestFile = Bun.file(join(pkg, "package.json"));
   // A package without a manifest or a test script still has its test files
   // run (packages/launcher has neither): a test file is never skipped for
@@ -39,11 +48,15 @@ for (const entry of readdirSync("packages", { withFileTypes: true })) {
     continue;
   }
   // Preserve validation/prepack commands from the package's own contract.
-  // engine preparation and typecheck are done once by step_bun_test.
+  // engine preparation and typecheck are done once by their own steps.
   const prepare = typeof script === "string" ? script.slice(0, testCommand).replace(/\s*&&\s*$/, "") : "";
-  if (!full && prepare.trim()) await run(["bash", "-eu", "-c", prepare], resolve(pkg));
+  if (!engineMode && prepare.trim()) await run(["bash", "-eu", "-c", prepare], resolve(pkg));
   const files = [...new Bun.Glob("{tests,extensions}/**/*.{test,spec}.{ts,tsx,js}").scanSync(pkg)]
-    .filter(file => !full || file !== "tests/api-surface.test.ts" || !(process.env.OG_GATE_RAN ?? "").includes(" api-surface "))
+    .filter(file => {
+      if (!engineMode) return true;
+      if (file === "tests/api-surface.test.ts" && (process.env.OG_GATE_RAN ?? "").includes(" api-surface ")) return false;
+      return mode === "web" ? WASM_ENGINE_TESTS.has(file) : !WASM_ENGINE_TESTS.has(file);
+    })
     .sort();
   const dependencies = new Map<string, Set<string>>();
   const classified = new Set<string>();
