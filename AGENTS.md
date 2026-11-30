@@ -193,7 +193,9 @@ Platform contracts implemented here:
   WebGPU's limits goes behind a capability query.
 - **GPU hosts.** Frames are reviewed for quality on any real GPU: an
   NVIDIA GPU through the workspace plugins `colab-gpu` or `modal-gpu`
-  (whichever allocates first, any model), or Metal on macrunner. A Mac
+  (whichever allocates first, any model), or Metal on macrunner. A
+  checkout's frames are captured with `colab_gpu_capture_frames` or
+  `modal_gpu_capture_frames`; no per-thread staging scripts. A Mac
   satellite packs and signs apps only and never renders frames. Timings and
   recorded references come only from an NVIDIA L4 (Vulkan and WebGPU
   through Dawn) and name it (`docs/ci.md` §The GPU host, §Reference
