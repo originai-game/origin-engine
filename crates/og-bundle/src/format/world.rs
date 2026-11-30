@@ -754,13 +754,6 @@ row!(
         /// 1: casts shadows; 1: the game gets a collider.
         cast_shadows: u32,
         collision: u32,
-        /// The texture arrays the layers' albedos and normal maps come
-        /// from (`layers`, `layerNormals`: asset ids, ranges of `strings`;
-        /// [`NONE`] for none).
-        albedo_array_at: u32,
-        albedo_array_len: u32,
-        normal_array_at: u32,
-        normal_array_len: u32,
         /// 1: the field was made by `generate`, not read from a heightmap.
         generated: u32,
         /// 1: a generated terrain's `sea`, at `sea_level` metres above the
@@ -810,9 +803,8 @@ row!(
 );
 
 row!(
-    /// One layer: its textures (ranges of `strings`; [`NONE`] for none),
-    /// or with the terrain's arrays its layers of them, and og-render's
-    /// `TerrainLayer` fields.
+    /// One layer: its textures (ranges of `strings`; [`NONE`] for none)
+    /// and og-render's `TerrainLayer` fields.
     TerrainLayerRow, "og.Terrain.layer" {
         albedo_at: u32,
         albedo_len: u32,
@@ -831,9 +823,6 @@ row!(
         altitude_min: f32,
         altitude_max: f32,
         altitude_fade: f32,
-        /// With the terrain's arrays: this layer's layer of each ([`NONE`]: none).
-        albedo_layer: u32,
-        normal_layer: u32,
         /// og-render's `TerrainLayer` material v2 fields.
         anti_tiling: f32,
         height_contrast: f32,

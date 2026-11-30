@@ -691,8 +691,6 @@ impl Renderer {
             fx_layout: &fx_layout,
             off,
             samples,
-            default_white: &default_white,
-            default_normal: &default_normal,
             vegetation_compute: sims.vegetation_compute,
             info: &info,
             wind_field: &sims.wind_field,

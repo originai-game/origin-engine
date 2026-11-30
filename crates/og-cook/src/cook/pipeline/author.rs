@@ -906,12 +906,6 @@ pub(crate) fn sources(
                 *r = graph.outputs[r.as_str()].asset.clone();
             }
         }
-        for r in [&mut doc.albedo_array, &mut doc.normal_array]
-            .into_iter()
-            .flatten()
-        {
-            *r = graph.outputs[r.as_str()].asset.clone();
-        }
     }
     let prepared = std::sync::Arc::new(prepared);
     for source in sources.iter_mut() {

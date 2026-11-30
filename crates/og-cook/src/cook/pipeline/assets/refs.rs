@@ -152,8 +152,6 @@ pub(super) fn retained(
         }
         "og.Terrain" => {
             let terrain = bundle.terrain(id, &bytes)?;
-            out.extend(terrain.albedo_array);
-            out.extend(terrain.normal_array);
             for layer in terrain.layers {
                 out.extend(layer.albedo);
                 out.extend(layer.normal);

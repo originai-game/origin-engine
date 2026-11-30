@@ -100,8 +100,8 @@ pub use shader_source::*;
 pub use targets::{TargetFormat, TargetKind, TargetTexture};
 pub use terrain::stamp as terrain_stamp;
 pub use terrain::{
-    DEFAULT_TERRAIN_BUDGET, MAX_TERRAIN_LAYERS, MAX_TERRAIN_LEVELS, TERRAIN_TEXTURED_LAYERS,
-    TerrainControl, TerrainData, TerrainLayer, TerrainLod, TerrainSampler,
+    DEFAULT_TERRAIN_BUDGET, MAX_TERRAIN_LAYERS, MAX_TERRAIN_LEVELS, TerrainControl, TerrainData,
+    TerrainLayer, TerrainLod, TerrainSampler,
 };
 pub use terrain_tiles::{
     ControlPyramid, HOLE_CELLS_PER_WORD, HeightPyramid, HoleCounts, MAX_TERRAIN_PYRAMID,

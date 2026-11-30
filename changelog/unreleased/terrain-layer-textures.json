@@ -1,0 +1,10 @@
+{
+  "breaking": [
+    {
+      "member": "file.terrain layers",
+      "change": "Every layer, up to all sixteen, names its own `albedo` and `normal` textures; the renderer packs a terrain's layer textures into texture arrays of its own. The terrain's `albedoArray` and `normalArray` and each layer's `albedoLayer` and `normalLayer` slice indices are gone, and a layer past the fourth is no longer refused its own textures.",
+      "fix": "Replace `albedoArray: ref('base/materials')` and `layers: [{ albedoLayer: 0 }, { albedoLayer: 1 }]` with `layers: [{ albedo: ref('base/grass'), normal: ref('base/grass_normal') }, { albedo: ref('base/rock') }]`, one `file.import({ kind: 'texture' })` per layer map.",
+      "find": ["albedoArray", "normalArray", "albedoLayer", "normalLayer"]
+    }
+  ]
+}

@@ -46,8 +46,7 @@ pub(crate) fn draw_levels(
             continue;
         }
         pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
-        // Each terrain's own pipeline: the standard one, or the layer-array
-        // variant's.
+        // Each terrain's own pipeline: with the hole test or without.
         let Some(pipeline) = (match which {
             TerrainPass::Lit => d.passes.lit[usize::from(d.mirrored)].get(d.features),
             TerrainPass::Prepass => d.passes.prepass[usize::from(d.mirrored)].get(d.features),

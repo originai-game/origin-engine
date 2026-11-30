@@ -71,11 +71,6 @@ pub(crate) struct LoadedTerrain {
     /// tile index.
     pub tiles: std::cell::RefCell<IdMap<u32, SampledTile>>,
     pub layers: Vec<TerrainLayer>,
-    /// The texture arrays its layers sample (`layers`, `layerNormals`), as
-    /// load indices in RenderState::texture_arrays: resolved to the
-    /// renderer's handles each frame (an array of a streaming group comes
-    /// back under a new one).
-    pub layer_arrays: [Option<usize>; 2],
     pub height_blend: f32,
     pub lod: TerrainLod,
     pub cast_shadows: bool,
@@ -87,16 +82,9 @@ pub(crate) struct LoadedTerrain {
     /// The runtime bundle it was loaded from (an asset entry index); `None`
     /// for the boot bundle's or runtime-created terrains.
     pub bundle: Option<usize>,
-    /// Its layer textures and arrays with the bundle each came from
+    /// Its layer textures' asset ids with the bundle each came from
     /// (`None`: the boot bundle): what goes with it when it is freed.
-    pub owned: Vec<(LayerAsset, Option<usize>)>,
-}
-
-/// A texture or texture array a terrain's layers load, by its id.
-#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum LayerAsset {
-    Texture(String),
-    Array(String),
+    pub owned: Vec<(String, Option<usize>)>,
 }
 
 /// The loaded terrains by load index. A freed terrain's slot stays empty,
@@ -527,25 +515,10 @@ pub(crate) fn load(eng: &Engine, path: &str) -> Result<TerrainInfo, String> {
                     .map_err(|e| format!("{id}: layer texture {e}"))?;
                 *slot = eng.render.borrow().textures.get(i).copied();
                 let asset = og_bundle::runtime::asset_id(n).to_string();
-                owned.push((LayerAsset::Texture(asset.clone()), bundle_of(&asset)));
+                owned.push((asset.clone(), bundle_of(&asset)));
             }
         }
         layers.push(layer);
-    }
-    // The layer arrays, through og.load.textureArray's cache.
-    let mut layer_arrays = [None; 2];
-    for (slot, name) in layer_arrays
-        .iter_mut()
-        .zip([&cooked.albedo_array, &cooked.normal_array])
-    {
-        if let Some(n) = name {
-            *slot = Some(
-                crate::world::assets::load_texture_array_index(eng, n)
-                    .map_err(|e| format!("{id}: layer array {e}"))?,
-            );
-            let asset = og_bundle::runtime::asset_id(n).to_string();
-            owned.push((LayerAsset::Array(asset.clone()), bundle_of(&asset)));
-        }
     }
     owned.sort();
     owned.dedup();
@@ -574,7 +547,6 @@ pub(crate) fn load(eng: &Engine, path: &str) -> Result<TerrainInfo, String> {
         edited: false,
         tiles: Default::default(),
         layers,
-        layer_arrays,
         height_blend: cooked.height_blend,
         lod: cooked.lod,
         cast_shadows: cooked.cast_shadows,
@@ -597,8 +569,6 @@ fn layer_from_desc(v: &TerrainLayerDesc) -> TerrainLayer {
     TerrainLayer {
         albedo: None,
         normal: None,
-        albedo_layer: None,
-        normal_layer: None,
         color: Vec3::new(v.color.r, v.color.g, v.color.b),
         roughness: v.roughness.clamp(0.04, 1.0),
         tile: v.tile.max(0.01),
@@ -758,7 +728,6 @@ pub fn og_terrain_create(
         edited: false,
         tiles: Default::default(),
         layers,
-        layer_arrays: [None; 2],
         height_blend: if d.height_blend.is_finite() {
             d.height_blend.clamp(0.0, 1.0)
         } else {

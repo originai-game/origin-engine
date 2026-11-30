@@ -121,16 +121,10 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
         let world = h.world_of(e);
         let spacing = v.lod_spacing;
         let ring = v.lod_ring;
-        let array = |i: Option<usize>| i.and_then(|i| rs.texture_arrays.get(i)?.handle);
-        let layer_arrays = og_render::TerrainLayerArrays {
-            albedo: array(t.layer_arrays[0]),
-            normal: array(t.layer_arrays[1]),
-        };
         rs.scene.world.terrains.push(og_render::Terrain {
             terrain: t.render,
             transform: world,
             layers: t.layers.clone(),
-            layer_arrays,
             height_blend: t.height_blend,
             cast_shadows: v.cast_shadows && t.cast_shadows,
             lod: TerrainLod {

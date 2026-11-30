@@ -386,9 +386,8 @@ pub use crowd::{
     Crowd, CrowdImpostor, CrowdMember, CrowdPart, MAX_CROWD_LEVELS, drawn_level, member_level,
 };
 pub use ground::{
-    DEFAULT_TERRAIN_BUDGET, MAX_TERRAIN_LAYERS, MAX_TERRAIN_LEVELS, TERRAIN_TEXTURED_LAYERS,
-    Terrain, TerrainClipmap, TerrainControl, TerrainData, TerrainLayer, TerrainLayerArrays,
-    TerrainLevel, TerrainLod, TerrainSampler,
+    DEFAULT_TERRAIN_BUDGET, MAX_TERRAIN_LAYERS, MAX_TERRAIN_LEVELS, Terrain, TerrainClipmap,
+    TerrainControl, TerrainData, TerrainLayer, TerrainLevel, TerrainLod, TerrainSampler,
 };
 pub use scatter::{MAX_SCATTER_INSTANCES, TerrainScatter};
 pub use scene::*;

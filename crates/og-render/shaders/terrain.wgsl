@@ -21,8 +21,8 @@
 struct TerrainLayerGpu {
   color: vec4<f32>,     // rgb: tint (linear), w: roughness
   mapping: vec4<f32>,   // x: repeats per metre, y: 1 triplanar, z: normal strength, w: bits (1 albedo map, 2 normal map, 4 the normal map holds x and y alone, 8 surface only)
-  slope: vec4<f32>,     // x: min (deg), y: max (deg), z: fade (deg), w: the albedo's layer (layer arrays)
-  altitude: vec4<f32>,  // x: min (m), y: max (m), z: fade (m), w: the normal map's layer (layer arrays)
+  slope: vec4<f32>,     // x: min (deg), y: max (deg), z: fade (deg), w: the albedo's slice of albedo_array
+  altitude: vec4<f32>,  // x: min (m), y: max (m), z: fade (m), w: the normal map's slice of normal_array
   offset: vec4<f32>,    // xyz: the layer's uv at the frame's origin, whole repeats dropped (origin.rs), w: displacement (world m)
   look: vec4<f32>,      // x: anti-tiling, y: height contrast, z: biplanar past this slope (deg, 0 none), w: macro variation
   // The hex-tiling lattice at the frame's origin, per projection plane
@@ -95,17 +95,13 @@ struct TerrainTable {
 @group(1) @binding(2) var<storage, read> heights: array<f32>;
 @group(1) @binding(3) var terrain_normals: texture_2d_array<f32>;
 @group(1) @binding(4) var control_map: texture_2d_array<f32>;
-@group(1) @binding(5) var albedo0: texture_2d<f32>;
-@group(1) @binding(6) var albedo1: texture_2d<f32>;
-@group(1) @binding(7) var albedo2: texture_2d<f32>;
-@group(1) @binding(8) var albedo3: texture_2d<f32>;
-@group(1) @binding(9) var normal0: texture_2d<f32>;
-@group(1) @binding(10) var normal1: texture_2d<f32>;
-@group(1) @binding(11) var normal2: texture_2d<f32>;
-@group(1) @binding(12) var normal3: texture_2d<f32>;
-@group(1) @binding(13) var layer_sampler: sampler;
-@group(1) @binding(14) var map_sampler: sampler;
-@group(1) @binding(15) var<uniform> table: TerrainTable;
+// The layers' maps, packed by the renderer into one array each (pack.rs):
+// layer i's slices are its slope.w and altitude.w.
+@group(1) @binding(5) var albedo_array: texture_2d_array<f32>;
+@group(1) @binding(6) var normal_array: texture_2d_array<f32>;
+@group(1) @binding(7) var layer_sampler: sampler;
+@group(1) @binding(8) var map_sampler: sampler;
+@group(1) @binding(9) var<uniform> table: TerrainTable;
 
 // The -x, -z corner in the terrain's space.
 fn terrain_min() -> vec2<f32> {

@@ -55,10 +55,9 @@ pub(crate) fn shadow_source(vertex_storage: bool) -> String {
     )
 }
 
-/// The generation module over a terrain's group (`arrayed`: the
-/// layer-array variant's; `vertex_storage`: write to a linear storage
+/// The generation module over a terrain's group (`vertex_storage`: write to a linear storage
 /// buffer instead of a 2D `rgba32uint` DataTexture).
-pub(crate) fn generate_source(arrayed: bool, vertex_storage: bool) -> String {
+pub(crate) fn generate_source(vertex_storage: bool) -> String {
     let gen_src = if vertex_storage {
         let base = wgsl!("grass_generate.wgsl");
         assert!(
@@ -69,7 +68,7 @@ pub(crate) fn generate_source(arrayed: bool, vertex_storage: bool) -> String {
     } else {
         wgsl!("grass_generate.wgsl").to_string()
     };
-    let s = format!(
+    format!(
         "{}{}{}{}{}{}{}",
         crate::LIBRARY_WGSL,
         crate::wind::WIND_COMMON_WGSL,
@@ -78,12 +77,7 @@ pub(crate) fn generate_source(arrayed: bool, vertex_storage: bool) -> String {
         crate::ground::GRASS_COMMON_WGSL,
         crate::ground::TERRAIN_WGSL,
         gen_src,
-    );
-    if arrayed {
-        crate::ground::terrain_array_declarations(&s)
-    } else {
-        s
-    }
+    )
 }
 
 /// The three levels' strips, one index list after another, each with
@@ -260,7 +254,7 @@ impl GrassRenderer {
             off: p.off,
             vertex_storage: p.vertex_storage,
             pipelines: None,
-            generate: [None, None],
+            generate: None,
             tile: crate::buffer_init(
                 device,
                 queue,
@@ -427,15 +421,12 @@ impl GrassRenderer {
         &self,
         device: &wgpu::Device,
         terrain_layout: &wgpu::BindGroupLayout,
-        arrayed: bool,
     ) -> crate::deferred::Deferred<[wgpu::ComputePipeline; 3]> {
         let module = crate::gpu::shader_module(
             device,
             wgpu::ShaderModuleDescriptor {
                 label: Some("grass generate"),
-                source: wgpu::ShaderSource::Wgsl(
-                    generate_source(arrayed, self.vertex_storage).into(),
-                ),
+                source: wgpu::ShaderSource::Wgsl(generate_source(self.vertex_storage).into()),
             },
         );
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {

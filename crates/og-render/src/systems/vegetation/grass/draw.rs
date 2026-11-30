@@ -19,10 +19,7 @@ impl GrassRenderer {
             timestamp_writes: None,
         });
         for field in &frame.fields {
-            let Some([evaluate, scan, compact]) = self.generate[usize::from(field.arrayed)]
-                .as_ref()
-                .map(|g| g.wait())
-            else {
+            let Some([evaluate, scan, compact]) = self.generate.as_ref().map(|g| g.wait()) else {
                 continue;
             };
             let f = &self.fields[field.slot];

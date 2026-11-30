@@ -987,70 +987,6 @@ pub fn grass_scatter() -> TerrainScatter {
     }
 }
 
-/// `scene` with every terrain's layer textures moved into two texture
-/// arrays (`Terrain::layer_arrays`): the albedos as layers of one, the
-/// normal maps of another, each layer naming its layers. The same images
-/// (an array's layers share one size, so each at its array's smallest),
-/// so the same frame within mip filtering (an array's mips are
-/// box-filtered on the CPU, a texture's on the GPU).
-pub fn with_layer_arrays(mut scene: RenderScene) -> RenderScene {
-    use og_render::{TerrainLayerArrays, TextureArrayData, TextureData, TextureSource};
-    for ti in 0..scene.world.terrains.len() {
-        let layers = scene.world.terrains[ti].layers.clone();
-        let mut albedos = Vec::new();
-        let mut normals = Vec::new();
-        let mut picked = Vec::new();
-        for l in &layers {
-            let take = |h: Option<og_render::TextureHandle>, list: &mut Vec<TextureData>| {
-                h.map(|h| {
-                    list.push(scene.texture(h).expect("a texture").clone());
-                    list.len() as u32 - 1
-                })
-            };
-            picked.push((take(l.albedo, &mut albedos), take(l.normal, &mut normals)));
-        }
-        let mut array = |list: Vec<TextureData>| {
-            let size = list.iter().map(|t| t.width.min(t.height)).min();
-            let list: Vec<TextureSource> = list
-                .into_iter()
-                .map(|t| TextureSource::Rgba(shrunk(t, size.unwrap_or(0))))
-                .collect();
-            (!list.is_empty()).then(|| {
-                scene
-                    .add_texture_array(TextureArrayData { layers: list })
-                    .expect("same-sized layers")
-            })
-        };
-        let arrays = TerrainLayerArrays {
-            albedo: array(albedos),
-            normal: array(normals),
-        };
-        let t = &mut scene.world.terrains[ti];
-        t.layer_arrays = arrays;
-        for (l, (albedo, normal)) in t.layers.iter_mut().zip(picked) {
-            l.albedo_layer = albedo;
-            l.normal_layer = normal;
-        }
-    }
-    scene
-}
-
-/// `t` as a square of `size` texels (itself when it is one already).
-fn shrunk(t: og_render::TextureData, size: u32) -> og_render::TextureData {
-    if t.width == size && t.height == size {
-        return t;
-    }
-    let from =
-        image::RgbaImage::from_raw(t.width, t.height, t.rgba.to_vec()).expect("a texture's texels");
-    let to = image::imageops::resize(&from, size, size, image::imageops::FilterType::Triangle);
-    og_render::TextureData {
-        width: size,
-        height: size,
-        rgba: to.into_raw(),
-        ..t
-    }
-}
-
 /// The pit cut out of the island's meadow in `terrain-holes`: its world
 /// x and z ranges (whole 2 m cells), and the cave floor's height under it.
 pub const PIT_X: [f32; 2] = [-60.0, -44.0];
@@ -1371,7 +1307,7 @@ fn layer_paint(p: Vec2) -> [f32; 4] {
     [mud, clay, heather, gold]
 }
 
-/// The island's meadow with eight layers, their maps in texture arrays,
+/// The island's meadow with eight layers, each with its own textures,
 /// seen from 7 m up behind the near camera: its four, and four more
 /// (layers 4 to 7) on the control map's second page, painted
 /// ([`layer_paint`]) where the first page then gives the grass nothing: a
@@ -1402,7 +1338,6 @@ pub fn layers_scene(painted: bool) -> RenderScene {
             ..grass
         });
     }
-    let mut scene = with_layer_arrays(scene);
     // The flowers themselves: plants scattered on the two flower layers.
     let bloom = scene.add_material(Material {
         base_color: [1.0; 4],

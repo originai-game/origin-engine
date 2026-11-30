@@ -6,7 +6,8 @@ pub(crate) use crate::visibility::bounds::world_sphere;
 impl TerrainRenderer {
     /// Uploads what changed and lays out this frame's levels for every
     /// terrain around `camera`. `textures` resolves a layer's texture
-    /// handle (`None`: not a texture of this scene).
+    /// handle to its view and revision (`None`: not a texture of this
+    /// scene).
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn prepare<'t>(
         &mut self,
@@ -18,8 +19,7 @@ impl TerrainRenderer {
         target_height: u32,
         view_proj: Mat4,
         prev_view_proj: Mat4,
-        textures: impl Fn(TextureHandle) -> Option<&'t wgpu::TextureView>,
-        arrays: impl Fn(TextureArrayHandle) -> Option<&'t wgpu::Texture>,
+        textures: impl Fn(TextureHandle) -> Option<(&'t wgpu::TextureView, u64)>,
         far_cover: &dyn Fn(usize) -> FarGpu,
     ) -> Result<Vec<TerrainDraw>, crate::RenderError> {
         self.forget_undrawn(scene);
@@ -94,6 +94,7 @@ impl TerrainRenderer {
                     },
                 ),
                 group: None,
+                maps: None,
                 corners: None,
                 corners_key: None,
             });
@@ -103,10 +104,6 @@ impl TerrainRenderer {
             if !t.visible {
                 continue;
             }
-            if t.layer_arrays.any() && self.arrays.is_none() {
-                let variant = self.array_variant(device, queue);
-                self.arrays = Some(variant);
-            }
             let di = t.terrain.index();
             // A terrain with holes draws with the hole test's pipelines.
             let holed = self
@@ -114,7 +111,7 @@ impl TerrainRenderer {
                 .get(di)
                 .and_then(Option::as_ref)
                 .is_some_and(|d| d.layout.holes)
-                .then(|| self.holed_passes(device, t.layer_arrays.any()));
+                .then(|| self.holed_passes(device));
             let Some(Some(data)) = self.datas.get(di) else {
                 return Err(crate::RenderError::InvalidHandle(format!("terrain {di}")));
             };
@@ -127,81 +124,40 @@ impl TerrainRenderer {
                 // A streamed terrain whose top level has not arrived: nothing to draw yet.
                 continue;
             }
-            let mut layers = [LayerGpu::default(); MAX_TERRAIN_LAYERS];
-            let mut handles = [None; 2 * TERRAIN_TEXTURED_LAYERS];
+            // The layers' maps, packed again when one changed.
             let count = t.layers.len().min(MAX_TERRAIN_LAYERS);
-            let arrayed = t.layer_arrays.any();
-            for (k, h) in [t.layer_arrays.albedo, t.layer_arrays.normal]
-                .into_iter()
-                .enumerate()
-            {
-                if let Some(h) = h
-                    && arrays(h).is_none()
-                {
-                    return Err(crate::RenderError::InvalidHandle(format!(
-                        "terrain {} array {}",
-                        ["albedo", "normal"][k],
-                        h.index()
-                    )));
-                }
-            }
+            let mut maps: MapsKey = [None; 2 * MAX_TERRAIN_LAYERS];
             for (i, l) in t.layers.iter().take(MAX_TERRAIN_LAYERS).enumerate() {
-                if arrayed {
-                    // The layers' maps are the arrays' layers: two
-                    // textures, the layer indices in slope.w and altitude.w.
-                    let albedo = t.layer_arrays.albedo.and(l.albedo_layer);
-                    let normal = t.layer_arrays.normal.and(l.normal_layer);
-                    let two_channel = t
-                        .layer_arrays
-                        .normal
-                        .and_then(&arrays)
-                        .is_some_and(|a| two_channel(a.format()));
-                    let bits = layer_bits(albedo.is_some(), normal.is_some(), two_channel)
-                        | (u32::from(l.surface_only) << 3);
-                    let at = |layer: Option<u32>| layer.unwrap_or(0).min(1 << 24) as f32;
-                    layers[i] = LayerGpu {
-                        color: l.color.extend(l.roughness.clamp(0.04, 1.0)).to_array(),
-                        mapping: [
-                            1.0 / l.tile.max(1e-3),
-                            f32::from(l.triplanar),
-                            l.normal_strength,
-                            bits as f32,
-                        ],
-                        slope: [l.slope[0], l.slope[1], l.slope_fade.max(0.0), at(albedo)],
-                        altitude: [
-                            l.altitude[0],
-                            l.altitude[1],
-                            l.altitude_fade.max(0.0),
-                            at(normal),
-                        ],
-                        offset: layer_offset(scene.frame.origin, l),
-                        ..layer_look(l, scene.frame.origin)
-                    };
-                    continue;
-                }
-                // Past the fourth, a layer without arrays has no texture
-                // binding: its colour alone.
-                let (albedo, normal) = if i < TERRAIN_TEXTURED_LAYERS {
-                    (l.albedo, l.normal)
-                } else {
-                    (None, None)
-                };
-                for (k, h) in [(i, albedo), (TERRAIN_TEXTURED_LAYERS + i, normal)] {
+                for (k, h) in [(i, l.albedo), (MAX_TERRAIN_LAYERS + i, l.normal)] {
                     if let Some(h) = h {
-                        if textures(h).is_none() {
+                        let Some((_, revision)) = textures(h) else {
                             return Err(crate::RenderError::InvalidHandle(format!(
                                 "terrain layer {i} texture {}",
                                 h.index()
                             )));
-                        }
-                        handles[k] = Some(h);
+                        };
+                        maps[k] = Some((h, revision));
                     }
                 }
-                let two_channel = normal
-                    .and_then(&textures)
-                    .is_some_and(|v| two_channel(v.texture().format()));
-                let bits = layer_bits(albedo.is_some(), normal.is_some(), two_channel)
-                    | (u32::from(l.surface_only) << 3);
+            }
+            let slot = &mut self.slots[ti];
+            if slot.maps.as_ref().is_none_or(|m| m.key != maps) {
+                slot.maps = Some(
+                    self.packer
+                        .pack(device, queue, maps, |h| textures(h).map(|(v, _)| v)),
+                );
+            }
+            let packed = slot.maps.as_ref().expect("packed above");
+            let mut layers = [LayerGpu::default(); MAX_TERRAIN_LAYERS];
+            for (i, l) in t.layers.iter().take(MAX_TERRAIN_LAYERS).enumerate() {
+                // Its slices of the arrays in slope.w and altitude.w.
+                let slices = packed.layers[i];
+                let bits = layer_bits(
+                    slices.albedo.is_some(),
+                    slices.normal.is_some(),
+                    slices.two_channel,
+                ) | (u32::from(l.surface_only) << 3);
+                let at = |slice: Option<u32>| slice.unwrap_or(0) as f32;
                 layers[i] = LayerGpu {
                     color: l.color.extend(l.roughness.clamp(0.04, 1.0)).to_array(),
                     mapping: [
@@ -210,8 +166,18 @@ impl TerrainRenderer {
                         l.normal_strength,
                         bits as f32,
                     ],
-                    slope: [l.slope[0], l.slope[1], l.slope_fade.max(0.0), 0.0],
-                    altitude: [l.altitude[0], l.altitude[1], l.altitude_fade.max(0.0), 0.0],
+                    slope: [
+                        l.slope[0],
+                        l.slope[1],
+                        l.slope_fade.max(0.0),
+                        at(slices.albedo),
+                    ],
+                    altitude: [
+                        l.altitude[0],
+                        l.altitude[1],
+                        l.altitude_fade.max(0.0),
+                        at(slices.normal),
+                    ],
                     offset: layer_offset(scene.frame.origin, l),
                     ..layer_look(l, scene.frame.origin)
                 };
@@ -432,29 +398,10 @@ impl TerrainRenderer {
                 };
                 slot.corners = Some((backing, read, write));
             }
-            let key: GroupKey = (di, data.generation, handles, t.layer_arrays);
+            let key: GroupKey = (di, data.generation, maps);
             let group_changed = slot.group.as_ref().is_none_or(|(k, _)| *k != key);
-            if group_changed && arrayed {
-                let (layout, _) = self.arrays.as_ref().expect("made above");
-                let (white, flat) = self
-                    .array_stand_ins
-                    .as_ref()
-                    .expect("made with the variant");
-                let view = |h: Option<TextureArrayHandle>, fallback: &wgpu::TextureView| {
-                    h.and_then(&arrays).map_or_else(
-                        || fallback.clone(),
-                        |t| {
-                            t.create_view(&wgpu::TextureViewDescriptor {
-                                dimension: Some(wgpu::TextureViewDimension::D2Array),
-                                ..Default::default()
-                            })
-                        },
-                    )
-                };
-                let (albedo, normal) = (
-                    view(t.layer_arrays.albedo, white),
-                    view(t.layer_arrays.normal, flat),
-                );
+            if group_changed {
+                let packed = slot.maps.as_ref().expect("packed above");
                 let control = data.control.as_ref().map_or(&self.white_array, |c| &c.1);
                 let level = wgpu::BufferBinding {
                     buffer: &slot.levels,
@@ -467,56 +414,13 @@ impl TerrainRenderer {
                     (2, data.heights.as_entire_binding()),
                     (3, wgpu::BindingResource::TextureView(&data.normals_view)),
                     (4, wgpu::BindingResource::TextureView(control)),
-                    (5, wgpu::BindingResource::TextureView(&albedo)),
-                    (9, wgpu::BindingResource::TextureView(&normal)),
-                    (13, wgpu::BindingResource::Sampler(&self.layer_sampler)),
-                    (14, wgpu::BindingResource::Sampler(&self.map_sampler)),
-                    (15, data.table.as_entire_binding()),
+                    (5, wgpu::BindingResource::TextureView(&packed.albedo)),
+                    (6, wgpu::BindingResource::TextureView(&packed.normal)),
+                    (7, wgpu::BindingResource::Sampler(&self.layer_sampler)),
+                    (8, wgpu::BindingResource::Sampler(&self.map_sampler)),
+                    (9, data.table.as_entire_binding()),
                 ]
                 .map(|(binding, resource)| wgpu::BindGroupEntry { binding, resource });
-                let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("terrain (layer arrays)"),
-                    layout,
-                    entries: &entries,
-                });
-                slot.group = Some((key, group));
-            }
-            if slot.group.as_ref().is_none_or(|(k, _)| *k != key) {
-                let white = &self.white;
-                let flat = &self.flat_normal;
-                let view = |h: Option<TextureHandle>, fallback| match h {
-                    Some(h) => textures(h).unwrap_or(fallback),
-                    None => fallback,
-                };
-                let control = data.control.as_ref().map_or(&self.white_array, |c| &c.1);
-                let mut resources = vec![
-                    slot.uniform.as_entire_binding(),
-                    wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                        buffer: &slot.levels,
-                        offset: 0,
-                        size: wgpu::BufferSize::new(std::mem::size_of::<LevelGpu>() as u64),
-                    }),
-                    data.heights.as_entire_binding(),
-                    wgpu::BindingResource::TextureView(&data.normals_view),
-                    wgpu::BindingResource::TextureView(control),
-                ];
-                for h in &handles[..TERRAIN_TEXTURED_LAYERS] {
-                    resources.push(wgpu::BindingResource::TextureView(view(*h, white)));
-                }
-                for h in &handles[TERRAIN_TEXTURED_LAYERS..] {
-                    resources.push(wgpu::BindingResource::TextureView(view(*h, flat)));
-                }
-                resources.push(wgpu::BindingResource::Sampler(&self.layer_sampler));
-                resources.push(wgpu::BindingResource::Sampler(&self.map_sampler));
-                resources.push(data.table.as_entire_binding());
-                let entries: Vec<_> = resources
-                    .into_iter()
-                    .enumerate()
-                    .map(|(i, resource)| wgpu::BindGroupEntry {
-                        binding: i as u32,
-                        resource,
-                    })
-                    .collect();
                 let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("terrain"),
                     layout: &self.layout,
@@ -524,11 +428,7 @@ impl TerrainRenderer {
                 });
                 slot.group = Some((key, group));
             }
-            let passes = match (holed, &self.arrays) {
-                (Some(passes), _) => passes,
-                (None, Some((_, passes))) if arrayed => passes.clone(),
-                _ => self.passes.clone(),
-            };
+            let passes = holed.unwrap_or_else(|| self.passes.clone());
             // Every pass draws its levels from the corner cache the frame
             // fills first: while the filling pipeline is not ready the
             // terrain is left out, so no pass draws from an unfilled cache
@@ -550,8 +450,6 @@ impl TerrainRenderer {
                 key.0.hash(&mut h);
                 key.1.hash(&mut h);
                 key.2.hash(&mut h);
-                key.3.albedo.hash(&mut h);
-                key.3.normal.hash(&mut h);
                 bytemuck::bytes_of(&gpu.model).hash(&mut h);
                 bytemuck::bytes_of(&gpu.normal).hash(&mut h);
                 bytemuck::bytes_of(&gpu.origin).hash(&mut h);
@@ -583,7 +481,6 @@ impl TerrainRenderer {
                 cast_shadows: t.cast_shadows,
                 mirrored: crate::mirrors(&t.transform),
                 terrain: ti,
-                arrayed,
                 stamps: Vec::new(),
                 stamp_group: None,
             });
@@ -598,16 +495,6 @@ impl TerrainRenderer {
 /// for a surface-only layer).
 fn layer_bits(albedo: bool, normal: bool, two_channel: bool) -> u32 {
     u32::from(albedo) | (u32::from(normal) << 1) | (u32::from(normal && two_channel) << 2)
-}
-
-/// Whether a normal map of `format` holds x and y alone (BC5, EAC RG11:
-/// what a `kind normal` texture transcodes to where the adapter has
-/// them), its z left for the shader to rebuild.
-fn two_channel(format: wgpu::TextureFormat) -> bool {
-    matches!(
-        format,
-        wgpu::TextureFormat::Bc5RgUnorm | wgpu::TextureFormat::EacRg11Unorm
-    )
 }
 
 /// Every resident tile's square in the terrain's space (grown by one of

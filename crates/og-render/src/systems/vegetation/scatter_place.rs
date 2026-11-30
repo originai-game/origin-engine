@@ -231,28 +231,21 @@ pub(crate) fn plan(input: &PlaceInput) -> Option<Plan> {
     Some(Plan { rows, words, reads })
 }
 
-/// The source of the placement module over a terrain's group
-/// (`arrayed`: the layer-array variant's).
-pub(crate) fn source(arrayed: bool) -> String {
-    let s = format!(
+/// The source of the placement module over a terrain's group.
+pub(crate) fn source() -> String {
+    format!(
         "{}{}{}{}{}",
         crate::LIBRARY_WGSL,
         crate::wind::WIND_COMMON_WGSL,
         crate::ground::GRASS_COMMON_WGSL,
         crate::ground::TERRAIN_WGSL,
         wgsl!("scatter_place.wgsl"),
-    );
-    if arrayed {
-        crate::ground::terrain_array_declarations(&s)
-    } else {
-        s
-    }
+    )
 }
 
 /// A job recorded this frame: its terrain draw, its first row and rows.
 struct Job {
     terrain_draw: usize,
-    arrayed: bool,
     first: u32,
     rows: u32,
 }
@@ -261,10 +254,9 @@ struct Job {
 pub(crate) struct ScatterPlace {
     shared_layout: wgpu::BindGroupLayout,
     pub chunk_layout: wgpu::BindGroupLayout,
-    /// The evaluate and place pipelines, per terrain layout (standard,
-    /// layer arrays), asked for when the scatter is in the scene
-    /// (gpu/deferred.rs).
-    pipelines: [Option<crate::deferred::Deferred<[wgpu::ComputePipeline; 2]>>; 2],
+    /// The evaluate and place pipelines over the terrain layout, asked for
+    /// when the scatter is in the scene (gpu/deferred.rs).
+    pipelines: Option<crate::deferred::Deferred<[wgpu::ComputePipeline; 2]>>,
     rows: wgpu::Buffer,
     row_cap: u64,
     bits: wgpu::Buffer,
@@ -339,7 +331,7 @@ impl ScatterPlace {
             bit_words: 1024,
             shared_layout,
             chunk_layout,
-            pipelines: [None, None],
+            pipelines: None,
             jobs: Vec::new(),
             frame_rows: Vec::new(),
             words: 0,
@@ -380,8 +372,7 @@ impl ScatterPlace {
         self.words = 0;
     }
 
-    /// Whether a chunk over the layer-array variant's terrain (`arrayed`)
-    /// can be placed this frame: its pipelines, made over `terrain_layout`
+    /// Whether a chunk can be placed this frame: its pipelines, made over `terrain_layout`
     /// when first asked, are ready. A chunk placed once is kept, so one
     /// whose pipelines are not ready waits for a later frame rather than
     /// keep an empty placement (gpu/deferred.rs).
@@ -389,21 +380,16 @@ impl ScatterPlace {
         &mut self,
         device: &wgpu::Device,
         terrain_layout: &wgpu::BindGroupLayout,
-        arrayed: bool,
     ) -> bool {
-        let a = usize::from(arrayed);
-        if self.pipelines[a].is_none() {
-            self.pipelines[a] = Some(self.make(device, terrain_layout, arrayed));
+        if self.pipelines.is_none() {
+            self.pipelines = Some(self.make(device, terrain_layout));
         }
-        self.pipelines[a]
-            .as_ref()
-            .is_some_and(|p| p.ready().is_some())
+        self.pipelines.as_ref().is_some_and(|p| p.ready().is_some())
     }
 
-    /// Records `plan` for the chunk drawn over terrain draw `terrain_draw`
-    /// (whose group is the layer-array variant's with `arrayed`), once
-    /// [`Self::ready`]. Jobs are encoded in the order recorded.
-    pub(crate) fn push(&mut self, (terrain_draw, arrayed): (usize, bool), mut plan: Plan) {
+    /// Records `plan` for the chunk drawn over terrain draw `terrain_draw`,
+    /// once [`Self::ready`]. Jobs are encoded in the order recorded.
+    pub(crate) fn push(&mut self, terrain_draw: usize, mut plan: Plan) {
         let first = (self.frame_rows.len() as u64 / ROW_SLOT) as u32;
         for row in &mut plan.rows {
             for l in &mut row.layers {
@@ -417,7 +403,6 @@ impl ScatterPlace {
         self.words += plan.words;
         self.jobs.push(Job {
             terrain_draw,
-            arrayed,
             first,
             rows: plan.rows.len() as u32,
         });
@@ -427,13 +412,12 @@ impl ScatterPlace {
         &self,
         device: &wgpu::Device,
         terrain_layout: &wgpu::BindGroupLayout,
-        arrayed: bool,
     ) -> crate::deferred::Deferred<[wgpu::ComputePipeline; 2]> {
         let module = crate::gpu::shader_module(
             device,
             wgpu::ShaderModuleDescriptor {
                 label: Some("scatter place"),
-                source: wgpu::ShaderSource::Wgsl(source(arrayed).into()),
+                source: wgpu::ShaderSource::Wgsl(source().into()),
             },
         );
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -543,10 +527,7 @@ impl ScatterPlace {
             timestamp_writes: None,
         });
         for (job, chunk) in self.jobs.iter().zip(chunks) {
-            let Some([evaluate, place]) = self.pipelines[usize::from(job.arrayed)]
-                .as_ref()
-                .map(|p| p.wait())
-            else {
+            let Some([evaluate, place]) = self.pipelines.as_ref().map(|p| p.wait()) else {
                 continue;
             };
             let Some(td) = terrain_draws.get(job.terrain_draw) else {

@@ -1,6 +1,6 @@
 //! project.ts's `cook.uses`: other cooked bundles whose
 //! assets this project's assets may name by asset id, where a kind allows it
-//! (a terrain's layer textures and layer arrays). The cook reads each
+//! (a terrain's layer textures). The cook reads each
 //! bundle's manifest, checks a name against its outputs and their types, and
 //! packs nothing of them: the game opens that bundle (as its boot bundle, or
 //! a ready pack or bundle) before it loads what names them.

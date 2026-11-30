@@ -7,13 +7,9 @@ use crate::scene::TextureHandle;
 use glam::{Vec2, Vec3};
 use std::sync::Arc;
 
-/// The most layers a [`Terrain`] has: up to four with textures of their
-/// own, up to sixteen whose maps are layers of [`Terrain::layer_arrays`].
+/// The most layers a terrain has, each with its own albedo and normal
+/// textures (each pixel blends its four strongest).
 pub const MAX_TERRAIN_LAYERS: usize = 16;
-/// The most layers with textures of their own (four albedo and four
-/// normal bindings), and the most a pixel blends: each pixel blends its
-/// four strongest layers.
-pub const TERRAIN_TEXTURED_LAYERS: usize = 4;
 /// The most clipmap levels a terrain draws.
 pub const MAX_TERRAIN_LEVELS: usize = 16;
 
@@ -209,13 +205,6 @@ pub struct TerrainLayer {
     /// The heights above the terrain's origin where it shows, and the fade.
     pub altitude: [f32; 2],
     pub altitude_fade: f32,
-    /// With [`Terrain::layer_arrays`]: the layer of the albedo array this
-    /// layer's colour (and height, in alpha) is (`None`: `color` alone).
-    /// Past the array's last layer: the last.
-    pub albedo_layer: Option<u32>,
-    /// With [`Terrain::layer_arrays`]: the layer of the normal array this
-    /// layer's normal map is (`None`: none).
-    pub normal_layer: Option<u32>,
     /// Breaks the texture's repeat (0 off, 1 full): each sample blends
     /// three hexagonal tiles of the texture, each turned and moved by its
     /// own hash (Mikkelsen's hex-tiling, `terrain_lit.wgsl`), so no period
@@ -277,8 +266,6 @@ impl Default for TerrainLayer {
             slope_fade: 4.0,
             altitude: [-1.0e6, 1.0e6],
             altitude_fade: 4.0,
-            albedo_layer: None,
-            normal_layer: None,
             anti_tiling: 0.7,
             height_contrast: 0.0,
             cover: 0.0,

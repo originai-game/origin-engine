@@ -1,39 +1,24 @@
 // The terrain's layers, shared by its lit and shadow modules (after
 // terrain.wgsl): each layer sampled at a point (its projections and
-// hex-tiling, terrain_layers' layer_albedo reading its texture or its
-// array layer), and which layers a point blends and by how much. Nothing
+// hex-tiling, layer_albedo reading its slice of the packed albedo
+// array), and which layers a point blends and by how much. Nothing
 // here reads the pass's own group 0, so the lit and shadow passes take
 // the same layers at the same point (the drawn displacement,
 // terrain_vertex.wgsl, is the same in both).
 
 fn layer_albedo(i: u32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
-  switch i {
-    case 0u: { return textureSampleGrad(albedo0, layer_sampler, uv, dx, dy); }
-    case 1u: { return textureSampleGrad(albedo1, layer_sampler, uv, dx, dy); }
-    case 2u: { return textureSampleGrad(albedo2, layer_sampler, uv, dx, dy); }
-    default: { return textureSampleGrad(albedo3, layer_sampler, uv, dx, dy); }
-  }
+  return textureSampleGrad(albedo_array, layer_sampler, uv, i32(terrain.layers[i].slope.w), dx, dy);
 }
 
+// Every layer's albedo has the packed array's size.
 fn layer_dimensions(i: u32) -> vec2<f32> {
-  switch i {
-    case 0u: { return vec2<f32>(textureDimensions(albedo0)); }
-    case 1u: { return vec2<f32>(textureDimensions(albedo1)); }
-    case 2u: { return vec2<f32>(textureDimensions(albedo2)); }
-    default: { return vec2<f32>(textureDimensions(albedo3)); }
-  }
+  return vec2<f32>(textureDimensions(albedo_array));
 }
 
 // xyz: the tangent-space normal, w: the map's alpha (its cell's id,
 // `cell_tone`).
 fn layer_normal_map(i: u32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
-  var t: vec4<f32>;
-  switch i {
-    case 0u: { t = textureSampleGrad(normal0, layer_sampler, uv, dx, dy); }
-    case 1u: { t = textureSampleGrad(normal1, layer_sampler, uv, dx, dy); }
-    case 2u: { t = textureSampleGrad(normal2, layer_sampler, uv, dx, dy); }
-    default: { t = textureSampleGrad(normal3, layer_sampler, uv, dx, dy); }
-  }
+  let t = textureSampleGrad(normal_array, layer_sampler, uv, i32(terrain.layers[i].altitude.w), dx, dy);
   return layer_normal_texel(i, t);
 }
 
@@ -63,23 +48,9 @@ fn layer_normal_texel(i: u32, t: vec4<f32>) -> vec4<f32> {
 // taps read the map's high mips and little but that mean is left. 0 for a
 // map without mips, whose mean is not known.
 fn layer_normal_tilt(i: u32) -> vec2<f32> {
-  var t = vec4<f32>(0.5, 0.5, 1.0, 1.0);
-  switch i {
-    case 0u: { t = normal_mean(normal0); }
-    case 1u: { t = normal_mean(normal1); }
-    case 2u: { t = normal_mean(normal2); }
-    default: { t = normal_mean(normal3); }
-  }
-  return mean_tilt(i, t);
-}
-
-fn normal_mean(map: texture_2d<f32>) -> vec4<f32> {
-  let levels = textureNumLevels(map);
-  if (levels < 2u) { return vec4<f32>(0.5, 0.5, 1.0, 1.0); }
-  return textureSampleLevel(map, layer_sampler, vec2<f32>(0.5), f32(levels - 1u));
-}
-
-fn mean_tilt(i: u32, t: vec4<f32>) -> vec2<f32> {
+  let levels = textureNumLevels(normal_array);
+  if (levels < 2u) { return vec2<f32>(0.0); }
+  let t = textureSampleLevel(normal_array, layer_sampler, vec2<f32>(0.5), i32(terrain.layers[i].altitude.w), f32(levels - 1u));
   let m = layer_normal_texel(i, t).xyz;
   return m.xy / max(m.z, 0.05);
 }

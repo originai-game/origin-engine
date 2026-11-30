@@ -285,8 +285,6 @@ pub fn og_terrain_set_layer(
         *l = TerrainLayer {
             albedo: l.albedo,
             normal: l.normal,
-            albedo_layer: l.albedo_layer,
-            normal_layer: l.normal_layer,
             color: Vec3::new(v.color.r, v.color.g, v.color.b),
             roughness: v.roughness.clamp(0.04, 1.0),
             tile: v.tile.max(0.01),

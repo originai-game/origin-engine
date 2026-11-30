@@ -549,17 +549,14 @@ impl ScatterRenderer {
                             .iter()
                             .position(|td| td.terrain() == d.terrain)
                     })
-                    .and_then(|k| {
-                        let arrayed = terrain_draws[k].arrayed();
-                        Some((k, arrayed, terrain.group_layout(arrayed)?))
-                    });
+                    .and_then(|k| Some((k, terrain.group_layout()?)));
                 // Its placement pipelines are made the first frame it is in the
                 // scene, as its draw pipelines are, not when its first chunk
                 // comes in reach: a cold driver compiles them for most of a
                 // second, a stall in the frame the camera reaches the scatter.
-                if let Some((_, arrayed, terrain_layout)) = gpu {
+                if let Some((_, terrain_layout)) = gpu {
                     let place = self.place.as_mut().expect("planned with it");
-                    place.ready(device, terrain_layout, arrayed);
+                    place.ready(device, terrain_layout);
                 }
                 let frame_waters: Vec<(Mat4, Vec2)> = match gpu {
                     Some(_) => scene
@@ -697,12 +694,12 @@ impl ScatterRenderer {
                         keys.push(key);
                         continue;
                     }
-                    if let (Some(plan), Some((k, arrayed, terrain_layout))) = (plan, gpu) {
+                    if let (Some(plan), Some((k, terrain_layout))) = (plan, gpu) {
                         if streamed && !settle && gpu_budget == 0 {
                             continue;
                         }
                         let place = self.place.as_mut().expect("planned with it");
-                        if !place.ready(device, terrain_layout, arrayed) {
+                        if !place.ready(device, terrain_layout) {
                             continue;
                         }
                         gpu_budget = gpu_budget.saturating_sub(1);
@@ -712,7 +709,7 @@ impl ScatterRenderer {
                         let slot = cull.alloc(device);
                         let buffer = cull.chunks(slot).clone();
                         let group = place.chunk_group(device, &buffer, slot.offset());
-                        place.push((k, arrayed), plan);
+                        place.push(k, plan);
                         // Its bounds: its rectangle over the data's height range.
                         let (h0, h1) = source.range();
                         let (center, radius) = crate::visibility::bounds::world_sphere(

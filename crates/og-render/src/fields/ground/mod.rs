@@ -26,29 +26,11 @@ pub(crate) use gpu::*;
 pub(crate) use sample::*;
 pub(crate) use source::*;
 
-use crate::scene::{TerrainHandle, TextureArrayHandle};
+use crate::scene::TerrainHandle;
 use crate::terrain_tiles::{TERRAIN_TILE, TerrainLayout, TerrainTile};
 use glam::{Mat4, UVec2, Vec2, Vec3};
 pub use og_render_data::terrain::*;
 use std::sync::Arc;
-
-/// Two texture arrays a terrain's layers take their maps from
-/// ([`Terrain::layer_arrays`]): the albedos (sRGB, the height in alpha)
-/// and the normal maps (linear). With either set, each layer's
-/// [`TerrainLayer::albedo_layer`] and `normal_layer` name its layers and
-/// its `albedo` and `normal` textures are not read.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct TerrainLayerArrays {
-    pub albedo: Option<TextureArrayHandle>,
-    pub normal: Option<TextureArrayHandle>,
-}
-
-impl TerrainLayerArrays {
-    /// Whether the layers sample arrays.
-    pub fn any(&self) -> bool {
-        self.albedo.is_some() || self.normal.is_some()
-    }
-}
 
 /// A terrain drawn this frame: its data placed by `transform` (from the
 /// terrain's own space, whose origin is the centre of the height field at
@@ -59,13 +41,9 @@ pub struct Terrain {
     /// Rotation, scale and translation of the height field (identity: centred
     /// on the world origin along world x and z).
     pub transform: Mat4,
-    /// Up to [`MAX_TERRAIN_LAYERS`] layers (more are ignored); without
-    /// `layer_arrays` only the first [`TERRAIN_TEXTURED_LAYERS`] read
-    /// their textures. Each pixel blends its four strongest layers.
+    /// Up to [`MAX_TERRAIN_LAYERS`] layers (more are ignored), each with
+    /// its own textures. Each pixel blends its four strongest layers.
     pub layers: Vec<TerrainLayer>,
-    /// The texture arrays the layers' maps come from (none: each layer's
-    /// own textures).
-    pub layer_arrays: TerrainLayerArrays,
     /// How much the layers' heights (their albedo's alpha) sharpen their
     /// transitions (0: weights alone).
     pub height_blend: f32,
@@ -92,7 +70,6 @@ impl Terrain {
             terrain,
             transform: Mat4::IDENTITY,
             layers: vec![TerrainLayer::default()],
-            layer_arrays: TerrainLayerArrays::default(),
             height_blend: 0.0,
             cast_shadows: true,
             lod: TerrainLod::default(),

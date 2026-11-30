@@ -43,12 +43,9 @@ pub struct TerrainInput {
     pub cast_shadows: Option<bool>,
     pub collision: Option<bool>,
     pub lod: Option<TerrainLod>,
+    /// Up to sixteen material layers, each naming its own textures.
     #[schemars(length(max = 16))]
     pub layers: Option<Vec<TerrainLayerInput>>,
-    #[schemars(extend("x-og-ref-kinds" = ["texture-array"]))]
-    pub albedo_array: Option<ContentRef>,
-    #[schemars(extend("x-og-ref-kinds" = ["texture-array"]))]
-    pub normal_array: Option<ContentRef>,
 }
 
 impl TerrainInput {
@@ -95,8 +92,6 @@ input! {
         albedo: Option<ContentRef>,
         #[schemars(extend("x-og-ref-kinds" = ["texture"]))]
         normal: Option<ContentRef>,
-        albedo_layer: Option<u32>,
-        normal_layer: Option<u32>,
         color: Option<[f32; 3]>,
         #[schemars(range(min = 0, max = 1))]
         roughness: Option<f32>,

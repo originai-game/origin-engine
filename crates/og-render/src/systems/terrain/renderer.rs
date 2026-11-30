@@ -4,21 +4,22 @@ use super::*;
 
 mod data;
 mod draw;
+mod pack;
 mod pipelines;
 mod prepare;
 mod stamps;
 
 pub(crate) use draw::*;
+pub(crate) use pack::TERRAIN_PACK_WGSL;
+pub(super) use pack::{LayerMaps, LayerPacker, MapsKey};
 pub(crate) use prepare::*;
 
 impl TerrainRenderer {
     /// Draw the lit pass into a target of `samples` per pixel from now on
-    /// (the layer-array variant, made later, too).
+    /// (the hole test's passes, made later, too).
     pub(crate) fn set_samples(&mut self, samples: u32) {
         self.samples = samples;
-        let all = std::iter::once(&self.passes)
-            .chain(self.arrays.as_ref().map(|(_, p)| p))
-            .chain(self.holed.iter().flatten());
+        let all = std::iter::once(&self.passes).chain(&self.holed);
         for passes in all {
             for lit in passes.lit.iter().chain(&passes.stamp_lit) {
                 for lit in lit.each() {
@@ -30,8 +31,8 @@ impl TerrainRenderer {
 
     /// Starts compiling the pipelines `scene`'s visible terrains draw with,
     /// as far as they are known before [`TerrainRenderer::prepare`] (which
-    /// makes the hole and layer-array variants; the frame starts those
-    /// after it, from its draws): the frame's longest compiles, on worker
+    /// makes the hole test's; the frame starts those after it, from its
+    /// draws): the frame's longest compiles, on worker
     /// threads while the rest of the frame is prepared (deferred.rs).
     pub(crate) fn start_passes(&self, scene: &crate::RenderScene, prepass: bool) {
         for t in scene.world.terrains.iter().filter(|t| t.visible) {
@@ -40,10 +41,10 @@ impl TerrainRenderer {
                 .get(t.terrain.index())
                 .and_then(Option::as_ref)
                 .is_some_and(|d| d.layout.holes);
-            let passes = match (holes, t.layer_arrays.any(), &self.arrays) {
-                (true, arrayed, _) => self.holed[usize::from(arrayed)].as_ref(),
-                (false, true, arrays) => arrays.as_ref().map(|(_, p)| p),
-                (false, false, _) => Some(&self.passes),
+            let passes = if holes {
+                self.holed.as_ref()
+            } else {
+                Some(&self.passes)
             };
             if let Some(passes) = passes {
                 passes.start(
@@ -66,15 +67,6 @@ impl TerrainRenderer {
             &*p.shadow,
             &*p.corners,
         ])
-    }
-
-    /// Drops every terrain's bind group (a layer texture was replaced):
-    /// the next prepare makes them again from the current views.
-    pub(crate) fn forget_groups(&mut self) {
-        for slot in &mut self.slots {
-            slot.group = None;
-            slot.corners_key = None;
-        }
     }
 
     /// The index buffer (bound by the passes that draw terrain).
@@ -101,12 +93,8 @@ impl TerrainRenderer {
 }
 
 impl GroundGpu for TerrainRenderer {
-    fn group_layout(&self, arrayed: bool) -> Option<&wgpu::BindGroupLayout> {
-        if arrayed {
-            self.arrays.as_ref().map(|(l, _)| l)
-        } else {
-            Some(&self.layout)
-        }
+    fn group_layout(&self) -> Option<&wgpu::BindGroupLayout> {
+        Some(&self.layout)
     }
 
     fn level0_slots(&self, data: usize, tiles: &[u32]) -> Option<Vec<usize>> {
@@ -133,9 +121,5 @@ impl GroundDraw for TerrainDraw {
 
     fn terrain(&self) -> usize {
         self.terrain
-    }
-
-    fn arrayed(&self) -> bool {
-        self.arrayed
     }
 }

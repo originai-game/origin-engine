@@ -284,27 +284,22 @@ impl GrassRenderer {
             else {
                 continue;
             };
-            let td = &terrain_draws[k];
             let Some((size, range)) = terrain.extent_of(t.terrain.index()) else {
                 continue;
             };
             if !g.usable() || (g.layer as usize) >= t.layers.len().max(1) {
                 continue;
             }
-            let Some(terrain_layout) = terrain.group_layout(td.arrayed()) else {
+            let Some(terrain_layout) = terrain.group_layout() else {
                 continue;
             };
-            let a = usize::from(td.arrayed());
-            if self.generate[a].is_none() {
-                self.generate[a] = Some(self.make_generate(device, terrain_layout, td.arrayed()));
+            if self.generate.is_none() {
+                self.generate = Some(self.make_generate(device, terrain_layout));
             }
             // Its blades are generated each frame and drawn from that: while
             // the generate pipelines are not ready the field is left out, so
             // no pass draws blades nothing generated (gpu/deferred.rs).
-            if self.generate[a]
-                .as_ref()
-                .is_some_and(|g| g.ready().is_none())
-            {
+            if self.generate.as_ref().is_some_and(|g| g.ready().is_none()) {
                 continue;
             }
             // Its draw pipelines are made the first frame it is in the
@@ -489,7 +484,6 @@ impl GrassRenderer {
                 slot,
                 maps,
                 terrain_draw: k,
-                arrayed: td.arrayed(),
                 slices: slices.len() as u32,
                 cast,
                 // A level starts half a dither band before its distance;

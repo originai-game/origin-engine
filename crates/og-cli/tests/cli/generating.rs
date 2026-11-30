@@ -886,7 +886,7 @@ fn typed_terrains_load_module_images_noise_and_ordered_edit_stages() {
     );
     write(
         "materials/content/materials.ts",
-        "import {file} from '@origingame/engine/author'; export default file['texture-array']({kind:'pixel',layers:['assets/layer.png']});",
+        "import {file} from '@origingame/engine/author'; export default file.import({kind:'texture',source:'assets/layer.png'});",
     );
     std::fs::create_dir_all(root.join("materials/assets")).unwrap();
     image::RgbaImage::from_pixel(2, 2, image::Rgba([73, 109, 193, 251]))
@@ -901,7 +901,7 @@ fn typed_terrains_load_module_images_noise_and_ordered_edit_stages() {
     };
     let out = cook(&root.join("materials"));
     assert!(out.status.success(), "{}", text(&out));
-    let declaration = "import {file,ref} from '@origingame/engine/author'; export default file.terrain({source:{kind:'image',source:'assets/height.png',height:[-5,15]},size:[8,4],tile:16,control:['assets/control.png'],holes:'assets/holes.png',albedoArray:ref('base/materials'),layers:[{albedoLayer:0,normalStrength:0.75}],castShadows:false,collision:false,lod:{spacing:2,ring:32}});";
+    let declaration = "import {file,ref} from '@origingame/engine/author'; export default file.terrain({source:{kind:'image',source:'assets/height.png',height:[-5,15]},size:[8,4],tile:16,control:['assets/control.png'],holes:'assets/holes.png',layers:[{albedo:ref('base/materials'),normalStrength:0.75}],castShadows:false,collision:false,lod:{spacing:2,ring:32}});";
     write("modules/north/content/surface.ts", declaration);
     std::fs::create_dir_all(root.join("modules/north/assets")).unwrap();
     image::RgbaImage::from_pixel(1, 1, image::Rgba([73, 109, 193, 251]))
@@ -946,8 +946,7 @@ fn typed_terrains_load_module_images_noise_and_ordered_edit_stages() {
         assert!(out.status.success(), "{}", text(&out));
         let b = og_cook::runtime::Bundle::open(&root.join("cooked")).unwrap();
         let terrain = b.load_terrain("north/surface").unwrap();
-        assert_eq!(terrain.albedo_array.as_deref(), Some("base/materials"));
-        assert_eq!(terrain.layers[0].layer.albedo_layer, Some(0));
+        assert_eq!(terrain.layers[0].albedo.as_deref(), Some("base/materials"));
         assert_eq!(terrain.layers[0].layer.normal_strength, 0.75);
         assert!(!terrain.collision && !terrain.cast_shadows);
         let field = terrain.field().unwrap();

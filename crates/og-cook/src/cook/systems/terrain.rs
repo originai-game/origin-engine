@@ -132,11 +132,7 @@ pub(crate) fn get<'a>(s: &'a Source, id: &str) -> Result<&'a Prepared, String> {
 }
 
 pub(crate) fn layer_files(doc: &TerrainDoc) -> impl Iterator<Item = &String> {
-    doc.layers
-        .iter()
-        .flat_map(|(a, n, _)| [a, n])
-        .chain([&doc.albedo_array, &doc.normal_array])
-        .flatten()
+    doc.layers.iter().flat_map(|(a, n, _)| [a, n]).flatten()
 }
 
 pub(crate) fn prepare(
@@ -288,9 +284,6 @@ pub(crate) struct TerrainDoc {
     pub lod_spacing: f32,
     pub lod_ring: u32,
     pub layers: Vec<(Option<String>, Option<String>, og_render_data::TerrainLayer)>,
-    /// Resolved texture-array output IDs.
-    pub albedo_array: Option<String>,
-    pub normal_array: Option<String>,
 }
 
 pub(crate) fn declaration(
@@ -393,26 +386,9 @@ pub(crate) fn declaration(
         .map(|r| r.layer)
         .collect();
     let painted = !material_layers.is_empty();
-    let albedo_array = input.albedo_array.map(|r| r.id);
-    let normal_array = input.normal_array.map(|r| r.id);
-    let arrayed = albedo_array.is_some() || normal_array.is_some();
     let mut layers = Vec::new();
     for v in input.layers.unwrap_or_default() {
         let mut layer = og_render_data::TerrainLayer::default();
-        if (arrayed || layers.len() >= og_render_data::TERRAIN_TEXTURED_LAYERS)
-            && (v.albedo.is_some() || v.normal.is_some())
-        {
-            return Err("arrayed terrains and layers after the fourth use array slices, not individual albedo/normal textures".into());
-        }
-        let index = |value: Option<u32>, array: &Option<String>| match (value, array) {
-            (Some(_), None) => {
-                Err("a layer slice index requires its terrain texture array".to_string())
-            }
-            (v, Some(_)) => Ok(Some(v.unwrap_or(layers.len() as u32))),
-            (None, None) => Ok(None),
-        };
-        layer.albedo_layer = index(v.albedo_layer, &albedo_array)?;
-        layer.normal_layer = index(v.normal_layer, &normal_array)?;
         if let Some(color) = v.color {
             layer.color = color.into();
         }
@@ -494,8 +470,6 @@ pub(crate) fn declaration(
         lod_spacing,
         lod_ring,
         layers,
-        albedo_array,
-        normal_array,
     })
 }
 
@@ -1168,21 +1142,20 @@ pub(crate) fn cook_terrain(
             doc.height[0].max(doc.height[1]),
         )
     });
-    // A layer's texture or array is the project's own, or one a bundle of
+    // A layer's texture is the project's own, or one a bundle of
     // project.ts's cook.uses provides with the right type (packed
     // there, not here: the game opens that bundle before og.terrain.load).
     let mut missing = Vec::new();
     let mut wrong = Vec::new();
     let textures = doc.layers.iter().flat_map(|(a, n, _)| [a, n]).flatten();
-    let arrays = [&doc.albedo_array, &doc.normal_array].into_iter().flatten();
-    for (t, want) in textures
-        .map(|t| (t, format::Texture::NAME))
-        .chain(arrays.map(|t| (t, format::TextureArray::NAME)))
-    {
+    for t in textures {
         if known(crate::runtime::asset_id(t)) {
             continue;
         }
-        match (provided.ty(t), provided.wrong_type(t, want)) {
+        match (
+            provided.ty(t),
+            provided.wrong_type(t, format::Texture::NAME),
+        ) {
             (None, _) => missing.push(t.clone()),
             (Some(_), Some(why)) => wrong.push(why),
             (Some(_), None) => {}
@@ -1318,8 +1291,6 @@ pub(crate) fn cook_terrain(
                 altitude_min: l.altitude[0],
                 altitude_max: l.altitude[1],
                 altitude_fade: l.altitude_fade,
-                albedo_layer: l.albedo_layer.unwrap_or(format::NONE),
-                normal_layer: l.normal_layer.unwrap_or(format::NONE),
                 anti_tiling: l.anti_tiling,
                 height_contrast: l.height_contrast,
                 cover: l.cover,
@@ -1337,8 +1308,6 @@ pub(crate) fn cook_terrain(
             }
         })
         .collect();
-    let (albedo_array_at, albedo_array_len) = put(&doc.albedo_array);
-    let (normal_array_at, normal_array_len) = put(&doc.normal_array);
     let water = source.water.unwrap_or_default();
     let meta = format::TerrainMeta {
         size_x: size[0],
@@ -1360,10 +1329,6 @@ pub(crate) fn cook_terrain(
         lod_ring: doc.lod_ring,
         cast_shadows: u32::from(doc.cast_shadows),
         collision: u32::from(doc.collision),
-        albedo_array_at,
-        albedo_array_len,
-        normal_array_at,
-        normal_array_len,
         generated: u32::from(source.generated.is_some()),
         sea: u32::from(sea.is_some()),
         sea_level: sea.unwrap_or(0.0),

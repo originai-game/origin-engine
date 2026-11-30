@@ -163,65 +163,7 @@ pub(crate) fn terrain_lit_source(vertex_storage: bool) -> String {
     )
 }
 
-/// A terrain module (`standard`: [`terrain_lit_source`] or
-/// [`terrain_shadow_source`]) as its layer-array variant: the arrays
-/// declared, and `layer_albedo` and `layer_normal_map` reading layer
-/// `i`'s array layer (slope.w and altitude.w) instead of its texture. The
-/// rest is the same text, so the shading and the displacement are the
-/// standard path's.
-pub(crate) fn terrain_array_source(standard: &str) -> String {
-    let s = terrain_array_declarations(standard);
-    let start = s
-        .find("fn layer_albedo(")
-        .expect("terrain_layers.wgsl's layer_albedo");
-    let end = s[start..]
-        .find("fn band(")
-        .map(|e| start + e)
-        .expect("terrain_layers.wgsl's layer_normal_map ends before band");
-    format!(
-        "{}{}{}",
-        &s[..start],
-        "fn layer_albedo(i: u32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
-  return textureSampleGrad(albedo_array, layer_sampler, uv, i32(terrain.layers[i].slope.w), dx, dy);
-}
-
-fn layer_dimensions(i: u32) -> vec2<f32> {
-  return vec2<f32>(textureDimensions(albedo_array));
-}
-
-fn layer_normal_map(i: u32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
-  let t = textureSampleGrad(normal_array, layer_sampler, uv, i32(terrain.layers[i].altitude.w), dx, dy);
-  return layer_normal_texel(i, t);
-}
-
-fn layer_normal_texel(i: u32, t: vec4<f32>) -> vec4<f32> {
-  var n = t.xyz * 2.0 - 1.0;
-  if ((u32(terrain.layers[i].mapping.w) & 4u) != 0u) {
-    n.z = sqrt(max(1.0 - dot(n.xy, n.xy), 0.0));
-  }
-  return vec4<f32>(n, t.w);
-}
-
-fn layer_normal_tilt(i: u32) -> vec2<f32> {
-  let levels = textureNumLevels(normal_array);
-  if (levels < 2u) { return vec2<f32>(0.0); }
-  let m = layer_normal_texel(i, textureSampleLevel(normal_array, layer_sampler, vec2<f32>(0.5), i32(terrain.layers[i].altitude.w), f32(levels - 1u))).xyz;
-  return m.xy / max(m.z, 0.05);
-}
-
-",
-        &s[end..]
-    )
-}
-
-/// The terrain's shadow module for the layer-array variant's layout (the
-/// same entry points; the layer arrays declared).
-pub(crate) fn terrain_shadow_array_source(vertex_storage: bool) -> String {
-    terrain_array_source(&terrain_shadow_source(vertex_storage))
-}
-
-/// The corner cache's writer module (its layer-array variant:
-/// [`terrain_array_source`] of it).
+/// The corner cache's writer module.
 pub(crate) fn terrain_corners_source(vertex_storage: bool) -> String {
     let vertex = terrain_vertex_wgsl(vertex_storage);
     let corners = wgsl!("terrain_corners.wgsl");

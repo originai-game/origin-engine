@@ -390,7 +390,8 @@ impl Renderer {
         }
         // Replaced textures: uploaded again, and everything bound to the old
         // view (materials, sprite and trail groups, fonts, the effect
-        // groups' decal atlas, terrain layers) made again.
+        // groups' decal atlas) made again; a terrain packs its layers again by
+        // their revisions.
         let mut replaced: Vec<usize> = (0..self.cache.textures.len())
             .filter(|&i| self.cache.texture_revisions[i] != scene.texture_revisions()[i])
             .collect();
@@ -483,9 +484,6 @@ impl Renderer {
             self.lights.fx_groups = None;
             if let Some(bt) = &mut self.lit.bindless {
                 bt.mark_dirty();
-            }
-            if let Some(t) = self.world.terrain.get_mut() {
-                t.forget_groups();
             }
         }
         // Stream textures' new frames, written in place (no rebinding). A

@@ -1,6 +1,6 @@
 //! Terrain (phase 2): a height field over a rectangle, drawn as a geometry
 //! clipmap around the camera (`shaders/terrain.wgsl`), shaded with up to
-//! four layered materials (`shaders/terrain_lit.wgsl`), casting and
+//! sixteen layered materials (`shaders/terrain_lit.wgsl`), casting and
 //! receiving the directional light's cascaded shadows, under the fog.
 //!
 //! [`TerrainData`] is the geometry (heights, an optional control map),
@@ -23,8 +23,8 @@
 //! map (built from the heights on the GPU, mipmapped) and the control map
 //! are filtered per pixel.
 //!
-//! **Layers.** Up to sixteen (past four, their maps are layers of the
-//! layer arrays and the control map has a page of four channels per four
+//! **Layers.** Up to sixteen, each with its own albedo and normal map
+//! (past four, the control map has a page of four channels per four
 //! layers, the pages layers of the control array after their tile's
 //! slot: no binding of their own). Each layer's weight is the control
 //! map's channel (1 without a map, or past its pages) times its slope rule (degrees from flat) times its altitude rule
@@ -54,13 +54,11 @@
 //! from the height field (og-physics `HeightfieldDesc`), the field's mask
 //! assembled from the tiles' (og-bundle `CookedTerrain::field`).
 //!
-//! **Layer arrays.** A terrain's layers may take their albedo and normal
-//! maps from two texture arrays instead ([`Terrain::layer_arrays`], each
-//! layer naming its layers with [`TerrainLayer::albedo_layer`] and
-//! `normal_layer`): two sampled textures instead of up to eight, through
-//! a variant of the terrain's group layout and pipelines made when a
-//! terrain first uses it. A terrain of separate textures draws exactly as
-//! before.
+//! **Layer maps.** The renderer packs a terrain's layer textures into two
+//! texture arrays of its own, the albedos and the normal maps, one slice a
+//! texture at one size, mipmapped (`renderer/pack.rs`), packed again only
+//! when a layer's texture changes: the shaders read two sampled textures
+//! whatever the layer count, each layer's slices in its uniform.
 
 pub(crate) mod fx;
 mod renderer;
@@ -73,7 +71,7 @@ pub(crate) use shading::*;
 
 use crate::deferred::{AsModule, Deferred};
 use crate::pipeline_features::{Features, Variants};
-use crate::scene::{TextureArrayHandle, TextureHandle};
+use crate::scene::TextureHandle;
 use crate::terrain_tiles::{
     ControlPyramid, MAX_TERRAIN_PYRAMID, MAX_TERRAIN_TILES, TerrainLayout, TerrainTile,
     TerrainView, terrain_tiles_wanted,
@@ -229,8 +227,7 @@ pub(crate) struct TerrainDraw {
     /// Whether the corner cache needs to be recomputed this frame (skipped on
     /// static frames when height/layer/clipmap inputs are unchanged).
     pub corners_dirty: bool,
-    /// Its pipelines (the layer-array variant's when its layers sample
-    /// arrays).
+    /// Its pipelines (the hole test's for a terrain with holes).
     pub passes: TerrainPasses,
     /// The features its lit passes draw with this frame (pipeline_features.rs).
     pub features: Features,
@@ -239,10 +236,8 @@ pub(crate) struct TerrainDraw {
     /// Its transform mirrors it: it draws with the pipelines that take
     /// clockwise as the front ([`TerrainPasses::lit`]).
     pub mirrored: bool,
-    /// Its index in [`crate::RenderScene::terrains`], and whether its group
-    /// is the layer-array variant's (grass generation binds the group).
+    /// Its index in [`crate::RenderScene::terrains`].
     pub terrain: usize,
-    pub arrayed: bool,
     /// Its stamps this frame and their group (the stamp uniforms).
     pub stamps: Vec<StampDraw>,
     pub stamp_group: Option<wgpu::BindGroup>,
@@ -382,6 +377,8 @@ struct Slot {
     /// The bind group and what it was made from: (data index, data
     /// generation, the layers' textures).
     group: Option<(GroupKey, wgpu::BindGroup)>,
+    /// Its layers' maps packed into the arrays the group binds.
+    maps: Option<LayerMaps>,
     /// Its corner cache (data texture or linear storage buffer) and its
     /// groups to read and write it (made again, larger, when outgrown).
     corners: Option<(CornersBacking, wgpu::BindGroup, wgpu::BindGroup)>,
@@ -389,12 +386,7 @@ struct Slot {
     corners_key: Option<u64>,
 }
 
-type GroupKey = (
-    usize,
-    u64,
-    [Option<TextureHandle>; 2 * TERRAIN_TEXTURED_LAYERS],
-    TerrainLayerArrays,
-);
+type GroupKey = (usize, u64, MapsKey);
 
 /// Draws [`Terrain`]s: the pipelines, each data's tiles, a uniform and
 /// level buffer per drawn terrain, kept across frames.
@@ -414,17 +406,12 @@ pub(crate) struct TerrainRenderer {
     /// The lit features the renderer is made without (pipeline_features.rs):
     /// without the weather on surfaces, lying snow lifts no ground.
     off: crate::pipeline_features::Features,
-    /// The layer-array variant (a terrain whose layers sample texture
-    /// arrays, [`Terrain::layer_arrays`]): its group layout, with the
-    /// albedo (5) and normal (9) maps as 2D arrays and no other layer
-    /// texture, and its pipelines; made when a terrain first needs it.
-    arrays: Option<(wgpu::BindGroupLayout, TerrainPasses)>,
-    /// The passes with the hole test (a terrain with holes): the standard
-    /// layout's, then the layer-array variant's; made when first needed.
-    holed: [Option<TerrainPasses>; 2],
-    /// The variant's stand-ins for a missing array: white and the flat normal.
-    array_stand_ins: Option<(wgpu::TextureView, wgpu::TextureView)>,
-    /// What the variant is made from.
+    /// The passes with the hole test (a terrain with holes), made when
+    /// first needed.
+    holed: Option<TerrainPasses>,
+    /// Packs the terrains' layer maps into their arrays.
+    packer: LayerPacker,
+    /// What the hole test's passes are made from.
     frame_layout: wgpu::BindGroupLayout,
     shadow_layout: wgpu::BindGroupLayout,
     lit_source: String,
@@ -432,8 +419,6 @@ pub(crate) struct TerrainRenderer {
     vertex_storage: bool,
     layer_sampler: wgpu::Sampler,
     map_sampler: wgpu::Sampler,
-    white: wgpu::TextureView,
-    flat_normal: wgpu::TextureView,
     /// A white array for terrains without a control map.
     white_array: wgpu::TextureView,
     /// One index buffer holding every ring size drawn so far
@@ -488,14 +473,12 @@ pub(crate) struct TerrainPipelines<'a> {
     /// out of the lit source.
     pub off: crate::pipeline_features::Features,
     pub samples: u32,
-    pub white: wgpu::TextureView,
-    pub flat_normal: wgpu::TextureView,
     /// Use a linear storage buffer for `terrain_corners` (`Caps::VERTEX_STORAGE`).
     pub vertex_storage: bool,
 }
 
-/// The lit, prepass and shadow pipelines of one terrain group layout: the
-/// standard one, or the layer-array variant's ([`TerrainRenderer`]); and
+/// The lit, prepass and shadow pipelines of the terrain group layout
+/// (without or with the hole test, [`TerrainRenderer`]); and
 /// the same three for the terrain's stamps ([`TerrainStampDraw`]), which
 /// draw a mesh with the terrain's group and their own (group 2).
 #[derive(Clone)]
@@ -579,22 +562,13 @@ pub(crate) fn shader_sources(add: &mut dyn FnMut(&str, String)) {
         "terrain shadow",
         crate::terrain::terrain_shadow_source(false),
     );
-    let terrain = crate::terrain::terrain_lit_source(false);
-    add(
-        "terrain (layer arrays)",
-        crate::terrain::terrain_array_source(&terrain),
-    );
-    add(
-        "terrain shadow (layer arrays)",
-        crate::terrain::terrain_shadow_array_source(false),
-    );
     add(
         "terrain corners",
         crate::terrain::terrain_corners_source(false),
     );
     add(
-        "terrain corners (layer arrays)",
-        crate::terrain::terrain_array_source(&crate::terrain::terrain_corners_source(false)),
+        "terrain pack",
+        crate::terrain::TERRAIN_PACK_WGSL.to_string(),
     );
 }
 
@@ -605,7 +579,7 @@ pub(crate) fn vertex_storage_shader_sources(out: &mut Vec<crate::ShaderSource>) 
     let corners = crate::terrain::terrain_corners_source(true);
     out.push(crate::ShaderSource::with_caps(
         "terrain (vertex storage)",
-        lit.clone(),
+        lit,
         caps,
     ));
     out.push(crate::ShaderSource::with_caps(
@@ -614,23 +588,8 @@ pub(crate) fn vertex_storage_shader_sources(out: &mut Vec<crate::ShaderSource>) 
         caps,
     ));
     out.push(crate::ShaderSource::with_caps(
-        "terrain (layer arrays, vertex storage)",
-        crate::terrain::terrain_array_source(&lit),
-        caps,
-    ));
-    out.push(crate::ShaderSource::with_caps(
-        "terrain shadow (layer arrays, vertex storage)",
-        crate::terrain::terrain_shadow_array_source(true),
-        caps,
-    ));
-    out.push(crate::ShaderSource::with_caps(
         "terrain corners (vertex storage)",
-        corners.clone(),
-        caps,
-    ));
-    out.push(crate::ShaderSource::with_caps(
-        "terrain corners (layer arrays, vertex storage)",
-        crate::terrain::terrain_array_source(&corners),
+        corners,
         caps,
     ));
 }

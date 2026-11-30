@@ -231,10 +231,12 @@ impl TerrainRenderer {
         self.restored = Some(saved.clone());
     }
 
-    /// The GPU memory the terrains' tile arrays hold: each data's heights,
-    /// normals, control maps and tile table.
+    /// The GPU memory the terrains hold: each data's heights, normals,
+    /// control maps and tile table, and each drawn terrain's packed layer
+    /// maps.
     pub(crate) fn bytes(&self) -> u64 {
-        self.datas
+        let tiles: u64 = self
+            .datas
             .iter()
             .flatten()
             .map(|g| {
@@ -245,7 +247,15 @@ impl TerrainRenderer {
                         .map_or(0, |(t, _)| crate::gpu::texture::texture_bytes(t))
                     + g.table.size()
             })
-            .sum()
+            .sum();
+        let maps: u64 = self
+            .slots
+            .iter()
+            .filter_map(|s| s.maps.as_ref())
+            .flat_map(|m| [&m.albedo, &m.normal])
+            .map(|v| crate::gpu::texture::texture_bytes(v.texture()))
+            .sum();
+        tiles + maps
     }
 
     /// Frees what no terrain this frame draws needs: a data whose source
@@ -270,8 +280,10 @@ impl TerrainRenderer {
                 }
             }
         }
+        // A slot no terrain draws from frees its group and packed maps.
         for slot in self.slots.iter_mut().skip(scene.world.terrains.len()) {
             slot.group = None;
+            slot.maps = None;
         }
     }
 
@@ -291,6 +303,7 @@ impl TerrainRenderer {
             self.datas.clear();
             for s in &mut self.slots {
                 s.group = None;
+                s.maps = None;
             }
         }
         self.uploads = 0;

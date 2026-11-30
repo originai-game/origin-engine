@@ -295,7 +295,6 @@ pub(crate) struct GrassField {
     /// Its maps (generation group 2).
     maps: wgpu::BindGroup,
     terrain_draw: usize,
-    arrayed: bool,
     slices: u32,
     cast: bool,
     /// How far from the camera the nearest ground a blade of LOD 1 and of
@@ -379,10 +378,9 @@ pub(crate) struct GrassRenderer {
     /// The lit, prepass and shadow pipelines, asked for the first frame a
     /// field is in the scene (gpu/deferred.rs).
     pipelines: Option<crate::deferred::Deferred<[wgpu::RenderPipeline; 3]>>,
-    /// The generation pipelines (evaluate, scan, compact) over each
-    /// terrain layout, standard then layer arrays, asked for as the draw
-    /// pipelines are.
-    generate: [Option<crate::deferred::Deferred<[wgpu::ComputePipeline; 3]>>; 2],
+    /// The generation pipelines (evaluate, scan, compact) over the
+    /// terrain layout, asked for as the draw pipelines are.
+    generate: Option<crate::deferred::Deferred<[wgpu::ComputePipeline; 3]>>,
     tile: wgpu::Buffer,
     indices: wgpu::Buffer,
     fields: Vec<FieldGpu>,

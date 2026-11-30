@@ -1,6 +1,5 @@
 //! The 3D world's ground made with the renderer: the terrain, the
-//! scattered copies and the grass, over the default textures and the lit
-//! layouts.
+//! scattered copies and the grass, over the lit layouts.
 
 use super::*;
 
@@ -13,8 +12,6 @@ pub(super) struct WorldGroundInputs<'a> {
     pub fx_layout: &'a wgpu::BindGroupLayout,
     pub off: pipeline_features::Features,
     pub samples: u32,
-    pub default_white: &'a wgpu::TextureView,
-    pub default_normal: &'a wgpu::TextureView,
     pub vegetation_compute: bool,
     pub info: &'a RenderInfo,
     pub wind_field: &'a crate::wind_field::WindFieldSim,
@@ -43,8 +40,6 @@ impl Renderer {
             fx_layout,
             off,
             samples,
-            default_white,
-            default_normal,
             vegetation_compute,
             info,
             wind_field,
@@ -59,7 +54,6 @@ impl Renderer {
             let (device, queue) = (device.clone(), queue.clone());
             let (frame_layout, shadow_layout) = (frame_layout.clone(), shadow_layout.clone());
             let fx_layout = terrain_fx.layout.clone();
-            let (white, flat_normal) = (default_white.clone(), default_normal.clone());
             OnDemand::new(Box::new(move || {
                 terrain::TerrainRenderer::new(
                     &device,
@@ -70,8 +64,6 @@ impl Renderer {
                         fx_layout: &fx_layout,
                         off,
                         samples,
-                        white,
-                        flat_normal,
                         vertex_storage: terrain_vertex_storage,
                     },
                 )

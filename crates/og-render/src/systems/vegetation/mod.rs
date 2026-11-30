@@ -16,11 +16,7 @@ pub(crate) fn features(scene: &crate::RenderScene) -> crate::pipeline_features::
 /// The system's modules for [`crate::shader_sources`]: a label and its WGSL.
 pub(crate) fn shader_sources(add: &mut dyn FnMut(&str, String)) {
     add("scatter cull", crate::scatter_cull::source());
-    add("scatter place", crate::scatter_place::source(false));
-    add(
-        "scatter place (layer arrays)",
-        crate::scatter_place::source(true),
-    );
+    add("scatter place", crate::scatter_place::source());
     // Wind on placed models (R6): the lit and shadow modules with its hook.
     let wind = crate::wind_shader().hooks_wgsl();
     add("wind", crate::lit_source_with(&wind, false));
@@ -37,14 +33,7 @@ pub(crate) fn shader_sources(add: &mut dyn FnMut(&str, String)) {
     add("scatter shadow", crate::scatter_shadow_source());
     add("grass", crate::grass::lit_source(false));
     add("grass shadow", crate::grass::shadow_source(false));
-    add(
-        "grass generate",
-        crate::grass::generate_source(false, false),
-    );
-    add(
-        "grass generate (layer arrays)",
-        crate::grass::generate_source(true, false),
-    );
+    add("grass generate", crate::grass::generate_source(false));
 }
 
 /// Grass modules compiled only when [`crate::Caps::VERTEX_STORAGE`] is present.
@@ -62,12 +51,7 @@ pub(crate) fn vertex_storage_shader_sources(out: &mut Vec<crate::ShaderSource>) 
     ));
     out.push(crate::ShaderSource::with_caps(
         "grass generate (vertex storage)",
-        crate::grass::generate_source(false, true),
-        caps,
-    ));
-    out.push(crate::ShaderSource::with_caps(
-        "grass generate (layer arrays, vertex storage)",
-        crate::grass::generate_source(true, true),
+        crate::grass::generate_source(true),
         caps,
     ));
 }

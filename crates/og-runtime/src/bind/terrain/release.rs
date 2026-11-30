@@ -117,27 +117,14 @@ fn free(eng: &Engine, i: usize) {
         {
             continue;
         }
-        match asset {
-            LayerAsset::Texture(id) => {
-                let Some(k) = assets.by_path.remove(&format!("texture:{id}")) else {
-                    continue;
-                };
-                rs.decoded.forget_prepared(std::slice::from_ref(id));
-                if let Some(&h) = rs.textures.get(k) {
-                    rs.decoded.forget_textures(&[h]);
-                    rs.decoded.ids.remove(&h);
-                    rs.scene.remove_texture(h);
-                }
-            }
-            LayerAsset::Array(id) => {
-                let Some(v) = assets.texture_arrays.remove(id) else {
-                    continue;
-                };
-                let k = crate::world::assets::index_of(v.array as f64);
-                if let Some(h) = k.and_then(|k| rs.texture_arrays.get_mut(k)?.handle.take()) {
-                    rs.scene.remove_texture_array(h);
-                }
-            }
+        let Some(k) = assets.by_path.remove(&format!("texture:{asset}")) else {
+            continue;
+        };
+        rs.decoded.forget_prepared(std::slice::from_ref(asset));
+        if let Some(&h) = rs.textures.get(k) {
+            rs.decoded.forget_textures(&[h]);
+            rs.decoded.ids.remove(&h);
+            rs.scene.remove_texture(h);
         }
     }
 }

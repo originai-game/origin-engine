@@ -50,7 +50,7 @@ impl Renderer {
         let card_inputs = Self::crowd_card_inputs(crowd_frame, &cpu_cards.0);
         self.make_world(scene, !card_inputs.is_empty());
         let textures = &self.cache.textures;
-        let arrays = &self.cache.texture_arrays;
+        let revisions = &self.cache.texture_revisions;
         let terrain_draws = match self.world.terrain.get_mut() {
             Some(terrain) => terrain.prepare(
                 &self.device,
@@ -61,13 +61,9 @@ impl Renderer {
                 self.height,
                 cam.view_proj,
                 prev_view_proj,
-                |h| textures.get(h.index()).map(|t| &t.view),
                 |h| {
-                    arrays
-                        .get(h.index())
-                        .and_then(Option::as_ref)
-                        .filter(|a| a.generation == h.generation())
-                        .map(|a| &a.texture)
+                    let view = &textures.get(h.index())?.view;
+                    Some((view, *revisions.get(h.index())?))
                 },
                 // The far colour of what grows on each (the grass).
                 &|terrain| crate::grass::far_gpu(scene, terrain),
@@ -75,7 +71,7 @@ impl Renderer {
             _ => Vec::new(),
         };
         let terrain_casters = terrain_draws.iter().any(|d| d.cast_shadows);
-        // The variants the prepare made (holes, layer arrays), and stamps.
+        // The variants the prepare made (holes), and stamps.
         for d in &terrain_draws {
             d.passes.start(
                 d.features,
@@ -158,7 +154,7 @@ impl Renderer {
 struct NoGround;
 
 impl GroundGpu for NoGround {
-    fn group_layout(&self, _arrayed: bool) -> Option<&wgpu::BindGroupLayout> {
+    fn group_layout(&self) -> Option<&wgpu::BindGroupLayout> {
         None
     }
 
