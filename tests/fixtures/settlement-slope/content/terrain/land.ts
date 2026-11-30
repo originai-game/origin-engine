@@ -13,8 +13,13 @@ export default file.terrain({
         sites: { count: 1, spacing: 200, least: 0.05, flatness: 50,
           slope: { min: 0, max: 14, fade: 6 }, height: { min: -100, max: 100, fade: 0 },
           water: { min: 0, max: 1e9, fade: 0 } },
-        section: { width: 5, shoulder: 2, depth: 0.05, cutSlope: 1, fillSlope: 1.5 },
-        parts: [{ to: 3.6, layer: 2 }],
+        // A crowned carriageway, gravel verges falling to the ground the
+        // section grades under it, then a shoulder of that ground.
+        section: { clearance: 0, cutSlope: 1, fillSlope: 1.5, parts: [
+          { name: "carriageway", width: 2.5, top: { x: 0.07, y: 0.05 }, layer: 2 },
+          { name: "verge", width: 1.1, top: { x: 0.05, y: -0.05 }, layer: 2 },
+          { name: "shoulder", width: 0.9, top: { x: -0.05, y: -0.05 } },
+        ] },
       },
       { kind: "plots", seed: 3, radius: 110, minWidth: 11, maxWidth: 16, minDepth: 15,
         maxDepth: 22, setback: 6, gap: 3, slope: 16, level: false, layer: 2 },

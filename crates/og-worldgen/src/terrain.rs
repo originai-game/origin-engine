@@ -20,7 +20,7 @@ mod water;
 pub use crate::road::Roads;
 mod tiled;
 pub use constraints::Channel;
-pub use recipe::{Outputs, Part, Recipe, Source, Step};
+pub use recipe::{Outputs, Recipe, Source, Step};
 pub use tiled::{Detail, DetailBreakup, DetailNoise, DetailStep, Macro, Tile, Tiled};
 pub use water::{Lake, RiverPoint, Water, Waters, is_fall};
 
@@ -286,14 +286,16 @@ impl Plot {
 }
 
 /// A road a roads stage laid: its stations in terrain-centred metres (x,
-/// height, z) with their distance along it, and the distance ranges it
-/// bridges and fords. A spline of kind linear through the stations is the
-/// road: hand it to og.procgen.splineRibbon and splineAlong.
+/// height, z) with their distance along it, the distance ranges it
+/// bridges and fords, and its section. A spline of kind linear through the
+/// stations is the road's line: the cook sweeps the section along it into
+/// the road's mesh and collider.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Road {
     pub stations: Vec<[f32; 4]>,
     pub bridges: Vec<[f32; 2]>,
     pub fords: Vec<[f32; 2]>,
+    pub section: crate::corridor::Section,
 }
 
 /// A roads stage's table's columns.
@@ -302,7 +304,7 @@ const ROAD_COLUMNS: [&str; 6] = ["road", "x", "y", "z", "distance", "crossing"];
 impl Road {
     /// The laid roads as a table, one row per station (f32 bits; crossing
     /// 0 ground, 1 ford, 2 bridge), about `half` (the terrain's centre).
-    pub(crate) fn table(laid: &[crate::road::Laid], half: [f64; 2]) -> crate::graph::Table {
+    pub(crate) fn table(laid: &[crate::corridor::Laid], half: [f64; 2]) -> crate::graph::Table {
         let mut data = Vec::new();
         for (k, l) in laid.iter().enumerate() {
             let within = |r: &[[f64; 2]], d: f64| r.iter().any(|[a, b]| d >= *a && d <= *b);

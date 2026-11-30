@@ -23,11 +23,15 @@ export default file.district({
   materials: ref("base/materials/london"),
   terrain: {
     terrain: ref("base/terrain/land"),
-    section: { depth: 0.25, shoulder: 1, cutSlope: 2, fillSlope: 1.5, reach: 14, round: 1 },
+    // Stone out to the shoulder's edge: the roadway, the pavement (their
+    // widths each street's own) and 1 m of shoulder.
+    section: { clearance: 0.25, cutSlope: 2, fillSlope: 1.5, reach: 14, round: 1, parts: [
+      { name: "roadway", layer: 3 },
+      { name: "pavement", layer: 3 },
+      { name: "shoulder", width: 1, layer: 3 },
+    ] },
     smooth: 30,
     bank: 6,
-    // Stone out to the shoulder's edge: 5 m of roadway, 3 m of pavement, 1 m of shoulder.
-    parts: [{ to: 9, layer: 3 }],
   },
   cells: { size: 64, load: 160 },
 });

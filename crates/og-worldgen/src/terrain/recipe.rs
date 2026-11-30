@@ -85,17 +85,14 @@ pub enum Step {
         border: u32,
     },
     /// Roads routed over the heights as they stand (their rivers from the
-    /// drainage, when they ford or bridge) and conformed into them; each of
-    /// `parts`, outward from the line, paints its band of the road's bed
-    /// and shoulders on its layer into the paint overlay laid over the
+    /// drainage, when they ford or bridge) and conformed into them as
+    /// corridors ([`crate::corridor`]); each part of their section with a
+    /// layer paints its band into the paint overlay laid over the
     /// materials, over what earlier steps painted and under what later ones
     /// paint.
     /// Points are terrain-centred metres. A later step that moves the
     /// ground carries the stored stations with it (bridges keep theirs).
-    Roads {
-        roads: crate::road::Roads,
-        parts: Vec<Part>,
-    },
+    Roads(crate::road::Roads),
     /// Plots along the latest roads step's roads, near its sites; `layer`
     /// paints them on that layer into the paint overlay. Each
     /// plot's stored ground (mean, lowest, highest, slope) is measured on
@@ -115,12 +112,9 @@ pub enum Step {
     Edit(EditLayer),
     /// Streets laid where they are given (a district's) and conformed by
     /// the grader roads are, then the lots between them levelled as plots
-    /// are; each of `parts` paints its band of the streets as a roads
-    /// step's parts do. Points are terrain-centred metres.
-    Streets {
-        streets: crate::road::Streets,
-        parts: Vec<Part>,
-    },
+    /// are; their sections' parts paint as a roads step's do. Points are
+    /// terrain-centred metres.
+    Streets(crate::road::Streets),
     /// The cliffs of the ground as it stands cut into scarps, each a
     /// stepped ground under a bedded rock face ([`crate::cliffs`]). After
     /// the corridors, before the materials.
@@ -138,11 +132,11 @@ impl Step {
             Step::Clamp(_) => "clamp",
             Step::Channels(_) => "channels",
             Step::Preserve { .. } => "preserve",
-            Step::Roads { .. } => "roads",
+            Step::Roads(_) => "roads",
             Step::Plots { .. } => "plots",
             Step::Materials(_) => "materials",
             Step::Edit(_) => "edit",
-            Step::Streets { .. } => "streets",
+            Step::Streets(_) => "streets",
             Step::Cliffs(_) => "cliffs",
         }
     }
@@ -312,9 +306,9 @@ impl Recipe {
                 && !matches!(
                     step,
                     Step::Water(_)
-                        | Step::Roads { .. }
+                        | Step::Roads(_)
                         | Step::Plots { .. }
-                        | Step::Streets { .. }
+                        | Step::Streets(_)
                         | Step::Cliffs(_)
                 );
             if watered && ground {
@@ -331,7 +325,7 @@ impl Recipe {
             // dress the corridors, wherever it stands before the materials.
             let phase = match step {
                 Step::Water(_) => Some(1),
-                Step::Roads { .. } | Step::Plots { .. } | Step::Streets { .. } => Some(2),
+                Step::Roads(_) | Step::Plots { .. } | Step::Streets(_) => Some(2),
                 Step::Cliffs(_) => Some(3),
                 Step::Materials(_) | Step::Edit(_) => None,
                 _ => Some(0),
@@ -421,20 +415,15 @@ impl Recipe {
                     constraints::check_preserve(weights, *border, self.columns, self.rows)
                         .map_err(|e| format!("stages[{i}]: {e}"))?
                 }
-                Step::Roads { roads, parts } => {
+                Step::Roads(roads) => {
                     roads.check().map_err(|e| format!("stages[{i}]: {e}"))?;
-                    check_parts(i, parts, roads.section.level())?;
                 }
-                Step::Streets { streets, parts } => {
+                Step::Streets(streets) => {
                     streets.check().map_err(|e| format!("stages[{i}]: {e}"))?;
-                    check_parts(i, parts, streets.level())?;
                 }
                 Step::Plots { plots, layer } => {
                     plots.check().map_err(|e| format!("stages[{i}]: {e}"))?;
-                    if !self.steps[..i]
-                        .iter()
-                        .any(|s| matches!(s, Step::Roads { .. }))
-                    {
+                    if !self.steps[..i].iter().any(|s| matches!(s, Step::Roads(_))) {
                         return Err(format!(
                             "stages[{i}]: plots stand along roads; list a roads stage before them"
                         ));
@@ -675,7 +664,8 @@ impl Recipe {
                     },
                     &[heights, original],
                 )?,
-                Step::Roads { roads: r, parts } => {
+                Step::Roads(r) => {
+                    let bands = r.section.bands();
                     let half = [f64::from(size[0]) * 0.5, f64::from(size[1]) * 0.5];
                     let shift = |p: &[f64; 2]| [p[0] + half[0], p[1] + half[1]];
                     let mut r = r.clone();
@@ -710,7 +700,7 @@ impl Recipe {
                     roads.push((g.port(at, "lines")?, g.port(at, "heights")?, w));
                     sites.push(g.port(at, "sites")?);
                     let distance = g.port(at, "distance")?;
-                    overlay = paint_parts(&mut g, distance, parts, overlay)?;
+                    overlay = paint_parts(&mut g, distance, &bands, overlay)?;
                     laid = Some([
                         g.port(at, "blocked")?,
                         g.port(at, "lines")?,
@@ -803,7 +793,7 @@ impl Recipe {
                         .collect();
                     at
                 }
-                Step::Streets { streets: st, parts } => {
+                Step::Streets(st) => {
                     let half = [f64::from(size[0]) * 0.5, f64::from(size[1]) * 0.5];
                     let shift = |p: &[f64; 2]| [p[0] + half[0], p[1] + half[1]];
                     let mut st = st.clone();
@@ -815,11 +805,22 @@ impl Recipe {
                         .iter()
                         .map(|l| l.iter().map(shift).collect())
                         .collect();
+                    // Streets of one section paint its bands; the widest
+                    // street's bands stand for the rest.
+                    let bands = st
+                        .streets
+                        .iter()
+                        .map(|s| s.section.bands())
+                        .max_by(|a, b| {
+                            let w = |v: &Vec<(f32, Option<u32>)>| v.last().map_or(0.0, |b| b.0);
+                            w(a).total_cmp(&w(b))
+                        })
+                        .unwrap_or_default();
                     let at = g.add(StreetsStage(st), &[heights])?;
                     let w = g.port(at, "weight")?;
                     corridor = Some(union(&mut g, corridor, w)?);
                     let distance = g.port(at, "distance")?;
-                    overlay = paint_parts(&mut g, distance, parts, overlay)?;
+                    overlay = paint_parts(&mut g, distance, &bands, overlay)?;
                     at
                 }
             };
@@ -936,7 +937,11 @@ impl Recipe {
             f64::from(self.extent()[1]) * 0.5,
         ];
         let mut roads = Vec::new();
-        for _ in &out.roads {
+        let sections = self.steps.iter().filter_map(|s| match s {
+            Step::Roads(r) => Some(&r.section),
+            _ => None,
+        });
+        for (_, section) in out.roads.iter().zip(sections) {
             let (Some(Layer::Table(lines)), Some(Layer::F32(laid))) =
                 (layers.next(), layers.next())
             else {
@@ -948,9 +953,11 @@ impl Recipe {
                     let bridged = road.bridges.iter().any(|b| s[3] >= b[0] && s[3] <= b[1]);
                     if !bridged {
                         let (x, z) = (f64::from(s[0]) + half[0], f64::from(s[2]) + half[1]);
-                        s[1] += sample(&lattice, &last, x, z) - sample(&lattice, &laid, x, z);
+                        s[1] += crate::ground::clamped(&lattice, &last, x, z)
+                            - crate::ground::clamped(&lattice, &laid, x, z);
                     }
                 }
+                road.section = section.clone();
                 roads.push(road);
             }
         }
@@ -1096,18 +1103,6 @@ fn paint_step(
     inputs.extend(control);
     let at = g.add(PaintStage { layer, pages }, &inputs)?;
     Ok((0..pages[1]).map(|slot| Port { node: at, slot }).collect())
-}
-
-/// The ground `f` draws at lattice metres (x, z) ([`crate::place::drawn`]),
-/// clamped to its edge.
-fn sample(lattice: &Lattice, f: &Field<f32>, x: f64, z: f64) -> f32 {
-    let first = lattice.position(f.region.index(0, 0));
-    let last = [
-        first[0] + (f.region.columns() - 1) as f64 * lattice.spacing[0],
-        first[1] + (f.region.rows() - 1) as f64 * lattice.spacing[1],
-    ];
-    let (x, z) = (x.clamp(first[0], last[0]), z.clamp(first[1], last[1]));
-    crate::place::drawn(lattice, f, x, z).map_or(0.0, |(h, _, _)| h)
 }
 
 // ── stages ───────────────────────────────────────────────────────────────
@@ -2062,6 +2057,7 @@ impl Stage for RoadsStage {
             sea,
             section,
             smooth,
+            camber,
         } = &self.roads;
         h.write_u32(u32::from(self.rivers) | u32::from(self.standing) << 1);
         h.write_u64(points.len() as u64);
@@ -2112,23 +2108,11 @@ impl Stage for RoadsStage {
                 *ford_at,
                 *deep_at,
                 *smooth,
+                *camber,
             ],
         );
         option(h, *sea);
-        let crate::spline::Section {
-            width,
-            shoulder,
-            depth,
-            bowl,
-            cut,
-            fill,
-            reach,
-            round,
-            lower,
-            raise,
-        } = section;
-        float(h, &[*width, *shoulder, *depth, *cut, *fill, *reach, *round]);
-        h.write_u32(u32::from(*bowl) | u32::from(*lower) << 1 | u32::from(*raise) << 2);
+        section.params(h);
         h.write_u64(self.half[0].to_bits());
         h.write_u64(self.half[1].to_bits());
         match sites {
@@ -2206,71 +2190,24 @@ impl Stage for RoadsStage {
     }
 }
 
-/// The most parts a roads step paints.
-const PARTS: usize = 8;
-
-/// Refuses more than [`PARTS`] parts of step `i`, a layer out of range, and
-/// a part that does not reach past the last or reaches past `level`, the
-/// level zone's edge.
-fn check_parts(i: usize, parts: &[Part], level: f64) -> Result<(), String> {
-    if parts.len() > PARTS {
-        return Err(format!("stages[{i}].parts: at most {PARTS} parts"));
-    }
-    let mut inner = 0.0f32;
-    for (k, p) in parts.iter().enumerate() {
-        let at = |key: &str| format!("stages[{i}].parts[{k}].{key}");
-        if p.layer >= MAX_TERRAIN_LAYERS as u32 {
-            return Err(format!(
-                "{}: expected an integer in 0..={}, got {}",
-                at("layer"),
-                MAX_TERRAIN_LAYERS - 1,
-                p.layer
-            ));
-        }
-        let hi = level as f32;
-        if !(p.to.is_finite() && p.to >= inner + 1e-3 && p.to <= hi) {
-            return Err(format!(
-                "{}: expected a finite number in {}..={hi}, got {} (each part reaches past the last, at most to the shoulder's edge)",
-                at("to"),
-                inner + 1e-3,
-                p.to
-            ));
-        }
-        inner = p.to;
-    }
-    Ok(())
-}
-
 /// Each of `parts`, outward from the line, painted by its band of a
 /// distance field over `overlay`.
 fn paint_parts(
     g: &mut Graph,
     distance: Port,
-    parts: &[Part],
+    parts: &[(f32, Option<u32>)],
     mut overlay: Vec<Port>,
 ) -> Result<Vec<Port>, String> {
     let mut inner = 0.0;
-    for p in parts {
-        let band = g.add(
-            PartStage {
-                band: [inner, p.to],
-            },
-            &[distance],
-        )?;
-        let w = g.port(band, "weight")?;
-        overlay = paint_step(g, w, p.layer, &overlay)?;
-        inner = p.to;
+    for &(to, layer) in parts {
+        if let Some(layer) = layer {
+            let band = g.add(PartStage { band: [inner, to] }, &[distance])?;
+            let w = g.port(band, "weight")?;
+            overlay = paint_step(g, w, layer, &overlay)?;
+        }
+        inner = to;
     }
     Ok(overlay)
-}
-
-/// A band of a road's bed and shoulders a roads step paints: from the
-/// last part's `to` (the line, for the first) out to its own, in metres
-/// from the road's line, on `layer`.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Part {
-    pub to: f32,
-    pub layer: u32,
 }
 
 /// A part's weight from the roads' distance field: 1 within its band,

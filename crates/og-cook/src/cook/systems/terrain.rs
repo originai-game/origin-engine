@@ -7,6 +7,7 @@ use super::{
     CookError, Cx, Exec, Job, KindDef, Out, PlanState, Planned, Source, assets_root, stamp,
 };
 use crate::format::{self, Area, BlobKind};
+use glam::{DVec2, DVec3};
 use og_blob::BlobWriter;
 
 pub(crate) struct Prepared {
@@ -649,6 +650,78 @@ fn samples(blob: &og_blob::Blob, name: &str) -> Option<Vec<f32>> {
     )
 }
 
+/// A terrain's ground ([`og_worldgen::ground::Ground`]), read in the
+/// terrain's own metres about its centre.
+pub(crate) struct Relief {
+    lattice: og_worldgen::Lattice,
+    heights: og_worldgen::Field<f32>,
+    half: [f64; 2],
+    holes: Option<Vec<u8>>,
+}
+
+impl Relief {
+    pub(crate) fn of(field: &Field) -> Relief {
+        let spacing = [
+            f64::from(field.size[0]) / f64::from(field.columns.max(2) - 1),
+            f64::from(field.size[1]) / f64::from(field.rows.max(2) - 1),
+        ];
+        Relief {
+            lattice: og_worldgen::Lattice { spacing },
+            heights: og_worldgen::Field {
+                region: og_worldgen::Region {
+                    start: [0, 0],
+                    size: [field.columns, field.rows],
+                    halo: 0,
+                },
+                data: field.heights.clone(),
+            },
+            half: field.size.map(|v| f64::from(v) * 0.5),
+            holes: field.holes.clone(),
+        }
+    }
+
+    /// Metres between its samples.
+    pub(crate) fn spacing(&self) -> f64 {
+        self.lattice.spacing[0]
+    }
+
+    fn ground(&self, p: DVec2) -> og_worldgen::ground::At {
+        og_worldgen::ground::Ground::new(&self.lattice, &self.heights)
+            .clamped(p.x + self.half[0], p.y + self.half[1])
+    }
+
+    /// Whether `(x, z)` lies on the terrain.
+    pub(crate) fn inside(&self, p: DVec2) -> bool {
+        og_worldgen::ground::Ground::new(&self.lattice, &self.heights)
+            .at(p.x + self.half[0], p.y + self.half[1])
+            .is_some()
+    }
+
+    /// The ground at `(x, z)`; `None` off the terrain or over a hole.
+    pub(crate) fn on(&self, p: DVec2) -> Option<og_worldgen::ground::At> {
+        let g = og_worldgen::ground::Ground {
+            holes: self.holes.as_deref(),
+            ..og_worldgen::ground::Ground::new(&self.lattice, &self.heights)
+        };
+        let (x, z) = (p.x + self.half[0], p.y + self.half[1]);
+        if g.hole(x, z) {
+            return None;
+        }
+        g.at(x, z)
+    }
+
+    /// The ground's unit normal at `(x, z)`.
+    pub(crate) fn normal(&self, p: DVec2) -> DVec3 {
+        DVec3::from_array(self.ground(p).normal().map(f64::from))
+    }
+
+    /// The ground's height at `(x, z)`: what the district drapes stands on
+    /// the ground the terrain draws.
+    pub(crate) fn at(&self, p: DVec2) -> f64 {
+        f64::from(self.ground(p).height)
+    }
+}
+
 /// A generated terrain's cliff faces as the terrain blob holds them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Cliffs {
@@ -1183,7 +1256,12 @@ pub(crate) fn field(
         // Its streets run as a recipe over its samples, their paint laid
         // over its control maps.
         let given = control.as_ref().map(|c| [c.width, c.height]);
-        let paints = streets.iter().any(|s| !s.parts.is_empty());
+        let paints = streets.iter().any(|s| {
+            s.streets
+                .streets
+                .iter()
+                .any(|st| st.section.parts.iter().any(|p| p.layer.is_some()))
+        });
         if paints && given.is_some_and(|g| g != [map.columns, map.rows]) {
             return Err(format!(
                 "a district paints its streets over control maps of {} × {}: they need the terrain's {} × {} samples",

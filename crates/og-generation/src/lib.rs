@@ -587,66 +587,57 @@ pub fn terrain_recipe(
                 weights: weights.clone(),
                 border: p.border,
             },
-            wire::TerrainStage::Roads(r) => Step::Roads {
-                roads: og_worldgen::road::Roads {
-                    sites: r.sites.as_ref().map(|t| {
-                        let band = |b: &wire::SiteBand| og_worldgen::place::Band {
-                            min: b.min,
-                            max: b.max,
-                            fade: b.fade,
-                        };
-                        og_worldgen::settle::Sites {
-                            count: t.count,
-                            spacing: t.spacing,
-                            least: t.least,
-                            slope: band(&t.slope),
-                            flatness: t.flatness,
-                            height: band(&t.height),
-                            water: band(&t.water),
-                        }
-                    }),
-                    points: r
-                        .points
-                        .iter()
-                        .map(|p| [f64::from(p.x), f64::from(p.y)])
-                        .collect(),
-                    paths: r
-                        .paths
-                        .iter()
-                        .map(|p| p.iter().map(|q| [f64::from(q.x), f64::from(q.y)]).collect())
-                        .collect(),
-                    network: og_worldgen::road::Network {
-                        cost: og_worldgen::road::Cost {
-                            step: r.cost.step,
-                            reach: r.cost.reach,
-                            grade: r.cost.grade,
-                            slope: r.cost.climb_cost,
-                            turn: r.cost.turn_cost,
-                            hairpin: r.cost.hairpin_cost,
-                            reuse: r.cost.reuse,
-                            ford: r.cost.ford_cost,
-                            bridge: r.cost.bridge,
-                            bridge_cost: r.cost.bridge_cost,
-                        },
-                        loops: r.loops,
-                        simplify: r.simplify,
-                    },
-                    ford_at: r.ford,
-                    deep_at: r.deep,
-                    // The recipe's sea level.
-                    sea: None,
-                    section: spline_section(&r.section),
-                    smooth: r.smooth,
-                },
-                parts: r
-                    .parts
+            wire::TerrainStage::Roads(r) => Step::Roads(og_worldgen::road::Roads {
+                sites: r.sites.as_ref().map(|t| {
+                    let band = |b: &wire::SiteBand| og_worldgen::place::Band {
+                        min: b.min,
+                        max: b.max,
+                        fade: b.fade,
+                    };
+                    og_worldgen::settle::Sites {
+                        count: t.count,
+                        spacing: t.spacing,
+                        least: t.least,
+                        slope: band(&t.slope),
+                        flatness: t.flatness,
+                        height: band(&t.height),
+                        water: band(&t.water),
+                    }
+                }),
+                points: r
+                    .points
                     .iter()
-                    .map(|p| og_worldgen::terrain::Part {
-                        to: p.to,
-                        layer: p.layer,
-                    })
+                    .map(|p| [f64::from(p.x), f64::from(p.y)])
                     .collect(),
-            },
+                paths: r
+                    .paths
+                    .iter()
+                    .map(|p| p.iter().map(|q| [f64::from(q.x), f64::from(q.y)]).collect())
+                    .collect(),
+                network: og_worldgen::road::Network {
+                    cost: og_worldgen::road::Cost {
+                        step: r.cost.step,
+                        reach: r.cost.reach,
+                        grade: r.cost.grade,
+                        slope: r.cost.climb_cost,
+                        turn: r.cost.turn_cost,
+                        hairpin: r.cost.hairpin_cost,
+                        reuse: r.cost.reuse,
+                        ford: r.cost.ford_cost,
+                        bridge: r.cost.bridge,
+                        bridge_cost: r.cost.bridge_cost,
+                    },
+                    loops: r.loops,
+                    simplify: r.simplify,
+                },
+                ford_at: r.ford,
+                deep_at: r.deep,
+                // The recipe's sea level.
+                sea: None,
+                section: corridor_section(&r.section),
+                smooth: r.smooth,
+                camber: r.camber,
+            }),
             wire::TerrainStage::Plots(p) => Step::Plots {
                 plots: og_worldgen::settle::Plots {
                     seed: p.seed,
@@ -1666,16 +1657,66 @@ pub fn og_procgen_place(desc: Option<&[u8]>) -> Result<wire::PlaceResult, String
     })
 }
 
-/// og.procgen's SplineSection as og-worldgen's (a district's banks read
-/// the same).
-pub fn spline_section(s: &wire::SplineSection) -> og_worldgen::spline::Section {
-    og_worldgen::spline::Section {
-        width: s.width,
-        shoulder: s.shoulder,
-        depth: s.depth,
-        bowl: s.bowl,
+/// og.procgen's CorridorSection as og-worldgen's (a district's streets
+/// and a scatter's road meshes read the same).
+pub fn corridor_section(s: &wire::CorridorSection) -> og_worldgen::corridor::Section {
+    use og_worldgen::corridor::{On, Part, Section, Under};
+    Section {
+        parts: s
+            .parts
+            .iter()
+            .map(|p| Part {
+                name: p.name.clone(),
+                width: p.width,
+                top: [p.top.x, p.top.y],
+                layer: p.layer,
+                on: match p.on {
+                    wire::CorridorOn::All => On::All,
+                    wire::CorridorOn::Ground => On::Ground,
+                    wire::CorridorOn::Bridge => On::Bridge,
+                },
+            })
+            .collect(),
+        clearance: s.clearance,
+        under: match s.under {
+            wire::CorridorUnder::Level => Under::Level,
+            wire::CorridorUnder::Shaped => Under::Shaped,
+        },
         cut: s.cut_slope,
         fill: s.fill_slope,
+        reach: s.reach,
+        round: s.round,
+        lower: s.lower,
+        raise: s.raise,
+    }
+}
+
+/// og-worldgen's corridor section on the wire.
+fn corridor_wire(s: &og_worldgen::corridor::Section) -> wire::CorridorSection {
+    use og_worldgen::corridor::{On, Under};
+    wire::CorridorSection {
+        parts: s
+            .parts
+            .iter()
+            .map(|p| wire::CorridorPart {
+                name: p.name.clone(),
+                width: p.width,
+                top: Vec2::new(p.top[0], p.top[1]),
+                layer: p.layer,
+                on: match p.on {
+                    On::All => wire::CorridorOn::All,
+                    On::Ground => wire::CorridorOn::Ground,
+                    On::Bridge => wire::CorridorOn::Bridge,
+                },
+            })
+            .collect(),
+        clearance: s.clearance,
+        under: match s.under {
+            Under::Level => wire::CorridorUnder::Level,
+            Under::Shaped => wire::CorridorUnder::Shaped,
+        },
+        cut_slope: s.cut,
+        fill_slope: s.fill,
         reach: s.reach,
         round: s.round,
         lower: s.lower,
@@ -1691,7 +1732,8 @@ fn spline(
     d: &wire::SplineDesc,
 ) -> Result<(og_worldgen::spline::Line, Option<SplineGround>), String> {
     use og_timeline::{Path, PathDesc, PathKind};
-    use og_worldgen::spline::{Ground, Height, Line, Profile};
+    use og_worldgen::ground::Ground;
+    use og_worldgen::spline::{Height, Line, Profile};
     use og_worldgen::{Field, Lattice, Region};
     let path = Path::new(PathDesc {
         points: d.curve.points.clone(),
@@ -1755,6 +1797,7 @@ fn spline(
         smooth: d.profile.smooth,
         grade: d.profile.grade,
         lift: d.profile.lift,
+        camber: d.profile.camber,
     };
     let spans = ranges(&d.spans, "spans")?;
     let line = Line::new(
@@ -1762,7 +1805,7 @@ fn spline(
         &profile,
         ground
             .as_ref()
-            .map(|(lattice, height)| Ground { lattice, height }),
+            .map(|(lattice, height)| Ground::new(lattice, height)),
         f64::from(d.step),
         &spans,
     )?;
@@ -1784,20 +1827,20 @@ pub fn og_procgen_spline_conform(
     section: Option<&[u8]>,
 ) -> Result<wire::SplineConformResult, String> {
     let d: wire::SplineDesc = wire::decode(desc, "desc")?;
-    let s: wire::SplineSection = wire::decode(section, "section")?;
+    let s: wire::CorridorSection = wire::decode(section, "section")?;
     let (line, ground) = spline(&d)?;
     let (lattice, mut heights) = ground.ok_or("a conform needs the desc's ground")?;
     let mut weight = og_worldgen::Field {
         region: heights.region,
         data: vec![0.0f32; heights.data.len()],
     };
-    og_worldgen::spline::conform(
+    og_worldgen::corridor::conform(
         &lattice,
         &mut heights,
         Some(&mut weight),
         None,
         &line,
-        &spline_section(&s),
+        &corridor_section(&s),
         &ranges(&d.spans, "spans")?,
     )?;
     Ok(wire::SplineConformResult {
@@ -1839,7 +1882,8 @@ pub fn og_procgen_spline_along(
     desc: Option<&[u8]>,
     along: Option<&[u8]>,
 ) -> Result<wire::PlaceResult, String> {
-    use og_worldgen::spline::{self, Ground};
+    use og_worldgen::ground::Ground;
+    use og_worldgen::spline;
     let d: wire::SplineDesc = wire::decode(desc, "desc")?;
     let a: wire::SplineAlongDesc = wire::decode(along, "along")?;
     let (line, ground) = spline(&d)?;
@@ -1848,7 +1892,7 @@ pub fn og_procgen_spline_along(
         &spline_along(&a)?,
         ground
             .as_ref()
-            .map(|(lattice, height)| Ground { lattice, height }),
+            .map(|(lattice, height)| Ground::new(lattice, height)),
     )?;
     let origin = ground
         .as_ref()
@@ -1865,7 +1909,8 @@ pub fn og_procgen_spline_ribbon(
     desc: Option<&[u8]>,
     ribbon: Option<&[u8]>,
 ) -> Result<wire::SplineMesh, String> {
-    use og_worldgen::spline::{self, Ground, Ribbon};
+    use og_worldgen::ground::Ground;
+    use og_worldgen::spline::{self, Ribbon};
     let d: wire::SplineDesc = wire::decode(desc, "desc")?;
     let r: wire::SplineRibbonDesc = wire::decode(ribbon, "ribbon")?;
     let (line, ground) = spline(&d)?;
@@ -1887,7 +1932,7 @@ pub fn og_procgen_spline_ribbon(
         },
         ground
             .as_ref()
-            .map(|(lattice, height)| Ground { lattice, height }),
+            .map(|(lattice, height)| Ground::new(lattice, height)),
     )?;
     Ok(wire::SplineMesh {
         positions: mesh.positions,
@@ -1909,6 +1954,7 @@ fn terrain_road(r: &og_worldgen::terrain::Road) -> wire::TerrainRoad {
         distances: r.stations.iter().map(|s| s[3]).collect(),
         bridges: range(&r.bridges),
         fords: range(&r.fords),
+        section: corridor_wire(&r.section),
     }
 }
 

@@ -1511,28 +1511,17 @@ pub struct RoadsDesc {
     /// Samples of gathered flow past which a river must be bridged; 0: never.
     #[og::min(0)]
     pub deep: f32,
-    /// The road's cross-section conformed into the ground.
-    pub section: SplineSection,
+    /// The road's cross-section: its parts grade the ground under them and paint their layers into the paint overlay, over earlier stages' paint; cut and fill banks keep the ground's materials. A scatter's roads sweep it into the road's mesh.
+    pub section: CorridorSection,
     /// Metres the road's height is smoothed over along it.
     #[og::default(40)]
     #[og::min(0)]
     #[og::unit(m)]
     pub smooth: f32,
-    /// The bands it paints into the paint overlay, outward from its line (a carriageway, then its verge), over earlier stages' paint; none paints nothing. At most 8, the last within the shoulder. Cut and fill banks keep the ground's materials.
-    pub parts: List<RoadPart>,
-}
-
-/// A band of a road a roads stage paints: from the previous part's `to` (the road's line, for the first) out to its own, either side.
-#[og::desc]
-pub struct RoadPart {
-    /// Metres from the road's line the band reaches.
-    #[og::default(1)]
-    #[og::min(0.001)]
+    /// Metres a bridge's deck rises at its middle over the straight line between its abutments (0: a straight deck).
+    #[og::min(0)]
     #[og::unit(m)]
-    pub to: f32,
-    /// The terrain layer it paints, 0 to 15.
-    #[og::max(15)]
-    pub layer: u32,
+    pub camber: f32,
 }
 
 /// What an EditShape outlines.
@@ -2158,6 +2147,8 @@ pub struct TerrainRoad {
     /// Distance ranges [from, to] it fords.
     #[og::unit(m)]
     pub fords: List<Vector2>,
+    /// Its cross-section, as its roads stage gave it.
+    pub section: CorridorSection,
 }
 
 /// Run a terrain's stages (the same TerrainDesc as `file.terrain`) and answer its heightmap and material control map as native TypedArrays (hand directly to og.terrain.create).
@@ -2332,6 +2323,10 @@ pub struct SplineProfile {
     /// Metres added to every height.
     #[og::unit(m)]
     pub lift: f32,
+    /// Metres a span's deck rises at its middle over the straight line between its ends (0: straight).
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub camber: f32,
 }
 
 /// The ground a spline lies on: heights over a rectangle of the world's sample lattice, as og.procgen.place's (sample [i, j] at (i · spacingX, j · spacingZ) metres; rows from -z, each from -x).
@@ -2383,41 +2378,72 @@ pub struct SplineDesc {
     pub ground: Option<SplineGround>,
 }
 
-/// A cross-section stamped into the ground along a spline: a bed, a level shoulder, then banks that cut down into ground above the line and fill up from ground below it.
+/// Where along a corridor one of its parts is laid.
+pub enum CorridorOn {
+    /// The whole corridor, a bridge's deck included.
+    all,
+    /// Off its bridges.
+    ground,
+    /// On its bridges only (a parapet, a deck's boards).
+    bridge,
+}
+
+/// How the ground lies under a corridor's section.
+pub enum CorridorUnder {
+    /// Level across the whole section, `clearance` under its lowest top: the corridor's own mesh covers it (a road, a street, a path).
+    level,
+    /// Each part's top less `clearance`: the ground is the corridor's surface (a channel, a ditch).
+    shaped,
+}
+
+/// One band of a corridor's cross-section, mirrored either side of its line.
 #[og::desc]
-pub struct SplineSection {
-    /// The bed's full width.
-    #[og::default(6)]
+pub struct CorridorPart {
+    /// What dressing names it by: `deck`, `shoulder`, `kerb`, `verge`, `parapet`, `bed`, `bank`.
+    #[og::default("deck")]
+    pub name: String,
+    /// Metres it reaches outward from the part inside it (from the line, for the first).
+    #[og::default(3)]
     #[og::min(0.001)]
     #[og::unit(m)]
     pub width: f32,
-    /// Metres either side of the bed kept level with the line; the level ground reaches one sample diagonal further, so the ground drawn between samples never rises into it.
-    #[og::default(1)]
+    /// Metres above the line its top stands at its inner (x) and outer (y) edge: a kerb rises, a verge falls away.
+    #[og::unit(m)]
+    pub top: Vector2,
+    /// The terrain layer it paints over its band into the paint overlay, 0 to 15; absent paints nothing.
+    pub layer: Option<u32>,
+    /// Where along the corridor it is laid.
+    pub on: CorridorOn,
+}
+
+/// A corridor's cross-section: its parts outward from the line, the ground graded under them, and banks that cut down into ground above the section and fill up from ground below it, rounded into the section and the ground at both toe and crest.
+#[og::desc]
+pub struct CorridorSection {
+    /// Its parts, outward from the line, 1 to 8. The parts laid off bridges are graded and painted; the cook sweeps every part into the corridor's mesh.
+    pub parts: List<CorridorPart>,
+    /// Metres the ground lies under the section, so the corridor's mesh covers it and its skirts hang below it.
+    #[og::default(0.05)]
     #[og::min(0)]
     #[og::unit(m)]
-    pub shoulder: f32,
-    /// Metres the bed lies below the line (a river's bed, a road's box).
-    #[og::min(0)]
-    #[og::unit(m)]
-    pub depth: f32,
-    /// The bed is a bowl: depth at its centre, 0 at its edges (a river); otherwise flat (a road).
-    pub bowl: bool,
-    /// The cut bank's rise per metre where the ground stands above the line (1 is 45°, 0.5 is 2:1).
+    pub clearance: f32,
+    /// How the ground lies under it.
+    pub under: CorridorUnder,
+    /// The cut bank's rise per metre where the ground stands above the section (1 is 45°, 0.5 is 2:1).
     #[og::default(1)]
     #[og::min(0.001)]
     #[og::unit(ratio)]
     pub cutSlope: f32,
-    /// The fill bank's fall per metre where the ground lies below the line.
+    /// The fill bank's fall per metre where the ground lies below it.
     #[og::default(0.5)]
     #[og::min(0.001)]
     #[og::unit(ratio)]
     pub fillSlope: f32,
-    /// The widest a bank reaches past the shoulder; past it the ground is left, a bank that has not met the ground fading out over `round`.
+    /// The widest a bank reaches past the section; past it the ground is left, a bank that has not met the ground fading out over `round`.
     #[og::default(24)]
     #[og::min(0)]
     #[og::unit(m)]
     pub reach: f32,
-    /// Metres the bank's top and toe are rounded over.
+    /// Metres the bank's crest and toe are rounded over.
     #[og::default(2)]
     #[og::min(0)]
     #[og::unit(m)]
@@ -2449,7 +2475,7 @@ pub fn splineConform(
     /// The line and its ground.
     desc: SplineDesc,
     /// The cross-section.
-    section: SplineSection,
+    section: CorridorSection,
 ) -> Result<SplineConformResult> {
 }
 

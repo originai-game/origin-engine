@@ -188,21 +188,19 @@ pub struct Cells {
 pub struct Terrain {
     #[schemars(extend("x-og-ref-kinds" = ["terrain"]))]
     pub terrain: ContentRef,
-    /// The streets' cross-section: og.procgen's SplineSection, its width
-    /// each street's roadway and pavements (`width` unused), its depth
-    /// the ground under the roadway's surface.
-    pub section: Option<Desc<wire::SplineSection>>,
+    /// The streets' cross-section, og.procgen's CorridorSection: its
+    /// first part each street's roadway (half of it, either side of the
+    /// line) and its second the street's pavement, their widths each
+    /// street's own; further parts lie beyond (a verge, a shoulder). Its
+    /// parts' layers paint the terrain's paint overlay; its clearance is
+    /// the ground under the district's roadway surface.
+    pub section: Option<Desc<wire::CorridorSection>>,
     /// Metres a street's height is smoothed over along it (default 40).
     #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
     pub smooth: Option<f32>,
     /// Metres a levelled lot blends back to the ground over (default 6).
     #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
     pub bank: Option<f32>,
-    /// The bands the streets paint into the terrain's paint overlay,
-    /// outward from their lines, as a roads stage's parts; none paints
-    /// nothing. At most 8, the last within the widest street's shoulder.
-    #[serde(default)]
-    pub parts: Vec<Desc<wire::RoadPart>>,
 }
 
 impl DistrictInput {

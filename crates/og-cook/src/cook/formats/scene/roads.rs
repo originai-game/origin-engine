@@ -1,12 +1,13 @@
 //! A scatter's `roads`: each road its projected terrain's roads stages
-//! laid (`settled.roads`) swept as one closed cross-section: its strips,
-//! a material each, at the road's own heights (the conform levelled the
-//! ground under them to one base), closed by sides and an underside down
-//! into the ground, into one model (`<id>#roads`) and its trimesh
-//! collider (`<id>#roads-collision`), a bridge's deck included; and the
-//! copies laid along each road into the scatter's instances or entities.
-//! Both go through og-worldgen's spline mechanism, as
-//! og.procgen.splineRibbon and splineAlong do.
+//! laid (`settled.roads`) swept as one closed solid from its own corridor
+//! section ([`og_worldgen::corridor`]): every part at its top over the
+//! ground the section graded under it, a material each from the scatter,
+//! closed by sides and an underside hanging below the ground as skirts,
+//! into one model (`<id>#roads`) and its trimesh collider
+//! (`<id>#roads-collision`), a bridge's deck included; and the copies laid
+//! along each road into the scatter's instances or entities. Both go
+//! through og-worldgen's spline mechanism, as og.procgen.splineRibbon and
+//! splineAlong do.
 use crate::cook::source_schemas::{
     desc::Desc,
     procedural::{ScatterRoadOn, ScatterRoads},
@@ -14,7 +15,9 @@ use crate::cook::source_schemas::{
 use crate::cook::systems::{district, terrain};
 use og_api::wire;
 use og_shape::generators::Mesh;
-use og_worldgen::spline::{self, Ground, Line, Ribbon, Station};
+use og_worldgen::corridor::Section;
+use og_worldgen::ground::Ground;
+use og_worldgen::spline::{self, Line, Ribbon, Station};
 use og_worldgen::{Field, Lattice, Region};
 use std::collections::BTreeMap;
 
@@ -33,8 +36,8 @@ struct Laid {
     lattice: Lattice,
     height: Field<f32>,
     half: [f64; 2],
-    /// Each road's line in the lattice's frame, its length and bridges.
-    roads: Vec<(Line, Vec<[f64; 2]>)>,
+    /// Each road's line in the lattice's frame, its bridges and section.
+    roads: Vec<(Line, Vec<[f64; 2]>, Section)>,
 }
 
 impl Laid {
@@ -65,16 +68,13 @@ impl Laid {
     }
 
     fn ground(&self) -> Ground<'_> {
-        Ground {
-            lattice: &self.lattice,
-            height: &self.height,
-        }
+        Ground::new(&self.lattice, &self.height)
     }
 }
 
 /// A laid road as a line through its stations, moved by `half` onto the
-/// lattice; `None` under two stations.
-fn line(r: &wire::TerrainRoad, half: [f64; 2]) -> Option<(Line, Vec<[f64; 2]>)> {
+/// lattice, with its bridges and section; `None` under two stations.
+fn line(r: &wire::TerrainRoad, half: [f64; 2]) -> Option<(Line, Vec<[f64; 2]>, Section)> {
     let n = r.stations.len().min(r.distances.len());
     if n < 2 {
         return None;
@@ -102,7 +102,11 @@ fn line(r: &wire::TerrainRoad, half: [f64; 2]) -> Option<(Line, Vec<[f64; 2]>)> 
         .iter()
         .map(|b| [f64::from(b.x.min(b.y)), f64::from(b.x.max(b.y))])
         .collect();
-    Some((Line::from_stations(stations), bridges))
+    Some((
+        Line::from_stations(stations),
+        bridges,
+        og_generation::corridor_section(&r.section),
+    ))
 }
 
 /// The distance ranges along a road of `length` that `on` lays on.
@@ -129,70 +133,64 @@ fn spans(on: ScatterRoadOn, bridges: &[[f64; 2]], length: f64) -> Vec<[f64; 2]> 
 }
 
 /// Every road's carriageway off its bridges, for a junction: how far a
-/// point lies outside another road's carriageway, or its verges.
+/// point lies outside another road's carriageway (its section's first
+/// part) or its whole section.
 struct Pavement {
-    /// The carriageway's half-width: the furthest point of a strip across
-    /// the centre.
-    half: f64,
-    /// The furthest point of any strip laid on the ground (its verges).
-    outer: f64,
     /// Segments `(road, first station)` by 16 m cell.
     cells: BTreeMap<(i64, i64), Vec<(usize, usize)>>,
 }
 
 const CELL: f64 = 16.0;
 
+/// Which band of a road [`Pavement::outside`] measures from.
+#[derive(Clone, Copy)]
+enum Band {
+    /// Its carriageway: its section's first part.
+    Carriageway,
+    /// Its whole section on the ground.
+    Whole,
+}
+
+impl Band {
+    fn of(self, s: &Section) -> f64 {
+        match self {
+            Band::Carriageway => s.inner(),
+            Band::Whole => s.half(),
+        }
+    }
+}
+
 impl Pavement {
-    fn new(laid: &Laid, roads: &ScatterRoads) -> Pavement {
-        let ground: Vec<_> = roads
-            .strips
-            .iter()
-            .filter(|s| s.on.unwrap_or(ScatterRoadOn::All) != ScatterRoadOn::Bridge)
-            .collect();
-        // A carriageway is a strip across the centre line.
-        let ways = ground.iter().filter(|s| {
-            let (lo, hi) = s
-                .profile
-                .iter()
-                .fold((f32::MAX, f32::MIN), |(l, h), p| (l.min(p[0]), h.max(p[0])));
-            lo <= 0.0 && hi >= 0.0
-        });
-        let widest = |p: &[[f32; 2]]| p.iter().map(|p| f64::from(p[0].abs())).fold(0.0, f64::max);
-        let half = ways.map(|s| widest(&s.profile)).fold(0.0, f64::max);
-        let outer = ground
-            .iter()
-            .map(|s| widest(&s.profile))
-            .fold(half, f64::max);
+    fn new(laid: &Laid) -> Pavement {
         let mut cells: BTreeMap<(i64, i64), Vec<(usize, usize)>> = BTreeMap::new();
-        if half > 0.0 {
-            for (i, (line, bridges)) in laid.roads.iter().enumerate() {
-                for k in 0..line.stations.len().saturating_sub(1) {
-                    let (a, b) = (&line.stations[k], &line.stations[k + 1]);
-                    let mid = (a.distance + b.distance) * 0.5;
-                    if bridges.iter().any(|r| mid >= r[0] && mid <= r[1]) {
-                        continue;
-                    }
-                    let cell = |v: f64| (v / CELL).floor() as i64;
-                    // Every cell within a cell of the band: a point there
-                    // finds each segment it lies within CELL of the band
-                    // of, so an edge crossing the band's edge (far
-                    // shorter than a cell) has its distance at both ends.
-                    let pad = outer + CELL;
-                    let (x0, x1) = (a.at[0].min(b.at[0]) - pad, a.at[0].max(b.at[0]) + pad);
-                    let (z0, z1) = (a.at[2].min(b.at[2]) - pad, a.at[2].max(b.at[2]) + pad);
-                    for cx in cell(x0)..=cell(x1) {
-                        for cz in cell(z0)..=cell(z1) {
-                            cells.entry((cx, cz)).or_default().push((i, k));
-                        }
+        for (i, (line, bridges, section)) in laid.roads.iter().enumerate() {
+            let outer = section.half();
+            for k in 0..line.stations.len().saturating_sub(1) {
+                let (a, b) = (&line.stations[k], &line.stations[k + 1]);
+                let mid = (a.distance + b.distance) * 0.5;
+                if bridges.iter().any(|r| mid >= r[0] && mid <= r[1]) {
+                    continue;
+                }
+                let cell = |v: f64| (v / CELL).floor() as i64;
+                // Every cell within a cell of the band: a point there
+                // finds each segment it lies within CELL of the band of,
+                // so an edge crossing the band's edge (far shorter than a
+                // cell) has its distance at both ends.
+                let pad = outer + CELL;
+                let (x0, x1) = (a.at[0].min(b.at[0]) - pad, a.at[0].max(b.at[0]) + pad);
+                let (z0, z1) = (a.at[2].min(b.at[2]) - pad, a.at[2].max(b.at[2]) + pad);
+                for cx in cell(x0)..=cell(x1) {
+                    for cz in cell(z0)..=cell(z1) {
+                        cells.entry((cx, cz)).or_default().push((i, k));
                     }
                 }
             }
         }
-        Pavement { half, outer, cells }
+        Pavement { cells }
     }
 
-    /// Metres `(x, y, z)` lies outside the band `radius` either side of
-    /// the roads `which` admits (negative inside it; CELL, outside, when
+    /// Metres `(x, y, z)` lies outside the `band` either side of the
+    /// roads `which` admits (negative inside it; CELL, outside, when
     /// none is within a cell of it); a road more than 1.5 m above or below
     /// it is another level (a bridge over it). Inside a segment's span the
     /// distance is affine, so a triangle cut where it crosses 0 is cut
@@ -201,7 +199,7 @@ impl Pavement {
         &self,
         laid: &Laid,
         [x, y, z]: [f64; 3],
-        radius: f64,
+        band: Band,
         which: impl Fn(usize) -> bool,
     ) -> f64 {
         let key = ((x / CELL).floor() as i64, (z / CELL).floor() as i64);
@@ -210,7 +208,8 @@ impl Pavement {
             if !which(i) {
                 continue;
             }
-            let line = &laid.roads[i].0;
+            let (line, _, section) = &laid.roads[i];
+            let radius = band.of(section);
             let (a, b) = (&line.stations[k], &line.stations[k + 1]);
             let (dx, dz) = (b.at[0] - a.at[0], b.at[2] - a.at[2]);
             let len2 = dx * dx + dz * dz;
@@ -300,12 +299,12 @@ pub(super) fn along<T>(
         return Ok(Vec::new());
     }
     let laid = Laid::of(f)?;
-    let pavement = Pavement::new(&laid, roads);
+    let pavement = Pavement::new(&laid);
     let mut out = Vec::new();
     for (k, Desc(a, cook)) in rules.iter().enumerate() {
         kind(a.kind)?;
         let base = og_generation::spline_along(a).map_err(|e| format!("roads.along {k}: {e}"))?;
-        for (i, (line, bridges)) in laid.roads.iter().enumerate() {
+        for (i, (line, bridges, _)) in laid.roads.iter().enumerate() {
             let mut al = base.clone();
             // Each road its own stream of the layer's seed.
             al.seed = og_core::hash::mix64(u64::from(a.seed) << 32 | i as u64) as u32;
@@ -324,7 +323,7 @@ pub(super) fn along<T>(
             let mut placed = spline::along(line, &al, Some(laid.ground()))
                 .map_err(|e| format!("roads.along {k}: {e}"))?;
             // None stands on another road where the two meet.
-            placed.retain(|p| pavement.outside(&laid, p.at, pavement.half, |j| j != i) >= 0.0);
+            placed.retain(|p| pavement.outside(&laid, p.at, Band::Carriageway, |j| j != i) >= 0.0);
             out.extend(placed.into_iter().map(|mut p| {
                 p.at[0] -= laid.half[0];
                 p.at[2] -= laid.half[1];
@@ -339,9 +338,9 @@ pub(super) fn along<T>(
 /// the paths its glTF gives.
 pub(super) type Surface = (Vec<u8>, Vec<u8>, BTreeMap<String, Vec<u8>>);
 
-/// The road surfaces as a glb at `rel`, its strips' materials from
-/// `materials` (a library under `module`), the same solid as a collider's
-/// glb, and the maps it names by the paths its glTF gives.
+/// The road surfaces as a glb at `rel`, each part's material from
+/// `materials` (a library under `module`) by `roads.parts`, the same solid
+/// as a collider's glb, and the maps it names by the paths its glTF gives.
 pub(super) fn surface(
     f: &terrain::Field,
     roads: &ScatterRoads,
@@ -350,166 +349,174 @@ pub(super) fn surface(
     generated: &BTreeMap<std::path::PathBuf, Vec<u8>>,
 ) -> Result<Surface, String> {
     let laid = Laid::of(f)?;
-    let pavement = Pavement::new(&laid, roads);
+    let pavement = Pavement::new(&laid);
     let (materials, module) = library;
-    let mut acc: BTreeMap<(String, u32), Mesh> = BTreeMap::new();
+    let mut acc: BTreeMap<String, Mesh> = BTreeMap::new();
     let mut collision = Mesh::default();
-    for (k, strip) in roads.strips.iter().enumerate() {
-        let m = materials
-            .iter()
-            .find(|m| m.name == strip.material)
-            .ok_or_else(|| {
-                format!(
-                    "roads.strips {k}: `{}` is not a material of the library (it has {})",
-                    strip.material,
-                    materials
-                        .iter()
-                        .map(|m| m.name.as_str())
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                )
-            })?;
-        // Its section closed: the strip at the road's height (plus its
-        // lift), then down its outer side, back under it and up its inner
-        // side, each corner a hard edge, so the road is a solid its
-        // collider and a bridge's deck share and no edge shows a crack.
-        // A profile that ends where it starts is already closed (a coping
-        // over a parapet, a deck's boards over its stone) and is swept as
-        // it is drawn.
-        let lift = strip.lift.unwrap_or(0.03);
-        let close = |open: &[[f32; 2]]| -> Vec<[f32; 2]> {
-            let mut p: Vec<[f32; 2]> = open.iter().map(|q| [q[0], q[1] + lift]).collect();
-            let (first, last) = (p[0], p[p.len() - 1]);
-            if first == last {
-                return p;
+    // A part the scatter gives no material is not swept: the ground the
+    // section graded is its surface (a path's tread, a shoulder).
+    let material = |part: &str| -> Result<Option<&district::parse::Material>, String> {
+        let Some(name) = roads.parts.get(part) else {
+            return Ok(None);
+        };
+        materials.iter().find(|m| &m.name == name).map(Some).ok_or_else(|| {
+            format!(
+                "scatter roads.parts.{part}: `{name}` is not a material of the library (it has {})",
+                materials
+                    .iter()
+                    .map(|m| m.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        })
+    };
+    for (i, (line, bridges, section)) in laid.roads.iter().enumerate() {
+        // Off bridges the parts laid on the ground, on them the parts laid
+        // on bridges: each band from where the part inside it ends.
+        for bridge in [false, true] {
+            let on = if bridge {
+                ScatterRoadOn::Bridge
+            } else {
+                ScatterRoadOn::Ground
+            };
+            let ranges = spans(on, bridges, line.length());
+            if ranges.iter().all(|[a, b]| b - a < 0.01) {
+                continue;
             }
-            p.extend([
-                last,
-                [last[0], -UNDERSIDE],
-                [last[0], -UNDERSIDE],
-                [first[0], -UNDERSIDE],
-                [first[0], -UNDERSIDE],
-                first,
-            ]);
-            p
-        };
-        let mut profiles = vec![close(&strip.profile)];
-        if strip.mirror == Some(true) {
-            let mirrored: Vec<[f32; 2]> =
-                strip.profile.iter().rev().map(|p| [-p[0], p[1]]).collect();
-            profiles.push(close(&mirrored));
-        }
-        let on = strip.on.unwrap_or(ScatterRoadOn::All);
-        // The roads' outermost edge on the ground meets the ground: its
-        // points lie on the ground's triangles and the face inside them
-        // eases onto them, so a verge runs into the ground instead of
-        // standing over it as a step at a grazing view, and the closing
-        // face under that edge stays under the ground.
-        let edge = pavement.outer as f32;
-        let grounded = |p: &[[f32; 2]]| -> Vec<bool> {
-            p.iter()
-                .map(|q| {
-                    on != ScatterRoadOn::Bridge && edge > 0.0 && (q[0].abs() - edge).abs() < 1e-4
-                })
-                .collect()
-        };
-        let across =
-            strip.profile.iter().any(|p| p[0] <= 0.0) && strip.profile.iter().any(|p| p[0] >= 0.0);
-        let mesh = acc.entry((m.name.clone(), 0)).or_default();
-        for (i, (line, bridges)) in laid.roads.iter().enumerate() {
-            for [from, to] in spans(on, bridges, line.length()) {
-                if to - from < 0.01 {
+            let bands: Vec<_> = section.laid(bridge).collect();
+            // The outermost part swept.
+            let edge = bands
+                .iter()
+                .filter(|(p, _)| roads.parts.contains_key(&p.name))
+                .map(|(_, b)| b[1])
+                .fold(0.0, f64::max) as f32;
+            for (part, [a, b]) in &bands {
+                let Some(m) = material(&part.name)? else {
                     continue;
-                }
-                for profile in &profiles {
-                    let swept = spline::ribbon(
-                        line,
-                        &Ribbon {
-                            profile: profile.clone(),
-                            u: Vec::new(),
-                            u_scale: m.tile[0] as f32,
-                            // A grimed material's maps repeat by tile in
-                            // the glTF, over metres of v.
-                            v_scale: if m.metric_height {
-                                1.0
-                            } else {
-                                m.tile[1] as f32
-                            },
-                            from: from as f32,
-                            to: to as f32,
-                            // At the road's own heights, over the base the
-                            // conform levelled under it: never draped on
-                            // a ground drawn at 2 m.
-                            drape: false,
-                            grounded: grounded(profile),
-                            // The profile holds the lift already.
-                            lift: 0.0,
-                            // A bridge's deck keeps the line's heights.
-                            follow: bridges.clone(),
-                            widths: Vec::new(),
-                            v: Vec::new(),
-                        },
-                        Some(laid.ground()),
-                    )
-                    .map_err(|e| format!("roads.strips {k}: {e}"))?;
-                    // Where roads meet, the carriageway is one surface and
-                    // its verges one band round it: a later road's
-                    // carriageway is cut where an earlier one's covers it,
-                    // and a verge where any other road's carriageway or an
-                    // earlier road's verge does, each along that edge.
-                    let swept = if on == ScatterRoadOn::Bridge {
-                        swept
-                    } else {
-                        let keep: Vec<f64> = swept
-                            .positions
-                            .as_chunks::<3>()
-                            .0
-                            .iter()
-                            .map(|p| {
-                                let at = p.map(f64::from);
-                                if across {
-                                    pavement.outside(&laid, at, pavement.half, |j| j < i)
+                };
+                let (a, b) = (*a as f32, *b as f32);
+                let [ta, tb] = part.top;
+                // The part's top, either side, closed down its outer side,
+                // back under it and up its inner side to a metre under the
+                // line, each corner a hard edge, so the road is a solid
+                // its collider and a bridge's deck share and its sides
+                // hang below the ground the section graded under it. The
+                // first part runs across the line as one face.
+                let tops: Vec<Vec<[f32; 2]>> = if a == 0.0 {
+                    vec![vec![[-b, tb], [0.0, ta], [b, tb]]]
+                } else {
+                    vec![vec![[-b, tb], [-a, ta]], vec![[a, ta], [b, tb]]]
+                };
+                let across = a == 0.0;
+                for top in tops {
+                    let (first, last) = (top[0], top[top.len() - 1]);
+                    let mut profile = top.clone();
+                    profile.extend([
+                        last,
+                        [last[0], -UNDERSIDE],
+                        [last[0], -UNDERSIDE],
+                        [first[0], -UNDERSIDE],
+                        [first[0], -UNDERSIDE],
+                        first,
+                    ]);
+                    // The section's outermost edge on the ground meets the
+                    // ground: its points lie on the ground's triangles, so
+                    // a verge runs into the ground instead of standing
+                    // over it as a step at a grazing view.
+                    let grounded: Vec<bool> = profile
+                        .iter()
+                        .map(|q| !bridge && (q[0].abs() - edge).abs() < 1e-4 && q[1] > -UNDERSIDE)
+                        .collect();
+                    let mesh = acc.entry(m.name.clone()).or_default();
+                    for &[from, to] in &ranges {
+                        if to - from < 0.01 {
+                            continue;
+                        }
+                        let swept = spline::ribbon(
+                            line,
+                            &Ribbon {
+                                profile: profile.clone(),
+                                u: Vec::new(),
+                                u_scale: m.tile[0] as f32,
+                                // A grimed material's maps repeat by tile
+                                // in the glTF, over metres of v.
+                                v_scale: if m.metric_height {
+                                    1.0
                                 } else {
-                                    pavement
-                                        .outside(&laid, at, pavement.outer, |j| j < i)
-                                        .min(pavement.outside(&laid, at, pavement.half, |j| j > i))
-                                }
-                            })
-                            .collect();
-                        clip(&swept, &keep)
-                    };
-                    let first = mesh.positions.len() as u32;
-                    mesh.positions.extend(
-                        swept.positions.as_chunks::<3>().0.iter().map(|p| {
+                                    m.tile[1] as f32
+                                },
+                                from: from as f32,
+                                to: to as f32,
+                                // At the road's own heights, over the
+                                // ground the section graded under it:
+                                // never draped on a ground drawn at 2 m.
+                                drape: false,
+                                grounded: grounded.clone(),
+                                lift: 0.0,
+                                // A bridge's deck keeps the line's heights.
+                                follow: bridges.clone(),
+                                widths: Vec::new(),
+                                v: Vec::new(),
+                            },
+                            Some(laid.ground()),
+                        )
+                        .map_err(|e| format!("scatter roads, part `{}`: {e}", part.name))?;
+                        // Where roads meet, the carriageway is one surface
+                        // and the rest of the section one band round it: a
+                        // later road's carriageway is cut where an earlier
+                        // one's covers it, and its other parts where any
+                        // other road's carriageway or an earlier road's
+                        // section does, each along that edge.
+                        let swept = if bridge {
+                            swept
+                        } else {
+                            let keep: Vec<f64> = swept
+                                .positions
+                                .as_chunks::<3>()
+                                .0
+                                .iter()
+                                .map(|p| {
+                                    let at = p.map(f64::from);
+                                    if across {
+                                        pavement.outside(&laid, at, Band::Carriageway, |j| j < i)
+                                    } else {
+                                        pavement.outside(&laid, at, Band::Whole, |j| j < i).min(
+                                            pavement
+                                                .outside(&laid, at, Band::Carriageway, |j| j > i),
+                                        )
+                                    }
+                                })
+                                .collect();
+                            clip(&swept, &keep)
+                        };
+                        let moved = swept.positions.as_chunks::<3>().0.iter().map(|p| {
                             [p[0] - laid.half[0] as f32, p[1], p[2] - laid.half[1] as f32]
-                        }),
-                    );
-                    mesh.normals
-                        .extend(swept.normals.as_chunks::<3>().0.iter().copied());
-                    mesh.uvs
-                        .extend(swept.uvs.as_chunks::<2>().0.iter().copied());
-                    mesh.colors.resize(mesh.positions.len(), [1.0; 4]);
-                    mesh.indices.extend(swept.indices.iter().map(|i| first + i));
-                    let base = collision.positions.len() as u32;
-                    collision.positions.extend(
-                        swept.positions.as_chunks::<3>().0.iter().map(|p| {
-                            [p[0] - laid.half[0] as f32, p[1], p[2] - laid.half[1] as f32]
-                        }),
-                    );
-                    collision
-                        .indices
-                        .extend(swept.indices.iter().map(|i| base + i));
+                        });
+                        let first = mesh.positions.len() as u32;
+                        mesh.positions.extend(moved.clone());
+                        mesh.normals
+                            .extend(swept.normals.as_chunks::<3>().0.iter().copied());
+                        mesh.uvs
+                            .extend(swept.uvs.as_chunks::<2>().0.iter().copied());
+                        mesh.colors.resize(mesh.positions.len(), [1.0; 4]);
+                        mesh.indices.extend(swept.indices.iter().map(|i| first + i));
+                        let base = collision.positions.len() as u32;
+                        collision.positions.extend(moved);
+                        collision
+                            .indices
+                            .extend(swept.indices.iter().map(|i| base + i));
+                    }
                 }
             }
         }
     }
     acc.retain(|_, m| !m.indices.is_empty());
     if acc.is_empty() {
-        return Err("scatter roads: its strips laid no surface".into());
+        return Err("scatter roads: its roads laid no surface".into());
     }
     let used: Vec<&district::parse::Material> = materials
         .iter()
-        .filter(|m| acc.keys().any(|(n, _)| n == &m.name))
+        .filter(|m| acc.contains_key(&m.name))
         .collect();
     let used_owned: Vec<_> = used.iter().map(|m| (*m).clone()).collect();
     let images = district::library_images(rel, &used_owned, module, generated)?;

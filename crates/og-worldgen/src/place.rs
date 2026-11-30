@@ -200,70 +200,6 @@ pub fn reach(layers: &[Layer]) -> f64 {
         .sum()
 }
 
-/// The ground as the terrain draws it at world `(x, z)`: the height on the
-/// triangle its cell is split into (the diagonal whose ends differ less,
-/// `og_core::math::heightfield_zigzag`, as terrain_vertex.wgsl and
-/// `og_render_data::terrain::TerrainSampler::height` split it), and that
-/// triangle's slope along x and z. `None` outside the field. Whatever
-/// stands on the ground, drapes over it or reads its height for a mesh
-/// reads this, so nothing sinks into or floats over what is drawn.
-pub fn drawn(lattice: &Lattice, f: &Field<f32>, x: f64, z: f64) -> Option<(f32, f32, f32)> {
-    let region = f.region;
-    let (columns, rows) = (region.columns(), region.rows());
-    let first = region.index(0, 0);
-    let axis = |v: f64, spacing: f64, first: i64, n: usize| {
-        let g = v / spacing;
-        let i = g.floor();
-        let mut k = i as i64 - first;
-        let mut t = (g - i) as f32;
-        if k == n as i64 - 1 && n > 1 {
-            k -= 1;
-            t = 1.0;
-        }
-        (k >= 0 && k + 1 < n as i64).then_some((k as usize, t))
-    };
-    let (c, fx) = axis(x, lattice.spacing[0], first[0], columns)?;
-    let (r, fz) = axis(z, lattice.spacing[1], first[1], rows)?;
-    let at = |c: usize, r: usize| f.data[r * columns + c];
-    let h = [at(c, r), at(c + 1, r), at(c, r + 1), at(c + 1, r + 1)];
-    let (value, gx, gz) = og_core::math::heightfield_triangle(h, fx, fz);
-    Some((
-        value,
-        gx / lattice.spacing[0] as f32,
-        gz / lattice.spacing[1] as f32,
-    ))
-}
-
-/// A field's value at world `(x, z)`, bilinear between its samples, with
-/// its slope along x and z. `None` outside the field.
-pub fn sample(lattice: &Lattice, f: &Field<f32>, x: f64, z: f64) -> Option<(f32, f32, f32)> {
-    let region = f.region;
-    let (columns, rows) = (region.columns(), region.rows());
-    let first = region.index(0, 0);
-    let axis = |v: f64, spacing: f64, first: i64, n: usize| {
-        let g = v / spacing;
-        let i = g.floor();
-        let mut k = i as i64 - first;
-        let mut t = (g - i) as f32;
-        if k == n as i64 - 1 && n > 1 {
-            k -= 1;
-            t = 1.0;
-        }
-        (k >= 0 && k + 1 < n as i64).then_some((k as usize, t))
-    };
-    let (c, tx) = axis(x, lattice.spacing[0], first[0], columns)?;
-    let (r, tz) = axis(z, lattice.spacing[1], first[1], rows)?;
-    let at = |c: usize, r: usize| f.data[r * columns + c];
-    let (h00, h10, h01, h11) = (at(c, r), at(c + 1, r), at(c, r + 1), at(c + 1, r + 1));
-    let (dx0, dx1) = (h10 - h00, h11 - h01);
-    let a = h00 + dx0 * tx;
-    let b = h01 + dx1 * tx;
-    let value = a + (b - a) * tz;
-    let dx = (dx0 + (dx1 - dx0) * tz) / lattice.spacing[0] as f32;
-    let dz = (b - a) / lattice.spacing[1] as f32;
-    Some((value, dx, dz))
-}
-
 fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
     let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
@@ -277,7 +213,8 @@ impl Exclusion {
     fn holds(&self, lattice: &Lattice, fields: &[&Field<f32>], x: f64, z: f64) -> bool {
         match self {
             Exclusion::Mask { field, threshold } => {
-                sample(lattice, fields[*field], x, z).is_some_and(|(v, ..)| v >= *threshold)
+                crate::ground::value(lattice, fields[*field], x, z)
+                    .is_some_and(|v| v.height >= *threshold)
             }
             Exclusion::Circle { centre, radius } => {
                 let (dx, dz) = (x - centre[0], z - centre[1]);
@@ -459,7 +396,8 @@ pub fn place(ground: &Ground, layers: &[Layer]) -> Result<Vec<Placed>, String> {
         let radius_at = |x: f64, z: f64| match l.radius_field {
             None => l.radius[0],
             Some(f) => {
-                let t = sample(&lattice, fields[f], x, z).map_or(0.0, |s| s.0.clamp(0.0, 1.0));
+                let t = crate::ground::value(&lattice, fields[f], x, z)
+                    .map_or(0.0, |s| s.height.clamp(0.0, 1.0));
                 l.radius[0] + (l.radius[1] - l.radius[0]) * t
             }
         };
@@ -492,7 +430,8 @@ pub fn place(ground: &Ground, layers: &[Layer]) -> Result<Vec<Placed>, String> {
                         continue;
                     }
                     if let Some(f) = l.density {
-                        let d = sample(&lattice, fields[f], x, z).map_or(0.0, |s| s.0);
+                        let d = crate::ground::value(&lattice, fields[f], x, z)
+                            .map_or(0.0, |s| s.height);
                         if keep >= d {
                             continue;
                         }
@@ -557,7 +496,8 @@ pub fn place(ground: &Ground, layers: &[Layer]) -> Result<Vec<Placed>, String> {
             );
             let mut h = mix64(mix64(mix64(seed ^ GOLDEN64 ^ ci as u64) ^ cj as u64) ^ 0x5eed);
             let grade = l.scale_field.map(|f| {
-                sample(&ground.lattice, ground.fields[f], x, z).map_or(0.0, |s| s.0.clamp(0.0, 1.0))
+                crate::ground::value(&ground.lattice, ground.fields[f], x, z)
+                    .map_or(0.0, |s| s.height.clamp(0.0, 1.0))
             });
             out.push(align(&lattice, height, l, x, z, grade, &mut h));
         }
@@ -730,8 +670,8 @@ pub fn edit(
                     continue;
                 }
                 let y = height
-                    .and_then(|f| drawn(&lattice, f, x, z))
-                    .map_or(0.0, |s| f64::from(s.0));
+                    .and_then(|f| crate::ground::value(&lattice, f, x, z))
+                    .map_or(0.0, |s| f64::from(s.height));
                 let r = q.quaternion;
                 let len = r.iter().map(|v| v * v).sum::<f32>().sqrt();
                 placed.push(Placed {
@@ -764,7 +704,7 @@ pub fn chance(ground: &Ground, l: &Layer, x: f64, z: f64) -> f32 {
         return 0.0;
     }
     let d = l.density.map_or(1.0, |f| {
-        sample(lattice, fields[f], x, z).map_or(0.0, |s| s.0.clamp(0.0, 1.0))
+        crate::ground::value(lattice, fields[f], x, z).map_or(0.0, |s| s.height.clamp(0.0, 1.0))
     });
     let edge = l.cluster.map_or(1.0, |k| {
         let s = f64::from(k.scale);
@@ -781,8 +721,8 @@ pub fn radius_at(ground: &Ground, l: &Layer, x: f64, z: f64) -> f32 {
     match l.radius_field {
         None => l.radius[0],
         Some(f) => {
-            let t = sample(&ground.lattice, ground.fields[f], x, z)
-                .map_or(0.0, |s| s.0.clamp(0.0, 1.0));
+            let t = crate::ground::value(&ground.lattice, ground.fields[f], x, z)
+                .map_or(0.0, |s| s.height.clamp(0.0, 1.0));
             l.radius[0] + (l.radius[1] - l.radius[0]) * t
         }
     }
@@ -852,9 +792,9 @@ fn align(
     grade: Option<f32>,
     h: &mut u64,
 ) -> Placed {
-    let (y, dx, dz) = height
-        .and_then(|f| drawn(lattice, f, x, z))
-        .unwrap_or((0.0, 0.0, 0.0));
+    let (y, [dx, dz]) = height
+        .and_then(|f| crate::ground::value(lattice, f, x, z))
+        .map_or((0.0, [0.0; 2]), |a| (a.height, a.slope));
     // The ground's normal (-dx, 1, -dz), leant towards by `align`.
     let a = l.align.clamp(0.0, 1.0);
     let n_len = (dx * dx + 1.0 + dz * dz).sqrt();

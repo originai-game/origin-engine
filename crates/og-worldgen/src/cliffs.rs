@@ -44,7 +44,6 @@
 //! channel and banks (within [`WATER_CLEAR`] of it), so a river falls over
 //! a ledge between faces, never through one.
 
-use crate::place::drawn;
 use crate::{Field, Lattice};
 use og_core::hash::{mix64, unit24_of64};
 use std::collections::BTreeMap;
@@ -446,7 +445,10 @@ fn face(
         return None;
     }
     let n = ((length / p.step).ceil() as usize + 1).clamp(2, MAX_STATIONS);
-    let natural = |x: f32, z: f32| drawn(lattice, before, f64::from(x), f64::from(z));
+    let natural = |x: f32, z: f32| {
+        crate::ground::value(lattice, before, f64::from(x), f64::from(z))
+            .map(|a| (a.height, a.slope[0], a.slope[1]))
+    };
     let tangent = |deg: f32| {
         let (s, c) = og_core::math::sin_cos(deg.to_radians());
         s / c
@@ -600,7 +602,9 @@ fn face(
         }
     }
     let field: &Field<f32> = field;
-    let ground = |x: f32, z: f32| drawn(lattice, field, f64::from(x), f64::from(z));
+    let ground = |x: f32, z: f32| {
+        crate::ground::value(lattice, field, f64::from(x), f64::from(z)).map(|a| a.height)
+    };
 
     let tallest_lo = (0..n).map(|i| ends[i][1]).fold(f32::MAX, f32::min);
     let tallest_hi = (0..n).map(|i| ends[i][3]).fold(f32::MIN, f32::max);
@@ -781,7 +785,7 @@ fn face(
             let y = if by > -back {
                 hi + lift
             } else {
-                ground(q[0], q[2]).map_or(hi, |g| g.0) + lift
+                ground(q[0], q[2]).unwrap_or(hi) + lift
             };
             col.push(lerp(nat, [q[0], y, q[2]]));
         }

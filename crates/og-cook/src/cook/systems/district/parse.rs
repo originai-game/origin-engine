@@ -49,14 +49,13 @@ pub(crate) struct Cells {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct OnTerrain {
     pub id: String,
-    /// Its streets' section (each street's width its own).
-    pub section: og_worldgen::spline::Section,
+    /// Its streets' section: its first part each street's roadway, its
+    /// second each street's pavement, their widths the street's own.
+    pub section: og_worldgen::corridor::Section,
     /// Metres a street's height is smoothed over along it.
     pub smooth: f32,
     /// Metres a levelled lot blends back to the ground over.
     pub bank: f32,
-    /// The bands its streets paint, outward from their lines.
-    pub parts: Vec<og_worldgen::terrain::Part>,
 }
 
 /// A whole district.
@@ -184,26 +183,38 @@ pub(crate) fn district(d: input::DistrictInput) -> Result<District, String> {
         }),
         hlod: d.hlod,
         merge: d.merge.unwrap_or(true),
-        terrain: d.terrain.map(|t| {
-            let section = t.section.map(|s| s.into_inner()).unwrap_or_default();
-            OnTerrain {
-                id: t.terrain.id,
-                section: og_generation::spline_section(&section),
-                smooth: t.smooth.unwrap_or(40.0),
-                bank: t.bank.unwrap_or(6.0),
-                parts: t
-                    .parts
-                    .into_iter()
-                    .map(|p| {
-                        let p = p.into_inner();
-                        og_worldgen::terrain::Part {
-                            to: p.to,
-                            layer: p.layer,
-                        }
-                    })
-                    .collect(),
-            }
-        }),
+        terrain: d
+            .terrain
+            .map(|t| -> Result<OnTerrain, String> {
+                let section = match t.section {
+                    Some(s) => og_generation::corridor_section(&s.into_inner()),
+                    None => og_worldgen::corridor::Section {
+                        parts: ["deck", "pavement"]
+                            .map(|name| og_worldgen::corridor::Part {
+                                name: name.into(),
+                                width: 1.0,
+                                top: [0.0; 2],
+                                layer: None,
+                                on: og_worldgen::corridor::On::All,
+                            })
+                            .to_vec(),
+                        ..og_generation::corridor_section(&Default::default())
+                    },
+                };
+                if section.parts.len() < 2 {
+                    return Err(
+                        "district terrain.section: needs two parts or more, the roadway and the pavement"
+                            .into(),
+                    );
+                }
+                Ok(OnTerrain {
+                    id: t.terrain.id,
+                    section,
+                    smooth: t.smooth.unwrap_or(40.0),
+                    bank: t.bank.unwrap_or(6.0),
+                })
+            })
+            .transpose()?,
     })
 }
 

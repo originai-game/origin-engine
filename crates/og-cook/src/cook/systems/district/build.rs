@@ -347,13 +347,13 @@ pub(super) fn build(
     let library = Library::new(materials);
     // The relief under a point, else level at 0.
     let relief_at = |p: DVec2| relief.map_or(0.0, |r| r.at(p));
-    // The streets' surface stands their section's depth over the ground
-    // their corridors levelled.
+    // The streets' surface stands their section's clearance over the
+    // ground their corridors levelled.
     let depth = d
         .terrain
         .as_ref()
         .filter(|_| relief.is_some())
-        .map_or(0.0, |t| f64::from(t.section.depth));
+        .map_or(0.0, |t| f64::from(t.section.clearance));
     let surface = |p: DVec2| relief_at(p) + depth;
     let mut grammars: BTreeMap<&str, &Grammar> = BTreeMap::new();
     for r in &d.buildings.rules {

@@ -15,8 +15,8 @@ export default file.terrain({
     stages: [
       // The path, trodden a hand's breadth into the turf, its bare earth
       // (layer 2) out to its edges.
-      { kind: 'roads', paths: [PATH.map(([x, z]) => ({ x, y: z }))], smooth: 0, parts: [{ to: 0.6, layer: 2 }],
-        section: { width: 1.2, shoulder: 0, depth: 0.09, reach: 0.6, round: 0.4, raise: false } },
+      { kind: 'roads', paths: [PATH.map(([x, z]) => ({ x, y: z }))], smooth: 0,
+        section: { parts: [{ name: "path", width: 0.6, layer: 2 }], clearance: 0.09, reach: 0.6, round: 0.4, raise: false } },
       { kind: 'materials', breakup: { wavelength: 10 }, rules: [
         // Turf wherever it holds; rock where it is too steep or low.
         { layer: 0, bands: [{ input: 'height', min: 4, fade: 1.2, breakup: 0.6 }, { input: 'slope', max: 31, fade: 6, breakup: 4 }] },

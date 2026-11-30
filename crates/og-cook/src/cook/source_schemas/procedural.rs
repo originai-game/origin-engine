@@ -210,29 +210,26 @@ input! {
 }
 input! {
     /// What a scatter lays on the roads its projected terrain's roads
-    /// stages laid: each road's surface as strips of a cross-section, one
-    /// material each, swept along it at the road's own heights and closed
-    /// by sides and an underside 1 m down into the ground (one model,
-    /// `<id>#roads`, an entity `roads` places, and the same solid as a
-    /// trimesh og.Collider, `<id>#roads-collision`, which bridges' decks
-    /// share), and copies along each road (lamps, posts, kerb stones):
-    /// draw and collide kinds into the scatter's instances, entity kinds
-    /// as scene entities. The terrain's roads section levels the ground
-    /// under the road to one base `depth` under it across its `width`
-    /// and `shoulder`; the strips stand on that base, so keep them within
-    /// width / 2 + shoulder of the centre line, end the outermost at
-    /// `-depth` (the levelled ground) so no edge stands over it, and make
-    /// the carriageway as wide as the section's `width`. Two roads cross
-    /// at a junction, so give the carriageway a higher `y` than the
-    /// verges: it stays on top.
+    /// stages laid: each road's section (its roads stage's
+    /// og.procgen.CorridorSection) swept along it as one closed solid,
+    /// every part at its own top over the ground the section graded under
+    /// it, its sides hanging below the ground as skirts and its ends
+    /// trimmed where it meets another road (one model, `<id>#roads`, an
+    /// entity `roads` places, and the same solid as a trimesh
+    /// og.Collider, `<id>#roads-collision`, which bridges' decks share);
+    /// and copies along each road (lamps, posts, kerb stones): draw and
+    /// collide kinds into the scatter's instances, entity kinds as scene
+    /// entities. The scatter gives only the dressing: a material per part.
     ScatterRoads {
-        /// The material library (`file.materials`) the strips name their
-        /// materials from: a material's `tile` is the metres one texture
-        /// covers across and along the road.
+        /// The material library (`file.materials`) the parts' materials
+        /// come from: a material's `tile` is the metres one texture covers
+        /// across and along the road.
         #[schemars(extend("x-og-ref-kinds" = ["materials"]))]
         materials: ContentRef,
-        #[schemars(length(min = 1, max = 64))]
-        strips: Vec<ScatterStrip>,
+        /// A material of the library, by name, for the parts of the roads'
+        /// sections it sweeps, by the part's name; a part not named here
+        /// is not swept, the graded ground its surface (a path's tread).
+        parts: std::collections::BTreeMap<String, String>,
         /// og.procgen.splineAlong's desc for each road: `kind` is the
         /// scatter's kind (a draw or collide kind's copies join the
         /// instances; an entity kind's are scene entities, such as a lamp
@@ -242,33 +239,8 @@ input! {
         cast_shadows: Option<bool>,
     }
 }
-input! {
-    /// One strip of a road's cross-section and its material.
-    ScatterStrip {
-        /// A material of the library, by name.
-        material: String,
-        /// Its points, left to right seen along the road: metres right of
-        /// the centre line and up from the road's line (a point given
-        /// twice is a hard edge, a kerb's face). It is closed down to a
-        /// metre under the road's line into a solid; a profile whose last
-        /// point is its first is a solid already and is swept as drawn,
-        /// clockwise seen along the road (a coping, a deck's boards).
-        #[schemars(length(min = 2, max = 64), extend("x-og-unit" = "m"))]
-        profile: Vec<[f32; 2]>,
-        /// Lay it again mirrored across the centre line (a verge either
-        /// side).
-        mirror: Option<bool>,
-        /// Where along the road it is laid (default all).
-        on: Option<ScatterRoadOn>,
-        /// Metres every point stands above its profile's, against
-        /// z-fighting with the levelled ground (default 0.03).
-        #[schemars(range(min = 0, max = 1), extend("x-og-unit" = "m"))]
-        lift: Option<f32>,
-    }
-}
 // all: the whole road, a bridge's deck included; ground: off bridges;
-// bridge: on bridges only (a deck's slab and railings). Every strip
-// stands at the road's own heights.
+// bridge: on bridges only.
 words!(ScatterRoadOn {
     All,
     Ground,

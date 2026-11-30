@@ -2,11 +2,11 @@
 //! from above with its first edge the frontage on its road, a levelled
 //! pad flat, and the same plots bit for bit from the same recipe.
 
+use og_worldgen::corridor::{On, Part, Section, Under};
 use og_worldgen::graph::NoStore;
 use og_worldgen::place::Band;
 use og_worldgen::road::{Cost, Network, Roads};
 use og_worldgen::settle::{Plots, Sites};
-use og_worldgen::spline::Section;
 use og_worldgen::terrain::{Mask, NoiseSource, Recipe, Road, Source, Step};
 
 #[test]
@@ -44,10 +44,17 @@ fn plots_front_their_road() {
         deep_at: 0.0,
         sea: None,
         section: Section {
-            width: 5.0,
-            shoulder: 1.0,
-            depth: 0.0,
-            bowl: false,
+            parts: [("deck", 2.5), ("shoulder", 1.0)]
+                .map(|(name, width)| Part {
+                    name: name.into(),
+                    width,
+                    top: [0.0; 2],
+                    layer: None,
+                    on: On::All,
+                })
+                .to_vec(),
+            clearance: 0.0,
+            under: Under::Level,
             cut: 1.0,
             fill: 0.6,
             reach: 12.0,
@@ -56,6 +63,7 @@ fn plots_front_their_road() {
             raise: true,
         },
         smooth: 20.0,
+        camber: 0.0,
     };
     let plots = Plots {
         seed: 2,
@@ -85,13 +93,7 @@ fn plots_front_their_road() {
             warp: 0.0,
             mask: Mask::None,
         }),
-        steps: vec![
-            Step::Roads {
-                roads,
-                parts: Vec::new(),
-            },
-            Step::Plots { plots, layer: None },
-        ],
+        steps: vec![Step::Roads(roads), Step::Plots { plots, layer: None }],
     };
     let a = recipe.run(&mut NoStore, &mut |_, _| {}).unwrap();
     let b = recipe.run(&mut NoStore, &mut |_, _| {}).unwrap();

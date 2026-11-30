@@ -541,12 +541,7 @@ pub(crate) fn placement(s: &Source, graph: &Graph) -> Result<Placement, String> 
     if align && surface.is_none() {
         return Err("scatter align needs project".into());
     }
-    let sampler = surface.map(|f| og_render_data::terrain::TerrainSampler {
-        size: Vec2::from_array(f.size),
-        columns: f.columns,
-        rows: f.rows,
-        sample: |c, r| f.heights[(r * f.columns + c) as usize],
-    });
+    let relief = surface.map(crate::cook::systems::terrain::Relief::of);
     let mut index = 0;
     for (g, points) in input.points.iter().flatten().enumerate() {
         let role = kind_of(points.kind, "points")?;
@@ -580,23 +575,19 @@ pub(crate) fn placement(s: &Source, graph: &Graph) -> Result<Placement, String> 
                 return Err(format!("scatter points {g}, point {i}: zero quaternion"));
             }
             q = q.normalize();
-            if let (Some(sampler), Some(field)) = (&sampler, surface) {
-                let xz = Vec2::new(p.x, p.z);
-                let Some((c, r)) = sampler.cell_of(xz) else {
-                    out.outside.push(at);
+            if let Some(relief) = &relief {
+                let xz = glam::DVec2::new(f64::from(p.x), f64::from(p.z));
+                let Some(g) = relief.on(xz) else {
+                    if relief.inside(xz) {
+                        out.holes.push(at);
+                    } else {
+                        out.outside.push(at);
+                    }
                     continue;
                 };
-                if field
-                    .holes
-                    .as_ref()
-                    .is_some_and(|h| h[(r * (field.columns - 1) + c) as usize] != 0)
-                {
-                    out.holes.push(at);
-                    continue;
-                }
-                p.y += sampler.height(xz);
+                p.y += g.height;
                 if align {
-                    q = Quat::from_rotation_arc(Vec3::Y, sampler.normal(xz)) * q;
+                    q = Quat::from_rotation_arc(Vec3::Y, Vec3::from_array(g.normal())) * q;
                 }
             }
             let scale = points

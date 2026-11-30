@@ -818,12 +818,12 @@ fn edit_layers_rerun_alone_and_hold_when_the_seed_changes() {
 #[test]
 fn tiles_agree_at_their_edges() {
     use og_core::noise::{Fbm, NoiseKind};
+    use og_worldgen::corridor::{On, Part, Section, Under};
     use og_worldgen::graph::MemoryStore;
     use og_worldgen::place::Band;
     use og_worldgen::road::{Cost, Network, Roads};
     use og_worldgen::settle::{Plots, Sites};
     use og_worldgen::simulate::{Fluvial, Thermal};
-    use og_worldgen::spline::Section;
     use og_worldgen::terrain::{
         Band as MaterialBand, Breakup, Detail, DetailBreakup, DetailNoise, DetailStep, Input, Mask,
         MaterialRule, Materials, Moisture, NoiseSource, Plot, Recipe, Source, Step, Tiled, Water,
@@ -1027,54 +1027,59 @@ fn tiles_agree_at_their_edges() {
                 mask: Mask::None,
             }),
             steps: vec![
-                Step::Roads {
-                    roads: Roads {
-                        points: vec![[-140.0, -140.0], [140.0, 130.0]],
-                        sites: Some(Sites {
-                            count: 2,
-                            spacing: 120.0,
-                            least: 0.1,
-                            slope: band(0.0, 8.0, 8.0),
-                            flatness: 30.0,
-                            height: band(-1e6, 1e6, 0.0),
-                            water: band(-1e10, 1e10, 0.0),
-                        }),
-                        paths: vec![],
-                        network: Network {
-                            cost: Cost {
-                                step: 2,
-                                reach: 3,
-                                grade: 0.12,
-                                slope: 4.0,
-                                turn: 6.0,
-                                hairpin: 30.0,
-                                reuse: 0.3,
-                                ford: 3.0,
-                                bridge: 0.0,
-                                bridge_cost: 8.0,
-                            },
-                            loops: 0.0,
-                            simplify: 1.0,
+                Step::Roads(Roads {
+                    points: vec![[-140.0, -140.0], [140.0, 130.0]],
+                    sites: Some(Sites {
+                        count: 2,
+                        spacing: 120.0,
+                        least: 0.1,
+                        slope: band(0.0, 8.0, 8.0),
+                        flatness: 30.0,
+                        height: band(-1e6, 1e6, 0.0),
+                        water: band(-1e10, 1e10, 0.0),
+                    }),
+                    paths: vec![],
+                    network: Network {
+                        cost: Cost {
+                            step: 2,
+                            reach: 3,
+                            grade: 0.12,
+                            slope: 4.0,
+                            turn: 6.0,
+                            hairpin: 30.0,
+                            reuse: 0.3,
+                            ford: 3.0,
+                            bridge: 0.0,
+                            bridge_cost: 8.0,
                         },
-                        ford_at: 0.0,
-                        deep_at: 0.0,
-                        sea: None,
-                        section: Section {
-                            width: 5.0,
-                            shoulder: 1.0,
-                            depth: 0.0,
-                            bowl: false,
-                            cut: 1.0,
-                            fill: 0.6,
-                            reach: 12.0,
-                            round: 1.5,
-                            lower: true,
-                            raise: true,
-                        },
-                        smooth: 20.0,
+                        loops: 0.0,
+                        simplify: 1.0,
                     },
-                    parts: Vec::new(),
-                },
+                    ford_at: 0.0,
+                    deep_at: 0.0,
+                    sea: None,
+                    section: Section {
+                        parts: [("deck", 2.5), ("shoulder", 1.0)]
+                            .map(|(name, width)| Part {
+                                name: name.into(),
+                                width,
+                                top: [0.0; 2],
+                                layer: None,
+                                on: On::All,
+                            })
+                            .to_vec(),
+                        clearance: 0.0,
+                        under: Under::Level,
+                        cut: 1.0,
+                        fill: 0.6,
+                        reach: 12.0,
+                        round: 1.5,
+                        lower: true,
+                        raise: true,
+                    },
+                    smooth: 20.0,
+                    camber: 0.0,
+                }),
                 Step::Plots {
                     plots,
                     layer: Some(1),
