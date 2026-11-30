@@ -61,7 +61,7 @@ export interface NativeExtras {
   og_node_replay_diff(engine: number, saveText: string): Uint8Array;
   /** `og run --restart-at`: OGWire ignore table and kept-field list, answering Result<NativeRestartDiff>. Not in publish builds. */
   og_node_restart_diff(engine: number, saveText: string, ignore: Uint8Array, keep: Uint8Array): Uint8Array;
-  /** `og ui check`: last laid-out frame and accessibility tree, as OGWire Result<NativeUiFrame>. Not in publish builds. */
+  /** `og inspect ui`: last laid-out frame and accessibility tree, as OGWire Result<NativeUiFrame>. Not in publish builds. */
   og_node_ui_frame(engine: number): Uint8Array;
   /** `og dev`: in-place asset/UI refresh as an OGWire Result<HostDevRefresh>. Not in publish builds. */
   og_node_dev_refresh?(engine: number): Uint8Array;

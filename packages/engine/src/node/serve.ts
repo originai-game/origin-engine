@@ -160,9 +160,12 @@ const running = await startGameServer({
   fallbackFetch: serveStatic,
 });
 
-process.stdout.write(
-  `og serve: http://${host === "0.0.0.0" ? "127.0.0.1" : host}:${running.port}/ (api: /_server, db: ${running.driver.kind}, auth: ${running.auth.mode})\n`,
-);
+const url = `http://${host === "0.0.0.0" ? "127.0.0.1" : host}:${running.port}/`;
+if (hasFlag("--json")) {
+  process.stdout.write(`${JSON.stringify({ event: "listening", url, port: running.port, server: true, auth: running.auth.mode })}\n`);
+} else {
+  process.stdout.write(`og serve: ${url} (api: /_server, db: ${running.driver.kind}, auth: ${running.auth.mode})\n`);
+}
 
 let stopping = false;
 async function shutdown(): Promise<void> {

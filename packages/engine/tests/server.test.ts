@@ -456,12 +456,13 @@ test("project pipeline: og check generates shared server contract types and dev-
     const pkgJson = JSON.parse(readFileSync(join(here, "..", "package.json"), "utf8")) as { version: string };
     writeFileSync(
       join(dir, "og-project.json"),
-      JSON.stringify({ name: "Server Smoke", engine: pkgJson.version }, null, 2),
+      JSON.stringify({ engine: pkgJson.version }, null, 2),
     );
     writeFileSync(
       join(dir, "project.ts"),
       `import { defineProject } from "@origingame/engine/author";
 export default defineProject({
+  name: "Server Smoke",
   id: "server-smoke",
   entry: "src/main.ts",
   server: {
@@ -584,7 +585,7 @@ export default function game(world: World): void {
     const failText = new TextDecoder().decode(checkFail.stdout) + new TextDecoder().decode(checkFail.stderr);
     expect(failText).toMatch(/score|string|number/);
 
-    // Verify dev-server.ts boots the project's server/main.ts and emits server_ready JSON handshake.
+    // Both development startup and the public standalone CLI stream readiness.
     const bunExe = process.argv[0] ?? "bun";
     const devServerScript = join(here, "..", "src", "node", "dev-server.ts");
     const spawn = (globalThis as unknown as {
@@ -597,40 +598,42 @@ export default function game(world: World): void {
         };
       };
     }).Bun.spawn;
-    const proc = spawn(
-      [bunExe, devServerScript, "--project", dir, "--entry", "server/main.ts", "--port", "0", "--host", "127.0.0.1", "--json"],
-      { cwd: dir, env, stdout: "pipe", stderr: "pipe" },
-    );
-    try {
-      const reader = proc.stdout.getReader();
-      const dec = new TextDecoder();
-      let buf = "";
-      let readyUrl = "";
-      while (!readyUrl) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buf += dec.decode(value, { stream: true });
-        let nl: number;
-        while ((nl = buf.indexOf("\n")) >= 0) {
-          const line = buf.slice(0, nl).trim();
-          buf = buf.slice(nl + 1);
-          if (!line) continue;
-          const ev = JSON.parse(line) as { event?: string; url?: string };
-          if (ev.event === "server_ready" && ev.url) {
-            readyUrl = ev.url;
-            break;
+    for (const [readyEvent, command] of [
+      ["server_ready", [bunExe, devServerScript, "--project", dir, "--entry", "server/main.ts", "--port", "0", "--host", "127.0.0.1", "--json"]],
+      ["listening", [ogExe, "serve", dir, "--port", "0", "--host", "127.0.0.1", "--db", join(dir, "serve.sqlite"), "--json"]],
+    ] as const) {
+      const proc = spawn([...command], { cwd: dir, env, stdout: "pipe", stderr: "pipe" });
+      try {
+        const reader = proc.stdout.getReader();
+        const dec = new TextDecoder();
+        let buf = "";
+        let readyUrl = "";
+        while (!readyUrl) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buf += dec.decode(value, { stream: true });
+          let nl: number;
+          while ((nl = buf.indexOf("\n")) >= 0) {
+            const line = buf.slice(0, nl).trim();
+            buf = buf.slice(nl + 1);
+            if (!line) continue;
+            const ev = JSON.parse(line) as { event?: string; url?: string };
+            if (ev.event === readyEvent && ev.url) {
+              readyUrl = ev.url;
+              break;
+            }
           }
         }
+        reader.releaseLock();
+        expect(readyUrl.startsWith("http://127.0.0.1:")).toBe(true);
+        const health = (await (await fetch(`${readyUrl.replace(/\/$/, "")}/_server/health`)).json()) as { ok: boolean; queries: string[]; mutations: string[] };
+        expect(health.ok).toBe(true);
+        expect(health.queries).toEqual(["score.get"]);
+        expect(health.mutations).toEqual(["score.submit"]);
+      } finally {
+        proc.kill();
+        await proc.exited;
       }
-      reader.releaseLock();
-      expect(readyUrl.startsWith("http://127.0.0.1:")).toBe(true);
-      const health = (await (await fetch(`${readyUrl}/_server/health`)).json()) as { ok: boolean; queries: string[]; mutations: string[] };
-      expect(health.ok).toBe(true);
-      expect(health.queries).toEqual(["score.get"]);
-      expect(health.mutations).toEqual(["score.submit"]);
-    } finally {
-      proc.kill();
-      await proc.exited;
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });

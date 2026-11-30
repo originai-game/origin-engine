@@ -1,24 +1,21 @@
-// og project --json has one project object, optionally preceded by the
-// launcher's install events (docs/release.md §1). Kept with knowledge so a
-// standalone platform mount and the engine's host tools read the same stream.
+// Every og --json command emits NDJSON, possibly after launcher install
+// events, and terminates with an object carrying ok. The terminal object
+// is the command result; earlier lines are progress, not competing results.
 
-export function readProjectOutput<T extends object>(result: { error?: Error; status: number | null; stdout: string; stderr: string }): T {
+export function readOgJson<T extends object>(result: { error?: Error; status: number | null; stdout: string; stderr: string }): T & {ok: boolean} {
   if (result.error) throw result.error;
-  let project: T | undefined;
+  let terminal: (T & {ok: boolean}) | undefined;
   for (const line of result.stdout.split(/\r?\n/).filter((line) => line.trim() !== "")) {
     const value: unknown = JSON.parse(line);
-    if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error("og project: expected a JSON object on each stdout line");
-    if ("event" in value) {
-      if (value.event === "error") {
-        const error = value as { code?: unknown; message?: unknown };
-        throw new Error(`og project: ${error.code}: ${error.message}`);
-      }
-      continue;
+    if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error("og: expected a JSON object on each stdout line");
+    if ("event" in value && value.event === "error") {
+      const error = value as { code?: unknown; message?: unknown };
+      throw new Error(`og: ${error.code}: ${error.message}`);
     }
-    if (project !== undefined) throw new Error("og project: expected one project object, received multiple");
-    project = value as T;
+    terminal = value as T & {ok: boolean};
   }
-  if (result.status !== 0) throw new Error(result.stderr.trim() || `og project exited ${result.status}`);
-  if (project === undefined) throw new Error("og project: no project object in stdout");
-  return project;
+  if (result.status !== 0) throw new Error(result.stderr.trim() || `og exited ${result.status}`);
+  if (typeof terminal?.ok !== "boolean") throw new Error("og: missing terminal ok result");
+  if (!terminal.ok) throw new Error(result.stderr.trim() || JSON.stringify(terminal));
+  return terminal;
 }

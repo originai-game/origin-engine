@@ -110,6 +110,7 @@ test("quits", async () => { expect((await runPlaytest({ commands: "0.1:quit" }))
   expect(b.failures.join("\n")).toContain("quit");
   for (const key of ["file", "frameChecks", "unchecked", "failureCaptures", "ms", "assertions", "runs", "adapterErrors", "hash", "tier"]) expect(a).toHaveProperty(key);
   expect(last).toMatchObject({ ok: false, suites: 3, passed: 2, failed: 1, uncheckedSuites: 0, uncheckedCount: 0, skipped: 0, check: { ok: true, errors: 0 } });
+  expect(last).not.toHaveProperty("unchecked");
   expect(r.code).toBe(1);
   // The bun tests' report and the summary are on stderr.
   expect(r.stderr).toContain("og test: 2 suite(s) passed, 1 failed");

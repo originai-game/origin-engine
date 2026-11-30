@@ -28,11 +28,7 @@ fn api_reference_uses_checkout_sources_or_the_games_installed_package() {
         std::fs::create_dir_all(package.join("src/node")).unwrap();
         std::fs::write(package.join("src/node/run.ts"), "").unwrap();
     }
-    std::fs::write(
-        game.join("og-project.json"),
-        r#"{"name":"wiki","engine":"0.9.0"}"#,
-    )
-    .unwrap();
+    std::fs::write(game.join("og-project.json"), r#"{"engine":"0.9.0"}"#).unwrap();
     for (cwd, package, explicit, expected) in [
         (root.as_path(), Some(&engine), None, "source"),
         (game.as_path(), None, None, "installed"),
@@ -70,6 +66,78 @@ fn api_reference_uses_checkout_sources_or_the_games_installed_package() {
             assert_eq!(value[rows][0]["name"], format!("file:{expected}"));
         }
     }
+    // The release's real catalogues travel through the same list, search
+    // and show path as detailed API entries, including kind disambiguation.
+    for kind in [
+        "module",
+        "file",
+        "component",
+        "screen",
+        "control",
+        "behavior",
+        "layout",
+        "system",
+        "kit",
+        "look",
+        "theme",
+        "vfx",
+        "font",
+        "sfx",
+        "commands",
+        "creation",
+    ] {
+        let run = |args: &[&str]| {
+            let out = og()
+                .args(args)
+                .current_dir(repo())
+                .env("OG_ENGINE_PACKAGE", repo().join("packages/engine"))
+                .env_remove("OG_WIKI_DIR")
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{args:?}: {}", text(&out));
+            serde_json::from_slice::<serde_json::Value>(&out.stdout).unwrap()
+        };
+        let listed = run(&["api", "list", "--kind", kind, "--json"]);
+        let rows: Vec<_> = listed
+            .as_object()
+            .unwrap()
+            .values()
+            .filter_map(|value| value.as_array())
+            .flatten()
+            .collect();
+        assert!(!rows.is_empty(), "empty {kind} catalogue");
+        assert!(rows.iter().all(|row| row["kind"] == kind));
+        let name = rows[0]["name"].as_str().unwrap();
+        let found = run(&[
+            "api", "find", name, "--kind", kind, "--limit", "100", "--json",
+        ]);
+        assert!(
+            found["entries"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|row| row["name"] == name && row["kind"] == kind),
+            "{kind}: {name}"
+        );
+        let shown = run(&["api", "show", name, "--kind", kind, "--json"]);
+        assert_eq!(shown["entries"][0]["kind"], kind);
+        if matches!(kind, "commands" | "creation") {
+            let default = run(&["api", "show", name, "--json"]);
+            assert_eq!(default["entries"][0]["kind"], kind);
+            let metadata = &default["entries"][0]["metadata"];
+            if kind == "commands" {
+                assert!(
+                    metadata["actions"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|action| action["name"] == "help")
+                );
+            } else {
+                assert!(metadata["compat"]["formViews"].is_object());
+            }
+        }
+    }
 }
 
 /// `og upgrade` against a fixture engine package and its
@@ -81,15 +149,12 @@ fn upgrade_rewrites_the_pin_applies_codemods_and_lists_hand_edits() {
     let dir = scratch_root();
     std::fs::remove_dir_all(dir.join("crates")).unwrap();
     std::fs::create_dir_all(dir.join("src")).unwrap();
-    let source = "import {defineProject} from '@origingame/engine/author'; export default defineProject({id:'upgrade',entry:'src/main.ts'});\n";
+    let source = "import {defineProject} from '@origingame/engine/author'; export default defineProject({name:'upgrade',id:'upgrade',entry:'src/main.ts'});\n";
     std::fs::write(dir.join("project.ts"), source).unwrap();
     let manifest = |engine: &str| {
         format!(
             "{}\n",
-            serde_json::to_string_pretty(
-                &serde_json::json!({"name":"u","engine":engine,"look":{"$ogRef":"base/looks/main"}})
-            )
-            .unwrap()
+            serde_json::to_string_pretty(&serde_json::json!({"engine":engine})).unwrap()
         )
     };
     let write = |engine: &str| {
@@ -130,7 +195,9 @@ fn upgrade_rewrites_the_pin_applies_codemods_and_lists_hand_edits() {
             .unwrap()
     };
     let report = |out: &Output| -> serde_json::Value {
-        serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("{e}: {}", text(out)))
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        serde_json::from_str(stdout.lines().last().expect("terminal result"))
+            .unwrap_or_else(|e| panic!("{e}: {}", text(out)))
     };
 
     write("0.6.0");
@@ -210,11 +277,29 @@ fn upgrade_rewrites_the_pin_applies_codemods_and_lists_hand_edits() {
             && line.contains("og upgrade --to 0.9.3"),
         "{line}"
     );
+    // Environment/pin diagnosis must work even while content configuration is
+    // broken, and must not cook or emit the former asset/layout findings.
+    let saved_project = std::fs::read_to_string(dir.join("project.ts")).unwrap();
+    std::fs::write(dir.join("project.ts"), "this is not valid project TS").unwrap();
+    std::fs::write(dir.join("og-project.json"), manifest("0.9.2")).unwrap();
+    let out = og()
+        .args(["doctor", "--project"])
+        .arg(&dir)
+        .arg("--json")
+        .current_dir(repo())
+        .env("OG_ENGINE_PACKAGE", &fake)
+        .output()
+        .unwrap();
+    let diagnosed = report(&out);
+    assert_eq!(diagnosed["pin"]["compatible"], true, "{diagnosed}");
+    assert!(diagnosed.get("findings").is_none(), "{diagnosed}");
+    assert!(!dir.join("og-out/cook-report.json").exists());
+    std::fs::write(dir.join("project.ts"), saved_project).unwrap();
     std::fs::remove_dir_all(&fake).unwrap();
     std::fs::write(dir.join("og-project.json"), manifest("0.6.1")).unwrap();
 
     write("0.2.0");
-    let main = "const s = og.load.skin(\"ui/a.ogt\");\nconst c: ThemeColor = \"accent\";\n";
+    let main = "const s = og.load.skin(\"base/ui/a\");\nconst c: ThemeColor = \"accent\";\n";
     std::fs::write(dir.join("src/main.ts"), main).unwrap();
     // A dry run reports the same and writes nothing.
     let out = upgrade(&["--to", "0.6.1", "--json", "--dry-run"]);
@@ -239,7 +324,7 @@ fn upgrade_rewrites_the_pin_applies_codemods_and_lists_hand_edits() {
     assert_eq!(r["versions"][0], "0.3.0", "{r}");
     let src = std::fs::read_to_string(dir.join("src/main.ts")).unwrap();
     assert!(
-        src.starts_with("const s = og.load.style(\"ui/a.ogt\");"),
+        src.starts_with("const s = og.load.style(\"base/ui/a\");"),
         "{src}"
     );
     let hand = r["manual"].as_array().unwrap();

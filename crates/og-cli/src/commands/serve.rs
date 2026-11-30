@@ -31,6 +31,7 @@ pub fn run(args: &[&str]) -> ExitCode {
     let mut i = 0;
     while i < args.len() {
         match args[i] {
+            "--json" => forward.push("--json".into()),
             flag @ ("--allow-data-loss" | "--dev") => {
                 forward.push(flag.into());
             }

@@ -382,8 +382,6 @@ pub fn run(args: &[&str]) -> ExitCode {
                 "event": "test", "ok": ok, "suites": total, "failed": failed,
                 "passed": passed, "uncheckedSuites": unchecked_suites, "uncheckedCount": unchecked,
                 "skipped": skipped,
-                // Deprecated aggregate alias; per-playtest `unchecked` remains a file list.
-                "unchecked": unchecked,
                 "renderer": if adapter_errors.is_empty() { serde_json::Value::Null } else { serde_json::json!("none") },
                 "adapterError": adapter_errors.first(),
                 "adapterErrors": adapter_errors,

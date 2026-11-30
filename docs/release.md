@@ -46,11 +46,23 @@ and maintains the project's ignored engine package link. Installs are immutable.
 entry points; command help owns their options.
 
 **Project identity.** `og-project.json` alone marks a project. Its current
-shape is `{engine, name, look?}`: concrete `x.y.z` version, nonempty name,
-optional preset string or `{$ogRef: content ID}`. Unknown fields and invalid
-types fail. There is no project format revision or TS-derived identity copy.
-`project.ts` supplies checked configuration, not name/engine/look authority.
-Cook/run/test/build read identity; only explicit edits/upgrades change the pin.
+shape is `{engine}`: a concrete `x.y.z` version. Unknown fields and invalid
+types fail. There is no project format revision or TS-derived pin copy.
+`project.ts` supplies checked configuration and solely owns the required name,
+optional look and optional UI ([design](design.md) §2.5).
+Cook/run/test/build read the pin; only explicit edits/upgrades change it.
+
+**Command results.** Every command's `--json` stdout is NDJSON: one JSON
+object per line, with a terminal object containing `ok: boolean`. Human
+diagnostics go to stderr. Consumers must accept progress objects before the
+terminal result; `packages/knowledge/scripts/project-output.ts` supplies
+`readOgJson`. `og inspect project --json` returns the current checked snapshot
+`{engine, input, startup, publish, dependencies, ok}`; author name/look/UI are
+inside `input`, not duplicated at the top level. `og inspect i18n --tables
+--json` supplies checked localization tables. These are the only current
+project and localization entry points; `og create` is the creation command.
+`og test` reports aggregate unchecked checks as `uncheckedCount`; per-playtest
+`unchecked` is the list of unchecked files, not an aggregate alias.
 
 **Install events.** `og engine install --json` emits JSON Lines on stdout.
 Commands that first install their pin emit the same progress before their own
