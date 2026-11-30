@@ -43,6 +43,11 @@ pub(crate) struct Next {
     sized: Rc<std::cell::Cell<bool>>,
     /// The widths the resolver's theme breaks at (CSS px).
     widths: Vec<f32>,
+    /// Dynamic arbitrary viewport width thresholds (`min-[...]:`, `max-[...]:`)
+    /// discovered while resolving classes.
+    dynamic_widths: Rc<RefCell<Vec<f32>>>,
+    /// Dynamic `@container` query width thresholds shared with the tree.
+    container_widths: Rc<RefCell<Vec<f32>>>,
     /// The pack images' texture slots by `src`, and the style and
     /// configured sounds (UiDesc.sounds) they and the sound table were
     /// loaded for ([`pack_images`]).
@@ -150,8 +155,12 @@ fn layout_settings(
 ) {
     let v = frame.viewport();
     tree.resize(v.width, v.height);
+    let safe = v.env_insets();
     let hud = v.hud_insets(og_ui_model::HUD_MAX_ASPECT);
-    tree.set_insets([hud.top, hud.right, hud.bottom, hud.left]);
+    tree.set_insets(
+        [safe.top, safe.right, safe.bottom, safe.left],
+        [hud.top, hud.right, hud.bottom, hud.left],
+    );
     let dpr = if frame.css.dpr > 0.0 {
         frame.css.dpr
     } else {
@@ -194,6 +203,8 @@ impl Next {
             resolved: None,
             sized: Rc::default(),
             widths: Vec::new(),
+            dynamic_widths: Rc::default(),
+            container_widths: Rc::default(),
             images: BTreeMap::new(),
             images_for: None,
             icons: BTreeMap::new(),
@@ -240,6 +251,7 @@ impl Next {
         let mut tree = Tree::new();
         tree.set_sounds(self.sounds.clone());
         tree.set_haptics(self.haptics_table.clone());
+        tree.set_container_thresholds(self.container_widths.clone());
         // An image's source is a Texture handle (`og.load.texture`, a
         // video player's texture).
         let (textures, sizes) = (self.textures.clone(), self.texture_sizes.clone());

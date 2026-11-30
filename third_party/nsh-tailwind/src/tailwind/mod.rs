@@ -22,8 +22,8 @@
 //! by `nsh.json` `"tailwind"`, compiled into the bundle as
 //! `nsh:tailwind-theme` and pushed as a root prop at startup.
 
-pub(crate) mod palette;
 mod math;
+pub(crate) mod palette;
 mod theme;
 mod utilities;
 
@@ -156,6 +156,10 @@ pub mod deps {
     /// `size-[max(4rem,16vh)]`), not only a breakpoint: a resize resolves
     /// it again.
     pub const SIZE: u16 = 8192;
+    /// Origin Engine: container queries (`@sm:`, `@max-md:`, `@[400px]:`):
+    /// resolved against the nearest ancestor `@container` (or named
+    /// `@container/<name>`) width.
+    pub const CONTAINER: u16 = 16384;
 }
 
 /// CSS's `ch` where no font is known ([`ClassList::apply`]): half a `rem`,
@@ -242,6 +246,58 @@ pub(crate) fn no_data(_: Option<&str>, _: &str) -> bool {
     false
 }
 
+/// Origin Engine: inline width (in UI units) of the nearest ancestor
+/// `@container` with the given name (`""` for unnamed containers).
+pub type Container<'a> = &'a dyn Fn(&str) -> Option<f32>;
+
+/// No container width: what classes resolved outside a tree see.
+pub(crate) fn no_container(_: &str) -> Option<f32> {
+    None
+}
+
+/// Origin Engine: device breakpoint classes matching `og_ui_model::Breakpoint`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DeviceClass {
+    /// Shorter side under 600.
+    Phone,
+    /// Shorter side under 600, height >= width.
+    PhonePortrait,
+    /// Shorter side under 600, width > height.
+    PhoneLandscape,
+    /// Shorter side >= 600 and width < 1024.
+    Tablet,
+    /// Shorter side >= 600 and width >= 1024.
+    Desktop,
+}
+
+impl DeviceClass {
+    fn matches(self, width: f32, height: f32) -> bool {
+        let short = width.min(height);
+        match self {
+            DeviceClass::Phone => short < 600.0,
+            DeviceClass::PhonePortrait => short < 600.0 && height >= width,
+            DeviceClass::PhoneLandscape => short < 600.0 && width > height,
+            DeviceClass::Tablet => short >= 600.0 && width < 1024.0,
+            DeviceClass::Desktop => short >= 600.0 && width >= 1024.0,
+        }
+    }
+}
+
+/// Origin Engine: whether `(width, height)` is an ultrawide non-phone display
+/// (aspect >= 21:9, shorter side >= 600).
+pub fn is_ultrawide(width: f32, height: f32) -> bool {
+    let short = width.min(height);
+    short >= 600.0 && height > 0.0 && width >= height * (21.0 / 9.0 - 1e-3)
+}
+
+/// Origin Engine: one ancestor container width query (`@sm:`, `@max-md/panel:`).
+#[derive(Debug, Clone, PartialEq)]
+struct ContainerCond {
+    name: Box<str>,
+    min_width: Option<f32>,
+    max_width: Option<f32>,
+}
+
 /// Conditions of one rule (all must hold).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Condition {
@@ -253,6 +309,13 @@ pub(crate) struct Condition {
     /// (`short:`), and under 600 wide or 500 tall (`compact:`).
     short: Option<bool>,
     compact: Option<bool>,
+    /// Origin Engine: device breakpoint (`phone:`, `phone-portrait:`,
+    /// `phone-landscape:`, `tablet:`, `desktop:`).
+    device: Option<DeviceClass>,
+    /// Origin Engine: ultrawide display (`ultrawide:`, >= 21:9 non-phone).
+    ultrawide: Option<bool>,
+    /// Origin Engine: container queries (`@sm:`, `@max-md/panel:`, `@[400px]:`).
+    containers: Vec<ContainerCond>,
     platform: Option<Platform>,
     rtl: Option<bool>,
     reduce_motion: Option<bool>,
@@ -278,7 +341,8 @@ pub(crate) struct Condition {
 }
 
 impl Condition {
-    fn matches(&self, cx: &Context<'_>, data: Data<'_>) -> bool {
+    fn matches(&self, cx: &Context<'_>, data: Data<'_>, container: Container<'_>) -> bool {
+        let (w, h) = (cx.window.width.0, cx.window.height.0);
         if self.dark.is_some_and(|d| d != cx.env.dark)
             || self.platform.is_some_and(|p| p != cx.env.platform)
             || self.pointer.is_some_and(|p| p != cx.env.pointer)
@@ -287,15 +351,13 @@ impl Condition {
             || self
                 .reduce_motion
                 .is_some_and(|r| r != cx.env.reduce_motion)
-            || self.min_width.is_some_and(|w| cx.window.width.0 < w)
-            || self.max_width.is_some_and(|w| cx.window.width.0 >= w)
-            || self
-                .landscape
-                .is_some_and(|l| l != (cx.window.width > cx.window.height))
-            || self.short.is_some_and(|v| v != (cx.window.height.0 < 500.0))
-            || self.compact.is_some_and(|v| {
-                v != (cx.window.width.0 < 600.0 || cx.window.height.0 < 500.0)
-            })
+            || self.min_width.is_some_and(|mw| w < mw)
+            || self.max_width.is_some_and(|mw| w >= mw)
+            || self.landscape.is_some_and(|l| l != (w > h))
+            || self.short.is_some_and(|v| v != (h < 500.0))
+            || self.compact.is_some_and(|v| v != (w < 600.0 || h < 500.0))
+            || self.device.is_some_and(|d| !d.matches(w, h))
+            || self.ultrawide.is_some_and(|u| u != is_ultrawide(w, h))
             || cx.states & self.states != self.states
             || cx.states & self.not_states != 0
         {
@@ -303,6 +365,14 @@ impl Condition {
         }
         if self.position != 0 && cx.position & self.position == 0 {
             return false;
+        }
+        for c in &self.containers {
+            let Some(cw) = container(&c.name) else {
+                return false;
+            };
+            if c.min_width.is_some_and(|min| cw < min) || c.max_width.is_some_and(|max| cw >= max) {
+                return false;
+            }
         }
         if !self.data.iter().all(|d| data(None, d)) {
             return false;
@@ -352,8 +422,16 @@ impl Condition {
         if self.min_width.is_some() || self.max_width.is_some() {
             d |= deps::WIDTH;
         }
-        if self.landscape.is_some() || self.short.is_some() || self.compact.is_some() {
+        if self.landscape.is_some()
+            || self.short.is_some()
+            || self.compact.is_some()
+            || self.device.is_some()
+            || self.ultrawide.is_some()
+        {
             d |= deps::WIDTH | deps::HEIGHT;
+        }
+        if !self.containers.is_empty() {
+            d |= deps::CONTAINER;
         }
         if self.rtl.is_some() {
             d |= deps::RTL;
@@ -505,25 +583,33 @@ pub(crate) mod rank {
     pub(crate) const MAX: u16 = 50;
     /// Breakpoints and `min-*`, narrowest first.
     pub(crate) const MIN: u16 = 51;
-    pub(crate) const PORTRAIT: Key = Key::new(60);
-    pub(crate) const LANDSCAPE: Key = Key::new(61);
-    // Origin Engine's size classes and motion states.
+    // Origin Engine's motion states, container queries, size classes, and device classes.
+    pub(crate) const STARTING: Key = Key::new(52);
+    pub(crate) const EXIT: Key = Key::new(53);
+    pub(crate) const CONTAINER_MAX: u16 = 54;
+    pub(crate) const CONTAINER_MIN: u16 = 55;
     pub(crate) const NARROW: Key = Key::new(56);
     pub(crate) const SHORT: Key = Key::new(57);
     pub(crate) const COMPACT: Key = Key::new(58);
-    pub(crate) const STARTING: Key = Key::new(52);
-    pub(crate) const EXIT: Key = Key::new(53);
-    pub(crate) const LTR: Key = Key::new(62);
-    pub(crate) const RTL: Key = Key::new(63);
-    pub(crate) const DARK: Key = Key::new(64);
+    pub(crate) const PORTRAIT: Key = Key::new(60);
+    pub(crate) const LANDSCAPE: Key = Key::new(61);
+    pub(crate) const DESKTOP: Key = Key::new(62);
+    pub(crate) const TABLET: Key = Key::new(63);
+    pub(crate) const ULTRAWIDE: Key = Key::new(64);
+    pub(crate) const PHONE: Key = Key::new(65);
+    pub(crate) const PHONE_PORTRAIT: Key = Key::new(66);
+    pub(crate) const PHONE_LANDSCAPE: Key = Key::new(67);
+    pub(crate) const LTR: Key = Key::new(68);
+    pub(crate) const RTL: Key = Key::new(69);
+    pub(crate) const DARK: Key = Key::new(70);
     /// Tailwind's pointer variants, after `dark:` as it registers them.
-    pub(crate) const POINTER_COARSE: Key = Key::new(65);
-    pub(crate) const POINTER_FINE: Key = Key::new(66);
+    pub(crate) const POINTER_COARSE: Key = Key::new(71);
+    pub(crate) const POINTER_FINE: Key = Key::new(72);
     /// NSH's platform variants, after Tailwind's.
-    pub(crate) const IOS: Key = Key::new(70);
-    pub(crate) const ANDROID: Key = Key::new(71);
-    pub(crate) const WEB: Key = Key::new(72);
-    pub(crate) const TERMINAL: Key = Key::new(73);
+    pub(crate) const IOS: Key = Key::new(76);
+    pub(crate) const ANDROID: Key = Key::new(77);
+    pub(crate) const WEB: Key = Key::new(78);
+    pub(crate) const TERMINAL: Key = Key::new(79);
 }
 
 impl Rule {
@@ -693,6 +779,9 @@ pub struct ClassList {
     tracked: u16,
     /// The view is a `group` (`""`) or named groups (`group/item`).
     groups: Vec<Box<str>>,
+    /// Origin Engine: container names this view defines (`""`: unnamed
+    /// `@container`; `"panel"`: `@container/panel`).
+    containers: Vec<Box<str>>,
     /// Classes that are not known utilities.
     unknown: Vec<Box<str>>,
 }
@@ -713,6 +802,52 @@ impl ClassList {
     /// Group names this view defines (`""`: an unnamed `group`).
     pub fn groups(&self) -> &[Box<str>] {
         &self.groups
+    }
+
+    /// Origin Engine: container names this view defines (`""`: unnamed `@container`).
+    pub fn containers(&self) -> &[Box<str>] {
+        &self.containers
+    }
+
+    /// Origin Engine: every viewport width threshold (`min_width` / `max_width`)
+    /// referenced by rules in this class list, sorted and deduplicated.
+    pub fn width_breakpoints(&self) -> Vec<f32> {
+        let mut out = Vec::new();
+        for rule in &self.rules {
+            if let Some(w) = rule.cond.min_width {
+                out.push(w);
+            }
+            if let Some(w) = rule.cond.max_width {
+                out.push(w);
+            }
+        }
+        out.sort_by(f32::total_cmp);
+        out.dedup();
+        out
+    }
+
+    /// Origin Engine: every container width threshold referenced by `@...:` rules
+    /// in this class list, sorted and deduplicated.
+    pub fn container_breakpoints(&self) -> Vec<f32> {
+        let mut out = Vec::new();
+        for rule in &self.rules {
+            for c in &rule.cond.containers {
+                if let Some(w) = c.min_width {
+                    out.push(w);
+                }
+                if let Some(w) = c.max_width {
+                    out.push(w);
+                }
+            }
+        }
+        out.sort_by(f32::total_cmp);
+        out.dedup();
+        out
+    }
+
+    /// Origin Engine: whether any rule depends on `ultrawide:`.
+    pub fn uses_ultrawide(&self) -> bool {
+        self.rules.iter().any(|r| r.cond.ultrawide.is_some())
     }
 
     /// Classes that are not known utilities or variants.
@@ -740,6 +875,7 @@ impl ClassList {
         self.apply_with(
             cx,
             &no_data,
+            &no_container,
             theme,
             CurrentColor::default(),
             DEFAULT_CH,
@@ -765,6 +901,7 @@ impl ClassList {
         self.apply_with(
             cx,
             data,
+            &no_container,
             theme,
             CurrentColor::default(),
             DEFAULT_CH,
@@ -791,6 +928,38 @@ impl ClassList {
         self.apply_with(
             cx,
             data,
+            &no_container,
+            theme,
+            CurrentColor {
+                inherited,
+                inline: None,
+            },
+            DEFAULT_CH,
+            style,
+            props,
+            inline,
+        );
+    }
+
+    /// Origin Engine: like [`ClassList::apply_data_inherited`], also supplying
+    /// nearest ancestor `@container` widths for container queries (`@sm:`,
+    /// `@max-md/panel:`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn apply_data_responsive(
+        &self,
+        cx: &Context<'_>,
+        data: &dyn Fn(Option<&str>, &str) -> bool,
+        container: Container<'_>,
+        theme: &Theme,
+        inherited: Option<Color>,
+        style: &mut Style,
+        props: &mut ClassProps,
+        inline: impl FnOnce(&mut Style),
+    ) {
+        self.apply_with(
+            cx,
+            data,
+            container,
             theme,
             CurrentColor {
                 inherited,
@@ -810,6 +979,7 @@ impl ClassList {
         &self,
         cx: &Context<'_>,
         data: Data<'_>,
+        container: Container<'_>,
         theme: &Theme,
         current: CurrentColor,
         ch: f32,
@@ -821,13 +991,13 @@ impl ClassList {
         parts.ch = ch;
         let mut important = false;
         let current = if self.deps & deps::CURRENT_COLOR != 0 {
-            self.current_color(cx, data, current)
+            self.current_color(cx, data, container, current)
         } else {
             Color::BLACK
         };
         parts.current = current;
         for rule in &self.rules {
-            if rule.cond.pseudo() || !rule.cond.matches(cx, data) {
+            if rule.cond.pseudo() || !rule.cond.matches(cx, data, container) {
                 continue;
             }
             for decl in &rule.decls {
@@ -846,7 +1016,7 @@ impl ClassList {
         let mut state_background = false;
         let mut state_image = false;
         for rule in &self.rules {
-            if rule.cond.pseudo() || !rule.cond.matches(cx, data) {
+            if rule.cond.pseudo() || !rule.cond.matches(cx, data, container) {
                 continue;
             }
             important |= rule.important;
@@ -868,7 +1038,7 @@ impl ClassList {
         let state_color = style.view.background_color;
         // `placeholder:` and `selection:` rules only carry a color.
         for rule in self.rules.iter().filter(|r| r.cond.pseudo()) {
-            if !rule.cond.matches(cx, data) {
+            if !rule.cond.matches(cx, data, container) {
                 continue;
             }
             if let Some(c) = rule.cond.pseudo_color(&rule.decls) {
@@ -897,7 +1067,7 @@ impl ClassList {
                 .iter()
                 .filter(|r| r.important && !r.cond.pseudo())
             {
-                if rule.cond.matches(cx, data) {
+                if rule.cond.matches(cx, data, container) {
                     for decl in &rule.decls {
                         decl.apply(cx.env.dark, rule.important, style, props, &mut parts);
                     }
@@ -923,9 +1093,10 @@ impl ClassList {
         &self,
         cx: &Context<'_>,
         data: Data<'_>,
+        container: Container<'_>,
         current: CurrentColor,
     ) -> Color {
-        let [plain, important] = self.text_colors(cx, data);
+        let [plain, important] = self.text_colors(cx, data, container);
         important
             .or(current.inline)
             .or(plain)
@@ -935,10 +1106,15 @@ impl ClassList {
 
     /// The text colors the rules matching `cx` set: the plain ones' and
     /// the `!` ones' (which win over the inline style).
-    fn text_colors(&self, cx: &Context<'_>, data: Data<'_>) -> [Option<Color>; 2] {
+    fn text_colors(
+        &self,
+        cx: &Context<'_>,
+        data: Data<'_>,
+        container: Container<'_>,
+    ) -> [Option<Color>; 2] {
         let mut out = [None; 2];
         for rule in &self.rules {
-            if rule.cond.pseudo() || !rule.cond.matches(cx, data) {
+            if rule.cond.pseudo() || !rule.cond.matches(cx, data, container) {
                 continue;
             }
             for decl in &rule.decls {
@@ -992,6 +1168,7 @@ impl ClassList {
             list.add(rule.clone());
         }
         list.groups.extend(over.groups.iter().cloned());
+        list.containers.extend(over.containers.iter().cloned());
         list.unknown.extend(over.unknown.iter().cloned());
         list.tracked |= over.tracked;
         list.rules
@@ -1085,6 +1262,11 @@ pub fn parse(theme: &Theme, classes: &str) -> ClassList {
                 list.tracked |= state::PRESSED | state::HOVERED | state::FOCUS_WITHIN;
                 list.groups.push(name);
             }
+            Some(Token::Container(name)) => {
+                if !list.containers.iter().any(|c| *c == name) {
+                    list.containers.push(name);
+                }
+            }
             Some(Token::Ignored) => {}
             None => list.unknown.push(token.into()),
         }
@@ -1100,6 +1282,8 @@ enum Token {
     /// A utility naming theme tokens: one rule, or one per appearance.
     Themed(Rule, Option<Box<Rule>>),
     Group(Box<str>),
+    /// Origin Engine: `@container` (`""`) or `@container/<name>`.
+    Container(Box<str>),
     /// Accepted, but has no effect natively (`antialiased`; [`ignored`]).
     Ignored,
 }
@@ -1124,6 +1308,13 @@ fn split_variants(token: &str) -> Vec<&str> {
     parts
 }
 
+fn container_name(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
 fn parse_token(theme: &Theme, token: &str) -> Option<Token> {
     let parts = split_variants(token);
     let (utility, variants) = parts.split_last()?;
@@ -1143,6 +1334,16 @@ fn parse_token(theme: &Theme, token: &str) -> Option<Token> {
         }
         if let Some(name) = utility.strip_prefix("group/") {
             return Some(Token::Group(name.into()));
+        }
+        // Origin Engine: `@container` and `@container/<name>` markers.
+        if utility == "@container" {
+            return Some(Token::Container("".into()));
+        }
+        if let Some(name) = utility
+            .strip_prefix("@container/")
+            .filter(|n| container_name(n))
+        {
+            return Some(Token::Container(name.into()));
         }
     }
     let mut cond = Condition::default();
@@ -1244,6 +1445,23 @@ fn data_name(name: &str) -> bool {
         && name
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+/// Parses an arbitrary breakpoint/container length `[<value><unit>]`.
+fn arbitrary_width(theme: &Theme, arbitrary: &str) -> Option<(f32, usize, f32)> {
+    let arbitrary = arbitrary.trim();
+    let digits = arbitrary
+        .find(|c: char| !(c.is_ascii_digit() || c == '.'))
+        .unwrap_or(arbitrary.len());
+    let unit_str = &arbitrary[digits..];
+    let unit = BREAKPOINT_UNITS.iter().position(|u| *u == unit_str)?;
+    let value = crate::css::number(&arbitrary[..digits])?;
+    let width = if unit_str == "rem" {
+        value * theme.rem
+    } else {
+        crate::css::length(arbitrary)?
+    };
+    Some((width, unit, value))
 }
 
 /// Applies variant `v` to `cond`; returns its place in Tailwind's order.
@@ -1363,7 +1581,7 @@ fn variant(theme: &Theme, v: &str, cond: &mut Condition) -> Option<Key> {
             cond.landscape = Some(true);
             rank::LANDSCAPE
         }
-        // Origin Engine: the UI's size classes (docs: og-ui CONVENTIONS.md).
+        // Origin Engine: the UI's size and device classes (docs: og-ui CONVENTIONS.md).
         "narrow" => {
             cond.max_width = Some(600.0);
             rank::NARROW
@@ -1375,6 +1593,30 @@ fn variant(theme: &Theme, v: &str, cond: &mut Condition) -> Option<Key> {
         "compact" => {
             cond.compact = Some(true);
             rank::COMPACT
+        }
+        "phone" => {
+            cond.device = Some(DeviceClass::Phone);
+            rank::PHONE
+        }
+        "phone-portrait" => {
+            cond.device = Some(DeviceClass::PhonePortrait);
+            rank::PHONE_PORTRAIT
+        }
+        "phone-landscape" => {
+            cond.device = Some(DeviceClass::PhoneLandscape);
+            rank::PHONE_LANDSCAPE
+        }
+        "tablet" => {
+            cond.device = Some(DeviceClass::Tablet);
+            rank::TABLET
+        }
+        "desktop" => {
+            cond.device = Some(DeviceClass::Desktop);
+            rank::DESKTOP
+        }
+        "ultrawide" => {
+            cond.ultrawide = Some(true);
+            rank::ULTRAWIDE
         }
         "starting" => {
             states(cond, STARTING);
@@ -1421,6 +1663,53 @@ fn variant(theme: &Theme, v: &str, cond: &mut Condition) -> Option<Key> {
             rank::TERMINAL
         }
         v => {
+            // Origin Engine: container queries (`@sm:`, `@max-md:`, `@sm/panel:`,
+            // `@[400px]:`, `@min-[400px]/card:`, `@max-[400px]/card:`).
+            if let Some(rest) = v.strip_prefix('@') {
+                let (spec, name) = match rest.split_once('/') {
+                    Some((s, n)) if container_name(n) => (s, n),
+                    Some(_) => return None,
+                    None => (rest, ""),
+                };
+                let (max, size) = match spec.strip_prefix("max-") {
+                    Some(s) => (true, s),
+                    None => (false, spec.strip_prefix("min-").unwrap_or(spec)),
+                };
+                let (width, unit, value) =
+                    match size.strip_prefix('[').and_then(|n| n.strip_suffix(']')) {
+                        Some(arbitrary) => arbitrary_width(theme, arbitrary)?,
+                        None => {
+                            let w = *theme.containers.get(size)?;
+                            (w, 2, w)
+                        }
+                    };
+                let thousandths = (f64::from(value) * 1000.0).round() as i64;
+                if let Some(existing) = cond.containers.iter_mut().find(|c| *c.name == *name) {
+                    if max {
+                        existing.max_width =
+                            Some(existing.max_width.map_or(width, |w| w.min(width)));
+                    } else {
+                        existing.min_width =
+                            Some(existing.min_width.map_or(width, |w| w.max(width)));
+                    }
+                } else {
+                    cond.containers.push(ContainerCond {
+                        name: name.into(),
+                        min_width: (!max).then_some(width),
+                        max_width: max.then_some(width),
+                    });
+                }
+                return Some(Key {
+                    order: if max {
+                        rank::CONTAINER_MAX
+                    } else {
+                        rank::CONTAINER_MIN
+                    },
+                    unit: unit as u8,
+                    value: if max { -thousandths } else { thousandths },
+                    name: (!name.is_empty()).then(|| name.into()),
+                });
+            }
             // `data-range-start`: Tailwind 4's boolean form, `[data-range-start]`.
             if let Some(name) = v.strip_prefix("data-").filter(|n| data_name(n)) {
                 if !cond.data.iter().any(|d| **d == *name) {
@@ -1482,17 +1771,7 @@ fn variant(theme: &Theme, v: &str, cond: &mut Condition) -> Option<Key> {
             // their value (`max-*` widest first).
             let (width, unit, value) =
                 match name.strip_prefix('[').and_then(|n| n.strip_suffix(']')) {
-                    Some(arbitrary) => {
-                        let arbitrary = arbitrary.trim();
-                        let digits = arbitrary
-                            .find(|c: char| !(c.is_ascii_digit() || c == '.'))
-                            .unwrap_or(arbitrary.len());
-                        let unit = BREAKPOINT_UNITS
-                            .iter()
-                            .position(|u| *u == &arbitrary[digits..])?;
-                        let value = crate::css::number(&arbitrary[..digits])?;
-                        (crate::css::length(arbitrary)?, unit, value)
-                    }
+                    Some(arbitrary) => arbitrary_width(theme, arbitrary)?,
                     None => {
                         let b = theme.breakpoints.iter().find(|b| *b.0 == *name)?;
                         match b.2 {

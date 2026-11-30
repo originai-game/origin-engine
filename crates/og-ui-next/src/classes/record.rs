@@ -159,21 +159,31 @@ pub(super) fn record_of(style: &Style, props: &ClassProps, theme: &Theme) -> Rec
         layout: CompactStyle::from(&style.layout),
         ..Record::default()
     };
-    // `pt-[calc(env(hud-inset-top)+16px)]` or `env(safe-area-inset-top)`:
-    // padding that adds the HUD's safe area, on the side whose own inset it reads.
-    for (k, var) in style.env_padding().into_iter().enumerate() {
+    // `p-safe-4`, `mt-hud-2`, `top-hud-4`, `pt-[calc(env(hud-inset-top)+16px)]`:
+    // record which edges add device safe-area (track 0) or HUD band (track 1)
+    // insets across inset (0), padding (1), and margin (2).
+    let mut record_env = |edges: [Option<nsh_tailwind::style::EnvVar>; 4], group: usize| {
         use nsh_tailwind::style::EnvVar::*;
-        let side = match var {
-            Some(HudInsetTop | SafeAreaInsetTop) => 0,
-            Some(HudInsetRight | SafeAreaInsetRight) => 1,
-            Some(HudInsetBottom | SafeAreaInsetBottom) => 2,
-            Some(HudInsetLeft | SafeAreaInsetLeft) => 3,
-            _ => continue,
-        };
-        if side == k {
-            r.safe[1] |= 1 << k;
+        for (k, var) in edges.into_iter().enumerate() {
+            let (track, side) = match var {
+                Some(SafeAreaInsetTop) => (0, 0),
+                Some(SafeAreaInsetRight) => (0, 1),
+                Some(SafeAreaInsetBottom) => (0, 2),
+                Some(SafeAreaInsetLeft) => (0, 3),
+                Some(HudInsetTop) => (1, 0),
+                Some(HudInsetRight) => (1, 1),
+                Some(HudInsetBottom) => (1, 2),
+                Some(HudInsetLeft) => (1, 3),
+                _ => continue,
+            };
+            if side == k {
+                r.safe[track][group] |= 1 << k;
+            }
         }
-    }
+    };
+    record_env(style.env_inset(), 0);
+    record_env(style.env_padding(), 1);
+    record_env(style.env_margin(), 2);
     // A `<Line>`'s stroke: `stroke-accent`, `stroke-2`.
     match &style.paint.stroke {
         Some(SvgPaint::Color(c)) => r.stroke = Some(linear(*c)),

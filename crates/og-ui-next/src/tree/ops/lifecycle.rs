@@ -259,6 +259,7 @@ impl Tree {
             para: None,
             queued: false,
             ruby: Box::default(),
+            container_w: -1.0,
         };
         let e = if let Some(slot) = self.free_els.pop() {
             self.els[slot as usize] = fresh;
@@ -418,6 +419,7 @@ impl Tree {
         self.motion.forget(node);
         self.sem.release(node);
         self.anchored.retain(|&a| a != e);
+        self.containers.retain(|&c| c != e);
         self.spotlights.retain(|&s| s != e);
         self.leaving.retain(|l| l.0 != e);
         self.entering.retain(|&x| x != e);

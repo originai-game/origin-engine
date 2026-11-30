@@ -57,7 +57,7 @@ impl Tree {
                 from.decoration
             },
         };
-        let mut layout = r.layout_in(self.insets);
+        let mut layout = r.layout_in(self.safe_insets, self.hud_insets);
         // A `Scroll` is a scroll container on both axes, as `overflow:
         // auto` is: its automatic minimum is 0, so its content does not
         // size it. An anchored node is out of flow: the host places it.

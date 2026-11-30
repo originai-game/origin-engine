@@ -208,6 +208,21 @@ impl Classes {
         })
     }
 
+    /// The container names entry `i`'s classes define (`@container`: `""`,
+    /// `@container/name`: `name`).
+    pub(in crate::tree) fn containers(&self, i: u32) -> impl Iterator<Item = &str> {
+        let class = self.keys.get(i as usize).map_or("", |k| Self::split(k).0);
+        class.split_ascii_whitespace().filter_map(|c| match c {
+            "@container" => Some(""),
+            c => c.strip_prefix("@container/").filter(|n| !n.is_empty()),
+        })
+    }
+
+    /// Whether entry `i` declares `@container` or `@container/<name>`.
+    pub(in crate::tree) fn has_container(&self, i: u32) -> bool {
+        self.containers(i).next().is_some()
+    }
+
     /// Entry `i`'s `starting:` (0) or `exit:` (1) record.
     pub(in crate::tree) fn presence(&self, i: u32, k: usize) -> Option<&Record> {
         self.presence[i as usize][k].as_deref()
@@ -556,13 +571,25 @@ impl Tree {
         }
     }
 
-    /// Replaces `e`'s class entry with `new`, maintaining reference counts.
+    /// Replaces `e`'s class entry with `new`, maintaining reference counts and
+    /// `@container` membership.
     pub(super) fn swap_class(&mut self, e: u32, new: u32) {
         let old = self.els[e as usize].class;
         if new != old {
+            let was_container = self.classes.has_container(old);
+            let is_container = self.classes.has_container(new);
             self.classes.acquire(new);
             self.classes.release(old);
             self.els[e as usize].class = new;
+            if is_container && !was_container {
+                self.els[e as usize].container_w = -1.0;
+                if !self.containers.contains(&e) {
+                    self.containers.push(e);
+                }
+            } else if !is_container && was_container {
+                self.els[e as usize].container_w = -1.0;
+                self.containers.retain(|&c| c != e);
+            }
         }
     }
 
@@ -573,7 +600,10 @@ impl Tree {
     /// slot of its own. Its slot draws its box and its states.
     pub(in crate::tree) fn field_class(&mut self, e: u32) {
         let p = &self.input.per[e as usize];
-        let own = p.own_class.split_whitespace().any(|c| c.starts_with('@'));
+        let own = p
+            .own_class
+            .split_whitespace()
+            .any(|c| crate::classes::is_pack_slot(c).is_some());
         let class = match (own, p.multiline) {
             (true, _) => p.own_class.to_string(),
             (false, false) => format!("@Field.frame {}", p.own_class),
@@ -582,7 +612,9 @@ impl Tree {
         let old = self.els[e as usize].class;
         let new = self.classes.with(old, true, &class);
         self.swap_class(e, new);
-        let slot = class.split_whitespace().find_map(|c| c.strip_prefix('@'));
+        let slot = class
+            .split_whitespace()
+            .find_map(crate::classes::is_pack_slot);
         self.input.per[e as usize].slot = slot.unwrap_or("").into();
         self.data_dirty = true;
         self.restyle(e);
@@ -597,16 +629,20 @@ impl Tree {
     }
 
     /// Works out each op node's data context again when a batch changed a
-    /// `data-*` prop, a class or the tree's shape: its own `data-*` names,
-    /// then each of its nearest ancestor groups' as `group/name`, and
-    /// restyles the nodes whose context changed.
+    /// `data-*` prop, a class, container width, density, or the tree's shape:
+    /// its own `data-*` names, tree-wide `density-*`, nearest ancestor groups'
+    /// `group/name` and `group/@states`, and nearest ancestor `@container`
+    /// widths `name/#width`, restyling nodes whose context changed.
     pub(in crate::tree) fn refresh_data(&mut self) {
         if !std::mem::take(&mut self.data_dirty) {
             return;
         }
         let mut data = String::new();
-        // The group names met, nearest first: a farther group of one is hidden.
+        // The group and container names met, nearest first: a farther one of
+        // the same name is shadowed.
         let mut seen: Vec<String> = Vec::new();
+        let mut seen_containers: Vec<String> = Vec::new();
+        let has_containers = !self.containers.is_empty();
         for e in 0..self.els.len() as u32 {
             let el = &self.els[e as usize];
             if el.js == NONE || el.dead {
@@ -614,6 +650,12 @@ impl Tree {
             }
             data.clear();
             seen.clear();
+            seen_containers.clear();
+            if let Some(density) = &self.density {
+                data.push_str("density-");
+                data.push_str(density);
+                data.push(' ');
+            }
             for a in &el.attrs {
                 data.push_str(a);
                 data.push(' ');
@@ -637,6 +679,16 @@ impl Tree {
                         data.push('/');
                         data.push_str(a);
                         data.push(' ');
+                    }
+                }
+                if has_containers && pe.container_w >= 0.0 {
+                    for cname in self.classes.containers(pe.class) {
+                        if seen_containers.iter().any(|s| s == cname) {
+                            continue;
+                        }
+                        seen_containers.push(cname.to_owned());
+                        use std::fmt::Write;
+                        let _ = write!(data, "{cname}/#{} ", pe.container_w);
                     }
                 }
                 p = pe.parent;

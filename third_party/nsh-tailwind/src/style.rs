@@ -2,8 +2,8 @@ use std::{rc::Rc, sync::Arc};
 
 use ordered_float::OrderedFloat;
 use taffy::{
-    AlignContent, AlignItems, AlignmentSafety, Dimension, Display, FlexDirection, FlexWrap, LengthPercentage,
-    LengthPercentageAuto, Position,
+    AlignContent, AlignItems, AlignmentSafety, Dimension, Display, FlexDirection, FlexWrap,
+    LengthPercentage, LengthPercentageAuto, Position,
 };
 
 use crate::{
@@ -1521,16 +1521,30 @@ impl Style {
     pub fn env_padding(&self) -> [Option<EnvVar>; 4] {
         self.pending.env.padding
     }
+
+    /// Origin Engine: the `env()` variables its margin reads, by physical
+    /// edge (top, right, bottom, left).
+    pub fn env_margin(&self) -> [Option<EnvVar>; 4] {
+        self.pending.env.margin
+    }
+
+    /// Origin Engine: the `env()` variables its inset (`top`, `right`,
+    /// `bottom`, `left`) reads, by physical edge (top, right, bottom, left).
+    pub fn env_inset(&self) -> [Option<EnvVar>; 4] {
+        self.pending.env.inset
+    }
 }
 
-/// The `env()` terms of a node's padding and margin by physical edge (top,
-/// right, bottom, left).
+/// The `env()` terms of a node's padding, margin and inset by physical edge
+/// (top, right, bottom, left).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct EnvEdges {
     /// The padding's.
     pub(crate) padding: [Option<EnvVar>; 4],
     /// The margin's.
     pub(crate) margin: [Option<EnvVar>; 4],
+    /// Origin Engine: the inset's (`top`, `right`, `bottom`, `left`).
+    pub(crate) inset: [Option<EnvVar>; 4],
 }
 
 impl EnvEdges {
@@ -1645,6 +1659,18 @@ fn margin_edge(v: StyleValue<'_>) -> Result<(LengthPercentageAuto, Option<EnvVar
         return Ok((LengthPercentageAuto::length(length), var));
     }
     Ok((lpa_or_zero(v)?, None))
+}
+
+/// Origin Engine: an inset edge (`top`, `right`, `bottom`, `left`): its
+/// length and its `env()` term.
+fn inset_edge(v: StyleValue<'_>) -> Result<(LengthPercentageAuto, Option<EnvVar>), StyleError> {
+    if let StyleValue::Str(s) = v
+        && let Some(env) = env_length(s)
+    {
+        let (length, var) = env?;
+        return Ok((LengthPercentageAuto::length(length), var));
+    }
+    Ok((Len::parse(v)?.lpa(), None))
 }
 
 /// Properties named by start and end (`marginStart`, `borderTopEndRadius`
@@ -2860,7 +2886,14 @@ fn align_items_keyword(word: Option<&str>) -> Result<Option<AlignItems>, StyleEr
 fn align_content(v: StyleValue<'_>) -> Result<AlignContent, StyleError> {
     let (word, safe) = safety(keyword(v)?);
     let base = align_content_keyword(word)?;
-    Ok(if safe == AlignmentSafety::Default { base } else { AlignContent { safety: safe, ..base } })
+    Ok(if safe == AlignmentSafety::Default {
+        base
+    } else {
+        AlignContent {
+            safety: safe,
+            ..base
+        }
+    })
 }
 
 fn align_content_keyword(word: Option<&str>) -> Result<AlignContent, StyleError> {
@@ -3259,9 +3292,11 @@ impl StyleKey {
                 v => align_items(v)?,
             }),
             K::MinWidth | K::MinHeight => PropertyValue::Lpa(min_len(value)?),
-            K::MaxWidth | K::MaxHeight | K::Top | K::Right | K::Bottom | K::Left => {
-                PropertyValue::Lpa(Len::parse(value)?.lpa())
-            }
+            K::MaxWidth | K::MaxHeight => PropertyValue::Lpa(Len::parse(value)?.lpa()),
+            K::Top | K::Right | K::Bottom | K::Left => match inset_edge(value)? {
+                (_, Some(var)) => PropertyValue::EnvLength(env_points(value), var),
+                (v, None) => PropertyValue::Lpa(v),
+            },
             K::AspectRatio => PropertyValue::OptNumber(match value {
                 StyleValue::Str(s) => aspect_ratio(s)?.map(of),
                 v => opt_number(v)?.map(of),
@@ -3367,7 +3402,10 @@ impl StyleKey {
                 };
                 let s = keyword(value)?.unwrap_or("visible");
                 let mut words = s.split_ascii_whitespace();
-                let x = words.next().and_then(axis).ok_or(StyleError::InvalidValue)?;
+                let x = words
+                    .next()
+                    .and_then(axis)
+                    .ok_or(StyleError::InvalidValue)?;
                 let y = match words.next() {
                     Some(w) if self == K::Overflow => axis(w).ok_or(StyleError::InvalidValue)?,
                     Some(_) => return Err(StyleError::InvalidValue),
@@ -4043,10 +4081,22 @@ impl Style {
             (K::MaxWidth, V::Lpa(v)) => l.max_size.width = *v,
             (K::MaxHeight, V::Lpa(v)) => l.max_size.height = *v,
             (K::AspectRatio, V::OptNumber(v)) => l.aspect_ratio = v.map(|n| n.0),
-            (K::Top, V::Lpa(v)) => l.inset.top = *v,
-            (K::Right, V::Lpa(v)) => l.inset.right = *v,
-            (K::Bottom, V::Lpa(v)) => l.inset.bottom = *v,
-            (K::Left, V::Lpa(v)) => l.inset.left = *v,
+            (K::Top | K::Right | K::Bottom | K::Left, v) => {
+                let (length, var) = match v {
+                    V::Lpa(v) => (*v, None),
+                    V::EnvLength(p, var) => (LengthPercentageAuto::length(p.0), Some(*var)),
+                    _ => return Err(StyleError::InvalidValue),
+                };
+                let side = match key {
+                    K::Top => 0,
+                    K::Right => 1,
+                    K::Bottom => 2,
+                    _ => 3,
+                };
+                let ins = &mut l.inset;
+                *[&mut ins.top, &mut ins.right, &mut ins.bottom, &mut ins.left][side] = length;
+                self.pending.env.inset[side] = var;
+            }
             (
                 K::Margin
                 | K::MarginHorizontal
@@ -4809,8 +4859,14 @@ mod tests {
             s.set("paddingTop", k("calc(env(safe-area-inset-top) + -8px)")),
             Err(StyleError::InvalidValue)
         );
-        // Only padding and margin's physical edges take `env()`.
-        for key in ["paddingStart", "marginEnd", "top", "width", "gap"] {
+        // Origin Engine: physical inset edges take `env()` too.
+        s.set("top", k("calc(env(hud-inset-top) + 12px)")).unwrap();
+        assert_eq!(s.pending.env.inset[0], Some(HudInsetTop));
+        assert_eq!(s.layout.inset.top, LengthPercentageAuto::length(12.0));
+        s.set("top", StyleValue::Number(0.0)).unwrap();
+        assert_eq!(s.pending.env.inset[0], None);
+        // Only physical padding, margin and inset edges take `env()`.
+        for key in ["paddingStart", "marginEnd", "width", "gap"] {
             assert!(s.set(key, k("env(safe-area-inset-top)")).is_err(), "{key}");
         }
     }
@@ -5509,9 +5565,17 @@ mod tests {
         )
         .unwrap();
         let shadows = s.text.shadows.unwrap();
-        let [a, b] = shadows.layers() else { panic!("{shadows:?}") };
-        assert_eq!((a.offset_y, a.radius, a.color), (px(1.0), px(1.0), Color(0x0000_0033)));
-        assert_eq!((b.offset_x, b.offset_y, b.radius), (px(2.0), px(3.0), px(6.0)));
+        let [a, b] = shadows.layers() else {
+            panic!("{shadows:?}")
+        };
+        assert_eq!(
+            (a.offset_y, a.radius, a.color),
+            (px(1.0), px(1.0), Color(0x0000_0033))
+        );
+        assert_eq!(
+            (b.offset_x, b.offset_y, b.radius),
+            (px(2.0), px(3.0), px(6.0))
+        );
         assert_eq!(Some(b.color), Color::parse("red"));
         assert_eq!((a.ink, b.ink), (ShadowInk::Color, ShadowInk::Color));
         // A layer without a color, or in currentColor, is each text's ink;
@@ -5521,8 +5585,22 @@ mod tests {
             StyleValue::Str("0 1px 2px, 1px 0 currentColor, -1px 0 0 contrast-color(currentColor)"),
         )
         .unwrap();
-        let inks: Vec<ShadowInk> = s.text.shadows.unwrap().layers().iter().map(|l| l.ink).collect();
-        assert_eq!(inks, [ShadowInk::Current, ShadowInk::Current, ShadowInk::ContrastCurrent]);
+        let inks: Vec<ShadowInk> = s
+            .text
+            .shadows
+            .unwrap()
+            .layers()
+            .iter()
+            .map(|l| l.ink)
+            .collect();
+        assert_eq!(
+            inks,
+            [
+                ShadowInk::Current,
+                ShadowInk::Current,
+                ShadowInk::ContrastCurrent
+            ]
+        );
         assert_eq!(s.text.shadows.unwrap().layers()[2].offset_x, px(-1.0));
         assert_eq!(
             s.set("textShadow", StyleValue::Str("inset 0 1px red")),

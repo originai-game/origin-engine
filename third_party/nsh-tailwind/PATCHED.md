@@ -24,8 +24,13 @@ the changes after it are only these:
   not part of this set).
 
 - `tailwind/mod.rs` adds Origin Engine's variants, each marked in place:
-  `narrow:` (the UI's box under 600 wide), `short:` (under 500 tall) and
-  `compact:` (either), read from `Context.window`, and the states
+  `narrow:` (the UI's box under 600 wide), `short:` (under 500 tall),
+  `compact:` (either), the device breakpoint variants (`phone:`,
+  `phone-portrait:`, `phone-landscape:`, `tablet:`, `desktop:`, `ultrawide:`),
+  container markers and queries (`@container`, `@container/<name>`, `@<size>:`,
+  `@max-<size>:`, `@[<len>]:`, named `/name` variants, `deps::CONTAINER`,
+  `ClassList::apply_data_responsive`, `containers()`, `width_breakpoints()`,
+  `container_breakpoints()`, `uses_ultrawide()`), and the states
   `starting:` and `exit:` (bits `STARTING` and `EXIT`) that the motion
   system sets.
 - Motion (`effects.rs`, `tailwind/utilities.rs`, each marked in place):
@@ -34,9 +39,11 @@ the changes after it are only these:
   `Pop`, `Stamp`, `Beat`, `Float` and `Shimmer` with their classes
   `animate-pop` … `animate-shimmer` and their timings in `preset`.
 
-- `style.rs` adds the `env()` variables `hud-inset-top|right|bottom|left`
-  (the HUD's safe area, which og-ui-next adds at layout) and
-  `Style::env_padding`, which reads the padding's `env()` terms.
+- `style.rs` and `tailwind/utilities.rs` add the `env()` variables
+  `hud-inset-top|right|bottom|left` (the HUD's safe area, which og-ui-next
+  adds at layout), `Style::env_padding`, `Style::env_margin`, and
+  `Style::env_inset`, plus shorthand utilities `{p,px,py,pt,pr,pb,pl,m,mx,my,mt,mr,mb,ml,inset,inset-x,inset-y,top,right,bottom,left}-{safe,hud}[-<step>]`
+  and `top|right|bottom|left-[env(...)]`.
 
 - `style.rs` and `tailwind/utilities.rs` add the text outline:
   `TextStyle::stroke_width` and `stroke_color`, the properties
