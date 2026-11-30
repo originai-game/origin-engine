@@ -3,9 +3,9 @@
 // Only the Worker's message port and file transport are supplied here;
 // boot, game registration, wasm binding, input and ticks stay in that bundle.
 // Run in a fresh process: the engine binding and Worker scope are process-wide.
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import type { Start, Message } from "../web/worker/messages.ts";
 import { noPlatform, type PlatformCall } from "../platform-local.ts";
 
@@ -192,7 +192,7 @@ export async function replayWeb(replay: WebReplay): Promise<{ host: "web"; jsEng
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (process.argv[1] && realpathSync(fileURLToPath(import.meta.url)) === realpathSync(resolve(process.argv[1]))) {
   try {
     const replay = JSON.parse(readFileSync(process.argv[2]!, "utf8")) as WebReplay;
     const result = await replayWeb(replay);
