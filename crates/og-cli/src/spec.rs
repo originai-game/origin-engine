@@ -438,7 +438,7 @@ pub fn commands() -> Vec<CommandSpec> {
         "look",
         "id",
         "extends=string mood=string value=json from=string wire=string activate force",
-        "Create and activate an authored look"
+        "Create an authored look, optionally activating it"
     );
     add!(
         "style",
@@ -493,6 +493,12 @@ pub fn commands() -> Vec<CommandSpec> {
         "id kind",
         "value=json from=string force",
         "Create a checked content declaration"
+    );
+    add!(
+        "server",
+        "",
+        "db force",
+        "Scaffold and wire a standalone game backend"
     );
     add!(
         "source",

@@ -4551,6 +4551,7 @@ fn generated_scene_cooks_as_authored_declarations() {
 fn source_commands_generate_and_edit_checked_declarations() {
     use serde_json::{Value, json};
     let root = TempDir::new("og-source-commands");
+    let caller = TempDir::new("og-source-caller");
     let write = |file: &str, text: &str| {
         let path = root.join(file);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -4567,6 +4568,87 @@ fn source_commands_generate_and_edit_checked_declarations() {
         "import * as s from '@origingame/engine/schema';export const Stats=s.defineComponent('Stats',{weight:s.f32()});",
     );
     let call = |args: &[&str]| og().args(args).current_dir(&root).output().unwrap();
+    let outside = |args: &[&str]| {
+        og().args(args)
+            .args(["--project", root.to_str().unwrap()])
+            .current_dir(&caller)
+            .output()
+            .unwrap()
+    };
+    // Registering look/style content never selects a default, including when
+    // a default already exists or --force replaces an existing declaration.
+    for (kind, factory, pointer, data) in [
+        ("look", "look", "/look", json!({})),
+        (
+            "style",
+            "theme",
+            "/ui/pack",
+            json!({"extends":"@themes/candy"}),
+        ),
+    ] {
+        let before = std::fs::read(root.join("project.ts")).unwrap();
+        let out = call(&["add", kind, "spare", "--value", &data.to_string(), "--json"]);
+        assert!(out.status.success(), "{}", text(&out));
+        assert_eq!(std::fs::read(root.join("project.ts")).unwrap(), before);
+        let id = format!("base/{kind}s/spare");
+        assert_eq!(terminal_json(&out)["ids"], json!([id]));
+        let out = call(&[
+            "add",
+            kind,
+            "selected",
+            "--value",
+            &data.to_string(),
+            "--activate",
+            "--json",
+        ]);
+        assert!(out.status.success(), "{}", text(&out));
+        let selected = std::fs::read(root.join("project.ts")).unwrap();
+        let out = call(&[
+            "add",
+            kind,
+            "spare",
+            "--value",
+            &data.to_string(),
+            "--force",
+            "--json",
+        ]);
+        assert!(out.status.success(), "{}", text(&out));
+        assert_eq!(std::fs::read(root.join("project.ts")).unwrap(), selected);
+        let out = call(&[
+            "add",
+            kind,
+            "replacement",
+            "--value",
+            &data.to_string(),
+            "--activate",
+            "--json",
+        ]);
+        assert!(out.status.success(), "{}", text(&out));
+        let project = std::fs::read_to_string(root.join("project.ts")).unwrap();
+        assert_eq!(
+            og_cook::cook::generator::source::Source::new("project.ts", &project)
+                .field(pointer)
+                .unwrap()
+                .value,
+            Some(json!({"$ogRef":format!("base/{kind}s/replacement")}))
+        );
+        let file = format!("content/{kind}s/spare.ts");
+        let source = std::fs::read_to_string(root.join(&file)).unwrap();
+        assert_eq!(
+            og_cook::cook::generator::source::Source::new(&file, &source)
+                .content_kind()
+                .unwrap(),
+            factory
+        );
+    }
+    // Exercise the recipe-backed style branch as well as --value above.
+    let selected = std::fs::read(root.join("project.ts")).unwrap();
+    let out = call(&["add", "look", "dungeon", "--extends", "cartoon", "--json"]);
+    assert!(out.status.success(), "{}", text(&out));
+    assert_eq!(std::fs::read(root.join("project.ts")).unwrap(), selected);
+    let out = call(&["add", "style", "recipe", "--from", "candy", "--json"]);
+    assert!(out.status.success(), "{}", text(&out));
+    assert_eq!(std::fs::read(root.join("project.ts")).unwrap(), selected);
     for (id, kind, data) in [
         (
             "base/pieces/marker",
@@ -4648,12 +4730,14 @@ fn source_commands_generate_and_edit_checked_declarations() {
     assert_eq!(child["link"]["prefab"], "base/pieces/marker");
     assert_eq!(inspected["orphans"][0]["node"], "gone");
     std::fs::remove_file(root.join("content/preview.ts")).unwrap();
-    let out = call(&[
+    // External --from resolves at the caller; the destination stays project-relative.
+    std::fs::write(caller.join("source.ts"), "export default {};\n").unwrap();
+    let out = outside(&[
         "add",
         "source",
         "src/levels/second.ts",
         "--from",
-        "src/main.ts",
+        "source.ts",
         "--json",
     ]);
     assert!(out.status.success(), "{}", text(&out));
@@ -4700,6 +4784,121 @@ fn source_commands_generate_and_edit_checked_declarations() {
         std::fs::read(root.join("src/levels/second.ts")).unwrap(),
         second
     );
+    let out = call(&["add", "server", "--json"]);
+    assert!(out.status.success(), "{}", text(&out));
+    assert_eq!(terminal_json(&out)["wired"], json!(["project.ts/server"]));
+    assert!(!root.join("server/db.ts").exists());
+    let types = std::fs::read_to_string(root.join(".og/types/server/index.d.ts")).unwrap();
+    assert!(types.contains("player.get"), "{types}");
+    assert!(root.join(".og/types/server/tsconfig.json").is_file());
+    write(
+        "rpc.txt",
+        "import { server } from '@origingame/engine/server-client';\nimport type { World } from '@origingame/engine';\nexport const player = (world: World) => server.query(world, 'player.get', {});\n",
+    );
+    let out = call(&[
+        "add",
+        "source",
+        "src/player.ts",
+        "--from",
+        "rpc.txt",
+        "--json",
+    ]);
+    assert!(out.status.success(), "{}", text(&out));
+    let project = std::fs::read(root.join("project.ts")).unwrap();
+    let main = std::fs::read(root.join("server/main.ts")).unwrap();
+    let out = call(&["add", "server", "--db", "--json"]);
+    assert!(!out.status.success(), "overwrote an existing server");
+    assert!(!root.join("server/db.ts").exists());
+    assert_eq!(std::fs::read(root.join("project.ts")).unwrap(), project);
+    let out = call(&[
+        "add",
+        "source",
+        "server/main.ts",
+        "--from",
+        "rejected.txt",
+        "--force",
+        "--json",
+    ]);
+    assert!(!out.status.success(), "accepted an ill-typed server source");
+    assert_eq!(std::fs::read(root.join("server/main.ts")).unwrap(), main);
+    let out = call(&[
+        "add",
+        "source",
+        "server/helpers/extra.ts",
+        "--from",
+        "src/main.ts",
+        "--json",
+    ]);
+    assert!(out.status.success(), "{}", text(&out));
+    let out = call(&["rm", "server/helpers/extra.ts", "--json"]);
+    assert!(out.status.success(), "{}", text(&out));
+    let out = call(&["rm", "server/contract.ts", "--json"]);
+    assert!(
+        !out.status.success(),
+        "removed a referenced server contract"
+    );
+    assert_eq!(terminal_json(&out)["code"], "in_use");
+    let out = call(&["add", "server", "--db", "--force", "--json"]);
+    assert!(out.status.success(), "{}", text(&out));
+    let snapshot = call(&["inspect", "project", "--json"]);
+    assert!(snapshot.status.success(), "{}", text(&snapshot));
+    assert_eq!(
+        terminal_json(&snapshot)["input"]["server"],
+        json!({
+            "entry":"server/main.ts", "contract":"server/contract.ts", "db":"server/db.ts"
+        })
+    );
+    assert!(root.join("server/db.ts").is_file());
+    let out = call(&["rm", "src/player.ts", "--json"]);
+    assert!(out.status.success(), "{}", text(&out));
+    let out = call(&["set", "project", "/server", "--unset", "--json"]);
+    assert!(out.status.success(), "{}", text(&out));
+    let out = call(&["rm", "server/", "--json"]);
+    assert!(out.status.success(), "{}", text(&out));
+    assert!(!root.join("server").exists());
+    // Custom stages consume project ui.layout, not a nonexistent layout prop.
+    // The literal shell registry is the screen routing contract.
+    write(
+        "src/shell-state.ts",
+        "const builtinViews = [] as const;\nexport const shellStates = builtinViews;\n",
+    );
+    write(
+        "src/shell-routes.tsx",
+        "import type { UiChild } from '@origingame/engine/ui';\nexport default {} as Record<string, () => UiChild>;\n",
+    );
+    for (kind, name, layout) in [
+        ("hud", "custom-overlay", "@layouts/corners"),
+        ("screen", "custom-journal", "@layouts/corners"),
+    ] {
+        let out = call(&["add", kind, name, "--json"]);
+        assert!(out.status.success(), "{}", text(&out));
+        let snapshot = call(&["inspect", "project", "--json"]);
+        assert!(snapshot.status.success(), "{}", text(&snapshot));
+        assert_eq!(terminal_json(&snapshot)["input"]["ui"]["layout"], layout);
+    }
+    let hud = std::fs::read_to_string(root.join("src/ui/hud/custom-overlay.tsx")).unwrap();
+    assert!(hud.contains("<HudStage />") && hud.contains("layer: 'hud'"));
+    let screen = std::fs::read_to_string(root.join("src/ui/screens/custom-journal.tsx")).unwrap();
+    assert!(screen.contains("<ScreenStage screen=\"custom-journal\" />"));
+    let snapshot = call(&["inspect", "project", "--json"]);
+    assert!(snapshot.status.success(), "{}", text(&snapshot));
+    assert_eq!(
+        terminal_json(&snapshot)["input"]["screens"]["custom-journal"],
+        "0:shell_show:custom-journal"
+    );
+    let out = call(&["set", "project", "/ui/layout", "--unset", "--json"]);
+    assert!(out.status.success(), "{}", text(&out));
+    let out = call(&["add", "screen", "custom-codex", "--json"]);
+    assert!(out.status.success(), "{}", text(&out));
+    let snapshot = call(&["inspect", "project", "--json"]);
+    assert!(snapshot.status.success(), "{}", text(&snapshot));
+    assert_eq!(
+        terminal_json(&snapshot)["input"]["ui"]["layout"],
+        "@layouts/standard"
+    );
+    // Restore no explicit selection for the layout authoring checks below.
+    let out = call(&["set", "project", "/ui/layout", "--unset", "--json"]);
+    assert!(out.status.success(), "{}", text(&out));
     write(
         "src/ui/composition.tsx",
         "import {View} from '@origingame/engine/ui';\nexport function Composition() { return <View />; }\n",
@@ -4764,11 +4963,11 @@ fn source_commands_generate_and_edit_checked_declarations() {
     );
     assert!(!root.join("content/layouts/corners.ts").exists());
     assert_eq!(std::fs::read(root.join("project.ts")).unwrap(), project);
-    write(
-        "input.svg",
+    std::fs::write(
+        caller.join("input.svg"),
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><rect width="4" height="4" fill="#c84020"/></svg>"##,
-    );
-    let out = call(&["add", "asset", "input.svg", "--json"]);
+    ).unwrap();
+    let out = outside(&["add", "asset", "input.svg", "--json"]);
     assert!(out.status.success(), "{}", text(&out));
     let event = terminal_json(&out);
     assert_eq!(event["ids"], json!(["base/imports/input"]));
@@ -4829,15 +5028,16 @@ fn source_commands_generate_and_edit_checked_declarations() {
     );
     // Batch edits share one validation/rollback boundary, including project.ts.
     let project_source = std::fs::read(root.join("project.ts")).unwrap();
-    write(
-        "batch.json",
-        &json!([
+    std::fs::write(
+        caller.join("batch.json"),
+        json!([
             {"id":"project","path":"/seed","value":42},
             {"id":"base/pieces/marker","path":"/entity/components/Stats/weight","value":"heavy"}
         ])
         .to_string(),
-    );
-    let out = call(&["set", "--batch", "batch.json", "--json"]);
+    )
+    .unwrap();
+    let out = outside(&["set", "--batch", "batch.json", "--json"]);
     assert!(!out.status.success(), "{}", text(&out));
     assert_eq!(
         std::fs::read(root.join("project.ts")).unwrap(),
@@ -4847,15 +5047,16 @@ fn source_commands_generate_and_edit_checked_declarations() {
         std::fs::read(root.join("content/pieces/marker.ts")).unwrap(),
         source
     );
-    write(
-        "batch.json",
-        &json!([
+    std::fs::write(
+        caller.join("batch.json"),
+        json!([
             {"id":"project","path":"/seed","value":42},
             {"id":"base/pieces/marker","path":"/entity/components/Stats/weight","value":8}
         ])
         .to_string(),
-    );
-    let out = call(&["set", "--batch", "batch.json", "--json"]);
+    )
+    .unwrap();
+    let out = outside(&["set", "--batch", "batch.json", "--json"]);
     assert!(out.status.success(), "{}", text(&out));
     let event = terminal_json(&out);
     assert_eq!(

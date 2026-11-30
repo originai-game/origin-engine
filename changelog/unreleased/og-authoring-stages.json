@@ -1,0 +1,7 @@
+{
+  "breaking": [{
+    "member": "og add screen / og add hud",
+    "change": "Custom scaffolds use ScreenStage and HudStage rather than bare Views. They select @layouts/standard or @layouts/corners respectively only when project.ts has no ui.layout, preserving an existing layout.",
+    "fix": "Place custom content inside the generated stage and configure project.ts ui.layout to choose a different responsive layout; HUD content can use HudDock slots."
+  }]
+}

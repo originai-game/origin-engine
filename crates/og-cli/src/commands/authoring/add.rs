@@ -441,6 +441,9 @@ pub(super) fn execute(mut options: Options) -> Result<Value, String> {
     if options.words.as_slice() == ["strings"] {
         options.words.push("game".into());
     }
+    if options.words.as_slice() == ["server"] {
+        options.words.push(String::new());
+    }
     let allowed: &[&str] = match options.words.first().map(String::as_str) {
         Some("look") => &[
             "--value",
@@ -458,6 +461,7 @@ pub(super) fn execute(mut options: Options) -> Result<Value, String> {
         Some("vfx") => &["--any-engine", "--value", "--from"],
         Some("sfx") => &["--id", "--seed", "--pitch", "--length", "--volume"],
         Some("strings") => &["--locale", "--sync"],
+        Some("server") => &["--db"],
         _ => &["--from", "--value"],
     };
     options.allow(allowed)?;
@@ -478,16 +482,57 @@ pub(super) fn execute(mut options: Options) -> Result<Value, String> {
     let mut asset_inputs = Vec::new();
     let mut config = None;
     match kind {
+        "server" => {
+            if !name.is_empty() || !rest.is_empty() {
+                return Err("use og add server [--db]".into());
+            }
+            let database = options.flag("--db").is_some();
+            let contract = "import { defineContract, query, s } from '@origingame/engine/schema';\n\nexport default defineContract({\n  queries: {\n    'player.get': query({ input: {}, output: { id: s.str() } }),\n  },\n});\n";
+            let mut main = "import { defineServer } from '@origingame/engine/server';\nimport contract from './contract.ts';\n".to_owned();
+            if database {
+                main.push_str("import db from './db.ts';\n");
+            }
+            main.push_str("\nexport default defineServer({\n  contract,\n");
+            if database {
+                main.push_str("  db,\n");
+            }
+            main.push_str("  queries: {\n    'player.get'(ctx) {\n      return { id: ctx.player.id };\n    },\n  },\n});\n");
+            for (file, text) in [("server/contract.ts", contract), ("server/main.ts", &main)] {
+                transaction::put(
+                    &mut plan,
+                    &options.root,
+                    file,
+                    Some(text.as_bytes().to_vec()),
+                    options.force,
+                )?;
+            }
+            let mut server = json!({"entry":"server/main.ts","contract":"server/contract.ts"});
+            if database {
+                transaction::put(
+                    &mut plan,
+                    &options.root,
+                    "server/db.ts",
+                    Some(b"import { defineDatabase } from '@origingame/engine/schema';\n\nexport default defineDatabase({});\n".to_vec()),
+                    options.force,
+                )?;
+                server["db"] = json!("server/db.ts");
+            }
+            config = Some(("/server".into(), server));
+        }
         "source" | "test" => {
             if !rest.is_empty() || options.flag("--value").is_some() {
                 return Err("source/test take one destination and optional --from file|-".into());
             }
             if !(if kind == "source" {
-                name.starts_with("src/") && (name.ends_with(".ts") || name.ends_with(".tsx"))
+                (name.starts_with("src/") || name.starts_with("server/"))
+                    && (name.ends_with(".ts") || name.ends_with(".tsx"))
             } else {
                 name.starts_with("tests/") && name.ends_with(".og.ts")
             }) {
-                return Err("source paths are src/*.ts(x); test paths are tests/*.og.ts".into());
+                return Err(
+                    "source paths are src/*.ts(x) or server/*.ts(x); test paths are tests/*.og.ts"
+                        .into(),
+                );
             }
             let text = match options.flag("--from") {
                 Some(from) => input(from)?,
@@ -579,10 +624,10 @@ pub(super) fn execute(mut options: Options) -> Result<Value, String> {
                 let export = if kind == "screen" { "Screen" } else { "Hud" };
                 let file = format!("src/ui/{family}/{name}.tsx");
                 let text = if kind == "hud" {
-                    "import type { World } from '@origingame/engine';\nimport { View, mount } from '@origingame/engine/ui';\n\nexport function Hud() {\n  return <View />;\n}\n\nexport function mountHud(world: World) {\n  return mount(world, Hud, {}, { layer: 'hud' });\n}\n".into()
+                    "import type { World } from '@origingame/engine';\nimport { mount } from '@origingame/engine/ui';\nimport { HudStage } from '@origingame/engine/ui/components';\n\nexport function Hud() {\n  return <HudStage />;\n}\n\nexport function mountHud(world: World) {\n  return mount(world, Hud, {}, { layer: 'hud' });\n}\n".into()
                 } else {
                     format!(
-                        "import {{ View }} from '@origingame/engine/ui';\n\nexport function {export}() {{\n  return <View />;\n}}\n"
+                        "import {{ ScreenStage }} from '@origingame/engine/ui/components';\n\nexport function {export}() {{\n  return <ScreenStage screen={name:?} />;\n}}\n"
                     )
                 };
                 transaction::put(
@@ -592,6 +637,28 @@ pub(super) fn execute(mut options: Options) -> Result<Value, String> {
                     Some(text.into_bytes()),
                     options.force,
                 )?;
+                // Stages read the active project layout; neither accepts a
+                // layout prop. Supply a default only when none is configured.
+                if project
+                    .input
+                    .ui
+                    .as_ref()
+                    .and_then(|ui| ui.layout.as_ref())
+                    .is_none()
+                {
+                    wire(
+                        &mut plan,
+                        &options.root,
+                        "/ui/layout",
+                        json!(if kind == "screen" {
+                            "@layouts/standard"
+                        } else {
+                            "@layouts/corners"
+                        }),
+                        false,
+                    )?;
+                    wired.push("project.ts/ui/layout".into());
+                }
             } else if kind == "ui" && extension(&options, &mut plan, "materials", name)? {
             } else {
                 wired.extend(eject(&options, &mut plan, kind, name)?);
@@ -1152,9 +1219,17 @@ pub(super) fn execute(mut options: Options) -> Result<Value, String> {
         }
         _ => {
             return Err(format!(
-                "unknown add kind {kind}; expected system/ui/screen/hud/layout/look/style/scene/prefab/asset/vfx/font/sfx/strings/content/source/test"
+                "unknown add kind {kind}; expected server/system/ui/screen/hud/layout/look/style/scene/prefab/asset/vfx/font/sfx/strings/content/source/test"
             ));
         }
+    }
+    // Declarations are registered by the source index regardless of whether
+    // they become the startup look or UI pack. --force only replaces files.
+    if matches!(kind, "look" | "style") && options.flag("--activate").is_none() {
+        if options.flag("--wire").is_some() {
+            return Err("look/style --wire requires --activate".into());
+        }
+        config = None;
     }
     if let Some((path, value)) = config {
         let path = options.flag("--wire").unwrap_or(&path);

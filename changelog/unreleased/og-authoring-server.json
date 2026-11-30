@@ -1,0 +1,7 @@
+{
+  "breaking": [{
+    "member": "og add server / og add source / og rm",
+    "change": "Server sources are project-owned authoring inputs: add source accepts server/*.ts(x), rm accepts server sources and the server/ tree, and add server [--db] creates and wires a checked backend with generated RPC client types.",
+    "fix": "Run og add server with no name, optionally --db for an empty declarative database. Use --force only to replace existing scaffold files or server configuration. Unwire project.ts server before removing a referenced backend, or use rm --force to retain diagnostics."
+  }]
+}

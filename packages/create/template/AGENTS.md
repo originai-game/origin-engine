@@ -32,23 +32,19 @@ Look things up when you need them instead of guessing:
 - `og api find <words>`: search the API, file types and UI components.
 - `og api show <name>`: one entry, e.g. `og api show og.physics`,
   `og api show file:terrain`, or a component name.
-- `og api list --kind module|file|component`: everything of one kind.
+- `og api list --kind <kind>`: enumerate modules, file types, components, behaviors and built-in catalogues; use kinds `module`, `file`, `component`, `behavior`, `screen`, `control`, `layout`, `system`, `kit`, `look`, `theme`, `sfx`, `vfx` or `font`. `og api find <words> --kind <kind>` narrows a search.
+- `og api show creation` and `og api show commands`: creation choices and the timed-command vocabulary.
 - The types in `@origingame/engine` are the source of truth; `og check`
   reports what is wrong.
 
 ## Commands
 
-- `og add content <module/id> <kind> --value '<json>'`: add a checked declaration.
-- `og add source src/path.ts --from <file|->`: add game code (stdin with `-`); `--force` replaces an existing source/test file.
-- `og add test tests/name.og.ts`: add a startup playtest; `--from` supplies your own.
-- `og add screen <name>`: add a menu-layer route to `src/shell-routes.tsx` and its capture script to `project.ts`. `shell_show:<name>` opens a screen through the shell's intent path.
-- `og add kit <name>`: install editable gameplay, checked content, a HUD and a smoke playtest; `og api list --kind kit` lists supported forms.
-- `og set <scene> <entity> <component> <field> '<json>'`: edit its source literal; computed values report their location without writing. `og set <content-id|project> <pointer> '<json>'` edits declaration or project configuration literals. All four accept `--json`.
-- `og dev` (native) or `og dev --web`: run with hot reload.
-- `og check`: type-check game code and declarations.
-- `og test`: run tests and playtests.
-- `og run --headless --commands "..."`: scripted run with screenshots and dumps.
-- `og build`: export the web build to `dist/`.
+- Start with `og --help`, then `og <command> --help` for the current options; use `og api` for types and built-ins, not guessed signatures.
+- Author with `og add`, `og set`, `og mv` and `og rm`: checked, transactional source/configuration edits. Add kinds are `content`, `asset`, `source`, `test`, `server`, `scene`, `prefab`, `look`, `style`, `strings`, `font`, `sfx`, `vfx`, `ui`, `screen`, `hud`, `layout`, `system` and `kit`.
+- `og add screen <name>` registers a shell route and capture script; `shell_show:<name>` opens it. `og add hud <name>` creates HUD source. `og add layout <preset>` and `og add system <name>` copy editable compositions or mechanisms; `og add kit <name>` installs project-owned gameplay. Query the corresponding `og api list --kind <kind>` before choosing a built-in.
+- Use `og brief` for project-aware creation briefs, `og inspect` for project/asset/runtime facts and `og preview` for visual output. `og inspect ui` and `og preview ui` cover screen/style/layout/breakpoint/locale/text-scale matrices.
+- Run `og dev` (native) or `og dev --web` for hot reload, `og check` for static validation, `og test` for playtests and `og run --headless --commands "..."` for scripted screenshots/dumps. `og session` manages project-local resident runs; `og probe` inspects a running game, and `og doctor` checks host capabilities.
+- Use `og process`, `og bake` and `og export` for asset processing; `og build` exports the web game to `dist/`, and `og serve` runs its backend.
 
 Dev, run, test and build cook assets themselves.
 

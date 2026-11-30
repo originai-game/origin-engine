@@ -233,16 +233,20 @@ pub(super) fn remove(options: Options) -> Result<Value, String> {
         if let Some(entry) = index.entries.get(name) {
             paths.insert(entry.file.clone());
             ids.insert(name.clone());
-        } else if ["src/", "content/", "assets/", "sources/", "tests/", "lib/"]
+        } else if name.trim_end_matches('/') == "server"
+            || [
+                "src/", "server/", "content/", "assets/", "sources/", "tests/", "lib/",
+            ]
             .iter()
             .any(|p| owner(&project, name).1.starts_with(p))
         {
+            let name = name.strip_suffix('/').unwrap_or(name);
             let path = transaction::checked(&options.root, name)?;
             let meta = std::fs::symlink_metadata(&path).map_err(|e| e.to_string())?;
             if meta.is_dir() {
                 paths.extend(transaction::remove_tree(&mut plan, &options.root, name)?);
             } else {
-                paths.insert(name.clone());
+                paths.insert(name.to_owned());
             }
         } else {
             let extension = crate::ui::extensions::discover(&options.root)?
