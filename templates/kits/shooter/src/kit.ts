@@ -275,7 +275,7 @@ const Drive = defineSystem("KitShooter", {
       {
         id: "swap",
         name: "Swap",
-        glyph: "swap",
+        glyph: "chevronRight",
         key: og.input.glyph(world, "kit.weapon")?.text ?? "Q",
         cooldown: 0,
         time: "",

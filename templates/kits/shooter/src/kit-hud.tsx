@@ -55,7 +55,7 @@ export function mountKitHud(world: World, shellView: UiReadable<string>) {
                 { id: "fire", action: "kit.fire", label: t("kit.touch.fire"), icon: "target", primary: true },
                 { id: "dash", action: "kit.dash", label: t("kit.touch.dash"), icon: "bolt" },
                 { id: "reload", action: "kit.reload", label: t("kit.touch.reload"), icon: "refresh" },
-                { id: "weapon", action: "kit.weapon", label: t("kit.touch.weapon"), icon: "swap" },
+                { id: "weapon", action: "kit.weapon", label: t("kit.touch.weapon"), icon: "chevronRight" },
               ]}
             />
           </View>

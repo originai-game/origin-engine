@@ -36,7 +36,7 @@ export function mountKitHud(world: World, shellView: UiReadable<string>) {
           <View class="absolute inset-x-0 bottom-0 pointer-events-auto">
             <RigTouchControls
               actions={[
-                { id: "jump", action: "kit.jump", label: t("kit.touch.jump"), icon: "arrow-up", primary: true },
+                { id: "jump", action: "kit.jump", label: t("kit.touch.jump"), primary: true },
                 { id: "attack", action: "kit.attack", label: t("kit.touch.attack"), icon: "sword" },
                 { id: "dash", action: "kit.dash", label: t("kit.touch.dash"), icon: "bolt" },
               ]}
