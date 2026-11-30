@@ -1,9 +1,9 @@
 //! Adapter-aware libtest registration. A GPU test uses `#[ignore = "requires GPU"]`;
 //! the runner enables it only after wgpu finds the requested adapter. The
 //! descriptor stays ignored without one, including discovery by nextest.
-//! With `OG_RENDERER=hardware` (the gate's rust-gpu default) a software
-//! rasterizer is no adapter: its tests are skipped with the reason, never
-//! drawn on the CPU; `OG_RENDERER=software` or no switch keeps it.
+//! A software rasterizer (lavapipe, llvmpipe, SwiftShader) is no adapter:
+//! its GPU tests are skipped with the reason, never drawn on the CPU, whose
+//! result would be unchecked anyway (AGENTS.md, GPU results).
 extern crate test;
 
 use crate::gpu_wgpu as wgpu;
@@ -139,10 +139,10 @@ fn disabled() -> bool {
     switch_is("none")
 }
 
-/// The switch itself took the adapter away (`none`, or `hardware` on a
-/// machine with only a software rasterizer): an expected skip.
+/// The adapter was taken away on purpose (`OG_RENDERER=none`): an
+/// expected skip.
 fn deliberate() -> bool {
-    disabled() || switch_is("hardware")
+    disabled()
 }
 
 /// og-render's `is_software_adapter` (this harness is also built into
@@ -176,8 +176,8 @@ fn adapter_error() -> Option<String> {
         ..Default::default()
     })) {
         Err(e) => Some(format!("no GPU adapter: {backends:?}: {e}")),
-        Ok(adapter) if switch_is("hardware") && software(&adapter.get_info()) => Some(format!(
-            "no GPU adapter: OG_RENDERER=hardware refuses the software adapter '{}' (OG_RENDERER=software draws on it)",
+        Ok(adapter) if software(&adapter.get_info()) => Some(format!(
+            "no GPU adapter: only the software rasterizer '{}', which GPU tests never draw on",
             adapter.get_info().name
         )),
         Ok(_) => None,

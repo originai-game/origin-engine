@@ -113,7 +113,8 @@ not passes. Preserve pipeline exit status with `set -o pipefail` when using tee.
 `OG_RENDERER=none` exercises simulation without a renderer. `og test` defaults
 to hardware: software-only machines leave frames unchecked. Explicit software
 rendering is functional debugging, not GPU verification. `--require-checked`
-rejects unchecked playtest checks.
+rejects unchecked playtest checks. Rust GPU tests (`tests/gpu.rs`) never run
+on a software rasterizer: without a hardware adapter they are skipped.
 
 ## The GPU host
 
