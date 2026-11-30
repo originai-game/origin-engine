@@ -3,6 +3,7 @@
 // bridge for instance) and what carries its rooms.
 
 import { localPlatform, storagePersistence, type PlatformAnswer, type PlatformCall, type PlatformHost, type PlatformLink, type PlatformNotice } from "../../platform-local.ts";
+import { noServer, type ServerAnswer, type ServerCall, type ServerHost, type ServerLink, type ServerNoticePayload } from "../../server-host.ts";
 import type { RoomProvider, SessionProvider } from "../../provider.ts";
 import type { RoomHostEvent, RoomHostOp } from "@origingame/engine";
 
@@ -20,6 +21,7 @@ export class PlatformBridge {
   #rooms: RoomHost | null = null;
   #sessions: SessionProvider | null = null;
   #platform: PlatformHost = localPlatform(storagePersistence(`og.platform:${globalThis.location?.pathname ?? "/"}`));
+  #server: ServerHost = noServer;
   #pause: (on: boolean) => void;
 
   /** `tick` is the tick the Worker last reached; `play` starts or stops the clock, the default pause. */
@@ -36,10 +38,19 @@ export class PlatformBridge {
       pause: () => bridge.#pause(true),
       resume: () => bridge.#pause(false),
     };
+    this.#serverLink = {
+      get tick() {
+        return tick() ?? 0;
+      },
+      answer: (request: number, answer: ServerAnswer) => post({ type: "server-answer", request, answer }),
+      notify: (notice: ServerNoticePayload) => post({ type: "server-notice", notice }),
+      setHost: (info) => post({ type: "server-host", ...info }),
+    };
   }
 
   /** What the platform host may do besides answering: notices, and pausing the game while an ad shows (onPlatformPause). */
   readonly #link: PlatformLink;
+  readonly #serverLink: ServerLink;
 
   /** What answers og.platform's calls now. */
   get platform(): PlatformHost {
@@ -58,6 +69,21 @@ export class PlatformBridge {
   setSessions(provider: SessionProvider | null): void {
     this.#sessions = provider;
     this.#post({ type: "shared-host", host: provider ? provider.host : "none" });
+  }
+
+  /** Shell.setServer. */
+  setServer(host: ServerHost | null): void {
+    const next = host ?? noServer;
+    if (this.#server !== next) this.#server.close?.();
+    this.#server = next;
+    this.#post({
+      type: "server-host",
+      host: next.host,
+      connected: next.connected,
+      player: next.player ?? "",
+      name: next.name ?? "",
+    });
+    next.attach?.(this.#serverLink);
   }
 
   /** The Worker's ask (a `shared` message) for a connection to a world, answered by the session provider. */
@@ -93,9 +119,16 @@ export class PlatformBridge {
     this.#platform.poll?.(this.#link);
   }
 
+  /** The engine's server calls (a `server` message), to the attached ServerHost. */
+  serverCalls(calls: ServerCall[]): void {
+    this.#server.handle(calls, this.#serverLink.answer, this.#serverLink);
+    this.#server.poll?.(this.#serverLink);
+  }
+
   /** The Worker plays on: a host that answers later (an ad's answer after the resume) or sends notices on its own is asked. */
   beat(): void {
     this.#platform.poll?.(this.#link);
+    this.#server.poll?.(this.#serverLink);
   }
 
   /** Shell.onPlatformPause. */
@@ -112,5 +145,10 @@ export class PlatformBridge {
   setPlatform(host: PlatformHost): void {
     this.#platform = host;
     this.#post({ type: "platform-host", host: host.host, capabilities: host.capabilities, time: host.time });
+  }
+
+  /** Close any active server host transport on shell disposal. */
+  dispose(): void {
+    this.#server.close?.();
   }
 }

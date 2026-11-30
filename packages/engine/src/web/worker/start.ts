@@ -18,7 +18,7 @@ import type { Gate } from "./gate.ts";
 import { choose, onDeviceAdapter, usePipelines } from "./device.ts";
 import type { FrameLoop } from "./loop.ts";
 import type { Start, WorkerScope } from "./messages.ts";
-import { toPage } from "./platform.ts";
+import { serverToPage, toPage } from "./platform.ts";
 import type { Glue, Run } from "./run.ts";
 
 declare const self: WorkerScope;
@@ -170,6 +170,7 @@ export async function start(game: GameToken, data: Start, run: Run, gate: Gate, 
     // The time is the browser's until the Player's answers carry its own (docs/web-export.md, Platform services).
     engine.setClock(systemClock("browser"));
     engine.attachPlatform(toPage("none", [], run.platformCounter));
+    engine.attachServer(serverToPage("none", false));
     if (data.viewport) glue.og_web_set_viewport(engine.id, encodeWire(data.viewport));
     run.ring = data.ring;
     run.probes.rings = data.rpc;

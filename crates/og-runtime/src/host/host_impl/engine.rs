@@ -144,6 +144,18 @@ macro_rules! __og_host_bindings_engine {
             fn og_platform_set_host(&self, engine: u32, info: Self::Bytes) {
                 $crate::og_platform_set_host(engine, &info)
             }
+            fn og_server_take(&self, engine: u32) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_server_take(engine))
+            }
+            fn og_server_answer(&self, engine: u32, request: u32, answer: Self::Bytes) -> bool {
+                $crate::og_server_answer(engine, request, &answer)
+            }
+            fn og_server_notify(&self, engine: u32, notice: Self::Bytes) -> bool {
+                $crate::og_server_notify(engine, &notice)
+            }
+            fn og_server_set_host(&self, engine: u32, info: Self::Bytes) {
+                $crate::og_server_set_host(engine, &info)
+            }
             fn og_room_take(&self, engine: u32) -> Self::Bytes {
                 $crate::host_impl::value::<Self, _>($crate::og_room_take(engine))
             }

@@ -60,6 +60,25 @@ declare module "node:os" {
 
 declare module "node:crypto" {
   export function createHash(algorithm: string): { update(data: Uint8Array | string): { digest(encoding: "hex"): string } };
+  export function createHmac(algorithm: string, key: Uint8Array | string): { update(data: Uint8Array | string): { digest(): Uint8Array; digest(encoding: "hex" | "base64" | "base64url"): string } };
+  export function randomBytes(size: number): Uint8Array;
+  export function timingSafeEqual(a: Uint8Array, b: Uint8Array): boolean;
+}
+
+declare module "bun:sqlite" {
+  export interface SqliteStatement {
+    all(...params: unknown[]): Record<string, unknown>[];
+    get(...params: unknown[]): Record<string, unknown> | null;
+    run(...params: unknown[]): { changes: number; lastInsertRowid: number | bigint };
+    finalize(): void;
+  }
+  export class Database {
+    constructor(filename?: string, options?: { readonly?: boolean; create?: boolean; readwrite?: boolean; strict?: boolean });
+    exec(sql: string): void;
+    query(sql: string): SqliteStatement;
+    prepare(sql: string): SqliteStatement;
+    close(throwOnError?: boolean): void;
+  }
 }
 
 declare module "node:zlib" {

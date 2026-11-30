@@ -58,6 +58,8 @@ pub const SESSION_EVENTS: &[&str] = &[
     "og.PeerStalled",
     "og.PlatformAnswered",
     "og.PlatformNotice",
+    "og.ServerAnswered",
+    "og.ServerNotice",
     "og.AssetReady",
     "og.AssetFailed",
     "og.StreamEvent",

@@ -7,6 +7,7 @@ pub(crate) mod api;
 pub(crate) mod codec;
 pub mod host_impl;
 pub(crate) mod platform;
+pub(crate) mod server;
 pub mod shared;
 pub mod ui_cursor;
 pub use og_api::wire;

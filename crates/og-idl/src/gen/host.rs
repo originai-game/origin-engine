@@ -521,6 +521,40 @@ const LIFECYCLE: &[LifecycleMember] = &[
         "Unasked host input as an OGWire PlatformHostNotice, applied at the start of the next tick (og.PlatformNotice) and logged with the answers. False for a malformed notice or an unknown kind.",
     ),
     (
+        "og_server_take",
+        &[("engine", "u32", "number")],
+        "Self::Bytes",
+        "The server calls made since the last call, oldest first, as OGWire List<ServerHostCall>. The host answers each with og_server_answer.",
+    ),
+    (
+        "og_server_answer",
+        &[
+            ("engine", "u32", "number"),
+            ("request", "u32", "number"),
+            ("answer", "Self::Bytes", "Uint8Array"),
+        ],
+        "bool",
+        "Answer one server call with an OGWire ServerHostAnswer, applied at the start of the next tick (og.server sends ServerAnswered). False for an unknown or answered request, or a malformed answer.",
+    ),
+    (
+        "og_server_set_host",
+        &[
+            ("engine", "u32", "number"),
+            ("info", "Self::Bytes", "Uint8Array"),
+        ],
+        "()",
+        "Say what answers this engine's server calls with an OGWire ServerHostInfo, as og.server.info reports.",
+    ),
+    (
+        "og_server_notify",
+        &[
+            ("engine", "u32", "number"),
+            ("notice", "Self::Bytes", "Uint8Array"),
+        ],
+        "bool",
+        "Deliver a server-pushed notice as an OGWire ServerHostNotice, applied at the start of the next tick (og.ServerNotice) and journaled. False for a malformed notice.",
+    ),
+    (
         "og_room_take",
         &[("engine", "u32", "number")],
         "Self::Bytes",

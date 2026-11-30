@@ -69,6 +69,7 @@ import { bootWorker, type HostError, type Ready } from "./shell/boot.ts";
 import { FrameDeadline } from "./shell/deadline.ts";
 import { wireInput } from "./shell/input.ts";
 import { PlatformBridge, type RoomHost } from "./shell/platform.ts";
+import type { ServerCall, ServerHost } from "../server-host.ts";
 import type { SessionProvider } from "../provider.ts";
 import type { RoomHostOp } from "@origingame/engine";
 import { Presentation } from "./shell/presentation.ts";
@@ -331,6 +332,10 @@ export class Shell {
         this.#platform.calls((m as unknown as { calls: PlatformCall[] }).calls ?? []);
         return;
       }
+      if (m.type === "server") {
+        this.#platform.serverCalls((m as unknown as { calls: ServerCall[] }).calls ?? []);
+        return;
+      }
       if (m.type !== "result" || m.id === undefined) return;
       this.#requests.result(m.id, m.error === undefined ? undefined : new Error(m.error), m.value);
     });
@@ -466,6 +471,11 @@ export class Shell {
     this.#platform.setPlatform(host);
   }
 
+  /** What answers og.server's calls from now on (standalone HTTP/WebSocket game server or null for none). */
+  setServer(host: ServerHost | null): void {
+    this.#platform.setServer(host);
+  }
+
   /** What stopped the engine (a panic, an error, a hang), or null while it runs. */
   get error(): HostError | null {
     return this.#error;
@@ -546,6 +556,7 @@ export class Shell {
   dispose(): void {
     this.#deadline.stop();
     this.#requests.stop("the shell was disposed");
+    this.#platform.dispose();
     for (const off of this.#listeners.splice(0)) off();
     this.worker.terminate();
   }

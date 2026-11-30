@@ -33211,6 +33211,181 @@ export interface RoomMessage {
 
 
 
+// ── server ──────────────────────────────────────────────────────
+// Authoritative game server RPC and notices: queries, transactional mutations, external actions and server pushes. Calls return a request number immediately and their answers arrive at the start of a later tick (og.ServerAnswered, og.server.result) so simulation remains deterministic and replayable through og.platform.journal. Game code names methods and payloads, never URLs or credentials.
+
+/**
+ * Server call kind: read-only query, transactional mutation or external action.
+ * - `"query"`: Read-only database query.
+ * - `"mutation"`: Atomic transactional database mutation.
+ * - `"action"`: External I/O action that may run queries and mutations.
+ */
+export type ServerCallKind = "query" | "mutation" | "action";
+
+/** Why a server call failed. */
+export interface ServerError {
+  /**
+   * Stable error code: offline, timeout, invalid, unauthorized, not_found, conflict, too_large, rate_limited, unavailable or failed.
+   */
+  readonly code: string;
+  /** Human-readable error message. */
+  readonly message: string;
+  /** Whether the same call may succeed if retried later. */
+  readonly retryable: boolean;
+}
+
+/** Host attachment carried by og_server_set_host as OGWire. */
+export interface ServerHostInfo {
+  /**
+   * The server transport name (`http`, `memory`, or `none`).
+   *
+   * @default "none"
+   */
+  readonly host: string;
+  /** Whether the server transport is currently connected. */
+  readonly connected: boolean;
+  /** Authenticated opaque player id assigned by the server, or empty. */
+  readonly player: string;
+  /** Display name assigned by the server, or empty. */
+  readonly name: string;
+}
+
+/** One queued server call carried by og_server_take as OGWire. */
+export interface ServerHostCall {
+  /** The call's request number. */
+  readonly request: number;
+  /** `query`, `mutation` or `action`. */
+  readonly kind: ServerCallKind;
+  /** The contract method name. */
+  readonly method: string;
+  /** The method arguments as a WireValue. */
+  readonly args: WireValue;
+  /** Deterministic idempotency key for safe mutation retries. */
+  readonly idempotencyKey: string;
+  /** The tick that made the request. */
+  readonly tick: number;
+}
+
+/** A server host's refusal; omitted retryability follows the error code. */
+export interface ServerHostError {
+  /**
+   * Stable error code.
+   *
+   * @default "failed"
+   */
+  readonly code: string;
+  /** Human-readable error message. */
+  readonly message: string;
+  /** Whether retrying may succeed; omitted follows the error code. */
+  readonly retryable?: boolean;
+}
+
+/** A server host's answer carried by og_server_answer as OGWire. */
+export interface ServerHostAnswer {
+  /** Whether the call succeeded; an absent discriminator is refused. */
+  readonly ok?: boolean;
+  /** The method result on success. */
+  readonly data: WireValue;
+  /** The error on failure. */
+  readonly error?: ServerHostError;
+  /** The server's UTC clock in milliseconds, when known. */
+  readonly time?: number;
+}
+
+/** A server-pushed notice carried by og_server_notify as OGWire. */
+export interface ServerHostNotice {
+  /** The contract notice name. */
+  readonly name: string;
+  /** The notice payload. */
+  readonly data: WireValue;
+  /** The server's UTC clock in milliseconds, when known. */
+  readonly time?: number;
+}
+
+/**
+ * A server answer arrived at the start of this tick; read it with og.server.result.
+ *
+ * The payload of the `ServerAnswered` event (token `og.ServerAnswered`).
+ */
+export interface ServerAnswered {
+  /** The call's request number. */
+  readonly request: number;
+  /** Whether the call succeeded. */
+  readonly ok: boolean;
+}
+
+/**
+ * A server-pushed notice arrived at the start of this tick; read it with og.server.notice.
+ *
+ * The payload of the `ServerNotice` event (token `og.ServerNotice`).
+ */
+export interface ServerNotice {
+  /** The notice's sequence number, for og.server.notice. */
+  readonly notice: number;
+}
+
+/** The answer to one server call. */
+export interface ServerResult {
+  /** The call's request number. */
+  readonly request: number;
+  /** The contract method name. */
+  readonly method: string;
+  /** `query`, `mutation` or `action`. */
+  readonly kind: string;
+  /** Whether the call succeeded. */
+  readonly ok: boolean;
+  /** The returned data on success; null on failure. */
+  readonly data: WireValue;
+  /** Why it failed. */
+  readonly error?: ServerError;
+  /** The tick the answer was applied at. */
+  readonly tick: number;
+  /**
+   * The server's UTC clock in milliseconds when it answered, or 0.
+   *
+   * @unit ms (milliseconds)
+   */
+  readonly time: number;
+}
+
+/** A notice announced by og.ServerNotice. */
+export interface ServerNoticeData {
+  /** Its sequence number. */
+  readonly notice: number;
+  /** The contract notice name. */
+  readonly name: string;
+  /** The notice payload. */
+  readonly data: WireValue;
+  /** The tick it was applied at. */
+  readonly tick: number;
+  /**
+   * The server's UTC clock in milliseconds, or 0.
+   *
+   * @unit ms (milliseconds)
+   */
+  readonly time: number;
+}
+
+/** Status of the attached game server host. */
+export interface ServerInfo {
+  /** The host name (`http`, `memory`, or `none`). */
+  readonly host: string;
+  /** Whether the server host is connected. */
+  readonly connected: boolean;
+  /** Number of in-flight calls awaiting answers. */
+  readonly pending: number;
+  /** Authenticated opaque player id, or empty. */
+  readonly player: string;
+  /** Player display name, or empty. */
+  readonly name: string;
+}
+
+
+
+
+
+
+
 // ── i18n ────────────────────────────────────────────────────────
 // Localization: one file.strings declaration per locale under content/, messages in a subset of ICU MessageFormat with CLDR plural rules, and the locale the host asks for. The active locale is the best loaded table for the request, else the base table; a key it lacks is read from its fallback table, then the base. It also sets the UI's font chain and direction.
 // Formatting writes from a CLDR subset built into the engine. A date or time is milliseconds since 1970-01-01 00:00 UTC that the game passes in: nothing reads a clock, so the same value gives the same text on every host and in a replay.
@@ -47510,6 +47685,66 @@ export declare namespace og {
      * @returns Null for a number never given, or a message older than the last 256.
      */
     function roomMessage(world: World, message: number): RoomMessageData | null;
+  }
+  /** A server answer arrived at the start of this tick; read it with og.server.result. */
+  const ServerAnswered: EventType<ServerAnswered>;
+  /**
+   * A server-pushed notice arrived at the start of this tick; read it with og.server.notice.
+   */
+  const ServerNotice: EventType<ServerNotice>;
+  /**
+   * Authoritative game server RPC and notices: queries, transactional mutations, external actions and server pushes. Calls return a request number immediately and their answers arrive at the start of a later tick (og.ServerAnswered, og.server.result) so simulation remains deterministic and replayable through og.platform.journal. Game code names methods and payloads, never URLs or credentials.
+   */
+  namespace server {
+    /**
+     * Call a read-only server query method.
+     *
+     * @param world The world.
+     * @param method The contract query method name (1 to 64 of letters, digits, '.', '_' and '-').
+     * @param args Method arguments; omitted sends an empty object.
+     * @returns The request number. Refused for a malformed method name, oversized arguments or too many pending calls.
+     */
+    function query(world: World, method: string, args?: WireValue): Result<number>;
+    /**
+     * Call a transactional server mutation method with an automatic idempotency key.
+     *
+     * @param world The world.
+     * @param method The contract mutation method name (1 to 64 of letters, digits, '.', '_' and '-').
+     * @param args Method arguments; omitted sends an empty object.
+     * @returns The request number. Refused for a malformed method name, oversized arguments or too many pending calls.
+     */
+    function mutate(world: World, method: string, args?: WireValue): Result<number>;
+    /**
+     * Call an external-IO server action method.
+     *
+     * @param world The world.
+     * @param method The contract action method name (1 to 64 of letters, digits, '.', '_' and '-').
+     * @param args Method arguments; omitted sends an empty object.
+     * @returns The request number. Refused for a malformed method name, oversized arguments or too many pending calls.
+     */
+    function action(world: World, method: string, args?: WireValue): Result<number>;
+    /**
+     * Read the answer to a server call once it has arrived at a tick boundary.
+     *
+     * @param world The world.
+     * @param request The request number returned by query, mutate or action.
+     * @returns Null while in flight, for an unknown request, or inside a lockstep system that writes shared state.
+     */
+    function result(world: World, request: number): ServerResult | null;
+    /**
+     * Read a server notice announced by og.ServerNotice. The engine keeps the last 256.
+     *
+     * @param world The world.
+     * @param notice og.ServerNotice.notice.
+     * @returns Null for an unknown or evicted notice, or inside a lockstep system that writes shared state.
+     */
+    function notice(world: World, notice: number): ServerNoticeData | null;
+    /**
+     * Status of the game server connection and pending calls.
+     *
+     * @param world The world.
+     */
+    function info(world: World): ServerInfo;
   }
   /**
    * Localization: one file.strings declaration per locale under content/, messages in a subset of ICU MessageFormat with CLDR plural rules, and the locale the host asks for. The active locale is the best loaded table for the request, else the base table; a key it lacks is read from its fallback table, then the base. It also sets the UI's font chain and direction.

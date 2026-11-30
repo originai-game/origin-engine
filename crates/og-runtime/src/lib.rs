@@ -93,6 +93,10 @@ pub use host::platform::{
     og_platform_store_get, og_platform_store_list, og_platform_store_set, og_platform_supports,
     og_platform_take, og_platform_telemetry,
 };
+pub use host::server::{
+    og_server_action, og_server_answer, og_server_info, og_server_mutate, og_server_notice,
+    og_server_notify, og_server_query, og_server_result, og_server_set_host, og_server_take,
+};
 /// The counting allocator the hosts install (`#[global_allocator]`), for the probe's `memory`.
 pub use og_core::alloc::Counting as CountingAlloc;
 pub use og_render::png;

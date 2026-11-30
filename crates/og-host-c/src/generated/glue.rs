@@ -154,6 +154,26 @@ unsafe extern "C" fn og_platform_notify(args: *const crate::OgValue, out: *mut c
     unsafe { crate::IntoC::into_c(r, out) }
 }
 
+unsafe extern "C" fn og_server_take(args: *const crate::OgValue, out: *mut crate::OgValue) {
+    let r = <Host as Lifecycle>::og_server_take(&Host, unsafe { crate::arg(args, 0) });
+    unsafe { crate::IntoC::into_c(r, out) }
+}
+
+unsafe extern "C" fn og_server_answer(args: *const crate::OgValue, out: *mut crate::OgValue) {
+    let r = <Host as Lifecycle>::og_server_answer(&Host, unsafe { crate::arg(args, 0) }, unsafe { crate::arg(args, 1) }, unsafe { crate::arg(args, 2) });
+    unsafe { crate::IntoC::into_c(r, out) }
+}
+
+unsafe extern "C" fn og_server_set_host(args: *const crate::OgValue, out: *mut crate::OgValue) {
+    let r = <Host as Lifecycle>::og_server_set_host(&Host, unsafe { crate::arg(args, 0) }, unsafe { crate::arg(args, 1) });
+    unsafe { crate::IntoC::into_c(r, out) }
+}
+
+unsafe extern "C" fn og_server_notify(args: *const crate::OgValue, out: *mut crate::OgValue) {
+    let r = <Host as Lifecycle>::og_server_notify(&Host, unsafe { crate::arg(args, 0) }, unsafe { crate::arg(args, 1) });
+    unsafe { crate::IntoC::into_c(r, out) }
+}
+
 unsafe extern "C" fn og_room_take(args: *const crate::OgValue, out: *mut crate::OgValue) {
     let r = <Host as Lifecycle>::og_room_take(&Host, unsafe { crate::arg(args, 0) });
     unsafe { crate::IntoC::into_c(r, out) }
@@ -2559,6 +2579,36 @@ unsafe extern "C" fn og_platform_room_message(args: *const crate::OgValue, out: 
     unsafe { crate::IntoC::into_c(r, out) }
 }
 
+unsafe extern "C" fn og_server_query(args: *const crate::OgValue, out: *mut crate::OgValue) {
+    let r = <Host as ServerApi>::og_server_query(&Host, unsafe { crate::arg(args, 0) }, unsafe { crate::arg(args, 1) }, unsafe { crate::arg(args, 2) });
+    unsafe { crate::IntoC::into_c(r, out) }
+}
+
+unsafe extern "C" fn og_server_mutate(args: *const crate::OgValue, out: *mut crate::OgValue) {
+    let r = <Host as ServerApi>::og_server_mutate(&Host, unsafe { crate::arg(args, 0) }, unsafe { crate::arg(args, 1) }, unsafe { crate::arg(args, 2) });
+    unsafe { crate::IntoC::into_c(r, out) }
+}
+
+unsafe extern "C" fn og_server_action(args: *const crate::OgValue, out: *mut crate::OgValue) {
+    let r = <Host as ServerApi>::og_server_action(&Host, unsafe { crate::arg(args, 0) }, unsafe { crate::arg(args, 1) }, unsafe { crate::arg(args, 2) });
+    unsafe { crate::IntoC::into_c(r, out) }
+}
+
+unsafe extern "C" fn og_server_result(args: *const crate::OgValue, out: *mut crate::OgValue) {
+    let r = <Host as ServerApi>::og_server_result(&Host, unsafe { crate::arg(args, 0) }, unsafe { crate::arg(args, 1) });
+    unsafe { crate::IntoC::into_c(r, out) }
+}
+
+unsafe extern "C" fn og_server_notice(args: *const crate::OgValue, out: *mut crate::OgValue) {
+    let r = <Host as ServerApi>::og_server_notice(&Host, unsafe { crate::arg(args, 0) }, unsafe { crate::arg(args, 1) });
+    unsafe { crate::IntoC::into_c(r, out) }
+}
+
+unsafe extern "C" fn og_server_info(args: *const crate::OgValue, out: *mut crate::OgValue) {
+    let r = <Host as ServerApi>::og_server_info(&Host, unsafe { crate::arg(args, 0) });
+    unsafe { crate::IntoC::into_c(r, out) }
+}
+
 unsafe extern "C" fn og_i18n_load(args: *const crate::OgValue, out: *mut crate::OgValue) {
     let r = <Host as I18nApi>::og_i18n_load(&Host, unsafe { crate::arg(args, 0) }, unsafe { crate::arg(args, 1) });
     unsafe { crate::IntoC::into_c(r, out) }
@@ -3627,6 +3677,10 @@ pub static SYMBOLS: &[crate::Symbol] = &[
     crate::Symbol { name: c"og_platform_answer", arity: 3, call: og_platform_answer },
     crate::Symbol { name: c"og_platform_set_host", arity: 2, call: og_platform_set_host },
     crate::Symbol { name: c"og_platform_notify", arity: 2, call: og_platform_notify },
+    crate::Symbol { name: c"og_server_take", arity: 1, call: og_server_take },
+    crate::Symbol { name: c"og_server_answer", arity: 3, call: og_server_answer },
+    crate::Symbol { name: c"og_server_set_host", arity: 2, call: og_server_set_host },
+    crate::Symbol { name: c"og_server_notify", arity: 2, call: og_server_notify },
     crate::Symbol { name: c"og_room_take", arity: 1, call: og_room_take },
     crate::Symbol { name: c"og_room_deliver", arity: 2, call: og_room_deliver },
     crate::Symbol { name: c"og_room_set_host", arity: 2, call: og_room_set_host },
@@ -4108,6 +4162,12 @@ pub static SYMBOLS: &[crate::Symbol] = &[
     crate::Symbol { name: c"og_platform_room_peers", arity: 1, call: og_platform_room_peers },
     crate::Symbol { name: c"og_platform_room_info", arity: 1, call: og_platform_room_info },
     crate::Symbol { name: c"og_platform_room_message", arity: 2, call: og_platform_room_message },
+    crate::Symbol { name: c"og_server_query", arity: 3, call: og_server_query },
+    crate::Symbol { name: c"og_server_mutate", arity: 3, call: og_server_mutate },
+    crate::Symbol { name: c"og_server_action", arity: 3, call: og_server_action },
+    crate::Symbol { name: c"og_server_result", arity: 2, call: og_server_result },
+    crate::Symbol { name: c"og_server_notice", arity: 2, call: og_server_notice },
+    crate::Symbol { name: c"og_server_info", arity: 1, call: og_server_info },
     crate::Symbol { name: c"og_i18n_load", arity: 2, call: og_i18n_load },
     crate::Symbol { name: c"og_i18n_set_locale", arity: 2, call: og_i18n_set_locale },
     crate::Symbol { name: c"og_i18n_locale", arity: 1, call: og_i18n_locale },
