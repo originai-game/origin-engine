@@ -31,6 +31,10 @@ struct CompactTile {
 const TRAIL_POINTS: u32 = 8u;
 
 var<workgroup> wg_prefix: array<u32, 64>;
+// A system's first and end tile, read by lane 0 and loaded uniformly by all:
+// the scan loop's bound holds barriers, so it must be workgroup-uniform.
+var<workgroup> wg_first: u32;
+var<workgroup> wg_end: u32;
 
 fn prefix_u32(val: u32, l: u32) -> u32 {
   // Hillis-Steele inclusive prefix sum across the 64-slot workgroup.
@@ -67,11 +71,15 @@ fn count(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) li
 fn scan(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>) {
   let sys_slot = wid.x + wid.y * compact_info.w;
   if (sys_slot >= compact_info.z) { return; }
-  let ft = atomicLoad(&indirect_args[sys_slot * 8u + 7u]);
-  if (ft == 0xffffffffu) { return; }
-  let tile = compact_tiles[ft];
-  let et = tile.end_tile;
   let l = lid.x;
+  if (l == 0u) {
+    let first = atomicLoad(&indirect_args[sys_slot * 8u + 7u]);
+    wg_first = first;
+    wg_end = select(compact_tiles[first].end_tile, 0u, first == 0xffffffffu);
+  }
+  let ft = workgroupUniformLoad(&wg_first);
+  let et = workgroupUniformLoad(&wg_end);
+  if (ft == 0xffffffffu) { return; }
   var running = 0u;
   for (var base = ft; base < et; base += 64u) {
     let idx = base + l;
@@ -85,6 +93,7 @@ fn scan(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
     workgroupBarrier();
   }
   if (l == 0u) {
+    let tile = compact_tiles[ft];
     atomicStore(&indirect_args[tile.compact_idx * 8u + 1u], running);
     if (tile.compact_idx2 != 0xffffffffu) {
       atomicStore(&indirect_args[tile.compact_idx2 * 8u + 1u], running);

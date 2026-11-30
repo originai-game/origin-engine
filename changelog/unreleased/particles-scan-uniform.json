@@ -1,0 +1,8 @@
+{
+  "fixed": [
+    {
+      "member": "og.ParticleSystem on WebGPU",
+      "summary": "Particle compaction's scan read each system's tile range per lane and looped over it with barriers, which Dawn refuses as non-uniform control flow, so every frame with a compacted particle system failed on WebGPU. Lane 0 now reads the range and the workgroup loads it uniformly."
+    }
+  ]
+}
