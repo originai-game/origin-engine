@@ -14,6 +14,8 @@ pub struct Project {
     /// Whether the entry belongs to an og-project.json project.
     pub manifest: bool,
     pub entry: PathBuf,
+    /// Optional standalone TypeScript server entry declared in `project.ts`.
+    pub server: Option<PathBuf>,
     pub out: String,
     /// The ordinary JSON project's exact engine pin; absent for a bare entry.
     pub engine: Option<String>,
@@ -71,6 +73,7 @@ impl Project {
                     root: PathBuf::from(typescript_path(directory)),
                     manifest: false,
                     entry: PathBuf::from(typescript_path(&absolute)),
+                    server: None,
                     out: "dist".into(),
                     engine: None,
                     budgets: Vec::new(),
@@ -89,12 +92,14 @@ impl Project {
             .as_ref()
             .and_then(|p| p.out.clone())
             .unwrap_or_else(|| "dist".into());
+        let server = checked.input.server.as_ref().map(|s| root.join(&s.entry));
         Ok(Project {
             entry: if entry {
                 PathBuf::from(typescript_path(&absolute))
             } else {
                 root.join(&checked.input.entry)
             },
+            server,
             root,
             manifest: true,
             out,

@@ -53,6 +53,7 @@ mod source_path;
 pub mod source_project;
 pub mod source_records;
 pub mod source_schemas;
+pub mod source_server;
 pub mod source_transaction;
 pub mod source_types;
 pub use conform::{ConformAction, ConformEntry};

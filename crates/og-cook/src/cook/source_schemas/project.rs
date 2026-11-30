@@ -78,6 +78,21 @@ input!(
         /// Pure structured expression functions, checked before story compilation.
         #[serde(default)]
         story_functions: BTreeMap<String, StoryFunction>,
+        /// Optional standalone TypeScript game backend (Bun runtime + engine database).
+        server: Option<ProjectServer>,
+    }
+);
+
+input!(
+    /// Standalone TypeScript game backend declared in `project.ts`.
+    ProjectServer {
+        /// Project-relative TypeScript server entry (`defineServer(...)`).
+        #[schemars(length(min = 1))]
+        entry: String,
+        /// Pure contract declaration (`defineContract(...)`) used for shared client/server types.
+        contract: Option<String>,
+        /// Pure database schema declaration (`defineDatabase(...)`).
+        db: Option<String>,
     }
 );
 

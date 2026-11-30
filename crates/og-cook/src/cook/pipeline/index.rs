@@ -178,6 +178,12 @@ fn tree(dir: &Path, out: &mut BTreeMap<PathBuf, Stat>) -> std::io::Result<()> {
 fn inputs(root: &Path, code: &[PathBuf]) -> std::io::Result<BTreeMap<PathBuf, Stat>> {
     let mut files = BTreeMap::new();
     for path in crate::cook::source_project::files(root)? {
+        if path
+            .strip_prefix(root)
+            .is_ok_and(|rel| rel.starts_with("server"))
+        {
+            continue;
+        }
         files.insert(path.clone(), stat(&path)?);
     }
     for path in code {

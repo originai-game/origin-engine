@@ -37,8 +37,9 @@ import { readProjectMetadata } from "./project-metadata.ts";
 import { settingsOf, webBuild } from "./web-build.ts";
 
 interface Socket {
-  send(text: string): void;
-  data: { seq: number };
+  send(data: string | Uint8Array): void;
+  close(code?: number, reason?: string): void;
+  data: { kind: "dev"; seq: number } | { kind: "server"; search: string; upstream: WebSocket | null; queue: Array<string | Uint8Array> };
 }
 declare const Bun: {
   spawn(cmd: string[], o: { cwd: string; stdout: "pipe"; stderr: "pipe"; env: Record<string, string | undefined> }): { exited: Promise<number>; kill(): void; stdout: ReadableStream<Uint8Array>; stderr: ReadableStream<Uint8Array> };
@@ -47,7 +48,7 @@ declare const Bun: {
     port: number;
     hostname: string;
     idleTimeout: number;
-    fetch(req: Request, server: { upgrade(req: Request, o: { data: { seq: number } }): boolean }): Response | Promise<Response> | undefined;
+    fetch(req: Request, server: { upgrade(req: Request, o: { data: Socket["data"] }): boolean }): Response | undefined | Promise<Response | undefined>;
     websocket: { open(ws: Socket): void; message(ws: Socket, text: string | Uint8Array): void; close(ws: Socket): void };
   }): { port: number };
 };
@@ -62,6 +63,8 @@ let entry = resolve(project, arg("--entry") ?? "src/main.ts");
 const port = Number(arg("--port") ?? process.env.PORT ?? 47810);
 const host = arg("--host") ?? "127.0.0.1";
 const og = arg("--og") ?? "og";
+const resetDb = process.argv.includes("--reset-db");
+const allowDataLoss = process.argv.includes("--allow-data-loss");
 const out = join(project, "og-out", "dev-web");
 const codeDir = join(out, "_dev");
 const cookedDir = join(project, "cooked");
@@ -101,9 +104,9 @@ const round = (ms: number) => Math.round(ms * 10) / 10;
 /** The build the page boots: it changes only on a cold restart (the page then reloads). */
 let build = "";
 let ready = false;
-/** The current cook or bundle error, null when the last of each succeeded. */
-const errors: { cook: string | null; code: string | null; check: string | null; build: string | null } = { cook: null, code: null, check: null, build: null };
-const errorText = () => [errors.build, errors.cook, errors.code, errors.check].filter(Boolean).join("\n") || null;
+/** The current cook, bundle, check, or server error, null when the last of each succeeded. */
+const errors: { cook: string | null; code: string | null; check: string | null; build: string | null; server: string | null } = { cook: null, code: null, check: null, build: null, server: null };
+const errorText = () => [errors.build, errors.cook, errors.code, errors.check, errors.server].filter(Boolean).join("\n") || null;
 let last: { kind: "files" | "code" | "reload"; ms: number; at: number; steps?: unknown } | null = null;
 
 /** Every change since the build, numbered: a reconnecting page catches up from its last. */
@@ -132,6 +135,92 @@ async function runOg(args: string[]): Promise<{ ok: boolean; out: string }> {
   return { ok: (await p.exited) === 0, out: (o + e).trim() };
 }
 
+let devServerProc: { proc: { kill(): void; exited: Promise<number> }; entry: string } | null = null;
+let serverUrl: string | null = null;
+
+function stopDevServer(): void {
+  devServerProc?.proc.kill();
+  devServerProc = null;
+  serverUrl = null;
+}
+
+async function ensureDevServer(serverEntry: string | undefined): Promise<void> {
+  if (!serverEntry) {
+    stopDevServer();
+    errors.server = null;
+    return;
+  }
+  const resolved = resolve(project, serverEntry);
+  if (devServerProc && devServerProc.entry === resolved && serverUrl) return;
+  stopDevServer();
+  const cmd = [
+    "bun",
+    join(here, "dev-server.ts"),
+    "--project",
+    project,
+    "--entry",
+    resolved,
+    "--port",
+    "0",
+    "--host",
+    "127.0.0.1",
+    "--json",
+  ];
+  if (resetDb) cmd.push("--reset-db");
+  if (allowDataLoss) cmd.push("--allow-data-loss");
+  const proc = Bun.spawn(cmd, { cwd: project, stdout: "pipe", stderr: "pipe", env: process.env });
+  const me = { proc, entry: resolved };
+  devServerProc = me;
+
+  let resolveReady!: (url: string | null) => void;
+  const readyPromise = new Promise<string | null>((r) => { resolveReady = r; });
+  let settled = false;
+
+  void (async () => {
+    const decoder = new TextDecoder();
+    let buffered = "";
+    for await (const chunk of proc.stdout as unknown as AsyncIterable<Uint8Array>) {
+      buffered += decoder.decode(chunk, { stream: true });
+      let nl: number;
+      while ((nl = buffered.indexOf("\n")) >= 0) {
+        const line = buffered.slice(0, nl).trim();
+        buffered = buffered.slice(nl + 1);
+        if (!line || devServerProc !== me) continue;
+        let ev: { event?: string; url?: string; error?: string; ms?: number; edits?: string[] };
+        try {
+          ev = JSON.parse(line);
+        } catch {
+          continue;
+        }
+        if (ev.event === "server_ready" && typeof ev.url === "string") {
+          serverUrl = ev.url;
+          errors.server = null;
+          console.log(`og dev --web: game server ready at ${ev.url}/_server`);
+          if (!settled) { settled = true; resolveReady(ev.url); }
+        } else if (ev.event === "server_reload") {
+          const had = errors.server !== null;
+          errors.server = null;
+          if (had) tellError(ev.edits ?? ["server/"]);
+          console.log(`og dev --web: game server reloaded (${(ev.edits ?? []).join(", ")}) in ${ev.ms ?? 0} ms`);
+        } else if (ev.event === "server_error") {
+          errors.server = `server: ${ev.error ?? "unknown error"}`;
+          console.error(errors.server);
+          tellError(ev.edits ?? ["server/"]);
+          if (!settled) { settled = true; resolveReady(null); }
+        }
+      }
+    }
+    if (!settled) { settled = true; resolveReady(null); }
+  })();
+
+  void (async () => {
+    const err = await new Response(proc.stderr).text();
+    if (devServerProc === me && err.trim()) console.error(err.trim());
+  })();
+
+  await readyPromise;
+}
+
 let codeCount = 0;
 let building = false;
 /** Cook, export the development build and start watching: the first build and every cold restart. */
@@ -147,7 +236,9 @@ async function coldBuild(): Promise<void> {
   stopCooker();
   try {
     const settings = settingsOf(project);
-    entry = resolve(project, readProject(project)!.input.entry);
+    const checkedProject = readProject(project)!;
+    entry = resolve(project, checkedProject.input.entry);
+    await ensureDevServer(checkedProject.input.server?.entry);
     const cooked = await runOg(["cook", project]);
     if (!cooked.ok) {
       errors.build = `og cook: ${cooked.out}`;
@@ -357,7 +448,7 @@ async function check(edits: string[]): Promise<void> {
 let seenSrc = new Map<string, string>();
 function projectInputs(): Map<string, string> {
   return new Map([...stamps(project, new Map(), project, true)].filter(([p]) =>
-    !p.startsWith("assets/") && !/(?:^|\/)content\//.test(p) && (!p.startsWith("src/") || p.startsWith("src/schema/"))));
+    !p.startsWith("assets/") && !p.startsWith("server/") && !/(?:^|\/)content\//.test(p) && (!p.startsWith("src/") || p.startsWith("src/schema/"))));
 }
 let seenProject = projectInputs();
 let bundling = false;
@@ -442,16 +533,42 @@ const server = Bun.serve({
   port,
   hostname: host,
   idleTimeout: 0,
-  fetch(req, srv) {
+  async fetch(req, srv) {
     const url = new URL(req.url);
-    // Served under any prefix: the route is the path's tail after the last `_dev/` or the page's own files.
+    // Served under any prefix: the route is the path's tail after the last `_dev/` or `_server/` or the page's own files.
     const path = decodeURIComponent(url.pathname);
+    const serverMatch = path.match(/(?:^|\/)_server(\/.*)?$/);
+    if (serverMatch) {
+      if (!serverUrl) {
+        return new Response("game server is not running", { status: 503, headers: NO_STORE });
+      }
+      const tail = serverMatch[1] ?? "";
+      if (tail === "/ws") {
+        if (srv.upgrade(req, { data: { kind: "server", search: url.search, upstream: null, queue: [] } })) return undefined;
+        return new Response("expected a WebSocket", { status: 426, headers: NO_STORE });
+      }
+      const target = `${serverUrl}/_server${tail}${url.search}`;
+      const headers = new Headers(req.headers);
+      headers.delete("host");
+      const init: RequestInit = { method: req.method, headers };
+      if (req.method !== "GET" && req.method !== "HEAD") {
+        init.body = await req.arrayBuffer();
+      }
+      try {
+        const upstream = await fetch(target, init);
+        const resHeaders = new Headers(upstream.headers);
+        resHeaders.set("cache-control", "no-store");
+        return new Response(upstream.body, { status: upstream.status, headers: resHeaders });
+      } catch (err) {
+        return new Response(`game server proxy error: ${err instanceof Error ? err.message : String(err)}`, { status: 502, headers: NO_STORE });
+      }
+    }
     const dev = path.match(/(?:^|\/)_dev\/(status|socket)$/);
     if (dev?.[1] === "socket") {
       // A foreign website must not acquire the source-writing dev socket.
       const origin = req.headers.get("origin");
       if (origin && new URL(origin).host !== req.headers.get("host")) return new Response("same-origin dev socket required", { status: 403 });
-      if (srv.upgrade(req, { data: { seq: 0 } })) return undefined;
+      if (srv.upgrade(req, { data: { kind: "dev", seq: 0 } })) return undefined;
       return new Response("expected a WebSocket", { status: 426, headers: NO_STORE });
     }
     // A change's cooked files in one response (the relay carries a few requests at a time, so
@@ -493,10 +610,49 @@ const server = Bun.serve({
   },
   websocket: {
     open(ws) {
+      if (ws.data.kind === "server") {
+        if (!serverUrl) {
+          ws.close(1011, "game server is not running");
+          return;
+        }
+        const upstream = new WebSocket(`${serverUrl.replace(/^http/, "ws")}/_server/ws${ws.data.search}`);
+        upstream.binaryType = "arraybuffer";
+        ws.data.upstream = upstream;
+        upstream.addEventListener("open", () => {
+          if (ws.data.kind !== "server") return;
+          for (const queued of ws.data.queue.splice(0)) {
+            upstream.send(typeof queued === "string" ? queued : new Uint8Array(queued));
+          }
+        });
+        upstream.addEventListener("message", (ev) => {
+          try {
+            if (typeof ev.data === "string") ws.send(ev.data);
+            else if (ev.data instanceof ArrayBuffer) ws.send(new Uint8Array(ev.data));
+          } catch {
+            /* ignore closed client */
+          }
+        });
+        upstream.addEventListener("close", (ev) => {
+          try { ws.close(ev.code || 1000, ev.reason || ""); } catch { /* ignore */ }
+        });
+        upstream.addEventListener("error", () => {
+          try { ws.close(1011, "upstream error"); } catch { /* ignore */ }
+        });
+        return;
+      }
       sockets.add(ws);
       send(ws, { type: "hello", build, seq, ready, error: errorText() });
     },
     message(ws, text) {
+      if (ws.data.kind === "server") {
+        const payload = typeof text === "string" ? text : new Uint8Array(text);
+        if (ws.data.upstream && ws.data.upstream.readyState === WebSocket.OPEN) {
+          ws.data.upstream.send(payload);
+        } else {
+          ws.data.queue.push(payload);
+        }
+        return;
+      }
       let m: { type?: string; build?: string; seq?: number; kind?: "files" | "code"; ok?: boolean; ms?: number; steps?: unknown; error?: string };
       try {
         m = JSON.parse(String(text));
@@ -512,11 +668,24 @@ const server = Bun.serve({
       }
     },
     close(ws) {
+      if (ws.data.kind === "server") {
+        try { ws.data.upstream?.close(); } catch { /* ignore */ }
+        ws.data.upstream = null;
+        return;
+      }
       sockets.delete(ws);
     },
   },
 });
 
+for (const sig of ["SIGINT", "SIGTERM"] as const) {
+  process.on(sig, () => {
+    stopCooker();
+    stopDevServer();
+    process.exit(0);
+  });
+}
+
 await coldBuild();
 // One JSON line when ready (a supervisor may wait for it instead of polling _dev/status).
-process.stdout.write(JSON.stringify({ event: "ready", url: `http://${host === "0.0.0.0" ? "127.0.0.1" : host}:${server.port}/`, build, error: errorText() }) + "\n");
+process.stdout.write(JSON.stringify({ event: "ready", url: `http://${host === "0.0.0.0" ? "127.0.0.1" : host}:${server.port}/`, build, ...(serverUrl ? { serverUrl } : {}), error: errorText() }) + "\n");

@@ -109,15 +109,37 @@ impl Project {
         if input.entry.split('/').any(|s| {
             matches!(
                 s.to_ascii_lowercase().as_str(),
-                "content" | "assets" | "sources"
+                "content" | "assets" | "sources" | "server"
             )
         }) || bootstrap_source(&input.entry)
         {
             return Err(diagnostic(
                 source,
                 "/entry",
-                "entry must be game code, not bootstrap, content or a raw asset",
+                "entry must be game code, not bootstrap, server, content or a raw asset",
             ));
+        }
+        if let Some(server) = &input.server {
+            source_file(root, source, "/server/entry", &server.entry)?;
+            if server.entry.split('/').any(|s| {
+                matches!(
+                    s.to_ascii_lowercase().as_str(),
+                    "content" | "assets" | "sources"
+                )
+            }) || bootstrap_source(&server.entry)
+            {
+                return Err(diagnostic(
+                    source,
+                    "/server/entry",
+                    "server.entry must be server code, not bootstrap, content or a raw asset",
+                ));
+            }
+            if let Some(contract) = &server.contract {
+                source_file(root, source, "/server/contract", contract)?;
+            }
+            if let Some(db) = &server.db {
+                source_file(root, source, "/server/db", db)?;
+            }
         }
         for (i, pattern) in input.inputs.iter().enumerate() {
             pattern_path(source, &format!("/inputs/{i}"), pattern)?;
@@ -316,6 +338,7 @@ fn reserved(part: &str) -> bool {
             | "sources"
             | "src"
             | "lib"
+            | "server"
             | ".og"
             | "cooked"
             | "og-out"

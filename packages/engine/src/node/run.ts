@@ -93,6 +93,7 @@ import { readCommandsFile } from "./commands-file.ts";
 import { decodePng } from "./png.ts";
 import { readNativeUiFrame } from "./ui-frame.ts";
 import { nativePlatform, readFake } from "./platform.ts";
+import { httpServerHost } from "../server-host.ts";
 import { Trace, unixMs, type TraceDocument } from "../trace.ts";
 import { iteratedSystems } from "../runtime/declare.ts";
 import { decodeWire, encodeWire } from "../runtime/wire.ts";
@@ -159,6 +160,8 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
     let shared: string | undefined;
     let sharedTokenFile: string | undefined;
     let sharedCertHash = "";
+    let serverUrl: string | undefined;
+    let serverPlayer: string | undefined;
     let restoreFile: string | undefined;
     let handoffFile: string | undefined;
     let failureCapture: string | undefined;
@@ -209,6 +212,8 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
       else if (a === "--shared") shared = next();
       else if (a === "--shared-token-file") sharedTokenFile = resolve(next());
       else if (a === "--shared-cert-hash") sharedCertHash = next();
+      else if (a === "--server") serverUrl = next();
+      else if (a === "--player") serverPlayer = next();
       else if (a === "--restore") restoreFile = resolve(next());
       else if (a === "--handoff") handoffFile = resolve(next());
       else if (a === "--failure-capture") failureCapture = resolve(next());
@@ -316,7 +321,7 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
     if (sharedTokenFile !== undefined && shared === undefined) fail("--shared-token-file goes with --shared <ws://host:port/>");
     // A traced run that renders takes its --ticks one frame each: a trace is of the frames, and ticks advanced at once
     // draw none.
-    const probing = commands !== undefined || port !== undefined || watchFile !== undefined || room !== undefined || shared !== undefined || handoffFile !== undefined || ((tracePath !== undefined || perfDir !== undefined) && render && ticks !== undefined);
+    const probing = commands !== undefined || port !== undefined || watchFile !== undefined || room !== undefined || shared !== undefined || serverUrl !== undefined || handoffFile !== undefined || ((tracePath !== undefined || perfDir !== undefined) && render && ticks !== undefined);
     // With a renderer, GameDesc.start runs once it is attached (as the web Worker
     // does), so og.render.capabilities reports the play surface's size there.
     const deferStart = probing && render;
@@ -382,6 +387,13 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
     if (!fake.ok) fail(`--platform-fake: ${fake.reason}`);
     const platform = nativePlatform(platformStore, fake.ok ? fake.value : {}, content);
     engine.attachPlatform(platform);
+    if (serverUrl) {
+      const serverHost = httpServerHost(serverUrl, {
+        ...(serverPlayer ? { player: serverPlayer } : {}),
+      });
+      engine.attachServer(serverHost);
+      cleanup.push(() => serverHost.close?.());
+    }
     // One sink per engine, pumped after every step (crates/og-audio/README.md
     // §Host contract): null keeps the stream drained, a .wav path captures it.
     const audioMode = audioOut === "device" ? "device" : audioOut === "null" ? "null" : "capture";

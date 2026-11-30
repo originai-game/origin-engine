@@ -2,7 +2,8 @@
 //! This stage evaluates metadata/schema declarations, never content or game code.
 use crate::commands::check::Target;
 use og_cook::cook::{
-    source_index::Index, source_project::Project, source_records::Records, source_types,
+    source_index::Index, source_project::Project, source_records::Records, source_server,
+    source_types,
 };
 use serde_json::json;
 use std::{
@@ -41,9 +42,32 @@ pub fn ensure(root: &Path) -> Result<Vec<Target>, String> {
     let project = Project::open(&root).map_err(|e| e.to_string())?;
     let index = Index::open(&root, &project).map_err(|e| e.to_string())?;
     let records = Records::open(&root, &project)?;
+    let server_types = source_server::declarations(&root, &project)?;
     // Build every document before touching any generated index. A bad schema
     // must not leave a mixture of old/new roles for the checker to consume.
     let documents = source_types::declarations(&project, &index, &records)?;
+    let path = |path: &Path| crate::project::typescript_path(path);
+    let server_dts = if let Some(server_types) = &server_types {
+        let server_dir = directory(&root, ".og/types/server").map_err(|e| e.to_string())?;
+        let dts = server_dir.join("index.d.ts");
+        replace(&dts, &server_types.declaration).map_err(|e| e.to_string())?;
+        Some((server_dir, dts))
+    } else {
+        let stale = root.join(".og/types/server");
+        if stale.is_dir() {
+            for file in ["index.d.ts", "tsconfig.json"] {
+                let file = stale.join(file);
+                regular(&file).map_err(|e| e.to_string())?;
+                match fs::remove_file(file) {
+                    Ok(()) => {}
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                    Err(e) => return Err(e.to_string()),
+                }
+            }
+            let _ = fs::remove_dir(stale);
+        }
+        None
+    };
     let mut targets = Vec::new();
     for (module, text) in &documents {
         let definition = &project.modules[module];
@@ -54,10 +78,10 @@ pub fn ensure(root: &Path) -> Result<Vec<Target>, String> {
         } else {
             root.join(&definition.root)
         };
-        let path = |path: &Path| crate::project::typescript_path(path);
         let mut exclude = [
             "assets",
             "sources",
+            "server",
             ".og",
             "node_modules",
             "cooked",
@@ -73,6 +97,9 @@ pub fn ensure(root: &Path) -> Result<Vec<Target>, String> {
             }
         }
         let mut files = vec!["index.d.ts".to_string()];
+        if let Some((_, dts)) = &server_dts {
+            files.push(path(dts));
+        }
         if module == "base" {
             files.push(path(&root.join("project.ts")));
         }
@@ -107,6 +134,54 @@ pub fn ensure(root: &Path) -> Result<Vec<Target>, String> {
         replace(
             &config_path,
             &format!("{}\n", serde_json::to_string_pretty(&config).unwrap()),
+        )
+        .map_err(|e| e.to_string())?;
+        targets.push(Target {
+            root: root.clone(),
+            config: config_path,
+        });
+    }
+    if let (Some(server_cfg), Some((server_dir, _))) = (&project.input.server, &server_dts) {
+        let mut template: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../packages/create/template/tsconfig.json"
+        ))
+        .expect("template config");
+        template["compilerOptions"]["lib"] = json!(["ES2022", "DOM", "DOM.Iterable"]);
+        let mut server_files = vec![
+            "index.d.ts".to_string(),
+            path(&root.join(&server_cfg.entry)),
+        ];
+        if let Some(contract) = &server_cfg.contract {
+            server_files.push(path(&root.join(contract)));
+        }
+        if let Some(db) = &server_cfg.db {
+            server_files.push(path(&root.join(db)));
+        }
+        let server_exclude = [
+            "assets",
+            "sources",
+            "content",
+            ".og",
+            "node_modules",
+            "cooked",
+            "dist",
+            "og-out",
+        ]
+        .map(|name| path(&root.join(name)))
+        .to_vec();
+        let server_config = json!({
+            "compilerOptions": template["compilerOptions"],
+            "files": server_files,
+            "include": [format!("{}/**/*.ts", path(&root.join("server")))],
+            "exclude": server_exclude,
+        });
+        let config_path = server_dir.join("tsconfig.json");
+        replace(
+            &config_path,
+            &format!(
+                "{}\n",
+                serde_json::to_string_pretty(&server_config).unwrap()
+            ),
         )
         .map_err(|e| e.to_string())?;
         targets.push(Target {

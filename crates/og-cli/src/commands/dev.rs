@@ -59,7 +59,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant, SystemTime};
 
 pub const BUDGET_MS: f64 = 300.0;
-const USAGE: &str = "usage: og dev [project] [--port P] [--exit-after N] [--json] [--engine]\n       og dev [project] --web [--port P] [--host H]";
+const USAGE: &str = "usage: og dev [project] [--port P] [--exit-after N] [--reset-db] [--allow-data-loss] [--json] [--engine]\n       og dev [project] --web [--port P] [--host H] [--reset-db] [--allow-data-loss]";
 /// `--web`'s port when none is given.
 const WEB_PORT: &str = "47810";
 /// How often `--engine` looks at the engine's sources.
@@ -427,6 +427,105 @@ fn stop_group(group: Target) {
     let _ = group;
 }
 
+/// Supervised local game server (`src/node/dev-server.ts`) running beside
+/// native `og dev` on a dynamic localhost port. Dropped cleanly on exit.
+struct DevServer {
+    child: std::process::Child,
+    url: String,
+    entry: PathBuf,
+}
+
+impl DevServer {
+    fn start(
+        root: &Path,
+        package: &Path,
+        entry: &Path,
+        reset_db: bool,
+        allow_data_loss: bool,
+        json: bool,
+    ) -> Result<Self, String> {
+        let mut cmd = project::bun(package, "src/node/dev-server.ts");
+        cmd.arg("--project")
+            .arg(root)
+            .arg("--entry")
+            .arg(entry)
+            .arg("--port")
+            .arg("0")
+            .arg("--host")
+            .arg("127.0.0.1")
+            .stdout(Stdio::piped());
+        if reset_db {
+            cmd.arg("--reset-db");
+        }
+        if allow_data_loss {
+            cmd.arg("--allow-data-loss");
+        }
+        if json {
+            cmd.arg("--json");
+        }
+        let mut child = cmd
+            .spawn()
+            .map_err(|e| format!("{} ({e})", project::NO_BUN))?;
+        let stdout = child.stdout.take().expect("piped");
+        let mut reader = BufReader::new(stdout);
+        let mut line = String::new();
+        let url = loop {
+            line.clear();
+            let n = reader
+                .read_line(&mut line)
+                .map_err(|e| format!("reading dev-server startup: {e}"))?;
+            if n == 0 {
+                let status = child.wait().ok();
+                return Err(format!(
+                    "game server exited before ready ({})",
+                    status.map_or_else(|| "unknown".into(), |s| s.to_string())
+                ));
+            }
+            let trimmed = line.trim();
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(trimmed) {
+                if v["event"] == "server_ready"
+                    && let Some(u) = v["url"].as_str()
+                {
+                    if json {
+                        println!("{trimmed}");
+                    }
+                    break u.to_string();
+                }
+                if v["event"] == "server_error" && v["fatal"].as_bool() == Some(true) {
+                    let _ = child.wait();
+                    return Err(v["error"]
+                        .as_str()
+                        .unwrap_or("game server failed to start")
+                        .to_string());
+                }
+            }
+        };
+        std::thread::spawn(move || {
+            for line in reader.lines().map_while(Result::ok) {
+                if json {
+                    println!("{line}");
+                }
+            }
+        });
+        Ok(Self {
+            child,
+            url,
+            entry: entry.to_path_buf(),
+        })
+    }
+
+    fn stop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+impl Drop for DevServer {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
 /// `og dev --web`: the project's development web build served on `host:port`
 /// with every edit pushed to the open page (src/node/dev-web.ts).
 /// It cooks and builds once, then keeps one
@@ -434,7 +533,14 @@ fn stop_group(group: Target) {
 /// bundle or type error is reported on the page and in `_dev/status`, never
 /// an exit. Signals reach the server's whole process group, as the native
 /// loop's do.
-fn web_dev(p: &Project, package: &Path, port: &str, host: &str) -> ExitCode {
+fn web_dev(
+    p: &Project,
+    package: &Path,
+    port: &str,
+    host: &str,
+    reset_db: bool,
+    allow_data_loss: bool,
+) -> ExitCode {
     let og = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("og"));
     let mut cmd = project::bun(package, "src/node/dev-web.ts");
     #[cfg(unix)]
@@ -451,6 +557,12 @@ fn web_dev(p: &Project, package: &Path, port: &str, host: &str) -> ExitCode {
         .arg(&og)
         .env("OG_BIN", &og)
         .env("OG_ENGINE_PACKAGE", package);
+    if reset_db {
+        cmd.arg("--reset-db");
+    }
+    if allow_data_loss {
+        cmd.arg("--allow-data-loss");
+    }
     let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => {
@@ -482,12 +594,16 @@ pub fn run(args: &[&str]) -> ExitCode {
     let mut json = false;
     let mut engine_mode = false;
     let mut web = false;
+    let mut reset_db = false;
+    let mut allow_data_loss = false;
     let mut port_given = false;
     let mut host = "127.0.0.1".to_string();
     let mut i = 0;
     while i < args.len() {
         match args[i] {
             "--web" => web = true,
+            "--reset-db" => reset_db = true,
+            "--allow-data-loss" => allow_data_loss = true,
             "--host" => {
                 let Some(v) = args.get(i + 1) else {
                     eprintln!("og dev: --host needs a value. {USAGE}");
@@ -554,6 +670,8 @@ pub fn run(args: &[&str]) -> ExitCode {
             &package,
             if port_given { &port } else { WEB_PORT },
             &host,
+            reset_db,
+            allow_data_loss,
         );
     }
     let bundle = match crate::run::prepare(&p, &package, false, json) {
@@ -601,6 +719,23 @@ pub fn run(args: &[&str]) -> ExitCode {
         None
     };
     let mut p = p;
+    let mut dev_server = match &p.server {
+        Some(server_entry) => match DevServer::start(
+            &p.root,
+            &package,
+            server_entry,
+            reset_db,
+            allow_data_loss,
+            json,
+        ) {
+            Ok(srv) => Some(srv),
+            Err(e) => {
+                eprintln!("og dev: {e}");
+                return ExitCode::FAILURE;
+            }
+        },
+        None => None,
+    };
     let refresh_file = p.work_dir().join("refresh");
     let _ = std::fs::write(&refresh_file, b"0\n");
     let handoff = engine.as_ref().map(|e| e.save.clone());
@@ -608,7 +743,8 @@ pub fn run(args: &[&str]) -> ExitCode {
                  bundle: &Path,
                  refresh: &Path,
                  addon: Option<&Path>,
-                 restore: Option<&Path>| {
+                 restore: Option<&Path>,
+                 server_url: Option<&str>| {
         let mut cmd = project::bun(&package, "src/node/run.ts");
         // Its own process group: a signal to og reaches everything the game started.
         #[cfg(unix)]
@@ -627,6 +763,9 @@ pub fn run(args: &[&str]) -> ExitCode {
             .arg("--out")
             .arg(root.join("og-out"))
             .stdout(Stdio::piped());
+        if let Some(url) = server_url {
+            cmd.arg("--server").arg(url);
+        }
         if let Some(a) = addon {
             cmd.env("OG_NATIVE_ADDON", a);
         }
@@ -644,6 +783,7 @@ pub fn run(args: &[&str]) -> ExitCode {
         &refresh_file,
         engine.as_ref().map(|e| e.addon.as_path()),
         None,
+        dev_server.as_ref().map(|s| s.url.as_str()),
     ) {
         Ok(c) => c,
         Err(e) => {
@@ -687,6 +827,7 @@ pub fn run(args: &[&str]) -> ExitCode {
     loop {
         if let Some(sig) = relay::received() {
             eprintln!("og dev: signal {sig}, stopping the game");
+            drop(dev_server.take());
             relay::finish(group, sig, Duration::from_secs(3), || {
                 matches!(child.try_wait(), Ok(Some(_)))
             });
@@ -864,7 +1005,14 @@ pub fn run(args: &[&str]) -> ExitCode {
                             );
                         }
                         let restore = kept.then_some(e.save.as_path());
-                        match spawn(&p.root, &bundle, &refresh_file, Some(&addon), restore) {
+                        match spawn(
+                            &p.root,
+                            &bundle,
+                            &refresh_file,
+                            Some(&addon),
+                            restore,
+                            dev_server.as_ref().map(|s| s.url.as_str()),
+                        ) {
                             Ok(mut c) => {
                                 pipe(&mut c, tx.clone());
                                 group = Target::Group(c.id());
@@ -901,12 +1049,22 @@ pub fn run(args: &[&str]) -> ExitCode {
         }
         seen = now;
         let saved = Instant::now();
+        let server_dir = p.root.join("server");
+        if changes.iter().all(|c| c.starts_with(&server_dir)) {
+            if let Some(c) = &mut checks {
+                source += 1;
+                c.start(source, &p);
+            }
+            continue;
+        }
         // Non-game TS/data inputs may affect bootstrap, module membership or
         // author evaluation. Restart through the checked project, never reuse
         // a stale bootstrap or merely hot-reload an author helper as game code.
         let project_changed = changes.iter().any(|c| {
             c == &project_file
-                || (!c.starts_with(p.root.join("src")) && !c.starts_with(p.root.join("assets")))
+                || (!c.starts_with(p.root.join("src"))
+                    && !c.starts_with(p.root.join("assets"))
+                    && !c.starts_with(&server_dir))
                 || c.starts_with(p.root.join("src/schema"))
         });
         let assets = changes.iter().any(|c| c.starts_with(p.root.join("assets")));
@@ -918,6 +1076,22 @@ pub fn run(args: &[&str]) -> ExitCode {
                 Err(e) => {
                     eprintln!("og dev: {e}; the game keeps running");
                     continue;
+                }
+            }
+            if dev_server.as_ref().map(|s| &s.entry) != p.server.as_ref() {
+                drop(dev_server.take());
+                if let Some(server_entry) = &p.server {
+                    match DevServer::start(
+                        &p.root,
+                        &package,
+                        server_entry,
+                        false,
+                        allow_data_loss,
+                        json,
+                    ) {
+                        Ok(srv) => dev_server = Some(srv),
+                        Err(e) => eprintln!("og dev: {e}"),
+                    }
                 }
             }
             if let Err(e) = crate::cook::cook(&p.root, 0, false) {
@@ -941,6 +1115,7 @@ pub fn run(args: &[&str]) -> ExitCode {
                 &refresh_file,
                 engine.as_ref().map(|e| e.addon.as_path()),
                 None,
+                dev_server.as_ref().map(|s| s.url.as_str()),
             ) {
                 Ok(mut c) => {
                     pipe(&mut c, tx.clone());

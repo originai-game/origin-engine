@@ -19,11 +19,13 @@
 import { expect } from "bun:test";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { FrameUnchecked, PLAYTEST_CLOCK, type PlaytestAssertions, type PlaytestCeiling, type PlaytestDesc, type PlaytestLockstep, type PlaytestRestart, type PlaytestRun, type PlaytestTimings } from "../playtest.ts";
 import { loadNativeHost, native } from "./index.ts";
 import { decodePng } from "./png.ts";
+import { readProject } from "./project.ts";
 import { runInSession } from "./session-client.ts";
+import { type GameServerDef, type RunningGameServer, startGameServer } from "../server/index.ts";
 import { decodeWire } from "../runtime/wire.ts";
 import type { Result } from "../runtime/result.ts";
 
@@ -159,8 +161,36 @@ export async function runPlaytest(desc: PlaytestDesc): Promise<PlaytestRun> {
         return path;
       })()
     : undefined;
+  const serverOpt = desc.server;
+  const serverPlayer = typeof serverOpt === "object" && serverOpt !== null ? serverOpt.player : undefined;
+  let serverClock = (typeof serverOpt === "object" && serverOpt !== null ? serverOpt.clock : undefined) ?? desc.clock ?? PLAYTEST_CLOCK;
+  let gameServer: RunningGameServer | null = null;
+  if (root && serverOpt !== false) {
+    const project = readProject(root);
+    const serverEntryRel = project?.input.server?.entry;
+    if (serverEntryRel) {
+      const serverEntry = resolve(root, serverEntryRel);
+      const mod = (await import(pathToFileURL(serverEntry).href)) as { default?: unknown };
+      const def = mod.default as Partial<GameServerDef> | undefined;
+      if (!def || def.$ogKind !== "game-server") {
+        throw new Error(`${serverEntryRel}: default export must be defineServer({...})`);
+      }
+      gameServer = await startGameServer({
+        server: def as GameServerDef,
+        port: 0,
+        host: "127.0.0.1",
+        dbPath: ":memory:",
+        clock: () => serverClock,
+        auth: { mode: "standalone", dev: true },
+        startCrons: false,
+      });
+    }
+  }
+
+  try {
   const invariantSteps = (desc.invariants ?? []).map((i) => `0:invariant:${i}`);
   const command = (commands: string, dir: string, clock: number, room?: { url: string; ticks?: number | undefined; place: number }) => {
+    serverClock = (typeof serverOpt === "object" && serverOpt !== null ? serverOpt.clock : undefined) ?? clock;
     const script = [...invariantSteps, commands].join(";");
     const capture = join(dir, ".failure");
     captures.add(capture);
@@ -174,6 +204,11 @@ export async function runPlaytest(desc: PlaytestDesc): Promise<PlaytestRun> {
     const store = storeOf(room?.place ?? 0);
     if (store) c.push("--platform-store", store);
     if (fakeFile) c.push("--platform-fake", fakeFile);
+    if (gameServer) {
+      c.push("--server", gameServer.url);
+      const playerId = serverPlayer ?? (room ? `peer-${room.place}` : undefined);
+      if (playerId) c.push("--player", playerId);
+    }
     if (desc.content !== undefined) c.push("--content", resolve(root ?? ".", desc.content));
     if (desc.restart !== undefined && !room) c.push("--restart-at", String(desc.restart.at));
     if (desc.restart?.keep?.length && !room) c.push("--restart-keep", desc.restart.keep.join(","));
@@ -454,4 +489,7 @@ export async function runPlaytest(desc: PlaytestDesc): Promise<PlaytestRun> {
   // The script's checks held (or are reported unchecked): that is one assertion of the test.
   if (checks > 0 || unchecked.length > 0) expect(failures, "the script's expect: steps, invariants and required sites").toEqual([]);
   return run;
+  } finally {
+    await gameServer?.stop();
+  }
 }
