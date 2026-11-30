@@ -717,6 +717,130 @@ const RUN_OPTIONS: &str = "headless commands=string commands-file=string seed=in
 const MODEL_PREVIEW: &str = "out=string! views=string width=integer height=integer columns=integer elevation=number azimuth=number no-edges no-ground fov=number unlit each uv uv-size=integer clip=string morph=string time=number frames=integer env=string axes unit-mm=number up=string front=string z-up uvs";
 
 impl CommandSpec {
+    /// Files supplied by the caller, not project-owned destinations or asset IDs.
+    /// `?` preserves catalogue/asset IDs; `=` resolves a name=file pair;
+    /// `:a|b` preserves literal modes alongside file paths.
+    fn caller_paths(&self, values: &Map<String, Value>) -> &'static str {
+        match self.path {
+            "create" => "dir",
+            "set" => "batch",
+            "brief" if values.get("target").and_then(Value::as_str) == Some("materials") => {
+                "subject"
+            }
+            "brief" => "reference",
+            "add asset" => "paths",
+            "add prefab" if values.contains_key("entity") => "",
+            "add source" | "add test" | "add content" | "add scene" | "add prefab" | "add look" => {
+                "from"
+            }
+            "add vfx" | "add font" => "pack? from",
+            "inspect frame" => "png",
+            "inspect compare" => "reference render mask sheet flip",
+            "inspect model" => "input compare=",
+            "inspect sprite" | "inspect video" => "input out",
+            "inspect ui" | "preview ui" | "preview style" | "preview vfx" | "preview terrain"
+            | "probe" | "explore" => "out",
+            "preview model" => "input out env",
+            "process script" => "file input= out",
+            "bake materials" => "file",
+            "bake textures" => "input from project= out",
+            "export model" => "input? out",
+            "export sfx" => "out",
+            "run" => {
+                "input commands_file out audio:null|device content platform_store platform_fake trace perf profile shared_token_file chrome cert key"
+            }
+            "dev" | "check" | "upgrade" | "cost" => "input",
+            "test" => "input inputs capture",
+            "replay record" => {
+                "input commands_file platform_fake platform_journal loads content out"
+            }
+            "replay compare" => "trace input content",
+            "render" => "input commands_file out",
+            "build" => "input out",
+            "serve" => "input db secret_file world_secret_file server",
+            "cook" => "input report",
+            "bake lightmaps" | "bake probes" => "input",
+            "migrate three" => "file out",
+            "world-server" => "cert key config secret_file jwks store",
+            "world-server load" | "world-server token" => "secret_file",
+            "world-server cert" => "out_cert out_key",
+            "api gen" | "api check" => "root",
+            "process rig" => "input out skeleton",
+            "process program" => "input",
+            path if path.starts_with("process ") => "input out",
+            "bake projection init" => "level run",
+            "bake projection project" => "run image",
+            "bake projection export" => "run out",
+            path if path.starts_with("bake projection ") => "run",
+            _ => "",
+        }
+    }
+
+    /// JSON pointers to image output subtrees, recursively scanned for PNGs.
+    pub fn image_outputs(&self) -> &'static [&'static str] {
+        match self.path {
+            "inspect compare" => &["/sheet", "/flip/heatMap"],
+            "inspect sprite" => &["/out"],
+            "inspect video" => &["/first", "/last", "/sheet"],
+            "inspect ui" | "preview ui" => &["/frames", "/sheets", "/film"],
+            "preview style" | "preview terrain" => &[""],
+            "preview model" => &["/images"],
+            "preview vfx" => &["/items"],
+            "probe" => &[""],
+            _ => &[],
+        }
+    }
+
+    fn resolve_paths(&self, values: &mut Map<String, Value>, cwd: &std::path::Path) {
+        fn resolve(value: &mut Value, cwd: &std::path::Path, mode: &str) {
+            match value {
+                Value::Array(items) => {
+                    for item in items {
+                        resolve(item, cwd, mode);
+                    }
+                }
+                Value::String(s) => {
+                    let (prefix, path) = if mode == "=" {
+                        s.split_once('=')
+                            .map_or((None, s.as_str()), |(name, path)| (Some(name), path))
+                    } else {
+                        (None, s.as_str())
+                    };
+                    // IDs remain IDs. Explicit paths are resolved even if missing,
+                    // so a failed read names the caller's file, not another file.
+                    if mode == "?"
+                        && !cwd.join(path).exists()
+                        && std::path::Path::new(path).extension().is_none()
+                        && !path.starts_with('.')
+                    {
+                        return;
+                    }
+                    if path == "-" || path.starts_with('@') || path.contains("://") {
+                        return;
+                    }
+                    if let Some(literals) = mode.strip_prefix(':')
+                        && literals.split('|').any(|literal| literal == path)
+                    {
+                        return;
+                    }
+                    let path = cwd.join(path).to_string_lossy().into_owned();
+                    *s = prefix.map_or_else(|| path.clone(), |name| format!("{name}={path}"));
+                }
+                _ => {}
+            }
+        }
+        for field in self.caller_paths(values).split_whitespace() {
+            let name = field
+                .split(':')
+                .next()
+                .unwrap()
+                .trim_end_matches(['?', '=']);
+            if let Some(value) = values.get_mut(name) {
+                resolve(value, cwd, &field[name.len()..]);
+            }
+        }
+    }
+
     pub fn name(&self) -> String {
         self.path.replace(' ', "_")
     }
@@ -917,12 +1041,12 @@ impl CommandSpec {
                 "view":s,"iou":n,"iouOnePixel":n,"aspect":record,"byIou":records,"byAspect":records,"byColour":records,"byWidth":records
             }),
             "inspect sprite" => json!({
-                "format":s,"width":i,"height":i,"duration":n,"clampedDelays":i,"border":record,"keyed":nullable_schema(record.clone()),"alphaLevels":i,
+                "out":s,"format":s,"width":i,"height":i,"duration":n,"clampedDelays":i,"border":record,"keyed":nullable_schema(record.clone()),"alphaLevels":i,
                 "frames":array_schema(object_schema(json!({"delay":n,"bounds":nullable_schema(numbers.clone()),"centroid":nullable_schema(numbers.clone()),"coverage":nullable_schema(n.clone()),"duplicateOf":nullable_schema(i.clone())}))),
                 "seam":n,"stepMean":n,"stepMax":n,"fringe":record
             }),
             "inspect video" => json!({
-                "first":s,"last":s,"source":s,"media":record,"duration":n,"samples":records,"at":records,"cuts":records,"changes":records,"windows":records,"palette":record
+                "sheet":s,"first":s,"last":s,"source":s,"media":record,"duration":n,"samples":records,"at":records,"cuts":records,"changes":records,"windows":records,"palette":record
             }),
             "preview style" => json!({"out":s,"index":s,"runs":records}),
             "preview vfx" => json!({"items":array_schema(object_schema(json!({
@@ -1515,17 +1639,17 @@ pub fn dispatch(args: &[&str]) -> ExitCode {
     };
     let n = spec.path.split_whitespace().count();
     let mut rest = args[n..].iter().map(|s| s.to_string()).collect::<Vec<_>>();
-    let invocation = match spec.cli_values(&mut rest) {
+    let mut invocation = match spec.cli_values(&mut rest) {
         Ok(parsed) => parsed,
         Err(error) => {
             eprintln!("og {}: {error}", spec.path);
             return ExitCode::from(2);
         }
     };
-    // The command boundary owns root discovery. Leaves see a project-root cwd,
-    // so relative inputs and outputs agree across the CLI and in-process MCP.
+    // Project-owned edits use the root; external files retain the caller's cwd.
     // Texture projection's --project names a view/image pair, not a directory.
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    spec.resolve_paths(&mut invocation.values, &cwd);
     let selected = (spec.path != "bake textures")
         .then(|| invocation.values.get("project").and_then(Value::as_str))
         .flatten()

@@ -287,7 +287,11 @@ their outputs are owned by the command implementations and generated types.
 Use command help for options, not a second author manual.
 
 `crates/og-cli/src/spec.rs` owns the command tree, scopes, arguments and MCP
-schemas. CLI help and in-process MCP tools consume that tree. Author commands
+schemas. CLI help and in-process MCP tools consume that tree. External file
+inputs and outputs declared by the spec resolve against the caller’s working
+directory before project selection changes cwd; project-owned edit destinations
+and content IDs remain project-relative. MCP returns declared image outputs as
+deduplicated PNG blocks. Author commands
 resolve `--project` to the nearest project marker; repository maintenance
 commands are excluded from game-author MCP discovery. `og check` owns static
 content contracts and budgets; `og doctor` owns host readiness and engine pin

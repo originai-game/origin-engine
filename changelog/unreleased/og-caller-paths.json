@@ -1,0 +1,7 @@
+{
+  "breaking": [{
+    "member": "og file arguments",
+    "change": "External input and output file paths resolve against the caller's working directory, including with --project and from project subdirectories.",
+    "fix": "Pass caller-relative or absolute paths for external files. Project-owned add destinations, content IDs and edit targets remain project-relative."
+  }]
+}

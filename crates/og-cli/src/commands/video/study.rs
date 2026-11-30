@@ -473,7 +473,7 @@ pub(super) fn run(args: &[&str]) -> Result<(), String> {
         "width": t.width, "height": t.height, "time_base": t.time_base,
         "frame_rate": t.frame_rate, "fps": t.frame_rate[0] as f64 / t.frame_rate[1] as f64,
         "source_frames": t.frames, "interval": interval, "window": window,
-        "sheet": "contact-sheet.png", "sheet_frames": sheet_frames,
+        "sheet": dir.join("contact-sheet.png"), "sheet_frames": sheet_frames,
         "frames": selected.iter().map(|&i| frame_ref(i)).collect::<Vec<_>>(),
         "samples": sample_times.iter().zip(&samples).map(|(&s, &i)| json!({ "requested_time": s, "frame": frame_ref(i) })).collect::<Vec<_>>(),
         "at": at.iter().map(|&s| json!({ "requested_time": s, "frame": frame_ref(pick(s)) })).collect::<Vec<_>>(),

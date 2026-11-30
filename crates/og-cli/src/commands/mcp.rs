@@ -85,7 +85,7 @@ fn handle(message: &Value) -> Result<Value, String> {
             if result.code != ExitCode::SUCCESS && !result.stderr.is_empty() {
                 blocks.push(json!({"type":"text","text":result.stderr}));
             }
-            if command.path.starts_with("preview ") || command.path == "probe" {
+            if !command.image_outputs().is_empty() {
                 let mut paths = Vec::new();
                 let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
                 let selected = values
@@ -96,7 +96,11 @@ fn handle(message: &Value) -> Result<Value, String> {
                     .ancestors()
                     .find(|p| p.join("og-project.json").is_file())
                     .unwrap_or(&selected);
-                images(&terminal, &mut paths, base);
+                for pointer in command.image_outputs() {
+                    if let Some(value) = terminal.pointer(pointer) {
+                        images(value, &mut paths, base);
+                    }
+                }
                 for path in paths {
                     if let Ok(bytes) = std::fs::read(path) {
                         blocks.push(
@@ -117,7 +121,9 @@ fn images(value: &Value, paths: &mut Vec<String>, base: &std::path::Path) {
     match value {
         Value::String(s) if s.ends_with(".png") => {
             let path = base.join(s);
-            if path.is_file() {
+            if let Ok(path) = path.canonicalize()
+                && path.is_file()
+            {
                 let path = path.to_string_lossy().into_owned();
                 if !paths.contains(&path) {
                     paths.push(path);
@@ -135,9 +141,7 @@ fn images(value: &Value, paths: &mut Vec<String>, base: &std::path::Path) {
                     && let Some(dir) = v.as_str()
                 {
                     let sheet = base.join(dir).join("sheet.png");
-                    if sheet.is_file() {
-                        paths.push(sheet.to_string_lossy().into_owned());
-                    }
+                    images(&json!(sheet), paths, base);
                 }
                 images(v, paths, base);
             }

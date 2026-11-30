@@ -48,5 +48,6 @@ mod cli {
     mod generating;
     mod maintenance;
     mod probe;
+    mod transport;
     mod ui;
 }

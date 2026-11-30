@@ -1,0 +1,6 @@
+{
+  "fixed": [{
+    "member": "og mcp",
+    "summary": "Return spec-declared inspect compare, sprite, video and UI image outputs as deduplicated PNG blocks, alongside preview and probe captures. Video study sheet paths identify the generated file."
+  }]
+}

@@ -89,10 +89,11 @@ fn go(rest: &[&str]) -> Result<(), String> {
         report
     };
     if as_json {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&to_json(&report, tolerance)).expect("json")
-        );
+        let mut result = to_json(&report, tolerance);
+        if let Some(out) = out {
+            result["out"] = json!(out);
+        }
+        println!("{}", serde_json::to_string_pretty(&result).expect("json"));
     } else {
         print!("{}", text(&file.display().to_string(), &report, tolerance));
     }

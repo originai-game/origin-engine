@@ -55,7 +55,19 @@ fn execute(args: &[&str]) -> Result<serde_json::Value, String> {
             _ => return Err(format!("unknown option {flag}")),
         }
     }
-    let program = Program::prepare(Path::new(root), "", &spec)?;
+    let root = Path::new(root).canonicalize().map_err(|e| e.to_string())?;
+    // CommandSpec resolves caller files; the deterministic realm names its
+    // captured inputs relative to a closed root, including in the cache key.
+    for path in std::iter::once(&mut spec.script).chain(spec.inputs.values_mut()) {
+        if Path::new(path).is_absolute() {
+            *path = Path::new(path)
+                .strip_prefix(&root)
+                .map_err(|_| format!("generator path leaves its input root: {path}"))?
+                .to_string_lossy()
+                .into_owned();
+        }
+    }
+    let program = Program::prepare(&root, "", &spec)?;
     let data = program.run()?;
     if let Some(path) = output {
         let bytes = serde_json::to_vec(&data).map_err(|e| e.to_string())?;
