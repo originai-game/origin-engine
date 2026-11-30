@@ -139,15 +139,15 @@ echo 'ok   landings build only development wasm; references build the publish an
 # OG_GATE_SKIP drops named steps: an unknown name fails before anything runs,
 # and a skipped step is printed and summarised as not run, never as a pass.
 printf '%s\n' '#!/usr/bin/env bash' '[ "$1" = metadata ] && { echo "{}"; exit 0; }' 'exit 97' > "$scratch/bin/cargo"
-skip_run() (cd "$root" && OG_GATE_SKIP="$1" OG_TARGET_DIR="$scratch/skip-target" OG_EVIDENCE_DIR="$scratch/skip" PATH="$scratch/bin:$PATH" bun scripts/gate/run.ts --only "$2" 2>&1)
-out="$(skip_run fmt,no-such-step fmt)" && { echo 'FAIL OG_GATE_SKIP accepted an unknown step'; exit 1; }
+skip_run() (cd "$root" && skip="$1" && shift && OG_GATE_SKIP="$skip" OG_TARGET_DIR="$scratch/skip-target" OG_EVIDENCE_DIR="$scratch/skip" PATH="$scratch/bin:$PATH" bun scripts/gate/run.ts --only "$@" 2>&1)
+out="$(skip_run clippy,no-such-step clippy)" && { echo 'FAIL OG_GATE_SKIP accepted an unknown step'; exit 1; }
 case "$out" in *no-such-step*) ;; *) echo "FAIL OG_GATE_SKIP's refusal does not name the step: $out"; exit 1 ;; esac
-out="$(skip_run ' clippy,fmt' clippy)" || { echo "FAIL OG_GATE_SKIP run: $out"; exit 1; }
+out="$(skip_run ' clippy,engine-typecheck' clippy engine-typecheck)" || { echo "FAIL OG_GATE_SKIP run: $out"; exit 1; }
 case "$out" in
-  *'SKIPPED fmt (OG_GATE_SKIP)'*'gate PASSED (0/2 steps'*'NOT RUN (OG_GATE_SKIP): fmt, clippy)'*) ;;
+  *'SKIPPED clippy (OG_GATE_SKIP)'*'gate PASSED (0/2 steps'*'NOT RUN (OG_GATE_SKIP): clippy, engine-typecheck)'*) ;;
   *) echo "FAIL OG_GATE_SKIP's skips are not printed as not run: $out"; exit 1 ;;
 esac
-[ "$(cat "$scratch/skip/check-summary.txt")" = "$(printf 'SKIPPED fmt (OG_GATE_SKIP)\nSKIPPED clippy (OG_GATE_SKIP)')" ] ||
+[ "$(cat "$scratch/skip/check-summary.txt")" = "$(printf 'SKIPPED clippy (OG_GATE_SKIP)\nSKIPPED engine-typecheck (OG_GATE_SKIP)')" ] ||
   { echo 'FAIL the gate summary does not record the skips'; exit 1; }
 echo 'ok   OG_GATE_SKIP refuses unknown steps and reports skips as not run'
 
@@ -226,22 +226,20 @@ echo 'ok   wasm product reuse validates both input and every saved output'
 # Engine type errors must block all lanes without needing rust-build, wasm or a GPU.
 bun - "$root/scripts/gate/run.ts" <<'TS'
 import assert from "node:assert/strict";
-const { DEV, QUICK, FULL, NEEDS, PROJECT_STEPS, HEAVY_CARGO } = await import(process.argv[2]);
-assert(DEV.includes("engine-typecheck"));
-assert(QUICK.includes("engine-typecheck"));
+const { QUICK, FULL, NEEDS, PROJECT_STEPS, HEAVY_CARGO } = await import(process.argv[2]);
+assert.deepEqual(QUICK, ["clippy", "engine-typecheck"]);
 assert(FULL.includes("engine-typecheck"));
 assert(!FULL.includes("doc-tests"));
-assert.deepEqual(NEEDS["engine-typecheck"], ["preflight"]);
-assert.deepEqual(NEEDS["rust-build"], ["preflight"]);
+assert.deepEqual(NEEDS["engine-typecheck"], []);
+assert.deepEqual(NEEDS["rust-build"], []);
 assert(NEEDS["bun-native"].includes("native-ready"));
 assert(NEEDS["bun-web"].includes("web-ready"));
 assert(NEEDS["bun-web"].includes("engine-typecheck"));
-assert(NEEDS["bun-web"].includes("api-surface"));
 assert(NEEDS.browser.includes("web-ready"));
 assert(!NEEDS.browser.includes("bun-web"));
 assert(!["rust-cpu", "rust-gpu"].some(s => NEEDS["bun-web"].includes(s)));
 assert(["bun-native", "bun-web", "browser", "fixtures"].every(s => PROJECT_STEPS.has(s)));
-assert(["clippy", "rust-build", "wasm-check", "wasm-lanes-check", "wasm-build"].every(s => HEAVY_CARGO.has(s)));
+assert(["clippy", "rust-build", "wasm-check", "wasm-build"].every(s => HEAVY_CARGO.has(s)));
 TS
 if [ "$?" -ne 0 ]; then echo 'FAIL engine typecheck lane coverage'; exit 1; fi
 t="$scratch/typecheck"
@@ -263,39 +261,45 @@ for bad in none tsconfig.runtime.json; do
   [ "$(wc -l < "$calls" | tr -d ' ')" = 3 ] ||
     { echo "FAIL engine-typecheck did not check all 3 tsconfigs: $(cat "$calls")"; exit 1; }
 done
-echo 'ok   engine typecheck covers dev/quick/full and checks all 3 configs in parallel without rust-build or wasm'
+echo 'ok   engine typecheck covers quick/full and checks all 3 configs in parallel without rust-build or wasm'
 
 # OG_GATE selects dev outputs, not permission to copy a stale addon. Only
 # a successful rust-build in this gate lets consumers skip the cargo build.
 t="$scratch/native-build"
 mkdir -p "$t/packages/engine/scripts" "$t/scripts" "$t/bin" "$t/target/debug"
 cp "$root/packages/engine/scripts/build.sh" "$t/packages/engine/scripts/build.sh"
-: > "$t/scripts/lock.sh"
+printf '%s\n' 'og_admission_acquire() { :; }' 'og_lock_acquire() { :; }' > "$t/scripts/lock.sh"
 printf '%s\n' '#!/bin/sh' 'exit 0' > "$t/bin/bun"
 printf '%s\n' '#!/bin/sh' 'echo linux-x64' > "$t/bin/node"
 cat > "$t/bin/cargo" <<'EOF'
 #!/bin/sh
 printf '%s\n' "$*" >> "$CARGO_TARGET_DIR/cargo.calls"
 [ "${FAIL_NATIVE_BUILD:-0}" != 1 ] || exit 97
+[ "$1" != run ] || exit 0
 echo fresh-addon > "$CARGO_TARGET_DIR/debug/libog_host_node.so"
-echo fresh-og > "$CARGO_TARGET_DIR/debug/og"
+printf '%s\n' '#!/bin/sh' '# fresh-og' 'echo "$*" >> "$CARGO_TARGET_DIR/generation.calls"' > "$CARGO_TARGET_DIR/debug/og"
+chmod +x "$CARGO_TARGET_DIR/debug/og"
 EOF
 chmod +x "$t/bin/"*
 for ran in '' ' rust-build '; do
   rm -f "$t/target/cargo.calls"
   echo old-addon > "$t/target/debug/libog_host_node.so"
-  echo old-og > "$t/target/debug/og"
+  printf '%s\n' '#!/bin/sh' '# old-og' 'echo "$*" >> "$CARGO_TARGET_DIR/generation.calls"' > "$t/target/debug/og"
+  chmod +x "$t/target/debug/og"
   PATH="$t/bin:$PATH" CARGO_TARGET_DIR="$t/target" OG_GATE=1 OG_GATE_RAN="$ran" OG_RELEASE= \
     sh "$t/packages/engine/scripts/build.sh" --native || exit 1
   if [ -z "$ran" ]; then
-    [ "$(cat "$t/target/cargo.calls")" = 'build -q -p og-host-node -p og-cli' ] &&
+    [ "$(cat "$t/target/cargo.calls")" = "$(printf '%s\n' 'run -q -p og-idl --bin og-idl-gen' 'build -q -p og-host-node -p og-cli')" ] &&
       [ "$(cat "$t/packages/engine/native/origin-engine.linux-x64.node")" = fresh-addon ] &&
-      [ "$(cat "$t/packages/engine/native/og.linux-x64")" = fresh-og ] ||
+      grep -q '# fresh-og' "$t/packages/engine/native/og.linux-x64" ||
       { echo 'FAIL standalone dev build reused stale native outputs'; exit 1; }
   else
     [ ! -f "$t/target/cargo.calls" ] || { echo 'FAIL gate consumer rebuilt native outputs'; exit 1; }
   fi
 done
+[ "$(wc -l < "$t/target/generation.calls" | tr -d ' ')" = 2 ] &&
+  [ "$(sort -u "$t/target/generation.calls")" = "api gen --root $t" ] ||
+  { echo 'FAIL native package did not generate its API outputs'; exit 1; }
 PATH="$t/bin:$PATH" CARGO_TARGET_DIR="$t/target" OG_GATE=1 OG_GATE_RAN= OG_RELEASE= FAIL_NATIVE_BUILD=1 \
   sh "$t/packages/engine/scripts/build.sh" --native && { echo 'FAIL native build error was ignored'; exit 1; }
 echo 'ok   standalone dev builds refresh native outputs; gate consumers reuse their completed rust-build'

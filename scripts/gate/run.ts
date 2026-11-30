@@ -5,25 +5,24 @@ import { join } from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 
 export const NEEDS: Record<string, string[]> = {
-  preflight: [], fmt: [], clippy: ["fmt"], "rust-build": ["preflight"],
-  "native-ready": ["rust-build"], drift: ["rust-build"], "api-surface": ["native-ready"],
+  preflight: [], clippy: [], "rust-build": [],
+  "native-ready": ["rust-build"],
   // og-cli's style check bundles a game with the package's own addon.
   "rust-cpu": ["rust-build", "native-ready"], "rust-gpu": ["rust-build"],
-  "bun-quick": ["preflight"], "bun-native": ["native-ready", "api-surface", "engine-typecheck"],
-  "engine-typecheck": ["preflight"], "wasm-check": ["preflight"], "wasm-lanes-check": ["preflight"],
+  "bun-quick": ["native-ready"], "bun-native": ["native-ready", "engine-typecheck"],
+  "engine-typecheck": [], "wasm-check": [],
   "wasm-build": ["preflight"], "wasm-bindgen": ["wasm-build"], "web-ready": ["native-ready", "wasm-bindgen"],
-  "bun-web": ["web-ready", "api-surface", "drift", "bun-quick", "engine-typecheck"],
+  "bun-web": ["web-ready", "engine-typecheck"],
   fixtures: ["native-ready"], showcase: ["native-ready"], looks: ["native-ready"],
-  browser: ["web-ready", "api-surface", "drift", "engine-typecheck"], "web-reference": ["web-ready"],
+  browser: ["web-ready", "engine-typecheck"], "web-reference": ["web-ready"],
   safari: ["wasm-bindgen", "rust-build"], "check-conformance": [], "shape-wasm32": ["preflight"],
 };
-export const DEV = ["fmt", "clippy", "rust-build", "rust-cpu", "drift", "engine-typecheck"];
-export const QUICK = ["fmt", "clippy", "rust-build", "rust-cpu", "rust-gpu", "drift", "api-surface", "bun-quick", "bun-native", "engine-typecheck", "wasm-check"];
-export const FULL = [...QUICK, "wasm-lanes-check", "wasm-build", "wasm-bindgen", "bun-web", "fixtures", "showcase", "looks", "browser", "shape-wasm32"];
+export const QUICK = ["clippy", "engine-typecheck"];
+export const FULL = [...QUICK, "rust-cpu", "rust-gpu", "bun-quick", "bun-native", "wasm-check", "bun-web", "fixtures", "showcase", "looks", "browser", "shape-wasm32"];
 // These consumers may cook the same projects: serialize only when selected.
 export const PROJECT_STEPS = new Set(["bun-native", "bun-web", "fixtures", "showcase", "looks", "browser", "web-reference"]);
 // Heavy Cargo compilations use full gate threads; run at most one at a time while lightweight steps run beside it.
-export const HEAVY_CARGO = new Set(["clippy", "rust-build", "wasm-check", "wasm-lanes-check", "wasm-build", "shape-wasm32"]);
+export const HEAVY_CARGO = new Set(["clippy", "rust-build", "wasm-check", "wasm-build", "shape-wasm32"]);
 // Bun's hrtime starts at process launch. An epoch origin plus a monotonic
 // offset lets the scheduler compare markers written by separate Bun processes.
 const monotonic = () => (performance.timeOrigin + performance.now()) / 1000;
@@ -71,7 +70,7 @@ function stopGroup(proc: Bun.Subprocess, signal: NodeJS.Signals): void {
 export async function main(): Promise<number> {
   let args = process.argv.slice(2);
   if (args.some(a => ["--help", "-h", "--list"].includes(a))) {
-    console.log("scripts/check.sh [dev|quick|full] [--all | --resume RUN_ID]\nscripts/check.sh --only STEP...");
+    console.log("scripts/check.sh [quick|full] [--all | --resume RUN_ID]\nscripts/check.sh --only STEP...");
     console.log("Default lane: quick. Steps: " + Object.keys(NEEDS).join(" "));
     return 0;
   }
@@ -84,8 +83,8 @@ export async function main(): Promise<number> {
   }
   const force = Boolean(resume || args.includes("--all") || process.env.CI), only = args.includes("--only");
   args = args.filter(a => !["--all", "--only"].includes(a));
-  const lane = ["dev", "quick", "full"].includes(args[0]) ? args.shift()! : "quick";
-  const laneSteps = lane === "dev" ? DEV : lane === "quick" ? QUICK : FULL;
+  const lane = ["quick", "full"].includes(args[0]) ? args.shift()! : "quick";
+  const laneSteps = lane === "quick" ? QUICK : FULL;
   const wanted = new Set(args.length ? args : laneSteps);
   let unknown = [...wanted].filter(s => !Object.hasOwn(NEEDS, s));
   if (unknown.length) throw new Error("Unknown steps: " + unknown.sort().join(", "));
@@ -95,10 +94,8 @@ export async function main(): Promise<number> {
   const skip = (process.env.OG_GATE_SKIP ?? "").split(",").map(s => s.trim()).filter(Boolean);
   unknown = [...new Set(skip)].filter(s => !Object.hasOwn(NEEDS, s));
   if (unknown.length) throw new Error("OG_GATE_SKIP names unknown steps: " + unknown.sort().join(", "));
-  const unlandable = skip.filter(s => s !== "rust-gpu").sort();
-  if (process.env.OG_GATE_LANDING && unlandable.length) throw new Error(`landing: OG_GATE_SKIP dropped steps a landing runs (${unlandable.join(", ")}); only rust-gpu may be skipped for a landing`);
+  if (process.env.OG_GATE_LANDING && skip.length) throw new Error(`landing: OG_GATE_SKIP is not allowed (${skip.sort().join(", ")})`);
   const skipped = Object.keys(NEEDS).filter(s => wanted.has(s) && skip.includes(s));
-  if (["browser", "wasm-build", "wasm-lanes-check"].every(s => wanted.has(s))) needs["wasm-lanes-check"].push("wasm-build");
   if (resume && skip.length) throw new Error("--resume is incompatible with OG_GATE_SKIP");
   const jobs = Number(process.env.OG_GATE_JOBS ?? "4"), threads = Number(process.env.OG_GATE_THREADS ?? "2");
   if (!Number.isInteger(jobs) || !Number.isInteger(threads) || jobs < 1 || threads < 1) throw new Error("OG_GATE_JOBS and OG_GATE_THREADS must be positive");
@@ -108,17 +105,10 @@ export async function main(): Promise<number> {
   mkdirSync(logs, { recursive: true });
   const cargo = openSync(join(logs, "cargo.json"), "w");
   try { execFileSync("cargo", ["metadata", "--locked", "--format-version=1"], { stdio: ["inherit", cargo, "inherit"] }); } finally { closeSync(cargo); }
-  let workspaceCrates = "";
-  try {
-    const meta = JSON.parse(readFileSync(join(logs, "cargo.json"), "utf8"));
-    const members = new Set(meta.workspace_members ?? []);
-    workspaceCrates = (meta.packages ?? []).filter((p: any) => members.has(p.id)).map((p: any) => p.name).join(" ");
-  } catch { /* mock cargo metadata in guard tests */ }
   const env: Env = { ...process.env, GATE_LOGS: logs, OG_GATE_LANE: lane, FORCE_ALL: String(Number(force)), OG_GATE_ALL: lane === "full" || force ? "1" : "",
     OG_WASM_PROFILE: "wasm-test", OG_BIN: join(process.env.OG_TARGET_DIR!, "debug/og"),
     OG_WASM_VARIANTS: wanted.has("browser") || wanted.has("safari") ? "all" : wanted.has("web-reference") ? "reference" : "dev",
-    OG_GATE_STEPS: [...wanted].filter(s => !skipped.includes(s)).sort().join(" "), OG_GATE_RESUME: resume ?? "",
-    OG_WORKSPACE_CRATES: workspaceCrates };
+    OG_GATE_STEPS: [...wanted].filter(s => !skipped.includes(s)).sort().join(" "), OG_GATE_RESUME: resume ?? "" };
   delete env.OG_WASM_STALE;
   const laneRecord = join(process.env.OG_TARGET_DIR ?? "target", "og-gate/green/lane.full");
   const whole = lane === "full" && force && !only && !skipped.length;

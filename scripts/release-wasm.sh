@@ -14,6 +14,8 @@ case "${1:-}" in
   --perf) export OG_WASM_PROFILE=perf ;;
   *) og_err 'usage: release-wasm.sh [--development|--perf]'; exit 2 ;;
 esac
+# The wasm job can run before any native package job in a fresh checkout.
+cargo run -q -p og-idl --bin og-idl-gen || exit 1
 export OG_WASM_VARIANTS=all
 build_env="$(bun scripts/build-env.ts wasm)" || exit 1
 eval "$build_env"

@@ -1,6 +1,6 @@
-# Crates and test binaries the gate does not build or run (scripts/lib.sh
-# og_gate_excluded, og_gate_excluded_bins; docs/ci.md §Lanes).
+# Crates and test binaries the gate does not build or run
+# (scripts/gate/native.ts; docs/ci.md §Lanes).
 #
-# A line names a workspace crate that fmt, clippy and the native test build
-# skip; a line `bin <package>/<binary>` names one test binary of a kept crate
+# A line names a workspace crate that the native test build skips;
+# a line `bin <package>/<binary>` names one test binary of a kept crate
 # that the CPU and GPU steps skip.

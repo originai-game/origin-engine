@@ -98,7 +98,12 @@ if [ "${OG_GATE:-}" = 1 ]; then
   # and og before any step that runs this one: OG_GATE_RAN records that
   # success. Avoid re-linking og while other gate steps run it. OG_GATE=1
   # alone selects dev mode, not freshness; standalone builds still compile.
-  [ "$gate_built" = 1 ] || cargo build -q -p og-host-node -p og-cli
+  if [ "$gate_built" != 1 ]; then
+    og_admission_acquire shared "packages/engine/scripts/build.sh (dev)"
+    og_lock_acquire "$target" "packages/engine/scripts/build.sh (dev)"
+    cargo run -q -p og-idl --bin og-idl-gen
+    cargo build -q -p og-host-node -p og-cli
+  fi
   [ -f "$target/debug/og$exe" ] || { echo "build.sh: no dev og in $target/debug: the gate's rust-build (scripts/check.sh) builds it" >&2; exit 1; }
   bindir="$target/debug"
   profile=dev
@@ -107,6 +112,9 @@ else
   [ "${OG_PERF:-}" != 1 ] || profile=perf
   og_admission_acquire shared "packages/engine/scripts/build.sh ($profile)"
   og_lock_acquire "$target" "packages/engine/scripts/build.sh ($profile)"
+  # Generated Rust and the cook's embedded TS bootstrap og itself. Stay
+  # under the build lock, including when only the cross target is built.
+  cargo run -q -p og-idl --bin og-idl-gen
   [ "$host_build" = 0 ] || cargo build --profile "$profile" -q -p og-host-node -p og-cli
   bindir="$target/$profile"
 fi
@@ -151,6 +159,13 @@ if [ "$linux_x64" = 1 ]; then
   cargo zigbuild --profile "$profile" -q -p og-host-node -p og-cli --target "$triple.2.31"
   cp "$target/$triple/$profile_dir/libog_host_node.so" "$here/native/origin-engine.linux-x64.node"
   cp "$target/$triple/$profile_dir/og" "$here/native/og.linux-x64"
+fi
+# Run a host executable, never a cross-compiled target. --linux-x64 on a
+# Linux host skips the normal host build; its glibc-2.31 tool runs here.
+if ! { [ "${OG_GATE:-}" = 1 ] && [ "${OG_GATE_NATIVE_READY:-}" = 1 ]; }; then
+  generator="$bindir/og$exe"
+  [ "$host_build" != 0 ] || generator="$here/native/og.linux-x64"
+  "$generator" api gen --root "$root"
 fi
 # --native: the addon and og are built; the wasm is another job's (the
 # release workflow) or an earlier build's.

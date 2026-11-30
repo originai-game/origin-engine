@@ -54,7 +54,6 @@ for (const entry of readdirSync("packages", { withFileTypes: true })) {
   const files = [...new Bun.Glob("{tests,extensions}/**/*.{test,spec}.{ts,tsx,js}").scanSync(pkg)]
     .filter(file => {
       if (!engineMode) return true;
-      if (file === "tests/api-surface.test.ts" && (process.env.OG_GATE_RAN ?? "").includes(" api-surface ")) return false;
       return mode === "web" ? WASM_ENGINE_TESTS.has(file) : !WASM_ENGINE_TESTS.has(file);
     })
     .sort();

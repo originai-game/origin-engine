@@ -44,6 +44,7 @@ bundle() {
   local build_env
   build_env="$(bun scripts/build-env.ts native 1 perf)" || die "bundle: machine sizing failed"
   eval "$build_env"
+  cargo run -q -p og-idl --bin og-idl-gen || die "bundle: API generation failed"
   cargo build --profile perf -q -p og-cli -p og-host-node -p og-tests-cooked --bin og --bin og-gfx --lib || die "bundle: cargo build failed"
   cp "$target/perf/og" "$target/perf/og-gfx" "$b/bin/"
   cp "$target/perf/libog_host_node.so" "$b/bin/og-addon.node"

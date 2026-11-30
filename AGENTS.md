@@ -23,9 +23,7 @@ Platform contracts implemented here:
   `https://origingame.ai/downloads/engine/<version>/` (`docs/release.md` §1).
   A version is tested locally before a sandbox installs it. Development
   sandboxes are InstaBox (`tests/install/instabox.ts`); E2B is production.
-- Public contracts with the platform; a change to one is coordinated with
-  the platform and recorded as a breaking changelog fragment (`member`,
-  `change`, `fix`), never kept compatible:
+- Public contracts with the platform; a change to one is coordinated with the platform and recorded in a breaking commit (`!` plus what to write instead; `docs/release.md` §3), never kept compatible:
   - `packages/knowledge/scripts/mount.ts`: `installed`, `mount`, `summary`.
   - `packages/knowledge/scripts/lib.ts`: `payload`, `defaultRoots`,
     `PayloadFile`, `Roots`.
@@ -87,7 +85,7 @@ Platform contracts implemented here:
   games and old saves are not supported. A replacement deletes what it
   replaces in the same stack: no second path, legacy field, alias, shim,
   save or schema migration, or version fallback. A change a game sees is a
-  breaking changelog fragment saying what to write instead.
+  breaking commit saying what to write instead (`docs/release.md` §3).
 - **One current format, no format numbers.** Author and platform documents carry their current shape, never schema, layout or format revision fields. The engine release is the product version. Internal caches use content hashes; saves and engine-owned peer handshakes use the exact source-derived engine build identity. Game save versions and live mutation counters are not engine format revisions.
 - **Size and speed cuts never cost features.** Data only some games need
   is loaded or packed on demand; an optimisation never removes what a frame
@@ -115,7 +113,7 @@ Platform contracts implemented here:
 - **One API, two hosts.** The TypeScript API is generated from one IDL
   (`crates/og-api/api/*.rs`) for the wasm and native hosts; a member on one
   and not the other is a bug. Backend limits are capability queries.
-  Generated `.d.ts` and wiki are drift-checked; never hand-edit them.
+  Generated API files (types, records, host glue and wiki) are ignored build outputs; never hand-edit or commit them. The engine build and release package generate them at their existing paths.
 - **Deterministic by construction.** Fixed tick, seeded randomness, no wall
   clock in the tick, whole-world snapshot and restore. Rendering never feeds
   back into simulation (`docs/design.md` §2.4).
@@ -163,20 +161,14 @@ Platform contracts implemented here:
 - **One target directory per checkout.** Never set a private
   `CARGO_TARGET_DIR`, copy the tree or delete a `target/`; use
   `cargo clean -p` or `scripts/clean-targets.sh`.
-- **The gate is `scripts/check.sh`** (lanes in `docs/ci.md` §Lanes); there
-  is no GitHub CI. `dev` is the fast local loop; `quick` (the default) is
-  what a landing runs; `full` adds workspace Clippy, wasm lanes/builds,
-  cross-host `bun-web`, fixtures and browsers. Use `--all` to force a run,
-  never touch files or delete `target/og-gate/`. GPU steps take slots through
-  `scripts/lock.sh` (source it, never copy it).
+- **Run `scripts/check.sh` before handoff.** It generates build inputs, applies workspace formatting with `cargo fmt`, then runs workspace/all-target Clippy (including Rust typechecking) and the TS typecheck. There is no separate formatting, native `cargo check`, changelog or generated-output drift check. `scripts/check.sh full --all` runs periodically on main, never as a per-head wait (`docs/ci.md` §Lanes). Use `--all` to force checks, never touch files or delete `target/og-gate/`. GPU steps take slots through `scripts/lock.sh` (source it, never copy it).
 - **Tests never run `cargo`.** Rust tests use `env!("CARGO_BIN_EXE_og")`, bun
   tests `tests/support/og-bin.ts`.
 - **Tests are few and guard contracts.** A test exists only for one of: a
-  public contract (the list above, the IDL and its drift); determinism
+  public contract (the list above and the IDL); determinism
   (fixed tick, seeded randomness, snapshot and restore, replay); a crash or
   validation failure on a host (shader and pipeline validation, wasm and
-  native parity); a repository rule check (drift, literals, changelog,
-  structure); or one end-to-end path per public subsystem. Nothing else gets
+  native parity); or one end-to-end path per public subsystem. Nothing else gets
   a test: not a private helper, a call order, a format, a default or
   constant, a near-duplicate case, or a look.
 - **A fix brings no test by default.** Add one only when the bug broke one
@@ -240,24 +232,13 @@ Platform contracts implemented here:
   thread runs Amp's own mode with model `openai/gpt-6.1-sol` and the `fast`
   feature, project `origingame/origin-engine`; no other model. A stopped
   thread is not resumed.
-- A stream finishes its work whole and sends it as one stack of logical
-  commits (a move and a logic edit never share one). Authors run only fast
-  checks: fmt, `cargo check --workspace --all-targets`, Clippy on the
-  touched crates, those crates' tests, and `og api gen` then `og api check`
-  last. Verification never runs for hours: no full gate, fixtures or L4 run
-  for an ordinary head.
-- **Landing** is fast: the coordinator lands a head on the author's checks
-  plus engine typecheck and the changelog check, as a fast-forward of
-  origin/main. The full gate, fixtures and `bun-web` run periodically on
-  main, never as a per-head wait; a failure there gets a fix head.
+- A stream finishes its work whole and sends it as one stack of logical commits (a move and a logic edit never share one). Authors run `scripts/check.sh` and a targeted test for changed behavior. Verification never runs for hours: no full gate, fixtures or L4 run for an ordinary head.
+- **Landing** is fast: land a head on the author's fast checks as a fast-forward of origin/main. The periodic full gate's failures get fix heads, not more per-head checks.
   A head that changes rendering or a look has its frames captured on a real GPU
   and looked at for quality before it lands (a new feature's look needs
   the owner's approval). Every other head is landed by its own thread.
 - A file move is its own verbatim commit, reviewed with
   `git diff --color-moved`.
-- Every change a game sees is one fragment in `changelog/unreleased/` in the
-  same commit (`scripts/changelog.ts`); never edit
-  `packages/engine/changelog.json` (`docs/release.md` §3). Docs-only commits
-  go to main directly.
+- Record game-visible changes in commit messages; breaking subjects use `!` and include what to write instead (`docs/release.md` §3). Release builds `packages/engine/changelog.json` from commits; do not hand-edit it. Docs-only commits go to main directly.
 - Report landings and failures to Slack `#engine-dev` with the SHA range and
   gate result.

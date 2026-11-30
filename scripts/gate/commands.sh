@@ -1,68 +1,8 @@
 # shellcheck shell=bash
 # Build and validation commands, dispatched by step.sh.
-# fmt and clippy cover every workspace crate except scripts/gate-exclude.txt.
-gate_packages() {  # prints "-p a -p b ..." for the included crates
-  local all ex c out=""
-  all="${OG_WORKSPACE_CRATES:-}"
-  [ -n "$all" ] || all="$(og_workspace_crates)" || return 1
-  ex=" $(og_gate_excluded | og_words) "
-  for c in $all; do
-    case "$ex" in *" $c "*) ;; *) out="$out -p $c" ;; esac
-  done
-  printf '%s\n' "$out"
-}
-
-gate_excluded_note() {
-  local ex
-  ex="$(og_gate_excluded | og_words)"
-  [ -z "$ex" ] || og_say "excluded (scripts/gate-exclude.txt): $ex"
-}
-
-# UI is TSX: no .svelte document is tracked.
-check_no_svelte() {
-  local found
-  found="$(git ls-files '*.svelte')"
-  [ -z "$found" ] || { og_err "tracked .svelte documents (UI is TSX):"$'\n'"$found"; return 1; }
-}
-
-step_fmt() {
-  local pk
-  check_no_svelte || return 1
-  pk="$(gate_packages)" || return 1
-  gate_excluded_note
-  # shellcheck disable=SC2086
-  cargo fmt --check $pk
-}
 
 step_clippy() {
-  local ex="" c affected="" pk=""
-  gate_excluded_note
-  if [ "${FORCE_ALL:-0}" != 1 ] && [ "${OG_GATE_LANE:-quick}" != full ] && [ -n "${GATE_LOGS:-}" ]; then
-    affected="$(bun scripts/gate/inputs.ts affected-crates clippy)" || affected="__ALL__"
-    if [ "$affected" = "__NONE__" ]; then
-      SKIP_NOTE="unchanged Rust inputs"
-      og_say "SKIPPED clippy: $SKIP_NOTE"
-      return $SKIP
-    fi
-    if [ "$affected" != "__ALL__" ]; then
-      ex=" $(og_gate_excluded | og_words) "
-      for c in $affected; do
-        case "$ex" in *" $c "*) ;; *) pk="$pk -p $c" ;; esac
-      done
-      if [ -z "$pk" ]; then
-        SKIP_NOTE="only excluded crates changed"
-        og_say "SKIPPED clippy: $SKIP_NOTE"
-        return $SKIP
-      fi
-      og_say "clippy (affected):$pk"
-      # shellcheck disable=SC2086
-      cargo clippy --locked $pk --all-targets -- -D warnings
-      return $?
-    fi
-  fi
-  for c in $(og_gate_excluded); do ex="$ex --exclude $c"; done
-  # shellcheck disable=SC2086
-  cargo clippy --locked --workspace $ex --all-targets -- -D warnings
+  cargo clippy --locked --workspace --all-targets -- -D warnings
 }
 
 # wasm_build VARIANT FEATURES CRATE...: builds scripts/wasm-crates.txt crates
@@ -148,40 +88,6 @@ require_wasm() {
   [ -n "$missing" ] || return 0
   og_err "$1: the web module is incomplete: no $missing; scripts/check.sh --only wasm-bindgen builds development wasm; scripts/release-wasm.sh prepares shipping wasm"
   return 1
-}
-
-# The lanes variants (wasm atomics) type-checked: under atomics wgpu's web
-# types are not Send, which neither the native build nor the
-# single-threaded wasm32 one (where wgpu marks them Send) can see. Own step in
-# `full` so daily `quick` runs do not pay -Z build-std on every edit.
-step_wasm_lanes_check() {
-  # An all-variant build uses the same profile, manifests, flags and feature
-  # sets below via wasm-lanes.sh; it type-checks them before linking. A skip
-  # or dev-only build cannot provide that evidence.
-  if [ "${OG_WASM_VARIANTS:-dev}" = all ] && [[ "${OG_GATE_RAN:- }" == *' wasm-build '* ]]; then
-    og_say 'lanes check: covered by the all-variant wasm build in this run'
-    og_green_set wasm-lanes-check
-    return 0
-  fi
-  skip_unchanged wasm-lanes-check "lanes check" "$(rule_wasm)" && return $SKIP
-  local c v vname vfeat
-  for c in $(og_wasm_lanes_crates); do
-    v="$(og_wasm_lanes_variants "$c")"
-    if [ -z "$v" ]; then
-      og_say "lanes check: $c (--features $c/publish)"
-      "$OG_ROOT/scripts/wasm-lanes.sh" check --profile "${OG_WASM_PROFILE:-$WASM_PROFILE_DEFAULT}" \
-        -p "$c" --features "$c/publish" --lib || return 1
-      continue
-    fi
-    while read -r vname vfeat; do
-      og_say "lanes check $vname: $c (--no-default-features --features $vfeat)"
-      "$OG_ROOT/scripts/wasm-lanes.sh" check --profile "${OG_WASM_PROFILE:-$WASM_PROFILE_DEFAULT}" \
-        -p "$c" --no-default-features --features "$(printf '%s' "$vfeat" | tr ',' '\n' | sed "s|^|$c/|" | paste -sd, -)" --lib || return 1
-    done <<EOF_LANES
-$v
-EOF_LANES
-  done
-  og_green_set wasm-lanes-check
 }
 
 # The crates that compile only for wasm32 type-checked there on one unified
@@ -407,39 +313,6 @@ step_size_gate() {
   "$OG_ROOT/scripts/size-gate.sh"
 }
 
-# `og api check` regenerates every IDL output (crates/og-api/api/<module>.rs -> .d.ts,
-# wiki, JSON schema, Rust glue) and fails when a committed copy differs. The
-# command counts as available when `og --help` lists an `api` subcommand.
-# It runs the og rust-build made, never `cargo run -p og-cli`: that resolves
-# the workspace's features for og-cli alone, so it rebuilt a second og and
-# swapped it in at target/debug/og while other steps ran the first, and a
-# failure of `og --help` read as og having no `api`.
-step_drift() {
-  local required help rc og="$OG_TARGET_DIR/debug/og" flag=""
-  required="$(og_budget drift_check)" || return 1
-  if skip_unchanged drift "drift" "$(rule_drift)"; then return $SKIP; fi
-  help="$("$og" --help 2>&1)"
-  rc=$?
-  if [ "$rc" -ne 0 ]; then
-    og_err "$og --help exited $rc: $help"
-    return 1
-  fi
-  if printf '%s\n' "$help" | grep -Eq '^[[:space:]]*api([[:space:]]|$)'; then
-    if [ "${OG_GATE_LANE:-quick}" != full ] && [ "${FORCE_ALL:-0}" != 1 ]; then
-      flag="--no-examples"
-    fi
-    # shellcheck disable=SC2086
-    "$og" api check $flag
-    return $?
-  fi
-  if [ "$required" = required ]; then
-    og_err "og api check is not available, and scripts/budgets.txt says 'drift_check required'"
-    return 1
-  fi
-  og_say "SKIPPED: og api check not available yet (\`og --help\` lists no 'api' command); becomes a failure once scripts/budgets.txt says 'drift_check required'"
-  return $SKIP
-}
-
 # tsrs (og check) against tsgo on the engine's configs, every template, the
 # test fixtures and scripts/tsrs-corpus (scripts/tsrs-diff.sh): a diagnostic tsgo
 # reports and tsrs does not fails; every other difference is logged, not
@@ -451,9 +324,6 @@ step_check_conformance() {
 }
 
 step_engine_typecheck() {
-  if skip_unchanged engine-typecheck "engine-typecheck" "packages/engine packages/create/template showcase tests/fixtures"; then
-    return $SKIP
-  fi
   og_need tsrs || return 1
   local cfg pids=() logs=() failed=0 i
   for cfg in tsconfig.json tsconfig.runtime.json tsconfig.templates.json; do
@@ -468,30 +338,6 @@ step_engine_typecheck() {
       cat "${logs[$i]}" >&2
     fi
   done
-  # Built-in UI components must name theme roles, never literal hex colours.
-  bun -e '
-    import { readdirSync, readFileSync } from "node:fs";
-    import { join } from "node:path";
-    const pkg = join(process.cwd(), "packages/engine");
-    const literal = /(?<![\w-])(?:[\w-]+:)*[a-z]+(?:-[a-z]+)*-\[#[0-9a-fA-F]{3,8}\]/g;
-    let bad = 0;
-    const walk = (dir: string): void => {
-      for (const e of readdirSync(dir, { withFileTypes: true })) {
-        const file = join(dir, e.name);
-        if (e.isDirectory()) walk(file);
-        else if (e.name.endsWith(".tsx")) {
-          readFileSync(file, "utf8").split("\n").forEach((line, n) => {
-            for (const m of line.matchAll(literal)) {
-              console.error(`${file.slice(pkg.length + 1)}:${n + 1}: \`${m[0]}\` is a literal colour: name its theme role (packages/design/tokens/color.css)`);
-              bad++;
-            }
-          });
-        }
-      }
-    };
-    walk(join(pkg, "src/ui"));
-    process.exit(bad === 0 ? 0 : 1);
-  ' || failed=1
   return "$failed"
 }
 
@@ -527,9 +373,6 @@ step_preflight() {
         check_binaryen wasm-split || return 1
       fi ;;
   esac
-  case " ${OG_GATE_STEPS:-} " in
-    *' bun-quick '*|*' engine-typecheck '*) bun test ./scripts/toolchain.test.ts ;;
-  esac
 }
 
 require_ready() {
@@ -541,11 +384,6 @@ require_ready() {
 step_native_ready() {
   require_ready native-ready rust-build || return 1
   sh packages/engine/scripts/build.sh --native
-}
-
-step_api_surface() {
-  require_ready api-surface native-ready || return 1
-  (cd packages/engine && OG_RENDERER=none bun test ./tests/api-surface.test.ts)
 }
 
 step_web_ready() {

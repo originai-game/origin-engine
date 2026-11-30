@@ -149,7 +149,7 @@ impl File {
 
 /// Engine-owned input shapes. Project generation augments the separate
 /// ContextualFileInputs interface with its complete role-bound world schemas.
-/// The same emitter serves repository drift checking and project-local types.
+/// The same emitter serves engine builds and project-local types.
 pub fn declarations() -> Result<String, String> {
     let mut out = String::from(
         "// Generated from the cook's Rust input schemas by `og api gen`. Do not edit.\n",

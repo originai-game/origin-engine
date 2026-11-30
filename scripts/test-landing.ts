@@ -1,4 +1,4 @@
-/** Exercise real Git rebases, landing and locks with cheap gate/generator fixtures. */
+/** Exercise real Git rebases, landing and locks with cheap gate fixtures. */
 import { afterEach, beforeEach, test } from "bun:test";
 import assert from "node:assert/strict";
 import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -23,25 +23,6 @@ class Landing {
     write(join(this.a, ".gitignore"), "/.og/tmp/\n");
     mkdirSync(join(this.a, "scripts"));
     for (const name of ["land.sh", "lock.sh", "assets.ts"]) copyFileSync(join(ROOT, name), join(this.a, "scripts", name));
-    copyFileSync(join(ROOT, "rebase-generated.ts"), join(this.a, "scripts/landing-impl.ts"));
-    mkdirSync(join(this.a, "crates/og-idl/src"), { recursive: true });
-    copyFileSync(join(ROOT, "../crates/og-idl/src/lib.rs"), join(this.a, "crates/og-idl/src/lib.rs"));
-    write(join(this.a, "scripts/rebase-generated.ts"), `
-import { rebase, git } from "./landing-impl.ts";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-function regenerate() {
-  if (existsSync("fail-generation")) throw new Error("generation failed");
-  if (existsSync("inputs")) {
-    const value = readdirSync("inputs").sort().map(p => readFileSync(join("inputs", p), "utf8")).join("");
-    for (const name of ["packages/engine/types/index.d.ts", "packages/knowledge/wiki/search.tsv"]) {
-      mkdirSync(dirname(name), {recursive:true}); writeFileSync(name, value);
-    }
-    git("add", "-A", "--", "packages");
-  }
-}
-rebase(process.argv[2], regenerate);
-`);
     write(join(this.a, "scripts/check.sh"), `#!/usr/bin/env bash
 set -eu
 name="$(basename "$PWD")"
@@ -223,39 +204,10 @@ git add -A && git commit -qm "outside $n" && git push -q origin HEAD:refs/heads/
     write(join(this.a, "first"), "first"); this.commit(this.a, "first"); write(join(this.root, "a.go")); write(join(this.root, "a.fail"));
     await this.finish(this.start(this.a), false); assert.equal(this.git(this.remote, "log", "-1", "--format=%s"), "seed");
   }
-  async generatedConflict({ race = false, sourceConflict = false, fail = false, laterGenerated = true } = {}) {
-    const paths = ["packages/engine/types/index.d.ts", "packages/knowledge/wiki/search.tsv"];
-    for (const [repo, value] of [[this.a, "upstream"], [this.b, "branch"]]) {
-      write(join(repo, "inputs", value), value + "\n");
-      for (const path of paths) write(join(repo, path), value);
-      if (sourceConflict) write(join(repo, "shared"), value);
-      this.commit(repo, value);
-    }
-    write(join(this.b, "inputs/later"), "later\n");
-    if (laterGenerated) write(join(this.b, paths[0]), "later");
-    if (fail) write(join(this.b, "fail-generation"));
-    this.commit(this.b, "later");
-    let job: Job | undefined;
-    if (race) { job = this.start(this.b); await this.ready("b"); }
-    this.git(this.a, "push", "origin", "main"); write(join(this.root, "b.go"));
-    const output = await this.finish(job ?? this.start(this.b), !(sourceConflict || fail));
-    if (sourceConflict || fail) {
-      assert.equal(this.git(this.remote, "log", "-1", "--format=%s"), "upstream"); assert(this.git(this.b, "diff", "--name-only", "--diff-filter=U"));
-    } else {
-      assert(output.includes("regenerating generated-only conflicts"));
-      for (const path of paths) assert.equal(this.git(this.remote, "show", "main:" + path), "branch\nlater\nupstream");
-      assert.equal(this.git(this.b, "status", "--porcelain"), "");
-    }
-  }
-  test_generated_conflict() { return this.generatedConflict(); }
-  test_generated_conflict_after_gate() { return this.generatedConflict({ race: true }); }
-  test_clean_later_commit_is_regenerated() { return this.generatedConflict({ laterGenerated: false }); }
-  test_mixed_conflict_stops() { return this.generatedConflict({ sourceConflict: true }); }
-  test_generation_failure_stops() { return this.generatedConflict({ fail: true }); }
   async test_handwritten_declarations_stop() {
     for (const [repo, value] of [[this.a, "upstream"], [this.b, "branch"]]) { write(join(repo, "manual.d.ts"), value); this.commit(repo, value); }
     this.git(this.a, "push", "origin", "main"); const output = await this.finish(this.start(this.b), false);
-    assert(!output.includes("regenerating generated-only conflicts")); assert.equal(this.git(this.remote, "log", "-1", "--format=%s"), "upstream");
+    assert(output.includes("CONFLICT")); assert.equal(this.git(this.remote, "log", "-1", "--format=%s"), "upstream");
     assert.equal(this.git(this.b, "diff", "--name-only", "--diff-filter=U"), "manual.d.ts");
   }
 }

@@ -1,6 +1,5 @@
 //! The IDL contract: the repository's api/ parts are valid and cover what the
-//! design names; broken IDLs are refused with the right reason; the committed
-//! generated files are what the IDL generates; and the generated declarations
+//! design names; broken IDLs are refused with the right reason; generated declarations
 //! type-check with the design's example.
 
 use og_idl::model::{Item, RecordKind};

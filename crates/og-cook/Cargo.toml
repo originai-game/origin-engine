@@ -28,6 +28,9 @@ og-worldgen = { path = "../og-worldgen", optional = true }
 # The IDL's wire types: an author input that takes an IDL desc decodes it
 # through their generated readers (source_schemas/desc.rs).
 og-api = { path = "../og-api", optional = true }
+# The API declaration generator emits the UI declarations alongside the
+# cook's author schemas; build.rs also reads the IDL below.
+og-idl = { path = "../og-idl", optional = true }
 # SHA-384 for the manifest's Subresource Integrity metadata (a package
 # served from another origin, docs/web-export.md §Asset base).
 ring = "0.17"
@@ -152,6 +155,11 @@ image = { workspace = true }
 [[bin]]
 name = "og-cook"
 path = "src/bin/og-cook.rs"
+required-features = ["cook"]
+
+[[bin]]
+name = "og-api-types"
+path = "src/bin/og-api-types.rs"
 required-features = ["cook"]
 
 [[test]]

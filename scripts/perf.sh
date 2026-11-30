@@ -43,6 +43,7 @@ og_lock_acquire "$OG_TARGET_DIR" "scripts/perf.sh ($PWD)" || exit 1
 build_env="$(bun scripts/build-env.ts native 1 perf)" || exit 1
 eval "$build_env"
 t0="$(date +%s)"
+cargo run -q -p og-idl --bin og-idl-gen || exit 1
 cargo test -p og-tests --profile perf --no-run 2>&1 | tee "$out/perf.log"
 rc="${PIPESTATUS[0]}"
 if [ "$rc" = 0 ]; then

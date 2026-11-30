@@ -15,7 +15,7 @@ clean() {
 }
 
 # Shared inputs: everything a gate step reads. Only prose (docs, tasks,
-# changelog fragments, README, AGENTS) reads nothing the quick steps read, so
+# README, AGENTS) reads nothing the quick steps read, so
 # only prose-only deltas reuse a passing gate without a recheck; a code delta
 # on either side rechecks the affected steps (2026-11-21: five red steps a
 # cold run fails landed through the old wider exception). NUL delimiters in
@@ -30,7 +30,7 @@ const prose = p => {
   if (["AGENTS.md", "README.md"].includes(p)) return true;
   const parts = p.split("/");
   if (["docs", "tasks"].includes(parts[0])) return p.endsWith(".md");
-  return parts[0] === "changelog" && parts[1] === "unreleased";
+  return false;
 };
 const ours = paths(head), theirs = paths(main);
 process.exit([...ours, ...theirs].every(prose) && ![...ours].some(p => theirs.has(p)) ? 0 : 1);
@@ -64,7 +64,7 @@ offers() {
 }
 
 # Stack every offer on tips[0], each rebased onto the one before
-# (generated-only conflicts regenerated). tips[k] is then tips[0] with the
+# (conflicts stop the rebase). tips[k] is then tips[0] with the
 # first k stacked; theirs and files name each stacked lander's head and
 # offer. An offer that does not rebase cleanly is settled: it lands alone.
 stack() {
@@ -72,7 +72,7 @@ stack() {
   while read -r offer their tree <&3; do
     [ -n "$offer" ] || continue
     git checkout -q --detach "$their"
-    if bun scripts/rebase-generated.ts "${tips[${#theirs[@]}]}" </dev/null && [ -z "$(git status --porcelain)" ]; then
+    if git rebase "${tips[${#theirs[@]}]}" </dev/null && [ -z "$(git status --porcelain)" ]; then
       theirs+=("$their") files+=("$offer") tips+=("$(git rev-parse HEAD)")
       echo "land: batching $their ($tree)"
     else
@@ -122,14 +122,14 @@ prefix() {
 # origin/main moved by a writer outside this queue (another orb's land.sh).
 # Each tip becomes the rebased copy of its last commit that survived (a
 # commit already on main is dropped); was keeps the old head. False on a
-# conflict that is not generated-only.
+# conflict.
 retip() {
   local n="${#landing[@]}"
   was="$head"
   tips=("${tips[@]:0:n+1}")
   theirs=(${theirs[@]+"${theirs[@]:0:n}"}) files=(${files[@]+"${files[@]:0:n}"})
   git checkout -q --detach "$head"
-  if ! bun scripts/rebase-generated.ts origin/main </dev/null || [ -n "$(git status --porcelain)" ]; then
+  if ! git rebase origin/main </dev/null || [ -n "$(git status --porcelain)" ]; then
     git rebase --abort 2>/dev/null || true
     git reset -q --hard
     return 1
@@ -235,7 +235,7 @@ git symbolic-ref -q HEAD >/dev/null || { echo 'land: use a branch' >&2; exit 1; 
 branch="$(git symbolic-ref --short HEAD)"
 git fetch origin main
 base="$(git rev-parse FETCH_HEAD)"
-bun scripts/rebase-generated.ts "$base"
+git rebase "$base"
 head="$(git rev-parse HEAD)"
 if [ "$head" = "$base" ]; then echo "land: already on origin/main ($head)"; exit 0; fi
 # A tree that passed the whole full lane with --all (scripts/gate/run.ts's
@@ -273,7 +273,7 @@ if [ "$main" != "$base" ]; then
     echo 'land: origin/main was rewritten; inspect before retrying' >&2; exit 1;
   }
   disjoint "$base" "$head" "$main" || recheck=1
-  bun scripts/rebase-generated.ts "$main"
+  git rebase "$main"
   clean
   head="$(git rev-parse HEAD)"
   if [ "$recheck" = 0 ]; then echo 'land: disjoint changes, reusing passing quick gate'; fi

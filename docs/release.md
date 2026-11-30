@@ -122,11 +122,11 @@ timings and L4 references, never a shipping archive; see
 [build resources](ci.md#resources-and-evidence).
 
 1. Run `release.sh check`; `release.sh bump` selects the next version from
-   unreleased fragments: breaking bumps minor, otherwise patch. Empty history
+   commit notes: breaking bumps minor, otherwise patch. Empty history
    starts at `0.1.0`; nobody supplies a version. `bun scripts/release-bump.ts
-   --next` previews the choice without writing. Bump folds fragments and writes
-   all version inputs. Commit them and record the full revision; every host packs that
-   exact clean commit.
+   --next` previews the choice without writing. Bump generates the changelog and
+   writes all version inputs. Commit the bump separately before landing more
+   changes, and record the full revision; every host packs that exact clean commit.
 2. Pack concurrently on each target's own host: orb `pack --target linux-x64`
    (zig/glibc 2.31, wasm and common packages), Mac satellite
    `pack --target darwin-arm64`, studio-win Git Bash
@@ -219,9 +219,30 @@ digest/size. The orb can read the version/commit prefix; each host can write
 only its own target. [`release-stage.ts`](../scripts/release-stage.ts) owns the
 exact file allowlist. Signing and promotion are not staging operations.
 
-**Changelog.** Every game-visible change adds an unreleased JSON fragment;
-breaking entries name `member`, `change`, `fix` and optional search/codemod data.
-`bun scripts/changelog.ts check` validates them. `release.sh fold` and `bump`
-alone assemble the package changelog and generated notes. Do not hand-edit
-`packages/engine/changelog.json`. Exact engine build identity pins engine-owned
-saves and handshakes, independently of the product version.
+**Generated API payload.** `packages/engine/scripts/build.sh` generates API
+types, records, bindings, wiki, presets and catalogues before packaging. These
+outputs are ignored by Git; the released engine still carries `types/` and
+`knowledge/wiki/` at the contract paths in §2. A release builds them from its
+own sources rather than trusting a previous checkout's generated copies.
+
+**Changelog.** Record game-visible changes in conventional commit subjects:
+`feat(og.member): summary` adds a note, `fix: summary` records a repair; scope is
+optional for nonbreaking notes. A breaking subject uses `type(og.member)!:
+change` and a one-line `BREAKING CHANGE: Write this instead.` body footer.
+The scope becomes `member`, the subject summary becomes `change`, and the
+footer becomes `fix` in the unchanged package JSON contract. Breaking commits
+appear only in the breaking list. Optional one-line footers are
+`Simulation: changed` (default unchanged), `Engine-Find: ["og.old"]` and
+`Engine-Codemod: {"kind":"rename","to":"og.new"}`; the last two are breaking
+metadata. Malformed breaking notes fail release with their commit ID, not an
+author gate. Other commit types are omitted from notes.
+
+`release.sh bump` collects commits reachable since the latest first-parent
+commit touching `packages/engine/changelog.json`, including newly merged side
+branches, then writes the existing JSON entry format. Only generated release
+bumps change that file; commit each bump on its own. Complete Git history and
+a committed checkpoint are required. The preserved `unreleased` notes are
+included in the next release. `bun scripts/changelog.ts notes [<version>]`
+renders Markdown; no version previews pending notes without writing. There
+are no fragments or fold/check commands. Exact engine build identity pins
+engine-owned saves and handshakes independently of the product version.

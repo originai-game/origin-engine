@@ -12,7 +12,8 @@ use crate::index::{Index, TypeDecl};
 use crate::json::Json;
 use crate::model::*;
 
-pub const GENERATED_BY: &str = "Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate.";
+pub const GENERATED_BY: &str =
+    "Generated from crates/og-api/api/. Do not edit; change the IDL and regenerate.";
 
 /// The schema name an engine-owned record registers under: dotted, so it
 /// is the TypeScript token's path (`og.Transform`) and never collides with a

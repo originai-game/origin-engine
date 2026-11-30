@@ -13,3 +13,18 @@ templates/styles/*/art/sheet.png
 # A game's link to the engine package (og keeps it; crates/og-cli/src/project.rs LINK).
 # The checkout's own, /node_modules/@origingame/engine, is tracked.
 node_modules/
+
+# Local API build products. Release packages still ship these paths.
+/packages/engine/types/
+/packages/engine/schema/
+/packages/engine/src/generated/
+/crates/og-api/src/generated/
+/crates/og-records/src/generated/
+/crates/og-generation/src/generated/
+/crates/og-host-web/src/generated/
+/crates/og-host-node/src/generated/
+/crates/og-host-c/src/generated/
+/packages/knowledge/wiki/
+/packages/knowledge/presets/
+/packages/knowledge/vfx/catalogue.json
+/packages/launcher/project-inputs.json

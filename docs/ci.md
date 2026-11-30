@@ -45,33 +45,36 @@ Its DAG and exact step sets are in
 [`scripts/gate/commands.sh`](../scripts/gate/commands.sh).
 
 ```sh
-scripts/check.sh dev
-scripts/check.sh quick
-scripts/check.sh full
-scripts/check.sh quick --only rust-cpu
-scripts/check.sh --all
+scripts/check.sh
+scripts/check.sh full --all
+scripts/check.sh --only rust-cpu
 scripts/check.sh --list
 ```
 
-`dev` runs formatting, affected-crate Clippy, native builds and CPU tests,
-fast API drift (`og api check --no-examples`, skipped when IDL/UI/cook inputs
-are unchanged) and parallel engine typecheck (`tsrs`). `quick` (the default
-and what `scripts/land.sh` runs) adds native GPU tests, API surface checks,
-script/package tests, native engine Bun tests (`bun-native`) and single-profile
-`wasm-check`. `full` adds workspace Clippy, full `og api check` (cooking all
-worked examples), `wasm-lanes-check` (`-Z build-std`), functional wasm builds
-(with `OG_WASM_PRODUCT_CACHE=1` by default), cross-host `bun-web` tests,
-parallel `fixtures`, showcases, look previews, browser tests and wasm shape
-determinism. Web references, Safari and checker conformance are explicitly
-selected steps. Use `scripts/check.sh dev` or scoped crate checks while
-editing; ordinary heads do not run the full gate. Landing policy is in
+`scripts/check.sh` is the author handoff command (`quick`, also used by
+`scripts/land.sh`). It generates the API build inputs, applies workspace
+formatting with `cargo fmt`, then runs `cargo clippy --locked --workspace --all-targets -- -D
+warnings` and the three engine TS configs with `tsrs`. Clippy includes Rust
+typechecking; there is no separate native `cargo check`, formatting check,
+changelog check or generated-file drift check. Review formatting edits before
+committing. Rust compilation uses Cargo's incremental cache.
+
+`scripts/check.sh full --all` is the periodic main-branch gate, not a per-head
+wait. It adds native CPU/GPU tests, script/package and engine Bun tests,
+functional wasm builds (including publish and atomics/lanes variants),
+cross-host `bun-web`, fixtures, showcases, preview cook/run smoke tests,
+browsers and wasm shape determinism. `wasm-check` covers the web-only test
+crate not built by the runtime wasm build; a separate lanes check would repeat
+the all-variant build's typechecking. API surface tests run once with the
+native Bun suite. Web references, Safari and checker conformance remain
+explicit steps. Run a relevant targeted test when changing behavior; ordinary
+heads do not run the full gate. Landing policy is in
 [AGENTS.md](../AGENTS.md#streams-and-landing).
 
 `--all` forces checks despite passing input snapshots. Never touch or delete
 `target/og-gate/` to force a run. `--resume RUN_ID` can reuse validated receipts
 from a matching run; repeat the same selection. `OG_GATE_SKIP` names explicit
-skips, reported as not run, never passed. Landing permits only the documented
-non-rendering `rust-gpu` skip.
+skips, reported as not run, never passed. Landing permits no skips.
 
 ### Test binaries
 
@@ -79,8 +82,11 @@ One Cargo target directory belongs to each checkout. Never set a private
 `CARGO_TARGET_DIR` or delete `target/`; use `cargo clean -p` or
 `scripts/clean-targets.sh`. Tests use already-built `og` via
 `CARGO_BIN_EXE_og` or `packages/engine/tests/support/og-bin.ts`, never invoke Cargo themselves.
-Generated declarations and wiki are written by `og api gen` and checked by
-`og api check` (`--no-examples` skips worked-example cooks). Token/pack
+API declarations, records, host bindings and wiki are ignored build outputs,
+not committed copies. `scripts/gen-api.sh` bootstraps Rust and TS inputs without
+building an engine host; `packages/engine/scripts/build.sh` produces the
+complete API package with `og api gen`. Release packaging keeps the same
+`types/` and `knowledge/wiki/` paths. Token/pack
 generation is owned by the [design package](../packages/design/README.md).
 Source-derived build identities live in leaf crate `og-build-id` (linked only
 by `og-cli` and the hosts), so edits do not invalidate `og-core`.

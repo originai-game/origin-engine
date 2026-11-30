@@ -16,12 +16,18 @@ ABI. Exact source-derived engine identity pins engine-owned
 saves and handshakes; there is no IDL or wire format revision.
 
 ```sh
+sh scripts/gen-api.sh
 cargo build -p og-cli --bin og
 ./target/debug/og api gen
 ./target/debug/og api check
 ```
 
 Generation owns Rust tables/glue, TypeScript declarations, wire codecs,
-author schemas and `packages/knowledge/wiki/`. Never hand-edit generated files.
+author schemas and `packages/knowledge/wiki/`. These are ignored build outputs;
+never hand-edit them. `scripts/gen-api.sh` bootstraps Rust and TypeScript checks
+without building an engine host; the author declarations compile the cook's
+real schemas. The package build bootstraps with `og-idl-gen`, then runs its
+built `og api gen` for the complete release output, including cooked examples,
+presets and launcher metadata. `og api check` validates inputs, not file drift.
 Use `og api find` and `og api show` for members and checked author declarations.
 Architecture and host ownership are in [design](../../docs/design.md#31-one-idl-all-hosts).

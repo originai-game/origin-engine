@@ -3,9 +3,7 @@
 //! and the rules, `docs/design.md` §3 for what the API is.
 //!
 //! The flow is [`read`] (text → validated [`Api`]) then [`generate`] (model →
-//! files under `packages/engine/` and the hosts' generated Rust). [`check`]
-//! regenerates into a temporary directory and compares, which is the drift
-//! check behind `og api check`.
+//! ignored build outputs under `packages/engine/` and the hosts' generated Rust).
 //!
 //! No host or runtime depends on this crate: they compile what it wrote
 //! (`og_api::host` and each host's `src/generated/glue.rs`), so a change here
@@ -33,22 +31,6 @@ use std::path::{Path, PathBuf};
 
 /// The IDL directory, relative to the repository root.
 pub const IDL_PATH: &str = "crates/og-api/api";
-
-/// Directories whose every file is generated from the IDL, relative to the
-/// repository root. A file in them that the generator does not write is drift.
-pub const OUTPUT_DIRS: &[&str] = &[
-    "packages/engine/types",
-    "packages/engine/schema",
-    "packages/engine/src/generated",
-    "crates/og-api/src/generated",
-    "crates/og-generation/src/generated",
-    "crates/og-records/src/generated",
-    "crates/og-host-web/src/generated",
-    "crates/og-host-node/src/generated",
-    "crates/og-host-c/src/generated",
-    "crates/og-runtime/src/host/generated",
-    "packages/knowledge/wiki",
-];
 
 /// One problem in an IDL, with the 1-based line it was found on.
 #[derive(Debug, Clone, PartialEq)]
@@ -178,6 +160,13 @@ pub struct Generated {
 
 /// Every file the IDL generates, in a fixed order.
 pub fn generate(api: &Api) -> Vec<Generated> {
+    let mut files = generate_core(api);
+    files.extend(generate_wiki(api));
+    files
+}
+
+/// Bootstrap inputs for Rust and TypeScript, without building the wiki.
+pub fn generate_core(api: &Api) -> Vec<Generated> {
     let ix = Index::new(api);
     vec![
         Generated {
@@ -253,9 +242,6 @@ pub fn generate(api: &Api) -> Vec<Generated> {
             contents: r#gen::host::glue(&ix, r#gen::host::Target::C),
         },
     ]
-    .into_iter()
-    .chain(wiki_pages(&ix))
-    .collect()
 }
 
 /// The wiki pages alone (`og api gen --wiki`): one page per module and an
@@ -273,7 +259,7 @@ pub fn generate_wiki(api: &Api) -> Vec<Generated> {
 
 /// Add schema/source-backed reference pages, replacing a generated page of
 /// the same path, and rebuild the shipped index.
-/// Generation and drift checking use the same combined page set.
+/// Merge the generated pages and refresh the combined search index.
 pub fn extend(files: &mut Vec<Generated>, extra: &[Generated]) {
     if extra
         .iter()
@@ -367,134 +353,6 @@ pub fn write<'a>(root: &Path, files: &'a [Generated]) -> std::io::Result<Vec<&'a
         written.push(file.path.as_str());
     }
     Ok(written)
-}
-
-/// How one file differs from what the IDL generates.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Drift {
-    /// The generator writes this file and it is absent.
-    Missing(String),
-    /// The file differs; `line` is the first differing 1-based line.
-    Differs { path: String, line: usize },
-    /// A file in a generated directory that the generator does not write.
-    Unexpected(String),
-}
-
-impl Drift {
-    pub fn path(&self) -> &str {
-        match self {
-            Drift::Missing(p) | Drift::Unexpected(p) => p,
-            Drift::Differs { path, .. } => path,
-        }
-    }
-}
-
-impl fmt::Display for Drift {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Drift::Missing(p) => write!(f, "{p}: missing; run `og api gen`"),
-            Drift::Differs { path, line } => write!(
-                f,
-                "{path}: differs from what {IDL_PATH}/ generates, first at line {line}; generated files are not edited by hand: change {IDL_PATH}/ and run `og api gen`"
-            ),
-            Drift::Unexpected(p) => write!(
-                f,
-                "{p}: not generated from {IDL_PATH}/; delete it, or declare what it holds in {IDL_PATH}/"
-            ),
-        }
-    }
-}
-
-/// The drift check: read `root`'s IDL, regenerate in memory and compare with
-/// the files under `root`, together with `also` (the UI's declarations,
-/// [`ui_declarations`]). An empty list means no drift.
-pub fn check(root: &Path, also: &[Generated]) -> Result<Vec<Drift>, ReadError> {
-    check_filtered(root, also, true)
-}
-
-/// Core drift check without wiki pages (used by `og api check --no-examples`
-/// to validate all declarations, schemas, bindings and host glue without
-/// cooking worked examples).
-pub fn check_core(root: &Path, also: &[Generated]) -> Result<Vec<Drift>, ReadError> {
-    check_filtered(root, also, false)
-}
-
-fn check_filtered(
-    root: &Path,
-    also: &[Generated],
-    include_wiki: bool,
-) -> Result<Vec<Drift>, ReadError> {
-    let api = read(&root.join(IDL_PATH))?;
-    let mut files = generate(&api);
-    extend(&mut files, also);
-    if !include_wiki {
-        let wiki_prefix = format!("{WIKI_DIR}/");
-        files.retain(|f| !f.path.starts_with(&wiki_prefix) && f.path != WIKI_DIR);
-    }
-    Ok(compare(root, &files, include_wiki))
-}
-
-fn compare(root: &Path, files: &[Generated], include_wiki: bool) -> Vec<Drift> {
-    let mut drift = Vec::new();
-    for file in files {
-        let want = file.contents.as_bytes();
-        match std::fs::read(root.join(&file.path)) {
-            Err(_) => drift.push(Drift::Missing(file.path.to_string())),
-            Ok(have) if have != want => drift.push(Drift::Differs {
-                path: file.path.to_string(),
-                line: first_difference(&have, want),
-            }),
-            Ok(_) => {}
-        }
-    }
-    for dir in OUTPUT_DIRS {
-        if !include_wiki && *dir == WIKI_DIR {
-            continue;
-        }
-        let mut found = Vec::new();
-        list_files(&root.join(dir), &mut found);
-        for path in found {
-            let rel = path
-                .strip_prefix(root)
-                .unwrap_or(&path)
-                .to_string_lossy()
-                .replace('\\', "/");
-            if !files.iter().any(|f| f.path == rel) {
-                drift.push(Drift::Unexpected(rel));
-            }
-        }
-    }
-    drift
-}
-
-fn list_files(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    let mut entries: Vec<_> = entries.filter_map(Result::ok).map(|e| e.path()).collect();
-    entries.sort();
-    for path in entries {
-        if path.is_dir() {
-            list_files(&path, out);
-        } else {
-            out.push(path);
-        }
-    }
-}
-
-fn first_difference(a: &[u8], b: &[u8]) -> usize {
-    let a = String::from_utf8_lossy(a);
-    let b = String::from_utf8_lossy(b);
-    let mut la = a.split('\n');
-    let mut lb = b.split('\n');
-    let mut n = 1;
-    loop {
-        match (la.next(), lb.next()) {
-            (None, None) => return n,
-            (x, y) if x != y => return n,
-            _ => n += 1,
-        }
-    }
 }
 
 fn scratch_dir() -> PathBuf {

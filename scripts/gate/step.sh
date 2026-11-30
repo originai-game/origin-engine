@@ -4,7 +4,7 @@ set -u -o pipefail
 . "$(dirname "$0")/../lib.sh"
 cd "$OG_ROOT" || exit 1
 SKIP=3
-SKIP_NOTE="" PASS_NOTE="" RAN="${OG_GATE_RAN:- }"
+SKIP_NOTE="" PASS_NOTE=""
 WASM_TRIPLE=wasm32-unknown-unknown
 WASM_PROFILE_DEFAULT=wasm-test
 export OG_GATE=1
@@ -12,7 +12,6 @@ export OG_BUN_TEST_TIMEOUT="${OG_BUN_TEST_TIMEOUT:-30000}"
 
 gate_key() { printf '%s' "$1" | tr '-' '_'; }
 rule_wasm() { bun scripts/gate/inputs.ts crates og-host-web og-render; }
-rule_drift() { bun scripts/gate/inputs.ts drift; }
 rule_web() { echo .; }
 rule_conformance() { echo .; }
 rule_fixture() { bun scripts/gate/inputs.ts fixture "$1"; }
@@ -59,7 +58,7 @@ case "$1" in
       bun test ./scripts/test-locks.ts && og_green_set bun-quick.locks || rc=$?
     fi
     if [ "$rc" = 0 ]; then
-      if [ "$FORCE_ALL" != 1 ] && og_unchanged bun-quick.landing scripts/land.sh scripts/lock.sh scripts/rebase-generated.ts scripts/test-landing.ts; then
+      if [ "$FORCE_ALL" != 1 ] && og_unchanged bun-quick.landing scripts/land.sh scripts/lock.sh scripts/test-landing.ts; then
         echo "SKIPPED landing tests: landing scripts unchanged since $OG_GREEN"
       else
         bun test ./scripts/test-landing.ts && og_green_set bun-quick.landing || rc=$?
@@ -73,10 +72,8 @@ case "$1" in
       fi
     fi
     [ "$rc" != 0 ] || {
-      # An explicit preflight skip must not also silently skip the toolchain test.
       script_tests=()
       while IFS= read -r file; do
-        if [ "$file" = scripts/toolchain.test.ts ] && [[ "$RAN" == *' preflight '* ]]; then continue; fi
         script_tests+=("./$file")
       done < <(find scripts -name '*.test.ts' | sort)
       bun test --timeout="$OG_BUN_TEST_TIMEOUT" "${script_tests[@]}" && bun scripts/gate/bun.ts quick

@@ -50,5 +50,7 @@ bun test
 Validation checks platform rules, wiki links/headers, catalogue and scaffold.
 `rules/platform.json` records source locations; `scripts/sync-rules.ts` refreshes
 it from a platform checkout. `validate.ts --bundle` prints `{ files }`.
-`og api gen` writes reference, preset and VFX outputs; `og api check` checks
-drift. Never edit generated wiki or preset JSON by hand.
+The engine build runs `og api gen` for reference, preset and VFX outputs at
+their published paths. They are ignored build products, not committed files;
+`og api check` validates their inputs. Never edit generated wiki or preset JSON
+by hand.

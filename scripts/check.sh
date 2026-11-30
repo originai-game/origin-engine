@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# quick: landing checks. full: functional checks with bindgen-only wasm and browsers.
+# quick (default): author Clippy and TS checks. full: periodic runtime and host tests.
 # --all ignores previous passing input snapshots. --only STEP adds prerequisites.
 set -eu -o pipefail
 . "$(dirname "$0")/lib.sh"
@@ -20,12 +20,10 @@ else
 fi
 og_lock_acquire "$OG_TARGET_DIR" "gate $* ($PWD)"
 export OG_TARGET_DIR
-export OG_GATE_TREE="$(og_worktree_tree)"
 # Pinned binaries (og-assets.json) are installed before any step reads or compiles them; a
 # verified stat cache makes warm checks sub-second (docs/ci.md §The asset store).
 bun scripts/assets.ts ensure >/dev/null
 export OG_GATE_ASSETS_ENSURED=1
-[ -f packages/engine/src/build-identity.ts ] || bun scripts/build-identity.ts . >/dev/null
 # Heavy Cargo steps are serialized; share the machine between admitted gates,
 # not between a Cargo build and lightweight typechecking alongside it.
 OG_BUILD_SHARES=0
@@ -38,6 +36,13 @@ export OG_BUILD_SHARES
 og_build_env="$(bun scripts/build-env.ts native)"
 eval "$og_build_env"
 export OG_GATE_THREADS="$CARGO_BUILD_JOBS"
+# Bootstrap ignored Rust and TS inputs without building an engine host.
+sh scripts/gen-api.sh
+# Formatting is an edit, not a gate step. This virtual workspace's default
+# excludes vendored path dependencies; --all would format them too.
+cargo fmt
+OG_GATE_TREE="$(og_worktree_tree)"
+export OG_GATE_TREE
 bun scripts/gate/run.ts "$@" &
 runner=$!
 # Keep admission and target ownership until the scheduler drains its children.

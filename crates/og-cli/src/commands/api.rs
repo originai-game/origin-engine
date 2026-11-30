@@ -28,12 +28,12 @@ pub fn run(args: &[&str]) -> ExitCode {
                 .collect();
             match root_option(&rest) {
                 Ok(root) => {
-                    let drift = api_check(&root, !no_examples);
+                    let validation = api_check(&root, !no_examples);
                     let budget = api_budget(&root, list);
-                    if drift == ExitCode::SUCCESS {
+                    if validation == ExitCode::SUCCESS {
                         budget
                     } else {
-                        drift
+                        validation
                     }
                 }
                 Err(code) => code,
@@ -414,7 +414,7 @@ struct Example {
 
 /// Every content file of [`EXAMPLES_DIR`], cooked: a copy of the project is
 /// cooked in a scratch directory, and an example that does not cook fails
-/// generation and the drift check. Each section names what its cook made.
+/// generation and API validation. Each section names what its cook made.
 fn examples(root: &Path) -> Result<Vec<Example>, String> {
     fn copy(from: &Path, to: &Path) -> std::io::Result<()> {
         std::fs::create_dir_all(to)?;
@@ -546,98 +546,25 @@ fn author_declarations() -> Result<og_idl::Generated, String> {
 }
 
 fn api_check(root: &Path, include_examples: bool) -> ExitCode {
-    let presets = match presets(root) {
-        Ok(p) => p,
+    // Validate the actual API inputs and their consumers, not whether a
+    // developer happens to have retained the last generated build outputs.
+    let validate = || -> Result<(), String> {
+        og_idl::read(&root.join(og_idl::IDL_PATH)).map_err(|e| e.to_string())?;
+        ui_declarations(root)?;
+        author_declarations()?;
+        if include_examples {
+            examples(root)?;
+        }
+        Ok(())
+    };
+    match validate() {
         Err(e) => {
             eprintln!("og api check: {e}");
-            return ExitCode::FAILURE;
-        }
-    };
-    let stale: Vec<og_idl::Drift> = presets
-        .files
-        .into_iter()
-        .filter(|(path, text)| {
-            std::fs::read_to_string(root.join(path)).ok().as_deref() != Some(text.as_str())
-        })
-        .map(|(path, _)| og_idl::Drift::Differs { path, line: 1 })
-        .chain(presets.stale.into_iter().map(og_idl::Drift::Unexpected))
-        .collect();
-    let mut ui = match ui_declarations(root) {
-        Ok(ui) => ui,
-        Err(e) => {
-            eprintln!("og api check: {e}");
-            return ExitCode::FAILURE;
-        }
-    };
-    ui.push(crate::spec::launcher_project_inputs());
-    match author_declarations() {
-        Ok(file) => ui.push(file),
-        Err(e) => {
-            eprintln!("og api check: {e}");
-            return ExitCode::FAILURE;
-        }
-    }
-    if include_examples {
-        let idl = match og_idl::read(&root.join(og_idl::IDL_PATH)) {
-            Ok(api) => og_idl::generate_wiki(&api),
-            Err(e) => {
-                eprint!("og api check: {e}");
-                return ExitCode::FAILURE;
-            }
-        };
-        match reference_pages(root, &idl) {
-            Ok(files) => ui.extend(files),
-            Err(e) => {
-                eprintln!("og api check: {e}");
-                return ExitCode::FAILURE;
-            }
-        }
-    } else {
-        let packs = match super::ui::extensions::vfx_catalogue(root) {
-            Ok(packs) => packs,
-            Err(e) => {
-                eprintln!("og api check: {e}");
-                return ExitCode::FAILURE;
-            }
-        };
-        match serde_json::to_string_pretty(&packs) {
-            Ok(json) => ui.push(og_idl::Generated {
-                path: "packages/knowledge/vfx/catalogue.json".into(),
-                contents: json + "\n",
-            }),
-            Err(e) => {
-                eprintln!("og api check: {e}");
-                return ExitCode::FAILURE;
-            }
-        }
-    }
-    let result = if include_examples {
-        og_idl::check(root, &ui)
-    } else {
-        og_idl::check_core(root, &ui)
-    };
-    match result.map(|d| stale.into_iter().chain(d).collect::<Vec<_>>()) {
-        Err(e) => {
-            eprint!("og api check: {e}");
             ExitCode::FAILURE
         }
-        Ok(drift) if drift.is_empty() => {
-            println!(
-                "og api check: the generated files match {}.",
-                og_idl::IDL_PATH
-            );
+        Ok(()) => {
+            println!("og api check: IDL and author declarations validated.");
             ExitCode::SUCCESS
-        }
-        Ok(drift) => {
-            eprintln!(
-                "og api check: {} file(s) differ from what {} generates:",
-                drift.len(),
-                og_idl::IDL_PATH
-            );
-            for d in &drift {
-                eprintln!("  {d}");
-            }
-            ExitCode::FAILURE
         }
     }
 }
