@@ -1,11 +1,12 @@
 //! Static asset references and conservative computed-load prefixes in game code.
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
-    CallExpression, Expression, IdentifierReference, JSXText, StaticMemberExpression,
-    StringLiteral, TemplateLiteral,
+    CallExpression, Expression, IdentifierReference, ImportDeclarationSpecifier,
+    ImportOrExportKind, JSXText, Statement, StaticMemberExpression, StringLiteral, TemplateLiteral,
 };
 use oxc_ast_visit::{Visit, walk};
 use oxc_parser::Parser;
+use oxc_semantic::{Scoping, SemanticBuilder, SymbolId};
 use oxc_span::{GetSpan, SourceType};
 use std::collections::BTreeSet;
 use std::ops::Range;
@@ -48,19 +49,57 @@ pub fn parse(path: &Path, text: &str) -> Result<References, String> {
             path.display()
         ));
     }
+    let semantics = SemanticBuilder::new()
+        .with_check_syntax_error(true)
+        .build(&parsed.program);
+    if !semantics.diagnostics.is_empty() {
+        return Err(format!(
+            "{}: cannot analyse asset references in invalid TypeScript",
+            path.display()
+        ));
+    }
     let mut visitor = Visitor {
         text,
+        scoping: semantics.semantic.scoping(),
         refs: References::default(),
-        called_namespaces: BTreeSet::new(),
+        engines: BTreeSet::new(),
+        namespaces: BTreeSet::new(),
+        handled: BTreeSet::new(),
     };
+    for statement in &parsed.program.body {
+        let Statement::ImportDeclaration(import) = statement else {
+            continue;
+        };
+        if import.source.value != "@origingame/engine"
+            || import.import_kind != ImportOrExportKind::Value
+        {
+            continue;
+        }
+        for specifier in import.specifiers.iter().flatten() {
+            match specifier {
+                ImportDeclarationSpecifier::ImportSpecifier(s)
+                    if s.import_kind == ImportOrExportKind::Value && s.imported.name() == "og" =>
+                {
+                    visitor.engines.insert(s.local.symbol_id());
+                }
+                ImportDeclarationSpecifier::ImportNamespaceSpecifier(s) => {
+                    visitor.namespaces.insert(s.local.symbol_id());
+                }
+                _ => {}
+            }
+        }
+    }
     visitor.visit_program(&parsed.program);
     Ok(visitor.refs)
 }
 
 struct Visitor<'s> {
     text: &'s str,
+    scoping: &'s Scoping,
     refs: References,
-    called_namespaces: BTreeSet<u32>,
+    engines: BTreeSet<SymbolId>,
+    namespaces: BTreeSet<SymbolId>,
+    handled: BTreeSet<u32>,
 }
 
 fn literal(expr: &Expression<'_>) -> Option<String> {
@@ -90,37 +129,65 @@ fn prefix(expr: &Expression<'_>) -> String {
     }
 }
 
-fn load_namespace(expr: &Expression<'_>) -> bool {
-    let Some(namespace) = expr.get_inner_expression().as_member_expression() else {
-        return false;
-    };
-    namespace
-        .static_property_name()
-        .is_some_and(|name| name == "load")
-        && matches!(namespace.object().get_inner_expression(), Expression::Identifier(id) if id.name == "og")
-}
+impl Visitor<'_> {
+    fn binding(&self, expr: &Expression<'_>, symbols: &BTreeSet<SymbolId>) -> bool {
+        matches!(expr.get_inner_expression(), Expression::Identifier(id)
+            if id.reference_id.get()
+                .and_then(|r| self.scoping.get_reference(r).symbol_id())
+                .is_some_and(|symbol| symbols.contains(&symbol)))
+    }
 
-fn load_path_argument(expr: &Expression<'_>) -> Option<usize> {
-    let method = expr.get_inner_expression().as_member_expression()?;
-    if !load_namespace(method.object()) {
-        return None;
+    fn engine(&self, expr: &Expression<'_>) -> bool {
+        self.binding(expr, &self.engines)
+            || expr
+                .get_inner_expression()
+                .as_member_expression()
+                .is_some_and(|member| {
+                    member
+                        .static_property_name()
+                        .is_some_and(|name| name == "og")
+                        && self.binding(member.object(), &self.namespaces)
+                })
     }
-    let Some(name) = method.static_property_name() else {
-        return Some(1);
-    };
-    let name = name.as_str()?;
-    // bundle's path names an external cooked directory, not a local asset.
-    if name == "bundle" {
-        return None;
+
+    fn load_namespace(&self, expr: &Expression<'_>) -> bool {
+        expr.get_inner_expression()
+            .as_member_expression()
+            .is_some_and(|namespace| {
+                namespace
+                    .static_property_name()
+                    .is_some_and(|name| name == "load")
+                    && self.engine(namespace.object())
+            })
     }
-    og_records::LOAD_PATH_PARAMS
-        .iter()
-        .find_map(|&(method, position)| (method == name).then_some(position))
+
+    fn load_path_argument(&self, expr: &Expression<'_>) -> Option<usize> {
+        let method = expr.get_inner_expression().as_member_expression()?;
+        if !self.load_namespace(method.object()) {
+            return None;
+        }
+        let Some(name) = method.static_property_name() else {
+            return Some(1);
+        };
+        let name = name.as_str()?;
+        // bundle's path names an external cooked directory, not a local asset.
+        if name == "bundle" {
+            return None;
+        }
+        og_records::LOAD_PATH_PARAMS
+            .iter()
+            .find_map(|&(method, position)| (method == name).then_some(position))
+    }
 }
 
 impl<'a> Visit<'a> for Visitor<'_> {
     fn visit_expression(&mut self, expr: &Expression<'a>) {
-        if load_namespace(expr) && !self.called_namespaces.contains(&expr.span().start) {
+        let inner = expr.get_inner_expression();
+        if (self.load_namespace(inner)
+            || self.engine(inner)
+            || self.binding(inner, &self.namespaces))
+            && self.handled.insert(inner.span().start)
+        {
             // An escaped loader/namespace may later be called with any path.
             self.refs.computed.push(Computed {
                 prefix: String::new(),
@@ -130,6 +197,15 @@ impl<'a> Visit<'a> for Visitor<'_> {
                     .count()
                     + 1,
             });
+        }
+        if let Some(member) = inner.as_member_expression()
+            && member.static_property_name().is_some()
+            && (self.engine(member.object()) || self.binding(member.object(), &self.namespaces))
+        {
+            // Accessing a known property is not an escape of its containing
+            // engine/module binding. An escaped load method still visits load.
+            self.handled
+                .insert(member.object().get_inner_expression().span().start);
         }
         walk::walk_expression(self, expr);
     }
@@ -179,12 +255,21 @@ impl<'a> Visit<'a> for Visitor<'_> {
     }
 
     fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
+        let argument = self.load_path_argument(&call.callee);
         if let Some(method) = call.callee.get_inner_expression().as_member_expression()
-            && load_namespace(method.object())
+            && self.load_namespace(method.object())
+            && (argument.is_some()
+                || method
+                    .static_property_name()
+                    .is_some_and(|name| name == "bundle"))
         {
-            self.called_namespaces.insert(method.object().span().start);
+            // Only a known direct call consumes the loader namespace. Unknown
+            // methods retain the escaped-loader fallback instead of claiming
+            // they cannot load anything (or inventing their argument layout).
+            self.handled
+                .insert(method.object().get_inner_expression().span().start);
         }
-        if let Some(argument) = load_path_argument(&call.callee) {
+        if let Some(argument) = argument {
             let path = call.arguments.get(argument).and_then(|a| a.as_expression());
             if path.is_none_or(|e| literal(e).is_none()) {
                 let start = path.map_or(call.span.start, |e| e.span().start) as usize;

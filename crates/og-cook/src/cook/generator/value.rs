@@ -180,7 +180,7 @@ impl<'a> Value<'a> {
         }
     }
 
-    /// Full JSON projection for `og script --json` and tests.
+    /// Full JSON projection for `og process script --json` and tests.
     /// Numeric expansion is explicit here, not at the VM/cache boundary.
     pub fn into_json(self) -> Json {
         match self {

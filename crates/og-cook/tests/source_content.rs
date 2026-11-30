@@ -20,12 +20,12 @@ fn project_records_bind_module_scoped_world_inputs() {
         std::fs::write(at, text).unwrap();
     };
     write("src/main.ts", "throw new Error('GAME_EXECUTED');");
-    write("og-project.json", r#"{"name":"Records","engine":"0.9.0"}"#);
+    write("og-project.json", r#"{"engine":"0.9.0"}"#);
     write(
         "project.ts",
         &format!(
             "import {{defineProject}} from '@origingame/engine/author'; export default defineProject({});",
-            json!({"id":"records","entry":"src/main.ts",
+            json!({"name":"Fixture","id":"records","entry":"src/main.ts",
         "schemas":["src/schema/base.ts","modules/north/src/schema/local.ts"],
         "modules":[{"id":"north","root":"modules/north","dependsOn":["base"]}]})
         ),
@@ -174,7 +174,7 @@ fn evaluated_content_resolves_snapshot_scoped_references() {
     let manifest = |north: &[&str], boot: &str| {
         format!(
             "import {{defineProject}} from '@origingame/engine/author'; export default defineProject({});",
-            serde_json::json!({"id":"world","entry":"src/main.ts",
+            serde_json::json!({"name":"Fixture","id":"world","entry":"src/main.ts",
                 "inputs":["sources/*.txt"], "scenes":{"Boot":{"$ogRef":boot}},
                 "modules":[{"id":"north","root":"modules/north","dependsOn":north},
                     {"id":"east","root":"modules/east","dependsOn":["base"]}],
@@ -182,7 +182,7 @@ fn evaluated_content_resolves_snapshot_scoped_references() {
         )
     };
     write("src/main.ts", "throw new Error('GAME_EXECUTED');");
-    write("og-project.json", r#"{"name":"World","engine":"0.9.0"}"#);
+    write("og-project.json", r#"{"engine":"0.9.0"}"#);
     write("project.ts", &manifest(&["base", "east"], "north/main"));
     write("sources/title.txt", "北😀");
     write(
@@ -309,7 +309,10 @@ fn evaluated_content_resolves_snapshot_scoped_references() {
         .unwrap();
     write("content/model.ts", model);
     assert_eq!(content.entry().id, "north/main");
-    assert!(content.source().field("/entities/0/model").is_err());
+    assert_eq!(
+        content.source().field("/entities/0/model").unwrap().value,
+        Some(serde_json::json!({"$ogRef":"base/model"}))
+    );
     assert_eq!(
         content.data().root().into_json()["value"]["entities"][0]["model"]["$ogRef"],
         "base/model"

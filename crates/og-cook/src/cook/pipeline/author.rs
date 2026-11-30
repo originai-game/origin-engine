@@ -483,7 +483,7 @@ pub(crate) fn sources(
         let bytes = content.data().as_bytes().to_vec();
         if matches!(
             entry.factory.as_str(),
-            "model" | "model-program" | "materials" | "look" | "pack" | "theme"
+            "model" | "model-program" | "materials" | "look" | "pack" | "theme" | "layout"
         ) {
             let prefix = format!("{}#", entry.id);
             let outputs = if matches!(entry.factory.as_str(), "materials" | "theme") {

@@ -1,0 +1,9 @@
+{
+  "breaking": [
+    {
+      "member": "og add, og set, og mv, og rm",
+      "change": "Authoring commands return {ok,kind,ids,files,wired,cooked}. Normal operations run the structural and TypeScript gate inside one rollback-capable source transaction and incrementally cook once. Source/test replacement uses --force, not --replace. Source moves are top-level og mv and removal refuses referenced project files unless --force is explicit. Forced removal reports validation/cook diagnostics without undoing the removal; when dangling references prevent cooking it invalidates old cooked outputs and indices instead of reporting a successful cook. Scatter pinning is part of og set, not og gen pin.",
+      "fix": "Use og add <kind> for owned declarations and built-in source copies. og add layout @layouts/shooter or @layouts/rpg --into src/composition.tsx installs typed TSX compositions; og add layout @layouts/standard (or another spatial preset) installs editable content/layouts/<name>.ts and wires project.ts ui.layout, without --into. Use og set --batch file|- with a JSON array of {id,path,value} or {id,path,unset:true}, og set --unset to remove a field, og set <scatter-id> --pin-at X,Z or --pin-area X,Z,R to pin placements, and og mv/og rm for project-owned sources. Use og rm --force only to deliberately leave references broken, inspect diagnostics and cooked, then repair references and cook again. Read files and wired from the uniform result rather than event/file/old/new fields."
+    }
+  ]
+}

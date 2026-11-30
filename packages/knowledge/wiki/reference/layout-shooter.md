@@ -25,11 +25,11 @@ export interface ShooterLayoutProps {
   ammo?: Parameters<typeof AmmoCounter>[0];
 }
 
-/** Safe-area-relative placements, also accepted by HudEditorScreen. */
+/** Semantic safe-area anchors, also accepted by HudEditorScreen. */
 export const shooterRegions: ReadonlyArray<HudRegion> = [
-  { id: "health", label: "Health", x: 0.14, y: 0.92, width: 0.24 },
-  { id: "crosshair", label: "Crosshair", x: 0.5, y: 0.5 },
-  { id: "ammo", label: "Ammunition", x: 0.86, y: 0.92, width: 0.24 },
+  { id: "health", label: "Health", zone: "bottom-start", width: 0.24 },
+  { id: "crosshair", label: "Crosshair", zone: "center" },
+  { id: "ammo", label: "Ammunition", zone: "bottom-end", width: 0.24 },
 ];
 
 /** A project-owned HUD composition; absent component props draw nothing. */

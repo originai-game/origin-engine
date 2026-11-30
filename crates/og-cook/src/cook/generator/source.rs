@@ -132,7 +132,7 @@ impl Source {
     fn with_root<T>(
         &self,
         path: &str,
-        f: impl FnOnce(&Expression<'_>, &[Comment], Option<&str>) -> Result<T, Failure>,
+        f: impl FnOnce(&Expression<'_>, &[Comment], Option<&str>, &References<'_>) -> Result<T, Failure>,
     ) -> Result<T, Diagnostic> {
         let allocator = Allocator::default();
         let source_type = SourceType::from_path(&self.file).map_err(|e| {
@@ -192,7 +192,8 @@ impl Source {
                 .and_then(|root| {
                     let content = factory(root, &parsed.program, semantics.semantic.scoping());
                     let (kind, value) = content.unwrap_or((None, root));
-                    f(value, &parsed.program.comments, kind)
+                    let references = References::new(&parsed.program, semantics.semantic.scoping());
+                    f(value, &parsed.program.comments, kind, &references)
                 }),
             _ => Err(fail(
                 "invalid-source",
@@ -207,7 +208,7 @@ impl Source {
     /// author.file.<kind>(value) call identifies content, never an alias,
     /// lookalike local object, helper result or re-exported factory.
     pub fn content_kind(&self) -> Result<String, Diagnostic> {
-        self.with_root("", |root, _, kind| {
+        self.with_root("", |root, _, kind, _| {
             kind.map(str::to_string).ok_or_else(|| fail(
                 "missing-factory", root.span(),
                 "default-export a direct file.<kind>(value) call imported from @origingame/engine/author",
@@ -216,12 +217,12 @@ impl Source {
     }
 
     pub fn field(&self, path: &str) -> Result<Field, Diagnostic> {
-        self.with_root(path, |root, _, _| {
+        self.with_root(path, |root, _, _, references| {
             let target = locate(root, &segments(path)?)?;
             Ok(Field {
                 location: self.location(target.span()),
                 value: match target {
-                    Target::Value(e) => Some(literal(e)?),
+                    Target::Value(e) => Some(literal(e, references)?),
                     Target::Missing(_, _) | Target::Append(_) => None,
                 },
             })
@@ -235,7 +236,7 @@ impl Source {
         if paths.is_empty() {
             return Ok(Vec::new());
         }
-        self.with_root("", |root, _, _| {
+        self.with_root("", |root, _, _, _| {
             let mut wanted = Positions::default();
             for (i, path) in paths.iter().enumerate() {
                 let mut node = &mut wanted;
@@ -280,6 +281,105 @@ impl Source {
         })
     }
 
+    /// Remove an authored object property or array element, never a computed
+    /// value. Commas are selected from AST sibling boundaries; comments inside
+    /// the removal span are rejected rather than silently discarded.
+    pub fn unset(&self, current: &str, path: &str) -> Result<String, Diagnostic> {
+        if current != self.text {
+            return Err(self.diagnostic(
+                path,
+                fail(
+                    "source-conflict",
+                    Span::default(),
+                    "source changed; re-read before saving",
+                ),
+            ));
+        }
+        let text = self.with_root(path, |root, comments, _, references| {
+            let mut parts = segments(path)?;
+            let key = parts.pop().ok_or_else(|| {
+                fail(
+                    "invalid-pointer",
+                    root.span(),
+                    "cannot unset the default export",
+                )
+            })?;
+            let Target::Value(parent) = locate(root, &parts)? else {
+                return Err(fail("missing-source", root.span(), "parent does not exist"));
+            };
+            let (span, siblings, end) = match parent.get_inner_expression() {
+                Expression::ObjectExpression(object) => {
+                    let props = properties(object)?;
+                    let prop = props.get(&key).ok_or_else(|| {
+                        fail("missing-source", object.span, "property does not exist")
+                    })?;
+                    literal(&prop.value, references)?;
+                    (
+                        prop.span,
+                        object
+                            .properties
+                            .iter()
+                            .map(GetSpan::span)
+                            .collect::<Vec<_>>(),
+                        object.span.end - 1,
+                    )
+                }
+                Expression::ArrayExpression(array) => {
+                    let index = key
+                        .parse::<usize>()
+                        .ok()
+                        .filter(|i| i.to_string() == key)
+                        .ok_or_else(|| computed(array.span))?;
+                    if array.elements.iter().any(|e| e.as_expression().is_none()) {
+                        return Err(computed(array.span));
+                    }
+                    let element = array.elements.get(index).ok_or_else(|| {
+                        fail("missing-source", array.span, "element does not exist")
+                    })?;
+                    literal(element.as_expression().expect("checked above"), references)?;
+                    (
+                        element.span(),
+                        array.elements.iter().map(GetSpan::span).collect::<Vec<_>>(),
+                        array.span.end - 1,
+                    )
+                }
+                _ => return Err(computed(parent.span())),
+            };
+            let index = siblings
+                .iter()
+                .position(|s| *s == span)
+                .expect("AST sibling");
+            let next = siblings.get(index + 1).map_or(end, |s| s.start);
+            let tail = &self.text[span.end as usize..next as usize];
+            let (start, end) = if let Some(comma) = tail.find(',') {
+                (span.start, span.end + comma as u32 + 1)
+            } else if index > 0 {
+                let previous = siblings[index - 1].end;
+                let comma = self.text[previous as usize..span.start as usize]
+                    .rfind(',')
+                    .ok_or_else(|| computed(span))?;
+                (previous + comma as u32, span.end)
+            } else {
+                (span.start, span.end)
+            };
+            if comments
+                .iter()
+                .any(|c| c.span.start < end && c.span.end > start)
+            {
+                return Err(fail(
+                    "commented-source",
+                    span,
+                    "move the property's comments before unsetting it",
+                ));
+            }
+            let mut text = self.text.clone();
+            text.replace_range(start as usize..end as usize, "");
+            Ok(text)
+        })?;
+        Self::new(&self.file, &text).with_root(path, |_, _, _, _| Ok(()))?;
+        Ok(text)
+    }
+
     /// All edits refer to this snapshot, not to each other's intermediate
     /// results. Any conflict rejects the entire batch. No bytes are written.
     /// Text outside replaced value spans/insertion points is unchanged.
@@ -294,10 +394,11 @@ impl Source {
                 ),
             ));
         }
-        self.with_root("", |root, comments, _| {
+        self.with_root("", |root, comments, _, references| {
             let mut paths: Vec<Vec<String>> = Vec::new();
             let mut replacements = Vec::new();
             let mut insertions: BTreeMap<u32, (Option<u32>, Vec<String>)> = BTreeMap::new();
+            let mut uses_ref = false;
             for edit in edits {
                 let result = (|| {
                     let path = segments(&edit.path)?;
@@ -315,7 +416,7 @@ impl Source {
                     let target = locate(root, &path)?;
                     let span = target.span();
                     let before = match &target {
-                        Target::Value(e) => Some(literal(e)?),
+                        Target::Value(e) => Some(literal(e, references)?),
                         Target::Missing(_, _) | Target::Append(_) => None,
                     };
                     if !same_optional(before.as_ref(), edit.expected.as_ref()) {
@@ -329,7 +430,7 @@ impl Source {
                     if let Some(expected) = &edit.expected {
                         representable(expected, span)?;
                     }
-                    let json = serde_json::to_string(&edit.value).expect("JSON value serializes");
+                    let json = print_literal(&edit.value, &references.name, &mut uses_ref);
                     match target {
                         Target::Value(_) => {
                             if comments.iter().any(|c| c.span.start >= span.start && c.span.end <= span.end) {
@@ -411,6 +512,17 @@ impl Source {
                 };
                 replacements.push((at, at, text));
             }
+            if uses_ref && references.needs_import {
+                let binding = if references.name == "ref" {
+                    "ref".to_owned()
+                } else {
+                    format!("ref as {}", references.name)
+                };
+                let newline = if self.text.contains("\r\n") { "\r\n" } else { "\n" };
+                replacements.push((references.import_at, references.import_at, format!(
+                    "import {{ {binding} }} from '{}';{newline}", super::author::MODULE
+                )));
+            }
             replacements.sort_by_key(|&(start, end, _)| (start, end));
             let mut text = self.text.clone();
             for (start, end, replacement) in replacements.into_iter().rev() {
@@ -419,9 +531,9 @@ impl Source {
             Ok(text)
         })
         .and_then(|text| {
-            // JSON is valid JS data, but an object replacing a scalar default
+            // Literals are valid JS data, but an object replacing a scalar default
             // export, for example, still needs the surrounding TS grammar.
-            Self::new(&self.file, &text).with_root("", |_, _, _| Ok(()))?;
+            Self::new(&self.file, &text).with_root("", |_, _, _, _| Ok(()))?;
             Ok(text)
         })
     }
@@ -689,7 +801,150 @@ fn locate<'a, 's>(expr: &'s Expression<'a>, path: &[String]) -> Result<Target<'a
     }
 }
 
-fn literal(expr: &Expression<'_>) -> Result<Value, Failure> {
+/// Reference calls are literals only when the callee resolves to the author
+/// import's symbol. Names alone (including aliases of the imported function)
+/// are never authority. Keep the semantic result from the same AST parse.
+struct References<'s> {
+    scoping: &'s Scoping,
+    named: Vec<SymbolId>,
+    namespaces: Vec<SymbolId>,
+    name: String,
+    needs_import: bool,
+    import_at: u32,
+}
+
+impl<'s> References<'s> {
+    fn new(program: &oxc_ast::ast::Program<'_>, scoping: &'s Scoping) -> Self {
+        let mut named = Vec::new();
+        let mut namespaces = Vec::new();
+        for statement in &program.body {
+            let Statement::ImportDeclaration(import) = statement else {
+                continue;
+            };
+            if import.source.value != super::author::MODULE
+                || import.import_kind != ImportOrExportKind::Value
+            {
+                continue;
+            }
+            for specifier in import.specifiers.iter().flatten() {
+                match specifier {
+                    ImportDeclarationSpecifier::ImportSpecifier(s)
+                        if s.import_kind == ImportOrExportKind::Value
+                            && s.imported.name() == "ref" =>
+                    {
+                        named.push(s.local.symbol_id());
+                    }
+                    ImportDeclarationSpecifier::ImportNamespaceSpecifier(s) => {
+                        namespaces.push(s.local.symbol_id());
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let needs_import = named.is_empty();
+        let name = if let Some(&symbol) = named.first() {
+            scoping.symbol_name(symbol).to_owned()
+        } else {
+            // Avoid both declared names and capturing any currently unresolved
+            // use elsewhere in the module, including nested scopes and types.
+            let mut name = "ref".to_owned();
+            let mut suffix = 0;
+            while scoping.symbol_names().any(|n| n == name)
+                || scoping
+                    .root_unresolved_references()
+                    .contains_key(name.as_str())
+            {
+                suffix += 1;
+                name = format!("ref{suffix}");
+            }
+            name
+        };
+        Self {
+            scoping,
+            named,
+            namespaces,
+            name,
+            needs_import,
+            // The first statement follows any hashbang and directive prologue.
+            // A separate import leaves existing import comments/format intact.
+            import_at: program
+                .body
+                .first()
+                .map_or(program.span.end, |s| s.span().start),
+        }
+    }
+
+    fn binding(&self, expression: &Expression<'_>, symbols: &[SymbolId]) -> bool {
+        matches!(expression.get_inner_expression(), Expression::Identifier(id)
+            if id.reference_id.get()
+                .and_then(|r| self.scoping.get_reference(r).symbol_id())
+                .is_some_and(|symbol| symbols.contains(&symbol)))
+    }
+
+    fn callee(&self, expression: &Expression<'_>) -> bool {
+        if self.binding(expression, &self.named) {
+            return true;
+        }
+        match expression.get_inner_expression() {
+            Expression::StaticMemberExpression(member) if !member.optional => {
+                member.property.name == "ref" && self.binding(&member.object, &self.namespaces)
+            }
+            Expression::ComputedMemberExpression(member) if !member.optional => {
+                matches!(member.expression.get_inner_expression(), Expression::StringLiteral(key)
+                    if key.value == "ref")
+                    && self.binding(&member.object, &self.namespaces)
+            }
+            _ => false,
+        }
+    }
+}
+
+/// Only the exact internal reference shape becomes an author call. Objects
+/// with extra properties or non-string $ogRef values remain ordinary objects.
+/// The caller supplies a known imported author `ref` identifier (or alias),
+/// installs that import, and validates the data against its author schema.
+pub fn author_literal(value: &Value, binding: &str) -> String {
+    print_literal(value, binding, &mut false)
+}
+
+fn print_literal(value: &Value, binding: &str, uses_ref: &mut bool) -> String {
+    match value {
+        Value::Object(object) => {
+            if object.len() == 1
+                && let Some(Value::String(id)) = object.get("$ogRef")
+            {
+                *uses_ref = true;
+                return format!(
+                    "{binding}({})",
+                    single_quoted(&serde_json::to_string(id).unwrap())
+                );
+            }
+            format!(
+                "{{{}}}",
+                object
+                    .iter()
+                    .map(|(key, value)| format!(
+                        "{}:{}",
+                        serde_json::to_string(key).unwrap(),
+                        print_literal(value, binding, uses_ref)
+                    ))
+                    .collect::<Vec<_>>()
+                    .join(",")
+            )
+        }
+        Value::Array(array) => format!(
+            "[{}]",
+            array
+                .iter()
+                .map(|value| print_literal(value, binding, uses_ref))
+                .collect::<Vec<_>>()
+                .join(",")
+        ),
+        _ => serde_json::to_string(value).expect("JSON value serializes"),
+    }
+}
+
+fn literal(expr: &Expression<'_>, references: &References<'_>) -> Result<Value, Failure> {
     let expr = expr.get_inner_expression();
     Ok(match expr {
         Expression::NullLiteral(_) => Value::Null,
@@ -713,15 +968,31 @@ fn literal(expr: &Expression<'_>) -> Result<Value, Failure> {
         Expression::ArrayExpression(a) => Value::Array(
             a.elements
                 .iter()
-                .map(|e| literal(e.as_expression().ok_or_else(|| computed(e.span()))?))
+                .map(|e| {
+                    literal(
+                        e.as_expression().ok_or_else(|| computed(e.span()))?,
+                        references,
+                    )
+                })
                 .collect::<Result<_, _>>()?,
         ),
         Expression::ObjectExpression(o) => Value::Object(
             properties(o)?
                 .into_iter()
-                .map(|(k, p)| Ok((k, literal(&p.value)?)))
+                .map(|(k, p)| Ok((k, literal(&p.value, references)?)))
                 .collect::<Result<_, _>>()?,
         ),
+        Expression::CallExpression(call)
+            if !call.optional && call.arguments.len() == 1 && references.callee(&call.callee) =>
+        {
+            let Some(Expression::StringLiteral(id)) = call.arguments[0]
+                .as_expression()
+                .map(Expression::get_inner_expression)
+            else {
+                return Err(computed(call.span));
+            };
+            serde_json::json!({"$ogRef": id.value.as_str().ok_or_else(|| computed(id.span))?})
+        }
         _ => return Err(computed(expr.span())),
     })
 }

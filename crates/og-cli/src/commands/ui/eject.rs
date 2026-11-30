@@ -1,7 +1,7 @@
-//! `og ui eject <name> [project] [--force]` copies one of the engine's TSX
+//! Copies one of the engine's TSX
 //! components, screens or controls into the game, as the game's own file,
-//! and points the game's imports of it at the copy. `og ui eject --list
-//! [project]` prints every name with the first line of its doc comment.
+//! and points the game's imports of it at the copy. The library lists
+//! every name with the first line of its doc comment.
 //!
 //! A name is the file's path under the engine package's `src/ui/components/`
 //! (`hud/stat-bar`, `card/hand`), or `screens/<name>` or `controls/<name>`.
@@ -21,10 +21,8 @@
 //! It writes nothing when the copy or its table exists, unless `--force`; an
 //! unknown name exits 1 with the closest names.
 
-use crate::project;
 use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
-use std::process::ExitCode;
 
 const BARREL: &str = "@origingame/engine/ui/components";
 const PACKAGE_UI: &str = "@origingame/engine/ui/";
@@ -172,10 +170,8 @@ fn closest<'a>(name: &str, lib: &'a [Entry]) -> Vec<&'a str> {
 /// What an eject wrote: the copy, its locale string tables, and the game files
 /// whose imports now point at the copy.
 #[derive(Debug)]
-pub(super) struct Ejected {
+pub(crate) struct Ejected {
     pub copy: PathBuf,
-    pub table: Option<PathBuf>,
-    pub extra_tables: Vec<PathBuf>,
     pub rewired: Vec<PathBuf>,
 }
 
@@ -274,7 +270,7 @@ fn build_locale_table(
 }
 
 /// Copies `name` from the package's `ui` directory into `project`.
-pub(super) fn eject_from(
+pub(crate) fn eject_from(
     ui: &Path,
     name: &str,
     project: &Path,
@@ -285,12 +281,9 @@ pub(super) fn eject_from(
     let Some(entry) = lib.iter().find(|e| e.name == name) else {
         let near = closest(name, &lib);
         return Err(if near.is_empty() {
-            format!("no built-in '{name}' (og ui eject --list names them)")
+            format!("no built-in '{name}' in the engine's src/ui library")
         } else {
-            format!(
-                "no built-in '{name}'; the closest: {} (og ui eject --list names them all)",
-                near.join(", ")
-            )
+            format!("no built-in '{name}'; the closest: {}", near.join(", "))
         });
     };
     if !project.join("og-project.json").is_file() {
@@ -400,7 +393,7 @@ pub(super) fn eject_from(
             }
         }
     }
-    let mut code = relative_imports(&code, source_dir, ui);
+    let mut code = relative_imports(&code, source_dir, ui)?;
     let table = (!used.is_empty())
         .then(|| build_locale_table("en", &lines, &used))
         .flatten();
@@ -434,7 +427,6 @@ pub(super) fn eject_from(
     if let Some(t) = &table {
         writes.push((table_path.clone(), t.clone()));
     }
-    let extra_tables: Vec<PathBuf> = extra_writes.iter().map(|(p, _)| p.clone()).collect();
     writes.extend(extra_writes);
     for (path, _) in &writes {
         if path.exists() && !force {
@@ -466,37 +458,57 @@ pub(super) fn eject_from(
     }
     Ok(Ejected {
         copy,
-        table: table.map(|_| table_path),
-        extra_tables,
         rewired: rewires.into_iter().map(|(p, _)| p).collect(),
     })
 }
 
-/// The copy's relative imports as the package's paths.
-fn relative_imports(code: &str, dir: &Path, ui: &Path) -> String {
-    let mut out = String::with_capacity(code.len());
-    let mut rest = code;
-    loop {
-        let found = [("from \".", '"'), ("from '.", '\'')]
-            .iter()
-            .filter_map(|(pat, q)| rest.find(pat).map(|at| (at, *q)))
-            .min_by_key(|(at, _)| *at);
-        let Some((at, q)) = found else {
-            break;
-        };
-        let (head, tail) = rest.split_at(at + "from \"".len());
-        out.push_str(head);
-        let end = tail.find(q).unwrap_or(tail.len());
-        let spec = &tail[..end];
-        let resolved = normalize(&dir.join(spec));
-        match resolved.strip_prefix(ui) {
-            Ok(r) => out.push_str(&format!("{PACKAGE_UI}{}", slash(r))),
-            Err(_) => out.push_str(spec),
-        }
-        rest = &tail[end..];
+/// Package wildcards preserve the concrete source extension. Rewrite parsed
+/// module specifiers only, never examples or text containing `from './…'`.
+fn relative_imports(code: &str, dir: &Path, ui: &Path) -> Result<String, String> {
+    use oxc_ast::ast::Statement;
+    let allocator = oxc_allocator::Allocator::default();
+    let parsed = oxc_parser::Parser::new(&allocator, code, oxc_span::SourceType::tsx()).parse();
+    if parsed.diagnostics.has_errors() {
+        return Err("cannot copy invalid TSX imports".into());
     }
-    out.push_str(rest);
-    out
+    let mut edits = Vec::new();
+    for statement in &parsed.program.body {
+        let source = match statement {
+            Statement::ImportDeclaration(d) => Some(&d.source),
+            Statement::ExportFromDeclaration(d) => Some(&d.source),
+            Statement::ExportAllDeclaration(d) => Some(&d.source),
+            _ => None,
+        };
+        let Some(source) = source else { continue };
+        let Some(spec) = source.value.as_str().filter(|s| s.starts_with('.')) else {
+            continue;
+        };
+        let resolved = normalize(&dir.join(spec));
+        let Ok(relative) = resolved.strip_prefix(ui) else {
+            // The copied project's own string-table imports stay relative.
+            continue;
+        };
+        let concrete = if resolved.is_file() {
+            resolved.clone()
+        } else {
+            ["tsx", "ts"]
+                .into_iter()
+                .map(|ext| resolved.with_extension(ext))
+                .chain([resolved.join("index.tsx"), resolved.join("index.ts")])
+                .find(|path| path.is_file())
+                .ok_or_else(|| format!("cannot resolve copied UI import {}", relative.display()))?
+        };
+        let path = concrete.strip_prefix(ui).map_err(|e| e.to_string())?;
+        edits.push((
+            source.span.start as usize..source.span.end as usize,
+            serde_json::json!(format!("{PACKAGE_UI}{}", slash(path))).to_string(),
+        ));
+    }
+    let mut out = code.to_owned();
+    for (range, replacement) in edits.into_iter().rev() {
+        out.replace_range(range, &replacement);
+    }
+    Ok(out)
 }
 
 fn normalize(p: &Path) -> PathBuf {
@@ -654,62 +666,4 @@ fn rewire_barrel(
         search = start + replacement.len();
     }
     text
-}
-
-/// `og ui eject <name> [project] [--force]`, `og ui eject --list [project]`.
-pub(super) fn run(args: &[&str], usage: &str) -> ExitCode {
-    let (mut words, mut list, mut force) = (Vec::new(), false, false);
-    for a in args {
-        match *a {
-            "--list" => list = true,
-            "--force" => force = true,
-            a if a.starts_with('-') => {
-                eprintln!("og ui eject: unknown option `{a}`. {usage}");
-                return ExitCode::from(2);
-            }
-            a => words.push(a),
-        }
-    }
-    let (name, project) = match (list, words.as_slice()) {
-        (true, []) => (None, "."),
-        (true, [p]) => (None, *p),
-        (false, [n]) => (Some(*n), "."),
-        (false, [n, p]) => (Some(*n), *p),
-        _ => {
-            eprintln!("og ui eject: {usage}");
-            return ExitCode::from(2);
-        }
-    };
-    let project = Path::new(project);
-    let Some(package) = project::engine_package(Some(project)) else {
-        eprintln!("og ui eject: {}", project::NO_ENGINE);
-        return ExitCode::FAILURE;
-    };
-    let ui = package.join("src/ui");
-    let Some(name) = name else {
-        for e in library(&ui) {
-            println!("{:<28} {}", e.name, e.summary);
-        }
-        return ExitCode::SUCCESS;
-    };
-    match eject_from(&ui, name, project, force) {
-        Ok(done) => {
-            let shown = |p: &Path| slash(p.strip_prefix(project).unwrap_or(p));
-            println!("og ui eject: '{name}' into {}", shown(&done.copy));
-            if let Some(t) = &done.table {
-                println!("  its strings into {}, keys under `{PREFIX}`", shown(t));
-            }
-            for t in &done.extra_tables {
-                println!("  its strings into {}, keys under `{PREFIX}`", shown(t));
-            }
-            for f in &done.rewired {
-                println!("  {} now imports the copy", shown(f));
-            }
-            ExitCode::SUCCESS
-        }
-        Err(e) => {
-            eprintln!("og ui eject: {e}");
-            ExitCode::FAILURE
-        }
-    }
 }

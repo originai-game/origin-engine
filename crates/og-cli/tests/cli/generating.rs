@@ -4173,6 +4173,143 @@ fn source_commands_generate_and_edit_checked_declarations() {
     assert!(out.status.success(), "{}", text(&out));
     assert!(root.join("src/levels/second.ts").is_file());
     assert!(root.join("tests/nested/start.og.ts").is_file());
+    // A syntactically valid source must pass the existing TypeScript gate,
+    // including when --force would otherwise replace a working source.
+    write(
+        "rejected.txt",
+        "export const count: number = 'not a number';\n",
+    );
+    let out = call(&[
+        "add",
+        "source",
+        "src/rejected.ts",
+        "--from",
+        "rejected.txt",
+        "--json",
+    ]);
+    assert!(
+        !out.status.success(),
+        "accepted an ill-typed source: {}",
+        text(&out)
+    );
+    assert!(!root.join("src/rejected.ts").exists());
+    let second = std::fs::read(root.join("src/levels/second.ts")).unwrap();
+    let out = call(&[
+        "add",
+        "source",
+        "src/levels/second.ts",
+        "--from",
+        "rejected.txt",
+        "--force",
+        "--json",
+    ]);
+    assert!(
+        !out.status.success(),
+        "accepted an ill-typed replacement: {}",
+        text(&out)
+    );
+    assert_eq!(
+        std::fs::read(root.join("src/levels/second.ts")).unwrap(),
+        second
+    );
+    write(
+        "src/ui/composition.tsx",
+        "import {View} from '@origingame/engine/ui';\nexport function Composition() { return <View />; }\n",
+    );
+    for preset in ["@layouts/shooter", "@layouts/rpg"] {
+        let out = call(&[
+            "add",
+            "layout",
+            preset,
+            "--into",
+            "src/ui/composition.tsx",
+            "--json",
+        ]);
+        assert!(out.status.success(), "{}", text(&out));
+        let event = terminal_json(&out);
+        assert_eq!(event["kind"], "layout");
+        assert_eq!(event["wired"], json!(["src/ui/composition.tsx"]));
+        assert_eq!(event["cooked"], true);
+    }
+    let composition = std::fs::read(root.join("src/ui/composition.tsx")).unwrap();
+    let out = call(&[
+        "add",
+        "layout",
+        "@layouts/shooter",
+        "--into",
+        "src/ui/composition.tsx",
+        "--force",
+        "--json",
+    ]);
+    assert!(out.status.success(), "{}", text(&out));
+    assert_eq!(
+        std::fs::read(root.join("src/ui/composition.tsx")).unwrap(),
+        composition
+    );
+    let out = call(&["rm", "src/ui/layouts/shooter.tsx", "--json"]);
+    assert!(!out.status.success(), "removed a composed layout");
+    let refusal = terminal_json(&out);
+    assert_eq!(refusal["code"], "in_use");
+    assert_eq!(refusal["referencedBy"], json!(["src/ui/composition.tsx"]));
+    let out = call(&["add", "layout", "@layouts/editorial", "--json"]);
+    assert!(out.status.success(), "{}", text(&out));
+    assert_eq!(terminal_json(&out)["cooked"], true);
+    let snapshot = call(&["inspect", "project", "--json"]);
+    assert!(snapshot.status.success(), "{}", text(&snapshot));
+    assert_eq!(
+        terminal_json(&snapshot)["input"]["ui"]["layout"],
+        json!({"$ogRef":"base/layouts/editorial"})
+    );
+    assert!(root.join("content/layouts/editorial.ts").is_file());
+    let project = std::fs::read(root.join("project.ts")).unwrap();
+    let out = call(&[
+        "add",
+        "layout",
+        "@layouts/corners",
+        "--into",
+        "src/ui/composition.tsx",
+        "--json",
+    ]);
+    assert!(
+        !out.status.success(),
+        "accepted --into for a spatial layout"
+    );
+    assert!(!root.join("content/layouts/corners.ts").exists());
+    assert_eq!(std::fs::read(root.join("project.ts")).unwrap(), project);
+    write(
+        "input.svg",
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><rect width="4" height="4" fill="#c84020"/></svg>"##,
+    );
+    let out = call(&["add", "asset", "input.svg", "--json"]);
+    assert!(out.status.success(), "{}", text(&out));
+    let event = terminal_json(&out);
+    assert_eq!(event["ids"], json!(["base/imports/input"]));
+    let out = call(&[
+        "mv",
+        "assets/imports/input.svg",
+        "assets/imports/renamed.svg",
+        "--json",
+    ]);
+    assert!(out.status.success(), "{}", text(&out));
+    assert!(
+        std::fs::read_to_string(root.join("content/imports/input.ts"))
+            .unwrap()
+            .contains("assets/imports/renamed.svg")
+    );
+    let out = call(&["rm", "assets/imports/renamed.svg", "--json"]);
+    assert!(!out.status.success(), "removed a declared raw asset");
+    let refusal = terminal_json(&out);
+    assert_eq!(refusal["code"], "in_use");
+    assert_eq!(refusal["referencedBy"], json!(["content/imports/input.ts"]));
+    let out = call(&[
+        "rm",
+        "base/imports/input",
+        "assets/imports/renamed.svg",
+        "--json",
+    ]);
+    assert!(out.status.success(), "{}", text(&out));
+    assert!(!root.join("content/imports/input.ts").exists());
+    assert!(!root.join("assets/imports/renamed.svg").exists());
     let out = call(&[
         "set",
         "base/room",

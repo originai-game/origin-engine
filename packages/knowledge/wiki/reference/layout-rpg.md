@@ -26,12 +26,12 @@ export interface RpgLayoutProps {
   quest?: Parameters<typeof RpgQuestTracker>[0];
 }
 
-/** Safe-area-relative placements, also accepted by HudEditorScreen. */
+/** Semantic safe-area anchors, also accepted by HudEditorScreen. */
 export const rpgRegions: ReadonlyArray<HudRegion> = [
-  { id: "health", label: "Health", x: 0.14, y: 0.07, width: 0.24 },
-  { id: "mana", label: "Mana", x: 0.14, y: 0.12, width: 0.24 },
-  { id: "abilities", label: "Abilities", x: 0.5, y: 0.92, width: 0.6 },
-  { id: "quest", label: "Quest", x: 0.84, y: 0.2, width: 0.28 },
+  { id: "health", label: "Health", zone: "top-start", width: 0.24 },
+  { id: "mana", label: "Mana", zone: "top-start", offsetY: 48, width: 0.24 },
+  { id: "abilities", label: "Abilities", zone: "bottom-center", width: 0.6 },
+  { id: "quest", label: "Quest", zone: "top-end", width: 0.28 },
 ];
 
 /** A project-owned HUD composition; absent component props draw nothing. */
