@@ -37,7 +37,7 @@ const views = [
   { eye: { x: 2987, z: -72, up: 5 }, at: { x: 2983, y: 13, z: -49 } },
   { eye: { x: 3025, z: -80, up: 4 }, at: { x: 3025, y: 16, z: -50 } },
   // The short falls below it: 1.3 m at (-17, -61) and 0.5 m at (-13, -71).
-  { eye: { x: 2995, z: -79, up: 2 }, at: { x: 2984, y: 5.5, z: -64 } },
+  { eye: { x: 2990.5, z: -77, up: 1.8 }, at: { x: 2983.5, y: 6.5, z: -62 } },
 ];
 
 const fly = defineSystem("Fly", { reads: [og.Terrain], writes: [og.Camera] }, (_query, time, world) => {

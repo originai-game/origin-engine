@@ -28,6 +28,9 @@ const ACROSS: u32 = 16;
 /// The most rows the flow map has (one per point of the course; a longer
 /// course is sampled more coarsely), and the course's sampling (m).
 const MAX_ROWS: usize = 4096;
+/// The share of its width a reach keeps at a fall's lip: its skirt's edge
+/// (0.65 of it either side) on the water's (0.5).
+const LIP_NARROW: f32 = 0.5 / 0.65;
 const STEP: f32 = 1.0;
 
 /// How far a step's crest wanders up and down the course across the
@@ -237,8 +240,21 @@ pub(crate) fn ribbon(river: &River, inverse: Mat4) -> Ribbon {
                 grounded: Vec::new(),
                 lift: 0.0,
                 follow: Vec::new(),
+                // A reach ending at a fall's lip narrows over its last width
+                // until its skirt (0.65 of it either side) meets the
+                // curtain's edges: there is no bank there to hide it, and a
+                // full skirt stood out over the drop as a plate.
                 widths: (from..to)
-                    .map(|i| [along[i], f64::from(at(river.widths(), i))])
+                    .map(|i| {
+                        let w = at(river.widths(), i);
+                        let lip = if to < n {
+                            let left = (along[to - 1] - along[i]) as f32 / w.max(0.1);
+                            1.0 - (1.0 - LIP_NARROW) * (1.0 - left.clamp(0.0, 1.0))
+                        } else {
+                            1.0
+                        };
+                        [along[i], f64::from(w * lip)]
+                    })
                     .collect(),
                 v: (from..to)
                     .map(|i| [along[i], (i as f64 + 0.5) / n as f64])

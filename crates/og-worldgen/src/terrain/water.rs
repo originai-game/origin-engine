@@ -270,12 +270,25 @@ fn steps(points: &mut [RiverPoint], along: &[f32], river: u64) {
     // Each step: where its lip is, how far above it the white begins, how
     // long it runs below and how white.
     let mut at: Vec<[f32; 4]> = Vec::new();
+    // Each fall's pool, from its lip to where the pool's plume ends (a
+    // quarter of the drop beyond its width, Chanson 1997): a fall is its own
+    // step and its white is the fall's (its pool's advected foam, the boil
+    // over it and its curtain, og-render's water_fall), so no step is laid
+    // there and the course is drawn clear over it.
+    let mut pools: Vec<[f32; 2]> = Vec::new();
+    for j in 1..m {
+        let drop = points[j - 1].level - points[j].level;
+        if is_fall(drop, along[j] - along[j - 1]) {
+            pools.push([along[j - 1], along[j] + widths[j] + 0.25 * drop.min(16.0)]);
+        }
+    }
+    let in_pool = |a: f32| pools.iter().any(|p| (p[0]..=p[1]).contains(&a));
     for j in 0..m {
         while along[j] >= next {
             let l = spacing(j, k);
             k += 1;
             let gap = spacing(j, k);
-            if slope[j] > STEP_SLOPE {
+            if slope[j] > STEP_SLOPE && !in_pool(next) {
                 let h = 1.5 * slope[j] * l;
                 at.push([
                     next,
@@ -303,6 +316,9 @@ fn steps(points: &mut [RiverPoint], along: &[f32], river: u64) {
                 1.0 - ease(d / s[2].max(1e-3))
             };
             p.white = p.white.max(s[3] * w);
+        }
+        if in_pool(a) {
+            p.white = 0.0;
         }
     }
 }
