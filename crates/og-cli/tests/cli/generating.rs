@@ -888,6 +888,11 @@ fn typed_terrains_load_module_images_noise_and_ordered_edit_stages() {
         "materials/content/materials.ts",
         "import {file} from '@origingame/engine/author'; export default file.import({kind:'texture',source:'assets/layer.png'});",
     );
+    // An external texture array, which a layer's albedo refuses.
+    write(
+        "materials/content/mask.ts",
+        "import {file} from '@origingame/engine/author'; export default file['texture-array']({kind:'color',layers:['assets/layer.png']});",
+    );
     std::fs::create_dir_all(root.join("materials/assets")).unwrap();
     image::RgbaImage::from_pixel(2, 2, image::Rgba([73, 109, 193, 251]))
         .save(root.join("materials/assets/layer.png"))
@@ -1008,14 +1013,18 @@ fn typed_terrains_load_module_images_noise_and_ordered_edit_stages() {
     }
     write(
         "modules/north/content/surface.ts",
-        &declaration.replace("ref('base/materials')", "ref('base/materials#layer0')"),
+        &declaration.replace("ref('base/materials')", "ref('base/mask')"),
     );
     let out = cook(&root);
     assert!(
         !out.status.success(),
         "wrong external material kind accepted"
     );
-    assert!(text(&out).contains("has kind texture"), "{}", text(&out));
+    assert!(
+        text(&out).contains("has kind texture-array"),
+        "{}",
+        text(&out)
+    );
     assert!(
         text(&out).contains("modules/north/content/surface.ts:"),
         "{}",
