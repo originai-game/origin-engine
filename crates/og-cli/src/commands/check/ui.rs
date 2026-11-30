@@ -31,7 +31,8 @@ pub(super) fn ui_grounds_lint(root: &Path, dirs: &[&Path], project: bool, json: 
         _ => [Scheme::Dark, Scheme::Light],
     };
     let scale = crate::ui_values::Scale::new(&schemes.map(|s| pack.theme_json(s)));
-    let found = crate::ui_grounds::lint(root, dirs, &colors, &scale, art.as_ref());
+    let owned = crate::ui_owned::Owned::new(&pack.theme_json(schemes[0]), pack.variants());
+    let found = crate::ui_grounds::lint(root, dirs, &colors, &scale, art.as_ref(), Some(&owned));
     if found.is_empty() {
         return;
     }
@@ -66,6 +67,12 @@ pub(super) fn ui_grounds_lint(root: &Path, dirs: &[&Path], project: bool, json: 
     if grounds > 0 {
         println!(
             "og check: {grounds} ground or ink warning(s) in {in_files} file(s): text sits on a pack slot or an opaque theme ground, in that ground's ink (crates/og-ui-next/CONVENTIONS.md §Theme and packs, Grounds and inks)"
+        );
+    }
+    let (owned, in_files) = count(crate::ui_owned::CODE);
+    if owned > 0 {
+        println!(
+            "og check: {owned} owned-value warning(s) in {in_files} file(s): a padded slot's pad, a radius, a shadow, a curve, an opacity and a time are the pack's and the theme's, never the component's (crates/og-ui-next/CONVENTIONS.md §Components and packs)"
         );
     }
     let (values, in_files) = count(crate::ui_values::CODE);
@@ -837,7 +844,9 @@ mod tests {
                         .map(|c| serde_json::json!({ "colors": c }).to_string()),
                 );
                 let scale = crate::ui_values::Scale::new(&[]);
-                for (file, f) in crate::ui_grounds::lint(&ui, &[&ui], &colors, &scale, Some(&art)) {
+                for (file, f) in
+                    crate::ui_grounds::lint(&ui, &[&ui], &colors, &scale, Some(&art), None)
+                {
                     if f.code == crate::ui_grounds::ART_INK {
                         low.insert(format!(
                             "{file}:{}: {} ({m} {source}: {})",

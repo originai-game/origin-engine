@@ -182,6 +182,7 @@ pub fn scan(
     colors: &Colors,
     scale: &Scale,
     art: Option<&ArtGrounds>,
+    owned: Option<&crate::ui_owned::Owned>,
 ) -> Vec<Finding> {
     let Ok(source_type) = SourceType::from_path(path) else {
         return Vec::new();
@@ -198,6 +199,7 @@ pub fn scan(
         scale,
         consts: names.consts,
         art,
+        owned,
         frames: Vec::new(),
         found: BTreeMap::new(),
     };
@@ -237,6 +239,7 @@ struct Scan<'s, 'p, 'a> {
     scale: &'s Scale,
     consts: HashMap<&'p str, &'p Expression<'a>>,
     art: Option<&'s ArtGrounds>,
+    owned: Option<&'s crate::ui_owned::Owned>,
     frames: Vec<Frame>,
     /// By byte offset, so a constant shared by several elements is one finding.
     found: BTreeMap<u32, Finding>,
@@ -282,6 +285,43 @@ impl<'p, 'a> Scan<'_, 'p, 'a> {
             message: fix.message,
             fix: (!fix.classes.is_empty()).then_some((fix.classes, fix.exact)),
         });
+    }
+
+    fn report_owned(&mut self, class: &str, offset: u32, message: String) {
+        let (line, col) = self.position(offset);
+        self.found.entry(offset).or_insert(Finding {
+            code: crate::ui_owned::CODE,
+            line,
+            col,
+            class: class.to_owned(),
+            message,
+            fix: None,
+        });
+    }
+
+    /// OG9115 for an element a padded slot dresses: its own padding.
+    fn check_pad(&mut self, tokens: &[(String, u32)]) {
+        let Some(owned) = self.owned else { return };
+        let Some(slot) = tokens
+            .iter()
+            .filter_map(|(c, _)| c.strip_prefix("@slot:"))
+            .find(|k| owned.pads(k))
+        else {
+            return;
+        };
+        let slot = slot.to_owned();
+        for (class, at) in tokens {
+            if class.starts_with('@') || crate::ui_owned::padding(class).is_none() {
+                continue;
+            }
+            self.report_owned(
+                class,
+                *at,
+                format!(
+                    "`{class}` pads inside {slot}, whose pack sets that room from its art and density: delete it (a variant of the slot, such as `Panel.frame.tight` or `.flush`, takes a closer one)"
+                ),
+            );
+        }
     }
 
     /// The `(class, offset)` tokens an element's class expression reaches.
@@ -421,6 +461,8 @@ impl<'p, 'a> Scan<'_, 'p, 'a> {
                 self.report(&class, at, message);
             } else if let Some(fix) = crate::ui_values::hand_written(&class, self.scale) {
                 self.report_value(&class, at, fix);
+            } else if let Some(message) = self.owned.and_then(|o| o.off_token(&class)) {
+                self.report_owned(&class, at, message);
             }
         }
     }
@@ -634,6 +676,7 @@ impl<'p, 'a> Visit<'a> for Scan<'_, 'p, 'a> {
                             || colour == "black")
                 })
         });
+        self.check_pad(&tokens);
         let text = TEXT_TAGS.contains(&name)
             || e.children
                 .iter()
@@ -682,6 +725,7 @@ pub fn lint(
     colors: &Colors,
     scale: &Scale,
     art: Option<&ArtGrounds>,
+    owned: Option<&crate::ui_owned::Owned>,
 ) -> Vec<(String, Finding)> {
     let mut out = Vec::new();
     let mut seen = BTreeSet::new();
@@ -697,7 +741,7 @@ pub fn lint(
             .unwrap_or(&path)
             .to_string_lossy()
             .replace('\\', "/");
-        for f in scan(&path, &text, colors, scale, art) {
+        for f in scan(&path, &text, colors, scale, art, owned) {
             out.push((rel.clone(), f));
         }
     }
