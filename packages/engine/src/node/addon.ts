@@ -1,7 +1,10 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { ENGINE_BUILD } from "../build-identity.ts";
+import type { HostAbi } from "../generated/abi.ts";
+import type { NativeExtras } from "./index.ts";
 
 /**
  * The addon the native loader uses: `OG_NATIVE_ADDON`, else this package's
@@ -22,4 +25,35 @@ export function addonPath(): string {
   } catch {
     return local;
   }
+}
+
+/** Load and check every native entry point before interpreting its ABI. */
+export function loadAddon(path: string = addonPath()) {
+  if (!existsSync(path)) {
+    throw new Error(`no native addon at ${path}: build it with \`bun run build\` in packages/engine (scripts/build.sh), or point OG_NATIVE_ADDON at one`);
+  }
+  const addon = createRequire(import.meta.url)(path) as HostAbi<unknown> & NativeExtras & {
+    og_node_build(): string;
+    og_node_jsx(path: string, source: string): Uint8Array;
+  };
+  const expected = process.env.OG_ENGINE_BUILD ?? ENGINE_BUILD;
+  const actual = addon.og_node_build?.();
+  if (actual !== expected) {
+    const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
+    const checkout = resolve(packageRoot, "..", "..");
+    let fix: string;
+    if (existsSync(join(checkout, "Cargo.toml"))) {
+      let profile = "release";
+      try {
+        profile = readFileSync(join(packageRoot, "native", "build-profile"), "utf8").trim() || profile;
+      } catch {}
+      const mode = profile === "dev" ? "OG_GATE=1" : "OG_RELEASE=1";
+      fix = `rebuild og and the host library together: \`RUSTC_WRAPPER= ${mode} sh packages/engine/scripts/build.sh --native\` in ${checkout} (rebuilding og alone leaves the host behind)`;
+    } else {
+      fix = "reinstall the engine (curl -fsSL https://origingame.ai/downloads/engine/install.sh | sh) and run the og it installs";
+    }
+    if (process.env.OG_NATIVE_ADDON) fix += "; point OG_NATIVE_ADDON at that rebuilt host library, or unset it";
+    throw new Error(`the native host library ${path} was built from other engine sources than this og: og expects build ${expected}, the library reports ${actual ?? "none (no build identity)"}. Fix: ${fix}`);
+  }
+  return addon;
 }

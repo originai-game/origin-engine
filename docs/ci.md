@@ -21,6 +21,12 @@ udev headers and mold. Windows uses the MSVC target, Visual Studio C++/ATL
 libraries and rust-lld, not the GNU target. Browser tests use Chrome for Testing
 (`CHROME` overrides discovery). Safari needs Remote Automation enabled.
 
+Native runtime loading and JSX bundling require an addon built from the exact
+same engine sources as `og` (or the TypeScript package when called directly).
+Rebuild both with `RUSTC_WRAPPER= OG_GATE=1 sh packages/engine/scripts/build.sh
+--native`; rebuilding `og` alone leaves the addon stale. A mismatch is refused
+before any ABI payload is interpreted, with the matching rebuild command.
+
 ## Lanes
 
 The local gate is [`scripts/check.sh`](../scripts/check.sh), not GitHub CI.

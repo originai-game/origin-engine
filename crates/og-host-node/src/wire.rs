@@ -318,13 +318,10 @@ impl ToNapiValue for NodeViews {
     }
 }
 
-/// This build's cooked-format stamp (`og_bundle::format::format_stamp`, 016x
-/// hex): the native loader compares it with the stamp of the `og` that
-/// cooked and launched the game, so a host library older or newer than the
-/// cook is named before a loader refuses a blob.
-#[napi(js_name = "og_node_formats")]
-pub fn og_node_formats() -> String {
-    format!("{:016x}", og_bundle::format::format_stamp())
+/// Checked by every native addon loader before invoking its ABI.
+#[napi(js_name = "og_node_build")]
+pub fn og_node_build() -> String {
+    og_core::build_identity::ENGINE.to_string()
 }
 
 /// Whether column views alias engine memory (`"alias"`) or are copied in

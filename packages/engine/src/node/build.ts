@@ -25,11 +25,11 @@
 //   bun src/node/build.ts --entry <src/main.ts> --out <file.js> [--target native|web] [--minify] [--json]
 
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { createRequire, isBuiltin } from "node:module";
+import { isBuiltin } from "node:module";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { placeAssertions } from "./assert-sites.ts";
-import { addonPath } from "./addon.ts";
+import { loadAddon } from "./addon.ts";
 import { projectRoot, readProject, readStringTableIndex } from "./project.ts";
 import { decodeWire } from "../runtime/wire.ts";
 import type { Result } from "../runtime/result.ts";
@@ -47,7 +47,7 @@ function base64(text: string): string {
 
 /** A TSX/JSX module through nsh-jsx (the native addon's og_node_jsx). */
 export function compileJsx(path: string, source: string): Compiled {
-  jsxAddon ??= createRequire(import.meta.url)(addonPath()) as typeof jsxAddon;
+  jsxAddon ??= loadAddon();
   return decodeWire<Compiled>(jsxAddon!.og_node_jsx(path, source));
 }
 

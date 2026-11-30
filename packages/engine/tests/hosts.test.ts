@@ -13,11 +13,28 @@ import { ogBin } from "./support/og-bin.ts";
 const STALE_WASM = process.env.OG_WASM_STALE === "1";
 
 declare const Bun: {
-  spawnSync(cmd: string[], o: { cwd: string }): { exitCode: number; stdout: Uint8Array; stderr: Uint8Array };
+  spawnSync(cmd: string[], o: { cwd: string; env?: Record<string, string | undefined> }): { exitCode: number; stdout: Uint8Array; stderr: Uint8Array };
   spawn(cmd: string[], o: { cwd: string; stdout: "pipe"; stderr: "pipe" }): { exited: Promise<number>; stdout: ReadableStream<Uint8Array>; stderr: ReadableStream<Uint8Array> };
 };
 
 const pkg = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+test("native runtime and JSX bundling refuse a different og build before invoking the addon", () => {
+  const expected = "0".repeat(64);
+  for (const [entry, symbol, call] of [["index", "loadNativeHost", "loadNativeHost()"], ["build", "compileJsx", 'compileJsx("Hud.tsx", "export const Hud = () => <Text>Hello</Text>")']]) {
+    const source = `import { ${symbol} } from "./src/node/${entry}.ts"; try { ${call}; } catch (e) { console.error(e.message); process.exitCode = 1; }`;
+    const result = Bun.spawnSync(["bun", "-e", source], {
+      cwd: pkg,
+      env: { ...process.env, OG_ENGINE_BUILD: expected },
+    });
+    const stderr = new TextDecoder().decode(result.stderr);
+    expect(result.exitCode).not.toBe(0);
+    expect(stderr).toContain("built from other engine sources than this og");
+    expect(stderr).toContain(expected);
+    expect(stderr).toContain("packages/engine/scripts/build.sh --native");
+    expect(stderr).not.toContain("DataView");
+  }
+});
 
 test.skipIf(STALE_WASM)("a scripted game replays deterministic math identically in JavaScriptCore and V8", () => {
   const fixture = join(pkg, "tests/fixtures/js-math");

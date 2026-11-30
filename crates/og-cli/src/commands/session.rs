@@ -260,7 +260,7 @@ mod local {
             "run"
         };
         // The environment the command's script runs with: og's, with what
-        // the command sets or clears (OG_COOK_FORMATS, project::bun), as
+        // the command sets or clears (OG_ENGINE_BUILD, project::bun), as
         // the host that runs it was started with.
         let mut env = std::env::vars().collect::<BTreeMap<_, _>>();
         for (key, value) in command.get_envs() {
