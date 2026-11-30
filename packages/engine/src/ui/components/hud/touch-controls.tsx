@@ -1,81 +1,87 @@
-import { For, Show, TouchPrimitive, View, packClass, t } from "@origingame/engine/ui";
+import { For, Icon, Show, TouchPrimitive, View, packClass, t } from "@origingame/engine/ui";
 import { useHudStage } from "../../layout/hud-stage";
-import { ActionButton } from "./action-button";
+import { ActionButton, type TouchButtonRole } from "./action-button";
 import "./touch-controls.en.strings.ts";
 
-/** One action button at the end side, as ActionButton takes it. */
+/** One action button of the cluster, as ActionButton takes it. */
 export interface TouchAction {
   id: string;
   action: string;
+  /** Its accessible name; the icon is its face. */
   label: string;
-  icon?: string;
-  primary?: boolean;
-  /** A charge round its rim, 0 to 1; negative is none. Default -1. */
+  icon: string;
+  /** primary (the large button in the corner), skill (the arc round it, the default) or quick (jump, dodge, sprint: the outer arc). */
+  role?: TouchButtonRole;
+  /** A two-axis action its drag aims; empty taps only. */
+  aim?: string;
+  /** Seconds of cooldown left and the whole cooldown. */
+  cooldown?: number;
+  cooldownMax?: number;
+  /** Charges ready and held; a badge when maxCharges is over 1. */
+  charges?: number;
+  maxCharges?: number;
+  /** An ultimate's energy, 0 to 1; negative is none. Default -1. */
   charge?: number;
   disabled?: boolean;
 }
 
 export interface TouchControlsProps {
-  /** Semantic scope. Child targets are #id-move, #id-look and #id-action-key. */
+  /** Semantic scope. Child targets are #id-move, #id-look, #id-action-key and #id-cancel. */
   id?: string | undefined;
-  /** The two-axis og-input action the stick at the start side feeds (move); empty leaves the stick out. */
+  /** The two-axis og-input action the stick feeds (move); empty leaves the stick out. */
   move?: string;
   /** A d-pad in the stick's place: eight ways, each axis -1, 0 or 1. */
   pad?: boolean;
-  /** A second stick at the end side and the two-axis action it feeds (look); empty leaves it out. */
+  /** The two-axis action the other side feeds (look); empty leaves it out. A stick there floats where the thumb lands and shows only while held. */
   look?: string;
-  /** Centre the move stick where the finger lands inside its box. Ignored for a d-pad. */
-  floatingStick?: boolean;
-  /** Use a drag pad for look instead of a stick: CSS px per fixed tick, x right and y up; holding still reads zero. */
+  /** The move stick rests in its place and is held there, rather than coming to where the thumb lands on its side of the screen. Ignored for a d-pad. */
+  fixedStick?: boolean;
+  /** Use a drag pad for look instead of a stick: the drag over the other side of the screen in CSS px per fixed tick, x right and y up; holding still reads zero. A drag that starts on a button is the button's. */
   lookPad?: boolean;
-  /** The sticks' dead zone as a part of their radius, up to 0.95; 0 is the engine's 0.15. */
+  /** The sticks' dead zone as a part of their ring's radius, up to 0.95; 0 is the engine's 0.15. */
   deadZone?: number;
-  /** The buttons at the end side, the first nearest the corner: keyed rows of { id, action, label, icon, primary, charge, disabled }, each as ActionButton takes them. */
+  /** The cluster's buttons: keyed rows of { id, action, label, icon, role, aim, cooldown, cooldownMax, charges, maxCharges, charge, disabled }, each as ActionButton takes them. The first primary sits in the corner; skills fill the arc round it and quick moves the outer arc, each in order from the stick's side. */
   actions?: ReadonlyArray<TouchAction>;
   /** Shown under a mouse too (a touch laptop, a preview). Otherwise the controls show only where the primary pointer is a finger. */
   always?: boolean;
   /** Every control feeds nothing and shows faded (a cutscene, a menu over the HUD). */
   disabled?: boolean;
-  /** Mirror the layout: the stick at the end side, the buttons and the look stick at the start side (a left-handed player's setting). */
+  /** Mirror the layout: the stick on the right, the cluster on the left (a left-handed player's setting). */
   leftHanded?: boolean;
-  /** Apply HUD bottom and side padding outside a HudStage (default true). A stage already supplies these insets. */
+  /** Apply HUD safe-area padding (`p-hud`) outside a HudStage (default true). A stage already supplies these insets. */
   inset?: boolean;
   /** Extra classes on the root controls frame. */
   class?: string | undefined;
 }
 
-/**
- * The on-screen controls of a game played with thumbs: a stick or a d-pad
- * at the start side, the action buttons at the end side with the first
- * nearest the corner (a row of three, the rest in rows above), and a
- * second stick beside them when the game looks with one. Each control is
- * an input source of the og-input action it names (its box is a control
- * zone: touchStick, touchPad or touchButton), so the game reads the same
- * actions as from keys or a pad and handles no event; the component
- * reports none. It shows only where the primary pointer is a finger,
- * unless always is set, and a control that is not shown or is disabled
- * feeds nothing. The page places it: it is as wide as its box and stands
- * on its bottom edge.
- */
-
 const ENGINE_DEAD_ZONE = 0.15;
 
-/** A touch stick: its ring and its knob, whose box is the action's stick zone. */
-function Stick(props: { id?: string | undefined; action: string; deadZone: number; disabled: boolean; label: string; floating?: boolean; lookPad?: boolean }) {
+/**
+ * A move stick. Floating (the default), its box is its side of the screen
+ * (`Touch.zone`): a thumb landing anywhere there brings the ring from
+ * where it rests (`Touch.rest`) to the thumb, and the knob follows the
+ * thumb inside it past the dead zone, drawn as a faint circle. Fixed, the
+ * box is the ring. The ring sets how far a drag reaches.
+ */
+function Stick(props: { id?: string | undefined; action: string; deadZone: number; disabled: boolean; label: string; fixed: boolean; side: string }) {
+  const ring = (
+    <View class={`items-center justify-center ${props.fixed ? "relative" : `absolute ${packClass("Touch", "rest")}`} ${packClass("Touch", "ring")}`}>
+      <View class={`absolute ${packClass("Touch", "dead")}`} style={{ width: `${props.deadZone * 100}%`, height: `${props.deadZone * 100}%` }} />
+      <View knob class={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 ${packClass("Touch", "knob")}`} />
+    </View>
+  );
   return (
     <TouchPrimitive.Root
       id={props.id}
-      kind={props.lookPad ? "look" : "stick"}
+      kind="stick"
       action={props.action}
-      class={`relative @Layout.content ${packClass("Touch", "base")}`}
+      class={`group/stick absolute ${props.fixed ? packClass("Touch", "rest") : `${props.side} bottom-0 ${packClass("Touch", "zone")}`}`}
       label={props.label}
       disabled={props.disabled}
-      floating={props.floating}
+      floating={!props.fixed}
       deadZone={props.deadZone}
     >
-      <Show when={!props.lookPad}>
-        <View knob class={`absolute -translate-x-1/2 -translate-y-1/2 left-1/2 top-1/2 ${packClass("Touch", "knob")}`} />
-      </Show>
+      {ring}
     </TouchPrimitive.Root>
   );
 }
@@ -91,7 +97,7 @@ function Stick(props: { id?: string | undefined; action: string; deadZone: numbe
 function Pad(props: { id?: string | undefined; action: string; disabled: boolean; label: string }) {
   const arm = "absolute inset-0 nine-cross-arm bg-transparent";
   return (
-    <TouchPrimitive.Root id={props.id} kind="pad" action={props.action} class={`group/pad relative @Layout.content nine-cross ${packClass("Touch", "pad")}`} label={props.label} disabled={props.disabled}>
+    <TouchPrimitive.Root id={props.id} kind="pad" action={props.action} class={`group/pad absolute nine-cross ${packClass("Touch", "rest")} ${packClass("Touch", "pad")}`} label={props.label} disabled={props.disabled}>
       <View class={`${arm} group-data-dir-up/pad:bg-accent`} />
       <View class={`${arm} rotate-90 group-data-dir-right/pad:bg-accent`} />
       <View class={`${arm} rotate-180 group-data-dir-down/pad:bg-accent`} />
@@ -102,65 +108,120 @@ function Pad(props: { id?: string | undefined; action: string; disabled: boolean
 }
 
 /**
- * On-screen controls for touch: a stick (or a d-pad) at the start side
- * feeding a move action, an optional look stick and the action buttons at
- * the end side. They feed og.input's actions and show only where touch is
- * the last input, unless always is set.
+ * The on-screen controls of a game played with thumbs, after Honor of
+ * Kings and Genshin Impact. One side holds the move stick, floating where
+ * the thumb lands (or a d-pad); the other the action cluster: the main
+ * action large in the corner, skills on an arc round it and quick moves
+ * (jump, dodge, sprint) on an outer arc, each an icon on a translucent
+ * disc that lights under the thumb, with its cooldown sweep and seconds,
+ * charges and an ultimate's energy ring. A skill that aims shows its aim
+ * ring while dragged and, above the cluster, the cancel target that calls
+ * it off. Look is a drag over the cluster's side, or a stick there.
+ *
+ * Every control is an input source of the og-input action it names (its
+ * box is a control zone), so the game reads the same actions as from keys
+ * or a pad and handles no event. It shows only where the primary pointer
+ * is a finger, unless always is set; a control that is not shown or is
+ * disabled feeds nothing. It fills its box, which the page sets: the
+ * whole HUD. Sizes are the theme's touch steps (`size-touch-*`, points,
+ * one set for a phone held upright), places and art the pack's Touch
+ * slots, and the subtree is drawn in the dark scheme over the scene.
  */
 export function TouchControls(props: TouchControlsProps) {
   const inStage = useHudStage();
   const dz = () => Math.min(Math.max(props.deadZone ?? 0, 0), 0.95) || ENGINE_DEAD_ZONE;
   const actions = () => props.actions ?? [];
+  const primary = () => actions().find((a) => a.role === "primary");
+  const ofRole = (role: TouchButtonRole) => actions().filter((a) => (a.role ?? "skill") === role && a !== primary());
+  const aims = () => actions().some((a) => (a.aim ?? "") !== "");
+  const lh = () => props.leftHanded === true;
+  const off = (a: TouchAction) => props.disabled === true || a.disabled === true;
+  const sub = (key: string) => (props.id ? `${props.id}-${key}` : undefined);
+  const button = (a: () => TouchAction, role: TouchButtonRole, seat: string) => (
+    <ActionButton
+      id={sub(`action-${a().id}`)}
+      action={a().action}
+      label={a().label}
+      icon={a().icon}
+      role={role}
+      aim={a().aim}
+      deadZone={props.deadZone}
+      cooldown={a().cooldown}
+      cooldownMax={a().cooldownMax}
+      charges={a().charges}
+      maxCharges={a().maxCharges}
+      charge={a().charge}
+      disabled={off(a())}
+      class={seat}
+    />
+  );
+  const arc = (slot: "arc" | "arc-quick" | "arc-cancel") =>
+    `absolute inset-0 pointer-events-none ${packClass("Touch", slot)} ${lh() && slot !== "arc-cancel" ? packClass("Touch", slot, "left-handed") : ""}`;
   return (
-    <View class={`w-full ${!inStage && props.inset !== false ? "pb-hud px-hud" : ""} ${props.always ? "flex" : "hidden pointer-coarse:flex"} ${props.class ?? ""}`}>
     <View
-      class={`${props.leftHanded ? "flex-row-reverse" : "flex-row"} items-end justify-between w-full ${packClass("Touch", "bar")}`}
-      data-left-handed={props.leftHanded === true}
+      class={`absolute inset-0 scheme-dark ${!inStage && props.inset !== false ? "p-hud" : ""} ${props.always ? "flex" : "hidden pointer-coarse:flex"} ${props.class ?? ""}`}
+      data-left-handed={lh()}
       role="group"
       label={t("component.touch-controls.name")}
       agentId={props.id}
     >
-      <Show when={(props.move ?? "") !== ""}>
-        <Show when={props.pad === true} fallback={
-          <Stick id={props.id ? `${props.id}-move` : undefined} action={props.move ?? ""} deadZone={dz()} disabled={props.disabled === true} floating={props.floatingStick === true} label={t("component.touch-controls.move")} />
-        }>
-          <Pad id={props.id ? `${props.id}-move` : undefined} action={props.move ?? ""} disabled={props.disabled === true} label={t("component.touch-controls.move")} />
+      <View class="relative size-full">
+        <Show when={(props.look ?? "") !== ""}>
+          <Show when={props.lookPad === true} fallback={
+            <TouchPrimitive.Root id={sub("look")} kind="stick" action={props.look ?? ""} floating deadZone={dz()} disabled={props.disabled === true} label={t("component.touch-controls.look")}
+              class={`group/stick absolute ${lh() ? "left-0" : "right-0"} top-0 items-center justify-center ${packClass("Touch", "look")}`}>
+              <View class={`relative items-center justify-center ${packClass("Touch", "ring")} ${packClass("Touch", "ring", "look")}`}>
+                <View knob class={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 ${packClass("Touch", "knob")}`} />
+              </View>
+            </TouchPrimitive.Root>
+          }>
+            <TouchPrimitive.Root id={sub("look")} kind="look" action={props.look ?? ""} disabled={props.disabled === true} label={t("component.touch-controls.look")}
+              class={`absolute ${lh() ? "left-0" : "right-0"} top-0 ${packClass("Touch", "look")}`} />
+          </Show>
         </Show>
-      </Show>
-      <View class={`${props.leftHanded ? "flex-row-reverse" : "flex-row"} items-end justify-end gap-4 @Layout.text`}>
+        <Show when={(props.move ?? "") !== ""}>
+          <Show when={props.pad === true} fallback={
+            <Stick id={sub("move")} action={props.move ?? ""} deadZone={dz()} disabled={props.disabled === true} fixed={props.fixedStick === true}
+              side={lh() ? "right-0" : "left-0"} label={t("component.touch-controls.move")} />
+          }>
+            <Pad id={sub("move")} action={props.move ?? ""} disabled={props.disabled === true} label={t("component.touch-controls.move")} />
+          </Show>
+        </Show>
         <Show when={actions().length > 0}>
-          <View class={`${props.leftHanded ? "flex-row" : "flex-row-reverse"} flex-wrap-reverse content-end justify-end @Layout.text ${packClass("Touch", "actions")}`}>
-            <For each={actions()} key={(a) => a.id}>
-              {(a) => (
-                <ActionButton
-                  id={props.id ? `${props.id}-action-${a().id}` : undefined}
-                  action={a().action}
-                  label={a().label}
-                  icon={(a().icon ?? "") !== "" ? a().icon : undefined}
-                  primary={a().primary === true}
-                  charge={(a().charge ?? -1) >= 0 ? a().charge : undefined}
-                  disabled={props.disabled === true || a().disabled === true}
-                />
-              )}
-            </For>
+          <View class={`absolute ${packClass("Touch", "cluster")} ${lh() ? packClass("Touch", "cluster", "left-handed") : ""}`}>
+            <View class={`relative ${packClass("Touch", "hub")}`}>
+              <Show when={aims()}>
+                <View class={arc("arc-cancel")}>
+                  <TouchPrimitive.Root id={sub("cancel")} kind="cancel" action="cancel" label={t("component.touch-controls.cancel")}
+                    class={`group/cancel absolute ${packClass("Touch", "button")}`}>
+                    <View class={`absolute inset-0 items-center justify-center ${packClass("Touch", "cancel")}`}>
+                      <Icon class="size-1/2" name="close" />
+                    </View>
+                  </TouchPrimitive.Root>
+                </View>
+              </Show>
+              <View class={arc("arc-quick")}>
+                <For each={ofRole("quick")} key={(a) => a.id}>{(a) => button(a, "quick", "absolute pointer-events-auto")}</For>
+              </View>
+              <View class={arc("arc")}>
+                <For each={ofRole("skill")} key={(a) => a.id}>{(a) => button(a, "skill", "absolute pointer-events-auto")}</For>
+              </View>
+              <Show when={primary() !== undefined}>
+                {button(() => primary()!, "primary", "absolute inset-0")}
+              </Show>
+            </View>
           </View>
         </Show>
-        <Show when={(props.look ?? "") !== ""}>
-          <Stick id={props.id ? `${props.id}-look` : undefined} action={props.look ?? ""} deadZone={dz()} disabled={props.disabled === true} lookPad={props.lookPad === true} label={t("component.touch-controls.look")} />
-        </Show>
       </View>
-    </View>
     </View>
   );
 }
 
 export const fixtures: Record<string, Partial<TouchControlsProps>> = {
-  floating: {"move":"move","always":true,"floatingStick":true},
-  lookPad: {"move":"move","look":"look","always":true,"lookPad":true},
-  leftHanded: {"move":"move","look":"look","always":true,"leftHanded":true,"actions":[{"id":"jump","action":"jump","label":"Jump","icon":"bolt","primary":true},{"id":"dash","action":"dash","label":"Dash","icon":"fire"}]},
-  default: {"move":"move","pad":false,"look":"","deadZone":0,"always":true,"disabled":false,"actions":[{"id":"jump","action":"jump","label":"Jump","icon":"bolt","primary":true,"charge":-1,"disabled":false},{"id":"dash","action":"dash","label":"Dash","icon":"fire","primary":false,"charge":-1,"disabled":false},{"id":"use","action":"use","label":"Use","icon":"key","primary":false,"charge":-1,"disabled":false}]},
-  pad: {"move":"move","pad":true,"look":"","deadZone":0,"always":true,"disabled":false,"actions":[{"id":"a","action":"confirm","label":"A","icon":"","primary":true,"charge":-1,"disabled":false},{"id":"b","action":"back","label":"B","icon":"","primary":false,"charge":-1,"disabled":false}]},
-  twin: {"move":"move","pad":false,"look":"look","deadZone":0.2,"always":true,"disabled":false,"actions":[{"id":"fire","action":"fire","label":"Fire","icon":"bomb","primary":true,"charge":-1,"disabled":false},{"id":"ult","action":"ultimate","label":"Ultimate","icon":"star","primary":false,"charge":0.6,"disabled":true}]},
-  many: {"move":"move","pad":false,"look":"","deadZone":0,"always":true,"disabled":false,"actions":[{"id":"attack","action":"attack","label":"Attack","icon":"sword","primary":true,"charge":-1,"disabled":false},{"id":"block","action":"block","label":"Block","icon":"shield","primary":false,"charge":-1,"disabled":false},{"id":"dodge","action":"dodge","label":"Dodge","icon":"bolt","primary":false,"charge":-1,"disabled":false},{"id":"heal","action":"heal","label":"Heal","icon":"potion","primary":false,"charge":-1,"disabled":false},{"id":"bag","action":"bag","label":"Bag","icon":"bag","primary":false,"charge":-1,"disabled":false}]},
-  disabled: {"move":"move","pad":false,"look":"","deadZone":0,"always":true,"disabled":true,"actions":[{"id":"jump","action":"jump","label":"Jump","icon":"bolt","primary":true,"charge":-1,"disabled":false}]},
+  default: {"move":"move","look":"look","lookPad":true,"always":true,"actions":[{"id":"attack","action":"attack","label":"Attack","icon":"sword","role":"primary"},{"id":"skill","action":"skill","label":"Fireball","icon":"fire","aim":"aim","cooldown":3.2,"cooldownMax":8},{"id":"heal","action":"heal","label":"Heal","icon":"potion","charges":2,"maxCharges":3},{"id":"ult","action":"ultimate","label":"Overdrive","icon":"star","charge":0.62},{"id":"jump","action":"jump","label":"Jump","icon":"jump","role":"quick"},{"id":"dodge","action":"dodge","label":"Dodge","icon":"bolt","role":"quick"}]},
+  fixed: {"move":"move","fixedStick":true,"always":true,"actions":[{"id":"fire","action":"fire","label":"Fire","icon":"target","role":"primary"}]},
+  twin: {"move":"move","look":"look","deadZone":0.2,"always":true,"actions":[{"id":"fire","action":"fire","label":"Fire","icon":"bomb","role":"primary"},{"id":"ult","action":"ultimate","label":"Ultimate","icon":"star","charge":1}]},
+  pad: {"move":"move","pad":true,"always":true,"actions":[{"id":"a","action":"confirm","label":"Confirm","icon":"check","role":"primary"},{"id":"b","action":"back","label":"Back","icon":"close"}]},
+  leftHanded: {"move":"move","look":"look","lookPad":true,"always":true,"leftHanded":true,"actions":[{"id":"jump","action":"jump","label":"Jump","icon":"jump","role":"primary"},{"id":"dash","action":"dash","label":"Dash","icon":"bolt"},{"id":"roll","action":"roll","label":"Roll","icon":"refresh","role":"quick"}]},
+  disabled: {"move":"move","always":true,"disabled":true,"actions":[{"id":"jump","action":"jump","label":"Jump","icon":"jump","role":"primary"}]},
 };

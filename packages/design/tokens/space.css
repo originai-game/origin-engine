@@ -96,6 +96,29 @@
   --size-objective-marker: 8px;
   --size-hud-vitals: 360px;
   --size-hud-objectives: 300px;
+  /* On-screen game controls, in points (a touch surface's CSS px; Apple's
+     pt, Android's dp): the left stick's ring and knob, the main action,
+     a skill, a quick move (jump, dodge, sprint), a skill's aim ring and
+     the cancel target. Sized after Honor of Kings and Genshin Impact on a
+     390 pt tall phone held sideways: a stick about a third of the height
+     and an attack button about a fifth, its skills a little over two
+     thirds of it; the quick moves stay above Apple's 44 pt target. `-sm`
+     is a phone held upright, where both clusters share 390 pt of width. */
+  --size-touch-stick: 136px;
+  --size-touch-stick-sm: 116px;
+  --size-touch-knob: 56px;
+  --size-touch-knob-sm: 48px;
+  --size-touch-primary: 84px;
+  --size-touch-primary-sm: 72px;
+  --size-touch-skill: 60px;
+  --size-touch-skill-sm: 52px;
+  --size-touch-quick: 48px;
+  --size-touch-quick-sm: 44px;
+  --size-touch-aim: 208px;
+  --size-touch-aim-sm: 176px;
+  --size-touch-cancel: 64px;
+  /* The band a HUD keeps clear over the touch controls on a coarse
+     pointer: a stick ring plus its rest margin. */
   --size-touch-clearance: 144px;
   /* Panel, column and track widths (`--measure-*`): how wide a block of
      content runs before it wraps or scrolls. */
@@ -135,6 +158,15 @@
   /* The room a HUD element keeps inside the HUD's safe band
      (`env(hud-inset-*)`), what the HUD's padding utilities add to it. */
   --space-gutter-hud: 16px;
+  /* The touch controls' arcs round the main button (`orbit-*` with its
+     `gap-*`): the skills' gap, the quick moves' past a skill, the cancel
+     target's above them; `-sm` is a phone held upright. */
+  --space-touch-arc: 16px;
+  --space-touch-arc-sm: 14px;
+  --space-touch-arc-quick: 80px;
+  --space-touch-arc-quick-sm: 72px;
+  --space-touch-arc-cancel: 136px;
+  --space-touch-arc-cancel-sm: 128px;
   /* Device safe-area insets (notch, home indicator, rounded corners) as
      --safe-area-*; index.html sets viewport-fit=cover. @origingame/ui turns them
      into pt-safe / pb-safe / px-safe / top-safe / bottom-safe utilities (with

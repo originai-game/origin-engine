@@ -59,20 +59,34 @@ so it remains readable over both light and dark map content without a fill.
 markers, retaining their kind colours and shapes over map details.
 Alert rings exist only for the supplied keyed pings; the game removes them.
 
-`TouchControls` and `ActionButton` compose `TouchPrimitive`. Sticks and d-pads
-publish `vector` (`"x y"`, normalized deflection before their dead zone,
-x right/y up) and `release`; look pads take CSS pixels per tick instead.
-Buttons publish `hold` and `release`, not click activation. Inputs stay held
-until release, hiding, disabling, unmounting, action/kind replacement or modal
-blocking. A real pointer holding the same zone takes precedence; semantic
-release clears only the semantic source. Values flow through the normal action
-map, including dead zones, d-pad quantization, contexts and held timing.
-Current sampled vectors and button pressed states are semantic readouts.
-With `TouchControls id="thumbs"`, child IDs are `thumbs-move`, `thumbs-look`
-and `thumbs-action-<action.id>`; a standalone ActionButton accepts its own ID.
-All controls retain the existing Touch pack slots and physical feedback.
-`TouchControls` applies `pb-hud px-hud` outside a `HudStage`; inside one it
-inherits the stage's safe area automatically. `inset` explicitly overrides this.
+`TouchControls` and `ActionButton` compose `TouchPrimitive`. `TouchControls`
+fills its box (the HUD): a floating move stick whose zone is its side of the
+screen (`Touch.zone`), the ring coming from its rest (`Touch.rest`) to where
+the thumb lands, or a fixed stick or d-pad; and the action cluster in the
+other corner: one `primary` button, `skill` buttons on an arc round it and
+`quick` moves (jump, dodge, sprint) on an outer arc, placed by the pack's
+`orbit-[from,step]` slots (`Touch.arc`, `Touch.arc-quick`,
+`Touch.arc-cancel`), each arc's radius its `gap-touch-arc*` space step. Buttons are icons on translucent faces with a cooldown
+sweep and seconds, a charges badge and an ultimate's energy ring. A button
+with `aim` feeds that two-axis action while dragged, out to its aim ring; let
+go over the cancel target (`touchCancel`, `#id-cancel`), its action releases
+with `ActionState.cancelled`. Look is a drag pad or a floating stick over the
+cluster's side; drags that start on a button, stick or d-pad are theirs. Sizes
+are the `size-touch-*` theme steps in points, with `-sm` steps for a phone
+held upright; no length in the component is a number. The subtree is drawn in the dark scheme over the scene.
+Sticks and d-pads publish `vector` (`"x y"`, normalized deflection before
+their dead zone, x right/y up) and `release`; look pads take CSS pixels per
+tick instead. Buttons publish `hold` and `release`, not click activation; an
+aimed button also `vector`, its aim. Inputs stay held until release, hiding,
+disabling, unmounting, action/kind replacement or modal blocking. A real
+pointer holding the same zone takes precedence; semantic release clears only
+the semantic source. Values flow through the normal action map, including
+dead zones, d-pad quantization, contexts and held timing. Current sampled
+vectors and button pressed states are semantic readouts.
+With `TouchControls id="thumbs"`, child IDs are `thumbs-move`, `thumbs-look`,
+`thumbs-action-<action.id>` and `thumbs-cancel`; a standalone ActionButton
+accepts its own ID. `TouchControls` applies `p-hud` outside a `HudStage`;
+inside one it inherits the stage's safe area. `inset` explicitly overrides this.
 
 `HudEditorScreen`, `HudLayout` and `HudPlace` place each `HudRegion` by a
 semantic anchor `zone` (`UiHudZone`: `top-start`, `top-center`, `top-end`,

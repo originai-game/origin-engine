@@ -260,6 +260,12 @@ const Drive = defineSystem("KitShooter", {
       heading,
       blips: waveStep.blips,
     },
+    dash: {
+      left: dash.charges < dash.maxCharges ? Math.max(0, dash.rechargeTicks - dash.rechargedTicks) / 60 : 0,
+      total: dash.rechargeTicks / 60,
+      charges: dash.charges,
+      max: dash.maxCharges,
+    },
     abilities: [
       {
         id: "dash",

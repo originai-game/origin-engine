@@ -32,6 +32,8 @@ export interface ShooterHudState {
     readonly blips: { id: string; kind: string; x: number; y: number; label: string; pinned: boolean }[];
   };
   readonly abilities: readonly AbilitySlotData[];
+  /** The dash's next charge: seconds left and whole, and its charges. */
+  readonly dash: { readonly left: number; readonly total: number; readonly charges: number; readonly max: number };
   readonly hits: readonly DamageHit[];
 }
 
@@ -55,6 +57,7 @@ export function shooterHud(world: World) {
     reticle: { x: 0, y: 0, visible: false, centered: true },
     radar: { centerX: 0.5, centerY: 0.5, zoom: 1, heading: 0, blips: [] },
     abilities: [],
+    dash: { left: 0, total: 2, charges: 2, max: 2 },
     hits: [],
   });
 }

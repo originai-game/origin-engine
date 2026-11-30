@@ -116,31 +116,13 @@ export function renderKitTouch(world: World) {
   return (
     <RigTouchControls
       actions={[
+        { id: "attack", action: "kit.attack", label: t("kit.touch.attack"), icon: "sword", role: "primary" },
+        { id: "interact", action: "kit.interact", label: t("kit.touch.interact"), icon: "hand" },
         {
-          id: "interact",
-          action: "kit.interact",
-          label: t("kit.touch.interact"),
-          icon: "hand",
-          primary: true,
+          id: "heal", action: "kit.heal", label: t("kit.touch.heal"), icon: "potion",
+          disabled: (state().skills.slots ?? []).find((s) => s.id === "heal")?.unaffordable ?? false,
         },
-        {
-          id: "attack",
-          action: "kit.attack",
-          label: t("kit.touch.attack"),
-          icon: "sword",
-        },
-        {
-          id: "heal",
-          action: "kit.heal",
-          label: t("kit.touch.heal"),
-          icon: "potion",
-        },
-        {
-          id: "bag",
-          action: "kit.bag",
-          label: t("kit.touch.bag"),
-          icon: "bag",
-        },
+        { id: "bag", action: "kit.bag", label: t("kit.touch.bag"), icon: "bag", role: "quick" },
       ]}
       disabled={state().conversation.open || state().bagOpen}
     />

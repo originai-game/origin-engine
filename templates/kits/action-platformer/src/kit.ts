@@ -221,6 +221,8 @@ const Play = defineSystem("KitActionPlatformer", {
     comboCount: r.comboWindow > 0 ? r.comboHits : 0,
     comboRemaining: r.comboWindow > 0 ? r.comboWindow / 120 : -1,
     comboState: r.comboWindow > 0 ? "active" : "idle",
+    dashLeft: r.dashCooldown / 60,
+    dashTotal: 48 / 60,
     hits: hits.length ? [...prev.hits.slice(-4), ...hits] : prev.hits.slice(-4),
   })));
 });

@@ -56,28 +56,14 @@ export function renderKitHud(world: World) {
   );
 }
 
-export function renderKitTouch(_world: World) {
+export function renderKitTouch(world: World) {
+  const state = useStore(platformerHud(world));
   return (
     <RigTouchControls
       actions={[
-        {
-          id: "jump",
-          action: "kit.jump",
-          label: t("kit.touch.jump"),
-          primary: true,
-        },
-        {
-          id: "attack",
-          action: "kit.attack",
-          label: t("kit.touch.attack"),
-          icon: "sword",
-        },
-        {
-          id: "dash",
-          action: "kit.dash",
-          label: t("kit.touch.dash"),
-          icon: "bolt",
-        },
+        { id: "attack", action: "kit.attack", label: t("kit.touch.attack"), icon: "sword", role: "primary" },
+        { id: "dash", action: "kit.dash", label: t("kit.touch.dash"), icon: "bolt", cooldown: state().dashLeft, cooldownMax: state().dashTotal },
+        { id: "jump", action: "kit.jump", label: t("kit.touch.jump"), icon: "jump", role: "quick" },
       ]}
     />
   );

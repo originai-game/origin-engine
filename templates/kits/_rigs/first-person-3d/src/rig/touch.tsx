@@ -9,7 +9,6 @@ export function RigTouchControls(props: { actions: readonly TouchAction[]; disab
       move="kit.move"
       look="kit.look"
       lookPad={true}
-      floatingStick={true}
       actions={props.actions}
       always={shellConfig.input === "touch"}
       disabled={props.disabled ?? false}

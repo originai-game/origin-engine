@@ -1,54 +1,104 @@
-import { Icon, Show, Text, TouchPrimitive, View, packClass } from "@origingame/engine/ui";
+import { Icon, Show, Text, TouchPrimitive, View, formatDuration, formatNumber, packClass } from "@origingame/engine/ui";
+
+/** Where a touch button sits and how large it is: the main action (attack, fire), a skill in the arc round it, or a quick move (jump, dodge, sprint) in the outer arc. */
+export type TouchButtonRole = "primary" | "skill" | "quick";
 
 export interface ActionButtonProps {
-  class?: string;
   /** A stable semantic target for this held input. */
   id?: string | undefined;
-  /** The og-input action it feeds while a touch holds it (jump). */
+  /** The og-input action it feeds while a touch holds it (fire). */
   action: string;
-  /** Its words, its accessible name; shown when it has no icon. */
+  /** Its accessible name (Fireball); never drawn: the icon is its face. */
   label: string;
-  /** An icon of the atlas on its face; empty shows the label. */
-  icon?: string | undefined;
-  /** The main action: the primary fill and a larger disc. */
-  primary?: boolean | undefined;
-  /** A charge round its rim, 0 to 1 (an ultimate); negative is none. Default -1. */
+  /** An icon of the atlas on its face. */
+  icon: string;
+  /** Its role: primary, skill (the default) or quick. */
+  role?: TouchButtonRole | undefined;
+  /** A two-axis og-input action its drag aims while it is held (a skill shot), from its centre out to its aim ring, y up; empty taps only. Let go over the cancel target, its action releases cancelled (`ActionState.cancelled`). */
+  aim?: string | undefined;
+  /** The aim's dead zone, a part of the aim ring's radius up to 0.95; 0 is the engine's 0.15. */
+  deadZone?: number | undefined;
+  /** Seconds of cooldown left; 0 is ready. */
+  cooldown?: number | undefined;
+  /** The whole cooldown in seconds: the sweep shows cooldown over it. Default 1. */
+  cooldownMax?: number | undefined;
+  /** Charges ready, in a corner badge when maxCharges is over 1. */
+  charges?: number | undefined;
+  /** Charges it holds; 0 or 1 shows no badge. */
+  maxCharges?: number | undefined;
+  /** An ultimate's energy round its rim, 0 to 1; negative is none. Default -1. */
   charge?: number | undefined;
   /** It feeds nothing and shows faded. */
   disabled?: boolean | undefined;
+  /** Placement classes from the page (TouchControls seats it on its arc). */
+  class?: string | undefined;
 }
 
+const BOX: Record<TouchButtonRole, string> = {
+  primary: packClass("Touch", "button", "primary"),
+  skill: packClass("Touch", "button"),
+  quick: packClass("Touch", "button", "quick"),
+};
+
 /**
- * A touch disc: an action a finger holds, the primary one larger, an
- * optional charge ring round its rim. The disc's box is a control zone of
- * its og-input action (touchButton), so the action is 1 while a touch
- * that started on it is held; the disc has no press handler of its own.
- * The face's radial sheen is a linear one.
+ * A touch disc: an action a thumb holds, its icon on a translucent face
+ * that lights and sinks under the thumb. A skill shows its cooldown as a
+ * dark share swept round the face with the seconds over it, its charges
+ * in a corner, an ultimate's energy filling a ring round its rim (lit
+ * and breathing when full), and, when it aims, an aim ring round it with
+ * a knob at the thumb that turns to danger over the cancel target. The
+ * disc's box is a control zone of its og-input action (touchButton) and
+ * of its aim (touchAim); it has no press handler. Sizes, art and motion
+ * are the pack's Touch slots.
  */
 export function ActionButton(props: ActionButtonProps) {
+  const role = (): TouchButtonRole => props.role ?? "skill";
+  const cooling = () => (props.cooldown ?? 0) > 0;
+  const charged = () => (props.charge ?? -1) >= 0;
+  const full = () => charged() && (props.charge ?? 0) >= 1 && !props.disabled && !cooling();
+  const aimed = () => (props.aim ?? "") !== "";
+  const centred = "absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2";
   return (
     <TouchPrimitive.Root
       id={props.id}
       kind="button"
       action={props.action}
-      class={`flex-row items-center justify-center gap-1 relative group/disc ${packClass("Touch", "button")} ${props.primary ? packClass("Touch", "button", "primary") : ""} ${props.class ?? ""}`}
-      data-primary={props.primary}
+      aim={props.aim ?? ""}
+      deadZone={props.deadZone}
+      class={`items-center justify-center group/disc ${BOX[role()]} ${props.class ?? ""}`}
+      data-role={role()}
       disabled={props.disabled}
       label={props.label}
     >
-      <View class="size-full flex-row items-center justify-center absolute inset-0 bg-linear-to-b from-lit to-shade group-data-primary/disc:from-sheen group-data-primary/disc:to-shade rounded-capsule" />
-      <Show when={(props.charge ?? -1) >= 0}>
-        <View class={`absolute inset-0 ${packClass("Touch", "charge")} ${(props.charge ?? 0) >= 1 && !props.disabled ? packClass("Touch", "charge", "ready") : ""}`} wipe={Math.min(Math.max(props.charge ?? 0, 0), 1)} />
+      <Show when={aimed()}>
+        <View class={`${centred} pointer-events-none ${packClass("Touch", "aim")}`}>
+          <View knob class={`${centred} ${packClass("Touch", "aim-knob")}`} />
+        </View>
       </Show>
-      <Show when={props.icon} fallback={
-        <Text class="text-sm whitespace-nowrap">{props.label}</Text>
-      }>
-        <Icon class={packClass("Touch", "icon")} name={props.icon} />
+      <Show when={charged()}>
+        <View class={`absolute -inset-xs pointer-events-none ${packClass("Touch", "charge", "track")}`} />
+        <View class={`absolute -inset-xs pointer-events-none ${packClass("Touch", "charge")} ${full() ? packClass("Touch", "charge", "ready") : ""}`} wipe={Math.min(Math.max(props.charge ?? 0, 0), 1)} />
+      </Show>
+      <View class={`items-center justify-center overflow-hidden ${packClass("Touch", "face")} ${packClass("Touch", "art")} ${role() === "primary" ? packClass("Touch", "art", "primary") : ""}`}>
+        <Icon class={`${packClass("Touch", "icon")} ${cooling() ? packClass("Touch", "icon", "cooling") : ""}`} name={props.icon} />
+        <Show when={cooling()}>
+          <View class={`absolute inset-0 ${packClass("Touch", "sweep")}`} wipe={Math.min(Math.max((props.cooldownMax ?? 1) > 0 ? (props.cooldown ?? 0) / (props.cooldownMax ?? 1) : 1, 0), 1)} wipeCcw />
+          <View class="absolute inset-0 items-center justify-center pointer-events-none">
+            <Text class={`whitespace-nowrap ${packClass("Touch", "count")}`}>
+              {(props.cooldown ?? 0) < 10 ? formatNumber(props.cooldown ?? 0, { decimals: 1 }) : formatDuration(props.cooldown ?? 0)}
+            </Text>
+          </View>
+        </Show>
+      </View>
+      <Show when={(props.maxCharges ?? 0) > 1}>
+        <Text class={`absolute -top-xs -right-xs whitespace-nowrap ${packClass("Touch", "charges")}`}>{formatNumber(props.charges ?? 0)}</Text>
       </Show>
     </TouchPrimitive.Root>
   );
 }
 
 export const fixtures: Record<string, Partial<ActionButtonProps>> = {
-  default: {"action":"jump","label":"Jump","icon":"bolt","primary":true,"charge":0.7,"disabled":false},
+  default: {"action":"fire","label":"Fire","icon":"target","role":"primary","aim":"","cooldown":0,"cooldownMax":1,"charges":0,"maxCharges":0,"charge":-1,"disabled":false},
+  cooling: {"action":"dash","label":"Dash","icon":"bolt","role":"skill","aim":"","cooldown":3.2,"cooldownMax":8,"charges":0,"maxCharges":2,"charge":-1,"disabled":false},
+  ultimate: {"action":"ultimate","label":"Overdrive","icon":"star","role":"skill","aim":"aim","cooldown":0,"cooldownMax":1,"charges":0,"maxCharges":0,"charge":1,"disabled":false},
 };

@@ -11,6 +11,9 @@ export interface PlatformerHudState {
   readonly comboCount: number;
   readonly comboRemaining: number;
   readonly comboState: string;
+  /** The dash's cooldown left and whole, in seconds. */
+  readonly dashLeft: number;
+  readonly dashTotal: number;
   readonly hits: readonly DamageHit[];
 }
 
@@ -25,6 +28,8 @@ export function platformerHud(world: World) {
     comboCount: 0,
     comboRemaining: -1,
     comboState: "idle",
+    dashLeft: 0,
+    dashTotal: 0.8,
     hits: [],
   });
 }

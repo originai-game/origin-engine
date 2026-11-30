@@ -152,7 +152,7 @@ export interface HudStageProps {
   class?: string | undefined;
   /** Extra classes on the layout-rule padded stage, after pack/layout variants. */
   stageClass?: string | undefined;
-  /** Optional on-screen touch controls (`<TouchControls ... />`) positioned according to `useLayout().hud.touchClearance`. */
+  /** Optional on-screen touch controls (`<TouchControls ... />`), over the whole HUD band; bottom zones clear them by `useLayout().hud.touchClearance`. */
   touch?: (() => UiChild) | undefined;
   /** `<HudDock slot="...">` entries plus any full-screen playfield overlays (crosshairs, hit indicators). */
   children?: UiChild;
@@ -256,7 +256,7 @@ export function HudStage(props: HudStageProps) {
           style={{ padding: hud().margin, gap: hud().gap }}
         >
           <View
-            class={`@Layout.fill w-full flex-col justify-between pointer-events-none ${props.touch && hud().touchClearance === "inset" ? "pointer-coarse:pb-36" : ""} ${packClass("Hud", "body")}`}
+            class={`@Layout.fill w-full flex-col justify-between pointer-events-none ${packClass("Hud", "body")}`}
             style={{ gap: hud().gap }}
           >
             <View class={`@Layout.content ${bandClass(topCenter().length > 0, "items-start", false)} ${packClass("Hud", "band")}`} style={{ gap: hud().gap }} data-anchor-obstacle>
@@ -274,6 +274,9 @@ export function HudStage(props: HudStageProps) {
               <Zone zone="bottom-center" />
               <Zone zone="bottom-end" />
             </View>
+            <Show when={props.touch && hud().touchClearance === "inset"}>
+              <View class={`pointer-events-none ${packClass("Hud", "touch-band")}`} data-anchor-obstacle />
+            </Show>
           </View>
           <Show when={floating().length > 0}>
             <View class="absolute inset-0 pointer-events-none" data-zone="floating">
@@ -283,10 +286,10 @@ export function HudStage(props: HudStageProps) {
             </View>
           </Show>
           <Show when={props.touch && hud().touchClearance === "stack"}>
-            <View class="@Layout.content w-full pointer-events-none" data-anchor-obstacle>{props.touch?.()}</View>
+            <View class={`pointer-events-none ${packClass("Hud", "touch-band")}`} data-anchor-obstacle />
           </Show>
-          <Show when={props.touch && hud().touchClearance !== "stack"}>
-            <View class="absolute inset-x-0 bottom-0 pointer-events-none" data-anchor-obstacle>{props.touch?.()}</View>
+          <Show when={props.touch}>
+            <View class="absolute inset-0 pointer-events-none">{props.touch?.()}</View>
           </Show>
         </View>
       </View>

@@ -87,34 +87,18 @@ export function renderKitHud(world: World) {
   );
 }
 
-export function renderKitTouch(_world: World) {
+export function renderKitTouch(world: World) {
+  const state = useStore(shooterHud(world));
   return (
     <RigTouchControls
       actions={[
+        { id: "fire", action: "kit.fire", label: t("kit.touch.fire"), icon: "target", role: "primary" },
+        { id: "reload", action: "kit.reload", label: t("kit.touch.reload"), icon: "refresh" },
+        { id: "weapon", action: "kit.weapon", label: t("kit.touch.weapon"), icon: "swap" },
         {
-          id: "fire",
-          action: "kit.fire",
-          label: t("kit.touch.fire"),
-          icon: "target",
-          primary: true,
-        },
-        {
-          id: "dash",
-          action: "kit.dash",
-          label: t("kit.touch.dash"),
-          icon: "bolt",
-        },
-        {
-          id: "reload",
-          action: "kit.reload",
-          label: t("kit.touch.reload"),
-          icon: "refresh",
-        },
-        {
-          id: "weapon",
-          action: "kit.weapon",
-          label: t("kit.touch.weapon"),
-          icon: "chevronRight",
+          id: "dash", action: "kit.dash", label: t("kit.touch.dash"), icon: "bolt", role: "quick",
+          cooldown: state().dash.left, cooldownMax: state().dash.total,
+          charges: state().dash.charges, maxCharges: state().dash.max,
         },
       ]}
     />

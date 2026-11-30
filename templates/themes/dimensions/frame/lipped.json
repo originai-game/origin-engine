@@ -68,7 +68,11 @@
     "Ability.frame.ultimate": "nine-none rounded-full transition duration-control",
     "Ability.frame.ready": "inset-shadow-glow shadow-glow animate-breathe",
     "Ability.face": "inset-1 rounded-block overflow-hidden",
-    "Ability.face.ultimate": "inset-1/8 rounded-full bg-plate-hi"
+    "Ability.face.ultimate": "inset-1/8 rounded-full bg-plate-hi",
+    "Touch.art": "bg-shade-deep inset-ring-thick inset-ring-part-fg/70 shadow-raise group-active/disc:bg-scrim group-active/disc:inset-ring-part-fg group-active/disc:shadow-none",
+    "Touch.art.primary": "bg-part-gold/45 inset-ring-part-on group-active/disc:bg-part-gold/70",
+    "Touch.ring": "size-touch-stick phone-portrait:size-touch-stick-sm rounded-full bg-shade-deep inset-ring-thick inset-ring-part-fg/55 shadow-raise opacity-quiet transition duration-fast group-active/stick:opacity-100 group-active/stick:inset-ring-part-fg group-disabled/stick:opacity-faint",
+    "Touch.knob": "size-touch-knob phone-portrait:size-touch-knob-sm rounded-full bg-part-fg/85 inset-ring-thick inset-ring-part-gold shadow-raise transition duration-fast group-active/stick:bg-part-fg group-active/stick:scale-lift"
   },
   "params": {
     "panel-tight": "px-3 pt-2.5 pb-3.5",

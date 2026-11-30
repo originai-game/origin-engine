@@ -80,10 +80,14 @@ export function SemanticCatalogue(props: { children: () => UiChild }) {
           <Match when={page() === "touch"}>
             <View class={touchHidden() ? "hidden" : "flex-col gap-4"}>
               <Switch><Match when={touchMounted()}>
-                <TouchControls id="thumbs" move={touchRemapped() ? "touch-remap" : "touch-move"} look="touch-look" always deadZone={0.2} disabled={touchDisabled()}
-                  actions={[{ id: "fire", action: "touch-fire", label: "Fire", primary: true }]} />
-                <TouchControls id="dpad" move="touch-pad" look="touch-drag" pad lookPad always disabled={touchDisabled()} />
-                <ActionButton id="standalone-fire" action="touch-fire" label="Alternate fire" disabled={touchDisabled()} />
+                <View class="relative h-7xl">
+                  <TouchControls id="thumbs" move={touchRemapped() ? "touch-remap" : "touch-move"} look="touch-look" fixedStick always deadZone={0.2} disabled={touchDisabled()}
+                    actions={[{ id: "fire", action: "touch-fire", label: "Fire", icon: "target", role: "primary" }]} />
+                </View>
+                <View class="relative h-7xl">
+                  <TouchControls id="dpad" move="touch-pad" look="touch-drag" pad lookPad always disabled={touchDisabled()} />
+                </View>
+                <ActionButton id="standalone-fire" action="touch-fire" label="Alternate fire" icon="target" disabled={touchDisabled()} />
               </Match></Switch>
             </View>
             <Show when={touchModal()}>
