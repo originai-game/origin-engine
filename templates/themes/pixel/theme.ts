@@ -53,6 +53,10 @@ export default file.theme({
       "colors": {
         "stage-hi": "#3b2a5e", "stage-lo": "#120c1e", "stage-glow": "#e89a44",
         "fg": { "light": "#2a1206", "dark": "#ffe6b3" }, "fg-muted": { "light": "#4e2e12", "dark": "#e6c08a" }, "fg-subtle": { "light": "#5c3a1c", "dark": "#b38b5c" },
+        // A100 Vulkan/WebGPU: the tan row art (#e7ae63) needs darker semantic
+        // inks than the generated surface palette; these read at least 4.74:1.
+        "danger": { "light": "#930000", "dark": "#ff9599" }, "mythic": { "light": "#930000", "dark": "#ff9599" },
+        "warn": { "light": "#862000", "dark": "#ffa53d" }, "legendary": { "light": "#862000", "dark": "#ffa53d" },
         "gold": { "light": "#613c00", "dark": "#ffcf5a" }, "part-fg": "#2a1206", "part-on": "#fff1c2", "part-gold": "#ffd23d", "part-night": "#1d1430",
         "accent": "#25722c", "accent-fg": "#ffffff", "track": "#1d1430", "focus": { "light": "#1d1430", "dark": "#fff1c2" }, "epic": { "light": "#6a2fb0", "dark": "#de85ff" }
       }
