@@ -66,6 +66,12 @@ pub use wire::{EnvScope, NodeBytes, NodeFunction, NodeShared, NodeViews};
 static HEAP: og_runtime::CountingAlloc<std::alloc::System> =
     og_runtime::CountingAlloc(std::alloc::System);
 
+/// Registers the exact source-derived build identities when the addon loads.
+#[napi_derive::module_init]
+fn init_build_identity() {
+    og_build_id::init();
+}
+
 /// The native host: a unit type, since the engines live in the runtime's
 /// thread-local tables.
 pub struct NodeHost;

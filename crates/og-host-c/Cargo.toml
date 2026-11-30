@@ -18,6 +18,7 @@ window = ["dep:winit", "dep:og-render", "dep:pollster", "dep:og-audio", "og-audi
 
 [dependencies]
 og-api = { path = "../og-api" }
+og-build-id = { path = "../og-build-id" }
 og-runtime = { path = "../og-runtime", default-features = false, features = ["fetch"] }
 og-physics = { path = "../og-physics" }
 # Basis textures transcoded natively, as og-host-node does (`Hooks::texture`).

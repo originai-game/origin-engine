@@ -413,7 +413,7 @@ impl Shard {
             this.stats.refusals += 1;
             Err((r, m))
         };
-        if h.engine_build != og_core::build_identity::ENGINE {
+        if h.engine_build != og_core::build_identity::engine() {
             return refused(
                 self,
                 Refusal::Version,

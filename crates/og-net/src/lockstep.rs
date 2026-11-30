@@ -436,7 +436,7 @@ fn start_msg(
         .collect();
     json!({
         "k": "start",
-        "engineBuild": og_core::build_identity::ENGINE,
+        "engineBuild": og_core::build_identity::engine(),
         "tick": tick,
         "start": run.start,
         "players": run.players,
@@ -458,7 +458,7 @@ fn start_msg(
 type Parsed = (Run, u64, Vec<u8>, Vec<(u64, u32, Vec<u8>)>, Vec<(u32, u64)>);
 
 fn parse_start(d: &Value) -> Result<Parsed, String> {
-    if d["engineBuild"].as_str() != Some(og_core::build_identity::ENGINE) {
+    if d["engineBuild"].as_str() != Some(og_core::build_identity::engine()) {
         return Err("lockstep peers use different engine builds; both peers need the exact same engine build".into());
     }
     parse_run(d).ok_or_else(|| "it is malformed".to_string())

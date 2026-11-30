@@ -46,7 +46,7 @@ pub fn call_with_timeout(
     {
         params
             .entry("engineBuild")
-            .or_insert_with(|| og_core::build_identity::ENGINE.into());
+            .or_insert_with(|| og_core::build_identity::engine().into());
     }
     let url = format!("ws://127.0.0.1:{port}/probe");
     let addr = SocketAddr::from(([127, 0, 0, 1], port));

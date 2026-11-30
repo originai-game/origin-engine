@@ -151,7 +151,7 @@ impl Texels {
         w.write_all(MAGIC)?;
         w.write_all(&self.size.to_le_bytes())?;
         w.write_all(&(self.index.len() as u64).to_le_bytes())?;
-        w.write_all(og_core::build_identity::ENGINE.as_bytes())?;
+        w.write_all(og_core::build_identity::engine().as_bytes())?;
         let mut buf = Vec::with_capacity(self.index.len() * 32);
         for i in 0..self.index.len() {
             buf.extend_from_slice(&self.index[i].to_le_bytes());
@@ -178,9 +178,9 @@ impl Texels {
         if &head[..8] != MAGIC {
             return Err(bad("not a texel cache"));
         }
-        let mut identity = [0u8; og_core::build_identity::ENGINE.len()];
+        let mut identity = [0u8; og_core::build_identity::ENGINE_LEN];
         r.read_exact(&mut identity)?;
-        if identity != og_core::build_identity::ENGINE.as_bytes() {
+        if identity != og_core::build_identity::engine().as_bytes() {
             return Err(bad(
                 "texel cache belongs to a different engine build; rasterise it again",
             ));

@@ -541,6 +541,7 @@ fn console_warn(message: &str) {
 /// on a pool Worker wakes the engine thread waiting for it, og-lanes).
 #[wasm_bindgen]
 pub fn og_web_init() {
+    og_build_id::init();
     std::panic::set_hook(Box::new(|info| {
         og_runtime::record_panic(info);
         let message = format!("origin-engine panicked: {info}");

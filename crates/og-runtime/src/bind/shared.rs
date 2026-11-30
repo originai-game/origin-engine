@@ -1114,7 +1114,7 @@ fn apply(
                 s.transport = transport;
                 s.view = View::new();
                 let hello = Hello {
-                    engine_build: og_core::build_identity::ENGINE.into(),
+                    engine_build: og_core::build_identity::engine().into(),
                     token,
                     world: s.world.clone(),
                     shape: s.fingerprint,

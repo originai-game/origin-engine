@@ -87,7 +87,7 @@ impl<'a> ByteWriter<'a> {
 
     /// The exact engine source identity, for persisted state envelopes.
     pub fn build_identity(&mut self) {
-        self.str(crate::build_identity::ENGINE);
+        self.str(crate::build_identity::engine());
     }
 }
 
@@ -114,7 +114,7 @@ impl<'a> ByteReader<'a> {
 
     /// Refuses state from another engine before any state is decoded.
     pub fn build_identity(&mut self) -> Result<()> {
-        if self.str()? != crate::build_identity::ENGINE {
+        if self.str()? != crate::build_identity::engine() {
             return Err(
                 self.error("written by a different engine build; old state is not supported")
             );

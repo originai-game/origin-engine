@@ -321,7 +321,7 @@ impl ToNapiValue for NodeViews {
 /// Checked by every native addon loader before invoking its ABI.
 #[napi(js_name = "og_node_build")]
 pub fn og_node_build() -> String {
-    og_core::build_identity::ENGINE.to_string()
+    og_core::build_identity::engine().to_string()
 }
 
 /// Whether column views alias engine memory (`"alias"`) or are copied in

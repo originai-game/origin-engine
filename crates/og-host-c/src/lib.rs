@@ -148,6 +148,7 @@ impl Wire for CHost {
 
 impl HostWire for CHost {
     fn install(dispatcher: CFunction) {
+        og_build_id::init();
         rt::set_hooks(Rc::new(CHooks {
             dispatcher: dispatcher.0,
         }));
@@ -443,6 +444,7 @@ impl IntoC for CShared {
 /// `count` is valid for one write.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn og_c_symbols(count: *mut usize) -> *const OgSymbol {
+    og_build_id::init();
     thread_local! {
         static TABLE: Vec<OgSymbol> = glue::SYMBOLS
             .iter()

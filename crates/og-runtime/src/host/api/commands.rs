@@ -132,7 +132,7 @@ fn member<T: wire::FromWire + Default>(probe: u32, method: &str, params: Value) 
 }
 
 pub fn og_runtime_probe_get_engine_build(_probe: u32) -> String {
-    og_core::build_identity::ENGINE.to_owned()
+    og_core::build_identity::engine().to_owned()
 }
 
 pub fn og_runtime_probe_tick(probe: u32) -> u32 {
@@ -241,7 +241,7 @@ pub fn og_engine_probe_hello(probe: u32) -> wire::Hello {
     member(
         probe,
         "hello",
-        json!({"engineBuild": og_core::build_identity::ENGINE}),
+        json!({"engineBuild": og_core::build_identity::engine()}),
     )
 }
 

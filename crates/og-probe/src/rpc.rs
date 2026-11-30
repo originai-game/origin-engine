@@ -394,7 +394,7 @@ impl Probe {
             |err: og_core::Error| RpcError::internal(format!("{method}: {}", err.reason()));
         Ok(match method {
             "hello" => {
-                if p["engineBuild"].as_str() != Some(og_core::build_identity::ENGINE) {
+                if p["engineBuild"].as_str() != Some(og_core::build_identity::engine()) {
                     return Err(RpcError::invalid(
                         "probe peers use different engine builds; hello.engineBuild must match the exact engine build",
                     ));

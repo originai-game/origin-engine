@@ -460,7 +460,7 @@ pub const NO_ENGINE: &str = "no engine package: run og through its launcher (cur
 /// `bun <script> <args>` with the script resolved in the engine package.
 pub fn bun(package: &Path, script: &str) -> Command {
     let mut c = Command::new("bun");
-    c.env(ENGINE_BUILD, og_core::build_identity::ENGINE);
+    c.env(ENGINE_BUILD, og_core::build_identity::engine());
     if let Ok(binary) = std::env::current_exe() {
         c.env("OG_BIN", binary);
     }
