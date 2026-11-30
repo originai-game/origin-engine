@@ -77,7 +77,7 @@ try {
   }
   const replay: WebReplay = {
     bundle, ticks, commands,
-    ...(capture ? { capture: { file: capture, warmupFrames: frames, webgpu: webgpu! } } : {}),
+    ...(capture ? { capture: { webgpu: webgpu!, warmupFrames: frames, shots: [{ tick: ticks, file: capture }] } } : {}),
     ...(inputs ? { inputs: JSON.parse(readFileSync(resolve(inputs), "utf8")) as NonNullable<WebReplay["inputs"]> } : {}),
     start: {
       glue: url(resolve(here, "../../dist/web/origin-engine.js")),

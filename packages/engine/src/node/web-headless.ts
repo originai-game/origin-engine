@@ -15,8 +15,14 @@ export interface WebReplay {
   readonly ticks: number;
   readonly inputs?: readonly { readonly tick: number; readonly event: Extract<Message, { type: "input" }>["event"] }[];
   readonly commands?: readonly { readonly action: string; readonly args?: string[] }[];
-  readonly capture?: { readonly file: string; readonly warmupFrames: number; readonly webgpu: string };
-  /** Write the complete JSON-RPC UI dump at the captured tick, before teardown. */
+  /** Dawn frames taken during the one replay, each at its own tick. */
+  readonly capture?: { readonly webgpu: string; readonly warmupFrames: number; readonly shots: readonly WebShot[] };
+}
+
+/** One frame after `tick` simulation ticks; `dump_ui` also writes the JSON-RPC UI dump of that tick. */
+export interface WebShot {
+  readonly tick: number;
+  readonly file: string;
   readonly dump_ui?: string;
 }
 
@@ -71,11 +77,16 @@ export async function installDawn(module: string) {
 }
 
 /** A scripted replay through the web Worker's public message protocol. */
-export async function replayWeb(replay: WebReplay): Promise<{ host: "web"; jsEngine: "JavaScriptCore" | "V8"; hashes: string[]; renderer?: "Dawn"; gpu?: Awaited<ReturnType<typeof installDawn>>["adapter"] }> {
+export async function replayWeb(replay: WebReplay): Promise<{ host: "web"; jsEngine: "JavaScriptCore" | "V8"; hashes: string[]; renderer?: "Dawn"; gpu?: Awaited<ReturnType<typeof installDawn>>["adapter"]; shots: string[] }> {
   if (!Number.isSafeInteger(replay.ticks) || replay.ticks < 0) throw new Error("ticks must be a nonnegative integer");
   for (const input of replay.inputs ?? []) {
     if (!Number.isSafeInteger(input.tick) || input.tick < 0 || input.tick >= replay.ticks) throw new Error("input tick must be inside the replay");
   }
+  if (replay.capture && !replay.capture.shots.length) throw new Error("capture needs at least one shot");
+  for (const shot of replay.capture?.shots ?? []) {
+    if (!Number.isSafeInteger(shot.tick) || shot.tick < 0 || shot.tick > replay.ticks) throw new Error("shot tick must be inside the replay");
+  }
+  const shots: string[] = [];
   const savedFetch = globalThis.fetch;
   const savedSelf = Object.getOwnPropertyDescriptor(globalThis, "self");
   const savedConsole = { error: console.error, warn: console.warn, log: console.log, info: console.info };
@@ -136,7 +147,37 @@ export async function replayWeb(replay: WebReplay): Promise<{ host: "web"; jsEng
       const result = await call("command", [command.action, command.args ?? []]) as { ok: boolean; reason?: string };
       if (!result.ok) throw new Error(result.reason);
     }
+    // Rendering never feeds back into simulation, so a shot between ticks
+    // leaves the replay's hashes exactly as they would be without it.
+    const shoot = async (tick: number) => {
+      for (const shot of replay.capture?.shots ?? []) {
+        if (shot.tick !== tick) continue;
+        const { width, height } = replay.start.offscreen!;
+        for (let frame = 0; frame < replay.capture!.warmupFrames; frame++) {
+          const result = await call("frame", [0]) as { ok: boolean; reason?: string };
+          if (!result.ok) throw new Error(result.reason);
+        }
+        const deadline = performance.now() + 120_000;
+        for (;;) {
+          const image = await call("probe", ["capture", width, height, 0]) as { png: string } | null;
+          if (image) {
+            writeFileSync(shot.file, Uint8Array.from(atob(image.png), (c) => c.charCodeAt(0)));
+            break;
+          }
+          if (performance.now() > deadline) throw new Error(`WebGPU capture timed out at tick ${tick}`);
+          await new Promise((done) => setTimeout(done, 1));
+        }
+        if (shot.dump_ui) {
+          const dump = await request({ type: "rpc", frame: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "dump", params: { what: "ui" } }) });
+          if (!dump || typeof dump !== "object" || !("elements" in dump) || !Array.isArray(dump.elements)) throw new Error("WebGPU did not return dump_ui JSON");
+          writeFileSync(shot.dump_ui, JSON.stringify(dump));
+        }
+        shots.push(shot.file);
+      }
+    };
+    if (replay.capture && !replay.start.offscreen) throw new Error("capture needs start.offscreen dimensions and a WebGPU host");
     const hashes = [String(await call("hash"))];
+    await shoot(0);
     for (let tick = 0; tick < replay.ticks; tick++) {
       for (const input of replay.inputs ?? []) if (input.tick === tick) await send({ type: "input", event: input.event });
       const deadline = performance.now() + 30_000;
@@ -150,30 +191,9 @@ export async function replayWeb(replay: WebReplay): Promise<{ host: "web"; jsEng
         await new Promise((done) => setTimeout(done, 0));
       }
       hashes.push(String(await call("hash")));
+      await shoot(tick + 1);
     }
-    if (replay.capture) {
-      if (!replay.start.offscreen) throw new Error("capture needs start.offscreen dimensions and a WebGPU host");
-      for (let frame = 0; frame < replay.capture.warmupFrames; frame++) {
-        const result = await call("frame", [0]) as { ok: boolean; reason?: string };
-        if (!result.ok) throw new Error(result.reason);
-      }
-      const deadline = performance.now() + 120_000;
-      for (;;) {
-        const image = await call("probe", ["capture", replay.start.offscreen.width, replay.start.offscreen.height, 0]) as { png: string } | null;
-        if (image) {
-          writeFileSync(replay.capture.file, Uint8Array.from(atob(image.png), (c) => c.charCodeAt(0)));
-          break;
-        }
-        if (performance.now() > deadline) throw new Error("WebGPU capture timed out");
-        await new Promise((done) => setTimeout(done, 1));
-      }
-    }
-    if (replay.dump_ui) {
-      const dump = await request({ type: "rpc", frame: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "dump", params: { what: "ui" } }) });
-      if (!dump || typeof dump !== "object" || !("elements" in dump) || !Array.isArray(dump.elements)) throw new Error("WebGPU did not return dump_ui JSON");
-      writeFileSync(replay.dump_ui, JSON.stringify(dump));
-    }
-    return { host: "web", jsEngine: "Bun" in globalThis ? "JavaScriptCore" : "V8", hashes, ...(dawn ? { renderer: "Dawn", gpu: dawn.adapter } : {}) };
+    return { host: "web", jsEngine: "Bun" in globalThis ? "JavaScriptCore" : "V8", hashes, shots, ...(dawn ? { renderer: "Dawn", gpu: dawn.adapter } : {}) };
   } finally {
     try {
       if (scope.onmessage) await send({ type: "stop" });

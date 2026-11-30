@@ -2,8 +2,8 @@
   "breaking": [
     {
       "member": "replayWeb",
-      "change": "Headless web replay owns and closes its Worker and Dawn devices before returning, including failed replays. UI dumps are written inside the replay before teardown.",
-      "fix": "Pass dump_ui on the replay request. Await replayWeb, consume its renderer and gpu report, and let Node exit naturally instead of accessing the Worker after replay or forcing process.exit."
+      "change": "Headless web replay owns and closes its Worker and Dawn devices before returning, including failed replays. One replay takes any number of Dawn frames: capture.shots lists each frame's tick, file and optional dump_ui, written inside the replay before teardown; the result lists the written files in shots.",
+      "fix": "Replace capture.file and the top-level dump_ui with capture.shots: [{ tick, file, dump_ui }], one replay for all of a script's frames. Await replayWeb, consume its renderer, gpu and shots, and let Node exit naturally instead of accessing the Worker after replay or forcing process.exit."
     }
   ]
 }

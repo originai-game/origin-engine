@@ -126,8 +126,9 @@ check browser functionality but cannot establish frame quality or timing.
 WebGPU is verified like Vulkan: `og test --host web --capture` runs the
 shipped Worker and wasm under Node with Dawn on the same GPU. A rendering or
 look head shows frames from both backends, and timings report both.
-The headless replay owns its Worker and Dawn lifetime: it writes `dump_ui`
-before stopping the run, settles pipeline compilation, drains submitted GPU
+One headless replay takes all of a script's shots, each at its own tick with
+an optional `dump_ui`. It owns its Worker and Dawn lifetime: it writes every
+shot before stopping the run, settles pipeline compilation, drains submitted GPU
 work, and closes the devices before returning. Capture wrappers await that
 replay and let Node exit naturally.
 
