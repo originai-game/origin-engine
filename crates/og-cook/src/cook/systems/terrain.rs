@@ -544,6 +544,23 @@ pub(crate) struct Field {
     pub water: Option<Water>,
     /// Its cliffs stages' faces, about the terrain's centre.
     pub cliffs: Cliffs,
+    /// Its generator's fields at each sample: metres to water, metres of
+    /// scree, and the cliffs' talus aprons (0 to 1); each with its stage.
+    pub shore: Option<Vec<f32>>,
+    pub scree: Option<Vec<f32>>,
+    pub aprons: Option<Vec<f32>>,
+}
+
+/// A surface section's `f32` samples, when it has them.
+fn samples(blob: &og_blob::Blob, name: &str) -> Option<Vec<f32>> {
+    let b = blob.raw_opt(name)?;
+    Some(
+        b.as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| f32::from_le_bytes(*b))
+            .collect(),
+    )
 }
 
 /// A generated terrain's cliff faces as the terrain blob holds them.
@@ -811,6 +828,9 @@ impl Field {
             generated,
             water,
             cliffs: Cliffs::read(&blob)?,
+            shore: samples(&blob, "shore"),
+            scree: samples(&blob, "scree"),
+            aprons: samples(&blob, "aprons"),
         })
     }
 
@@ -859,6 +879,16 @@ impl Field {
             w.write(&mut blob);
         }
         self.cliffs.write(&mut blob);
+        for (name, f) in [
+            ("shore", &self.shore),
+            ("scree", &self.scree),
+            ("aprons", &self.aprons),
+        ] {
+            if let Some(f) = f {
+                let bytes: Vec<u8> = f.iter().flat_map(|v| v.to_le_bytes()).collect();
+                blob.raw(name, bytes, 16);
+            }
+        }
         let dir = path.parent().expect("under SURFACE_DIR");
         std::fs::create_dir_all(dir)?;
         let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
@@ -1050,6 +1080,9 @@ pub(crate) fn field(
             settled,
             water: made.water.as_ref().map(|w| Water::of(w, size)),
             cliffs: Cliffs::of(&made.cliffs, size),
+            shore: made.shore,
+            scree: made.scree,
+            aprons: made.aprons,
         });
     }
     let map = base.expect("an ungenerated terrain has a source");
@@ -1108,6 +1141,9 @@ pub(crate) fn field(
         settled: None,
         water: None,
         cliffs: Cliffs::default(),
+        shore: None,
+        scree: None,
+        aprons: None,
     })
 }
 

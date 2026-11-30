@@ -215,6 +215,14 @@ pub struct Generated {
     /// One byte per cell (`(columns - 1)` × `(rows - 1)`), non-zero cut
     /// out: the recipe's holes with its edits' cuts and fills.
     pub holes: Option<Vec<u8>>,
+    /// Metres to the nearest river or lake at each sample (0 in it), with a
+    /// water stage.
+    pub shore: Option<Vec<f32>>,
+    /// Metres of scree the latest thermal stage left at each sample.
+    pub scree: Option<Vec<f32>>,
+    /// How much of each sample is a cliff's talus apron (0 to 1), the
+    /// largest of the cliffs stages'.
+    pub aprons: Option<Vec<f32>>,
 }
 
 /// A plot a plots stage laid, in terrain-centred metres (x, z): its
@@ -698,7 +706,7 @@ fn breakup_noise(
 /// `width` metres wide around it (at least the 3 × 3 samples around it;
 /// clamped at the field's edge): two passes of a running box sum, so its
 /// cost does not grow with the width.
-fn convexity(height: &Field<f32>, cell: [f32; 2], width: f32) -> Field<f32> {
+pub fn convexity(height: &Field<f32>, cell: [f32; 2], width: f32) -> Field<f32> {
     let (cols, rows) = (height.region.columns(), height.region.rows());
     let half = |d: f32| ((width * 0.5 / d.max(1e-6)).round() as usize).max(1);
     let (kx, kz) = (half(cell[0]), half(cell[1]));

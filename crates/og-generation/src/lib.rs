@@ -882,6 +882,9 @@ pub fn og_procgen_terrain_tile(
         plots,
         cliffs: Vec::new(),
         holes: None,
+        shore: None,
+        scree: None,
+        aprons: None,
     };
     heightmap_result(&d, side, side, out)
 }

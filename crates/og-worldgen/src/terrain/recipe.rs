@@ -178,6 +178,10 @@ pub struct Outputs {
     pub cliffs: Vec<([Port; 2], Option<u32>, f32)>,
     /// The water step's metres to the nearest water (0 in it).
     pub shore: Option<Port>,
+    /// The latest thermal step's scree.
+    pub scree: Option<Port>,
+    /// Every cliffs step's aprons, read as their largest.
+    pub aprons: Vec<Port>,
     /// The latest flow step's samples gathered through each sample.
     pub gathered: Option<Port>,
     /// The holes (one byte per cell), when the recipe starts from some or
@@ -584,6 +588,8 @@ impl Recipe {
         let mut laid: Option<[Port; 3]> = None;
         // The latest thermal step's scree.
         let mut scree: Option<Port> = None;
+        // Every cliffs step's aprons.
+        let mut aprons: Vec<Port> = Vec::new();
         let sea = self.sea;
         let lattice = self.lattice();
         // Edits are metres about the terrain's centre.
@@ -644,8 +650,9 @@ impl Recipe {
                         c.layer,
                         c.bed,
                     ));
+                    let w = g.port(at, "apron")?;
+                    aprons.push(w);
                     if let Some(l) = c.apron {
-                        let w = g.port(at, "apron")?;
                         overlay = paint_step(&mut g, w, l, &overlay)?;
                     }
                     at
@@ -843,6 +850,8 @@ impl Recipe {
                 water,
                 cliffs,
                 shore,
+                scree,
+                aprons,
                 gathered: Some(gathered),
                 holes,
             },
@@ -871,6 +880,9 @@ impl Recipe {
         wanted.extend(out.plots.iter().map(|p| p.0));
         wanted.extend(out.water.iter().flatten());
         wanted.extend(out.cliffs.iter().flat_map(|c| c.0));
+        wanted.extend(out.shore);
+        wanted.extend(out.scree);
+        wanted.extend(&out.aprons);
         let region = self.region();
         let eval = g.eval_observed(
             &self.lattice(),
@@ -1001,6 +1013,30 @@ impl Recipe {
                     }),
             );
         }
+        let shore = match out.shore {
+            Some(_) => match layers.next() {
+                Some(Layer::F32(f)) => Some(f.data),
+                _ => return Err("the water stage's shore is not a field".into()),
+            },
+            None => None,
+        };
+        let scree = match out.scree {
+            Some(_) => match layers.next() {
+                Some(Layer::F32(f)) => Some(f.data),
+                _ => return Err("the thermal stage's scree is not a field".into()),
+            },
+            None => None,
+        };
+        let mut aprons: Option<Vec<f32>> = None;
+        for _ in &out.aprons {
+            let Some(Layer::F32(f)) = layers.next() else {
+                return Err("a cliffs stage's aprons are missing".into());
+            };
+            match &mut aprons {
+                Some(a) => a.iter_mut().zip(&f.data).for_each(|(a, v)| *a = a.max(*v)),
+                None => aprons = Some(f.data),
+            }
+        }
         if control.is_some() {
             stage("materials", &heights);
         }
@@ -1014,6 +1050,9 @@ impl Recipe {
             water,
             cliffs,
             holes,
+            shore,
+            scree,
+            aprons,
         })
     }
 }

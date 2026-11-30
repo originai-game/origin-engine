@@ -153,6 +153,13 @@ struct Ground2 {
     height: Field<f32>,
     /// Degrees from level at each sample.
     slope: Field<f32>,
+    /// Metres each sample stands above the mean of the 3 × 3 around it.
+    convexity: Field<f32>,
+    /// A generated terrain's metres to water, metres of scree and talus
+    /// aprons (0 to 1), with the stages that make them.
+    water: Option<Field<f32>>,
+    scree: Option<Field<f32>>,
+    apron: Option<Field<f32>>,
     /// Each terrain layer's control weight (0 to 1), when it has a control map.
     weights: Vec<Field<f32>>,
     /// 1 inside the terrain's plots, 0 elsewhere, when it has a plots stage.
@@ -243,6 +250,17 @@ impl Ground2 {
             field.holes.clone().map(|h| (columns - 1, h)),
         );
         ground.plots = plots;
+        let sampled = |f: &Option<Vec<f32>>| {
+            f.as_ref()
+                .filter(|f| f.len() == region.len())
+                .map(|data| Field {
+                    region,
+                    data: data.clone(),
+                })
+        };
+        ground.water = sampled(&field.shore);
+        ground.scree = sampled(&field.scree);
+        ground.apron = sampled(&field.aprons);
         ground
     }
 
@@ -283,6 +301,8 @@ impl Ground2 {
             let dz = (at(c, r1) - at(c, r0)) / ((r1 - r0).max(1) as f64 * spacing[1]) as f32;
             (dx * dx + dz * dz).sqrt().atan().to_degrees()
         });
+        let cell = [spacing[0] as f32, spacing[1] as f32];
+        let convexity = og_worldgen::terrain::convexity(&height, cell, 0.0);
         Ground2 {
             lattice: Lattice { spacing },
             region,
@@ -292,6 +312,10 @@ impl Ground2 {
             ],
             height,
             slope,
+            convexity,
+            water: None,
+            scree: None,
+            apron: None,
             weights,
             plots: None,
             holes,
@@ -302,9 +326,28 @@ impl Ground2 {
         let layer = match f {
             ScatterField::Height => return Ok(&self.height),
             ScatterField::Slope => return Ok(&self.slope),
+            ScatterField::Convexity => return Ok(&self.convexity),
             ScatterField::Plots => {
                 return self.plots.as_ref().ok_or_else(|| {
                     "scatter: field plots needs a projected terrain with a plots stage".to_string()
+                });
+            }
+            ScatterField::Water => {
+                return self.water.as_ref().ok_or_else(|| {
+                    "scatter: field water needs a projected generated terrain with a water stage"
+                        .to_string()
+                });
+            }
+            ScatterField::Scree => {
+                return self.scree.as_ref().ok_or_else(|| {
+                    "scatter: field scree needs a projected generated terrain with a thermal stage"
+                        .to_string()
+                });
+            }
+            ScatterField::Apron => {
+                return self.apron.as_ref().ok_or_else(|| {
+                    "scatter: field apron needs a projected generated terrain with a cliffs stage"
+                        .to_string()
                 });
             }
             ScatterField::Layer0 => 0,
