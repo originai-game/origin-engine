@@ -2,6 +2,7 @@ import { For, Icon, Scroll, Show, Text, View, packClass, t, type UiEvent } from 
 import { Button } from "../controls/button";
 import { TextField } from "../controls/field";
 import { InputGlyph } from "../controls/input-glyph";
+import { ScreenStage } from "../layout/screen-stage";
 import "./controls.en.strings.ts";
 
 export interface ControlsBinding {
@@ -95,11 +96,13 @@ export function ControlsScreen(props: ControlsScreenProps) {
     );
   };
   return (
-    <View
-      class={`absolute inset-0 pt-[calc(env(hud-inset-top)+2rem)] pb-[calc(env(hud-inset-bottom)+1.5rem)] px-12 text-fg gap-y-6 overflow-hidden compact:pt-[calc(env(hud-inset-top)+1rem)] compact:pb-[calc(env(hud-inset-bottom)+0.75rem)] compact:gap-y-3 compact:px-4 ${packClass("Screen", "frame")} ${props.class ?? ""}`}
+    <ScreenStage
+      screen="controls"
+      glass
+      class={props.class}
+      mainClass="grow shrink basis-0 min-h-0 gap-y-4 compact:gap-y-3"
       onAction={{ back: (e) => props.onBack?.(e), details: (e) => props.onReset?.(e) }}
-    >
-      <View class="absolute bg-glass inset-0" />
+      header={() => (
       <View class="flex-row min-h-12 items-center gap-x-4 py-1 px-4 narrow:flex-wrap narrow:gap-y-1">
         <Show when={props.onBack}>
           <Button size="sm" class="narrow:-ml-2 shrink" onPress={(e) => props.onBack?.(e)}>
@@ -119,7 +122,9 @@ export function ControlsScreen(props: ControlsScreenProps) {
           </Button>
         </Show>
       </View>
-      <View class="flex-row flex-wrap items-end gap-x-4 gap-y-2">
+      )}
+    >
+      <View class="shrink-0 flex-row flex-wrap items-end gap-x-4 gap-y-2">
         <View class="flex-row flex-wrap gap-1" role="tablist" focusGroup="stop" focusRoving>
           <Button size="sm" variant="ghost" selected={!props.category} onPress={(e) => props.onCategory?.(e, "")}>
             <Text>{t("screen.controls.all")}</Text>
@@ -144,14 +149,14 @@ export function ControlsScreen(props: ControlsScreenProps) {
           />
         </Show>
       </View>
-      <View class="flex-row items-center gap-x-4 px-3 text-xs font-semibold uppercase tracking-label text-fg-muted">
+      <View class="shrink-0 flex-row items-center gap-x-4 px-3 text-xs font-semibold uppercase tracking-label text-fg-muted">
         <Text class="grow shrink basis-0 min-w-0">{t("screen.controls.action")}</Text>
         <Text class="w-40 compact:w-28">{t("screen.controls.keyboard")}</Text>
         <Show when={!props.hidePad}>
           <Text class="w-40 compact:w-28">{t("screen.controls.gamepad")}</Text>
         </Show>
       </View>
-      <Scroll class="grow shrink basis-0 p-1 -m-1">
+      <Scroll class="grow shrink basis-0 min-h-0 p-1 -m-1">
         <View class="gap-y-1" focusGroup="stop">
           <Show when={rows().length > 0} fallback={<Text class="text-base text-fg-muted text-center py-8">{t("screen.controls.none")}</Text>}>
             <For each={rows()} key={(b) => b.id}>
@@ -174,7 +179,7 @@ export function ControlsScreen(props: ControlsScreenProps) {
           </Show>
         </View>
       </Scroll>
-    </View>
+    </ScreenStage>
   );
 }
 

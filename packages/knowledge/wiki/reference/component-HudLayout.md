@@ -3,7 +3,7 @@
 <a id="component-HudLayout"></a>
 ### `HudLayout`
 
-The gameplay HUD laid out from the regions a player saved in the HudEditorScreen. The stage is the screen's safe area (`env(hud-inset-*)` plus a margin), the same frame the editor shows, so a region sits where the player put it. It takes no input itself; its elements keep theirs.
+The gameplay HUD laid out from the anchor-based regions a player saved in the HudEditorScreen. The stage is the HUD safe band (`p-hud-4`), the same frame the editor shows, so every anchored region keeps its corner or edge across desktop, ultrawide and 9:16 portrait viewports.
 
 `import { HudLayout } from "@origingame/engine/ui/components"` (kit `hud`, `packages/engine/src/ui/components/hud/hud-layout.tsx`).
 

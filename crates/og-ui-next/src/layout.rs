@@ -841,15 +841,17 @@ impl Layout {
                 LayoutMeasure::Sm,
                 32.0,
                 16.0,
-                false,
+                true,
                 Some(ScreenRulePatch {
                     arrangement: Some(ScreenArrangement::BottomStack),
                     measure: Some(LayoutMeasure::Full),
                     padding: Some(20.0),
+                    show_aside: Some(false),
                     ..Default::default()
                 }),
                 Some(ScreenRulePatch {
                     padding: Some(16.0),
+                    show_aside: Some(false),
                     ..Default::default()
                 }),
             ),
@@ -896,12 +898,16 @@ impl Layout {
                 }),
             ),
         );
-        for name in ["controls", "save-load", "leaderboard"] {
+        for (name, measure) in [
+            ("controls", LayoutMeasure::Lg),
+            ("save-load", LayoutMeasure::Lg),
+            ("leaderboard", LayoutMeasure::Xl),
+        ] {
             screens.insert(
                 name.into(),
                 screen(
                     ScreenArrangement::Center,
-                    LayoutMeasure::Lg,
+                    measure,
                     28.0,
                     16.0,
                     false,

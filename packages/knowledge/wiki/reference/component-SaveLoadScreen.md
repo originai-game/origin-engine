@@ -21,7 +21,7 @@ Saving or loading: the slots with their title, place, time played, date and thum
 | `onSave?` | `((e: UiEvent, key?: string) => void) \| undefined` | The save event, with the row's key where it comes from a row. |
 | `onSelect?` | `(e: UiEvent, key?: string) => void` | The select event, with the row's key where it comes from a row. |
 
-Pack slots: `List.cascade`, `List.item`, `Panel.frame`, `Row.frame`, `Row.frame.selected`, `Screen.frame`.
+Pack slots: `List.cascade`, `List.item`, `Panel.frame`, `Row.frame`, `Row.frame.selected`.
 
 Fixtures: `default`.
 

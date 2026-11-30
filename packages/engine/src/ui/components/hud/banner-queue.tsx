@@ -51,7 +51,7 @@ const toneText: Record<BannerTone, string> = {
 export function BannerQueue(props: BannerQueueProps) {
   return (
     <View
-      class={`absolute inset-x-0 top-0 flex-col items-center gap-y-2 px-4 pt-[calc(env(hud-inset-top)+1rem)] pointer-events-none ${props.class ?? ""}`}
+      class={`absolute inset-x-0 top-0 flex-col items-center gap-y-2 px-4 pt-hud-4 pointer-events-none ${props.class ?? ""}`}
       role="log"
       live="polite"
     >

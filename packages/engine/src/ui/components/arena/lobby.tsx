@@ -146,7 +146,7 @@ export function ArenaLobby(props: ArenaLobbyProps) {
           </View>
         </Scroll>
       </Show>
-      <View class="flex-row flex-wrap justify-end gap-x-1 gap-y-1 pb-[calc(env(hud-inset-bottom)+0px)] compact:flex-wrap">
+      <View class="flex-row flex-wrap justify-end gap-x-1 gap-y-1 pb-hud compact:flex-wrap">
         <Show when={props.isReady} fallback={
           <View class={BUTTON} role="button" label={t("arena.lobby.readyUp")} disabled={!(props.canReady ?? false)} onPress={(e) => props.onReady?.(e)}>
             <Text class={KEYCAP} glyph="details" />

@@ -18,7 +18,7 @@ A mode select: the modes as cards with their line, tag and picture, a locked mod
 | `onPlay?` | `((e: UiEvent, key?: string) => void) \| undefined` | The play event, with the row's key where it comes from a row. |
 | `onSelect?` | `(e: UiEvent, key?: string) => void` | The select event, with the row's key where it comes from a row. |
 
-Pack slots: `Chip.frame`, `Screen.frame`.
+Pack slots: `Chip.frame`.
 
 Fixtures: `default`.
 

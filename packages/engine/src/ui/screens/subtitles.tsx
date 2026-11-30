@@ -153,16 +153,16 @@ export function Subtitles(props: SubtitlesProps) {
     <Show when={bottom().length > 0 || top().length > 0}>
       <View class="absolute inset-0 pointer-events-none">
         <Show when={top().length > 0}>
-          <View class={`absolute inset-x-0 top-0 items-center pointer-events-none pt-[calc(env(hud-inset-top)+2rem)] pl-[calc(env(hud-inset-left)+1.5rem)] pr-[calc(env(hud-inset-right)+1.5rem)] ${packClass("Screen", "frame")}`} role="log" live="polite">
+          <View class={`absolute inset-x-0 top-0 items-center pointer-events-none pt-hud-8 px-hud-6 ${packClass("Screen", "frame")}`} role="log" live="polite">
             {renderEntries(top)}
           </View>
         </Show>
         <Show when={bottom().length > 0}>
           <View
-            class={`absolute inset-x-0 bottom-0 justify-end items-center pointer-events-none pl-[calc(env(hud-inset-left)+1.5rem)] pr-[calc(env(hud-inset-right)+1.5rem)] ${
+            class={`absolute inset-x-0 bottom-0 justify-end items-center pointer-events-none px-hud-6 ${
               props.raised
-                ? "pb-[calc(env(hud-inset-bottom)+11rem)] compact:pb-[calc(env(hud-inset-bottom)+14rem)]"
-                : "pb-[calc(env(hud-inset-bottom)+3rem)] compact:pb-[calc(env(hud-inset-bottom)+1.5rem)]"
+                ? "pb-hud-44 compact:pb-hud-56"
+                : "pb-hud-12 compact:pb-hud-6"
             } ${packClass("Screen", "frame")}`}
             role="log"
             live="polite"

@@ -3,7 +3,7 @@
 <a id="component-CombatHud"></a>
 ### `CombatHud`
 
-The shooter's whole HUD: the reticle and the hit directions centred, the killfeed at the top's end, the vitals at the bottom's start and the ammunition at the bottom's end. The edges sit inside a fixed inset, so a phone's notch and home bar are the caller's (the svelte's safe-area insets and its right-to-left mirror are dropped), and a phone's compact reflow keeps the corners.
+The shooter's whole HUD: the reticle and incoming hit directions centred over the playfield, with `feed` (Killfeed), `vitals` (StatBar) and `ammo` (AmmoCounter) docked through `<HudStage>` and `<HudDock>` so themes and `file.layout` assets arrange corners, insets and compact reflow per breakpoint.
 
 `import { CombatHud } from "@origingame/engine/ui/components"` (kit `shooter`, `packages/engine/src/ui/components/shooter/combat-hud.tsx`).
 

@@ -66,10 +66,10 @@ export interface ShopProps {
  */
 export function Shop(props: ShopProps) {
   return (
-    <View class={`grow shrink basis-0 min-h-0 gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title !== '' ? props.title : t("general.shop.name")} busy={props.loading}>
+    <View class={`@container grow shrink basis-0 min-h-0 gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title !== '' ? props.title : t("general.shop.name")} busy={props.loading}>
       <View class="absolute left-4 right-3/10 top-0 h-px bg-linear-to-r from-sheen to-transparent to-70% pointer-events-none" />
       <View class={`flex-row flex-wrap items-end min-h-12 border-b border-border-muted w-full py-1 px-4 gap-3`}>
-        <View class="grow shrink basis-30 gap-0.5 compact:basis-full">
+        <View class="grow shrink basis-30 gap-0.5 @max-sm:basis-full compact:basis-full">
           <Show when={props.kicker}>
             <Text class={`text-xs font-semibold tracking-kicker uppercase text-fg-muted whitespace-nowrap text-ellipsis overflow-hidden`}>
               {props.kicker}
@@ -80,7 +80,7 @@ export function Shop(props: ShopProps) {
           </Text>
         </View>
         <Show when={props.wallet.length}>
-          <View class={`flex-row flex-wrap items-center justify-end max-w-full p-0 m-0 gap-1 compact:justify-start shrink`} label={t("general.shop.wallet")}>
+          <View class={`flex-row flex-wrap items-center justify-end max-w-full p-0 m-0 gap-1 @max-sm:justify-start compact:justify-start shrink`} label={t("general.shop.wallet")}>
             <For each={props.wallet}>
               {(w) => (
               <View class={`flex-row items-center max-w-full pr-2 pl-1 bg-glass inset-ring-hairline inset-ring-border py-0.5 gap-1 rounded-capsule`} label={t("general.shop.amount", { amount: w().amount, currency: w().label })}>
@@ -123,16 +123,16 @@ export function Shop(props: ShopProps) {
                   </View>
               }>
                 <Scroll class="grow shrink basis-auto min-h-0 gap-2">
-                  <View class={`grid grid-cols-fill-45 w-full p-1 gap-1 compact:grid-cols-2 ${packClass("List", "cascade")}`} role="grid" label={props.title !== '' ? props.title : t("general.shop.name")}>
+                  <View class={`grid grid-cols-fill-45 w-full p-1 gap-1 @max-sm:grid-cols-2 compact:grid-cols-2 ${packClass("List", "cascade")}`} role="grid" label={props.title !== '' ? props.title : t("general.shop.name")}>
                     <For each={props.offers}>
                       {(o) => (
                       <Show when={!o().soldOut && !o().owned && o().affordable} fallback={
                           <View class={`group/offer relative w-full pt-1 pb-2 px-1 overflow-hidden data-featured:col-span-2 ${packClass("Plate", "frame")} ${packClass("List", "item")}`} role="gridcell" tabIndex={0} data-sold-out={o().soldOut} data-owned={o().owned} data-affordable={o().affordable} selected={o().id === props.selected} label={t("general.shop.refused", { name: o().name, status: o().soldOut ? t("general.shop.soldOut") : o().owned ? t("general.shop.owned") : t("general.shop.short") })} data-plain={!o().featured} data-featured={o().featured} data-refused={true} data-selected={o().id === props.selected} data-tier-common={(o().rarity || 'common') === "common"} data-tier-uncommon={o().rarity === "uncommon"} data-tier-rare={o().rarity === "rare"} data-tier-epic={o().rarity === "epic"} data-tier-legendary={o().rarity === "legendary"} data-tier-mythic={o().rarity === "mythic"}>
                             <View class="w-full gap-1">
                               <Flourish kind="purchase" shots={(props.purchases ?? []).filter((b) => b.offer === o().id)} class="w-full">
-                                <View class={`relative justify-center items-center w-full h-24 text-fg-muted gap-2 overflow-hidden compact:h-15 group-data-tier-uncommon/offer:inset-ring-regular group-data-tier-uncommon/offer:inset-ring-uncommon group-data-tier-rare/offer:inset-ring-regular group-data-tier-rare/offer:inset-ring-rare group-data-tier-epic/offer:inset-ring-regular group-data-tier-epic/offer:inset-ring-epic group-data-tier-legendary/offer:inset-ring-regular group-data-tier-legendary/offer:inset-ring-legendary group-data-tier-mythic/offer:inset-ring-regular group-data-tier-mythic/offer:inset-ring-mythic ${packClass("Slot", "frame")}`}>
+                                <View class={`relative justify-center items-center w-full h-24 text-fg-muted gap-2 overflow-hidden @max-sm:h-15 compact:h-15 group-data-tier-uncommon/offer:inset-ring-regular group-data-tier-uncommon/offer:inset-ring-uncommon group-data-tier-rare/offer:inset-ring-regular group-data-tier-rare/offer:inset-ring-rare group-data-tier-epic/offer:inset-ring-regular group-data-tier-epic/offer:inset-ring-epic group-data-tier-legendary/offer:inset-ring-regular group-data-tier-legendary/offer:inset-ring-legendary group-data-tier-mythic/offer:inset-ring-regular group-data-tier-mythic/offer:inset-ring-mythic ${packClass("Slot", "frame")}`}>
                                   <View class="absolute opacity-faint inset-0 bg-linear-to-b from-common to-transparent group-data-tier-uncommon/offer:from-uncommon group-data-tier-rare/offer:from-rare group-data-tier-epic/offer:from-epic group-data-tier-legendary/offer:from-legendary group-data-tier-mythic/offer:from-mythic" />
-                                  <Show when={o().image} fallback={<Icon class="size-12 compact:size-9 opacity-dim" name={o().icon} />}>
+                                  <Show when={o().image} fallback={<Icon class="size-12 @max-sm:size-9 compact:size-9 opacity-dim" name={o().icon} />}>
                                     <Image class="absolute inset-0 size-full object-cover opacity-dim" src={o().image} />
                                   </Show>
                                 </View>
@@ -201,9 +201,9 @@ export function Shop(props: ShopProps) {
                         <View class={`group/offer relative w-full pt-1 pb-2 px-1 overflow-hidden data-featured:col-span-2 hover:bg-surface-hover transition duration-control ${packClass("Plate", "frame")} ${packClass("List", "item")}`} role="gridcell" data-sold-out={o().soldOut} data-owned={o().owned} data-affordable={o().affordable} selected={o().id === props.selected} label={o().name} onPress={(e) => props.onBuy?.(e, o().id)} data-plain={!o().featured} data-featured={o().featured} data-selected={o().id === props.selected} data-tier-common={(o().rarity || 'common') === "common"} data-tier-uncommon={o().rarity === "uncommon"} data-tier-rare={o().rarity === "rare"} data-tier-epic={o().rarity === "epic"} data-tier-legendary={o().rarity === "legendary"} data-tier-mythic={o().rarity === "mythic"}>
                           <View class="w-full gap-1">
                             <Flourish kind="purchase" shots={(props.purchases ?? []).filter((b) => b.offer === o().id)} class="w-full">
-                              <View class={`relative justify-center items-center w-full h-24 text-fg-muted gap-2 overflow-hidden compact:h-15 group-data-tier-uncommon/offer:inset-ring-regular group-data-tier-uncommon/offer:inset-ring-uncommon group-data-tier-rare/offer:inset-ring-regular group-data-tier-rare/offer:inset-ring-rare group-data-tier-epic/offer:inset-ring-regular group-data-tier-epic/offer:inset-ring-epic group-data-tier-legendary/offer:inset-ring-regular group-data-tier-legendary/offer:inset-ring-legendary group-data-tier-mythic/offer:inset-ring-regular group-data-tier-mythic/offer:inset-ring-mythic ${packClass("Slot", "frame")}`}>
+                              <View class={`relative justify-center items-center w-full h-24 text-fg-muted gap-2 overflow-hidden @max-sm:h-15 compact:h-15 group-data-tier-uncommon/offer:inset-ring-regular group-data-tier-uncommon/offer:inset-ring-uncommon group-data-tier-rare/offer:inset-ring-regular group-data-tier-rare/offer:inset-ring-rare group-data-tier-epic/offer:inset-ring-regular group-data-tier-epic/offer:inset-ring-epic group-data-tier-legendary/offer:inset-ring-regular group-data-tier-legendary/offer:inset-ring-legendary group-data-tier-mythic/offer:inset-ring-regular group-data-tier-mythic/offer:inset-ring-mythic ${packClass("Slot", "frame")}`}>
                                 <View class="absolute opacity-faint inset-0 bg-linear-to-b from-common to-transparent group-data-tier-uncommon/offer:from-uncommon group-data-tier-rare/offer:from-rare group-data-tier-epic/offer:from-epic group-data-tier-legendary/offer:from-legendary group-data-tier-mythic/offer:from-mythic" />
-                                <Show when={o().image} fallback={<Icon class="size-12 compact:size-9" name={o().icon} />}>
+                                <Show when={o().image} fallback={<Icon class="size-12 @max-sm:size-9 compact:size-9" name={o().icon} />}>
                                     <Image class="absolute inset-0 size-full object-cover" src={o().image} />
                                   </Show>
                               </View>

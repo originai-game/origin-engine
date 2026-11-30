@@ -179,7 +179,7 @@ export function FlowChoices(props: FlowChoicesProps) {
           </View>
         </Show>
         <Show when={now().open}>
-          <View class="absolute inset-x-0 bottom-0 items-center pointer-events-none bg-linear-to-t from-shade-deep to-transparent pt-12 pb-[env(hud-inset-bottom)] pl-[env(hud-inset-left)] pr-[env(hud-inset-right)]">
+          <View class="absolute inset-x-0 bottom-0 items-center pointer-events-none bg-linear-to-t from-shade-deep to-transparent pt-12 pb-hud px-hud">
             <View class="w-full items-center pb-6 px-12 compact:px-4 compact:pb-4 pointer-events-none">
               <View class="w-full max-w-240 gap-2 pointer-events-none" role="group" label={t("screen.flow-choices.label")}>
                 <Show when={!now().held}>

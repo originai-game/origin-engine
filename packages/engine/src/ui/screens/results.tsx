@@ -1,9 +1,10 @@
 import type { Texture } from "@origingame/engine";
-import {For, Icon, Scroll, Show, Text, packClass, type UiEvent, View, formatCompact, t} from "@origingame/engine/ui";
+import { For, Icon, Scroll, Show, Text, packClass, type UiEvent, View, formatCompact, t } from "@origingame/engine/ui";
 import { Art } from "../controls/art";
 import { Button } from "../controls/button";
 import { Counter } from "../controls/counter";
 import { Progress } from "../controls/progress";
+import { ScreenStage } from "../layout/screen-stage";
 import "./results.en.strings.ts";
 
 export interface ResultsScreenProps {
@@ -53,9 +54,13 @@ export interface ResultsScreenProps {
  */
 export function ResultsScreen(props: ResultsScreenProps) {
   return (
-    <View
-      class={`absolute inset-0 bg-linear-to-r from-glass via-glass via-55% to-glass pt-[calc(env(hud-inset-top)+2rem)] pb-[calc(env(hud-inset-bottom)+2rem)] pl-[calc(env(hud-inset-left)+4rem)] pr-[calc(env(hud-inset-right)+4rem)] compact:pt-[calc(env(hud-inset-top)+0.75rem)] compact:pb-[calc(env(hud-inset-bottom)+0.75rem)] compact:pl-[calc(env(hud-inset-left)+0.75rem)] compact:pr-[calc(env(hud-inset-right)+0.75rem)] short:py-3 short:px-4 ${packClass("Screen", "frame")} ${props.class ?? ""}`}
+    <ScreenStage
+      screen="results"
+      measure="full"
+      glass
+      class={`bg-linear-to-r from-glass via-glass via-55% to-glass ${props.class ?? ""}`}
       sound={props.won ? "reward" : "error"}
+      mainClass="grow shrink basis-0 min-h-0 max-h-full w-full items-center justify-center"
     >
       <View class={`max-w-384 mx-auto gap-4 size-full disabled:text-fg-subtle short:flex-row compact:gap-3 compact:h-auto compact:max-h-full compact:my-auto shrink ${packClass("Panel", "frame")}`}>
         <Scroll class="grow shrink basis-0 compact:grow-0 compact:basis-auto gap-6 compact:justify-start compact:gap-3 short:justify-start short:gap-2">
@@ -193,7 +198,7 @@ export function ResultsScreen(props: ResultsScreenProps) {
           </Show>
         </View>
       </View>
-    </View>
+    </ScreenStage>
   );
 }
 

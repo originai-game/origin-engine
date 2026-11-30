@@ -195,47 +195,41 @@ test("a composed primitive answers keys, pad, pointer and role/name through the 
     const show = (page: string) => act("#catalogue", "act", "show", page);
     const intent = () => ui().nodes.find((n) => n.name === "Last intent")?.value;
 
-    // HUD positioning is a controlled, normalized intent with the drag grid.
+    // HUD positioning is a controlled anchor-based intent (`zone` + pixel offsets) with grid snapping.
     show("hud-editor");
     const hudRegion = (id = "vitals") => ui().nodes.find(n => n.id === `hud-layout-region-${id}`)!;
-    expect(hudRegion()).toMatchObject({ role: "button", name: "Vitals", value: "0.2 0.3", agent: ["position"] });
-    const first = hudRegion().rect, anchor = hudRegion("anchor").rect;
-    const stageWidth = (anchor.x + anchor.width / 2 - first.x - first.width / 2) / 0.6;
-    const stageHeight = (anchor.y + anchor.height / 2 - first.y - first.height / 2) / 0.4;
-    act("#hud-layout-region-vitals", "act", "position", "0.342 0.663");
-    expect(intent()).toBe("hud:position:vitals:0.3000,0.7000:1.1:0.8");
-    expect(hudRegion("anchor").value).toBe("0.8 0.7");
+    expect(hudRegion()).toMatchObject({ role: "button", name: "Vitals", value: "top-start 16 24", agent: ["position", "anchor"] });
+    expect(hudRegion("anchor").value).toBe("bottom-end 0 0");
+    act("#hud-layout-region-vitals", "act", "anchor", "top-end");
+    expect(hudRegion().value).toBe("top-end 0 0");
+    expect(intent()).toBe("hud:anchor:vitals:top-end:0.0,0.0:1.1:0.8");
     act("#hud-layout-region-vitals", "act", "position", "-1 2");
-    expect(hudRegion().value).toBe("0 1");
-    act("#catalogue", "act", "hudGrid", "0");
-    act("#hud-layout-region-vitals", "act", "position", "0.342 0.663");
-    expect(hudRegion().value).toBe("0.342 0.663");
+    expect(hudRegion().value).toBe("bottom-start 0 0");
+    act("#hud-layout-region-vitals", "act", "position", "1 0");
+    expect(hudRegion().value).toBe("top-end 0 0");
+    act("#hud-layout-region-vitals", "act", "position", "0.5 0.5");
+    expect(hudRegion().value).toBe("center 0 0");
     act("#catalogue", "act", "hudAccept", "false");
-    act("#hud-layout-region-vitals", "act", "position", "0.9 0.1");
-    expect(intent()).toBe("hud:position:vitals:0.9000,0.1000:1.1:0.8");
-    expect(hudRegion().value).toBe("0.342 0.663");
+    act("#hud-layout-region-vitals", "act", "anchor", "bottom-end");
+    expect(intent()).toBe("hud:anchor:vitals:bottom-end:0.0,0.0:1.1:0.8");
+    expect(hudRegion().value).toBe("center 0 0");
     act("#catalogue", "act", "hudAccept", "true");
     act("#catalogue", "act", "hudEditable", "false");
     expect(hudRegion().agent ?? []).toEqual([]);
     expect(probe("ui_act", { target: "#hud-layout-region-vitals", action: "act", name: "position", value: "0.4 0.6" }).ok).toBe(false);
     act("#catalogue", "act", "hudEditable", "true");
     act("#catalogue", "act", "hudGrid", "40");
-    act("#hud-layout-region-vitals", "act", "position", "0.443 0.637");
-    const [pixelX, pixelY] = hudRegion().value.split(" ").map(Number);
-    // The stage is inferred from two painted tiles; allow one layout pixel.
-    expect(Math.abs(pixelX! * stageWidth - Math.round(0.443 * stageWidth / 40) * 40)).toBeLessThan(1);
-    expect(Math.abs(pixelY! * stageHeight - Math.round(0.637 * stageHeight / 40) * 40)).toBeLessThan(1);
-    act("#catalogue", "act", "hudGrid", "0.1");
+    act("#hud-layout-region-vitals", "act", "anchor", "top-start");
     act("#hud-layout-region-vitals", "focus");
     step("0:key_down:ArrowRight;0.02:key_up:ArrowRight");
-    expect(hudRegion().value.split(" ").map(Number)[0]).toBeCloseTo(Math.round((pixelX! + 0.1) * 1000) / 1000, 5);
-    act("#hud-layout-region-vitals", "act", "position", "0.3 0.4");
+    expect(hudRegion().value).toBe("top-start 40 0");
     const tile = hudRegion().rect;
     const cx = tile.x + tile.width / 2, cy = tile.y + tile.height / 2;
-    step(`0:touch_move:${cx},${cy};0.02:touch_start;0.04:touch_move:${cx + stageWidth * 0.2},${cy + stageHeight * 0.1};0.06:touch_end`);
-    const [dragX, dragY] = hudRegion().value.split(" ").map(Number);
-    expect(dragX).toBeCloseTo(0.5, 5);
-    expect(dragY).toBeCloseTo(0.5, 5);
+    step(`0:touch_move:${cx},${cy};0.02:touch_start;0.04:touch_move:${cx + 80},${cy + 40};0.06:touch_end`);
+    const [dragZone, dragOx, dragOy] = hudRegion().value.split(" ");
+    expect(dragZone).toBe("top-start");
+    expect(Number(dragOx)).toBeCloseTo(120, 0);
+    expect(Number(dragOy)).toBeCloseTo(40, 0);
 
     // Reload progress is reachable within the ammunition group, not just paint.
     show("ammo");

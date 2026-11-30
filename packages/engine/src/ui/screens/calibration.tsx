@@ -1,5 +1,6 @@
 import { Show, Text, View, apiEvent, createRange, definePrimitive, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import { Button } from "../controls/button";
+import { ScreenStage } from "../layout/screen-stage";
 import "./calibration.en.strings.ts";
 
 /**
@@ -84,11 +85,15 @@ export interface CalibrationScreenProps {
  */
 export function CalibrationScreen(props: CalibrationScreenProps) {
   return (
-    <View class={`absolute inset-0 grow shrink basis-0 justify-center items-center text-fg w-full p-8 gap-2 compact:p-3 ${packClass("Screen", "frame")} ${props.class ?? ""}`}>
-      <View class="absolute inset-0" />
-      <View class={`gap-y-4 w-full max-w-190 compact:gap-y-3 disabled:text-fg-subtle ${packClass("Panel", "frame")}`}>
+    <ScreenStage
+      screen="calibration"
+      class={props.class}
+      mainClass="items-center justify-center"
+      onAction={{ back: (e) => props.onBack?.(e) }}
+    >
+      <View class={`gap-y-4 w-full compact:gap-y-3 disabled:text-fg-subtle ${packClass("Panel", "frame")}`}>
         <View class="flex-row items-center gap-x-2 p-0 m-0 compact:gap-x-1">
-          <View class={`group/brightness flex-row items-center gap-x-2 text-caption font-semibold tracking-label uppercase text-fg-muted compact:gap-x-1 compact:tracking-md data-done:text-fg-muted data-on:text-fg compact:data-on:grow-0 compact:data-on:shrink compact:data-on:basis-auto compact:data-on:min-w-0`} data-on={props.step === "brightness"} data-done={props.step !== "brightness"}>
+          <View class="group/brightness flex-row items-center gap-x-2 text-caption font-semibold tracking-label uppercase text-fg-muted compact:gap-x-1 compact:tracking-md data-done:text-fg-muted data-on:text-fg compact:data-on:grow-0 compact:data-on:shrink compact:data-on:basis-auto compact:data-on:min-w-0" data-on={props.step === "brightness"} data-done={props.step !== "brightness"}>
             <View class="grid items-center justify-items-center inset-ring-hairline inset-ring-border text-caption size-6.5 rounded-full group-data-on/brightness:shadow-glow group-data-on/brightness:bg-none group-data-on/brightness:bg-hud-accent group-data-on/brightness:text-hud-accent-fg group-data-done/brightness:bg-none group-data-done/brightness:bg-raised-hi shrink">
               <Text class="tabular-nums whitespace-nowrap">{1}</Text>
             </View>
@@ -97,7 +102,7 @@ export function CalibrationScreen(props: CalibrationScreenProps) {
             </Text>
           </View>
           <View class="grow shrink basis-0 min-w-2 h-px bg-rim compact:min-w-1" role="separator" />
-          <View class={`group/offset flex-row items-center gap-x-2 text-caption font-semibold tracking-label uppercase text-fg-muted compact:gap-x-1 compact:tracking-md data-done:text-fg-muted data-on:text-fg compact:data-on:grow-0 compact:data-on:shrink compact:data-on:basis-auto compact:data-on:min-w-0`} data-on={props.step === "offset"} data-done={props.step === "controller"}>
+          <View class="group/offset flex-row items-center gap-x-2 text-caption font-semibold tracking-label uppercase text-fg-muted compact:gap-x-1 compact:tracking-md data-done:text-fg-muted data-on:text-fg compact:data-on:grow-0 compact:data-on:shrink compact:data-on:basis-auto compact:data-on:min-w-0" data-on={props.step === "offset"} data-done={props.step === "controller"}>
             <View class="grid items-center justify-items-center inset-ring-hairline inset-ring-border text-caption size-6.5 rounded-full group-data-on/offset:shadow-glow group-data-on/offset:bg-none group-data-on/offset:bg-hud-accent group-data-on/offset:text-hud-accent-fg group-data-done/offset:bg-none group-data-done/offset:bg-raised-hi shrink">
               <Text class="tabular-nums whitespace-nowrap">{2}</Text>
             </View>
@@ -106,7 +111,7 @@ export function CalibrationScreen(props: CalibrationScreenProps) {
             </Text>
           </View>
           <View class="grow shrink basis-0 min-w-2 h-px bg-rim compact:min-w-1" role="separator" />
-          <View class={`group/controller flex-row items-center gap-x-2 text-caption font-semibold tracking-label uppercase text-fg-muted compact:gap-x-1 compact:tracking-md data-on:text-fg compact:data-on:grow-0 compact:data-on:shrink compact:data-on:basis-auto compact:data-on:min-w-0`} data-on={props.step === "controller"}>
+          <View class="group/controller flex-row items-center gap-x-2 text-caption font-semibold tracking-label uppercase text-fg-muted compact:gap-x-1 compact:tracking-md data-on:text-fg compact:data-on:grow-0 compact:data-on:shrink compact:data-on:basis-auto compact:data-on:min-w-0" data-on={props.step === "controller"}>
             <View class="grid items-center justify-items-center inset-ring-hairline inset-ring-border text-caption size-6.5 rounded-full group-data-on/controller:shadow-glow group-data-on/controller:bg-none group-data-on/controller:bg-hud-accent group-data-on/controller:text-hud-accent-fg shrink">
               <Text class="tabular-nums whitespace-nowrap">{3}</Text>
             </View>
@@ -115,7 +120,7 @@ export function CalibrationScreen(props: CalibrationScreenProps) {
             </Text>
           </View>
         </View>
-        <View class={`min-h-40 inset-ring-hairline inset-ring-border compact:min-h-32`}>
+        <View class="min-h-40 inset-ring-hairline inset-ring-border compact:min-h-32">
           {props.test?.()}
         </View>
         <Show when={props.step === "brightness"} fallback={
@@ -126,7 +131,7 @@ export function CalibrationScreen(props: CalibrationScreenProps) {
                       {t("screen.calibration.controllerHint")}
                     </Text>
                     <View class="flex-row flex-wrap items-center gap-y-2 gap-x-3">
-                      <Text class={`tracking-xs text-fg-muted text-base leading-normal line-clamp-3 font-semibold m-0 compact:text-base shrink`}>
+                      <Text class="tracking-xs text-fg-muted text-base leading-normal line-clamp-3 font-semibold m-0 compact:text-base shrink">
                         {t("screen.calibration.deadZone")}
                       </Text>
                       <Slider label={t("screen.calibration.deadZone")} value={props.deadZone} min={0} max={0.5} step={0.01} onChange={(e, v) => props.onDeadZone?.(e, v)} />
@@ -180,7 +185,7 @@ export function CalibrationScreen(props: CalibrationScreenProps) {
           </Show>
         </View>
       </View>
-    </View>
+    </ScreenStage>
   );
 }
 

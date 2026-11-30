@@ -15,7 +15,7 @@ A chapter select: the story's chapters in order with their thumbnails, the selec
 | `onBack?` | `(e: UiEvent, key?: string) => void` | The back event, with the row's key where it comes from a row. |
 | `onSelect?` | `(e: UiEvent, key?: string) => void` | The select event, with the row's key where it comes from a row. |
 
-Pack slots: `Plate.frame`, `Screen.frame`, `Screen.heading`.
+Pack slots: `Plate.frame`, `Screen.heading`.
 
 Fixtures: `default`.
 

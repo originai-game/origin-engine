@@ -3,7 +3,7 @@
 <a id="component-HudEditorScreen"></a>
 ### `HudEditorScreen`
 
-The HUD editor's frame: a hint at the top until the player moves something, an interactive safe-area stage with pointer-draggable and keyboard-nudgeable HUD regions, an inspector dock for scale, opacity and visibility, and any custom editor content the caller supplies.
+The HUD editor's frame: a hint at the top until the player moves something, an interactive safe-area stage with anchor-based pointer-draggable and keyboard-nudgeable HUD regions, an inspector dock for anchor zone, scale, opacity and visibility, and any custom editor content the caller supplies.
 
 `import { HudEditorScreen } from "@origingame/engine/ui/components"` (kit `screens`, `packages/engine/src/ui/screens/hud-editor.tsx`).
 
@@ -17,7 +17,7 @@ The HUD editor's frame: a hint at the top until the player moves something, an i
 | `safeMargin?` | `boolean \| undefined` | Draw the safe-area guide frame around the editable stage (default true when regions are given). |
 | `gridSize?` | `number \| undefined` | Snap step for dragging and keyboard nudging: values >= 1 snap in CSS px; values in (0, 1) snap in normalized fraction; 0 disables snapping. Default 0.025. |
 | `onSelect?` | `((e: UiEvent, id: string) => void) \| undefined` | Called when a region is selected (or cleared with ""). |
-| `onRegionChange?` | `((e: UiEvent, region: HudRegion) => void) \| undefined` | Called whenever a region is dragged, nudged, positioned semantically, scaled, faded or toggled. The game passes the region back; position takes normalized safe-area coordinates with the drag snap rules. |
+| `onRegionChange?` | `((e: UiEvent, region: HudRegion) => void) \| undefined` | Called whenever a region is dragged, nudged, anchored, positioned semantically, scaled, faded or toggled. The game passes the region back. |
 | `onReset?` | `((e: UiEvent) => void) \| undefined` | Called when the player presses Reset. |
 | `onDone?` | `((e: UiEvent) => void) \| undefined` | Called when the player presses Done or the `back` action. |
 | `editorEditor?` | `(() => JSX.Element) \| undefined` | Content the caller supplies (was the editorEditor snippet). |
@@ -29,8 +29,9 @@ Each `HudRegion`:
 |---|---|---|
 | `id` | `string` |  |
 | `label` | `string` | Human-readable name shown on the editable tile and in the inspector. |
-| `x` | `number` | Horizontal centre across the editable safe area, 0 to 1. |
-| `y` | `number` | Vertical centre across the editable safe area, 0 to 1. |
+| `zone` | `UiHudZone` | Semantic anchor zone inside the HUD safe band (`top-start`, `bottom-center`, …). |
+| `offsetX?` | `number \| undefined` | Horizontal offset from the anchor zone in CSS px (positive moves right; default 0). |
+| `offsetY?` | `number \| undefined` | Vertical offset from the anchor zone in CSS px (positive moves down; default 0). |
 | `width?` | `number \| undefined` | Optional width fraction of the safe area, 0 to 1. |
 | `height?` | `number \| undefined` | Optional height fraction of the safe area, 0 to 1. |
 | `scale?` | `number \| undefined` | Display scale factor (default 1, inspector range 0.5 to 1.5). |

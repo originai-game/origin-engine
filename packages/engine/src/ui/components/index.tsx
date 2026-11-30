@@ -250,3 +250,6 @@ export { Table } from "../screens/table";
 export { TitleScreen } from "../screens/title";
 export { Tree, TreePrimitive } from "../screens/tree";
 export { TutorialScreen } from "../screens/tutorial";
+export { AdaptiveSplit, type AdaptiveSplitAt, type AdaptiveSplitProportion, type AdaptiveSplitProps } from "../layout/adaptive-split";
+export { HudDock, HudStage, type HudDockProps, type HudStageProps } from "../layout/hud-stage";
+export { ScreenStage, type ScreenStageProps } from "../layout/screen-stage";

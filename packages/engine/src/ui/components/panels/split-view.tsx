@@ -92,9 +92,9 @@ const Divider = definePrimitive({
 export function SplitView(props: SplitViewProps) {
   let container: UiNode | undefined;
   return (
-    <View class={`relative w-140 max-w-full h-90 ${packClass("Panel", "frame")} ${packClass("Panel", "body")}`}>
+    <View class={`relative w-140 max-w-full h-90 @container ${packClass("Panel", "frame")} ${packClass("Panel", "body")}`}>
       <View ref={(node) => { container = node; }} class="group/splitview grow shrink min-w-0 min-h-0 flex-row gap-0 rounded-control overflow-hidden data-column:flex-col" data-column={props.column}>
-        <View class="overflow-auto group-data-column/splitview:w-full shrink basis-0 min-w-0 min-h-0" style={{ "flex-grow": share(props.ratio) }}>
+        <View class="overflow-auto @container group-data-column/splitview:w-full shrink basis-0 min-w-0 min-h-0" style={{ "flex-grow": share(props.ratio) }}>
           {props.start?.()}
         </View>
         <Divider.Root
@@ -106,7 +106,7 @@ export function SplitView(props: SplitViewProps) {
         >
           <View class={`w-0.5 h-3 group-data-column/splitview:w-3 group-data-column/splitview:h-0.5 ${packClass("SplitView", "grip")}`} data-dim={!props.onResize} />
         </Divider.Root>
-        <View class={`shrink basis-0 min-w-0 min-h-0 overflow-auto`} style={{ "flex-grow": 1 - share(props.ratio) }}>{props.end?.()}</View>
+        <View class="shrink basis-0 min-w-0 min-h-0 overflow-auto @container" style={{ "flex-grow": 1 - share(props.ratio) }}>{props.end?.()}</View>
       </View>
     </View>
   );

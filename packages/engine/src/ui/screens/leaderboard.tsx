@@ -1,9 +1,9 @@
 import type { Texture } from "@origingame/engine";
 import {Scroll, For, Show, Text, packClass, type UiEvent, View, formatDuration, formatNumber, t} from "@origingame/engine/ui";
 import { Art } from "../controls/art";
-import { Backdrop } from "../controls/backdrop";
 import { Button } from "../controls/button";
 import { Tab, Tabs } from "../controls/tabs";
+import { ScreenStage } from "../layout/screen-stage";
 import "./leaderboard.en.strings.ts";
 
 /** Locale-safe rank badge (#1, #2, #1,284). */
@@ -46,21 +46,42 @@ export interface LeaderboardScreenProps {
  */
 export function LeaderboardScreen(props: LeaderboardScreenProps) {
   return (
-    <View
-      class={`absolute inset-0 scheme-dark text-fg grow shrink basis-0 pt-[calc(env(hud-inset-top)+2rem)] pb-[calc(env(hud-inset-bottom)+2rem)] pl-[calc(env(hud-inset-left)+2rem)] pr-[calc(env(hud-inset-right)+2rem)] gap-3 compact:pt-[calc(env(hud-inset-top)+0.75rem)] compact:pb-[calc(env(hud-inset-bottom)+0.75rem)] compact:pl-[calc(env(hud-inset-left)+0.75rem)] compact:pr-[calc(env(hud-inset-right)+0.75rem)] compact:gap-2 disabled:text-fg-subtle ${packClass("Screen", "frame")} ${props.class ?? ""}`}
+    <ScreenStage
+      screen="leaderboard"
+      scheme="dark"
+      veil="full"
+      class={`disabled:text-fg-subtle ${props.class ?? ""}`}
+      mainClass="grow shrink basis-0 min-h-0 gap-3 compact:gap-2"
       onAction={{ back: (e) => props.onBack?.(e) }}
+      header={() => (
+        <View class="w-full max-w-256 flex-row flex-wrap items-center gap-y-2 gap-x-3 p-0 mx-auto">
+          <Button class="shrink" onPress={(e) => props.onBack?.(e)}><Text>{t("screen.common.back")}</Text></Button>
+          <Text class="font-display text-display-xl font-bold leading-flat tracking-sm uppercase text-fg grow shrink m-0 compact:text-display-sm">
+            {t("screen.leaderboard.title")}
+          </Text>
+          <Button size="sm" class="shrink" onPress={(e) => props.onPeriod?.(e)}>
+            <Text>{props.period}</Text>
+          </Button>
+        </View>
+      )}
+      footer={() => (
+        <View class={`w-full max-w-256 flex-row items-center pr-3 pl-1 py-2 mx-auto gap-3 ${packClass("Plate", "frame")}`}>
+          <Text class={`text-center min-w-13 leading-9.5 whitespace-nowrap text-base font-bold tabular-nums m-0 compact:min-w-9.5 compact:leading-8 shrink ${packClass("Chip", "frame")}`}>
+            {t("screen.leaderboard.MeRank", { value: ordinal(props.me.rank) })}
+          </Text>
+          <Text class="text-base font-semibold whitespace-nowrap shrink m-0 overflow-hidden">
+            {props.me.name}
+          </Text>
+          <Text class="text-xs font-bold tracking-label uppercase text-hud-accent-ink bg-tile inset-shadow-overline inset-shadow-hud-accent inset-ring-hairline inset-ring-hud-accent whitespace-nowrap mr-auto py-0 px-1">
+            {t("screen.leaderboard.you")}
+          </Text>
+          <Text class="tabular-nums text-fg text-display-md font-bold whitespace-nowrap text-end m-0 compact:text-title shrink">
+            {t("screen.leaderboard.MeScore", { value: props.me.score })}
+          </Text>
+        </View>
+      )}
     >
-      <Backdrop art={0} over veil="full" />
-      <View class={`w-full max-w-264 flex-row flex-wrap items-center gap-y-2 gap-x-3 p-0 mx-auto`}>
-        <Button class={`shrink`} onPress={(e) => props.onBack?.(e)}><Text>{t("screen.common.back")}</Text></Button>
-        <Text class={`font-display text-display-xl font-bold leading-flat tracking-sm uppercase text-fg grow shrink m-0 compact:text-display-sm`}>
-          {t("screen.leaderboard.title")}
-        </Text>
-        <Button size="sm" class={`shrink`} onPress={(e) => props.onPeriod?.(e)}>
-          <Text>{props.period}</Text>
-        </Button>
-      </View>
-      <Tabs class={`w-fit max-w-264 mx-auto px-1 compact:w-full ${packClass("Plate", "frame")}`} label={t("screen.leaderboard.title")} value={props.tab} onValueChange={(v, d) => props.onTab?.(d.event!, v)}>
+      <Tabs class={`w-fit max-w-full mx-auto px-1 compact:w-full ${packClass("Plate", "frame")}`} label={t("screen.leaderboard.title")} value={props.tab} onValueChange={(v, d) => props.onTab?.(d.event!, v)}>
         <Tab class="uppercase tracking-wide compact:tracking-sm compact:grow compact:basis-0 compact:min-w-0 compact:px-1" value="global">
           <Text class="truncate">{t("screen.leaderboard.global")}</Text>
         </Tab>
@@ -72,7 +93,7 @@ export function LeaderboardScreen(props: LeaderboardScreenProps) {
         </Tab>
       </Tabs>
       <Show when={props.tab === "league"}>
-        <View class={`w-full max-w-264 flex-row items-center flex-wrap mx-auto gap-3 ${packClass("Panel", "frame", "tight")}`}>
+        <View class={`w-full flex-row items-center flex-wrap gap-3 ${packClass("Panel", "frame", "tight")}`}>
           <Text class="text-title font-bold tracking-sm uppercase text-gold m-0 shrink">
             {props.league.name}
           </Text>
@@ -84,7 +105,7 @@ export function LeaderboardScreen(props: LeaderboardScreenProps) {
           </Text>
         </View>
       </Show>
-      <Scroll class="w-full max-w-264 shrink min-h-0 mx-auto">
+      <Scroll class="w-full grow shrink basis-0 min-h-0">
         <View class={`gap-0.5 ${packClass("List", "cascade")}`} focusGroup="stop">
           <View>{props.board?.()}</View>
           <For each={props.rows}>
@@ -104,7 +125,7 @@ export function LeaderboardScreen(props: LeaderboardScreenProps) {
                   </Text>
                 </Show>
               </View>
-              <Text class={`tabular-nums text-fg text-title font-bold whitespace-nowrap text-end m-0 group-data-place-1/row:text-gold group-data-mine-you/row:text-fg compact:text-base`}>
+              <Text class="tabular-nums text-fg text-title font-bold whitespace-nowrap text-end m-0 group-data-place-1/row:text-gold group-data-mine-you/row:text-fg compact:text-base">
                 {t("screen.leaderboard.RowScore", { value: r().score })}
               </Text>
             </View>
@@ -112,21 +133,7 @@ export function LeaderboardScreen(props: LeaderboardScreenProps) {
           </For>
         </View>
       </Scroll>
-      <View class={`w-full max-w-264 flex-row items-center pr-3 pl-1 py-2 mx-auto gap-3 ${packClass("Plate", "frame")}`}>
-        <Text class={`text-center min-w-13 leading-9.5 whitespace-nowrap text-base font-bold tabular-nums m-0 compact:min-w-9.5 compact:leading-8 shrink ${packClass("Chip", "frame")}`}>
-          {t("screen.leaderboard.MeRank", { value: ordinal(props.me.rank) })}
-        </Text>
-        <Text class="text-base font-semibold whitespace-nowrap shrink m-0 overflow-hidden">
-          {props.me.name}
-        </Text>
-        <Text class="text-xs font-bold tracking-label uppercase text-hud-accent-ink bg-tile inset-shadow-overline inset-shadow-hud-accent inset-ring-hairline inset-ring-hud-accent whitespace-nowrap mr-auto py-0 px-1">
-          {t("screen.leaderboard.you")}
-        </Text>
-        <Text class={`tabular-nums text-fg text-display-md font-bold whitespace-nowrap text-end m-0 compact:text-title shrink`}>
-          {t("screen.leaderboard.MeScore", { value: props.me.score })}
-        </Text>
-      </View>
-    </View>
+    </ScreenStage>
   );
 }
 

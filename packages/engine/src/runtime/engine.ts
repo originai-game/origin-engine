@@ -13,7 +13,7 @@ import { rt } from "./state.ts";
 import { QueryImpl, learnBuild } from "./views.ts";
 import { rateOf, rates, uiReactor, uiReactors, worldFor, worlds } from "./world.ts";
 import { decodeWire, encodeWire } from "./wire.ts";
-import { disposeRenderer, mount, readLocale, renderers, runPresentationMounts } from "../ui/index.ts";
+import { disposeRenderer, mount, readUiState, renderers, runPresentationMounts } from "../ui/index.ts";
 import { flowScreen } from "../ui/rt.ts";
 import type { UiChild } from "../ui/types.ts";
 import { disposeInspector, pumpInspector } from "../ui/inspector-host.ts";
@@ -51,7 +51,7 @@ function dispatchCall(kind: number, engine: number, id: number, query: number, t
       const ui = renderers.get(engine);
       if (ui) {
         ui.clock.set({ tick, dt });
-        readLocale(ui, engine);
+        readUiState(ui, engine);
         ui.flush();
         uiReactors.get(engine)?.flush();
         const errors = ui.errors.splice(0);

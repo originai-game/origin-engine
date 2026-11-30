@@ -1,18 +1,23 @@
+import type { UiHudZone } from "@origingame/engine";
 import { apiEvent, createSignal, definePrimitive, For, Icon, Show, Text, View, formatNumber, packClass, t, type UiEvent } from "@origingame/engine/ui";
+import { HUD_ZONES, hudRegionStyle, hudZoneAnchor, isHudZone, nearestHudZone } from "../components/hud/hud-layout";
 import { Button } from "../controls/button";
+import { Select } from "../controls/select";
 import { Slider } from "../controls/slider";
 import { Switch } from "../controls/switch";
 import "./hud-editor.en.strings.ts";
 
-/** One editable HUD element's placement and presentation inside the safe area. */
+/** One editable HUD element's anchor-based placement and presentation inside the HUD safe band. */
 export interface HudRegion {
   readonly id: string;
   /** Human-readable name shown on the editable tile and in the inspector. */
   readonly label: string;
-  /** Horizontal centre across the editable safe area, 0 to 1. */
-  readonly x: number;
-  /** Vertical centre across the editable safe area, 0 to 1. */
-  readonly y: number;
+  /** Semantic anchor zone inside the HUD safe band (`top-start`, `bottom-center`, …). */
+  readonly zone: UiHudZone;
+  /** Horizontal offset from the anchor zone in CSS px (positive moves right; default 0). */
+  readonly offsetX?: number | undefined;
+  /** Vertical offset from the anchor zone in CSS px (positive moves down; default 0). */
+  readonly offsetY?: number | undefined;
   /** Optional width fraction of the safe area, 0 to 1. */
   readonly width?: number | undefined;
   /** Optional height fraction of the safe area, 0 to 1. */
@@ -42,7 +47,7 @@ export interface HudEditorScreenProps {
   gridSize?: number | undefined;
   /** Called when a region is selected (or cleared with ""). */
   onSelect?: ((e: UiEvent, id: string) => void) | undefined;
-  /** Called whenever a region is dragged, nudged, positioned semantically, scaled, faded or toggled. The game passes the region back; position takes normalized safe-area coordinates with the drag snap rules. */
+  /** Called whenever a region is dragged, nudged, anchored, positioned semantically, scaled, faded or toggled. The game passes the region back. */
   onRegionChange?: ((e: UiEvent, region: HudRegion) => void) | undefined;
   /** Called when the player presses Reset. */
   onReset?: ((e: UiEvent) => void) | undefined;
@@ -71,29 +76,69 @@ function snapCoord(fraction: number, extent: number, grid: number): number {
   return clamped;
 }
 
+function round1(n: number): number {
+  const v = Math.round(n * 10) / 10;
+  return Object.is(v, -0) ? 0 : v;
+}
+
+function clampOffset(zone: UiHudZone, ox: number, oy: number, width: number, height: number): [number, number] {
+  const hEnd = zone === "top-end" || zone === "center-end" || zone === "bottom-end";
+  const hCenter = zone === "top-center" || zone === "center" || zone === "bottom-center";
+  const vEnd = zone === "bottom-start" || zone === "bottom-center" || zone === "bottom-end";
+  const vCenter = zone === "center-start" || zone === "center" || zone === "center-end";
+  const cx = hEnd
+    ? Math.min(0, Math.max(-width, ox))
+    : hCenter
+      ? Math.min(width / 2, Math.max(-width / 2, ox))
+      : Math.min(width, Math.max(0, ox));
+  const cy = vEnd
+    ? Math.min(0, Math.max(-height, oy))
+    : vCenter
+      ? Math.min(height / 2, Math.max(-height / 2, oy))
+      : Math.min(height, Math.max(0, oy));
+  return [round1(cx), round1(cy)];
+}
+
 const RegionPrimitive = definePrimitive({
   name: "HudRegion",
-  options: { onPosition: "callback" },
-  state: (_o: { onPosition?: ((e: UiEvent, x: number, y: number) => void) | undefined }) => ({}),
+  options: { onPosition: "callback", onAnchor: "callback" },
+  state: (_o: {
+    onPosition?: ((e: UiEvent, x: number, y: number) => void) | undefined;
+    onAnchor?: ((e: UiEvent, zone: UiHudZone) => void) | undefined;
+  }) => ({}),
   api: (ctx) => ({
-    available: (): "position"[] => ctx.options().onPosition ? ["position"] : [],
+    available: (): ("position" | "anchor")[] => {
+      const o = ctx.options();
+      const actions: ("position" | "anchor")[] = [];
+      if (o.onPosition) actions.push("position");
+      if (o.onAnchor) actions.push("anchor");
+      return actions;
+    },
     position: ([x, y]: [number, number]) => ctx.options().onPosition?.(apiEvent(ctx.world, "position"), x, y),
+    anchor: (zone: string) => {
+      if (isHudZone(zone)) ctx.options().onAnchor?.(apiEvent(ctx.world, "anchor"), zone);
+    },
   }),
-  slots: (slot) => ({ root: slot({
-    role: "button", focus: "self", keys: ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"],
-  }) }),
+  slots: (slot) => ({
+    root: slot({
+      role: "button",
+      focus: "self",
+      keys: ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"],
+    }),
+  }),
   agent: { actions: (api) => api.available(), args: { position: "point" } },
 });
 
 /**
  * The HUD editor's frame: a hint at the top until the player moves something,
- * an interactive safe-area stage with pointer-draggable and keyboard-nudgeable
- * HUD regions, an inspector dock for scale, opacity and visibility, and any
- * custom editor content the caller supplies.
+ * an interactive safe-area stage with anchor-based pointer-draggable and
+ * keyboard-nudgeable HUD regions, an inspector dock for anchor zone, scale,
+ * opacity and visibility, and any custom editor content the caller supplies.
  */
 export function HudEditorScreen(props: HudEditorScreenProps) {
   const localSelected = createSignal("");
   const dragging = createSignal<string | null>(null);
+  const zoneOpen = createSignal(false);
   let grabOffsetX = 0;
   let grabOffsetY = 0;
   let stageWidth = 0;
@@ -107,6 +152,7 @@ export function HudEditorScreen(props: HudEditorScreenProps) {
   const activeRegion = () => regions().find((r) => r.id === activeId());
 
   const select = (e: UiEvent, id: string) => {
+    zoneOpen.set(false);
     if (props.selected === undefined) localSelected.set(id);
     props.onSelect?.(e, id);
   };
@@ -117,14 +163,30 @@ export function HudEditorScreen(props: HudEditorScreenProps) {
 
   const position = (e: UiEvent, region: HudRegion, x: number, y: number, width: number, height: number) => {
     if (width <= 0 || height <= 0) return;
-    emitChange(e, region, { x: snapCoord(x, width, grid()), y: snapCoord(y, height, grid()) });
+    const nx = snapCoord(x, width, grid());
+    const ny = snapCoord(y, height, grid());
+    const zone = region.zone === "floating" ? "floating" : nearestHudZone(nx, ny);
+    const [ax, ay] = hudZoneAnchor(zone, width, height);
+    const [offsetX, offsetY] = clampOffset(zone, nx * width - ax, ny * height - ay, width, height);
+    emitChange(e, region, { zone, offsetX, offsetY });
+  };
+
+  const anchor = (e: UiEvent, region: HudRegion, zone: UiHudZone) => {
+    emitChange(e, region, { zone, offsetX: 0, offsetY: 0 });
   };
 
   const startDrag = (e: UiEvent, region: HudRegion) => {
     select(e, region.id);
     const [bx, by, bw, bh] = parseBox(e.value);
-    grabOffsetX = bw > 0 ? e.x - (bx + bw / 2) : 0;
-    grabOffsetY = bh > 0 ? e.y - (by + bh / 2) : 0;
+    const z = region.zone;
+    const hEnd = z === "top-end" || z === "center-end" || z === "bottom-end";
+    const hCenter = z === "top-center" || z === "center" || z === "bottom-center";
+    const vEnd = z === "bottom-start" || z === "bottom-center" || z === "bottom-end";
+    const vCenter = z === "center-start" || z === "center" || z === "center-end";
+    const refX = hEnd ? bx + bw : hCenter ? bx + bw / 2 : bx;
+    const refY = vEnd ? by + bh : vCenter ? by + bh / 2 : by;
+    grabOffsetX = bw > 0 ? e.x - refX : 0;
+    grabOffsetY = bh > 0 ? e.y - refY : 0;
     dragging.set(region.id);
   };
 
@@ -142,19 +204,26 @@ export function HudEditorScreen(props: HudEditorScreenProps) {
   };
 
   const nudge = (e: UiEvent, region: HudRegion) => {
-    const step = grid() > 0 && grid() < 1 ? grid() : 0.02;
+    const g = grid();
+    const stepX = g >= 1 ? g : Math.max(1, (g > 0 ? g : 0.02) * (stageWidth > 0 ? stageWidth : 1000));
+    const stepY = g >= 1 ? g : Math.max(1, (g > 0 ? g : 0.02) * (stageHeight > 0 ? stageHeight : 600));
     let dx = 0;
     let dy = 0;
-    if (e.key === "ArrowLeft") dx = -step;
-    else if (e.key === "ArrowRight") dx = step;
-    else if (e.key === "ArrowUp") dy = -step;
-    else if (e.key === "ArrowDown") dy = step;
+    if (e.key === "ArrowLeft") dx = -stepX;
+    else if (e.key === "ArrowRight") dx = stepX;
+    else if (e.key === "ArrowUp") dy = -stepY;
+    else if (e.key === "ArrowDown") dy = stepY;
     else return;
-    emitChange(e, region, {
-      x: Math.min(1, Math.max(0, Math.round((region.x + dx) * 1000) / 1000)),
-      y: Math.min(1, Math.max(0, Math.round((region.y + dy) * 1000) / 1000)),
-    });
+    const ox = (region.offsetX ?? 0) + dx;
+    const oy = (region.offsetY ?? 0) + dy;
+    const [offsetX, offsetY] =
+      stageWidth > 0 && stageHeight > 0
+        ? clampOffset(region.zone, ox, oy, stageWidth, stageHeight)
+        : [round1(ox), round1(oy)];
+    emitChange(e, region, { offsetX, offsetY });
   };
+
+  const zoneOptions = () => HUD_ZONES.map((z) => ({ value: z, label: t(`screen.hud-editor.zone.${z}`) }));
 
   return (
     <View
@@ -165,10 +234,15 @@ export function HudEditorScreen(props: HudEditorScreenProps) {
       onAction={{ back: (e) => props.onDone?.(e) }}
     >
       <Show when={hasRegions() || showSafe()}>
-        <View class="absolute inset-0 pt-[calc(env(hud-inset-top)+1rem)] pb-[calc(env(hud-inset-bottom)+1rem)] pl-[calc(env(hud-inset-left)+1rem)] pr-[calc(env(hud-inset-right)+1rem)]">
+        <View class="absolute inset-0 p-hud-4">
           <View
             class="relative size-full"
-            onLayout={(e) => { if (e.bounds) { stageWidth = e.bounds.width; stageHeight = e.bounds.height; } }}
+            onLayout={(e) => {
+              if (e.bounds) {
+                stageWidth = e.bounds.width;
+                stageHeight = e.bounds.height;
+              }
+            }}
             onPointerDown={(e) => {
               dragging.set(null);
               select(e, "");
@@ -188,25 +262,21 @@ export function HudEditorScreen(props: HudEditorScreenProps) {
                 const isDragging = () => dragging() === r().id;
                 const scale = () => r().scale ?? 1;
                 const opacity = () => r().opacity ?? 1;
+                const valueText = () => `${r().zone} ${round1(r().offsetX ?? 0)} ${round1(r().offsetY ?? 0)}`;
                 return (
                   <RegionPrimitive.Root
                     id={props.id ? `${props.id}-region-${r().id}` : undefined}
                     onPosition={props.onRegionChange ? (e, x, y) => position(e, r(), x, y, stageWidth, stageHeight) : undefined}
+                    onAnchor={props.onRegionChange ? (e, zone) => anchor(e, r(), zone) : undefined}
                     label={r().label}
-                    valueText={`${Math.min(1, Math.max(0, r().x))} ${Math.min(1, Math.max(0, r().y))}`}
+                    valueText={valueText()}
                     selected={isSelected()}
                     data-selected={isSelected()}
                     data-dragging={isDragging()}
                     data-hidden={r().hidden === true}
-                    class={`absolute -translate-x-1/2 -translate-y-1/2 min-w-28 min-h-11 px-3 py-2 flex-col items-center justify-center gap-0.5 rounded-card bg-glass inset-ring-hairline inset-ring-border transition duration-fast hover:bg-surface-hover focus-visible:inset-ring-regular focus-visible:inset-ring-hud-accent data-selected:inset-ring-regular data-selected:inset-ring-hud-accent data-selected:bg-surface-hover data-selected:shadow-glow data-selected:shadow-hud-accent data-dragging:scale-lift data-hidden:opacity-muted`}
-                    style={{
-                      left: `${Math.min(1, Math.max(0, r().x)) * 100}%`,
-                      top: `${Math.min(1, Math.max(0, r().y)) * 100}%`,
-                      width: r().width ? `${r().width! * 100}%` : undefined,
-                      height: r().height ? `${r().height! * 100}%` : undefined,
-                      transform: `scale(${scale()})`,
-                      opacity: r().hidden ? undefined : opacity(),
-                    }}
+                    data-zone={r().zone}
+                    class={`absolute min-w-28 min-h-11 px-3 py-2 flex-col items-center justify-center gap-0.5 rounded-card bg-glass inset-ring-hairline inset-ring-border transition duration-fast hover:bg-surface-hover focus-visible:inset-ring-regular focus-visible:inset-ring-hud-accent data-selected:inset-ring-regular data-selected:inset-ring-hud-accent data-selected:bg-surface-hover data-selected:shadow-glow data-selected:shadow-hud-accent data-dragging:scale-lift data-hidden:opacity-muted`}
+                    style={hudRegionStyle(r(), { keepOpacityWhenHidden: true })}
                     onPointerDown={(e) => startDrag(e, r())}
                     onPress={(e) => select(e, r().id)}
                     onKey={(e) => nudge(e, r())}
@@ -225,7 +295,7 @@ export function HudEditorScreen(props: HudEditorScreenProps) {
                     <Text class="text-2xs tabular-nums text-fg-muted whitespace-nowrap">
                       {r().hidden
                         ? t("screen.hud-editor.hidden")
-                        : `${formatNumber(Math.round(scale() * 100))}% · ${formatNumber(Math.round(opacity() * 100))}%`}
+                        : `${t(`screen.hud-editor.zone.${r().zone}`)} · ${formatNumber(Math.round(scale() * 100))}% · ${formatNumber(Math.round(opacity() * 100))}%`}
                     </Text>
                   </RegionPrimitive.Root>
                 );
@@ -235,13 +305,13 @@ export function HudEditorScreen(props: HudEditorScreenProps) {
         </View>
       </Show>
       <Show when={props.showHint}>
-        <View class={`absolute w-max top-6 mx-auto inset-x-0 compact:top-12 ${packClass("Panel", "frame")}`}>
+        <View class={`absolute w-max top-hud-6 mx-auto inset-x-0 compact:top-hud-4 ${packClass("Panel", "frame")}`}>
           <Text class={`text-center line-clamp-2 text-reading font-semibold text-fg m-0`}>
             {t("screen.hud-editor.hint")}
           </Text>
         </View>
       </Show>
-      <View class={`absolute w-max max-w-full bottom-6 mx-auto inset-x-0 flex-col items-center gap-2 px-4 narrow:left-4 narrow:right-4 narrow:w-auto narrow:bottom-8 narrow:mx-0 short:left-24 short:right-0 short:w-auto short:mx-0`}>
+      <View class={`absolute w-max max-w-full bottom-hud-6 mx-auto inset-x-0 flex-col items-center gap-2 px-hud-4 narrow:left-hud-4 narrow:right-hud-4 narrow:w-auto narrow:mx-0 short:left-hud-6 short:right-hud-6 short:w-auto short:mx-0`}>
         <Show when={hasRegions()}>
           <View class={`min-w-0 max-w-full flex-row flex-wrap items-center justify-center gap-x-4 gap-y-2 short:w-full short:flex-col short:flex-nowrap ${packClass("Panel", "frame")}`}>
             <Show
@@ -257,6 +327,20 @@ export function HudEditorScreen(props: HudEditorScreenProps) {
                   <Text class="text-caption font-bold uppercase tracking-label text-hud-accent-ink whitespace-nowrap narrow:whitespace-normal short:w-full short:whitespace-normal">
                     {selected().label}
                   </Text>
+                  <View class="flex-row items-center gap-3">
+                    <Text class="text-xs font-semibold text-fg-muted whitespace-nowrap">{t("screen.hud-editor.zone")}</Text>
+                    <Select
+                      class="w-36 compact:w-28 narrow:flex-1 narrow:min-w-0"
+                      label={t("screen.hud-editor.zone")}
+                      value={selected().zone}
+                      options={zoneOptions()}
+                      open={zoneOpen()}
+                      onOpenChange={(open) => zoneOpen.set(open)}
+                      onValueChange={(v, d) => {
+                        if (isHudZone(v)) anchor(d.event!, selected(), v);
+                      }}
+                    />
+                  </View>
                   <View class="flex-row items-center gap-6">
                     <Text class="text-xs font-semibold text-fg-muted whitespace-nowrap">{t("screen.hud-editor.scale")}</Text>
                     <Slider
@@ -325,10 +409,10 @@ export const fixtures: Record<string, Partial<HudEditorScreenProps>> = {
     "showHint": true,
     "selected": "vitals",
     "regions": [
-      {"id":"vitals","label":"Vitals","x":0.14,"y":0.86,"scale":1,"opacity":1,"hidden":false},
-      {"id":"minimap","label":"Minimap","x":0.88,"y":0.16,"scale":1,"opacity":0.95,"hidden":false},
-      {"id":"objectives","label":"Objectives","x":0.14,"y":0.16,"scale":0.95,"opacity":0.9,"hidden":false},
-      {"id":"abilities","label":"Ability Bar","x":0.5,"y":0.88,"scale":1.05,"opacity":1,"hidden":false},
+      {"id":"vitals","label":"Vitals","zone":"bottom-start","offsetX":0,"offsetY":0,"scale":1,"opacity":1,"hidden":false},
+      {"id":"minimap","label":"Minimap","zone":"top-end","offsetX":0,"offsetY":0,"scale":1,"opacity":0.95,"hidden":false},
+      {"id":"objectives","label":"Objectives","zone":"top-start","offsetX":0,"offsetY":0,"scale":0.95,"opacity":0.9,"hidden":false},
+      {"id":"abilities","label":"Ability Bar","zone":"bottom-center","offsetX":0,"offsetY":0,"scale":1.05,"opacity":1,"hidden":false},
     ],
   },
 };

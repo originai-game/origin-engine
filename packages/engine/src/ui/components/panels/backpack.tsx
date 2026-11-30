@@ -54,7 +54,7 @@ export interface RpgBackpackProps {
  */
 export function RpgBackpack(props: RpgBackpackProps) {
   return (
-    <View class={`grow shrink basis-0 gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame")}`} label={props.title}>
+    <View class={`@container grow shrink basis-0 gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame")}`} label={props.title}>
       <View class="absolute left-4 right-3/10 top-0 h-px bg-linear-to-r from-slot-selected-edge to-transparent to-70% pointer-events-none" />
       <View class={`flex-row flex-wrap items-end min-h-12 border-b border-border-muted w-full py-1 px-4 gap-3 compact:py-1`}>
         <View class="grow shrink basis-30 gap-0.5">
@@ -110,7 +110,7 @@ export function RpgBackpack(props: RpgBackpackProps) {
           </View>
       }>
         <View class="grow shrink basis-0 gap-2 overflow-auto">
-          <View class="grid grid-cols-fill-18 w-full p-1 gap-0.5 compact:grid-cols-5" role="grid" label={props.title}>
+          <View class="grid grid-cols-fill-18 w-full p-1 gap-0.5 @max-sm:grid-cols-5 compact:grid-cols-5" role="grid" label={props.title}>
             <For each={props.items} key={(i) => i.id}>
               {(i) => (
               <View class={`group/cell text-fg transition duration-control w-full aspect-square min-w-11 p-0.5 data-down:opacity-dim`} role="gridcell" selected={i().id === props.selected} label={i().name} onPress={(e) => props.onChoose?.(e, i().id)} draggable={i().locked ? undefined : i().id} dropTarget={i().id} onDrop={(e) => { if (e.key !== i().id) props.onMove?.(e, { dragged: e.key, target: i().id }); }} data-selected={i().id === props.selected} data-broken={i().broken} data-tier-uncommon={(i().rarity || 'common') === "uncommon"} data-tier-rare={(i().rarity || 'common') === "rare"} data-tier-epic={(i().rarity || 'common') === "epic"} data-tier-legendary={(i().rarity || 'common') === "legendary"} data-tier-mythic={(i().rarity || 'common') === "mythic"}>
