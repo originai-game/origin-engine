@@ -1,4 +1,4 @@
-//! `og sprite inspect <file>`: measurements of an animated sprite source
+//! `og inspect sprite <file>`: measurements of an animated sprite source
 //! (an animated GIF, WebP or APNG, a still image) or of a flipbook sheet
 //! built from them, for the agent deciding whether a generated animation
 //! is usable: frame count and delays, each frame's drawn bounds and
@@ -13,22 +13,19 @@ use serde_json::json;
 use std::path::Path;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: og sprite inspect <file.gif|.webp|.png|content/sheet.ts> [--key auto|off|#rrggbb] [--tolerance T] [--holes] [--out <frames.png>] [--json]";
+const USAGE: &str = "usage: og inspect sprite <file.gif|.webp|.png|content/sheet.ts> [--key auto|off|#rrggbb] [--tolerance T] [--holes] [--out <frames.png>] [--json]";
 
-pub fn run(args: &[&str]) -> ExitCode {
+pub fn inspect(args: &[&str]) -> ExitCode {
     match go(args) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("og sprite: {e}");
+            eprintln!("og inspect sprite: {e}");
             ExitCode::from(1)
         }
     }
 }
 
-fn go(args: &[&str]) -> Result<(), String> {
-    let ["inspect", rest @ ..] = args else {
-        return Err(USAGE.into());
-    };
+fn go(rest: &[&str]) -> Result<(), String> {
     let mut file = None;
     let mut key = None;
     let mut tolerance = 0.1f32;

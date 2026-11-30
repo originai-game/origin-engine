@@ -215,7 +215,7 @@ pub fn warnings(m: &Measured, max: usize) -> Vec<String> {
         return Vec::new();
     }
     let mut out = vec![format!(
-        "style: {} of {} asset(s) off the look's art contract ({}); `og style check-project` says what",
+        "style: {} of {} asset(s) off the look's art contract ({}); `og inspect art` says what",
         off.len(),
         m.assets.len(),
         m.contract.look

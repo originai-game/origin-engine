@@ -1,4 +1,4 @@
-//! `og style check-project [project] [--title <commands>] [--play <commands>]
+//! `og inspect art [--project <dir>] [--title <commands>] [--play <commands>]
 //! [--results <commands>] [--size WxH] [--no-frames] [--json]`:
 //! the project's style measured against its look's art contract
 //! (docs/art.md §2.5).
@@ -6,7 +6,7 @@
 //! The project is cooked first, then every cooked asset is measured from
 //! `cooked/` itself (never from the cook's notes, which an up-to-date cook
 //! does not carry), and each number is compared with the contract of the
-//! look og-project.json names by canonical content ID:
+//! look project.ts names by canonical content ID:
 //!
 //! - **sprites** (textures of a 2D project, `create { form "2d" }`, or cooked as pixel
 //!   art): distinct colours against `ArtPalette.maxColors`, the palette hit
@@ -39,7 +39,7 @@
 //! play ... results ... shop ... }` (title, play and results first, each
 //! replaceable by `--title`, `--play`, `--results`; any other name a
 //! screen of the game's own, such as a shop or a map), then the `ui {
-//! screen "<name>" "<commands>" }` entries og ui check visits; a script
+//! screen "<name>" "<commands>" }` entries og inspect ui visits; a script
 //! without a `screenshot` gets one at its last step, one with several
 //! (a mid-transition still) gives a frame for each. Each screen is
 //! captured once per viewport: `--size WxH` one size, `--sizes
@@ -64,14 +64,14 @@
 //! contract, 3 when one does not (the check says what), 1 when the cook or
 //! a capture failed. Numbers cannot judge a style: `og
 //! build --publish` prints the summary as warnings and never refuses a
-//! build, and `og doctor --project` has one line of it.
+//! build.
 
 use crate::compare::{delta_e00, lab};
 use og_anim::cooked::BundleAnim;
 use og_cook::cook::conform::{ModelRole, TextureRole};
 use og_cook::format::{codec, kind};
 use og_cook::look::LookFile;
-use og_cook::runtime::{Bundle, CookedModel, MANIFEST};
+use og_cook::runtime::{Bundle, CookedModel};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -86,7 +86,7 @@ pub use measures::*;
 use measures::{LINE_RGB, pct, srgb8};
 pub use output::*;
 
-const USAGE: &str = "usage: og style check-project [project] [--title <commands>] [--play <commands>] [--results <commands>] [--size WxH | --sizes desktop,phone,...] [--no-frames] [--json]";
+const USAGE: &str = "usage: og inspect art [--project <dir>] [--title <commands>] [--play <commands>] [--results <commands>] [--size WxH | --sizes desktop,phone,...] [--no-frames] [--json]";
 
 /// The catalogue of styles (the knowledge package's), to name the slug a look builds on.
 const CATALOGUE: &str = include_str!("../../../packages/knowledge/looks/catalogue.json");
@@ -95,7 +95,7 @@ const CATALOGUE: &str = include_str!("../../../packages/knowledge/looks/catalogu
 /// replaceable by its flag); `screens {}` may name more.
 pub const SCREENS: [&str; 3] = ["title", "play", "results"];
 
-/// The named viewports of `--sizes` (og ui check's breakpoints): name,
+/// The named viewports of `--sizes` (og inspect ui's breakpoints): name,
 /// width, height in CSS px.
 pub const VIEWPORTS: [(&str, u32, u32); 4] = [
     ("desktop", 1280, 720),
@@ -674,14 +674,14 @@ pub fn run(args: &[&str]) -> ExitCode {
     let a = match parse(args) {
         Ok(a) => a,
         Err(e) => {
-            eprintln!("og style check-project: {e}");
+            eprintln!("og inspect art: {e}");
             return ExitCode::from(2);
         }
     };
     let root = PathBuf::from(&a.project);
     if !root.join("og-project.json").is_file() {
         eprintln!(
-            "og style check-project: {} is not a project (no og-project.json)",
+            "og inspect art: {} is not a project (no og-project.json)",
             root.display()
         );
         return ExitCode::FAILURE;
@@ -693,19 +693,19 @@ pub fn run(args: &[&str]) -> ExitCode {
             if a.json {
                 println!("{}", json!({ "contract": null, "message": NO_CONTRACT }));
             } else {
-                println!("og style check-project: {NO_CONTRACT}");
+                println!("og inspect art: {NO_CONTRACT}");
             }
             return ExitCode::SUCCESS;
         }
         Err(e) => {
-            eprintln!("og style check-project: {e}");
+            eprintln!("og inspect art: {e}");
             return ExitCode::FAILURE;
         }
     };
     let cooked = match crate::cook::cook(&root, 0, false) {
         Ok(r) => r,
         Err(e) => {
-            eprintln!("og style check-project: {e}");
+            eprintln!("og inspect art: {e}");
             return ExitCode::FAILURE;
         }
     };
@@ -713,7 +713,7 @@ pub fn run(args: &[&str]) -> ExitCode {
         match contract_of(&root, &look).and_then(|c| measure(&root, c, opt_outs_of(&cooked))) {
             Ok(m) => m,
             Err(e) => {
-                eprintln!("og style check-project: {e}");
+                eprintln!("og inspect art: {e}");
                 return ExitCode::FAILURE;
             }
         };
@@ -723,7 +723,7 @@ pub fn run(args: &[&str]) -> ExitCode {
         (Some(s), _) => match viewports(s, portrait(&root)) {
             Ok(v) => v,
             Err(e) => {
-                eprintln!("og style check-project: {e}");
+                eprintln!("og inspect art: {e}");
                 return ExitCode::from(2);
             }
         },
@@ -738,7 +738,7 @@ pub fn run(args: &[&str]) -> ExitCode {
     let scripts = match screens(&root, &a.flags) {
         Ok(s) => s,
         Err(e) => {
-            eprintln!("og style check-project: {e}");
+            eprintln!("og inspect art: {e}");
             return ExitCode::FAILURE;
         }
     };
@@ -746,7 +746,7 @@ pub fn run(args: &[&str]) -> ExitCode {
     match uncovered_scenes(&root, &cov.screens) {
         Ok(u) => cov.uncovered = u,
         Err(e) => {
-            eprintln!("og style check-project: {e}");
+            eprintln!("og inspect art: {e}");
             return ExitCode::FAILURE;
         }
     }
@@ -795,7 +795,7 @@ pub fn run(args: &[&str]) -> ExitCode {
     if a.json {
         println!("{}", to_json(&measured, &frames, &frame_errors, &cov));
     } else {
-        println!("og style check-project {}", root.display());
+        println!("og inspect art --project {}", root.display());
         print!("{}", report(&measured, &frames, &frame_errors, &cov));
     }
     let camera_off = frames.iter().any(|f| f.camera_checks.iter().any(|c| !c.ok));
@@ -808,87 +808,6 @@ pub fn run(args: &[&str]) -> ExitCode {
     }
 }
 
-/// What the check says of a project whose metadata names no look.
-pub const NO_CONTRACT: &str = "neither og-project.json nor GameDesc declares a look, so there is no art contract to check against";
-
-/// `og doctor --project`'s line: the asset part of the check, read from
-/// `cooked/` as it is (no cook) with the opt-outs of the last cook report.
-pub fn doctor_finding(root: &Path, report: Option<&Value>) -> Value {
-    let line = |severity: &str, message: String, fix: &str| json!({ "severity": severity, "code": "style", "message": message, "fix": fix });
-    let c = match contract(root) {
-        Ok(Some(c)) => c,
-        Ok(None) => {
-            return line(
-                "info",
-                format!("style: {NO_CONTRACT}"),
-                "name the game's look in og-project.json to hold its assets to the style",
-            );
-        }
-        Err(e) => {
-            return line(
-                "warning",
-                format!("style: the art contract could not be read: {e}"),
-                "run `og style check-project` (it refreshes cooked assets)",
-            );
-        }
-    };
-    if !root.join("cooked").join(MANIFEST).is_file() {
-        return line(
-            "warning",
-            "style: nothing cooked to measure".into(),
-            "run `og style check-project` (it refreshes cooked assets)",
-        );
-    }
-    let opt_outs = report
-        .and_then(|r| r["conform"].as_array())
-        .into_iter()
-        .flatten()
-        .filter(|e| e["action"] == "off")
-        .map(|e| {
-            (
-                e["source"].as_str().unwrap_or("").to_string(),
-                e["what"].as_str().unwrap_or("").to_string(),
-            )
-        })
-        .collect();
-    match measure(root, c, opt_outs) {
-        Ok(m) => {
-            let off = m.off_contract();
-            let opted = if m.opt_outs.is_empty() {
-                String::new()
-            } else {
-                format!(", {} opted out of conformance", m.opt_outs.len())
-            };
-            if off.is_empty() {
-                line(
-                    "info",
-                    format!(
-                        "style: {} asset(s) meet the art contract of {}{opted}",
-                        m.assets.len(),
-                        m.contract.look
-                    ),
-                    "run `og style check-project` for the frames and the numbers",
-                )
-            } else {
-                let names: Vec<&str> = off.iter().take(5).map(|a| a.id.as_str()).collect();
-                line(
-                    "warning",
-                    format!(
-                        "style: {} of {} asset(s) off the art contract of {} ({}{}){opted}",
-                        off.len(),
-                        m.assets.len(),
-                        m.contract.look,
-                        names.join(", "),
-                        if off.len() > 5 { ", ..." } else { "" }
-                    ),
-                    "run `og style check-project` to see each number against the contract",
-                )
-            }
-        }
-        Err(e) => line(
-            "warning",
-            format!("style: the cooked assets could not be measured: {e}"),
-            "run `og style check-project` (it refreshes cooked assets)",
-        ),
-    }
-}
+/// What the check says of a project whose configuration names no look.
+pub const NO_CONTRACT: &str =
+    "neither project.ts nor GameDesc declares a look, so there is no art contract to check against";

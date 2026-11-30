@@ -211,6 +211,9 @@ pub(super) fn run(args: &[&str]) -> Result<(), String> {
     while i < args.len() {
         let option = args[i];
         match option {
+            "--json" => {
+                i += 1;
+            }
             "--out" | "--interval" | "--at" | "--window" | "--cut-change" => {
                 let value = args
                     .get(i + 1)
@@ -234,7 +237,7 @@ pub(super) fn run(args: &[&str]) -> Result<(), String> {
                 i += 2;
             }
             a if a.starts_with('-') => {
-                return Err(format!("unknown option '{a}'; see og video study --help"));
+                return Err(format!("unknown option '{a}'; see og inspect video --help"));
             }
             a => {
                 if path.replace(PathBuf::from(a)).is_some() {
@@ -244,7 +247,7 @@ pub(super) fn run(args: &[&str]) -> Result<(), String> {
             }
         }
     }
-    let path = path.ok_or("expected a clip; see og video study --help")?;
+    let path = path.ok_or("expected a clip; see og inspect video --help")?;
     let (media, limit) = resolve(&path)?;
     let t = timeline(&media, limit)?;
     if at.iter().any(|s| *s >= t.duration) {
@@ -485,6 +488,6 @@ pub(super) fn run(args: &[&str]) -> Result<(), String> {
         serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())? + "\n",
     )
     .map_err(|e| e.to_string())?;
-    println!("{}", dir.join("study.json").display());
+    println!("{doc}");
     Ok(())
 }

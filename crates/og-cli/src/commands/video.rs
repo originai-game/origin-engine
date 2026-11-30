@@ -1,7 +1,7 @@
-//! `og video`: tools for the footage of an interactive film (og.flow's
+//! `og inspect video`: tools for the footage of an interactive film (og.flow's
 //! segments).
 //!
-//! - `og video edges <path> [--out <dir>]` writes the first and last frame
+//! - `og inspect video <path> --edges [--out <dir>]` writes the first and last frame
 //!   of a clip as PNG (`<stem>.first.png`, `<stem>.last.png`): the last
 //!   frame is the seed an image-to-video model continues from for the next
 //!   clip, the first lets an author check a cut joins. `path` is a media
@@ -14,27 +14,24 @@ use og_cook::cook::video::ffmpeg_bin;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-const USAGE: &str = "usage: og video edges <path> [--out <dir>]";
+const USAGE: &str = "usage: og inspect video <path> [--edges] [--out <dir>]";
 
-pub fn run(args: &[&str]) -> ExitCode {
-    match args {
-        ["study", rest @ ..] => match study::run(rest) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(e) => {
-                eprintln!("og video study: {e}");
-                ExitCode::FAILURE
-            }
-        },
-        ["edges", rest @ ..] => match edges(rest) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(e) => {
-                eprintln!("og video edges: {e}");
-                ExitCode::FAILURE
-            }
-        },
-        _ => {
-            eprintln!("expected og video edges or og video study; see og video --help");
-            ExitCode::from(2)
+pub fn inspect(args: &[&str]) -> ExitCode {
+    let edges_only = args.contains(&"--edges");
+    let rest = args
+        .iter()
+        .copied()
+        .filter(|arg| *arg != "--edges")
+        .collect::<Vec<_>>();
+    let operation = if edges_only { edges } else { study::run };
+    match operation(&rest) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!(
+                "og inspect video{}: {e}",
+                if edges_only { " --edges" } else { "" }
+            );
+            ExitCode::FAILURE
         }
     }
 }
@@ -81,6 +78,9 @@ fn edges(args: &[&str]) -> Result<(), String> {
     let mut i = 0;
     while i < args.len() {
         match args[i] {
+            "--json" => {
+                i += 1;
+            }
             "--out" => {
                 out = Some(PathBuf::from(
                     args.get(i + 1).ok_or("--out takes a directory")?,
@@ -109,7 +109,7 @@ fn edges(args: &[&str]) -> Result<(), String> {
     let last = dir.join(format!("{stem}.last.png"));
     write_frame(&media, Edge::First, max_seconds, &first)?;
     write_frame(&media, Edge::Last, max_seconds, &last)?;
-    println!("{}\n{}", first.display(), last.display());
+    println!("{}", serde_json::json!({"first":first,"last":last}));
     Ok(())
 }
 

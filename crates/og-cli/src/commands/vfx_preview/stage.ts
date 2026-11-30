@@ -1,4 +1,4 @@
-// The stage `og vfx preview` plays an effect on (vfx_preview.rs writes it to
+// The stage `og preview vfx` plays an effect on (vfx_preview.rs writes it to
 // .og/vfx-preview/main.ts with its __NAMES__ filled in): a dark ground at
 // dusk (or a grey one under an overcast day, `--stage day`), the effect at
 // the origin, a camera the command places.

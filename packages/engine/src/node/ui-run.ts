@@ -1,4 +1,4 @@
-// `og ui check` and `og ui preview` (docs/ui.md §6, §6): a game's
+// `og inspect ui` and `og preview ui` (docs/ui.md §6): a game's
 // screens laid out over a matrix of cells (styles × breakpoints × locales ×
 // text scale), each cell an engine of its own on the native host driven by
 // a command script as `og run --commands` drives one, its UI frame read
@@ -100,6 +100,7 @@ interface Cell extends UiCell {
 
 async function main(argv: string[], process: RunOutput, control: UiRunControl, cleanup: Array<() => void>): Promise<number> {
   const mode = argv[0];
+  const command = mode === "preview" ? "og preview ui" : "og inspect ui";
   const opt = (name: string) => {
     const i = argv.indexOf(name);
     return i >= 0 ? argv[i + 1] : undefined;
@@ -107,7 +108,7 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
   const opts = (name: string) => argv.flatMap((a, i) => (a === name && argv[i + 1] !== undefined ? [argv[i + 1]!] : []));
   const list = (name: string, d: string) => (opt(name) ?? d).split(",").map((s) => s.trim()).filter(Boolean);
   function fail(reason: string): never {
-    process.stderr.write(`og ui ${mode ?? ""}: ${reason}\n`);
+    process.stderr.write(`${command}: ${reason}\n`);
     throw new UiExit(2);
   }
   const cancelled = () => { if (control.signal?.aborted) throw new UiExit(130); };
@@ -264,7 +265,7 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
       control.moduleLoaded?.();
     });
     screens.push(...found.screens);
-    process.stderr.write(`og ui ${mode}: ${screens.length} screen(s) from ${found.from}\n`);
+    process.stderr.write(`${command}: ${screens.length} screen(s) from ${found.from}\n`);
   }
 
   // --film: one run, a frame at each time, as a strip.
@@ -286,8 +287,8 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
     const uncheckedCount = software ? at.length : at.filter((_, i) => !r.images.has(`film-${i}`)).length;
     const index = { film, screen: screen.name, breakpoint: bp, start, tier: r.tier, uncheckedCount, frames: at.map((t, i) => ({ t, tick: Math.round((start + t) * rate), shown: r.images.has(`film-${i}`) })), warnings: r.warnings };
     writeFileSync(join(outDir, "film.json"), JSON.stringify(index, null, 1) + "\n");
-    process.stdout.write(argv.includes("--json") ? JSON.stringify({ film: file, index: join(outDir, "film.json"), uncheckedCount }) + "\n" : `og ui preview: filmstrip ${file}\n`);
-    if (uncheckedCount > 0) process.stderr.write(`og ui preview: ${uncheckedCount} GPU captures unchecked${software ? " (software adapter vulkan-cpu)" : ""}\n`);
+    process.stdout.write(argv.includes("--json") ? JSON.stringify({ film: file, index: join(outDir, "film.json"), uncheckedCount }) + "\n" : `${command}: filmstrip ${file}\n`);
+    if (uncheckedCount > 0) process.stderr.write(`${command}: ${uncheckedCount} GPU captures unchecked${software ? " (software adapter vulkan-cpu)" : ""}\n`);
     return argv.includes("--require-checked") && uncheckedCount > 0 ? 1 : 0;
   }
 
@@ -326,7 +327,7 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
           // Each finding's place carries the cell's frame, so a reviewer opens the frame the box is on.
           const size = BREAKPOINTS[bp]!;
           for (const x of found) x.at = (x.at ?? [{ cell: cellName(cell), viewport: [size.width, size.height], rect: null }]).map((a) => ({ ...a, frame: frame ? join(outDir, frame) : null }));
-          for (const w of run.warnings) process.stderr.write(`og ui ${mode}: ${cellName(cell)}: ${w}\n`);
+          for (const w of run.warnings) process.stderr.write(`${command}: ${cellName(cell)}: ${w}\n`);
           all.push(...found);
           cells.push({ ...cell, index, dpr: BREAKPOINTS[bp]!.dpr, tier: run.tier, commands: steps.join(";"), frame, uiFrame: r.frame ? uiFrame : "", findings: found.length });
           images.push(img as Image);
@@ -337,7 +338,7 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
   const uncheckedCount = cells.filter((c) => c.frame === null || c.tier === "vulkan-cpu").length;
   if (uncheckedCount > 0) {
     const softwareCells = cells.filter((c) => c.tier === "vulkan-cpu").length;
-    process.stderr.write(`og ui ${mode}: ${uncheckedCount} GPU captures unchecked${softwareCells > 0 ? ` (${softwareCells} on software adapter vulkan-cpu)` : ""}\n`);
+    process.stderr.write(`${command}: ${uncheckedCount} GPU captures unchecked${softwareCells > 0 ? ` (${softwareCells} on software adapter vulkan-cpu)` : ""}\n`);
   }
   const exitCode = argv.includes("--require-checked") && uncheckedCount > 0 ? 1 : 0;
   const findings = mergeFindings(all);
@@ -346,7 +347,7 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
   // Every cell's frame, so a reader holds a finding's `at` against the frame it was measured on.
   const frames = cells.map((c) => ({ cell: cellName(c), screen: c.screen, breakpoint: c.breakpoint, viewport: [BREAKPOINTS[c.breakpoint]!.width, BREAKPOINTS[c.breakpoint]!.height], frame: c.frame ? join(outDir, c.frame) : null }));
   writeFileSync(join(outDir, "check.json"), JSON.stringify({ project: project_, cells: cells.length, uncheckedCount, findings, measures, rules, frames, cellList: cells.map((c) => ({ index: c.index, cell: cellName(c), dpr: c.dpr, frame: c.frame, uiFrame: c.uiFrame })) }, null, 1) + "\n");
-  writeFileSync(join(outDir, "check.txt"), formatText(findings, `og ui check: ${project_}, ${cells.length} cell(s) (${screens.length} screen(s) × ${Math.max(1, styles.length)} style(s) × ${bps.length} breakpoint(s) × ${locales.length} locale(s) × ${scales.length} scale(s))`, measures));
+  writeFileSync(join(outDir, "check.txt"), formatText(findings, `og inspect ui: ${project_}, ${cells.length} cell(s) (${screens.length} screen(s) × ${Math.max(1, styles.length)} style(s) × ${bps.length} breakpoint(s) × ${locales.length} locale(s) × ${scales.length} scale(s))`, measures));
   if (mode === "preview") {
     // One sheet per screen and style: a row per breakpoint, a column per locale and scale.
     const sheets: string[] = [];
@@ -360,17 +361,17 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
     }
     writeFileSync(join(outDir, "index.json"), JSON.stringify({ project: project_, sheets: sheets.map((s) => basename(s)), axes: { screens: screens.map((s) => s.name), styles, breakpoints: bps, locales: locales.map((l) => l || "game"), scales }, cells: cells.map((c) => ({ ...c, locale: c.locale || "game" })) }, null, 1) + "\n");
     if (argv.includes("--json")) process.stdout.write(JSON.stringify({ sheets, index: join(outDir, "index.json"), cells: cells.length, findings: findings.length, uncheckedCount }) + "\n");
-    else process.stdout.write(`og ui preview: ${cells.length} cell(s) in ${((performance.now() - t0) / 1000).toFixed(1)} s; ${sheets.map((s) => basename(s)).join(", ")}; ${join(outDir, "index.json")}\n`);
+    else process.stdout.write(`${command}: ${cells.length} cell(s) in ${((performance.now() - t0) / 1000).toFixed(1)} s; ${sheets.map((s) => basename(s)).join(", ")}; ${join(outDir, "index.json")}\n`);
     return exitCode;
   }
   if (argv.includes("--json")) process.stdout.write(JSON.stringify({ cells: cells.length, findings, measures: measures.length, frames, report: join(outDir, "check.json"), uncheckedCount }) + "\n");
-  else process.stdout.write(formatText(findings, `og ui check: ${project_}, ${cells.length} cell(s) in ${((performance.now() - t0) / 1000).toFixed(1)} s (${join(outDir, "check.json")})`, measures));
+  else process.stdout.write(formatText(findings, `${command}: ${project_}, ${cells.length} cell(s) in ${((performance.now() - t0) / 1000).toFixed(1)} s (${join(outDir, "check.json")})`, measures));
   return exitCode;
 
 }
 
 /**
- * The screens a bare `og ui check` covers when none are given or declared:
+ * The screens a bare `og inspect ui` covers when none are given or declared:
  * the values the game's show action enumerates in its usage (`show:<a|b|c>`,
  * from the probe's help), else each screenshot the playtests take (reached
  * by the steps before it, captured at its time), else the start screen.

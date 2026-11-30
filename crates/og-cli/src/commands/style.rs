@@ -1,36 +1,11 @@
 //! Checked theme/pack declarations, addressed by canonical content IDs.
 use std::path::Path;
-use std::process::ExitCode;
 
-mod review;
+pub mod review;
 
-const USAGE: &str = "usage: og style init <name> [project] [--from <theme>] [--parts]\n       og style review [project] [--styles a,b] [--only TEXT] [--sizes 1280x720,720x1280] [--no-art] [--schemes dark,light] [--out DIR]\n       og style validate <content-id> [project]\n       og style inspect <builtin-id|default> --json\n       og style check-project [project] [art-contract options]\n       og style add <directory> [project]\n       og style list [project] [--json]";
+const USAGE: &str = "Use `og preview style --help` to render style sheets, `og inspect art --help` to measure project art, or `og inspect art --builtin-style <builtin-id|default> --json` to read built-in style facts.";
 
-pub fn run(args: &[&str]) -> ExitCode {
-    let result = match args {
-        ["init", rest @ ..] => init(rest),
-        ["review", rest @ ..] => return review::run(rest),
-        ["validate", rest @ ..] => validate(rest),
-        ["inspect", id, "--json"] => inspect(id),
-        ["check-project", rest @ ..] => return crate::style_check::run(rest),
-        ["add", rest @ ..] => return crate::ui::extensions::add(rest, "style"),
-        ["list", rest @ ..] => return crate::ui::extensions::list(rest, Some("style")),
-        ["--help"] | ["help"] => {
-            println!("{USAGE}");
-            Ok(())
-        }
-        _ => Err(USAGE.into()),
-    };
-    match result {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(e) => {
-            eprintln!("og style: {e}");
-            ExitCode::FAILURE
-        }
-    }
-}
-
-fn init(args: &[&str]) -> Result<(), String> {
+pub fn init(args: &[&str]) -> Result<(), String> {
     let mut words = Vec::new();
     let mut from = "candy";
     let mut parts = false;
@@ -68,7 +43,7 @@ fn init(args: &[&str]) -> Result<(), String> {
     let images = if parts {
         let lines = write_parts(root, name, from)?;
         format!(
-            ",\n  // The parts, drawn from {from}'s: replace an image by a generated one of the same name and\n  // size (its brief kind) and the slice stays; og style validate checks the sizes.\n  pack: {{ images: {{\n{}\n  }} }}",
+            ",\n  // The parts, drawn from {from}'s: replace an image by a generated one of the same name and\n  // size (its brief kind) and the slice stays; og check checks the sizes.\n  pack: {{ images: {{\n{}\n  }} }}",
             lines.join(",\n")
         )
     } else {
@@ -83,7 +58,7 @@ fn init(args: &[&str]) -> Result<(), String> {
         .map_err(|e| format!("{}: {e}", target.display()))?;
     write!(file, "import {{ file{} }} from '@origingame/engine/author';\nexport default file.theme({{\n  extends: {parent}{images}\n}});\n", if parts { ", ref" } else { "" }).map_err(|e| e.to_string())?;
     println!(
-        "og style: wrote {}{}; set og-project.json's ui to {{\"pack\": {{\"$ogRef\": \"base/styles/{name}\"}}}}, then og style review",
+        "og add style: wrote {}{}; set project.ts's ui to {{pack: ref(\"base/styles/{name}\")}}, then og preview style",
         target.display(),
         if parts {
             format!(" and its parts under assets/ui/parts/{name}/")
@@ -179,23 +154,31 @@ fn write_parts(root: &Path, name: &str, from: &str) -> Result<Vec<String>, Strin
 
 /// Each image of `layer` that declares its size, against its file: an
 /// image put in a part's place keeps the size its slice is measured in.
-fn sizes(root: &Path, layer: &og_ui_next::pack::Layer) -> Vec<String> {
+fn sizes(
+    layer: &og_ui_next::pack::Layer,
+    textures: &std::collections::BTreeMap<String, std::path::PathBuf>,
+) -> Vec<String> {
     let mut problems = Vec::new();
     let styles = og_cook::cook::look::styles_dir();
     for (part, image) in layer.images.iter().flat_map(|m| m.iter()) {
         let Some([w, h]) = image.size else { continue };
         let file = match image.src.strip_prefix("@styles/") {
             Some(rel) => styles.map(|d| d.join(rel)),
-            // A content ID: its declaration's source.
-            None => std::fs::read_to_string(
-                root.join("content")
-                    .join(image.src.strip_prefix("base/").unwrap_or(&image.src))
-                    .with_extension("ts"),
-            )
-            .ok()
-            .and_then(|t| Some(root.join(t.split("source").nth(1)?.split('"').nth(1)?))),
+            // Canonical module identity, resolved through the checked input,
+            // including computed declarations, never a guessed source literal.
+            None => textures.get(&image.src).cloned(),
         };
-        let Some(file) = file else { continue };
+        let Some(file) = file else {
+            // Generated theme art is already decoded by the theme compiler.
+            // Other unresolved image identities must not silently skip a check.
+            if !image.src.contains('#') {
+                problems.push(format!(
+                    "images.{part}: {} has no checked source image",
+                    image.src
+                ));
+            }
+            continue;
+        };
         match image::image_dimensions(&file) {
             Ok((fw, fh)) if (fw, fh) != (w, h) => problems.push(format!(
                 "images.{part}: {} is {fw}x{fh}; the part is {w}x{h}, its slice measured on that: draw it at {w}x{h}",
@@ -210,34 +193,51 @@ fn sizes(root: &Path, layer: &og_ui_next::pack::Layer) -> Vec<String> {
     problems
 }
 
-fn validate(args: &[&str]) -> Result<(), String> {
+/// Validate every project style's nine-slice dimensions and ground/ink pairs.
+/// Returns (content identity, problem), without printing or cooking assets.
+pub fn validate_project(root: &Path) -> Result<Vec<(String, String)>, String> {
+    use og_cook::cook::{source_content, source_index, source_project, source_schemas};
     use og_ui_next::pack::{Layer, grounds_without_ink};
-    let [id, rest @ ..] = args else {
-        return Err(USAGE.into());
-    };
-    if rest.len() > 1 {
-        return Err(USAGE.into());
-    }
-    let root = Path::new(rest.first().copied().unwrap_or("."));
     let styles = og_cook::cook::ui_packs::project_styles(root)?;
-    let style = styles
-        .get(*id)
-        .ok_or_else(|| format!("{id}: no checked theme/pack declaration"))?;
-    // The theme compiler solves its own inks. Standalone packs can instead
-    // paint a new ground without the text ink that belongs on it.
-    let mut problems = sizes(root, &style.layer);
-    if style.theme.is_none() {
-        problems.extend(grounds_without_ink(&[Layer::default_pack()], &style.layer));
+    let project = source_project::Project::open(root).map_err(|e| e.to_string())?;
+    let index = source_index::Index::open(root, &project).map_err(|e| e.to_string())?;
+    let mut evaluator = source_content::Evaluator::default();
+    let mut textures = std::collections::BTreeMap::new();
+    for entry in index
+        .entries
+        .values()
+        .filter(|e| e.factory == "import" && e.kind == "texture")
+    {
+        let content = evaluator
+            .evaluate(root, &project, entry, &Default::default(), None)
+            .map_err(|e| e.to_string())?;
+        let input: source_schemas::world::import::ImportInput =
+            content.data().decode_file_value()?;
+        if let source_schemas::world::import::ImportInput::Texture(input) = input {
+            textures.insert(
+                entry.id.clone(),
+                root.join(&project.modules[&entry.module].root)
+                    .join(input.source),
+            );
+        }
     }
-    if !problems.is_empty() {
-        return Err(problems.join("\n"));
+    let mut problems = Vec::new();
+    for (id, style) in styles {
+        if id.starts_with('@') {
+            continue;
+        }
+        let mut found = sizes(&style.layer, &textures);
+        // Theme compilation solves its inks; standalone packs must supply them.
+        if style.theme.is_none() {
+            found.extend(grounds_without_ink(&[Layer::default_pack()], &style.layer));
+        }
+        problems.extend(found.into_iter().map(|message| (id.clone(), message)));
     }
-    println!("og style: {id} is valid");
-    Ok(())
+    Ok(problems)
 }
 
 /// Built-in native tables for release tooling; never evaluate author TS in Bun.
-fn inspect(id: &str) -> Result<(), String> {
+pub fn inspect(id: &str) -> Result<(), String> {
     use og_ui_next::pack::{Layer, Pack, Scheme};
     let mut layers = vec![Layer::default_pack()];
     if id != "default" {

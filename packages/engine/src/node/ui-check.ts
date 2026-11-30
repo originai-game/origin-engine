@@ -1,5 +1,5 @@
-// `og ui check` (docs/ui.md §6): what can be read off a laid-out UI,
-// as facts with a path, never as verdicts. One checker, called by `og ui check`
+// `og inspect ui` (docs/ui.md §6): what can be read off a laid-out UI,
+// as facts with a path, never as verdicts. One checker, called by `og inspect ui`
 // (ui-run.ts, over a screen set × breakpoints × locales) and by playtests (`checkUi`, from
 // `@origingame/engine/ui-check`, on the frames a `dump_ui:<name>.uicheck.json`
 // step saved). It reads one laid-out frame (`og_node_ui_frame`, the native
@@ -126,7 +126,7 @@ export interface UiCell {
   scale: number;
   /** Laid out in high-contrast mode. */
   highContrast: boolean;
-  /** The state fixture it was put in (`og ui review`); absent or "": the screen as it opens. */
+  /** The state fixture it was put in (`og preview ui`); absent or "": the screen as it opens. */
   state?: string;
 }
 
@@ -160,7 +160,7 @@ export interface UiFindingAt {
   rect: Rect4 | null;
   /** The measured number in this cell (as `value`). */
   value?: number;
-  /** The captured frame of the cell (`og ui check` fills it in; absent when the cell drew none). */
+  /** The captured frame of the cell (`og inspect ui` fills it in; absent when the cell drew none). */
   frame?: string | null;
 }
 

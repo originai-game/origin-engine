@@ -70,7 +70,7 @@ pub fn label(time: f64, tick: u64) -> String {
 }
 
 /// Draws `s` at (x, y) in the 5x7 font, each font pixel `scale` pixels
-/// (`og compare`'s sheet labels with it too).
+/// (`og inspect compare`'s sheet labels with it too).
 pub(crate) fn text(img: &mut RgbaImage, x: u32, y: u32, s: &str, scale: u32) {
     let mut cx = x;
     for ch in s.chars() {

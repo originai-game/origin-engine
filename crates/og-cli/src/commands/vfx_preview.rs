@@ -1,4 +1,4 @@
-//! `og vfx preview <content-id>... [--project DIR] [--out DIR] [--size WxH]
+//! `og preview vfx <content-id>... [--project DIR] [--out DIR] [--size WxH]
 //! [--stage dusk|day] [--quality low|medium|high] [--no-cost | --cost-only | --together] [--keep] [--json]`: what an effect looks like, how big
 //! it is and what it costs, without writing a scene for it.
 //!
@@ -78,7 +78,7 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: og vfx preview <effect-id|content/effect.ts>... [--project DIR] [--out DIR] [--size WxH] [--stage dusk|day] [--project-look | --look content-id] [--scene content-id] [--position x,y,z] [--camera px,py,pz,tx,ty,tz,fov] [--quality low|medium|high] [--no-cost | --cost-only | --together] [--keep] [--json]";
+const USAGE: &str = "usage: og preview vfx <effect-id|content/effect.ts>... [--project DIR] [--out DIR] [--size WxH] [--stage dusk|day] [--project-look | --look content-id] [--scene content-id] [--position x,y,z] [--camera px,py,pz,tx,ty,tz,fov] [--quality low|medium|high] [--no-cost | --cost-only | --together] [--keep] [--json]";
 
 mod measure;
 
@@ -455,7 +455,7 @@ fn asset_id(
 ) -> Result<Effect, String> {
     if arg.ends_with(".ogt") {
         return Err(format!(
-            "{arg}: legacy .ogt effects are no longer supported; write content/<name>.ts with `import {{ file, ref }} from '@origingame/engine/author'; export default file.vfx({{ duration: 1, elements: [] }});` (use file.particles and file.effect for emitters and materials), then preview its canonical base/<name> ID or .ts path; `og vfx add realistic-starter` installs complete examples"
+            "{arg}: legacy .ogt effects are no longer supported; write content/<name>.ts with `import {{ file, ref }} from '@origingame/engine/author'; export default file.vfx({{ duration: 1, elements: [] }});` (use file.particles and file.effect for emitters and materials), then preview its canonical base/<name> ID or .ts path; `og add vfx realistic-starter` installs complete examples"
         ));
     }
     let relative = Path::new(arg)
@@ -1101,7 +1101,7 @@ fn go(args: &[&str]) -> Result<Vec<Value>, (u8, String)> {
             .ok_or_else(|| {
                 (
                     2,
-                    "--project-look requires og-project.json's look declaration".into(),
+                    "--project-look requires project.ts's look declaration".into(),
                 )
             })?
     } else {
@@ -1120,11 +1120,11 @@ fn go(args: &[&str]) -> Result<Vec<Value>, (u8, String)> {
         roots.push(id.id.clone());
     }
     eprintln!(
-        "og vfx preview: cooking {} selected root(s) and their dependencies",
+        "og preview vfx: cooking {} selected root(s) and their dependencies",
         roots.len()
     );
     let report = crate::cook::cook_roots(&p.root, roots).map_err(fail)?;
-    eprintln!("og vfx preview: {}", crate::cook::summary(&report));
+    eprintln!("og preview vfx: {}", crate::cook::summary(&report));
     let scratch = p.work_dir().join("vfx-preview");
     let _ = std::fs::remove_dir_all(&scratch);
     std::fs::create_dir_all(&scratch).map_err(|e| fail(format!("{}: {e}", scratch.display())))?;
@@ -1132,12 +1132,12 @@ fn go(args: &[&str]) -> Result<Vec<Value>, (u8, String)> {
     // scene, seed and look. Assets still come from the project's bundle.
     std::fs::write(
         scratch.join("og-project.json"),
-        json!({"engine": p.engine, "name": "VFX preview"}).to_string(),
+        json!({"engine": p.engine}).to_string(),
     )
     .map_err(|e| fail(e.to_string()))?;
     std::fs::write(scratch.join("entry.ts"), "export {};\n").map_err(|e| fail(e.to_string()))?;
     std::fs::write(scratch.join("project.ts"), format!(
-        "import {{ defineProject }} from '@origingame/engine/author';\nexport default defineProject({{id:'vfx-preview',entry:'entry.ts',create:{{form:'{dim}'}}}});\n"
+        "import {{ defineProject }} from '@origingame/engine/author';\nexport default defineProject({{name:'VFX preview',id:'vfx-preview',entry:'entry.ts',create:{{form:'{dim}'}}}});\n"
     )).map_err(|e| fail(e.to_string()))?;
     let context = json!({
         "enabled": !look.is_empty() || !a.scene.is_empty() || a.camera.is_some() || a.position != [0.0; 3],
@@ -1205,23 +1205,23 @@ fn go(args: &[&str]) -> Result<Vec<Value>, (u8, String)> {
             let record = std::fs::read(&path)
                 .ok()
                 .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
-                .ok_or_else(|| fail(format!("{}: --cost-only reads an earlier preview's record; run `og vfx preview {} --no-cost` with the same --out first", path.display(), e.id)))?;
+                .ok_or_else(|| fail(format!("{}: --cost-only reads an earlier preview's record; run `og preview vfx {} --no-cost` with the same --out first", path.display(), e.id)))?;
             if record["context"] != stage.context {
                 return Err((2, "--cost-only requires the same look, scene, position and camera as the recorded preview".into()));
             }
             records.push(record);
         }
     } else {
-        eprintln!("og vfx preview: measuring effect timing");
+        eprintln!("og preview vfx: measuring effect timing");
         let timing = timings(&stage, &show, &effects).map_err(fail)?;
-        eprintln!("og vfx preview: measuring bounds");
+        eprintln!("og preview vfx: measuring bounds");
         let boxes = if dim == "3d" {
             let measure = stage.bundle(dim, &pixel, a.size, "off").map_err(fail)?;
             bounds(&stage, &measure, &effects, &timing).map_err(fail)?
         } else {
             vec![None; effects.len()]
         };
-        eprintln!("og vfx preview: drawing {} effect sheet(s)", effects.len());
+        eprintln!("og preview vfx: drawing {} effect sheet(s)", effects.len());
         let sheets = shots(&stage, &show, a.size, &effects, &timing, &boxes, &out).map_err(fail)?;
         for (((e, tm), b), s) in effects.iter().zip(&timing).zip(&boxes).zip(&sheets) {
             let core = b.map(|m| json!({ "min": round2(m.core.min), "max": round2(m.core.max) }));
@@ -1361,7 +1361,7 @@ pub fn run(args: &[&str]) -> ExitCode {
             ExitCode::SUCCESS
         }
         Err((code, e)) => {
-            eprintln!("og vfx preview: {e}");
+            eprintln!("og preview vfx: {e}");
             ExitCode::from(code)
         }
     }

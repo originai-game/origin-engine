@@ -1,7 +1,6 @@
 //! Directory extensions; discovery never evaluates an extension's code.
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
 
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
@@ -64,12 +63,6 @@ fn semver(v: &str) -> bool {
             .all(|s| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit()))
 }
 
-/// Whether x.y.z version `a` is newer than `b`.
-fn newer(a: &str, b: &str) -> bool {
-    let parts = |v: &str| -> Vec<u64> { v.split('.').map(|p| p.parse().unwrap_or(0)).collect() };
-    parts(a) > parts(b)
-}
-
 fn lower_word(w: &str) -> bool {
     !w.trim().is_empty() && !w.chars().any(|c| c.is_uppercase())
 }
@@ -118,61 +111,6 @@ pub fn vfx_catalogue(root: &Path) -> Result<Vec<VfxPack>, String> {
     }
     packs.sort_by(|a, b| a.manifest.name.cmp(&b.manifest.name));
     Ok(packs)
-}
-
-pub fn list_vfx(args: &[&str]) -> ExitCode {
-    outcome((|| {
-        let json = args.contains(&"--json");
-        let positional: Vec<_> = args.iter().copied().filter(|a| *a != "--json").collect();
-        let project = match positional.as_slice() {
-            [] => ".",
-            [p] => p,
-            _ => return Err("usage: og vfx list [project] [--json]".into()),
-        };
-        let package = crate::project::engine_package(Some(Path::new(project)))
-            .ok_or(crate::project::NO_ENGINE)?;
-        let published = package.join("knowledge/vfx/catalogue.json");
-        let source = package.join("../knowledge/vfx/catalogue.json");
-        let bytes = std::fs::read(if published.is_file() {
-            published
-        } else {
-            source
-        })
-        .map_err(|e| e.to_string())?;
-        let packs: Vec<VfxPack> = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
-        let installed = discover(Path::new(project))?;
-        let rows: Vec<_> = packs.into_iter().map(|p| {
-            let present = installed.iter().any(|e| e.installed && e.manifest.kind == "vfx" && e.manifest.name == p.manifest.name);
-            serde_json::json!({"manifest": p.manifest, "availability": if present { "installed" } else if p.bundled { "bundled" } else { "downloadable" }, "effects": p.effects})
-        }).collect();
-        if json {
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&rows).map_err(|e| e.to_string())?
-            );
-        } else {
-            for row in rows {
-                let name = row["manifest"]["name"].as_str().unwrap_or_default();
-                println!(
-                    "{name} ({}) — {}",
-                    row["availability"].as_str().unwrap_or_default(),
-                    row["manifest"]["description"].as_str().unwrap_or_default()
-                );
-                for effect in row["effects"].as_array().into_iter().flatten() {
-                    let path = effect["path"]
-                        .as_str()
-                        .unwrap_or_default()
-                        .trim_start_matches("content/")
-                        .trim_end_matches(".ts");
-                    println!(
-                        "  base/vfx/{name}/{path} — {}",
-                        effect["title"].as_str().unwrap_or(path)
-                    );
-                }
-            }
-        }
-        Ok(())
-    })())
 }
 
 pub(super) fn files(root: &Path) -> Result<Vec<PathBuf>, String> {
@@ -348,7 +286,7 @@ pub fn discover(project: &Path) -> Result<Vec<Extension>, String> {
     Ok(extensions.into_values().collect())
 }
 
-pub(super) fn install(extension: &Extension, project: &Path) -> Result<PathBuf, String> {
+pub(crate) fn install(extension: &Extension, project: &Path) -> Result<PathBuf, String> {
     if !project.join("og-project.json").is_file() {
         return Err(format!("{}: no og-project.json", project.display()));
     }
@@ -492,59 +430,11 @@ pub(super) fn install(extension: &Extension, project: &Path) -> Result<PathBuf, 
     result
 }
 
-pub fn add(args: &[&str], kind: &str) -> ExitCode {
-    let result = (|| {
-        // `--any-engine` installs a pack whose minEngine is newer than this
-        // engine: validating a pack on an unreleased build.
-        let any_engine = args.contains(&"--any-engine");
-        let args: Vec<&str> = args
-            .iter()
-            .copied()
-            .filter(|a| *a != "--any-engine")
-            .collect();
-        let (name, project) = match args[..] {
-            [name] => (name, Path::new(".")),
-            [name, project] => (name, Path::new(project)),
-            _ => {
-                return Err(
-                    "usage: og ui|style|vfx add <name|directory> [project] [--any-engine]".into(),
-                );
-            }
-        };
-        let found = if Path::new(name).join("extension.json").is_file()
-            || (kind == "style" && style_pack(Path::new(name)))
-        {
-            Some(read(Path::new(name), false)?)
-        } else {
-            discover(project)?
-                .into_iter()
-                .find(|e| e.manifest.name == name && e.manifest.kind == kind)
-        };
-        // Neither a directory nor a bundled or installed pack: a vfx pack is
-        // downloaded from this engine's release, then installed as a local
-        // directory is; the download is removed whatever happens.
-        if found.is_none() && kind == "vfx" && !Path::new(name).exists() {
-            if !project.join("og-project.json").is_file() {
-                return Err(format!("{}: no og-project.json", project.display()));
-            }
-            let download = fetch_vfx(name, project)?;
-            let result = read(&download.join(name), false)
-                .and_then(|extension| add_extension(&extension, name, kind, project, any_engine));
-            let _ = std::fs::remove_dir_all(&download);
-            return result;
-        }
-        let extension = found
-            .ok_or_else(|| format!("unknown {kind} extension `{name}` (og ui list names them)"))?;
-        add_extension(&extension, name, kind, project, any_engine)
-    })();
-    outcome(result)
-}
-
 /// Downloads vfx pack `name` of this engine's release into a fresh temporary
 /// directory, verified and unpacked (`src/node/vfx-pack.ts` in the engine
 /// package: the signed SHA256SUMS, the archive's sha256, safe paths only);
 /// returns that directory, which holds `<name>/`. Leaves nothing on failure.
-fn fetch_vfx(name: &str, project: &Path) -> Result<PathBuf, String> {
+pub(crate) fn fetch_vfx(name: &str, project: &Path) -> Result<PathBuf, String> {
     let package = crate::project::engine_package(Some(project)).ok_or(crate::project::NO_ENGINE)?;
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -570,117 +460,4 @@ fn fetch_vfx(name: &str, project: &Path) -> Result<PathBuf, String> {
         "`{name}` is no bundled or installed vfx pack, and downloading it from engine {}'s release failed: {failed}; nothing written",
         crate::project::own_version()
     ))
-}
-
-fn add_extension(
-    extension: &Extension,
-    name: &str,
-    kind: &str,
-    project: &Path,
-    any_engine: bool,
-) -> Result<(), String> {
-    if extension.manifest.kind != kind {
-        return Err(format!("`{name}` is not a {kind}"));
-    }
-    if let Some(min) = extension.manifest.min_engine.as_deref()
-        && !any_engine
-        && newer(min, crate::project::own_version())
-    {
-        return Err(format!(
-            "`{}` needs engine {min} or newer; this is {} (--any-engine installs it anyway)",
-            extension.manifest.name,
-            crate::project::own_version()
-        ));
-    }
-    let target = install(extension, project)?;
-    println!(
-        "installed {} {} into {}",
-        extension.manifest.name,
-        extension.manifest.version,
-        target.display()
-    );
-    Ok(())
-}
-
-pub fn list(args: &[&str], kind: Option<&str>) -> ExitCode {
-    let result = (|| {
-        let mut json = false;
-        let mut positional = Vec::new();
-        for &arg in args {
-            match arg {
-                "--json" => json = true,
-                _ => positional.push(arg),
-            }
-        }
-        let project = match positional.as_slice() {
-            [] => ".",
-            [p] => *p,
-            _ => return Err("usage: og ui list [project] [--json]".into()),
-        };
-        let extensions: Vec<_> = discover(Path::new(project))?
-            .into_iter()
-            .filter(|e| kind.is_none_or(|kind| e.manifest.kind == kind))
-            .collect();
-        if json {
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&extensions).map_err(|e| e.to_string())?
-            );
-        } else {
-            for e in extensions {
-                let m = &e.manifest;
-                println!(
-                    "{} {} {} ({}) — {}",
-                    m.kind,
-                    m.name,
-                    m.version,
-                    if e.installed { "installed" } else { "bundled" },
-                    m.description
-                );
-            }
-        }
-        Ok(())
-    })();
-    outcome(result)
-}
-
-/// `og font list`: each bundled and installed font pack, its languages and
-/// whether the game has it.
-pub fn list_fonts(args: &[&str]) -> ExitCode {
-    let result = (|| {
-        let project = match args {
-            [] => ".",
-            [p] => p,
-            _ => return Err("usage: og font list [project]".into()),
-        };
-        for e in discover(Path::new(project))?
-            .into_iter()
-            .filter(|e| e.manifest.kind == "font")
-        {
-            let m = &e.manifest;
-            println!(
-                "{:<20} {} ({}) — {}; {}",
-                m.name,
-                m.version,
-                if e.installed { "installed" } else { "bundled" },
-                match m.languages.as_deref().unwrap_or_default() {
-                    [] => m.scripts.as_deref().unwrap_or_default().join(" "),
-                    l => l.join(" "),
-                },
-                m.description
-            );
-        }
-        Ok(())
-    })();
-    outcome(result)
-}
-
-fn outcome(result: Result<(), String>) -> ExitCode {
-    match result {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(e) => {
-            eprintln!("og ui extension: {e}");
-            ExitCode::FAILURE
-        }
-    }
 }

@@ -8,19 +8,13 @@ use og_cook::cook::{
 use serde_json::json;
 use std::{io::Write, path::PathBuf, process::ExitCode};
 
-const USAGE: &str = "usage: og prefab check [project] | og prefab show <prefab> [--scene <id> --instance <name>] [--project <dir>] | og prefab extract <scene> <entity> <prefab> [--project <dir>]";
+const USAGE: &str = "usage: og inspect prefab <prefab> [--scene <id> --instance <name>] [--project <dir>] [--json] | og add prefab <id> <entity> --from <scene> [--project <dir>]";
 
-pub fn run(args: &[&str]) -> ExitCode {
-    let result = match args {
-        ["check", rest @ ..] => check(rest),
-        ["show", rest @ ..] => show(rest),
-        ["extract", rest @ ..] => extract(rest),
-        _ => Err(USAGE.into()),
-    };
-    match result {
+pub fn inspect(args: &[&str]) -> ExitCode {
+    match inspect_prefab(args) {
         Ok(code) => code,
         Err(error) => {
-            eprintln!("og prefab: {error}");
+            eprintln!("og: {error}");
             ExitCode::from(2)
         }
     }
@@ -59,13 +53,10 @@ fn flag<'a>(flags: &[(&'a str, &'a str)], name: &str) -> Option<&'a str> {
         .map(|(_, v)| *v)
 }
 
-fn check(args: &[&str]) -> Result<ExitCode, String> {
-    let (pos, _) = parse_args(args, &[])?;
-    if pos.len() > 1 {
-        return Err(USAGE.into());
-    }
-    let root = PathBuf::from(pos.first().copied().unwrap_or("."));
-    let all = prefab::documents(&root, &Default::default())?;
+/// Flatten every checked scene and prefab, including orphaned overrides.
+/// Shared by the static gate and content inspection.
+pub fn validate(root: &std::path::Path) -> Result<Vec<String>, String> {
+    let all = prefab::documents(root, &Default::default())?;
     let schemas = all
         .values()
         .flat_map(|d| d.records.iter().map(|(n, r)| (n.clone(), r.schema.clone())))
@@ -83,19 +74,29 @@ fn check(args: &[&str]) -> Result<ExitCode, String> {
         }
         problems.extend(f.orphans.iter().map(ToString::to_string));
     }
-    for p in &problems {
-        println!("{p}");
-    }
-    if problems.is_empty() {
-        println!(
-            "og prefab check: {} scene(s) and prefab(s), nothing orphaned",
-            all.len()
-        );
-        Ok(ExitCode::SUCCESS)
-    } else {
-        println!("og prefab check: {} problem(s)", problems.len());
-        Ok(ExitCode::FAILURE)
-    }
+    Ok(problems)
+}
+
+/// The flattened tree's current native facts, with tuple-keyed provenance
+/// represented as records so no component or field name needs escaping.
+fn tree_json(node: &Node) -> serde_json::Value {
+    json!({
+        "name": node.name,
+        "model": node.model,
+        "scene": node.subscene,
+        "static": node.static_model,
+        "components": node.components,
+        "children": node.children.iter().map(tree_json).collect::<Vec<_>>(),
+        "link": node.link.as_ref().map(|link| json!({
+            "prefab": link.prefab, "node": link.node, "instance": link.instance,
+        })),
+        "file": node.file,
+        "line": node.line,
+        "origins": node.origins.iter().map(|((component, field), source)| json!({
+            "component": component, "field": field, "source": source,
+        })).collect::<Vec<_>>(),
+        "sites": node.sites,
+    })
 }
 
 fn print(node: &Node) {
@@ -130,8 +131,10 @@ fn print(node: &Node) {
     }
 }
 
-fn show(args: &[&str]) -> Result<ExitCode, String> {
-    let (pos, flags) = parse_args(args, &["--project", "--scene", "--instance"])?;
+fn inspect_prefab(args: &[&str]) -> Result<ExitCode, String> {
+    let as_json = args.contains(&"--json");
+    let args: Vec<_> = args.iter().copied().filter(|a| *a != "--json").collect();
+    let (pos, flags) = parse_args(&args, &["--project", "--scene", "--instance"])?;
     let root = PathBuf::from(flag(&flags, "--project").unwrap_or("."));
     let [id] = pos[..] else {
         return Err(USAGE.into());
@@ -164,14 +167,30 @@ fn show(args: &[&str]) -> Result<ExitCode, String> {
         (None, None) => f.prefab(id).map_err(|e| e.0)?,
         _ => return Err("--scene and --instance go together".into()),
     };
-    print(&node);
-    for orphan in &f.orphans {
-        println!("// warning: {orphan}");
+    if as_json {
+        println!(
+            "{}",
+            json!({
+                "prefab": id,
+                "scene": flag(&flags, "--scene"),
+                "instance": flag(&flags, "--instance"),
+                "tree": tree_json(&node),
+                "orphans": f.orphans.iter().map(|orphan| json!({
+                    "source": orphan.source, "line": orphan.line, "instance": orphan.instance,
+                    "node": orphan.node, "field": orphan.field,
+                })).collect::<Vec<_>>(),
+            })
+        );
+    } else {
+        print(&node);
+        for orphan in &f.orphans {
+            println!("// warning: {orphan}");
+        }
     }
     Ok(ExitCode::SUCCESS)
 }
 
-fn extract(args: &[&str]) -> Result<ExitCode, String> {
+pub fn extract(args: &[&str]) -> Result<ExitCode, String> {
     let (pos, flags) = parse_args(args, &["--project"])?;
     let root = PathBuf::from(flag(&flags, "--project").unwrap_or("."));
     let [scene, name, prefab] = pos[..] else {
@@ -272,8 +291,8 @@ fn extract(args: &[&str]) -> Result<ExitCode, String> {
         .join("content")
         .join(format!("{stem}.ts"));
     let prefab_text = format!(
-        "import {{ file }} from '@origingame/engine/author';\nexport default file.prefab({});\n",
-        serde_json::to_string_pretty(&json!({"entity":entity})).map_err(|e| e.to_string())?
+        "import {{ file, ref }} from '@origingame/engine/author';\nexport default file.prefab({});\n",
+        og_cook::cook::generator::source::author_literal(&json!({"entity":entity}), "ref")
     );
     let records = source_records::Records::open(&root, &project)?;
     let new_path = root.join(&new_file);
@@ -385,8 +404,6 @@ fn extract(args: &[&str]) -> Result<ExitCode, String> {
             .collect::<Vec<_>>()
             .join("\n"));
     }
-    println!(
-        "og prefab extract: {prefab} from {name:?} of {scene}; descendants now use {name}/<path>"
-    );
+    println!("og add prefab: {prefab} from {name:?} of {scene}; descendants now use {name}/<path>");
     Ok(ExitCode::SUCCESS)
 }

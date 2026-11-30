@@ -1,4 +1,4 @@
-//! `og gen preview <terrain> [project] [--stage NAME|all] [--out DIR]
+//! `og preview terrain <terrain> [--project <dir>] [--stage NAME|all] [--out DIR]
 //! [--json]`: a generated terrain seen without a GPU or the game
 //! (og-cook's `cook::preview`). The terrain is made as the cook makes it,
 //! stage by stage, from the project's checked content; nothing is cooked
@@ -32,49 +32,34 @@
 //!
 //! `--json` prints the report (with `out`, the directory) on stdout.
 //!
-//! `og gen pin <scatter> (--at X,Z [--within M] | --area X,Z,R) [--clear M]
-//! [project]`: pins copies a scatter's layers place now, as one `pin` edit
-//! appended to its `edits` through `og set`, so they stay where they are
-//! when the seed, the layers or the terrain change. `--at` pins the copy
-//! nearest X, Z (within M, default 10 m), clearing placed copies of its kind
-//! within its layers' largest radius (or `--clear`); `--area` pins every
-//! copy within R of X, Z and erases what the layers would place there
-//! instead. X and Z are metres about the terrain's (or area's) centre.
-
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use crate::contact_sheet;
 
 const USAGE: &str =
-    "usage: og gen preview <terrain> [project] [--stage NAME|all] [--out DIR] [--json]
-       og gen pin <scatter> (--at X,Z [--within M] | --area X,Z,R) [--clear M] [project]";
+    "usage: og preview terrain <terrain> [--project <dir>] [--stage NAME|all] [--out DIR] [--json]";
 
-pub fn run(args: &[&str]) -> ExitCode {
-    match args {
-        [sub, rest @ ..] if *sub == "preview" => match preview(rest) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(e) => {
-                eprintln!("og gen preview: {e}");
-                ExitCode::FAILURE
-            }
-        },
-        [sub, rest @ ..] if *sub == "pin" => match pin(rest) {
-            Ok(code) => code,
-            Err(e) => {
-                eprintln!("og gen pin: {e}");
-                ExitCode::FAILURE
-            }
-        },
-        _ => {
-            eprintln!("{USAGE}");
-            ExitCode::from(2)
+pub fn preview(args: &[&str]) -> ExitCode {
+    match render(args) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("og preview terrain: {e}");
+            ExitCode::FAILURE
         }
     }
 }
 
-/// `og gen pin` (see the module's doc).
-fn pin(args: &[&str]) -> Result<ExitCode, String> {
+/// The current scatter placements expressed as one authored pin edit.
+/// This computes facts only; `og set` owns the transaction and cook.
+pub(crate) fn pin_edit(
+    root: &Path,
+    id: &str,
+    at: Option<&str>,
+    area: Option<&str>,
+    within: Option<&str>,
+    clear: Option<&str>,
+) -> Result<serde_json::Value, String> {
     let numbers = |v: &str, n: usize| -> Result<Vec<f32>, String> {
         let out: Vec<f32> = v
             .split(',')
@@ -89,35 +74,14 @@ fn pin(args: &[&str]) -> Result<ExitCode, String> {
         }
         Ok(out)
     };
-    let (mut positional, mut at, mut area, mut within, mut clear) =
-        (Vec::new(), None, None, 10.0f32, None);
-    let mut it = args.iter();
-    while let Some(&a) = it.next() {
-        match a {
-            "--at" => at = Some(numbers(it.next().ok_or(USAGE)?, 2)?),
-            "--area" => area = Some(numbers(it.next().ok_or(USAGE)?, 3)?),
-            "--within" => within = numbers(it.next().ok_or(USAGE)?, 1)?[0],
-            "--clear" => clear = Some(numbers(it.next().ok_or(USAGE)?, 1)?[0]),
-            "-h" | "--help" => {
-                println!("{USAGE}");
-                return Ok(ExitCode::SUCCESS);
-            }
-            f if f.starts_with('-') => return Err(format!("unknown flag {f}\n{USAGE}")),
-            _ => positional.push(a.to_string()),
-        }
+    let at = at.map(|v| numbers(v, 2)).transpose()?;
+    let area = area.map(|v| numbers(v, 3)).transpose()?;
+    let within = numbers(within.unwrap_or("10"), 1)?[0];
+    let clear = clear.map(|v| numbers(v, 1).map(|v| v[0])).transpose()?;
+    if within < 0.0 || clear.is_some_and(|v| v < 0.0) || area.as_ref().is_some_and(|a| a[2] < 0.0) {
+        return Err("pin distances must be nonnegative".into());
     }
-    let (id, dir) = match positional.as_slice() {
-        [id] => (id.clone(), None),
-        [id, dir] => (id.clone(), Some(dir.clone())),
-        _ => return Err(USAGE.into()),
-    };
-    let start = std::path::absolute(dir.as_deref().unwrap_or(".")).map_err(|e| e.to_string())?;
-    let root = start
-        .ancestors()
-        .find(|d| d.join("og-project.json").is_file())
-        .ok_or_else(|| format!("{} is not under a project", start.display()))?
-        .to_path_buf();
-    let (copies, radius) = og_cook::cook::preview::scatter_copies(&root, &id)?;
+    let (copies, radius) = og_cook::cook::preview::scatter_copies(root, id)?;
     // Millimetres and the instance format's own precision, so the
     // source stays legible.
     let round = |v: f32, places: i32| {
@@ -151,7 +115,7 @@ fn pin(args: &[&str]) -> Result<ExitCode, String> {
                 })?;
             serde_json::json!({
                 "kind": "pin",
-                "clear": clear.unwrap_or(radius[near.kind as usize]),
+                "clear": clear.unwrap_or(*radius.get(near.kind as usize).ok_or("scatter copy has no layer radius")?),
                 "kinds": [near.kind],
                 "pins": [pinned(near)],
             })
@@ -166,32 +130,12 @@ fn pin(args: &[&str]) -> Result<ExitCode, String> {
                 .map(pinned)
                 .collect::<Vec<_>>(),
         }),
-        _ => return Err(format!("give one of --at or --area\n{USAGE}")),
+        _ => return Err("give one of --pin-at or --pin-area".into()),
     };
-    // Appended to the scatter's own `edits` literal (made when it has
-    // none), through og set, which checks the result.
-    let project = og_cook::cook::source_project::Project::open(&root).map_err(|e| e.to_string())?;
-    let index =
-        og_cook::cook::source_index::Index::open(&root, &project).map_err(|e| e.to_string())?;
-    let entry = index
-        .entries
-        .get(&id)
-        .ok_or_else(|| format!("{id}: no such content entry"))?;
-    let text = std::fs::read_to_string(root.join(&entry.file)).map_err(|e| e.to_string())?;
-    let source = og_cook::cook::generator::source::Source::new(&entry.file, &text);
-    let (pointer, value) = match source.field("/edits").map_err(|d| d.to_string())?.value {
-        Some(serde_json::Value::Array(a)) => (format!("/edits/{}", a.len()), edit),
-        Some(_) => return Err(format!("{}: edits is not a literal list", entry.file)),
-        None => ("/edits".to_owned(), serde_json::json!([edit])),
-    };
-    let (root, value) = (root.display().to_string(), value.to_string());
-    Ok(super::source::run(
-        &["--project", &root, &id, &pointer, &value],
-        true,
-    ))
+    Ok(edit)
 }
 
-fn preview(args: &[&str]) -> Result<(), String> {
+fn render(args: &[&str]) -> Result<(), String> {
     let (mut positional, mut stage, mut out, mut as_json) = (Vec::new(), None, None, false);
     let mut it = args.iter();
     while let Some(&a) = it.next() {

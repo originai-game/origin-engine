@@ -1,4 +1,4 @@
-//! `og ui check` and `og ui preview` (docs/ui.md §6, §6): a project's
+//! `og inspect ui` and `og preview ui` (docs/ui.md §6): a project's
 //! screens laid out over styles × breakpoints × locales × text scale on
 //! the native host (packages/engine/src/node/ui-run.ts), each cell driven
 //! by a command script. `check` reports every rule of ui-check.ts with the
@@ -10,12 +10,9 @@
 //! and style and index.json (default `<project>/og-out/ui-preview`), or with
 //! `--film` a filmstrip of a motion at chosen times.
 //!
-//! `og ui eject` copies a built-in TSX component, screen or control into
-//! the game and points the game's imports at the copy (`ui/eject.rs`).
-//!
 //! Without `--screen`, every screen the project declares: project.ts's
 //! `ui { screen "<name>" "<commands>" ... }` entries and its `screens { title
-//! "<commands>" play ... results ... }` block (og style check-project's); without
+//! "<commands>" play ... results ... }` block (og inspect art's); without
 //! those, ui-run.ts takes the values the game's show command enumerates in
 //! its usage (`<a|b|c>`, the kit's `show:`), else the screens the
 //! playtests take screenshots of, else the start screen.
@@ -24,11 +21,10 @@ use crate::project::{self, Project};
 use std::path::Path;
 use std::process::{Command, ExitCode};
 
-mod eject;
+pub(crate) mod eject;
 pub mod extensions;
-mod literals;
 
-const USAGE: &str = "usage: og ui add <materials|directory> [project]\n       og ui list [project] [--json]\n       og ui literals [path...] [--json]\n       og ui eject <component|screens/<name>|controls/<name>> [project] [--force]\n       og ui eject --list [project]\n       og ui check|preview [project] [--screen <name>[=<commands>]]... [--show <template>] [--styles a,b] [--style-cmd <template>] [--breakpoints desktop,phonePortrait,phoneLandscape,tablet] [--locales game,pseudo,<cjk>,<rtl>] [--scales 100,150] [--high-contrast] [--settle S] [--film <commands> --at t,...] [--out DIR] [--json]";
+const USAGE: &str = "usage: og inspect ui [--project <dir>] [--screen <name>[=<commands>]]... [--show <template>] [--styles a,b] [--style-cmd <template>] [--breakpoints desktop,phonePortrait,phoneLandscape,tablet] [--locales game,pseudo,<cjk>,<rtl>] [--scales 100,150] [--high-contrast] [--settle S] [--out DIR] [--json]\n       og preview ui [same options] [--film <commands> --at t,...]";
 
 /// Options forwarded to ui-run.ts with their value.
 const VALUED: [&str; 10] = [
@@ -44,26 +40,15 @@ const VALUED: [&str; 10] = [
     "--at",
 ];
 
-pub fn run(args: &[&str]) -> ExitCode {
-    if let ["add", rest @ ..] = args {
-        return extensions::add(rest, "materials");
-    }
-    if let ["list", rest @ ..] = args {
-        return extensions::list(rest, None);
-    }
-    if let ["literals", rest @ ..] = args {
-        return literals::run(rest);
-    }
-    if let ["eject", rest @ ..] = args {
-        return eject::run(rest, USAGE);
-    }
-    let (mode, rest) = match args {
-        [m @ ("check" | "preview"), rest @ ..] => (*m, rest),
-        _ => {
-            eprintln!("og ui: {USAGE}");
-            return ExitCode::from(2);
-        }
-    };
+pub fn inspect(args: &[&str]) -> ExitCode {
+    execute(args, false)
+}
+
+pub fn preview(args: &[&str]) -> ExitCode {
+    execute(args, true)
+}
+
+fn execute(rest: &[&str], preview: bool) -> ExitCode {
     let mut project = ".";
     let mut out: Option<&str> = None;
     let mut forward: Vec<&str> = Vec::new();
@@ -76,15 +61,15 @@ pub fn run(args: &[&str]) -> ExitCode {
                 i += 1;
             }
             a if VALUED.contains(&a) && i + 1 < rest.len() => {
-                if a == "--film" && mode != "preview" {
-                    eprintln!("og ui check: --film is preview's. {USAGE}");
+                if a == "--film" && !preview {
+                    eprintln!("og inspect ui: --film requires `og preview ui`. {USAGE}");
                     return ExitCode::from(2);
                 }
                 forward.extend([a, rest[i + 1]]);
                 i += 1;
             }
             a if a.starts_with('-') => {
-                eprintln!("og ui {mode}: unknown option `{a}`. {USAGE}");
+                eprintln!("UI: unknown option `{a}`. {USAGE}");
                 return ExitCode::from(2);
             }
             a => project = a,
@@ -94,35 +79,31 @@ pub fn run(args: &[&str]) -> ExitCode {
     let p = match Project::open(Path::new(project)) {
         Ok(p) => p,
         Err(e) => {
-            eprintln!("og ui {mode}: {e}");
+            eprintln!("UI: {e}");
             return ExitCode::FAILURE;
         }
     };
     let Some(package) = project::engine_package(Some(&p.root)) else {
-        eprintln!("og ui {mode}: {}", project::NO_ENGINE);
+        eprintln!("UI: {}", project::NO_ENGINE);
         return ExitCode::FAILURE;
     };
     if let Some(n) = project::pin_notice(&p, &package) {
-        eprintln!("og ui {mode}: {n}");
+        eprintln!("UI: {n}");
     }
     if p.has_assets()
         && let Err(e) = crate::cook::cook(&p.root, 0, false)
     {
-        eprintln!("og ui {mode}: {e}");
+        eprintln!("UI: {e}");
         return ExitCode::FAILURE;
     }
     let bundle = match project::bundle_native(&p, &package) {
         Ok(b) => b,
         Err(e) => {
-            eprintln!("og ui {mode}: {e}");
+            eprintln!("UI: {e}");
             return ExitCode::FAILURE;
         }
     };
-    let dir = if mode == "check" {
-        "ui-check"
-    } else {
-        "ui-preview"
-    };
+    let dir = if preview { "ui-preview" } else { "ui-check" };
     let out = out.map_or_else(
         || p.root.join("og-out").join(dir),
         |o| {
@@ -134,10 +115,11 @@ pub fn run(args: &[&str]) -> ExitCode {
             }
         },
     );
+    let mode = if preview { "preview" } else { "check" };
     match spawn(mode, &p, &package, &bundle, &out, &forward) {
         Ok(code) => code,
         Err(e) => {
-            eprintln!("og ui {mode}: {e}");
+            eprintln!("UI: {e}");
             ExitCode::FAILURE
         }
     }

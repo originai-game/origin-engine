@@ -1,10 +1,10 @@
-//! `og flow`: a project's flows (og.flow) as facts, read from its sources.
+//! `og inspect flow`: a project's flows (og.flow) as facts, read from its sources.
 //!
-//! - `og flow list [project] [--json]`: each flow dialogue's nodes, their
+//! - `og inspect flow [--project <dir>] [--json]`: each flow dialogue's nodes, their
 //!   segments (footage, live or both; duration; window or hold), the
 //!   footage and scenes they name with whether each exists and whether the
 //!   footage is still a placeholder, and where each choice leads.
-//! - `og flow routes [project] [--json]`: every route from a flow's start
+//! - `og inspect flow [--project <dir>] --routes [--json]`: every route from a flow's start
 //!   to an ending, as the choices, outcomes and cuts that take it, and the
 //!   endings no route reaches.
 //!
@@ -17,31 +17,25 @@ use serde_json::Value;
 use std::path::Path;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: og flow list|routes|check-cuts [project] [--json]";
-
-pub fn run(args: &[&str]) -> ExitCode {
-    let (what, rest) = match args {
-        [w @ ("list" | "routes" | "check-cuts"), rest @ ..] => (*w, rest),
-        _ => {
-            eprintln!("{USAGE}");
-            return ExitCode::from(2);
-        }
-    };
-    let json = rest.contains(&"--json");
-    let dir = rest
+pub fn inspect(args: &[&str]) -> ExitCode {
+    let routes = args.contains(&"--routes");
+    let json = args.contains(&"--json");
+    let dir = args
         .iter()
         .find(|a| !a.starts_with('-'))
         .copied()
         .unwrap_or(".");
-    let result = Project::open(Path::new(dir)).and_then(|p| match what {
-        "list" => og_cook::cook::flow::list(&p.root),
-        "routes" => og_cook::cook::flow::routes(&p.root),
-        _ => og_cook::cook::flow::check_cuts(&p.root),
+    let result = Project::open(Path::new(dir)).and_then(|p| {
+        if routes {
+            og_cook::cook::flow::routes(&p.root)
+        } else {
+            og_cook::cook::flow::list(&p.root)
+        }
     });
     let facts = match result {
         Ok(v) => v,
         Err(e) => {
-            eprintln!("og flow {what}: {e}");
+            eprintln!("og inspect flow: {e}");
             return ExitCode::FAILURE;
         }
     };
@@ -50,12 +44,10 @@ pub fn run(args: &[&str]) -> ExitCode {
             "{}",
             serde_json::to_string_pretty(&facts).unwrap_or_default()
         );
-    } else if what == "list" {
-        print_list(&facts);
-    } else if what == "routes" {
+    } else if routes {
         print_routes(&facts);
     } else {
-        print_cuts(&facts);
+        print_list(&facts);
     }
     ExitCode::SUCCESS
 }
@@ -71,7 +63,9 @@ fn s(v: &Value) -> String {
 fn print_list(facts: &Value) {
     let flows = facts["flows"].as_array().cloned().unwrap_or_default();
     if flows.is_empty() {
-        println!("og flow list: no dialogue under assets/ has a flow node (an `og-flow` header)");
+        println!(
+            "og inspect flow: no dialogue under assets/ has a flow node (an `og-flow` header)"
+        );
     }
     for f in flows {
         let declared = if f["declared"] == true {
@@ -188,31 +182,6 @@ fn print_routes(facts: &Value) {
                 .map(|c| format!("{} -> {}", s(&c["from"]), s(&c["to"])))
                 .collect();
             println!("  cycle(s): {}", list.join(", "));
-        }
-    }
-}
-
-fn print_cuts(facts: &Value) {
-    for f in facts["flows"].as_array().into_iter().flatten() {
-        let cuts = f["cuts"].as_array().cloned().unwrap_or_default();
-        println!(
-            "{} ({}): {} footage cut(s)",
-            s(&f["dialogue"]),
-            s(&f["file"]),
-            cuts.len()
-        );
-        for c in cuts {
-            if let Some(e) = c["error"].as_str() {
-                println!("  {} -> {}: error ({e})", s(&c["from"]), s(&c["to"]));
-            } else {
-                println!(
-                    "  {} -> {}: lumaDelta={} rgbDelta={}",
-                    s(&c["from"]),
-                    s(&c["to"]),
-                    s(&c["lumaDelta"]),
-                    s(&c["rgbDelta"])
-                );
-            }
         }
     }
 }

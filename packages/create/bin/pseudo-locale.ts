@@ -17,11 +17,12 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { join, resolve } from "node:path";
 import { ogBin } from "../../engine/src/node/project.ts";
+import { readOgJson } from "../../knowledge/scripts/project-output.ts";
 
 /** The pseudo-locale's tag. */
 export const PSEUDO_LOCALE = "qps-ploc";
 
-/** A native checked table returned by `og i18n tables --json`. */
+/** A native checked table returned by `og inspect i18n --tables --json`. */
 export interface StringTable {
   readonly path: string;
   readonly locale: string;
@@ -137,13 +138,8 @@ export function pseudoTable(base: StringTable): string {
 
 /** The base table across project modules; never import author TS in Bun. */
 export function baseTable(project: string): StringTable | null {
-  const result = spawnSync(ogBin(), ["i18n", "tables", project, "--json"], {encoding: "utf8", maxBuffer: Infinity});
-  if (result.error) throw result.error;
-  if (result.status !== 0) throw new Error(result.stderr.trim() || `og i18n tables exited ${result.status}`);
-  const output = result.stdout.split(/\r?\n/).filter(Boolean).map(line => JSON.parse(line) as {event?: string; tables?: StringTable[]});
-  const objects = output.filter(value => value.event === undefined);
-  if (objects.length !== 1 || !Array.isArray(objects[0]?.tables)) throw new Error("expected one og i18n tables object");
-  const tables = objects[0].tables.filter(t => t.locale.toLowerCase() !== PSEUDO_LOCALE);
+  const result = spawnSync(ogBin(), ["inspect", "i18n", "--tables", "--project", project, "--json"], {encoding: "utf8", maxBuffer: Infinity});
+  const tables = readOgJson<{tables: StringTable[]}>(result).tables.filter(t => t.locale.toLowerCase() !== PSEUDO_LOCALE);
   return tables.find(t => t.base) ?? tables.find(t => t.locale === "en") ?? tables[0] ?? null;
 }
 

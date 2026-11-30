@@ -1,4 +1,4 @@
-//! `og style review`: the standard review gallery of the UI styles. Every
+//! `og preview style`: the standard review gallery of the UI styles. Every
 //! fixture of every built-in component, control and screen (the shell's
 //! screens among them), each on its declared ground, and every component
 //! of the game's own that exports `fixtures`, under each style: the
@@ -23,7 +23,7 @@ pub fn run(args: &[&str]) -> ExitCode {
     match review(args) {
         Ok(code) => code,
         Err(e) => {
-            eprintln!("og style review: {e}");
+            eprintln!("og preview style: {e}");
             ExitCode::from(2)
         }
     }
@@ -38,6 +38,7 @@ fn review(args: &[&str]) -> Result<ExitCode, String> {
     while let Some(a) = it.next() {
         let mut value = || it.next().copied().ok_or(format!("{a} takes a value"));
         match *a {
+            "--json" => {}
             "--styles" => styles = Some(value()?),
             "--only" => only = Some(value()?),
             "--sizes" => sizes = value()?,
@@ -81,7 +82,7 @@ fn review(args: &[&str]) -> Result<ExitCode, String> {
                     cmd.args([flag, v]);
                 }
             }
-            println!("og style review: {name}");
+            println!("og preview style: {name}");
             let code = cmd
                 .status()
                 .map_err(|e| format!("bun: {e}"))?
@@ -110,7 +111,11 @@ fn review(args: &[&str]) -> Result<ExitCode, String> {
         ),
     )
     .map_err(|e| e.to_string())?;
-    println!("og style review: {}", rel(&index));
+    println!("og preview style: {}", rel(&index));
+    println!(
+        "{}",
+        serde_json::json!({"out":out,"index":index,"runs":runs})
+    );
     Ok(ExitCode::from(worst))
 }
 

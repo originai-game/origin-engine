@@ -1,4 +1,4 @@
-//! Step 2 of `og vfx preview`: the box each effect reaches, measured from
+//! Step 2 of `og preview vfx`: the box each effect reaches, measured from
 //! frames of it alone (the steps are in the parent module's doc).
 
 use super::{

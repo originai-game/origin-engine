@@ -4,7 +4,7 @@
 //
 //   bun packages/engine/src/node/gallery.ts [--out DIR] [--packs a,b] [--schemes dark,light] [--only TEXT] [--size WxH] [--no-art] [--og <og>] [--project ROOT]
 //
-// `--project ROOT` (og style review) reviews a game: its styles (`content/styles/<name>.ts`, column
+// `--project ROOT` (og preview style) reviews a game: its styles (`content/styles/<name>.ts`, column
 // `base/styles/<name>`) join the packs, and its own components that export `fixtures` (under its
 // src/, `game/<path>` pages) join the pages; the gallery project carries a copy of its content,
 // assets and src.
@@ -132,7 +132,7 @@ export function brokenWords(dump: { elements?: Array<{ brokenWords?: string[] }>
 }
 
 const PROJECT = `import {defineProject} from '@origingame/engine/author';
-export default defineProject({id:'ui-gallery',entry:'src/main.tsx',create:{form:'2d'},tick:60,seed:1});
+export default defineProject({name:'UI gallery',id:'ui-gallery',entry:'src/main.tsx',create:{form:'2d'},tick:60,seed:1});
 `;
 
 /** Each built-in pack's ID by its name: the generated code names them, which is what makes the cook bundle them. */
@@ -287,7 +287,7 @@ export async function generate(dir: string, list: Page[], packNames: string[], n
     cpSync(join(game, "src"), join(dir, "src", "game"), { recursive: true });
   }
   const engine = JSON.parse(readFileSync(join(pkg, "package.json"), "utf8")).version;
-  writeFileSync(join(dir, "og-project.json"), JSON.stringify({engine,name:"UI gallery"}) + "\n");
+  writeFileSync(join(dir, "og-project.json"), JSON.stringify({engine}) + "\n");
   writeFileSync(join(dir, "project.ts"), PROJECT);
   writeFileSync(join(dir, "src", "main.tsx"), MAIN(list, packNames, noArt));
   // The asset sheets, and the names of the engine's icon set they show (toned icons first).

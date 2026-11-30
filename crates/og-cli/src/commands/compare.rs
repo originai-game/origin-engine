@@ -1,4 +1,4 @@
-//! `og compare <reference.png> <render.png> [--mask <mask.png>] [--align]
+//! `og inspect compare <reference.png> <render.png> [--mask <mask.png>] [--align]
 //! [--key <ΔE00>] [--sheet <out.png>] [--flip <out.png>] [--ppd P]
 //! [--regions N] [--json]`: the deterministic half of a model review
 //! and of a frame comparison. It reads a reference image and a frame
@@ -44,7 +44,7 @@ use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: og compare <reference.png> <render.png> [--mask <mask.png>] [--align] [--key <ΔE00>] [--sheet <out.png>] [--flip <out.png>] [--ppd P] [--regions N] [--json]";
+const USAGE: &str = "usage: og inspect compare <reference.png> <render.png> [--mask <mask.png>] [--align] [--key <ΔE00>] [--sheet <out.png>] [--flip <out.png>] [--ppd P] [--regions N] [--json]";
 
 /// The side a FLIP region starts from: a twentieth of the frame's shorter
 /// side, at least 16 pixels (og-probe's `frame::flip::region_side`).
@@ -52,7 +52,7 @@ fn region_side(w: u32, h: u32) -> u32 {
     og_probe::frame::flip::region_side(w, h)
 }
 
-/// What `og compare` was asked.
+/// What `og inspect compare` was asked.
 #[derive(Debug, PartialEq)]
 struct Args {
     reference: PathBuf,
@@ -141,14 +141,14 @@ pub fn run(args: &[&str]) -> ExitCode {
     let a = match parse(args) {
         Ok(a) => a,
         Err(e) => {
-            eprintln!("og compare: {e}");
+            eprintln!("og inspect compare: {e}");
             return ExitCode::from(2);
         }
     };
     match compare_files(&a) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("og compare: {e}");
+            eprintln!("og inspect compare: {e}");
             ExitCode::FAILURE
         }
     }
@@ -530,7 +530,7 @@ pub struct Region {
     pub p95: f64,
 }
 
-/// What `og compare` measured.
+/// What `og inspect compare` measured.
 #[derive(Clone, Debug)]
 pub struct Comparison {
     pub width: u32,

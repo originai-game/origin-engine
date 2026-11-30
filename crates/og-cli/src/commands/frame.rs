@@ -1,4 +1,4 @@
-//! `og frame measure <png> [--region x,y,w,h] [--against x,y,w,h] [--units px|fraction]
+//! `og inspect frame <png> [--region x,y,w,h] [--against x,y,w,h] [--units px|fraction]
 //! [--metric contrast,highpass,mean,ramp] [--rows N] [--json]`: the numbers a
 //! reviewer reads off a captured frame, computed the same way on every
 //! machine, so a hold that quotes one can be
@@ -32,7 +32,7 @@
 use serde_json::{Value, json};
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: og frame measure <png> [--region x,y,w,h] [--against x,y,w,h] [--units px|fraction] [--metric contrast,highpass,mean,ramp] [--rows N] [--json]";
+const USAGE: &str = "usage: og inspect frame <png> [--region x,y,w,h] [--against x,y,w,h] [--units px|fraction] [--metric contrast,highpass,mean,ramp] [--rows N] [--json]";
 
 /// Every metric, in the order they print.
 pub const METRICS: [&str; 4] = ["contrast", "highpass", "mean", "ramp"];
@@ -319,7 +319,7 @@ pub fn measure(
 fn text(image: &str, v: &Value) -> String {
     let r = &v["region"];
     let mut s = format!(
-        "og frame measure {image} ({}×{}), region {},{} {}×{} px{}\n",
+        "og inspect frame {image} ({}×{}), region {},{} {}×{} px{}\n",
         v["size"][0],
         v["size"][1],
         r[0],
@@ -379,11 +379,7 @@ fn text(image: &str, v: &Value) -> String {
     s
 }
 
-pub fn run(args: &[&str]) -> ExitCode {
-    let ["measure", rest @ ..] = args else {
-        eprintln!("og frame: {USAGE}");
-        return ExitCode::from(2);
-    };
+pub fn run(rest: &[&str]) -> ExitCode {
     let mut image = None;
     let mut reg = None;
     let mut against = None;
@@ -411,7 +407,7 @@ pub fn run(args: &[&str]) -> ExitCode {
                 metrics = v.split(',').map(str::trim).collect();
                 if let Some(bad) = metrics.iter().find(|m| !METRICS.contains(m)) {
                     eprintln!(
-                        "og frame measure: no metric `{bad}`; it takes {}",
+                        "og inspect frame: no metric `{bad}`; it takes {}",
                         METRICS.join(", ")
                     );
                     return ExitCode::from(2);
@@ -420,12 +416,12 @@ pub fn run(args: &[&str]) -> ExitCode {
             ("--rows", Some(v)) => match v.parse::<u32>() {
                 Ok(n) if n > 0 => rows = n,
                 _ => {
-                    eprintln!("og frame measure: --rows takes a whole number above 0");
+                    eprintln!("og inspect frame: --rows takes a whole number above 0");
                     return ExitCode::from(2);
                 }
             },
             (a, _) if a.starts_with('-') => {
-                eprintln!("og frame measure: `{a}` (or its value) is not an option. {USAGE}");
+                eprintln!("og inspect frame: `{a}` (or its value) is not an option. {USAGE}");
                 return ExitCode::from(2);
             }
             (a, _) if image.is_none() => {
@@ -434,20 +430,20 @@ pub fn run(args: &[&str]) -> ExitCode {
                 continue;
             }
             (a, _) => {
-                eprintln!("og frame measure: one image only (`{a}`). {USAGE}");
+                eprintln!("og inspect frame: one image only (`{a}`). {USAGE}");
                 return ExitCode::from(2);
             }
         }
         i += 2;
     }
     let Some(image) = image else {
-        eprintln!("og frame measure: name the image. {USAGE}");
+        eprintln!("og inspect frame: name the image. {USAGE}");
         return ExitCode::from(2);
     };
     let f = match open(image) {
         Ok(f) => f,
         Err(e) => {
-            eprintln!("og frame measure: {e}");
+            eprintln!("og inspect frame: {e}");
             return ExitCode::FAILURE;
         }
     };
@@ -455,7 +451,7 @@ pub fn run(args: &[&str]) -> ExitCode {
     let (r, a) = match (rect(reg), rect(against)) {
         (Ok(r), Ok(a)) => (r.unwrap_or([0, 0, f.w, f.h]), a),
         (Err(e), _) | (_, Err(e)) => {
-            eprintln!("og frame measure: {e}");
+            eprintln!("og inspect frame: {e}");
             return ExitCode::FAILURE;
         }
     };
