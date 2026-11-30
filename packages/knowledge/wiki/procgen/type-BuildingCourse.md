@@ -42,4 +42,4 @@ pub struct BuildingCourse {
 }
 ```
 
-<sub>Module `procgen` line 2746</sub>
+<sub>Module `procgen` line 2748</sub>

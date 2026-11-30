@@ -31,4 +31,4 @@ pub enum EditStampBlend {
 }
 ```
 
-<sub>Module `procgen` line 1639</sub>
+<sub>Module `procgen` line 1641</sub>

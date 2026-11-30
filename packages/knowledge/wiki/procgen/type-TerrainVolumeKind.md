@@ -28,4 +28,4 @@ pub enum TerrainVolumeKind {
 }
 ```
 
-<sub>Module `procgen` line 2203</sub>
+<sub>Module `procgen` line 2205</sub>

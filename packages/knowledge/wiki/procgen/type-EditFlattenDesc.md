@@ -42,4 +42,4 @@ pub struct EditFlattenDesc {
 }
 ```
 
-<sub>Module `procgen` line 1594</sub>
+<sub>Module `procgen` line 1596</sub>

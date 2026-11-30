@@ -15188,7 +15188,7 @@
       "functions": [
         {
           "name": "load",
-          "doc": "Load a cooked TS file.terrain output by canonical module/content ID and its layers' textures (or texture arrays, kept resident while it is loaded), and register its height field with physics under TerrainInfo.geometry. Loading the same ID again answers the same terrain. A runtime bundle's terrain is freed with the bundle (og.load.release).",
+          "doc": "Load a cooked TS file.terrain output by canonical module/content ID and its layers' textures (kept resident while it is loaded), and register its height field with physics under TerrainInfo.geometry. Loading the same ID again answers the same terrain. A runtime bundle's terrain is freed with the bundle (og.load.release).",
           "params": [
             {
               "name": "world",
@@ -25733,6 +25733,20 @@
           "minimum": 0,
           "maximum": 1000000000000,
           "x-og-unit": "m2"
+        },
+        "rock": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The terrain layer (0 to 15) of the bedrock under its rivers' steps and falls: a line of fractured keystones across each step-pool's riser, some breaking the surface, and a ledge under each fall's lip that the jet leaves, drawn as cliff faces are. Absent: none.",
+          "default": null
         }
       },
       "additionalProperties": false
@@ -27615,6 +27629,20 @@
               "minimum": 0,
               "maximum": 1000000000000,
               "x-og-unit": "m2"
+            },
+            "rock": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4294967295
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The terrain layer (0 to 15) of the bedrock under its rivers' steps and falls: a line of fractured keystones across each step-pool's riser, some breaking the surface, and a ledge under each fall's lip that the jet leaves, drawn as cliff faces are. Absent: none.",
+              "default": null
             }
           },
           "required": [
@@ -52792,15 +52820,6 @@
         "dynamicWaves": {
           "type": "number",
           "description": "How high the waves bodies raise in the water are drawn (0: none): each presses the water down and, moving, throws a bow wave and a Kelvin wake that foams, within some 64 m of the camera. A sea's surface rises with them; a lake or a river shows them in its reflections and foam. Rendering only.",
-          "default": 1,
-          "minimum": 0,
-          "maximum": 4,
-          "x-og-unit": "ratio",
-          "x-og-tunable": true
-        },
-        "spray": {
-          "type": "number",
-          "description": "How much spray a sea's breaking crests throw (0: none): droplets torn off where the foam is freshest and the crests steepest, carried by the wind and falling back, more of them as the wind rises past a moderate breeze. Rendering only; the tick never sees them.",
           "default": 1,
           "minimum": 0,
           "maximum": 4,

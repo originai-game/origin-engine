@@ -38,4 +38,4 @@ pub enum TerrainDetailStage {
 }
 ```
 
-<sub>Module `procgen` line 1940</sub>
+<sub>Module `procgen` line 1942</sub>

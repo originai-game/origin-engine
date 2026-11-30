@@ -10698,6 +10698,7 @@ pub mod procgen {
         pub min_length: f32,
         pub lake_depth: f32,
         pub lake_area: f32,
+        pub rock: Option<u32>,
     }
 
     impl Default for TerrainWaterDesc {
@@ -10714,6 +10715,7 @@ pub mod procgen {
                 min_length: 40.0_f32,
                 lake_depth: 1.0_f32,
                 lake_area: 600.0_f32,
+                rock: Default::default(),
             }
         }
     }
@@ -10737,6 +10739,7 @@ pub mod procgen {
                     "minLength" => out.min_length = wire_field_over(r, "minLength", out.min_length)?,
                     "lakeDepth" => out.lake_depth = wire_field_over(r, "lakeDepth", out.lake_depth)?,
                     "lakeArea" => out.lake_area = wire_field_over(r, "lakeArea", out.lake_area)?,
+                    "rock" => out.rock = wire_field_over(r, "rock", out.rock)?,
                     _ => r.skip_value()?,
                 }
             }
@@ -10781,6 +10784,9 @@ pub mod procgen {
             w.write_key("lakeArea");
             self.lake_area.to_wire(w);
             n += 1;
+            w.write_key("rock");
+            self.rock.to_wire(w);
+            n += 1;
             n
         }
     }
@@ -10807,6 +10813,7 @@ pub mod procgen {
             o.insert("minLength".into(), self.min_length.to_json());
             o.insert("lakeDepth".into(), self.lake_depth.to_json());
             o.insert("lakeArea".into(), self.lake_area.to_json());
+            o.insert("rock".into(), self.rock.to_json());
             Value::Object(o)
         }
     }
@@ -78458,7 +78465,6 @@ pub mod record {
             pub foam_streaks: f32,
             pub meniscus: f32,
             pub dynamic_waves: f32,
-            pub spray: f32,
         }
 
         impl Default for Water {
@@ -78509,7 +78515,6 @@ pub mod record {
                     foam_streaks: 1.0_f32,
                     meniscus: 2.0_f32,
                     dynamic_waves: 1.0_f32,
-                    spray: 1.0_f32,
                 }
             }
         }
@@ -78567,7 +78572,6 @@ pub mod record {
                         "foamStreaks" => out.foam_streaks = wire_field_over(r, "foamStreaks", out.foam_streaks)?,
                         "meniscus" => out.meniscus = wire_field_over(r, "meniscus", out.meniscus)?,
                         "dynamicWaves" => out.dynamic_waves = wire_field_over(r, "dynamicWaves", out.dynamic_waves)?,
-                        "spray" => out.spray = wire_field_over(r, "spray", out.spray)?,
                         _ => r.skip_value()?,
                     }
                 }

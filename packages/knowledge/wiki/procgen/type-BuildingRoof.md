@@ -58,4 +58,4 @@ pub struct BuildingRoof {
 }
 ```
 
-<sub>Module `procgen` line 2867</sub>
+<sub>Module `procgen` line 2869</sub>

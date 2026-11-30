@@ -29,4 +29,4 @@ pub struct ModularRule {
 }
 ```
 
-<sub>Module `procgen` line 3268</sub>
+<sub>Module `procgen` line 3270</sub>

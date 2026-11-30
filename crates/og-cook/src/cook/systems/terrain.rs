@@ -525,6 +525,118 @@ pub(crate) struct Field {
     pub aprons: Option<Vec<f32>>,
 }
 
+/// The bedrock under a generated terrain's rivers' steps and falls, for
+/// its water stage's `rock` layer: one line of keystones across each drop
+/// of the course (in the lattice's frame, as the cliffs' faces).
+///
+/// A step-pool channel's steps are its keystones: boulders and bedrock
+/// ribs wedged across the channel that the water spills over, some standing
+/// proud of it (Chin 1989; Church & Zimmermann 2007). Each riser of the
+/// course that drops [`SILL_DROP`] or more at a slope of [`SILL_SLOPE`] or
+/// steeper gets a line of fractured blocks with their downstream faces at
+/// its lip, their tops jittered about the bed from half the water's depth
+/// under it to almost its depth over it, embedded past the bed of the pool
+/// below. A fall's lip (`og_worldgen::terrain::is_fall`: half a metre or
+/// more, steeper than 45°) gets a ledge the jet leaves, its top a tenth of
+/// the depth under the bed, its face down to under its pool. The blocks run past the banks into
+/// the ground either side, so no seam shows where the rock meets them.
+fn sills(
+    d: &og_api::wire::TerrainDesc,
+    waters: Option<&og_worldgen::terrain::Waters>,
+) -> Result<Vec<og_worldgen::cliffs::CliffMesh>, String> {
+    use og_core::glam::{DVec3, Quat, Vec2, Vec3};
+    let layer = d.stages.iter().find_map(|s| match s {
+        og_api::wire::TerrainStage::Water(w) => w.rock,
+        _ => None,
+    });
+    let (Some(layer), Some(waters)) = (layer, waters) else {
+        return Ok(Vec::new());
+    };
+    if layer as usize >= og_render_data::MAX_TERRAIN_LAYERS {
+        return Err(format!("water: rock is a layer, 0 to 15; got {layer}"));
+    }
+    let unit = |h: u64| og_core::hash::unit24_of64(og_core::hash::mix64(h));
+    let mut out = Vec::new();
+    for (r, line) in waters.rivers.iter().enumerate() {
+        for (i, w) in line.windows(2).enumerate() {
+            let (a, b) = (&w[0], &w[1]);
+            let drop = a.level - b.level;
+            let t = Vec2::new(b.x - a.x, b.z - a.z);
+            let run = t.length();
+            let fall = og_worldgen::terrain::is_fall(drop, run);
+            if !fall && (drop < SILL_DROP || drop < SILL_SLOPE * run) {
+                continue;
+            }
+            let t = t.normalize_or(Vec2::X);
+            let across = Vec2::new(-t.y, t.x);
+            let bed = a.level - a.depth;
+            let bottom = b.level - b.depth - 0.3;
+            let reach = 0.5 * a.width + if fall { 1.2 } else { 0.6 };
+            let key = |k: u64, n: u64| {
+                (r as u64) << 40 ^ (i as u64) << 16 ^ k << 4 ^ n ^ u64::from(d.seed) << 48
+            };
+            // Blocks a little wider than the drop is tall, half a metre at
+            // the least and two and a half at the most.
+            let span = (1.2 * drop + 0.5).clamp(0.6, 2.5);
+            let n = ((2.0 * reach / span).ceil() as usize).max(1);
+            let span = 2.0 * reach / n as f32;
+            for k in 0..n as u64 {
+                let j = |m: u64| unit(key(k, m));
+                let top = if fall {
+                    bed - 0.1 * a.depth
+                } else {
+                    bed + a.depth * (-0.5 + 1.4 * j(1))
+                };
+                let tall = (top - bottom).max(0.2);
+                let long = (0.8 * tall).clamp(0.5, 2.5) * (0.8 + 0.4 * j(2));
+                let wide = span * (1.05 + 0.25 * j(3));
+                let off = (k as f32 + 0.5) * span - reach + (j(4) - 0.5) * 0.2 * span;
+                let rock = og_shape::generators::rock::Rock {
+                    size: DVec3::new(f64::from(wide), f64::from(tall) * 1.15, f64::from(long)),
+                    seed: (key(k, 5) ^ key(k, 5) >> 32) as u32,
+                    facets: 12,
+                    anisotropy: 0.55,
+                    dip: f64::from(j(6) - 0.5) * 0.25,
+                    strike: f64::from(j(7)) * std::f64::consts::TAU,
+                    ledges: 1,
+                    chips: 6,
+                    detail: 2,
+                    ..Default::default()
+                };
+                let mesh = og_shape::generators::rock::rock(&rock)?;
+                // Its local x across the channel and z down it, its
+                // downstream face at the lip, its base under the pool's bed.
+                let turn = Quat::from_rotation_y(-(t.y.atan2(t.x)) + std::f32::consts::FRAC_PI_2);
+                let at = Vec2::new(a.x, a.z) + across * off - t * (0.5 * long - 0.05);
+                let shift = Vec3::new(at.x, bottom, at.y);
+                out.push(og_worldgen::cliffs::CliffMesh {
+                    positions: mesh
+                        .positions
+                        .iter()
+                        .map(|p| (turn * Vec3::from(*p) + shift).to_array())
+                        .collect(),
+                    normals: mesh
+                        .normals
+                        .iter()
+                        .map(|n| (turn * Vec3::from(*n)).to_array())
+                        .collect(),
+                    uvs: mesh.uvs.clone(),
+                    indices: mesh.indices.clone(),
+                    layer: Some(layer),
+                    bed: 0.4,
+                });
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// The least drop, and the least slope, of a course's riser that gets
+/// keystones: a tenth of a metre at 1 in 4 (a step-pool's riser runs
+/// 1.5 times its height, `og_worldgen`'s `step_pools`).
+const SILL_DROP: f32 = 0.1;
+const SILL_SLOPE: f32 = 0.25;
+
 /// A surface section's `f32` samples, when it has them.
 fn samples(blob: &og_blob::Blob, name: &str) -> Option<Vec<f32>> {
     let b = blob.raw_opt(name)?;
@@ -1053,7 +1165,10 @@ pub(crate) fn field(
             generated: Some((d.sea, made.river_length)),
             settled,
             water: made.water.as_ref().map(|w| Water::of(w, size)),
-            cliffs: Cliffs::of(&made.cliffs, size),
+            cliffs: Cliffs::of(
+                &[made.cliffs.as_slice(), &sills(d, made.water.as_ref())?].concat(),
+                size,
+            ),
             shore: made.shore,
             scree: made.scree,
             aprons: made.aprons,

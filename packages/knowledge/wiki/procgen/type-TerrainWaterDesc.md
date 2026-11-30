@@ -23,6 +23,7 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `minLength` | `number` | `40` | 0 … 10000000 | `m` | — | Headwater streams shorter than this are left out. |
 | `lakeDepth` | `number` | `1` | 0 … 10000 | `m` | — | The shallowest basin kept as a lake, at its deepest; shallower ones the rivers cut through. |
 | `lakeArea` | `number` | `600` | 0 … 1000000000000 | `m2` | — | The smallest basin kept as a lake. |
+| `rock` | `number \| null` | `null` | — | — | — | The terrain layer (0 to 15) of the bedrock under its rivers' steps and falls: a line of fractured keystones across each step-pool's riser, some breaking the surface, and a ledge under each fall's lip that the jet leaves, drawn as cliff faces are. Absent: none. |
 
 ```rust
 /// The terrain's water on the heights as they stand, routed on the drainage erosion and flow use: lakes where the ground holds water (each draining through its outlet), rivers down the drainage from where enough ground drains to them, falls where the water leaves a ledge, their channels carved with banks and a low levee beside the water, and each sample's distance to water for the biome rules. The cooked terrain carries the rivers and lakes; an og.Water whose `terrain` is the og.Terrain's entity draws them and floats bodies on them.
@@ -93,6 +94,8 @@ pub struct TerrainWaterDesc {
     #[og::max(1000000000000)]
     #[og::unit(m2)]
     pub lakeArea: f32,
+    /// The terrain layer (0 to 15) of the bedrock under its rivers' steps and falls: a line of fractured keystones across each step-pool's riser, some breaking the surface, and a ledge under each fall's lip that the jet leaves, drawn as cliff faces are. Absent: none.
+    pub rock: Option<u32>,
 }
 ```
 

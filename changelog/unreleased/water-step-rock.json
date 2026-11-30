@@ -1,0 +1,8 @@
+{
+  "added": [
+    {
+      "member": "og.procgen.TerrainWaterDesc.rock",
+      "summary": "A terrain's water stage can name a `rock` layer. Each step-pool riser of its rivers then gets a line of fractured keystones across the channel, some standing proud of the water, and each fall gets a bedrock ledge under its lip that the jet leaves. They are built by the fracture rock generator, run into the banks, and are drawn with that layer as the cliffs' faces are, so a short fall pours over rock instead of down a sloped sheet of ground."
+    }
+  ]
+}

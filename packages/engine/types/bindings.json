@@ -6404,12 +6404,6 @@
           "column": "f32",
           "default": 1,
           "tunable": true
-        },
-        {
-          "name": "spray",
-          "column": "f32",
-          "default": 1,
-          "tunable": true
         }
       ]
     },
