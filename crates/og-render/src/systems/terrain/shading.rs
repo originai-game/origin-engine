@@ -45,9 +45,21 @@ pub(super) fn hex_lattice(origin: Vec3, tile: f32) -> ([[f32; 4]; 3], [[i32; 4];
     )
 }
 
+/// The distance blend a layer gets when its `far` is 0: its albedo read
+/// again four times coarser. Without it nothing breaks a layer's repeat
+/// between where the hex-tiling's hexagons shrink under a pixel's mips
+/// and the macro drift's scale (16 repeats and up), where terrain-stream's
+/// 4 m scree, with no `far` of its own, showed its period.
+const FAR: f32 = 4.0;
+/// Repeats from the camera where that coarse read has blended in, when
+/// `far_distance` is 0, from half of it: 16, so it covers that mid range
+/// (40 left the repeat bare out to 160 m on a 4 m layer).
+const FAR_REPEATS: f32 = 16.0;
+
 /// A layer's anti-tiling, blend and macro fields at the scene's origin.
 pub(super) fn layer_look(l: &TerrainLayer, origin: Vec3) -> LayerGpu {
     let (hex, hex_base) = hex_lattice(origin, l.tile);
+    let far = if l.far > 0.0 { l.far.min(64.0) } else { FAR };
     LayerGpu {
         look: [
             l.anti_tiling.clamp(0.0, 1.0),
@@ -58,7 +70,7 @@ pub(super) fn layer_look(l: &TerrainLayer, origin: Vec3) -> LayerGpu {
         hex,
         hex_base,
         coarse: {
-            let mut c = uv_offset(origin, l.tile * l.far.max(1.0));
+            let mut c = uv_offset(origin, l.tile * far.max(1.0));
             c[3] = l.cell_variation.clamp(0.0, 1.0);
             c
         },
@@ -74,11 +86,11 @@ pub(super) fn layer_look(l: &TerrainLayer, origin: Vec3) -> LayerGpu {
         },
         fine: [
             l.detail.clamp(1.0, 64.0),
-            l.far.clamp(0.0, 64.0),
+            far,
             if l.far_distance > 0.0 {
                 l.far_distance
             } else {
-                40.0 * l.tile
+                FAR_REPEATS * l.tile
             },
             0.0,
         ],

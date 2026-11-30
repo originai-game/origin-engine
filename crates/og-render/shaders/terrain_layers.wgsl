@@ -214,6 +214,10 @@ struct HexTap {
 // across the face instead of breaking into a pinwheel of patches.
 const HEX_BEDDED_TURN: f32 = 0.08726646;
 
+// The coarse read's turn on the ground plane (cos, sin): 37°, off every
+// axis and diagonal of the fine read's square repeat.
+const COARSE_TURN: vec2<f32> = vec2<f32>(0.79863551, 0.60181502);
+
 // One hexagon's tap: `v` its vertex relative to the origin's cell,
 // `base` that cell's ids, `u` the point's uv from the origin, `mf` the
 // origin's offset from its cell's centre and `c` that centre's uv. On a
@@ -251,9 +255,14 @@ fn plane_taps(li: u32, plane: u32, p: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>)
   let gy = plane_of(dpy, plane) * k;
   var t: PlaneTaps;
   let coarse = 1.0 / max(terrain.layers[li].fine.y, 1.0);
-  t.coarse_uv = u * coarse + plane_of(terrain.layers[li].coarse.xyz, plane);
-  t.coarse_dx = gx * coarse;
-  t.coarse_dy = gy * coarse;
+  // On the ground plane the coarse read is turned off the fine one's
+  // axes: a whole multiple of the same period, unturned, its grain lay on
+  // the fine read's and the two repeated together. Side planes stay
+  // unturned so strata stay level.
+  let r = select(vec2<f32>(1.0, 0.0), COARSE_TURN, plane == 0u);
+  t.coarse_uv = turn2(u * coarse + plane_of(terrain.layers[li].coarse.xyz, plane), r);
+  t.coarse_dx = turn2(gx * coarse, r);
+  t.coarse_dy = turn2(gy * coarse, r);
   if (terrain.layers[li].look.x <= 0.0) {
     t.n = 1u;
     t.uv[0] = u + plane_of(terrain.layers[li].offset.xyz, plane);

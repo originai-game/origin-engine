@@ -245,10 +245,10 @@ pub struct TerrainLayer {
     /// How strongly the detail read bends the surface (0: not read).
     pub detail_strength: f32,
     /// How many times coarser its albedo is read again with distance and
-    /// half blended in (a distance blend; 0 or 1: none).
+    /// half blended in (a distance blend; 0: 4, 1: none).
     pub far: f32,
     /// Metres from the camera where the coarse read has blended in,
-    /// starting from half of that (0: 40 repeats).
+    /// starting from half of that (0: 16 repeats).
     pub far_distance: f32,
 }
 

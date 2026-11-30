@@ -94,8 +94,8 @@ fn terrain_point_from(first: Resident, s: vec2<f32>, with_height: bool) -> Terra
 // What keeps a field of one layer from reading as one texture from afar:
 // a slow drift of brightness and hue over the ground (value noise over
 // world xz, measured in the layer's repeats, so it is the same wherever
-// the frame's origin is), and the texture at a quarter of its frequency
-// blended in with distance (10 to 40 repeats away).
+// the frame's origin is), and the texture at a quarter of its frequency,
+// turned, blended in with distance (8 to 16 repeats away by default).
 
 fn value_noise(x: vec2<f32>) -> f32 {
   let i = floor(x);

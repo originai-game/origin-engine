@@ -724,11 +724,11 @@ pub struct TerrainLayerDesc {
     /// What the macro drift's patches multiply the layer's colour by (linear), at full drift: such as a drier, yellower grass among green. White: brightness alone.
     #[og::default(1, 1, 1)]
     pub macroColor: Color,
-    /// With distance its albedo is read again this many times coarser and half blended in (a distance blend), so a field of it far off keeps a pattern instead of its maps' mean colour. 0 or 1: none.
+    /// With distance its albedo is read again this many times coarser, turned off its own axes, and half blended in (a distance blend), so its repeat does not show at mid range and a field of it far off keeps a pattern instead of its maps' mean colour. 0: 4, on by default for the same reason as antiTiling. 1: none.
     #[og::min(0)]
     #[og::max(64)]
     pub far: f32,
-    /// Metres from the camera where the coarse read (`far`) has blended in, starting from half of that. 0: 40 of its repeats.
+    /// Metres from the camera where the coarse read (`far`) has blended in, starting from half of that. 0: 16 of its repeats.
     #[og::min(0)]
     #[og::max(100000)]
     #[og::unit(m)]
