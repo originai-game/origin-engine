@@ -1,7 +1,8 @@
-import {For, Scroll, Show, Text, packClass, type UiEvent, View} from "@origingame/engine/ui";
-import { Button } from "../controls/button";
+import { type UiEvent } from "@origingame/engine/ui";
+import { DataRows } from "./data-grid";
 
 export interface DataListProps {
+  class?: string | undefined;
   /** The rows, a keyed collection of { id, title, detail, value }. */
   rows?: ReadonlyArray<{ id: string; title: string; detail: string; value: string }>;
   /** Rows are on their way: a busy line instead of the empty one. */
@@ -19,25 +20,11 @@ export interface DataListProps {
  */
 export function DataList(props: DataListProps) {
   return (
-    <View class={`w-full ${packClass("Panel", "frame", "flush")}`} busy={props.loading}>
-      <Scroll class="grow shrink basis-0 w-full">
-        <Show when={(props.rows ?? []).length} fallback={
-            <Text class={`text-center text-fg-muted m-6`}>{props.loading ? props.busy : props.empty}</Text>
-        }>
-          <For each={props.rows ?? []}>
-            {(r) => (
-              <Button variant="ghost" class={`w-full min-w-0 justify-stretch flex-row items-center gap-3 py-2 px-4 border-b border-border-muted`} onPress={(e) => props.onChoose?.(e, r().id)}>
-                <View class="flex-col items-start gap-0.5 grow shrink basis-0 min-w-0 text-start">
-                  <Text class={`font-semibold text-start m-0`}>{r().title}</Text>
-                  <Text class={`text-fg-muted text-start m-0 shrink`}>{r().detail}</Text>
-                </View>
-                <Text class={`text-caption font-bold tabular-nums whitespace-nowrap shrink`}>{r().value}</Text>
-              </Button>
-            )}
-          </For>
-        </Show>
-      </Scroll>
-    </View>
+    <DataRows kind="list" columns={[]} rows={(props.rows ?? []).map((r) => ({ id: r.id, cells: [
+      { id: `${r.id}:title`, text: r.title, detail: r.detail, numeric: false },
+      { id: `${r.id}:value`, text: r.value, numeric: true },
+    ] }))} tracks="minmax(0, 1fr) auto" selected="" label="" error="" empty={props.empty} hint=""
+      loading={props.loading === true && !(props.rows ?? []).length} busy={props.loading} busyText={props.busy} onChoose={(e, key) => props.onChoose?.(e, key)} class={props.class} />
   );
 }
 

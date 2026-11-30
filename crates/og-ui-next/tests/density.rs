@@ -13,6 +13,13 @@ fn cooked_pack_lengths_follow_density_scheme_and_container_independently() {
         "theme": {
             "space": { "gutter": { "compact": 7, "comfortable": 19, "touch": 23, "pad": 31 } },
             "size": { "control": { "light": { "compact": 29, "comfortable": 37, "touch": 47, "pad": 53 }, "dark": 61 } }
+        },
+        "variants": {
+            "Test.frame": "@Test.spacing @Test.control",
+            "Test.spacing": "gap-gutter pb-safe-gutter",
+            "Test.control": "min-h-control",
+            "Test.narrow": "gap-1",
+            "Test.cycle": "@Test.cycle"
         }
     }"#).unwrap();
     let layer = Layer::from_input(input, Clone::clone).unwrap();
@@ -20,11 +27,13 @@ fn cooked_pack_lengths_follow_density_scheme_and_container_independently() {
     let pack = Pack::new(&[layer]);
     let (mut classes, ignored) = Classes::new(Some(&pack.theme_json(Scheme::Light))).unwrap();
     assert!(ignored.is_empty(), "{ignored:?}");
+    classes.set_variants(pack.variants().clone());
     assert_eq!(
         classes.unknown("compact:p-2 narrow:flex-col"),
         ["compact:p-2", "narrow:flex-col"]
     );
-    let class = "gap-gutter pb-safe-gutter min-h-control @sm:gap-1";
+    assert_eq!(classes.unknown("@Test.cycle"), ["@Test.cycle"]);
+    let class = "@Test.frame @sm:@Test.narrow";
     assert!(classes.unknown(class).is_empty());
     let resolve = |classes: &mut Classes, window, touch, data| {
         classes.record_data(

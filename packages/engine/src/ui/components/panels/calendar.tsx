@@ -1,7 +1,8 @@
 import { For, Icon, Show, Text, type UiEvent, View, packClass } from "@origingame/engine/ui";
-import { Button } from "../controls/button";
+import { Button } from "../../controls/button";
 
 export interface CalendarProps {
+  class?: string | undefined;
   /** The month shown (March 2027). */
   month: string;
   /** The seven weekday headings, a keyed collection of { id, label }. */
@@ -26,19 +27,19 @@ export interface CalendarProps {
  */
 export function Calendar(props: CalendarProps) {
   return (
-    <View class={`w-full max-w-90 gap-2 ${packClass("Panel", "frame", "tight")}`} label={props.month}>
+    <View class={`@container/calendar w-full max-w-pane-sm gap-sm ${packClass("Panel", "frame", "tight")} ${props.class ?? ""}`} label={props.month}>
       <View class={`flex-row min-h-12 border-b border-border-muted items-center py-1 px-4 gap-1`}>
-        <Button class={`bg-tile inset-ring-hairline inset-ring-border min-w-11 min-h-11 p-0 rounded-control`} onPress={(e) => props.onPrevious?.(e)} label={props.previousLabel ?? props.month}>
-          <Icon class="size-4 rtl:-scale-x-100" name="chevronLeft" />
+        <Button class={`bg-tile inset-ring-hairline inset-ring-border min-w-control min-h-control p-0 rounded-control`} onPress={(e) => props.onPrevious?.(e)} label={props.previousLabel ?? props.month}>
+          <Icon class="size-icon-sm rtl:-scale-x-100" name="chevronLeft" />
         </Button>
-        <Text class={`font-display text-base font-bold leading-tight text-fg grow shrink basis-0 text-center m-0`}>
+        <Text class={`font-display text-base font-bold leading-tight text-fg @Layout.fill text-center`}>
           {props.month}
         </Text>
-        <Button class={`bg-tile inset-ring-hairline inset-ring-border min-w-11 min-h-11 p-0 rounded-control`} onPress={(e) => props.onNext?.(e)} label={props.nextLabel ?? props.month}>
-          <Icon class="size-4 rtl:-scale-x-100" name="chevronRight" />
+        <Button class={`bg-tile inset-ring-hairline inset-ring-border min-w-control min-h-control p-0 rounded-control`} onPress={(e) => props.onNext?.(e)} label={props.nextLabel ?? props.month}>
+          <Icon class="size-icon-sm rtl:-scale-x-100" name="chevronRight" />
         </Button>
       </View>
-      <View class="grid grid-cols-7 gap-0.5" role="grid">
+      <View class="@Layout.grid grid-cols-7 gap-0.5" role="grid">
         <For each={props.weekdays}>
           {(w) => (
           <Text class={`tracking-label uppercase text-fg-muted text-center text-xs font-semibold pb-0.5`}>
@@ -48,12 +49,12 @@ export function Calendar(props: CalendarProps) {
         </For>
         <For each={props.days}>
           {(d) => (
-          <View class={`relative flex-row items-center justify-center gap-1 rounded-control bg-tile inset-ring-hairline inset-ring-border text-fg transition duration-control w-full min-h-11 font-bold data-selected:inset-ring-regular data-selected:inset-ring-accent data-done:inset-ring-regular data-done:inset-ring-success active:inset-ring-regular active:inset-ring-accent data-outside:bg-none data-outside:bg-transparent data-outside:inset-ring-0 data-outside:shadow-none data-outside:text-fg-muted data-today:bg-linear-to-b data-today:from-hud-accent-hi data-today:to-hud-accent data-today:bg-transparent data-today:inset-ring-0 data-today:shadow-none data-today:text-hud-accent-fg active:scale-press data-locked:scale-100 disabled:scale-100 data-down:opacity-dim`} role="button" current={d().today} onPress={(e) => props.onPick?.(e, d().id)} data-outside={d().outside} data-marked={d().marked} data-today={d().today} data-variant-primary={(d().today ? "primary" : "quiet") === "primary"} data-variant-quiet={(d().today ? "primary" : "quiet") === "quiet"}>
+          <Button variant={d().today ? "primary" : "ghost"} class="relative @Layout.text w-full px-0 data-outside:text-fg-muted" current={d().today} onPress={(e) => props.onPick?.(e, d().id)} data-outside={d().outside} data-marked={d().marked} data-today={d().today}>
             <Text class="tabular-nums">{d().label}</Text>
             <Show when={d().marked}>
               <View class="absolute bottom-1 rotate-45 bg-gold shadow-glow-sm shadow-gold size-1" />
             </Show>
-          </View>
+          </Button>
           )}
         </For>
       </View>

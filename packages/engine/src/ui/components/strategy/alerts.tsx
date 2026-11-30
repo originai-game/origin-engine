@@ -1,7 +1,9 @@
+import { useDockedHudSlot } from "../../layout/hud-stage";
 import { For, Show, Text, View, t } from "@origingame/engine/ui";
 import "./strategy.en.strings.ts";
 
 export interface StrategyAlertsProps {
+  class?: string;
   /** The alerts and notices, newest first, keyed rows of { id, kind, text, key, faded }: kind danger (under attack), done (research complete) or info, on data-kind, each with its own mark and edge; text the game's words; key the input that jumps to it as the game names it (Space), on a key cap, empty none, hidden under a touch screen; faded an older notice, set back (data-faded). */
   alerts?: ReadonlyArray<{ id: string; kind: string; text: string; key: string; faded: boolean }>;
 }
@@ -14,18 +16,19 @@ export interface StrategyAlertsProps {
  * long; read only.
  */
 export function StrategyAlerts(props: StrategyAlertsProps) {
+  const dock = useDockedHudSlot();
   return (
-    <View class={`group/alerts w-fit max-w-full min-w-0 flex-col items-start text-fg p-0 m-0 gap-y-1.25 phone:w-full phone:gap-y-0.75`} role="log" label={t("strategy.alerts.name")}>
+    <View class={`group/dock-strategy-alerts @container/strategy-alerts group/alerts w-fit max-w-full @Layout.text flex-col items-start text-fg p-0 gap-y-1.25 data-compact:w-full data-compact:gap-y-0.75 ${props.class ?? ""}`} role="log" label={t("strategy.alerts.name")} data-compact={dock?.().compact}>
       <For each={props.alerts ?? []} key={(a) => a.id}>
         {(a) => (
-        <View class={`group/alert flex-row items-center gap-x-2 max-w-full min-w-0 pt-1 pr-md pb-1 pl-0 phone:gap-x-1.5 phone:pt-0.75 phone:pb-0.75 bg-well`} label={a().kind === "danger" ? t("strategy.alerts.danger", { text: a().text }) : a().kind === "done" ? t("strategy.alerts.done", { text: a().text }) : a().text} data-danger={a().kind === "danger"} data-done={a().kind === "done"} data-info={a().kind === "info"} data-faded={a().faded}>
-          <View class={`shrink self-stretch w-0.75 mr-1 bg-sheen group-data-danger/alert:bg-danger group-data-done/alert:bg-success group-data-info/alert:bg-hud-accent`} />
-          <View class={`shrink rotate-45 size-2 bg-sheen ring-regular ring-shade-deep group-data-danger/alert:bg-danger group-data-done/alert:bg-success group-data-info/alert:bg-hud-accent`} />
-          <Text class={`min-w-0 text-sm font-semibold whitespace-nowrap overflow-hidden text-stroke-3 text-stroke-bg group-data-faded/alert:text-fg-muted phone:text-caption`}>
+        <View class={`group/alert flex-row items-center gap-x-2 max-w-full @Layout.text pt-1 pe-md pb-1 ps-0 @max-reflow/strategy-alerts:gap-x-1.5 group-data-compact/dock-strategy-alerts:gap-x-1.5 @max-reflow/strategy-alerts:pt-0.75 group-data-compact/dock-strategy-alerts:pt-0.75 @max-reflow/strategy-alerts:pb-0.75 group-data-compact/dock-strategy-alerts:pb-0.75 bg-well`} label={a().kind === "danger" ? t("strategy.alerts.danger", { text: a().text }) : a().kind === "done" ? t("strategy.alerts.done", { text: a().text }) : a().text} data-danger={a().kind === "danger"} data-done={a().kind === "done"} data-info={a().kind === "info"} data-faded={a().faded}>
+          <View class={` self-stretch w-0.75 me-1 bg-sheen group-data-danger/alert:bg-danger group-data-done/alert:bg-success group-data-info/alert:bg-hud-accent`} />
+          <View class={` rotate-45 size-2 bg-sheen ring-regular ring-shade-deep group-data-danger/alert:bg-danger group-data-done/alert:bg-success group-data-info/alert:bg-hud-accent`} />
+          <Text class={`@Layout.text text-sm font-semibold whitespace-nowrap overflow-hidden text-stroke-3 text-stroke-bg group-data-faded/alert:text-fg-muted @max-reflow/strategy-alerts:text-caption group-data-compact/dock-strategy-alerts:text-caption`}>
             {a().text}
           </Text>
           <Show when={a().key}>
-            <Text class={`shrink min-w-5.5 max-w-2/5 py-0 px-1 leading-normal text-xs font-bold text-center text-key-fg bg-linear-to-b from-key-hi to-key-lo rounded-control shadow-key whitespace-nowrap overflow-hidden pointer-coarse:hidden`}>
+            <Text class={` min-w-5.5 max-w-2/5 py-0 px-1 leading-normal text-xs font-bold text-center text-key-fg bg-linear-to-b from-key-hi to-key-lo rounded-control shadow-key whitespace-nowrap overflow-hidden pointer-coarse:hidden`}>
               {a().key}
             </Text>
           </Show>

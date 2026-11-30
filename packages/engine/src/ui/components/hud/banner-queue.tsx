@@ -1,5 +1,6 @@
-import { For, Icon, Image, Show, Text, View, packClass } from "@origingame/engine/ui";
+import { For } from "@origingame/engine/ui";
 import type { Texture } from "@origingame/engine";
+import { Notification, NotificationStack } from "../base/notification";
 
 export type BannerTone = "neutral" | "accent" | "success" | "warn" | "danger" | "epic" | "legendary";
 
@@ -31,60 +32,28 @@ export interface BannerQueueProps {
   class?: string | undefined;
 }
 
-const toneText: Record<BannerTone, string> = {
-  neutral: "text-fg-muted",
-  accent: "text-hud-accent-ink",
-  success: "text-success",
-  warn: "text-warn",
-  danger: "text-danger",
-  epic: "text-epic",
-  legendary: "text-legendary",
-};
-
 /**
  * A stack of non-blocking banners at the top centre of the screen
  * (achievements, milestones, a quest unlocked). Each keyed item enters with
  * the unlock cue and plays its exit while `leaving`; the game decides when
  * each one arrives and goes. The stack never takes input. Each banner is
- * dressed by `BannerQueue.item`.
+ * dressed by the shared `Notification` pack slots' banner presentation.
  */
 export function BannerQueue(props: BannerQueueProps) {
   return (
-    <View
-      class={`absolute inset-x-0 top-0 flex-col items-center gap-y-2 px-4 pt-hud-4 pointer-events-none ${props.class ?? ""}`}
-      role="log"
-      live="polite"
-    >
+    <NotificationStack class={props.class}>
       <For each={props.items ?? []} key={(item) => item.id}>
         {(item) => (
-          <View
-            class={`${packClass("Plate", "frame")} ${packClass("BannerQueue", "item")}`}
-            data-leaving={item().leaving === true}
-            sound={props.sound === false ? undefined : "unlock"}
-            role="status"
-          >
-            <View class="shrink-0 size-10 rounded-control flex-row items-center justify-center bg-raised-lo">
-              <Show when={item().icon} fallback={
-                <Show when={item().glyph}>
-                  <Icon class={`size-6 ${toneText[item().tone ?? "accent"]}`} name={item().glyph} />
-                </Show>
-              }>
-                <Image class="size-10 rounded-control" src={item().icon as Texture} />
-              </Show>
-            </View>
-            <View class="grow shrink basis-0 min-w-0 flex-col gap-y-0.5">
-              <Show when={item().kicker}>
-                <Text class={`text-xs font-semibold uppercase tracking-label truncate ${toneText[item().tone ?? "accent"]}`}>{item().kicker}</Text>
-              </Show>
-              <Text class="text-base font-semibold truncate">{item().title}</Text>
-              <Show when={item().subtitle}>
-                <Text class="text-sm text-fg-muted truncate">{item().subtitle}</Text>
-              </Show>
-            </View>
-          </View>
+          <Notification
+            id={item().id} presentation="banner" title={item().title}
+            description={item().subtitle} kicker={item().kicker}
+            icon={item().icon} glyph={item().glyph} tone={item().tone ?? "accent"}
+            leaving={item().leaving} dismissal="none" swipeDismiss={false}
+            sound={props.sound === false ? false : "unlock"}
+          />
         )}
       </For>
-    </View>
+    </NotificationStack>
   );
 }
 

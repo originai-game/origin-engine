@@ -1,8 +1,10 @@
+import { useDockedHudSlot } from "../../layout/hud-stage";
 import type { Texture } from "@origingame/engine";
 import { For, Image, packClass, Show, t, Text, View } from "@origingame/engine/ui";
 import "./rpg.en.strings.ts";
 
 export interface RpgTurnOrderProps {
+  class?: string;
   /** The round, on the plate under the portraits. */
   round: number;
   /** Keyed rows of { id, name, portrait, side, acting, down }, in the order they act: side ally, enemy or neutral; acting the one whose turn it is; portrait a texture, 0 none. */
@@ -16,15 +18,16 @@ export interface RpgTurnOrderProps {
  * nothing.
  */
 export function RpgTurnOrder(props: RpgTurnOrderProps) {
+  const dock = useDockedHudSlot();
   return (
-    <View class={`flex-col items-center gap-1 w-full text-fg`} label={t("rpg.turns.name")}>
+    <View class={`group/dock-rpg-turn-order @Layout.content flex-col items-center gap-1 w-full text-fg ${props.class ?? ""}`} label={t("rpg.turns.name")} data-compact={dock?.().compact}>
       <View class="flex-row items-center gap-1 w-full">
-        <View class="shrink-0 w-6 h-8" />
-        <View class={`grow grid grid-flow-col auto-cols-fr py-1 px-0 min-w-0`} role="list">
+        <View class="@Layout.content w-6 h-8" />
+        <View class={`@Layout.viewport @Layout.grid grid-flow-col auto-cols-fr py-1 px-0`} role="list">
           <For each={props.turns ?? []} key={(u) => u.id}>
             {(u) => (
-              <View class={`flex-col items-center p-1 min-w-0`} role="listitem" label={u().name} data-acting={u().acting} data-down={u().down} current={u().acting}>
-                <View class={`relative w-full max-w-24 aspect-square overflow-hidden p-0.5 rounded-full bg-linear-to-b from-rim-strong via-rim via-45% to-rim-soft shadow-plate`}>
+              <View class={`flex-col items-center p-1 @Layout.text`} role="listitem" label={u().name} data-acting={u().acting} data-down={u().down} current={u().acting}>
+                <View class={`relative w-full max-w-art aspect-square overflow-hidden p-0.5 rounded-full bg-linear-to-b from-rim-strong via-rim via-45% to-rim-soft shadow-plate`}>
                   <Show when={u().portrait !== 0}>
                     <Image class={`size-full rounded-full bg-plate-hi`} src={u().portrait} />
                   </Show>
@@ -33,14 +36,14 @@ export function RpgTurnOrder(props: RpgTurnOrderProps) {
             )}
           </For>
         </View>
-        <View class="shrink-0 w-6 h-8" />
+        <View class="@Layout.content w-6 h-8" />
       </View>
       <View class="flex-row items-center w-full gap-2">
-        <View class={`grow h-px bg-rim`} role="separator" />
-        <View class={`shrink text-lg font-bold tabular-nums whitespace-nowrap text-gold ${packClass("Chip", "frame")}`}>
+        <View class={`@Layout.viewport h-px bg-rim`} role="separator" />
+        <View class={` text-lg font-bold tabular-nums whitespace-nowrap text-gold ${packClass("Chip", "frame")}`}>
           <Text class={`text-stroke-3 text-stroke-bg`}>{t("rpg.turns.round", { round: props.round })}</Text>
         </View>
-        <View class={`grow h-px bg-rim`} role="separator" />
+        <View class={`@Layout.viewport h-px bg-rim`} role="separator" />
       </View>
     </View>
   );

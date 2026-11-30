@@ -1,4 +1,4 @@
-import { Text, createSpatialNav, definePrimitive, type UiChild } from "@origingame/engine/ui";
+import { Text, createSpatialNav, definePrimitive, type HostProps, type UiChild } from "@origingame/engine/ui";
 import { Button } from "./button";
 import { Toggle } from "./toggle";
 
@@ -13,12 +13,12 @@ export const ToolbarPrimitive = definePrimitive({
   state: () => ({}),
   api: () => createSpatialNav({ oneStop: true }),
   slots: (slot) => ({
-    root: slot({ pack: "frame", role: "toolbar", use: (api) => [api.region] }),
+    root: slot({ pack: "frame", role: "toolbar", class: "flex-wrap @Layout.text", use: (api) => [api.region] }),
     separator: slot({ role: "separator" }),
   }),
 });
 
-export interface ToolbarProps {
+export interface ToolbarProps extends HostProps {
   /** What screen readers call the toolbar ("Formatting"), when a screen has more than one. */
   label?: string | undefined;
   /** Classes of the document that uses it, after its own. */

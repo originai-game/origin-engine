@@ -5,6 +5,7 @@ import { CardFace } from "./face";
 import "./card.en.strings.ts";
 
 export interface CardRewardProps {
+  class?: string;
   /** The heading as the game words it (Choose a reward, Treasure). */
   title: string;
   /** A small line over the title naming the moment (Victory · Floor 7); empty hides it. */
@@ -33,25 +34,25 @@ export interface CardRewardProps {
  */
 export function CardReward(props: CardRewardProps) {
   return (
-    <View class={`@container/reward-body grow shrink basis-0 text-fg items-center justify-center p-0 gap-4 disabled:text-fg-subtle`} label={props.title} onAction={{ back: (e) => props.onSkip?.(e) }}>
+    <View class={`@container/reward-body @Layout.fill w-full max-w-full text-fg items-center justify-center p-0 gap-4 disabled:text-fg-subtle ${props.class ?? ""}`} label={props.title} onAction={{ back: (e) => props.onSkip?.(e) }}>
       <View class={`min-h-12 border-b border-border-muted w-full items-center py-1 px-4 gap-0.5`}>
         <Show when={props.kicker}>
           <Text class={`text-center whitespace-nowrap text-ellipsis text-xs font-semibold tracking-kicker uppercase text-fg-muted overflow-hidden`}>
             {props.kicker}
           </Text>
         </Show>
-        <Text class={`font-display text-base font-bold leading-tight text-fg text-center m-0`}>
+        <Text class={`font-display text-base font-bold leading-tight text-fg text-center`}>
           {props.title}
         </Text>
       </View>
-      <Scroll class="grow shrink basis-0 w-full">
+      <Scroll class="w-full">
         <View class={`flex-row items-center w-full justify-center p-2 gap-3 @max-reflow/reward-body:w-auto @max-reflow/reward-body:justify-start @max-reflow/reward-body:pr-12 ${packClass("List", "cascade")}`} role="listbox" label={t("card.reward.choices")}>
-          <Show when={(props.choices)?.length ?? 0} fallback={<Text class="text-center m-0 shrink" role="status">{t("card.reward.empty")}</Text>}><For each={props.choices}>
+          <Show when={(props.choices)?.length ?? 0} fallback={<Text class="text-center" role="status">{t("card.reward.empty")}</Text>}><For each={props.choices}>
             {(c) => (
             <Show when={c().relic} fallback={
-                <View class={`flex-row items-stretch gap-1 shrink basis-48 min-w-26.5 aspect-7/10 justify-stretch p-0 @max-reflow/reward-body:grow-0 @max-reflow/reward-body:shrink-0 @max-reflow/reward-body:min-w-0 ${packClass("Reward", "pop")}`} role="option" disabled={!c().enabled} selected={c().id === props.selected} label={c().name} description={c().text} onPress={(e) => props.onPick?.(e, c().id)}>
-                  <View class="grow w-full">
-                    <View class="grow w-full">
+                <View class={`flex-row items-stretch gap-1 w-48 min-w-26.5 aspect-7/10 justify-stretch p-0 @max-reflow/reward-body:@Layout.content ${packClass("Reward", "pop")}`} role="option" disabled={!c().enabled} selected={c().id === props.selected} label={c().name} description={c().text} onPress={(e) => props.onPick?.(e, c().id)}>
+                  <View class="@Layout.viewport w-full">
+                    <View class="@Layout.viewport w-full">
                       <CardFace name={c().name} cost={c().cost} icon={c().icon} art={c().art} type={c().type} typeLabel={c().typeLabel} rarity={c().rarity} text={c().text} dim={!c().enabled} />
                     </View>
                     <Show when={c().id === props.selected}>
@@ -60,11 +61,11 @@ export function CardReward(props: CardRewardProps) {
                   </View>
                 </View>
             }>
-              <View class={`flex-row items-stretch gap-1 group/relic shrink basis-48 min-w-26.5 aspect-7/10 justify-stretch p-0 @max-reflow/reward-body:grow-0 @max-reflow/reward-body:shrink-0 @max-reflow/reward-body:min-w-0 ${packClass("Reward", "pop")}`} role="option" disabled={!c().enabled} selected={c().id === props.selected} label={c().name} description={c().text} onPress={(e) => props.onPick?.(e, c().id)}>
-                <View class="grow w-full">
-                  <View class={`grow w-full items-center justify-center text-center p-2 gap-1 overflow-hidden ${packClass("Plate", "frame")}`}>
+              <View class={`flex-row items-stretch gap-1 group/relic w-48 min-w-26.5 aspect-7/10 justify-stretch p-0 @max-reflow/reward-body:@Layout.content ${packClass("Reward", "pop")}`} role="option" disabled={!c().enabled} selected={c().id === props.selected} label={c().name} description={c().text} onPress={(e) => props.onPick?.(e, c().id)}>
+                <View class="@Layout.viewport w-full">
+                  <View class={`@Layout.viewport w-full items-center justify-center text-center gap-1 overflow-hidden ${packClass("Plate", "frame", "tight")}`}>
                     <View class={`flex-row items-center w-21/50 aspect-square justify-center bg-tile-pressed gap-0`}>
-                      <Icon class="text-gold size-29/50 shrink" name={c().icon} />
+                      <Icon class="text-gold size-29/50 " name={c().icon} />
                     </View>
                     <Text class={`w-full whitespace-nowrap text-ellipsis text-2xs font-bold tracking-label uppercase text-gold overflow-hidden`}>
                       {c().typeLabel || t("card.reward.relic")}
@@ -88,7 +89,7 @@ export function CardReward(props: CardRewardProps) {
       </Scroll>
       <Show when={props.skipLabel}>
         <View class="flex-row items-center justify-center gap-2">
-          <Button class={`min-w-48 min-h-11 shrink`} onPress={(e) => props.onSkip?.(e)}>
+          <Button class={`min-w-48 min-h-control`} onPress={(e) => props.onSkip?.(e)}>
             <Text>{props.skipLabel}</Text>
           </Button>
         </View>

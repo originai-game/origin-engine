@@ -1,87 +1,33 @@
 import type { Texture } from "@origingame/engine";
-import { For, Image, Line, packClass, Show, t, Text, View } from "@origingame/engine/ui";
+import { t } from "@origingame/engine/ui";
+import { MapRenderer } from "../world/map-renderer";
 import "./rpg.en.strings.ts";
 
 export interface RpgMinimapProps {
-  /** The map texture (og.load.texture); 0 draws the dark well alone. */
   map: Texture | 0;
-  /** The map point under the player, 0 to 1 across. Default 0.5. */
+  /** Full-map player position, normalized, x right and y down. */
   centerX?: number;
-  /** The map point under the player, 0 to 1 down. Default 0.5. */
   centerY?: number;
-  /** How much of the map the minimap shows across, 0 to 1 (0.5). Default 0.5. */
+  /** Fraction of the map shown across; default 0.5, nonpositive means 1. */
   zoom?: number;
-  /** The player's heading in degrees clockwise from north: north stays up and the player's arrow turns. */
+  /** Degrees clockwise from north; north stays up. */
   heading: number;
-  /** What the minimap shows, keyed rows of { id, kind, x, y, label }: kind ally, foe, boss or objective (on data-kind, each its own shape and colour); x and y on the map, 0 to 1; label names it for a reader; pinned keeps it on the rim, dimmed, when it is out of range. A blip off the minimap's edge is otherwise clipped. */
+  /** Full-map coordinates; pinned blips ride the inner rim when out of range. */
   blips?: ReadonlyArray<{ id: string; kind: string; x: number; y: number; label: string; pinned?: boolean }>;
-  /** Where the player is as the game words it (Ashen Vale), under the map; empty hides it. */
   place: string;
-  /** The world's time of day as the game words it (06:40), on a tag beside the place; empty hides it. */
   clock: string;
+  class?: string;
 }
 
-/**
- * The minimap at the screen's top corner: the map in a dark round well
- * with a lit ring, the party, the foes and the objective as blips, the
- * player's arrow at the centre turned to the heading and N on the ring's
- * top; the place under it with the time of day on a tag. Read only.
- */
+/** North-up RPG map with ally/foe/boss/objective shapes, place and clock. */
 export function RpgMinimap(props: RpgMinimapProps) {
-  const zoom = () => ((props.zoom ?? 0.5) > 0 ? (props.zoom ?? 0.5) : 1);
-  // A blip's offset from the centre in map-well sides; a pinned blip out of range rides the rim.
-  const place = (b: { x: number; y: number; pinned?: boolean }) => {
-    const x = (b.x - (props.centerX ?? 0.5)) / zoom();
-    const y = (b.y - (props.centerY ?? 0.5)) / zoom();
-    const d = Math.hypot(x, y);
-    const rim = 0.44;
-    if (!b.pinned || d <= rim) return { x, y, edge: false };
-    return { x: (x / d) * rim, y: (y / d) * rim, edge: true };
-  };
-  return (
-    <View class={`flex-col items-center gap-y-2 max-w-full shrink-0 text-fg phone:gap-y-1.5`} role="group" label={props.place !== "" ? props.place : t("rpg.map.name")}>
-      <View class="relative size-38.5 phone:size-25.5">
-        <View class="absolute inset-0 overflow-hidden rounded-full bg-well shadow-minimap" role="image" label={t("rpg.map.name")}>
-          <Show when={props.map}>
-            <Image class="absolute" style={{ width: `${100 / zoom()}%`, height: `${100 / zoom()}%`, left: `${50 - (props.centerX ?? 0.5) * 100 / zoom()}%`, top: `${50 - (props.centerY ?? 0.5) * 100 / zoom()}%` }} src={props.map} />
-          </Show>
-          <For each={props.blips ?? []} key={(b) => b.id}>
-            {(b) => (
-            <View class="absolute data-edge:opacity-soft" data-edge={place(b()).edge} style={{ left: `${50 + place(b()).x * 100}%`, top: `${50 + place(b()).y * 100}%` }}>
-              <View class={`-translate-x-1/2 -translate-y-1/2 size-2 rounded-full ring-regular ring-shade-deep data-ally:bg-info data-foe:rounded-none data-foe:rotate-45 data-foe:bg-danger data-foe:shadow-glow-sm data-foe:shadow-foe data-foe:ring-regular data-foe:ring-shade-deep data-boss:size-2.75 data-boss:rounded-none data-boss:rotate-45 data-boss:bg-danger data-boss:shadow-glow-sm data-boss:shadow-foe data-boss:ring-regular data-boss:ring-shade-deep data-objective:size-2.75 data-objective:rounded-none data-objective:rotate-45 data-objective:bg-gold phone:size-2 phone:data-boss:size-2.5 phone:data-objective:size-2.5`}
-                role="image" label={b().label}
-                data-ally={b().kind === "ally"} data-foe={b().kind === "foe"} data-boss={b().kind === "boss"} data-objective={b().kind === "objective"} />
-            </View>
-            )}
-          </For>
-          {/* The player's arrow: the SVG wedge stands in as a stroked
-              closed Line, turned to the heading. */}
-          <View class="absolute left-1/2 top-1/2 size-3.25 phone:size-2.75" style={{ transform: `translate(-50%, -50%) rotate(${props.heading}deg)` }}>
-            <Line class="size-full stroke-fg" points={[0.8, 12.2, 6.5, 0.8, 12.2, 12.2, 6.5, 8.9]} closed={true} />
-          </View>
-        </View>
-        <View class="absolute top-0 inset-x-0 flex-row justify-center pointer-events-none">
-          <Text class={`text-xs font-bold whitespace-nowrap ${packClass("Chip", "frame")}`}>
-            {t("rpg.minimap.north")}
-          </Text>
-        </View>
-      </View>
-      <Show when={props.place !== "" || props.clock !== ""}>
-        <View class="flex-row items-center justify-center max-w-full min-w-0 gap-1 phone:flex-wrap phone:gap-y-0">
-          <Show when={props.place !== ""}>
-            <Text class={`min-w-0 text-reading font-semibold whitespace-nowrap overflow-hidden text-fg text-stroke-3 text-stroke-bg phone:text-caption`}>
-              {props.place}
-            </Text>
-          </Show>
-          <Show when={props.clock !== ""}>
-            <Text class={`shrink max-w-1/2 text-xs font-bold tabular-nums whitespace-nowrap overflow-hidden ${packClass("Chip", "frame")}`}>
-              {props.clock}
-            </Text>
-          </Show>
-        </View>
-      </Show>
-    </View>
-  );
+  const zoom = () => (props.zoom ?? 0.5) > 0 ? props.zoom ?? 0.5 : 1;
+  const cx = () => props.centerX ?? 0.5;
+  const cy = () => props.centerY ?? 0.5;
+  return <MapRenderer texture={props.map} round label={props.place || t("rpg.map.name")}
+    region={{ x: cx() - zoom() / 2, y: cy() - zoom() / 2, width: zoom(), height: zoom() }}
+    markers={(props.blips ?? []).map((m) => ({ ...m, x: 0.5 + (m.x - cx()) / zoom(), y: 0.5 + (m.y - cy()) / zoom() }))}
+    playerHeading={props.heading} north={t("rpg.minimap.north")} caption={props.place} detail={props.clock} class={props.class} />;
 }
 
 export const fixtures: Record<string, Partial<RpgMinimapProps>> = {

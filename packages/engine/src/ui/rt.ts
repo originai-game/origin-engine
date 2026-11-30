@@ -85,6 +85,8 @@ export class Renderer {
   private readonly kids = new Map<number, Set<number>>();
   /** Each `Scroll`'s built-in bar track. */
   private readonly bars = new Map<number, number>();
+  /** A viewport's intrinsic document; only the viewport participates in its parent's flex sizing. */
+  private readonly documents = new Map<number, UiNode>();
   private readonly parents = new Map<number, number>();
   /** Each node's host tag (`#text` for a text run), so a text run outside a <Text> is refused. */
   private readonly tags = new Map<number, string>();
@@ -144,7 +146,14 @@ export class Renderer {
     const node = this.alloc();
     this.tags.set(node.id, tag);
     this.ops.push({ op: "create", id: node.id, tag: tag as UiHostTag });
-    if (tag === "scroll") this.scrollbar(node);
+    if (tag === "scroll") {
+      this.scrollbar(node);
+      const document = this.element("view");
+      this.setClass(document, "@Layout.document");
+      this.insert(node.id, document, null);
+      this.documents.set(node.id, document);
+      this.emitClass(node);
+    }
     return node;
   }
   /**
@@ -189,7 +198,7 @@ export class Renderer {
     const base = this.baseClass.get(node.id) ?? "";
     const extra = this.listClass.get(node.id) ?? "";
     const combined = base && extra ? `${base} ${extra}` : base || extra;
-    this.ops.push({ op: "setClass", id: node.id, text: combined });
+    this.ops.push({ op: "setClass", id: node.id, text: this.documents.has(node.id) ? `@Layout.viewport ${combined}` : combined });
   }
   setClass(node: UiNode, value: string): void {
     if (value) this.baseClass.set(node.id, value);
@@ -209,6 +218,11 @@ export class Renderer {
     this.ops.push({ op: "control", id, value });
   }
   setProp(node: UiNode, name: string, value: string): void {
+    const document = name === "contentClass" ? this.documents.get(node.id) : undefined;
+    if (document) {
+      this.setClass(document, `@Layout.document ${value}`);
+      return;
+    }
     const bar = name === "scrollbar" ? this.bars.get(node.id) : undefined;
     if (bar !== undefined) {
       this.ops.push({ op: "setClass", id: bar, text: value === "false" ? "@Scrollbar.track hidden" : "@Scrollbar.track" });
@@ -233,6 +247,7 @@ export class Renderer {
     if (into !== undefined && into !== "text" && this.tags.get(child.id) === "#text") {
       throw new Error(`og.ui: the text "${child.text ?? ""}" is a bare child of <${into}>: put it in a <Text>`);
     }
+    parent = this.documents.get(parent)?.id ?? parent;
     this.ops.push({ op: "insert", parent, child: child.id, before: before ? before.id : APPEND });
     const old = this.parents.get(child.id);
     if (old !== undefined) this.kids.get(old)?.delete(child.id);
@@ -243,6 +258,7 @@ export class Renderer {
     this.orphans.delete(child.id);
   }
   remove(parent: number, child: UiNode): void {
+    parent = this.documents.get(parent)?.id ?? parent;
     this.ops.push({ op: "remove", parent, child: child.id });
     this.kids.get(parent)?.delete(child.id);
     this.parents.delete(child.id);
@@ -256,6 +272,7 @@ export class Renderer {
     this.listClass.clear();
     this.kids.clear();
     this.bars.clear();
+    this.documents.clear();
     this.parents.clear();
     this.tags.clear();
     this.orphans.clear();
@@ -269,6 +286,7 @@ export class Renderer {
     for (const kid of this.kids.get(id) ?? []) this.forget(kid);
     this.kids.delete(id);
     this.bars.delete(id);
+    this.documents.delete(id);
     this.parents.delete(id);
     this.tags.delete(id);
     this.handlers.delete(id);
@@ -389,9 +407,10 @@ export function bindProp(node: UiNode, name: string, read: () => unknown): void 
  * (`skipChildren`, which the compile passes), and the props in `skip` are
  * left to the element's attributes written after the spread (the compile
  * passes their names), so `<View {...props} class={merged}>` keeps
- * `merged` whatever of `props` changes.
+ * `merged` whatever of `props` changes. A nullish spread is empty, as in JS.
  */
-export function spread(node: UiNode, props: Record<string, unknown>, skipChildren = false, skip: readonly string[] = []): void {
+export function spread(node: UiNode, props: Record<string, unknown> | null | undefined, skipChildren = false, skip: readonly string[] = []): void {
+  props ??= {};
   if (!skipChildren) insert(node, () => props.children);
   // The values set last run: an unchanged one is not set again (nsh-js's
   // spread_run), so a ref is called once and one changed prop sends one op.

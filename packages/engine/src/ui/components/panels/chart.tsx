@@ -2,6 +2,8 @@ import { For, Line, Show, Text, View, formatNumber, packClass, t } from "@origin
 import "./chart.en.strings.ts";
 
 export interface ChartProps {
+  /** Caller classes, applied last to the root. */
+  class?: string;
   /** A title over it; empty is none. */
   title?: string;
   /** A line under the title. */
@@ -27,7 +29,7 @@ export function Chart(props: ChartProps) {
   const n = () => Math.max(props.bars.length, props.line?.length ?? 0);
   const linePoints = () => (props.line ?? []).flatMap((v, i) => [i + 0.5, max() - Math.min(Math.max(v, 0), max())]);
   return (
-    <View class={`w-120 max-w-full gap-1 ${packClass("Panel", "frame")}`} role="group" label={props.title || t("component.chart.name")}>
+    <View class={`@container/chart-body @Layout.pane w-pane-md max-w-full gap-1 ${packClass("Panel", "frame")} ${props.class ?? ""}`} role="group" label={props.title || t("component.chart.name")}>
       <Show when={props.subtitle}>
         <Text class="text-caption font-bold tracking-label uppercase text-hud-accent-ink">{props.subtitle}</Text>
       </Show>
@@ -35,14 +37,14 @@ export function Chart(props: ChartProps) {
         <Text class="text-base font-bold text-fg">{props.title}</Text>
       </Show>
       <View class="flex-row h-48 mt-2 gap-2">
-        <View class="relative w-8 shrink-0">
+        <View class="relative w-8 @Layout.content">
           <For each={props.ticks ?? []} key={(k) => k.id}>
             {(k) => (
-              <Text class="absolute right-0 -mb-2 text-caption tabular-nums text-fg-muted" style={{ bottom: `${k().at * 100}%` }}>{k().label}</Text>
+              <Text class="absolute end-0 -mb-2 text-caption tabular-nums text-fg-muted" style={{ bottom: `${k().at * 100}%` }}>{k().label}</Text>
             )}
           </For>
         </View>
-        <View class="relative grow min-w-0 border-l border-border">
+        <View class="relative @Layout.viewport border-s border-border">
           <For each={props.ticks ?? []} key={(k) => k.id}>
             {(k) => (
               <View class="absolute inset-x-0 h-px bg-rim" style={{ bottom: `${k().at * 100}%` }} />
@@ -51,7 +53,7 @@ export function Chart(props: ChartProps) {
           <View class="absolute inset-0 flex-row items-end">
             <For each={props.bars} key={(b) => b.id}>
               {(b) => (
-                <View class="grow basis-0 h-full justify-end px-1" label={`${b().label} ${formatNumber(b().value)}`}>
+                <View class="@Layout.fill h-full justify-end px-1" label={`${b().label} ${formatNumber(b().value)}`}>
                   <View
                     class="w-full -skew-x-6 bg-linear-to-b from-hud-accent-hi to-hud-accent data-tone-danger:from-danger data-tone-danger:to-danger data-tone-success:from-success data-tone-success:to-success data-tone-warn:from-warn data-tone-warn:to-warn data-tone-info:from-info data-tone-info:to-info data-tone-gold:from-gold-hi data-tone-gold:to-gold"
                     style={{ height: `${Math.min(Math.max(b().value / max(), 0), 1) * 100}%` }}
@@ -73,10 +75,10 @@ export function Chart(props: ChartProps) {
           </Show>
         </View>
       </View>
-      <View class="flex-row pl-10">
+      <View class="flex-row ps-10">
         <For each={props.bars} key={(b) => b.id}>
           {(b, i) => (
-            <Text class="grow basis-0 min-w-0 text-center whitespace-nowrap text-caption font-semibold text-fg-muted data-skip:opacity-0" data-skip={props.bars.length > 8 && i() % 2 === 1}>{b().label}</Text>
+            <Text class="@Layout.fill text-center whitespace-nowrap text-caption font-semibold text-fg-muted data-skip:opacity-0" data-skip={props.bars.length > 8 && i() % 2 === 1}>{b().label}</Text>
           )}
         </For>
       </View>

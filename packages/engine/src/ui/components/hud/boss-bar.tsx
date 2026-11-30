@@ -2,6 +2,7 @@ import { For, Icon, Image, Show, Text, View, formatNumber, packClass, t } from "
 import type { Texture } from "@origingame/engine";
 import { Spinner } from "../base/spinner";
 import "./boss-bar.en.strings.ts";
+import { useDockedHudSlot } from "../../layout/hud-stage";
 
 export interface BossBarPhase {
   id: string;
@@ -22,6 +23,7 @@ export interface BossBarWeakness {
 }
 
 export interface BossBarProps {
+  class?: string;
   /** The boss name; empty uses Boss. */
   name?: string;
   /** The boss's title as the game words it (Warden of the Ninefold Gate), beside the name; empty hides it. */
@@ -61,6 +63,7 @@ export interface BossBarProps {
  * greyed in kind (a grey fill, since the greying filter is dropped).
  */
 export function BossBar(props: BossBarProps) {
+  const slot = useDockedHudSlot();
   const max = () => props.max ?? 1;
   const share = () => (max() <= 0 || (props.value ?? 0) <= 0 ? 0 : (props.value ?? 0) >= max() ? 1 : (props.value ?? 0) / max());
   // The ghost rests at the fill and lags it on a loss (its width eases after a delay), so the health just lost shows; a game's ghost holds it longer.
@@ -85,26 +88,27 @@ export function BossBar(props: BossBarProps) {
   };
   return (
     <View
-      class={`flex-col items-center w-full max-w-150 gap-y-1.5 py-sm px-lg phone:gap-y-1 ${packClass("Plate", "frame")}`}
+      class={`@container/boss group/boss flex-col items-center w-pane-md min-w-0 max-w-full gap-y-1.5 data-compact:gap-y-1 ${packClass("Plate", "frame")} ${props.class ?? ""}`}
+      data-compact={slot?.().compact}
       role="region"
       label={(props.name ?? "") !== "" ? props.name : t("hud.boss-bar.name")}
       busy={props.loading}
     >
-      <View class={`flex-row items-baseline justify-center w-full min-w-0 gap-x-2.5`}>
-        <View class={`flex-row items-center shrink-0 gap-x-1.25`}>
-          <View class={`shrink-0 size-1.5 rotate-45 bg-foe`} />
+      <View class={`flex-row items-baseline justify-center w-full @Layout.text gap-x-2.5`}>
+        <View class={`flex-row items-center @Layout.content gap-x-1.25`}>
+          <View class={`@Layout.content size-1.5 rotate-45 bg-foe`} />
           <Text class={`text-xs font-semibold tracking-label uppercase whitespace-nowrap text-foe-ink`}>{t("hud.boss-bar.tag")}</Text>
         </View>
-        <Text class={`shrink min-w-0 text-2xl leading-tight font-bold tracking-label uppercase whitespace-nowrap truncate text-fg phone:text-reading`}>
+        <Text class={`@Layout.text text-2xl leading-tight font-bold tracking-label uppercase whitespace-nowrap truncate text-fg @max-sm/boss:text-reading group-data-compact/boss:text-reading`}>
           {(props.name ?? "") !== "" ? props.name : t("hud.boss-bar.name")}
         </Text>
         <Show when={(props.epithet ?? "") !== ""}>
-          <Text class={`shrink min-w-0 text-xs font-semibold tracking-label uppercase whitespace-nowrap truncate text-fg-muted phone:hidden`}>
+          <Text class={`@Layout.text text-xs font-semibold tracking-label uppercase whitespace-nowrap truncate text-fg-muted @max-sm/boss:hidden group-data-compact/boss:hidden`}>
             {props.epithet}
           </Text>
         </Show>
         <Show when={phaseLabel() !== ""}>
-          <Text class={`shrink-0 text-xs font-bold tracking-label uppercase whitespace-nowrap px-1.5 py-0.5 rounded-capsule bg-raised-lo inset-ring-hairline inset-ring-border text-fg-muted`}>
+          <Text class={`@Layout.content text-xs font-bold tracking-label uppercase whitespace-nowrap px-1.5 py-0.5 rounded-capsule bg-raised-lo inset-ring-hairline inset-ring-border text-fg-muted`}>
             {phaseLabel()}
           </Text>
         </Show>
@@ -134,7 +138,7 @@ export function BossBar(props: BossBarProps) {
                 const pos = () => phaseAt(p(), i(), (props.phases ?? []).length);
                 return (
                   <View
-                    class={`absolute size-2.25 rotate-45 phone:size-1.75 data-passed:opacity-muted ${packClass("Boss", "phase")}`}
+                    class={`absolute size-2.25 rotate-45 @max-sm/boss:size-1.75 group-data-compact/boss:size-1.75 data-passed:opacity-muted ${packClass("Boss", "phase")}`}
                     data-passed={p().complete === true || (max() > 0 && (props.value ?? 0) / max() <= pos())}
                     style={{ left: `calc(${pos() * 100}% - 0.321rem)`, top: "calc(50% - 0.321rem)" }}
                   />
@@ -142,12 +146,12 @@ export function BossBar(props: BossBarProps) {
               }}
             </For>
           </View>
-          <View class={`flex-row items-center justify-between w-full min-w-0 gap-x-3`}>
+          <View class={`flex-row items-center justify-between w-full @Layout.text gap-x-3`}>
             <Show when={(props.stagger ?? -1) >= 0}>
-              <View class={`grow shrink basis-0 min-w-0 flex-row items-center gap-x-1`}>
-                <Text class={`shrink-0 text-xs font-semibold tracking-label uppercase whitespace-nowrap text-fg-muted`}>{t("hud.boss-bar.stagger")}</Text>
+              <View class={`@Layout.fill flex-row items-center gap-x-1`}>
+                <Text class={`@Layout.content text-xs font-semibold tracking-label uppercase whitespace-nowrap text-fg-muted`}>{t("hud.boss-bar.stagger")}</Text>
                 <View
-                  class={`relative grow basis-0 min-w-10 max-w-42.5 ${packClass("Bar", "frame")}`}
+                  class={`relative @Layout.fill min-w-10 max-w-42.5 ${packClass("Bar", "frame")}`}
                   role="meter"
                   label={t("hud.boss-bar.stagger")}
                   valueMin={0}
@@ -161,15 +165,15 @@ export function BossBar(props: BossBarProps) {
                 </View>
               </View>
             </Show>
-            <View class={`flex-row items-center ml-auto min-w-0 gap-x-1`}>
+            <View class={`flex-row items-center ms-auto @Layout.text gap-x-1`}>
               <Show when={(props.defeated ?? false) || invulnerable()}>
-                <Text class={`shrink-0 whitespace-nowrap ${packClass("Boss", "status")}`} role="status">
+                <Text class={`@Layout.content whitespace-nowrap ${packClass("Boss", "status")}`} role="status">
                   {(props.defeated ?? false) ? t("hud.boss-bar.defeated") : t("hud.boss-bar.invulnerable")}
                 </Text>
               </Show>
               <For each={props.weaknesses ?? []} key={(w) => w.id}>
                 {(w) => (
-                  <View class={`relative shrink-0 size-5.5 rounded-control bg-foe phone:size-4`} role="image" label={t("hud.boss-bar.weak", { name: w().name ?? ""})}>
+                  <View class={`relative @Layout.content size-5.5 rounded-control bg-foe @max-sm/boss:size-4 group-data-compact/boss:size-4`} role="image" label={t("hud.boss-bar.weak", { name: w().name ?? ""})}>
                     <Show when={w().icon} fallback={
                       <View class="absolute inset-0.5 rounded-control flex-row items-center justify-center bg-raised-lo">
                         <Show when={w().glyph}>
@@ -182,7 +186,7 @@ export function BossBar(props: BossBarProps) {
                   </View>
                 )}
               </For>
-              <Text class={`shrink-0 whitespace-nowrap ${packClass("Boss", "figure")}`}>
+              <Text class={`@Layout.content whitespace-nowrap ${packClass("Boss", "figure")}`}>
                 {`${formatNumber(share() * 100, { decimals: 0 })}%`}
               </Text>
             </View>

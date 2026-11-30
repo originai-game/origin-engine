@@ -1,73 +1,37 @@
 import type { Texture } from "@origingame/engine";
-import { formatNumber, Icon, Image, packClass, Show, t, Text, View } from "@origingame/engine/ui";
+import { formatNumber, t } from "@origingame/engine/ui";
+import { VitalsPanel } from "../hud/vitals-panel";
 import "./rpg.en.strings.ts";
 
 export interface RpgVitalsProps {
-  /** The character's name; read out, and shown on the large plate. */
   name: string;
-  /** A head-and-shoulders texture (og.load.texture); 0 is none. */
   portrait: Texture | 0;
-  /** The level on the badge; 0 hides the badge. */
+  /** Zero hides the level badge. */
   level: number;
-  /** Health now. */
   health: number;
-  /** Most health; the bar shows health over it. */
   healthMax: number;
-  /** Mana now. */
   mana: number;
-  /** Most mana; 0 hides the mana bar. */
+  /** Zero hides the mana bar. */
   manaMax: number;
-  /** large (the player's plate, figures on the bars) or compact (a party row). */
+  /** large includes figures and name; compact is a party row. A compact HUD slot also requests a party row. */
   plate: string;
-  /** Out of the fight: the plate greys. */
   down: boolean;
+  class?: string | undefined;
 }
 
-/**
- * A character's vitals: a round portrait with a level badge and health and
- * mana bars beside it. large is the player's plate, with the figures on the
- * bars; compact is a party row. Read only.
- */
+/** Character vitals, rendered by the shared VitalsPanel and HudBar. */
 export function RpgVitals(props: RpgVitalsProps) {
-  const bar = (fill: number) => Math.min(Math.max(fill, 0), 1) * 100;
   return (
-    <View class={`group/plate relative w-fit flex-row items-center gap-x-2.5 text-fg data-down:opacity-dim`} role="group" label={props.name} data-down={props.down} data-plate-large={props.plate === "large"} data-plate-compact={props.plate === "compact"}>
-      <View class={`shrink-0 size-16 overflow-hidden rounded-capsule bg-tile shadow-sunk inset-ring-hairline inset-ring-border items-center justify-center group-data-plate-large/plate:size-24 phone:group-data-plate-large/plate:size-18`}>
-        <Show when={props.portrait !== 0} fallback={
-          <Icon class="size-1/2 text-fg-muted" name="person" />
-        }>
-          <Image class={`size-full object-cover object-top`} src={props.portrait} />
-        </Show>
-      </View>
-      <Show when={props.level !== 0}>
-        <View class={`absolute left-0 bottom-0 size-6 group-data-plate-large/plate:size-7 flex-row items-center justify-center ${packClass("Chip", "frame")} rounded-capsule`}>
-          <Text class={`text-caption font-bold tabular-nums`}>{formatNumber(props.level)}</Text>
-        </View>
-      </Show>
-      <View class={`flex-col gap-1 w-33.5 group-data-plate-large/plate:w-60 group-data-plate-large/plate:gap-y-1.5 phone:group-data-plate-compact/plate:w-24 phone:group-data-plate-large/plate:w-40.75`}>
-        <Show when={props.plate === "large" && props.name !== ""}>
-          <Text class="text-sm font-bold text-fg text-shadow-tag truncate">{props.name}</Text>
-        </Show>
-        <View class={`relative flex-row items-center justify-center rounded-capsule overflow-hidden h-2.5 group-data-plate-large/plate:h-5 phone:group-data-plate-large/plate:h-4 bg-track shadow-sunk inset-ring-hairline inset-ring-border`} role="meter" label={t("rpg.party.health")} valueText={t("rpg.party.figure", { now: props.health, max: props.healthMax })}>
-          <View class="absolute left-0 inset-y-0 rounded-capsule bg-health" style={{ width: `${bar(props.healthMax > 0 ? props.health / props.healthMax : 0)}%` }} />
-          <Show when={props.plate === "large"}>
-            <Text class={`relative whitespace-nowrap px-1.5 text-xs font-bold tabular-nums text-fg text-stroke-2 text-stroke-bg text-shadow-tag`}>
-              {t("rpg.party.figure", { now: props.health, max: props.healthMax })}
-            </Text>
-          </Show>
-        </View>
-        <Show when={props.manaMax !== 0}>
-          <View class={`relative flex-row items-center justify-center rounded-capsule overflow-hidden h-2 group-data-plate-large/plate:h-4.5 phone:group-data-plate-large/plate:h-3.5 bg-track shadow-sunk inset-ring-hairline inset-ring-border`} role="meter" label={t("rpg.party.mana")} valueText={t("rpg.party.figure", { now: props.mana, max: props.manaMax })}>
-            <View class="absolute left-0 inset-y-0 rounded-capsule bg-mana" style={{ width: `${bar(props.manaMax > 0 ? props.mana / props.manaMax : 0)}%` }} />
-            <Show when={props.plate === "large"}>
-              <Text class={`relative whitespace-nowrap px-1.5 text-xs font-bold tabular-nums text-fg text-stroke-2 text-stroke-bg text-shadow-tag`}>
-                {t("rpg.party.figure", { now: props.mana, max: props.manaMax })}
-              </Text>
-            </Show>
-          </View>
-        </Show>
-      </View>
-    </View>
+    <VitalsPanel
+      appearance="rpg" label={props.name} name={props.name} portrait={props.portrait}
+      levelText={props.level !== 0 ? formatNumber(props.level) : ""}
+      compact={props.plate !== "large"} down={props.down}
+      health={props.health} healthMax={props.healthMax} healthLabel={t("rpg.party.health")}
+      healthText={t("rpg.party.figure", { now: props.health, max: props.healthMax })}
+      mana={props.mana} manaMax={props.manaMax} manaLabel={t("rpg.party.mana")}
+      manaText={t("rpg.party.figure", { now: props.mana, max: props.manaMax })}
+      class={props.class}
+    />
   );
 }
 

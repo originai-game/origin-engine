@@ -1,7 +1,10 @@
-import { For, Scroll, Show, Text, View, formatNumber, packClass, t, type UiEvent } from "@origingame/engine/ui";
+import { formatNumber, t, type UiEvent } from "@origingame/engine/ui";
+import { ResultsStage } from "../../layout/results-stage";
 import "./rhythm.en.strings.ts";
 
 export interface RhythmResultsProps {
+  /** Classes after the shared results panel's own classes. */
+  class?: string | undefined;
   /** The song's title as the heading; empty takes the kit's (Results). */
   song: string;
   /** The grade the game awarded (S, AA, C); empty hides it. */
@@ -39,135 +42,37 @@ export interface RhythmResultsProps {
  */
 export function RhythmResults(props: RhythmResultsProps) {
   return (
-    <View
-      class={`@container/results-body flex-col gap-4 w-full h-full min-w-0 ${packClass("Panel", "frame")}`}
-      label={props.song !== "" ? props.song : t("rhythm.results.title")}
-      data-mark-fullcombo={props.mark === "fullCombo"}
-      data-mark-allperfect={props.mark === "allPerfect"}
-      data-cleared={props.cleared}
-      data-not-cleared={!props.cleared}
-    >
-      <View class={`flex-row shrink w-full min-h-0`}>
-        <Text class={`text-display-xl @max-reflow/results-body:text-display-sm leading-flat font-bold min-w-0 whitespace-nowrap text-ellipsis overflow-hidden`}>
-          {props.song !== "" ? props.song : t("rhythm.results.title")}
-        </Text>
-      </View>
-      <Scroll class={`grow min-h-0`}>
-        <View class={`flex-col gap-4 p-1 w-full`}>
-          <View class={`flex flex-row flex-wrap justify-between items-end gap-4 w-full`}>
-            <View class={`flex-row items-center gap-4 shrink`}>
-              <Show when={props.grade !== ""}>
-                <Text
-                  class={`shrink min-w-14 pr-2 text-8xl @max-reflow/results-body:text-display-xl leading-flat font-bold italic text-center whitespace-nowrap text-gold data-not-cleared:text-foe-ink`}
-                  label={t("rhythm.results.gradeName", { grade: props.grade })}
-                  data-not-cleared={!props.cleared}
-                >
-                  {props.grade}
-                </Text>
-              </Show>
-              <View class={`flex-col items-start gap-0.5 min-w-0`}>
-                <Text
-                  class={`whitespace-nowrap py-0 px-2 text-base font-bold tracking-label uppercase text-hud-accent-fg bg-hud-accent rounded-control data-tag-failed:nine-none data-tag-failed:text-critical-fg data-tag-failed:bg-critical`}
-                  data-tag-cleared={props.cleared}
-                  data-tag-failed={!props.cleared}
-                >
-                  {props.cleared ? t("rhythm.results.cleared") : t("rhythm.results.failed")}
-                </Text>
-                <Show when={props.mark !== ""}>
-                  <Text
-                    class={`whitespace-nowrap py-0 px-2 text-base font-bold tracking-label uppercase text-gold-fg bg-gold rounded-control`}
-                    data-tag-fullcombo={props.mark === "fullCombo"}
-                    data-tag-allperfect={props.mark === "allPerfect"}
-                  >
-                    {props.mark === "allPerfect" ? t("rhythm.results.allPerfect") : t("rhythm.results.fullCombo")}
-                  </Text>
-                </Show>
-              </View>
-            </View>
-            <View role="group" label={t("rhythm.results.score")} class={`grow min-w-0 max-w-full flex-col items-start py-3 px-4 ${packClass("Plate", "frame")}`}>
-              <Text class={`text-xs font-semibold tracking-label uppercase opacity-quiet`}>{t("rhythm.results.score")}</Text>
-              <Text class={`text-8xl @max-reflow/results-body:text-4xl leading-none font-bold tabular-nums whitespace-nowrap pb-1`}>{formatNumber(props.score)}</Text>
-              <View class={`flex flex-row flex-wrap items-center gap-1`}>
-                <Show when={props.newBest}>
-                  <Text
-                    class={`whitespace-nowrap py-0 px-1 text-xs font-bold tracking-label uppercase text-gold-fg bg-gold rounded-control`}
-                    data-tag-newbest={true}
-                  >
-                    {t("rhythm.results.newBest")}
-                  </Text>
-                </Show>
-                <Show when={props.previous > 0}>
-                  <Text class={`whitespace-nowrap text-xs font-semibold tracking-normal normal-case opacity-quiet`}>
-                    {t("rhythm.results.previous", { score: props.previous })}
-                  </Text>
-                </Show>
-              </View>
-            </View>
-          </View>
-          <View class={`flex-row items-start gap-4 w-full @max-reflow/results-body:flex-col`}>
-            <View class={`flex flex-row flex-wrap gap-2 min-w-0 grow basis-0`}>
-              <View role="group" label={t("rhythm.results.maxCombo")} class={`flex-col justify-between gap-0.5 min-w-0 grow basis-37.5 py-2 px-3 ${packClass("Plate", "frame")}`}>
-                <Text class={`text-xs font-semibold tracking-label uppercase opacity-quiet`}>{t("rhythm.results.maxCombo")}</Text>
-                <Text class={`shrink whitespace-nowrap text-display-md @max-reflow/results-body:text-title font-bold tabular-nums`}>{formatNumber(props.maxCombo)}</Text>
-              </View>
-              <Show when={props.accuracy !== ""}>
-                <View role="group" label={t("rhythm.results.accuracy")} class={`flex-col justify-between gap-0.5 min-w-0 grow basis-37.5 py-2 px-3 ${packClass("Plate", "frame")}`}>
-                  <Text class={`text-xs font-semibold tracking-label uppercase opacity-quiet`}>{t("rhythm.results.accuracy")}</Text>
-                  <Text class={`shrink whitespace-nowrap text-display-md @max-reflow/results-body:text-title font-bold tabular-nums`}>{props.accuracy}</Text>
-                </View>
-              </Show>
-            </View>
-            <Show when={(props.counts ?? []).length} fallback={
-              <View role="status" class={`min-w-0 grow basis-0 p-3`}>
-                <Text class={`text-center text-xs font-semibold tracking-label uppercase opacity-quiet`}>{t("rhythm.results.empty")}</Text>
-              </View>
-            }>
-              <View role="list" label={t("rhythm.results.counts")} class={`flex-col gap-0.5 min-w-0 grow basis-0 py-2 px-3 ${packClass("Plate", "frame")}`}>
-                <For each={props.counts ?? []} key={(c) => c.id}>
-                  {(c) => (
-                    <View
-                      role="listitem"
-                      label={c().label}
-                      class={`flex-row items-baseline gap-3 py-0.5 w-full data-judgement-perfect:text-gold data-judgement-great:text-hud-accent-ink data-judgement-good:text-boon-ink data-judgement-bad:text-warn data-judgement-miss:opacity-quiet`}
-                      data-judgement-perfect={c().judgement === "perfect"}
-                      data-judgement-great={c().judgement === "great"}
-                      data-judgement-good={c().judgement === "good"}
-                      data-judgement-bad={c().judgement === "bad"}
-                      data-judgement-miss={c().judgement === "miss"}
-                    >
-                      <Text class={`flex-1 min-w-0 text-base font-bold italic tracking-wide uppercase`}>{c().label}</Text>
-                      <Text class={`shrink whitespace-nowrap text-title font-bold tabular-nums`}>{formatNumber(c().count)}</Text>
-                    </View>
-                  )}
-                </For>
-              </View>
-            </Show>
-          </View>
-        </View>
-      </Scroll>
-      <View class={`flex-row justify-end gap-2 shrink w-full`}>
-        <View
-          role="button"
-          label={t("rhythm.results.retry")}
-          disabled={!props.canRetry}
-          onPress={(e) => props.onRetry?.(e)}
-          class={`min-h-11 min-w-30 @max-reflow/results-body:flex-1 @max-reflow/results-body:min-w-0 flex-row items-center justify-center gap-1 px-3 disabled:opacity-dim ${packClass("Button", "plate")}`}
-        >
-          <Text class={`text-caption font-bold tracking-label uppercase`}>{t("rhythm.results.retry")}</Text>
-        </View>
-        <View
-          role="button"
-          label={t("rhythm.results.next")}
-          onPress={(e) => props.onNext?.(e)}
-          onKey={(e) => { if (e.key === "Escape") props.onNext?.(e); }}
-          onAction={{ back: (e) => props.onNext?.(e) }}
-          class={`min-h-11 min-w-30 @max-reflow/results-body:flex-1 @max-reflow/results-body:min-w-0 flex-row items-center justify-center gap-1 px-3 ${packClass("Button", "plate")} ${packClass("Button", "plate", "primary")}`}
-        >
-          <Text class={`shrink-0 pointer-coarse:hidden text-title leading-none`} glyph="back" />
-          <Text class={`text-caption font-bold tracking-label uppercase`}>{t("rhythm.results.next")}</Text>
-        </View>
-      </View>
-    </View>
+    <ResultsStage class={props.class} title={props.song !== "" ? props.song : t("rhythm.results.title")}
+      grade={props.grade} gradeLabel={t("rhythm.results.gradeName", { grade: props.grade })}
+      attrs={{ "data-mark-fullcombo": props.mark === "fullCombo", "data-mark-allperfect": props.mark === "allPerfect", "data-cleared": props.cleared, "data-not-cleared": !props.cleared }}
+      badges={[
+        { text: props.cleared ? t("rhythm.results.cleared") : t("rhythm.results.failed"),
+          attrs: { "data-tag-cleared": props.cleared, "data-tag-failed": !props.cleared, class: "text-hud-accent-fg bg-hud-accent data-tag-failed:text-critical-fg data-tag-failed:bg-critical" } },
+        ...(props.mark !== "" ? [{ text: props.mark === "allPerfect" ? t("rhythm.results.allPerfect") : t("rhythm.results.fullCombo"),
+          attrs: { "data-tag-fullcombo": props.mark === "fullCombo", "data-tag-allperfect": props.mark === "allPerfect", class: "text-gold-fg bg-gold" } }] : []),
+      ]}
+      metrics={[
+        { id: "score", label: t("rhythm.results.score"), value: formatNumber(props.score),
+          note: props.previous > 0 ? t("rhythm.results.previous", { score: props.previous }) : "",
+          badge: props.newBest ? { text: t("rhythm.results.newBest"), attrs: { "data-tag-newbest": true, class: "text-gold-fg bg-gold" } } : undefined },
+        { id: "combo", label: t("rhythm.results.maxCombo"), value: formatNumber(props.maxCombo) },
+        ...(props.accuracy !== "" ? [{ id: "accuracy", label: t("rhythm.results.accuracy"), value: props.accuracy }] : []),
+      ]}
+      board={{
+        label: t("rhythm.results.counts"), empty: t("rhythm.results.empty"),
+        columns: [{ id: "judgement", label: t("rhythm.results.counts"), primary: true }, { id: "count", label: t("rhythm.results.counts") }],
+        rows: (props.counts ?? []).map((count) => ({
+          id: count.id, label: count.label,
+          attrs: { "data-judgement-perfect": count.judgement === "perfect", "data-judgement-great": count.judgement === "great", "data-judgement-good": count.judgement === "good", "data-judgement-bad": count.judgement === "bad", "data-judgement-miss": count.judgement === "miss" },
+          cells: [{ text: count.label }, { text: formatNumber(count.count) }],
+        })),
+      }}
+      actions={[
+        { id: "retry", text: t("rhythm.results.retry"), disabled: !props.canRetry, onPress: (e) => props.onRetry?.(e) },
+        { id: "next", text: t("rhythm.results.next"), variant: "primary", hint: "back", onPress: (e) => props.onNext?.(e),
+          onKey: (e) => { if (e.key === "Escape") props.onNext?.(e); }, onAction: { back: (e) => props.onNext?.(e) } },
+      ]}
+    />
   );
 }
 

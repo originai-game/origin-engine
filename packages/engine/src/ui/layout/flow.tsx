@@ -10,9 +10,9 @@ export function Inline(props: HostProps) {
   return <View {...props} class={`${packClass("Layout", "inline")} ${props.class ?? ""}`} />;
 }
 
-/** Grid with shared spacing; supply column/container-query classes for its arrangement. */
+/** Intrinsic grid with shared spacing and content-sized implicit rows. Supply column/container-query classes for its arrangement. */
 export function Grid(props: HostProps) {
-  return <View {...props} class={`${packClass("Layout", "grid")} ${props.class ?? ""}`} />;
+  return <View {...props} class={`${packClass("Layout", "grid")} ${packClass("Layout", "content")} gap-lg ${props.class ?? ""}`} />;
 }
 
 /** Full-parent overlay. Its content owns positioning; HUD docking uses HudStage. */

@@ -1,8 +1,10 @@
 import { Icon, Image, Show, Text, View, packClass, t } from "@origingame/engine/ui";
 import type { Texture } from "@origingame/engine";
 import "./effect.en.strings.ts";
+import { useDockedHudSlot } from "../../layout/hud-stage";
 
 export interface HudEffectProps {
+  class?: string;
   /** What a reader calls it (Haste). */
   name: string;
   /** Its art, a texture (og.load.texture); 0 draws the glyph in its place. */
@@ -26,15 +28,17 @@ export interface HudEffectProps {
  * one.
  */
 export function HudEffect(props: HudEffectProps) {
+  const slot = useDockedHudSlot();
   const timed = () => (props.remaining ?? -1) >= 0;
   return (
     <View
-      class="group/effect flex-col items-center gap-y-0.75 w-fit max-w-full text-fg"
+      class={`group/effect flex-col items-center gap-y-0.75 w-fit max-w-full text-fg ${props.class ?? ""}`}
+      data-compact={slot?.().compact}
       role="group"
       label={props.label ? t("hud.effect.label", { name: props.name, label: props.label }) : props.name}
       data-harmful={props.harmful}
     >
-      <View class="relative size-7.5 phone:size-6.5 rounded-control bg-boon group-data-harmful/effect:bg-foe">
+      <View class="relative size-icon-xl group-data-compact/effect:size-icon-lg rounded-control bg-boon group-data-harmful/effect:bg-foe">
         <Show when={props.icon} fallback={
           <View class="absolute inset-0.5 rounded-control flex-row items-center justify-center bg-raised-lo">
             <Show when={props.glyph}>

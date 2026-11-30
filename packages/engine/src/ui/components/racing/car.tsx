@@ -1,7 +1,9 @@
 import { For, Show, Text, View, packClass, t } from "@origingame/engine/ui";
 import "./racing.en.strings.ts";
+import { useDockedHudSlot } from "../../layout/hud-stage";
 
 export interface RacingCarProps {
+  class?: string;
   /** The tyres in the game's order (front left, front right, rear left, rear right), keyed rows of { id, label, text, state }: label and text as the game words them (FL, 92); state good, worn or bad, a green, gold or red ink on the tag. Two to a line. Empty hides the tyres. */
   tyres?: ReadonlyArray<{ id: string; label: string; text: string; state: string }>;
   /** The fuel left, 0 to 1; negative hides the fuel. Default -1. */
@@ -21,15 +23,16 @@ export interface RacingCarProps {
  * this lap when the team calls the car in. Read only.
  */
 export function RacingCar(props: RacingCarProps) {
+  const slot = useDockedHudSlot();
   return (
-    <View class={`group/car flex-col gap-y-1.5 w-fit max-w-full items-start text-fg phone:gap-y-0.75`} role="group" label={t("racing.car.name")} data-pit={props.pit} data-low={props.fuelLow}>
+    <View class={`@container/car-body @Layout.content group/car flex-col gap-y-1.5 w-full max-w-pane-xs items-start text-fg data-compact:gap-y-0.75 ${props.class ?? ""}`} role="group" label={t("racing.car.name")} data-pit={props.pit} data-low={props.fuelLow} data-compact={slot?.().compact}>
       <Show when={(props.tyres ?? []).length}>
-        <Text class={`max-w-full text-xs font-semibold tracking-label uppercase whitespace-nowrap phone:hidden phone:tracking-normal py-0.25 px-1.5 ${packClass("Plate", "frame")} text-fg-muted`}>{t("racing.car.tyres")}</Text>
-        <View class={`grid grid-cols-2 gap-1.25 max-w-full phone:gap-0.75`} role="list" label={t("racing.car.tyres")}>
+        <Text class={`max-w-full text-xs font-semibold tracking-label uppercase whitespace-nowrap @max-reflow/car-body:tracking-normal ${packClass("Plate", "frame", "tag")} text-fg-muted`}>{t("racing.car.tyres")}</Text>
+        <View class={`@Layout.grid grid-cols-2 gap-1.25 max-w-full @max-reflow/car-body:gap-0.75 group-data-compact/car:gap-0.75`} role="list" label={t("racing.car.tyres")}>
           <For each={props.tyres ?? []} key={(y) => y.id}>
             {(y) => (
               <Text
-                class={`min-w-0 text-xs leading-normal font-bold tabular-nums whitespace-nowrap overflow-hidden data-good:text-boon-ink data-worn:text-gold data-bad:text-danger ${packClass("Chip", "frame")}`}
+                class={`@Layout.text text-xs leading-normal font-bold tabular-nums whitespace-nowrap overflow-hidden data-good:text-boon-ink data-worn:text-gold data-bad:text-danger ${packClass("Chip", "frame")}`}
                 role="listitem"
                 data-good={y().state === "good"}
                 data-worn={y().state === "worn"}
@@ -41,7 +44,7 @@ export function RacingCar(props: RacingCarProps) {
       </Show>
       <Show when={(props.fuel ?? -1) >= 0}>
         <View
-          class={`flex-row items-center gap-x-2 max-w-full min-w-0`}
+          class={`flex-row items-center gap-x-2 max-w-full @Layout.text`}
           role="meter"
           label={props.fuelLow ? t("racing.car.fuelLow") : t("racing.car.fuel")}
           valueMin={0}
@@ -49,20 +52,20 @@ export function RacingCar(props: RacingCarProps) {
           valueNow={(props.fuel ?? 0) >= 1 ? 100 : (props.fuel ?? 0) * 100}
           valueText={props.fuelText}
         >
-          <Text class={`shrink-0 text-xs font-semibold tracking-label uppercase whitespace-nowrap phone:tracking-normal py-0.25 px-1.5 ${packClass("Plate", "frame")} text-fg-muted group-data-low/car:text-foe-ink`}>
+          <Text class={`@Layout.content text-xs font-semibold tracking-label uppercase whitespace-nowrap @max-reflow/car-body:tracking-normal ${packClass("Plate", "frame", "tag")} text-fg-muted group-data-low/car:text-foe-ink`}>
             {props.fuelLow ? t("racing.car.fuelLow") : t("racing.car.fuel")}
           </Text>
-          <View class={`shrink-0 relative w-17.5 h-1.5 overflow-hidden bg-well shadow-plate ring ring-rim group-data-low/car:shadow-glow group-data-low/car:shadow-foe group-data-low/car:ring group-data-low/car:ring-foe phone:w-11`}>
+          <View class={`@Layout.text relative w-art h-1.5 max-w-full overflow-hidden bg-well shadow-plate ring ring-rim group-data-low/car:shadow-glow group-data-low/car:shadow-foe group-data-low/car:ring group-data-low/car:ring-foe`}>
             <View class="absolute left-0 top-0 h-full bg-fg group-data-low/car:bg-foe group-data-low/car:shadow-glow group-data-low/car:shadow-foe" style={{ width: `${Math.min(props.fuel ?? 0, 1) * 100}%` }} />
           </View>
           <Show when={props.fuelText !== ""}>
-            <Text class={`shrink min-w-0 text-xs font-bold tabular-nums whitespace-nowrap overflow-hidden py-0.25 px-1.5 ${packClass("Plate", "frame")}`}>{props.fuelText}</Text>
+            <Text class={`@Layout.text text-xs font-bold tabular-nums whitespace-nowrap overflow-hidden ${packClass("Plate", "frame", "tag")}`}>{props.fuelText}</Text>
           </Show>
         </View>
       </Show>
       <Show when={props.pit}>
-        <View class={`max-w-full min-w-0 py-0 px-2 bg-gold rounded-control phone:tracking-normal text-gold-fg`} role="status">
-          <Text class={`text-xs leading-loose font-bold tracking-label uppercase whitespace-nowrap overflow-hidden phone:tracking-normal`}>{t("racing.car.pit")}</Text>
+        <View class={`max-w-full @Layout.text py-0 px-2 bg-gold rounded-control text-gold-fg`} role="status">
+          <Text class={`text-xs leading-loose font-bold tracking-label uppercase whitespace-nowrap overflow-hidden @max-reflow/car-body:tracking-normal`}>{t("racing.car.pit")}</Text>
         </View>
       </Show>
     </View>

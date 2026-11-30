@@ -1,8 +1,10 @@
 import { Icon, Image, Show, Text, View, formatNumber, packClass, t } from "@origingame/engine/ui";
 import type { Texture } from "@origingame/engine";
 import "./loot-entry.en.strings.ts";
+import { useDockedHudSlot } from "../../layout/hud-stage";
 
 export interface HudLootEntryProps {
+  class?: string;
   /** The item's name (Ember Blade). */
   name: string;
   /** Its art, a texture (og.load.texture); 0 draws the glyph in its place. */
@@ -29,17 +31,19 @@ export interface HudLootEntryProps {
  * (corner-shape) has no TSX surface: a rounded one stands in.
  */
 export function HudLootEntry(props: HudLootEntryProps) {
+  const slot = useDockedHudSlot();
   const rarity = () => props.rarity ?? "common";
   return (
     <View
-      class={`flex-row items-center gap-2 overflow-hidden w-fit min-w-0 max-w-full pr-3 data-fading:opacity-dim ${packClass("Plate", "frame")}`}
+      class={`group/loot flex-row items-center gap-2 overflow-hidden w-fit @Layout.text max-w-full data-fading:opacity-dim ${packClass("Plate", "frame")} ${props.class ?? ""}`}
+      data-compact={slot?.().compact}
       role="group"
       label={(props.quantity ?? 0) > 0 ? t("hud.loot-entry.row", { name: props.name, quantity: props.currency ? t("hud.loot-entry.gain", { quantity: formatNumber(props.quantity ?? 0) }) : t("hud.loot-entry.count", { quantity: formatNumber(props.quantity ?? 0) }) }) : props.name}
       data-rarity={rarity()}
       data-fading={props.fading}
     >
-      <View class={`shrink-0 self-stretch w-0.75 bg-sheen data-uncommon:bg-uncommon data-rare:bg-rare data-epic:bg-epic data-legendary:bg-legendary data-mythic:bg-mythic`} data-uncommon={rarity() === "uncommon"} data-rare={rarity() === "rare"} data-epic={rarity() === "epic"} data-legendary={rarity() === "legendary"} data-mythic={rarity() === "mythic"} />
-      <View class="relative shrink-0 my-1 size-5 rounded-control overflow-hidden bg-raised-lo phone:size-4.5">
+      <View class={`@Layout.content self-stretch w-0.75 bg-sheen data-uncommon:bg-uncommon data-rare:bg-rare data-epic:bg-epic data-legendary:bg-legendary data-mythic:bg-mythic`} data-uncommon={rarity() === "uncommon"} data-rare={rarity() === "rare"} data-epic={rarity() === "epic"} data-legendary={rarity() === "legendary"} data-mythic={rarity() === "mythic"} />
+      <View class="relative @Layout.content my-1 size-icon group-data-compact/loot:size-icon-sm rounded-control overflow-hidden bg-raised-lo">
         <Show when={props.icon} fallback={
           <Show when={props.glyph}>
             <Icon class="absolute inset-0 size-full text-fg" name={props.glyph} />
@@ -48,16 +52,16 @@ export function HudLootEntry(props: HudLootEntryProps) {
           <Image class="absolute inset-0 size-full" src={props.icon} />
         </Show>
       </View>
-      <Text class={`min-w-0 text-sm font-semibold whitespace-nowrap truncate text-fg text-shadow-tag data-epic:text-epic-hi data-legendary:text-legendary data-mythic:text-mythic`} data-epic={rarity() === "epic"} data-legendary={rarity() === "legendary"} data-mythic={rarity() === "mythic"}>
+      <Text class={`@Layout.text text-sm font-semibold whitespace-nowrap truncate text-fg text-shadow-tag data-epic:text-epic-hi data-legendary:text-legendary data-mythic:text-mythic`} data-epic={rarity() === "epic"} data-legendary={rarity() === "legendary"} data-mythic={rarity() === "mythic"}>
         {props.name}
       </Text>
       <Show when={props.label}>
-        <Text class={`shrink min-w-0 text-xs font-bold whitespace-nowrap truncate ${packClass("Chip", "frame")}`}>
+        <Text class={`@Layout.text text-xs font-bold whitespace-nowrap truncate ${packClass("Chip", "frame")}`}>
           {props.label}
         </Text>
       </Show>
       <Show when={(props.quantity ?? 0) > 0}>
-        <Text class={`shrink-0 text-sm font-bold tabular-nums whitespace-nowrap text-fg-muted text-shadow-tag data-legendary:text-legendary data-mythic:text-mythic`} data-legendary={rarity() === "legendary"} data-mythic={rarity() === "mythic"}>
+        <Text class={`@Layout.content text-sm font-bold tabular-nums whitespace-nowrap text-fg-muted text-shadow-tag data-legendary:text-legendary data-mythic:text-mythic`} data-legendary={rarity() === "legendary"} data-mythic={rarity() === "mythic"}>
           {props.currency ? t("hud.loot-entry.gain", { quantity: formatNumber(props.quantity ?? 0) }) : t("hud.loot-entry.count", { quantity: formatNumber(props.quantity ?? 0) })}
         </Text>
       </Show>

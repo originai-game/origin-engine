@@ -1,5 +1,7 @@
 import { For, Icon, Image, Scroll, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import type { Texture } from "@origingame/engine";
+import { Button } from "../../controls/button";
+import { Toolbar } from "../../controls/toolbar";
 import "./arena.en.strings.ts";
 
 export interface LobbySlot {
@@ -22,6 +24,8 @@ export interface LobbySlot {
 }
 
 export interface ArenaLobbyProps {
+  /** Classes applied last to the root. */
+  class?: string;
   /** The lobby's heading (the match's name); empty takes the kit's (Lobby). */
   title?: string;
   /** A line beside the heading as the game words it (Ranked · 2 v 2, Waiting for the host); empty hides it. */
@@ -60,13 +64,13 @@ export interface ArenaLobbyProps {
  * dropped, and a long word wraps without breaking.
  */
 const CARD = `w-full max-h-full flex-col gap-y-3 ${packClass("Panel", "frame")}`;
-const BUTTON = `flex-row items-center justify-center gap-x-1 min-h-11 px-4 min-w-30 text-caption font-bold tracking-label uppercase disabled:opacity-dim @max-reflow/lobby-body:flex-1 ${packClass("Button", "plate")}`;
-const KEYCAP = "shrink-0 pointer-coarse:hidden text-xl leading-none";
+const BUTTON = "flex-row flex-wrap items-center justify-center gap-x-1 min-w-action max-w-full text-caption font-bold tracking-label uppercase disabled:opacity-dim @max-reflow/lobby-body:@Layout.action";
+const KEYCAP = "@Layout.content pointer-coarse:hidden text-xl leading-none";
 /** A tag in a state's own colour (an accent or gold fill and its ink): the pack's neutral chip does not dress it. */
-const ACCENT_TAG = `shrink-0 py-0 px-1 text-xs leading-normal font-bold tracking-label uppercase whitespace-nowrap rounded-control`;
+const ACCENT_TAG = `@Layout.content py-0 px-1 text-xs leading-normal font-bold tracking-label uppercase whitespace-nowrap rounded-control`;
 const TAG = `${ACCENT_TAG} ${packClass("Chip", "frame")}`;
-const PORTRAIT = "shrink-0 size-13 p-0.75 rounded-panel bg-linear-to-b from-rim-strong via-rim via-45% to-rim-soft @max-reflow/lobby-body:size-10";
-const SEAT = "flex-row flex-wrap items-center gap-x-1 gap-y-0.5 min-h-11 py-1 px-sm rounded-card @max-reflow/lobby-body:min-h-9 @max-reflow/lobby-body:py-0.5 @max-reflow/lobby-body:gap-x-1";
+const PORTRAIT = "@Layout.content size-13 p-0.75 rounded-panel bg-linear-to-b from-rim-strong via-rim via-45% to-rim-soft @max-reflow/lobby-body:size-10";
+const SEAT = "flex-row flex-wrap items-center gap-x-1 gap-y-0.5 min-h-control py-1 px-sm rounded-card @max-reflow/lobby-body:min-h-9 @max-reflow/lobby-body:py-0.5 @max-reflow/lobby-body:gap-x-1";
 
 /**
  * A match lobby: its heading and detail line, the seats in the game's order
@@ -78,17 +82,17 @@ export function ArenaLobby(props: ArenaLobbyProps) {
   const heading = () => (props.title ?? "") != "" ? props.title : t("arena.lobby.title");
   const slots = () => props.slots ?? [];
   return (
-    <View class={`@container/lobby-body ${CARD ?? ""}`} label={heading()}>
+    <View class={`@container/lobby-body @Layout.pane max-w-full ${CARD} ${props.class ?? ""}`} label={heading()}>
       <View class="flex-row flex-wrap items-baseline gap-x-3 gap-y-1">
-        <Text class="min-w-0 text-title leading-tight font-bold uppercase tracking-sm text-fg">{heading()}</Text>
+        <Text class="@Layout.text text-title leading-tight font-bold uppercase tracking-sm text-fg">{heading()}</Text>
         <Show when={(props.detail ?? "") != ""}>
-          <Text class="min-w-0 text-caption font-semibold text-fg-muted">{props.detail}</Text>
+          <Text class="@Layout.text text-caption font-semibold text-fg-muted">{props.detail}</Text>
         </Show>
       </View>
       <Show when={slots().length} fallback={
         <Text class="p-4 text-center text-base text-fg-muted" role="status">{t("arena.lobby.empty")}</Text>
       }>
-        <Scroll class="min-h-0">
+        <Scroll class="">
           <View class="flex-col gap-y-1" role="list" label={t("arena.lobby.players")}>
             <For each={slots()} key={(s) => s.id}>
               {(s) => (
@@ -102,13 +106,13 @@ export function ArenaLobby(props: ArenaLobbyProps) {
                   <View class={`${PORTRAIT} ${s().open ? "p-px bg-none bg-rim" : ""}`}>
                     <View class="size-full rounded-card bg-raised-pressed flex-row items-center justify-center overflow-hidden">
                       <Show when={(s().portrait ?? 0) != 0 && !s().open} fallback={
-                        <Icon class={s().open ? "size-6 text-fg-muted" : "size-6 text-fg"} name={s().open ? "plus" : (s().icon ?? "")} />
+                        <Icon class={s().open ? "size-icon-lg text-fg-muted" : "size-icon-lg text-fg"} name={s().open ? "plus" : (s().icon ?? "")} />
                       }>
                         <Image class="size-full" src={s().portrait ?? 0} />
                       </Show>
                     </View>
                   </View>
-                  <View class="flex-1 min-w-0 flex-col gap-y-0.5 @max-reflow/lobby-body:basis-24">
+                  <View class="@Layout.fill flex-col gap-y-0.5 @max-reflow/lobby-body:w-24">
                     <Text class={`text-start text-reading leading-tight font-bold text-fg ${s().open ? "text-fg-muted" : ""}`}>{s().open ? t("arena.lobby.open") : s().name}</Text>
                     <Show when={s().host || s().local}>
                       <View class="flex-row flex-wrap gap-x-0.5 gap-y-0.5">
@@ -125,20 +129,19 @@ export function ArenaLobby(props: ArenaLobbyProps) {
                     <View
                       class={`flex-row items-center gap-x-1 whitespace-nowrap text-caption font-bold tracking-label uppercase @max-reflow/lobby-body:ml-auto ${s().ready ? "text-success shadow-glow-sm shadow-boon" : "text-fg-muted"}`}
                     >
-                      <Icon class="size-4" name={s().ready ? "check" : "clock"} />
+                      <Icon class="size-icon-sm" name={s().ready ? "check" : "clock"} />
                       <Text class="whitespace-nowrap">{s().ready ? t("arena.lobby.ready") : t("arena.lobby.notReady")}</Text>
                     </View>
                   </Show>
                   <Show when={s().open && props.canInvite}>
-                    <View
-                      class="flex-none flex-row items-center gap-x-0.5 min-h-8 px-4 text-caption font-bold tracking-label uppercase text-fg bg-linear-to-b from-glass-hi to-raised-pressed inset-shadow-lit inset-ring-hairline inset-ring-border rounded-button hover:bg-none hover:bg-linear-to-b hover:from-raised-hi hover:to-raised-lo @max-reflow/lobby-body:ml-auto"
-                      role="button"
+                    <Button size="sm"
+                      class="@Layout.content flex-row items-center gap-x-0.5 min-h-8 px-4 text-caption font-bold tracking-label uppercase text-fg bg-linear-to-b from-glass-hi to-raised-pressed inset-shadow-lit inset-ring-hairline inset-ring-border rounded-button hover:bg-none hover:bg-linear-to-b hover:from-raised-hi hover:to-raised-lo @max-reflow/lobby-body:ml-auto"
                       label={t("arena.lobby.invite")}
                       onPress={(e) => props.onInvite?.(e, s().id)}
                     >
-                      <Icon class="size-4" name="plus" />
+                      <Icon class="size-icon-sm" name="plus" />
                       <Text class="text-caption font-bold tracking-label uppercase text-fg">{t("arena.lobby.invite")}</Text>
-                    </View>
+                    </Button>
                   </Show>
                 </View>
               )}
@@ -146,30 +149,29 @@ export function ArenaLobby(props: ArenaLobbyProps) {
           </View>
         </Scroll>
       </Show>
-      <View class="flex-row flex-wrap justify-end gap-x-1 gap-y-1 pb-hud @max-reflow/lobby-body:flex-wrap">
+      <Toolbar class="@Layout.content flex-row flex-wrap justify-end gap-x-1 gap-y-1" label={heading()}>
         <Show when={props.isReady} fallback={
-          <View class={BUTTON} role="button" label={t("arena.lobby.readyUp")} disabled={!(props.canReady ?? false)} onPress={(e) => props.onReady?.(e)}>
+          <Button class={BUTTON} label={t("arena.lobby.readyUp")} disabled={!(props.canReady ?? false)} onPress={(e) => props.onReady?.(e)} onAction={{ details: (e) => { if (props.canReady) props.onReady?.(e); } }}>
             <Text class={KEYCAP} glyph="details" />
             <Text class="text-caption font-bold tracking-label uppercase">{t("arena.lobby.readyUp")}</Text>
-          </View>
+          </Button>
         }>
-          <View class={BUTTON} role="button" label={t("arena.lobby.unready")} disabled={!(props.canReady ?? false)} onPress={(e) => props.onUnready?.(e)}>
+          <Button class={BUTTON} label={t("arena.lobby.unready")} disabled={!(props.canReady ?? false)} onPress={(e) => props.onUnready?.(e)} onAction={{ details: (e) => { if (props.canReady) props.onUnready?.(e); } }}>
             <Text class={KEYCAP} glyph="details" />
             <Text class="text-caption font-bold tracking-label uppercase">{t("arena.lobby.unready")}</Text>
-          </View>
+          </Button>
         </Show>
         <Show when={props.isHost}>
-          <View
-            class={`flex-row items-center justify-center gap-x-1 min-h-11 px-4 min-w-30 text-caption font-bold tracking-label uppercase disabled:opacity-dim @max-reflow/lobby-body:flex-1 ${packClass("Button", "plate", "primary")}`}
-            role="button"
+          <Button variant="primary"
+            class={BUTTON}
             label={t("arena.lobby.start")}
             disabled={!(props.canStart ?? false)}
             onPress={(e) => props.onStart?.(e)}
           >
             <Text class="text-caption font-bold tracking-label uppercase">{t("arena.lobby.start")}</Text>
-          </View>
+          </Button>
         </Show>
-      </View>
+      </Toolbar>
     </View>
   );
 }

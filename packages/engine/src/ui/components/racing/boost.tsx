@@ -1,8 +1,10 @@
 import type { Texture } from "@origingame/engine";
 import { For, Image, Show, Text, View, t, packClass } from "@origingame/engine/ui";
 import "./racing.en.strings.ts";
+import { useDockedHudSlot } from "../../layout/hud-stage";
 
 export interface RacingBoostProps {
+  class?: string;
   /** The meter's name as the game words it (Nitro, ERS, Boost); empty takes the kit's (Boost). */
   label?: string;
   /** The meter's picture (og.load.texture) in a cut tile before it; 0 hides it. */
@@ -26,6 +28,7 @@ export interface RacingBoostProps {
  * fires; read only.
  */
 export function RacingBoost(props: RacingBoostProps) {
+  const slot = useDockedHudSlot();
   const label = () => ((props.label ?? "") !== "" ? (props.label ?? "") : t("racing.boost.name"));
   const frac = () => {
     const max = props.max ?? 1;
@@ -33,7 +36,8 @@ export function RacingBoost(props: RacingBoostProps) {
   };
   return (
     <View
-      class={`group/boost flex-row items-center gap-x-2.5 w-60 max-w-full text-fg phone:w-full phone:gap-x-1.5`}
+      class={`@container/boost-body @Layout.content group/boost flex-row items-center gap-x-2.5 w-full max-w-pane-xs text-fg data-compact:gap-x-1.5 ${props.class ?? ""}`}
+      data-compact={slot?.().compact}
       role="meter"
       label={label()}
       valueMin={0}
@@ -42,16 +46,16 @@ export function RacingBoost(props: RacingBoostProps) {
       data-firing={props.firing}
     >
       <Show when={props.icon}>
-        <Image src={props.icon} class={`size-8.5 shrink-0 rounded-card phone:size-6`} />
+        <Image src={props.icon} class={`size-icon-lg @Layout.content rounded-card @max-reflow/boost-body:size-icon group-data-compact/boost:size-icon`} />
       </Show>
-      <View class={`flex-1 min-w-0 flex-col gap-y-1.25`}>
-        <View class="flex-row items-center gap-x-2 min-w-0">
-          <Text class={`shrink min-w-0 text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden phone:tracking-normal py-0.25 px-1.5 ${packClass("Plate", "frame")} text-ally-ink`}>{label()}</Text>
+      <View class={`@Layout.fill flex-col gap-y-1.25`}>
+        <View class="flex-row items-center gap-x-2 @Layout.text">
+          <Text class={`@Layout.text text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden @max-reflow/boost-body:tracking-normal ${packClass("Plate", "frame", "tag")} text-ally-ink`}>{label()}</Text>
           <Show when={(props.key ?? "") !== ""}>
-            <Text class={`shrink min-w-5.5 max-w-3/5 pointer-coarse:hidden bg-linear-to-b from-key-hi to-key-lo text-key-fg rounded-control shadow-key text-xs leading-normal font-bold tabular-nums text-center whitespace-nowrap overflow-hidden py-0 px-1`}>{props.key}</Text>
+            <Text class={` min-w-5.5 max-w-3/5 pointer-coarse:hidden bg-linear-to-b from-key-hi to-key-lo text-key-fg rounded-control shadow-key text-xs leading-normal font-bold tabular-nums text-center whitespace-nowrap overflow-hidden py-0 px-1`}>{props.key}</Text>
           </Show>
         </View>
-        <View class={`relative w-full h-3 overflow-hidden bg-well shadow-plate ring ring-rim phone:h-2`}>
+        <View class={`relative w-full h-3 overflow-hidden bg-well shadow-plate ring ring-rim @max-reflow/boost-body:h-2 group-data-compact/boost:h-2`}>
           <View class="absolute left-0 top-0 h-full bg-ally group-data-firing/boost:shadow-glow group-data-firing/boost:shadow-ally" style={{ width: `${frac() * 100}%` }} />
           {/* The cell cuts (a repeating-gradient mask in the svelte): one separator per cell. */}
           <For each={Array.from({ length: Math.max(1, Math.floor(props.cells ?? 5)) - 1 })}>

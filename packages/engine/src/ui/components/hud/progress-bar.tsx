@@ -33,7 +33,7 @@ export function ProgressBar(props: ProgressBarProps) {
   const percent = () => `${formatNumber(Math.min(Math.max(props.value, 0), 1) * 100, { decimals: 0 })}%`;
   return (
     <View
-      class={`group/progress flex-col w-full min-w-0 gap-y-1 py-1 px-2 ${packClass("Plate", "frame")} ${props.class ?? ""}`}
+      class={`group/progress flex-col w-full @Layout.text gap-y-1 ${packClass("Plate", "frame")} ${packClass("Plate", "frame", "tight")} ${props.class ?? ""}`}
       role="progressbar"
       label={(props.label ?? "") !== "" ? props.label : t("component.progress-bar.name")}
       valueMin={0}
@@ -50,22 +50,22 @@ export function ProgressBar(props: ProgressBarProps) {
       <Show when={(props.label ?? "") !== "" || props.showValue}>
         <View class="flex-row items-end">
           <Show when={(props.label ?? "") !== ""}>
-            <Text class="flex-1 min-w-0 text-caption whitespace-nowrap truncate text-fg">{props.label}</Text>
+            <Text class="@Layout.fill text-caption whitespace-nowrap truncate text-fg">{props.label}</Text>
           </Show>
           <Show when={props.showValue && !props.indeterminate}>
-            <Text class="shrink-0 text-reading font-bold tabular-nums whitespace-nowrap text-fg">{(props.valueText ?? "") !== "" ? props.valueText : percent()}</Text>
+            <Text class="@Layout.content text-reading font-bold tabular-nums whitespace-nowrap text-fg">{(props.valueText ?? "") !== "" ? props.valueText : percent()}</Text>
           </Show>
         </View>
       </Show>
       <View class="relative w-full h-2 rounded-capsule overflow-hidden bg-track shadow-sunk inset-ring-hairline inset-ring-border">
         <Show when={!props.indeterminate}>
           <View
-            class={`absolute left-0 top-0 h-full rounded-capsule opacity-faint bg-accent group-data-tone-success/progress:bg-success group-data-tone-warn/progress:bg-warn group-data-tone-danger/progress:bg-danger group-data-tone-info/progress:bg-info`}
+            class={`absolute start-0 top-0 h-full rounded-capsule opacity-faint bg-accent group-data-tone-success/progress:bg-success group-data-tone-warn/progress:bg-warn group-data-tone-danger/progress:bg-danger group-data-tone-info/progress:bg-info`}
             style={{ width: `${Math.min(Math.max(props.buffer ?? 0, 0), 1) * 100}%` }}
           />
         </Show>
         <View
-          class={`absolute left-0 top-0 h-full rounded-capsule bg-linear-to-b from-sheen to-transparent to-42% bg-accent ${packClass("Bar", "fill")} group-data-tone-success/progress:bg-none group-data-tone-success/progress:bg-success group-data-tone-warn/progress:bg-none group-data-tone-warn/progress:bg-warn group-data-tone-danger/progress:bg-none group-data-tone-danger/progress:bg-danger group-data-tone-info/progress:bg-none group-data-tone-info/progress:bg-info group-data-indeterminate/progress:animate-shimmer`}
+          class={`absolute start-0 top-0 h-full rounded-capsule bg-linear-to-b from-sheen to-transparent to-42% bg-accent ${packClass("Bar", "fill")} group-data-tone-success/progress:bg-none group-data-tone-success/progress:bg-success group-data-tone-warn/progress:bg-none group-data-tone-warn/progress:bg-warn group-data-tone-danger/progress:bg-none group-data-tone-danger/progress:bg-danger group-data-tone-info/progress:bg-none group-data-tone-info/progress:bg-info group-data-indeterminate/progress:animate-shimmer`}
           style={{ width: `${(props.indeterminate ? 0.36 : Math.min(Math.max(props.value, 0), 1)) * 100}%` }}
         />
       </View>

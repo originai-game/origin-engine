@@ -2,6 +2,7 @@ import { For, Icon, packClass, Scroll, Text, View } from "@origingame/engine/ui"
 import "./rpg.en.strings.ts";
 
 export interface RpgStatsProps {
+  class?: string;
   /** The panel's heading (Stats). */
   title: string;
   /** The groups, keyed rows of { id, column }: column a or b; a rule parts one group from the next in a column. */
@@ -16,16 +17,16 @@ export interface RpgStatsProps {
  */
 export function RpgStats(props: RpgStatsProps) {
   const column = (which: string) => (
-    <View class={`flex-col min-w-0 grow basis-0`} role="table">
+    <View class={`flex-col @Layout.fill`} role="table">
       <For each={props.groups ?? []} key={(g) => g.id}>
         {(g) => g().column === which ? (
           <View class={`flex-col w-full pb-2`} role="group">
             <For each={props.rows ?? []} key={(r) => r.id}>
               {(r) => r().group === g().id ? (
                 <View class={`flex-row items-center min-h-8 py-1 w-full inset-shadow-underline inset-shadow-sheen`} role="row">
-                  <Icon class={`shrink size-4 text-fg-muted`} name={r().icon} />
-                  <Text class={`grow min-w-0 text-caption font-semibold text-fg-muted`} role="rowheader">{r().label}</Text>
-                  <Text class={`shrink whitespace-nowrap text-lg font-bold tabular-nums text-fg`} role="cell">{r().value}</Text>
+                  <Icon class={` size-icon-sm text-fg-muted`} name={r().icon} />
+                  <Text class={`@Layout.viewport text-caption font-semibold text-fg-muted`} role="rowheader">{r().label}</Text>
+                  <Text class={` whitespace-nowrap text-lg font-bold tabular-nums text-fg`} role="cell">{r().value}</Text>
                 </View>
               ) : null}
             </For>
@@ -35,18 +36,18 @@ export function RpgStats(props: RpgStatsProps) {
     </View>
   );
   return (
-    <View class={`@container/stats-body flex-col size-full bg-raised-pressed ${packClass("Panel", "frame")}`} label={props.title}>
-      <View class={`shrink flex-row items-center justify-center gap-3 w-full`}>
-        <View class="shrink-0 w-12 h-4" />
-        <Text class={`min-w-0 text-title leading-tight font-bold tracking-sm uppercase text-fg text-center whitespace-normal`} role="heading" level={2}>
+    <View class={`@container/stats-body @Layout.pane flex-col size-full bg-raised-pressed ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title}>
+      <View class={` flex-row items-center justify-center gap-3 w-full`}>
+        <View class="@Layout.content w-12 h-4" />
+        <Text class={`@Layout.text text-title leading-tight font-bold tracking-sm uppercase text-fg text-center whitespace-normal`} role="heading" level={2}>
           {props.title}
         </Text>
-        <View class="shrink-0 w-12 h-4" />
+        <View class="@Layout.content w-12 h-4" />
       </View>
-      <Scroll class={`grow min-h-0 w-full`}>
-        <View class={`flex-row flex-wrap items-stretch gap-3 w-full px-1`}>
+      <Scroll class="@Layout.viewport w-full" contentClass="@Layout.content w-full">
+        <View class={`flex-row @max-reflow/stats-body:flex-col items-stretch gap-3 w-full px-1`}>
           {column("a")}
-          <View class={`shrink-0 w-px self-stretch bg-rim @max-reflow/stats-body:hidden`} />
+          <View class={`@Layout.content w-px self-stretch bg-rim @max-reflow/stats-body:hidden`} />
           {column("b")}
         </View>
       </Scroll>

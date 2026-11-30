@@ -1,7 +1,9 @@
 import { Show, Text, View, formatNumber, packClass, t } from "@origingame/engine/ui";
 import "./rhythm.en.strings.ts";
+import { useDockedHudSlot } from "../../layout/hud-stage";
 
 export interface RhythmJudgementProps {
+  class?: string;
   /** The last hit's judgement as the game judged it: perfect, great, good, bad, miss, or none (nothing shown); on data-judgement for the pack, and always a word. Default "none". */
   judgement?: string;
   /** The judgement's word as the game names it (Critical, Marvelous); empty takes the kit's word for judgement. */
@@ -29,10 +31,12 @@ export interface RhythmJudgementProps {
  * this only shows what it was told. Read only; not a live region.
  */
 export function RhythmJudgement(props: RhythmJudgementProps) {
+  const slot = useDockedHudSlot();
   const judgement = () => props.judgement ?? "none";
   return (
     <View
-      class={`flex-col items-center w-full`}
+      class={`@container/judgement-body @Layout.content group/judgement flex-col items-center w-full max-w-full ${props.class ?? ""}`}
+      data-compact={slot?.().compact}
       role="group"
       label={t("rhythm.judge.name")}
       data-judgement-perfect={judgement() === "perfect"}
@@ -48,22 +52,22 @@ export function RhythmJudgement(props: RhythmJudgementProps) {
           <Show when={!props.broken}>
             <Show when={Math.max(props.hit, 1)} keyed>
               {() => (
-              <Text class={`text-8xl phone:text-7xl leading-flat font-bold tabular-nums italic whitespace-nowrap text-fg text-stroke-3 text-stroke-bg animate-beat`}>
+              <Text class={`text-8xl @max-reflow/judgement-body:text-7xl group-data-compact/judgement:text-7xl leading-flat font-bold tabular-nums italic whitespace-nowrap text-fg text-stroke-3 text-stroke-bg animate-beat`}>
                 {formatNumber(props.combo)}
               </Text>
               )}
             </Show>
           </Show>
-          <View class={`flex-col items-center gap-0.5 phone:flex-row phone:items-baseline phone:gap-2`}>
+          <View class={`flex-col items-center gap-0.5 @max-reflow/judgement-body:flex-row @max-reflow/judgement-body:flex-wrap @max-reflow/judgement-body:items-baseline @max-reflow/judgement-body:gap-2`}>
             <Text
-              class={`text-base font-semibold uppercase whitespace-nowrap text-hud-accent-ink tracking-kicker phone:tracking-label data-broken:text-fg-muted data-broken:tracking-label`}
+              class={`text-base font-semibold uppercase whitespace-nowrap text-hud-accent-ink tracking-kicker @max-reflow/judgement-body:tracking-label data-broken:text-fg-muted data-broken:tracking-label`}
               data-broken={props.broken}
             >
               {props.broken ? t("rhythm.judge.broken") : t("rhythm.judge.combo")}
             </Text>
             <Show when={!props.broken && props.mark !== ""}>
               <Text
-                class={`mt-1 phone:mt-0 text-xs font-semibold tracking-label uppercase whitespace-nowrap text-gold ${packClass("Chip", "frame")}`}
+                class={`mt-1 @max-reflow/judgement-body:mt-0 text-xs font-semibold tracking-label uppercase whitespace-nowrap text-gold ${packClass("Chip", "frame")}`}
                 data-mark-fullcombo={props.mark === "fullCombo"}
                 data-mark-allperfect={props.mark === "allPerfect"}
               >
@@ -76,7 +80,7 @@ export function RhythmJudgement(props: RhythmJudgementProps) {
       <Show when={judgement() !== "none" ? Math.max(props.hit, 1) : 0} keyed>
         {() => (
         <View
-          class={`flex-col items-center max-w-full mt-6 phone:mt-3 animate-stamp`}
+          class={`flex-col items-center max-w-full mt-6 @max-reflow/judgement-body:mt-3 animate-stamp`}
           data-judgement-perfect={judgement() === "perfect"}
           data-judgement-great={judgement() === "great"}
           data-judgement-good={judgement() === "good"}
@@ -84,7 +88,7 @@ export function RhythmJudgement(props: RhythmJudgementProps) {
           data-judgement-miss={judgement() === "miss"}
         >
           <Text
-            class={`max-w-full min-w-0 text-8xl phone:text-title leading-flat font-bold italic tracking-wide uppercase text-center whitespace-nowrap text-ellipsis overflow-hidden text-gold text-stroke-2 text-stroke-bg text-shadow-tag data-judgement-great:text-hud-accent-ink data-judgement-good:text-boon-ink data-judgement-bad:text-warn data-judgement-miss:text-fg-muted`}
+            class={`max-w-full @Layout.text text-8xl @max-reflow/judgement-body:text-title group-data-compact/judgement:text-title leading-flat font-bold italic tracking-wide uppercase text-center whitespace-nowrap text-ellipsis overflow-hidden text-gold text-stroke-2 text-stroke-bg text-shadow-tag data-judgement-great:text-hud-accent-ink data-judgement-good:text-boon-ink data-judgement-bad:text-warn data-judgement-miss:text-fg-muted`}
             data-judgement-perfect={judgement() === "perfect"}
             data-judgement-great={judgement() === "great"}
             data-judgement-good={judgement() === "good"}

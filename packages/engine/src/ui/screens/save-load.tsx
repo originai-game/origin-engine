@@ -44,27 +44,27 @@ export function SaveLoadScreen(props: SaveLoadScreenProps) {
       screen="save-load"
       class={props.class}
       background={() => <View class="absolute bg-glass backdrop-blur-regular inset-0" />}
-      mainClass="@container/save-load-body grow shrink basis-0 min-h-0"
+      mainClass="@container/save-load-body @Layout.fill"
       onAction={{ back: (e) => props.onBack?.(e) }}
       header={() => (
         <View class="flex-row min-h-12 items-center gap-x-4 py-1 px-4 @max-reflow/save-load-body:flex-wrap @max-reflow/save-load-body:gap-y-1">
           <Show when={props.onBack}>
-            <Button class="@max-reflow/save-load-body:-ml-2 shrink" autofocus onPress={(e) => props.onBack?.(e)}>
+            <Button class="@max-reflow/save-load-body:-ms-2" autofocus onPress={(e) => props.onBack?.(e)}>
               <View class="flex-row items-center gap-x-1">
-                <Icon class="size-4 rtl:-scale-x-100 rtl:scale-y-100 shrink" name="chevronLeft" />
-                <Text class="shrink">{t("screen.common.back")}</Text>
+                <Icon class="size-icon-sm rtl:-scale-x-100 rtl:scale-y-100 " name="chevronLeft" />
+                <Text class="">{t("screen.common.back")}</Text>
               </View>
             </Button>
           </Show>
           <Show
             when={props.mode === "save"}
             fallback={
-              <Text class="font-display text-display-lg font-bold leading-tight tracking-xs text-fg text-shadow-lift text-shadow-bg shrink m-0 @max-reflow/save-load-body:text-3xl @max-reflow/save-load-body:grow @max-reflow/save-load-body:shrink-0 @max-reflow/save-load-body:basis-full">
+              <Text class="font-display text-display-lg font-bold leading-tight tracking-xs text-fg text-shadow-lift text-shadow-bg @max-reflow/save-load-body:text-3xl @max-reflow/save-load-body:@Layout.content @max-reflow/save-load-body:@Layout.break">
                 {t("screen.save-load.loadTitle")}
               </Text>
             }
           >
-            <Text class="font-display text-display-lg font-bold leading-tight tracking-xs text-fg text-shadow-lift text-shadow-bg shrink m-0 @max-reflow/save-load-body:text-3xl @max-reflow/save-load-body:grow @max-reflow/save-load-body:shrink-0 @max-reflow/save-load-body:basis-full">
+            <Text class="font-display text-display-lg font-bold leading-tight tracking-xs text-fg text-shadow-lift text-shadow-bg @max-reflow/save-load-body:text-3xl @max-reflow/save-load-body:@Layout.content @max-reflow/save-load-body:@Layout.break">
               {t("screen.save-load.saveTitle")}
             </Text>
           </Show>
@@ -74,9 +74,9 @@ export function SaveLoadScreen(props: SaveLoadScreenProps) {
       <AdaptiveSplit
         at="md"
         proportion="wide-start"
-        gridClass="gap-x-12 @max-md:grid-rows-[minmax(0,1fr)_auto] @max-md:gap-y-3"
+        gridClass="gap-x-12 @max-md:gap-y-3"
         start={() => (
-          <Scroll class="grow shrink basis-0 min-h-0 p-1 -m-1">
+          <Scroll class="p-1 -m-1">
             <View class={`gap-y-2 ${packClass("List", "cascade")}`} focusGroup="stop">
               <For each={props.slots}>
                 {(s) => (
@@ -89,27 +89,27 @@ export function SaveLoadScreen(props: SaveLoadScreenProps) {
                     data-empty-slot={s().empty}
                   >
                     <Art class="w-37.5 aspect-89/50 h-auto object-cover @max-reflow/save-load-body:w-24 group-data-empty-slot/slot:hidden" kind="saveThumb" src={s().thumb} />
-                    <View class="grow shrink basis-0 gap-y-0.5 pr-12 group-data-empty-slot/slot:pr-0 @max-reflow/save-load-body:pr-0">
+                    <View class="@Layout.fill gap-y-0.5 pe-12 group-data-empty-slot/slot:pe-0 @max-reflow/save-load-body:pe-0">
                       <Show
                         when={s().empty}
                         fallback={
                           <>
-                            <Text class="text-xl leading-tight font-bold line-clamp-1 text-ellipsis m-0 @max-reflow/save-load-body:text-base">{s().title}</Text>
-                            <Text class="line-clamp-1 text-ellipsis text-base text-fg-muted m-0">{s().place}</Text>
+                            <Text class="text-xl leading-tight font-bold line-clamp-1 text-ellipsis @max-reflow/save-load-body:text-base">{s().title}</Text>
+                            <Text class="line-clamp-1 text-ellipsis text-base text-fg-muted">{s().place}</Text>
                             <View class="flex-row flex-wrap gap-x-3">
-                              <Text class="text-caption tabular-nums text-fg-muted m-0 @max-reflow/save-load-body:whitespace-nowrap shrink">
+                              <Text class="text-caption tabular-nums text-fg-muted @max-reflow/save-load-body:whitespace-nowrap">
                                 {t("screen.save-load.Played", { s_played: formatDuration(s().played) })}
                               </Text>
-                              <Text class="text-caption tabular-nums text-fg-muted m-0 @max-reflow/save-load-body:whitespace-nowrap shrink">{s().date}</Text>
+                              <Text class="text-caption tabular-nums text-fg-muted @max-reflow/save-load-body:whitespace-nowrap">{s().date}</Text>
                             </View>
                           </>
                         }
                       >
-                        <Text class="text-base text-fg-muted text-center m-0">{t("screen.save-load.empty")}</Text>
+                        <Text class="text-base text-fg-muted text-center">{t("screen.save-load.empty")}</Text>
                       </Show>
                     </View>
                     <Show when={s().auto}>
-                      <Text class="text-shadow-tag bg-tile absolute top-2 right-3 text-xs font-bold tracking-label uppercase inset-shadow-lit py-0.5 px-2 rounded-control @max-reflow/save-load-body:right-auto @max-reflow/save-load-body:left-2">
+                      <Text class="text-shadow-tag bg-tile absolute top-2 end-3 text-xs font-bold tracking-label uppercase inset-shadow-lit py-0.5 px-2 rounded-control @max-reflow/save-load-body:end-auto @max-reflow/save-load-body:start-2">
                         {t("screen.save-load.auto")}
                       </Text>
                     </Show>
@@ -121,7 +121,7 @@ export function SaveLoadScreen(props: SaveLoadScreenProps) {
         )}
         end={() => (
           <Scroll
-            class={`grow shrink basis-0 min-h-0 gap-sm ${packClass("Panel", "frame", "preview")}`}
+            class={`${packClass("Panel", "frame", "preview")}`} contentClass="gap-sm"
             data-blank={props.selected === ""}
           >
             <For each={props.slots}>
@@ -132,26 +132,26 @@ export function SaveLoadScreen(props: SaveLoadScreenProps) {
                     when={s().empty}
                     fallback={
                       <>
-                        <Text class="text-title leading-tight font-bold line-clamp-2 m-0 @max-md:hidden">{s().title}</Text>
+                        <Text class="text-title leading-tight font-bold line-clamp-2 @max-md:hidden">{s().title}</Text>
                         <View class="flex-row flex-wrap gap-x-3 gap-y-0.5 @max-md:hidden">
-                          <Text class="text-base tabular-nums text-fg-muted grow shrink basis-full line-clamp-2 m-0">{s().place}</Text>
-                          <Text class="text-base tabular-nums text-fg-muted m-0 shrink">
+                          <Text class="text-base tabular-nums text-fg-muted @Layout.viewport @Layout.break line-clamp-2">{s().place}</Text>
+                          <Text class="text-base tabular-nums text-fg-muted">
                             {t("screen.save-load.Played", { s_played: formatDuration(s().played) })}
                           </Text>
-                          <Text class="text-base tabular-nums text-fg-muted m-0 shrink">{s().date}</Text>
+                          <Text class="text-base tabular-nums text-fg-muted">{s().date}</Text>
                         </View>
                       </>
                     }
                   >
-                    <Text class="text-lg text-fg-muted m-0 @max-md:hidden">{t("screen.save-load.empty")}</Text>
+                    <Text class="text-lg text-fg-muted @max-md:hidden">{t("screen.save-load.empty")}</Text>
                   </Show>
                 </Show>
               )}
             </For>
-            <View class="shrink @max-md:hidden">{props.preview?.()}</View>
+            <View class=" @max-md:hidden">{props.preview?.()}</View>
             <View class="flex-row flex-wrap justify-end mt-auto pt-3 gap-2 @max-md:pt-0">
               <Show when={props.onDelete}>
-                <Button variant="danger" class="grow shrink basis-30 @max-reflow/save-load-body:basis-25" disabled={!selectedFull()} onPress={(e) => { if (selectedFull()) props.onDelete?.(e); }} onAction={{ details: (e) => { if (selectedFull()) props.onDelete?.(e); } }}>
+                <Button variant="danger" class="@Layout.action.intrinsic w-action" disabled={!selectedFull()} onPress={(e) => { if (selectedFull()) props.onDelete?.(e); }} onAction={{ details: (e) => { if (selectedFull()) props.onDelete?.(e); } }}>
                   <Text>{t("screen.save-load.delete")}</Text>
                 </Button>
               </Show>
@@ -160,7 +160,7 @@ export function SaveLoadScreen(props: SaveLoadScreenProps) {
                 fallback={
                   <Show when={props.slots.length > 0}>
                     <Show when={props.onLoad}>
-                      <Button variant="primary" class="grow shrink basis-30 @max-reflow/save-load-body:basis-25" disabled={!selectedFull()} onPress={(e) => { if (selectedFull()) props.onLoad?.(e); }}>
+                      <Button variant="primary" class="@Layout.action.intrinsic w-action" disabled={!selectedFull()} onPress={(e) => { if (selectedFull()) props.onLoad?.(e); }}>
                         <Text>{t("screen.save-load.load")}</Text>
                       </Button>
                     </Show>
@@ -168,12 +168,12 @@ export function SaveLoadScreen(props: SaveLoadScreenProps) {
                 }
               >
                 <Show when={props.onNewSlot}>
-                  <Button class="grow shrink basis-30 @max-reflow/save-load-body:basis-25" onPress={(e) => props.onNewSlot?.(e)}>
+                  <Button class="@Layout.action.intrinsic w-action" onPress={(e) => props.onNewSlot?.(e)}>
                     <Text>{t("screen.save-load.new")}</Text>
                   </Button>
                 </Show>
                 <Show when={props.onSave}>
-                  <Button variant="primary" class="grow shrink basis-30 @max-reflow/save-load-body:basis-25" onPress={(e) => props.onSave?.(e)}>
+                  <Button variant="primary" class="@Layout.action.intrinsic w-action" onPress={(e) => props.onSave?.(e)}>
                     <Text>{t("screen.save-load.save")}</Text>
                   </Button>
                 </Show>

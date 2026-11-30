@@ -2,6 +2,7 @@ import { Text, View, formatNumber, packClass, t } from "@origingame/engine/ui";
 import "./perf-readout.en.strings.ts";
 
 export interface PerfReadoutProps {
+  class?: string;
   /** Frames per second; negative means unavailable, zero is a real reading. */
   fps?: number;
   /** Frame time in milliseconds; negative means unavailable. */
@@ -25,7 +26,7 @@ export function PerfReadout(props: PerfReadoutProps) {
   const status = () => props.status ?? "offline";
   const state = () => status() === "degraded" ? "text-warn" : status() === "online" ? "text-success" : "text-fg-muted";
   return (
-    <View class={`flex-col max-w-full gap-y-1 p-2 ${packClass("Plate", "frame")}`} role="group" label={t("hud.perf-readout.name")}>
+    <View class={`flex-col max-w-full gap-y-1 ${packClass("Plate", "frame")} ${packClass("Plate", "frame", "tight")} ${props.class ?? ""}`} role="group" label={t("hud.perf-readout.name")}>
       <Text class={`text-caption text-shadow-tag ${state()}`} role="status">
         {status() === "online" ? t("hud.perf-readout.online") : status() === "connecting" ? t("hud.perf-readout.connecting") : status() === "degraded" ? t("hud.perf-readout.degraded") : t("hud.perf-readout.offline")}
       </Text>

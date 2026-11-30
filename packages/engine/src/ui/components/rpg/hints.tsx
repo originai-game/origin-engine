@@ -1,7 +1,9 @@
+import { useDockedHudSlot } from "../../layout/hud-stage";
 import { For, packClass, Show, Text, View, t } from "@origingame/engine/ui";
 import "./rpg.en.strings.ts";
 
 export interface RpgHintsProps {
+  class?: string;
   /** The inputs worth a reminder, keyed rows of { id, key, label }: key the input as the game names it (Tab, Space) on a key cap, label what it does (Target). Under a touch screen the hints are hidden: the controls on screen say it. */
   hints?: ReadonlyArray<{ id: string; key: string; label: string }>;
 }
@@ -13,24 +15,25 @@ export interface RpgHintsProps {
  * screen.
  */
 export function RpgHints(props: RpgHintsProps) {
+  const dock = useDockedHudSlot();
   return (
     <View
-      class={`flex-row flex-wrap justify-end max-w-full p-2 gap-x-4 gap-y-1 pointer-coarse:hidden ${packClass("Plate", "frame")}`}
+      class={`group/dock-rpg-hints @Layout.content flex-row flex-wrap justify-end max-w-full gap-x-4 gap-y-1 pointer-coarse:hidden ${packClass("Plate", "frame")} ${props.class ?? ""}`}
       role="list"
-      label={t("rpg.hints.name")}
+      label={t("rpg.hints.name")} data-compact={dock?.().compact}
     >
       <For each={props.hints ?? []} key={(h) => h.id}>
         {(h) => (
-        <View class={`flex-row items-center min-w-0 max-w-full gap-1`} role="listitem">
+        <View class={`flex-row items-center @Layout.text max-w-full gap-1`} role="listitem">
           <Show when={h().key}>
             <Text
-              class={`shrink min-w-6 max-w-30 px-1 text-xs leading-loose font-bold text-center text-key-fg bg-linear-to-b from-key-hi to-key-lo rounded-control shadow-key whitespace-nowrap overflow-hidden text-ellipsis`}
+              class={` min-w-6 max-w-30 px-1 text-xs leading-loose font-bold text-center text-key-fg bg-linear-to-b from-key-hi to-key-lo rounded-control shadow-key whitespace-nowrap overflow-hidden text-ellipsis`}
             >
               {h().key}
             </Text>
           </Show>
           <Text
-            class={`min-w-0 text-xs font-semibold tracking-label uppercase opacity-quiet whitespace-nowrap overflow-hidden text-ellipsis text-stroke-3 text-stroke-bg`}
+            class={`@Layout.text text-xs font-semibold tracking-label uppercase opacity-quiet whitespace-nowrap overflow-hidden text-ellipsis text-stroke-3 text-stroke-bg`}
           >
             {h().label}
           </Text>

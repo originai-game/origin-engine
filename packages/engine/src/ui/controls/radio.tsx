@@ -1,4 +1,4 @@
-import { Text, createChange, createSpatialNav, createValueGroup, definePrimitive, type ChangeDetails, type UiChild } from "@origingame/engine/ui";
+import { Text, createChange, createSpatialNav, createValueGroup, definePrimitive, type ChangeDetails, type HostProps, type UiChild } from "@origingame/engine/ui";
 
 export interface RadioGroupOptions {
   /** The checked radio's value. Given, the game owns it: a press or `confirm` on a radio reports its value with `onValueChange`. Left out, the group keeps its own, from `defaultValue`. */
@@ -37,7 +37,7 @@ export const RadioPrimitive = definePrimitive({
     item: slot<{ value: string }>({
       role: "radio",
       focus: "roving",
-      class: "group/radio flex-row items-center gap-3 min-h-11 px-2 -mx-2 rounded-control",
+      class: "@Layout.content focus-visible:@Focus.ring group/radio flex-row items-center gap-3 min-h-control px-2 -mx-2 rounded-control",
       attrs: (s) => (s.disabled ? { disabled: true } : {}),
       use: (api) => [api.group.item],
     }),
@@ -47,7 +47,7 @@ export const RadioPrimitive = definePrimitive({
   agent: { actions: ["check"] },
 });
 
-export interface RadioGroupProps extends RadioGroupOptions {
+export interface RadioGroupProps extends RadioGroupOptions, HostProps {
   /** A stable id: the probe's `#id`, and with no `value` its own choice is checkpointed. */
   id?: string | undefined;
   /** What screen readers call the set ("Difficulty"). */
@@ -66,7 +66,7 @@ export function RadioGroup(props: RadioGroupProps): UiChild {
   return <RadioPrimitive.Root {...props} />;
 }
 
-export interface RadioProps {
+export interface RadioProps extends HostProps {
   /** Its value, unique in its group. */
   value: string;
   disabled?: boolean | undefined;

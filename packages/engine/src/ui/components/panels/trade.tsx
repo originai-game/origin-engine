@@ -1,10 +1,11 @@
 import { For, Icon, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import { Button } from "../../controls/button";
+import { SwitchPrimitive } from "../../controls/switch";
 import { Spinner } from "../base/spinner";
 import "./economy.en.strings.ts";
 
 /** A binding's key cap: hidden on touch, where no key is pressed. */
-const keyCap = `shrink-0 pointer-coarse:hidden text-xl leading-none`;
+const keyCap = `@Layout.content pointer-coarse:hidden size-glyph-lg leading-none`;
 
 /** An item's socket: its ground tinted by its rarity, the icon over it. */
 const socket =
@@ -13,9 +14,11 @@ const socket =
 /** One good's row: its rarity on the leading edge, lit by the hover ground and the pack's selected row when chosen. */
 const goodRow =
   (selected: boolean) =>
-  `group/row w-full min-h-11 pr-2 pl-3 py-1  bg-layer-2 inset-shadow-bar inset-shadow-transparent transition duration-control hover:bg-surface-hover focus-visible:inset-shadow-hud-accent ${selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} group-data-tier-uncommon/row:inset-shadow-uncommon group-data-tier-rare/row:inset-shadow-rare group-data-tier-epic/row:inset-shadow-epic group-data-tier-legendary/row:inset-shadow-legendary group-data-tier-mythic/row:inset-shadow-mythic disabled:shadow-none disabled:text-fg-subtle data-down:opacity-dim`;
+  `group/row w-full min-h-control pe-2 ps-3 py-1 bg-layer-2 inset-shadow-bar inset-shadow-transparent transition duration-control hover:bg-surface-hover focus-visible:inset-shadow-hud-accent ${selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} group-data-tier-uncommon/row:inset-shadow-uncommon group-data-tier-rare/row:inset-shadow-rare group-data-tier-epic/row:inset-shadow-epic group-data-tier-legendary/row:inset-shadow-legendary group-data-tier-mythic/row:inset-shadow-mythic disabled:shadow-none disabled:text-fg-subtle data-down:opacity-dim`;
 
 export interface RpgTradeProps {
+  /** Caller classes, applied last to the root. */
+  class?: string;
   /** The merchant or trade title; empty uses Trade. */
   title?: string;
   /** buy or sell. The game changes this in response to switchMode and supplies that side's goods and prices. Default "buy". */
@@ -64,27 +67,26 @@ export function RpgTrade(props: RpgTradeProps) {
   const locked = () => (props.loading ?? false) || (props.busy ?? false);
   return (
     <View
-      class={`@container/trade-body relative grow shrink basis-0 min-h-0 gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")}`}
+      class={`@container/trade-body relative @Layout.fill gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`}
       label={props.title || t("rpg.trade.title")}
       busy={locked()}
     >
-      <View class="absolute left-4 right-3/10 top-0 h-px bg-linear-to-r from-sheen to-transparent to-70% pointer-events-none" />
-      <View class="shrink flex-row flex-wrap items-end min-h-12 border-b border-border-muted w-full py-1 px-4 gap-3">
-        <View class="grow shrink basis-0 gap-0.5 @max-reflow/trade-body:basis-full">
+      <View class="absolute start-4 end-3/10 top-0 h-px bg-linear-to-r from-sheen to-transparent to-70% pointer-events-none" />
+      <View class=" flex-row flex-wrap items-end min-h-control border-b border-border-muted w-full py-1 px-4 gap-3">
+        <View class="@Layout.fill gap-0.5 @max-reflow/trade-body:@Layout.break">
           <Text class="text-xs font-semibold tracking-kicker uppercase text-fg-subtle whitespace-nowrap">
             {t("rpg.trade.kicker")}
           </Text>
-          <Text class="font-display text-base font-bold leading-tight text-fg m-0">
+          <Text class="font-display text-base font-bold leading-tight text-fg">
             {props.title || t("rpg.trade.title")}
           </Text>
         </View>
-        <View
-          class="shrink flex-row items-center min-h-11 bg-tile-pressed inset-ring-hairline inset-ring-border p-0.5 gap-0.5 rounded-control"
-          role="switch"
+        <SwitchPrimitive.Root
+          class="flex-row items-center min-h-control bg-tile-pressed inset-ring-hairline inset-ring-border p-0.5 gap-0.5 rounded-control"
           checked={selling()}
           label={selling() ? t("rpg.trade.toBuy") : t("rpg.trade.toSell")}
           disabled={locked()}
-          onPress={(e) => props.onSwitchMode?.(e)}
+          onCheckedChange={(_checked, details) => props.onSwitchMode?.(details.event!)}
         >
           <Text class="text-fg-muted py-1 px-2 rounded-control data-on:text-fg data-on:bg-raised-hi data-on:inset-shadow-lit" data-on={!selling()}>
             {t("rpg.trade.buy")}
@@ -92,33 +94,33 @@ export function RpgTrade(props: RpgTradeProps) {
           <Text class="text-fg-muted py-1 px-2 rounded-control data-on:text-fg data-on:bg-raised-hi data-on:inset-shadow-lit" data-on={selling()}>
             {t("rpg.trade.sell")}
           </Text>
-        </View>
+        </SwitchPrimitive.Root>
         <Show when={props.wallet}>
-          <View class="shrink flex-row items-center text-fg pr-2 pl-0.5 bg-tile-pressed inset-ring-hairline inset-ring-border font-bold py-0.5 gap-1 rounded-capsule">
-            <View class="shrink-0 bg-gold rounded-capsule size-5.5" />
+          <View class=" flex-row items-center text-fg pe-2 ps-0.5 bg-tile-pressed inset-ring-hairline inset-ring-border font-bold py-0.5 gap-1 rounded-capsule">
+            <View class="@Layout.content bg-gold rounded-capsule size-5.5" />
             <Text class="whitespace-nowrap tabular-nums">{props.wallet}</Text>
           </View>
         </Show>
       </View>
       <Show when={props.error}>
-        <Text class="text-danger inset-shadow-bar inset-shadow-danger py-1 px-2 m-0" role="alert">
+        <Text class="text-danger inset-shadow-bar inset-shadow-danger py-1 px-2" role="alert">
           {props.error}
         </Text>
       </Show>
       <Show when={locked()}>
-        <View class="shrink flex-row items-center bg-tile shadow-sunk p-2 gap-2 rounded-control" role="status">
+        <View class=" flex-row items-center bg-tile shadow-sunk p-2 gap-2 rounded-control" role="status">
           <Spinner name={(props.busy ?? false) ? t("rpg.economy.busy") : t("rpg.economy.loading")} />
-          <Text class="shrink">{(props.busy ?? false) ? t("rpg.economy.busy") : t("rpg.economy.loading")}</Text>
+          <Text class="">{(props.busy ?? false) ? t("rpg.economy.busy") : t("rpg.economy.loading")}</Text>
         </View>
       </Show>
       <Show when={goods().length} fallback={
         <Show when={!(props.loading ?? false)}>
-          <Text class="text-caption text-fg-muted text-center p-4 m-0" role="status">
+          <Text class="text-caption text-fg-muted text-center p-4" role="status">
             {t("rpg.trade.empty")}
           </Text>
         </Show>
       }>
-        <View class="grow shrink basis-0 min-h-0 gap-1 overflow-auto" role="listbox" label={selling() ? t("rpg.trade.sell") : t("rpg.trade.buy")}>
+        <View class="@Layout.fill gap-1 overflow-auto" role="listbox" label={selling() ? t("rpg.trade.sell") : t("rpg.trade.buy")}>
           <For each={goods()}>
             {(good) => (
               <View
@@ -137,14 +139,14 @@ export function RpgTrade(props: RpgTradeProps) {
                 data-tier-legendary={(good().rarity || "common") === "legendary"}
                 data-tier-mythic={(good().rarity || "common") === "mythic"}
               >
-                <View class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 w-full">
-                  <View class={`${socket} gap-2 size-11 group-data-not-available/row:opacity-dim @max-reflow/trade-body:row-span-2`}>
+                <View class="@Layout.grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 w-full">
+                  <View class={`${socket} gap-2 size-control group-data-not-available/row:opacity-dim @max-reflow/trade-body:row-span-2`}>
                     <Show when={(good().rarity || "common") !== "common"}>
                       <View class="absolute inset-0 rounded-card bg-current opacity-faint"/>
                     </Show>
                     <Icon class="relative size-37/50" name={good().icon} />
                   </View>
-                  <View class="grow shrink basis-0 min-w-0 items-start text-start gap-0.5">
+                  <View class="@Layout.fill items-start text-start gap-0.5">
                     <Text class="text-fg font-semibold group-data-tier-uncommon/row:text-uncommon group-data-tier-rare/row:text-rare group-data-tier-epic/row:text-epic group-data-tier-legendary/row:text-legendary group-data-tier-mythic/row:text-mythic" label={good().name}>
                       {good().name}
                     </Text>
@@ -158,13 +160,13 @@ export function RpgTrade(props: RpgTradeProps) {
                       </Text>
                     </Show>
                   </View>
-                  <View class="shrink flex-row items-baseline text-fg font-bold gap-1 group-data-not-available/row:text-danger @max-reflow/trade-body:col-[2] @max-reflow/trade-body:justify-self-start">
+                  <View class=" flex-row items-baseline text-fg font-bold gap-1 group-data-not-available/row:text-danger @max-reflow/trade-body:col-[2] @max-reflow/trade-body:justify-self-start">
                     <Show when={good().was}>
-                      <Text class="line-through text-fg-muted font-semibold whitespace-nowrap tabular-nums shrink" label={t("rpg.trade.was", { price: good().was })}>
+                      <Text class="line-through text-fg-muted font-semibold whitespace-nowrap tabular-nums " label={t("rpg.trade.was", { price: good().was })}>
                         {good().was}
                       </Text>
                     </Show>
-                    <Text class="whitespace-nowrap tabular-nums shrink">{good().price}</Text>
+                    <Text class="whitespace-nowrap tabular-nums ">{good().price}</Text>
                   </View>
                 </View>
               </View>
@@ -172,7 +174,7 @@ export function RpgTrade(props: RpgTradeProps) {
           </For>
         </View>
         <Show when={!props.selected}>
-          <Text class="text-caption text-fg-muted text-center p-4 m-0">
+          <Text class="text-caption text-fg-muted text-center p-4">
             {t("rpg.trade.choose")}
           </Text>
         </Show>
@@ -196,7 +198,7 @@ export function RpgTrade(props: RpgTradeProps) {
                     </Show>
                     <Icon class="relative size-37/50" name={good().icon} />
                   </View>
-                  <View class="grow shrink basis-0 min-w-0 items-start text-start gap-0.5">
+                  <View class="@Layout.fill items-start text-start gap-0.5">
                     <Text class="font-semibold text-fg group-data-tier-uncommon/row:text-uncommon group-data-tier-rare/row:text-rare group-data-tier-epic/row:text-epic group-data-tier-legendary/row:text-legendary group-data-tier-mythic/row:text-mythic">{good().name}</Text>
                     <Show when={!good().available} fallback={
                       <Show when={good().description}>
@@ -208,7 +210,7 @@ export function RpgTrade(props: RpgTradeProps) {
                       <Text class="text-danger">{good().reason || t("rpg.economy.unavailable")}</Text>
                     </Show>
                   </View>
-                  <View class="shrink items-end text-end gap-0.5 @max-reflow/trade-body:basis-full @max-reflow/trade-body:flex-row @max-reflow/trade-body:items-baseline @max-reflow/trade-body:justify-end @max-reflow/trade-body:gap-2">
+                  <View class="items-end text-end gap-0.5 @max-reflow/trade-body:@Layout.break @max-reflow/trade-body:flex-row @max-reflow/trade-body:items-baseline @max-reflow/trade-body:justify-end @max-reflow/trade-body:gap-2">
                     <Text class="text-xs font-semibold tracking-kicker uppercase text-fg-subtle whitespace-nowrap">
                       {t("rpg.trade.total")}
                     </Text>
@@ -223,12 +225,12 @@ export function RpgTrade(props: RpgTradeProps) {
                   </View>
                 </View>
                 <Show when={selling()} fallback={
-                  <Button variant="primary" class={`w-full min-h-12.75 gap-1`} disabled={!good().available || locked()} label={t("rpg.trade.buy")} onPress={(e) => props.onBuy?.(e, good().id)}>
+                  <Button variant="primary" size="lg" class="w-full gap-1" disabled={!good().available || locked()} label={t("rpg.trade.buy")} onPress={(e) => props.onBuy?.(e, good().id)}>
                     <Text glyph="details" class={keyCap} />
                     <Text>{t("rpg.trade.buy")}</Text>
                   </Button>
                 }>
-                  <Button variant="primary" class={`w-full min-h-12.75 gap-1`} disabled={!good().available || locked()} label={t("rpg.trade.sell")} onPress={(e) => props.onSell?.(e, good().id)}>
+                  <Button variant="primary" size="lg" class="w-full gap-1" disabled={!good().available || locked()} label={t("rpg.trade.sell")} onPress={(e) => props.onSell?.(e, good().id)}>
                     <Text glyph="details" class={keyCap} />
                     <Text>{t("rpg.trade.sell")}</Text>
                   </Button>

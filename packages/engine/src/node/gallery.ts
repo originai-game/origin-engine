@@ -255,11 +255,11 @@ export default og.game({
   seed: 1,
   // A camera that sees the origin, where the world kit's fixtures anchor (a nameplate, a loot
   // label, a speech bubble): at the default camera's own place they are behind nothing and on no
-  // screen, and only an edge-clamped one draws.
+  // screen, and only an edge-clamped one draws. Stay inside prompts' six-unit range.
   start: (world) => {
     const camera = world.resource(og.Camera);
     if (!camera.ok) throw new Error(\`og.Camera: \${camera.reason}\`);
-    camera.value.position = { x: 0, y: 1, z: 8 };
+    camera.value.position = { x: 0, y: 1, z: 4 };
   },
   // Pages mount by command only, so one that throws is a listed defect, not a failed start.
   ui: () => {},

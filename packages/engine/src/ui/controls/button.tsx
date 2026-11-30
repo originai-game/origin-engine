@@ -1,7 +1,7 @@
-import { Text, definePrimitive, type UiChild, type UiEvent } from "@origingame/engine/ui";
+import { Text, definePrimitive, type HostProps, type UiChild, type UiEvent } from "@origingame/engine/ui";
 
-/** rune-kit's button variants; `quiet` is the old name of `ghost-muted`. */
-export type ButtonVariant = "neutral" | "primary" | "danger" | "warning" | "outline" | "contrast" | "ghost" | "ghost-muted" | "ghost-faint" | "menu" | "menu-danger" | "quiet";
+/** rune-kit's button variants. */
+export type ButtonVariant = "neutral" | "primary" | "danger" | "warning" | "outline" | "contrast" | "ghost" | "ghost-muted" | "ghost-faint" | "menu" | "menu-danger";
 
 /** Each size's padding, gap and type; the pack scales height with density. */
 const SIZE = {
@@ -10,9 +10,9 @@ const SIZE = {
   lg: "min-h-control-lg px-xl gap-sm text-lg",
 };
 
-/** The pack variant of a look: `neutral` is the plate's base, `quiet` is `ghost-muted`. */
+/** The pack variant of a look: `neutral` is the plate's base. */
 export function buttonVariant(variant: ButtonVariant | undefined): string | undefined {
-  return variant === "quiet" ? "ghost-muted" : variant === "neutral" ? undefined : variant;
+  return variant === "neutral" ? undefined : variant;
 }
 
 export interface ButtonOptions {
@@ -20,8 +20,8 @@ export interface ButtonOptions {
    * The look, rune-kit's matrix: `neutral` (the default), `primary` (the
    * main action), `danger`, `warning`, `contrast` (the inverse of the
    * page), `outline` (a rim, no fill) and the ghosts `ghost`,
-   * `ghost-muted` and `ghost-faint` (no plate until hovered). `quiet` is
-   * `ghost-muted`. `menu` is a front-end menu entry (a main or pause
+   * `ghost-muted` and `ghost-faint` (no plate until hovered).
+   * `menu` is a front-end menu entry (a main or pause
    * menu's row: type until it is the one, then filled in the accent) and
    * `menu-danger` one that ends something (Quit game). The pack dresses
    * each through `Button.plate.<variant>`.
@@ -29,8 +29,6 @@ export interface ButtonOptions {
   variant?: ButtonVariant | undefined;
   /** Its padding and type: `sm`, `md` (the default) or `lg`. The pack's control sizes follow density; touch density keeps at least 44 px. */
   size?: "sm" | "md" | "lg" | undefined;
-  /** `size="sm"`, its old name. */
-  small?: boolean | undefined;
   /** Its action is running: screen readers say so, it shows the pack's spinner (`Button.spinner`) and `aria-busy:` styles apply. Presses still count; set `disabled` as well to refuse them. */
   busy?: boolean | undefined;
   /** Seconds a press or confirm must be held before it presses (hold-to-confirm); `onHold` hears the progress. */
@@ -49,7 +47,7 @@ export interface ButtonOptions {
  */
 export const ButtonPrimitive = definePrimitive({
   name: "Button",
-  options: { variant: "string", size: "string", small: "boolean", busy: "boolean" },
+  options: { variant: "string", size: "string", busy: "boolean" },
   state: (o: ButtonOptions) => ({ busy: o.busy === true }),
   sync: (o) => ({ busy: o.busy === true }),
   api: () => ({}),
@@ -58,7 +56,7 @@ export const ButtonPrimitive = definePrimitive({
       pack: "plate",
       role: "button",
       focus: "self",
-      class: (_s, p) => `flex-row items-center justify-center font-semibold transition-transform duration-control active:scale-press ${SIZE[p.props.size ?? (p.props.small ? "sm" : "md")]}`,
+      class: (_s, p) => `@Layout.content focus-visible:@Focus.ring flex-row items-center justify-center font-semibold transition-transform duration-control active:scale-press ${SIZE[p.props.size ?? "md"]}`,
       variant: (_s, p) => buttonVariant(p.props.variant),
       attrs: (s) => ({ busy: s.busy || undefined }),
       variants: ["primary", "danger", "warning", "outline", "contrast", "ghost", "ghost-muted", "ghost-faint", "menu", "menu-danger"],
@@ -67,7 +65,7 @@ export const ButtonPrimitive = definePrimitive({
   }),
 });
 
-export interface ButtonProps extends ButtonOptions {
+export interface ButtonProps extends ButtonOptions, HostProps {
   /** A toggle that is on: screen readers say so, and `aria-pressed:` styles apply. */
   pressed?: boolean | undefined;
   /** The current one of a set (a tab, a page): screen readers say so, and `selected:` styles apply. */
@@ -93,9 +91,8 @@ export interface ButtonProps extends ButtonOptions {
   /** The pointer moved over it. */
   onPointerMove?: ((e: UiEvent) => void) | undefined;
   onLongPress?: ((e: UiEvent) => void) | undefined;
-  onAction?: Record<string, (e: UiEvent) => void> | undefined;
+  onAction?: HostProps["onAction"];
   children?: any;
-  [data: `data-${string}`]: unknown;
 }
 
 /**

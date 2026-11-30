@@ -2,6 +2,7 @@ import { Show, View, t } from "@origingame/engine/ui";
 import "./crosshair.en.strings.ts";
 
 export interface CrosshairProps {
+  class?: string;
   /** The weapon's current spread, 0 (settled) to 1 (widest): the arms move out from the centre. */
   spread: number;
   /** The last hit to confirm: none, hit, headshot, kill or shieldBreak. The game clears it to none when its mark should go. Default none. */
@@ -31,7 +32,7 @@ export function Crosshair(props: CrosshairProps) {
   const tickClass = `absolute w-3.5 h-0.75 rounded-capsule bg-fg ring ring-shade-deep data-headshot:bg-foe data-headshot:shadow-glow-sm data-headshot:shadow-foe data-kill:h-1 data-kill:bg-foe data-kill:shadow-glow-sm data-kill:shadow-foe data-shieldbreak:bg-ally data-shieldbreak:shadow-glow-sm data-shieldbreak:shadow-ally animate-pop`;
   const armClass = `absolute bg-fg ring ring-shade-deep data-aimed:bg-foe data-dot:hidden data-circle:hidden`;
   return (
-    <View class="relative size-24 pointer-events-none" role="image" label={t("shooter.crosshair.name")} data-aimed={props.aimed} data-dot={(props.shape ?? "cross") == "dot"} data-circle={(props.shape ?? "cross") == "circle"}>
+    <View class={`relative size-art pointer-events-none ${props.class ?? ""}`} role="image" label={t("shooter.crosshair.name")} data-aimed={props.aimed} data-dot={(props.shape ?? "cross") == "dot"} data-circle={(props.shape ?? "cross") == "circle"}>
       <View class={`${armClass} w-0.5 h-2.5`} data-aimed={props.aimed} data-dot={(props.shape ?? "cross") == "dot"} data-circle={(props.shape ?? "cross") == "circle"} style={{ left: "calc(50% - 0.0715rem)", bottom: `calc(50% + ${gap()}rem)` }} />
       <View class={`${armClass} w-0.5 h-2.5`} data-aimed={props.aimed} data-dot={(props.shape ?? "cross") == "dot"} data-circle={(props.shape ?? "cross") == "circle"} style={{ left: "calc(50% - 0.0715rem)", top: `calc(50% + ${gap()}rem)` }} />
       <View class={`${armClass} w-2.5 h-0.5`} data-aimed={props.aimed} data-dot={(props.shape ?? "cross") == "dot"} data-circle={(props.shape ?? "cross") == "circle"} style={{ top: "calc(50% - 0.0715rem)", right: `calc(50% + ${gap()}rem)` }} />
@@ -43,7 +44,7 @@ export function Crosshair(props: CrosshairProps) {
         style={{ left: `calc(50% - ${gap()}rem - 0.357rem)`, top: `calc(50% - ${gap()}rem - 0.357rem)`, width: `calc(${gap() * 2}rem + 0.714rem)`, height: `calc(${gap() * 2}rem + 0.714rem)` }}
       />
       <Show when={reload() > 0}>
-        <View class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 size-11">
+        <View class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 size-control">
           <View class="absolute inset-0 nine-ring bg-track opacity-muted" />
           <View class="absolute inset-0 nine-ring bg-hud-accent" wipe={reload()} />
         </View>

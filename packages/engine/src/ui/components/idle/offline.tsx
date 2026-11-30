@@ -1,8 +1,10 @@
 import {For, Icon, Scroll, Show, Text, packClass, type UiEvent, View, formatDuration, t} from "@origingame/engine/ui";
 import { Button } from "../../controls/button";
+import { Toolbar } from "../../controls/toolbar";
 import "./idle.en.strings.ts";
 
 export interface IdleOfflineProps {
+  class?: string;
   /** The panel's heading; empty takes the group's (Welcome back). */
   title: string;
   /** How long the player was away, as the game words it (it wins; empty shows seconds as a duration: 1h 2m). */
@@ -32,35 +34,35 @@ export interface IdleOfflineProps {
  */
 export function IdleOffline(props: IdleOfflineProps) {
   return (
-    <View class={`@container/offline-body w-full max-w-105 max-h-full gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")}`} label={props.title !== '' ? props.title : t("idle.offline.name")}>
+    <View class={`@container/offline-body @Layout.pane w-full max-w-pane-sm max-h-full gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title !== '' ? props.title : t("idle.offline.name")}>
       <View class="absolute left-4 right-3/10 top-0 h-px bg-linear-to-r from-sheen to-transparent to-70% pointer-events-none" />
       <View class={`min-h-12 border-b border-border-muted w-full items-start py-1 px-4 gap-0`}>
         <Text class={`whitespace-nowrap text-ellipsis text-xs font-semibold tracking-kicker uppercase text-fg-muted overflow-hidden`}>
           {t("idle.offline.kicker")}
         </Text>
-        <Text class={`font-display text-base font-bold leading-tight text-fg text-start m-0`}>
+        <Text class={`font-display text-base font-bold leading-tight text-fg text-start`}>
           {props.title !== '' ? props.title : t("idle.offline.name")}
         </Text>
       </View>
       <View class={`flex-row flex-wrap items-baseline gap-1`} role="status" label={t("idle.offline.away", { time: props.away !== '' ? props.away : formatDuration(props.seconds) })}>
-        <Text class={`tabular-nums text-fg text-display-md font-bold shrink`}>
+        <Text class={`tabular-nums text-fg text-display-md font-bold `}>
           {props.away !== '' ? props.away : formatDuration(props.seconds)}
         </Text>
-        <Text class={`tracking-xs text-fg-muted text-xs font-semibold shrink`}>
+        <Text class={`tracking-xs text-fg-muted text-xs font-semibold `}>
           {t("idle.offline.awayLabel")}
         </Text>
       </View>
       <Show when={(props.earned ?? []).length} fallback={
-          <Text class={`tracking-xs text-fg-muted text-center p-4 m-0`} role="status">
+          <Text class={`tracking-xs text-fg-muted text-center p-4`} role="status">
             {t("idle.offline.empty")}
           </Text>
       }>
-        <Scroll class="shrink gap-0 ">
-          <View class="flex-row flex-wrap items-center w-full p-0 m-0 gap-1" label={t("idle.offline.earned")}>
+        <Scroll class="" contentClass="gap-0">
+          <View class="flex-row flex-wrap items-center w-full p-0 gap-1" label={t("idle.offline.earned")}>
             <For each={props.earned}>
               {(e) => (
-              <View class={`w-full grow shrink basis-0 items-center min-w-27.25 max-w-48 bg-tile rounded-card p-1 m-0 gap-0 @max-reflow/offline-body:min-w-22.5`} label={t("idle.offline.row", { name: e().name, amount: e().amount })}>
-                <View class={`grow shrink basis-0 justify-center items-center gap-2 size-12`}>
+              <View class={`w-full @Layout.fill items-center min-w-27.25 max-w-48 bg-tile rounded-card p-1 gap-0 @max-reflow/offline-body:min-w-22.5`} label={t("idle.offline.row", { name: e().name, amount: e().amount })}>
+                <View class={`@Layout.fill justify-center items-center gap-2 size-12`}>
                   <Icon class="size-full" name={e().icon} />
                 </View>
                 <Text class={`max-w-full whitespace-nowrap text-ellipsis text-lg font-bold tabular-nums text-fg overflow-hidden`}>
@@ -75,9 +77,9 @@ export function IdleOffline(props: IdleOfflineProps) {
           </View>
         </Scroll>
       </Show>
-      <View class="flex-row flex-wrap items-center w-full justify-end gap-2">
+      <Toolbar class="@Layout.content flex-row flex-wrap items-center w-full justify-end gap-2" label={t("idle.offline.name")}>
         <Show when={props.canDouble}>
-          <Button class={`text-gold-fg bg-linear-to-b from-gold-hi to-gold min-h-11 min-w-30 max-w-full gap-1 active:bg-linear-to-b active:from-gold-hi active:to-gold active:bg-transparent hover:bg-linear-to-b hover:from-gold-hi hover:to-gold hover:bg-transparent @max-reflow/offline-body:min-w-0 @max-reflow/offline-body:grow @max-reflow/offline-body:shrink @max-reflow/offline-body:basis-0 pointer-coarse:grow pointer-coarse:shrink pointer-coarse:basis-0`} onPress={(e) => props.onDouble?.(e)}>
+          <Button class={`text-gold-fg bg-linear-to-b from-gold-hi to-gold min-w-30 max-w-full gap-1 active:bg-linear-to-b active:from-gold-hi active:to-gold active:bg-transparent hover:bg-linear-to-b hover:from-gold-hi hover:to-gold hover:bg-transparent @max-reflow/offline-body:@Layout.action pointer-coarse:@Layout.action`} onPress={(e) => props.onDouble?.(e)}>
             <View class="items-center max-w-full gap-0">
               <Text>{t("idle.offline.double")}</Text>
               <Show when={props.doubleText !== ''}>
@@ -88,10 +90,10 @@ export function IdleOffline(props: IdleOfflineProps) {
             </View>
           </Button>
         </Show>
-        <Button variant="primary" class={`min-h-11 min-w-30 max-w-full gap-1 @max-reflow/offline-body:min-w-0 @max-reflow/offline-body:grow @max-reflow/offline-body:shrink @max-reflow/offline-body:basis-0 pointer-coarse:grow pointer-coarse:shrink pointer-coarse:basis-0`} onPress={(e) => props.onCollect?.(e)}>
+        <Button variant="primary" class={`min-w-30 max-w-full gap-1 @max-reflow/offline-body:@Layout.action pointer-coarse:@Layout.action`} onPress={(e) => props.onCollect?.(e)}>
           <Text>{t("idle.offline.collect")}</Text>
         </Button>
-      </View>
+      </Toolbar>
     </View>
   );
 }

@@ -3,6 +3,8 @@ import { Button } from "../../controls/button";
 import "./general.en.strings.ts";
 
 export interface FriendsProps {
+  /** Caller classes, applied last to the root. */
+  class?: string;
   /** The panel's heading; empty takes the group's (Friends). */
   title: string;
   /** Friend requests waiting for an answer: keyed rows of { id, name, avatar, note }: avatar an icon of the style's atlas; note a second line as the game words it (3 mutual friends), empty hides it. Empty hides the section. */
@@ -34,31 +36,31 @@ export interface FriendsProps {
  */
 export function Friends(props: FriendsProps) {
   return (
-    <View class={`@container/friends-body grow shrink basis-0 gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame")}`} label={props.title !== '' ? props.title : t("general.friends.name")}>
-      <View class={`flex-row flex-wrap items-center min-h-12 border-b border-border-muted w-full py-1 px-4 gap-3`}>
-        <Text class={`grow shrink font-display text-base font-bold leading-tight text-fg m-0`}>
+    <View class={`@container/friends-body @Layout.fill gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title !== '' ? props.title : t("general.friends.name")}>
+      <View class={`flex-row flex-wrap items-center min-h-control border-b border-border-muted w-full py-1 px-4 gap-3`}>
+        <Text class={`@Layout.viewport font-display text-base font-bold leading-tight text-fg`}>
           {props.title !== '' ? props.title : t("general.friends.name")}
         </Text>
-        <Button class={`min-h-11`} onPress={(e) => props.onAdd?.(e)}>
-          <Icon class="size-4" name="plus" />
+        <Button class={`min-h-control`} onPress={(e) => props.onAdd?.(e)}>
+          <Icon class="size-icon-sm" name="plus" />
           <Text>{t("general.friends.add")}</Text>
         </Button>
       </View>
-      <Scroll class="gap-3">
+      <Scroll class="" contentClass="gap-3">
         <Show when={props.requests.length}>
           <View class="w-full gap-1" label={t("general.friends.requests")}>
-            <Text class={`tracking-label uppercase text-gold font-bold text-caption py-0.5 px-1 m-0`}>
+            <Text class={`tracking-label uppercase text-gold font-bold text-caption py-0.5 px-1`}>
               {t("general.friends.requests")}
             </Text>
-            <View class="w-full p-0 m-0 gap-0.5">
+            <View class="w-full p-0 gap-0.5">
               <For each={props.requests}>
                 {(r) => (
                 <View class={`flex-row flex-wrap items-center text-fg transition duration-control w-full py-1 px-2 gap-2 data-selected:text-fg disabled:text-fg-subtle data-done:text-fg-subtle data-down:opacity-dim ${packClass("Row", "frame")}`} label={r().name}>
                   <View class={`flex-row items-center inset-ring-hairline inset-ring-gold justify-center text-gold gap-0 size-12 rounded-capsule`}>
-                    <Icon class="size-6 shrink" name={r().avatar} />
+                    <Icon class="size-icon-lg " name={r().avatar} />
                   </View>
-                  <View class="grow shrink basis-0 gap-0">
-                    <Text class={`font-semibold text-lg text-fg text-start whitespace-nowrap text-ellipsis m-0 overflow-hidden`}>
+                  <View class="@Layout.fill gap-0">
+                    <Text class={`font-semibold text-lg text-fg text-start whitespace-nowrap text-ellipsis overflow-hidden`}>
                       {r().name}
                     </Text>
                     <Show when={r().note}>
@@ -67,13 +69,13 @@ export function Friends(props: FriendsProps) {
                       </Text>
                     </Show>
                   </View>
-                  <View class="flex-row items-center ml-auto gap-1">
-                    <Button variant="primary" class={`min-h-11 min-w-11`} label={t("general.friends.acceptName", { name: r().name })} onPress={(e) => props.onAccept?.(e, r().id)}>
-                      <Icon class="size-4" name="check" />
+                  <View class="flex-row items-center ms-auto gap-1">
+                    <Button variant="primary" class={`min-h-control min-w-control`} label={t("general.friends.acceptName", { name: r().name })} onPress={(e) => props.onAccept?.(e, r().id)}>
+                      <Icon class="size-icon-sm" name="check" />
                       <Text class="@max-reflow/friends-body:hidden">{t("general.friends.accept")}</Text>
                     </Button>
-                    <Button class={`min-h-11 min-w-11`} label={t("general.friends.declineName", { name: r().name })} onPress={(e) => props.onDecline?.(e, r().id)}>
-                      <Icon class="size-4" name="close" />
+                    <Button class={`min-h-control min-w-control`} label={t("general.friends.declineName", { name: r().name })} onPress={(e) => props.onDecline?.(e, r().id)}>
+                      <Icon class="size-icon-sm" name="close" />
                       <Text class="@max-reflow/friends-body:hidden">{t("general.friends.decline")}</Text>
                     </Button>
                   </View>
@@ -85,48 +87,48 @@ export function Friends(props: FriendsProps) {
         </Show>
         <View class="w-full gap-1" label={t("general.friends.list")}>
           <Show when={props.requests.length && props.friends.length}>
-            <Text class={`tracking-label uppercase text-gold font-bold text-caption py-0.5 px-1 m-0`}>
+            <Text class={`tracking-label uppercase text-gold font-bold text-caption py-0.5 px-1`}>
               {t("general.friends.list")}
             </Text>
           </Show>
           <Show when={props.friends.length} fallback={
               <View class="w-full items-center text-fg-muted py-6 px-0 gap-2" role="status">
-                <Icon class="size-12" name="person" />
-                <Text class="m-0">{t("general.friends.empty")}</Text>
+                <Icon class="size-icon-art" name="person" />
+                <Text class="">{t("general.friends.empty")}</Text>
               </View>
           }>
-            <View class="w-full p-0 m-0 gap-0.5" label={t("general.friends.list")}>
+            <View class="w-full p-0 gap-0.5" label={t("general.friends.list")}>
               <For each={props.friends}>
                 {(f) => (
                 <View class="flex-row items-center w-full gap-2">
-                  <View class={`flex-row items-center justify-start gap-1 grow shrink basis-0 min-h-11 text-fg transition duration-control py-1 px-2 hover:bg-transparent data-selected:text-fg disabled:text-fg-subtle data-done:text-fg-subtle data-down:opacity-dim ${f().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")}`} role="button" current={f().id === props.selected} label={f().name} onPress={(e) => props.onChoose?.(e, f().id)} data-status-away={(f().status) === 'away'} data-status-ingame={(f().status) === 'ingame'} data-status-offline={(f().status) === 'offline'} data-status-online={(f().status) === 'online'} data-selected={f().id === props.selected}>
+                  <Button variant="ghost" class={`justify-start gap-1 @Layout.action text-fg transition duration-control py-1 px-2 hover:bg-transparent data-selected:text-fg disabled:text-fg-subtle data-done:text-fg-subtle data-down:opacity-dim ${f().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")}`} current={f().id === props.selected} label={f().name} onPress={(e) => props.onChoose?.(e, f().id)} data-status-away={(f().status) === 'away'} data-status-ingame={(f().status) === 'ingame'} data-status-offline={(f().status) === 'offline'} data-status-online={(f().status) === 'online'} data-selected={f().id === props.selected}>
                     <View class="flex-row items-center w-full gap-2">
                       <View class="group/avatar-wrap" data-status-away={(f().status) === 'away'} data-status-ingame={(f().status) === 'ingame'} data-status-offline={(f().status) === 'offline'} data-status-online={(f().status) === 'online'}>
                         <View class={`flex-row items-center inset-shadow-lit inset-ring-hairline inset-ring-border justify-center text-fg gap-0 size-12 rounded-capsule group-data-status-away/avatar-wrap:opacity-dim`} data-status-away={(f().status) === 'away'} data-status-ingame={(f().status) === 'ingame'} data-status-offline={(f().status) === 'offline'} data-status-online={(f().status) === 'online'}>
-                          <Icon class="size-6 shrink" name={f().avatar} />
+                          <Icon class="size-icon-lg " name={f().avatar} />
                         </View>
-                        <View class={`bg-current text-fg absolute -right-0.5 -bottom-0.5 rotate-45 inset-shadow-lit inset-ring-hairline inset-ring-border size-2 data-status-offline:bg-none data-status-offline:bg-fg-subtle data-tone-success:bg-none data-tone-success:bg-success data-tone-success:text-success-fg data-tone-warn:bg-none data-tone-warn:bg-warn data-tone-warn:text-warn-fg data-tone-info:bg-none data-tone-info:bg-info data-tone-info:text-info-fg group-data-status-offline/avatar-wrap:opacity-dim`} data-status-away={(f().status) === 'away'} data-status-ingame={(f().status) === 'ingame'} data-status-offline={(f().status) === 'offline'} data-status-online={(f().status) === 'online'} data-tone-success={(f().status === 'online' ? 'success' : f().status === 'ingame' ? 'info' : f().status === 'away' ? 'warn' : '') === "success"} data-tone-info={(f().status === 'online' ? 'success' : f().status === 'ingame' ? 'info' : f().status === 'away' ? 'warn' : '') === "info"} data-tone-warn={(f().status === 'online' ? 'success' : f().status === 'ingame' ? 'info' : f().status === 'away' ? 'warn' : '') === "warn"} />
+                        <View class={`bg-current text-fg absolute -end-0.5 -bottom-0.5 rotate-45 inset-shadow-lit inset-ring-hairline inset-ring-border size-2 data-status-offline:bg-none data-status-offline:bg-fg-subtle data-tone-success:bg-none data-tone-success:bg-success data-tone-success:text-success-fg data-tone-warn:bg-none data-tone-warn:bg-warn data-tone-warn:text-warn-fg data-tone-info:bg-none data-tone-info:bg-info data-tone-info:text-info-fg group-data-status-offline/avatar-wrap:opacity-dim`} data-status-away={(f().status) === 'away'} data-status-ingame={(f().status) === 'ingame'} data-status-offline={(f().status) === 'offline'} data-status-online={(f().status) === 'online'} data-tone-success={(f().status === 'online' ? 'success' : f().status === 'ingame' ? 'info' : f().status === 'away' ? 'warn' : '') === "success"} data-tone-info={(f().status === 'online' ? 'success' : f().status === 'ingame' ? 'info' : f().status === 'away' ? 'warn' : '') === "info"} data-tone-warn={(f().status === 'online' ? 'success' : f().status === 'ingame' ? 'info' : f().status === 'away' ? 'warn' : '') === "warn"} />
                       </View>
-                      <View class="grow shrink basis-0 gap-0">
-                        <Text class={`font-semibold text-lg text-fg text-start whitespace-nowrap text-ellipsis m-0 overflow-hidden`}>
+                      <View class="@Layout.fill gap-0">
+                        <Text class={`font-semibold text-lg text-fg text-start whitespace-nowrap text-ellipsis overflow-hidden`}>
                           {f().name}
                         </Text>
                         <View class="flex-row items-baseline w-full gap-2">
-                          <Text class={`tracking-xs text-fg-muted whitespace-nowrap font-bold m-0 data-status-online:text-success data-status-ingame:text-info data-status-away:text-warn data-status-offline:text-fg-muted`} data-status-away={(f().status) === 'away'} data-status-ingame={(f().status) === 'ingame'} data-status-offline={(f().status) === 'offline'} data-status-online={(f().status) === 'online'}>
+                          <Text class={`tracking-xs text-fg-muted whitespace-nowrap font-bold data-status-online:text-success data-status-ingame:text-info data-status-away:text-warn data-status-offline:text-fg-muted`} data-status-away={(f().status) === 'away'} data-status-ingame={(f().status) === 'ingame'} data-status-offline={(f().status) === 'offline'} data-status-online={(f().status) === 'online'}>
                             {f().status === 'ingame' ? t("general.friends.ingame") : f().status === 'online' ? t("general.friends.online") : f().status === 'away' ? t("general.friends.away") : t("general.friends.offline")}
                           </Text>
                           <Show when={f().activity}>
-                            <Text class={`text-caption text-fg-muted text-start whitespace-nowrap text-ellipsis overflow-hidden shrink`}>
+                            <Text class={`text-caption text-fg-muted text-start whitespace-nowrap text-ellipsis overflow-hidden `}>
                               {f().activity}
                             </Text>
                           </Show>
                         </View>
                       </View>
                     </View>
-                  </View>
+                  </Button>
                   <Show when={f().canInvite || f().invited}>
-                    <Button class={`min-h-11 min-w-11`} data-invited={f().invited} disabled={f().invited} label={f().invited ? t("general.friends.invitedName", { name: f().name }) : t("general.friends.inviteName", { name: f().name })} onPress={(e) => props.onInvite?.(e, f().id)}>
-                      <Icon class="size-4" name={f().invited ? 'clock' : 'plus'} />
+                    <Button class={`min-h-control min-w-control`} data-invited={f().invited} disabled={f().invited} label={f().invited ? t("general.friends.invitedName", { name: f().name }) : t("general.friends.inviteName", { name: f().name })} onPress={(e) => props.onInvite?.(e, f().id)}>
+                      <Icon class="size-icon-sm" name={f().invited ? 'clock' : 'plus'} />
                       <Text class="@max-reflow/friends-body:hidden">
                         {f().invited ? t("general.friends.invited") : t("general.friends.invite")}
                       </Text>

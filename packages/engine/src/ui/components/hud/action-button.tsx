@@ -1,6 +1,7 @@
 import { Icon, Show, Text, TouchPrimitive, View, packClass } from "@origingame/engine/ui";
 
 export interface ActionButtonProps {
+  class?: string;
   /** A stable semantic target for this held input. */
   id?: string | undefined;
   /** The og-input action it feeds while a touch holds it (jump). */
@@ -30,7 +31,7 @@ export function ActionButton(props: ActionButtonProps) {
       id={props.id}
       kind="button"
       action={props.action}
-      class={`flex-row items-center justify-center gap-1 relative group/disc ${packClass("Touch", "button")} ${props.primary ? packClass("Touch", "button", "primary") : ""}`}
+      class={`flex-row items-center justify-center gap-1 relative group/disc ${packClass("Touch", "button")} ${props.primary ? packClass("Touch", "button", "primary") : ""} ${props.class ?? ""}`}
       data-primary={props.primary}
       disabled={props.disabled}
       label={props.label}

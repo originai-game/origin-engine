@@ -1,7 +1,9 @@
 import { Show, Text, View, formatNumber, packClass, t } from "@origingame/engine/ui";
 import "./racing.en.strings.ts";
+import { useDockedHudSlot } from "../../layout/hud-stage";
 
 export interface RacingBannerProps {
+  class?: string;
   /** What the banner calls: countdown (the count), go, finalLap, finish, call (the game's own words, in text), or none (nothing shown, as for any other word). Default "none". */
   kind?: string;
   /** The countdown's figure (3, 2, 1); the game steps it. */
@@ -31,26 +33,27 @@ function ordinal(n: number): string {
  * id (at); a new id plays the entrance again. Announced as a status.
  */
 export function RacingBanner(props: RacingBannerProps) {
+  const slot = useDockedHudSlot();
   const kind = () => props.kind ?? "none";
   // The plate's content, shared by the two entrances: the stamp for a
   // countdown, the rise for every other call.
   const plateInner = () => (
     <>
-      <View class="flex-row items-baseline justify-center gap-x-2 max-w-full min-w-0">
-        <Text class={`min-w-0 text-title leading-tight font-bold tabular-nums tracking-kicker uppercase whitespace-nowrap overflow-hidden text-fg text-stroke-3 text-stroke-bg phone:text-base group-data-kind-countdown/plate:text-display-md group-data-kind-countdown/plate:tracking-normal`}>
+      <View class="flex-row items-baseline justify-center gap-x-2 max-w-full @Layout.text">
+        <Text class={`@Layout.text text-title leading-tight font-bold tabular-nums tracking-kicker uppercase whitespace-nowrap overflow-hidden text-fg text-stroke-3 text-stroke-bg @max-reflow/banner-body:text-base group-data-compact/banner:text-base group-data-kind-countdown/plate:text-display-md group-data-kind-countdown/plate:tracking-normal`}>
           {kind() === "countdown" ? formatNumber(props.figure) : kind() === "go" ? t("racing.banner.go") : kind() === "finalLap" ? t("racing.banner.finalLap") : kind() === "finish" ? t("racing.banner.finish") : props.text}
         </Text>
         <Show when={kind() === "finish" && props.place > 0}>
-          <Text class={`shrink-0 text-title font-bold tabular-nums whitespace-nowrap text-hud-accent-ink phone:text-base`}>{ordinal(props.place)}</Text>
+          <Text class={`@Layout.content text-title font-bold tabular-nums whitespace-nowrap text-hud-accent-ink @max-reflow/banner-body:text-base`}>{ordinal(props.place)}</Text>
         </Show>
       </View>
       <Show when={props.detail !== ""}>
-        <Text class={`max-w-full min-w-0 text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden text-fg-muted text-stroke-3 text-stroke-bg phone:tracking-normal`}>{props.detail}</Text>
+        <Text class={`max-w-full @Layout.text text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden text-fg-muted text-stroke-3 text-stroke-bg @max-reflow/banner-body:tracking-normal`}>{props.detail}</Text>
       </Show>
     </>
   );
   return (
-    <View class={`pointer-events-none w-full max-w-full text-fg`} role="status" label={t("racing.banner.name")} data-kind-countdown={kind() === "countdown"}>
+    <View class={`@container/banner-body @Layout.content group/banner pointer-events-none w-full max-w-full text-fg ${props.class ?? ""}`} role="status" label={t("racing.banner.name")} data-kind-countdown={kind() === "countdown"} data-compact={slot?.().compact}>
       <Show when={kind() === "countdown" || kind() === "go" || kind() === "finalLap" || kind() === "finish" || (kind() === "call" && props.text !== "")}>
         <Show when={props.at + 1} keyed>
           {() => (
@@ -58,7 +61,7 @@ export function RacingBanner(props: RacingBannerProps) {
               when={kind() === "countdown"}
               fallback={
                 <View
-                  class={`group/plate flex-col items-center max-w-full min-w-0 gap-y-0.5 py-1.5 px-4.5 transition duration-base ease-out starting:opacity-0 starting:translate-y-2 phone:py-1 phone:px-3.5 ${packClass("Plate", "frame")}`}
+                  class={`group/plate flex-col items-center max-w-full @Layout.text gap-y-0.5 transition duration-base ease-out starting:opacity-0 starting:translate-y-2 ${packClass("Plate", "frame")}`}
                   data-kind-countdown={false}
                 >
                   {plateInner()}
@@ -66,7 +69,7 @@ export function RacingBanner(props: RacingBannerProps) {
               }
             >
               <View
-                class={`group/plate flex-col items-center max-w-full min-w-0 gap-y-0.5 py-1.5 px-4.5 animate-stamp phone:py-1 phone:px-3.5 ${packClass("Plate", "frame")}`}
+                class={`group/plate flex-col items-center max-w-full @Layout.text gap-y-0.5 animate-stamp ${packClass("Plate", "frame")}`}
                 data-kind-countdown={true}
                 sound="countdown"
               >

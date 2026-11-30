@@ -2,6 +2,7 @@ import { Show, Text, View, packClass } from "@origingame/engine/ui";
 import { InputGlyph } from "../../controls/input-glyph";
 
 export interface HudHintProps {
+  class?: string;
   /** The input as the game names it (Tab, Space), on a key cap; empty is none. */
   key?: string;
   /** What it does (Target), in small tracked capitals. */
@@ -16,11 +17,11 @@ export interface HudHintProps {
  */
 export function HudHint(props: HudHintProps) {
   return (
-    <View class={`flex-row items-center gap-1 w-fit min-w-0 max-w-full pointer-coarse:hidden`}>
+    <View class={`flex-row items-center gap-1 w-fit @Layout.text max-w-full pointer-coarse:hidden ${props.class ?? ""}`}>
       <Show when={props.key}>
         <InputGlyph class="max-w-30" keyLabel={props.key} size="sm" />
       </Show>
-      <Text class={`min-w-0 text-xs font-semibold tracking-label uppercase whitespace-nowrap truncate py-0.25 px-1.5 ${packClass("Plate", "frame")} text-fg-muted`}>{props.label}</Text>
+      <Text class={`@Layout.text text-xs font-semibold tracking-label uppercase whitespace-nowrap truncate ${packClass("Plate", "frame")} ${packClass("Plate", "frame", "tag")} text-fg-muted`}>{props.label}</Text>
     </View>
   );
 }

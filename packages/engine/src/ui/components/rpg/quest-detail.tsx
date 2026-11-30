@@ -1,8 +1,10 @@
+import { Button } from "../../controls/button";
 import type { Texture } from "@origingame/engine";
 import { For, Icon, Image, packClass, Scroll, Show, t, Text, View, type UiEvent } from "@origingame/engine/ui";
 import "./rpg.en.strings.ts";
 
 export interface RpgQuestDetailProps {
+  class?: string;
   /** The quest's name, in the heading band. */
   name: string;
   /** Its story so far, as the game writes it. */
@@ -43,25 +45,25 @@ export interface RpgQuestDetailProps {
 export function RpgQuestDetail(props: RpgQuestDetailProps) {
   const firstStage = () => (props.objectives ?? []).findIndex((o) => o.step === 0 && !o.done);
   return (
-    <View class={`@container/quest-detail-body group/frame flex-col size-full min-h-0 overflow-hidden ${packClass("Panel", "frame")}`} label={props.name} data-with-scenery={props.scenery !== 0}>
+    <View class={`@container/quest-detail-body group/frame flex-col size-full @Layout.pane overflow-hidden ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.name} data-with-scenery={props.scenery !== 0}>
       {/* Band */}
-      <View class={`relative shrink-0 w-full min-h-24 group-data-with-scenery/frame:min-h-48`}>
+      <View class={`relative @Layout.content w-full min-h-art group-data-with-scenery/frame:min-h-48`}>
         <Show when={props.scenery !== 0}>
           <Image class={`absolute inset-0 size-full`} src={props.scenery} />
           <View class="absolute inset-0 bg-linear-to-b from-transparent via-glass-lo via-55% to-glass-lo" />
         </Show>
-        <View class="absolute bottom-0 left-0 flex-col gap-0.5 min-w-0 pt-3 pb-2 px-4 @max-reflow/quest-detail-body:px-3">
+        <View class="absolute bottom-0 start-0 flex-col gap-0.5 @Layout.text pt-3 pb-2 px-4 @max-reflow/quest-detail-body:px-3">
           <Show when={props.label}>
             <Text class={`text-caption font-semibold tracking-label uppercase whitespace-nowrap text-gold`}>{props.label}</Text>
           </Show>
-          <Text class={`min-w-0 text-display-md leading-tight text-fg text-stroke-3 text-stroke-bg @max-reflow/quest-detail-body:text-title`} role="heading" level={2}>
+          <Text class={`@Layout.text text-display-md leading-tight text-fg text-stroke-3 text-stroke-bg @max-reflow/quest-detail-body:text-title`} role="heading" level={2}>
             {props.name}
           </Text>
         </View>
       </View>
       {/* Body */}
-      <View class="relative grow min-h-0 w-full">
-        <Scroll class="absolute inset-0">
+      <View class="relative @Layout.viewport w-full">
+        <Scroll class="absolute inset-0 @Layout.pane" contentClass="@Layout.content w-full">
           <View class={`flex-col gap-3 pt-1 px-4 pb-4 @max-reflow/quest-detail-body:px-3`}>
             <Show when={props.summary}>
               <Text class={`max-w-120 text-fg-muted`}>{props.summary}</Text>
@@ -70,18 +72,18 @@ export function RpgQuestDetail(props: RpgQuestDetailProps) {
               <View class={`flex-col gap-1`} role="group" label={t("rpg.quest.objectives")}>
                 <View class="flex-row items-center gap-1" role="heading">
                   <Text class={`text-caption font-semibold tracking-label uppercase text-fg-muted`}>{t("rpg.quest.objectives")}</Text>
-                  <View class="grow h-px bg-rim" />
+                  <View class="@Layout.viewport h-px bg-rim" />
                 </View>
                 <View class={`flex-col`} role="list">
                   <For each={props.objectives ?? []} key={(o) => o.id}>
                     {(o, i) => (
-                      <View class={`group/obj flex-row items-start gap-3 py-0.5 min-w-0 data-step1:ml-1 data-step1:pl-4 data-step1:border-l data-step1:border-border`} role="listitem" data-optional={o().optional} data-step1={o().step === 1} data-current={i() === firstStage()} data-done={o().done}>
-                        <View class={`shrink-0 rotate-45 size-2 mx-0.5 mt-1 group-data-step1/obj:size-1 inset-ring-regular inset-ring-gold group-data-current/obj:bg-gold group-data-current/obj:shadow-glow group-data-current/obj:inset-ring-regular group-data-current/obj:inset-ring-gold group-data-done/obj:bg-success group-data-done/obj:shadow-glow-sm group-data-done/obj:shadow-health group-data-done/obj:inset-ring-regular group-data-done/obj:inset-ring-health`} />
-                        <Text class={`grow min-w-0 group-data-step1/obj:text-fg-muted group-data-step1/obj:font-semibold group-data-done/obj:text-fg-subtle group-data-done/obj:line-through`}>
+                      <View class={`group/obj flex-row items-start gap-3 py-0.5 @Layout.text data-step1:ms-1 data-step1:ps-4 data-step1:border-l data-step1:border-border`} role="listitem" data-optional={o().optional} data-step1={o().step === 1} data-current={i() === firstStage()} data-done={o().done}>
+                        <View class={`@Layout.content rotate-45 size-2 mx-0.5 mt-1 group-data-step1/obj:size-1 inset-ring-regular inset-ring-gold group-data-current/obj:bg-gold group-data-current/obj:shadow-glow group-data-current/obj:inset-ring-regular group-data-current/obj:inset-ring-gold group-data-done/obj:bg-success group-data-done/obj:shadow-glow-sm group-data-done/obj:shadow-health group-data-done/obj:inset-ring-regular group-data-done/obj:inset-ring-health`} />
+                        <Text class={`@Layout.viewport group-data-step1/obj:text-fg-muted group-data-step1/obj:font-semibold group-data-done/obj:text-fg-subtle group-data-done/obj:line-through`}>
                           {o().text}
                         </Text>
                         <Show when={o().optional}>
-                          <Text class={`shrink whitespace-nowrap text-caption tracking-label uppercase ${packClass("Chip", "frame")} rounded-capsule`}>
+                          <Text class={` whitespace-nowrap text-caption tracking-label uppercase ${packClass("Chip", "frame")} rounded-capsule`}>
                             {t("rpg.quest.optional")}
                           </Text>
                         </Show>
@@ -95,19 +97,19 @@ export function RpgQuestDetail(props: RpgQuestDetailProps) {
               <View class={`flex-col gap-1 p-2 rounded-panel bg-tile`} role="group" label={t("rpg.quest.rewards")}>
                 <View class="flex-row items-center gap-1" role="heading">
                   <Text class={`text-caption font-semibold tracking-label uppercase text-fg-muted`}>{t("rpg.quest.rewards")}</Text>
-                  <View class="grow h-px bg-rim" />
+                  <View class="@Layout.viewport h-px bg-rim" />
                 </View>
                 <View class={`flex-row flex-wrap items-stretch gap-2`} role="list">
                   <For each={props.rewards ?? []} key={(r) => r.id}>
                     {(r) => (
-                      <View class={`group/reward flex-row items-center gap-3 grow min-w-62.5 @max-reflow/quest-detail-body:min-w-0 @max-reflow/quest-detail-body:w-full ${packClass("Chip", "frame")}`} role="listitem" data-unique={r().detail !== ""}>
-                        <View class={`relative shrink-0 size-12 rounded-card overflow-hidden bg-tile`}>
+                      <View class={`group/reward flex-row items-center gap-3 @Layout.viewport min-w-62.5 @max-reflow/quest-detail-body:@Layout.text @max-reflow/quest-detail-body:w-full ${packClass("Chip", "frame")}`} role="listitem" data-unique={r().detail !== ""}>
+                        <View class={`relative @Layout.content size-12 rounded-card overflow-hidden bg-tile`}>
                           <View class={`absolute inset-0 rounded-card bg-transparent inset-ring-regular inset-ring-rim group-data-unique/reward:inset-ring-gold`} />
                           <View class={`size-full flex-row items-center justify-center`}>
-                            <Icon class={`size-6 group-data-unique/reward:text-gold`} name={r().icon} />
+                            <Icon class={`size-icon-lg group-data-unique/reward:text-gold`} name={r().icon} />
                           </View>
                         </View>
-                        <View class={`flex-col min-w-0`}>
+                        <View class={`flex-col @Layout.text`}>
                           <Text class={`font-bold`}>{r().label}</Text>
                           <Show when={r().detail}>
                             <Text class={`text-caption opacity-quiet group-data-unique/reward:text-gold`}>{r().detail}</Text>
@@ -126,23 +128,23 @@ export function RpgQuestDetail(props: RpgQuestDetailProps) {
         </Show>
       </View>
       <Show when={props.canTrack || props.canLocate}>
-        <View class={`shrink flex-row flex-wrap justify-end gap-2 pt-2 px-4 pb-3 @max-reflow/quest-detail-body:px-3`}>
+        <View class={` flex-row flex-wrap justify-end gap-2 pt-2 px-4 pb-3 @max-reflow/quest-detail-body:px-3`}>
           <Show when={props.canLocate}>
-            <View class={`min-h-11 flex-row items-center justify-center gap-1 px-3 disabled:opacity-dim ${packClass("Button", "plate")}`} role="button" label={t("rpg.quest.locate")} onPress={(e) => props.onLocate?.(e)}>
-              <Icon class="shrink size-4" name="map" />
+            <Button class={`min-h-control flex-row items-center justify-center gap-1 px-3 disabled:opacity-dim `} variant="neutral" label={t("rpg.quest.locate")} onPress={(e) => props.onLocate?.(e)}>
+              <Icon class=" size-icon-sm" name="map" />
               <Text class={`text-caption font-bold tracking-label uppercase`}>{t("rpg.quest.locate")}</Text>
-            </View>
+            </Button>
           </Show>
           <Show when={props.canTrack && props.tracked} fallback={
             <Show when={props.canTrack}>
-              <View class={`min-h-11 flex-row items-center justify-center gap-1 px-3 ${packClass("Button", "plate")} ${packClass("Button", "plate", "primary")}`} role="button" label={t("rpg.quest.track")} onPress={(e) => props.onTrack?.(e)}>
+              <Button class={`min-h-control flex-row items-center justify-center gap-1 px-3 `} variant={"primary"} label={t("rpg.quest.track")} onPress={(e) => props.onTrack?.(e)}>
                 <Text class={`text-caption font-bold tracking-label uppercase`}>{t("rpg.quest.track")}</Text>
-              </View>
+              </Button>
             </Show>
           }>
-            <View class={`min-h-11 flex-row items-center justify-center gap-1 px-3 disabled:opacity-dim ${packClass("Button", "plate")}`} role="button" label={t("rpg.quest.untrack")} onPress={(e) => props.onTrack?.(e)}>
+            <Button class={`min-h-control flex-row items-center justify-center gap-1 px-3 disabled:opacity-dim `} variant="neutral" label={t("rpg.quest.untrack")} onPress={(e) => props.onTrack?.(e)}>
               <Text class={`text-caption font-bold tracking-label uppercase`}>{t("rpg.quest.untrack")}</Text>
-            </View>
+            </Button>
           </Show>
         </View>
       </Show>

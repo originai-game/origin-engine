@@ -1,7 +1,9 @@
 import { Show, Text, View, t, packClass } from "@origingame/engine/ui";
 import "./racing.en.strings.ts";
+import { useDockedHudSlot } from "../../layout/hud-stage";
 
 export interface RacingBonusProps {
+  class?: string;
   /** A meter's name as the game words it (Slipstream, Drafting), over a bar in the HUD's accent; empty hides the meter. */
   meter: string;
   /** The meter's share, 0 to 1. */
@@ -21,13 +23,14 @@ export interface RacingBonusProps {
  * The game decides the meter and every figure; read only.
  */
 export function RacingBonus(props: RacingBonusProps) {
+  const slot = useDockedHudSlot();
   const share = () => Math.min(Math.max(props.value, 0), 1);
   return (
-    <View class={`flex-col items-center gap-y-5.5 w-fit max-w-full text-fg phone:flex-row phone:justify-center phone:gap-x-3`} role="group" label={t("racing.bonus.name")}>
+    <View class={`@container/bonus-body @Layout.content group/bonus flex-col items-center gap-y-5.5 w-full max-w-pane-xs text-fg data-compact:flex-row data-compact:flex-wrap data-compact:justify-center data-compact:gap-3 ${props.class ?? ""}`} role="group" label={t("racing.bonus.name")} data-compact={slot?.().compact}>
       <Show when={props.meter !== ""}>
-        <View class={`flex-col items-center gap-y-1.5 max-w-full phone:flex-[0_1_auto] phone:min-w-0`} role="meter" label={props.meter} valueMin={0} valueMax={100} valueNow={share() * 100}>
-          <Text class={`max-w-full min-w-0 text-xs font-semibold tracking-kicker uppercase whitespace-nowrap overflow-hidden phone:tracking-normal py-0.25 px-1.5 ${packClass("Plate", "frame")} text-hud-accent-ink`}>{props.meter}</Text>
-          <View class={`relative w-45 max-w-full h-1.75 overflow-hidden bg-well shadow-plate ring ring-rim phone:w-25 phone:h-1.25`}>
+        <View class={`flex-col items-center gap-y-1.5 max-w-full @Layout.text`} role="meter" label={props.meter} valueMin={0} valueMax={100} valueNow={share() * 100}>
+          <Text class={`max-w-full @Layout.text text-xs font-semibold tracking-kicker uppercase whitespace-nowrap overflow-hidden @max-reflow/bonus-body:tracking-normal ${packClass("Plate", "frame", "tag")} text-hud-accent-ink`}>{props.meter}</Text>
+          <View class={`relative w-art max-w-full h-1.75 overflow-hidden bg-well shadow-plate ring ring-rim @max-reflow/bonus-body:h-1.25 group-data-compact/bonus:h-1.25`}>
             <View class="absolute left-0 top-0 h-full bg-hud-accent shadow-glow" style={{ width: `${share() * 100}%` }} />
           </View>
         </View>
@@ -35,10 +38,10 @@ export function RacingBonus(props: RacingBonusProps) {
       <Show when={props.points !== ""}>
         <Show when={props.at + 1} keyed>
           {() => (
-            <View class={`flex-col items-center gap-y-0.5 max-w-full min-w-0 phone:items-start phone:flex-[0_1_auto] animate-stamp`} role="status">
-              <Text class={`pl-1 pr-2 text-display-md leading-none italic font-bold tabular-nums whitespace-nowrap text-fg text-stroke-3 text-stroke-bg phone:pl-0 phone:pr-1.5 phone:text-base`}>{props.points}</Text>
+            <View class={`flex-col items-center gap-y-0.5 max-w-full @Layout.text @max-reflow/bonus-body:items-start animate-stamp`} role="status">
+              <Text class={`ps-1 pe-2 text-display-md leading-none italic font-bold tabular-nums whitespace-nowrap text-fg text-stroke-3 text-stroke-bg @max-reflow/bonus-body:ps-0 @max-reflow/bonus-body:pe-1.5 @max-reflow/bonus-body:text-base group-data-compact/bonus:text-base`}>{props.points}</Text>
               <Show when={props.detail !== ""}>
-                <Text class={`max-w-full min-w-0 text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden phone:tracking-normal py-0.25 px-1.5 ${packClass("Plate", "frame")} text-gold`}>{props.detail}</Text>
+                <Text class={`max-w-full @Layout.text text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden @max-reflow/bonus-body:tracking-normal ${packClass("Plate", "frame", "tag")} text-gold`}>{props.detail}</Text>
               </Show>
             </View>
           )}

@@ -1,41 +1,19 @@
-import { Show, Text, View, packClass } from "@origingame/engine/ui";
+import { PromptRenderer } from "../world/prompt-renderer";
 import "./rpg.en.strings.ts";
-import { InputGlyph } from "../../controls/input-glyph";
 
 export interface RpgPromptProps {
-  /** The input that does it as the game names it (F, Hold E); empty hides the key cap. */
   key: string;
-  /** What it does as the game words it (Finisher: Sunder the guard); empty hides the prompt. */
+  /** Empty hides the prompt contents. */
   text: string;
-  /** It cannot be done now: the prompt dims and the reason shows. */
   disabled: boolean;
-  /** Why it cannot (Guard holds); shown while disabled. */
   reason: string;
+  class?: string;
 }
 
-/**
- * What the player can do now, over the ability bar: a key cap and the
- * action in words (a finisher, an interaction). The game decides when it
- * shows and what the input does; read only.
- */
+/** A read-only HUD action hint; touch input does not show the physical key cap. */
 export function RpgPrompt(props: RpgPromptProps) {
-  return (
-    <View class={`group/prompt self-center flex-row items-center justify-center max-w-full gap-1 py-1 px-2 ${packClass("Plate", "frame")}`} role="status" disabled={props.disabled} data-disabled={props.disabled}>
-      <Show when={props.text !== ""}>
-        <Show when={props.key !== ""}>
-          <InputGlyph class="max-w-2/5 pointer-coarse:hidden" keyLabel={props.key} size="sm" disabled={props.disabled} />
-        </Show>
-        <Text class={`min-w-0 text-base font-semibold whitespace-nowrap overflow-hidden group-data-disabled/prompt:opacity-dim phone:text-base`}>
-          {props.text}
-        </Text>
-        <Show when={props.disabled && props.reason !== ""}>
-          <Text class={`shrink text-xs font-semibold tracking-label uppercase whitespace-nowrap text-danger`}>
-            {props.reason}
-          </Text>
-        </Show>
-      </Show>
-    </View>
-  );
+  return <PromptRenderer text={props.text} keyLabel={props.key} disabled={props.disabled} reason={props.reason}
+    glyphClass="pointer-coarse:hidden" class={`self-center ${props.class ?? ""}`} />;
 }
 
 export const fixtures: Record<string, Partial<RpgPromptProps>> = {

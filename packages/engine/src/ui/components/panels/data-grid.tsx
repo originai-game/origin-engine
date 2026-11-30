@@ -1,13 +1,14 @@
-import { For, Icon, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
-import { Button } from "../../controls/button";
+import { For, Icon, Scroll, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
+import { Button, type ButtonProps } from "../../controls/button";
 import "./data-grid.en.strings.ts";
 
 export interface DataGridProps {
+  class?: string | undefined;
   /** The headings, a keyed collection of { id, label, numeric }: numeric columns align to the end in tabular figures. */
   columns: ReadonlyArray<{ id: string; label: string; numeric: boolean }>;
-  /** The columns' widths as CSS grid tracks, one per column; empty shares the width equally between four. A numeric column's track holds its widest figure in text-scaled rem units (e.g. 6rem), so it grows with the player's text size; a figure is never cut, and the text columns (fr) give way. */
+  /** The columns' widths as CSS grid tracks, one per column; empty shares the width equally. Tracks only apply to the wide presentation. */
   tracks: string;
-  /** The rows, a keyed collection of { id, cells }: cells a keyed list of { id, text, numeric }, in the columns' order. Only the rows in view are built. */
+  /** The rows, a keyed collection of { id, cells }: cells a keyed list of { id, text, numeric }, in the columns' order. */
   rows: ReadonlyArray<{ id: string; cells: ReadonlyArray<{ id: string; text: string; numeric: boolean }> }>;
   /** The id of the selected row; empty is none. */
   selected: string;
@@ -38,51 +39,73 @@ export interface DataGridProps {
  * Each row is its own plate; the chosen row's wash is one flat colour.
  */
 export function DataGrid(props: DataGridProps) {
+  return <DataRows {...props} />;
+}
+
+/** Semantic adapters share this renderer, including its responsive topology. */
+export interface DataRowsProps extends DataGridProps {
+  kind?: "grid" | "table" | "list" | undefined;
+  busy?: boolean | undefined;
+  busyText?: string | undefined;
+  onCellChoose?: ((e: UiEvent, key: string) => void) | undefined;
+  rows: ReadonlyArray<{ id: string; cells: ReadonlyArray<{ id: string; text: string; numeric: boolean; detail?: string | undefined }> }>;
+}
+
+export function DataRows(props: DataRowsProps) {
+  const kind = () => props.kind ?? "grid";
+  const Row = (p: ButtonProps) => props.onCellChoose ? <View {...p} /> : <Button variant="ghost" {...p} />;
+  const tracks = () => props.tracks || `repeat(${Math.max(1, props.columns.length)}, minmax(0, 1fr))`;
+  // Tracks are game data, compiled as an ordinary wide class. Conditional
+  // pack rules can change topology without fighting an inline declaration.
+  const trackClass = () => `grid-cols-[${tracks().replace(/\s+/g, "_")}]`;
+  const cells = (items: DataRowsProps["rows"][number]["cells"], header = false) => (
+    <For each={items} key={(c) => c.id}>
+      {(c, i) => (
+        <View class="@Layout.text gap-xs data-numeric:items-end @max-md/data-rows:order-2 @max-md/data-rows:data-first:order-0 @max-md/data-rows:data-last:order-1 @max-md/data-rows:data-middle:col-span-full" data-numeric={c().numeric} data-first={i() === 0} data-last={i() === items.length - 1 && i() > 0} data-middle={i() > 0 && i() < items.length - 1} role={header ? "columnheader" : kind() === "grid" ? "gridcell" : kind() === "table" ? "cell" : undefined}>
+          <Show when={!header && kind() !== "list" && i() > 0}>
+            <Text class="hidden @max-md/data-rows:flex text-xs text-fg-muted">{props.columns[i()]?.label}</Text>
+          </Show>
+          <Show when={!header && props.onCellChoose} fallback={<Text class="whitespace-normal data-numeric:whitespace-nowrap data-numeric:tabular-nums data-numeric:font-bold" data-numeric={c().numeric}>{c().text}</Text>}>
+            <Button variant="ghost" class="w-full justify-start text-start data-numeric:justify-end data-numeric:text-end" data-numeric={c().numeric} onPress={(e) => props.onCellChoose?.(e, c().id)}><Text class="whitespace-normal data-numeric:whitespace-nowrap data-numeric:tabular-nums data-numeric:font-bold" data-numeric={c().numeric}>{c().text}</Text></Button>
+          </Show>
+          <Show when={c().detail}><Text class="text-fg-muted whitespace-normal">{c().detail}</Text></Show>
+        </View>
+      )}
+    </For>
+  );
+  const row = (items: DataRowsProps["rows"][number]["cells"], header = false) => (
+    <View class={`w-full ${trackClass()} ${packClass("DataRows", "row")}`}>{cells(items, header)}</View>
+  );
   return (
-    <View class={`@container/data-grid-body w-full gap-0 ${packClass("Panel", "frame", "flush")}`} role="grid" label={props.label} busy={props.loading}>
-      <View class={`min-h-8 border-b border-border-muted grid gap-x-3 w-full py-2 px-3 @max-reflow/data-grid-body:flex @max-reflow/data-grid-body:gap-x-3 @max-reflow/data-grid-body:flex-wrap @max-reflow/data-grid-body:gap-y-0.5 @max-reflow/data-grid-body:items-baseline`} role="row" style={{ gridTemplateColumns: String(props.tracks ||"1fr 1fr 1fr 1fr") }}>
-        <For each={props.columns} key={(c) => c.id}>
-          {(c, i) => (
-          <Text class={`font-semibold text-xs leading-4.5 text-fg-muted whitespace-nowrap tracking-label uppercase data-numeric:text-end @max-reflow/data-grid-body:grow-0 @max-reflow/data-grid-body:shrink-0 @max-reflow/data-grid-body:basis-auto @max-reflow/data-grid-body:w-auto @max-reflow/data-grid-body:order-3 @max-reflow/data-grid-body:data-first:whitespace-normal @max-reflow/data-grid-body:data-first:grow @max-reflow/data-grid-body:data-first:shrink @max-reflow/data-grid-body:data-first:basis-0 @max-reflow/data-grid-body:data-first:order-0 @max-reflow/data-grid-body:data-first:min-w-0 @max-reflow/data-grid-body:data-last:order-1 @max-reflow/data-grid-body:data-middle:hidden`} role="columnheader" label={c().label} data-numeric={c().numeric} data-first={i() === 0} data-last={i() === props.columns.length - 1} data-middle={i() > 0 && i() < props.columns.length - 1}>
-            {c().label}
-          </Text>
-          )}
-        </For>
-      </View>
+    <View class={`@container/data-rows @Layout.pane w-full gap-0 ${packClass("Panel", "frame", "flush")} ${props.class ?? ""}`} role={kind()} label={props.label} busy={props.busy ?? props.loading}>
+      <Show when={kind() !== "list"}>
+        <View class="@Layout.content border-b border-border-muted p-md text-xs font-semibold text-fg-muted @max-md/data-rows:hidden" role="row">
+          {row(props.columns.map((c) => ({ id: c.id, text: c.label, numeric: c.numeric })), true)}
+        </View>
+      </Show>
       <Show when={props.loading} fallback={
           <Show when={props.error} fallback={
               <Show when={!props.rows.length} fallback={
-                  <View class="w-full h-60 overflow-y-auto">
+                  <Scroll class="w-full" contentClass="gap-0">
                     <For each={props.rows} key={(r) => r.id}>
                       {(r) => (
-                      <View class={`group/row relative w-full min-w-0 items-baseline grid gap-x-3 py-1 px-3 @max-reflow/data-grid-body:flex @max-reflow/data-grid-body:flex-wrap @max-reflow/data-grid-body:gap-x-3 @max-reflow/data-grid-body:gap-y-0.5 @max-reflow/data-grid-body:py-2 hover:bg-surface-hover ${r().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} data-down:opacity-dim`} role="row" label={r().cells.map((c) => c.text).join(", ")} selected={r().id === props.selected} onPress={(e) => props.onChoose?.(e, r().id)} data-selected={r().id === props.selected} style={{ gridTemplateColumns: String(props.tracks ||"1fr 1fr 1fr 1fr") }}>
-                        <View class="absolute left-0 inset-y-0 w-0.75 bg-hud-accent hidden group-data-selected/row:block" />
-                        <For each={r().cells} key={(c) => c.id}>
-                          {(c, i) => (
-                          <>
-                            <Show when={i() === 1}>
-                              <View class="hidden @max-reflow/data-grid-body:block @max-reflow/data-grid-body:order-2 @max-reflow/data-grid-body:basis-full h-0" />
-                            </Show>
-                            <Text class={`min-w-0 text-start text-fg-muted whitespace-nowrap text-ellipsis overflow-hidden data-first:text-fg data-first:font-semibold data-numeric:text-end data-numeric:whitespace-nowrap data-numeric:text-clip data-numeric:overflow-visible data-numeric:text-fg data-numeric:font-bold data-numeric:tabular-nums @max-reflow/data-grid-body:order-3 @max-reflow/data-grid-body:shrink-0 @max-reflow/data-grid-body:basis-auto @max-reflow/data-grid-body:w-auto @max-reflow/data-grid-body:data-first:order-0 @max-reflow/data-grid-body:data-first:grow @max-reflow/data-grid-body:data-first:shrink @max-reflow/data-grid-body:data-first:basis-0 @max-reflow/data-grid-body:data-first:min-w-0 @max-reflow/data-grid-body:data-first:whitespace-normal @max-reflow/data-grid-body:data-last:order-1 @max-reflow/data-grid-body:data-middle:text-caption`} role="gridcell" label={c().text} data-numeric={c().numeric} data-first={i() === 0} data-last={i() === r().cells.length - 1} data-middle={i() > 0 && i() < r().cells.length - 1}>
-                              {c().text}
-                            </Text>
-                          </>
-                          )}
-                        </For>
-                      </View>
+                      <Row class={`group/row relative w-full @Layout.content text-start border-b border-border-muted ${packClass("DataRows", "item")} ${r().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")}`} role={kind() === "list" ? "listitem" : "row"} label={r().cells.map((c) => c.text).join(", ")} selected={r().id === props.selected} onPress={(e) => props.onChoose?.(e, r().id)} data-selected={r().id === props.selected}>
+                        <View class="absolute start-0 inset-y-0 w-0.75 bg-hud-accent hidden group-data-selected/row:block" />
+                        {row(r().cells)}
+                      </Row>
                       )}
                     </For>
-                  </View>
+                  </Scroll>
               }>
                 <View class={`w-full items-center p-6 gap-3`} role="status">
-                  <View class={`grow shrink basis-0 bg-well inset-ring-hairline inset-ring-border justify-center items-center gap-3 size-16 rounded-capsule`}>
-                    <Icon class="size-4" name="bag" />
+                  <View class={`@Layout.fill bg-well inset-ring-hairline inset-ring-border justify-center items-center gap-3 size-16 rounded-capsule`}>
+                    <Icon class="size-icon-sm" name="bag" />
                   </View>
-                  <Text class={`font-semibold text-lg text-fg text-center w-full m-0`}>
+                  <Text class={`font-semibold text-lg text-fg text-center w-full`}>
                     {props.empty || t("component.data-grid.empty")}
                   </Text>
                   <Show when={props.hint}>
-                    <Text class={`text-caption text-fg-muted text-center w-full m-0`}>
+                    <Text class={`text-caption text-fg-muted text-center w-full`}>
                       {props.hint}
                     </Text>
                   </Show>
@@ -90,10 +113,10 @@ export function DataGrid(props: DataGridProps) {
               </Show>
           }>
             <View class={`w-full items-center p-6 gap-3`} role="alert" sound="error" label={props.error}>
-              <View class={`grow shrink basis-0 bg-danger text-danger-fg inset-ring-regular inset-ring-danger justify-center items-center gap-3 size-16 rounded-capsule`}>
-                <Icon class="size-8 text-danger-fg" name="close" />
+              <View class={`@Layout.fill bg-danger text-danger-fg inset-ring-regular inset-ring-danger justify-center items-center gap-3 size-16 rounded-capsule`}>
+                <Icon class="size-icon-xl text-danger-fg" name="close" />
               </View>
-              <Text class={`font-semibold text-lg text-fg text-center w-full m-0`}>
+              <Text class={`font-semibold text-lg text-fg text-center w-full`}>
                 {props.error}
               </Text>
               <Button variant="primary" onPress={(e) => props.onRetry?.(e)}>
@@ -102,27 +125,15 @@ export function DataGrid(props: DataGridProps) {
             </View>
           </Show>
       }>
-        <View class="p-0 gap-0" role="status" label={t("component.data-grid.loading")}>
-          <View class="w-full border-b border-border-muted py-2 px-3">
-            <View class={`relative bg-bg-subtle w-full h-3 rounded-capsule overflow-hidden`}>
-              <View class={`absolute left-0 w-2/5 pointer-events-none bg-linear-to-r from-transparent via-border to-transparent inset-y-0 animate-shimmer`} />
+        <View class="p-0 gap-0" role="status" label={props.busyText || t("component.data-grid.loading")}>
+          <Text class="p-md text-fg-muted">{props.busyText || t("component.data-grid.loading")}</Text>
+          <For each={[0, 1, 2, 3]}>{() => (
+            <View class="w-full border-b border-border-muted py-sm px-md">
+              <View class="relative bg-bg-subtle w-full h-icon-xs rounded-capsule overflow-hidden">
+                <View class="absolute start-0 w-2/5 pointer-events-none bg-linear-to-r from-transparent via-border to-transparent inset-y-0 animate-shimmer" />
+              </View>
             </View>
-          </View>
-          <View class="w-full border-b border-border-muted py-2 px-3">
-            <View class={`relative bg-bg-subtle w-full h-3 rounded-capsule overflow-hidden`}>
-              <View class={`absolute left-0 w-2/5 pointer-events-none bg-linear-to-r from-transparent via-border to-transparent inset-y-0 animate-shimmer`} />
-            </View>
-          </View>
-          <View class="w-full border-b border-border-muted py-2 px-3">
-            <View class={`relative bg-bg-subtle w-full h-3 rounded-capsule overflow-hidden`}>
-              <View class={`absolute left-0 w-2/5 pointer-events-none bg-linear-to-r from-transparent via-border to-transparent inset-y-0 animate-shimmer`} />
-            </View>
-          </View>
-          <View class="w-full border-b border-border-muted py-2 px-3">
-            <View class={`relative bg-bg-subtle w-full h-3 rounded-capsule overflow-hidden`}>
-              <View class={`absolute left-0 w-2/5 pointer-events-none bg-linear-to-r from-transparent via-border to-transparent inset-y-0 animate-shimmer`} />
-            </View>
-          </View>
+          )}</For>
         </View>
       </Show>
     </View>

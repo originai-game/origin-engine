@@ -1,8 +1,10 @@
+import { Button } from "../../controls/button";
 import { og, type Texture } from "@origingame/engine";
 import { For, Image, Line, Match, packClass, Show, Switch, t, Text, View, ViewportPrimitive, type UiEvent, type UiNode, type ViewportValue } from "@origingame/engine/ui";
 import "./rpg.en.strings.ts";
 
 export interface RpgWorldMapProps {
+  class?: string;
   /** Stable probe target for the viewport group. */
   id?: string | undefined;
   /** Game-owned scale about the start corner; default 1. */
@@ -36,17 +38,17 @@ function LegendMark(props: { kind: string }) {
   return (
     <Switch fallback={
       <Show when={props.kind === "player"}>
-        <View class={`shrink size-4 rounded-full bg-hud-accent`} />
+        <View class={` size-4 rounded-full bg-hud-accent`} />
       </Show>
     }>
       <Match when={props.kind === "quest"}>
-        <View class={`shrink size-2.5 rotate-45 bg-gold`} />
+        <View class={` size-2.5 rotate-45 bg-gold`} />
       </Match>
       <Match when={props.kind === "danger"}>
-        <Line class={`shrink size-4 stroke-danger`} points={[7, 1, 13, 12, 1, 12]} closed />
+        <Line class={` size-4 stroke-danger`} points={[7, 1, 13, 12, 1, 12]} closed />
       </Match>
       <Match when={props.kind === "waypoint"}>
-        <View class={`shrink size-4 rounded-full border-thick border-hud-accent`} />
+        <View class={` size-4 rounded-full border-thick border-hud-accent`} />
       </Match>
     </Switch>
   );
@@ -69,7 +71,7 @@ function LegendMark(props: { kind: string }) {
 export function RpgWorldMap(props: RpgWorldMapProps) {
   let node: UiNode | undefined;
   return (
-    <View class={`@container/world-map-body relative flex-col size-full text-fg`}>
+    <View class={`@container/world-map-body @Layout.pane relative flex-col size-full text-fg ${props.class ?? ""}`}>
       <ViewportPrimitive.Root
         id={props.id} panX={props.panX} panY={props.panY} zoom={props.zoom}
         minZoom={props.minZoom} maxZoom={props.maxZoom} panStep={props.panStep}
@@ -79,7 +81,7 @@ export function RpgWorldMap(props: RpgWorldMapProps) {
           const rect = node && og.ui.nodeRect(world, node.id);
           return rect ? [rect.x, rect.y] : [0, 0];
         }}
-        class={`relative grow min-h-0 w-full overflow-hidden`}
+        class={`relative @Layout.viewport w-full overflow-hidden`}
         label={t("rpg.map.name")}
         valueText={t("rpg.map.viewport", { zoom: props.zoom || 1, x: props.panX ?? 0, y: props.panY ?? 0 })}
       >
@@ -88,10 +90,10 @@ export function RpgWorldMap(props: RpgWorldMapProps) {
           <View class="absolute inset-0" role="group" label={t("rpg.map.places")}>
             <For each={props.markers ?? []} key={(m) => m.id}>
               {(m) => (
-                <View
-                  class={`group/marker absolute size-11 -translate-x-1/2 -translate-y-1/2 overflow-visible flex-col items-center data-selected:z-10 disabled:opacity-100`}
+                <Button
+                  class={`group/marker absolute size-control -translate-x-1/2 -translate-y-1/2 overflow-visible flex-col items-center data-selected:z-10 disabled:opacity-100`}
                   style={{ left: `${m().x * 100}%`, top: `${m().y * 100}%` }}
-                  role="button"
+                  variant="ghost"
                   label={m().label}
                   disabled={m().kind === "player"}
                   selected={m().id === props.selected}
@@ -131,23 +133,23 @@ export function RpgWorldMap(props: RpgWorldMapProps) {
                   <Text class={`absolute left-1/2 -translate-x-1/2 top-10.25 whitespace-nowrap text-sm font-semibold @max-reflow/world-map-body:hidden @max-reflow/world-map-body:group-data-selected/marker:block group-data-selected/marker:top-11.5 group-data-selected/marker:text-base ${packClass("Chip", "frame")}`}>
                     {m().label}
                   </Text>
-                </View>
+                </Button>
               )}
             </For>
           </View>
         </View>
       </ViewportPrimitive.Root>
       <Show when={props.here}>
-        <View class={`absolute left-2 top-2 flex-row items-center gap-1 py-0.5 px-2 @max-reflow/world-map-body:left-1 @max-reflow/world-map-body:top-1 ${packClass("Plate", "frame")}`}>
-          <View class={`shrink size-4 rounded-full bg-hud-accent shadow-glow`} />
+        <View class={`absolute start-2 top-2 flex-row items-center gap-1 @max-reflow/world-map-body:start-1 @max-reflow/world-map-body:top-1 ${packClass("Plate", "frame")}`}>
+          <View class={` size-4 rounded-full bg-hud-accent shadow-glow`} />
           <Text class={`text-caption whitespace-nowrap`}>{props.here}</Text>
         </View>
       </Show>
       <Show when={(props.legend ?? []).length}>
-        <View class={`absolute left-2 bottom-2 max-w-47/50 flex-row flex-wrap items-center gap-x-2 gap-y-1 py-0.5 px-md text-caption @max-reflow/world-map-body:left-1 @max-reflow/world-map-body:right-1 @max-reflow/world-map-body:bottom-1 @max-reflow/world-map-body:flex-nowrap @max-reflow/world-map-body:justify-center @max-reflow/world-map-body:text-sm ${packClass("Plate", "frame")}`} role="group" label={t("rpg.map.legend")}>
+        <View class={`absolute start-2 bottom-2 max-w-47/50 flex-row flex-wrap items-center gap-x-2 gap-y-1 text-caption @max-reflow/world-map-body:start-1 @max-reflow/world-map-body:end-1 @max-reflow/world-map-body:bottom-1 @max-reflow/world-map-body:flex-nowrap @max-reflow/world-map-body:justify-center @max-reflow/world-map-body:text-sm ${packClass("Plate", "frame")}`} role="group" label={t("rpg.map.legend")}>
           <For each={props.legend ?? []} key={(l) => l.id}>
             {(l) => (
-              <View class={`shrink-0 flex-row items-center gap-1 whitespace-nowrap`}>
+              <View class={`@Layout.content flex-row items-center gap-1 whitespace-nowrap`}>
                 <LegendMark kind={l().kind} />
                 <Text class={`text-caption @max-reflow/world-map-body:text-sm`}>{l().label}</Text>
               </View>

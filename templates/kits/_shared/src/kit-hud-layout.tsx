@@ -1,37 +1,35 @@
-import type { UiReadable, World } from "@origingame/engine";
-import { mount, Show, Text, useStore, View, type UiChild } from "@origingame/engine/ui";
+import type { UiReadable } from "@origingame/engine";
+import { Show, Text, useStore, View, type UiChild } from "@origingame/engine/ui";
+import { HudDock } from "@origingame/engine/ui/layout/hud-stage.tsx";
+import { StatBar } from "@origingame/engine/ui/components/hud/stat-bar.tsx";
 
-// The entry passes the shell's existing view store. Register no second shell.
-export function mountPlayingHud<T>(world: World, shellView: UiReadable<string>, presentation: UiReadable<T>, render: (state: () => T) => UiChild) {
-  mount(world, () => {
-    const view = useStore(shellView), state = useStore(presentation);
-    return <Show when={view() === "playing"}>
-      <View class="absolute inset-0 pointer-events-none text-fg">{render(state)}</View>
-    </Show>;
-  }, {}, { layer: "hud" });
+// Called under the connected shell's playing HudStage, never a second mount.
+export function playingHud<T>(presentation: UiReadable<T>, render: (state: () => T) => UiChild) {
+  return render(useStore(presentation));
 }
 
-export function HudHint(props: { children: UiChild }) {
-  return <View class="absolute bottom-4 left-4 right-4 p-3 bg-surface rounded-panel">
-    <Text class="text-caption text-fg-muted">{props.children}</Text>
-  </View>;
-}
-
-export function HudOutcome(props: { text: string }) {
-  return <Show when={props.text !== ""}>
-    <View class="absolute top-1/2 left-4 right-4 items-center p-4 bg-surface rounded-panel" role="status">
-      <Text class="text-title font-bold">{props.text}</Text>
-      <Text class="text-caption text-fg-muted">New game to play again.</Text>
+export function HudHint(props: { children: UiChild; class?: string }) {
+  return <HudDock slot="hint" fallbackZone="bottom-center" class={`w-full max-w-pane-lg ${props.class ?? ""}`}>
+    <View class="@container w-full p-3 bg-surface rounded-panel">
+      <Text class="text-caption text-fg-muted">{props.children}</Text>
     </View>
+  </HudDock>;
+}
+
+export function HudOutcome(props: { text: string; class?: string }) {
+  return <Show when={props.text !== ""}>
+    <HudDock slot="outcome" fallbackZone="floating" class={`items-center justify-center pointer-events-none ${props.class ?? ""}`}>
+      <View class="@container @Layout.pane w-full max-w-pane-sm max-h-full items-center p-4 bg-surface rounded-panel" role="status">
+        <Text class="text-title text-center font-bold">{props.text}</Text>
+        <Text class="text-caption text-center text-fg-muted">New game to play again.</Text>
+      </View>
+    </HudDock>
   </Show>;
 }
 
-export function HudMeter(props: { label: string; value: number; max: number }) {
-  const fraction = () => props.max > 0 ? Math.min(1, Math.max(0, props.value / props.max)) : 0;
-  return <View class="gap-y-1 min-w-40" role="meter" label={props.label} valueMin={0} valueMax={props.max} valueNow={fraction() * props.max}>
+export function HudMeter(props: { label: string; value: number; max: number; class?: string }) {
+  return <View class={`@container w-full max-w-full gap-y-1 ${props.class ?? ""}`}>
     <Text class="text-caption font-semibold">{props.label}</Text>
-    <View class="h-2 w-full bg-well rounded-control overflow-hidden">
-      <View class="h-full bg-hud-accent" style={{ width: `${fraction() * 100}%` }} />
-    </View>
+    <StatBar name={props.label} value={props.value} max={props.max} kind="stamina" bare />
   </View>;
 }

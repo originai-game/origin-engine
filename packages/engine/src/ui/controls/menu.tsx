@@ -1,5 +1,6 @@
-import { Icon, Show, Text, View, createChange, createPopup, definePrimitive, packClass, type ChangeDetails, type UiChild, type UiEvent } from "@origingame/engine/ui";
+import { Icon, Scroll, Show, Text, View, createChange, createPopup, definePrimitive, packClass, type ChangeDetails, type HostProps, type UiChild, type UiEvent } from "@origingame/engine/ui";
 import { Button } from "./button";
+import { popupBounds } from "./popup-bounds";
 
 export interface MenuOptions {
   /** Shown or not. Given, the game owns it: a press on the trigger reports `onOpenChange` with the next value; choosing an item, a press outside and `back` report false. Left out, the menu keeps its own. */
@@ -42,7 +43,7 @@ export const MenuPrimitive = definePrimitive({
       ctx.store.set({ point: e.value === "key" ? null : [e.x, e.y] });
       popup.open({ reason: "trigger-press", event: e });
     };
-    return { popup, openAt, open: () => popup.open({ reason: "imperative" }), close: () => popup.close({ reason: "imperative" }) };
+    return { popup, bounds: popupBounds(), openAt, open: () => popup.open({ reason: "imperative" }), close: () => popup.close({ reason: "imperative" }) };
   },
   slots: (slot) => ({
     root: slot({ class: "relative self-start" }),
@@ -70,9 +71,9 @@ export const MenuPrimitive = definePrimitive({
     content: slot({
       pack: "frame",
       role: "menu",
-      class: "z-40",
+      class: "@Layout.pane z-40 overflow-hidden",
       present: (s) => s.open,
-      use: (api) => [api.popup.content],
+      use: (api) => [api.popup.content, api.bounds],
       attrs: (s, p) => (s.point ? { anchor: `${p.api.popup.names.content}-point`, lift: [0, 0, 0], class: "" } : {}),
     }),
     item: slot<{ value?: string | undefined; checked?: boolean | undefined; radio?: boolean | undefined; danger?: boolean | undefined; closeOnSelect?: boolean | undefined; onSelect?: ((e: UiEvent) => void) | undefined }>({
@@ -95,7 +96,7 @@ export interface MenuProps extends MenuOptions {
   id?: string | undefined;
   /** What screen readers call it ("Account"). */
   label?: string | undefined;
-  /** Classes of the document that uses it, on its popup. */
+  /** Classes after the trigger wrapper's own, on its root. Restyle the popup through Menu.frame. */
   class?: string | undefined;
   /** What opens it: a control its presses go to (a `Button`, a hero's portrait). */
   trigger?: any;
@@ -111,12 +112,12 @@ export interface MenuProps extends MenuOptions {
  */
 export function Menu(props: MenuProps): UiChild {
   return (
-    <MenuPrimitive.Root open={props.open} defaultOpen={props.defaultOpen} placement={props.placement} context={props.context} onOpenChange={props.onOpenChange} id={props.id}>
+    <MenuPrimitive.Root open={props.open} defaultOpen={props.defaultOpen} placement={props.placement} context={props.context} onOpenChange={props.onOpenChange} id={props.id} class={props.class}>
       <MenuPrimitive.Trigger context={props.context}>{props.trigger}</MenuPrimitive.Trigger>
       <MenuPrimitive.Outside />
       <MenuPrimitive.Point />
-      <MenuPrimitive.Content label={props.label} class={props.class}>
-        {props.children}
+      <MenuPrimitive.Content label={props.label}>
+        <Scroll>{props.children}</Scroll>
       </MenuPrimitive.Content>
     </MenuPrimitive.Root>
   );
@@ -127,7 +128,7 @@ export function ContextMenu(props: Omit<MenuProps, "context" | "placement">): Ui
   return <Menu {...props} context />;
 }
 
-export interface MenuItemProps {
+export interface MenuItemProps extends HostProps {
   /** It was chosen: a press, Enter or Space. The menu closes unless `closeOnSelect` is false. */
   onSelect?: ((e: UiEvent) => void) | undefined;
   disabled?: boolean | undefined;
@@ -167,9 +168,9 @@ export function MenuItem(props: MenuItemProps): UiChild {
         </View>
       </Show>
       <Show when={props.icon}>
-        <Icon name={props.icon!} class="size-4.5 shrink-0" />
+        <Icon name={props.icon!} class="size-4.5 @Layout.content" />
       </Show>
-      <View class="flex-row items-center grow min-w-0 gap-2">{props.children}</View>
+      <View class="flex-row items-center @Layout.viewport gap-2">{props.children}</View>
       <Show when={props.shortcut}>
         <Text class={packClass("Menu", "shortcut")}>{props.shortcut}</Text>
       </Show>
@@ -207,14 +208,14 @@ export const fixtures: Record<string, Partial<MenuProps>> = {
     open: true,
     label: "Hero actions",
     onOpenChange: press,
-    trigger: () => <Button variant="outline" size="sm"><Text>Actions</Text><Icon name="chevronDown" class="size-4" /></Button>,
+    trigger: () => <Button variant="outline" size="sm"><Text>Actions</Text><Icon name="chevronDown" class="size-icon-sm" /></Button>,
     children: items,
   },
   closed: {
     open: false,
     label: "Hero actions",
     onOpenChange: press,
-    trigger: () => <Button variant="outline" size="sm"><Text>Actions</Text><Icon name="chevronDown" class="size-4" /></Button>,
+    trigger: () => <Button variant="outline" size="sm"><Text>Actions</Text><Icon name="chevronDown" class="size-icon-sm" /></Button>,
     children: items,
   },
 };

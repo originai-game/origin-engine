@@ -1,7 +1,9 @@
 import { For, Icon, Show, Text, View, formatDuration, formatNumber, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import "./ability-slot.en.strings.ts";
+import { Button } from "../../controls/button";
 
 export interface AbilitySlotProps {
+  class?: string;
   /** An icon of the atlas, drawn large on a gradient. */
   icon: string;
   /** What a screen reader calls it (Fireball). */
@@ -59,10 +61,9 @@ export function AbilitySlot(props: AbilitySlotProps) {
   const cooling = () => props.cooldown > 0;
   const off = () => props.locked || props.disabled;
   return (
-    <View class="max-w-full items-center gap-0.5 data-fit:w-full data-ultimate:gap-y-3" data-fit={props.fit} data-ultimate={ult()}>
-      <View
-        class={`relative ${packClass("Ability", "box")} ${ult() ? packClass("Ability", "box", "ultimate") : ""} ${ult() ? packClass("Ability", "frame", "ultimate") : packClass("Ability", "frame")} ${props.active && !ult() ? packClass("Ability", "frame", "ready") : ""} ${off() ? packClass("Ability", "frame", "disabled") : ""} data-fit:w-full data-fit:h-auto data-fit:aspect-square`}
-        role="button"
+    <View class={`max-w-full items-center gap-0.5 data-fit:w-full data-ultimate:gap-y-3 ${props.class ?? ""}`} data-fit={props.fit} data-ultimate={ult()}>
+      <Button
+        class={`relative p-0 ${packClass("Ability", "box")} ${ult() ? packClass("Ability", "box", "ultimate") : ""} ${ult() ? packClass("Ability", "frame", "ultimate") : packClass("Ability", "frame")} ${props.active && !ult() ? packClass("Ability", "frame", "ready") : ""} ${off() ? packClass("Ability", "frame", "disabled") : ""} data-fit:w-full data-fit:h-auto data-fit:aspect-square`}
         onPress={(e) => props.onUse?.(e)}
         label={props.name}
         valueText={props.locked ? t("component.ability-slot.locked") : props.disabled ? t("component.ability-slot.unavailable") : cooling() ? formatNumber(props.cooldown, { decimals: 1 }) : t("component.ability-slot.ready")}
@@ -84,7 +85,7 @@ export function AbilitySlot(props: AbilitySlotProps) {
           </Show>
           <Show when={props.disabled && !props.locked}>
             <View class="absolute inset-0 items-center justify-center">
-              <View class={`shrink-0 ${packClass("Ability", "slash")}`} />
+              <View class={`@Layout.content ${packClass("Ability", "slash")}`} />
             </View>
           </Show>
         </View>
@@ -103,15 +104,15 @@ export function AbilitySlot(props: AbilitySlotProps) {
           </View>
         </Show>
         <Show when={props.cost && !cooling() && !props.locked && !ult()}>
-          <Text class={`absolute bottom-0.5 left-0.5 whitespace-nowrap ${packClass("Ability", "chip", "cost")} ${props.unaffordable ? packClass("Ability", "chip", "short") : ""}`}>{props.cost}</Text>
+          <Text class={`absolute bottom-0.5 start-0.5 whitespace-nowrap ${packClass("Ability", "chip", "cost")} ${props.unaffordable ? packClass("Ability", "chip", "short") : ""}`}>{props.cost}</Text>
         </Show>
         <Show when={props.count > 0}>
-          <Text class={`absolute right-1.5 bottom-1.5 ${packClass("Ability", "chip", "count")}`}>{formatNumber(props.count)}</Text>
+          <Text class={`absolute end-1.5 bottom-1.5 ${packClass("Ability", "chip", "count")}`}>{formatNumber(props.count)}</Text>
         </Show>
         <Show when={props.maxCharges > 1 && !props.locked}>
-          <Text class={`absolute -top-1.5 -right-1.5 whitespace-nowrap ${packClass("Ability", "chip", "charges")}`}>{formatNumber(props.charges)}</Text>
+          <Text class={`absolute -top-1.5 -end-1.5 whitespace-nowrap ${packClass("Ability", "chip", "charges")}`}>{formatNumber(props.charges)}</Text>
         </Show>
-      </View>
+      </Button>
       <Show when={props.maxLevel > 0}>
         <View class="flex-row gap-0.5" role="meter" valueMin={0} valueMax={props.maxLevel} valueNow={props.level}>
           <For each={Array.from({ length: props.maxLevel }, (_, i) => i)}>

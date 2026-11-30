@@ -58,7 +58,7 @@ export function Collapsible(props: CollapsibleProps): UiChild {
   return (
     <CollapsiblePrimitive.Root open={props.open} defaultOpen={props.defaultOpen} disabled={props.disabled} onOpenChange={props.onOpenChange} id={props.id} class={props.class}>
       <CollapsiblePrimitive.Trigger>
-        <Text class="min-w-0 grow">{props.title}</Text>
+        <Text class="@Layout.viewport">{props.title}</Text>
         <CollapsiblePrimitive.Chevron />
       </CollapsiblePrimitive.Trigger>
       <CollapsiblePrimitive.Panel label={props.title}>{props.children}</CollapsiblePrimitive.Panel>
@@ -150,7 +150,7 @@ export function Accordion(props: AccordionProps): UiChild {
         {(s) => (
           <AccordionPrimitive.Item value={s().value}>
             <AccordionPrimitive.Trigger value={s().value} disabled={s().disabled} class={packClass("Collapsible", "trigger")}>
-              <Text class="min-w-0 grow">{s().title}</Text>
+              <Text class="@Layout.viewport">{s().title}</Text>
               <Icon name="chevronDown" class={packClass("Collapsible", "chevron")} />
             </AccordionPrimitive.Trigger>
             <AccordionPrimitive.Panel value={s().value} label={s().title} class={packClass("Collapsible", "panel")}>

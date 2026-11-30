@@ -450,19 +450,16 @@ impl Job for PackJob<'_> {
             for e in ignored {
                 errors.push(format!("theme ({}): {e}", scheme.name()));
             }
+            classes.set_variants(pack.variants().clone());
             classes.set_effects(&pack, scheme, |_| None, |_| None);
+            classes.set_images(
+                pack.images(scheme)
+                    .iter()
+                    .map(|(name, image)| (name.clone(), og_ui_next::classes::nine_slice(image, 0)))
+                    .collect(),
+            );
             for (key, class) in &layer.variants {
-                // `nine-<name>` names the pack's nine-slice art, not a utility.
-                let (images, class) = og_ui_next::pack::split_nine(class);
-                for name in images {
-                    if !pack.images(scheme).contains_key(name) {
-                        errors.push(format!(
-                            "variants.{key}: `nine-{name}` names no image in `images` ({})",
-                            scheme.name()
-                        ));
-                    }
-                }
-                for u in classes.unknown(&class) {
+                for u in classes.unknown(class) {
                     errors.push(format!(
                         "variants.{key}: `{u}` is not a class ({})",
                         scheme.name()

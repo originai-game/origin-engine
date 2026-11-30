@@ -16,6 +16,7 @@ export interface SubtitleCaption {
 }
 
 export interface SubtitlesProps {
+  class?: string | undefined;
   /** The game's own lines, oldest first, each { id, speaker, text }; the game drops a line when it is done. */
   lines?: ReadonlyArray<{ id: string; speaker: string; text: string; spans?: readonly TextSpan[] | undefined }> | undefined;
   /** The captions the timelines are saying (og.timeline.captions(world), set each tick), after the game's lines: a film segment's SRT/WebVTT track, a cutscene's caption track. */
@@ -77,7 +78,7 @@ interface Entry {
 
 function renderEntries(entries: () => Entry[]) {
   return (
-    <View class={`items-center gap-2 max-w-240 py-4 px-xxl rounded-panel phone:py-3 ${packClass("Plate", "frame")}`}>
+    <View class={`items-center gap-sm max-w-pane-lg rounded-panel ${packClass("Plate", "frame")}`}>
       <For each={entries()} key={(l) => l.id}>
         {(l) => (
           <View class="group/line items-center gap-0.5" data-past={l().past}>
@@ -87,10 +88,10 @@ function renderEntries(entries: () => Entry[]) {
             <Show
               when={l().runs.length > 1 || l().runs[0]?.bold || l().runs[0]?.italic || Boolean(l().runs[0]?.color)}
               fallback={
-                <Text class="text-2xl font-semibold leading-snug text-center text-fg text-shadow-soft text-shadow-bg group-data-past/line:text-sm phone:text-xl">{l().text}</Text>
+                <Text class="text-2xl font-semibold leading-snug text-center text-fg text-shadow-soft text-shadow-bg group-data-past/line:text-sm @max-md/subtitles:text-xl">{l().text}</Text>
               }
             >
-              <Text class="text-2xl font-semibold leading-snug text-center text-fg text-shadow-soft text-shadow-bg group-data-past/line:text-sm phone:text-xl">
+              <Text class="text-2xl font-semibold leading-snug text-center text-fg text-shadow-soft text-shadow-bg group-data-past/line:text-sm @max-md/subtitles:text-xl">
                 <For each={l().runs} key={(r) => r.key}>
                   {(r) => (
                     <Text
@@ -151,7 +152,7 @@ export function Subtitles(props: SubtitlesProps) {
   );
   return (
     <Show when={bottom().length > 0 || top().length > 0}>
-      <View class="absolute inset-0 pointer-events-none">
+      <View class={`@container/subtitles absolute inset-0 pointer-events-none ${props.class ?? ""}`}>
         <Show when={top().length > 0}>
           <View class={`absolute inset-x-0 top-0 items-center pointer-events-none pt-hud-8 px-hud-6 ${packClass("Screen", "frame")}`} role="log" live="polite">
             {renderEntries(top)}
@@ -161,8 +162,8 @@ export function Subtitles(props: SubtitlesProps) {
           <View
             class={`absolute inset-x-0 bottom-0 justify-end items-center pointer-events-none px-hud-6 ${
               props.raised
-                ? "pb-hud-44 phone:pb-hud-56"
-                : "pb-hud-12 phone:pb-hud-6"
+                ? "pb-hud-44 @max-md/subtitles:pb-hud-56"
+                : "pb-hud-12 @max-md/subtitles:pb-hud-6"
             } ${packClass("Screen", "frame")}`}
             role="log"
             live="polite"

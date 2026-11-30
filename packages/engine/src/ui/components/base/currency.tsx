@@ -3,6 +3,7 @@ import { Spinner } from "./spinner";
 import "./currency.en.strings.ts";
 
 export interface CurrencyProps {
+  class?: string;
   /** Resource name; empty uses Currency. */
   name: string;
   /** Atlas icon; empty omits it. */
@@ -32,34 +33,34 @@ export interface CurrencyProps {
  */
 export function Currency(props: CurrencyProps) {
   return (
-    <View class={`flex-row items-center pr-3 pl-1 w-fit max-w-full py-1 gap-2 disabled:text-fg-subtle ${packClass("Plate", "frame")}`} label={props.name || t("currency.name")} busy={props.loading} disabled={props.unavailable} data-full={props.full} data-unavailable={props.unavailable}>
+    <View class={`@Layout.content flex-row items-center w-fit max-w-full gap-2 disabled:text-fg-subtle ${packClass("Plate", "frame", "tight")} ${props.class ?? ""}`} label={props.name || t("currency.name")} busy={props.loading} disabled={props.unavailable} data-full={props.full} data-unavailable={props.unavailable}>
       <Show when={props.icon}>
         <View class={`bg-tile shadow-sunk justify-center items-center gap-2 size-9 rounded-control`}>
-          <Icon class={`size-6`} name={props.icon} />
+          <Icon class={`size-icon-lg`} name={props.icon} />
         </View>
       </Show>
-      <View class="shrink gap-0">
+      <View class=" gap-0">
         <View class={`text-caption text-fg-muted`}>
           <Text>{props.name || t("currency.name")}</Text>
         </View>
         <Show when={props.loading} fallback={
             <Show when={props.unavailable} fallback={
                 <View class="flex-row flex-wrap items-baseline gap-1">
-                  <View class={`text-lg font-bold text-fg shrink`}>
+                  <View class={`text-lg font-bold text-fg `}>
                     <Text class={`tabular-nums ${packClass("Count", "roll")}`}>{props.valueText || formatCompact(props.amount)}</Text>
                   </View>
                   <Show when={props.limit}>
-                    <View class={`text-caption text-fg-muted shrink`}>
+                    <View class={`text-caption text-fg-muted `}>
                       <Text>{t("currency.capacity", { limit: props.limit })}</Text>
                     </View>
                   </Show>
                   <Show when={props.full}>
-                    <View class={`bg-warn text-warn-fg font-bold text-caption py-0.5 px-2 rounded-capsule animate-pop shrink`}>
+                    <View class={`bg-warn text-warn-fg font-bold text-caption py-0.5 px-2 rounded-capsule animate-pop `}>
                       <Text>{t("currency.full")}</Text>
                     </View>
                   </Show>
                   <Show when={props.rate}>
-                    <View class={`text-caption bg-raised-lo inset-ring-hairline inset-ring-border text-fg transition duration-control py-0 px-2 rounded-control shrink`}>
+                    <View class={`text-caption bg-raised-lo inset-ring-hairline inset-ring-border text-fg transition duration-control py-0 px-2 rounded-control `}>
                       <Text class="tabular-nums">{props.rate}</Text>
                     </View>
                   </Show>
@@ -71,10 +72,10 @@ export function Currency(props: CurrencyProps) {
             </Show>
         }>
           <View class="flex-row items-center gap-1">
-            <View class={`shrink`}>
+            <View class={``}>
               <Spinner size={18} name={t("currency.loading")} />
             </View>
-            <View class={`font-semibold text-lg text-fg-muted shrink`} role="status">
+            <View class={`font-semibold text-lg text-fg-muted `} role="status">
               <Text>{t("currency.loading")}</Text>
             </View>
           </View>

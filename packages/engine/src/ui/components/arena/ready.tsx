@@ -1,4 +1,6 @@
 import { For, Scroll, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
+import { Button } from "../../controls/button";
+import { Toolbar } from "../../controls/toolbar";
 import "./ready.en.strings.ts";
 
 export interface ReadyPlayer {
@@ -10,6 +12,8 @@ export interface ReadyPlayer {
 }
 
 export interface ArenaReadyProps {
+  /** Classes applied last to the root. */
+  class?: string;
   /** Heading; empty uses Ready check. */
   title?: string;
   /** Match or reason line; empty hides it. */
@@ -41,7 +45,7 @@ export interface ArenaReadyProps {
  * list's foot is dropped.
  */
 const CARD = `w-full max-h-full ${packClass("Panel", "frame")}`;
-const BUTTON = `flex-1 basis-44 flex-row items-center justify-center gap-x-1 min-h-11 px-4 text-caption font-bold tracking-label uppercase disabled:opacity-dim ${packClass("Button", "plate")}`;
+const BUTTON = "@Layout.action max-w-full flex-row flex-wrap items-center justify-center gap-x-1 text-caption font-bold tracking-label uppercase disabled:opacity-dim";
 
 /**
  * A ready check: the players asked and their answers, the time left as the
@@ -52,21 +56,21 @@ export function ArenaReady(props: ArenaReadyProps) {
   const heading = () => (props.title ?? "") != "" ? props.title : t("ready.title");
   const canAct = () => (props.canRespond ?? true) && !props.closed && !props.loading && (props.players ?? []).length > 0;
   return (
-    <View class={`flex-col gap-y-2 text-fg ${CARD}`} label={heading()} busy={props.loading}>
-      <Text class="text-title leading-tight font-bold uppercase tracking-sm text-fg text-center">{heading()}</Text>
+    <View class={`@container/ready-body @Layout.pane max-w-full flex-col gap-y-2 text-fg ${CARD} ${props.class ?? ""}`} label={heading()} busy={props.loading}>
+      <Text class="text-title @max-reflow/ready-body:text-base leading-tight font-bold uppercase tracking-sm text-fg text-center">{heading()}</Text>
       <Show when={(props.detail ?? "") != ""}>
         <Text class="text-caption font-semibold text-fg-muted text-center">{props.detail}</Text>
       </Show>
       <Show when={props.closed} fallback={
         <Show when={(props.timeText ?? "") != ""}>
-          <Text class="text-7xl leading-none font-bold tabular-nums text-gold text-center">{props.timeText}</Text>
+          <Text class="text-7xl @max-reflow/ready-body:text-4xl leading-none font-bold tabular-nums text-gold text-center">{props.timeText}</Text>
         </Show>
       }>
         <Text class="text-caption font-bold tracking-label uppercase text-fg-muted text-center" role="status">{t("ready.closed")}</Text>
       </Show>
       <Show when={props.loading} fallback={
         <Show when={(props.players ?? []).length}>
-          <Scroll class="min-h-0">
+          <Scroll class="">
             <View class="flex-col gap-y-1 pb-4" role="list" label={t("ready.players")}>
               <For each={props.players ?? []} key={(p) => p.id}>
                 {(p) => (
@@ -76,7 +80,7 @@ export function ArenaReady(props: ArenaReadyProps) {
                     data-ready={p().state == "ready"}
                     data-declined={p().state == "declined"}
                   >
-                    <Text class={`flex-1 basis-16 min-w-0 text-reading font-semibold text-fg data-offline:text-fg-muted`} data-offline={p().state == "offline"}>{p().name}</Text>
+                    <Text class={`@Layout.viewport w-16 text-reading font-semibold text-fg data-offline:text-fg-muted`} data-offline={p().state == "offline"}>{p().name}</Text>
                     <Text
                       class={`ml-auto text-caption leading-snug font-bold tracking-label uppercase text-fg-muted text-center data-ready:text-success data-declined:text-danger`}
                       data-ready={p().state == "ready"}
@@ -96,10 +100,9 @@ export function ArenaReady(props: ArenaReadyProps) {
       <Show when={!props.loading && (props.players ?? []).length == 0}>
         <Text class="text-caption font-semibold text-fg-muted text-center" role="status">{t("ready.empty")}</Text>
       </Show>
-      <View class="flex-row flex-wrap gap-x-1 gap-y-1">
-        <View
-          class={`flex-row items-center justify-center gap-1 ${BUTTON} ${packClass("Button", "plate", "primary")}`}
-          role="button"
+      <Toolbar class="@Layout.content flex-row flex-wrap gap-x-1 gap-y-1" label={heading()}>
+        <Button variant="primary"
+          class={BUTTON}
           label={t("ready.accept")}
           pressed={props.response == "ready"}
           disabled={!canAct()}
@@ -107,10 +110,9 @@ export function ArenaReady(props: ArenaReadyProps) {
           data-selected={props.response == "ready"}
         >
           <Text>{t("ready.accept")}</Text>
-        </View>
-        <View
+        </Button>
+        <Button
           class={BUTTON}
-          role="button"
           label={t("ready.decline")}
           pressed={props.response == "declined"}
           disabled={!canAct()}
@@ -118,8 +120,8 @@ export function ArenaReady(props: ArenaReadyProps) {
           data-selected={props.response == "declined"}
         >
           <Text>{t("ready.decline")}</Text>
-        </View>
-      </View>
+        </Button>
+      </Toolbar>
     </View>
   );
 }

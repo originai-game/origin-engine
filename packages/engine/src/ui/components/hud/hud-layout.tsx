@@ -2,6 +2,7 @@ import type { UiHudZone } from "@origingame/engine";
 import { For, Show, View, packClass } from "@origingame/engine/ui";
 import type { HudRegion } from "../../screens/hud-editor";
 import { Overlay } from "../../layout/flow";
+import { useHudStage } from "../../layout/hud-stage";
 
 export const HUD_ZONES: readonly UiHudZone[] = [
   "top-start",
@@ -134,13 +135,14 @@ export function HudPlace(props: HudPlaceProps) {
 
 /**
  * The gameplay HUD laid out from the anchor-based regions a player saved in the
- * HudEditorScreen. The stage is the HUD safe band (`p-hud-gutter-hud`), the same frame
- * the editor shows, so every anchored region keeps its corner or edge across
+ * HudEditorScreen. Outside HudStage it supplies the editor's HUD safe band;
+ * inside HudStage it reuses that band, so every region keeps its corner or edge across
  * desktop, ultrawide and 9:16 portrait viewports.
  */
 export function HudLayout(props: HudLayoutProps) {
+  const staged = useHudStage();
   return (
-    <Overlay class={`pointer-events-none p-hud-gutter-hud ${props.class ?? ""}`}>
+    <Overlay class={`pointer-events-none ${staged ? "" : "p-hud-gutter-hud"} ${props.class ?? ""}`}>
       <View class="relative size-full">
         <For each={props.regions ?? []} key={(r) => r.id}>
           {(r) => (

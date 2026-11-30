@@ -2,6 +2,7 @@ import { Show, Text, View, formatDuration, formatNumber, packClass, t } from "@o
 import "./hud-timer.en.strings.ts";
 
 export interface HudTimerProps {
+  class?: string;
   /** Seconds on the clock. */
   seconds: number;
   /** A countdown's whole time: a ring of what is left beside it (0: none). */
@@ -31,7 +32,7 @@ export function HudTimer(props: HudTimerProps) {
       : formatDuration(props.seconds);
   return (
     <View
-      class={`flex-col items-center gap-y-0.5 py-2 px-4 data-paused:opacity-muted ${packClass("Plate", "frame")}`}
+      class={`flex-col items-center max-w-full gap-y-0.5 data-paused:opacity-muted ${packClass("Plate", "frame")} ${props.class ?? ""}`}
       role="timer"
       label={props.label || t("component.hud-timer.name")}
       valueText={display()}

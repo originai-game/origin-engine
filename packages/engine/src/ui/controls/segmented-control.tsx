@@ -1,4 +1,4 @@
-import { For, Text, createChange, createSpatialNav, createValueGroup, definePrimitive, type ChangeDetails, type UiChild } from "@origingame/engine/ui";
+import { For, Text, createChange, createSpatialNav, createValueGroup, definePrimitive, type ChangeDetails, type HostProps, type UiChild } from "@origingame/engine/ui";
 
 export interface SegmentedOption {
   value: string;
@@ -44,8 +44,8 @@ export const SegmentedControlPrimitive = definePrimitive({
     root: slot({
       pack: "ToggleGroup.frame",
       role: "radiogroup",
-      // Equal columns as wide as the longest label needs: a segment never truncates while its row has room.
-      class: "grid grid-flow-col auto-cols-fr",
+      // Wrap within this control's available width, independently of the device.
+      class: "flex-wrap @Layout.text",
       attrs: (s) => ({ disabled: s.disabled }),
       use: (api) => [api.nav.region],
     }),
@@ -53,6 +53,7 @@ export const SegmentedControlPrimitive = definePrimitive({
       pack: "Toggle.item",
       role: "radio",
       focus: "roving",
+      class: "@Layout.pane focus-visible:@Focus.ring min-h-control",
       attrs: (s, p) => ({ haptic: "tick", disabled: s.disabled || p.props.disabled }),
       use: (api) => [api.group.item],
     }),
@@ -60,7 +61,7 @@ export const SegmentedControlPrimitive = definePrimitive({
   agent: { actions: ["select"], closed: true },
 });
 
-export interface SegmentedControlProps extends SegmentedControlOptions {
+export interface SegmentedControlProps extends SegmentedControlOptions, HostProps {
   options: readonly SegmentedOption[];
   /** A stable id: the probe's `#id`, and with no `value` its own choice is checkpointed. */
   id?: string | undefined;
@@ -78,7 +79,7 @@ export interface SegmentedControlProps extends SegmentedControlOptions {
  */
 export function SegmentedControl(props: SegmentedControlProps): UiChild {
   return (
-    <SegmentedControlPrimitive.Root value={props.value} defaultValue={props.defaultValue} disabled={props.disabled} onValueChange={props.onValueChange} id={props.id} label={props.label} class={props.class}>
+    <SegmentedControlPrimitive.Root {...props}>
       <For each={props.options} key={(o) => o.value}>
         {(o) => (
           <SegmentedControlPrimitive.Item value={o().value} disabled={o().disabled} label={o().label}>

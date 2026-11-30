@@ -30,7 +30,7 @@ export function IconSheet(props: IconSheetProps) {
     <View class="flex flex-col gap-2">
       {props.sizes.map((size) => (
         <View class="flex flex-col gap-1">
-          <Text class={`self-start text-xs text-fg rounded-control px-2 ${packClass("Plate", "frame")}`}>{`${props.set} · ${size} px`}</Text>
+          <Text class={`self-start text-xs text-fg rounded-control ${packClass("Plate", "frame", "tag")}`}>{`${props.set} · ${size} px`}</Text>
           {props.plates.map((plate) => <Band names={names} size={size} light={plate === "light"} />)}
         </View>
       ))}

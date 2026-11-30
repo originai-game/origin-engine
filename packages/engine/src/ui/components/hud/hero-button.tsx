@@ -1,6 +1,8 @@
 import { Show, Text, View, packClass, type UiEvent } from "@origingame/engine/ui";
+import { Button } from "../../controls/button";
 
 export interface HeroButtonProps {
+  class?: string;
   /** Its words (End turn). */
   label: string;
   /** primary (empty), premium, secondary or danger. */
@@ -27,9 +29,8 @@ export function HeroButton(props: HeroButtonProps) {
   const tone = () => props.tone ?? "";
   const charge = () => props.charge ?? -1;
   return (
-    <View
-      class={`group/hero relative flex-row items-center justify-center ${packClass("Hero", "frame")} ${tone() && tone() !== "primary" ? packClass("Hero", "frame", tone()) : ""} ${charge() >= 1 && !props.disabled ? packClass("Hero", "frame", "ready") : ""}`}
-      role="button"
+    <Button
+      class={`group/hero relative flex-row items-center justify-center ${packClass("Hero", "frame")} ${tone() && tone() !== "primary" ? packClass("Hero", "frame", tone()) : ""} ${charge() >= 1 && !props.disabled ? packClass("Hero", "frame", "ready") : ""} ${props.class ?? ""}`}
       label={props.label}
       disabled={props.disabled}
       onPress={(e) => props.onPress?.(e)}
@@ -46,7 +47,7 @@ export function HeroButton(props: HeroButtonProps) {
           <View class={`transition-layout duration-base ${packClass("Hero", "charge", "fill")}`} style={{ width: `${Math.min(charge(), 1) * 100}%` }} />
         </View>
       </Show>
-    </View>
+    </Button>
   );
 }
 

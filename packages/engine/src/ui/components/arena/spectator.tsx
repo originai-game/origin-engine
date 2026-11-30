@@ -1,4 +1,7 @@
 import { For, Scroll, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
+import { Button } from "../../controls/button";
+import { Toolbar } from "../../controls/toolbar";
+import { useDockedHudSlot } from "../../layout/hud-stage";
 import "./spectator.en.strings.ts";
 
 export interface SpectatorTarget {
@@ -14,6 +17,8 @@ export interface SpectatorTarget {
 }
 
 export interface ArenaSpectatorProps {
+  /** Classes applied last to the root. */
+  class?: string;
   /** Heading; empty uses Spectating. */
   title?: string;
   /** Match status, broadcast delay or disabled reason, as the game words it. */
@@ -52,7 +57,7 @@ export interface ArenaSpectatorProps {
  * is flat, the scroll fade at the list's foot is dropped, and the ghost
  * Leave wears the standard button look.
  */
-const BUTTON = `flex-1 basis-40 flex-row items-center justify-center gap-x-1 min-h-11 px-3 text-caption font-bold tracking-label uppercase disabled:opacity-dim ${packClass("Button", "plate")}`;
+const BUTTON = "@Layout.text max-w-full flex-row items-center justify-center gap-x-1 text-caption font-bold tracking-label uppercase disabled:opacity-dim";
 
 /**
  * A spectator's controls: the subjects the game offers to follow, the one
@@ -60,30 +65,31 @@ const BUTTON = `flex-1 basis-40 flex-row items-center justify-center gap-x-1 min
  * the game moves the camera.
  */
 export function ArenaSpectator(props: ArenaSpectatorProps) {
+  const slot = useDockedHudSlot();
   const heading = () => (props.title ?? "") != "" ? props.title : t("spectator.title");
   const followed = (id: string) => !props.freeCamera && props.selected == id;
   return (
     <View
-      class={`flex-col gap-y-2 w-full max-h-full ${packClass("Panel", "frame", "tight")}`}
+      class={`@container/spectator-body group/spectator @Layout.pane max-w-full flex-col gap-y-2 w-full max-h-full data-compact:gap-y-1 ${packClass("Panel", "frame", "tight")} ${props.class ?? ""}`}
       label={heading()}
       busy={props.loading}
+      data-compact={slot?.().compact}
     >
       <Text class="text-xs leading-snug font-semibold tracking-label uppercase text-fg-muted">{heading()}</Text>
       <Show when={(props.detail ?? "") != ""}>
         <Text class="text-caption font-semibold text-fg-muted">{props.detail}</Text>
       </Show>
-      <Text class="text-title leading-tight font-bold uppercase tracking-sm text-fg" role="status">
+      <Text class="text-title @max-reflow/spectator-body:text-base group-data-compact/spectator:text-base leading-tight font-bold uppercase tracking-sm text-fg" role="status">
         {props.freeCamera ? t("spectator.free") : props.selected ? t("spectator.following") : t("spectator.choose")}
       </Text>
       <Show when={props.loading} fallback={
         <Show when={(props.targets ?? []).length}>
-          <Scroll class="min-h-0">
-            <View class="flex-col gap-y-1 pb-4" role="group" label={t("spectator.targets")}>
+          <Scroll class="@Layout.viewport w-full" contentClass="@Layout.content w-full">
+            <Toolbar class="flex-col gap-y-1 pb-4" label={t("spectator.targets")}>
               <For each={props.targets ?? []} key={(p) => p.id}>
                 {(p) => (
-                  <View
-                    class={`flex-col gap-y-0.25 w-full min-h-11 py-1 px-3 text-start hover:bg-surface-hover ${followed(p().id) ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} disabled:text-fg-muted transition duration-control`}
-                    role="button"
+                  <Button variant="ghost"
+                    class={`flex-col gap-y-0.25 w-full min-h-control py-1 px-3 text-start hover:bg-surface-hover ${followed(p().id) ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} disabled:text-fg-muted transition duration-control`}
                     label={p().name}
                     pressed={followed(p().id)}
                     disabled={p().disabled}
@@ -100,10 +106,10 @@ export function ArenaSpectator(props: ArenaSpectatorProps) {
                     <Show when={followed(p().id)}>
                       <Text class="text-caption text-fg-muted">{t("spectator.current")}</Text>
                     </Show>
-                  </View>
+                  </Button>
                 )}
               </For>
-            </View>
+            </Toolbar>
           </Scroll>
         </Show>
       }>
@@ -112,22 +118,22 @@ export function ArenaSpectator(props: ArenaSpectatorProps) {
       <Show when={!props.loading && (props.targets ?? []).length == 0}>
         <Text class="text-caption font-semibold text-fg-muted" role="status">{t("spectator.empty")}</Text>
       </Show>
-      <View class="flex-row flex-wrap gap-x-1 gap-y-1">
-        <View class={BUTTON} role="button" label={t("spectator.previous")} disabled={props.loading || !(props.canCycle ?? true) || (props.targets ?? []).length == 0} onPress={(e) => props.onPrevious?.(e)}>
+      <Toolbar class="flex-row flex-wrap gap-x-1 gap-y-1" label={heading()}>
+        <Button class={BUTTON} label={t("spectator.previous")} disabled={props.loading || !(props.canCycle ?? true) || (props.targets ?? []).length == 0} onPress={(e) => props.onPrevious?.(e)}>
           <Text>{t("spectator.previous")}</Text>
-        </View>
-        <View class={BUTTON} role="button" label={t("spectator.next")} disabled={props.loading || !(props.canCycle ?? true) || (props.targets ?? []).length == 0} onPress={(e) => props.onNext?.(e)}>
+        </Button>
+        <Button class={BUTTON} label={t("spectator.next")} disabled={props.loading || !(props.canCycle ?? true) || (props.targets ?? []).length == 0} onPress={(e) => props.onNext?.(e)}>
           <Text>{t("spectator.next")}</Text>
-        </View>
+        </Button>
         <Show when={props.canFree ?? true}>
-          <View class={BUTTON} role="button" label={t("spectator.free")} pressed={props.freeCamera} disabled={props.loading} onPress={(e) => props.onFree?.(e)} data-selected={props.freeCamera === true}>
+          <Button class={BUTTON} label={t("spectator.free")} pressed={props.freeCamera} disabled={props.loading} onPress={(e) => props.onFree?.(e)} data-selected={props.freeCamera === true}>
             <Text>{t("spectator.free")}</Text>
-          </View>
+          </Button>
         </Show>
-        <View class={BUTTON} role="button" label={t("spectator.leave")} disabled={!(props.canLeave ?? true)} onPress={(e) => props.onLeave?.(e)}>
+        <Button class={BUTTON} label={t("spectator.leave")} disabled={!(props.canLeave ?? true)} onPress={(e) => props.onLeave?.(e)}>
           <Text>{t("spectator.leave")}</Text>
-        </View>
-      </View>
+        </Button>
+      </Toolbar>
     </View>
   );
 }

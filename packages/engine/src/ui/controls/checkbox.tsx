@@ -1,4 +1,4 @@
-import { Text, createChange, createToggle, definePrimitive, type ChangeDetails, type Checked, type UiChild } from "@origingame/engine/ui";
+import { Text, createChange, createToggle, definePrimitive, type ChangeDetails, type Checked, type HostProps, type UiChild } from "@origingame/engine/ui";
 
 export interface CheckboxOptions {
   /** Checked or not. Given, the game owns it: a press reports the next value with `onCheckedChange`, and the checkbox shows what the game passes back. Left out, the checkbox keeps its own, from `defaultChecked`. */
@@ -47,7 +47,7 @@ export const CheckboxPrimitive = definePrimitive({
     root: slot({
       role: "checkbox",
       focus: "self",
-      class: "group/checkbox flex-row items-center gap-3 min-h-11 px-2 -mx-2 rounded-control",
+      class: "@Layout.content focus-visible:@Focus.ring group/checkbox flex-row items-center gap-3 min-h-control px-2 -mx-2 rounded-control",
       attrs: (s) => ({ haptic: "tick", invalid: s.invalid }),
       use: (api) => [api.control],
     }),
@@ -58,7 +58,7 @@ export const CheckboxPrimitive = definePrimitive({
   agent: { actions: ["setChecked", "toggle"], args: { setChecked: "boolean" } },
 });
 
-export interface CheckboxProps extends CheckboxOptions {
+export interface CheckboxProps extends CheckboxOptions, Omit<HostProps, keyof CheckboxOptions> {
   /** A stable id: the probe's `#id`, and with no `checked` its own value is checkpointed. */
   id?: string | undefined;
   /** What a screen reader calls it when its children have no text that says it. */

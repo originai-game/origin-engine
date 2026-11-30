@@ -356,7 +356,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Switch.thumb",
         "the thumb that moves along a switch's track",
-        "absolute top-0.5 left-0.5 size-5 rounded-capsule bg-knob shadow-raise transition-transform duration-200 ease-out group-active/switch:scale-95 checked:translate-x-5 checked:bg-accent-fg",
+        "absolute top-0.5 start-0.5 size-5 rounded-capsule bg-knob shadow-raise transition-transform duration-200 ease-out group-active/switch:scale-95 checked:translate-x-5 rtl:checked:-translate-x-5 checked:bg-accent-fg",
     ),
     (
         "Tab.item",
@@ -441,7 +441,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Dialog.frame",
         "a dialog's panel, over Modal.scrim (Modal.frame is how it pops in)",
-        "flex-col gap-3 w-115 max-w-full max-h-[85vh] overflow-y-auto m-auto p-xl rounded-panel bg-linear-to-b from-glass-hi to-glass-lo backdrop-blur-regular text-fg shadow-overlay inset-ring-hairline inset-ring-border",
+        "@Layout.pane flex-col gap-3 w-pane-sm max-w-full max-h-full overflow-hidden m-auto p-xl rounded-panel bg-linear-to-b from-glass-hi to-glass-lo backdrop-blur-regular text-fg shadow-overlay inset-ring-hairline inset-ring-border",
     ),
     (
         "Dialog.title",
@@ -461,7 +461,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Sheet.frame",
         "a sheet's panel at the bottom of the screen",
-        "flex-col gap-md w-full max-h-[85%] mt-auto px-lg pt-sm pb-safe-gutter rounded-t-sheet bg-linear-to-b from-glass-hi to-glass-lo backdrop-blur-regular text-fg shadow-overlay inset-ring-hairline inset-ring-border transition ease-out duration-base starting:translate-y-12 starting:opacity-0 exit:translate-y-12 exit:opacity-0 exit:duration-fast exit:ease-exit",
+        "@Layout.pane flex-col gap-md w-full max-w-pane-lg max-h-full mx-auto mt-auto px-safe-gutter pt-sm pb-safe-gutter overflow-hidden rounded-t-sheet bg-linear-to-b from-glass-hi to-glass-lo backdrop-blur-regular text-fg shadow-overlay inset-ring-hairline inset-ring-border transition ease-out duration-base starting:translate-y-12 starting:opacity-0 exit:translate-y-12 exit:opacity-0 exit:duration-fast exit:ease-exit",
     ),
     (
         "Sheet.grabber",
@@ -471,7 +471,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Scrollbar.track",
         "a scroll view's own bar over its edge; its thumb hides while nothing runs over",
-        "absolute z-10 top-1 bottom-1 right-0.5 w-2.5 flex-col items-center pointer-coarse:w-1.5",
+        "absolute z-10 top-1 bottom-1 end-0.5 w-2.5 flex-col items-center pointer-coarse:w-1.5",
     ),
     (
         "Scrollbar.thumb",
@@ -481,12 +481,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Popover.frame",
         "a popover's panel by its trigger",
-        "flex-col gap-2 min-w-48 max-w-80 p-3 rounded-card bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin text-fg shadow-float inset-ring-hairline inset-ring-border transition duration-instant ease-out starting:opacity-0 starting:scale-95 exit:opacity-0",
+        "@Layout.pane flex-col gap-2 w-pane-xs overflow-hidden p-3 rounded-card bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin text-fg shadow-float inset-ring-hairline inset-ring-border transition duration-instant ease-out starting:opacity-0 starting:scale-95 exit:opacity-0",
     ),
     (
         "Menu.frame",
         "a menu's popup by its trigger, around its items",
-        "flex-col min-w-52 max-w-80 p-1 rounded-card bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin text-fg shadow-float inset-ring-hairline inset-ring-border transition duration-instant ease-out starting:opacity-0 starting:scale-95 exit:opacity-0 exit:duration-90",
+        "@Layout.pane flex-col w-pane-xs overflow-hidden p-1 rounded-card bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin text-fg shadow-float inset-ring-hairline inset-ring-border transition duration-instant ease-out starting:opacity-0 starting:scale-95 exit:opacity-0 exit:duration-90",
     ),
     (
         "Menu.item",
@@ -506,7 +506,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Menu.shortcut",
         "a menu item's hint after its text: a key or a count",
-        "shrink-0 ml-auto pl-4 text-xs font-semibold text-fg-muted tabular-nums",
+        "@Layout.content ms-auto ps-4 text-xs font-semibold text-fg-muted tabular-nums",
     ),
     (
         "Menu.separator",
@@ -521,7 +521,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Command.frame",
         "a command palette's panel, around its search field and its list",
-        "flex-col gap-2 w-full max-w-120 p-2 rounded-card bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin text-fg shadow-float inset-ring-hairline inset-ring-border",
+        "@Layout.pane flex-col gap-2 w-full max-w-pane-sm max-h-full overflow-hidden p-2 rounded-card bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin text-fg shadow-float inset-ring-hairline inset-ring-border",
     ),
     (
         "Command.item",
@@ -546,37 +546,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Toast.stack",
         "the column toasts stack in",
-        "flex-col items-center gap-2 p-4 pt-[calc(env(safe-area-inset-top)+1rem)] pointer-events-none",
-    ),
-    (
-        "Toast.frame",
-        "a toast",
-        "flex-row items-center gap-3 w-full max-w-96 min-h-12 px-4 py-2 rounded-card bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin text-fg shadow-float inset-ring-hairline inset-ring-border pointer-events-auto transition ease-out duration-base starting:opacity-0 starting:-translate-y-4 exit:opacity-0 exit:duration-instant",
-    ),
-    (
-        "Toast.frame.success",
-        "a toast saying something went well",
-        "inset-ring-hairline inset-ring-success",
-    ),
-    (
-        "Toast.frame.danger",
-        "a toast saying something failed",
-        "inset-ring-hairline inset-ring-danger",
-    ),
-    (
-        "Toast.mark",
-        "the mark at the head of a toast with a tone, so its tone is not hue alone: a check or an alert, in the tone's ink",
-        "size-5 shrink-0",
-    ),
-    (
-        "Toast.mark.success",
-        "the check of a toast saying something went well",
-        "text-success",
-    ),
-    (
-        "Toast.mark.danger",
-        "the alert of a toast saying something failed",
-        "text-danger",
+        "absolute inset-0 @Layout.pane flex-col p-safe-gutter pointer-events-none",
     ),
     (
         "Select.trigger",
@@ -835,8 +805,23 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Plate.frame",
-        "a plate over the scene or inside a panel (the second glass layer)",
-        "rounded-card bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin text-fg shadow-plate inset-ring-hairline inset-ring-border",
+        "a plate over the scene or inside a panel (the second glass layer), including the room inside its art",
+        "px-plate-x py-plate-y rounded-card bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin text-fg shadow-plate inset-ring-hairline inset-ring-border",
+    ),
+    (
+        "Plate.frame.tight",
+        "a small counter or compact plate body",
+        "px-plate-tight-x py-plate-tight-y",
+    ),
+    (
+        "Plate.frame.tag",
+        "a caption strip or a short text label on its own plate",
+        "px-plate-tag-x py-plate-tag-y",
+    ),
+    (
+        "Plate.frame.flush",
+        "an image or map whose content reaches its plate's inner edge",
+        "p-0",
     ),
     (
         "Slot.frame",
@@ -1002,12 +987,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Bar.frame",
         "a HUD bar's well: its height, track and rim (HudBar, a boss's health, StatBar)",
-        "h-1.5 overflow-hidden rounded-capsule bg-track shadow-plate ring ring-border",
+        "h-meter overflow-hidden rounded-capsule bg-track shadow-plate ring ring-border",
     ),
     (
         "Bar.frame.thick",
         "a bar thick enough to hold its figure (a boss's health, StatBar)",
-        "h-3.5 phone:h-2.25",
+        "h-meter-thick data-compact:h-meter",
     ),
     (
         "Bar.frame.low",
@@ -1215,7 +1200,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Combo.plate",
         "the combo readout's room and rhythm on its plate (Plate.frame): the room a quest tracker takes, so a pack's drawn frame clears its lines",
-        "gap-y-1 px-3 py-2.5",
+        "gap-y-1",
     ),
     (
         "Combo.count",
@@ -1245,12 +1230,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Feed.weapon",
         "the weapon between a feed row's names; it gives way before the names do",
-        "text-xs font-semibold tracking-label uppercase text-fg-muted text-shadow-tag",
+        "shrink-[4] text-xs font-semibold tracking-label uppercase text-fg-muted text-shadow-tag",
     ),
     (
         "Feed.plate",
         "a pickup feed's room and rhythm on its plate (Plate.frame): the room a quest tracker takes, so a pack's drawn frame clears its lines",
-        "gap-y-1 px-3 py-2.5",
+        "gap-y-1",
     ),
     (
         "Celebrate.heading",
@@ -1597,7 +1582,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "CastBar.frame",
         "a cast or channel bar's layout and room on its plate (Plate.frame)",
-        "flex-col gap-1 py-2 px-3",
+        "flex-col gap-1",
     ),
     (
         "CastBar.track",
@@ -1610,11 +1595,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "absolute inset-y-0 left-0 rounded-capsule bg-linear-to-r from-hud-accent to-hud-accent-hi transition-[width] duration-instant data-locked:from-fg-muted data-locked:to-fg data-interrupted:from-danger data-interrupted:to-danger",
     ),
     (
-        "BannerQueue.item",
-        "a non-blocking banner (an achievement, a milestone, a quest unlocked) on the pack's plate (Plate.frame): its layout, room and how it comes and goes",
-        "flex-row items-center gap-3 py-2.5 pl-2.5 pr-4 min-w-72 max-w-120 transition duration-base ease-out starting:opacity-0 starting:-translate-y-3 data-leaving:opacity-0 data-leaving:-translate-y-3",
-    ),
-    (
         "HudLayout.region",
         "one placed HUD region inside a HudLayout",
         "",
@@ -1622,17 +1602,97 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Layout.stack",
         "an in-flow column (Stack), with density-scaled spacing",
-        "flex-col min-w-0 min-h-0 gap-md",
+        "flex-col flex-none gap-md",
     ),
     (
         "Layout.inline",
         "a wrapping in-flow row (Inline), with density-scaled spacing",
-        "flex-row flex-wrap items-center min-w-0 gap-sm",
+        "flex-row flex-wrap items-center flex-none gap-sm",
     ),
     (
         "Layout.grid",
         "a grid (Grid), whose caller supplies columns and container queries",
-        "grid grid-cols-1 min-w-0 min-h-0 gap-lg",
+        "grid auto-rows-max",
+    ),
+    (
+        "Layout.labelled",
+        "an intrinsic label track followed by a bounded value track",
+        "grid-cols-[auto_minmax(0,1fr)]",
+    ),
+    (
+        "Layout.trailing",
+        "a bounded content track followed by intrinsic trailing actions",
+        "grid-cols-[minmax(0,1fr)_auto]",
+    ),
+    (
+        "Layout.break",
+        "a full-line item in a wrapping flow",
+        "basis-full",
+    ),
+    (
+        "Layout.master-detail",
+        "a bounded master and detail grid",
+        "grid grid-cols-[minmax(0,5fr)_minmax(0,4fr)] grid-rows-1",
+    ),
+    (
+        "Layout.master-detail.stacked",
+        "stacked master and intrinsic detail panes",
+        "grid-cols-1 grid-rows-[minmax(0,1fr)_auto]",
+    ),
+    (
+        "Layout.content",
+        "intrinsic in-flow content that does not surrender its height to its parent's viewport",
+        "flex-none",
+    ),
+    (
+        "Layout.fill",
+        "a bounded region sharing remaining space with its siblings",
+        "flex-1 min-w-0 min-h-0",
+    ),
+    (
+        "Layout.action",
+        "an action's equal row share, retaining its content width and the control's minimum height",
+        "flex-1 min-w-auto",
+    ),
+    (
+        "Layout.action.intrinsic",
+        "an action sharing spare row space after its preferred width",
+        "flex-auto",
+    ),
+    (
+        "Layout.action.primary",
+        "a primary action's larger share of an action row",
+        "grow-[1.4]",
+    ),
+    (
+        "Layout.fill.double",
+        "two shares of a bounded row",
+        "grow-2",
+    ),
+    (
+        "Layout.pane",
+        "a shrinkable pane retaining its intrinsic basis in auto grid tracks",
+        "flex-initial min-w-0 min-h-0",
+    ),
+    (
+        "Layout.viewport",
+        "a Scroll viewport, shrinkable when bounded and content-sized in an auto row",
+        "flex-auto min-w-0 min-h-0",
+    ),
+    (
+        "Layout.document",
+        "a Scroll's nonshrinking document; contentClass owns its flow and spacing",
+        "flex-col flex-none w-fit min-w-full min-h-full",
+    ),
+    (
+        "Layout.text",
+        "bounded label or summary text, allowed to wrap or truncate within its allocated width",
+        "min-w-0 shrink",
+    ),
+    (
+        "Layout.equal",
+        "equal bounded grid tracks; content grids retain intrinsic implicit rows",
+        "auto-rows-fr",
     ),
     (
         "Layout.overlay",
@@ -1666,7 +1726,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Hud.stage",
-        "the HUD safe-band overlay container around docking zones (HudStage)",
+        "Rule-padded HudStage content inside the safe/ultrawide HUD band; stageClass is appended here",
         "",
     ),
     (
@@ -1693,5 +1753,415 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "Head.frame",
         "a table or list's head row",
         "rounded-control bg-surface text-fg-muted",
+    ),
+    (
+        "Screen.body",
+        "Measured arrangement row/column between ScreenStage header and footer",
+        "",
+    ),
+    (
+        "Hud.frame",
+        "Full-viewport HudStage overlay outside safe-band padding",
+        "",
+    ),
+    (
+        "Hud.body",
+        "Bounded HudStage docking body above stacked touch controls",
+        "",
+    ),
+    (
+        "Hud.band",
+        "Top, middle or bottom in-flow row of HudStage zones",
+        "",
+    ),
+    (
+        "Hud.dock",
+        "One HudDock wrapper; owns rule-driven gap, scale, opacity and hidden state",
+        "",
+    ),
+    (
+        "Results.grade",
+        "The canonical results grade badge; shared by full-screen and embedded results",
+        "min-w-art min-h-art px-sm rounded-card bg-plate-hi text-gold",
+    ),
+    (
+        "Results.metric",
+        "One result metric, including score, race-player summary and combo; the pack owns its padding",
+        "min-h-row rounded-card bg-plate-hi text-fg p-md",
+    ),
+    (
+        "Results.row",
+        "A classification or judgement row in the single canonical result board; the pack owns its padding",
+        "min-h-row p-sm rounded-card bg-layer-2 text-fg data-player:bg-hud-accent data-player:text-hud-accent-fg data-dnf:text-fg-muted data-dsq:text-fg-muted data-judgement-perfect:text-gold data-judgement-great:text-hud-accent-ink data-judgement-good:text-boon-ink data-judgement-bad:text-warn data-judgement-miss:opacity-quiet",
+    ),
+    (
+        "Results.actions",
+        "Spacing of the pinned results action row; controls remain Button primitives",
+        "gap-sm",
+    ),
+    (
+        "DataRows.row",
+        "DataRows.row",
+        "@Layout.grid gap-md items-baseline @max-md/data-rows:grid-cols-[minmax(0,1fr)_auto] @max-md/data-rows:gap-sm",
+    ),
+    (
+        "DataRows.item",
+        "DataRows.item",
+        "p-md justify-start hover:bg-surface-hover",
+    ),
+    (
+        "CreatorTools.workspace",
+        "CreatorTools.workspace",
+        "@Layout.grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)_minmax(0,1fr)] grid-rows-[minmax(0,1fr)_minmax(0,1fr)] gap-md phone-portrait:flex phone-portrait:flex-col phone-landscape:flex phone-landscape:flex-col",
+    ),
+    (
+        "Bar.recoverable",
+        "Bar.recoverable",
+        "bg-fg-muted opacity-muted",
+    ),
+    ("Bar.heal", "Bar.heal", "bg-success opacity-soft"),
+    ("Bar.shield", "Bar.shield", "h-17/50 bg-info"),
+    ("Bar.tone.warn", "Bar.tone.warn", "bg-warn shadow-warn"),
+    (
+        "Bar.tone.objective",
+        "Bar.tone.objective",
+        "bg-gold shadow-gold",
+    ),
+    ("StatBar.frame", "StatBar.frame", ""),
+    ("StatBar.body", "StatBar.body", ""),
+    (
+        "StatBar.label",
+        "StatBar.label",
+        "whitespace-nowrap text-shadow-tag",
+    ),
+    (
+        "StatBar.value",
+        "StatBar.value",
+        "text-shadow-tag @max-sm/stat-bar:text-caption group-data-compact/stat:text-caption group-data-critical/stat:text-danger",
+    ),
+    ("Vitals.frame", "Vitals.frame", "w-hud-vitals max-w-full"),
+    ("Vitals.frame.rpg", "Vitals.frame.rpg", ""),
+    ("Vitals.frame.shooter", "Vitals.frame.shooter", ""),
+    (
+        "Vitals.portrait",
+        "Vitals.portrait",
+        "shadow-sunk inset-ring-hairline inset-ring-border",
+    ),
+    (
+        "Vitals.portrait.rpg",
+        "Vitals.portrait.rpg",
+        "rounded-capsule",
+    ),
+    (
+        "Vitals.portrait.shooter",
+        "Vitals.portrait.shooter",
+        "rounded-panel",
+    ),
+    ("Vitals.face", "Vitals.face", ""),
+    ("Vitals.face.rpg", "Vitals.face.rpg", "rounded-capsule"),
+    (
+        "Vitals.face.shooter",
+        "Vitals.face.shooter",
+        "rounded-panel",
+    ),
+    (
+        "Vitals.bar",
+        "Vitals.bar",
+        "@max-sm/vitals:h-meter group-data-compact/vitals:h-meter",
+    ),
+    ("Vitals.bar.rpg", "Vitals.bar.rpg", ""),
+    ("Vitals.bar.shooter", "Vitals.bar.shooter", "-skew-x-22"),
+    ("Vitals.name", "Vitals.name", "text-shadow-tag"),
+    (
+        "Vitals.figure",
+        "Vitals.figure",
+        "@max-sm/vitals:text-base group-data-compact/vitals:text-base",
+    ),
+    (
+        "Objectives.frame",
+        "Objectives.frame",
+        "w-hud-objectives max-w-full",
+    ),
+    ("Objectives.frame.quest", "Objectives.frame.quest", ""),
+    ("Objectives.frame.shooter", "Objectives.frame.shooter", ""),
+    ("Objectives.frame.progress", "Objectives.frame.progress", ""),
+    ("Objectives.row", "Objectives.row", ""),
+    (
+        "Objectives.marker",
+        "Objectives.marker",
+        "size-objective-marker mx-0.5 inset-ring-regular inset-ring-gold group-data-current/objective:bg-gold group-data-done/objective:bg-gold",
+    ),
+    ("Objectives.text", "Objectives.text", "text-shadow-tag"),
+    ("Objectives.progress", "Objectives.progress", "ms-5 w-auto"),
+    (
+        "Toast.stack.inline",
+        "Toast.stack.inline",
+        "relative inset-auto @Layout.content max-w-full max-h-full p-0",
+    ),
+    (
+        "Notification.items",
+        "Notification.items",
+        "@Layout.content flex-col w-full gap-2",
+    ),
+    (
+        "Notification.items.center",
+        "Notification.items.center",
+        "items-center",
+    ),
+    (
+        "Notification.items.end",
+        "Notification.items.end",
+        "items-end",
+    ),
+    (
+        "Notification.frame",
+        "Notification.frame",
+        "relative flex-row items-center gap-3 w-full max-w-120 min-w-0 transition duration-base ease-out starting:opacity-0 exit:opacity-0 exit:duration-instant",
+    ),
+    (
+        "Notification.frame.toast",
+        "Notification.frame.toast",
+        "@Plate.frame.flush max-w-96 min-h-control px-4 py-2 pointer-events-auto starting:-translate-y-4",
+    ),
+    (
+        "Notification.frame.notice",
+        "Notification.frame.notice",
+        "@Plate.frame.flush max-w-90 ps-4 pe-1 py-2 pointer-events-auto",
+    ),
+    (
+        "Notification.frame.compact",
+        "Notification.frame.compact",
+        "@Plate.frame.flush w-auto max-w-full ps-4 pe-3 py-2 min-h-control pointer-events-auto ease-exit data-leaving:translate-x-8 rtl:data-leaving:-translate-x-8 data-leaving:opacity-0",
+    ),
+    (
+        "Notification.frame.banner",
+        "Notification.frame.banner",
+        "@Plate.frame pointer-events-none starting:-translate-y-3 data-leaving:opacity-0 data-leaving:-translate-y-3",
+    ),
+    (
+        "Notification.frame.announcement",
+        "Notification.frame.announcement",
+        "@Plate.frame flex-col max-w-140 gap-1 items-center text-center pointer-events-none duration-slow starting:scale-enter",
+    ),
+    (
+        "Notification.border",
+        "Notification.border",
+        "inset-ring-border",
+    ),
+    (
+        "Notification.border.success",
+        "Notification.border.success",
+        "inset-ring-success",
+    ),
+    (
+        "Notification.border.danger",
+        "Notification.border.danger",
+        "inset-ring-danger",
+    ),
+    ("Notification.ink", "Notification.ink", "text-info"),
+    (
+        "Notification.ink.neutral",
+        "Notification.ink.neutral",
+        "text-fg-muted",
+    ),
+    (
+        "Notification.ink.info",
+        "Notification.ink.info",
+        "text-info",
+    ),
+    (
+        "Notification.ink.accent",
+        "Notification.ink.accent",
+        "text-hud-accent-ink",
+    ),
+    (
+        "Notification.ink.success",
+        "Notification.ink.success",
+        "text-success",
+    ),
+    (
+        "Notification.ink.warn",
+        "Notification.ink.warn",
+        "text-warn",
+    ),
+    (
+        "Notification.ink.danger",
+        "Notification.ink.danger",
+        "text-danger",
+    ),
+    (
+        "Notification.ink.epic",
+        "Notification.ink.epic",
+        "text-epic",
+    ),
+    (
+        "Notification.ink.legendary",
+        "Notification.ink.legendary",
+        "text-legendary",
+    ),
+    (
+        "Notification.rail",
+        "Notification.rail",
+        "absolute start-0 inset-y-0 w-1 bg-info",
+    ),
+    (
+        "Notification.rail.success",
+        "Notification.rail.success",
+        "bg-success",
+    ),
+    (
+        "Notification.rail.warn",
+        "Notification.rail.warn",
+        "bg-warn",
+    ),
+    (
+        "Notification.rail.danger",
+        "Notification.rail.danger",
+        "bg-danger",
+    ),
+    (
+        "Notification.socket",
+        "Notification.socket",
+        "@Layout.content flex-row items-center justify-center",
+    ),
+    (
+        "Notification.socket.notice",
+        "Notification.socket.notice",
+        "size-12 rounded-card overflow-hidden bg-tile inset-ring-regular inset-ring-current",
+    ),
+    (
+        "Notification.socket.banner",
+        "Notification.socket.banner",
+        "size-10 rounded-control bg-raised-lo",
+    ),
+    (
+        "Notification.mark",
+        "Notification.mark",
+        "size-icon-sm @Layout.content",
+    ),
+    (
+        "Notification.mark.banner",
+        "Notification.mark.banner",
+        "size-icon-lg",
+    ),
+    (
+        "Notification.image",
+        "Notification.image",
+        "size-10 rounded-control",
+    ),
+    (
+        "Notification.body",
+        "Notification.body",
+        "@Layout.fill flex-col gap-0.5",
+    ),
+    (
+        "Notification.body.announcement",
+        "Notification.body.announcement",
+        "@Layout.content w-full items-center gap-1",
+    ),
+    (
+        "Notification.kicker",
+        "Notification.kicker",
+        "@Layout.text text-xs font-semibold uppercase tracking-label truncate",
+    ),
+    (
+        "Notification.title",
+        "Notification.title",
+        "@Layout.text font-semibold truncate",
+    ),
+    (
+        "Notification.title.notice",
+        "Notification.title.notice",
+        "text-caption font-bold tracking-label uppercase whitespace-normal",
+    ),
+    (
+        "Notification.title.compact",
+        "Notification.title.compact",
+        "whitespace-normal",
+    ),
+    (
+        "Notification.title.announcement",
+        "Notification.title.announcement",
+        "font-display text-7xl @max-reflow/notification:text-display-md font-bold leading-tight text-stroke-3 text-stroke-bg text-shadow-lift text-shadow-bg text-balance whitespace-normal text-center",
+    ),
+    (
+        "Notification.description",
+        "Notification.description",
+        "@Layout.text text-sm text-fg-muted whitespace-normal",
+    ),
+    (
+        "Notification.description.notice",
+        "Notification.description.notice",
+        "text-base font-semibold text-fg",
+    ),
+    (
+        "Notification.description.banner",
+        "Notification.description.banner",
+        "truncate",
+    ),
+    (
+        "Notification.description.announcement",
+        "Notification.description.announcement",
+        "text-reading font-semibold tracking-label uppercase text-gold text-balance text-center text-stroke-3 text-stroke-bg text-shadow-lift text-shadow-bg",
+    ),
+    (
+        "Notification.rule",
+        "Notification.rule",
+        "w-32 h-0.75 rounded-capsule bg-linear-to-r from-transparent via-gold to-transparent",
+    ),
+    (
+        "Notification.dismiss",
+        "Notification.dismiss",
+        "@Layout.content focus-visible:@Focus.ring self-start flex-row items-center justify-center size-control-sm rounded-control text-fg-muted hover:bg-hover hover:text-fg active:bg-pressed",
+    ),
+    (
+        "Notification.press",
+        "Notification.press",
+        "absolute inset-0 min-h-0 p-0 rounded-card",
+    ),
+    (
+        "Map.root",
+        "Optional common root customization; TS owns named preferred width, bounded text and intrinsic content policy. No padding required.",
+        "",
+    ),
+    (
+        "Map.frame",
+        "Optional map-only frame; no padding by default (bezel is a separate explicit treatment). Do not pad StrategyMinimap's navigable root: callback bounds must equal the map region.",
+        "",
+    ),
+    (
+        "Map.marker",
+        "Optional shared glyph customization; retain shape/data flags for ally/own/foe/boss/objective/loot/poi/neutral/base/player/ping/alert/car/arrow/start.",
+        "",
+    ),
+    (
+        "Map.north",
+        "Optional shared north badge customization.",
+        "",
+    ),
+    (
+        "Map.caption",
+        "Optional caption ink/type on Plate.frame.tag; no additional padding.",
+        "",
+    ),
+    (
+        "Map.hit",
+        "Transparent overlay Button, min-h-0 p-0, no idle/hover/active opaque fill or scale (must not obscure the map).",
+        "absolute inset-0 min-h-0 p-0 nine-none bg-transparent hover:bg-transparent active:bg-transparent active:scale-100",
+    ),
+    (
+        "Prompt.root",
+        "Optional common prompt layout. No padding required.",
+        "",
+    ),
+    (
+        "Prompt.body",
+        "Optional prompt body ink/type on default Plate.frame; do not supply a second padding.",
+        "",
+    ),
+    (
+        "Prompt.hit",
+        "Transparent overlay Button, min-h-0 p-0, no idle/hover/active opaque fill or scale (must not obscure the prompt).",
+        "absolute inset-0 min-h-0 p-0 nine-none bg-transparent hover:bg-transparent active:bg-transparent active:scale-100",
     ),
 ];

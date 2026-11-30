@@ -1,10 +1,13 @@
 import type { Texture } from "@origingame/engine";
-import { apiEvent, definePrimitive, For, Image, packClass, Show, t, type UiEvent, View } from "@origingame/engine/ui";
+import { apiEvent, definePrimitive, packClass, t, useHudSlot, type UiEvent } from "@origingame/engine/ui";
+import { MapRenderer } from "../world/map-renderer";
+import { useDockedHudSlot } from "../../layout/hud-stage";
 import "./strategy.en.strings.ts";
 
 export interface StrategyMinimapProps {
   /** A stable probe target, `#id`, for this minimap. */
   id?: string | undefined;
+  class?: string;
   /** The whole map's picture (og.load.texture), drawn square; 0 draws the dark well alone. */
   map: Texture | 0;
   /** What the minimap shows, keyed rows of { id, kind, x, y, base, label }: kind own, ally, foe or neutral (a resource, a relic; on data-kind, each its colour, a neutral a diamond); x and y on the map, 0 to 1; base marks a building or a town, drawn larger (data-base); label names it for a reader. */
@@ -55,6 +58,9 @@ const MinimapPrimitive = definePrimitive({
  * owns camera and ping state. Its semantic group keeps markers readable.
  */
 export function StrategyMinimap(props: StrategyMinimapProps) {
+  const dock = useDockedHudSlot();
+  const fallback = useHudSlot("minimap");
+  const slot = dock ?? fallback;
   let dragging = false;
   const coords = (e: UiEvent) => {
     const [bx = 0, by = 0, bw = 0, bh = 0] = e.value.split(" ").map(Number);
@@ -64,12 +70,12 @@ export function StrategyMinimap(props: StrategyMinimapProps) {
     };
   };
   return (
-    <View class={`shrink p-0.5 w-50 h-50 phone:w-24 phone:h-24 ${packClass("Plate", "frame")}`}>
       <MinimapPrimitive.Root
         id={props.id}
         onNavigate={props.onNavigate}
         onPing={props.onPing}
-        class="relative size-full overflow-hidden rounded-card bg-tile"
+        class={`@container/strategy-map @Layout.content w-minimap data-compact:w-minimap-compact max-w-full ${packClass("Plate", "frame", "flush")} ${props.class ?? ""}`}
+        data-compact={slot().compact}
         label={t("strategy.minimap.name")}
         valueText={t("strategy.minimap.view", { x: clamp01(props.viewX), y: clamp01(props.viewY), width: clamp01(props.viewWidth), height: clamp01(props.viewHeight) })}
         onPointerDown={(e) => {
@@ -88,24 +94,13 @@ export function StrategyMinimap(props: StrategyMinimapProps) {
           props.onPing?.(e, coords(e));
         }}
       >
-        <Show when={props.map}>
-          <Image class="absolute inset-0 size-full pointer-events-none" src={props.map} />
-        </Show>
-        <For each={props.dots ?? []} key={(d) => d.id}>
-          {(d) => (
-          <View class={`absolute size-1.25 -translate-x-1/2 -translate-y-1/2 pointer-events-none rounded-full bg-fg data-base:size-2.25 data-base:rounded-control data-own:bg-hud-accent data-ally:bg-info data-foe:bg-danger data-neutral:rotate-45 data-neutral:rounded-none data-neutral:bg-gold phone:size-1 phone:data-base:size-2 ${packClass("StrategyMinimap", "marker")}`} style={{ left: `${clamp01(d().x) * 100}%`, top: `${clamp01(d().y) * 100}%` }} role="image" label={d().label} data-base={d().base} data-own={d().kind === "own"} data-ally={d().kind === "ally"} data-foe={d().kind === "foe"} data-neutral={d().kind === "neutral"} />
-          )}
-        </For>
-        <Show when={props.viewWidth > 0}>
-          <View class={`absolute pointer-events-none ${packClass("StrategyMinimap", "viewport")}`} style={{ left: `${clamp01(props.viewX) * 100}%`, top: `${clamp01(props.viewY) * 100}%`, width: `${clamp01(props.viewWidth) * 100}%`, height: `${clamp01(props.viewHeight) * 100}%` }} />
-        </Show>
-        <For each={props.pings ?? []} key={(p) => p.id}>
-          {(p) => (
-          <View class="absolute size-4.5 -translate-x-1/2 -translate-y-1/2 pointer-events-none rounded-full shadow-glow-sm shadow-foe inset-ring-regular inset-ring-foe animate-ping phone:size-3.25" style={{ left: `${clamp01(p().x) * 100}%`, top: `${clamp01(p().y) * 100}%` }} role="image" label={p().label} />
-          )}
-        </For>
+        <MapRenderer texture={props.map} label={t("strategy.minimap.name")} class="w-full data-compact:w-full pointer-events-none"
+          viewport={props.viewWidth > 0 ? { x: clamp01(props.viewX), y: clamp01(props.viewY), width: clamp01(props.viewWidth), height: clamp01(props.viewHeight) } : undefined}
+          markers={[
+            ...(props.dots ?? []).map((d) => ({ ...d, x: clamp01(d.x), y: clamp01(d.y), class: packClass("StrategyMinimap", "marker") })),
+            ...(props.pings ?? []).map((p) => ({ ...p, kind: "alert", x: clamp01(p.x), y: clamp01(p.y) })),
+          ]} />
       </MinimapPrimitive.Root>
-    </View>
   );
 }
 

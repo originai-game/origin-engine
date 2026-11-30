@@ -1,6 +1,7 @@
 import type { Texture } from "@origingame/engine";
 import { Icon, Show, Text, packClass, type UiEvent, View, t } from "@origingame/engine/ui";
 import { Art } from "../controls/art";
+import { Button } from "../controls/button";
 import { HintBar } from "../controls/hint-bar";
 import { MenuEntry, MenuList } from "../controls/menu-list";
 import { ScreenStage } from "../layout/screen-stage";
@@ -59,34 +60,34 @@ export function MainMenuScreen(props: MainMenuScreenProps) {
       background={props.background}
       veil="side"
       class={props.class}
-      mainClass="justify-center gap-xxl transition duration-pulse ease-out starting:opacity-0 starting:-translate-x-6 portrait:starting:translate-x-0 portrait:starting:translate-y-6 short:gap-3"
+      mainClass="@container/main-menu-body justify-center gap-xxl transition duration-pulse ease-out starting:opacity-0 starting:-translate-x-6 phone-portrait:starting:translate-x-0 phone-portrait:starting:translate-y-6 phone-landscape:gap-3"
       aside={
         props.news !== ""
           ? () => (
-              <View
-                class={`flex-row items-center gap-x-3 w-90 max-w-full py-3 px-4 ${packClass("Plate", "frame")}`}
+              <Button variant="ghost"
+                class={`flex-row items-center justify-start text-start gap-md w-pane-xs max-w-full ${packClass("Plate", "frame")}`}
                 onPress={(e) => props.onNews?.(e)}
                 tabIndex={props.onNews ? 0 : -1}
               >
-                <View class="gap-y-0.5 grow shrink min-w-0">
-                  <Text class="text-sm font-bold tracking-kicker uppercase text-fg-muted m-0">
+                <View class="gap-y-0.5 @Layout.viewport">
+                  <Text class="text-sm font-bold tracking-kicker uppercase text-fg-muted">
                     {t("screen.main-menu.newsEyebrow")}
                   </Text>
-                  <Text class="text-lg leading-snug font-semibold line-clamp-2 m-0">
+                  <Text class="text-lg leading-snug font-semibold line-clamp-2">
                     {props.news}
                   </Text>
                 </View>
                 <Show when={props.onNews}>
-                  <Icon class="size-5 shrink-0 rtl:-scale-x-100 rtl:scale-y-100" name="chevronRight" />
+                  <Icon class="size-icon @Layout.content rtl:-scale-x-100 rtl:scale-y-100" name="chevronRight" />
                 </Show>
-              </View>
+              </Button>
             )
           : undefined
       }
       footer={() => (
         <View class="flex-row items-center justify-between gap-x-6 w-full">
           <HintBar hints={[{ action: "confirm", label: t("screen.common.select") }]} />
-          <Text class={`tabular-nums m-0 ${packClass("Screen", "note")}`}>
+          <Text class={`tabular-nums ${packClass("Screen", "note")}`}>
             {props.version}
           </Text>
         </View>
@@ -96,14 +97,14 @@ export function MainMenuScreen(props: MainMenuScreenProps) {
         when={props.logo === 0 && props.name !== ""}
         fallback={
           <Art
-            class="self-start w-120 max-w-full aspect-12/5 h-auto object-contain portrait:self-center portrait:w-full phone:self-center phone:w-4/5 short:w-72"
+            class="self-start w-pane-lg max-w-full aspect-12/5 h-auto object-contain @max-md/main-menu-body:self-center @max-md/main-menu-body:w-4/5 phone-landscape:w-pane-sm"
             kind="logo"
             src={props.logo}
           />
         }
       >
         <Text
-          class={`self-start max-w-full ${packClass("Title", "wordmark")} portrait:self-center portrait:text-center phone:self-center phone:text-center phone:text-display-xl short:text-display-lg`}
+          class={`self-start max-w-full ${packClass("Title", "wordmark")} @max-md/main-menu-body:self-center @max-md/main-menu-body:text-center @max-md/main-menu-body:text-display-xl phone-landscape:text-display-lg`}
         >
           {props.name}
         </Text>
@@ -122,7 +123,7 @@ export function MainMenuScreen(props: MainMenuScreenProps) {
           <MenuEntry id="settings" label={t("screen.main-menu.settings")} onPress={(e) => props.onSettings?.(e)} />
         </Show>
         <Show when={(props.onNewGame || props.onModes || props.onSettings || (props.canContinue && props.onContinue)) && (props.onCredits || props.onQuit)}>
-          <View class="h-4 short:h-1" />
+          <View class="h-4 phone-landscape:h-1" />
         </Show>
         <Show when={props.onCredits}>
           <MenuEntry id="credits" label={t("screen.main-menu.credits")} onPress={(e) => props.onCredits?.(e)} minor />

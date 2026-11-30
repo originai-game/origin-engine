@@ -1,4 +1,4 @@
-import { Show, Text, View, packClass, type UiChild, type UiEvent } from "@origingame/engine/ui";
+import { Scroll, Show, Text, View, packClass, type UiChild, type UiEvent } from "@origingame/engine/ui";
 import { Button } from "./button";
 import { ModalPrimitive } from "./dialog";
 
@@ -13,7 +13,7 @@ export interface SheetProps {
   grabber?: boolean | undefined;
   /** A press on the scrim, `back`, or a swipe down closes it (default true). */
   dismissible?: boolean | undefined;
-  /** Classes of the document that uses it, on its panel. */
+  /** Classes after the modal layer's own, on its root. Restyle the panel through Sheet.frame. */
   class?: string | undefined;
   onClose?: ((e: UiEvent) => void) | undefined;
   /** What sits at its foot, under its content (the main action). */
@@ -31,21 +31,23 @@ export interface SheetProps {
  */
 export function Sheet(props: SheetProps): UiChild {
   return (
-    <ModalPrimitive.Root open={props.open} dismissible={props.dismissible} onClose={props.onClose} id={props.id} class="absolute inset-0 flex-col">
+    <ModalPrimitive.Root open={props.open} dismissible={props.dismissible} onClose={props.onClose} id={props.id} class={`pt-safe ${props.class ?? ""}`}>
       <ModalPrimitive.Scrim />
       <ModalPrimitive.Panel
         role="dialog"
         label={props.label}
-        class={`${packClass("Sheet", "frame")} ${props.class ?? ""}`}
+        class={`${packClass("Sheet", "frame")} @Layout.pane max-h-full overflow-hidden`}
         onSwipe={(e: UiEvent) => {
           if (e.key === "down" && props.dismissible !== false) props.onClose?.(e);
         }}
       >
         <Show when={props.grabber !== false}>
-          <View class={packClass("Sheet", "grabber")} />
+          <View class={`${packClass("Sheet", "grabber")} @Layout.content`} />
         </Show>
-        {props.children}
-        {props.footer}
+        <Scroll contentClass="gap-md">{props.children}</Scroll>
+        <Show when={props.footer}>
+          <View class="@Layout.content">{props.footer}</View>
+        </Show>
       </ModalPrimitive.Panel>
     </ModalPrimitive.Root>
   );

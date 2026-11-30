@@ -2,6 +2,8 @@ import { For, Icon, Line, Show, Text, View, packClass, t, type UiEvent } from "@
 import "./breadcrumbs.en.strings.ts";
 
 export interface BreadcrumbsProps {
+  /** Caller classes, applied last to the root. */
+  class?: string;
   /** The crumbs, the current page last: each { id, label, icon, current }, current true on the last. */
   items: ReadonlyArray<{ id: string; label: string; icon: string; current: boolean }>;
   /** What a screen reader calls it; empty is Breadcrumb. */
@@ -18,23 +20,23 @@ export interface BreadcrumbsProps {
  */
 export function Breadcrumbs(props: BreadcrumbsProps) {
   return (
-    <View class={`py-1 px-2 ${packClass("Plate", "frame")}`} role="navigation" label={props.label || t("component.breadcrumbs.name")}>
-      <View class="flex-row flex-wrap items-center gap-y-0 gap-x-1 p-0 m-0" role="list">
+    <View class={`@container/breadcrumbs-body @Layout.text w-full max-w-full ${packClass("Plate", "frame")} ${props.class ?? ""}`} role="navigation" label={props.label || t("component.breadcrumbs.name")}>
+      <View class="flex-row flex-wrap items-center gap-y-0 gap-x-1 p-0" role="list">
         <For each={props.items} key={(crumb) => crumb.id}>
           {(crumb) => (
-          <View class={`flex-row items-center max-w-full min-h-8 gap-1 shrink pointer-coarse:min-h-11`} role="listitem" data-current={crumb().current}>
+          <View class={`flex-row items-center max-w-full min-h-control-sm gap-1 pointer-coarse:min-h-control`} role="listitem" data-current={crumb().current}>
             <Show when={crumb().icon}>
-              <Icon class={`text-fg-muted size-4.5 shrink-0`} name={crumb().icon} />
+              <Icon class={`text-fg-muted size-4.5 @Layout.content`} name={crumb().icon} />
             </Show>
             <Show when={crumb().current} fallback={
                 <>
-                  <View class={`flex-row items-center justify-center gap-1 font-semibold text-reading leading-snug text-fg-muted hover:text-fg focus-visible:text-fg shrink-0 min-w-0`} role="link" onPress={(e) => props.onChoose?.(e, crumb().id)}>
-                    <Text class="min-w-0">{crumb().label}</Text>
+                  <View class={`flex-row items-center justify-center gap-1 font-semibold text-reading leading-snug text-fg-muted hover:text-fg focus-visible:text-fg @Layout.text`} role="link" onPress={(e) => props.onChoose?.(e, crumb().id)}>
+                    <Text class="@Layout.text">{crumb().label}</Text>
                   </View>
-                  <Line class={`text-fg-subtle w-2 h-3 shrink-0 rtl:-scale-x-100`} points={[2, 1, 6, 6, 2, 11]} viewBox="0 0 8 12" />
+                  <Line class={`text-fg-subtle w-2 h-3 @Layout.content rtl:-scale-x-100`} points={[2, 1, 6, 6, 2, 11]} viewBox="0 0 8 12" />
                 </>
             }>
-              <Text class={`text-fg pb-0.5 text-reading font-bold leading-snug tracking-normal normal-case border-b-regular border-hud-accent shrink-0 min-w-0`} current={true}>
+              <Text class={`text-fg pb-0.5 text-reading font-bold leading-snug tracking-normal normal-case border-b-regular border-hud-accent @Layout.text`} current={true}>
                 {crumb().label}
               </Text>
             </Show>

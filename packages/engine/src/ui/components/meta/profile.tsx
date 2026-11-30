@@ -1,10 +1,14 @@
 import type { Texture } from "@origingame/engine";
 import {For, Scroll, Show, Text, packClass, type UiEvent, View, t} from "@origingame/engine/ui";
+import { Button } from "../../controls/button";
+import { Toolbar } from "../../controls/toolbar";
 import { Avatar } from "../base/avatar";
 import { Spinner } from "../base/spinner";
 import "./profile.en.strings.ts";
 
 export interface ProfileProps {
+  /** Caller classes, applied last to the root. */
+  class?: string;
   /** Player display name; empty uses Player. */
   name: string;
   /** Stable player handle or discriminator, as the game words it; empty hides it. */
@@ -45,19 +49,19 @@ export interface ProfileProps {
  */
 export function Profile(props: ProfileProps) {
   return (
-    <View class={`@container/profile-body w-full gap-3 ${packClass("Panel", "frame")}`} label={t("profile.title")} busy={props.loading}>
+    <View class={`@container/profile-body @Layout.pane w-full gap-3 ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={t("profile.title")} busy={props.loading}>
       <Show when={props.loading} fallback={
           <Show when={props.error} fallback={
               <Show when={props.empty} fallback={
                 <>
                   <View class="gap-0">
-                    <Scroll class="pb-4 gap-3">
+                    <Scroll class="pb-4" contentClass="gap-3">
                       <View class={`flex-row items-center gap-3`}>
                         <View class={``}>
                           <Avatar name={props.name || t("profile.player")} showName={false} portrait={props.portrait} level={props.level} status={props.status} />
                         </View>
-                        <View class="grow shrink basis-0 items-start gap-1">
-                          <Text class={`font-display text-3xl font-bold leading-flat tracking-sm uppercase text-fg max-w-full m-0 @max-reflow/profile-body:text-xl`}>
+                        <View class="@Layout.fill items-start gap-1">
+                          <Text class={`font-display text-3xl font-bold leading-flat tracking-sm uppercase text-fg max-w-full @max-reflow/profile-body:text-xl`}>
                             {props.name || t("profile.player")}
                           </Text>
                           <Show when={props.handle}>
@@ -73,20 +77,20 @@ export function Profile(props: ProfileProps) {
                         </View>
                       </View>
                       <Show when={props.bio}>
-                        <Text class={`text-reading leading-normal text-fg m-0`}>
+                        <Text class={`text-reading leading-normal text-fg`}>
                           {props.bio}
                         </Text>
                       </Show>
                       <Show when={props.privateStats} fallback={
                           <Show when={props.stats.length} fallback={
-                              <Text class={`text-center text-base text-fg-muted m-0`}>
+                              <Text class={`text-center text-base text-fg-muted`}>
                                 {t("profile.noStats")}
                               </Text>
                           }>
-                            <View class={`grid grid-cols-fill-50 @max-reflow/profile-body:grid-cols-1`} role="list" label={t("profile.stats")}>
+                            <View class={`@Layout.grid grid-cols-fill-tile @max-reflow/profile-body:grid-cols-1`} role="list" label={t("profile.stats")}>
                               <For each={props.stats}>
                                 {(s) => (
-                                <View class={`transition duration-control py-sm px-3 gap-1 data-selected:inset-ring-regular data-selected:inset-ring-accent data-done:inset-ring-regular data-done:inset-ring-success active:inset-ring-regular active:inset-ring-accent data-locked:scale-100 data-down:opacity-dim @max-reflow/profile-body:px-3 ${packClass("Plate", "frame")}`} role="listitem">
+                                <View class={`transition duration-control gap-1 data-selected:inset-ring-regular data-selected:inset-ring-accent data-done:inset-ring-regular data-done:inset-ring-success active:inset-ring-regular active:inset-ring-accent data-locked:scale-100 data-down:opacity-dim ${packClass("Plate", "frame")}`} role="listitem">
                                   <View class={`font-semibold text-xs leading-snug text-fg-muted tracking-label uppercase`}>
                                     <Text>{s().label}</Text>
                                   </View>
@@ -104,7 +108,7 @@ export function Profile(props: ProfileProps) {
                             </View>
                           </Show>
                       }>
-                        <Text class={`text-center text-base text-fg-muted m-0`}>
+                        <Text class={`text-center text-base text-fg-muted`}>
                           {t("profile.private")}
                         </Text>
                       </Show>
@@ -112,13 +116,13 @@ export function Profile(props: ProfileProps) {
                     <View class={`absolute bottom-0 h-4 pointer-events-none bg-linear-to-b from-transparent to-tile inset-x-0`} />
                   </View>
                   <Show when={props.actions.length}>
-                    <View class={`flex-row flex-wrap items-center gap-2`}>
+                    <Toolbar class="flex-row flex-wrap items-center gap-2" label={t("profile.title")}>
                       <For each={props.actions}>
                         {(a) => (
-                        <View class="grow shrink basis-0 gap-1">
-                          <View class={`flex-row items-center justify-center min-h-11 text-caption font-bold tracking-label uppercase text-center py-1 px-4 gap-1 disabled:opacity-dim ${packClass("Button", "plate")}`} role="button" disabled={a().disabled || a().pending} busy={a().pending} onPress={(e) => props.onAction?.(e, a().id)}>
+                        <View class="@Layout.fill gap-1">
+                          <Button class="min-h-control text-caption font-bold tracking-label uppercase text-center py-1 px-4 gap-1 disabled:opacity-dim" disabled={a().disabled || a().pending} busy={a().pending} onPress={(e) => props.onAction?.(e, a().id)}>
                             <Text class="whitespace-normal">{a().pending ? t("profile.sending") : a().label}</Text>
-                          </View>
+                          </Button>
                           <Show when={a().reason}>
                             <View class={`text-caption leading-4.5 text-fg-muted text-center`}>
                               <Text>{a().reason}</Text>
@@ -127,27 +131,27 @@ export function Profile(props: ProfileProps) {
                         </View>
                         )}
                       </For>
-                    </View>
+                    </Toolbar>
                   </Show>
                 </>
               }>
-                <Text class={`text-center text-base text-fg-muted m-0`} role="status">
+                <Text class={`text-center text-base text-fg-muted`} role="status">
                   {t("profile.empty")}
                 </Text>
               </Show>
           }>
-            <Text class={`text-center text-base text-fg-muted m-0`} role="status">
+            <Text class={`text-center text-base text-fg-muted`} role="status">
               {props.error}
             </Text>
-            <View class={`flex-row items-center justify-center min-h-11 text-caption font-bold tracking-label uppercase text-center py-1 px-4 gap-1 ${packClass("Button", "plate")}`} role="button" onPress={(e) => props.onRetry?.(e)}>
+            <Button class="min-h-control text-caption font-bold tracking-label uppercase text-center py-1 px-4 gap-1" onPress={(e) => props.onRetry?.(e)}>
               <Text class="whitespace-normal">{t("profile.retry")}</Text>
-            </View>
+            </Button>
           </Show>
       }>
         <View class={`flex-row items-center justify-center gap-2`}>
           <Spinner name={t("profile.loading")} />
         </View>
-        <Text class={`text-center text-base text-fg-muted m-0`} role="status">
+        <Text class={`text-center text-base text-fg-muted`} role="status">
           {t("profile.loading")}
         </Text>
       </Show>

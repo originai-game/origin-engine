@@ -4,13 +4,15 @@ import { Spinner } from "../base/spinner";
 import "./economy.en.strings.ts";
 
 /** A binding's key cap: hidden on touch, where no key is pressed. */
-const keyCap = `shrink-0 pointer-coarse:hidden text-xl leading-none`;
+const keyCap = `@Layout.content pointer-coarse:hidden size-glyph-lg leading-none`;
 
 /** An item's socket: its ground tinted by its rarity, the icon over it. */
 const socket =
   "relative flex-row items-center justify-center rounded-card bg-tile group-data-tier-uncommon/row:text-uncommon group-data-tier-rare/row:text-rare group-data-tier-epic/row:text-epic group-data-tier-legendary/row:text-legendary group-data-tier-mythic/row:text-mythic";
 
 export interface RpgLootProps {
+  /** Caller classes, applied last to the root. */
+  class?: string;
   /** The source's name; empty uses Loot. */
   title?: string;
   /** Keyed { id, name, icon, count, description, available, reason, rarity }. rarity is common, uncommon, rare, epic, legendary or mythic (empty is common): the row's edge, the icon's socket and the name take its colour. The game supplies legality/capacity and removes collected rows after take or takeAll. Default []. */
@@ -52,43 +54,43 @@ export function RpgLoot(props: RpgLootProps) {
   const busy = () => props.busy ?? false;
   return (
     <View
-      class={`@container/loot-body relative grow shrink basis-0 min-h-0 gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")}`}
+      class={`@container/loot-body relative @Layout.fill gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`}
       label={props.title || t("rpg.loot.title")}
       busy={loading() || busy()}
       onAction={{ back: (e) => props.onClose?.(e) }}
     >
-      <View class="absolute left-4 right-3/10 top-0 h-px bg-linear-to-r from-sheen to-transparent to-70% pointer-events-none" />
-      <View class="shrink border-b border-border-muted w-full py-1 px-4 gap-0.5">
+      <View class="absolute start-4 end-3/10 top-0 h-px bg-linear-to-r from-sheen to-transparent to-70% pointer-events-none" />
+      <View class=" border-b border-border-muted w-full py-1 px-4 gap-0.5">
         <Text class="text-xs font-semibold tracking-kicker uppercase text-fg-subtle whitespace-nowrap">
           {items().length ? t("rpg.loot.kicker", { count: formatNumber(items().length) }) : t("rpg.loot.title")}
         </Text>
-        <Text class="font-display text-base font-bold leading-tight text-fg m-0">
+        <Text class="font-display text-base font-bold leading-tight text-fg">
           {props.title || t("rpg.loot.title")}
         </Text>
       </View>
       <Show when={props.error}>
-        <Text class="text-danger inset-shadow-bar inset-shadow-danger py-1 px-2 m-0" role="alert">
+        <Text class="text-danger inset-shadow-bar inset-shadow-danger py-1 px-2" role="alert">
           {props.error}
         </Text>
       </Show>
       <Show when={loading() || busy()}>
         <View class="flex-row items-center bg-tile shadow-sunk p-2 gap-2 rounded-control" role="status">
           <Spinner name={busy() ? t("rpg.economy.busy") : t("rpg.economy.loading")} />
-          <Text class="shrink">{busy() ? t("rpg.economy.busy") : t("rpg.economy.loading")}</Text>
+          <Text class="">{busy() ? t("rpg.economy.busy") : t("rpg.economy.loading")}</Text>
         </View>
       </Show>
       <Show when={items().length} fallback={
         <Show when={!loading()}>
-          <Text class="text-caption text-fg-muted text-center p-4 m-0" role="status">
+          <Text class="text-caption text-fg-muted text-center p-4" role="status">
             {t("rpg.loot.empty")}
           </Text>
         </Show>
       }>
-        <View class={`grow shrink basis-0 min-h-0 p-0 m-0 gap-1 overflow-auto ${packClass("List", "cascade")}`}>
+        <View class={`@Layout.fill p-0 gap-1 overflow-auto ${packClass("List", "cascade")}`}>
           <For each={items()}>
             {(item) => (
               <View
-                class={`group/row relative grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 pr-2 pl-3 py-1 hover:bg-surface-hover transition duration-control ${packClass("Row", "frame")} ${packClass("List", "item")}`}
+                class={`group/row relative @Layout.grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 pe-2 ps-3 py-1 hover:bg-surface-hover transition duration-control ${packClass("Row", "frame")} ${packClass("List", "item")}`}
                 data-not-available={!item().available}
                 data-tier-common={(item().rarity || "common") === "common"}
                 data-tier-uncommon={(item().rarity || "common") === "uncommon"}
@@ -105,9 +107,9 @@ export function RpgLoot(props: RpgLootProps) {
                   </Show>
                   <Icon class="relative size-39/50" name={item().icon} />
                 </View>
-                <View class="grow shrink basis-0 min-w-0 gap-0.5">
-                  <View class="flex-row items-baseline gap-2 min-w-0">
-                    <Text class={`grow shrink basis-0 min-w-0 text-fg group-data-tier-uncommon/row:text-uncommon group-data-tier-rare/row:text-rare group-data-tier-epic/row:text-epic group-data-tier-legendary/row:text-legendary group-data-tier-mythic/row:text-mythic line-clamp-2 m-0 overflow-hidden group-data-not-available/row:text-fg-subtle`} label={item().name}>
+                <View class="@Layout.fill gap-0.5">
+                  <View class="flex-row items-baseline gap-2 @Layout.text">
+                    <Text class={`@Layout.fill text-fg group-data-tier-uncommon/row:text-uncommon group-data-tier-rare/row:text-rare group-data-tier-epic/row:text-epic group-data-tier-legendary/row:text-legendary group-data-tier-mythic/row:text-mythic line-clamp-2 overflow-hidden group-data-not-available/row:text-fg-subtle`} label={item().name}>
                       {item().name}
                     </Text>
                     <Text class="tabular-nums text-fg whitespace-nowrap font-bold group-data-not-available/row:text-fg-subtle">
@@ -116,18 +118,18 @@ export function RpgLoot(props: RpgLootProps) {
                   </View>
                   <Show when={!item().available} fallback={
                     <Show when={item().description}>
-                      <Text class="text-caption text-fg-muted m-0 @max-reflow/loot-body:line-clamp-2 @max-reflow/loot-body:overflow-hidden">
+                      <Text class="text-caption text-fg-muted @max-reflow/loot-body:line-clamp-2 @max-reflow/loot-body:overflow-hidden">
                         {item().description}
                       </Text>
                     </Show>
                   }>
-                    <Text class="text-danger m-0">
+                    <Text class="text-danger">
                       {item().reason || t("rpg.economy.unavailable")}
                     </Text>
                   </Show>
                 </View>
                 <Button
-                  class={`shrink-0 min-h-11 @max-reflow/loot-body:col-[2_/_4] @max-reflow/loot-body:justify-self-end`}
+                  class={`@Layout.content min-h-control @max-reflow/loot-body:col-[2_/_4] @max-reflow/loot-body:justify-self-end`}
                   disabled={!item().available || loading() || busy()}
                   label={t("rpg.loot.takeItem", { name: item().name })}
                   onPress={(e) => props.onTake?.(e, item().id)}
@@ -139,12 +141,12 @@ export function RpgLoot(props: RpgLootProps) {
           </For>
         </View>
       </Show>
-      <View class="shrink flex-row items-center w-full mt-auto gap-2">
-        <Button class={`grow shrink basis-0 min-h-11 gap-1`} label={t("rpg.economy.close")} onPress={(e) => props.onClose?.(e)}>
+      <View class=" flex-row items-center w-full mt-auto gap-2">
+        <Button class={`@Layout.action gap-1`} label={t("rpg.economy.close")} onPress={(e) => props.onClose?.(e)}>
           <Text glyph="back" class={keyCap} />
           <Text>{t("rpg.economy.close")}</Text>
         </Button>
-        <Button variant="primary" class={`grow-[1.4] shrink basis-0 min-h-11 gap-1`} disabled={!items().length || !props.canTakeAll || loading() || busy()} onPress={(e) => props.onTakeAll?.(e)}>
+        <Button variant="primary" class={`@Layout.action.primary gap-1`} disabled={!items().length || !props.canTakeAll || loading() || busy()} onPress={(e) => props.onTakeAll?.(e)}>
           <Text>{t("rpg.loot.all")}</Text>
         </Button>
       </View>

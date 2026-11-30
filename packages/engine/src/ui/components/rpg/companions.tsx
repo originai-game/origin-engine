@@ -1,3 +1,4 @@
+import { useDockedHudSlot } from "../../layout/hud-stage";
 import type { Texture } from "@origingame/engine";
 import { For, packClass, Show, Text, View, t } from "@origingame/engine/ui";
 import { HudBar } from "../hud/bar";
@@ -5,6 +6,7 @@ import { HudPortrait } from "../hud/portrait";
 import "./rpg.en.strings.ts";
 
 export interface RpgCompanionsProps {
+  class?: string;
   /** The leader's companions in the game's order, keyed rows of { id, name, portrait, health, healthMax, ghost, mana, manaMax, key, fallen }: portrait a texture (0: the person glyph); ghost the health before the latest loss; manaMax 0 hides the mana bar; key the input that switches to them as the game names it (2), on a key cap at the plate's end, empty for none; fallen out of the fight (on data-fallen: the plate dims, the portrait greys and a Fallen tag stands beside the name). */
   members?: ReadonlyArray<{ id: string; name: string; portrait: Texture | 0; health: number; healthMax: number; ghost: number; mana: number; manaMax: number; key: string; fallen: boolean }>;
   /** The share of health under which a companion is low: the fill turns to danger and the rim glows (0.25). */
@@ -28,31 +30,32 @@ function isLow(props: RpgCompanionsProps, m: { fallen: boolean; health: number; 
  * under the low share turning to danger. Read only.
  */
 export function RpgCompanions(props: RpgCompanionsProps) {
+  const dock = useDockedHudSlot();
   return (
     <View
-      class={`flex-col w-64 max-w-full text-stroke-3 text-stroke-bg p-2 gap-y-2.25 phone:flex-row phone:flex-wrap phone:w-full phone:gap-x-3 phone:gap-y-2 ${packClass("Plate", "frame")}`}
+      class={`group/dock-rpg-companions @container/companions @Layout.content flex-col w-pane-xs max-w-full text-stroke-3 text-stroke-bg gap-y-2.25 data-compact:flex-row data-compact:flex-wrap data-compact:w-full data-compact:gap-x-3 data-compact:gap-y-2 ${packClass("Plate", "frame")} ${props.class ?? ""}`}
       role="group"
-      label={t("rpg.party.name")}
+      label={t("rpg.party.name")} data-compact={dock?.().compact}
     >
       <For each={props.members ?? []} key={(m) => m.id}>
         {(m) => (
         <View
-          class={`group/member flex-row gap-x-2.5 items-center min-w-0 phone:flex-col phone:items-stretch phone:gap-y-0.75`}
+          class={`group/member flex-row gap-x-2.5 items-center @Layout.text @max-reflow/companions:flex-col group-data-compact/dock-rpg-companions:flex-col @max-reflow/companions:items-stretch group-data-compact/dock-rpg-companions:items-stretch @max-reflow/companions:gap-y-0.75 group-data-compact/dock-rpg-companions:gap-y-0.75`}
           role="group"
           label={m().fallen ? t("rpg.companions.member", { name: m().name, state: t("rpg.companions.fallen") }) : m().name}
           data-fallen={m().fallen}
           data-low={isLow(props, m())}
         >
-          <View class={`shrink-0 self-center phone:hidden group-data-fallen/member:grayscale`}>
+          <View class={`@Layout.content self-center @max-reflow/companions:hidden group-data-compact/dock-rpg-companions:hidden group-data-fallen/member:grayscale`}>
             <HudPortrait portrait={m().portrait} dimmed={m().fallen} />
           </View>
-          <View class={`flex-1 min-w-0 flex-col gap-y-1`}>
-            <View class={`flex-row items-baseline min-w-0 gap-1`}>
-              <Text class={`shrink text-reading font-semibold whitespace-nowrap overflow-hidden text-ellipsis phone:text-caption`}>
+          <View class={`@Layout.fill flex-col gap-y-1`}>
+            <View class={`flex-row items-baseline @Layout.text gap-1`}>
+              <Text class={` text-reading font-semibold whitespace-nowrap overflow-hidden text-ellipsis @max-reflow/companions:text-caption group-data-compact/dock-rpg-companions:text-caption`}>
                 {m().name}
               </Text>
               <Show when={m().fallen}>
-                <Text class={`shrink-0 text-xs font-semibold tracking-label uppercase text-danger whitespace-nowrap phone:tracking-normal`}>
+                <Text class={`@Layout.content text-xs font-semibold tracking-label uppercase text-danger whitespace-nowrap @max-reflow/companions:tracking-normal group-data-compact/dock-rpg-companions:tracking-normal`}>
                   {t("rpg.companions.fallen")}
                 </Text>
               </Show>
@@ -66,7 +69,7 @@ export function RpgCompanions(props: RpgCompanionsProps) {
           </View>
           <Show when={m().key}>
             <Text
-              class={`shrink-0 self-center min-w-5.5 max-w-18 px-1 text-xs leading-normal font-bold text-center text-key-fg bg-linear-to-b from-key-hi to-key-lo rounded-control shadow-key whitespace-nowrap overflow-hidden text-ellipsis pointer-coarse:hidden`}
+              class={`@Layout.content self-center min-w-5.5 max-w-18 px-1 text-xs leading-normal font-bold text-center text-key-fg bg-linear-to-b from-key-hi to-key-lo rounded-control shadow-key whitespace-nowrap overflow-hidden text-ellipsis pointer-coarse:hidden`}
             >
               {m().key}
             </Text>

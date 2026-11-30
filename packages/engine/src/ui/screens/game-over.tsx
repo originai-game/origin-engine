@@ -51,31 +51,31 @@ export function GameOverScreen(props: GameOverScreenProps) {
       scheme="dark"
       veil="full"
       class={props.class}
-      mainClass="@container/game-over-body items-center justify-center gap-8 phone:gap-5 short:flex-row short:gap-10"
+      mainClass="@container/game-over-body items-center justify-center gap-xl phone-landscape:flex-row phone-landscape:gap-xxl"
       footer={() => (
         <View class="flex-row justify-center pointer-events-none">
           <HintBar hints={[{ action: "confirm", label: t("screen.common.select") }]} />
         </View>
       )}
     >
-      <View class="flex-col items-center gap-4 max-w-full transition duration-pulse ease-out starting:opacity-0 starting:scale-lift short:shrink short:basis-0 short:grow">
-        <Text sound="error" class={`max-w-full text-center m-0 ${packClass("Screen", "heading")} text-display-3xl tracking-display-3xl @max-reflow/game-over-body:text-display-xl short:text-display-lg`}>
+      <View class="flex-col items-center gap-4 max-w-full transition duration-pulse ease-out starting:opacity-0 starting:scale-lift phone-landscape:@Layout.fill">
+        <Text sound="error" class={`max-w-full text-center ${packClass("Screen", "heading")} text-display-3xl tracking-display-3xl @max-reflow/game-over-body:text-display-xl phone-landscape:text-display-lg`}>
           {props.title}
         </Text>
         <View class="flex-col items-center gap-1">
-          <Text class={`m-0 ${packClass("Screen", "note")} text-base font-bold uppercase tracking-kicker`}>
+          <Text class={`${packClass("Screen", "note")} text-base font-bold uppercase tracking-kicker`}>
             {t("screen.game-over.score")}
           </Text>
-          <Text class={`m-0 ${packClass("Screen", "figure")} ${packClass("Count", "roll")} @max-reflow/game-over-body:text-display-xl`}>
+          <Text class={`${packClass("Screen", "figure")} ${packClass("Count", "roll")} @max-reflow/game-over-body:text-display-xl`}>
             {t("screen.game-over.Value", { value: props.score })}
           </Text>
-          <Text class={`m-0 ${packClass("Screen", "note")} text-lg font-bold tabular-nums`}>
+          <Text class={`${packClass("Screen", "note")} text-lg font-bold tabular-nums`}>
             {t("screen.game-over.Best", { best: props.best })}
           </Text>
         </View>
         <View class="self-stretch">{props.stats?.()}</View>
       </View>
-      <View class="flex-col items-stretch gap-3 w-100 max-w-full portrait:w-4/5 transition duration-pulse delay-spring ease-out starting:opacity-0 starting:translate-y-4">
+      <View class="flex-col items-stretch gap-3 w-pane-sm max-w-full @max-reflow/game-over-body:w-4/5 transition duration-pulse delay-spring ease-out starting:opacity-0 starting:translate-y-4">
         <Show
           when={props.offer}
           fallback={
@@ -99,10 +99,10 @@ export function GameOverScreen(props: GameOverScreenProps) {
           }
         >
           <View class="flex-row items-center justify-center gap-4">
-            <Text class="text-center leading-18 text-display-sm font-bold tabular-nums m-0 size-18 shrink-0 rounded-full inset-ring-marker inset-ring-accent text-fg short:leading-14 short:size-14">
+            <Text class="text-center text-display-sm font-bold tabular-nums size-control-lg @Layout.content items-center justify-center rounded-full inset-ring-marker inset-ring-accent text-fg">
               {t("screen.game-over.Left", { value: formatDuration(props.left) })}
             </Text>
-            <Text class={`m-0 shrink ${packClass("Screen", "note")} text-xl font-bold whitespace-nowrap @max-reflow/game-over-body:whitespace-normal`}>
+            <Text class={`${packClass("Screen", "note")} text-xl font-bold whitespace-nowrap @max-reflow/game-over-body:whitespace-normal`}>
               {t("screen.game-over.revive")}
             </Text>
           </View>

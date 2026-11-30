@@ -1,4 +1,4 @@
-import { Text, createChange, createSpatialNav, createToggle, definePrimitive, type ChangeDetails, type UiChild } from "@origingame/engine/ui";
+import { Text, createChange, createSpatialNav, createToggle, definePrimitive, type ChangeDetails, type HostProps, type UiChild } from "@origingame/engine/ui";
 
 /**
  * A row of toggles' primitive: `Root` (role toolbar), one stop of Tab at
@@ -10,11 +10,11 @@ export const ToggleGroupPrimitive = definePrimitive({
   state: () => ({}),
   api: () => createSpatialNav({ oneStop: true }),
   slots: (slot) => ({
-    root: slot({ pack: "frame", role: "toolbar", use: (api) => [api.region] }),
+    root: slot({ pack: "frame", role: "toolbar", class: "flex-wrap @Layout.text", use: (api) => [api.region] }),
   }),
 });
 
-export interface ToggleGroupProps {
+export interface ToggleGroupProps extends HostProps {
   /** What screen readers call the group ("View"). */
   label?: string | undefined;
   /** Classes of the document that uses it, after its own. */
@@ -56,12 +56,12 @@ export const TogglePrimitive = definePrimitive({
     });
   },
   slots: (slot) => ({
-    root: slot({ pack: "item", role: "button", focus: "self", use: (api) => [api.control] }),
+    root: slot({ pack: "item", role: "button", focus: "self", class: "@Layout.pane focus-visible:@Focus.ring min-h-control", use: (api) => [api.control] }),
   }),
   agent: { actions: ["setChecked", "toggle"], args: { setChecked: "boolean" } },
 });
 
-export interface ToggleProps extends ToggleOptions {
+export interface ToggleProps extends ToggleOptions, Omit<HostProps, keyof ToggleOptions> {
   /** A stable id: the probe's `#id`, and with no `pressed` its own value is checkpointed. */
   id?: string | undefined;
   /** What a screen reader calls it when its children have no text that says it (an icon). */
@@ -89,9 +89,9 @@ export const fixtures: Record<string, Partial<ToggleGroupProps>> = {
   segmented: {
     label: "Range",
     children: () => [
-      <Toggle class="grow" pressed onPressedChange={change}><Text>Day</Text></Toggle>,
-      <Toggle class="grow" onPressedChange={change}><Text>Week</Text></Toggle>,
-      <Toggle class="grow" onPressedChange={change}><Text>All time</Text></Toggle>,
+      <Toggle class="@Layout.action.intrinsic" pressed onPressedChange={change}><Text>Day</Text></Toggle>,
+      <Toggle class="@Layout.action.intrinsic" onPressedChange={change}><Text>Week</Text></Toggle>,
+      <Toggle class="@Layout.action.intrinsic" onPressedChange={change}><Text>All time</Text></Toggle>,
     ],
   },
 };

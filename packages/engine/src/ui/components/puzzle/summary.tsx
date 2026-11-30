@@ -1,9 +1,11 @@
 import { For, Icon, Scroll, Show, Text, packClass, type UiEvent, View, t} from "@origingame/engine/ui";
 import { Button } from "../../controls/button";
+import { Toolbar } from "../../controls/toolbar";
 import { StarBar } from "../hud/star-bar";
 import "./puzzle.en.strings.ts";
 
 export interface PuzzleSummaryProps {
+  class?: string;
   /** How the level ended: win or lose. */
   result: string;
   /** The level's name as the game words it (Level 12); empty hides it. */
@@ -43,13 +45,13 @@ export interface PuzzleSummaryProps {
  */
 export function PuzzleSummary(props: PuzzleSummaryProps) {
   return (
-    <View class={`@container/summary-body transition duration-control w-full max-w-115.5 gap-3 phone:gap-1 data-selected:inset-ring-regular data-selected:inset-ring-accent data-down:opacity-dim ${packClass("Panel", "frame")}`} label={props.result === 'win' ? t("puzzle.summary.win") : t("puzzle.summary.lose")} onAction={{ back: (e) => props.onMenu?.(e) }} data-result-lose={(props.result) === 'lose'}>
+    <View class={`@container/summary-body @Layout.pane transition duration-control w-full max-w-pane-sm gap-3 data-selected:inset-ring-regular data-selected:inset-ring-accent data-down:opacity-dim ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.result === 'win' ? t("puzzle.summary.win") : t("puzzle.summary.lose")} onAction={{ back: (e) => props.onMenu?.(e) }} data-result-lose={(props.result) === 'lose'}>
       <View class={`group/band items-center p-0 gap-0.5`} data-result-lose={(props.result) === 'lose'}>
-        <Text class={`font-display text-display-sm font-bold leading-tight tracking-sm uppercase text-gold-hi text-center m-0 group-data-result-lose/band:text-danger`}>
+        <Text class={`font-display text-display-sm font-bold leading-tight tracking-sm uppercase text-gold-hi text-center group-data-result-lose/band:text-danger`}>
           {props.result === 'win' ? t("puzzle.summary.win") : t("puzzle.summary.lose")}
         </Text>
         <Show when={props.level}>
-          <Text class={`font-semibold text-xs leading-4.5 text-fg-muted self-stretch text-center line-clamp-2 tracking-label uppercase m-0`}>
+          <Text class={`font-semibold text-xs leading-4.5 text-fg-muted self-stretch text-center line-clamp-2 tracking-label uppercase`}>
             {props.level}
           </Text>
         </Show>
@@ -59,7 +61,7 @@ export function PuzzleSummary(props: PuzzleSummaryProps) {
           <View class="flex-row items-end justify-center gap-2">
             <For each={props.thresholds}>
               {(th, i) => (
-              <Icon class="text-fg-subtle size-19.5 data-centre:mb-3 data-centre:size-25 @max-reflow/summary-body:size-13 data-lit:text-gold @max-reflow/summary-body:data-centre:mb-2 @max-reflow/summary-body:data-centre:size-17 shrink" name="star" data-lit={i() < props.stars} data-centre={i() === 1 && (props.thresholds ?? []).length === 3} />
+              <Icon class="text-fg-subtle size-19.5 data-centre:mb-3 data-centre:size-25 @max-reflow/summary-body:size-13 data-lit:text-gold @max-reflow/summary-body:data-centre:mb-2 @max-reflow/summary-body:data-centre:size-17 " name="star" data-lit={i() < props.stars} data-centre={i() === 1 && (props.thresholds ?? []).length === 3} />
               )}
             </For>
           </View>
@@ -75,12 +77,12 @@ export function PuzzleSummary(props: PuzzleSummaryProps) {
         </Show>
       </View>
       <Show when={(props.rows ?? []).length}>
-        <View class="grow shrink rounded-card bg-tile inset-shadow-lit inset-ring-hairline inset-ring-border gap-2">
-          <Scroll class={`py-1 px-3 gap-2`} role="table" label={t("puzzle.summary.breakdown")}>
+        <View class="@Layout.viewport rounded-card bg-tile inset-shadow-lit inset-ring-hairline inset-ring-border gap-2">
+          <Scroll contentClass="py-1 px-3 gap-2" role="table" label={t("puzzle.summary.breakdown")}>
             <For each={props.rows}>
               {(r) => (
               <View class={`flex-row items-baseline text-fg transition duration-control py-1 px-0 gap-3 rounded-control @max-reflow/summary-body:gap-1 hover:bg-transparent hover:bg-none data-selected:text-fg data-selected:inset-shadow-bar data-selected:inset-shadow-accent disabled:text-fg-subtle data-done:text-fg-subtle data-down:opacity-dim`} role="row">
-                <Text class={`grow shrink basis-0 text-start text-fg`} role="rowheader">
+                <Text class={`@Layout.fill text-start text-fg`} role="rowheader">
                   {r().label}
                 </Text>
                 <Text class={`tabular-nums text-fg text-end whitespace-nowrap text-base font-bold`} role="cell">
@@ -91,7 +93,7 @@ export function PuzzleSummary(props: PuzzleSummaryProps) {
             </For>
             <Show when={props.total}>
               <View class={`flex-row items-baseline text-fg transition duration-control mt-1 border-t border-border-muted py-1 px-0 gap-3 rounded-control @max-reflow/summary-body:gap-1 hover:bg-transparent hover:bg-none data-selected:text-fg data-selected:inset-shadow-bar data-selected:inset-shadow-accent disabled:text-fg-subtle data-done:text-fg-subtle data-down:opacity-dim`} role="row">
-                <Text class="grow shrink basis-0 text-start text-fg font-bold" role="rowheader">
+                <Text class="@Layout.fill text-start text-fg font-bold" role="rowheader">
                   {t("puzzle.summary.total")}
                 </Text>
                 <Text class={`tabular-nums text-gold text-end whitespace-nowrap text-title font-bold`} role="cell">
@@ -102,19 +104,19 @@ export function PuzzleSummary(props: PuzzleSummaryProps) {
           </Scroll>
         </View>
       </Show>
-      <View class={`flex-row flex-wrap items-center justify-center gap-sm`}>
-        <Button class={`grow shrink basis-0`} label={t("puzzle.summary.menu")} onPress={(e) => props.onMenu?.(e)}>
+      <Toolbar class="@Layout.content flex-row flex-wrap items-center justify-center gap-sm" label={props.result === 'win' ? t("puzzle.summary.win") : t("puzzle.summary.lose")}>
+        <Button class={`@Layout.action`} label={t("puzzle.summary.menu")} onPress={(e) => props.onMenu?.(e)}>
           <Text>{t("puzzle.summary.menu")}</Text>
         </Button>
-        <Button variant={props.canNext ? undefined : "primary"} class={`grow shrink basis-0`} label={t("puzzle.summary.retry")} onPress={(e) => props.onRetry?.(e)}>
+        <Button variant={props.canNext ? undefined : "primary"} class={`@Layout.action`} label={t("puzzle.summary.retry")} onPress={(e) => props.onRetry?.(e)}>
           <Text>{t("puzzle.summary.retry")}</Text>
         </Button>
         <Show when={props.canNext}>
-          <Button variant="primary" class={`grow shrink basis-0`} label={t("puzzle.summary.next")} onPress={(e) => props.onNext?.(e)}>
+          <Button variant="primary" class={`@Layout.action`} label={t("puzzle.summary.next")} onPress={(e) => props.onNext?.(e)}>
             <Text>{t("puzzle.summary.next")}</Text>
           </Button>
         </Show>
-      </View>
+      </Toolbar>
     </View>
   );
 }

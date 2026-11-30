@@ -89,7 +89,7 @@ export function Command(props: CommandProps): UiChild {
     class: `${packClass("Command", "frame")} ${props.class ?? ""}`,
     children: [
       inst.part("input", { label: props.label, placeholder: props.placeholder, autofocus: props.autofocus, class: packClass("Field", "frame") }),
-      <Scroll class="max-h-80 flex-col">
+      <Scroll>
         {inst.part("list", {
           label: props.label,
           children: (
@@ -105,11 +105,11 @@ export function Command(props: CommandProps): UiChild {
                       class: packClass("Command", "item"),
                       children: [
                         <Show when={i().icon}>
-                          <Icon name={i().icon!} class="size-4.5 shrink-0" />
+                          <Icon name={i().icon!} class="size-icon @Layout.content" />
                         </Show>,
-                        <Text class="grow min-w-0 truncate">{i().label}</Text>,
+                        <Text class="@Layout.viewport truncate">{i().label}</Text>,
                         <Show when={i().hint}>
-                          <Text class="shrink-0 text-xs text-fg-muted tabular-nums">{i().hint}</Text>
+                          <Text class="@Layout.content text-xs text-fg-muted tabular-nums">{i().hint}</Text>
                         </Show>,
                       ],
                     })

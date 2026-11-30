@@ -2,6 +2,7 @@ import { For, Icon, Scroll, Show, Text, View, packClass, t, type UiEvent } from 
 import "./rhythm.en.strings.ts";
 
 export interface RhythmDifficultyProps {
+  class?: string;
   /** The heading (the song's title); empty takes the kit's (Difficulty). */
   title: string;
   /** The song's charts in the game's order, keyed rows of { id, tier, label, rating, grade, score, locked }: tier the chart's family (easy, normal, hard, expert, master, special; on data-tier for the pack's colour, never alone); label its name as the game words it (Hard); rating its level number; grade the player's best grade on it (S, AA; empty unplayed); score the best score as the game formats it (981,200; empty Not played); locked it cannot be played yet (disabled). */
@@ -22,9 +23,9 @@ export interface RhythmDifficultyProps {
  */
 export function RhythmDifficulty(props: RhythmDifficultyProps) {
   return (
-    <View class={`flex-col gap-1 w-full min-w-0 text-fg`} label={props.title !== "" ? props.title : t("rhythm.difficulty.title")}>
-      <View class={`flex-row shrink w-full min-h-0`}>
-        <Text class={`text-xs font-semibold tracking-label uppercase min-w-0 whitespace-nowrap text-fg text-stroke-3 text-stroke-bg overflow-hidden`}>
+    <View class={`@container/difficulty-body @Layout.content max-w-full flex-col gap-1 w-full text-fg ${props.class ?? ""}`} label={props.title !== "" ? props.title : t("rhythm.difficulty.title")}>
+      <View class={`flex-row @Layout.pane w-full`}>
+        <Text class={`text-xs font-semibold tracking-label uppercase @Layout.text whitespace-nowrap text-fg text-stroke-3 text-stroke-bg overflow-hidden`}>
           {props.title !== "" ? props.title : t("rhythm.difficulty.title")}
         </Text>
       </View>
@@ -33,12 +34,12 @@ export function RhythmDifficulty(props: RhythmDifficultyProps) {
           <Text class={`text-base text-fg`}>{t("rhythm.difficulty.empty")}</Text>
         </View>
       }>
-        <Scroll class={`min-h-0 flex-1`}>
+        <Scroll class={``}>
           <View role="listbox" label={t("rhythm.difficulty.list")} class={`flex flex-row flex-wrap gap-2 py-0.5 px-0.5 pt-2 w-full`}>
             <For each={props.levels ?? []} key={(l) => l.id}>
               {(l) => (
                 <View
-                  class={`group/difficulty relative grow shrink basis-37.5 min-w-0 min-h-22 phone:min-h-11 flex-col items-stretch justify-start pt-3.25 phone:pt-1.75 px-4.5 phone:px-2.5 pb-sm transition duration-control bg-tile hover:bg-glass shadow-none rounded-none data-selected:bg-surface-hover data-selected:inset-shadow-bar data-selected:inset-shadow-hud-accent data-selected:-translate-y-1.5 phone:data-selected:translate-y-0 disabled:opacity-dim disabled:bg-tile disabled:shadow-none`}
+                  class={`group/difficulty relative @Layout.viewport w-tile max-w-full min-h-slot flex-col items-stretch justify-start pt-3.25 @max-reflow/difficulty-body:pt-1.75 px-4.5 @max-reflow/difficulty-body:px-2.5 pb-sm transition duration-control bg-tile hover:bg-glass shadow-none rounded-none data-selected:bg-surface-hover data-selected:inset-shadow-bar data-selected:inset-shadow-hud-accent data-selected:-translate-y-1.5 @max-reflow/difficulty-body:data-selected:translate-y-0 disabled:opacity-dim disabled:bg-tile disabled:shadow-none`}
                   role="option"
                   label={t("rhythm.difficulty.ratingName", { label: l().label, rating: l().rating })}
                   selected={l().id === props.selected}
@@ -54,35 +55,35 @@ export function RhythmDifficulty(props: RhythmDifficultyProps) {
                   data-selected={l().id === props.selected}
                 >
                   <View class={`absolute left-0 right-0 top-0 h-1.25 bg-chart-normal group-data-tier-easy/difficulty:bg-chart-easy group-data-tier-hard/difficulty:bg-chart-hard group-data-tier-expert/difficulty:bg-chart-expert group-data-tier-master/difficulty:bg-chart-master group-data-tier-special/difficulty:bg-fever`} />
-                  <View class={`flex-col items-start grow gap-0.5 phone:flex-row phone:flex-wrap phone:items-center phone:gap-x-1`}>
-                    <View class={`flex-row items-center flex-wrap gap-y-0.5 gap-x-1 max-w-full min-w-0 phone:flex-1 phone:basis-full`}>
-                      <Text class={`text-xs font-bold tracking-label uppercase min-w-0 max-w-full whitespace-nowrap text-ellipsis overflow-hidden text-chart-normal group-data-tier-easy/difficulty:text-chart-easy group-data-tier-hard/difficulty:text-chart-hard group-data-tier-expert/difficulty:text-chart-expert group-data-tier-master/difficulty:text-chart-master group-data-tier-special/difficulty:text-fever-ink group-data-selected/difficulty:text-fg`}>
+                  <View class={`flex-col items-start @Layout.viewport gap-0.5 @max-reflow/difficulty-body:flex-row @max-reflow/difficulty-body:flex-wrap @max-reflow/difficulty-body:items-center @max-reflow/difficulty-body:gap-x-1`}>
+                    <View class={`flex-row items-center flex-wrap gap-y-0.5 gap-x-1 max-w-full @Layout.text @max-reflow/difficulty-body:@Layout.fill @max-reflow/difficulty-body:@Layout.break`}>
+                      <Text class={`text-xs font-bold tracking-label uppercase @Layout.text max-w-full whitespace-nowrap text-ellipsis overflow-hidden text-chart-normal group-data-tier-easy/difficulty:text-chart-easy group-data-tier-hard/difficulty:text-chart-hard group-data-tier-expert/difficulty:text-chart-expert group-data-tier-master/difficulty:text-chart-master group-data-tier-special/difficulty:text-fever-ink group-data-selected/difficulty:text-fg`}>
                         {l().label}
                       </Text>
                       <Show when={l().locked}>
-                        <View class={`flex-row items-center gap-1 shrink ${packClass("Chip", "frame")}`} data-tag-locked={true}>
-                          <Icon class={`size-4 opacity-quiet`} name="lock" />
+                        <View class={`flex-row items-center gap-1  ${packClass("Chip", "frame")}`} data-tag-locked={true}>
+                          <Icon class={`size-icon-sm opacity-quiet`} name="lock" />
                           <Text class={`text-xs font-bold tracking-label uppercase whitespace-nowrap opacity-quiet`}>{t("rhythm.difficulty.locked")}</Text>
                         </View>
                       </Show>
                       <Show when={l().id === props.selected}>
-                        <View class={`flex-row items-center shrink ${packClass("Chip", "frame")}`} data-tag-selected={true}>
+                        <View class={`flex-row items-center  ${packClass("Chip", "frame")}`} data-tag-selected={true}>
                           <Text class={`text-xs font-bold tracking-label uppercase whitespace-nowrap`}>{t("rhythm.difficulty.selected")}</Text>
                         </View>
                       </Show>
                     </View>
-                    <View class={`self-start shrink phone:self-center`}>
-                      <Text class={`text-7xl phone:text-3xl leading-none font-bold tabular-nums whitespace-nowrap text-fg disabled:text-fg-muted`}>
+                    <View class={`self-start @max-reflow/difficulty-body:self-center`}>
+                      <Text class={`text-7xl @max-reflow/difficulty-body:text-3xl leading-none font-bold tabular-nums whitespace-nowrap text-fg disabled:text-fg-muted`}>
                         {t("rhythm.difficulty.rating", { rating: l().rating })}
                       </Text>
                     </View>
-                    <View class={`flex-row items-center max-w-full min-w-0 phone:flex-none`}>
+                    <View class={`flex-row items-center max-w-full @Layout.text @max-reflow/difficulty-body:@Layout.content`}>
                       <Show when={l().grade !== ""}>
-                        <View class={`flex-row items-center shrink text-gold ${packClass("Chip", "frame")}`} data-tag-grade={true}>
+                        <View class={`flex-row items-center  text-gold ${packClass("Chip", "frame")}`} data-tag-grade={true}>
                           <Text class={`text-xs font-bold tracking-label uppercase whitespace-nowrap`}>{l().grade}</Text>
                         </View>
                       </Show>
-                      <Text class={`min-w-0 text-base font-bold tabular-nums whitespace-nowrap text-ellipsis overflow-hidden text-fg-muted`}>
+                      <Text class={`@Layout.text text-base font-bold tabular-nums whitespace-nowrap text-ellipsis overflow-hidden text-fg-muted`}>
                         {l().score !== "" ? l().score : t("rhythm.difficulty.unplayed")}
                       </Text>
                     </View>

@@ -3,6 +3,7 @@ import { Button } from "../../controls/button";
 import "./states.en.strings.ts";
 
 export interface EmptyStateProps {
+  class?: string;
   /** Heading; empty uses Nothing here yet. */
   title?: string;
   /** Why this area is empty. */
@@ -25,21 +26,21 @@ export interface EmptyStateProps {
  */
 export function EmptyState(props: EmptyStateProps) {
   return (
-    <View class={`bg-tile shadow-sunk text-fg items-center text-center p-6 gap-4 rounded-block disabled:text-fg-subtle transition duration-base ease-out starting:opacity-0 starting:translate-y-2`} role="status" label={props.title || t("base.empty.title")}>
+    <View class={`@Layout.content bg-tile shadow-sunk text-fg items-center text-center p-6 gap-4 rounded-block disabled:text-fg-subtle transition duration-base ease-out starting:opacity-0 starting:translate-y-2 ${props.class ?? ""}`} role="status" label={props.title || t("base.empty.title")}>
       <Show when={(props.icon ?? "bag")}>
         <View class={`bg-card border-border text-fg justify-center items-center gap-4 size-16 rounded-capsule border`}>
-          <Icon class={`text-fg-muted size-8`} name={(props.icon ?? "bag")} />
+          <Icon class={`text-fg-muted size-icon-xl`} name={(props.icon ?? "bag")} />
         </View>
       </Show>
       <View class="items-center max-w-105 gap-1">
-        <Text class={`font-semibold text-lg text-fg m-0`}>
+        <Text class={`font-semibold text-lg text-fg`}>
           {props.title || t("base.empty.title")}
         </Text>
         <Show when={props.body}>
-          <Text class={`text-fg-muted text-center m-0`}>{props.body}</Text>
+          <Text class={`text-fg-muted text-center`}>{props.body}</Text>
         </Show>
         <Show when={props.hint}>
-          <Text class={`text-caption text-fg-muted text-center m-0`}>
+          <Text class={`text-caption text-fg-muted text-center`}>
             {props.hint}
           </Text>
         </Show>

@@ -1,9 +1,12 @@
 import { For, Image, Show, Text, View, createEffect, createMemo, packClass, t, untrack, useClock, useWorld, type UiEvent } from "@origingame/engine/ui";
 import type { Texture } from "@origingame/engine";
 import { Button } from "../../controls/button";
+import { Toolbar } from "../../controls/toolbar";
 import "./conversation.en.strings.ts";
 
 export interface RpgConversationProps {
+  /** Caller classes, applied last to the root. */
+  class?: string;
   /** The speaker's name; empty is narration. */
   speaker: string;
   /** The speaker's portrait (og.load.texture); 0 hides it. */
@@ -90,54 +93,54 @@ export function RpgConversation(props: RpgConversationProps) {
     }
   });
   return (
-    <View class={`@container/conversation-body flex-row grow shrink basis-0 flex-wrap overflow-y-auto p-4 gap-4 ${packClass("Plate", "frame")} disabled:text-fg-subtle`} label={props.speaker ? props.speaker : t("rpg.talk.narration")}>
-      <View class="absolute left-4 right-3/10 top-0 h-px bg-linear-to-r from-gold to-transparent pointer-events-none" />
+    <View class={`@container/conversation-body flex-row @Layout.fill flex-wrap overflow-y-auto gap-4 ${packClass("Plate", "frame")} disabled:text-fg-subtle ${props.class ?? ""}`} label={props.speaker ? props.speaker : t("rpg.talk.narration")}>
+      <View class="absolute start-4 end-3/10 top-0 h-px bg-linear-to-r from-gold to-transparent pointer-events-none" />
       <Show when={props.portrait}>
-        <Image class="w-40 object-cover object-top @max-reflow/conversation-body:size-24 shrink-0" src={props.portrait} />
+        <Image class="w-40 object-cover object-top @max-reflow/conversation-body:size-24 @Layout.content" src={props.portrait} />
       </Show>
-      <View class="w-21/50 py-3 px-0 gap-2 @max-reflow/conversation-body:w-full @max-reflow/conversation-body:grow @max-reflow/conversation-body:shrink @max-reflow/conversation-body:basis-0 @max-reflow/conversation-body:p-0">
+      <View class="w-21/50 py-3 px-0 gap-2 @max-reflow/conversation-body:w-full @max-reflow/conversation-body:@Layout.fill @max-reflow/conversation-body:p-0">
         <Show when={props.speaker}>
-          <Text class={`font-bold text-lg text-gold-fg self-start max-w-full pr-4 pl-2 tracking-label bg-gold rounded-control py-0.5 m-0`}>
+          <Text class={`font-bold text-lg text-gold-fg self-start max-w-full pe-4 ps-2 tracking-label bg-gold rounded-control py-0.5`}>
             {props.speaker}
           </Text>
         </Show>
-        <Text class={`text-2xl font-bold m-0 @max-reflow/conversation-body:text-lg`} label={props.line}>
+        <Text class={`text-2xl font-bold @max-reflow/conversation-body:text-lg`} label={props.line}>
           {shown()}
         </Text>
         <Show when={(props.showControls ?? false)}>
-          <View class={`flex-row flex-wrap items-center gap-1`}>
-            <View class={`flex-row gap-1 min-h-11 shrink px-4 items-center justify-center ${packClass("Button", "plate")}`} role="button" disabled={!(props.canBacklog ?? true)} onPress={(e) => props.onBacklog?.(e)}>
+          <Toolbar class="flex-row flex-wrap items-center gap-1" label={props.speaker || t("rpg.talk.narration")}>
+            <Button class="gap-1 min-h-control px-4" disabled={!(props.canBacklog ?? true)} onPress={(e) => props.onBacklog?.(e)}>
               <Text>{t("rpg.talk.backlog")}</Text>
-            </View>
-            <View class={`flex-row gap-1 min-h-11 shrink px-4 items-center justify-center ${packClass("Button", "plate")}`} role="button" disabled={!(props.canSkip ?? false)} onPress={(e) => props.onSkip?.(e)}>
+            </Button>
+            <Button class="gap-1 min-h-control px-4" disabled={!(props.canSkip ?? false)} onPress={(e) => props.onSkip?.(e)}>
               <Text>{t("rpg.talk.skip")}</Text>
-            </View>
-            <View class={`flex-row gap-1 group/auto relative min-h-11 shrink px-4 items-center justify-center ${packClass("Button", "plate")}`} role="button" pressed={(props.auto ?? false)} disabled={!(props.canAuto ?? true)} onPress={(e) => props.onToggleAuto?.(e)} data-selected={(props.auto ?? false)}>
-              <View class="absolute left-0 inset-y-0 w-0.75 bg-gold hidden group-data-selected/auto:block" />
+            </Button>
+            <Button class="gap-1 group/auto relative min-h-control px-4" pressed={(props.auto ?? false)} disabled={!(props.canAuto ?? true)} onPress={(e) => props.onToggleAuto?.(e)} data-selected={(props.auto ?? false)}>
+              <View class="absolute start-0 inset-y-0 w-0.75 bg-gold hidden group-data-selected/auto:block" />
               <Text>{t("rpg.talk.auto")}</Text>
-            </View>
-          </View>
+            </Button>
+          </Toolbar>
         </Show>
       </View>
       <Show when={props.replies.length} fallback={
-          <View class="grow shrink basis-0 items-end justify-end p-3 gap-2 @max-reflow/conversation-body:basis-full @max-reflow/conversation-body:p-0">
+          <View class="@Layout.fill items-end justify-end p-3 gap-2 @max-reflow/conversation-body:@Layout.break @max-reflow/conversation-body:p-0">
             <Button onPress={(e) => props.onNext?.(e)} onAction={{ confirm: (e) => props.onNext?.(e) }}>
               <Text>{t("rpg.talk.continue")}</Text>
             </Button>
           </View>
       }>
-        <View class="grow shrink basis-0 justify-center py-3 px-0 m-0 gap-0.5 @max-reflow/conversation-body:basis-full @max-reflow/conversation-body:p-0" role="listbox" label={t("rpg.talk.replies")}>
+        <View class="@Layout.fill justify-center py-3 px-0 gap-0.5 @max-reflow/conversation-body:@Layout.break @max-reflow/conversation-body:p-0" role="listbox" label={t("rpg.talk.replies")}>
           <For each={props.replies} key={(r) => r.id}>
             {(r) => (
             <View class="w-full">
-              <View class={`flex-row items-center justify-start gap-1 group/row relative text-fg transition duration-control w-full min-h-9 pointer-coarse:min-h-11 py-1 px-3 ${r().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} hover:bg-surface-hover disabled:text-fg-subtle data-used:text-fg-subtle data-down:opacity-dim`} role="option" selected={r().id === props.selected} onPress={(e) => props.onReply?.(e, r().id)} data-used={r().used} data-selected={r().id === props.selected}>
-                <View class="absolute left-0 inset-y-0 w-0.75 bg-hud-accent hidden group-data-selected/row:block" />
+              <View class={`flex-row items-center justify-start gap-1 group/row relative text-fg transition duration-control w-full min-h-control-sm pointer-coarse:min-h-control py-1 px-3 ${r().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} hover:bg-surface-hover disabled:text-fg-subtle data-used:text-fg-subtle data-down:opacity-dim`} role="option" selected={r().id === props.selected} onPress={(e) => props.onReply?.(e, r().id)} data-used={r().used} data-selected={r().id === props.selected}>
+                <View class="absolute start-0 inset-y-0 w-0.75 bg-hud-accent hidden group-data-selected/row:block" />
                 <View class="flex-row items-center w-full gap-3">
-                  <Text class={`tabular-nums min-w-6 text-center font-bold ${r().id === props.selected ? "rounded-control bg-gold text-gold-fg shadow-none":`${packClass("Chip", "frame")} text-gold group-data-used/row:text-fg-subtle`}`}>
+                  <Text class={`tabular-nums min-w-icon-lg text-center font-bold ${r().id === props.selected ? "rounded-control bg-gold text-gold-fg shadow-none":`${packClass("Chip", "frame")} text-gold group-data-used/row:text-fg-subtle`}`}>
                     {t("rpg.talk.number", { number: r().number })}
                   </Text>
-                  <Text class="grow shrink basis-0 text-start">{r().text}</Text>
-                  <View class="rotate-45 bg-gold shadow-glow shadow-gold ring-thick ring-glow size-2 shrink-0 invisible group-data-selected/row:visible" />
+                  <Text class="@Layout.fill text-start">{r().text}</Text>
+                  <View class="rotate-45 bg-gold shadow-glow shadow-gold ring-thick ring-glow size-2 @Layout.content invisible group-data-selected/row:visible" />
                 </View>
               </View>
             </View>

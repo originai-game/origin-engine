@@ -3,6 +3,7 @@ import { Progress } from "../../controls/progress";
 import "./combo.en.strings.ts";
 
 export interface ComboProps {
+  class?: string;
   /** The game's combo count, shown at zero too. Default 0. */
   count?: number;
   /** The game's multiplier; it is not derived from count. Default 1. */
@@ -29,7 +30,7 @@ export function Combo(props: ComboProps) {
   return (
     <Show when={!hidden()}>
       <View
-        class={`group/combo flex-col max-w-full ${packClass("Plate", "frame")} ${packClass("Combo", "plate")}`}
+        class={`group/combo flex-col max-w-full ${packClass("Plate", "frame")} ${packClass("Combo", "plate")} ${props.class ?? ""}`}
         role="status"
         data-active={state() === "active"}
         data-broken={state() === "broken"}

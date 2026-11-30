@@ -1,8 +1,11 @@
 import { For, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
+import { Button } from "../../controls/button";
 import { Spinner } from "../base/spinner";
 import "./dialogue.en.strings.ts";
 
 export interface RpgConversationBacklogProps {
+  /** Caller classes, applied last to the root. */
+  class?: string;
   /** The history title; empty uses Conversation history. */
   title?: string;
   /** Chronological keyed { id, speaker, text, canReplay } entries. Empty speaker is narration. The game supplies history and audio availability; lines keep their original wording. Default []. */
@@ -33,53 +36,53 @@ export interface RpgConversationBacklogProps {
  */
 export function RpgConversationBacklog(props: RpgConversationBacklogProps) {
   return (
-    <View class={`w-full gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")}`} label={props.title || t("rpg.talk.history")} busy={(props.loading ?? false)} onAction={{ back: (e) => props.onClose?.(e) }}>
+    <View class={`@container/conversation-backlog-body @Layout.pane w-full gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title || t("rpg.talk.history")} busy={(props.loading ?? false)} onAction={{ back: (e) => props.onClose?.(e) }}>
       <View class={`flex-row flex-wrap items-center gap-2`}>
-        <Text class={`grow shrink font-display text-base font-bold leading-tight text-fg m-0`}>
+        <Text class={`@Layout.viewport font-display text-base font-bold leading-tight text-fg`}>
           {props.title || t("rpg.talk.history")}
         </Text>
-        <View class={`flex-row gap-1 min-h-11 shrink px-4 items-center justify-center ${packClass("Button", "plate")}`} role="button" onPress={(e) => props.onClose?.(e)}>
+        <Button class="gap-1 min-h-control px-4" onPress={(e) => props.onClose?.(e)}>
           <Text>{t("rpg.talk.close")}</Text>
-        </View>
+        </Button>
       </View>
       <Show when={(props.loading ?? false)}>
         <View class={`flex-row items-center text-caption text-fg-muted gap-2`} role="status">
           <Spinner name={t("rpg.talk.historyLoading")} />
-          <Text class="shrink">{t("rpg.talk.historyLoading")}</Text>
+          <Text class="">{t("rpg.talk.historyLoading")}</Text>
         </View>
       </Show>
-      <View class={`grow shrink gap-3 overflow-auto`} role="log" label={t("rpg.talk.history")}>
+      <View class={`@Layout.viewport gap-3 overflow-auto`} role="log" label={t("rpg.talk.history")}>
         <Show when={(props.hasOlder ?? false)}>
-          <View class={`flex-row gap-1 min-h-11 self-center px-4 items-center justify-center ${packClass("Button", "plate")}`} role="button" disabled={(props.loading ?? false)} onPress={(e) => props.onOlder?.(e)}>
+          <Button class="gap-1 min-h-control self-center px-4" disabled={(props.loading ?? false)} onPress={(e) => props.onOlder?.(e)}>
             <Text>{t("rpg.talk.older")}</Text>
-          </View>
+          </Button>
         </Show>
         <For each={(props.lines ?? [])} key={(entry) => entry.id}>
           {(entry) => (
           <View class={`group/row relative text-fg transition duration-control py-2 px-3 gap-2 ${packClass("Row", "frame")} hover:bg-surface-hover data-playing:bg-surface-hover disabled:text-fg-subtle data-done:text-fg-subtle data-down:opacity-dim`} data-playing={entry().id === props.playing}>
-            <View class="absolute left-0 inset-y-0 w-0.75 bg-gold hidden group-data-playing/row:block" />
-            <Text class={`font-bold text-caption text-gold tracking-label uppercase m-0 data-narration:text-fg-muted data-narration:normal-case`} data-narration={!entry().speaker}>
+            <View class="absolute start-0 inset-y-0 w-0.75 bg-gold hidden group-data-playing/row:block" />
+            <Text class={`font-bold text-caption text-gold tracking-label uppercase data-narration:text-fg-muted data-narration:normal-case`} data-narration={!entry().speaker}>
               {entry().speaker || t("rpg.talk.narration")}
             </Text>
-            <Text class={`text-fg m-0 data-narration:text-fg-muted data-narration:italic`} data-narration={!entry().speaker}>
+            <Text class={`text-fg data-narration:text-fg-muted data-narration:italic`} data-narration={!entry().speaker}>
               {entry().text}
             </Text>
             <Show when={entry().id === props.playing} fallback={
                 <Show when={entry().canReplay}>
-                  <View class={`flex-row gap-1 min-h-11 self-start px-4 items-center justify-center ${packClass("Button", "plate")}`} role="button" disabled={(props.loading ?? false)} onPress={(e) => props.onReplay?.(e, entry().id)}>
+                  <Button class="gap-1 min-h-control self-start px-4" disabled={(props.loading ?? false)} onPress={(e) => props.onReplay?.(e, entry().id)}>
                     <Text>{t("rpg.talk.replay", { speaker: entry().speaker || t("rpg.talk.narration") })}</Text>
-                  </View>
+                  </Button>
                 </Show>
             }>
-              <View class={`flex-row gap-1 min-h-11 self-start px-4 items-center justify-center ${packClass("Button", "plate")}`} role="button" onPress={(e) => props.onStop?.(e, entry().id)}>
+              <Button class="gap-1 min-h-control self-start px-4" onPress={(e) => props.onStop?.(e, entry().id)}>
                 <Text>{t("rpg.talk.stop")}</Text>
-              </View>
+              </Button>
             </Show>
           </View>
           )}
         </For>
         <Show when={!(props.lines ?? []).length && !(props.loading ?? false)}>
-          <Text class={`text-caption text-fg-muted text-center p-4 m-0`} role="status">
+          <Text class={`text-caption text-fg-muted text-center p-4`} role="status">
             {t("rpg.talk.historyEmpty")}
           </Text>
         </Show>

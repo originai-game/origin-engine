@@ -1,11 +1,14 @@
 import type { Texture } from "@origingame/engine";
 import {For, Image, Scroll, Show, Text, packClass, type UiEvent, View, t} from "@origingame/engine/ui";
+import { Button } from "../../controls/button";
 import { EmptyState } from "../base/empty-state";
 import { ErrorState } from "../base/error-state";
 import { Spinner } from "../base/spinner";
 import "./meta.en.strings.ts";
 
 export interface NewsProps {
+  /** Caller classes, applied last to the root. */
+  class?: string;
   /** Heading; empty uses News and updates. */
   title?: string;
   /** Keyed { id, title, date, kind, summary, body, image, unread, pinned, actionLabel } articles in the game's order. kind is game-formatted text (Patch notes, Event); body is plain multiline text, never HTML. image is a loaded texture handle or 0. Default []. */
@@ -31,48 +34,48 @@ export interface NewsProps {
  */
 export function News(props: NewsProps) {
   return (
-    <View class={`w-full max-h-full gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")}`} label={props.title || t("meta.news.title")} busy={(props.loading ?? false)}>
-      <View class={`min-h-12 border-b border-border-muted py-1 px-4`}>
-        <Text class={`font-display text-base font-bold leading-tight text-fg m-0`}>
+    <View class={`@container/news-body @Layout.pane w-full max-h-full gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title || t("meta.news.title")} busy={(props.loading ?? false)}>
+      <View class={`min-h-control border-b border-border-muted py-1 px-4`}>
+        <Text class={`font-display text-base font-bold leading-tight text-fg`}>
           {props.title || t("meta.news.title")}
         </Text>
       </View>
       <Show when={(props.loading ?? false)} fallback={
           <Show when={props.error} fallback={
               <Show when={!(props.entries ?? []).length} fallback={
-                  <Scroll class="shrink gap-2">
-                    <View class={`w-full p-0 m-0 gap-3 ${packClass("List", "cascade")}`}>
+                  <Scroll class="" contentClass="gap-2">
+                    <View class={`w-full p-0 gap-3 ${packClass("List", "cascade")}`}>
                       <For each={(props.entries ?? [])}>
                         {(entry) => (
                         <View class={`${packClass("List", "item")}`}>
                           <View class={`rounded-card bg-layer-2 transition duration-control items-start py-3 px-4 gap-2 data-selected:inset-ring-regular data-selected:inset-ring-accent data-down:opacity-dim`} data-unread={entry().unread} data-pinned={entry().pinned}>
                             <View class="flex-row flex-wrap items-center w-full gap-2">
-                              <Text class={`font-bold text-caption text-info tracking-label uppercase bg-well py-0 px-1 rounded-capsule shrink`}>
+                              <Text class={`font-bold text-caption text-info tracking-label uppercase bg-well py-0 px-1 rounded-capsule `}>
                                 {entry().kind}
                               </Text>
-                              <Text class={`text-caption text-fg-subtle shrink`}>
+                              <Text class={`text-caption text-fg-subtle `}>
                                 {entry().date}
                               </Text>
                               <Show when={entry().pinned}>
-                                <Text class={`font-bold text-caption tabular-nums rounded-control bg-gold text-gold-fg transition duration-control tracking-label uppercase py-0 px-1 shrink`}>
+                                <Text class={`font-bold text-caption tabular-nums rounded-control bg-gold text-gold-fg transition duration-control tracking-label uppercase py-0 px-1 `}>
                                   {t("meta.news.pinned")}
                                 </Text>
                               </Show>
                               <Show when={entry().unread}>
-                                <Text class={`font-bold text-caption tabular-nums rounded-control bg-gold text-gold-fg transition duration-control tracking-label uppercase py-0 px-1 shrink`}>
+                                <Text class={`font-bold text-caption tabular-nums rounded-control bg-gold text-gold-fg transition duration-control tracking-label uppercase py-0 px-1 `}>
                                   {t("meta.news.unread")}
                                 </Text>
                               </Show>
                             </View>
                             <View class={`tracking-xs text-fg-muted w-full`} role="heading" level={3}>
-                              <View class={`flex-row items-center justify-center gap-1 w-full min-h-11 text-start px-0`} role="button" expanded={entry().id === props.selected} label={entry().title} disabled={(props.disabled ?? false)} onPress={(e) => props.onChoose?.(e, entry().id)}>
+                              <Button variant="ghost" class="gap-1 w-full min-h-control text-start px-0" expanded={entry().id === props.selected} label={entry().title} disabled={(props.disabled ?? false)} onPress={(e) => props.onChoose?.(e, entry().id)}>
                                 <Text class={`font-bold text-xl leading-6.5 text-fg w-full whitespace-normal`}>
                                   {entry().title}
                                 </Text>
-                              </View>
+                              </Button>
                             </View>
                             <Show when={entry().summary}>
-                              <Text class={`text-caption text-fg-muted m-0`}>
+                              <Text class={`text-caption text-fg-muted`}>
                                 {entry().summary}
                               </Text>
                             </Show>
@@ -81,14 +84,14 @@ export function News(props: NewsProps) {
                                 <Image class={`w-full max-h-60 aspect-2/1 object-cover rounded-card bg-layer-2`} src={entry().image} />
                               </Show>
                               <Show when={entry().body}>
-                                <Text class={`text-fg-muted m-0`}>
+                                <Text class={`text-fg-muted`}>
                                   {entry().body}
                                 </Text>
                               </Show>
                               <Show when={entry().actionLabel}>
-                                <View class={`flex-row items-center justify-center gap-1 max-w-full min-h-11`} role="button" disabled={(props.disabled ?? false)} onPress={(e) => props.onOpen?.(e, entry().id)}>
+                                <Button variant="ghost" class="gap-1 max-w-full min-h-control" disabled={(props.disabled ?? false)} onPress={(e) => props.onOpen?.(e, entry().id)}>
                                   <Text class="whitespace-normal">{entry().actionLabel}</Text>
-                                </View>
+                                </Button>
                               </Show>
                             </Show>
                           </View>
@@ -106,7 +109,7 @@ export function News(props: NewsProps) {
       }>
         <View class="flex-row items-center p-4 gap-2" role="status">
           <Spinner name={t("meta.loading")} />
-          <Text class="shrink">{t("meta.loading")}</Text>
+          <Text class="">{t("meta.loading")}</Text>
         </View>
       </Show>
     </View>

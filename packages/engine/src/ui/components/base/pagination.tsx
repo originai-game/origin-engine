@@ -1,7 +1,8 @@
-import {For, Icon, Show, Text, packClass, type UiEvent, View} from "@origingame/engine/ui";
-import { Button } from "../controls/button";
+import {For, Icon, Show, Text, type UiEvent, View} from "@origingame/engine/ui";
+import { Button } from "../../controls/button";
 
 export interface PaginationProps {
+  class?: string | undefined;
   /** The page buttons, a keyed collection of { id, label, current }; a gap is { id, label: "…", gap: true }. */
   pages: ReadonlyArray<{ id: string; label: string; current?: boolean; gap?: boolean }>;
   /** The navigation's accessible name (Pages). */
@@ -27,21 +28,21 @@ export interface PaginationProps {
  */
 export function Pagination(props: PaginationProps) {
   return (
-    <View class={`flex-row items-center text-fg max-w-full p-0 gap-1 disabled:text-fg-subtle`} role="navigation" label={props.label}>
-      <Button class={`min-w-11 min-h-11 p-0 rounded-control`} disabled={props.atStart} onPress={(e) => props.onPrevious?.(e)} label={props.previousLabel ?? props.label}>
-        <Icon class="size-4 rtl:-scale-x-100" name="chevronLeft" />
+    <View class={`@container/pagination flex-row flex-wrap items-center text-fg max-w-full gap-xs disabled:text-fg-subtle ${props.class ?? ""}`} role="navigation" label={props.label}>
+      <Button class={`min-w-control min-h-control p-0 rounded-control`} disabled={props.atStart} onPress={(e) => props.onPrevious?.(e)} label={props.previousLabel ?? props.label}>
+        <Icon class="size-icon-sm rtl:-scale-x-100" name="chevronLeft" />
       </Button>
-      <View class="flex-row flex-wrap items-center shrink justify-center p-0 m-0 gap-1">
+      <View class="flex-row flex-wrap items-center justify-center p-0 gap-1">
         <For each={props.pages}>
           {(p) => (
-          <View class="shrink">
+          <View class="">
             <Show when={p().gap}>
-              <View class="min-w-11 min-h-11 items-center justify-center rounded-control bg-tile" aria-hidden="true">
+              <View class="min-w-control min-h-control items-center justify-center rounded-control bg-tile" aria-hidden="true">
                 <Text class="font-bold text-fg-muted">{p().label}</Text>
               </View>
             </Show>
             <Show when={!p().gap}>
-              <Button variant={p().current ? "primary" : undefined} class={`min-w-11 min-h-11 font-bold rounded-control ${p().current ? "" : "bg-tile inset-ring-hairline inset-ring-border"}`} selected={p().current === true} label={p().label} onPress={(e) => props.onPage?.(e, p().id)} data-current={p().current} data-variant-primary={(p().current ? "primary" : "quiet") === "primary"} data-variant-quiet={(p().current ? "primary" : "quiet") === "quiet"}>
+              <Button variant={p().current ? "primary" : undefined} class={`min-w-control min-h-control font-bold rounded-control ${p().current ? "" : "bg-tile inset-ring-hairline inset-ring-border"}`} selected={p().current === true} label={p().label} onPress={(e) => props.onPage?.(e, p().id)} data-current={p().current}>
                 <Text class="tabular-nums">{p().label}</Text>
               </Button>
             </Show>
@@ -49,8 +50,8 @@ export function Pagination(props: PaginationProps) {
           )}
         </For>
       </View>
-      <Button class={`min-w-11 min-h-11 p-0 rounded-control`} disabled={props.atEnd} onPress={(e) => props.onNext?.(e)} label={props.nextLabel ?? props.label}>
-        <Icon class="size-4 rtl:-scale-x-100" name="chevronRight" />
+      <Button class={`min-w-control min-h-control p-0 rounded-control`} disabled={props.atEnd} onPress={(e) => props.onNext?.(e)} label={props.nextLabel ?? props.label}>
+        <Icon class="size-icon-sm rtl:-scale-x-100" name="chevronRight" />
       </Button>
     </View>
   );

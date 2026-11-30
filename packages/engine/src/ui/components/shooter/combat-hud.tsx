@@ -8,6 +8,7 @@ import { HudDock, HudStage } from "../../layout/hud-stage";
 import "./shooter.en.strings.ts";
 
 export interface CombatHudProps {
+  class?: string;
   /** Health now. */
   health?: number;
   /** Most health. Default 1. */
@@ -53,8 +54,8 @@ export interface CombatHudProps {
  */
 export function CombatHud(props: CombatHudProps) {
   return (
-    <HudStage>
-      <View class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 size-63 phone:size-42 pointer-events-none">
+    <HudStage class={`@container/shooter-combat-hud ${props.class ?? ""}`}>
+      <View class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 size-63 @max-reflow/shooter-combat-hud:size-42 pointer-events-none">
         <DamageDirection hits={props.hits ?? []} />
       </View>
       <View class="absolute inset-0 flex-row items-center justify-center pointer-events-none">
@@ -72,7 +73,7 @@ export function CombatHud(props: CombatHudProps) {
       <HudDock slot="vitals">
         {(slot) => (
           <View
-            class={`py-2 px-3 max-w-full ${slot().compact ? "w-56" : "w-70"} ${packClass("Plate", "frame")}`}
+            class={`max-w-full ${slot().compact ? "w-pane-xs" : "w-pane-sm"} ${packClass("Plate", "frame")}`}
           >
             <StatBar
               value={props.health ?? 0}

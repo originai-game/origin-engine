@@ -1,7 +1,9 @@
 import { For, Show, Text, View, packClass, t } from "@origingame/engine/ui";
 import "./rhythm.en.strings.ts";
+import { useDockedHudSlot } from "../../layout/hud-stage";
 
 export interface RhythmChainProps {
+  class?: string;
   /** The score multiplier as the game words it (×4); empty hides the chain. */
   multiplier: string;
   /** How many of the steps to the next multiplier are lit. */
@@ -17,16 +19,17 @@ export interface RhythmChainProps {
  * steps to the next one as leaning pips. The game counts both; read only.
  */
 export function RhythmChain(props: RhythmChainProps) {
+  const slot = useDockedHudSlot();
   return (
-    <View class={`flex-row items-center gap-1 max-w-full`} role="group" label={t("rhythm.chain.name", { multiplier: props.multiplier })}>
+    <View class={`@container/chain-body @Layout.content w-full max-w-pane-xs flex-row flex-wrap items-center gap-1 data-compact:gap-0.5 ${props.class ?? ""}`} role="group" label={t("rhythm.chain.name", { multiplier: props.multiplier })} data-compact={slot?.().compact}>
       <Show when={props.multiplier !== ""}>
         <Show when={`${props.multiplier}·${props.hit}`} keyed>
           {() => (
-          <View class={`flex-row items-baseline gap-1 py-0.5 px-3 shrink animate-pop ${packClass("Plate", "frame")}`}>
+          <View class={`flex-row items-baseline gap-1 animate-pop ${packClass("Plate", "frame", "tight")}`}>
             <Text class={`text-xs font-semibold tracking-label uppercase whitespace-nowrap opacity-quiet`}>
               {t("rhythm.chain.label")}
             </Text>
-            <Text class={`text-title leading-tight font-bold tabular-nums whitespace-nowrap text-hud-accent-ink`}>
+            <Text class={`text-title @max-reflow/chain-body:text-base leading-tight font-bold tabular-nums whitespace-nowrap text-hud-accent-ink`}>
               {props.multiplier}
             </Text>
           </View>
@@ -34,7 +37,7 @@ export function RhythmChain(props: RhythmChainProps) {
         </Show>
         <Show when={(props.steps ?? 8) > 0}>
           <View
-            class={`relative shrink h-1.25 -skew-x-22`}
+            class={`relative  h-1.25 -skew-x-22`}
             style={{ width: `${(props.steps ?? 8) * 15 - 3}px` }}
             role="meter"
             label={t("rhythm.chain.steps")}
@@ -44,7 +47,7 @@ export function RhythmChain(props: RhythmChainProps) {
           >
             <View class={`absolute inset-0 flex-row gap-0.75`}>
               <For each={Array.from({ length: props.steps ?? 8 }, (_, i) => i)}>
-                {() => <View class={`w-3 shrink-0 bg-sheen`} />}
+                {() => <View class={`w-3 @Layout.content bg-sheen`} />}
               </For>
             </View>
             <View
@@ -53,7 +56,7 @@ export function RhythmChain(props: RhythmChainProps) {
             >
               <View class={`h-full flex-row gap-0.75`} style={{ width: `${(props.steps ?? 8) * 15 - 3}px` }}>
                 <For each={Array.from({ length: props.steps ?? 8 }, (_, i) => i)}>
-                  {() => <View class={`w-3 shrink-0 bg-hud-accent shadow-glow-sm`} />}
+                  {() => <View class={`w-3 @Layout.content bg-hud-accent shadow-glow-sm`} />}
                 </For>
               </View>
             </View>

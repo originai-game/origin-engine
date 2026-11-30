@@ -1,8 +1,10 @@
+import { Button } from "../../controls/button";
 import { Icon, Show, Text, View, formatDuration, formatNumber, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import { Spinner } from "./spinner";
 import "./item-slot.en.strings.ts";
 
 export interface ItemSlotProps {
+  class?: string;
   /** The item name, also its accessible name and tooltip. Empty slots use the localized empty-slot name. */
   name?: string;
   /** An atlas icon. Empty is no item art. */
@@ -39,8 +41,8 @@ export interface ItemSlotProps {
  */
 export function ItemSlot(props: ItemSlotProps) {
   return (
-    <View class={`text-fg w-24 p-0 gap-1 disabled:text-fg-subtle`}>
-      <View class={`relative flex-row items-center justify-center gap-1 group/slot transition duration-control w-full h-24 min-h-11 p-2 overflow-hidden data-selected:inset-ring-regular data-selected:inset-ring-accent data-done:inset-ring-regular data-done:inset-ring-success active:inset-ring-regular active:inset-ring-accent active:shadow-glow active:shadow-accent active:bg-none active:bg-tile-pressed hover:shadow-plate hover:inset-ring-hairline hover:inset-ring-well-rim data-empty:shadow-sunk data-locked:shadow-sunk data-locked:scale-100 disabled:shadow-sunk disabled:text-fg-subtle data-down:opacity-dim ${packClass("Slot", "frame")}`} role="button" data-rarity-uncommon={props.rarity === "uncommon"} data-rarity-rare={props.rarity === "rare"} data-rarity-epic={props.rarity === "epic"} data-rarity-legendary={props.rarity === "legendary"} data-rarity-mythic={props.rarity === "mythic"} data-empty={(props.empty ?? false)} data-selected={(props.selected ?? false)} data-locked={(props.locked ?? false)} label={t("base.item-slot.label", { name: props.name || t("base.item-slot.empty"), state: (props.loading ?? false) ? t("base.item-slot.loading") : (props.locked ?? false) ? t("base.item-slot.locked") : (props.disabled ?? false) ? t("base.item-slot.disabled") : (props.cooldown ?? 0) > 0 ? t("base.item-slot.cooldown", { time: formatDuration((props.cooldown ?? 0)) }) : (props.empty ?? false) ? t("base.item-slot.empty") : t("base.item-slot.count", { count: (props.count ?? 1) }) })} pressed={(props.selected ?? false)} busy={(props.loading ?? false)} disabled={(props.disabled ?? false) || (props.locked ?? false) || (props.loading ?? false)} onPress={(e) => props.onChoose?.(e)} data-cooling={(props.cooldown ?? 0) > 0 && !(props.empty ?? false) && !(props.loading ?? false)}>
+    <View class={`@Layout.content text-fg w-art max-w-full p-0 gap-1 disabled:text-fg-subtle ${props.class ?? ""}`}>
+      <Button class={`relative flex-row items-center justify-center gap-1 group/slot transition duration-control w-full h-art min-h-control p-2 overflow-hidden data-selected:inset-ring-regular data-selected:inset-ring-accent data-done:inset-ring-regular data-done:inset-ring-success active:inset-ring-regular active:inset-ring-accent active:shadow-glow active:shadow-accent active:bg-none active:bg-tile-pressed hover:shadow-plate hover:inset-ring-hairline hover:inset-ring-well-rim data-empty:shadow-sunk data-locked:shadow-sunk data-locked:scale-100 disabled:shadow-sunk disabled:text-fg-subtle data-down:opacity-dim ${packClass("Slot", "frame")}`} variant="ghost" data-rarity-uncommon={props.rarity === "uncommon"} data-rarity-rare={props.rarity === "rare"} data-rarity-epic={props.rarity === "epic"} data-rarity-legendary={props.rarity === "legendary"} data-rarity-mythic={props.rarity === "mythic"} data-empty={(props.empty ?? false)} data-selected={(props.selected ?? false)} data-locked={(props.locked ?? false)} label={t("base.item-slot.label", { name: props.name || t("base.item-slot.empty"), state: (props.loading ?? false) ? t("base.item-slot.loading") : (props.locked ?? false) ? t("base.item-slot.locked") : (props.disabled ?? false) ? t("base.item-slot.disabled") : (props.cooldown ?? 0) > 0 ? t("base.item-slot.cooldown", { time: formatDuration((props.cooldown ?? 0)) }) : (props.empty ?? false) ? t("base.item-slot.empty") : t("base.item-slot.count", { count: (props.count ?? 1) }) })} pressed={(props.selected ?? false)} busy={(props.loading ?? false)} disabled={(props.disabled ?? false) || (props.locked ?? false) || (props.loading ?? false)} onPress={(e) => props.onChoose?.(e)} data-cooling={(props.cooldown ?? 0) > 0 && !(props.empty ?? false) && !(props.loading ?? false)}>
         <Show when={!(props.empty ?? false)}>
           <View class="absolute inset-0 pointer-events-none rounded-card inset-ring-regular inset-ring-common group-data-rarity-uncommon/slot:inset-ring-uncommon group-data-rarity-rare/slot:inset-ring-rare group-data-rarity-epic/slot:inset-ring-epic group-data-rarity-legendary/slot:inset-ring-legendary group-data-rarity-mythic/slot:inset-ring-mythic group-data-selected/slot:inset-ring-accent" />
         </Show>
@@ -51,7 +53,7 @@ export function ItemSlot(props: ItemSlotProps) {
           <Icon class={`text-fg-muted size-9/25`} name="plus" />
         </Show>
         <Show when={(props.loading ?? false)}>
-          <View class={`grow shrink basis-0 justify-center items-center absolute inset-0 gap-2`}>
+          <View class={`@Layout.fill justify-center items-center absolute inset-0 gap-2`}>
             <Spinner name={t("base.item-slot.loading")} />
           </View>
         </Show>
@@ -62,12 +64,12 @@ export function ItemSlot(props: ItemSlotProps) {
           </View>
         </Show>
         <Show when={(props.count ?? 1) > 1 && !(props.empty ?? false) && !(props.loading ?? false)}>
-          <View class={`text-caption bg-raised-lo inset-ring-hairline inset-ring-border text-fg transition duration-control absolute right-0.5 bottom-0.5 py-0 px-1 rounded-capsule`}>
+          <View class={`text-caption bg-raised-lo inset-ring-hairline inset-ring-border text-fg transition duration-control absolute end-0.5 bottom-0.5 py-0 px-1 rounded-capsule`}>
             <Text class="tabular-nums">{formatNumber((props.count ?? 1))}</Text>
           </View>
         </Show>
         <Show when={props.keyLabel}>
-          <View class={`text-caption bg-raised-lo inset-ring-hairline inset-ring-border text-fg transition duration-control absolute left-0.5 top-0.5 py-0 px-1 rounded-capsule`}>
+          <View class={`text-caption bg-raised-lo inset-ring-hairline inset-ring-border text-fg transition duration-control absolute start-0.5 top-0.5 py-0 px-1 rounded-capsule`}>
             <Text class="tabular-nums">{props.keyLabel}</Text>
           </View>
         </Show>
@@ -76,7 +78,7 @@ export function ItemSlot(props: ItemSlotProps) {
             <Text class="tabular-nums whitespace-nowrap text-ellipsis">{(props.locked ?? false) ? t("base.item-slot.locked") : t("base.item-slot.disabled")}</Text>
           </View>
         </Show>
-      </View>
+      </Button>
       <Show when={(props.showName ?? false)}>
         <Text class={`text-caption text-fg-muted text-center`}>
           {props.name || ((props.loading ?? false) ? t("base.item-slot.loading") : t("base.item-slot.empty"))}

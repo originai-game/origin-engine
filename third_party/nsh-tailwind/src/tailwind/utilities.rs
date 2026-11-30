@@ -1043,6 +1043,42 @@ fn env_shorthand(
     )
 }
 
+/// Logical safe/HUD edges resolve to the physical inset on the same side,
+/// not the LTR side's environment variable after mirroring.
+pub(super) fn logical_env(theme: &Theme, utility: &str, rtl: bool) -> Option<Vec<Decl>> {
+    let (prefix, value) = utility.split_once('-')?;
+    let (prefix, value) = if prefix == "inset" {
+        let (edge, value) = value.split_once('-')?;
+        (
+            match edge {
+                "s" => "start",
+                "e" => "end",
+                _ => return None,
+            },
+            value,
+        )
+    } else {
+        (prefix, value)
+    };
+    let start = matches!(prefix, "ps" | "ms" | "start");
+    let left = start != rtl;
+    let key = match (prefix, left) {
+        ("ps" | "pe", true) => K::PaddingLeft,
+        ("ps" | "pe", false) => K::PaddingRight,
+        ("ms" | "me", true) => K::MarginLeft,
+        ("ms" | "me", false) => K::MarginRight,
+        ("start" | "end", true) => K::Left,
+        ("start" | "end", false) => K::Right,
+        _ => return None,
+    };
+    let (safe, hud) = if left {
+        (EnvVar::SafeAreaInsetLeft, EnvVar::HudInsetLeft)
+    } else {
+        (EnvVar::SafeAreaInsetRight, EnvVar::HudInsetRight)
+    };
+    env_shorthand(theme, value, false, &[(key, safe, hud)])
+}
+
 /// Origin Engine: an inset utility (`top-*`, `right-*`, `bottom-*`, `left-*`),
 /// accepting `safe[-<step>]`, `hud[-<step>]`, `[env(...)]`, or normal lengths.
 fn inset_side(

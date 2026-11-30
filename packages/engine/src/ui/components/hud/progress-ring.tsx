@@ -2,6 +2,7 @@ import { Show, Text, View, formatNumber, packClass, t } from "@origingame/engine
 import "./progress-ring.en.strings.ts";
 
 export interface ProgressRingProps {
+  class?: string;
   /** Done, 0 to 1. */
   value: number;
   /** Working with no known value: the arc turns (indeterminate). */
@@ -24,7 +25,7 @@ export function ProgressRing(props: ProgressRingProps) {
   const share = () => Math.min(Math.max(props.value, 0), 1);
   return (
     <View
-      class={`group/ring relative ${packClass("Ring", "box")}`}
+      class={`group/ring relative max-w-full ${packClass("Ring", "box")} ${props.class ?? ""}`}
       role="progressbar"
       label={(props.name ?? "") !== "" ? props.name : props.spinning ? t("component.progress-ring.loading") : t("component.progress-ring.name")}
       valueMin={0}

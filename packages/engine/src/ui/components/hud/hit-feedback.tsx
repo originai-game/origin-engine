@@ -2,6 +2,7 @@ import { For, Show, View, packClass } from "@origingame/engine/ui";
 import { DamageDirection, type DamageDirectionHit } from "./damage-direction";
 
 export interface HitFeedbackProps {
+  class?: string;
   /** The latest hit's id: each new id flashes the screen's edges once. Empty is none. */
   flash?: string;
   /** The player is critical, as the game decides: the edges pulse until it clears. Default false. */
@@ -20,7 +21,7 @@ export interface HitFeedbackProps {
  */
 export function HitFeedback(props: HitFeedbackProps) {
   return (
-    <View class="absolute inset-0 pointer-events-none">
+    <View class={`absolute inset-0 pointer-events-none ${props.class ?? ""}`}>
       <Show when={props.critical}>
         <View class={`absolute inset-0 ${packClass("Hit", "vignette", "critical")}`} />
       </Show>

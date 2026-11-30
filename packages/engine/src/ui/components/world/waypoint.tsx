@@ -3,6 +3,7 @@ import type { Entity } from "@origingame/engine";
 import "./world.en.strings.ts";
 
 export interface WaypointProps {
+  class?: string;
   /** What it marks, by its bits (0: use at). */
   entity?: number;
   /** A world point it marks without an entity (x y z). */
@@ -69,7 +70,7 @@ export function Waypoint(props: WaypointProps) {
       scaleMax={props.scaleMax}
       maxDistance={props.maxDistance}
       occlusion={props.occlusion}
-      class="group -translate-x-1/2 -translate-y-1/2 pointer-events-none flex-col items-center gap-y-0.75"
+      class={`@container/waypoint group -translate-x-1/2 -translate-y-1/2 pointer-events-none flex-col items-center gap-y-0.75 ${props.class ?? ""}`}
       label={label() !== "" ? label() : distance()}
       data-objective={kind() === "objective"}
       data-ping={kind() === "ping"}
@@ -109,15 +110,15 @@ export function Waypoint(props: WaypointProps) {
         <View class="size-1.5 rotate-45 border-r-regular border-b-regular border-fg" />
       </Show>
       <Show when={(label() !== "" && range() !== "far") || (distance() !== "")}>
-        <View class="flex-col items-center gap-y-0.5 min-w-0 group-data-way-left:items-start group-data-edge-left:items-start group-data-way-right:items-end group-data-edge-right:items-end">
+        <View class="flex-col items-center gap-y-0.5 @Layout.text group-data-way-left:items-start group-data-edge-left:items-start group-data-way-right:items-end group-data-edge-right:items-end">
           <Show when={label() !== "" && range() !== "far"}>
-            <Text class={`min-w-0 max-w-50 py-0.25 px-1.5 text-2xs leading-tight font-bold tracking-wide uppercase whitespace-nowrap truncate ${packClass("Plate", "frame")}`}>{label()}</Text>
+            <Text class={`@Layout.text max-w-waypoint text-2xs leading-tight font-bold tracking-wide uppercase whitespace-nowrap truncate ${packClass("Plate", "frame", "tag")}`}>{label()}</Text>
           </Show>
           <Show when={distance() !== ""}>
-            <View class="shrink-0 flex-row items-baseline py-0.25 px-1.5 rounded-control bg-raised-pressed">
+            <View class="@Layout.content flex-row items-baseline py-0.25 px-1.5 rounded-control bg-raised-pressed">
               <Text class="text-caption leading-tight font-bold tabular-nums whitespace-nowrap text-fg">{distance()}</Text>
               <Show when={units() !== ""}>
-                <Text class="ml-px text-2xs leading-tight text-fg-muted">{units()}</Text>
+                <Text class="ms-px text-2xs leading-tight text-fg-muted">{units()}</Text>
               </Show>
             </View>
           </Show>

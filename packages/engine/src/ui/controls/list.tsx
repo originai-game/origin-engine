@@ -46,13 +46,13 @@ export function List<T>(props: ListProps<T>) {
     <Scroll
       role="list"
       label={props.label}
-      class={`grow shrink basis-0 min-h-0 ${props.class ?? ""}`}
+      class={`${props.class ?? ""}`}
       onScroll={(e) => {
         top.set(e.y);
         view.set(Number(e.value.split(" ")[1]) || 0);
       }}
     >
-      <View class="relative w-full shrink-0" style={{ height: `${props.each.length * props.itemSize}px` }}>
+      <View class="relative w-full @Layout.content" style={{ height: `${props.each.length * props.itemSize}px` }}>
         <For each={rows()} key={key}>
           {(p) => (
             <View role="listitem" class="absolute inset-x-0" style={{ top: `${p().at * props.itemSize}px`, height: `${props.itemSize}px` }}>
@@ -86,7 +86,7 @@ export const fixtures: Record<string, Partial<ListProps<(typeof ROWS)[number]>>>
     children: (r, i) => (
       <View class={`flex-row items-center gap-3 h-full px-3 ${packClass("Row", "frame")}`}>
         <Text class="w-14 text-fg-muted tabular-nums">{`#${i() + 1}`}</Text>
-        <Text class="grow truncate font-semibold">{r().name}</Text>
+        <Text class="@Layout.viewport truncate font-semibold">{r().name}</Text>
         <Text class="tabular-nums font-bold">{formatNumber(r().score)}</Text>
       </View>
     ),

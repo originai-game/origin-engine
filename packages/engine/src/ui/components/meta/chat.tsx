@@ -1,8 +1,11 @@
 import {For, Icon, Input, Scroll, Show, Text, packClass, type UiEvent, View, formatNumber, t} from "@origingame/engine/ui";
 import { Button } from "../../controls/button";
+import { Tab, Tabs } from "../../controls/tabs";
 import "./general.en.strings.ts";
 
 export interface ChatProps {
+  /** Caller classes, applied last to the root. */
+  class?: string;
   /** The channels, keyed rows of { id, label, unread }: unread the count the game keeps, 0 hides its badge. Empty shows no tab row. */
   channels: ReadonlyArray<{ id: string; label: string; unread: number }>;
   /** The channel shown. */
@@ -37,61 +40,61 @@ export interface ChatProps {
  */
 export function Chat(props: ChatProps) {
   return (
-    <View class={`@container/chat-body grow shrink basis-0 gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame")}`} label={t("general.chat.name")}>
+    <View class={`@container/chat-body @Layout.fill gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={t("general.chat.name")}>
       <Show when={props.channels.length}>
-        <View class="w-full pb-0.5" role="tablist" label={t("general.chat.channels")}>
+        <View class="w-full pb-0.5">
           <Scroll class="w-full">
-            <View class="flex-row items-center gap-0.5">
+            <Tabs class="flex-row items-center gap-0.5" label={t("general.chat.channels")} value={props.channel} onValueChange={(value, details) => props.onChooseTab?.(details.event!, value)}>
               <For each={props.channels}>
                 {(c) => (
-                <View class={`flex-row items-center justify-center gap-1 text-fg-muted transition duration-control min-h-11 rounded-card bg-layer-2 py-0 px-3 data-selected:text-fg data-selected:bg-surface-hover data-selected:border-l-thick data-selected:border-hud-accent hover:bg-none hover:bg-surface-hover`} role="tab" selected={c().id === props.channel} label={c().unread > 0 ? t("general.chat.unread", { channel: c().label, count: c().unread }) : c().label} onPress={(e) => props.onChooseTab?.(e, c().id)} data-selected={c().id === props.channel}>
+                <Tab class="flex-row items-center justify-center gap-1 text-fg-muted transition duration-control min-h-control rounded-card bg-layer-2 py-0 px-3 selected:text-fg selected:bg-surface-hover selected:border-s-thick selected:border-hud-accent hover:bg-none hover:bg-surface-hover" value={c().id} label={c().unread > 0 ? t("general.chat.unread", { channel: c().label, count: c().unread }) : c().label}>
                   <View class="flex-row items-center gap-1">
-                    <Text class="whitespace-nowrap max-w-60 text-ellipsis font-bold overflow-hidden shrink">
+                    <Text class="whitespace-nowrap max-w-60 text-ellipsis font-bold overflow-hidden ">
                       {c().label}
                     </Text>
                     <Show when={c().unread > 0}>
-                      <Text class={`font-bold text-caption tabular-nums rounded-control bg-gold text-gold-fg transition duration-control min-w-4 text-center py-0 px-0.5 m-0 shrink`}>
+                      <Text class={`font-bold text-caption tabular-nums rounded-control bg-gold text-gold-fg transition duration-control min-w-icon-sm text-center py-0 px-0.5`}>
                         {formatNumber(c().unread)}
                       </Text>
                     </Show>
                   </View>
-                </View>
+                </Tab>
                 )}
               </For>
-            </View>
+            </Tabs>
           </Scroll>
         </View>
       </Show>
-      <View class={`grow shrink basis-0 rounded-card bg-well shadow-sunk inset-ring-hairline inset-ring-border w-full py-1 px-0.5 gap-0`}>
-        <Scroll class={`flex-col-reverse grow shrink basis-0 w-full gap-0`} role="log" label={t("general.chat.messages")} live="polite">
+      <View class={`@Layout.fill rounded-card bg-well shadow-sunk inset-ring-hairline inset-ring-border w-full py-1 px-0.5 gap-0`}>
+        <Scroll class={`w-full`} contentClass="flex-col-reverse gap-0" role="log" label={t("general.chat.messages")} live="polite">
           <Show when={props.messages.length} fallback={
-              <Text class="text-center text-fg-muted p-4 m-0" role="status">{t("general.chat.empty")}</Text>
+              <Text class="text-center text-fg-muted p-4" role="status">{t("general.chat.empty")}</Text>
           }>
-            <View class="w-full p-2 m-0 gap-1">
+            <View class="w-full p-2 gap-1">
               <For each={props.messages}>
                 {(m) => (
                 <View class={`group/message w-full py-0.5 px-0 gap-0.5 data-kind-own:items-end`} data-kind-own={(m().kind) === 'own'} data-kind-system={(m().kind) === 'system'}>
                   <Show when={m().kind !== 'system'} fallback={
                       <View class="flex-row items-baseline w-full gap-2 group-data-kind-own/message:justify-end">
-                        <Icon class="text-gold size-4" name="bolt" />
-                        <Text class={`tracking-xs text-info whitespace-nowrap text-ellipsis font-bold m-0 overflow-hidden data-kind-system:text-fg-muted shrink`} data-kind-system={true}>
+                        <Icon class="text-gold size-icon-sm" name="bolt" />
+                        <Text class={`tracking-xs text-info whitespace-nowrap text-ellipsis font-bold overflow-hidden data-kind-system:text-fg-muted`} data-kind-system={true}>
                           {t("general.chat.system")}
                         </Text>
-                        <Text class={`text-caption text-fg-subtle whitespace-nowrap tabular-nums m-0`}>
+                        <Text class={`text-caption text-fg-subtle whitespace-nowrap tabular-nums`}>
                           {m().time}
                         </Text>
                       </View>
                   }>
                     <View class="flex-row items-baseline w-full gap-2 group-data-kind-own/message:justify-end">
-                      <Text class={`tracking-xs text-info whitespace-nowrap text-ellipsis font-bold m-0 overflow-hidden data-kind-own:text-gold data-kind-system:text-fg-muted shrink`} data-kind-own={(m().kind) === 'own'} data-kind-system={(m().kind) === 'system'}>
+                      <Text class={`tracking-xs text-info whitespace-nowrap text-ellipsis font-bold overflow-hidden data-kind-own:text-gold data-kind-system:text-fg-muted`} data-kind-own={(m().kind) === 'own'} data-kind-system={(m().kind) === 'system'}>
                         {m().kind === 'own' ? t("general.chat.you") : m().sender}
                       </Text>
-                      <Text class={`text-caption text-fg-subtle whitespace-nowrap tabular-nums m-0`}>
+                      <Text class={`text-caption text-fg-subtle whitespace-nowrap tabular-nums`}>
                         {m().time}
                       </Text>
                     </View>
                   </Show>
-                  <Text class={`text-start text-fg m-0 group-data-kind-own/message:text-end group-data-kind-own/message:bg-none group-data-kind-own/message:bg-surface-hover group-data-kind-system/message:text-fg-muted group-data-kind-system/message:max-w-full group-data-kind-system/message:p-0 data-bubble:max-w-22/25 data-bubble:bg-layer-2 data-bubble:rounded-card data-bubble:nine-none data-bubble:py-1 data-bubble:px-2`} data-bubble={m().kind !== 'system'} data-kind-own={(m().kind) === 'own'} data-kind-system={(m().kind) === 'system'}>
+                  <Text class={`text-start text-fg group-data-kind-own/message:text-end group-data-kind-own/message:bg-none group-data-kind-own/message:bg-surface-hover group-data-kind-system/message:text-fg-muted group-data-kind-system/message:max-w-full group-data-kind-system/message:p-0 data-bubble:max-w-22/25 data-bubble:bg-layer-2 data-bubble:rounded-card data-bubble:nine-none data-bubble:py-1 data-bubble:px-2`} data-bubble={m().kind !== 'system'} data-kind-own={(m().kind) === 'own'} data-kind-system={(m().kind) === 'system'}>
                     {m().text}
                   </Text>
                 </View>
@@ -102,13 +105,13 @@ export function Chat(props: ChatProps) {
         </Scroll>
       </View>
       <Show when={props.notice}>
-        <Text class={`tracking-xs text-warn m-0`} role="status">
+        <Text class={`tracking-xs text-warn`} role="status">
           {props.notice}
         </Text>
       </Show>
       <View class={`flex-row w-full gap-1`} onAction={{ submit: (e) => { if (props.canSend) props.onSend?.(e); } }}>
         <Input
-          class={`grow shrink basis-0 min-h-11 ${packClass("Field", "frame")}`}
+          class={`@Layout.fill min-h-control ${packClass("Field", "frame")}`}
           label={t("general.chat.placeholder")}
           placeholder={t("general.chat.placeholder")}
           disabled={!props.canSend}
@@ -118,10 +121,10 @@ export function Chat(props: ChatProps) {
             if (e.key === "Enter" && props.canSend) props.onSend?.(e);
           }}
         />
-        <Button variant="primary" class={`min-h-11 min-w-11`} label={t("general.chat.send")} disabled={!props.canSend} onPress={(e) => props.onSend?.(e)}>
+        <Button variant="primary" class={`min-h-control min-w-control`} label={t("general.chat.send")} disabled={!props.canSend} onPress={(e) => props.onSend?.(e)}>
           <View class="flex-row items-center gap-1">
-            <Icon class="size-4 shrink" name="play" />
-            <Text class="@max-reflow/chat-body:hidden shrink">{t("general.chat.send")}</Text>
+            <Icon class="size-icon-sm " name="play" />
+            <Text class="@max-reflow/chat-body:hidden ">{t("general.chat.send")}</Text>
           </View>
         </Button>
       </View>

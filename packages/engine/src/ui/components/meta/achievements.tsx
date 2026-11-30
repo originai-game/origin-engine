@@ -4,6 +4,8 @@ import { ProgressBar } from "../hud/progress-bar";
 import "./general.en.strings.ts";
 
 export interface AchievementsProps {
+  /** Caller classes, applied last to the root. */
+  class?: string;
   /** The list's heading; empty takes the group's (Achievements). */
   title: string;
   /** The overall count as the game words it (34 / 120); empty hides it with its bar. */
@@ -31,9 +33,9 @@ export interface AchievementsProps {
  */
 export function Achievements(props: AchievementsProps) {
   return (
-    <View class={`@container/achievements-body grow shrink basis-0 gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame")}`} label={props.title !== '' ? props.title : t("general.achievements.name")}>
-      <View class={`flex-row flex-wrap items-center min-h-12 border-b border-border-muted w-full py-1 px-4 gap-3`}>
-        <Text class={`grow shrink basis-0 font-display text-base font-bold leading-tight text-fg m-0`}>
+    <View class={`@container/achievements-body @Layout.fill gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title !== '' ? props.title : t("general.achievements.name")}>
+      <View class={`flex-row flex-wrap items-center min-h-control border-b border-border-muted w-full py-1 px-4 gap-3`}>
+        <Text class={`@Layout.fill font-display text-base font-bold leading-tight text-fg`}>
           {props.title !== '' ? props.title : t("general.achievements.name")}
         </Text>
       </View>
@@ -46,40 +48,40 @@ export function Achievements(props: AchievementsProps) {
         </View>
       </Show>
       <Show when={props.achievements.length} fallback={
-          <View class="grow shrink basis-0 justify-center items-center w-full gap-2" role="status">
-            <Icon class="size-12" name="trophy" />
-            <Text class="m-0">{t("general.achievements.empty")}</Text>
+          <View class="@Layout.fill justify-center items-center w-full gap-2" role="status">
+            <Icon class="size-icon-art" name="trophy" />
+            <Text class="">{t("general.achievements.empty")}</Text>
           </View>
       }>
-        <Scroll class="grow shrink basis-0 gap-2">
-          <View class={`w-full pt-0 pb-1 px-0 m-0 gap-1 ${packClass("List", "cascade")}`} label={props.title !== '' ? props.title : t("general.achievements.name")}>
+        <Scroll class="" contentClass="gap-2">
+          <View class={`w-full pt-0 pb-1 px-0 gap-1 ${packClass("List", "cascade")}`} label={props.title !== '' ? props.title : t("general.achievements.name")}>
             <For each={props.achievements}>
               {(a) => (
-              <View class={`group/row flex-row items-center rounded-card bg-layer-2 text-fg transition duration-control w-full pr-3 pl-2 py-2 gap-3 @max-reflow/achievements-body:items-start @max-reflow/achievements-body:gap-y-1 @max-reflow/achievements-body:flex-wrap @max-reflow/achievements-body:p-2 hover:bg-layer-3 data-ready:bg-layer-3 data-hidden:bg-layer-1 data-selected:text-fg disabled:text-fg-subtle data-done:text-fg-subtle data-down:opacity-dim ${packClass("List", "item")}`} label={a().hidden && a().state !== 'unlocked' ? t("general.achievements.hidden") : a().name} data-ready={a().claimable && !a().claimed} data-hidden={a().hidden && a().state !== 'unlocked'} data-claimed={a().claimed} data-tier-epic={(a().tier) === 'epic'} data-tier-legendary={(a().tier) === 'legendary'} data-tier-rare={(a().tier) === 'rare'} data-state-locked={(a().state) === 'locked'} data-state-unlocked={(a().state) === 'unlocked'}>
+              <View class={`group/row flex-row items-center rounded-card bg-layer-2 text-fg transition duration-control w-full pe-3 ps-2 py-2 gap-3 @max-reflow/achievements-body:items-start @max-reflow/achievements-body:gap-y-1 @max-reflow/achievements-body:flex-wrap @max-reflow/achievements-body:p-2 hover:bg-layer-3 data-ready:bg-layer-3 data-hidden:bg-layer-1 data-selected:text-fg disabled:text-fg-subtle data-done:text-fg-subtle data-down:opacity-dim ${packClass("List", "item")}`} label={a().hidden && a().state !== 'unlocked' ? t("general.achievements.hidden") : a().name} data-ready={a().claimable && !a().claimed} data-hidden={a().hidden && a().state !== 'unlocked'} data-claimed={a().claimed} data-tier-epic={(a().tier) === 'epic'} data-tier-legendary={(a().tier) === 'legendary'} data-tier-rare={(a().tier) === 'rare'} data-state-locked={(a().state) === 'locked'} data-state-unlocked={(a().state) === 'unlocked'}>
                 <View class={`w-16 h-17.5 text-fg-muted bg-linear-to-b from-lit via-current via-40% to-entry-lo to-125% gap-2 group-data-claimed/row:opacity-muted @max-reflow/achievements-body:w-12 @max-reflow/achievements-body:h-13.25 data-tier-rare:text-info data-tier-epic:text-xp data-tier-legendary:text-warn data-state-locked:text-fg-subtle data-state-locked:bg-linear-to-b data-state-locked:from-sheen data-state-locked:to-lit data-state-locked:bg-transparent`} data-tier-epic={(a().tier) === 'epic'} data-tier-legendary={(a().tier) === 'legendary'} data-tier-rare={(a().tier) === 'rare'} data-state-locked={(a().state) === 'locked'} data-state-unlocked={(a().state) === 'unlocked'}>
                   <View class="absolute justify-center items-center inset-0 gap-2">
-                    <Icon class="size-6" name={a().hidden && a().state !== 'unlocked' ? 'lock' : a().icon} />
+                    <Icon class="size-icon-lg" name={a().hidden && a().state !== 'unlocked' ? 'lock' : a().icon} />
                   </View>
                 </View>
-                <View class="grow shrink basis-0 gap-0.5">
-                  <Text class={`text-fg text-start font-bold text-lg m-0 group-data-state-locked/row:text-fg-muted`}>
+                <View class="@Layout.fill gap-0.5">
+                  <Text class={`text-fg text-start font-bold text-lg group-data-state-locked/row:text-fg-muted`}>
                     {a().hidden && a().state !== 'unlocked' ? t("general.achievements.hidden") : a().name}
                   </Text>
                   <Show when={(a().hidden && a().state !== 'unlocked') || a().about}>
-                    <Text class={`text-caption text-fg-muted text-start m-0`}>
+                    <Text class={`text-caption text-fg-muted text-start`}>
                       {a().hidden && a().state !== 'unlocked' ? t("general.achievements.hiddenAbout") : a().about}
                     </Text>
                   </Show>
                   <View class="flex-row flex-wrap items-center w-full gap-1">
                     <Show when={a().state === 'progress'} fallback={
-                        <View class={`flex-row items-center tracking-xs text-fg-muted gap-0.5 data-state-unlocked:text-success shrink`} data-state-locked={(a().state) === 'locked'} data-state-unlocked={(a().state) === 'unlocked'}>
-                          <Icon class="size-4" name={a().state === 'unlocked' ? 'check' : 'lock'} />
-                          <Text class="shrink">
+                        <View class={`flex-row items-center tracking-xs text-fg-muted gap-0.5 data-state-unlocked:text-success `} data-state-locked={(a().state) === 'locked'} data-state-unlocked={(a().state) === 'unlocked'}>
+                          <Icon class="size-icon-sm" name={a().state === 'unlocked' ? 'check' : 'lock'} />
+                          <Text class="">
                             {a().state === 'unlocked' ? (a().date ? t("general.achievements.unlockedOn", { date: a().date }) : t("general.achievements.unlocked")) : t("general.achievements.locked")}
                           </Text>
                         </View>
                     }>
-                      <View class="w-72 max-w-full shrink">
+                      <View class="w-72 max-w-full ">
                         <ProgressBar class="bg-layer-3" value={a().progress} valueText={a().progressText} />
                       </View>
                       <Text class="whitespace-nowrap font-bold tabular-nums text-fg" label={t("general.achievements.progress")}>
@@ -87,14 +89,14 @@ export function Achievements(props: AchievementsProps) {
                       </Text>
                     </Show>
                     <Show when={a().tier}>
-                      <Text class={`whitespace-nowrap font-bold text-caption tracking-label uppercase text-fg-muted bg-well py-0 px-1 m-0 rounded-capsule data-tier-rare:text-info data-tier-epic:text-xp data-tier-legendary:text-warn`} data-tier-epic={(a().tier) === 'epic'} data-tier-legendary={(a().tier) === 'legendary'} data-tier-rare={(a().tier) === 'rare'}>
+                      <Text class={`whitespace-nowrap font-bold text-caption tracking-label uppercase text-fg-muted bg-well py-0 px-1 rounded-capsule data-tier-rare:text-info data-tier-epic:text-xp data-tier-legendary:text-warn`} data-tier-epic={(a().tier) === 'epic'} data-tier-legendary={(a().tier) === 'legendary'} data-tier-rare={(a().tier) === 'rare'}>
                         {a().tier === 'legendary' ? t("general.achievements.tierLegendary") : a().tier === 'epic' ? t("general.achievements.tierEpic") : a().tier === 'rare' ? t("general.achievements.tierRare") : t("general.achievements.tierCommon")}
                       </Text>
                     </Show>
                   </View>
                 </View>
                 <Show when={a().rarity}>
-                  <View class={`group/rarity min-w-24 items-end text-end m-0 @max-reflow/achievements-body:flex-row @max-reflow/achievements-body:items-baseline @max-reflow/achievements-body:w-full @max-reflow/achievements-body:gap-x-1 @max-reflow/achievements-body:pl-15`} role="group" label={t("general.achievements.rarity", { percent: a().rarity })} data-tier-epic={(a().tier) === 'epic'} data-tier-legendary={(a().tier) === 'legendary'} data-tier-rare={(a().tier) === 'rare'}>
+                  <View class={`group/rarity @Layout.content items-end text-end @max-reflow/achievements-body:flex-row @max-reflow/achievements-body:items-baseline @max-reflow/achievements-body:w-full @max-reflow/achievements-body:gap-x-1 @max-reflow/achievements-body:ps-15`} role="group" label={t("general.achievements.rarity", { percent: a().rarity })} data-tier-epic={(a().tier) === 'epic'} data-tier-legendary={(a().tier) === 'legendary'} data-tier-rare={(a().tier) === 'rare'}>
                     <Text class="whitespace-nowrap text-xl font-bold tabular-nums text-fg group-data-tier-legendary/rarity:text-gold">
                       {a().rarity}
                     </Text>
@@ -105,14 +107,14 @@ export function Achievements(props: AchievementsProps) {
                 </Show>
                 <Show when={a().claimed} fallback={
                     <Show when={a().claimable}>
-                      <Button variant="primary" class={`min-h-11 @max-reflow/achievements-body:w-full animate-pop`} onPress={(e) => props.onClaim?.(e, a().id)}>
+                      <Button variant="primary" class={`min-h-control @max-reflow/achievements-body:w-full animate-pop`} onPress={(e) => props.onClaim?.(e, a().id)}>
                         <Text>{t("general.achievements.claim")}</Text>
                       </Button>
                     </Show>
                 }>
                   <View class={`flex-row items-center font-bold tracking-label uppercase text-success gap-0.5 @max-reflow/achievements-body:w-full @max-reflow/achievements-body:justify-end animate-stamp`}>
-                    <Icon class="size-4" name="check" />
-                    <Text class="whitespace-nowrap shrink">{t("general.achievements.claimed")}</Text>
+                    <Icon class="size-icon-sm" name="check" />
+                    <Text class="whitespace-nowrap ">{t("general.achievements.claimed")}</Text>
                   </View>
                 </Show>
               </View>

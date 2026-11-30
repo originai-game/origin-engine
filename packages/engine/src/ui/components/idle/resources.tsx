@@ -1,8 +1,10 @@
 import {For, Icon, Show, Text, View, formatCompact, t, packClass} from "@origingame/engine/ui";
 import { Counter } from "../../controls/counter";
+import { useDockedHudSlot } from "../../layout/hud-stage";
 import "./idle.en.strings.ts";
 
 export interface IdleResourcesProps {
+  class?: string;
   /** The currencies in the game's order, keyed rows of { id, icon, name, amount, value, rate, perSecond, full }: value the amount as the game formats it (it wins; empty shows amount, a number, compacted: 12.3K, counting to each new amount); rate the income as the game words it (+1.2K/s; it wins; empty shows perSecond, a number per second, compacted; 0 hides it); perSecond also sets data-trend (up, down, flat) whether or not rate is given, so pass it with a worded rate too; full the store is at its cap, named Full. */
   currencies?: ReadonlyArray<{ id: string; icon: string; name: string; amount: number; value: string; rate: string; perSecond: number; full: boolean }>;
   /** The amounts are on their way: each row keeps its icon and name and shows a placeholder for its figures. */
@@ -20,21 +22,22 @@ export interface IdleResourcesProps {
  * no intents. The chips wrap onto more lines when they do not fit.
  */
 export function IdleResources(props: IdleResourcesProps) {
+  const slot = useDockedHudSlot();
   return (
-    <View class={`@container/resources-body flex-row items-center text-fg w-full p-0 gap-2 disabled:text-fg-subtle`} label={t("idle.resources.name")} busy={props.loading}>
+    <View class={`@container/resources-body group/resources @Layout.content max-w-full flex-row items-center text-fg w-full p-0 gap-2 disabled:text-fg-subtle ${props.class ?? ""}`} label={t("idle.resources.name")} busy={props.loading} data-compact={slot?.().compact}>
       <Show when={(props.currencies ?? []).length} fallback={
-          <Text class={`p-3 m-0 shrink`} role="status">
+          <Text class={`p-3`} role="status">
             {t("idle.resources.empty")}
           </Text>
       }>
-        <View class="flex-row flex-wrap items-center w-full p-0 m-0 gap-1 shrink">
+        <View class="flex-row flex-wrap items-center w-full p-0 gap-1">
           <For each={props.currencies}>
             {(c) => (
-            <View class={`flex-row items-center rounded-card bg-plate-hi text-fg transition duration-control shrink pr-sm pl-0.5 min-h-11 max-w-full py-0.5 gap-1 data-full:inset-ring-regular data-full:inset-ring-gold data-down:opacity-dim @max-reflow/resources-body:grow @max-reflow/resources-body:shrink @max-reflow/resources-body:basis-0`} data-loading={props.loading === true} label={props.loading ? t("idle.resources.loading", { name: c().name }) : t("idle.resources.row", { name: c().name, amount: c().value ? c().value : formatCompact(c().amount) })} data-full={c().full} data-trend-down={((c().perSecond < 0 ? 'down' : c().perSecond > 0 ? 'up' : 'flat') === 'down') || ((c().perSecond < 0 ? 'down' : c().perSecond > 0 ? 'up' : 'flat') === "down")} data-trend-up={((c().perSecond < 0 ? 'down' : c().perSecond > 0 ? 'up' : 'flat') === 'up') || ((c().perSecond < 0 ? 'down' : c().perSecond > 0 ? 'up' : 'flat') === "up")} data-trend-flat={(c().perSecond < 0 ? 'down' : c().perSecond > 0 ? 'up' : 'flat') === "flat"}>
-              <View class={`justify-center items-center gap-2 size-12 @max-reflow/resources-body:size-8 ${packClass("Slot", "frame")}`}>
+            <View class={`flex-row items-center rounded-card bg-plate-hi text-fg transition duration-control pr-sm pl-0.5 min-h-control max-w-full py-0.5 gap-1 data-full:inset-ring-regular data-full:inset-ring-gold data-down:opacity-dim @max-reflow/resources-body:@Layout.fill`} data-loading={props.loading === true} label={props.loading ? t("idle.resources.loading", { name: c().name }) : t("idle.resources.row", { name: c().name, amount: c().value ? c().value : formatCompact(c().amount) })} data-full={c().full} data-trend-down={((c().perSecond < 0 ? 'down' : c().perSecond > 0 ? 'up' : 'flat') === 'down') || ((c().perSecond < 0 ? 'down' : c().perSecond > 0 ? 'up' : 'flat') === "down")} data-trend-up={((c().perSecond < 0 ? 'down' : c().perSecond > 0 ? 'up' : 'flat') === 'up') || ((c().perSecond < 0 ? 'down' : c().perSecond > 0 ? 'up' : 'flat') === "up")} data-trend-flat={(c().perSecond < 0 ? 'down' : c().perSecond > 0 ? 'up' : 'flat') === "flat"}>
+              <View class={`@Layout.content justify-center items-center gap-2 size-icon-art @max-reflow/resources-body:size-icon-xl group-data-compact/resources:size-icon-xl ${packClass("Slot", "frame")}`}>
                 <Icon class="text-shadow-tag size-18/25" name={c().icon} />
               </View>
-              <View class="gap-0 shrink">
+              <View class="@Layout.text gap-0">
                 <Text class={`text-fg-muted whitespace-nowrap text-ellipsis text-start text-xs font-semibold overflow-hidden`}>
                   {c().name}
                 </Text>
@@ -43,9 +46,9 @@ export function IdleResources(props: IdleResourcesProps) {
                 }>
                   <View class="flex-row items-center gap-1">
                     <Show when={c().value} fallback={
-                        <Counter class={`text-fg text-lg font-bold shrink`} value={c().amount} format="compact" duration="300" />
+                        <Counter class={`text-fg text-lg font-bold `} value={c().amount} format="compact" duration="300" />
                     }>
-                      <Text class={`tabular-nums text-fg whitespace-nowrap text-lg font-bold shrink ${packClass("Count", "roll")}`}>
+                      <Text class={`tabular-nums text-fg whitespace-nowrap text-lg font-bold  ${packClass("Count", "roll")}`}>
                         {c().value}
                       </Text>
                     </Show>

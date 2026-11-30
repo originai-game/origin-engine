@@ -28,6 +28,14 @@ and dressed is `../README.md`.
 | `SpeechBubble` | `world/speech-bubble` | A line spoken over a head. |
 | `Waypoint` | `world/waypoint` | A place to go. |
 
+Maps share `map-renderer.tsx` with the RPG/strategy minimaps, shooter radar
+and racing track map. Their adapters retain each game's coordinate space
+and callbacks; the renderer owns crop, marker, pin, path and overlay geometry.
+World/RPG/shooter interaction prompts share `prompt-renderer.tsx`. Every
+rendered component accepts a root `class`; preferred measures are theme
+sizes, while HUD compact mode reads the enclosing dock's resolved rule.
+The dock applies HUD scale once; world-anchor distance scale remains separate.
+
 ## Placement and current limits
 
 The anchor clamps to the screen's edge (`clamp`, marking the side as

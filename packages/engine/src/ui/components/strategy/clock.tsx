@@ -1,7 +1,9 @@
+import { useDockedHudSlot } from "../../layout/hud-stage";
 import { packClass, Show, t, Text, View } from "@origingame/engine/ui";
 import "./strategy.en.strings.ts";
 
 export interface StrategyClockProps {
+  class?: string;
   /** What the clock counts as the game words it (Day 3, Match), before the time; empty hides it. */
   label: string;
   /** The time as the game words it (12:34). */
@@ -18,30 +20,31 @@ export interface StrategyClockProps {
  * speed; read only.
  */
 export function StrategyClock(props: StrategyClockProps) {
+  const dock = useDockedHudSlot();
   return (
     <View
-      class={`group/clock flex-row items-center gap-x-2.5 w-fit max-w-full min-w-0 py-1.5 px-4 phone:w-full phone:gap-x-1.5 phone:py-1 phone:px-2.5 ${packClass("Plate", "frame")}`}
+      class={`group/dock-strategy-clock @container/strategy-clock group/clock flex-row items-center gap-x-2.5 w-fit max-w-full @Layout.text data-compact:w-full data-compact:gap-x-1.5 ${packClass("Plate", "frame", "tight")} ${props.class ?? ""}`}
       role="timer"
       label={props.label !== "" ? props.label : t("strategy.clock.name")}
       valueText={props.time}
-      data-paused={props.paused}
+      data-paused={props.paused} data-compact={dock?.().compact}
     >
       <Show when={props.label !== ""}>
-        <Text class={`min-w-0 text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden opacity-quiet phone:text-xs phone:tracking-normal`}>
+        <Text class={`@Layout.text text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden opacity-quiet @max-reflow/strategy-clock:text-xs group-data-compact/dock-strategy-clock:text-xs @max-reflow/strategy-clock:tracking-normal group-data-compact/dock-strategy-clock:tracking-normal`}>
           {props.label}
         </Text>
       </Show>
-      <Text class={`shrink text-lg leading-tight font-bold tabular-nums whitespace-nowrap text-stroke-3 text-stroke-bg phone:text-reading`}>
+      <Text class={` text-lg leading-tight font-bold tabular-nums whitespace-nowrap text-stroke-3 text-stroke-bg @max-reflow/strategy-clock:text-reading group-data-compact/dock-strategy-clock:text-reading`}>
         {props.time}
       </Text>
       <Show when={props.paused} fallback={
           <Show when={props.speed !== ""}>
-            <Text class={`shrink min-w-5.5 leading-normal text-xs font-bold tabular-nums text-center whitespace-nowrap ${packClass("Chip", "frame")}`}>
+            <Text class={` min-w-5.5 leading-normal text-xs font-bold tabular-nums text-center whitespace-nowrap ${packClass("Chip", "frame")}`}>
               {props.speed}
             </Text>
           </Show>
       }>
-        <Text class={`shrink min-w-5.5 leading-normal text-xs font-bold tabular-nums text-center whitespace-nowrap text-gold ${packClass("Chip", "frame")}`} role="status">
+        <Text class={` min-w-5.5 leading-normal text-xs font-bold tabular-nums text-center whitespace-nowrap text-gold ${packClass("Chip", "frame")}`} role="status">
           {t("strategy.clock.paused")}
         </Text>
       </Show>

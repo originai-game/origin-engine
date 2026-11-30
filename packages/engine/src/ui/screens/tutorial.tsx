@@ -1,10 +1,11 @@
 import type { Texture } from "@origingame/engine";
-import {Show, Text, packClass, type UiEvent, View, t} from "@origingame/engine/ui";
+import { Scroll, Show, Text, createSignal, packClass, type UiEvent, View, t, useViewport } from "@origingame/engine/ui";
 import { Art } from "../controls/art";
 import { Button } from "../controls/button";
 import "./tutorial.en.strings.ts";
 
 export interface TutorialScreenProps {
+  class?: string | undefined;
   /** The step's title. */
   title: string;
   /** What to do. */
@@ -15,9 +16,9 @@ export interface TutorialScreenProps {
   steps: number;
   /** The step waits for the player to act (Next hidden). */
   waits?: boolean;
-  /** The card's start edge, CSS px from the screen's start (the right, right to left). */
+  /** The card's preferred start edge in the safe content area, CSS px (the right, right to left); the drawn card clamps inside the safe viewport. */
   x: number;
-  /** The card's top, CSS px. */
+  /** The card's preferred top in the safe content area, CSS px; clamped with its start edge. */
   y: number;
   /** The step's art (0: none). */
   texture: Texture | 0;
@@ -41,43 +42,52 @@ export interface TutorialScreenProps {
  */
 function StepCard(props: TutorialScreenProps) {
   const target = () => props.target ?? "";
+  const origin = createSignal("");
+  const viewport = useViewport();
+  const margin = () => Math.max(0, ...Object.values(viewport().safeArea));
   return (
-    <View
-      anchor={target() || undefined}
-      lift={target() ? [0, 1, 0] : undefined}
-      class={`data-target:translate-y-3 w-full max-w-100 transition duration-base ease-out absolute gap-2 phone:w-auto phone:max-w-none phone:inset-x-3 starting:opacity-0 starting:scale-enter ${packClass("Panel", "frame")} shadow-overlay inset-shadow-overline inset-ring-hud-accent`}
+    <>
+    <View ref={(node) => origin.set(`tutorial-origin-${node.id}`)} name={origin()} class="absolute size-0 pointer-events-none" style={{ start: `${props.x}px`, top: `${props.y}px` }} />
+    <Scroll
+      anchor={target() || origin() || undefined}
+      lift={target() ? [0, 1, 0] : [0, 0, 0]}
+      clamp="edge"
+      clampMargin={margin()}
+      class={`@container/tutorial-card @Layout.pane w-pane-sm max-w-full max-h-full transition duration-base ease-out absolute starting:opacity-0 starting:scale-enter ${packClass("Panel", "frame")} shadow-overlay inset-shadow-overline inset-ring-hud-accent`}
+      contentClass="gap-sm"
       data-target={target() !== ""}
-      style={target() ? undefined : { left: `${props.x}px`, top: `${props.y}px` }}
+      style={{ maxWidth: `${Math.max(0, viewport().width - 2 * margin())}px`, maxHeight: `${Math.max(0, viewport().height - 2 * margin())}px` }}
     >
       <View class="flex-row items-center gap-x-3">
-        <Text class={`text-xs font-bold tracking-label uppercase tabular-nums text-fg m-0 shrink`}>
+        <Text class={`text-xs font-bold tracking-label uppercase tabular-nums text-fg`}>
           {t("screen.tutorial.Step", { step: props.step, steps: props.steps })}
         </Text>
-        <View class="grow shrink basis-0 min-w-0 h-0.5 rounded-capsule bg-raised-hi">
+        <View class="@Layout.fill h-0.5 rounded-capsule bg-raised-hi">
           <View class="h-full rounded-capsule bg-hud-accent shadow-glow-sm" style={{ width: `${(props.step / (props.steps || 1)) * 100}%` }} />
         </View>
       </View>
       <Show when={props.texture !== 0}>
         <Art kind="tutorial" src={props.texture} />
       </Show>
-      <Text class={`text-title leading-tight font-bold tracking-xs text-fg m-0`}>
+      <Text class={`text-title leading-tight font-bold tracking-xs text-fg`}>
         {props.title}
       </Text>
-      <Text class={`leading-normal text-fg-muted m-0`}>
+      <Text class={`leading-normal text-fg-muted`}>
         {props.text}
       </Text>
       {props.hint?.()}
       <View class="flex-row flex-wrap items-center justify-between gap-y-2 gap-x-2 mt-1">
-        <Button variant="ghost-muted" class="phone:-ml-2 shrink" onPress={(e) => props.onSkip?.(e)}>
+        <Button variant="ghost-muted" onPress={(e) => props.onSkip?.(e)}>
           <Text>{t("screen.tutorial.skip")}</Text>
         </Button>
         <Show when={!props.waits}>
-          <Button variant="primary" class="ml-auto min-w-30 shrink" onPress={(e) => props.onNext?.(e)}>
+          <Button variant="primary" class="ms-auto min-w-action" onPress={(e) => props.onNext?.(e)}>
             <Text>{t("screen.tutorial.next")}</Text>
           </Button>
         </Show>
       </View>
-    </View>
+    </Scroll>
+    </>
   );
 }
 
@@ -90,7 +100,8 @@ function StepCard(props: TutorialScreenProps) {
  */
 export function TutorialScreen(props: TutorialScreenProps) {
   return (
-    <View class={`relative h-full ${packClass("Screen", "frame")}`}>
+    <View class={`absolute inset-0 p-hud ${packClass("Screen", "frame")} ${props.class ?? ""}`}>
+      <View class="relative @Layout.fill">
       <View class="absolute inset-0">{props.highlight?.()}</View>
       <Show when={props.target} fallback={<StepCard {...props} />}>
         {/* data-lit: the target shows. Until it does, no shade, and the card stands at x and y. */}
@@ -101,6 +112,7 @@ export function TutorialScreen(props: TutorialScreenProps) {
           </View>
         </View>
       </Show>
+      </View>
     </View>
   );
 }

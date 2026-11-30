@@ -1,7 +1,8 @@
 // Customize copy in content/strings/; the menus' key art and logo are the art slots in shell-state.ts (SHELL_ART).
 // Keep the built-in screens: they supply responsive layout, focus and input semantics.
 import { og, type World, type Texture } from "@origingame/engine";
-import { View, Text, Show, mount, useStore, t, formatDuration } from "@origingame/engine/ui";
+import { View, Text, Show, mount, useStore, t, formatDuration, type UiChild } from "@origingame/engine/ui";
+import { HudDock, HudStage } from "@origingame/engine/ui/layout/hud-stage.tsx";
 import { Button } from "@origingame/engine/ui/controls/button.tsx";
 import { MenuEntry } from "@origingame/engine/ui/controls/menu-list.tsx";
 import { ToastStack } from "@origingame/engine/ui/controls/toast.tsx";
@@ -22,9 +23,22 @@ import { shellStores, shellReset, sendShell } from "./shell-state.ts";
 import screenRoutes from "./shell-routes.tsx";
 import "./shell-locales.ts";
 
-export function mountShell(world: World) {
+export function mountShell(world: World, playingHud?: () => UiChild, playingTouch?: () => UiChild) {
   const stores = shellStores(world);
   shellReset(world);
+  // One registry owns the shell's Pause and every game HUD dock. Keep it on
+  // the HUD layer; menus still sit above it and share the original stores.
+  mount(world, () => {
+    const view = useStore(stores.view);
+    return <Show when={view() === "playing"}>
+      <HudStage touch={playingTouch}>
+        <HudDock slot="pause" fallbackZone="top-end" order={-10}>
+          <Button onPress={() => sendShell(world, "pause")} label={t("shell.pause")}><Text>{t("shell.pause")}</Text></Button>
+        </HudDock>
+        {playingHud?.()}
+      </HudStage>
+    </Show>;
+  }, {}, { layer: "hud" });
   mount(world, () => {
     const view = useStore(stores.view), saved = useStore(stores.saved);
     const settings = useStore(stores.settings);
@@ -154,11 +168,6 @@ export function mountShell(world: World) {
                 </Show>
               </View>
             ) : undefined} />
-        </View>
-      </Show>
-      <Show when={view() === "playing"}>
-        <View class="absolute top-hud-4 right-hud-4">
-          <Button onPress={() => send("pause")} label={t("shell.pause")}><Text>{t("shell.pause")}</Text></Button>
         </View>
       </Show>
       <Show when={view() === "paused"}>

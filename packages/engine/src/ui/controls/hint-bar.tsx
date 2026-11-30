@@ -22,7 +22,7 @@ export function HintBar(props: HintBarProps) {
         {(h) => (
           <View class={packClass("Hint", "item")}>
             <InputGlyph action={h().action} size="lg" />
-            <Text class="m-0 whitespace-nowrap">{h().label}</Text>
+            <Text class="whitespace-nowrap">{h().label}</Text>
           </View>
         )}
       </For>

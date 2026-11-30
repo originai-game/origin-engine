@@ -1,8 +1,11 @@
+import { Button } from "../../controls/button";
+import { useDockedHudSlot } from "../../layout/hud-stage";
 import type { Texture } from "@origingame/engine";
 import { For, Icon, Image, packClass, Show, t, Text, View, type UiEvent } from "@origingame/engine/ui";
 import "./strategy.en.strings.ts";
 
 export interface StrategyQueueProps {
+  class?: string;
   /** What produces, as the game words it (Barracks queue); empty takes the kit's (Production). */
   title: string;
   /** The queue in the game's order, first in production, keyed rows of { id, name, picture, icon, count, progress, timeText, state, reason }: name for a reader; picture a texture (og.load.texture), 0 draws icon from the atlas; count a stack of the same order (×2, shown above 1); progress 0 to 1 done, a dark sweep over the first order's art for what is still to run; timeText its time left as the game words it (0:08), on the first order's tile, empty none; state building, waiting, paused or blocked (data-state; paused and blocked are also words after the tiles); reason why it is blocked (Need 3 supply), empty none. */
@@ -27,17 +30,18 @@ export interface StrategyQueueProps {
  * the limit.
  */
 export function StrategyQueue(props: StrategyQueueProps) {
+  const dock = useDockedHudSlot();
   return (
-    <View class={`flex-row flex-wrap items-center gap-x-2.5 gap-y-1 w-full min-w-0 text-fg phone:gap-x-1.5`} label={props.title !== "" ? props.title : t("strategy.queue.title")} data-full={props.full}>
-      <Text class={`min-w-0 text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden text-fg-muted phone:text-xs phone:tracking-normal`}>
+    <View class={`group/dock-strategy-queue @container/strategy-queue flex-row flex-wrap items-center gap-x-2.5 gap-y-1 w-full @Layout.text text-fg data-compact:gap-x-1.5 ${props.class ?? ""}`} label={props.title !== "" ? props.title : t("strategy.queue.title")} data-full={props.full} data-compact={dock?.().compact}>
+      <Text class={`@Layout.text text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden text-fg-muted @max-reflow/strategy-queue:text-xs group-data-compact/dock-strategy-queue:text-xs @max-reflow/strategy-queue:tracking-normal group-data-compact/dock-strategy-queue:tracking-normal`}>
         {props.title !== "" ? props.title : t("strategy.queue.title")}
       </Text>
-      <View class={`flex-row items-center gap-x-1.5 min-w-0 shrink overflow-hidden phone:gap-x-1`} role="group" label={t("strategy.queue.items")}>
+      <View class={`flex-row items-center gap-x-1.5 @Layout.text overflow-hidden @max-reflow/strategy-queue:gap-x-1 group-data-compact/dock-strategy-queue:gap-x-1`} role="group" label={t("strategy.queue.items")}>
         <For each={props.items ?? []} key={(q) => q.id}>
           {(q, i) => (
-          <View
-            class={`flex-row items-center justify-center gap-1 shrink size-6.75 phone:size-6.25 p-0.5 data-state-blocked:bg-danger data-first:size-8.75 phone:data-first:size-8 text-fg ${packClass("Button", "plate")}`}
-            role="button"
+          <Button
+            class={`flex-row items-center justify-center gap-1 size-6.75 @max-reflow/strategy-queue:size-6.25 group-data-compact/dock-strategy-queue:size-6.25 p-0.5 data-state-blocked:bg-danger data-first:size-8.75 @max-reflow/strategy-queue:data-first:size-8 group-data-compact/dock-strategy-queue:data-first:size-8 text-fg `}
+            variant="neutral"
             label={t("strategy.queue.cancel", { name: q().name })}
             description={q().reason !== "" ? q().reason : q().timeText}
             data-first={i() === 0}
@@ -65,47 +69,47 @@ export function StrategyQueue(props: StrategyQueueProps) {
               </Show>
               <Show when={q().state !== "waiting" && q().timeText !== ""}>
                 <View class="absolute inset-x-0 inset-y-0 flex-row items-center justify-center">
-                  <Text class={`shrink text-title leading-none font-bold tabular-nums whitespace-nowrap text-stroke-3 text-stroke-bg`}>
+                  <Text class={` text-title leading-none font-bold tabular-nums whitespace-nowrap text-stroke-3 text-stroke-bg`}>
                     {q().timeText}
                   </Text>
                 </View>
               </Show>
               <Show when={q().count > 1}>
-                <Text class={`absolute right-0 top-0 leading-tight text-xs font-bold whitespace-nowrap ${packClass("Chip", "frame", "tight")}`}>
+                <Text class={`absolute end-0 top-0 leading-tight text-xs font-bold whitespace-nowrap ${packClass("Chip", "frame", "tight")}`}>
                   {t("strategy.queue.stack", { count: q().count })}
                 </Text>
               </Show>
             </View>
-          </View>
+          </Button>
           )}
         </For>
         <Show when={props.limit > props.queued}>
           <For each={Array.from({ length: Math.min(12, props.limit - props.queued) }, (_, i) => i)} key={(i) => i}>
             {() => (
-              <View class={`shrink size-6.75 phone:size-6.25 rounded-control bg-sheen`} />
+              <View class={` size-6.75 @max-reflow/strategy-queue:size-6.25 group-data-compact/dock-strategy-queue:size-6.25 rounded-control bg-sheen`} />
             )}
           </For>
         </Show>
       </View>
       <Show when={props.limit > 0} fallback={
           <Show when={props.full}>
-            <Text class={`shrink leading-loose text-xs font-bold whitespace-nowrap text-gold ${packClass("Chip", "frame")}`} label={t("strategy.queue.capacityName", { count: props.queued, limit: props.limit })}>
+            <Text class={` leading-loose text-xs font-bold whitespace-nowrap text-gold ${packClass("Chip", "frame")}`} label={t("strategy.queue.capacityName", { count: props.queued, limit: props.limit })}>
               {t("strategy.queue.full")}
             </Text>
           </Show>
       }>
-        <Text class={`shrink leading-loose text-xs font-bold tabular-nums whitespace-nowrap data-full:text-gold ${packClass("Chip", "frame")}`} label={t("strategy.queue.capacityName", { count: props.queued, limit: props.limit })} data-full={props.full}>
+        <Text class={` leading-loose text-xs font-bold tabular-nums whitespace-nowrap data-full:text-gold ${packClass("Chip", "frame")}`} label={t("strategy.queue.capacityName", { count: props.queued, limit: props.limit })} data-full={props.full}>
           {props.full ? t("strategy.queue.fullCount", { count: props.queued, limit: props.limit }) : t("strategy.queue.capacity", { count: props.queued, limit: props.limit })}
         </Text>
       </Show>
       <For each={props.items ?? []} key={(q) => q.id}>
         {(q) => (
         <Show when={q().state === "paused" || q().state === "blocked"}>
-          <Text class={`shrink leading-loose text-xs font-bold whitespace-nowrap data-state-paused:text-gold data-state-blocked:text-danger ${packClass("Chip", "frame")}`} role="status" data-state-paused={q().state === "paused"} data-state-blocked={q().state === "blocked"}>
+          <Text class={` leading-loose text-xs font-bold whitespace-nowrap data-state-paused:text-gold data-state-blocked:text-danger ${packClass("Chip", "frame")}`} role="status" data-state-paused={q().state === "paused"} data-state-blocked={q().state === "blocked"}>
             {q().state === "paused" ? t("strategy.queue.paused") : t("strategy.queue.blocked")}
           </Text>
           <Show when={q().reason !== ""}>
-            <Text class={`shrink min-w-0 text-caption font-semibold text-danger whitespace-nowrap overflow-hidden`}>
+            <Text class={`@Layout.text text-caption font-semibold text-danger whitespace-nowrap overflow-hidden`}>
               {q().reason}
             </Text>
           </Show>
@@ -113,7 +117,7 @@ export function StrategyQueue(props: StrategyQueueProps) {
         )}
       </For>
       <Show when={!(props.items ?? []).length}>
-        <Text class={`shrink min-w-0 text-caption text-fg-muted whitespace-nowrap overflow-hidden`} role="status">
+        <Text class={`@Layout.text text-caption text-fg-muted whitespace-nowrap overflow-hidden`} role="status">
           {t("strategy.queue.empty")}
         </Text>
       </Show>

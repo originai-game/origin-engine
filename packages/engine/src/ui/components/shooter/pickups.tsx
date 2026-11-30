@@ -1,3 +1,4 @@
+import { useDockedHudSlot } from "../../layout/hud-stage";
 import { For, Icon, Image, Show, Text, View, formatNumber, packClass, t } from "@origingame/engine/ui";
 import type { Texture } from "@origingame/engine";
 import "./shooter.en.strings.ts";
@@ -17,6 +18,7 @@ export interface PickupItem {
 }
 
 export interface ShooterPickupsProps {
+  class?: string;
   /**
    * What the player just picked up, newest first. The game trims old rows
    * (a phone shows the newest); a new row slides in from the screen's edge
@@ -34,19 +36,20 @@ export interface ShooterPickupsProps {
  * right-to-left mirror.
  */
 export function ShooterPickups(props: ShooterPickupsProps) {
+  const dock = useDockedHudSlot();
   return (
-    <View class="flex-col items-end gap-y-1.25 max-w-full text-fg" role="log" label={t("shooter.pickups.name")}>
+    <View class={`@Layout.content group/dock-shooter-pickups @container/shooter-pickups flex-col items-end gap-y-1.25 max-w-full text-fg ${props.class ?? ""}`} role="log" label={t("shooter.pickups.name")} data-compact={dock?.().compact}>
       <For each={props.items ?? []} key={(p) => p.id}>
         {(p, i) => (
           <View
-            class={`group/pickup relative flex-row items-center min-w-0 max-w-full pl-2 phone:data-later:hidden transition duration-base ease-out starting:opacity-0 starting:translate-x-4 exit:opacity-0 ${packClass("Plate", "frame")}`}
+            class={`group/pickup relative flex-row items-center @Layout.text max-w-full @max-reflow/shooter-pickups:data-later:hidden group-data-compact/dock-shooter-pickups:data-later:hidden transition duration-base ease-out starting:opacity-0 starting:translate-x-4 exit:opacity-0 ${packClass("Plate", "frame", "tight")}`}
             label={t("shooter.pickups.row", { name: p().name, quantity: p().quantity ?? 0 })}
             data-rarity-rare={p().rarity === "rare"}
             data-rarity-epic={p().rarity === "epic"}
             data-rarity-legendary={p().rarity === "legendary"}
             data-later={i() >= 1}
           >
-            <View class="shrink-0 my-0.5 size-5.5 phone:size-4.5 rounded-control overflow-hidden bg-plate-hi">
+            <View class="@Layout.content my-0.5 size-5.5 @max-reflow/shooter-pickups:size-4.5 group-data-compact/dock-shooter-pickups:size-4.5 rounded-control overflow-hidden bg-plate-hi">
               <Show when={p().icon} fallback={
                 <Show when={p().glyph}>
                   <Icon class="size-full text-fg" name={p().glyph} />
@@ -55,14 +58,14 @@ export function ShooterPickups(props: ShooterPickupsProps) {
                 <Image class="size-full" src={p().icon} />
               </Show>
             </View>
-            <Text class="min-w-0 text-sm font-semibold whitespace-nowrap truncate text-shadow-tag text-stroke-3 text-stroke-bg phone:text-caption">{p().name}</Text>
+            <Text class="@Layout.text text-sm font-semibold whitespace-nowrap truncate text-shadow-tag text-stroke-3 text-stroke-bg @max-reflow/shooter-pickups:text-caption group-data-compact/dock-shooter-pickups:text-caption">{p().name}</Text>
             <Text
-              class={`shrink-0 text-sm font-bold tabular-nums whitespace-nowrap text-fg-muted text-shadow-tag text-stroke-3 text-stroke-bg phone:text-caption group-data-rarity-rare/pickup:text-rare group-data-rarity-epic/pickup:text-epic group-data-rarity-legendary/pickup:text-gold`}
+              class={`@Layout.content text-sm font-bold tabular-nums whitespace-nowrap text-fg-muted text-shadow-tag text-stroke-3 text-stroke-bg @max-reflow/shooter-pickups:text-caption group-data-compact/dock-shooter-pickups:text-caption group-data-rarity-rare/pickup:text-rare group-data-rarity-epic/pickup:text-epic group-data-rarity-legendary/pickup:text-gold`}
             >
               {t("shooter.pickups.count", { quantity: formatNumber(p().quantity ?? 0) })}
             </Text>
             <View
-              class={`shrink-0 self-stretch w-0.75 ml-1 bg-fg group-data-rarity-rare/pickup:bg-rare group-data-rarity-epic/pickup:bg-epic group-data-rarity-legendary/pickup:bg-gold`}
+              class={`@Layout.content self-stretch w-0.75 ms-1 bg-fg group-data-rarity-rare/pickup:bg-rare group-data-rarity-epic/pickup:bg-epic group-data-rarity-legendary/pickup:bg-gold`}
             />
           </View>
         )}

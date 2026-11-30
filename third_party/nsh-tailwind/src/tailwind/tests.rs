@@ -2450,6 +2450,56 @@ fn safe_hud_shorthands_device_breakpoints_and_container_queries() {
         taffy::LengthPercentageAuto::length(0.0)
     );
 
+    // Logical safe/HUD edges read the matching physical inset in each
+    // direction, retain their offsets, and remain caller-overridable.
+    let theme = themed();
+    let list = parse(&theme, "ps-hud-3 pe-safe-5 start-hud-2 end-safe-4");
+    assert!(list.unknown().is_empty(), "{:?}", list.unknown());
+    for rtl in [false, true] {
+        let mut style = Style::default();
+        list.apply(
+            &Context {
+                rtl,
+                env: ClassEnvironment::default(),
+                window: crate::geometry::size_pt(844.0, 390.0),
+                states: 0,
+                position: 0,
+                group: &|_| 0,
+            },
+            &theme,
+            &mut style,
+            &mut ClassProps::default(),
+            |_| {},
+        );
+        let (start, end) = if rtl { (1, 3) } else { (3, 1) };
+        let (hud, safe) = if rtl {
+            (EnvVar::HudInsetRight, EnvVar::SafeAreaInsetLeft)
+        } else {
+            (EnvVar::HudInsetLeft, EnvVar::SafeAreaInsetRight)
+        };
+        assert_eq!(style.env_padding()[start], Some(hud));
+        assert_eq!(style.env_padding()[end], Some(safe));
+        assert_eq!(style.env_inset()[start], Some(hud));
+        assert_eq!(style.env_inset()[end], Some(safe));
+        assert_eq!(
+            if rtl {
+                style.layout.padding.right
+            } else {
+                style.layout.padding.left
+            },
+            taffy::LengthPercentage::length(12.0)
+        );
+        assert_eq!(
+            if rtl {
+                style.layout.inset.left
+            } else {
+                style.layout.inset.right
+            },
+            taffy::LengthPercentageAuto::length(16.0)
+        );
+    }
+    assert_eq!(styled("ps-hud-3 pl-2").env_padding()[3], None);
+
     // Device breakpoint variants match og_ui_model::Breakpoint exactly.
     let classes =
         "p-1 phone:p-2 phone-portrait:p-3 phone-landscape:p-4 tablet:p-5 desktop:p-6 ultrawide:p-8";

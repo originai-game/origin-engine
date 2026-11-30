@@ -1,7 +1,11 @@
 import {For, Icon, Show, Text, type UiEvent, View, formatNumber, t} from "@origingame/engine/ui";
+import { Button } from "../../controls/button";
+import { Toolbar } from "../../controls/toolbar";
+import { useDockedHudSlot } from "../../layout/hud-stage";
 import "./card.en.strings.ts";
 
 export interface CardPilesProps {
+  class?: string;
   /** The piles in the game's order, keyed rows of { id, kind, label, icon, count, enabled }: kind is draw, discard, exhaust or the game's own word (it reaches the pile as data-kind); count the game's number; enabled false when the game will not open it. */
   piles?: ReadonlyArray<{ id: string; kind: string; label: string; icon: string; count: number; enabled: boolean }>;
   /** What a screen reader calls the group; empty is Piles. */
@@ -19,13 +23,14 @@ export interface CardPilesProps {
  * wants the draw pile in one corner and the discard in the other mounts two.
  */
 export function CardPiles(props: CardPilesProps) {
+  const slot = useDockedHudSlot();
   return (
-    <View class={`flex-row items-end text-fg w-full justify-between p-0 gap-2 disabled:text-fg-subtle`} label={props.label || t("card.piles.name")}>
+    <Toolbar class={`@container/piles-body group/piles @Layout.content max-w-full flex-row flex-wrap items-end text-fg w-full justify-between p-0 gap-2 disabled:text-fg-subtle ${props.class ?? ""}`} label={props.label || t("card.piles.name")} data-compact={slot?.().compact}>
       <For each={props.piles}>
         {(p) => (
-        <View class={`flex-row gap-1 group/pile shrink min-w-11 min-h-11 items-center justify-center p-1`} role="button" disabled={!p().enabled} label={t("card.piles.count", { label: p().label, count: p().count })} onPress={(e) => props.onOpen?.(e, p().id)} data-kind-discard={(p().kind) === 'discard'} data-empty={p().count === 0}>
+        <Button variant="ghost" class={`flex-row gap-1 group/pile min-w-control min-h-control items-center justify-center p-1`} disabled={!p().enabled} label={t("card.piles.count", { label: p().label, count: p().count })} onPress={(e) => props.onOpen?.(e, p().id)} data-kind-discard={(p().kind) === 'discard'} data-empty={p().count === 0}>
           <View class="items-center gap-0.5">
-            <View class={`group/stack w-12 h-16.75 mr-1 mt-1`}>
+            <View class={`group/stack w-slot aspect-7/10 @max-reflow/piles-body:w-icon-art group-data-compact/piles:w-icon-art me-1 mt-1`}>
               <Show when={p().count > 1}>
                 <View class="absolute rounded-control bg-layer-2 inset-ring-hairline inset-ring-border -translate-x-1 -translate-y-1 inset-0" />
               </Show>
@@ -33,7 +38,7 @@ export function CardPiles(props: CardPilesProps) {
                 <View class="absolute rounded-control bg-layer-3 inset-ring-hairline inset-ring-border -translate-x-0.5 -translate-y-0.5 inset-0" />
               </Show>
               <View class="flex-row items-center absolute rounded-control bg-layer-2 inset-ring-regular inset-ring-border justify-center inset-0 gap-0 group-data-empty/stack:bg-none group-data-empty/stack:bg-transparent group-data-empty/stack:inset-ring-regular group-data-empty/stack:inset-ring-border">
-                <Icon class="text-fg-muted size-14/25 shrink" name={p().icon} />
+                <Icon class="text-fg-muted size-14/25 " name={p().icon} />
               </View>
               <Text class={`absolute -right-1 -bottom-0.5 min-w-4 text-center whitespace-nowrap rounded-control bg-fg text-fg-inverse text-base font-bold py-0 px-0.5 group-data-kind-discard/pile:bg-none group-data-kind-discard/pile:bg-danger group-data-empty/stack:bg-none group-data-empty/stack:text-fg-muted`}>
                 {formatNumber(p().count)}
@@ -43,10 +48,10 @@ export function CardPiles(props: CardPilesProps) {
               {p().label}
             </Text>
           </View>
-        </View>
+        </Button>
         )}
       </For>
-    </View>
+    </Toolbar>
   );
 }
 

@@ -1,8 +1,10 @@
 import {For, Icon, Scroll, Show, Text, packClass, type UiEvent, View, formatNumber, t} from "@origingame/engine/ui";
 import { Button } from "../../controls/button";
+import { Toolbar } from "../../controls/toolbar";
 import "./idle.en.strings.ts";
 
 export interface IdlePrestigeProps {
+  class?: string;
   /** The panel's heading; empty takes the group's (Prestige). */
   title: string;
   /** The prestige currency's name (Souls). */
@@ -45,23 +47,23 @@ export interface IdlePrestigeProps {
  */
 export function IdlePrestige(props: IdlePrestigeProps) {
   return (
-    <View class={`@container/prestige-body grow shrink basis-0 w-full h-auto max-h-full gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")}`} label={props.title !== '' ? props.title : t("idle.prestige.name")} data-confirming={props.confirming === true} data-met={props.met === true}>
+    <View class={`@container/prestige-body @Layout.fill w-full h-auto max-h-full gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title !== '' ? props.title : t("idle.prestige.name")} data-confirming={props.confirming === true} data-met={props.met === true}>
       <View class="absolute left-4 right-3/10 top-0 h-px bg-linear-to-r from-sheen to-transparent to-70% pointer-events-none" />
       <View class={`min-h-12 border-b border-border-muted w-full items-start py-1 px-4 gap-0`}>
         <Text class={`whitespace-nowrap text-ellipsis text-xs font-semibold tracking-kicker uppercase text-fg-muted overflow-hidden`}>
           {t("idle.prestige.kicker")}
         </Text>
-        <Text class={`font-display text-base font-bold leading-tight text-fg max-w-full m-0`}>
+        <Text class={`font-display text-base font-bold leading-tight text-fg max-w-full`}>
           {props.title !== '' ? props.title : t("idle.prestige.name")}
         </Text>
       </View>
-      <Scroll class="shrink gap-0 ">
+      <Scroll class="" contentClass="gap-0">
         <View class="w-full gap-3">
           <View class="flex-row items-center w-full gap-3">
             <View class={`justify-center items-center bg-tile shadow-plate inset-ring-regular inset-ring-border gap-2 size-16 rounded-full`}>
               <Icon class="size-7/10" name={props.icon} />
             </View>
-            <View class="grow shrink basis-0 gap-0">
+            <View class="@Layout.fill gap-0">
               <Text class={`tracking-xs text-fg-muted max-w-full text-xs font-semibold`}>
                 {t("idle.prestige.held", { currency: props.currency })}
               </Text>
@@ -69,7 +71,7 @@ export function IdlePrestige(props: IdlePrestigeProps) {
                 {props.held}
               </Text>
             </View>
-            <View class="items-end max-w-1/2 gap-0 shrink">
+            <View class="items-end max-w-1/2 gap-0 ">
               <Text class={`tracking-xs text-fg-muted max-w-full text-xs font-semibold`}>
                 {t("idle.prestige.gain")}
               </Text>
@@ -79,20 +81,20 @@ export function IdlePrestige(props: IdlePrestigeProps) {
             </View>
           </View>
           <Show when={(props.rows ?? []).length}>
-            <View class="w-full p-0 m-0 gap-0.5" label={t("idle.prestige.bonus")}>
+            <View class="w-full p-0 gap-0.5" label={t("idle.prestige.bonus")}>
               <For each={props.rows}>
                 {(r) => (
                 <View class={`flex-row items-center text-fg transition duration-control w-full min-h-8 py-0.5 px-sm gap-1 data-selected:text-fg disabled:text-fg-subtle data-done:text-fg-subtle data-down:opacity-dim @max-reflow/prestige-body:flex-wrap @max-reflow/prestige-body:py-0.5 ${packClass("Row", "frame")}`} label={t("idle.prestige.rowName", { label: r().label, now: r().now, after: r().after })}>
-                  <Icon class="size-6" name={r().icon} />
-                  <Text class={`grow shrink basis-0 text-fg text-start font-semibold`}>
+                  <Icon class="size-icon-lg" name={r().icon} />
+                  <Text class={`@Layout.fill text-fg text-start font-semibold`}>
                     {r().label}
                   </Text>
-                  <View class="flex-row items-center justify-end gap-1 @max-reflow/prestige-body:grow @max-reflow/prestige-body:shrink-0 @max-reflow/prestige-body:basis-full">
-                    <Text class={`whitespace-nowrap font-bold tabular-nums text-fg-muted shrink`}>
+                  <View class="flex-row items-center justify-end gap-1 @max-reflow/prestige-body:@Layout.content @max-reflow/prestige-body:@Layout.break">
+                    <Text class={`whitespace-nowrap font-bold tabular-nums text-fg-muted `}>
                       {r().now}
                     </Text>
-                    <Icon class="text-fg-muted size-4 rtl:-scale-x-100 rtl:scale-y-100" name="play" />
-                    <Text class={`whitespace-nowrap font-bold tabular-nums text-fg-muted data-tag-after:text-xp data-tag-after:text-lg shrink`} data-tag-after={true}>
+                    <Icon class="text-fg-muted size-icon-sm rtl:-scale-x-100 rtl:scale-y-100" name="play" />
+                    <Text class={`whitespace-nowrap font-bold tabular-nums text-fg-muted data-tag-after:text-xp data-tag-after:text-lg `} data-tag-after={true}>
                       {r().after}
                     </Text>
                   </View>
@@ -104,17 +106,17 @@ export function IdlePrestige(props: IdlePrestigeProps) {
           <Show when={props.requirement !== ''}>
             <View class={`bg-tile inset-ring-hairline inset-ring-border p-2 gap-1`} data-met={props.met === true}>
               <View class="flex-row items-center w-full gap-1">
-                <Text class="grow shrink basis-0 text-start text-fg">{props.requirement}</Text>
+                <Text class="@Layout.fill text-start text-fg">{props.requirement}</Text>
                 <View class={`flex-row items-center text-xs font-semibold tracking-label uppercase text-fg-muted gap-0.5 data-met:bg-success data-met:bg-none data-met:nine-none data-met:text-success-fg ${packClass("Chip", "frame")}`} data-met={props.met === true}>
                   <Icon class="text-shadow-tag size-3" name={props.met ? 'check' : 'lock'} />
-                  <Text class="whitespace-nowrap text-shadow-tag shrink">
+                  <Text class="whitespace-nowrap text-shadow-tag ">
                     {props.met ? t("idle.prestige.met") : t("idle.prestige.notMet")}
                   </Text>
                 </View>
               </View>
               <Show when={(props.progress ?? -1) >= 0}>
                 <View class="flex-row items-center w-full gap-1">
-                  <View class={`grow shrink basis-0 min-w-12 bg-track shadow-sunk h-2.5 rounded-capsule overflow-hidden`} role="progressbar" label={t("idle.prestige.progress")} valueMin={0} valueMax={100} valueNow={(props.progress ?? -1) * 100} valueText={props.progressText !== '' ? props.progressText : `${formatNumber((props.progress ?? -1) * 100, { decimals: 0 })}%`}>
+                  <View class={`@Layout.fill min-w-12 bg-track shadow-sunk h-2.5 rounded-capsule overflow-hidden`} role="progressbar" label={t("idle.prestige.progress")} valueMin={0} valueMax={100} valueNow={(props.progress ?? -1) * 100} valueText={props.progressText !== '' ? props.progressText : `${formatNumber((props.progress ?? -1) * 100, { decimals: 0 })}%`}>
                     <View class={`bg-hud-accent h-full data-met:bg-none data-met:bg-success`} data-met={props.met === true} style={{ width: `${(100 * ((props.progress ?? -1) > 1 ? 1 : (props.progress ?? -1)))}%` }} />
                   </View>
                   <Text class="max-w-1/2 whitespace-nowrap text-ellipsis text-xs font-bold tabular-nums text-fg-muted overflow-hidden">
@@ -127,23 +129,23 @@ export function IdlePrestige(props: IdlePrestigeProps) {
         </View>
       </Scroll>
       <Show when={props.confirming} fallback={
-          <View class="flex-row flex-wrap items-center w-full justify-end gap-2">
-            <Button variant="primary" class={`min-h-11 min-w-30 gap-1 @max-reflow/prestige-body:min-w-0 @max-reflow/prestige-body:grow @max-reflow/prestige-body:shrink @max-reflow/prestige-body:basis-0 pointer-coarse:grow pointer-coarse:shrink pointer-coarse:basis-0`} disabled={!props.met} onPress={(e) => props.onRequest?.(e)}>
-              <Icon class="size-4" name={props.icon} />
+          <View class="@Layout.content flex-row flex-wrap items-center w-full justify-end gap-2">
+            <Button variant="primary" class={`min-w-30 gap-1 @max-reflow/prestige-body:@Layout.action pointer-coarse:@Layout.action`} disabled={!props.met} onPress={(e) => props.onRequest?.(e)}>
+              <Icon class="size-icon-sm" name={props.icon} />
               <Text>{t("idle.prestige.request")}</Text>
             </Button>
           </View>
       }>
         <View class={`bg-tile shadow-glow-lg shadow-warn inset-ring-regular inset-ring-warn p-3 gap-3`} role="alertdialog" label={t("idle.prestige.ask", { gain: props.gain, currency: props.currency })} onAction={{ back: (e) => props.onCancel?.(e) }}>
-          <Text class="text-fg m-0">{t("idle.prestige.ask", { gain: props.gain, currency: props.currency })}</Text>
-          <View class="flex-row flex-wrap items-center w-full justify-end gap-2">
-            <Button class={`min-h-11 min-w-30 gap-1 @max-reflow/prestige-body:min-w-0 @max-reflow/prestige-body:grow @max-reflow/prestige-body:shrink @max-reflow/prestige-body:basis-0 pointer-coarse:grow pointer-coarse:shrink pointer-coarse:basis-0`} onPress={(e) => props.onCancel?.(e)}>
+          <Text class="text-fg">{t("idle.prestige.ask", { gain: props.gain, currency: props.currency })}</Text>
+          <Toolbar class="@Layout.content flex-row flex-wrap items-center w-full justify-end gap-2" label={t("idle.prestige.name")}>
+            <Button class={`min-w-30 gap-1 @max-reflow/prestige-body:@Layout.action pointer-coarse:@Layout.action`} onPress={(e) => props.onCancel?.(e)}>
               <Text>{t("idle.prestige.cancel")}</Text>
             </Button>
-            <Button variant="danger" class={`min-h-11 min-w-30 gap-1 @max-reflow/prestige-body:min-w-0 @max-reflow/prestige-body:grow @max-reflow/prestige-body:shrink @max-reflow/prestige-body:basis-0 pointer-coarse:grow pointer-coarse:shrink pointer-coarse:basis-0`} onPress={(e) => props.onConfirm?.(e)}>
+            <Button variant="danger" class={`min-w-30 gap-1 @max-reflow/prestige-body:@Layout.action pointer-coarse:@Layout.action`} onPress={(e) => props.onConfirm?.(e)}>
               <Text>{t("idle.prestige.confirm")}</Text>
             </Button>
-          </View>
+          </Toolbar>
         </View>
       </Show>
     </View>

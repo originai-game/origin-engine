@@ -1,5 +1,6 @@
 import { For, Icon, Show, Text, View, formatNumber, packClass, t } from "@origingame/engine/ui";
 import "./star-bar.en.strings.ts";
+import { useDockedHudSlot } from "../../layout/hud-stage";
 
 export interface StarBarStar {
   id: string;
@@ -8,6 +9,7 @@ export interface StarBarStar {
 }
 
 export interface StarBarProps {
+  class?: string;
   /** The score. */
   value?: number;
   /** The bar's full score (its last threshold). Default 1. */
@@ -31,35 +33,37 @@ export interface StarBarProps {
  * colour but not the style's glow.
  */
 export function StarBar(props: StarBarProps) {
+  const slot = useDockedHudSlot();
+  const compact = () => props.compact ?? slot?.().compact ?? false;
   const max = () => props.max ?? 1;
   const stars = () => props.stars ?? [];
   const lit = (at: number) => (props.value ?? 0) >= at * max();
   return (
     <View
-      class="group/starbar flex-col items-center gap-y-1 data-compact:flex-row"
-      data-compact={props.compact === true}
+      class={`group/starbar flex-col items-center min-w-0 max-w-full gap-1 data-compact:flex-row ${props.class ?? ""}`}
+      data-compact={compact()}
       role="meter"
       label={props.label || t("component.star-bar.name")}
       valueMin={0}
       valueMax={max()}
       valueNow={props.value ?? 0}
     >
-      <View class={`flex-col items-center py-0.5 px-2 ${packClass("Plate", "frame")}`}>
-        <Show when={(props.label ?? "") !== "" && !props.compact}>
+      <View class={`flex-col min-w-0 max-w-full items-center ${packClass("Plate", "frame")} ${packClass("Plate", "frame", "tag")}`}>
+        <Show when={(props.label ?? "") !== "" && !compact()}>
           <Text class="text-caption text-fg-muted">{props.label}</Text>
         </Show>
         <Text class="text-display-sm font-bold tabular-nums whitespace-nowrap text-fg group-data-compact/starbar:text-xl">{props.valueText || formatNumber(props.value ?? 0)}</Text>
       </View>
-      <View class={`relative group-data-compact/starbar:w-35 w-50 group-data-compact/starbar:h-6 h-8`}>
+      <View class={`relative w-full min-w-0 max-w-xs group-data-compact/starbar:w-art group-data-compact/starbar:h-icon-lg h-icon-xl`}>
         <View class="absolute inset-x-4 top-3 h-2 overflow-hidden rounded-capsule bg-bg-subtle group-data-compact/starbar:inset-x-3 group-data-compact/starbar:top-2.5 group-data-compact/starbar:h-1">
           <View class="h-full bg-gold" style={{ width: `${((props.value ?? 0) / max()) * 100}%` }} />
         </View>
         <For each={stars()} key={(star) => star.id}>
           {(star) => (
             <View
-              class={`absolute top-0 size-8 rounded-full border bg-gold-fg flex-row items-center justify-center group-data-compact/starbar:size-6 ${lit(star().at) ? "border-gold data-lit:animate-beat" : "border-rim-strong"}`}
+              class={`absolute top-0 size-8 rounded-full border bg-gold-fg flex-row items-center justify-center group-data-compact/starbar:size-6 -translate-x-[${Math.min(Math.max(star().at, 0), 1) * 100}%] rtl:translate-x-[${Math.min(Math.max(star().at, 0), 1) * 100}%] ${lit(star().at) ? "border-gold data-lit:animate-beat" : "border-rim-strong"}`}
               data-lit={lit(star().at)}
-              style={{ left: `calc(${star().at} * (100% - ${props.compact ? "1.5rem" : "2rem"}))` }}
+              style={{ start: `${Math.min(Math.max(star().at, 0), 1) * 100}%` }}
             >
               <Icon class={`size-37/50 ${lit(star().at) ? "text-gold" : "text-fg-muted"}`} name="star" />
             </View>

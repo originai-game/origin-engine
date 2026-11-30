@@ -1,4 +1,4 @@
-import { Text, createChange, createToggle, definePrimitive, type ChangeDetails, type UiChild } from "@origingame/engine/ui";
+import { Text, createChange, createToggle, definePrimitive, type ChangeDetails, type HostProps, type UiChild } from "@origingame/engine/ui";
 
 export interface SwitchOptions {
   /** On or off. Given, the game owns it: a press reports the next value with `onCheckedChange`, and the switch shows what the game passes back. Left out, the switch keeps its own, from `defaultChecked`. */
@@ -32,7 +32,7 @@ export const SwitchPrimitive = definePrimitive({
     root: slot({
       role: "switch",
       focus: "self",
-      class: "group/switch flex-row items-center justify-between gap-3 min-h-11 px-3 rounded-control",
+      class: "@Layout.content focus-visible:@Focus.ring group/switch flex-row items-center justify-between gap-3 min-h-control px-3 rounded-control",
       attrs: () => ({ haptic: "tick" }),
       use: (api) => [api.control],
     }),
@@ -43,7 +43,7 @@ export const SwitchPrimitive = definePrimitive({
   agent: { actions: ["setChecked", "toggle"], args: { setChecked: "boolean" } },
 });
 
-export interface SwitchProps extends SwitchOptions {
+export interface SwitchProps extends SwitchOptions, Omit<HostProps, keyof SwitchOptions> {
   /** A stable id: the probe's `#id`, and with no `checked` its own value is checkpointed. */
   id?: string | undefined;
   /** What a screen reader calls it when its children have no text that says it. */

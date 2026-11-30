@@ -3,13 +3,15 @@ import type { Texture } from "@origingame/engine";
 import "./tooltip-card.en.strings.ts";
 
 /** A binding's key cap: hidden on touch, where no key is pressed. */
-const keyCap = `shrink-0 pointer-coarse:hidden text-xl leading-none`;
+const keyCap = `@Layout.content pointer-coarse:hidden size-glyph-lg leading-none`;
 
 /** One stat row of either card: its words left, its figure right, a hairline rule under all but the last. */
 const statRow =
   "group/row flex-row flex-wrap items-baseline gap-y-0.5 gap-x-2 text-fg transition duration-control w-full justify-end border-b border-border-muted py-1 px-0 data-last:border-b-0 data-change-removed:text-fg-subtle data-down:opacity-dim";
 
 export interface TooltipCardProps {
+  /** Caller classes, applied last to the root. */
+  class?: string;
   /** The title, in its rarity's colour. */
   title: string;
   /** A line under it (Legendary sword, Passive); empty: none. */
@@ -53,22 +55,22 @@ export function TooltipCard(props: TooltipCardProps) {
   const tiered = () =>
     tier() === "common" || tier() === "uncommon" || tier() === "rare" || tier() === "epic" || tier() === "legendary" || tier() === "mythic";
   return (
-    <View class="@container/tooltip-card-body max-w-full min-w-0">
+    <View class={`@container/tooltip-card-body w-full max-w-full @Layout.text ${props.class ?? ""}`}>
     <View class="flex-row flex-wrap items-start max-w-full text-fg gap-2 @max-reflow/tooltip-card-body:flex-col-reverse @max-reflow/tooltip-card-body:flex-nowrap @max-reflow/tooltip-card-body:items-stretch" role="tooltip" label={props.title} description={props.body}>
       <Show when={props.compareTitle !== ""}>
-        <View class={`from-raised-pressed inset-shadow-lit inset-ring-hairline inset-ring-border w-75 max-w-full gap-2 @max-reflow/tooltip-card-body:w-auto shrink ${packClass("Panel", "frame", "tight")}`}>
+        <View class={`from-raised-pressed inset-shadow-lit inset-ring-hairline inset-ring-border w-75 max-w-full gap-2 @max-reflow/tooltip-card-body:w-auto  ${packClass("Panel", "frame", "tight")}`}>
           <Text class="font-semibold text-xs leading-snug text-fg-subtle tracking-label uppercase">
             {props.compareTitle}
           </Text>
-          <View class="w-full h-px bg-rim m-0" role="separator" />
-          <View class="gap-y-0 gap-x-0.5 w-full p-0 m-0">
+          <View class="w-full h-px bg-rim" role="separator" />
+          <View class="gap-y-0 gap-x-0.5 w-full p-0">
             <For each={props.compareStats}>
               {(s, i) => (
                 <View class={`${statRow}`} data-last={i() === props.compareStats.length - 1}>
-                  <Text class="grow shrink basis-27.5 text-fg-muted text-base leading-snug">
+                  <Text class="@Layout.viewport w-27.5 text-fg-muted text-base leading-snug">
                     {s().label}
                   </Text>
-                  <Text class="tabular-nums text-fg text-base font-bold whitespace-nowrap shrink">
+                  <Text class="tabular-nums text-fg text-base font-bold whitespace-nowrap ">
                     {s().value}
                   </Text>
                 </View>
@@ -78,7 +80,7 @@ export function TooltipCard(props: TooltipCardProps) {
         </View>
       </Show>
       <View
-        class={`group/card relative from-raised-pressed data-common:text-common data-uncommon:text-uncommon data-rare:text-rare data-epic:text-epic data-legendary:text-legendary data-mythic:text-mythic w-75 max-w-full gap-2 @max-reflow/tooltip-card-body:w-auto shrink overflow-hidden ${packClass("Panel", "frame", "tight")}`}
+        class={`group/card relative from-raised-pressed data-common:text-common data-uncommon:text-uncommon data-rare:text-rare data-epic:text-epic data-legendary:text-legendary data-mythic:text-mythic w-75 max-w-full gap-2 @max-reflow/tooltip-card-body:w-auto  overflow-hidden ${packClass("Panel", "frame", "tight")}`}
         data-common={tier() === "common"}
         data-uncommon={tier() === "uncommon"}
         data-rare={tier() === "rare"}
@@ -88,7 +90,7 @@ export function TooltipCard(props: TooltipCardProps) {
       >
         <Show when={tiered()}>
           <View class="absolute inset-x-0 top-0 h-22.5 bg-linear-to-b from-current to-transparent opacity-veil pointer-events-none" />
-          <View class="absolute left-0 right-0 top-0 h-0.5 bg-current pointer-events-none" />
+          <View class="absolute inset-x-0 top-0 h-0.5 bg-current pointer-events-none" />
         </Show>
         <View class="relative flex-row items-center gap-y-2 gap-x-3 w-full">
           <Show when={props.image || props.icon}>
@@ -97,19 +99,19 @@ export function TooltipCard(props: TooltipCardProps) {
                 <View class="absolute inset-0 bg-current opacity-dim" />
               </Show>
               <Show when={props.image} fallback={
-                <Icon class="relative text-fg size-3/5 shrink" name={props.icon} />
+                <Icon class="relative text-fg size-3/5 " name={props.icon} />
               }>
-                <Image class="relative size-full shrink" src={props.image} />
+                <Image class="relative size-full " src={props.image} />
               </Show>
             </View>
           </Show>
-          <View class="grow shrink basis-0 gap-0.5">
-            <Text class="font-display text-lg font-bold leading-snug m-0">
+          <View class="@Layout.fill gap-0.5">
+            <Text class="font-display text-lg font-bold leading-snug">
               {props.title}
             </Text>
             <Show when={props.subtitle}>
               <View class="flex-row flex-wrap items-center gap-y-0.5 gap-x-2 mt-0.5">
-                <View class="flex-row items-center gap-1 shrink">
+                <View class="flex-row items-center gap-1 ">
                   <Show when={tier()}>
                     <View class="bg-current rotate-45 size-1.5" />
                   </Show>
@@ -129,30 +131,30 @@ export function TooltipCard(props: TooltipCardProps) {
                     <View class="bg-current rotate-45 size-1.5" />
                   </Show>
                 </View>
-                <Text class="font-semibold text-xs leading-snug text-fg-muted tracking-label uppercase shrink">
+                <Text class="font-semibold text-xs leading-snug text-fg-muted tracking-label uppercase ">
                   {props.subtitle}
                 </Text>
               </View>
             </Show>
           </View>
         </View>
-        <View class="w-full h-px bg-rim m-0 relative" role="separator" />
+        <View class="w-full h-px bg-rim relative" role="separator" />
         <Show when={props.stats.length}>
-          <View class="gap-y-0 gap-x-0.5 w-full p-0 m-0">
+          <View class="gap-y-0 gap-x-0.5 w-full p-0">
             <For each={props.stats}>
               {(s, i) => (
                 <View class={statRow} data-last={i() === props.stats.length - 1} data-change-removed={(s().change) === "removed"}>
-                  <Text class="grow shrink basis-27.5 text-fg-muted text-base leading-snug">
+                  <Text class="@Layout.viewport w-27.5 text-fg-muted text-base leading-snug">
                     {s().label}
                   </Text>
-                  <Text class="tabular-nums text-fg text-base font-bold whitespace-nowrap shrink">
+                  <Text class="tabular-nums text-fg text-base font-bold whitespace-nowrap ">
                     {s().value}
                   </Text>
                   <Show when={s().change === "added" || s().change === "removed"} fallback={
                     <Show when={(s().delta ?? 0) !== 0}>
-                      <View class="flex-row items-center min-w-13 justify-end text-base font-bold gap-0.5 data-good:text-success data-bad:text-danger shrink" data-good={s().better ? (s().delta ?? 0) < 0 : (s().delta ?? 0) > 0} data-bad={s().better ? (s().delta ?? 0) > 0 : (s().delta ?? 0) < 0}>
+                      <View class="flex-row items-center @Layout.content justify-end text-base font-bold gap-0.5 data-good:text-success data-bad:text-danger " data-good={s().better ? (s().delta ?? 0) < 0 : (s().delta ?? 0) > 0} data-bad={s().better ? (s().delta ?? 0) > 0 : (s().delta ?? 0) < 0}>
                         <Icon name="play" class="size-2.25 -rotate-90 data-bad:rotate-90" data-bad={(s().delta ?? 0) < 0} />
-                        <Text class="tabular-nums whitespace-nowrap shrink">
+                        <Text class="tabular-nums whitespace-nowrap ">
                           {s().deltaText}
                         </Text>
                       </View>
@@ -168,22 +170,22 @@ export function TooltipCard(props: TooltipCardProps) {
           </View>
         </Show>
         <Show when={props.body}>
-          <Text class="text-base leading-normal text-fg-muted m-0">{props.body}</Text>
+          <Text class="text-base leading-normal text-fg-muted">{props.body}</Text>
         </Show>
         <Show when={props.footer}>
-          <Text class="text-caption leading-snug text-fg-subtle m-0">
+          <Text class="text-caption leading-snug text-fg-subtle">
             {props.footer}
           </Text>
         </Show>
         <Show when={props.hints.length}>
-          <View class="flex-row flex-wrap items-center gap-y-1 gap-x-3 w-full pt-2 pb-0 border-t border-sheen px-0 m-0">
+          <View class="flex-row flex-wrap items-center gap-y-1 gap-x-3 w-full pt-2 pb-0 border-t border-sheen px-0">
             <For each={props.hints}>
               {(h) => (
-                <View class="flex-row items-center font-semibold text-caption text-fg transition duration-control p-0 gap-1 shrink">
+                <View class="flex-row items-center font-semibold text-caption text-fg transition duration-control p-0 gap-1 ">
                   <Show when={h().action}>
                     <Text glyph={h().action} class={keyCap} />
                   </Show>
-                  <Text class="whitespace-nowrap tabular-nums shrink">{h().text}</Text>
+                  <Text class="whitespace-nowrap tabular-nums ">{h().text}</Text>
                 </View>
               )}
             </For>

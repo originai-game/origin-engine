@@ -4,6 +4,7 @@ import { Inline } from "../../layout/flow";
 import "./ability-bar.en.strings.ts";
 
 export interface AbilityBarProps {
+  class?: string;
   /** The slots, in order: each { id, icon, name, action, hotkey, cooldown, cooldownMax, cost, unaffordable, locked, active, count }, cooldown in seconds (0: ready); count above 0 shows how many are left (a quick item: potions, scrolls). A slot's full set of states is the AbilitySlot component. */
   slots: ReadonlyArray<{ id: string; icon: string; name: string; action: string; hotkey: string; cooldown: number; cooldownMax: number; cost: string; unaffordable: boolean; locked: boolean; active: boolean; count?: number }>;
   /** The slots run top to bottom; false is a row. */
@@ -23,10 +24,10 @@ export interface AbilityBarProps {
  */
 export function AbilityBar(props: AbilityBarProps) {
   return (
-    <Inline class="items-start justify-center p-0 m-0 gap-xs data-column:flex-col data-column:flex-nowrap" role="toolbar" label={t("component.ability-bar.name")} data-column={props.column}>
+    <Inline class={`items-start justify-center p-0 gap-xs data-column:flex-col data-column:flex-nowrap ${props.class ?? ""}`} role="toolbar" label={t("component.ability-bar.name")} data-column={props.column}>
       <For each={props.slots}>
         {(s) => (
-        <View class="shrink basis-ability w-ability min-w-touch items-center gap-sm">
+        <View class="w-ability min-w-touch items-center gap-sm">
           <AbilitySlot icon={s().icon} name={s().name} action={s().action} hotkey={s().hotkey} cooldown={s().cooldown} cooldownMax={s().cooldownMax} charges={0} maxCharges={0} count={s().count ?? 0} cost={s().cost} unaffordable={s().unaffordable} outOfRange={false} active={s().active} locked={s().locked} disabled={false} ultimate={-1} level={0} maxLevel={0} fit={true} onUse={(e) => props.onUse?.(e, s().id)} />
         </View>
         )}

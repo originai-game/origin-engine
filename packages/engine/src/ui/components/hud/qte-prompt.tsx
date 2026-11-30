@@ -1,7 +1,9 @@
 import { Show, Text, View, createSignal, packClass, type UiEvent, t } from "@origingame/engine/ui";
 import "./qte-prompt.en.strings.ts";
+import { Button } from "../../controls/button";
 
 export interface QtePromptProps {
+  class?: string;
   /** The action to attempt; empty uses Respond. */
   label?: string;
   /** The displayed input hint, not an input binding; empty hides it. */
@@ -45,7 +47,7 @@ export function QtePrompt(props: QtePromptProps) {
   const action = () => (props.action ?? "").trim();
   return (
     <View
-      class={`flex-col max-w-full gap-y-2 p-2 data-state-failed:animate-shake data-state-success:animate-beat ${packClass("Plate", "frame")}`}
+      class={`flex-col max-w-full gap-y-2 data-state-failed:animate-shake data-state-success:animate-beat ${packClass("Plate", "frame")} ${props.class ?? ""}`}
       label={(props.label ?? "") !== "" ? props.label : t("hud.qte-prompt.respond")}
       busy={state() === "waiting"}
       data-state-success={state() === "success"}
@@ -72,9 +74,8 @@ export function QtePrompt(props: QtePromptProps) {
             <Text class="text-caption leading-none font-bold text-center whitespace-nowrap text-shadow-none">{props.keyLabel}</Text>
           </Show>
         </View>
-        <View
-          class={`relative flex-1 flex-col items-center justify-center min-h-11 min-w-0 max-w-full gap-y-2 bg-linear-to-b from-plate-hi to-plate-lo shadow-float ring ring-shade-deep rounded-button inset-ring-hairline inset-ring-border-strong overflow-hidden active:bg-none active:bg-tile-pressed disabled:opacity-dim ${hold() ? packClass("Hold", "button") : ""}`}
-          role="button"
+        <Button
+          class={`relative @Layout.fill flex-col items-center justify-center min-h-control max-w-full gap-y-2 bg-linear-to-b from-plate-hi to-plate-lo shadow-float ring ring-shade-deep rounded-button inset-ring-hairline inset-ring-border-strong overflow-hidden active:bg-none active:bg-tile-pressed disabled:opacity-dim ${hold() ? packClass("Hold", "button") : ""}`}
           label={(props.label ?? "") !== "" ? props.label : t("hud.qte-prompt.respond")}
           hold={hold() ? Math.max(props.holdMs ?? 600, 1) / 1000 : undefined}
           onHold={hold() ? (e: UiEvent) => holdFill.set(e.value === "0" ? 0 : Math.min(Number(e.value), 1)) : undefined}
@@ -85,7 +86,7 @@ export function QtePrompt(props: QtePromptProps) {
           onAction={action() !== "" && !hold() ? { [action()]: (e) => props.onRespond?.(e) } : undefined}
           disabled={!active()}
         >
-          <Text class="min-w-0 text-xs font-semibold tracking-label uppercase text-shadow-lift">
+          <Text class="@Layout.text text-xs font-semibold tracking-label uppercase text-shadow-lift">
             {hold() ? t("hud.qte-prompt.hold") : (props.mode ?? "press") === "mash" ? t("hud.qte-prompt.mash") : t("hud.qte-prompt.press")}
           </Text>
           <Show when={hold()}>
@@ -93,7 +94,7 @@ export function QtePrompt(props: QtePromptProps) {
               <View class={packClass("Hold", "fill")} style={{ width: `${holdFill() * 100}%` }} />
             </View>
           </Show>
-        </View>
+        </Button>
       </View>
       <Show when={active()}>
         <Text class="text-caption text-center font-semibold tabular-nums" role="progressbar" label={t("hud.qte-prompt.time")} valueMin={0} valueMax={100} valueNow={remaining() * 100}>
@@ -107,7 +108,7 @@ export function QtePrompt(props: QtePromptProps) {
       </Show>
       <Show when={(props.mode ?? "press") === "mash"}>
         <View class="relative w-full h-2 rounded-capsule overflow-hidden bg-track shadow-sunk inset-ring-hairline inset-ring-border" role="progressbar" label={t("hud.qte-prompt.progress")} valueMin={0} valueMax={100} valueNow={Math.min(Math.max(props.progress ?? 0, 0), 1) * 100}>
-          <View class="absolute left-0 top-0 h-full rounded-capsule bg-accent transition-layout duration-control ease-out" style={{ width: `${Math.min(Math.max(props.progress ?? 0, 0), 1) * 100}%` }} />
+          <View class="absolute start-0 top-0 h-full rounded-capsule bg-accent transition-layout duration-control ease-out" style={{ width: `${Math.min(Math.max(props.progress ?? 0, 0), 1) * 100}%` }} />
         </View>
       </Show>
     </View>

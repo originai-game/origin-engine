@@ -1,8 +1,10 @@
+import { useDockedHudSlot } from "../../layout/hud-stage";
 import type { Texture } from "@origingame/engine";
 import { For, Icon, Image, packClass, Show, t, Text, View } from "@origingame/engine/ui";
 import "./strategy.en.strings.ts";
 
 export interface StrategyResourcesProps {
+  class?: string;
   /** The stockpiles in the game's order, keyed rows of { id, name, icon, glyph, amount, cap, rate, trend, note, warn }: name for a reader (Gold); icon its picture (og.load.texture), 0 draws glyph (an icon of the atlas) instead; amount the store as the game words it (1,250); cap a ceiling shown after it (/ 50, the population's), empty none; rate the income as the game words it (+12/s), under the amount, inked by trend (gain, loss or none: data-trend); note a word in place of the rate (Near cap), empty none; warn marks a store at its limit in gold (data-warn). */
   resources?: ReadonlyArray<{ id: string; name: string; icon: Texture | 0; glyph: string; amount: string; cap: string; rate: string; trend: string; note: string; warn: boolean }>;
   /** The age or tier as the game words it (Castle Age), on a lit tag after the stockpiles; empty hides it. */
@@ -17,35 +19,36 @@ export interface StrategyResourcesProps {
  * The game owns every figure, rate and limit; read only.
  */
 export function StrategyResources(props: StrategyResourcesProps) {
+  const dock = useDockedHudSlot();
   return (
-    <View class={`flex-row flex-wrap items-center w-fit max-w-full min-w-0 gap-x-5.5 gap-y-1.5 py-1.5 px-4 phone:w-full phone:justify-between phone:gap-x-2 phone:gap-y-1 phone:py-1 phone:px-2.5 ${packClass("Plate", "frame")}`} role="group" label={t("strategy.resources.name")}>
+    <View class={`group/dock-strategy-resources @container/strategy-resources flex-row flex-wrap items-center w-fit max-w-full @Layout.text gap-x-5.5 gap-y-1.5 data-compact:w-full data-compact:justify-between data-compact:gap-x-2 data-compact:gap-y-1 ${packClass("Plate", "frame", "tight")} ${props.class ?? ""}`} role="group" label={t("strategy.resources.name")} data-compact={dock?.().compact}>
       <For each={props.resources ?? []} key={(r) => r.id}>
         {(r) => (
-        <View class={`group/res flex-row items-center gap-x-sm min-w-0`} role="group" label={t("strategy.resources.value", { name: r().name, amount: r().amount })} data-warn={r().warn}>
+        <View class={`group/res flex-row items-center gap-x-sm @Layout.text`} role="group" label={t("strategy.resources.value", { name: r().name, amount: r().amount })} data-warn={r().warn}>
           <Show when={r().icon} fallback={
-              <Icon class={`shrink size-6 phone:size-4`} name={r().glyph} />
+              <Icon class={` size-icon-lg @max-reflow/strategy-resources:size-icon-sm group-data-compact/dock-strategy-resources:size-icon-sm`} name={r().glyph} />
           }>
-            <Image class={`shrink size-6 rounded-control phone:size-4`} src={r().icon} />
+            <Image class={` size-6 rounded-control @max-reflow/strategy-resources:size-4 group-data-compact/dock-strategy-resources:size-4`} src={r().icon} />
           </Show>
-          <View class="flex-col min-w-0">
-            <View class="flex-row items-baseline gap-x-0.75 min-w-0">
-              <Text class={`min-w-0 text-lg leading-tight font-bold tabular-nums whitespace-nowrap overflow-hidden text-stroke-3 text-stroke-bg group-data-warn/res:text-gold phone:text-reading`}>
+          <View class="flex-col @Layout.text">
+            <View class="flex-row items-baseline gap-x-0.75 @Layout.text">
+              <Text class={`@Layout.text text-lg leading-tight font-bold tabular-nums whitespace-nowrap overflow-hidden text-stroke-3 text-stroke-bg group-data-warn/res:text-gold @max-reflow/strategy-resources:text-reading group-data-compact/dock-strategy-resources:text-reading`}>
                 {r().amount}
               </Text>
               <Show when={r().cap}>
-                <Text class={`shrink text-caption leading-tight font-bold tabular-nums whitespace-nowrap text-fg-muted phone:text-xs`}>
+                <Text class={` text-caption leading-tight font-bold tabular-nums whitespace-nowrap text-fg-muted @max-reflow/strategy-resources:text-xs group-data-compact/dock-strategy-resources:text-xs`}>
                   {t("strategy.resources.cap", { cap: r().cap })}
                 </Text>
               </Show>
             </View>
             <Show when={r().note} fallback={
                 <Show when={r().rate}>
-                  <Text class={`leading-tight text-xs font-semibold tabular-nums whitespace-nowrap text-fg-muted data-gain:text-success data-loss:text-danger data-note:text-gold phone:text-xs`} data-gain={r().trend === "gain"} data-loss={r().trend === "loss"} data-note={r().trend === "note"}>
+                  <Text class={`leading-tight text-xs font-semibold tabular-nums whitespace-nowrap text-fg-muted data-gain:text-success data-loss:text-danger data-note:text-gold @max-reflow/strategy-resources:text-xs group-data-compact/dock-strategy-resources:text-xs`} data-gain={r().trend === "gain"} data-loss={r().trend === "loss"} data-note={r().trend === "note"}>
                     {r().rate}
                   </Text>
                 </Show>
             }>
-              <Text class={`leading-tight text-xs font-semibold tabular-nums whitespace-nowrap text-gold phone:text-xs`}>
+              <Text class={`leading-tight text-xs font-semibold tabular-nums whitespace-nowrap text-gold @max-reflow/strategy-resources:text-xs group-data-compact/dock-strategy-resources:text-xs`}>
                 {r().note}
               </Text>
             </Show>
@@ -54,7 +57,7 @@ export function StrategyResources(props: StrategyResourcesProps) {
         )}
       </For>
       <Show when={props.tier !== ""}>
-        <Text class={`shrink py-0.5 px-2 text-xs font-bold tracking-label uppercase whitespace-nowrap overflow-hidden text-hud-accent-fg rounded-control bg-hud-accent`}>
+        <Text class={` py-0.5 px-2 text-xs font-bold tracking-label uppercase whitespace-nowrap overflow-hidden text-hud-accent-fg rounded-control bg-hud-accent`}>
           {props.tier}
         </Text>
       </Show>

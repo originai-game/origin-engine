@@ -2,6 +2,7 @@ import { For, Particles, Show, Text, View, t, packClass } from "@origingame/engi
 import "./celebration.en.strings.ts";
 
 export interface CelebrationProps {
+  class?: string;
   /** confetti falls from the top; burst throws a central flash and sparks; levelUp frames the new level over staged light; fireworks overlap shells inside the surface. */
   kind: string;
   /** Its plays, each { id } (the tick it fired, as text): a new id plays it again; a kept one plays once. */
@@ -37,7 +38,7 @@ const SHELLS = [
 export function Celebration(props: CelebrationProps) {
   const kind = () => props.kind ?? "";
   return (
-    <View class="absolute inset-0 text-fg text-shadow-tag">
+    <View class={`@container/celebration absolute inset-0 pointer-events-none text-fg text-shadow-tag ${props.class ?? ""}`}>
       <For each={props.shots ?? []} key={(s) => s.id}>
         {() => (
           <View sound={kind() == "levelUp" ? "levelup" : "reward"} class="absolute inset-0 flex-col items-center justify-center">
@@ -52,9 +53,9 @@ export function Celebration(props: CelebrationProps) {
             <Show when={kind() == "levelUp"}>
               <View class={`absolute inset-0 items-center justify-center ${packClass("Celebrate", "stage")}`}>
                 <View class={`absolute inset-0 ${packClass("Celebrate", "scrim")}`} />
-                <View class="relative w-160 max-w-full flex-col items-center justify-center">
-                  <View class="relative size-64 phone:size-48 items-center justify-center">
-                    <View class={`absolute size-160 phone:size-[min(24rem,48vh)] ${packClass("Celebrate", "light")}`}>
+                <View class="relative w-full max-w-xl flex-col items-center justify-center">
+                  <View class="relative w-1/2 aspect-square max-w-full items-center justify-center">
+                    <View class={`absolute size-5/2 @max-sm/celebration:size-2/1 ${packClass("Celebrate", "light")}`}>
                       <View class={`absolute inset-0 ${packClass("Celebrate", "backlight")}`} />
                     </View>
                     <View class="absolute size-2">
@@ -79,7 +80,7 @@ export function Celebration(props: CelebrationProps) {
               </View>
             </Show>
             <Show when={kind() == "burst"}>
-              <View class={`absolute size-128 phone:size-80 ${packClass("Celebrate", "impact")}`} />
+              <View class={`absolute w-full max-w-xl aspect-square @max-sm/celebration:max-w-xs ${packClass("Celebrate", "impact")}`} />
               <View class="absolute size-2">
                 <Particles class={`absolute inset-0 text-hud-accent-ink ${packClass("Celebrate", "sparks")}`} seed={1} />
                 <Particles class={`absolute inset-0 text-gold ${packClass("Celebrate", "sparks")}`} seed={2} />

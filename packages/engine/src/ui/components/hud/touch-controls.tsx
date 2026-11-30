@@ -1,4 +1,5 @@
 import { For, Show, TouchPrimitive, View, packClass, t } from "@origingame/engine/ui";
+import { useHudStage } from "../../layout/hud-stage";
 import { ActionButton } from "./action-button";
 import "./touch-controls.en.strings.ts";
 
@@ -37,8 +38,10 @@ export interface TouchControlsProps {
   disabled?: boolean;
   /** Mirror the layout: the stick at the end side, the buttons and the look stick at the start side (a left-handed player's setting). */
   leftHanded?: boolean;
-  /** Apply HUD safe-area bottom and side padding (`pb-hud px-hud`). Default `true`; pass `false` inside `<HudStage touch={...}>` which already applies `p-hud`. */
+  /** Apply HUD bottom and side padding outside a HudStage (default true). A stage already supplies these insets. */
   inset?: boolean;
+  /** Extra classes on the root controls frame. */
+  class?: string | undefined;
 }
 
 /**
@@ -64,7 +67,7 @@ function Stick(props: { id?: string | undefined; action: string; deadZone: numbe
       id={props.id}
       kind={props.lookPad ? "look" : "stick"}
       action={props.action}
-      class={`relative shrink-0 ${packClass("Touch", "base")}`}
+      class={`relative @Layout.content ${packClass("Touch", "base")}`}
       label={props.label}
       disabled={props.disabled}
       floating={props.floating}
@@ -88,7 +91,7 @@ function Stick(props: { id?: string | undefined; action: string; deadZone: numbe
 function Pad(props: { id?: string | undefined; action: string; disabled: boolean; label: string }) {
   const arm = "absolute inset-0 nine-cross-arm bg-transparent";
   return (
-    <TouchPrimitive.Root id={props.id} kind="pad" action={props.action} class={`group/pad relative shrink-0 nine-cross ${packClass("Touch", "pad")}`} label={props.label} disabled={props.disabled}>
+    <TouchPrimitive.Root id={props.id} kind="pad" action={props.action} class={`group/pad relative @Layout.content nine-cross ${packClass("Touch", "pad")}`} label={props.label} disabled={props.disabled}>
       <View class={`${arm} group-data-dir-up/pad:bg-accent`} />
       <View class={`${arm} rotate-90 group-data-dir-right/pad:bg-accent`} />
       <View class={`${arm} rotate-180 group-data-dir-down/pad:bg-accent`} />
@@ -105,10 +108,11 @@ function Pad(props: { id?: string | undefined; action: string; disabled: boolean
  * the last input, unless always is set.
  */
 export function TouchControls(props: TouchControlsProps) {
+  const inStage = useHudStage();
   const dz = () => Math.min(Math.max(props.deadZone ?? 0, 0), 0.95) || ENGINE_DEAD_ZONE;
   const actions = () => props.actions ?? [];
   return (
-    <View class={`w-full ${props.inset !== false ? "pb-hud px-hud" : ""} ${props.always ? "flex" : "hidden pointer-coarse:flex"}`}>
+    <View class={`w-full ${!inStage && props.inset !== false ? "pb-hud px-hud" : ""} ${props.always ? "flex" : "hidden pointer-coarse:flex"} ${props.class ?? ""}`}>
     <View
       class={`${props.leftHanded ? "flex-row-reverse" : "flex-row"} items-end justify-between w-full ${packClass("Touch", "bar")}`}
       data-left-handed={props.leftHanded === true}
@@ -123,9 +127,9 @@ export function TouchControls(props: TouchControlsProps) {
           <Pad id={props.id ? `${props.id}-move` : undefined} action={props.move ?? ""} disabled={props.disabled === true} label={t("component.touch-controls.move")} />
         </Show>
       </Show>
-      <View class={`${props.leftHanded ? "flex-row-reverse" : "flex-row"} items-end justify-end gap-4 min-w-0`}>
+      <View class={`${props.leftHanded ? "flex-row-reverse" : "flex-row"} items-end justify-end gap-4 @Layout.text`}>
         <Show when={actions().length > 0}>
-          <View class={`${props.leftHanded ? "flex-row" : "flex-row-reverse"} flex-wrap-reverse content-end justify-end min-w-0 ${packClass("Touch", "actions")}`}>
+          <View class={`${props.leftHanded ? "flex-row" : "flex-row-reverse"} flex-wrap-reverse content-end justify-end @Layout.text ${packClass("Touch", "actions")}`}>
             <For each={actions()} key={(a) => a.id}>
               {(a) => (
                 <ActionButton

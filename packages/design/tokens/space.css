@@ -11,6 +11,12 @@
   --space-3xl: 48px;
   --space-panel: 20px;
   --space-panel-tight: 10px;
+  --space-plate-x: 12px;
+  --space-plate-y: 10px;
+  --space-plate-tight-x: 8px;
+  --space-plate-tight-y: 4px;
+  --space-plate-tag-x: 6px;
+  --space-plate-tag-y: 1px;
   --space-gutter: 24px;
   --space-section: 40px;
   --radius-control: 4px;
@@ -43,6 +49,42 @@
   --size-portrait: 52px;
   --size-ability: 52px;
   --size-ultimate: 84px;
+  /* Independent presentation roles, not aliases for individual literals. */
+  --size-icon-xs: 14px;
+  --size-icon-sm: 16px;
+  --size-icon: 20px;
+  --size-icon-lg: 24px;
+  --size-icon-xl: 32px;
+  --size-icon-art: 48px;
+  --size-glyph: 16px;
+  --size-glyph-lg: 24px;
+  --size-tile: 180px;
+  --size-card: 128px;
+  --size-slot: 72px;
+  --size-art: 96px;
+  --size-action: 120px;
+  --size-pane-xs: 320px;
+  --size-pane-sm: 416px;
+  --size-pane-md: 544px;
+  --size-pane-lg: 768px;
+  --size-pane-xl: 1024px;
+  --size-minimap: 160px;
+  --size-minimap-compact: 96px;
+  --size-minimap-player: 16px;
+  --size-track-map: 220px;
+  --size-track-map-compact: 120px;
+  --size-compass: 640px;
+  --size-prompt: 320px;
+  --size-prompt-key: 36px;
+  --size-speech: 176px;
+  --size-waypoint: 200px;
+  --size-overhead-bar: 46px;
+  --size-overhead-resource: 37px;
+  --size-meter: 6px;
+  --size-meter-thick: 18px;
+  --size-objective-marker: 8px;
+  --size-hud-vitals: 360px;
+  --size-hud-objectives: 300px;
   /* Panel, column and track widths (`--measure-*`): how wide a block of
      content runs before it wraps or scrolls. */
   --measure-xs: 200px;

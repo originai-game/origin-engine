@@ -20,6 +20,7 @@ export interface StatusGridEffect {
 }
 
 export interface StatusGridProps {
+  class?: string;
   /** The buffs, in the game's order. */
   buffs?: ReadonlyArray<StatusGridEffect>;
   /** The debuffs, in their own row and bordered by type. */
@@ -69,7 +70,7 @@ function EffectTile(props: { effect: StatusGridEffect; debuff: boolean }) {
       <View
         class={`relative size-8 overflow-hidden rounded-control bg-linear-to-b from-raised-lo to-surface ring ring-shade-deep flex-col items-center justify-center inset-ring-hairline ${edge()}`}
       >
-        <Icon class="size-6 text-fg text-shadow-tag group-data-expiring/statusgrid:animate-pulse" name={props.effect.icon} />
+        <Icon class="size-icon-lg text-fg text-shadow-tag group-data-expiring/statusgrid:animate-pulse" name={props.effect.icon} />
         <Show when={duration() > 0 && remaining() < duration()}>
           <View class="absolute inset-0 nine-tile bg-shade-deep" wipe={Math.min(Math.max(1 - remaining() / duration(), 0), 1)} />
         </Show>
@@ -101,8 +102,8 @@ export function StatusGrid(props: StatusGridProps) {
   const buffs = () => props.buffs ?? [];
   const debuffs = () => props.debuffs ?? [];
   return (
-    <View class="flex-col gap-y-1">
-      <View class="flex-row flex-wrap items-start max-w-70 gap-x-3 gap-y-3" role="list" label={t("component.status-grid.buffs")}>
+    <View class={`flex-col min-w-0 max-w-sm gap-y-1 ${props.class ?? ""}`}>
+      <View class="flex-row flex-wrap items-start max-w-full gap-x-3 gap-y-3" role="list" label={t("component.status-grid.buffs")}>
         <For each={buffs()} key={(e) => e.id}>
           {(e) => <EffectTile effect={e()} debuff={false} />}
         </For>
@@ -115,7 +116,7 @@ export function StatusGrid(props: StatusGridProps) {
         </Show>
       </View>
       <Show when={debuffs().length > 0}>
-        <View class="flex-row flex-wrap items-start max-w-70 gap-x-3 gap-y-3" role="list" label={t("component.status-grid.debuffs")}>
+        <View class="flex-row flex-wrap items-start max-w-full gap-x-3 gap-y-3" role="list" label={t("component.status-grid.debuffs")}>
           <For each={debuffs()} key={(e) => e.id}>
             {(e) => <EffectTile effect={e()} debuff={true} />}
           </For>

@@ -28,7 +28,7 @@ export function Meter(props: MeterProps) {
       valueMin={min()}
       valueMax={max()}
       valueNow={value()}
-      class={`group/meter ${packClass("Progress", "track")} w-40 ${props.class ?? ""}`}
+      class={`group/meter ${packClass("Progress", "track")} ${props.class ?? ""}`}
       data-suboptimum={props.region === "suboptimum"}
       data-poor={props.region === "poor"}
     >

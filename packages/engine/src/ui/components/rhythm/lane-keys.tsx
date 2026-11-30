@@ -1,7 +1,9 @@
 import { For, Text, View, t } from "@origingame/engine/ui";
 import "./rhythm.en.strings.ts";
+import { useDockedHudSlot } from "../../layout/hud-stage";
 
 export interface RhythmLaneKeysProps {
+  class?: string;
   /** The lanes left to right, keyed rows of { id, key, held }: key the input that plays the lane as the game names it (S, LB); held the player holds it now (the cap lights). */
   lanes: ReadonlyArray<{ id: string; key: string; held: boolean }>;
 }
@@ -12,18 +14,19 @@ export interface RhythmLaneKeysProps {
  * input and names the keys; read only.
  */
 export function RhythmLaneKeys(props: RhythmLaneKeysProps) {
+  const slot = useDockedHudSlot();
   return (
-    <View class={`flex-row items-center gap-1 w-full flex-1`} role="list" label={t("rhythm.lanes.name")}>
+    <View class={`@container/lane-keys-body group/lane-keys @Layout.content flex-row items-center gap-1 w-full max-w-full ${props.class ?? ""}`} role="list" label={t("rhythm.lanes.name")} data-compact={slot?.().compact}>
       <For each={props.lanes ?? []} key={(l) => l.id}>
         {(l) => (
-          <View class={`flex-1 min-w-0 flex-row items-center justify-center`} role="listitem">
+          <View class={`@Layout.fill flex-row items-center justify-center`} role="listitem">
             <View
               role="text"
               label={l().held ? t("rhythm.lanes.held", { key: l().key }) : l().key}
-              class={`min-w-11 phone:min-w-7.5 min-h-8.5 phone:min-h-7 px-1 flex-row items-center justify-center bg-linear-to-b from-key-hi to-key-lo rounded-control shadow-key data-held:bg-linear-to-b data-held:from-hud-accent-hi data-held:to-hud-accent data-held:shadow-glow-lg data-held:inset-shadow-lip`}
+              class={`@Layout.text max-w-full min-h-control-sm px-1 flex-row items-center justify-center bg-linear-to-b from-key-hi to-key-lo rounded-control shadow-key data-held:bg-linear-to-b data-held:from-hud-accent-hi data-held:to-hud-accent data-held:shadow-glow-lg data-held:inset-shadow-lip`}
               data-held={l().held}
             >
-              <Text class={`text-base phone:text-caption font-bold text-hud-accent-fg text-center`}>{l().key}</Text>
+              <Text class={`text-base @max-reflow/lane-keys-body:text-caption group-data-compact/lane-keys:text-caption font-bold text-hud-accent-fg text-center`}>{l().key}</Text>
             </View>
           </View>
         )}

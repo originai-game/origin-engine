@@ -12,6 +12,11 @@
   --density-compact-space-3xl: 24px;
   --density-compact-space-panel: 12px;
   --density-compact-space-panel-tight: 6px;
+  --density-compact-space-plate-x: 8px;
+  --density-compact-space-plate-y: 6px;
+  --density-compact-space-plate-tight-x: 6px;
+  --density-compact-space-plate-tight-y: 3px;
+  --density-compact-space-plate-tag-x: 4px;
   --density-compact-space-gutter: 16px;
   --density-compact-space-section: 24px;
   --density-touch-space-gutter: 20px;
@@ -26,6 +31,9 @@
   --density-compact-size-portrait: 40px;
   --density-compact-size-ability: 36px;
   --density-compact-size-ultimate: 44px;
+  --density-compact-size-tile: 124px;
+  --density-compact-size-art: 60px;
+  --density-compact-size-action: 100px;
   --density-touch-size-control-sm: 44px;
   --density-touch-size-control: 44px;
   --density-touch-size-control-lg: 48px;
@@ -43,4 +51,13 @@
   --density-comfortable-size-header: 56px;
   --density-comfortable-space-gutter: 24px;
   --density-comfortable-space-section: 40px;
+  --density-touch-size-meter: 8px;
+  --density-pad-size-meter: 8px;
+  --density-compact-size-meter-thick: 14px;
+  --density-touch-size-meter-thick: 20px;
+  --density-pad-size-meter-thick: 20px;
+  --density-touch-size-objective-marker: 10px;
+  --density-pad-size-objective-marker: 10px;
+  --density-compact-size-hud-vitals: 280px;
+  --density-compact-size-hud-objectives: 250px;
 }

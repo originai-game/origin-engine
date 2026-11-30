@@ -98,7 +98,7 @@ export function PauseScreen(props: PauseScreenProps) {
       veil="full"
       class={props.class}
       onAction={{ back: (e) => props.onResume?.(e) }}
-      mainClass="justify-center gap-xl transition duration-base ease-out starting:opacity-0 starting:-translate-x-6 short:gap-3"
+      mainClass="@container/pause-body justify-center gap-xl transition duration-base ease-out starting:opacity-0 starting:-translate-x-6 phone-landscape:gap-3"
       asideClass="items-center justify-center p-4"
       aside={props.side}
       footer={() => (
@@ -107,28 +107,28 @@ export function PauseScreen(props: PauseScreenProps) {
         </View>
       )}
     >
-      <Text class={`m-0 ${packClass("Screen", "heading")} portrait:self-center portrait:text-center portrait:text-display-xl phone:self-center phone:text-center`}>
+      <Text class={`${packClass("Screen", "heading")} @max-md/pause-body:self-center @max-md/pause-body:text-center @max-md/pause-body:text-display-xl`}>
         {t("screen.pause.title")}
       </Text>
-      <View class={`flex-col gap-y-1 w-full py-4 px-5 short:hidden ${packClass("Plate", "frame")}`}>
+      <View class={`flex-col gap-y-1 w-full phone-landscape:hidden ${packClass("Plate", "frame")}`}>
         <Show when={props.objective !== ""}>
-          <Text class="text-sm font-bold tracking-kicker uppercase text-fg-muted m-0">
+          <Text class="text-sm font-bold tracking-kicker uppercase text-fg-muted">
             {t("screen.pause.objectiveLabel")}
           </Text>
-          <Text class="text-xl leading-snug font-semibold line-clamp-2 m-0 portrait:text-2xl phone:text-lg">
+          <Text class="text-xl leading-snug font-semibold line-clamp-2 @max-md/pause-body:text-lg">
             {props.objective}
           </Text>
         </Show>
-        <Text class="m-0 text-base tabular-nums text-fg-muted">
+        <Text class="text-base tabular-nums text-fg-muted">
           {t("screen.pause.Played", { played: formatDuration(props.played) })}
         </Text>
       </View>
-      <MenuList wrap label={t("screen.pause.title")} class="w-full short:grid short:grid-cols-[1fr_1fr] short:gap-x-3">
+      <MenuList wrap label={t("screen.pause.title")} class="w-full phone-landscape:@Layout.grid phone-landscape:grid-cols-2 phone-landscape:gap-x-3">
         <For each={pauseRows(props)} key={(r) => r.key}>
           {(r) => (
             <>
               <Show when={r().apart}>
-                <View class="h-4 short:h-1" />
+                <View class="h-4 phone-landscape:h-1" />
               </Show>
               <MenuEntry id={r().name} size="md" label={r().label} minor={r().minor} danger={r().danger} autofocus={r().key === "resume"} disabled={r().disabled === true} onPress={(e) => r().press(e)} />
             </>

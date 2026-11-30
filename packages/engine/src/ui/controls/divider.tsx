@@ -19,13 +19,13 @@ export function Divider(props: DividerProps) {
   return (
     <Show
       when={!vertical()}
-      fallback={<View class={`self-stretch w-px shrink-0 ${packClass("Divider", "line")} ${props.class ?? ""}`} role="separator" />}
+      fallback={<View class={`self-stretch w-px @Layout.content ${packClass("Divider", "line")} ${props.class ?? ""}`} role="separator" />}
     >
       <View class={`flex-row items-center gap-3 w-full ${props.class ?? ""}`} role="separator" label={props.label || undefined}>
-        <View class={`grow shrink basis-0 h-px ${packClass("Divider", "line")}`} />
+        <View class={`@Layout.fill h-px ${packClass("Divider", "line")}`} />
         <Show when={props.label}>
-          <Text class={`shrink-0 ${packClass("Divider", "label")}`}>{props.label}</Text>
-          <View class={`grow shrink basis-0 h-px ${packClass("Divider", "line")}`} />
+          <Text class={`@Layout.content ${packClass("Divider", "label")}`}>{props.label}</Text>
+          <View class={`@Layout.fill h-px ${packClass("Divider", "line")}`} />
         </Show>
       </View>
     </Show>

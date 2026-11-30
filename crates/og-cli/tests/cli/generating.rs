@@ -1594,10 +1594,8 @@ fn typed_icons_load_module_svg_aliases_and_builtin_styles() {
     std::fs::remove_file(root.join("assets/old.ogt")).unwrap();
     // A style pack pulls in a typed built-in declaration and its imported names,
     // using the same VM and native baker as the game's own content.
-    write(
-        "content/styles/test.ts",
-        "import {file,ref} from '@origingame/engine/author'; export default file.pack({iconSet:ref('@styles/shared/icons/game.ts')});",
-    );
+    let pack = "import {file,ref} from '@origingame/engine/author'; export default file.pack({iconSet:ref('@styles/shared/icons/game.ts'),variants:{'Layout.pane':'p-4','Panel.frame':'@Layout.pane hover:@Layout.pane'}});";
+    write("content/styles/test.ts", pack);
     for _ in 0..2 {
         let out = cook();
         assert!(out.status.success(), "{}", text(&out));
@@ -1610,6 +1608,23 @@ fn typed_icons_load_module_svg_aliases_and_builtin_styles() {
         assert!(font.file.is_none());
         assert!(bundle.read("@styles/shared/icons/game.ogt").is_err());
     }
+    for (classes, diagnostic) in [
+        ("@Missing.slot", "@Missing.slot"),
+        ("nine-missing-art", "nine-missing-art"),
+        ("@Panel.frame", "@Layout.pane"),
+    ] {
+        write(
+            "content/styles/test.ts",
+            &pack.replace("'Layout.pane':'p-4'", &format!("'Layout.pane':'{classes}'")),
+        );
+        let out = cook();
+        assert!(
+            !out.status.success(),
+            "invalid composed pack accepted: {classes}"
+        );
+        assert!(text(&out).contains(diagnostic), "{}", text(&out));
+    }
+    write("content/styles/test.ts", pack);
     // Installed styles can live in an arbitrarily named directory outside the
     // project. Both imported TS and native SVG inputs invalidate its checkpoint.
     let styles = TempDir::new("og-external-icon-styles");
@@ -4890,48 +4905,12 @@ fn source_commands_generate_and_edit_checked_declarations() {
     // Restore no explicit selection for the layout authoring checks below.
     let out = call(&["set", "project", "/ui/layout", "--unset", "--json"]);
     assert!(out.status.success(), "{}", text(&out));
-    write(
-        "src/ui/composition.tsx",
-        "import {View} from '@origingame/engine/ui';\nexport function Composition() { return <View />; }\n",
-    );
-    for preset in ["@layouts/shooter", "@layouts/rpg"] {
-        let out = call(&[
-            "add",
-            "layout",
-            preset,
-            "--into",
-            "src/ui/composition.tsx",
-            "--json",
-        ]);
-        assert!(out.status.success(), "{}", text(&out));
-        let event = terminal_json(&out);
-        assert_eq!(event["kind"], "layout");
-        assert_eq!(event["wired"], json!(["src/ui/composition.tsx"]));
-        assert_eq!(event["cooked"], true);
-    }
-    let composition = std::fs::read(root.join("src/ui/composition.tsx")).unwrap();
-    let out = call(&[
-        "add",
-        "layout",
-        "@layouts/shooter",
-        "--into",
-        "src/ui/composition.tsx",
-        "--force",
-        "--json",
-    ]);
-    assert!(out.status.success(), "{}", text(&out));
-    assert_eq!(
-        std::fs::read(root.join("src/ui/composition.tsx")).unwrap(),
-        composition
-    );
-    let out = call(&["rm", "src/ui/layouts/shooter.tsx", "--json"]);
-    assert!(!out.status.success(), "removed a composed layout");
-    let refusal = terminal_json(&out);
-    assert_eq!(refusal["code"], "in_use");
-    assert_eq!(refusal["referencedBy"], json!(["src/ui/composition.tsx"]));
     let out = call(&["add", "layout", "@layouts/editorial", "--json"]);
     assert!(out.status.success(), "{}", text(&out));
-    assert_eq!(terminal_json(&out)["cooked"], true);
+    let event = terminal_json(&out);
+    assert_eq!(event["kind"], "layout");
+    assert_eq!(event["wired"], json!(["project.ts/ui/layout"]));
+    assert_eq!(event["cooked"], true);
     let snapshot = call(&["inspect", "project", "--json"]);
     assert!(snapshot.status.success(), "{}", text(&snapshot));
     assert_eq!(
@@ -4952,6 +4931,7 @@ fn source_commands_generate_and_edit_checked_declarations() {
         !out.status.success(),
         "accepted --into for a spatial layout"
     );
+    assert!(text(&out).contains("--into"), "{}", text(&out));
     assert!(!root.join("content/layouts/corners.ts").exists());
     assert_eq!(std::fs::read(root.join("project.ts")).unwrap(), project);
     std::fs::write(

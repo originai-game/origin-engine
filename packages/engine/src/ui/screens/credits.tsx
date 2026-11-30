@@ -44,13 +44,13 @@ export function CreditsScreen(props: CreditsScreenProps) {
       keyArt={props.keyArt}
       veil="full"
       class={props.class}
-      mainClass="grow shrink basis-0 min-h-0"
+      mainClass="@container/credits-body @Layout.fill"
       headerClass="hidden pointer-coarse:flex flex-row justify-start"
       onPress={(e) => props.onFaster?.(e)}
       onAction={{ confirm: (e) => props.onFaster?.(e), back: (e) => props.onBack?.(e) }}
       header={() => (
         <Button size="sm" onPress={(e) => props.onBack?.(e)}>
-          <Icon class="size-4 rtl:-scale-x-100 rtl:scale-y-100" name="chevronLeft" />
+          <Icon class="size-icon-sm rtl:-scale-x-100 rtl:scale-y-100" name="chevronLeft" />
           <Text>{t("screen.common.back")}</Text>
         </Button>
       )}
@@ -60,27 +60,27 @@ export function CreditsScreen(props: CreditsScreenProps) {
         </View>
       )}
     >
-      <View class="relative grow shrink basis-0 w-full overflow-hidden mask-[linear-gradient(to_bottom,transparent,black_6%,black_80%,transparent_90%)]">
-        <View class="absolute top-0 inset-x-0 items-center gap-y-14 pt-24 pb-16 px-6 phone:gap-y-10 phone:pt-16" style={{ translate: `0 ${-props.offset}px` }}>
+      <View class="relative @Layout.fill w-full overflow-hidden mask-[linear-gradient(to_bottom,transparent,black_6%,black_80%,transparent_90%)]">
+        <View class="absolute top-0 inset-x-0 items-center gap-y-14 pt-24 pb-16 px-6 @max-md/credits-body:gap-y-10 @max-md/credits-body:pt-16" style={{ translate: `0 ${-props.offset}px` }}>
           <Show when={props.logo === 0} fallback={<Art class="w-full max-w-115 aspect-12/5 h-auto object-contain" kind="logo" src={props.logo} />}>
             <Show when={props.name}>
-              <Text class={`text-center max-w-full m-0 ${packClass("Title", "wordmark")} phone:text-display-xl`}>{props.name}</Text>
+              <Text class={`text-center max-w-full ${packClass("Title", "wordmark")} @max-md/credits-body:text-display-xl`}>{props.name}</Text>
             </Show>
           </Show>
           <For each={[...props.sections, ...engineCredits.map((s) => ({ ...s, title: t(s.title) }))]}>
             {(s) => (
             <View class="w-full max-w-140 items-center text-center gap-y-5">
-              <Text class={`m-0 ${packClass("Screen", "note")} text-lg font-bold uppercase tracking-kicker text-fg`}>
+              <Text class={`${packClass("Screen", "note")} text-lg font-bold uppercase tracking-kicker text-fg`}>
                 {s().title}
               </Text>
               <For each={s().names}>
                 {(n) => (
                 <View class="items-center text-center gap-y-1">
-                  <Text class={`m-0 ${packClass("Screen", "heading")} text-4xl normal-case phone:text-2xl`}>
+                  <Text class={`${packClass("Screen", "heading")} text-4xl normal-case @max-md/credits-body:text-2xl`}>
                     {n().name}
                   </Text>
                   <Show when={n().role}>
-                    <Text class={`m-0 ${packClass("Screen", "note")} text-base uppercase tracking-label font-bold`}>
+                    <Text class={`${packClass("Screen", "note")} text-base uppercase tracking-label font-bold`}>
                       {n().role}
                     </Text>
                   </Show>

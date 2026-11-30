@@ -673,10 +673,7 @@ pub(super) fn execute(mut options: Options) -> Result<Value, String> {
         }
         "layout" => {
             if !rest.is_empty() {
-                return Err(
-                    "layout takes one @layouts/preset and optional --into src/composition.tsx"
-                        .into(),
-                );
+                return Err("layout takes one @layouts/preset".into());
             }
             wired.extend(super::layout::install(&options, &mut plan, name)?);
         }

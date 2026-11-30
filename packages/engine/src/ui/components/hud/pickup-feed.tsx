@@ -15,6 +15,7 @@ export interface PickupFeedItem {
 }
 
 export interface PickupFeedProps {
+  class?: string;
   /** The feed heading; empty uses Pickups. */
   label?: string;
   /** Keyed entries. The game owns ordering, expiry and retention; quantity is a signed change. No timers run in this document. */
@@ -35,7 +36,7 @@ export function PickupFeed(props: PickupFeedProps) {
   const hidden = () => (props.hideWhenEmpty ?? false) && !(props.loading ?? false) && (props.items ?? []).length === 0;
   return (
     <Show when={!hidden()}>
-      <View class={`flex-col max-w-full ${packClass("Plate", "frame")} ${packClass("Feed", "plate")}`} label={(props.label ?? "") !== "" ? props.label : t("hud.pickup-feed.name")} busy={props.loading}>
+      <View class={`flex-col max-w-full ${packClass("Plate", "frame")} ${packClass("Feed", "plate")} ${props.class ?? ""}`} label={(props.label ?? "") !== "" ? props.label : t("hud.pickup-feed.name")} busy={props.loading}>
         <Text class="text-xs font-semibold tracking-label uppercase text-fg-muted text-shadow-tag">{(props.label ?? "") !== "" ? props.label : t("hud.pickup-feed.name")}</Text>
         <Show when={props.loading} fallback={
           <>
@@ -44,15 +45,15 @@ export function PickupFeed(props: PickupFeedProps) {
                 {(item) => (
                   <View class="flex-row items-start gap-x-2 transition duration-base ease-out starting:opacity-0 starting:translate-x-4">
                     <Show when={item().icon}>
-                      <Icon class="shrink-0 size-4 text-fg" name={item().icon} />
+                      <Icon class="@Layout.content size-icon-sm text-fg" name={item().icon} />
                     </Show>
-                    <View class="flex-col flex-1 min-w-0 gap-y-0.5">
+                    <View class="flex-col @Layout.fill gap-y-0.5">
                       <Text class="text-caption whitespace-nowrap truncate text-fg text-shadow-tag">{item().name}</Text>
                       <Show when={item().detail}>
                         <Text class="text-xs text-fg-muted text-shadow-tag truncate">{item().detail}</Text>
                       </Show>
                     </View>
-                    <Text class="shrink-0 text-caption font-bold tabular-nums whitespace-nowrap text-success text-shadow-tag data-down:text-danger" data-down={(item().quantity ?? 0) < 0}>
+                    <Text class="@Layout.content text-caption font-bold tabular-nums whitespace-nowrap text-success text-shadow-tag data-down:text-danger" data-down={(item().quantity ?? 0) < 0}>
                       {(item().quantity ?? 0) > 0 ? "+" : ""}{formatNumber(item().quantity ?? 0)}
                     </Text>
                   </View>

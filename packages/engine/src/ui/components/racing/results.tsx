@@ -1,7 +1,10 @@
-import { For, Scroll, Show, Text, View, formatNumber, packClass, t, type UiEvent } from "@origingame/engine/ui";
+import { formatNumber, t, type UiEvent } from "@origingame/engine/ui";
+import { ResultsStage, type ResultMetric } from "../../layout/results-stage";
 import "./racing.en.strings.ts";
 
 export interface RacingResultsProps {
+  /** Classes after the shared results panel's own classes. */
+  class?: string | undefined;
   /** The page's heading (the event's name); empty takes the kit's (Results). */
   title?: string;
   /** The finishing order as the game classifies it, keyed rows of { id, position, name, time, points, fastest, player, state }: time the race time or gap as the game words it; points as text (empty hides it); fastest marks the fastest lap; player the local player's row; state finished, dnf or dsq (dnf and dsq are named in words and show no place or time). */
@@ -27,10 +30,6 @@ function ordinal(n: number): string {
   return `${n}${s[(v - 20) % 10] || s[v] || s[0]}`;
 }
 
-const hudLabel = `text-xs font-semibold tracking-label uppercase whitespace-nowrap text-fg-muted`;
-const actionButton = `min-h-11 min-w-30 flex-row items-center justify-center gap-1 py-0.5 px-4 text-caption font-bold tracking-label uppercase text-fg disabled:opacity-dim @max-reflow/results-body:flex-1 @max-reflow/results-body:min-w-0 ${packClass("Button", "plate")}`;
-const keyCap = `shrink-0 pointer-coarse:hidden text-lg leading-none`;
-
 /**
  * The classification after the flag: place, driver, time or gap, points
  * and the fastest-lap mark per row, the player's row marked You, cars
@@ -41,106 +40,50 @@ const keyCap = `shrink-0 pointer-coarse:hidden text-lg leading-none`;
 export function RacingResults(props: RacingResultsProps) {
   const heading = () => ((props.title ?? "") !== "" ? (props.title ?? "") : t("racing.results.title"));
   const rows = () => props.rows ?? [];
-  const playerRow = () => rows().find((r) => r.player);
+  const playerRow = () => props.hasPlayer ? rows().find((r) => r.player) : undefined;
+  const unplaced = (state: string) => state === "dnf" || state === "dsq";
+  const stateName = (state: string) => t(state === "dsq" ? "racing.results.dsq" : "racing.results.dnf");
+  const metrics = (): ResultMetric[] => {
+    const player = playerRow();
+    if (!player) return [];
+    return [
+      { id: "position", label: t("racing.results.you"), value: unplaced(player.state) ? stateName(player.state) : ordinal(player.position) },
+      ...(!unplaced(player.state) ? [{ id: "time", label: t("racing.results.time"), value: player.time }] : []),
+      ...(player.points !== "" ? [{ id: "points", label: t("racing.results.points"), value: player.points }] : []),
+    ];
+  };
   return (
-    <View class={`@container/results-body flex-col gap-3 w-full h-full ${packClass("Panel", "frame")}`} label={heading()}>
-      <View class="flex-row w-full shrink-0">
-        <Text class={`flex-1 min-w-0 text-display-xl leading-flat font-bold tracking-sm uppercase text-fg @max-reflow/results-body:text-display-sm`}>{heading()}</Text>
-      </View>
-      <Show when={rows().length} fallback={
-        <Text class={`flex-1 min-h-0 text-center`} role="status">{t("racing.results.empty")}</Text>
-      }>
-        <View class={`grid grid-cols-[minmax(0,0.8fr)_minmax(0,1.4fr)] gap-x-6 gap-y-3 items-start min-h-0 w-full flex-1 @max-reflow/results-body:grid-cols-1`}>
-          <View class={`flex-col gap-2 min-w-0 data-empty:hidden @max-reflow/results-body:flex-row @max-reflow/results-body:flex-wrap @max-reflow/results-body:items-center`} role="group" label={t("racing.results.you")} data-empty={!props.hasPlayer}>
-            <Show when={playerRow()} keyed>
-              {(r) => (
-                <>
-                  <Text class={`text-8xl leading-none font-bold italic whitespace-nowrap text-hud-accent-ink text-stroke-3 text-stroke-bg @max-reflow/results-body:text-6xl`}>
-                    {r().state === "dnf" || r().state === "dsq" ? (r().state === "dsq" ? t("racing.results.dsq") : t("racing.results.dnf")) : ordinal(r().position)}
-                  </Text>
-                  <View class={`flex-row flex-wrap items-baseline justify-between gap-x-3 py-2 px-3 ${packClass("Plate", "frame")}`}>
-                    <Text class={hudLabel}>{t("racing.results.time")}</Text>
-                    <Text class={`text-display-md font-bold tabular-nums whitespace-nowrap @max-reflow/results-body:text-title`}>{r().time}</Text>
-                  </View>
-                  <Show when={r().points !== ""}>
-                    <View class={`flex-row flex-wrap items-baseline justify-between gap-x-3 py-2 px-3 ${packClass("Plate", "frame")}`}>
-                      <Text class={hudLabel}>{t("racing.results.points")}</Text>
-                      <Text class={`text-display-md font-bold tabular-nums whitespace-nowrap text-gold @max-reflow/results-body:text-title`}>{r().points}</Text>
-                    </View>
-                  </Show>
-                </>
-              )}
-            </Show>
-          </View>
-          <View class="flex-col self-stretch min-w-0 min-h-0">
-            <View class="flex-row items-center gap-4 py-0.5 pr-3 shrink-0">
-              <Text class={`shrink-0 w-8 text-center text-xs font-semibold tracking-label uppercase whitespace-nowrap text-fg-muted`}>{t("racing.results.position")}</Text>
-              <Text class={`flex-1 text-left text-xs font-semibold tracking-label uppercase whitespace-nowrap text-fg-muted`}>{t("racing.results.driver")}</Text>
-              <Text class={`shrink-0 w-27.5 text-right text-xs font-semibold tracking-label uppercase whitespace-nowrap text-fg-muted @max-reflow/results-body:w-21.5 @max-reflow/results-body:tracking-sm @max-reflow/results-body:text-xs`}>{t("racing.results.time")}</Text>
-              <Text class={`shrink-0 w-12 text-right text-xs font-semibold tracking-label uppercase whitespace-nowrap text-fg-muted @max-reflow/results-body:w-9 @max-reflow/results-body:tracking-sm @max-reflow/results-body:text-xs`}>{t("racing.results.points")}</Text>
-            </View>
-            <Scroll class="flex-1 min-h-0 w-full">
-              <View class="flex-col gap-0.5 w-full" role="list" label={heading()}>
-                <For each={rows()} key={(r) => r.id}>
-                  {(r, i) => (
-                    <View
-                      class={`group/results flex-row items-center gap-lg min-h-11 py-0.5 pr-3 bg-layer-2 rounded-card text-fg data-dnf:text-fg-muted data-dsq:text-fg-muted data-player:bg-hud-accent data-player:text-hud-accent-fg @max-reflow/results-body:py-0.5 @max-reflow/results-body:pr-1`}
-                      role="listitem"
-                      label={r().name}
-                      current={r().player}
-                      data-first={i() === 0}
-                      data-fastest={r().fastest}
-                      data-player={r().player}
-                      data-leader={r().position === 1 && r().state === "finished"}
-                      data-dnf={r().state === "dnf"}
-                      data-dsq={r().state === "dsq"}
-                    >
-                      <Text class={`shrink-0 self-stretch w-8 text-center leading-11 text-base font-bold tabular-nums tracking-normal text-fg bg-surface group-data-leader/results:bg-gold group-data-leader/results:text-gold-fg group-data-player/results:bg-plate-hi group-data-player/results:text-gold-fg @max-reflow/results-body:text-caption`}>
-                        {r().state === "dnf" || r().state === "dsq" ? t("racing.results.unplaced") : formatNumber(r().position)}
-                      </Text>
-                      <View class="flex-1 min-w-0 flex-row flex-wrap items-center gap-x-0.5 gap-y-0.5">
-                        <Text class={`flex-1 basis-full text-left text-reading font-semibold @max-reflow/results-body:text-caption`}>{r().name}</Text>
-                        <Show when={r().player}>
-                          <Text class={`shrink-0 text-xs font-bold tracking-label uppercase whitespace-nowrap @max-reflow/results-body:tracking-sm @max-reflow/results-body:text-xs ${packClass("Chip", "frame")}`}>{t("racing.results.you")}</Text>
-                        </Show>
-                        <Show when={r().fastest}>
-                          <Text class={`shrink-0 text-xs font-bold tracking-label uppercase whitespace-nowrap text-epic ${packClass("Chip", "frame")}`} label={t("racing.results.fastest")}>{t("racing.results.fastest")}</Text>
-                        </Show>
-                      </View>
-                      <Show
-                        when={r().state === "dnf" || r().state === "dsq"}
-                        fallback={
-                          <Text class={`shrink-0 w-27.5 text-right text-title font-bold tabular-nums whitespace-nowrap @max-reflow/results-body:w-21.5 @max-reflow/results-body:text-caption`}>{r().time}</Text>
-                        }
-                      >
-                        <Text class={`shrink-0 ml-auto text-xs font-bold tracking-label uppercase whitespace-nowrap text-foe-ink ${packClass("Chip", "frame")}`} label={r().state === "dsq" ? t("racing.results.dsqName") : t("racing.results.dnfName")}>
-                          {r().state === "dsq" ? t("racing.results.dsq") : t("racing.results.dnf")}
-                        </Text>
-                      </Show>
-                      <Text class={`shrink-0 w-12 text-right text-title font-bold tabular-nums whitespace-nowrap text-gold group-data-player/results:text-inherit @max-reflow/results-body:w-9 @max-reflow/results-body:text-caption`}>{r().points}</Text>
-                    </View>
-                  )}
-                </For>
-              </View>
-            </Scroll>
-            <Show when={props.bestLap !== ""}>
-              <Text class={`shrink-0 pt-2 tracking-normal text-fg`}>
-                {props.bestBy !== "" ? t("racing.results.bestLap", { time: props.bestLap, name: props.bestBy }) : t("racing.results.bestLapTime", { time: props.bestLap })}
-              </Text>
-            </Show>
-          </View>
-        </View>
-      </Show>
-      <View class="flex-row w-full shrink-0 justify-end @max-reflow/results-body:justify-stretch">
-        <View class={actionButton} role="button" disabled={!props.canRetry} label={t("racing.results.retry")} onPress={(e) => props.onRetry?.(e)} onAction={{ details: (e) => props.onRetry?.(e) }}>
-          <Text glyph="details" class={keyCap} />
-          <Text>{t("racing.results.retry")}</Text>
-        </View>
-        <View class={`min-h-11 min-w-30 flex-row items-center justify-center gap-1 py-0.5 px-4 text-caption font-bold tracking-label uppercase disabled:opacity-dim @max-reflow/results-body:flex-1 @max-reflow/results-body:min-w-0 ${packClass("Button", "plate", "primary")}`} role="button" label={t("racing.results.continue")} onPress={(e) => props.onContinue?.(e)}>
-          <Text>{t("racing.results.continue")}</Text>
-        </View>
-      </View>
-    </View>
+    <ResultsStage title={heading()} class={props.class} metrics={metrics()}
+      board={{
+        label: heading(), empty: t("racing.results.empty"),
+        columns: [
+          { id: "position", label: t("racing.results.position") },
+          { id: "driver", label: t("racing.results.driver"), primary: true },
+          { id: "time", label: t("racing.results.time") },
+          { id: "points", label: t("racing.results.points") },
+        ],
+        rows: rows().map((row, index) => ({
+          id: row.id, label: row.name,
+          attrs: { current: row.player, "data-first": index === 0, "data-fastest": row.fastest, "data-player": row.player, "data-leader": row.position === 1 && row.state === "finished", "data-dnf": row.state === "dnf", "data-dsq": row.state === "dsq" },
+          cells: [
+            { text: unplaced(row.state) ? t("racing.results.unplaced") : formatNumber(row.position) },
+            { text: row.name, badges: [
+              ...(row.player ? [{ text: t("racing.results.you") }] : []),
+              ...(row.fastest ? [{ text: t("racing.results.fastest"), attrs: { class: "text-epic" } }] : []),
+            ] },
+            { text: unplaced(row.state) ? stateName(row.state) : row.time,
+              attrs: unplaced(row.state) ? { label: t(row.state === "dsq" ? "racing.results.dsqName" : "racing.results.dnfName"), class: "text-foe-ink" } : {} },
+            { text: row.points },
+          ],
+        })),
+        note: props.bestLap !== "" ? (props.bestBy !== "" ? t("racing.results.bestLap", { time: props.bestLap, name: props.bestBy }) : t("racing.results.bestLapTime", { time: props.bestLap })) : "",
+      }}
+      actions={[
+        { id: "retry", text: t("racing.results.retry"), hint: "details", disabled: !props.canRetry,
+          onPress: (e) => props.onRetry?.(e), onAction: { details: (e) => props.onRetry?.(e) } },
+        { id: "continue", text: t("racing.results.continue"), variant: "primary", onPress: (e) => props.onContinue?.(e) },
+      ]}
+    />
   );
 }
 

@@ -3,6 +3,8 @@ import { Button } from "../../controls/button";
 import "./general.en.strings.ts";
 
 export interface ShopConfirmProps {
+  /** Caller classes, applied last to the root. */
+  class?: string;
   /** The panel's heading, a small line over the offer's name; empty takes the group's (Confirm purchase). */
   title: string;
   /** The offer's name. */
@@ -49,44 +51,44 @@ export interface ShopConfirmProps {
  */
 export function ShopConfirm(props: ShopConfirmProps) {
   return (
-    <View class={`@container/shop-confirm-body group/confirm grow shrink basis-0 w-full max-w-105 max-h-full gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame")}`} label={props.title !== '' ? props.title : t("general.confirm.name")} busy={props.busy} onAction={{ back: (e) => props.onCancel?.(e) }} data-tier-common={(props.rarity ||'common') === "common"} data-tier-uncommon={props.rarity === "uncommon"} data-tier-rare={props.rarity === "rare"} data-tier-epic={props.rarity === "epic"} data-tier-legendary={props.rarity === "legendary"} data-tier-mythic={props.rarity === "mythic"}>
-      <View class="absolute left-4 right-3/10 top-0 h-px bg-linear-to-r from-sheen to-transparent to-70% pointer-events-none" />
-      <View class={`min-h-12 border-b border-border-muted w-full items-start text-start py-1 px-4 gap-0.5`}>
-        <Text class={`font-display text-xs font-semibold leading-tight tracking-kicker uppercase text-fg-subtle m-0`}>
+    <View class={`@container/shop-confirm-body group/confirm @Layout.fill w-full max-w-pane-sm max-h-full gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title !== '' ? props.title : t("general.confirm.name")} busy={props.busy} onAction={{ back: (e) => props.onCancel?.(e) }} data-tier-common={(props.rarity ||'common') === "common"} data-tier-uncommon={props.rarity === "uncommon"} data-tier-rare={props.rarity === "rare"} data-tier-epic={props.rarity === "epic"} data-tier-legendary={props.rarity === "legendary"} data-tier-mythic={props.rarity === "mythic"}>
+      <View class="absolute start-4 end-3/10 top-0 h-px bg-linear-to-r from-sheen to-transparent to-70% pointer-events-none" />
+      <View class={`min-h-control border-b border-border-muted w-full items-start text-start py-1 px-4 gap-0.5`}>
+        <Text class={`font-display text-xs font-semibold leading-tight tracking-kicker uppercase text-fg-subtle`}>
           {props.title !== '' ? props.title : t("general.confirm.name")}
         </Text>
-        <Text class={`text-fg text-xl font-bold line-clamp-3 m-0 overflow-hidden`}>
+        <Text class={`text-fg text-xl font-bold line-clamp-3 overflow-hidden`}>
           {props.name}
         </Text>
       </View>
-      <Scroll class="shrink w-full gap-3">
+      <Scroll class="w-full" contentClass="gap-3">
         <View class="flex-row items-center w-full gap-3">
           <View class={`relative justify-center items-center gap-2 size-24 @max-reflow/shop-confirm-body:size-16 overflow-hidden group-data-tier-uncommon/confirm:inset-ring-regular group-data-tier-uncommon/confirm:inset-ring-uncommon group-data-tier-rare/confirm:inset-ring-regular group-data-tier-rare/confirm:inset-ring-rare group-data-tier-epic/confirm:inset-ring-regular group-data-tier-epic/confirm:inset-ring-epic group-data-tier-legendary/confirm:inset-ring-regular group-data-tier-legendary/confirm:inset-ring-legendary group-data-tier-mythic/confirm:inset-ring-regular group-data-tier-mythic/confirm:inset-ring-mythic ${packClass("Slot", "frame")}`}>
             <View class="absolute inset-0 opacity-faint bg-linear-to-b from-common to-transparent group-data-tier-uncommon/confirm:from-uncommon group-data-tier-rare/confirm:from-rare group-data-tier-epic/confirm:from-epic group-data-tier-legendary/confirm:from-legendary group-data-tier-mythic/confirm:from-mythic" />
             <Icon class="relative size-37/50" name={props.icon} />
           </View>
           <Show when={props.detail}>
-            <Text class={`grow shrink basis-0 text-fg-muted m-0`}>
+            <Text class={`@Layout.fill text-fg-muted`}>
               {props.detail}
             </Text>
           </Show>
         </View>
-        <View class={`w-full bg-well rounded-card inset-ring-hairline inset-ring-border py-1 px-2 m-0`} label={t("general.confirm.cost")}>
+        <View class={`w-full bg-well rounded-card inset-ring-hairline inset-ring-border py-1 px-2`} label={t("general.confirm.cost")}>
           <For each={props.prices}>
             {(p, i) => (
             <View class="group/entry w-full py-1 gap-1 data-later:border-t data-later:border-material-control-hover" data-later={i() >= 1} data-short={p().short}>
               <View class="flex-row items-center gap-y-0.5 gap-x-3 w-full flex-wrap">
-                <Text class={`grow shrink basis-0 font-semibold text-xs leading-4.5 text-fg-subtle tracking-kicker uppercase`}>
+                <Text class={`@Layout.fill font-semibold text-xs leading-4.5 text-fg-subtle tracking-kicker uppercase`}>
                   {t("general.shop.price")}
                 </Text>
-                <View class={`flex-row items-center max-w-full ml-auto text-2xl text-fg gap-0.5 group-data-short/entry:text-danger`}>
-                  <Icon class="size-5" name={p().icon} />
+                <View class={`flex-row items-center max-w-full ms-auto text-2xl text-fg gap-0.5 group-data-short/entry:text-danger`}>
+                  <Icon class="size-icon" name={p().icon} />
                   <Show when={p().was}>
-                    <Text class={`line-through text-fg-muted mr-1 whitespace-nowrap text-reading font-semibold shrink`}>
+                    <Text class={`line-through text-fg-muted me-1 whitespace-nowrap text-reading font-semibold `}>
                       {p().was}
                     </Text>
                   </Show>
-                  <Text class={`tabular-nums text-fg font-bold whitespace-nowrap shrink`} label={p().was ? t("general.shop.amountWas", { amount: p().amount, currency: p().label, was: p().was }) : t("general.shop.amount", { amount: p().amount, currency: p().label })}>
+                  <Text class={`tabular-nums text-fg font-bold whitespace-nowrap `} label={p().was ? t("general.shop.amountWas", { amount: p().amount, currency: p().label, was: p().was }) : t("general.shop.amount", { amount: p().amount, currency: p().label })}>
                     {p().amount}
                   </Text>
                 </View>
@@ -94,19 +96,19 @@ export function ShopConfirm(props: ShopConfirmProps) {
               <Show when={p().short} fallback={
                   <Show when={p().after}>
                     <View class={`flex-row items-center gap-y-0.5 gap-x-3 w-full flex-wrap`} label={t("general.confirm.afterSaid", { currency: p().label, after: p().after })}>
-                      <Text class={`grow shrink basis-0 font-semibold text-xs leading-4.5 text-fg-subtle tracking-kicker uppercase`}>
+                      <Text class={`@Layout.fill font-semibold text-xs leading-4.5 text-fg-subtle tracking-kicker uppercase`}>
                         {t("general.confirm.balance")}
                       </Text>
-                      <Text class="font-bold tabular-nums max-w-full ml-auto text-end">{p().after}</Text>
+                      <Text class="font-bold tabular-nums max-w-full ms-auto text-end">{p().after}</Text>
                     </View>
                   </Show>
               }>
                 <View class={`flex-row items-center gap-y-0.5 gap-x-3 w-full flex-wrap`} label={p().missing ? t("general.confirm.missingSaid", { amount: p().missing, currency: p().label }) : t("general.confirm.shortOf", { currency: p().label })}>
-                  <Text class="grow shrink basis-0 text-xs font-semibold tracking-kicker uppercase text-danger">
+                  <Text class="@Layout.fill text-xs font-semibold tracking-kicker uppercase text-danger">
                     {t("general.confirm.shortOf", { currency: p().label })}
                   </Text>
                   <Show when={p().missing}>
-                    <Text class="font-bold tabular-nums max-w-full ml-auto text-end text-danger">
+                    <Text class="font-bold tabular-nums max-w-full ms-auto text-end text-danger">
                       {t("general.confirm.missing", { amount: p().missing })}
                     </Text>
                   </Show>
@@ -118,19 +120,19 @@ export function ShopConfirm(props: ShopConfirmProps) {
         </View>
       </Scroll>
       <Show when={props.error}>
-        <Text class={`w-full rounded-control bg-danger text-danger-fg inset-shadow-bar inset-shadow-danger py-1 px-2 m-0`} role="alert" sound="error">
+        <Text class={`w-full rounded-control bg-danger text-danger-fg inset-shadow-bar inset-shadow-danger py-1 px-2`} role="alert" sound="error">
           {props.error}
         </Text>
       </Show>
       <View class={`w-full gap-1`}>
         <Show when={!props.canBuy && !props.busy && props.reason}>
-          <Text class={`text-danger m-0`} role="status">{props.reason}</Text>
+          <Text class={`text-danger`} role="status">{props.reason}</Text>
         </Show>
         <View class="flex-row items-center w-full gap-1">
-          <Button class={`grow shrink basis-0 min-h-12.75 gap-1`} label={t("general.confirm.cancel")} onPress={(e) => props.onCancel?.(e)}>
+          <Button size="lg" class="@Layout.action gap-1" label={t("general.confirm.cancel")} onPress={(e) => props.onCancel?.(e)}>
             <Text>{t("general.confirm.cancel")}</Text>
           </Button>
-          <Button variant="primary" class={`grow shrink basis-0 min-h-12.75 gap-1 @max-reflow/shop-confirm-body:grow`} disabled={!props.canBuy || props.busy} label={props.busy ? t("general.confirm.busy") : t("general.confirm.buy")} onPress={(e) => props.onConfirm?.(e)}>
+          <Button variant="primary" size="lg" class="@Layout.action gap-1" disabled={!props.canBuy || props.busy} label={props.busy ? t("general.confirm.busy") : t("general.confirm.buy")} onPress={(e) => props.onConfirm?.(e)}>
             <Text>{props.busy ? t("general.confirm.busy") : t("general.confirm.buy")}</Text>
           </Button>
         </View>

@@ -49,36 +49,36 @@ export function LoadingScreen(props: LoadingScreenProps) {
       keyArt={props.keyArt}
       veil="foot"
       class={props.class}
-      mainClass="@container/loading-body gap-xl px-12 portrait:gap-5 portrait:px-0 phone:px-0"
+      mainClass="@container/loading-body gap-xl"
       onPress={(e) => props.onNextTip?.(e)}
     >
-      <View class="flex-row items-end gap-10 portrait:flex-col portrait:items-stretch portrait:gap-5 @max-reflow/loading-body:flex-col @max-reflow/loading-body:items-stretch @max-reflow/loading-body:gap-4">
-        <View class="flex-col gap-1 grow shrink basis-0 min-w-0 transition duration-base ease-out starting:opacity-0 starting:translate-y-2 portrait:basis-auto @max-reflow/loading-body:basis-auto">
-          <Text class={`m-0 ${packClass("Screen", "note")} text-base uppercase tracking-kicker font-bold`}>{t("screen.loading.entering")}</Text>
-          <Text class={`m-0 ${packClass("Screen", "heading")} @max-reflow/loading-body:text-display-md`}>{props.place}</Text>
+      <View class="flex-row items-end gap-10 @max-reflow/loading-body:flex-col @max-reflow/loading-body:items-stretch @max-reflow/loading-body:gap-4">
+        <View class="flex-col gap-1 @Layout.fill transition duration-base ease-out starting:opacity-0 starting:translate-y-2 @max-reflow/loading-body:@Layout.pane">
+          <Text class={`${packClass("Screen", "note")} text-base uppercase tracking-kicker font-bold`}>{t("screen.loading.entering")}</Text>
+          <Text class={`${packClass("Screen", "heading")} @max-reflow/loading-body:text-display-md`}>{props.place}</Text>
         </View>
-        <View class="flex-col gap-2 w-130 max-w-full shrink transition duration-base ease-out starting:opacity-0 starting:translate-y-2 portrait:w-full @max-reflow/loading-body:w-full">
+        <View class="flex-col gap-2 w-pane-lg max-w-full transition duration-base ease-out starting:opacity-0 starting:translate-y-2 @max-reflow/loading-body:w-full">
           <View class="flex-row items-center gap-3">
-            <Text class={`m-0 grow ${packClass("Screen", "note")} text-base font-bold tracking-kicker uppercase`}>{t("screen.loading.tip")}</Text>
-            <View class={`flex-row items-center gap-x-2 pointer-coarse:min-h-11 ${packClass("Screen", "note")} text-base font-semibold`} role="button" onPress={(e) => props.onNextTip?.(e)}>
+            <Text class={`@Layout.viewport ${packClass("Screen", "note")} text-base font-bold tracking-kicker uppercase`}>{t("screen.loading.tip")}</Text>
+            <Button variant="ghost" class={`${packClass("Screen", "note")} text-base font-semibold`} onPress={(e) => props.onNextTip?.(e)}>
               <InputGlyph class="pointer-coarse:hidden" keyLabel={t("screen.loading.nextKey")} size="md" />
               <Text>{t("screen.loading.next")}</Text>
-            </View>
+            </Button>
           </View>
-          <Text class={`m-0 ${packClass("Screen", "note")} text-xl leading-snug font-semibold normal-case tracking-normal`}>{props.tip}</Text>
-          <View class="text-base text-fg-muted short:hidden">{props.lore?.()}</View>
+          <Text class={`${packClass("Screen", "note")} text-xl leading-snug font-semibold normal-case tracking-normal`}>{props.tip}</Text>
+          <View class="text-base text-fg-muted phone-landscape:hidden">{props.lore?.()}</View>
         </View>
       </View>
       <View class="flex-row items-center gap-panel">
         <Show when={!props.ready}>
           <Spinner size={24} name={t("screen.loading.busy")} />
         </Show>
-        <Progress class="grow shrink" value={percent()} label={props.place} />
+        <Progress class="@Layout.viewport" value={percent()} label={props.place} />
         <Show when={!props.ready && props.status}>
-          <Text class={`m-0 shrink ${packClass("Screen", "note")} text-base uppercase tracking-label font-semibold`}>{props.status}</Text>
+          <Text class={`${packClass("Screen", "note")} text-base uppercase tracking-label font-semibold`}>{props.status}</Text>
         </Show>
         <Show when={!(props.ready && props.waits)}>
-          <Text class={`m-0 min-w-20 text-end tabular-nums whitespace-nowrap ${packClass("Screen", "heading")} text-display-sm @max-reflow/loading-body:text-title`}>
+          <Text class={`min-w-20 text-end tabular-nums whitespace-nowrap ${packClass("Screen", "heading")} text-display-sm @max-reflow/loading-body:text-title`}>
             {t("screen.loading.Percent", { progress: `${formatNumber(percent(), { decimals: 0 })}%` })}
           </Text>
         </Show>

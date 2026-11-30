@@ -1,9 +1,11 @@
+import { useDockedHudSlot } from "../../layout/hud-stage";
 import type { Texture } from "@origingame/engine";
 import { For, View, t } from "@origingame/engine/ui";
 import { HudLootEntry } from "../hud/loot-entry";
 import "./rpg.en.strings.ts";
 
 export interface RpgLootFeedProps {
+  class?: string;
   /** What the player just looted, newest first, keyed rows of { id, name, icon, glyph, rarity, label, quantity, currency, fading }: icon a texture (0: the glyph, an icon name, in its place); rarity common, uncommon, rare, epic or legendary (the edge's colour, on data-rarity; an epic or legendary item's name is inked too); label the rarity as the game words it (Epic) on a tag, empty for none; quantity the count gained (0 hides it), written ×3, or +1,240 when currency is true (gold); fading an old row on its way out (dimmed). A new row slides in from the screen's edge; the game trims old rows. */
   items?: ReadonlyArray<{ id: string; name: string; icon: Texture | 0; glyph: string; rarity: string; label: string; quantity: number; currency: boolean; fading: boolean }>;
 }
@@ -15,11 +17,12 @@ export interface RpgLootFeedProps {
  * rarity. Read only.
  */
 export function RpgLootFeed(props: RpgLootFeedProps) {
+  const dock = useDockedHudSlot();
   return (
-    <View class={`flex-col items-start gap-y-1.25 max-w-full text-fg`} role="log" label={t("rpg.lootfeed.name")}>
+    <View class={`group/dock-rpg-loot-feed @container/loot-feed @Layout.content flex-col items-start gap-y-1.25 max-w-full text-fg ${props.class ?? ""}`} role="log" label={t("rpg.lootfeed.name")} data-compact={dock?.().compact}>
       <For each={props.items ?? []} key={(p) => p.id}>
         {(p, i) => (
-        <View class={`max-w-full min-w-0 shrink-0 phone:data-later:hidden transition duration-base ease-out starting:opacity-0 starting:translate-y-2 exit:opacity-0`} data-later={i() >= 1}>
+        <View class={`max-w-full @Layout.content @max-reflow/loot-feed:data-later:hidden group-data-compact/dock-rpg-loot-feed:data-later:hidden transition duration-base ease-out starting:opacity-0 starting:translate-y-2 exit:opacity-0`} data-later={i() >= 1}>
           <HudLootEntry name={p().name} icon={p().icon} glyph={p().glyph} rarity={p().rarity} label={p().label} quantity={p().quantity} currency={p().currency} fading={p().fading} />
         </View>
         )}

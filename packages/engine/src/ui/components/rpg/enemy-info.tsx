@@ -1,9 +1,11 @@
+import { useDockedHudSlot } from "../../layout/hud-stage";
 import type { Texture } from "@origingame/engine";
 import { For, Icon, Image, packClass, Show, Text, View, t } from "@origingame/engine/ui";
 import { HudBar } from "../hud/bar";
 import "./rpg.en.strings.ts";
 
 export interface RpgEnemyInfoProps {
+  class?: string;
   /** The enemy's name. */
   name: string;
   /** Its portrait (og.load.texture); 0 is none. */
@@ -24,12 +26,13 @@ export interface RpgEnemyInfoProps {
  */
 
 export function RpgEnemyInfo(props: RpgEnemyInfoProps) {
+  const dock = useDockedHudSlot();
   return (
     <View
-      class={`@container/enemy-info-body flex-col items-center w-full text-stroke-3 text-stroke-bg p-2 gap-y-2 ${packClass("Plate", "frame")}`}
-      label={props.name}
+      class={`group/dock-rpg-enemy-info @container/enemy-info-body @Layout.content flex-col items-center w-full text-stroke-3 text-stroke-bg gap-y-2 ${packClass("Plate", "frame")} ${props.class ?? ""}`}
+      label={props.name} data-compact={dock?.().compact}
     >
-      <View class={`flex-row items-center justify-center w-full shrink-0 min-h-8 py-0.5 px-3 inset-shadow-underline inset-shadow-rim-soft`}>
+      <View class={`flex-row items-center justify-center w-full @Layout.content min-h-8 py-0.5 px-3 inset-shadow-underline inset-shadow-rim-soft`}>
         <Text
           role="heading"
           level={3}
@@ -40,7 +43,7 @@ export function RpgEnemyInfo(props: RpgEnemyInfoProps) {
       </View>
       <Text class={`text-sm font-semibold text-center`}>{props.name}</Text>
       <Show when={props.portrait !== 0}>
-        <View class={`w-23/50 max-w-24 aspect-square overflow-hidden @max-reflow/enemy-info-body:hidden`}>
+        <View class={`w-23/50 max-w-art aspect-square overflow-hidden @max-reflow/enemy-info-body:hidden group-data-compact/dock-rpg-enemy-info:hidden`}>
           <Image class={`size-full`} src={props.portrait} label="" />
         </View>
       </Show>
@@ -53,7 +56,7 @@ export function RpgEnemyInfo(props: RpgEnemyInfoProps) {
           <For each={props.effects ?? []} key={(e) => e.id}>
             {(e) => (
             <View
-              class={`group/tone flex-row items-center gap-2 w-full @max-reflow/enemy-info-body:w-fit`}
+              class={`group/tone flex-row items-center gap-2 w-full @max-reflow/enemy-info-body:w-fit group-data-compact/dock-rpg-enemy-info:w-fit`}
               role="listitem"
               data-harm={e().tone === "harm"}
               data-boon={e().tone === "boon"}
@@ -61,11 +64,11 @@ export function RpgEnemyInfo(props: RpgEnemyInfoProps) {
               data-strong={e().tone === "strong"}
             >
               <Icon
-                class={`size-6 shrink-0 group-data-harm/tone:text-danger group-data-boon/tone:text-success group-data-weak/tone:text-warn group-data-strong/tone:text-info`}
+                class={`size-icon-lg @Layout.content group-data-harm/tone:text-danger group-data-boon/tone:text-success group-data-weak/tone:text-warn group-data-strong/tone:text-info`}
                 name={e().icon}
               />
               <Text
-                class={`min-w-0 text-caption whitespace-nowrap overflow-hidden text-ellipsis group-data-harm/tone:text-danger group-data-boon/tone:text-success group-data-weak/tone:text-warn group-data-strong/tone:text-info`}
+                class={`@Layout.text text-caption whitespace-nowrap overflow-hidden text-ellipsis group-data-harm/tone:text-danger group-data-boon/tone:text-success group-data-weak/tone:text-warn group-data-strong/tone:text-info`}
               >
                 {e().label}
               </Text>

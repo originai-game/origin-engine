@@ -3,6 +3,7 @@ import { Icon, Image, Show, Text, packClass, View, t } from "@origingame/engine/
 import "./card.en.strings.ts";
 
 export interface CardFaceProps {
+  class?: string;
   /** The card's name as the game words it (an upgraded card's name included). */
   name: string;
   /** Its cost as the game words it (2, X, 0); empty hides the cost gem (a relic, an unplayable curse). */
@@ -36,33 +37,33 @@ export interface CardFaceProps {
  */
 export function CardFace(props: CardFaceProps) {
   return (
-    <View class={`group/cardface rounded-card bg-layer-2 text-rim-strong grow size-full p-1 gap-0.5 overflow-hidden data-type-attack:text-danger data-type-skill:text-info data-type-power:text-epic data-type-curse:text-fg-muted data-type-status:text-fg-muted data-type-relic:text-gold data-dim:text-rim`} data-framed={props.rarity === "rare" || props.rarity === "epic" || props.rarity === "legendary" || props.rarity === "mythic"} data-type-attack={(props.type) === 'attack'} data-type-curse={(props.type) === 'curse'} data-type-power={(props.type) === 'power'} data-type-relic={(props.type) === 'relic'} data-type-skill={(props.type) === 'skill'} data-type-status={(props.type) === 'status'} data-dim={props.dim === true} data-medium={props.size === 'medium'|| props.size === 'small'|| props.size === 'tiny'} data-small={props.size === 'small'|| props.size === 'tiny'} data-tiny={props.size === 'tiny'}>
+    <View class={`@container/card-face-body group/cardface rounded-card bg-layer-2 text-rim-strong @Layout.viewport size-full p-1 gap-0.5 overflow-hidden data-type-attack:text-danger data-type-skill:text-info data-type-power:text-epic data-type-curse:text-fg-muted data-type-status:text-fg-muted data-type-relic:text-gold data-dim:text-rim ${props.class ?? ""}`} data-framed={props.rarity === "rare" || props.rarity === "epic" || props.rarity === "legendary" || props.rarity === "mythic"} data-type-attack={(props.type) === 'attack'} data-type-curse={(props.type) === 'curse'} data-type-power={(props.type) === 'power'} data-type-relic={(props.type) === 'relic'} data-type-skill={(props.type) === 'skill'} data-type-status={(props.type) === 'status'} data-dim={props.dim === true} data-medium={props.size === 'medium'|| props.size === 'small'|| props.size === 'tiny'} data-small={props.size === 'small'|| props.size === 'tiny'} data-tiny={props.size === 'tiny'}>
       <View class="absolute bg-linear-to-b from-current to-transparent to-32% opacity-faint inset-0" />
-      <View class={`flex-row items-center grow shrink basis-0 min-h-9/50 justify-center rounded-card bg-tile-pressed text-border-strong gap-0 overflow-hidden`}>
+      <View class={`flex-row items-center @Layout.fill min-h-9/50 justify-center rounded-card bg-tile-pressed text-border-strong gap-0 overflow-hidden`}>
         <View class="absolute opacity-dim inset-0" />
         <Show when={props.art} fallback={
-            <Icon class="w-14/25 h-19/25 text-fg shrink" name={props.icon} />
+            <Icon class="w-14/25 h-19/25 text-fg " name={props.icon} />
         }>
           <Image class="absolute object-cover inset-0 size-full" src={props.art} />
         </Show>
       </View>
-      <Text class={`text-center line-clamp-2 text-base font-bold leading-tight ${packClass("Plate", "frame")} py-0.5 px-1 m-0 overflow-hidden group-data-medium/cardface:line-clamp-1`}>
+      <Text class={`text-center line-clamp-2 text-base @max-xs/card-face-body:text-caption font-bold leading-tight ${packClass("Plate", "frame", "tag")} overflow-hidden group-data-medium/cardface:line-clamp-1`}>
         {props.name}
       </Text>
       <Show when={props.typeLabel}>
-        <Text class={`text-center whitespace-nowrap text-ellipsis text-2xs font-bold tracking-label uppercase text-fg-muted m-0 overflow-hidden group-data-type-attack/cardface:text-danger group-data-type-skill/cardface:text-info group-data-type-power/cardface:text-epic group-data-type-curse/cardface:text-fg-muted group-data-tiny/cardface:hidden`}>
+        <Text class={`text-center whitespace-nowrap text-ellipsis text-2xs font-bold tracking-label uppercase text-fg-muted overflow-hidden group-data-type-attack/cardface:text-danger group-data-type-skill/cardface:text-info group-data-type-power/cardface:text-epic group-data-type-curse/cardface:text-fg-muted group-data-tiny/cardface:hidden`}>
           {props.typeLabel}
         </Text>
       </Show>
       <Show when={props.text}>
-        <Text class={`text-center line-clamp-4 text-caption leading-snug text-fg bg-tile-pressed rounded-control py-0.5 px-1 m-0 overflow-hidden group-data-medium/cardface:line-clamp-3 group-data-small/cardface:line-clamp-2 group-data-tiny/cardface:line-clamp-1`}>
+        <Text class={`text-center line-clamp-4 text-caption leading-snug text-fg bg-tile-pressed rounded-control py-0.5 px-1 overflow-hidden group-data-medium/cardface:line-clamp-3 group-data-small/cardface:line-clamp-2 group-data-tiny/cardface:line-clamp-1`}>
           {props.text}
         </Text>
       </Show>
       <View class="absolute inset-0 pointer-events-none hidden group-data-framed/cardface:flex nine-card-frame" />
       <Show when={props.cost}>
         <View class={`flex-row items-center absolute left-1 top-1 size-7.5 justify-center rounded-capsule bg-linear-to-b from-hud-accent-hi to-hud-accent text-hud-accent-fg shadow-plate inset-ring-hairline inset-ring-sheen text-base font-bold gap-0`} label={t("card.face.cost", { cost: props.cost })}>
-          <Text class="whitespace-nowrap shrink">{props.cost}</Text>
+          <Text class="whitespace-nowrap ">{props.cost}</Text>
         </View>
       </Show>
     </View>

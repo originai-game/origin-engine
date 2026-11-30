@@ -1,6 +1,7 @@
 import { For, Icon, Image, Scroll, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import type { Texture } from "@origingame/engine";
 import { HudTimer } from "../hud/hud-timer";
+import { Button } from "../../controls/button";
 import "./arena.en.strings.ts";
 
 export interface DraftSlot {
@@ -23,6 +24,7 @@ export interface DraftSlot {
 }
 
 export interface ArenaDraftProps {
+  class?: string;
   /** The draft's heading; empty takes the kit's (Draft). */
   title?: string;
   /** The phase the game is in: ban, pick or done (each named in words in the band). */
@@ -63,23 +65,23 @@ export interface ArenaDraftProps {
  */
 const CARD = `w-full max-h-full flex-col gap-y-3 ${packClass("Panel", "frame")}`;
 /** A tag in a state's own colour (an accent or gold fill and its ink): the pack's neutral chip does not dress it. */
-const ACCENT_TAG = `shrink-0 text-xs leading-normal font-bold tracking-label uppercase text-fg whitespace-nowrap rounded-control bg-layer-2`;
+const ACCENT_TAG = `@Layout.content text-xs leading-normal font-bold tracking-label uppercase text-fg whitespace-nowrap rounded-control bg-layer-2`;
 const TAG = `${ACCENT_TAG} ${packClass("Chip", "frame")}`;
-const KEYCAP = "shrink-0 pointer-coarse:hidden text-xl leading-none";
-const CONFIRM = `flex-row items-center justify-center gap-x-1 min-h-11 px-4 min-w-30 text-caption font-bold tracking-label uppercase disabled:opacity-dim @max-reflow/draft-body:flex-1 ${packClass("Button", "plate", "primary")}`;
+const KEYCAP = "@Layout.content pointer-coarse:hidden text-xl leading-none";
+const CONFIRM = "flex-row flex-wrap items-center justify-center gap-x-1 min-w-action max-w-full text-caption font-bold tracking-label uppercase disabled:opacity-dim @max-reflow/draft-body:@Layout.action";
 
 function Portrait(props: { slot: () => DraftSlot; small?: boolean }) {
   const s = props.slot;
   const hasName = () => (s().name ?? "") != "";
   return (
     <View
-      class={`relative shrink-0 ${props.small ? "size-11" : "size-13"} @max-reflow/draft-body:size-10 p-0.75 rounded-panel bg-linear-to-b from-rim-strong via-rim via-45% to-rim-soft overflow-hidden data-empty:p-px data-empty:bg-none data-empty:bg-rim`}
+      class={`relative @Layout.content ${props.small ? "size-control" : "size-13"} @max-reflow/draft-body:size-10 p-0.75 rounded-panel bg-linear-to-b from-rim-strong via-rim via-45% to-rim-soft overflow-hidden data-empty:p-px data-empty:bg-none data-empty:bg-rim`}
       data-empty={!hasName()}
     >
       <View class="size-full rounded-block overflow-hidden flex-row items-center justify-center bg-surface">
         <Show when={(s().portrait ?? 0) != 0} fallback={
           <Show when={(s().icon ?? "") != ""}>
-            <Icon class="size-4 text-fg data-banned:text-fg-muted data-banned:opacity-dim" name={s().icon ?? ""} data-banned={hasName()} />
+            <Icon class="size-icon-sm text-fg data-banned:text-fg-muted data-banned:opacity-dim" name={s().icon ?? ""} data-banned={hasName()} />
           </Show>
         }>
           <Image class="size-full data-banned:opacity-dim" src={s().portrait ?? 0} data-banned={hasName()} />
@@ -100,13 +102,13 @@ function DraftTeam(props: { team: "a" | "b"; name: string; active: boolean; slot
   const bans = () => (props.slots ?? []).filter((s) => s.kind == "ban");
   const picks = () => (props.slots ?? []).filter((s) => s.kind == "pick");
   return (
-    <View class="min-w-0 flex-1 flex-col gap-y-1 @max-reflow/draft-body:flex-none" role="group" label={props.name} current={props.active === true}>
+    <View class="@Layout.fill flex-col gap-y-1 @max-reflow/draft-body:@Layout.content" role="group" label={props.name} current={props.active === true}>
       <Text role="heading" level={3} class={`pb-1 text-lg leading-tight font-bold tracking-sm uppercase ${ink} ${rule}`}>{props.name}</Text>
       <Text class="text-xs leading-snug font-semibold tracking-label uppercase text-fg-muted whitespace-nowrap">{t("arena.draft.bans")}</Text>
       <View class="flex-row flex-wrap gap-1" role="list" label={t("arena.draft.bans")}>
         <For each={bans()} key={(s) => s.id}>
           {(s) => (
-            <View class="shrink basis-auto min-w-16 max-w-full flex-col items-center gap-y-0.5" role="listitem" current={s().active === true}>
+            <View class="@Layout.pane min-w-16 max-w-full flex-col items-center gap-y-0.5" role="listitem" current={s().active === true}>
               <Portrait slot={s} small={true} />
               <Text
                 class={`${s().active === true ? `${ACCENT_TAG} bg-hud-accent text-hud-accent-fg shadow-none` : TAG} data-open:text-fg-muted`}
@@ -127,22 +129,22 @@ function DraftTeam(props: { team: "a" | "b"; name: string; active: boolean; slot
         <For each={picks()} key={(s) => s.id}>
           {(s) => (
             <View
-              class={`flex-row items-center gap-x-sm min-h-11 py-1 px-sm @max-reflow/draft-body:py-0.5 ${wash} ${s().active ? packClass("Row", "frame", "selected") : packClass("Row", "frame")}`}
+              class={`flex-row items-center gap-x-sm min-h-control py-1 px-sm @max-reflow/draft-body:py-0.5 ${wash} ${s().active ? packClass("Row", "frame", "selected") : packClass("Row", "frame")}`}
               role="listitem"
               current={s().active === true}
               data-active={s().active === true}
             >
               <Portrait slot={s} />
-              <View class="flex-1 min-w-0 flex-col">
+              <View class="@Layout.fill flex-col">
                 <Text
-                  class="min-w-0 text-start text-reading leading-tight font-bold text-fg data-empty:text-fg-muted"
+                  class="@Layout.text text-start text-reading leading-tight font-bold text-fg data-empty:text-fg-muted"
                   data-empty={(s().name ?? "") == ""}
                 >
                   {(s().name ?? "") != "" ? s().name : t("arena.draft.open")}
                 </Text>
-                <View class="min-w-0 flex-row flex-wrap gap-x-1">
+                <View class="@Layout.text flex-row flex-wrap gap-x-1">
                   <Show when={(s().player ?? "") != ""}>
-                    <Text class="min-w-0 text-start text-caption text-fg-muted data-active:text-fg-muted" data-active={s().active === true}>{s().player}</Text>
+                    <Text class="@Layout.text text-start text-caption text-fg-muted data-active:text-fg-muted" data-active={s().active === true}>{s().player}</Text>
                   </Show>
                   <Show when={s().active === true}>
                     <Text class={`${ACCENT_TAG} bg-hud-accent text-hud-accent-fg shadow-none`}>{t("arena.draft.picking")}</Text>
@@ -169,23 +171,23 @@ export function ArenaDraft(props: ArenaDraftProps) {
   const nameA = () => props.nameA || t("arena.team.a");
   const nameB = () => props.nameB || t("arena.team.b");
   return (
-    <View class={`@container/draft-body ${CARD ?? ""}`} label={heading()}>
-      <View class="flex-none flex-row flex-wrap items-start justify-between gap-x-3 gap-y-1 w-full">
-        <View class="flex-1 min-w-0 flex-row flex-wrap items-center gap-x-3 gap-y-1">
-          <Text class="min-w-0 text-title leading-tight font-bold tracking-sm uppercase text-fg">{heading()}</Text>
+    <View class={`@container/draft-body @Layout.pane max-w-full ${CARD} ${props.class ?? ""}`} label={heading()}>
+      <View class="@Layout.content flex-row flex-wrap items-start justify-between gap-x-3 gap-y-1 w-full">
+        <View class="@Layout.fill flex-row flex-wrap items-center gap-x-3 gap-y-1">
+          <Text class="@Layout.text text-title leading-tight font-bold tracking-sm uppercase text-fg">{heading()}</Text>
           <Show when={props.phase == "ban" || props.phase == "pick" || props.phase == "done"}>
-            <Text class="shrink-0 py-0 px-1 text-xs leading-normal font-bold tracking-label uppercase whitespace-nowrap rounded-control bg-gold text-gold-fg">
+            <Text class="@Layout.content py-0 px-1 text-xs leading-normal font-bold tracking-label uppercase whitespace-nowrap rounded-control bg-gold text-gold-fg">
               {props.phase == "ban" ? t("arena.draft.ban") : props.phase == "pick" ? t("arena.draft.pick") : t("arena.draft.done")}
             </Text>
           </Show>
           <Show when={props.active == "a" || props.active == "b"}>
-            <Text class="min-w-0 text-caption font-semibold text-fg" role="status">
+            <Text class="@Layout.text text-caption font-semibold text-fg" role="status">
               {t("arena.draft.turn", { team: props.active == "a" ? nameA() : nameB() })}
             </Text>
           </Show>
         </View>
         <Show when={(props.timeLeft ?? -1) >= 0}>
-          <View class="flex-none">
+          <View class="@Layout.content">
             <HudTimer seconds={Math.max(props.timeLeft ?? 0, 0)} total={props.timeTotal ?? 0} countdown={true} warnAt={10} paused={false} label={t("arena.draft.timeLeft")} />
           </View>
         </Show>
@@ -193,7 +195,7 @@ export function ArenaDraft(props: ArenaDraftProps) {
       <Show when={slots().length} fallback={
         <Text class="p-4 text-center text-base text-fg-muted" role="status">{t("arena.draft.empty")}</Text>
       }>
-        <Scroll class="min-h-0">
+        <Scroll class="">
           <View class="flex-row items-start gap-x-3 w-full @max-reflow/draft-body:flex-col @max-reflow/draft-body:items-stretch">
             <DraftTeam team="a" name={nameA()} active={props.active == "a"} slots={slots().filter((s) => s.team == "a")} />
             <DraftTeam team="b" name={nameB()} active={props.active == "b"} slots={slots().filter((s) => s.team == "b")} />
@@ -201,17 +203,16 @@ export function ArenaDraft(props: ArenaDraftProps) {
         </Scroll>
       </Show>
       <Show when={props.phase != "done"}>
-        <View class="flex-none flex-row justify-end w-full pb-hud">
-          <View
+        <View class="@Layout.content flex-row justify-end w-full">
+          <Button variant="primary"
             class={CONFIRM}
-            role="button"
             label={t("arena.draft.confirm")}
             disabled={!(props.canConfirm ?? false) || props.phase == "done"}
             onPress={(e) => props.onConfirm?.(e)}
           >
             <Text class={KEYCAP} glyph="details" />
             <Text class="text-caption font-bold tracking-label uppercase">{t("arena.draft.confirm")}</Text>
-          </View>
+          </Button>
         </View>
       </Show>
     </View>

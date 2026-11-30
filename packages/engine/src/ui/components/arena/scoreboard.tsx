@@ -23,6 +23,7 @@ export interface ScoreboardRow {
 }
 
 export interface ArenaScoreboardProps {
+  class?: string;
   /** The board's heading; empty takes the kit's (Scoreboard). */
   title?: string;
   /** What each row shows: kda (kills, deaths, assists and score) or score (score only). */
@@ -56,9 +57,9 @@ export interface ArenaScoreboardProps {
  * opacity, the hover wash is dropped (the same fill), the scroll fade
  * at the list's foot is dropped, and a long word wraps without breaking.
  */
-const TAG = `shrink-0 text-xs leading-normal font-bold tracking-label uppercase whitespace-nowrap ${packClass("Chip", "frame")}`;
+const TAG = `@Layout.content text-xs leading-normal font-bold tracking-label uppercase whitespace-nowrap ${packClass("Chip", "frame")}`;
 const CAPTION = "text-end whitespace-nowrap text-xs font-semibold tracking-label uppercase text-fg-muted";
-const STAT = "text-end whitespace-nowrap text-base font-bold tabular-nums @max-reflow/scoreboard-body:flex-1 @max-reflow/scoreboard-body:min-w-0";
+const STAT = "text-end whitespace-nowrap text-base font-bold tabular-nums @max-reflow/scoreboard-body:@Layout.fill";
 
 function TeamTable(props: { team: "a" | "b"; name: string; score: string; columns: string; rows: ReadonlyArray<ScoreboardRow> }) {
   const blue = props.team == "a";
@@ -67,12 +68,12 @@ function TeamTable(props: { team: "a" | "b"; name: string; score: string; column
   const edge = blue ? "border-l-thick border-team1" : "border-l-thick border-team2";
   const kda = () => props.columns == "kda";
   return (
-    <View class="@container/scoreboard-body min-w-0 flex-col" role="table" label={props.name}>
+    <View class="@container/scoreboard-body @Layout.text flex-col" role="table" label={props.name}>
       <View class={`flex-row items-end w-full ${rule}`} role="row">
-        <View class="flex-1 min-w-0 flex-row items-baseline gap-x-3 py-1 px-2" role="columnheader">
-          <Text class="min-w-0 text-title font-bold tracking-sm uppercase text-fg text-start">{props.name}</Text>
+        <View class="@Layout.fill flex-row items-baseline gap-x-3 py-1 px-2" role="columnheader">
+          <Text class="@Layout.text text-title font-bold tracking-sm uppercase text-fg text-start">{props.name}</Text>
           <Show when={props.score != ""}>
-            <Text class={`flex-none min-w-8 text-center whitespace-nowrap text-display-md font-bold tabular-nums text-shadow-tag ${ink}`} description={t("arena.score.teamScore")}>{props.score}</Text>
+            <Text class={`@Layout.content min-w-8 text-center whitespace-nowrap text-display-md font-bold tabular-nums text-shadow-tag ${ink}`} description={t("arena.score.teamScore")}>{props.score}</Text>
           </Show>
         </View>
         <Show when={kda()}>
@@ -92,8 +93,8 @@ function TeamTable(props: { team: "a" | "b"; name: string; score: string; column
               data-local={r().local === true}
               data-disconnected={r().disconnected === true}
             >
-              <View class="flex-1 min-w-0 flex-row flex-wrap items-center gap-x-1 gap-y-0.5 py-1 px-2 @max-reflow/scoreboard-body:basis-full @max-reflow/scoreboard-body:grow @max-reflow/scoreboard-body:shrink" role="rowheader">
-                <Text class="min-w-0 text-start text-reading font-semibold text-inherit">{r().name}</Text>
+              <View class="@Layout.fill flex-row flex-wrap items-center gap-x-1 gap-y-0.5 py-1 px-2 @max-reflow/scoreboard-body:@Layout.break @max-reflow/scoreboard-body:@Layout.viewport" role="rowheader">
+                <Text class="@Layout.text text-start text-reading font-semibold text-inherit">{r().name}</Text>
                 <Show when={r().local === true}>
                   <Text class={TAG}>{t("arena.you")}</Text>
                 </Show>
@@ -106,7 +107,7 @@ function TeamTable(props: { team: "a" | "b"; name: string; score: string; column
                 <Text class={`py-1 px-2 min-w-8 ${STAT}`} role="cell">{formatNumber(r().deaths ?? 0)}</Text>
                 <Text class={`py-1 px-2 min-w-8 ${STAT}`} role="cell">{formatNumber(r().assists ?? 0)}</Text>
               </Show>
-              <Text class="py-1 px-2 text-end whitespace-nowrap text-title font-bold tabular-nums @max-reflow/scoreboard-body:flex-[2_1_0] @max-reflow/scoreboard-body:min-w-0" role="cell">{formatNumber(r().score ?? 0)}</Text>
+              <Text class="py-1 px-2 text-end whitespace-nowrap text-title font-bold tabular-nums @max-reflow/scoreboard-body:@Layout.fill.double @max-reflow/scoreboard-body:@Layout.text" role="cell">{formatNumber(r().score ?? 0)}</Text>
             </View>
           )}
         </For>
@@ -128,15 +129,15 @@ export function ArenaScoreboard(props: ArenaScoreboardProps) {
   const nameA = () => props.nameA || t("arena.team.a");
   const nameB = () => props.nameB || t("arena.team.b");
   return (
-    <View class={`w-full min-w-0 max-h-full flex-col gap-y-3 ${packClass("Panel", "frame")}`} label={heading()}>
-      <View class="flex-none flex-row w-full min-h-0">
-        <Text class="flex-1 min-w-0 text-center text-base font-semibold tracking-label uppercase text-fg-muted">{heading()}</Text>
+    <View class={`@container/scoreboard-body @Layout.pane w-full max-w-full max-h-full flex-col gap-y-3 ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={heading()}>
+      <View class="@Layout.content flex-row w-full">
+        <Text class="@Layout.fill text-center text-base font-semibold tracking-label uppercase text-fg-muted">{heading()}</Text>
       </View>
       <Show when={rows().length} fallback={
         <Text class="p-4 text-center text-xs font-semibold tracking-label uppercase text-fg-muted" role="status">{t("arena.score.empty")}</Text>
       }>
-        <Scroll class="min-h-0 flex-1">
-          <View class="grid grid-cols-1 items-start gap-4 w-full data-split:grid-cols-2" data-split={props.split === true}>
+        <Scroll class="">
+          <View class="@Layout.grid grid-cols-1 items-start gap-4 w-full @reflow/scoreboard-body:data-split:grid-cols-2" data-split={props.split === true}>
             <TeamTable team="a" name={nameA()} score={props.scoreA ?? ""} columns={props.columns ?? "kda"} rows={teamA()} />
             <TeamTable team="b" name={nameB()} score={props.scoreB ?? ""} columns={props.columns ?? "kda"} rows={teamB()} />
           </View>

@@ -1,8 +1,11 @@
 import {For, Icon, Scroll, Show, Text, packClass, type UiEvent, View, t} from "@origingame/engine/ui";
+import { Button } from "../../controls/button";
 import { Flourish } from "../hud/flourish";
 import "./general.en.strings.ts";
 
 export interface DailyRewardsProps {
+  /** Caller classes, applied last to the root. */
+  class?: string;
   /** The calendar's heading; empty takes the group's (Daily rewards). */
   title: string;
   /** When the next day's reward opens, as the game words it; empty hides it. */
@@ -28,83 +31,82 @@ export interface DailyRewardsProps {
  * canClaim holds: only then is today's tile a button, its Claim foot
  * pulsing with the highlight's aura, sheen and stars; every other day is a
  * labelled tile that takes no focus and reports nothing. A day shows the
- * word of the state the game gave it. Seven across on a desktop, four on a
- * narrow panel, three on a phone, where a last day alone on its row takes
- * the whole row.
+ * word of the state the game gave it. Tiles wrap into as many readable
+ * columns as the calendar's own available width holds.
  */
 export function DailyRewards(props: DailyRewardsProps) {
   return (
-    <View class={`@container/daily-rewards-body group/dailyrewards grow shrink basis-0 gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame")}`} label={props.title !== '' ? props.title : t("general.rewards.name")} data-narrow={props.compact === true}>
-      <View class={`flex-row flex-wrap items-center min-h-12 border-b border-border-muted w-full py-1 px-4 gap-3`}>
-        <Text class={`grow shrink font-display text-base font-bold leading-tight text-fg m-0`}>
+    <View class={`@container/daily-rewards-body group/dailyrewards @Layout.fill gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title !== '' ? props.title : t("general.rewards.name")} data-narrow={props.compact === true}>
+      <View class={`flex-row flex-wrap items-center min-h-control border-b border-border-muted w-full py-1 px-4 gap-3`}>
+        <Text class={`@Layout.viewport font-display text-base font-bold leading-tight text-fg`}>
           {props.title !== '' ? props.title : t("general.rewards.name")}
         </Text>
         <Show when={props.refresh}>
-          <View class={`flex-row items-center tracking-xs text-fg-muted max-w-full bg-glass rounded-card py-0.5 px-2 gap-1 shrink`} role="timer" label={props.refresh}>
-            <Icon class="size-4" name="clock" />
-            <Text class="text-end text-fg shrink">{props.refresh}</Text>
+          <View class={`flex-row items-center tracking-xs text-fg-muted max-w-full bg-glass rounded-card py-0.5 px-2 gap-1 `} role="timer" label={props.refresh}>
+            <Icon class="size-icon-sm" name="clock" />
+            <Text class="text-end text-fg ">{props.refresh}</Text>
           </View>
         </Show>
       </View>
-      <Scroll class="grow shrink basis-0 gap-2">
-        <View class={`grid grid-cols-7 w-full pt-0.5 pb-1 px-0 m-0 gap-1 @max-reflow/daily-rewards-body:grid-cols-3 ${packClass("List", "cascade")}`}>
+      <Scroll class="" contentClass="gap-2">
+        <View class={`@Layout.grid grid-cols-fill-card w-full pt-0.5 pb-1 px-0 gap-1 ${packClass("List", "cascade")}`}>
           <For each={props.days}>
-            {(d, i) => (
-            <View class={`relative flex-row w-full gap-0 @max-reflow/daily-rewards-body:data-alone:col-span-full ${packClass("List", "item")}`} data-alone={i() % 3 === 0 && i() === props.days.length - 1}>
+            {(d) => (
+            <View class={`relative flex-row w-full gap-0 ${packClass("List", "item")}`}>
               <Show when={d().state === 'today' && props.canClaim} fallback={
-                  <View class={`group/cell flex-row rounded-card overflow-hidden bg-raised-pressed text-fg transition duration-control w-full min-h-43.25 p-0 gap-0 data-selected:inset-ring-regular data-selected:inset-ring-accent data-done:inset-ring-regular data-done:inset-ring-success active:inset-ring-regular active:inset-ring-accent data-milestone:inset-ring-regular data-milestone:inset-ring-epic data-state-missed:bg-surface data-state-today:bg-raised-pressed disabled:text-fg-subtle data-locked:scale-100 data-down:opacity-dim @max-reflow/daily-rewards-body:min-h-38.5 shrink`} role="group" current={d().state === 'today'} label={t("general.rewards.day", { day: d().label, reward: d().amount, state: d().state === 'claimed' ? t("general.rewards.claimed") : d().state === 'missed' ? t("general.rewards.missed") : d().state === 'today' ? t("general.rewards.today") : t("general.rewards.upcoming") })} data-state-claimed={(d().state) === 'claimed'} data-state-missed={(d().state) === 'missed'} data-state-today={(d().state) === 'today'} data-milestone={d().milestone}>
-                    <View class="w-full gap-0 shrink">
-                      <Text class={`tracking-label uppercase text-fg-muted text-center font-bold text-caption bg-well p-0.5 m-0 group-data-milestone/cell:bg-none group-data-milestone/cell:bg-epic group-data-milestone/cell:text-epic-fg group-data-state-today/cell:text-gold-fg group-data-state-today/cell:bg-none group-data-state-today/cell:bg-gold`}>
+                  <View class={`group/cell flex-row rounded-card overflow-hidden bg-raised-pressed text-fg transition duration-control w-full min-h-card p-0 gap-0 data-selected:inset-ring-regular data-selected:inset-ring-accent data-done:inset-ring-regular data-done:inset-ring-success active:inset-ring-regular active:inset-ring-accent data-milestone:inset-ring-regular data-milestone:inset-ring-epic data-state-missed:bg-surface data-state-today:bg-raised-pressed disabled:text-fg-subtle data-locked:scale-100 data-down:opacity-dim`} role="group" current={d().state === 'today'} label={t("general.rewards.day", { day: d().label, reward: d().amount, state: d().state === 'claimed' ? t("general.rewards.claimed") : d().state === 'missed' ? t("general.rewards.missed") : d().state === 'today' ? t("general.rewards.today") : t("general.rewards.upcoming") })} data-state-claimed={(d().state) === 'claimed'} data-state-missed={(d().state) === 'missed'} data-state-today={(d().state) === 'today'} data-milestone={d().milestone}>
+                    <View class="w-full gap-0 ">
+                      <Text class={`tracking-label uppercase text-fg-muted text-center font-bold text-caption bg-well p-0.5 group-data-milestone/cell:bg-none group-data-milestone/cell:bg-epic group-data-milestone/cell:text-epic-fg group-data-state-today/cell:text-gold-fg group-data-state-today/cell:bg-none group-data-state-today/cell:bg-gold`}>
                         {d().label}
                       </Text>
-                      <View class="relative grow shrink basis-0 min-h-16 w-full gap-2">
+                      <View class="relative @Layout.fill min-h-slot w-full gap-2">
                         <View class="absolute justify-center items-center w-full inset-0 gap-2 group-data-state-claimed/cell:opacity-dim group-data-state-missed/cell:opacity-dim">
-                          <Icon class="text-fg size-12 @max-reflow/daily-rewards-body:size-8 group-data-milestone/cell:text-epic-hi group-data-state-today/cell:text-gold" name={d().icon} />
+                          <Icon class="text-fg size-icon-art @max-reflow/daily-rewards-body:size-icon-xl group-data-milestone/cell:text-epic-hi group-data-state-today/cell:text-gold" name={d().icon} />
                         </View>
                         <Show when={d().state === 'claimed'}>
                           <View class="absolute m-auto justify-center items-center bg-success text-success-fg shadow-plate ring-thick ring-fill -rotate-8 inset-0 gap-2 size-12 rounded-capsule @max-reflow/daily-rewards-body:size-10 animate-stamp">
-                            <Icon class="size-6 @max-reflow/daily-rewards-body:size-4" name="check" />
+                            <Icon class="size-icon-lg @max-reflow/daily-rewards-body:size-icon-sm" name="check" />
                           </View>
                         </Show>
                       </View>
-                      <Text class={`text-xl font-bold tabular-nums text-fg pt-0 pb-1 text-center px-0.5 m-0 group-data-state-claimed/cell:text-fg-muted group-data-state-missed/cell:text-fg-muted`}>
+                      <Text class={`text-xl font-bold tabular-nums text-fg pt-0 pb-1 text-center px-0.5 group-data-state-claimed/cell:text-fg-muted group-data-state-missed/cell:text-fg-muted`}>
                         {d().amount}
                       </Text>
                       <View class={`flex-row items-center tracking-label uppercase text-fg-subtle w-full justify-center font-bold text-caption p-0.5 gap-0.5 @max-reflow/daily-rewards-body:flex-col @max-reflow/daily-rewards-body:tracking-normal group-data-state-claimed/cell:bg-none group-data-state-claimed/cell:bg-success group-data-state-claimed/cell:text-success-fg group-data-state-missed/cell:bg-none group-data-state-missed/cell:bg-danger group-data-state-missed/cell:text-danger-fg group-data-state-today/cell:text-gold-fg group-data-state-today/cell:bg-none group-data-state-today/cell:bg-gold`} data-state-claimed={(d().state) === 'claimed'} data-state-missed={(d().state) === 'missed'} data-state-today={(d().state) === 'today'}>
                         <Show when={d().state !== 'upcoming'}>
-                          <Icon class="size-4" name={d().state === 'claimed' ? 'check' : d().state === 'missed' ? 'close' : 'star'} />
+                          <Icon class="size-icon-sm" name={d().state === 'claimed' ? 'check' : d().state === 'missed' ? 'close' : 'star'} />
                         </Show>
-                        <Text class="text-center @max-reflow/daily-rewards-body:whitespace-nowrap group-data-narrow/dailyrewards:hidden shrink">
+                        <Text class="text-center @max-reflow/daily-rewards-body:whitespace-nowrap group-data-narrow/dailyrewards:hidden ">
                           {d().state === 'claimed' ? t("general.rewards.claimed") : d().state === 'missed' ? t("general.rewards.missed") : d().state === 'today' ? t("general.rewards.today") : t("general.rewards.upcoming")}
                         </Text>
                       </View>
                     </View>
                   </View>
               }>
-                <View class={`flex-row items-stretch justify-start gap-1 group/cell rounded-card overflow-hidden bg-raised-pressed text-fg transition duration-control w-full min-h-43.25 p-0 data-selected:inset-ring-regular data-selected:inset-ring-accent data-done:inset-ring-regular data-done:inset-ring-success active:inset-ring-regular active:inset-ring-accent data-milestone:inset-ring-regular data-milestone:inset-ring-epic data-state-missed:bg-surface data-state-today:bg-raised-pressed disabled:text-fg-subtle data-locked:scale-100 data-down:opacity-dim @max-reflow/daily-rewards-body:min-h-38.5 data-state-today:active:bg-raised-pressed shrink`} role="button" current={true} label={t("general.rewards.day", { day: d().label, reward: d().amount, state: t("general.rewards.claim") })} onPress={(e) => props.onClaim?.(e, d().id)} data-state-claimed={(d().state) === 'claimed'} data-state-missed={(d().state) === 'missed'} data-state-today={(d().state) === 'today'} data-milestone={d().milestone}>
+                <Button variant="ghost" class="items-stretch justify-start gap-1 group/cell rounded-card overflow-hidden bg-raised-pressed text-fg transition duration-control w-full min-h-card p-0 data-selected:inset-ring-regular data-selected:inset-ring-accent data-done:inset-ring-regular data-done:inset-ring-success active:inset-ring-regular active:inset-ring-accent data-milestone:inset-ring-regular data-milestone:inset-ring-epic data-state-missed:bg-surface data-state-today:bg-raised-pressed disabled:text-fg-subtle data-locked:scale-100 data-down:opacity-dim data-state-today:active:bg-raised-pressed" current={true} label={t("general.rewards.day", { day: d().label, reward: d().amount, state: t("general.rewards.claim") })} onPress={(e) => props.onClaim?.(e, d().id)} data-state-claimed={(d().state) === 'claimed'} data-state-missed={(d().state) === 'missed'} data-state-today={(d().state) === 'today'} data-milestone={d().milestone}>
                   <View class="w-full gap-0">
-                    <Text class={`tracking-label uppercase text-fg-muted text-center font-bold text-caption bg-well p-0.5 m-0 group-data-milestone/cell:bg-none group-data-milestone/cell:bg-epic group-data-milestone/cell:text-epic-fg group-data-state-today/cell:text-gold-fg group-data-state-today/cell:bg-none group-data-state-today/cell:bg-gold`}>
+                    <Text class={`tracking-label uppercase text-fg-muted text-center font-bold text-caption bg-well p-0.5 group-data-milestone/cell:bg-none group-data-milestone/cell:bg-epic group-data-milestone/cell:text-epic-fg group-data-state-today/cell:text-gold-fg group-data-state-today/cell:bg-none group-data-state-today/cell:bg-gold`}>
                       {d().label}
                     </Text>
-                    <View class="grow shrink basis-0 min-h-16 justify-center items-center w-full gap-2">
-                      <Icon class="text-fg size-12 @max-reflow/daily-rewards-body:size-8 group-data-milestone/cell:text-epic-hi group-data-state-today/cell:text-gold" name={d().icon} />
+                    <View class="@Layout.fill min-h-slot justify-center items-center w-full gap-2">
+                      <Icon class="text-fg size-icon-art @max-reflow/daily-rewards-body:size-icon-xl group-data-milestone/cell:text-epic-hi group-data-state-today/cell:text-gold" name={d().icon} />
                     </View>
-                    <Text class={`text-xl font-bold tabular-nums text-fg pt-0 pb-1 text-center px-0.5 m-0 group-data-state-claimed/cell:text-fg-muted group-data-state-missed/cell:text-fg-muted`}>
+                    <Text class={`text-xl font-bold tabular-nums text-fg pt-0 pb-1 text-center px-0.5 group-data-state-claimed/cell:text-fg-muted group-data-state-missed/cell:text-fg-muted`}>
                       {d().amount}
                     </Text>
                     <Flourish kind="highlight" class="w-full">
                       <View class={`flex-row items-center tracking-label uppercase text-fg-subtle w-full justify-center font-bold text-caption p-0.5 gap-0.5 @max-reflow/daily-rewards-body:flex-col @max-reflow/daily-rewards-body:tracking-normal group-data-state-claimed/cell:bg-none group-data-state-claimed/cell:bg-success group-data-state-claimed/cell:text-success-fg group-data-state-missed/cell:bg-none group-data-state-missed/cell:bg-danger group-data-state-missed/cell:text-danger-fg group-data-state-today/cell:text-gold-fg group-data-state-today/cell:bg-none group-data-state-today/cell:bg-gold animate-pop`} data-state-claimed={(d().state) === 'claimed'} data-state-missed={(d().state) === 'missed'} data-state-today={(d().state) === 'today'}>
-                        <Icon class="size-4" name="star" />
-                        <Text class="text-center @max-reflow/daily-rewards-body:whitespace-nowrap group-data-narrow/dailyrewards:hidden shrink">
+                        <Icon class="size-icon-sm" name="star" />
+                        <Text class="text-center @max-reflow/daily-rewards-body:whitespace-nowrap group-data-narrow/dailyrewards:hidden ">
                           {t("general.rewards.claim")}
                         </Text>
                       </View>
                     </Flourish>
                   </View>
-                </View>
+                </Button>
               </Show>
               <Show when={d().milestone}>
-                <Text class="absolute right-0 top-8.5 pr-1 pl-2 font-bold text-caption tracking-label uppercase whitespace-nowrap text-epic-fg bg-epic pointer-events-none py-0">
+                <Text class="absolute end-0 top-8.5 pe-1 ps-2 font-bold text-caption tracking-label uppercase whitespace-nowrap text-epic-fg bg-epic pointer-events-none py-0">
                   {t("general.rewards.milestone")}
                 </Text>
               </Show>

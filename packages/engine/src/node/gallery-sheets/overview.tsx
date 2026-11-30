@@ -68,7 +68,7 @@ function Feedback() {
         </View>
       </View>
       <View class="flex-row flex-wrap items-center gap-4">
-        <View class={packClass("Toast", "frame")}>
+        <View class={packClass("Notification", "frame", "toast")}>
           <View class="flex-col grow">
             <Text class="font-semibold">Game saved</Text>
             <Text class="text-sm text-fg-muted">Chapter 3 · the lighthouse</Text>
@@ -85,7 +85,7 @@ function Feedback() {
 
 function Hud() {
   return (
-    <View class={`flex-col gap-2 w-full p-3 ${packClass("Plate", "frame")}`}>
+    <View class={`flex-col gap-2 w-full ${packClass("Plate", "frame")}`}>
       <HudBar value={72} max={100} kind="health" showValue />
       <HudBar value={40} max={100} kind="mana" />
       <HudBar value={18} max={100} kind="health" low />

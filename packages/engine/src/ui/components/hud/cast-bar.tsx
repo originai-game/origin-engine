@@ -42,7 +42,7 @@ export function CastBar(props: CastBarProps) {
   const name = () => props.name || t("hud.cast-bar.casting");
   return (
     <View
-      class={`min-w-56 ${packClass("Plate", "frame")} ${packClass("CastBar", "frame")} ${props.class ?? ""}`}
+      class={`w-full min-w-0 max-w-md ${packClass("Plate", "frame")} ${packClass("CastBar", "frame")} ${props.class ?? ""}`}
       role="progressbar"
       label={name()}
       valueMin={0}
@@ -52,24 +52,24 @@ export function CastBar(props: CastBarProps) {
       data-locked={props.locked === true}
       data-interrupted={props.interrupted === true}
     >
-      <View class="flex-row items-center gap-x-2 min-w-0">
+      <View class="flex-row items-center gap-x-2 @Layout.text">
         <Show when={props.icon} fallback={
           <Show when={props.glyph}>
-            <Icon class="shrink-0 size-4 text-fg" name={props.glyph} />
+            <Icon class="@Layout.content size-icon-sm text-fg" name={props.glyph} />
           </Show>
         }>
-          <Image class="shrink-0 size-5 rounded-control" src={props.icon as Texture} />
+          <Image class="@Layout.content size-5 rounded-control" src={props.icon as Texture} />
         </Show>
-        <Text class="grow shrink basis-0 min-w-0 truncate text-sm font-semibold">{name()}</Text>
+        <Text class="@Layout.fill truncate text-sm font-semibold">{name()}</Text>
         <Show when={props.locked}>
-          <Icon class="shrink-0 size-3.5 text-fg-muted" name="shield" label={t("hud.cast-bar.locked")} />
+          <Icon class="@Layout.content size-icon-xs text-fg-muted" name="shield" label={t("hud.cast-bar.locked")} />
         </Show>
         <Show when={props.interrupted} fallback={
           <Show when={!props.hideTime}>
-            <Text class="shrink-0 text-xs font-semibold tabular-nums text-fg-muted">{t("hud.cast-bar.seconds", { time: time() })}</Text>
+            <Text class="@Layout.content text-xs font-semibold tabular-nums text-fg-muted">{t("hud.cast-bar.seconds", { time: time() })}</Text>
           </Show>
         }>
-          <Text class="shrink-0 text-xs font-semibold uppercase tracking-label text-danger" role="status">{t("hud.cast-bar.interrupted")}</Text>
+          <Text class="@Layout.content text-xs font-semibold uppercase tracking-label text-danger" role="status">{t("hud.cast-bar.interrupted")}</Text>
         </Show>
       </View>
       <View class={packClass("CastBar", "track")}>

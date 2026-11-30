@@ -1,9 +1,12 @@
 import type { Texture } from "@origingame/engine";
 import { For, Icon, Image, Scroll, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import { StatBar } from "../hud/stat-bar";
+import { Button } from "../../controls/button";
+import { Toolbar } from "../../controls/toolbar";
 import "./racing.en.strings.ts";
 
 export interface RacingGarageProps {
+  class?: string;
   /** The page's heading; empty takes the kit's (Garage). */
   title?: string;
   /** The cars in the game's order, keyed rows of { id, title, body, image, owned, locked, affordable, price }: title the car's name, body its class line, image a texture (og.load.texture, 0 none); owned the player has it; locked it cannot be had yet; affordable the game allows buying it now (false disables Buy and names it Too costly); price what buying costs or why it is locked, as the game words it (12,500 cr, Reach level 12). */
@@ -30,10 +33,10 @@ export interface RacingGarageProps {
   onBuy?: (e: UiEvent, id: string) => void;
 }
 
-const buttonBase = `min-h-11 flex-row flex-wrap items-center justify-center gap-1 py-0.5 px-4 text-caption font-bold tracking-label uppercase text-fg disabled:opacity-dim ${packClass("Button", "plate")}`;
-const stepButton = `size-11 items-center justify-center p-0 text-fg ${packClass("Button", "plate")}`;
-const goButton = `min-h-11 flex-row flex-wrap items-center justify-center gap-1 py-0.5 px-4 text-caption font-bold tracking-label uppercase disabled:opacity-dim flex-1 min-w-30 ${packClass("Button", "plate", "primary")}`;
-const keyCap = `shrink-0 pointer-coarse:hidden text-lg leading-none`;
+const buttonBase = "max-w-full flex-row flex-wrap items-center justify-center gap-1 text-caption font-bold tracking-label uppercase text-fg disabled:opacity-dim";
+const stepButton = "size-control items-center justify-center p-0 text-fg";
+const goButton = "max-w-full flex-row flex-wrap items-center justify-center gap-1 text-caption font-bold tracking-label uppercase disabled:opacity-dim @Layout.action min-w-action";
+const keyCap = `@Layout.content pointer-coarse:hidden text-lg leading-none`;
 
 /**
  * Choosing a car: the shown car large (its picture, name and class) with
@@ -50,26 +53,26 @@ export function RacingGarage(props: RacingGarageProps) {
   const stats = () => props.stats ?? [];
   const shownVehicle = () => vehicles().find((v) => v.id === props.shown);
   return (
-    <View class={`@container/garage-body relative flex-col gap-6 w-full h-full overflow-hidden bg-tile text-fg p-6 phone:p-2`} role="group" label={heading()}>
+    <View class={`@container/garage-body @Layout.fill relative flex-col gap-6 w-full overflow-hidden bg-tile text-fg p-6 ${props.class ?? ""}`} role="group" label={heading()}>
       <Show when={shownVehicle()?.image} keyed>
         {(img) => <Image src={img()} class="absolute inset-0 size-full" />}
       </Show>
       <View class="absolute inset-0 pointer-events-none bg-linear-to-b from-well via-transparent to-plate-lo @max-reflow/garage-body:bottom-auto @max-reflow/garage-body:h-19/50" />
-      <View class="relative flex-row w-full shrink-0">
-        <Text class={`flex-1 min-w-0 text-xs leading-snug font-semibold tracking-label uppercase py-0.25 px-1.5 ${packClass("Plate", "frame")}`}>{heading()}</Text>
+      <View class="relative flex-row w-full @Layout.content">
+        <Text class={`@Layout.fill text-xs leading-snug font-semibold tracking-label uppercase ${packClass("Plate", "frame", "tag")}`}>{heading()}</Text>
       </View>
       <Show when={vehicles().length} fallback={
         <View class="relative flex-col items-center justify-center gap-6 w-full h-full" role="status">
           <Text class={`text-base text-fg-muted`}>{t("racing.garage.empty")}</Text>
-          <View class={buttonBase} role="button" label={t("racing.garage.back")} onPress={(e) => props.onBack?.(e)} onAction={{ back: (e) => props.onBack?.(e) }}>
+          <Button class={buttonBase} label={t("racing.garage.back")} onPress={(e) => props.onBack?.(e)} onAction={{ back: (e) => props.onBack?.(e) }}>
             <Text glyph="back" class={keyCap} />
             <Text>{t("racing.garage.back")}</Text>
-          </View>
+          </Button>
         </View>
       }>
-        <Scroll class="relative w-full min-h-0 flex-1 flex-row flex-wrap items-end justify-between gap-3 @max-reflow/garage-body:flex-col @max-reflow/garage-body:flex-nowrap @max-reflow/garage-body:items-stretch @max-reflow/garage-body:justify-end">
+        <Scroll class="relative w-full" contentClass="flex-row flex-wrap items-end justify-between gap-3 @max-reflow/garage-body:flex-col @max-reflow/garage-body:flex-nowrap @max-reflow/garage-body:items-stretch @max-reflow/garage-body:justify-end">
           <View
-            class="relative flex-col items-start min-w-0 max-w-full @max-reflow/garage-body:w-full @max-reflow/garage-body:shrink-0"
+            class="relative flex-col items-start @Layout.text max-w-full @max-reflow/garage-body:w-full @max-reflow/garage-body:@Layout.content"
             onAction={{ tabPrev: (e) => props.onTabPrev?.(e), tabNext: (e) => props.onTabNext?.(e) }}
           >
             <Show when={shownVehicle()} keyed>
@@ -78,38 +81,38 @@ export function RacingGarage(props: RacingGarageProps) {
                   <Show when={!v().image}>
                     <View class={`w-full aspect-[3.2] bg-tile rounded-panel`} />
                   </Show>
-                  <Text class={`w-full text-left text-xs leading-snug font-semibold tracking-label uppercase py-0.25 px-1.5 ${packClass("Plate", "frame")} text-hud-accent-ink`}>{v().body}</Text>
-                  <Text class={`w-full text-left text-8xl leading-none font-bold italic uppercase text-fg text-stroke-3 text-stroke-bg line-clamp-3 overflow-hidden`}>{v().title}</Text>
+                  <Text class={`w-full text-start text-xs leading-snug font-semibold tracking-label uppercase ${packClass("Plate", "frame", "tag")} text-hud-accent-ink`}>{v().body}</Text>
+                  <Text class={`w-full text-start text-8xl @max-reflow/garage-body:text-title leading-none font-bold italic uppercase text-fg text-stroke-3 text-stroke-bg line-clamp-3 overflow-hidden`}>{v().title}</Text>
                 </View>
               )}
             </Show>
-            <View class="flex-row items-center gap-4">
-              <View class={stepButton} role="button" label={t("racing.garage.prev")} onPress={(e) => props.onTabPrev?.(e)}>
-                <Icon name="back" class="size-6 text-fg" />
-              </View>
+            <Toolbar class="flex-row flex-wrap items-center gap-4" label={t("racing.garage.vehicles")}>
+              <Button class={stepButton} label={t("racing.garage.prev")} onPress={(e) => props.onTabPrev?.(e)}>
+                <Icon name="back" class="size-icon-lg text-fg" />
+              </Button>
               <Text class={`min-w-16 text-center whitespace-nowrap text-lg font-bold tabular-nums text-fg text-stroke-3 text-stroke-bg`}>
                 {t("racing.garage.count", { n: props.index + 1, total: vehicles().length })}
               </Text>
-              <View class={stepButton} role="button" label={t("racing.garage.next")} onPress={(e) => props.onTabNext?.(e)}>
-                <Icon name="back" class="size-6 rotate-180 text-fg" />
-              </View>
-            </View>
+              <Button class={stepButton} label={t("racing.garage.next")} onPress={(e) => props.onTabNext?.(e)}>
+                <Icon name="back" class="size-icon-lg rotate-180 text-fg" />
+              </Button>
+            </Toolbar>
           </View>
-          <View class={`grow-[0.6] max-w-full flex-col gap-3 bg-raised-pressed @max-reflow/garage-body:w-full @max-reflow/garage-body:shrink-0 ${packClass("Panel", "frame", "tight")}`}>
+          <View class={`@Layout.viewport max-w-full flex-col gap-3 bg-raised-pressed @max-reflow/garage-body:w-full @max-reflow/garage-body:@Layout.content ${packClass("Panel", "frame", "tight")}`}>
             <View class="flex-col gap-3" role="list" label={t("racing.garage.stats")}>
               <For each={stats()} key={(s) => s.id}>
                 {(s) => (
-                  <View class="min-w-0" role="listitem">
+                  <View class="@Layout.text" role="listitem">
                     <StatBar value={s().value} max={s().max} kind="stamina" label={s().label} showValue valueText={s().text} low={0} critical={0} bare name={s().label} />
                   </View>
                 )}
               </For>
             </View>
-            <View class="flex-row flex-wrap justify-end gap-2 @max-reflow/garage-body:w-full">
-              <View class={buttonBase} role="button" label={t("racing.garage.back")} onPress={(e) => props.onBack?.(e)} onAction={{ back: (e) => props.onBack?.(e) }}>
+            <Toolbar class="flex-row flex-wrap justify-end gap-2 @max-reflow/garage-body:w-full" label={heading()}>
+              <Button class={buttonBase} label={t("racing.garage.back")} onPress={(e) => props.onBack?.(e)} onAction={{ back: (e) => props.onBack?.(e) }}>
                 <Text glyph="back" class={keyCap} />
                 <Text>{t("racing.garage.back")}</Text>
-              </View>
+              </Button>
               <Show when={shownVehicle()} keyed>
                 {(v) => (
                   <Show
@@ -118,48 +121,47 @@ export function RacingGarage(props: RacingGarageProps) {
                       <Show
                         when={v().owned}
                         fallback={
-                          <View class={goButton} role="button" disabled={!v().affordable} label={t("racing.garage.buy", { price: v().price })} onPress={(e) => props.onBuy?.(e, v().id)}>
+                          <Button variant="primary" class={goButton} disabled={!v().affordable} label={t("racing.garage.buy", { price: v().price })} onPress={(e) => props.onBuy?.(e, v().id)}>
                             <Text>{t("racing.garage.buy", { price: v().price })}</Text>
                             <Show when={!v().affordable}>
                               <Text>{t("racing.garage.short")}</Text>
                             </Show>
-                          </View>
+                          </Button>
                         }
                       >
-                        <View class={goButton} role="button" disabled={v().id === props.chosen} label={v().id === props.chosen ? t("racing.garage.driving") : t("racing.garage.select")} onPress={(e) => props.onSelect?.(e, v().id)}>
+                        <Button variant="primary" class={goButton} disabled={v().id === props.chosen} label={v().id === props.chosen ? t("racing.garage.driving") : t("racing.garage.select")} onPress={(e) => props.onSelect?.(e, v().id)}>
                           <Text>{v().id === props.chosen ? t("racing.garage.driving") : t("racing.garage.select")}</Text>
-                        </View>
+                        </Button>
                       </Show>
                     }
                   >
-                    <View class={goButton} role="button" disabled={true} description={v().price} label={t("racing.garage.locked")}>
+                    <Button variant="primary" class={goButton} disabled={true} description={v().price} label={t("racing.garage.locked")}>
                       <Text>{t("racing.garage.locked")}</Text>
                       <Show when={v().price}>
                         <Text>{v().price}</Text>
                       </Show>
-                    </View>
+                    </Button>
                   </Show>
                 )}
               </Show>
-            </View>
+            </Toolbar>
           </View>
         </Scroll>
-        <View class="relative shrink-0 min-w-0">
-          <View class="flex-row items-stretch p-0.5" role="listbox" label={t("racing.garage.vehicles")}>
+        <Scroll class="relative max-w-full" contentClass="@Layout.content min-w-full p-0.5">
+          <Toolbar class="flex-row flex-nowrap items-stretch" label={t("racing.garage.vehicles")} onAction={{ tabPrev: (e) => props.onTabPrev?.(e), tabNext: (e) => props.onTabNext?.(e) }}>
             <For each={vehicles()} key={(v) => v.id}>
               {(v) => (
-                <View
-                  class={`flex-row items-center justify-center gap-1 shrink-0 w-42.5 min-h-16 px-2 py-1 bg-glass rounded-card data-selected:bg-raised-pressed data-locked:text-fg-muted @max-reflow/garage-body:w-31`}
-                  role="option"
-                  selected={v().id === props.shown}
+                <Button variant="ghost" pressed={v().id === props.shown} selected={v().id === props.shown}
+                  class={`flex-row items-center justify-center gap-1 @Layout.content w-tile min-h-16 px-2 py-1 bg-glass rounded-card data-selected:bg-raised-pressed data-locked:text-fg-muted `}
                   label={v().title}
                   onPress={(e) => props.onChoose?.(e, v().id)}
+                  data-selected={v().id === props.shown}
                   data-owned={v().owned}
                   data-chosen={v().id === props.chosen}
                   data-locked={v().locked}
                 >
                   <View class="flex-col gap-1 w-full items-start">
-                    <Text class={`w-full text-left text-caption leading-tight font-bold text-fg`}>{v().title}</Text>
+                    <Text class={`w-full text-start text-caption leading-tight font-bold text-fg`}>{v().title}</Text>
                     <Text
                       class={`max-w-full text-xs leading-normal font-bold tracking-label uppercase data-locked:text-fg-muted data-price:text-gold ${v().id === props.chosen ? "rounded-control bg-hud-accent text-hud-accent-fg" : packClass("Chip", "frame")}`}
                       data-locked={v().locked && v().id !== props.chosen}
@@ -168,11 +170,11 @@ export function RacingGarage(props: RacingGarageProps) {
                       {v().id === props.chosen ? t("racing.garage.driving") : v().locked ? t("racing.garage.locked") : v().owned ? t("racing.garage.owned") : v().price}
                     </Text>
                   </View>
-                </View>
+                </Button>
               )}
             </For>
-          </View>
-        </View>
+          </Toolbar>
+        </Scroll>
       </Show>
     </View>
   );

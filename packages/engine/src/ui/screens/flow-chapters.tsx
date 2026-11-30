@@ -29,43 +29,43 @@ export function FlowChaptersScreen(props: FlowChaptersScreenProps) {
       screen="flow-chapters"
       glass
       class={props.class}
-      mainClass="@container/flow-chapters-body grow shrink basis-0 min-h-0"
+      mainClass="@container/flow-chapters-body @Layout.fill"
       onAction={{ back: (e) => props.onBack?.(e) }}
       header={() => (
         <View class="flex-row items-baseline gap-x-4 p-0 @max-reflow/flow-chapters-body:flex-wrap @max-reflow/flow-chapters-body:gap-y-1">
-          <Button class="@max-reflow/flow-chapters-body:-ml-2" onPress={(e) => props.onBack?.(e)}>
+          <Button class="@max-reflow/flow-chapters-body:-ms-2" onPress={(e) => props.onBack?.(e)}>
             <View class="flex-row items-center gap-x-1">
-              <Icon class="size-4 rtl:-scale-x-100 rtl:scale-y-100 shrink" name="chevronLeft" />
-              <Text class="shrink">{t("screen.common.back")}</Text>
+              <Icon class="size-icon-sm rtl:-scale-x-100 rtl:scale-y-100 " name="chevronLeft" />
+              <Text class="">{t("screen.common.back")}</Text>
             </View>
           </Button>
-          <Text class={`grow shrink m-0 ${packClass("Screen", "heading")} @max-reflow/flow-chapters-body:text-3xl @max-reflow/flow-chapters-body:grow @max-reflow/flow-chapters-body:shrink-0 @max-reflow/flow-chapters-body:basis-full`}>
+          <Text class={`@Layout.viewport ${packClass("Screen", "heading")} @max-reflow/flow-chapters-body:text-3xl @max-reflow/flow-chapters-body:@Layout.content @max-reflow/flow-chapters-body:@Layout.break`}>
             {t("screen.flow-chapters.title")}
           </Text>
         </View>
       )}
     >
-      <Scroll class="grow shrink basis-0 p-4 -m-4">
-        <View class="grid grid-cols-fill-47.5 items-start gap-4 @max-reflow/flow-chapters-body:grid-cols-fill-37.5 @max-reflow/flow-chapters-body:gap-3" focusGroup="stop">
+      <Scroll class="p-4 -m-4">
+        <View class="@Layout.grid grid-cols-fill-tile items-start gap-4 @max-reflow/flow-chapters-body:grid-cols-fill-tile @max-reflow/flow-chapters-body:gap-3" focusGroup="stop">
           <For each={props.chapters} key={(c) => c.id}>
             {(c) => (
-            <View class={`group/card transition duration-control gap-y-2 p-2 ${packClass("Plate", "frame")} data-selected:ring-regular data-selected:ring-accent data-down:opacity-dim`} onPress={(e) => props.onSelect?.(e, c().id)} disabled={c().locked} tabIndex={0} data-locked={c().locked} data-selected={c().id === props.selected}>
-              <View class="aspect-16/9 rounded-card bg-layer-2 overflow-hidden">
+            <Button variant="ghost" class={`group/card flex-col items-stretch text-start transition duration-control gap-sm ${packClass("Plate", "frame", "tight")} data-selected:ring-regular data-selected:ring-accent data-down:opacity-dim`} onPress={(e) => props.onSelect?.(e, c().id)} disabled={c().locked} data-locked={c().locked} data-selected={c().id === props.selected}>
+              <View class="w-full aspect-16/9 rounded-card bg-layer-2 overflow-hidden">
                 <Show when={c().locked} fallback={
                     <Art class="absolute object-cover inset-0 size-full" kind="saveThumb" src={c().thumb} />
                 }>
                   <View class="absolute items-center justify-center bg-shade-deep inset-0 size-full">
-                    <Icon class="text-warn size-6 shrink" name="lock" />
+                    <Icon class="text-warn size-icon-lg " name="lock" />
                   </View>
                 </Show>
                 <View class="absolute inset-shadow-lit inset-ring-hairline inset-ring-border inset-0 group-data-locked/card:inset-ring-hairline group-data-locked/card:inset-ring-border group-data-selected/card:inset-shadow-lit group-data-selected/card:inset-ring-regular group-data-selected/card:inset-ring-hud-accent"/>
               </View>
               <View class="flex-row items-baseline gap-x-2 px-0.5">
-                <Text class="grow shrink basis-0 text-base leading-snug font-semibold m-0 group-data-locked/card:opacity-dim @max-reflow/flow-chapters-body:text-reading">
+                <Text class="@Layout.fill text-base leading-snug font-semibold group-data-locked/card:opacity-dim @max-reflow/flow-chapters-body:text-reading">
                   {c().locked ? t("screen.flow-chapters.locked") : c().title}
                 </Text>
               </View>
-            </View>
+            </Button>
             )}
           </For>
         </View>

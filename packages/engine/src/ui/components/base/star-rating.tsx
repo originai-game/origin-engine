@@ -5,7 +5,7 @@ export interface StarRatingProps {
   stars: ReadonlyArray<{ id: string; index: number; lit: boolean }>;
   /** What it says to a screen reader (2 of 3 stars). */
   label: string;
-  /** md (the default): 32 px stars in a line. lg: a result's grade, 78 px stars (52 on a phone) with the middle of three raised and larger, as the puzzle summary draws them. */
+  /** md (the default): icon-sized stars in a line. lg: a result's grade, art-sized stars with the middle of three raised and larger; the group compacts in a narrow container. */
   size?: "md" | "lg";
   /** Classes after the row's own (a placement, a margin). */
   class?: string | undefined;
@@ -26,7 +26,7 @@ export function StarRating(props: StarRatingProps) {
     <View class={`@container/star-rating-body flex-row text-fg p-0 gap-1 disabled:text-fg-subtle data-size-lg:items-end data-size-lg:gap-2 ${props.class ?? ""}`} role="image" label={props.label} data-size-lg={lg()}>
       <For each={props.stars}>
         {(s) => (
-        <View class={`size-8 shrink data-size-lg:size-19.5 data-size-lg:@max-reflow/star-rating-body:size-13 data-centre:size-25 data-centre:mb-3 data-centre:@max-reflow/star-rating-body:size-17 data-centre:@max-reflow/star-rating-body:mb-2 ${s().lit ? "data-lit:animate-pop" : ""}`} data-lit={s().lit} data-size-lg={lg() && !centre(s().index)} data-centre={centre(s().index)} style={{ animationDelay: `${(120 * (s().index))}ms` }}>
+        <View class={`size-icon-xl data-size-lg:size-slot data-size-lg:@max-reflow/star-rating-body:size-icon-art data-centre:size-art data-centre:mb-md data-centre:@max-reflow/star-rating-body:size-slot data-centre:@max-reflow/star-rating-body:mb-sm ${s().lit ? "data-lit:animate-pop" : ""}`} data-lit={s().lit} data-size-lg={lg() && !centre(s().index)} data-centre={centre(s().index)} style={{ animationDelay: `${(120 * (s().index))}ms` }}>
           <Icon class={`inset-0 size-full ${s().lit ? "text-gold" : lg() ? "text-fg-subtle" : "text-fg"}`} name="star" />
         </View>
         )}

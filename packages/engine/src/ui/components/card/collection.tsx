@@ -1,9 +1,11 @@
 import type { Texture } from "@origingame/engine";
 import {For, Scroll, Show, Text, packClass, type UiEvent, View, formatNumber, t} from "@origingame/engine/ui";
 import { CardFace } from "./face";
+import { Tabs, Tab } from "../../controls/tabs";
 import "./card.en.strings.ts";
 
 export interface CardCollectionProps {
+  class?: string;
   /** The collection's heading (Collection, Library); empty hides the band. */
   title: string;
   /** The filters the game offers (classes, costs, types), keyed rows of { id, label, count } (count above 0 shows beside the label); empty hides the row. */
@@ -42,42 +44,45 @@ export interface CardCollectionProps {
  */
 export function CardCollection(props: CardCollectionProps) {
   return (
-    <View class={`grow shrink basis-0 gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame")}`} label={props.title || t("card.collection.cards")}>
+    <View class={`@container/collection-body @Layout.fill w-full max-w-full gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title || t("card.collection.cards")}>
       <Show when={props.title}>
-        <View class={`flex-row items-center min-h-12 border-b border-border-muted w-full py-1 px-4 gap-2`}>
-          <Text class={`font-display text-base font-bold leading-tight text-fg m-0 shrink`}>
+        <View class={`@Layout.content flex-row items-center min-h-header border-b border-border-muted w-full py-1 px-4 gap-2 @max-reflow/collection-body:flex-wrap`}>
+          <Text class={`font-display text-base font-bold leading-tight text-fg`}>
             {props.title}
           </Text>
         </View>
       </Show>
       <Show when={props.filters.length}>
-        <View class="w-full border-b border-border-muted" role="tablist" label={t("card.collection.filters")} onAction={{ tabNext: (e) => props.onTabNext?.(e), tabPrev: (e) => props.onTabPrev?.(e) }}>
+        <View class="@Layout.content w-full border-b border-border-muted" onAction={{ tabNext: (e) => props.onTabNext?.(e), tabPrev: (e) => props.onTabPrev?.(e) }}>
           <Scroll class="w-full">
-            <View class="flex-row items-center pr-12 gap-1">
+            <Tabs value={props.filter} onValueChange={(id, details) => { if (details.event) props.onChoosefilter?.(details.event, id); }} label={t("card.collection.filters")} class="flex-row flex-wrap items-center gap-1 @max-reflow/collection-body:gap-0.5">
               <For each={props.filters}>
                 {(f) => (
-                <View class={`flex-row items-center justify-center group/filter min-h-11 min-w-11 text-fg-muted py-0 px-2 gap-1 data-selected:text-fg`} role="tab" selected={f().id === props.filter} label={f().label} onPress={(e) => props.onChoosefilter?.(e, f().id)} data-selected={f().id === props.filter}>
-                  <Show when={f().id === props.filter}><View class={`absolute inset-x-1 bottom-0 h-0.75 bg-hud-accent shadow-glow pointer-events-none ${packClass("Tab", "indicator")}`} /></Show>
+                <Tab value={f().id} class={`flex-row items-center justify-center group/filter min-h-control min-w-control text-fg-muted py-0 px-2 gap-1 data-selected:text-fg`} label={f().label} data-selected={f().id === props.filter}
+                  // Keep manual activation: focusing a filter does not apply it, and pressing the current one still reports it.
+                  onFocus={() => false}
+                  onPress={(e) => { props.onChoosefilter?.(e, f().id); return false; }}
+                >
                   <Text class="whitespace-nowrap">{f().label}</Text>
                   <Show when={(f().count ?? 0) > 0}>
                     <Text class={`text-xs font-bold ${f().id === props.filter ? "bg-hud-accent text-hud-accent-fg" : `${packClass("Chip", "frame")} text-fg-muted`} rounded-capsule`}>
                       {formatNumber(f().count ?? 0)}
                     </Text>
                   </Show>
-                </View>
+                </Tab>
                 )}
               </For>
-            </View>
+            </Tabs>
           </Scroll>
         </View>
       </Show>
       <Show when={props.cards.length} fallback={
-          <View class="grow shrink basis-0 justify-center items-center w-full gap-2" role="status">
-            <Text class="m-0">{props.empty || t("card.collection.empty")}</Text>
+          <View class="@Layout.fill justify-center items-center w-full gap-2" role="status">
+            <Text class="">{props.empty || t("card.collection.empty")}</Text>
           </View>
       }>
-        <Scroll class="gap-2">
-          <View class="grid grid-cols-fill-32 w-full p-1" role="grid" label={props.title || t("card.collection.cards")}>
+        <Scroll class="" contentClass="gap-2">
+          <View class="@Layout.grid grid-cols-fill-card w-full p-1" role="grid" label={props.title || t("card.collection.cards")}>
             <For each={props.cards}>
               {(c) => (
               <View class="items-center gap-0.5">

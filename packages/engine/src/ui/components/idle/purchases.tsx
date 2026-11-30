@@ -1,8 +1,10 @@
 import {For, Icon, Scroll, Show, Text, packClass, type UiEvent, View, formatNumber, t} from "@origingame/engine/ui";
 import { Button } from "../../controls/button";
+import { SegmentedControlPrimitive } from "../../controls/segmented-control";
 import "./idle.en.strings.ts";
 
 export interface IdlePurchasesProps {
+  class?: string;
   /** The list's heading; empty takes the group's (Upgrades). */
   title: string;
   /** The buy amounts offered, keyed rows of { id, label }: label the amount as the game words it (it wins; empty reads the key max as Max and any other key as ×key: ×1, ×10, ×100). An empty list hides the choice. */
@@ -28,33 +30,37 @@ export interface IdlePurchasesProps {
  */
 export function IdlePurchases(props: IdlePurchasesProps) {
   return (
-    <View class={`@container/purchases-body grow shrink basis-0 w-full gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")}`} label={props.title !== '' ? props.title : t("idle.purchases.name")}>
+    <View class={`@container/purchases-body @Layout.fill w-full max-w-full gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title !== '' ? props.title : t("idle.purchases.name")}>
       <View class="absolute left-4 right-3/10 top-0 h-px bg-linear-to-r from-sheen to-transparent to-70% pointer-events-none" />
       <View class={`flex-row flex-wrap items-end min-h-12 border-b border-border-muted w-full py-1 px-4 gap-3`}>
-        <Text class={`grow shrink basis-0 font-display text-base font-bold leading-tight text-fg whitespace-nowrap text-ellipsis m-0 overflow-hidden`}>
+        <Text class={`@Layout.fill font-display text-base font-bold leading-tight text-fg whitespace-nowrap text-ellipsis overflow-hidden`}>
           {props.title !== '' ? props.title : t("idle.purchases.name")}
         </Text>
         <Show when={(props.amounts ?? []).length}>
-          <View class="flex-row items-center bg-tile inset-ring-hairline inset-ring-border p-0.5 gap-0.5 rounded-control @max-reflow/purchases-body:grow @max-reflow/purchases-body:shrink-0 @max-reflow/purchases-body:basis-full" role="radiogroup" label={t("idle.purchases.amount")}>
+          <SegmentedControlPrimitive.Root value={props.amount} onValueChange={(id, details) => { if (details.event) props.onChooseamount?.(details.event, id); }} class="flex-row flex-wrap items-center bg-tile inset-ring-hairline inset-ring-border p-0.5 gap-0.5 rounded-control @max-reflow/purchases-body:@Layout.content @max-reflow/purchases-body:@Layout.break" label={t("idle.purchases.amount")}>
             <For each={props.amounts}>
               {(a) => (
-              <View class={`flex-row items-center justify-center gap-1 min-h-11 min-w-11 text-fg-muted py-0 px-2 rounded-control @max-reflow/purchases-body:min-w-0 @max-reflow/purchases-body:grow @max-reflow/purchases-body:shrink @max-reflow/purchases-body:basis-0 data-checked:bg-surface-hover data-checked:text-fg data-checked:inset-shadow-lit`} role="radio" onPress={(e) => props.onChooseamount?.(e, a().id)} checked={a().id === props.amount} data-checked={a().id === props.amount}>
+              <SegmentedControlPrimitive.Item value={a().id} class={`flex-row items-center justify-center gap-1 min-h-control min-w-control text-fg-muted py-0 px-2 rounded-control @max-reflow/purchases-body:@Layout.fill data-checked:bg-surface-hover data-checked:text-fg data-checked:inset-shadow-lit`} data-checked={a().id === props.amount}
+                // The game changes buy amount on activation, including a repeated activation of the current amount.
+                onFocus={() => false}
+                onPress={(e: UiEvent) => { props.onChooseamount?.(e, a().id); return false; }}
+              >
                 <Show when={a().id === props.amount}><View class={`absolute inset-x-2 bottom-0 h-0.75 rounded-capsule bg-accent pointer-events-none ${packClass("Tab", "indicator")}`} /></Show>
                 <Text>{a().label ? a().label : a().id === 'max' ? t("idle.purchases.max") : t("idle.purchases.times", { count: a().id })}</Text>
-              </View>
+              </SegmentedControlPrimitive.Item>
               )}
             </For>
-          </View>
+          </SegmentedControlPrimitive.Root>
         </Show>
       </View>
       <Show when={(props.upgrades ?? []).length} fallback={
-          <Text class={`text-caption text-fg-muted grow shrink basis-0 text-center p-4 m-0`} role="status">
+          <Text class={`text-caption text-fg-muted @Layout.fill text-center p-4`} role="status">
             {t("idle.purchases.empty")}
           </Text>
       }>
-        <View class="grow shrink basis-0 gap-0">
-          <Scroll class="grow shrink basis-0 gap-0 ">
-            <View class="w-full pt-0 pb-4 px-0 m-0 gap-1" label={props.title !== '' ? props.title : t("idle.purchases.name")}>
+        <View class="@Layout.fill gap-0">
+          <Scroll class="" contentClass="gap-0">
+            <View class="w-full pt-0 pb-4 px-0 gap-1" label={props.title !== '' ? props.title : t("idle.purchases.name")}>
               <For each={props.upgrades}>
                 {(u) => (
                 <View class={`group/row relative flex-row items-center bg-layer-2 text-fg transition duration-control py-1 px-2 gap-3 data-selected:text-fg disabled:text-fg-subtle data-done:text-fg-subtle data-down:opacity-dim @max-reflow/purchases-body:flex-wrap ${packClass("Row", "frame")}`} label={u().name} data-maxed={u().maxed} data-not-affordable={!(u().affordable)} data-locked={u().locked}>
@@ -62,9 +68,9 @@ export function IdlePurchases(props: IdlePurchasesProps) {
                   <View class={`justify-center items-center gap-2 size-12 group-data-locked/row:opacity-dim @max-reflow/purchases-body:size-10 ${packClass("Slot", "frame")}`}>
                     <Icon class="size-16/25" name={u().locked ? 'lock' : u().icon} />
                   </View>
-                  <View class="grow shrink basis-0 gap-0.5 @max-reflow/purchases-body:grow @max-reflow/purchases-body:shrink @max-reflow/purchases-body:basis-0">
+                  <View class="@Layout.fill gap-0.5 @max-reflow/purchases-body:@Layout.fill">
                     <View class="flex-row items-center w-full gap-2">
-                      <Text class={`text-fg shrink text-start whitespace-nowrap text-ellipsis text-base font-semibold overflow-hidden group-data-locked/row:text-fg-subtle`}>
+                      <Text class={`text-fg  text-start whitespace-nowrap text-ellipsis text-base font-semibold overflow-hidden group-data-locked/row:text-fg-subtle`}>
                         {u().name}
                       </Text>
                       <Show when={u().level > 0}>
@@ -73,11 +79,11 @@ export function IdlePurchases(props: IdlePurchasesProps) {
                         </Text>
                       </Show>
                     </View>
-                    <Text class={`text-caption text-fg-muted text-start m-0 group-data-locked/row:text-fg-subtle`}>
+                    <Text class={`text-caption text-fg-muted text-start group-data-locked/row:text-fg-subtle`}>
                       {u().effect}
                     </Text>
                   </View>
-                  <View class="items-end max-w-1/2 gap-1 @max-reflow/purchases-body:flex-row @max-reflow/purchases-body:grow @max-reflow/purchases-body:shrink-0 @max-reflow/purchases-body:basis-full @max-reflow/purchases-body:items-center @max-reflow/purchases-body:max-w-full @max-reflow/purchases-body:justify-end">
+                  <View class="items-end max-w-1/2 gap-1 @max-reflow/purchases-body:flex-row @max-reflow/purchases-body:@Layout.content @max-reflow/purchases-body:@Layout.break @max-reflow/purchases-body:items-center @max-reflow/purchases-body:max-w-full @max-reflow/purchases-body:justify-end">
                     <Show when={u().maxed}>
                       <Text class={`font-bold text-xs leading-4.5 tabular-nums text-fg-muted transition duration-control whitespace-nowrap tracking-label uppercase ${packClass("Chip", "frame")}`}>
                         {t("idle.purchases.maxed")}
@@ -94,7 +100,7 @@ export function IdlePurchases(props: IdlePurchasesProps) {
                       </Text>
                     </Show>
                     <Show when={!u().maxed}>
-                      <Button variant="primary" class={`min-h-11 min-w-32 max-w-full py-0.5 px-2 data-not-affordable:text-danger`} disabled={!u().affordable || u().maxed || u().locked} label={u().cost ? t("idle.purchases.buyFor", { name: u().name, cost: u().cost }) : t("idle.purchases.buyNamed", { name: u().name })} onPress={(e) => props.onBuy?.(e, u().id)} data-not-affordable={!(u().affordable)}>
+                      <Button variant="primary" class={`min-h-control min-w-32 max-w-full py-0.5 px-2 data-not-affordable:text-danger`} disabled={!u().affordable || u().maxed || u().locked} label={u().cost ? t("idle.purchases.buyFor", { name: u().name, cost: u().cost }) : t("idle.purchases.buyNamed", { name: u().name })} onPress={(e) => props.onBuy?.(e, u().id)} data-not-affordable={!(u().affordable)}>
                         <View class="items-center max-w-full gap-0">
                           <Show when={u().count}>
                             <Text class={`tabular-nums text-current whitespace-nowrap text-xs font-bold opacity-quiet`}>
@@ -105,8 +111,8 @@ export function IdlePurchases(props: IdlePurchasesProps) {
                               <Text>{t("idle.purchases.buy")}</Text>
                           }>
                             <View class={`flex-row items-center text-current max-w-full font-bold gap-0.5`}>
-                              <Icon class="size-4" name={u().costIcon} />
-                              <Text class="whitespace-nowrap text-ellipsis tabular-nums overflow-hidden shrink">
+                              <Icon class="size-icon-sm" name={u().costIcon} />
+                              <Text class="whitespace-nowrap text-ellipsis tabular-nums overflow-hidden ">
                                 {u().cost}
                               </Text>
                             </View>

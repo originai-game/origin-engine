@@ -1,11 +1,12 @@
 import type { Texture } from "@origingame/engine";
-import { For, Show, Text, type UiEvent, View, packClass, t } from "@origingame/engine/ui";
+import { For, Show, Text, type UiEvent, View, t } from "@origingame/engine/ui";
 import { Art } from "../controls/art";
 import { Backdrop } from "../controls/backdrop";
 import { Counter } from "../controls/counter";
 import "./splash.en.strings.ts";
 import { InputGlyph } from "../controls/input-glyph";
 import { Progress } from "../controls/progress";
+import { ScreenStage } from "../layout/screen-stage";
 
 export interface SplashScreenProps {
   /** Classes after the screen's own (a placement, an inset): the root fills the layer it is mounted in by default. */
@@ -34,18 +35,23 @@ export interface SplashScreenProps {
  */
 export function SplashScreen(props: SplashScreenProps) {
   return (
-    <View class={`absolute inset-0 scheme-dark text-fg items-center gap-y-6 p-12 phone:pt-8 phone:pb-15 phone:px-6 ${packClass("Screen", "frame")} ${props.class ?? ""}`} onPress={(e) => props.onSkip?.(e)} onAction={{ confirm: (e) => props.onSkip?.(e) }}>
-      <Backdrop art={0} />
+    <ScreenStage screen="splash" scheme="dark" measure="lg" class={props.class} mainClass="@container/splash-body items-center gap-xl" background={() => <Backdrop art={0} />} onPress={(e) => props.onSkip?.(e)} onAction={{ confirm: (e) => props.onSkip?.(e) }} footer={() => (
+      <View class="flex-row items-center justify-end gap-sm text-caption text-fg-muted">
+        <InputGlyph class="pointer-coarse:hidden" keyLabel={t("screen.splash.skipKey")} size="sm" />
+        <Text class="pointer-coarse:hidden">{t("screen.splash.skip")}</Text>
+        <Text class="hidden pointer-coarse:flex">{t("screen.splash.tap")}</Text>
+      </View>
+    )}>
       <View class="items-center gap-y-6 w-full mt-auto">
         <For each={props.marks}>
           {(m) => (
           <View class={`items-center gap-y-3 w-full transition-opacity duration-base ease-out data-away:hidden data-away:transition-opacity data-away:duration-fast data-away:ease-exit data-away:opacity-0 starting:opacity-0 data-hidden:hidden`} data-hidden={m().id !== props.mark} label={m().name} data-away={m().id !== props.mark}>
             <Show when={m().texture !== 0} fallback={
-                <Text class="max-w-full text-3xl leading-tight font-bold tracking-kicker uppercase text-center text-shadow-soft text-shadow-bg m-0">
+                <Text class="max-w-full text-3xl leading-tight font-bold tracking-kicker uppercase text-center text-shadow-soft text-shadow-bg">
                   {m().name}
                 </Text>
             }>
-              <Art class="aspect-2/1 h-auto object-contain phone:w-4/5" kind="logo" src={m().texture} />
+              <Art class="aspect-2/1 h-auto object-contain @max-md/splash-body:w-4/5" kind="logo" src={m().texture} />
             </Show>
           </View>
           )}
@@ -54,7 +60,7 @@ export function SplashScreen(props: SplashScreenProps) {
           <View class={`flex-row gap-x-1`}>
             <For each={props.marks}>
               {(m) => (
-              <View class={`bg-border-strong w-4.5 h-0.5 transition-colors duration-control rounded-capsule data-on:bg-none data-on:bg-hud-accent shrink`} data-on={m().id === props.mark} />
+              <View class={`bg-border-strong w-4.5 h-0.5 transition-colors duration-control rounded-capsule data-on:bg-none data-on:bg-hud-accent `} data-on={m().id === props.mark} />
               )}
             </For>
           </View>
@@ -64,7 +70,7 @@ export function SplashScreen(props: SplashScreenProps) {
       <Show when={props.progress >= 0}>
         <View class={`gap-y-2 w-full max-w-120`}>
           <View class="flex-row items-baseline gap-x-3">
-            <Text class="grow shrink text-xs font-semibold tracking-label uppercase text-fg-muted whitespace-nowrap m-0 overflow-hidden">
+            <Text class="@Layout.viewport text-xs font-semibold tracking-label uppercase text-fg-muted whitespace-nowrap overflow-hidden">
               {props.status}
             </Text>
             <Counter class="text-caption font-bold text-fg-muted" value={props.progress > 1 ? 1 : props.progress} format="percent" decimals={0} />
@@ -72,12 +78,7 @@ export function SplashScreen(props: SplashScreenProps) {
           <Progress value={100 * (props.progress > 1 ? 1 : props.progress)} label={props.status} />
         </View>
       </Show>
-      <View class={`flex-row absolute right-6 bottom-4 items-center gap-x-2 text-caption text-fg-muted phone:bottom-4 phone:justify-center phone:inset-x-4`}>
-        <InputGlyph class="pointer-coarse:hidden" keyLabel={t("screen.splash.skipKey")} size="sm" />
-        <Text class="pointer-coarse:hidden shrink">{t("screen.splash.skip")}</Text>
-        <Text class="hidden pointer-coarse:flex shrink">{t("screen.splash.tap")}</Text>
-      </View>
-    </View>
+    </ScreenStage>
   );
 }
 

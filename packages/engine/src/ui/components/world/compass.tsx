@@ -1,4 +1,5 @@
-import { For, Icon, Show, Text, View, formatNumber, t } from "@origingame/engine/ui";
+import { For, Icon, Show, Text, View, formatNumber, t, useHudSlot } from "@origingame/engine/ui";
+import { useDockedHudSlot } from "../../layout/hud-stage";
 import "./compass.en.strings.ts";
 
 export interface CompassPoi {
@@ -18,6 +19,7 @@ export interface CompassPoi {
 }
 
 export interface CompassProps {
+  class?: string;
   /** The player's heading in radians clockwise from north, 0 to 2π. */
   heading?: number;
   /** Its points. */
@@ -97,6 +99,9 @@ function PoiCopy(props: { poi: CompassPoi; wrap: number; units: string }) {
  * interest with their distances. Read only.
  */
 export function Compass(props: CompassProps) {
+  const dock = useDockedHudSlot();
+  const fallback = useHudSlot("compass");
+  const slot = dock ?? fallback;
   const heading = () => {
     const h = props.heading ?? 0;
     return Number.isFinite(h) ? (((h % TAU) + TAU) % TAU) : 0;
@@ -105,7 +110,7 @@ export function Compass(props: CompassProps) {
   const degText = () => `${String(deg()).padStart(3, "0")}°`;
   const pois = () => props.pois ?? [];
   return (
-    <View class="flex-col items-center w-160 max-w-full" role="status" label={t("component.compass.name")} valueText={degText()}>
+    <View class={`@container/compass @Layout.content flex-col items-center w-compass max-w-full ${props.class ?? ""}`} data-compact={slot().compact} role="status" label={t("component.compass.name")} valueText={degText()}>
       <View class="flex-col items-center relative z-1 -mb-1">
         <Text class="py-0 px-1.25 text-xs leading-snug font-bold tabular-nums text-hud-accent-fg bg-hud-accent rounded-control text-shadow-none">
           {degText()}

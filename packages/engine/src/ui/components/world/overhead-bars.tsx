@@ -19,6 +19,7 @@ export interface OverheadBar {
 }
 
 export interface OverheadBarsProps {
+  class?: string;
   /** The units' bars, keyed rows of { id, entity, at, value, max, side, resource, resourceMax }: entity the unit by its bits (0: at, a world point x y z); value its health out of max; side whose it is, own (green), ally (blue), enemy (red) or neutral (yellow); resource out of resourceMax a thin line under the health (mana, energy), resourceMax 0 draws none. */
   bars?: ReadonlyArray<OverheadBar>;
   /** World units over each unit's point (its head). */
@@ -50,7 +51,7 @@ function parsePoint(at: string): [number, number, number] {
 export function OverheadBars(props: OverheadBarsProps) {
   const height = () => props.height ?? 0;
   return (
-    <View role="group" label={t("world.bars.name")}>
+    <View class={`@container/overhead-bars ${props.class ?? ""}`} role="group" label={t("world.bars.name")}>
       <For each={props.bars ?? []} key={(b) => b.id}>
         {(b) => {
           const anchor = () => (b().entity ? (b().entity as Entity) : parsePoint(b().at));
@@ -71,13 +72,13 @@ export function OverheadBars(props: OverheadBarsProps) {
               maxDistance={props.maxDistance}
               class="-translate-x-1/2 pointer-events-none flex-col items-center gap-y-0.5"
             >
-              <View class="relative h-1.25 w-11.5 rounded-capsule overflow-hidden bg-track ring ring-rim">
+              <View class="relative h-1.25 w-overhead-bar max-w-full rounded-capsule overflow-hidden bg-track ring ring-rim">
                 <View
-                  class={`absolute left-0 top-0 h-full rounded-capsule ${packClass("Bar", "ghost")} ${packClass("Bar", "trail")}`}
+                  class={`absolute start-0 top-0 h-full rounded-capsule ${packClass("Bar", "ghost")} ${packClass("Bar", "trail")}`}
                   style={{ width: `${share() * 100}%` }}
                 />
                 <View
-                  class={`absolute left-0 top-0 h-full rounded-capsule bg-success data-ally:bg-info data-enemy:bg-danger data-neutral:bg-gold ${packClass("Bar", "fill")}`}
+                  class={`absolute start-0 top-0 h-full rounded-capsule bg-success data-ally:bg-info data-enemy:bg-danger data-neutral:bg-gold ${packClass("Bar", "fill")}`}
                   data-ally={b().side === "ally"}
                   data-enemy={b().side === "enemy"}
                   data-neutral={b().side === "neutral"}
@@ -85,9 +86,9 @@ export function OverheadBars(props: OverheadBarsProps) {
                 />
               </View>
               <Show when={(b().resourceMax ?? 0) > 0}>
-                <View class="relative h-0.75 w-9.25 rounded-capsule overflow-hidden bg-track ring ring-rim">
+                <View class="relative h-0.75 w-overhead-resource max-w-full rounded-capsule overflow-hidden bg-track ring ring-rim">
                   <View
-                    class={`absolute left-0 top-0 h-full rounded-capsule bg-mana ${packClass("Bar", "fill")}`}
+                    class={`absolute start-0 top-0 h-full rounded-capsule bg-mana ${packClass("Bar", "fill")}`}
                     style={{ width: `${resourceShare() * 100}%` }}
                   />
                 </View>

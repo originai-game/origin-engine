@@ -12,6 +12,7 @@ import {
   useContext,
   useHudSlot,
   useLayout,
+  useViewport,
   type Accessor,
   type UiChild,
 } from "@origingame/engine/ui";
@@ -29,7 +30,18 @@ interface HudStageRegistry {
 }
 
 const HudStageContext = createContext<HudStageRegistry | null>(null);
+const HudDockContext = createContext<Accessor<UiHudSlot> | undefined>(undefined);
 let nextDockId = 1;
+
+/** Whether this subtree already receives a HudStage's safe-area padding. */
+export function useHudStage(): boolean {
+  return useContext(HudStageContext) !== null;
+}
+
+/** The enclosing dock's resolved rule. The dock, not its widgets, applies scale, opacity, gap and visibility. */
+export function useDockedHudSlot(): Accessor<UiHudSlot> | undefined {
+  return useContext(HudDockContext);
+}
 
 const DIRECTION_CLASS: Record<UiFlowDirection, string> = {
   row: "flex-row",
@@ -44,15 +56,15 @@ const ALIGN_CLASS: Record<UiLayoutAlign, string> = {
 };
 
 const ZONE_BASE: Record<UiHudZone, string> = {
-  "top-start": "flex-col items-start justify-start min-w-0",
-  "top-center": "flex-col items-center justify-start min-w-0 justify-self-center",
-  "top-end": "flex-col items-end justify-start min-w-0 justify-self-end",
-  "center-start": "flex-col items-start justify-center min-w-0",
-  center: "flex-col items-center justify-center min-w-0 justify-self-center",
-  "center-end": "flex-col items-end justify-center min-w-0 justify-self-end",
-  "bottom-start": "flex-col items-start justify-end min-w-0",
-  "bottom-center": "flex-col items-center justify-end min-w-0 justify-self-center",
-  "bottom-end": "flex-col items-end justify-end min-w-0 justify-self-end",
+  "top-start": "flex-col items-start justify-start @Layout.text col-start-1",
+  "top-center": "flex-col items-center justify-start @Layout.text col-start-2 justify-self-center",
+  "top-end": "flex-col items-end justify-start @Layout.text col-start-3 justify-self-end ms-auto",
+  "center-start": "flex-col items-start justify-center @Layout.text col-start-1",
+  center: "flex-col items-center justify-center @Layout.text col-start-2 justify-self-center",
+  "center-end": "flex-col items-end justify-center @Layout.text col-start-3 justify-self-end ms-auto",
+  "bottom-start": "flex-col items-start justify-end @Layout.text col-start-1",
+  "bottom-center": "flex-col items-center justify-end @Layout.text col-start-2 justify-self-center",
+  "bottom-end": "flex-col items-end justify-end @Layout.text col-start-3 justify-self-end ms-auto",
   floating: "absolute inset-0 pointer-events-none",
 };
 
@@ -61,6 +73,8 @@ export interface HudDockProps {
   slot: string;
   /** Override the docking zone from the active layout. */
   zone?: UiHudZone | undefined;
+  /** Placement when the active layout has no rule for this named slot. */
+  fallbackZone?: UiHudZone | undefined;
   /** Override the sort order within the docking zone. */
   order?: number | undefined;
   /** Extra classes applied to the docked wrapper. */
@@ -77,28 +91,28 @@ export interface HudDockProps {
  */
 export function HudDock(props: HudDockProps): UiChild {
   const base = useHudSlot(() => props.slot);
+  const layout = useLayout();
   const resolved = createMemo<UiHudSlot>(() => {
     const s = base();
     return {
       ...s,
-      zone: props.zone ?? s.zone,
+      zone: props.zone ?? (layout().hud.slots[props.slot] ? s.zone : props.fallbackZone ?? s.zone),
       order: props.order ?? s.order,
     };
   });
-  const render = () => {
+  const render = () => provide(HudDockContext, resolved, () => {
     const c = props.children;
     return typeof c === "function" ? (c as (slot: Accessor<UiHudSlot>) => UiChild)(resolved) : c;
-  };
+  });
   const stage = useContext(HudStageContext);
   if (!stage) {
     return (
       <Show when={!resolved().hidden}>
         <View
-          class={`pointer-events-auto max-w-full ${DIRECTION_CLASS[resolved().direction]} ${ALIGN_CLASS[resolved().align]} ${props.class ?? ""}`}
+          class={`pointer-events-auto @Layout.text @container ${resolved().zone === "floating" ? "absolute inset-0" : ""} ${DIRECTION_CLASS[resolved().direction]} ${ALIGN_CLASS[resolved().align]} gap-[${resolved().gap}px] ${packClass("Hud", "dock")} ${props.class ?? ""}`}
           data-hud-slot={props.slot}
           data-compact={resolved().compact}
           style={{
-            gap: `${resolved().gap}px`,
             opacity: resolved().opacity < 1 ? resolved().opacity : undefined,
             transform: resolved().scale !== 1 ? `scale(${resolved().scale})` : undefined,
           }}
@@ -124,6 +138,8 @@ export function HudDock(props: HudDockProps): UiChild {
 export interface HudStageProps {
   /** Extra classes on the root HUD stage overlay. */
   class?: string | undefined;
+  /** Extra classes on the layout-rule padded stage, after pack/layout variants. */
+  stageClass?: string | undefined;
   /** Optional on-screen touch controls (`<TouchControls ... />`) positioned according to `useLayout().hud.touchClearance`. */
   touch?: (() => UiChild) | undefined;
   /** `<HudDock slot="...">` entries plus any full-screen playfield overlays (crosshairs, hit indicators). */
@@ -138,6 +154,7 @@ export interface HudStageProps {
  */
 export function HudStage(props: HudStageProps) {
   const layout = useLayout();
+  const viewport = useViewport();
   const hud = () => layout().hud;
   const entries = createSignal<readonly DockEntry[]>([], { equals: false });
 
@@ -161,11 +178,10 @@ export function HudStage(props: HudStageProps) {
     const s = entry.resolved;
     return (
       <View
-        class={`pointer-events-auto max-w-full ${DIRECTION_CLASS[s().direction]} ${ALIGN_CLASS[s().align]} ${entry.class() ?? ""}`}
+        class={`pointer-events-auto @Layout.text @container ${s().zone === "floating" ? "absolute inset-0" : ""} ${DIRECTION_CLASS[s().direction]} ${ALIGN_CLASS[s().align]} gap-[${s().gap}px] ${packClass("Hud", "dock")} ${entry.class() ?? ""}`}
         data-hud-slot={entry.slot()}
         data-compact={s().compact}
         style={{
-          gap: `${s().gap}px`,
           opacity: s().opacity < 1 ? s().opacity : undefined,
           transform: s().scale !== 1 ? `scale(${s().scale})` : undefined,
         }}
@@ -180,9 +196,8 @@ export function HudStage(props: HudStageProps) {
     return (
       <Show when={items().length > 0}>
         <View
-          class={`pointer-events-none ${ZONE_BASE[zprops.zone]} ${packClass("Hud", "zone")}`}
+          class={`pointer-events-none ${ZONE_BASE[zprops.zone]} gap-[${hud().gap}px] ${packClass("Hud", "zone")}`}
           data-zone={zprops.zone}
-          style={{ gap: `${hud().gap}px` }}
         >
           <For each={items()} key={(e) => e.id}>
             {(e) => renderDock(e())}
@@ -198,36 +213,36 @@ export function HudStage(props: HudStageProps) {
   const floating = inZone("floating");
 
   const bandClass = (hasCenter: boolean, align: string) =>
-    hasCenter
-      ? `grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] ${align} w-full min-w-0 pointer-events-none`
-      : `flex-row ${align} justify-between w-full min-w-0 pointer-events-none`;
+    viewport().breakpoint === "phonePortrait"
+      ? "flex-col items-stretch w-full @Layout.text pointer-events-none"
+      : hasCenter
+        ? `@Layout.grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)_minmax(0,1fr)] ${align} w-full @Layout.text pointer-events-none`
+        : `flex-row ${align} justify-between w-full @Layout.text pointer-events-none`;
 
   return provide(HudStageContext, registry, () => (
     <View
-      class={`absolute inset-0 pointer-events-none overflow-hidden ${packClass("Hud", "stage")} ${props.class ?? ""}`}
+      class={`absolute inset-0 pointer-events-none overflow-hidden ${packClass("Hud", "frame")} ${props.class ?? ""}`}
       data-touch-clearance={hud().touchClearance}
     >
       <View class="absolute inset-0 pointer-events-none">{props.children}</View>
       <View class="absolute inset-0 p-hud pointer-events-none">
         <View
-          class="relative size-full flex-col min-w-0 min-h-0 pointer-events-none"
-          style={{ padding: `${hud().margin}px`, gap: `${hud().gap}px` }}
+          class={`relative size-full flex-col @Layout.pane pointer-events-none p-[${hud().margin}px] gap-[${hud().gap}px] ${packClass("Hud", "stage")} ${props.stageClass ?? ""}`}
         >
           <View
-            class={`grow shrink basis-0 min-w-0 min-h-0 w-full flex-col justify-between pointer-events-none ${props.touch && hud().touchClearance === "inset" ? "pointer-coarse:pb-36" : ""}`}
-            style={{ gap: `${hud().gap}px` }}
+            class={`@Layout.fill w-full flex-col justify-between pointer-events-none gap-[${hud().gap}px] ${props.touch && hud().touchClearance === "inset" ? "pointer-coarse:pb-36" : ""} ${packClass("Hud", "body")}`}
           >
-            <View class={`shrink-0 ${bandClass(topCenter().length > 0, "items-start")}`} style={{ gap: `${hud().gap}px` }}>
+            <View class={`@Layout.content ${bandClass(topCenter().length > 0, "items-start")} gap-[${hud().gap}px] ${packClass("Hud", "band")}`}>
               <Zone zone="top-start" />
               <Zone zone="top-center" />
               <Zone zone="top-end" />
             </View>
-            <View class={`grow shrink basis-0 min-h-0 ${bandClass(middleCenter().length > 0, "items-center")}`} style={{ gap: `${hud().gap}px` }}>
+            <View class={`@Layout.fill ${bandClass(middleCenter().length > 0, "items-center")} gap-[${hud().gap}px] ${packClass("Hud", "band")}`}>
               <Zone zone="center-start" />
               <Zone zone="center" />
               <Zone zone="center-end" />
             </View>
-            <View class={`shrink-0 ${bandClass(bottomCenter().length > 0, "items-end")}`} style={{ gap: `${hud().gap}px` }}>
+            <View class={`@Layout.content ${bandClass(bottomCenter().length > 0, "items-end")} gap-[${hud().gap}px] ${packClass("Hud", "band")}`}>
               <Zone zone="bottom-start" />
               <Zone zone="bottom-center" />
               <Zone zone="bottom-end" />
@@ -241,7 +256,7 @@ export function HudStage(props: HudStageProps) {
             </View>
           </Show>
           <Show when={props.touch && hud().touchClearance === "stack"}>
-            <View class="shrink-0 w-full pointer-events-none">{props.touch?.()}</View>
+            <View class="@Layout.content w-full pointer-events-none">{props.touch?.()}</View>
           </Show>
           <Show when={props.touch && hud().touchClearance !== "stack"}>
             <View class="absolute inset-x-0 bottom-0 pointer-events-none">{props.touch?.()}</View>

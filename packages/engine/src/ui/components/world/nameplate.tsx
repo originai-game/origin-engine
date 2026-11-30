@@ -3,6 +3,7 @@ import type { Entity } from "@origingame/engine";
 import "./world.en.strings.ts";
 
 export interface NameplateProps {
+  class?: string;
   /** The unit it sits over, by its bits (0: use at). */
   entity?: number;
   /** A world point it sits over without an entity (x y z). */
@@ -94,7 +95,7 @@ export function Nameplate(props: NameplateProps) {
       scaleAt={props.scaleAt}
       scaleMin={props.scaleMin}
       scaleMax={props.scaleMax}
-      class={`group -translate-x-1/2 -translate-y-full pointer-events-none flex-col items-center gap-y-0.5 w-max max-w-full leading-tight ${props.compact ? "":`py-1 px-2 ${packClass("Plate", "frame")}`}`}
+      class={`@container/nameplate group -translate-x-1/2 -translate-y-full pointer-events-none flex-col items-center gap-y-0.5 w-max max-w-full leading-tight ${props.compact ? "" : packClass("Plate", "frame", "tight")} ${props.class ?? ""}`}
       label={props.name}
       data-boss={props.boss}
       data-compact={props.compact}
@@ -107,25 +108,25 @@ export function Nameplate(props: NameplateProps) {
       data-reaction-player={reaction() === "player"}
     >
       <Show when={!props.compact}>
-        <View class="flex-row items-center justify-center gap-x-1 max-w-full min-w-0">
+        <View class="flex-row items-center justify-center gap-x-1 max-w-full @Layout.text">
           <Show when={level() !== ""} fallback={
             <Show when={props.boss}>
-              <View class="shrink-0 flex-row items-center justify-center h-4 w-4.75 rounded-control bg-raised-pressed" label={t("world.nameplate.boss")}>
+              <View class="@Layout.content flex-row items-center justify-center h-4 w-4.75 rounded-control bg-raised-pressed" label={t("world.nameplate.boss")}>
                 <Icon class="size-2.75 text-fg" name="skull" />
               </View>
             </Show>
           }>
-            <View class="shrink-0 flex-row items-center justify-center h-4 min-w-4.75 px-1 rounded-control bg-raised-pressed group-data-elite:bg-gold group-data-elite:text-gold-fg group-data-dead:grayscale" label={t("world.nameplate.level", { level: level() })}>
+            <View class="@Layout.content flex-row items-center justify-center h-4 min-w-4.75 px-1 rounded-control bg-raised-pressed group-data-elite:bg-gold group-data-elite:text-gold-fg group-data-dead:grayscale" label={t("world.nameplate.level", { level: level() })}>
               <Text class="text-2xs leading-none font-bold tabular-nums">{level()}</Text>
             </View>
           </Show>
           <Show when={icon() !== ""}>
-            <Icon class="shrink-0 size-4" name={icon()} />
+            <Icon class="@Layout.content size-icon-sm" name={icon()} />
           </Show>
-          <Text class="shrink min-w-0 max-w-37.5 text-reading font-semibold whitespace-nowrap truncate text-gold group-data-reaction-hostile:text-danger group-data-reaction-friendly:text-success group-data-reaction-player:text-hud-accent-ink group-data-boss:max-w-50 group-data-boss:text-base group-data-boss:font-bold group-data-boss:tracking-md group-data-boss:uppercase group-data-targeted:text-fg group-data-dead:text-fg-muted">{props.name}</Text>
+          <Text class="@Layout.text max-w-37.5 text-reading font-semibold whitespace-nowrap truncate text-gold group-data-reaction-hostile:text-danger group-data-reaction-friendly:text-success group-data-reaction-player:text-hud-accent-ink group-data-boss:max-w-50 group-data-boss:text-base group-data-boss:font-bold group-data-boss:tracking-md group-data-boss:uppercase group-data-targeted:text-fg group-data-dead:text-fg-muted">{props.name}</Text>
         </View>
         <Show when={title() !== ""}>
-          <Text class="min-w-0 max-w-47.5 text-2xs font-semibold tracking-wide uppercase whitespace-nowrap truncate text-fg-muted">{title()}</Text>
+          <Text class="@Layout.text max-w-47.5 text-2xs font-semibold tracking-wide uppercase whitespace-nowrap truncate text-fg-muted">{title()}</Text>
         </Show>
         <Show when={props.dead && props.lootable}>
           <Text role="status" class="text-2xs font-bold tracking-wide uppercase whitespace-nowrap text-gold">{t("world.nameplate.lootable")}</Text>
@@ -157,7 +158,7 @@ export function Nameplate(props: NameplateProps) {
             </Show>
           </View>
           <Show when={(props.boss || low()) && !props.compact}>
-            <Text class="shrink-0 text-xs leading-none font-bold tabular-nums whitespace-nowrap group-data-low:text-danger">{`${formatNumber(hp() * 100, { decimals: 0 })}%`}</Text>
+            <Text class="@Layout.content text-xs leading-none font-bold tabular-nums whitespace-nowrap group-data-low:text-danger">{`${formatNumber(hp() * 100, { decimals: 0 })}%`}</Text>
           </Show>
         </View>
       </Show>
@@ -169,11 +170,11 @@ export function Nameplate(props: NameplateProps) {
           data-state-locked={castState() === "locked"}
           data-state-interrupted={castState() === "interrupted"}
         >
-          <View class="flex-row items-center gap-x-1.5 min-w-0 text-2xs leading-tight font-bold tracking-md uppercase whitespace-nowrap text-warn group-data-state-locked/cast:text-fg-muted group-data-state-interrupted/cast:text-fg">
-            <Icon class="shrink-0 -mr-0.75 size-2.75" name={castState() === "locked" ? "shield" : castState() === "interrupted" ? "close" : "bolt"} />
-            <Text class="grow min-w-0 max-w-42.5 truncate">{castState() === "interrupted" ? t("world.nameplate.interrupted") : castName()}</Text>
+          <View class="flex-row items-center gap-x-1.5 @Layout.text text-2xs leading-tight font-bold tracking-md uppercase whitespace-nowrap text-warn group-data-state-locked/cast:text-fg-muted group-data-state-interrupted/cast:text-fg">
+            <Icon class="@Layout.content -me-0.75 size-2.75" name={castState() === "locked" ? "shield" : castState() === "interrupted" ? "close" : "bolt"} />
+            <Text class="@Layout.viewport max-w-42.5 truncate">{castState() === "interrupted" ? t("world.nameplate.interrupted") : castName()}</Text>
             <Show when={castTime() !== "" && castState() !== "interrupted"}>
-              <Text class="shrink-0 tracking-normal tabular-nums text-fg">{castTime()}</Text>
+              <Text class="@Layout.content tracking-normal tabular-nums text-fg">{castTime()}</Text>
             </Show>
           </View>
           <View class="relative h-1.25 rounded-capsule overflow-hidden bg-track ring ring-warn group-data-state-locked/cast:ring group-data-state-locked/cast:ring-entry-grain group-data-state-interrupted/cast:shadow-glow group-data-state-interrupted/cast:shadow-foe group-data-state-interrupted/cast:ring group-data-state-interrupted/cast:ring-foe">

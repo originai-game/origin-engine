@@ -3,9 +3,11 @@ import "./menu.en.strings.ts";
 
 /** One entry row: dim type on the pack's row, lit by the hover ground and its leading edge under the pointer, the keys or the focus; a disabled row faint and shadowless. */
 const row =
-  `group/row transition duration-control w-full h-auto min-h-9.5 p-0 pointer-coarse:min-h-11 text-fg-muted hover:bg-surface-hover hover:text-fg hover:inset-shadow-bar hover:inset-shadow-hud-accent focus-visible:bg-surface-hover focus-visible:text-fg focus-visible:inset-shadow-bar focus-visible:inset-shadow-hud-accent active:bg-surface-hover active:text-fg active:inset-shadow-bar active:inset-shadow-hud-accent disabled:bg-transparent disabled:bg-none disabled:shadow-none disabled:text-fg-subtle data-danger:text-danger data-danger:hover:text-danger data-danger:focus-visible:text-danger disabled:data-danger:text-fg-subtle data-down:opacity-dim ${packClass("Row", "frame")}`;
+  `group/row transition duration-control w-full h-auto min-h-control-sm p-0 pointer-coarse:min-h-control text-fg-muted hover:bg-surface-hover hover:text-fg hover:inset-shadow-bar hover:inset-shadow-hud-accent focus-visible:bg-surface-hover focus-visible:text-fg focus-visible:inset-shadow-bar focus-visible:inset-shadow-hud-accent active:bg-surface-hover active:text-fg active:inset-shadow-bar active:inset-shadow-hud-accent disabled:bg-transparent disabled:bg-none disabled:shadow-none disabled:text-fg-subtle data-danger:text-danger data-danger:hover:text-danger data-danger:focus-visible:text-danger disabled:data-danger:text-fg-subtle data-down:opacity-dim ${packClass("Row", "frame")}`;
 
 export interface MenuProps {
+  /** Caller classes, applied last to the root. */
+  class?: string;
   /** Its entries, submenus' too, a keyed collection of { id, label, kind, icon, shortcut, checked, danger, disabled, parent, more }: kind item, check, radio, separator or header; icon an icon name before the label (empty: none); shortcut shown at the end (Ctrl+S); checked a check or radio entry is on; danger a destructive command in the danger ink; disabled shown but inert; parent the id of the entry whose submenu it is in (empty: the top level); more it opens a submenu (a chevron at its end). */
   entries: ReadonlyArray<{ id: string; label: string; kind: string; icon: string; shortcut: string; checked: boolean; danger: boolean; disabled: boolean; parent: string; more: boolean }>;
   /** The id of the entry whose submenu shows, its rows in place of the menu's under a back row (set it to an entry with more when choose names that entry; back clears it); empty: the top level. */
@@ -32,12 +34,12 @@ export interface MenuProps {
  */
 export function Menu(props: MenuProps) {
   return (
-    <View class={`from-raised-pressed shadow-overlay inset-shadow-lit inset-ring-hairline inset-ring-border min-w-60 max-w-full m-0 gap-0 ${packClass("Panel", "frame", "flush")}`} role="menu" label={props.label || t("component.menu.name")}>
+    <View class={`@container/menu-body @Layout.pane w-pane-xs max-w-full from-raised-pressed shadow-overlay inset-shadow-lit inset-ring-hairline inset-ring-border gap-0 ${packClass("Panel", "frame", "flush")} ${props.class ?? ""}`} role="menu" label={props.label || t("component.menu.name")}>
       <Show when={props.submenu !== ""}>
         <View class={row} role="menuitem" label={t("component.menu.back")} onPress={(e) => props.onBack?.(e)}>
           <View class="flex-row items-center w-full gap-2">
-            <Icon class="size-4 rtl:-scale-x-100 rtl:scale-y-100" name="chevronLeft" />
-            <Text class="grow shrink text-start text-base leading-snug font-semibold">
+            <Icon class="size-icon-sm rtl:-scale-x-100 rtl:scale-y-100" name="chevronLeft" />
+            <Text class="@Layout.viewport text-start text-base leading-snug font-semibold">
               {t("component.menu.back")}
             </Text>
           </View>
@@ -70,7 +72,7 @@ export function Menu(props: MenuProps) {
                         <View class="bg-hud-accent rotate-45 size-9/20" />
                       </Show>
                     </View>
-                    <Text class="grow shrink text-start text-base leading-snug font-semibold break-words">
+                    <Text class="@Layout.viewport text-start text-base leading-snug font-semibold break-words">
                       {e().label}
                     </Text>
                     <Show when={e().shortcut}>
@@ -79,7 +81,7 @@ export function Menu(props: MenuProps) {
                       </Text>
                     </Show>
                     <Show when={e().more}>
-                      <Icon class="size-4 rtl:-scale-x-100 rtl:scale-y-100" name="chevronRight" />
+                      <Icon class="size-icon-sm rtl:-scale-x-100 rtl:scale-y-100" name="chevronRight" />
                     </Show>
                   </View>
                 </View>

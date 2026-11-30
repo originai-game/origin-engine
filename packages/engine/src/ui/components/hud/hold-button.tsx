@@ -2,6 +2,7 @@ import { Icon, Show, Text, View, createSignal, packClass, type UiEvent } from "@
 import { Button } from "../../controls/button";
 
 export interface HoldButtonProps {
+  class?: string;
   /** Its words and accessible name (Delete save). */
   label: string;
   /** What it says while it is held (Keep holding…); empty keeps its label. */
@@ -42,7 +43,7 @@ export function HoldButton(props: HoldButtonProps) {
   const held = () => progress() > 0;
   const action = () => (props.action ?? "").trim();
   return (
-    <View class="flex-col items-center max-w-full">
+    <View class={`flex-col items-center max-w-full ${props.class ?? ""}`}>
       <Button
         variant={VARIANT[variant()] ?? undefined}
         hold={duration()}
@@ -57,10 +58,10 @@ export function HoldButton(props: HoldButtonProps) {
       >
         <View class="flex-row items-center justify-center gap-2 max-w-full">
           <Show when={action() !== ""}>
-            <Text glyph={action()} class="shrink-0 pointer-coarse:hidden text-lg leading-none" />
+            <Text glyph={action()} class="@Layout.content pointer-coarse:hidden text-lg leading-none" />
           </Show>
           <Show when={props.icon}>
-            <Icon class="size-4 shrink-0" name={props.icon} />
+            <Icon class="size-icon-sm @Layout.content" name={props.icon} />
           </Show>
           <Text class="text-center">{held() && (props.holding ?? "") !== "" ? props.holding : props.label}</Text>
         </View>
@@ -69,7 +70,7 @@ export function HoldButton(props: HoldButtonProps) {
         </View>
       </Button>
       <Show when={props.hint}>
-        <Text class={`text-center text-caption mt-1 py-0.5 px-2 ${packClass("Plate", "frame")} text-fg-muted`}>{props.hint}</Text>
+        <Text class={`text-center text-caption mt-1 ${packClass("Plate", "frame")} ${packClass("Plate", "frame", "tag")} text-fg-muted`}>{props.hint}</Text>
       </Show>
     </View>
   );

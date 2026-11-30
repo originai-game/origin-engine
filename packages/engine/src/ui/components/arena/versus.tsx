@@ -20,6 +20,7 @@ export interface VersusFighter {
 }
 
 export interface ArenaVersusProps {
+  class?: string;
   /** The first side's team name; empty takes the kit's (Blue team). */
   nameA?: string;
   /** The second side's team name; empty takes the kit's (Red team). */
@@ -48,10 +49,10 @@ export interface ArenaVersusProps {
  * the condensed stretch and the fit-down of a too-long team name are
  * dropped, and a phone stacks the sides with the seal between them.
  */
-const PORTRAIT = "shrink-0 size-16 p-0.75 rounded-panel bg-linear-to-b from-rim-strong via-rim via-45% to-rim-soft group-data-compact/versus:size-10";
-const NAME = "min-w-0 text-start text-lg leading-tight font-bold text-fg";
-const CAPTION = "min-w-0 text-start text-caption leading-snug font-semibold text-fg-muted";
-const YOU = `flex-none self-start text-xs leading-normal font-bold tracking-label uppercase whitespace-nowrap ${packClass("Chip", "frame")}`;
+const PORTRAIT = "@Layout.content size-16 p-0.75 rounded-panel bg-linear-to-b from-rim-strong via-rim via-45% to-rim-soft group-data-compact/versus:size-10";
+const NAME = "@Layout.text text-start text-lg leading-tight font-bold text-fg";
+const CAPTION = "@Layout.text text-start text-caption leading-snug font-semibold text-fg-muted";
+const YOU = `@Layout.content self-start text-xs leading-normal font-bold tracking-label uppercase whitespace-nowrap ${packClass("Chip", "frame")}`;
 
 function Side(props: { name?: string | undefined; team: "a" | "b"; fighters?: ReadonlyArray<VersusFighter> }) {
   const heading = () => (props.name ?? "") != "" ? props.name : props.team == "a" ? t("arena.team.a") : t("arena.team.b");
@@ -62,7 +63,7 @@ function Side(props: { name?: string | undefined; team: "a" | "b"; fighters?: Re
     ? "border-l-thick border-team1"
     : "flex-row-reverse border-r-thick border-team2";
   return (
-    <View class="flex-1 min-w-0 flex-col gap-y-1 @max-reflow/versus-body:flex-none" role="group" label={heading()}>
+    <View class="@Layout.fill flex-col gap-y-1 @max-reflow/versus-body:@Layout.content" role="group" label={heading()}>
       <Text class={`pb-1 max-w-full ${props.team == "b" ? "text-end " : "text-start "}${ink()} ${glow()} text-display-xl leading-none font-bold uppercase tracking-sm group-data-compact/versus:text-display-sm whitespace-normal`}>{heading()}</Text>
       <Show when={fighters().length} fallback={
         <Text class="p-4 text-center text-base text-fg-muted text-shadow-tag" role="status">{t("arena.versus.waiting")}</Text>
@@ -78,19 +79,19 @@ function Side(props: { name?: string | undefined; team: "a" | "b"; fighters?: Re
                 <View class={PORTRAIT}>
                   <View class="size-full rounded-card flex-row items-center justify-center overflow-hidden">
                     <Show when={(f().portrait ?? 0) != 0} fallback={
-                      <Icon class="size-8 text-fg" name={f().icon ?? ""} />
+                      <Icon class="size-icon-xl text-fg" name={f().icon ?? ""} />
                     }>
                       <Image class="size-full" src={f().portrait ?? 0} />
                     </Show>
                   </View>
                 </View>
-                <View class="flex-1 min-w-0 flex-col gap-y-0.5">
+                <View class="@Layout.fill flex-col gap-y-0.5">
                   <Text class={`${NAME} ${props.team == "b" ? "text-end" : ""}`}>{f().name}</Text>
                   <Show when={(f().character ?? "") != ""}>
                     <Text class={`${CAPTION} ${props.team == "b" ? "text-end" : ""} group-data-local/fighter:text-fg`}>{f().character}</Text>
                   </Show>
                   <Show when={(f().rank ?? "") != ""}>
-                    <Text class={`min-w-0 text-start text-caption leading-snug font-semibold text-gold ${props.team == "b" ? "text-end" : ""} group-data-local/fighter:text-fg`}>{f().rank}</Text>
+                    <Text class={`@Layout.text text-start text-caption leading-snug font-semibold text-gold ${props.team == "b" ? "text-end" : ""} group-data-local/fighter:text-fg`}>{f().rank}</Text>
                   </Show>
                   <Show when={f().local}>
                     <Text class={`${YOU} ${props.team == "b" ? "self-end" : ""}`}>{t("arena.you")}</Text>
@@ -112,10 +113,10 @@ function Side(props: { name?: string | undefined; team: "a" | "b"; fighters?: Re
  */
 export function ArenaVersus(props: ArenaVersusProps) {
   return (
-    <View class={`@container/versus-body group/versus w-full max-h-full flex-row items-stretch ${packClass("Panel", "frame")}`} label={t("arena.versus.name")} data-compact={props.compact === true}>
-      <View class="w-full min-w-0 flex-row items-stretch gap-x-4 @max-reflow/versus-body:flex-col @max-reflow/versus-body:items-stretch @max-reflow/versus-body:gap-x-0 @max-reflow/versus-body:gap-y-1">
+    <View class={`@container/versus-body @Layout.pane max-w-full group/versus w-full max-h-full flex-row items-stretch ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={t("arena.versus.name")} data-compact={props.compact === true}>
+      <View class="w-full @Layout.text flex-row items-stretch gap-x-4 @max-reflow/versus-body:flex-col @max-reflow/versus-body:items-stretch @max-reflow/versus-body:gap-x-0 @max-reflow/versus-body:gap-y-1">
         <Side name={props.nameA || undefined} team="a" fighters={props.sideA ?? []} />
-        <View class="flex-none self-center w-22 p-0.75 rounded-panel bg-gold shadow-glow-lg shadow-gold @max-reflow/versus-body:w-13 @max-reflow/versus-body:self-center" aria-hidden="true">
+        <View class="@Layout.content self-center w-22 p-0.75 rounded-panel bg-gold shadow-glow-lg shadow-gold @max-reflow/versus-body:w-13 @max-reflow/versus-body:self-center" aria-hidden="true">
           <View class="relative w-full h-25 rounded-card bg-gold-fg overflow-hidden flex-row items-center justify-center @max-reflow/versus-body:h-15">
             <View class="absolute -inset-x-4 -top-6 bottom-0 nine-glow bg-gold opacity-dim" />
             <Text class="text-6xl leading-none font-bold italic text-gold @max-reflow/versus-body:text-3xl">{t("arena.versus.vs")}</Text>

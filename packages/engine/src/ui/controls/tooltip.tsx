@@ -56,7 +56,7 @@ export interface TooltipProps extends TooltipOptions {
   text: string;
   /** A stable id: the probe's `#id`. */
   id?: string | undefined;
-  /** Classes of the document that uses it, on its bubble. */
+  /** Classes after the trigger wrapper's own, on its root. Restyle the bubble through Tooltip.frame. */
   class?: string | undefined;
   /** The trigger. */
   children?: any;
@@ -69,9 +69,9 @@ export interface TooltipProps extends TooltipOptions {
  */
 export function Tooltip(props: TooltipProps): UiChild {
   return (
-    <TooltipPrimitive.Root open={props.open} placement={props.placement} id={props.id} description={props.text}>
+    <TooltipPrimitive.Root open={props.open} placement={props.placement} id={props.id} description={props.text} class={props.class}>
       {props.children}
-      <TooltipPrimitive.Bubble placement={props.placement} class={props.class}>
+      <TooltipPrimitive.Bubble placement={props.placement}>
         <Text>{props.text}</Text>
       </TooltipPrimitive.Bubble>
     </TooltipPrimitive.Root>
@@ -86,6 +86,6 @@ export const fixtures: Record<string, Partial<TooltipProps>> = {
     text: "Critical hits deal double damage",
     open: true,
     placement: "bottom",
-    children: () => <Icon name="star" class="size-8" />,
+    children: () => <Icon name="star" class="size-icon-xl" />,
   },
 };

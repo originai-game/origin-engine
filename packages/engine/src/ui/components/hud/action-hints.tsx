@@ -1,7 +1,9 @@
 import { For, Show, Text, View, createSignal, t, type UiEvent } from "@origingame/engine/ui";
 import "./action-hints.en.strings.ts";
+import { Button } from "../../controls/button";
 
 export interface ActionHintsProps {
+  class?: string;
   /** The hints, a keyed collection of { action, hint, hold }: action the og-input action whose glyph its cap shows on the device used last, hint what it does (Buy), hold true when it fires on a hold (its fill grows while the action or a press holds it). */
   hints?: ReadonlyArray<{ action: string; hint: string; hold?: boolean }>;
   /** What a screen reader calls the bar; empty is Actions. */
@@ -19,7 +21,7 @@ export interface ActionHintsProps {
  */
 export function ActionHints(props: ActionHintsProps) {
   return (
-    <View class={`flex-row flex-wrap items-center justify-end gap-4 pointer-coarse:justify-center pointer-coarse:gap-2`} role="toolbar" label={props.label || t("component.action-hints.name")}>
+    <View class={`flex-row flex-wrap items-center justify-end gap-4 pointer-coarse:justify-center pointer-coarse:gap-2 ${props.class ?? ""}`} role="toolbar" label={props.label || t("component.action-hints.name")}>
       <For each={props.hints ?? []} key={(h) => h.action}>
         {(h) => (
           <View class="flex-col max-w-full">
@@ -42,9 +44,8 @@ function HintRow(props: { hold?: boolean | undefined; hint: string; action: stri
   const progress = createSignal(0);
   const held = () => progress() > 0;
   return (
-    <View
-      class={`relative flex-row items-center gap-2 min-h-10 max-w-full py-0.5 px-2.5 overflow-hidden rounded-control transition duration-control text-fg bg-raised-lo shadow-raise inset-shadow-sunk inset-ring-hairline inset-ring-border active:bg-none active:bg-raised-pressed pointer-coarse:min-h-11 pointer-coarse:px-3`}
-      role="button"
+    <Button
+      class={`relative flex-row items-center gap-2 min-h-10 max-w-full py-0.5 px-2.5 overflow-hidden rounded-control transition duration-control text-fg bg-raised-lo shadow-raise inset-shadow-sunk inset-ring-hairline inset-ring-border active:bg-none active:bg-raised-pressed pointer-coarse:min-h-control pointer-coarse:px-3`}
       label={props.hint}
       hold={props.hold ? 0.8 : undefined}
       onHold={props.hold ? (e: UiEvent) => progress.set(e.value === "0" ? 0 : Math.min(Number(e.value), 1)) : undefined}
@@ -54,12 +55,12 @@ function HintRow(props: { hold?: boolean | undefined; hint: string; action: stri
       }}
       data-action={props.action}
     >
-      <Text class={`shrink-0 text-xl leading-none`} glyph={props.action} />
-      <Text class="min-w-0 text-start text-xs font-semibold tracking-label uppercase text-fg-muted whitespace-nowrap truncate">{props.hint}</Text>
+      <Text class={`@Layout.content text-xl leading-none`} glyph={props.action} />
+      <Text class="@Layout.text text-start text-xs font-semibold tracking-label uppercase text-fg-muted whitespace-nowrap truncate">{props.hint}</Text>
       <Show when={held()}>
-        <View class="absolute bottom-0 left-0 h-0.5 bg-fg" style={{ width: `${progress() * 100}%` }} />
+        <View class="absolute bottom-0 start-0 h-0.5 bg-fg" style={{ width: `${progress() * 100}%` }} />
       </Show>
-    </View>
+    </Button>
   );
 }
 

@@ -1,8 +1,12 @@
+import { Toolbar } from "../../controls/toolbar";
+import { Button } from "../../controls/button";
+import { useDockedHudSlot } from "../../layout/hud-stage";
 import type { Texture } from "@origingame/engine";
 import { For, Icon, Image, packClass, Show, t, Text, View, type UiEvent } from "@origingame/engine/ui";
 import "./strategy.en.strings.ts";
 
 export interface StrategyCommandsProps {
+  class?: string;
   /** The command card in grid order, four to a row, keyed rows of { id, name, icon, glyph, key, action, enabled, affordable, cost, costIcon, cooldown, time, active, detail, cooldownText, readyText, reason }: name for a reader and the info card's title, empty draws an empty cell; icon the command's picture (og.load.texture), 0 draws glyph (an icon of the atlas); key the hotkey as the game names it (A), or action the input action whose bound glyph the cap shows (og.input.defineAction), both empty hide it, hidden under a touch screen; enabled false greys it and it sends nothing; affordable false greys it and shows cost on a red tag; cost and costIcon the price as the game words it (200) and the resource's picture; cooldown 0 to 1 still to run, a dark sweep over the art, with time its figure (18); active a toggle that is on or the order in hand, its edge lit; detail, cooldownText and readyText the info card's words (Cooldown 45 s, Ready in 18 s); reason why it cannot be used now (Need a Blacksmith), on the info card. */
   commands?: ReadonlyArray<{ id: string; name: string; icon: Texture | 0; glyph: string; key: string; action: string; enabled: boolean; affordable: boolean; cost: string; costIcon: Texture | 0; cooldown: number; time: string; active: boolean; detail: string; cooldownText: string; readyText: string; reason: string }>;
   /** The command whose info card stands over the grid (the one under the pointer, as the game decides); empty shows none. A phone shows none. */
@@ -23,18 +27,19 @@ export interface StrategyCommandsProps {
  * nothing); the game owns every cost, cooldown and rule.
  */
 export function StrategyCommands(props: StrategyCommandsProps) {
+  const dock = useDockedHudSlot();
   return (
-    <View class={`w-fit max-w-full min-w-0 flex-col items-stretch text-fg gap-y-2`}>
+    <View class={`group/dock-strategy-commands @container/strategy-commands w-fit max-w-full @Layout.text flex-col items-stretch text-fg gap-y-2 ${props.class ?? ""}`} data-compact={dock?.().compact}>
       <For each={props.commands ?? []} key={(c) => c.id}>
         {(c) => (
         <Show when={c().id === props.focused && c().name}>
-          <View class={`flex-col gap-y-1 w-59.25 max-w-full min-w-0 phone:hidden ${packClass("Panel", "frame", "tight")}`} role="tooltip">
-            <View class="flex-row items-center justify-between gap-x-2 min-w-0">
-              <Text class={`shrink min-w-0 text-reading font-bold whitespace-nowrap overflow-hidden`}>
+          <View class={`flex-col gap-y-1 w-59.25 max-w-full @Layout.text @max-reflow/strategy-commands:hidden group-data-compact/dock-strategy-commands:hidden ${packClass("Panel", "frame", "tight")}`} role="tooltip">
+            <View class="flex-row items-center justify-between gap-x-2 @Layout.text">
+              <Text class={`@Layout.text text-reading font-bold whitespace-nowrap overflow-hidden`}>
                 {c().name}
               </Text>
               <Show when={c().key}>
-                <Text class={`shrink min-w-5 max-w-2/5 py-0 px-1.25 leading-normal text-xs font-bold text-center text-key-fg bg-linear-to-b from-key-hi to-key-lo rounded-control shadow-key whitespace-nowrap overflow-hidden pointer-coarse:hidden`}>
+                <Text class={` min-w-5 max-w-2/5 py-0 px-1.25 leading-normal text-xs font-bold text-center text-key-fg bg-linear-to-b from-key-hi to-key-lo rounded-control shadow-key whitespace-nowrap overflow-hidden pointer-coarse:hidden`}>
                   {c().key}
                 </Text>
               </Show>
@@ -45,11 +50,11 @@ export function StrategyCommands(props: StrategyCommandsProps) {
               </Text>
             </Show>
             <Show when={c().cost || c().cooldownText || c().readyText}>
-              <View class="flex-row flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
+              <View class="flex-row flex-wrap items-center gap-x-2 gap-y-1 @Layout.text">
                 <Show when={c().cost}>
-                  <View class={`shrink flex-row items-center gap-x-1 data-short:text-danger`} data-short={!c().affordable}>
+                  <View class={`flex-row items-center gap-x-1 data-short:text-danger`} data-short={!c().affordable}>
                     <Show when={c().costIcon}>
-                      <Image class={`shrink size-4`} src={c().costIcon} />
+                      <Image class={` size-4`} src={c().costIcon} />
                     </Show>
                     <Text class={`text-base font-bold tabular-nums whitespace-nowrap data-short:text-danger`} data-short={!c().affordable}>
                       {c().cost}
@@ -57,12 +62,12 @@ export function StrategyCommands(props: StrategyCommandsProps) {
                   </View>
                 </Show>
                 <Show when={c().cooldownText}>
-                  <Text class={`shrink min-w-0 leading-normal text-xs font-bold whitespace-nowrap overflow-hidden ${packClass("Chip", "frame")}`}>
+                  <Text class={`@Layout.text leading-normal text-xs font-bold whitespace-nowrap overflow-hidden ${packClass("Chip", "frame")}`}>
                     {c().cooldownText}
                   </Text>
                 </Show>
                 <Show when={c().readyText}>
-                  <Text class={`shrink min-w-0 leading-normal text-xs font-bold whitespace-nowrap overflow-hidden text-gold ${packClass("Chip", "frame")}`}>
+                  <Text class={`@Layout.text leading-normal text-xs font-bold whitespace-nowrap overflow-hidden text-gold ${packClass("Chip", "frame")}`}>
                     {c().readyText}
                   </Text>
                 </Show>
@@ -77,13 +82,13 @@ export function StrategyCommands(props: StrategyCommandsProps) {
         </Show>
         )}
       </For>
-      <View class={`group/grid grid grid-cols-4 gap-1 justify-start self-end phone:grid-cols-8 phone:justify-between phone:self-stretch ${packClass("Panel", "frame", "tight")}`} role="toolbar" label={t("strategy.commands.name")}>
+      <Toolbar class={`group/grid @Layout.grid grid-cols-4 gap-1 justify-start self-end @reflow/strategy-commands:grid-cols-8 group-data-compact/dock-strategy-commands:grid-cols-4 @max-reflow/strategy-commands:self-stretch group-data-compact/dock-strategy-commands:self-stretch ${packClass("Panel", "frame", "tight")}`} label={t("strategy.commands.name")}>
         <For each={props.commands ?? []} key={(c) => c.id}>
           {(c) => (
           <Show when={c().name} fallback={
               <View class={`h-12.75 rounded-card bg-sheen`} />
           }>
-            <View class={`h-12.75 flex-row items-center justify-center gap-1 group/cmd flex p-0.5 data-active:bg-hud-accent disabled:opacity-dim text-fg ${packClass("Button", "plate")}`} role="button" label={c().name} description={c().reason ? c().reason : c().readyText ? c().readyText : c().detail} pressed={c().active} disabled={!c().enabled || !c().affordable} data-cooling={c().cooldown > 0} data-active={c().active} onPress={(e) => props.onCommand?.(e, c().id)}>
+            <Button class={`h-12.75 flex-row items-center justify-center gap-1 group/cmd flex p-0.5 data-active:bg-hud-accent disabled:opacity-dim text-fg `} variant="neutral" label={c().name} description={c().reason ? c().reason : c().readyText ? c().readyText : c().detail} pressed={c().active} disabled={!c().enabled || !c().affordable} data-cooling={c().cooldown > 0} data-active={c().active} onPress={(e) => props.onCommand?.(e, c().id)}>
               <View class="relative size-full overflow-hidden">
                 <Show when={c().icon} fallback={
                     <View class="absolute inset-0 flex-row items-center justify-center bg-linear-to-b from-plate-hi to-plate-lo">
@@ -107,21 +112,21 @@ export function StrategyCommands(props: StrategyCommandsProps) {
                   </View>
                 </Show>
                 <Show when={c().action || c().key}>
-                  <Text class={`absolute left-1 top-0.5 max-w-47/50 py-0 px-0 leading-tight text-xs font-bold whitespace-nowrap overflow-hidden text-stroke-3 text-stroke-bg pointer-coarse:hidden`} glyph={c().key ? undefined : c().action}>
+                  <Text class={`absolute start-1 top-0.5 max-w-47/50 py-0 px-0 leading-tight text-xs font-bold whitespace-nowrap overflow-hidden text-stroke-3 text-stroke-bg pointer-coarse:hidden`} glyph={c().key ? undefined : c().action}>
                     {c().key}
                   </Text>
                 </Show>
                 <Show when={!c().affordable && c().cost}>
-                  <Text class={`absolute right-0.75 bottom-0.75 max-w-97/100 leading-snug text-xs font-bold tabular-nums whitespace-nowrap overflow-hidden text-danger ${packClass("Chip", "frame", "tight")}`}>
+                  <Text class={`absolute end-0.75 bottom-0.75 max-w-97/100 leading-snug text-xs font-bold tabular-nums whitespace-nowrap overflow-hidden text-danger ${packClass("Chip", "frame", "tight")}`}>
                     {c().cost}
                   </Text>
                 </Show>
               </View>
-            </View>
+            </Button>
           </Show>
           )}
         </For>
-      </View>
+      </Toolbar>
     </View>
   );
 }

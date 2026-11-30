@@ -1,7 +1,9 @@
 import { For, Scroll, Show, Text, View, formatNumber, packClass, t } from "@origingame/engine/ui";
 import "./racing.en.strings.ts";
+import { useDockedHudSlot } from "../../layout/hud-stage";
 
 export interface RacingStandingsProps {
+  class?: string;
   /** The tower's name for a reader; empty takes the kit's (Standings). Not drawn. */
   title: string;
   /** The running order as the game ranks it, keyed rows of { id, position, name, gap, color, player, state }: position the place shown in its box; gap the interval as the game words it (+1.204, +1 lap; the leader's empty gap reads Leader); color the car's or team's colour as a CSS colour, on a stripe beside the name (empty: a neutral stripe); player marks the local player's row (lit in the HUD's accent, aria-current); state racing, pitting, retired or finished, each a word on a tag (Pit, DNF, Fin), a retired row dimmed. */
@@ -21,6 +23,7 @@ export interface RacingStandingsProps {
  * either side of the player. Read only.
  */
 export function RacingStandings(props: RacingStandingsProps) {
+  const slot = useDockedHudSlot();
   const name = () => (props.title !== "" ? props.title : t("racing.standings.name"));
   const rows = () => props.rows ?? [];
   const keep = (i: number, r: { player: boolean }) => {
@@ -34,7 +37,8 @@ export function RacingStandings(props: RacingStandingsProps) {
   };
   return (
     <View
-      class={`group/standings flex-col w-62.5 max-w-full max-h-full text-fg phone:w-full`}
+      class={`@container/standings-body @Layout.pane group/standings flex-col w-full max-w-pane-xs max-h-full text-fg ${props.class ?? ""}`}
+      data-compact={slot?.().compact}
       label={name()}
       data-near={props.room === "short" || props.room === "shorter"}
       data-only={props.room === "shorter"}
@@ -43,12 +47,12 @@ export function RacingStandings(props: RacingStandingsProps) {
       <Show when={rows().length} fallback={
         <Text class={`py-1 px-2 text-xs font-semibold tracking-label uppercase whitespace-nowrap text-fg-muted bg-glass`} role="status">{t("racing.standings.empty")}</Text>
       }>
-        <Scroll class="w-full min-h-0 flex-1">
-          <View class="flex-col w-full gap-y-1 phone:gap-y-0.5" role="list" label={name()}>
+        <Scroll class="w-full">
+          <View class="flex-col w-full gap-y-1 @max-reflow/standings-body:gap-y-0.5 group-data-compact/standings:gap-y-0.5" role="list" label={name()}>
             <For each={rows()} key={(r) => r.id}>
               {(r, i) => (
                 <View
-                  class={`group/srow flex-row items-center gap-x-2 w-full min-w-0 pr-md bg-glass rounded-card data-off:hidden data-player:bg-hud-accent phone:gap-x-1.5 phone:hidden phone:data-on:flex phone:group-data-fallback/standings:data-top:flex`}
+                  class={`group/srow flex-row flex-wrap items-center gap-x-2 w-full @Layout.text pe-md bg-glass rounded-card data-off:hidden data-player:bg-hud-accent @max-reflow/standings-body:gap-x-1.5`}
                   role="listitem"
                   label={r().name}
                   current={r().player}
@@ -58,17 +62,17 @@ export function RacingStandings(props: RacingStandingsProps) {
                   data-player={r().player}
                   data-retired={r().state === "retired"}
                 >
-                  <Text class={`shrink-0 w-7.5 leading-6.5 text-center text-reading font-bold tabular-nums whitespace-nowrap text-fg bg-surface group-data-player/srow:bg-plate-hi phone:w-6 phone:leading-5 phone:text-caption`}>
+                  <Text class={`@Layout.content min-w-icon-lg leading-6.5 text-center text-reading font-bold tabular-nums whitespace-nowrap text-fg bg-surface group-data-player/srow:bg-plate-hi @max-reflow/standings-body:leading-5 @max-reflow/standings-body:text-caption`}>
                     {formatNumber(r().position)}
                   </Text>
                   <View
-                    class={`shrink-0 w-1.25 h-5 bg-sheen phone:h-3.5 group-data-retired/srow:grayscale`}
+                    class={`@Layout.content w-1.25 h-icon bg-sheen @max-reflow/standings-body:h-icon-xs group-data-retired/srow:grayscale`}
                     style={{ backgroundColor: r().color || undefined }}
                   />
-                  <Text class={`flex-1 min-w-0 text-reading font-semibold whitespace-nowrap overflow-hidden text-fg group-data-retired/srow:text-fg-muted group-data-player/srow:text-hud-accent-fg phone:text-caption`}>{r().name}</Text>
+                  <Text class={`@Layout.fill text-reading font-semibold whitespace-nowrap overflow-hidden text-fg group-data-retired/srow:text-fg-muted group-data-player/srow:text-hud-accent-fg @max-reflow/standings-body:text-caption`}>{r().name}</Text>
                   <Show when={r().state !== "racing"}>
                     <Text
-                      class={`shrink-0 text-xs font-bold tracking-label uppercase whitespace-nowrap data-pitting:text-gold data-retired:text-foe-ink ${packClass("Chip", "frame")}`}
+                      class={`@Layout.content text-xs font-bold tracking-label uppercase whitespace-nowrap data-pitting:text-gold data-retired:text-foe-ink ${packClass("Chip", "frame")}`}
                       label={r().state === "pitting" ? t("racing.standings.pittingName") : r().state === "retired" ? t("racing.standings.retiredName") : t("racing.standings.finishedName")}
                       data-pitting={r().state === "pitting"}
                       data-retired={r().state === "retired"}
@@ -77,7 +81,7 @@ export function RacingStandings(props: RacingStandingsProps) {
                     </Text>
                   </Show>
                   <Show when={r().gap !== "" || (r().position === 1 && r().state !== "retired")}>
-                    <Text class={`shrink-0 text-reading font-bold tabular-nums whitespace-nowrap text-fg data-leader:text-fg-muted group-data-player/srow:text-hud-accent-fg group-data-player/srow:data-leader:text-hud-accent-fg phone:text-caption`} data-leader={r().gap === ""}>
+                    <Text class={`@Layout.content text-reading font-bold tabular-nums whitespace-nowrap text-fg data-leader:text-fg-muted group-data-player/srow:text-hud-accent-fg group-data-player/srow:data-leader:text-hud-accent-fg @max-reflow/standings-body:text-caption`} data-leader={r().gap === ""}>
                       {r().gap !== "" ? r().gap : t("racing.standings.leader")}
                     </Text>
                   </Show>

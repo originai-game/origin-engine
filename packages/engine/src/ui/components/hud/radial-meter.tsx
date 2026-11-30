@@ -2,6 +2,7 @@ import { Show, View, packClass, t } from "@origingame/engine/ui";
 import "./radial-meter.en.strings.ts";
 
 export interface RadialMeterProps {
+  class?: string;
   /** The value in wheels: 1 is one full wheel, up to 3. */
   value?: number;
   /** Wheels (an extended stamina's second and third ring), 1 to 3. Default 1. */
@@ -20,7 +21,7 @@ export interface RadialMeterProps {
  * when the game hides it. The style draws SVG ring arcs; here each wheel
  * is the pack's ring art, inset so its width matches the arc's, emptying
  * with its wipe. The wheels are nested largest first in one --size-lg box,
- * as the style's 56-space rings are.
+ * so a caller's root size scales all three rings together.
  */
 function clamp01(v: number): number {
   return Math.min(Math.max(v, 0), 1);
@@ -45,7 +46,7 @@ export function RadialMeter(props: RadialMeterProps) {
   const wheels = () => Math.min(Math.max(props.wheels ?? 1, 1), 3);
   return (
     <View
-      class={`relative pointer-events-none data-gone:opacity-0 ${packClass("Radial", "box")}`}
+      class={`relative max-w-full pointer-events-none data-gone:opacity-0 ${packClass("Radial", "box")} ${props.class ?? ""}`}
       data-gone={props.hidden === true}
       data-exhausted={props.exhausted === true}
       role="meter"
@@ -55,13 +56,13 @@ export function RadialMeter(props: RadialMeterProps) {
       valueNow={value()}
     >
       <Show when={wheels() >= 3}>
-        <RadialMeterWheel size="left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 absolute size-10.25" inset="0%" fill={clamp01(value() - 2)} exhausted={props.exhausted === true} />
+        <RadialMeterWheel size="left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 size-41/48" inset="0%" fill={clamp01(value() - 2)} exhausted={props.exhausted === true} />
       </Show>
       <Show when={wheels() >= 2}>
-        <RadialMeterWheel size="left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 absolute size-8.5" inset="6.25%" fill={clamp01(value() - 1)} exhausted={props.exhausted === true} />
+        <RadialMeterWheel size="left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 size-17/24" inset="6.25%" fill={clamp01(value() - 1)} exhausted={props.exhausted === true} />
       </Show>
       <Show when={wheels() >= 1}>
-        <RadialMeterWheel size="left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 absolute size-7.25" inset="13.4%" fill={clamp01(value())} exhausted={props.exhausted === true} />
+        <RadialMeterWheel size="left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 size-29/48" inset="13.4%" fill={clamp01(value())} exhausted={props.exhausted === true} />
       </Show>
     </View>
   );

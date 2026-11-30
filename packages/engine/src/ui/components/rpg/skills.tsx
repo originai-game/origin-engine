@@ -1,9 +1,11 @@
+import { useDockedHudSlot } from "../../layout/hud-stage";
 import type { Texture } from "@origingame/engine";
 import { For, View, t } from "@origingame/engine/ui";
 import { HudSlot } from "../hud/slot";
 import "./rpg.en.strings.ts";
 
 export interface RpgSkillsProps {
+  class?: string;
   /** The bar's slots in the game's order, keyed rows of { id, name, icon, glyph, key, kind, cooldown, time, count, ready, unaffordable, reason, charges, chargesMax, charge }: name for a reader; icon a texture (0: the glyph, an icon name, in its place); key the input as the game names it (1, Q), on a key cap under the slot; kind skill, item (a consumable: a smaller slot with its count on a tag, set apart before the skills; a phone leaves items out) or ultimate (a larger hexagon inside a gold ring that fills with charge, 0 to 1, its share in figures until full; on data-kind); cooldown the share still to run, 0 to 1 (a dark radial sweep over the art with a lit leading edge), with time its figure as the game words it (8); count the items held (×5; 0 hides it); ready lit (a lit edge and glow); unaffordable it cannot be paid for (the art greys under a veil and reason, as the game words it (No mana), stands on it); chargesMax 0 hides the charge pips, else charges of them are lit over the slot. */
   slots?: ReadonlyArray<{ id: string; name: string; icon: Texture | 0; glyph: string; key: string; kind: string; cooldown: number; time: string; count: number; ready: boolean; unaffordable: boolean; reason: string; charges: number; chargesMax: number; charge: number }>;
 }
@@ -20,12 +22,13 @@ export interface RpgSkillsProps {
  * compact shrink) are the block's own look now: HudSlot draws one size.
  */
 export function RpgSkills(props: RpgSkillsProps) {
+  const dock = useDockedHudSlot();
   return (
-    <View class={`@container/skills-body flex-row items-end max-w-full gap-x-2.5 phone:gap-x-1.5 text-fg`} role="list" label={t("rpg.skills.name")}>
+    <View class={`group/dock-rpg-skills @container/skills-body @Layout.content flex-row flex-wrap items-end max-w-full gap-x-2.5 data-compact:gap-x-1.5 text-fg ${props.class ?? ""}`} role="list" label={t("rpg.skills.name")} data-compact={dock?.().compact}>
       <For each={props.slots ?? []} key={(s) => s.id}>
         {(s, i) => (
           <View
-            class={`flex-col items-center gap-y-1.25 shrink min-w-0 data-after-items:ml-2.5 @max-reflow/skills-body:data-after-items:ml-0 data-kind-ultimate:ml-1.5 @max-reflow/skills-body:data-kind-ultimate:ml-0.5 @max-reflow/skills-body:data-kind-item:hidden`}
+            class={`flex-col items-center gap-y-1.25 @Layout.text data-after-items:ms-2.5 @max-reflow/skills-body:data-after-items:ms-0 group-data-compact/dock-rpg-skills:data-after-items:ms-0 data-kind-ultimate:ms-1.5 @max-reflow/skills-body:data-kind-ultimate:ms-0.5 group-data-compact/dock-rpg-skills:data-kind-ultimate:ms-0.5 @max-reflow/skills-body:data-kind-item:hidden group-data-compact/dock-rpg-skills:data-kind-item:hidden`}
             role="listitem"
             data-kind-item={s().kind === "item"}
             data-kind-ultimate={s().kind === "ultimate"}

@@ -1,7 +1,9 @@
+import { useDockedHudSlot } from "../../layout/hud-stage";
 import { Show, Text, View, formatNumber, packClass, t } from "@origingame/engine/ui";
 import "./shooter.en.strings.ts";
 
 export interface ShooterRoundProps {
+  class?: string;
   /** The round in play; 0 hides the word. */
   round?: number;
   /** The round's time left as the game words it (1:42); empty hides it. */
@@ -21,26 +23,27 @@ export interface ShooterRoundProps {
  * pack's cut and keeps no rim or urgent glow (a cut takes one fill).
  */
 export function ShooterRound(props: ShooterRoundProps) {
+  const dock = useDockedHudSlot();
   const score = () => (props.theirs ?? -1) >= 0;
   return (
     <View
-      class={`group/round flex-row items-center gap-x-3 max-w-full text-fg phone:flex-wrap phone:justify-start phone:gap-y-0.5`}
+      class={`@Layout.content group/dock-shooter-round @container/shooter-round group/round flex-row items-center gap-x-3 max-w-full text-fg data-compact:flex-wrap data-compact:justify-start data-compact:gap-y-0.5 ${props.class ?? ""}`}
       role="group"
       label={score() ? t("shooter.round.score", { ours: props.ours ?? 0, theirs: props.theirs ?? 0 }) : t("shooter.round.name")}
-      data-urgent={props.urgent}
+      data-urgent={props.urgent} data-compact={dock?.().compact}
     >
       <Show when={(props.round ?? 0) > 0 || (props.clock ?? "") != ""}>
         <View
-          class={`shrink basis-auto min-w-0 flex-row items-baseline gap-1 py-0.75 px-2 phone:flex-wrap ${packClass("Plate", "frame")}`}
+          class={`@Layout.text flex-row items-baseline gap-1 @max-reflow/shooter-round:flex-wrap group-data-compact/dock-shooter-round:flex-wrap ${packClass("Plate", "frame", "tight")}`}
         >
           <Show when={(props.round ?? 0) > 0}>
-            <Text class="min-w-0 text-xs font-semibold tracking-label uppercase whitespace-nowrap truncate opacity-quiet">
+            <Text class="@Layout.text text-xs font-semibold tracking-label uppercase whitespace-nowrap truncate opacity-quiet">
               {t("shooter.round.label", { round: props.round ?? 0 })}
             </Text>
           </Show>
           <Show when={(props.clock ?? "") != ""}>
             <Text
-              class={`shrink-0 text-base leading-tight font-bold tabular-nums whitespace-nowrap data-urgent:text-danger phone:text-caption`}
+              class={`@Layout.content text-base leading-tight font-bold tabular-nums whitespace-nowrap data-urgent:text-danger @max-reflow/shooter-round:text-caption group-data-compact/dock-shooter-round:text-caption`}
               role="timer"
               data-urgent={props.urgent}
             >
@@ -49,14 +52,14 @@ export function ShooterRound(props: ShooterRoundProps) {
           </Show>
         </View>
       </Show>
-      <View class="min-w-0 flex-1 phone:hidden" />
+      <View class="@Layout.fill @max-reflow/shooter-round:hidden group-data-compact/dock-shooter-round:hidden" />
       <Show when={score()}>
-        <View class={`shrink-0 flex-row items-baseline gap-1 py-0.5 px-2 ${packClass("Plate", "frame")}`}>
-          <Text class="text-title leading-none font-bold tabular-nums whitespace-nowrap text-ally-ink phone:text-base">
+        <View class={`@Layout.content flex-row items-baseline gap-1 ${packClass("Plate", "frame", "tight")}`}>
+          <Text class="text-title leading-none font-bold tabular-nums whitespace-nowrap text-ally-ink @max-reflow/shooter-round:text-base group-data-compact/dock-shooter-round:text-base">
             {formatNumber(props.ours ?? 0)}
           </Text>
           <View class="self-center w-2.5 h-0.5 bg-fg" />
-          <Text class="text-title leading-none font-bold tabular-nums whitespace-nowrap text-foe-ink phone:text-base">
+          <Text class="text-title leading-none font-bold tabular-nums whitespace-nowrap text-foe-ink @max-reflow/shooter-round:text-base group-data-compact/dock-shooter-round:text-base">
             {formatNumber(props.theirs ?? 0)}
           </Text>
         </View>

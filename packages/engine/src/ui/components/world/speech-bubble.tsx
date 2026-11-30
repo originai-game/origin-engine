@@ -3,6 +3,7 @@ import type { Entity } from "@origingame/engine";
 import "./world.en.strings.ts";
 
 export interface SpeechBubbleProps {
+  class?: string;
   /** Who speaks, by its bits (0: use at). */
   entity?: number;
   /** A world point it speaks from without an entity (x y z). */
@@ -59,7 +60,7 @@ export function SpeechBubble(props: SpeechBubbleProps) {
       scaleMin={props.scaleMin}
       scaleMax={props.scaleMax}
       occlusion={props.occlusion}
-      class="-translate-x-1/2 -translate-y-full pointer-events-none group flex-col items-center animate-pop text-fg"
+      class={`@container/speech-bubble -translate-x-1/2 -translate-y-full pointer-events-none group flex-col items-center animate-pop text-fg ${props.class ?? ""}`}
       role="status"
       label={speaker() !== "" ? t("world.speech.name", { speaker: speaker() }) : props.text}
       data-shout={props.shout}
@@ -67,13 +68,13 @@ export function SpeechBubble(props: SpeechBubbleProps) {
       data-reaction-neutral={reaction() === "neutral"}
       data-reaction-player={reaction() === "player"}
     >
-      <View class={`relative overflow-hidden flex-col gap-y-0.5 min-w-0 max-w-44 py-2 px-3.25 text-reading leading-snug group-data-shout:inset-ring-regular group-data-shout:inset-ring-warn ${packClass("Plate", "frame")}`}>
+      <View class={`relative overflow-hidden flex-col gap-y-0.5 @Layout.text max-w-speech text-reading leading-snug group-data-shout:inset-ring-regular group-data-shout:inset-ring-warn ${packClass("Plate", "frame")}`}>
         <Show when={speaker() !== ""}>
-          <Text class="min-w-0 max-w-full text-2xs font-bold tracking-wide uppercase whitespace-nowrap truncate text-success text-shadow-tag group-data-reaction-hostile:text-danger group-data-reaction-neutral:text-gold group-data-reaction-player:text-hud-accent-ink">{speaker()}</Text>
+          <Text class="@Layout.text max-w-full text-2xs font-bold tracking-wide uppercase whitespace-nowrap truncate text-success text-shadow-tag group-data-reaction-hostile:text-danger group-data-reaction-neutral:text-gold group-data-reaction-player:text-hud-accent-ink">{speaker()}</Text>
         </Show>
-        <Text class="min-w-0 group-data-shout:font-bold">{props.text}</Text>
+        <Text class="@Layout.text group-data-shout:font-bold">{props.text}</Text>
         <Show when={left() >= 0}>
-          <View class="absolute left-2.5 right-2.5 bottom-0.75 h-0.5 rounded-capsule overflow-hidden bg-track">
+          <View class="absolute start-2.5 end-2.5 bottom-0.75 h-0.5 rounded-capsule overflow-hidden bg-track">
             <View class="h-full rounded-capsule bg-sheen" style={{ width: `${Math.min(Math.max(left(), 0), 1) * 100}%` }} />
           </View>
         </Show>

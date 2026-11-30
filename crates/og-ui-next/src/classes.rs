@@ -215,33 +215,63 @@ impl Classes {
         if !classes.contains('@') {
             return None;
         }
-        let mut any_slot = false;
         let mut out = String::with_capacity(classes.len() * 4);
-        let mut push = |s: &str| {
-            out.push_str(s);
-            out.push(' ');
-        };
+        self.expand_into(classes, "", &mut Vec::new(), &mut out)
+            .then_some(out)
+    }
+
+    // Composed slots keep the active pack's definitions rather than copying
+    // another slot's defaults. Leave an unknown or cyclic reference intact
+    // so the ordinary class diagnostic reports it.
+    fn expand_into(
+        &self,
+        classes: &str,
+        prefix: &str,
+        stack: &mut Vec<String>,
+        out: &mut String,
+    ) -> bool {
+        let mut any_slot = false;
         for class in classes.split_ascii_whitespace() {
-            let Some(key) = is_pack_slot(class) else {
-                push(class);
+            let (local_prefix, slot) = class
+                .rfind(":@")
+                .map_or(("", class), |i| (&class[..i + 1], &class[i + 1..]));
+            let Some(key) = is_pack_slot(slot) else {
+                out.push_str(prefix);
+                out.push_str(class);
+                out.push(' ');
                 continue;
             };
             any_slot = true;
+            if stack.iter().any(|ancestor| ancestor == key) {
+                out.push_str(prefix);
+                out.push_str(class);
+                out.push(' ');
+                continue;
+            }
+            let combined = format!("{prefix}{local_prefix}");
+            stack.push(key.to_owned());
             let end = key.match_indices('.').nth(1).map_or(key.len(), |(i, _)| i);
             match (self.variants.get(&key[..end]), self.variants.get(key)) {
                 (Some(slot), own) => {
-                    push(slot);
+                    self.expand_into(slot, &combined, stack, out);
                     if end < key.len()
                         && let Some(own) = own
                     {
-                        push(own);
+                        self.expand_into(own, &combined, stack, out);
                     }
                 }
-                (None, Some(own)) => push(own),
-                (None, None) => push(class),
+                (None, Some(own)) => {
+                    self.expand_into(own, &combined, stack, out);
+                }
+                (None, None) => {
+                    out.push_str(prefix);
+                    out.push_str(class);
+                    out.push(' ');
+                }
             }
+            stack.pop();
         }
-        any_slot.then_some(out)
+        any_slot
     }
 
     fn parsed(&mut self, classes: &str) -> &Parsed {

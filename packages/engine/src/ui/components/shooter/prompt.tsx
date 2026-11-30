@@ -1,42 +1,18 @@
-import { Show, Text, View, packClass } from "@origingame/engine/ui";
+import { PromptRenderer } from "../world/prompt-renderer";
 import "./shooter.en.strings.ts";
-import { InputGlyph } from "../../controls/input-glyph";
 
 export interface ShooterPromptProps {
-  /** The input that does it as the game names it (E, X, Hold F); empty hides the key cap. */
   key?: string;
-  /** What it does as the game words it (Open supply bin); empty hides the prompt. */
+  /** Empty hides the prompt contents. */
   text: string;
-  /** It cannot be done now: the prompt dims and the reason shows. */
   disabled?: boolean;
-  /** Why it cannot (Locked); shown while disabled. */
   reason?: string;
+  class?: string;
 }
 
-/**
- * What the player can do with what is in front of them, under the aim: the
- * key cap and the action in words. The game decides when it shows and what
- * the input does; read only. The key cap's scrolling overflow (the svelte's
- * -og-scroll marquee) has no TSX surface: long values truncate.
- */
+/** A read-only HUD interaction hint; the game owns when the action is available. */
 export function ShooterPrompt(props: ShooterPromptProps) {
-  return (
-    <View
-      class={`group/prompt flex-row items-center justify-center gap-1 max-w-full text-fg data-disabled:opacity-dim`}
-      role="status"
-      data-disabled={props.disabled}
-    >
-      <Show when={props.text != ""}>
-        <Show when={props.key != ""}>
-          <InputGlyph class="max-w-2/5" keyLabel={props.key} size="sm" />
-        </Show>
-        <Text class={`min-w-0 text-base font-semibold whitespace-nowrap truncate phone:text-caption py-0.25 px-1.5 ${packClass("Plate", "frame")}`}>{props.text}</Text>
-        <Show when={props.disabled && props.reason != ""}>
-          <Text class={`shrink-0 text-xs font-semibold tracking-label uppercase whitespace-nowrap py-0.25 px-1.5 ${packClass("Plate", "frame")} text-danger`}>{props.reason}</Text>
-        </Show>
-      </Show>
-    </View>
-  );
+  return <PromptRenderer text={props.text} keyLabel={props.key} disabled={props.disabled} reason={props.reason} class={props.class} />;
 }
 
 export const fixtures: Record<string, Partial<ShooterPromptProps>> = {

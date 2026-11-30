@@ -1,7 +1,9 @@
 import { Show, Text, View, formatNumber, packClass, t } from "@origingame/engine/ui";
 import "./rhythm.en.strings.ts";
+import { useDockedHudSlot } from "../../layout/hud-stage";
 
 export interface RhythmScoreHudProps {
+  class?: string;
   /** The score as the game counts it, shown with grouping. */
   score: number;
   /** The accuracy as the game words it (98.42%); empty hides it. */
@@ -20,19 +22,20 @@ export interface RhythmScoreHudProps {
  * RhythmSongProgress for the song's progress.
  */
 export function RhythmScoreHud(props: RhythmScoreHudProps) {
+  const slot = useDockedHudSlot();
   return (
-    <View class={`flex-col items-end gap-0 max-w-full`} role="group" label={t("rhythm.hud.name")}>
-      <Text class={`text-xs font-semibold tracking-label uppercase whitespace-nowrap py-0.25 px-1.5 ${packClass("Plate", "frame")} text-fg-muted`}>
+    <View class={`@container/score-hud-body group/score-hud @Layout.content flex-col items-end gap-0 w-full max-w-pane-xs ${props.class ?? ""}`} role="group" label={t("rhythm.hud.name")} data-compact={slot?.().compact}>
+      <Text class={`text-xs font-semibold tracking-label uppercase whitespace-nowrap ${packClass("Plate", "frame", "tag")} text-fg-muted`}>
         {t("rhythm.hud.score")}
       </Text>
-      <Text class={`text-8xl phone:text-5xl leading-flat font-bold tabular-nums whitespace-nowrap text-fg text-stroke-3 text-stroke-bg ${packClass("Count", "roll")}`}>
+      <Text class={`text-8xl @max-reflow/score-hud-body:text-5xl group-data-compact/score-hud:text-5xl leading-flat font-bold tabular-nums whitespace-nowrap text-fg text-stroke-3 text-stroke-bg ${packClass("Count", "roll")}`}>
         {formatNumber(props.score)}
       </Text>
       <Show when={props.accuracy !== "" || props.grade !== ""}>
-        <View class={`flex-row items-baseline justify-end gap-1 mt-1 py-0.5 px-2 phone:mt-0.5 ${packClass("Plate", "frame")}`}>
+        <View class={`flex-row flex-wrap items-baseline justify-end gap-1 mt-1 @max-reflow/score-hud-body:mt-0.5 ${packClass("Plate", "frame", "tight")}`}>
           <Show when={props.accuracy !== ""}>
             <Text
-              class={`text-title phone:text-base font-bold tabular-nums whitespace-nowrap text-fg`}
+              class={`text-title @max-reflow/score-hud-body:text-base font-bold tabular-nums whitespace-nowrap text-fg`}
               label={t("rhythm.hud.accuracyName", { accuracy: props.accuracy })}
             >
               {props.accuracy}
@@ -40,7 +43,7 @@ export function RhythmScoreHud(props: RhythmScoreHudProps) {
           </Show>
           <Show when={props.grade !== ""}>
             <Text
-              class={`text-display-md phone:text-title leading-none font-bold italic whitespace-nowrap text-gold`}
+              class={`text-display-md @max-reflow/score-hud-body:text-title leading-none font-bold italic whitespace-nowrap text-gold`}
               label={t("rhythm.hud.gradeName", { grade: props.grade })}
             >
               {props.grade}
@@ -50,14 +53,14 @@ export function RhythmScoreHud(props: RhythmScoreHudProps) {
       </Show>
       <Show when={(props.best ?? 0) > 0}>
         <View class={`flex-row items-baseline justify-end gap-1 mt-0.5`}>
-          <Text class={`text-xs font-semibold tracking-label uppercase whitespace-nowrap py-0.25 px-1.5 ${packClass("Plate", "frame")} text-fg-muted`}>
+          <Text class={`text-xs font-semibold tracking-label uppercase whitespace-nowrap ${packClass("Plate", "frame", "tag")} text-fg-muted`}>
             {t("rhythm.hud.best")}
           </Text>
-          <Text class={`text-base font-bold tabular-nums whitespace-nowrap py-0.25 px-1.5 ${packClass("Plate", "frame")} text-fg-muted`}>
+          <Text class={`text-base font-bold tabular-nums whitespace-nowrap ${packClass("Plate", "frame", "tag")} text-fg-muted`}>
             {formatNumber(props.best ?? 0)}
           </Text>
           <Text
-            class={`shrink text-xs font-bold tabular-nums whitespace-nowrap text-success data-trend-down:text-danger ${packClass("Chip", "frame")}`}
+            class={` text-xs font-bold tabular-nums whitespace-nowrap text-success data-trend-down:text-danger ${packClass("Chip", "frame")}`}
             data-trend-up={props.score >= (props.best ?? 0)}
             data-trend-down={props.score < (props.best ?? 0)}
           >

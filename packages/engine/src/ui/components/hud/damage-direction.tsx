@@ -12,6 +12,7 @@ export interface DamageDirectionHit {
 }
 
 export interface DamageDirectionProps {
+  class?: string;
   /** Recent hits. The game removes a hit when its mark should go. */
   hits?: ReadonlyArray<DamageDirectionHit>;
 }
@@ -44,7 +45,7 @@ function arcPoints(angle: number, strength: number): readonly number[] {
  */
 export function DamageDirection(props: DamageDirectionProps) {
   return (
-    <View class="relative w-full h-full min-w-24 min-h-24 pointer-events-none" role="image" label={t("shooter.damage.name")}>
+    <View class={`relative w-full h-full min-w-0 min-h-0 pointer-events-none ${props.class ?? ""}`} role="image" label={t("shooter.damage.name")}>
       <For each={props.hits ?? []} key={(h) => h.id}>
         {(h) => {
           const strength = () => Math.min(Math.max(h().strength ?? 0, 0), 1);

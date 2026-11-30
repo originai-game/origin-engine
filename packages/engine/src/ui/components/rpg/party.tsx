@@ -4,6 +4,7 @@ import { HudBar } from "../hud/bar";
 import "./rpg.en.strings.ts";
 
 export interface RpgPartyProps {
+  class?: string;
   /** Keyed rows of { id, name, portrait, level, health, healthMax, mana, manaMax, down }: portrait a texture (og.load.texture), 0 none; down greys the card and marks it. */
   members?: ReadonlyArray<{ id: string; name: string; portrait: Texture | 0; level: number; health: number; healthMax: number; mana: number; manaMax: number; down: boolean }>;
   /** The member chosen; empty is none. */
@@ -23,7 +24,7 @@ export interface RpgPartyProps {
 
 export function RpgParty(props: RpgPartyProps) {
   return (
-    <View class={`@container/party-body group/party flex-col w-full text-fg text-stroke-3 text-stroke-bg`} role="group" label={t("rpg.party.name")} data-dense={props.dense}>
+    <View class={`@container/party-body @Layout.content group/party flex-col w-full text-fg text-stroke-3 text-stroke-bg ${props.class ?? ""}`} role="group" label={t("rpg.party.name")} data-dense={props.dense}>
       <Show when={(props.members ?? []).length} fallback={
           <View class="text-fg-muted" role="status">
             <Text>{t("rpg.party.empty")}</Text>
@@ -32,15 +33,15 @@ export function RpgParty(props: RpgPartyProps) {
         <View class="flex-row w-full" role="listbox" label={t("rpg.party.name")}>
           <For each={props.members ?? []} key={(m) => m.id}>
             {(m) => (
-            <View class="relative flex-1 min-w-0 flex-col gap-y-px p-1" role="option" label={m().name} selected={m().id === props.selected} data-selected={m().id === props.selected} data-down={m().down} onPress={(e) => props.onChoose?.(e, m().id)}>
+            <View class="relative @Layout.fill flex-col gap-y-px p-1" role="option" label={m().name} selected={m().id === props.selected} data-selected={m().id === props.selected} data-down={m().down} onPress={(e) => props.onChoose?.(e, m().id)}>
               <View class="relative w-full aspect-[1.5] @max-reflow/party-body:aspect-[1.15] group-data-dense/party:aspect-[2] overflow-hidden bg-tile">
                 <Show when={m().portrait}>
                   <Image class="absolute inset-0 size-full" src={m().portrait} />
                 </Show>
               </View>
-              <View class={`absolute left-1 top-1 w-8 min-h-8 flex-col items-center justify-center ${packClass("Chip", "frame")} rounded-capsule`} label={m().down ? t("rpg.party.down") : t("rpg.party.level", { level: m().level })}>
+              <View class={`absolute start-1 top-1 w-8 min-h-8 flex-col items-center justify-center ${packClass("Chip", "frame")} rounded-capsule`} label={m().down ? t("rpg.party.down") : t("rpg.party.level", { level: m().level })}>
                 <Show when={!m().down} fallback={
-                    <Icon class="size-4" name="skull" />
+                    <Icon class="size-icon-sm" name="skull" />
                 }>
                   <Text class="text-xs font-bold">{t("rpg.party.lv")}</Text>
                   <Text class="text-xs font-bold tabular-nums">{formatNumber(m().level)}</Text>

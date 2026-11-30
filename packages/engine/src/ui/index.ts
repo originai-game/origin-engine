@@ -42,7 +42,8 @@ export const Text = host<HostProps & { ruby?: string | undefined }>("text");
 /** A texture (`og.load.texture`; 0 none) drawn over its box, stretched; a class's `nine-<name>` slices a pack's. */
 export const Image = host<HostProps & { src?: Texture | 0 | undefined }>("image");
 export const Icon = host<HostProps & { name?: string | undefined }>("icon");
-export const Scroll = host<HostProps>("scroll");
+/** A bounded viewport around an intrinsic document. `class` sizes the viewport; `contentClass` arranges its children. */
+export const Scroll = host<HostProps & { contentClass?: string | undefined }>("scroll");
 /**
  * A polyline in its box: `points` are x, y pairs in CSS px from the box's
  * top left, stroked by `stroke-*` classes (colour and width; the ink and 1

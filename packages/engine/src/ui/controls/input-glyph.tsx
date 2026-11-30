@@ -37,7 +37,7 @@ export function InputGlyph(props: InputGlyphProps) {
   const size = () => props.size ?? "md";
   return (
     <View
-      class={`group/glyph flex-row items-center justify-center shrink-0 pointer-events-none ${props.class ?? ""}`}
+      class={`group/glyph flex-row items-center justify-center @Layout.content pointer-events-none ${props.class ?? ""}`}
       data-pressed={props.pressed === true}
       data-disabled={props.disabled === true}
       data-pad={props.pad === true}

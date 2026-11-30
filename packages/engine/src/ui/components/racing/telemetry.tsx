@@ -1,10 +1,12 @@
 import { For, Show, Text, View, formatNumber, t } from "@origingame/engine/ui";
 import "./racing.en.strings.ts";
+import { useDockedHudSlot } from "../../layout/hud-stage";
 
 /** The rev arc's start: the lower left, −135° from up, sweeping clockwise over the top. */
 const REV_START = -(3 * Math.PI) / 4;
 
 export interface RacingTelemetryProps {
+  class?: string;
   /** The speed as the game measures it, already in its units (a whole number reads best). */
   speed: number;
   /** The speed's unit as the game words it (km/h, mph); shown under the figure and read with it. */
@@ -35,20 +37,22 @@ export interface RacingTelemetryProps {
  * figure, the lights and the shift cue; read only.
  */
 export function RacingTelemetry(props: RacingTelemetryProps) {
+  const slot = useDockedHudSlot();
   const max = () => props.rpmMax ?? 1;
   const at = (v: number) => (max() > 0 ? (v <= 0 ? 0 : v >= max() ? 1 : v / max()) : 0);
   const revFrac = () => (max() > 0 ? (props.rpm >= max() ? 0.75 : props.rpm <= 0 ? 0 : (0.75 * props.rpm) / max()) : 0);
   const angle = (v: number) => (at(v) * 270 - 135) * (Math.PI / 180);
   return (
     <View
-      class={`group/tel w-fit max-w-full text-fg`}
+      class={`@container/telemetry-body @Layout.content group/tel w-full max-w-tile text-fg ${props.class ?? ""}`}
+      data-compact={slot?.().compact}
       role="group"
       label={t("racing.telemetry.name")}
       data-shift={props.shift}
       data-redline={props.redline > 0 && props.rpm >= props.redline}
     >
       <View
-        class={`relative size-57.5 max-w-full phone:size-37`}
+        class={`relative w-full aspect-square max-w-full`}
         role="meter"
         label={t("racing.telemetry.rpm")}
         valueMin={0}
@@ -75,12 +79,12 @@ export function RacingTelemetry(props: RacingTelemetryProps) {
             return (
               <>
                 <View
-                  class={`absolute w-0.5 h-1.75 bg-fg data-red:bg-foe phone:h-1.25`}
+                  class={`absolute w-0.5 h-1.75 bg-fg data-red:bg-foe @max-reflow/telemetry-body:h-1.25`}
                   style={{ left: `${50 + Math.sin(a()) * 40.5}%`, top: `${50 - Math.cos(a()) * 40.5}%`, transform: `translate(-50%,-50%) rotate(${deg()}deg)` }}
                   data-red={red()}
                 />
                 <Text
-                  class={`absolute text-xs leading-none font-bold tabular-nums whitespace-nowrap text-fg data-red:text-foe-ink phone:hidden`}
+                  class={`absolute text-xs leading-none font-bold tabular-nums whitespace-nowrap text-fg data-red:text-foe-ink`}
                   style={{ left: `${50 + Math.sin(a()) * 35}%`, top: `${50 - Math.cos(a()) * 35}%`, transform: "translate(-50%,-50%)" }}
                   data-red={red()}
                 >
@@ -91,13 +95,13 @@ export function RacingTelemetry(props: RacingTelemetryProps) {
           }}
         </For>
         <View
-          class={`absolute inset-0 m-auto w-3/5 aspect-square flex-col items-center justify-center gap-y-0.75 p-1.5 rounded-full bg-glass shadow-overlay inset-shadow-lit phone:gap-y-0.25 phone:p-0.75`}
+          class={`absolute inset-0 m-auto w-3/5 aspect-square flex-col items-center justify-center gap-y-0.75 p-1.5 rounded-full bg-glass shadow-overlay inset-shadow-lit @max-reflow/telemetry-body:gap-y-0.25 @max-reflow/telemetry-body:p-0.75`}
           role="group"
           label={t("racing.telemetry.speed", { speed: props.speed, units: props.units })}
         >
           <Show when={(props.lights ?? -1) >= 0}>
             <View
-              class={`flex-row items-center gap-x-0.75 w-1/2 h-1.5 mb-0.5 phone:h-1`}
+              class={`flex-row items-center gap-x-0.75 w-1/2 h-1.5 mb-0.5 @max-reflow/telemetry-body:h-1`}
               role="meter"
               label={t("racing.telemetry.lights")}
               valueMin={0}
@@ -108,18 +112,18 @@ export function RacingTelemetry(props: RacingTelemetryProps) {
                 {(i) => {
                   const lit = () => Math.min(Math.max(props.lights ?? 0, 0), 1) >= (i() + 1) / 7 - 0.04;
                   const tone = i() < 3 ? "data-lit:bg-boon data-lit:shadow-glow-sm data-lit:shadow-boon" : i() < 5 ? "data-lit:bg-gold data-lit:shadow-glow-sm data-lit:shadow-gold" : "data-lit:bg-foe data-lit:shadow-glow-sm data-lit:shadow-foe";
-                  return <View class={`flex-1 h-full rounded-capsule bg-track ${tone}`} data-lit={lit()} />;
+                  return <View class={`@Layout.fill h-full rounded-capsule bg-track ${tone}`} data-lit={lit()} />;
                 }}
               </For>
             </View>
           </Show>
-          <Text class={`text-8xl leading-flat font-bold tabular-nums whitespace-nowrap text-fg phone:text-5xl phone:leading-none`}>{formatNumber(props.speed)}</Text>
-          <Text class={`max-w-full min-w-0 text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden text-fg-muted phone:tracking-normal phone:leading-none`}>{props.units}</Text>
+          <Text class={`text-8xl leading-flat font-bold tabular-nums whitespace-nowrap text-fg @max-reflow/telemetry-body:text-5xl @max-reflow/telemetry-body:leading-none group-data-compact/tel:text-5xl`}>{formatNumber(props.speed)}</Text>
+          <Text class={`max-w-full @Layout.text text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden text-fg-muted @max-reflow/telemetry-body:tracking-normal @max-reflow/telemetry-body:leading-none`}>{props.units}</Text>
           <Show when={props.gear !== "" || props.mode !== "" || props.shift}>
-            <View class={`flex-row items-center justify-center gap-x-2 max-w-full min-w-0 mt-1 phone:absolute phone:top-full phone:left-0 phone:right-0 phone:mt-0.5 phone:gap-x-1.25 phone:justify-start`}>
+            <View class={`flex-row flex-wrap items-center justify-center gap-x-2 max-w-full @Layout.text mt-1 @max-reflow/telemetry-body:mt-0.5 @max-reflow/telemetry-body:gap-x-1.25`}>
               <Show when={props.gear !== ""}>
                 <Text
-                  class={`shrink-0 py-0 px-2 text-base leading-tight font-bold tabular-nums whitespace-nowrap text-hud-accent-fg bg-hud-accent rounded-control phone:text-caption`}
+                  class={`@Layout.content py-0 px-2 text-base leading-tight font-bold tabular-nums whitespace-nowrap text-hud-accent-fg bg-hud-accent rounded-control @max-reflow/telemetry-body:text-caption`}
                   role="image"
                   label={t("racing.telemetry.gearValue", { gear: props.gear })}
                 >
@@ -128,10 +132,10 @@ export function RacingTelemetry(props: RacingTelemetryProps) {
               </Show>
               <Show when={props.shift} fallback={
                 <Show when={props.mode !== ""}>
-                  <Text class={`max-w-full min-w-0 text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden text-fg-muted phone:hidden phone:tracking-normal phone:leading-none`}>{props.mode}</Text>
+                  <Text class={`max-w-full @Layout.text text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden text-fg-muted @max-reflow/telemetry-body:tracking-normal @max-reflow/telemetry-body:leading-none`}>{props.mode}</Text>
                 </Show>
               }>
-                <Text class={`max-w-full min-w-0 text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden text-foe-ink phone:tracking-normal phone:leading-none`} role="status">{t("racing.telemetry.shift")}</Text>
+                <Text class={`max-w-full @Layout.text text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden text-foe-ink @max-reflow/telemetry-body:tracking-normal @max-reflow/telemetry-body:leading-none`} role="status">{t("racing.telemetry.shift")}</Text>
               </Show>
             </View>
           </Show>

@@ -39,7 +39,7 @@ export const RatingPrimitive = definePrimitive({
       role: "slider",
       focus: "self",
       keys: ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"],
-      class: "flex-row items-center gap-1 min-h-11 w-fit px-2 -mx-2 rounded-control",
+      class: "@Layout.content focus-visible:@Focus.ring flex-row flex-wrap items-center gap-1 min-h-control max-w-full px-2 -mx-2 rounded-control",
       attrs: (s, p) => ({ valueMin: 0, valueMax: p.api.max(), valueNow: s.value, valueText: `${s.value} / ${p.api.max()}`, disabled: s.disabled, readOnly: s.readOnly }),
       on: {
         key: (e, c) => {
@@ -55,7 +55,7 @@ export const RatingPrimitive = definePrimitive({
     star: slot<{ value: number; clearable?: boolean | undefined }>({
       render: "icon",
       // The star icon is toned (its gold is its own), so an unlit star is greyed and dimmed rather than inked.
-      class: (s, p) => `size-7 transition duration-instant data-preview:scale-110 ${Number(p.key) <= (s.hover ?? s.value) ? "" : "grayscale opacity-dim"}`,
+      class: (s, p) => `@Layout.content size-control p-2 transition duration-instant data-preview:scale-110 ${Number(p.key) <= (s.hover ?? s.value) ? "" : "grayscale opacity-dim"}`,
       attrs: () => ({ name: "star" }),
       state: (s, p) => ({ on: Number(p.key) <= (s.hover ?? s.value), preview: s.hover !== null && Number(p.key) <= s.hover }),
       on: {

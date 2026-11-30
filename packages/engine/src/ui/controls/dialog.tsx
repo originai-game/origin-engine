@@ -1,4 +1,4 @@
-import { Show, Text, View, apiEvent, createFocusTrap, definePrimitive, packClass, type UiChild, type UiEvent } from "@origingame/engine/ui";
+import { Scroll, Show, Text, View, apiEvent, createFocusTrap, definePrimitive, packClass, type UiChild, type UiEvent } from "@origingame/engine/ui";
 import { Button } from "./button";
 
 export interface DialogOptions {
@@ -31,7 +31,7 @@ export const ModalPrimitive = definePrimitive({
     return { dismiss, ...createFocusTrap({ active: () => ctx.store().open, onBack: dismiss }), close: () => ctx.options().onClose?.(apiEvent(ctx.world, "close")) };
   },
   slots: (slot) => ({
-    root: slot({ present: (s) => s.open, use: (api) => [api.trap] }),
+    root: slot({ class: "@Layout.overlay flex-col", present: (s) => s.open, use: (api) => [api.trap] }),
     scrim: slot({ attrs: () => ({ tabIndex: -1 }), press: (e, c) => c.api.dismiss(e) }),
     panel: slot({ attrs: () => ({ sound: "open", exitSound: "close" }) }),
   }),
@@ -45,8 +45,10 @@ export interface DialogProps extends DialogOptions {
   title?: string | undefined;
   /** What it says under the heading. */
   description?: string | undefined;
-  /** Classes of the document that uses it, on its panel. */
+  /** Classes after the modal layer's own, on its root. Restyle the panel through Dialog.frame. */
   class?: string | undefined;
+  /** An explicit alert dialog (for example Confirm). */
+  role?: "dialog" | "alertdialog" | undefined;
   /** The buttons, in a row at its foot. */
   actions?: any;
   /** What it holds between its text and its buttons. */
@@ -63,23 +65,25 @@ export interface DialogProps extends DialogOptions {
  */
 export function Dialog(props: DialogProps): UiChild {
   return (
-    <ModalPrimitive.Root open={props.open} dismissible={props.dismissible} onClose={props.onClose} id={props.id} class="absolute inset-0 flex p-4">
+    <ModalPrimitive.Root open={props.open} dismissible={props.dismissible} onClose={props.onClose} id={props.id} class={`p-safe-4 ${props.class ?? ""}`}>
       <ModalPrimitive.Scrim />
       <ModalPrimitive.Panel
-        role={props.actions && !props.children ? "alertdialog" : "dialog"}
+        role={props.role ?? (props.actions && !props.children ? "alertdialog" : "dialog")}
         label={props.title}
         description={props.description}
-        class={`${packClass("Dialog", "frame")} ${packClass("Modal", "frame")} ${props.class ?? ""}`}
+        class={`${packClass("Dialog", "frame")} ${packClass("Modal", "frame")} @Layout.pane max-w-full max-h-full overflow-hidden`}
       >
-        <Show when={props.title}>
-          <Text class={packClass("Dialog", "title")} role="heading" level={2}>{props.title}</Text>
-        </Show>
-        <Show when={props.description}>
-          <Text class={packClass("Dialog", "body")}>{props.description}</Text>
-        </Show>
-        {props.children}
+        <Scroll contentClass="gap-3">
+          <Show when={props.title}>
+            <Text class={packClass("Dialog", "title")} role="heading" level={2}>{props.title}</Text>
+          </Show>
+          <Show when={props.description}>
+            <Text class={packClass("Dialog", "body")}>{props.description}</Text>
+          </Show>
+          {props.children}
+        </Scroll>
         <Show when={props.actions}>
-          <View class={packClass("Dialog", "actions")}>{props.actions}</View>
+          <View class={`${packClass("Dialog", "actions")} @Layout.content`}>{props.actions}</View>
         </Show>
       </ModalPrimitive.Panel>
     </ModalPrimitive.Root>

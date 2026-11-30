@@ -16,6 +16,8 @@ export interface DamageHit {
 }
 
 export interface DamageNumbersProps {
+  /** Classes appended to each world-anchored number; there is no layout wrapper. */
+  class?: string;
   /** The hits: each { id, entity, at, amount, color } kept for the rise's length, id unique per hit, entity the unit by its bits (0: at, a world point x y z), color #rrggbb (empty is white). Each new row spawns one number on the GPU that rises and fades. */
   hits?: ReadonlyArray<DamageHit>;
 }
@@ -55,7 +57,7 @@ export function DamageNumbers(props: DamageNumbersProps) {
         <Text
           anchor={h().entity ? (h().entity as Entity) : parsePoint(h().at)}
           declutter="stack"
-          class={`-translate-x-1/2 pointer-events-none whitespace-nowrap ${packClass("Damage", "number")} ${KINDS.includes(h().kind ?? "") ? packClass("Damage", "number", h().kind) : ""}`}
+          class={`-translate-x-1/2 pointer-events-none whitespace-nowrap ${packClass("Damage", "number")} ${KINDS.includes(h().kind ?? "") ? packClass("Damage", "number", h().kind) : ""} ${props.class ?? ""}`}
           style={{ color: h().color || undefined }}
         >
           {formatHit(h())}

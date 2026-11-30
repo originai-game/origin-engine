@@ -1,13 +1,13 @@
-import { Show, View, definePrimitive, packClass, type UiChild, type UiEvent } from "@origingame/engine/ui";
+import { Show, View, definePrimitive, packClass, type HostProps, type UiChild, type UiEvent } from "@origingame/engine/ui";
 import { buttonVariant, type ButtonVariant } from "./button";
 
-const BOX = { sm: "size-11", md: "size-11", lg: "size-14" };
-const ICON = { sm: "size-4", md: "size-5", lg: "size-6" };
+const BOX = { sm: "size-control-sm", md: "size-control", lg: "size-control-lg" };
+const ICON = { sm: "size-icon-sm", md: "size-icon", lg: "size-icon-lg" };
 
 export interface IconButtonOptions {
   /** The look, as Button's: `ghost` (the default), `neutral`, `primary`, `danger`, `outline` … */
   variant?: ButtonVariant | undefined;
-  /** `sm` (44 px target, 16 px icon), `md` (44 px, 20 px icon, the default) or `lg` (56 px, 24 px icon). */
+  /** `sm`, `md` (default) or `lg`: theme control and icon roles. Touch density keeps targets at least 44 px. */
   size?: "sm" | "md" | "lg" | undefined;
   /** Its action is running: the pack's spinner replaces the icon. */
   busy?: boolean | undefined;
@@ -31,7 +31,7 @@ export const IconButtonPrimitive = definePrimitive({
       role: "button",
       focus: "self",
       attrs: (s) => ({ busy: s.busy || undefined }),
-      class: (_s, p) => `flex-row items-center justify-center p-0 shrink-0 ${BOX[p.props.size ?? "md"]} ${packClass("Button", "plate", buttonVariant(p.props.variant ?? "ghost"))}`,
+      class: (_s, p) => `focus-visible:@Focus.ring flex-row items-center justify-center p-0 @Layout.content ${BOX[p.props.size ?? "md"]} ${packClass("Button", "plate", buttonVariant(p.props.variant ?? "ghost"))}`,
     }),
     icon: slot<{ size?: "sm" | "md" | "lg" | undefined }>({
       render: "icon",
@@ -41,7 +41,7 @@ export const IconButtonPrimitive = definePrimitive({
   }),
 });
 
-export interface IconButtonProps extends IconButtonOptions {
+export interface IconButtonProps extends IconButtonOptions, HostProps {
   /** What a screen reader calls it: required, since it has no words. */
   label: string;
   /** The atlas icon it shows (close, settings, play). */
@@ -60,7 +60,7 @@ export interface IconButtonProps extends IconButtonOptions {
 
 /**
  * A square press target with only an icon (close, settings, mute): always
- * at least the 44 px touch target, always named for screen readers. The
+ * density-sized and named for screen readers. The
  * pack dresses it as a Button (`Button.plate.<variant>`), every state
  * included; `IconButton.frame` adds what is its own (the square, the
  * radius).

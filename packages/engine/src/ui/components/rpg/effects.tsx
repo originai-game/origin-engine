@@ -1,9 +1,11 @@
+import { useDockedHudSlot } from "../../layout/hud-stage";
 import type { Texture } from "@origingame/engine";
 import { For, packClass, View, t } from "@origingame/engine/ui";
 import { HudEffect } from "../hud/effect";
 import "./rpg.en.strings.ts";
 
 export interface RpgEffectsProps {
+  class?: string;
   /** The buffs and debuffs on a character in the game's order, keyed rows of { id, name, icon, glyph, remaining, label, harmful }: name for a reader; icon a texture (0: the glyph, an icon name, in its place); remaining the share of its time still to run, 0 to 1 (a dark radial sweep over the art; negative: no timer); label its time or stacks as the game words it, on a tag (0:12, ×3), empty for none; harmful a debuff (on data-harmful, never colour alone: the edge and the tag's ink both change). */
   effects?: ReadonlyArray<{ id: string; name: string; icon: Texture | 0; glyph: string; remaining: number; label: string; harmful: boolean }>;
 }
@@ -16,11 +18,12 @@ export interface RpgEffectsProps {
  */
 
 export function RpgEffects(props: RpgEffectsProps) {
+  const dock = useDockedHudSlot();
   return (
     <View
-      class={`flex-row flex-wrap max-w-full p-2 gap-x-2 gap-y-1 phone:gap-x-1.5 ${packClass("Plate", "frame")}`}
+      class={`group/dock-rpg-effects @container/rpg-effects @Layout.content flex-row flex-wrap max-w-full gap-x-2 gap-y-1 data-compact:gap-x-1.5 ${packClass("Plate", "frame")} ${props.class ?? ""}`}
       role="list"
-      label={t("rpg.effects.name")}
+      label={t("rpg.effects.name")} data-compact={dock?.().compact}
     >
       <For each={props.effects ?? []} key={(e) => e.id}>
         {(e) => (

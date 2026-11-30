@@ -1,4 +1,4 @@
-import { Icon, Show, Text, View, definePrimitive, packClass, type UiChild, type UiEvent } from "@origingame/engine/ui";
+import { Icon, Show, Text, View, definePrimitive, packClass, type HostProps, type UiChild, type UiEvent } from "@origingame/engine/ui";
 import { buttonVariant } from "./button";
 
 type Lit = { id: string; danger?: boolean | undefined; disabled?: boolean | undefined };
@@ -32,14 +32,14 @@ export const MenuListPrimitive = definePrimitive({
       role: "menu",
       // What it stands in is the pack's (`MenuList.frame`: a drawn panel, or nothing); a menu's column is bounded, so a pack's entry bars never stretch across the screen.
       pack: "frame",
-      class: `@container/menu w-120 max-w-full gap-y-0.5 ${packClass("List", "cascade")}`,
+      class: `@container/menu w-pane-md max-w-full gap-y-0.5 ${packClass("List", "cascade")}`,
       attrs: (_s, p) => ({ focusGroup: p.props.wrap ? "wrap" : "stop", focusMemory: true }),
     }),
     entry: slot<Lit>({
       role: "button",
       focus: "self",
       class: (_s, p) =>
-        `group/entry flex-row items-center justify-center font-semibold transition-transform duration-control active:scale-press min-h-11 px-4 gap-2 text-base ${packClass("Button", "plate", buttonVariant(p.props.danger ? "menu-danger" : "menu"))} ${packClass("List", "item")}`,
+        `group/entry flex-row items-center justify-center font-semibold transition-transform duration-control active:scale-press min-h-control px-4 gap-2 text-base ${packClass("Button", "plate", buttonVariant(p.props.danger ? "menu-danger" : "menu"))} ${packClass("List", "item")}`,
       attrs: (s, p) => ({ name: p.key, current: lit(s, p) }),
       state: (s, p) => ({ current: lit(s, p) }),
       on: {
@@ -57,19 +57,18 @@ export const MenuListPrimitive = definePrimitive({
   }),
 });
 
-export interface MenuListProps extends MenuListOptions {
+export interface MenuListProps extends MenuListOptions, HostProps {
   /** What screen readers call it ("Main menu"). */
   label?: string | undefined;
   /** Classes of the document that uses it, after its own. */
   class?: string | undefined;
   /** Its `MenuEntry`s, and spacers between groups. */
   children?: any;
-  [data: `data-${string}`]: unknown;
 }
 
 /**
  * A front-end menu (a main menu's, a pause menu's), the
- * `MenuListPrimitive`: a column of `MenuEntry`s, 30 rem wide unless the
+ * `MenuListPrimitive`: a column of `MenuEntry`s, theme pane-md wide unless the
  * document says otherwise, in what the pack stands it in (`MenuList.frame`). One bar stands behind the
  * current entry and glides to the next one as the pointer or the focus
  * moves (`MenuList.indicator`); the pack's cursor marks its leading edge
@@ -79,7 +78,7 @@ export function MenuList(props: MenuListProps): UiChild {
   return <MenuListPrimitive.Root {...props} />;
 }
 
-export interface MenuEntryProps {
+export interface MenuEntryProps extends HostProps {
   /** Its key in the list, unique among its entries (newGame); also the node name the probe finds it by. */
   id: string;
   /** Its words. */
@@ -102,10 +101,10 @@ export interface MenuEntryProps {
 /** One entry of a `MenuList`, which takes the list's bar while hovered or focused. */
 export function MenuEntry(props: MenuEntryProps): UiChild {
   return (
-    <MenuListPrimitive.Entry id={props.id} danger={props.danger} disabled={props.disabled} autofocus={props.autofocus} class={props.class} onPress={(e) => props.onPress?.(e)}>
+    <MenuListPrimitive.Entry {...props}>
       <MenuListPrimitive.Indicator id={props.id} danger={props.danger} disabled={props.disabled} />
       <MenuListPrimitive.Cursor id={props.id} danger={props.danger} disabled={props.disabled} />
-      <View class="relative grow shrink min-w-0 transition-transform duration-control ease-out group-data-current/entry:translate-x-2 rtl:group-data-current/entry:-translate-x-2">
+      <View class="relative @Layout.viewport transition-transform duration-control ease-out group-data-current/entry:translate-x-2 rtl:group-data-current/entry:-translate-x-2">
         <Text class={`${packClass("MenuList", "label")} ${props.size === "md" ? packClass("MenuList", "label", "md") : ""}`}>{props.label}</Text>
         <Show when={props.line}>
           <Text class={packClass("MenuList", "line")}>{props.line}</Text>

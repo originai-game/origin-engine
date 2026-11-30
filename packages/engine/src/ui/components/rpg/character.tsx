@@ -1,8 +1,10 @@
+import { Button } from "../../controls/button";
 import type { Texture } from "@origingame/engine";
 import { For, Icon, Image, packClass, Show, Text, View, t, type UiEvent } from "@origingame/engine/ui";
 import "./rpg.en.strings.ts";
 
 export interface RpgCharacterProps {
+  class?: string;
   /** A heading band over the figure (Equipment); empty shows the name header instead. */
   title: string;
   /** The character's name; with an empty title it heads the sheet beside the portrait. */
@@ -38,7 +40,7 @@ export interface RpgCharacterProps {
 export function RpgCharacter(props: RpgCharacterProps) {
   return (
     <View
-      class={`@container/character-body group/sheet flex-col ${packClass("Panel", "frame")}`}
+      class={`@container/character-body @Layout.pane group/sheet flex-col ${packClass("Panel", "frame")} ${props.class ?? ""}`}
       label={props.title !== "" ? props.title : props.name}
       data-narrow={props.compact}
       data-dense={props.dense}
@@ -47,12 +49,12 @@ export function RpgCharacter(props: RpgCharacterProps) {
           <View class={`flex-row items-start w-full gap-x-3 pb-2 inset-shadow-underline inset-shadow-sheen`}>
             <Show when={props.portrait !== 0}>
               <Image
-                class={`size-16 shrink-0 rounded-block @max-reflow/character-body:size-12`}
+                class={`size-16 @Layout.content rounded-block @max-reflow/character-body:size-12`}
                 src={props.portrait}
                 label=""
               />
             </Show>
-            <View class={`flex-col items-start min-w-0 gap-y-0.5`}>
+            <View class={`flex-col items-start @Layout.text gap-y-0.5`}>
               <Text
                 class={`max-w-full text-3xl leading-flat font-bold tracking-label uppercase text-fg @max-reflow/character-body:text-xl`}
               >
@@ -67,14 +69,14 @@ export function RpgCharacter(props: RpgCharacterProps) {
             </View>
           </View>
       }>
-        <View class={`flex-row items-center justify-center w-full shrink-0`}>
-          <View class={`w-12 h-4 shrink-0`} />
+        <View class={`flex-row items-center justify-center w-full @Layout.content`}>
+          <View class={`w-12 h-4 @Layout.content`} />
           <Text
-            class={`min-w-0 text-title leading-tight font-bold tracking-label uppercase text-fg text-center whitespace-normal`}
+            class={`@Layout.text text-title leading-tight font-bold tracking-label uppercase text-fg text-center whitespace-normal`}
           >
             {props.title}
           </Text>
-          <View class={`w-12 h-4 shrink-0`} />
+          <View class={`w-12 h-4 @Layout.content`} />
         </View>
       </Show>
       <View class={`relative flex-row justify-between w-full px-1 py-2 bg-linear-to-b from-hud-accent to-transparent`}>
@@ -87,9 +89,9 @@ export function RpgCharacter(props: RpgCharacterProps) {
           <For each={props.slots ?? []} key={(s) => s.id}>
             {(s) => (
             <Show when={s().side === "start"}>
-              <View
-                class={`flex-row items-center justify-center gap-1 group/cell flex size-19 p-1 text-fg data-empty:bg-tile data-empty:text-fg-muted @max-reflow/character-body:size-13.5 @max-reflow/character-body:p-0.5 group-data-dense/sheet:size-12 group-data-dense/sheet:p-0.5 ${packClass("Button", "plate")}`}
-                role="button"
+              <Button
+                class={`flex-row items-center justify-center gap-1 group/cell flex size-19 p-1 text-fg data-empty:bg-tile data-empty:text-fg-muted @max-reflow/character-body:size-13.5 @max-reflow/character-body:p-0.5 group-data-dense/sheet:size-12 group-data-dense/sheet:p-0.5 `}
+                variant="neutral"
                 label={s().label}
                 selected={s().id === props.selected}
                 data-empty={!s().icon}
@@ -111,7 +113,7 @@ export function RpgCharacter(props: RpgCharacterProps) {
                     name={s().icon || "plus"}
                   />
                 </View>
-              </View>
+              </Button>
             </Show>
             )}
           </For>
@@ -120,9 +122,9 @@ export function RpgCharacter(props: RpgCharacterProps) {
           <For each={props.slots ?? []} key={(s) => s.id}>
             {(s) => (
             <Show when={s().side === "end"}>
-              <View
-                class={`flex-row items-center justify-center gap-1 group/cell flex size-19 p-1 text-fg data-empty:bg-tile data-empty:text-fg-muted @max-reflow/character-body:size-13.5 @max-reflow/character-body:p-0.5 group-data-dense/sheet:size-12 group-data-dense/sheet:p-0.5 ${packClass("Button", "plate")}`}
-                role="button"
+              <Button
+                class={`flex-row items-center justify-center gap-1 group/cell flex size-19 p-1 text-fg data-empty:bg-tile data-empty:text-fg-muted @max-reflow/character-body:size-13.5 @max-reflow/character-body:p-0.5 group-data-dense/sheet:size-12 group-data-dense/sheet:p-0.5 `}
+                variant="neutral"
                 label={s().label}
                 selected={s().id === props.selected}
                 data-empty={!s().icon}
@@ -144,7 +146,7 @@ export function RpgCharacter(props: RpgCharacterProps) {
                     name={s().icon || "plus"}
                   />
                 </View>
-              </View>
+              </Button>
             </Show>
             )}
           </For>
@@ -156,16 +158,16 @@ export function RpgCharacter(props: RpgCharacterProps) {
           role="table"
           label={t("rpg.character.attributes")}
         >
-          <View class={`flex-col self-stretch min-w-0 grow basis-0`}>
+          <View class={`flex-col self-stretch @Layout.fill`}>
             <For each={props.attributes ?? []} key={(a) => a.id}>
               {(a) => (
               <Show when={a().group === "a"}>
                 <View class={`flex-row items-center gap-2 py-1 inset-shadow-underline inset-shadow-sheen`} role="row">
-                  <Icon class={`text-fg-muted size-4 shrink-0 group-data-dense/sheet:hidden`} name={a().icon} />
-                  <Text class={`min-w-0 grow text-caption font-semibold text-fg-muted`} role="rowheader">
+                  <Icon class={`text-fg-muted size-icon-sm @Layout.content group-data-dense/sheet:hidden`} name={a().icon} />
+                  <Text class={`@Layout.viewport text-caption font-semibold text-fg-muted`} role="rowheader">
                     {a().label}
                   </Text>
-                  <Text class={`shrink-0 whitespace-nowrap text-lg font-bold tabular-nums`} role="cell">
+                  <Text class={`@Layout.content whitespace-nowrap text-lg font-bold tabular-nums`} role="cell">
                     {a().value}
                   </Text>
                 </View>
@@ -174,16 +176,16 @@ export function RpgCharacter(props: RpgCharacterProps) {
             </For>
           </View>
           <View class={`w-px self-stretch group-data-narrow/sheet:hidden`} />
-          <View class={`flex-col self-stretch min-w-0 grow basis-0`}>
+          <View class={`flex-col self-stretch @Layout.fill`}>
             <For each={props.attributes ?? []} key={(a) => a.id}>
               {(a) => (
               <Show when={a().group === "b"}>
                 <View class={`flex-row items-center gap-2 py-1 inset-shadow-underline inset-shadow-sheen`} role="row">
-                  <Icon class={`text-fg-muted size-4 shrink-0 group-data-dense/sheet:hidden`} name={a().icon} />
-                  <Text class={`min-w-0 grow text-caption font-semibold text-fg-muted`} role="rowheader">
+                  <Icon class={`text-fg-muted size-icon-sm @Layout.content group-data-dense/sheet:hidden`} name={a().icon} />
+                  <Text class={`@Layout.viewport text-caption font-semibold text-fg-muted`} role="rowheader">
                     {a().label}
                   </Text>
-                  <Text class={`shrink-0 whitespace-nowrap text-lg font-bold tabular-nums`} role="cell">
+                  <Text class={`@Layout.content whitespace-nowrap text-lg font-bold tabular-nums`} role="cell">
                     {a().value}
                   </Text>
                 </View>

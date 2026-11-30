@@ -22,7 +22,7 @@ export interface BackdropProps {
 export function Backdrop(props: BackdropProps) {
   const veil = () => props.veil ?? "none";
   return (
-    <View class={`absolute inset-0 pointer-events-none overflow-hidden ${props.class ?? ""}`}>
+    <View class={`@container/backdrop absolute inset-0 pointer-events-none overflow-hidden ${props.class ?? ""}`}>
       <Show when={props.art !== 0} fallback={
         <Show when={!props.over}>
           <View class={`absolute inset-0 ${packClass("Screen", "backdrop")}`} />
@@ -36,10 +36,10 @@ export function Backdrop(props: BackdropProps) {
         <View class={`absolute inset-0 ${packClass("Screen", "vignette")}`} />
       </Show>
       <Show when={veil() === "side"}>
-        <View class={`absolute inset-y-0 left-0 w-3/4 portrait:inset-x-0 portrait:top-auto portrait:h-full portrait:w-full phone:inset-x-0 phone:top-auto phone:h-full phone:w-full ${packClass("Screen", "veil", "side")}`} />
+        <View class={`absolute inset-y-0 start-0 w-3/4 @max-reflow/backdrop:w-full ${packClass("Screen", "veil", "side")}`} />
       </Show>
       <Show when={veil() === "foot"}>
-        <View class={`absolute inset-x-0 bottom-0 h-3/5 portrait:h-3/4 ${packClass("Screen", "veil", "foot")}`} />
+        <View class={`absolute inset-x-0 bottom-0 h-3/5 @max-reflow/backdrop:h-3/4 ${packClass("Screen", "veil", "foot")}`} />
       </Show>
       <Show when={veil() === "full"}>
         <View class={`absolute inset-0 ${packClass("Screen", "veil", "full")}`} />

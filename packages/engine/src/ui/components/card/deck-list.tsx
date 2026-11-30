@@ -1,8 +1,10 @@
 import {For, Scroll, Show, Text, packClass, type UiEvent, View, t} from "@origingame/engine/ui";
 import { Button } from "../../controls/button";
+import { Toolbar } from "../../controls/toolbar";
 import "./card.en.strings.ts";
 
 export interface CardDeckListProps {
+  class?: string;
   /** The deck's name as the player named it. */
   title: string;
   /** The deck's cards in the game's order (by cost, then name), keyed rows of { id, name, cost, type, rarity, copies, canAdd, canRemove }: copies the game's count; canAdd and canRemove the game's answers (its copy limit, its deck limit, a card the deck must keep). */
@@ -40,14 +42,14 @@ export interface CardDeckListProps {
  */
 export function CardDeckList(props: CardDeckListProps) {
   return (
-    <View class={`grow shrink basis-0 gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame")}`} label={props.title}>
-      <View class={`flex-row items-center min-h-12 border-b border-border-muted w-full py-1 px-4 gap-2`}>
-        <Text class={`font-display text-base font-bold leading-tight text-fg whitespace-nowrap text-ellipsis m-0 overflow-hidden shrink`}>
+    <View class={`@container/deck-list-body @Layout.fill w-full max-w-full gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title}>
+      <View class={`@Layout.content flex-row items-center min-h-header border-b border-border-muted w-full py-1 px-4 gap-2 @max-reflow/deck-list-body:flex-wrap`}>
+        <Text class={`font-display text-base font-bold leading-tight text-fg whitespace-nowrap text-ellipsis overflow-hidden`}>
           {props.title}
         </Text>
       </View>
       <Show when={props.limit}>
-        <View class={`group/size grid grid-cols-[1fr_auto] w-full items-baseline py-0 px-1`} data-under={props.total < props.limit} data-over={props.total > props.limit}>
+        <View class={`group/size @Layout.grid grid-cols-[1fr_auto] w-full items-baseline py-0 px-1`} data-under={props.total < props.limit} data-over={props.total > props.limit}>
           <Text class="text-xs font-semibold tracking-kicker uppercase text-fg-muted">
             {t("card.deck.size")}
           </Text>
@@ -60,21 +62,21 @@ export function CardDeckList(props: CardDeckListProps) {
         </View>
       </Show>
       <Show when={props.entries.length} fallback={
-          <View class="grow shrink basis-0 justify-center items-center w-full gap-2" role="status">
-            <Text class="m-0">{t("card.deck.empty")}</Text>
+          <View class="@Layout.fill justify-center items-center w-full gap-2" role="status">
+            <Text class="">{t("card.deck.empty")}</Text>
           </View>
       }>
-        <Scroll class="grow shrink basis-0 gap-2">
+        <Scroll class="" contentClass="gap-2">
           <View class="w-full gap-0.5" role="list" label={props.title}>
             <For each={props.entries}>
               {(e) => (
               <View class={`flex-row items-center text-rim-strong transition duration-control w-full pr-0.5 gap-0.5 rounded-control data-type-attack:text-danger data-type-skill:text-info data-type-power:text-epic data-type-curse:text-fg-subtle data-down:opacity-dim ${e().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")}`} role="listitem" current={e().id === props.selected} data-type-attack={(e().type) === 'attack'} data-type-curse={(e().type) === 'curse'} data-type-power={(e().type) === 'power'} data-type-skill={(e().type) === 'skill'} data-type-status={(e().type) === 'status'} data-selected={e().id === props.selected}>
-                <Button variant="ghost" class={`grow shrink basis-0 min-h-11 px-2`} label={e().name} onPress={(ev) => props.onChoose?.(ev, e().id)}>
+                <Button variant="ghost" class={`@Layout.action px-2`} label={e().name} onPress={(ev) => props.onChoose?.(ev, e().id)}>
                   <View class="flex-row items-center w-full gap-2">
                     <View class={`flex-row items-center w-6.25 h-7.25 justify-center bg-linear-to-b from-hud-accent-hi to-hud-accent text-hud-accent-fg font-bold gap-0`} label={t("card.face.cost", { cost: e().cost })}>
-                      <Text class="shrink">{e().cost}</Text>
+                      <Text class="">{e().cost}</Text>
                     </View>
-                    <Text class={`grow shrink basis-0 text-start whitespace-nowrap text-ellipsis font-semibold overflow-hidden`}>
+                    <Text class={`@Layout.fill text-start whitespace-nowrap text-ellipsis font-semibold overflow-hidden`}>
                       {e().name}
                     </Text>
                     <Text class={`whitespace-nowrap font-bold`}>
@@ -82,12 +84,14 @@ export function CardDeckList(props: CardDeckListProps) {
                     </Text>
                   </View>
                 </Button>
-                <View class={`flex-row gap-1 w-11 min-h-11 items-center justify-center bg-raised-lo inset-ring-hairline inset-ring-border text-fg p-0 disabled:text-fg-muted`} role="button" disabled={!e().canRemove} label={t("card.deck.remove", { name: e().name })} onPress={(ev) => props.onRemove?.(ev, e().id)} onAction={{ details: (ev) => props.onRemove?.(ev, e().id) }}>
-                  <Text class="text-center">{t("card.deck.less")}</Text>
-                </View>
-                <View class={`flex-row gap-1 w-11 min-h-11 items-center justify-center bg-raised-lo inset-ring-hairline inset-ring-border text-fg p-0 disabled:text-fg-muted`} role="button" disabled={!e().canAdd} label={t("card.deck.add", { name: e().name })} onPress={(ev) => props.onAdd?.(ev, e().id)}>
-                  <Text class="text-center">{t("card.deck.more")}</Text>
-                </View>
+                <Toolbar class="@Layout.content flex-row gap-0.5" label={e().name}>
+                  <Button class={`flex-row gap-1 size-control items-center justify-center bg-raised-lo inset-ring-hairline inset-ring-border text-fg p-0 disabled:text-fg-muted`} disabled={!e().canRemove} label={t("card.deck.remove", { name: e().name })} onPress={(ev) => props.onRemove?.(ev, e().id)} onAction={{ details: (ev) => { if (e().canRemove) props.onRemove?.(ev, e().id); } }}>
+                    <Text class="text-center">{t("card.deck.less")}</Text>
+                  </Button>
+                  <Button class={`flex-row gap-1 size-control items-center justify-center bg-raised-lo inset-ring-hairline inset-ring-border text-fg p-0 disabled:text-fg-muted`} disabled={!e().canAdd} label={t("card.deck.add", { name: e().name })} onPress={(ev) => props.onAdd?.(ev, e().id)}>
+                    <Text class="text-center">{t("card.deck.more")}</Text>
+                  </Button>
+                </Toolbar>
               </View>
               )}
             </For>
@@ -96,7 +100,7 @@ export function CardDeckList(props: CardDeckListProps) {
       </Show>
       <Show when={props.confirmLabel}>
         <View class="flex-row items-center w-full gap-2">
-          <Button variant="primary" class={`w-full min-h-11 shrink`} disabled={!props.canConfirm} onPress={(e) => props.onConfirm?.(e)}>
+          <Button variant="primary" class={`w-full min-h-control`} disabled={!props.canConfirm} onPress={(e) => props.onConfirm?.(e)}>
             <Text>{props.confirmLabel}</Text>
           </Button>
         </View>

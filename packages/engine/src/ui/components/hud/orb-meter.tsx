@@ -2,6 +2,7 @@ import { Show, Text, View, formatNumber, packClass, t } from "@origingame/engine
 import "./orb-meter.en.strings.ts";
 
 export interface OrbMeterProps {
+  class?: string;
   /** The value. */
   value: number;
   /** Its maximum. Default 1. */
@@ -31,7 +32,7 @@ export function OrbMeter(props: OrbMeterProps) {
   const share = () => (max() <= 0 ? 0 : Math.min(Math.max(props.value, 0) / max(), 1));
   return (
     <View
-      class={`group/orb flex-col items-center gap-y-0.5`}
+      class={`group/orb flex-col items-center max-w-full gap-y-0.5 ${props.class ?? ""}`}
       role="meter"
       label={(props.name ?? "") !== "" ? props.name : (props.label ?? "") !== "" ? props.label : t("component.orb-meter.health")}
       valueMin={0}

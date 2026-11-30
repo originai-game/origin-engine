@@ -81,8 +81,9 @@ fn pack_tree() -> Tree {
     t.resize(800.0, 600.0);
     let pack = og_ui_next::pack::Pack::new(&[og_ui_next::pack::Layer::default_pack()]);
     let theme = pack.theme_json(og_ui_next::pack::Scheme::Dark);
-    let classes =
-        std::cell::RefCell::new(og_ui_next::classes::Classes::new(Some(&theme)).unwrap().0);
+    let mut classes = og_ui_next::classes::Classes::new(Some(&theme)).unwrap().0;
+    classes.set_variants(pack.variants().clone());
+    let classes = std::cell::RefCell::new(classes);
     let env = og_ui_next::classes::Env {
         window: [800.0, 600.0],
         dark: true,
@@ -156,6 +157,113 @@ fn face() -> og_text::fonts::Collection {
     fonts.set_generic(og_text::fonts::GenericFamily::SansSerif, &family);
     fonts.set_fallback(None, &[face]);
     fonts
+}
+
+#[test]
+fn scroll_documents_keep_auto_panes_and_clipped_grid_cards_intrinsic() {
+    let mut tree = pack_tree();
+    let mut fonts = face();
+    let mut b = Batch::default();
+    // A bounded split: the leading pane takes the remainder, while an
+    // auto-row action pane must retain its content contribution.
+    b.create(1, UiHostTag::View);
+    b.class(
+        1,
+        "absolute w-80 h-60 grid grid-cols-1 grid-rows-[minmax(0,1fr)_auto]",
+    );
+    b.insert(0, 1);
+    for (viewport, content_height) in [(2, 400), (5, 80)] {
+        b.create(viewport, UiHostTag::Scroll);
+        b.class(viewport, "@Layout.viewport");
+        b.create(viewport + 1, UiHostTag::View);
+        b.class(viewport + 1, "@Layout.document");
+        b.create(viewport + 2, UiHostTag::View);
+        b.style(viewport + 2, &format!("height:{content_height}px"));
+        b.insert(viewport + 1, viewport + 2);
+        b.insert(viewport, viewport + 1);
+        b.insert(1, viewport);
+    }
+    // Four cards, two rows, each with 48 points of art and 40 of controls.
+    // Clipping the art must not let the document squeeze those rows.
+    b.create(10, UiHostTag::Scroll);
+    b.class(10, "absolute left-90 w-80 h-30 @Layout.viewport");
+    b.create(11, UiHostTag::View);
+    b.class(11, "@Layout.document");
+    b.create(12, UiHostTag::View);
+    b.class(12, "@Layout.grid grid-cols-2 gap-0");
+    for card in [13, 16, 19, 22] {
+        b.create(card, UiHostTag::View);
+        b.class(card, "overflow-hidden");
+        for (child, height) in [(card + 1, 48), (card + 2, 40)] {
+            b.create(child, UiHostTag::View);
+            b.style(child, &format!("height:{height}px"));
+            b.insert(card, child);
+        }
+        b.insert(12, card);
+    }
+    b.insert(11, 12);
+    b.insert(10, 11);
+    b.insert(0, 10);
+    // An action row shares width without resetting each control's own
+    // block minimum, unlike the bounded panes above.
+    b.create(30, UiHostTag::View);
+    b.class(30, "absolute top-70 w-80 h-12 flex-row items-center");
+    for (id, minimum) in [(31, 37), (32, 41)] {
+        b.create(id, UiHostTag::View);
+        b.class(id, &format!("min-h-[{minimum}px] @Layout.action"));
+        b.insert(30, id);
+    }
+    b.insert(0, 30);
+    // A no-wrap rail nested in the document must expose its overflow to
+    // the viewport, so keyboard focus can reveal its final item.
+    b.create(40, UiHostTag::Scroll);
+    b.class(40, "absolute top-90 w-80 h-20 @Layout.viewport");
+    b.create(41, UiHostTag::View);
+    b.class(41, "@Layout.document");
+    b.create(42, UiHostTag::View);
+    b.class(42, "@Layout.content flex-row flex-nowrap");
+    for id in 43..47 {
+        b.create(id, UiHostTag::View);
+        b.class(id, "@Layout.content w-45 h-16");
+        b.listen(id, UiEventKind::Press);
+        b.insert(42, id);
+    }
+    b.insert(41, 42);
+    b.insert(40, 41);
+    b.insert(0, 40);
+    // Action labels keep their minimum content width; a wrapped footer
+    // moves the next action down instead of painting through its edge.
+    b.create(50, UiHostTag::View);
+    b.class(50, "absolute left-90 top-90 w-44 h-20 flex-row flex-wrap");
+    for id in [51, 53] {
+        b.create(id, UiHostTag::View);
+        b.class(id, "@Layout.action min-h-8");
+        b.create(id + 1, UiHostTag::View);
+        b.class(id + 1, "w-30 h-8");
+        b.insert(id, id + 1);
+        b.insert(50, id);
+    }
+    b.insert(0, 50);
+    tree.apply(b.ops()).unwrap();
+    tree.present(&mut fonts, &mut Atlas::default(), &IconAtlas::default());
+    assert_eq!(tree.op_box(2).unwrap()[3], 160.0);
+    assert_eq!(tree.op_box(5).unwrap()[3], 80.0);
+    assert_eq!(tree.op_box(10).unwrap()[3], 120.0);
+    assert_eq!(tree.op_box(12).unwrap()[3], 176.0);
+    for card in [13, 16, 19, 22] {
+        assert_eq!(tree.op_box(card).unwrap()[3], 88.0);
+        assert_eq!(tree.op_box(card + 2).unwrap()[3], 40.0);
+    }
+    assert_eq!(tree.op_box(31).unwrap()[2..], [160.0, 37.0]);
+    assert_eq!(tree.op_box(32).unwrap()[2..], [160.0, 41.0]);
+    assert_eq!(tree.op_box(51).unwrap()[2], 176.0);
+    assert_eq!(tree.op_box(53).unwrap()[2], 176.0);
+    assert!(tree.op_box(53).unwrap()[1] > tree.op_box(51).unwrap()[1]);
+    for id in 43..47 {
+        assert!(tree.key("Tab", false, false, false, false));
+        assert_eq!(tree.focused_id(), Some(id));
+    }
+    assert!(tree.checkpoint().scrolls.contains(&(40, [400.0, 0.0])));
 }
 
 #[test]

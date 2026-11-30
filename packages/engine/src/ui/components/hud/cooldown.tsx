@@ -1,7 +1,9 @@
 import { Icon, Show, Text, View, formatDuration, formatNumber, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import "./ability-slot.en.strings.ts";
+import { Button } from "../../controls/button";
 
 export interface CooldownProps {
+  class?: string;
   /** Seconds left; 0 is ready. */
   remaining: number;
   /** The whole cooldown in seconds. Default 1. */
@@ -23,9 +25,8 @@ export interface CooldownProps {
 export function Cooldown(props: CooldownProps) {
   const cooling = () => props.remaining > 0;
   return (
-    <View
-      class={`relative ${packClass("Ability", "box")} ${packClass("Ability", "frame")} data-ready:animate-nudge`}
-      role="button"
+    <Button
+      class={`relative min-h-0 p-0 ${packClass("Ability", "box")} ${packClass("Ability", "frame")} data-ready:animate-nudge ${props.class ?? ""}`}
       onPress={(e) => props.onUse?.(e)}
       label={props.label}
       valueText={cooling() ? formatNumber(props.remaining, { decimals: 1 }) : t("component.ability-slot.ready")}
@@ -45,7 +46,7 @@ export function Cooldown(props: CooldownProps) {
           </Text>
         </View>
       </Show>
-    </View>
+    </Button>
   );
 }
 

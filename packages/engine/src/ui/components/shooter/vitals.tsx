@@ -1,123 +1,40 @@
-import { For, Icon, Image, Show, Text, View, formatNumber, t, packClass } from "@origingame/engine/ui";
+import { formatNumber, t } from "@origingame/engine/ui";
 import type { Texture } from "@origingame/engine";
+import { VitalsPanel } from "../hud/vitals-panel";
 import "./shooter.en.strings.ts";
 
 export interface ShooterVitalsProps {
-  /** The player's name as the game words it; empty hides it. */
   name?: string;
-  /** The player's level beside the name; 0 hides it. */
   level?: number;
-  /** The player's portrait texture (og.load.texture); 0 shows the person glyph in its place. */
   portrait?: Texture | 0;
-  /** Health now. */
   health: number;
-  /** Most health. Default 100. */
   healthMax?: number;
-  /** Health before the latest loss: the bar keeps a warm ghost to it that drains; at or under health shows none. */
+  /** Health before the latest loss, held behind the fill. */
   ghost?: number;
-  /** Shield now, a cut bar over the health bar. */
   shield?: number;
-  /** Most shield; 0 hides the shield bar. */
+  /** Zero hides the separate shield track. */
   shieldMax?: number;
-  /** Shield per cell of the shield bar (25: four cells for 100). Default 25. */
+  /** Shield per cell. Default 25. */
   segment?: number;
-  /** The fraction of most health at or under which the health bar turns to danger (0.3). Default 0.3. */
+  /** Health fraction at or below which danger is shown. Default 0.3. */
   low?: number;
+  class?: string | undefined;
 }
 
-/**
- * The player's vitals at the screen's bottom corner: the portrait in an
- * octagon with a lit edge, the name and level, health as a figure over its
- * most, a shield bar cut into cells over a fat health bar that leaves a
- * warm ghost when it drops and turns to danger when low. The game owns
- * every value; read only. Approximations: the portrait's octagon cut is
- * rounded and the cells' mask is hairline dividers.
- */
+/** Shooter vitals, rendered by the shared VitalsPanel and HudBar. */
 export function ShooterVitals(props: ShooterVitalsProps) {
-  const healthMax = () => props.healthMax ?? 100;
-  const healthShare = () => (props.health <= 0 ? 0 : props.health >= healthMax() ? 1 : props.health / healthMax());
-  const ghostShare = () => ((props.ghost ?? 0) <= props.health ? 0 : (props.ghost ?? 0) >= healthMax() ? 1 : (props.ghost ?? 0) / healthMax());
-  const shieldMax = () => props.shieldMax ?? 0;
-  const shieldShare = () => ((props.shield ?? 0) <= 0 ? 0 : (props.shield ?? 0) >= shieldMax() ? 1 : (props.shield ?? 0) / shieldMax());
-  const cells = () => ((props.segment ?? 25) > 0 ? Math.floor(shieldMax() / (props.segment ?? 25)) : 1);
-  const low = () => props.health <= healthMax() * (props.low ?? 0.3);
-  const rim = "shadow-plate ring ring-rim";
+  const max = () => props.healthMax ?? 100;
   return (
-    <View
-      class={`group/vitals flex-row items-end gap-x-3.5 w-82.5 max-w-full phone:w-full phone:gap-x-2 text-fg`}
-      role="group"
-      label={t("shooter.vitals.name")}
-      data-low={low()}
-    >
-      <View class="shrink-0 size-16 phone:size-10 rounded-panel bg-linear-to-b from-rim-strong via-rim to-rim-soft">
-        <View class="absolute inset-0.5 rounded-panel overflow-hidden bg-linear-to-b from-plate-hi to-plate-lo">
-          <Show when={(props.portrait ?? 0) > 0} fallback={
-            <View class="size-full flex-row items-center justify-center">
-              <Icon class="size-1/2 text-fg-muted" name="person" />
-            </View>
-          }>
-            <Image class="size-full" src={props.portrait ?? 0} />
-          </Show>
-        </View>
-      </View>
-      <View class="flex-1 min-w-0 flex-col gap-y-1.25">
-        <View class="flex-row flex-wrap items-baseline gap-x-2 min-w-0">
-          <View class="shrink basis-auto flex-row items-baseline gap-x-2 min-w-0">
-            <Show when={(props.name ?? "") != ""}>
-              <Text class={`min-w-0 text-base font-semibold whitespace-nowrap truncate py-0.25 px-1.5 ${packClass("Plate", "frame")}`}>{props.name}</Text>
-            </Show>
-            <Show when={(props.level ?? 0) > 0}>
-              <Text class={`shrink-0 text-xs font-semibold tracking-label uppercase whitespace-nowrap py-0.25 px-1.5 ${packClass("Plate", "frame")} text-hud-accent-ink`}>
-                {t("shooter.vitals.level", { level: props.level ?? 0 })}
-              </Text>
-            </Show>
-          </View>
-          <View class={`shrink-0 ml-auto flex-row items-baseline gap-x-1 py-0.5 px-2 ${packClass("Plate", "frame")}`}>
-            <Text class="text-title leading-none font-bold tabular-nums whitespace-nowrap text-fg group-data-low/vitals:text-foe-ink phone:text-base">
-              {formatNumber(props.health)}
-            </Text>
-            <Text class="text-caption font-bold tabular-nums whitespace-nowrap text-fg-muted">
-              {t("shooter.vitals.max", { max: formatNumber(healthMax()) })}
-            </Text>
-          </View>
-        </View>
-        <Show when={shieldMax() > 0}>
-          <View
-            class={`relative w-full h-2.25 phone:h-1.5 overflow-hidden -skew-x-22 bg-track ${rim}`}
-            role="meter"
-            label={t("shooter.vitals.shield")}
-            valueMin={0}
-            valueMax={shieldMax()}
-            valueNow={props.shield ?? 0}
-          >
-            <View class={`absolute left-0 top-0 h-full bg-ally shadow-glow shadow-ally ${packClass("Bar", "fill")}`} style={{ width: `${shieldShare() * 100}%` }}>
-              <View class="absolute left-0 right-0 top-0 h-21/50 bg-linear-to-b from-sheen to-transparent to-42%" />
-            </View>
-            <View class="absolute inset-0 pointer-events-none">
-              <For each={Array.from({ length: Math.max(cells() - 1, 0) }, (_, k) => k)} key={(k) => `c${k}`}>
-                {(k) => <View class="absolute top-0 bottom-0 w-0.75 bg-tile" style={{ left: `${((k() + 1) / cells()) * 100}%` }} />}
-              </For>
-            </View>
-          </View>
-        </Show>
-        <View
-          class={`relative w-full h-4 phone:h-2.75 overflow-hidden -skew-x-22 bg-track ${rim} group-data-low/vitals:shadow-glow group-data-low/vitals:shadow-foe group-data-low/vitals:ring group-data-low/vitals:ring-foe group-data-low/vitals:animate-pulse`}
-          role="meter"
-          label={t("shooter.vitals.health")}
-          valueMin={0}
-          valueMax={healthMax()}
-          valueNow={props.health}
-        >
-          <View class={`absolute left-0 top-0 h-full bg-gold ${packClass("Bar", "trail")}`} style={{ width: `${ghostShare() * 100}%` }} />
-          <View
-            class={`absolute left-0 top-0 h-full bg-health shadow-glow shadow-health ${packClass("Bar", "fill")} group-data-low/vitals:bg-danger group-data-low/vitals:shadow-glow group-data-low/vitals:shadow-foe`}
-            style={{ width: `${healthShare() * 100}%` }}
-          >
-            <View class="absolute left-0 right-0 top-0 h-21/50 bg-linear-to-b from-sheen to-transparent to-42%" />
-          </View>
-        </View>
-      </View>
-    </View>
+    <VitalsPanel
+      appearance="shooter" label={t("shooter.vitals.name")} name={props.name} portrait={props.portrait}
+      levelText={(props.level ?? 0) > 0 ? t("shooter.vitals.level", { level: props.level ?? 0 }) : ""}
+      health={props.health} healthMax={max()} healthLabel={t("shooter.vitals.health")}
+      healthText={`${formatNumber(props.health)} ${t("shooter.vitals.max", { max: formatNumber(max()) })}`}
+      healthSummary={formatNumber(props.health)} healthMaximumText={t("shooter.vitals.max", { max: formatNumber(max()) })}
+      ghost={props.ghost} low={props.health <= max() * (props.low ?? 0.3)}
+      shield={props.shield} shieldMax={props.shieldMax} shieldLabel={t("shooter.vitals.shield")} segment={props.segment ?? 25}
+      class={props.class}
+    />
   );
 }
 

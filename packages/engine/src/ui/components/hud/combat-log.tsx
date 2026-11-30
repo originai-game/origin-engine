@@ -12,6 +12,7 @@ export interface CombatLogLine {
 }
 
 export interface CombatLogProps {
+  class?: string;
   /** The log, oldest first. */
   lines?: ReadonlyArray<CombatLogLine>;
 }
@@ -25,12 +26,12 @@ export interface CombatLogProps {
 export function RpgCombatLog(props: CombatLogProps) {
   const tone = (t?: string) => t === "damage" ? "text-danger" : t === "heal" ? "text-success" : t === "crit" ? "text-warn" : "text-fg";
   return (
-    <View class={`flex-col w-full h-full min-h-0 overflow-hidden ${packClass("Plate", "frame")}`} role="log" label={t("rpg.log.name")}>
-      <View class="flex-row shrink-0 h-8 items-center px-3">
+    <View class={`flex-col w-full h-full @Layout.pane overflow-hidden ${packClass("Plate", "frame")} ${props.class ?? ""}`} role="log" label={t("rpg.log.name")}>
+      <View class="flex-row @Layout.content h-8 items-center px-3">
         <Text class="text-sm font-semibold whitespace-nowrap text-fg text-shadow-lift">{t("rpg.log.name")}</Text>
       </View>
-      <View class="relative flex-1 min-h-0">
-        <Scroll class="absolute inset-0 pb-4">
+      <View class="relative @Layout.fill">
+        <Scroll class="absolute inset-0 @Layout.viewport" contentClass="pb-4">
           <For each={props.lines ?? []} key={(l) => l.id}>
             {(l) => (
               <View
@@ -41,7 +42,7 @@ export function RpgCombatLog(props: CombatLogProps) {
               >
                 <Text class={`text-caption group-data-tone-damage/line:text-danger group-data-tone-heal/line:text-success group-data-tone-crit/line:text-warn text-shadow-lift`}>{l().text}</Text>
                 <Show when={l().detail}>
-                  <Text class="pl-3 text-caption text-fg-muted text-shadow-lift">{l().detail}</Text>
+                  <Text class="ps-3 text-caption text-fg-muted text-shadow-lift">{l().detail}</Text>
                 </Show>
               </View>
             )}

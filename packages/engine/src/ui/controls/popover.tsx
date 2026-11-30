@@ -1,5 +1,6 @@
-import { Text, createChange, createPopup, definePrimitive, type ChangeDetails, type UiChild } from "@origingame/engine/ui";
+import { Scroll, Text, createChange, createPopup, definePrimitive, type ChangeDetails, type UiChild } from "@origingame/engine/ui";
 import { Button } from "./button";
+import { popupBounds } from "./popup-bounds";
 
 export interface PopoverOptions {
   /** Shown or not. Given, the game owns it: a press on the trigger reports `onOpenChange` with the next value, a press outside and `back` with false. Left out, the popover keeps its own. */
@@ -33,6 +34,7 @@ export const PopoverPrimitive = definePrimitive({
         placement: () => (top() ? "top" : "bottom"),
       }),
       top,
+      bounds: popupBounds(),
     };
   },
   slots: (slot) => ({
@@ -42,9 +44,9 @@ export const PopoverPrimitive = definePrimitive({
     content: slot({
       pack: "frame",
       role: "dialog",
-      class: "z-40",
+      class: "@Layout.pane z-40 overflow-hidden",
       present: (s) => s.open,
-      use: (api) => [api.content],
+      use: (api) => [api.content, api.bounds],
       // A popover stands a little further off its trigger than a menu.
       attrs: (_s, p) => ({ class: p.api.top() ? "-translate-y-full -mt-2" : "mt-2" }),
     }),
@@ -57,7 +59,7 @@ export interface PopoverProps extends PopoverOptions {
   id?: string | undefined;
   /** What screen readers call it. */
   label?: string | undefined;
-  /** Classes of the document that uses it, on its panel. */
+  /** Classes after the trigger wrapper's own, on its root. Restyle the popup through Popover.frame. */
   class?: string | undefined;
   /** What opens it: a control its presses go to. */
   trigger?: any;
@@ -71,11 +73,11 @@ export interface PopoverProps extends PopoverOptions {
  */
 export function Popover(props: PopoverProps): UiChild {
   return (
-    <PopoverPrimitive.Root open={props.open} defaultOpen={props.defaultOpen} placement={props.placement} onOpenChange={props.onOpenChange} id={props.id}>
+    <PopoverPrimitive.Root open={props.open} defaultOpen={props.defaultOpen} placement={props.placement} onOpenChange={props.onOpenChange} id={props.id} class={props.class}>
       <PopoverPrimitive.Trigger>{props.trigger}</PopoverPrimitive.Trigger>
       <PopoverPrimitive.Outside />
-      <PopoverPrimitive.Content label={props.label} class={props.class}>
-        {props.children}
+      <PopoverPrimitive.Content label={props.label}>
+        <Scroll contentClass="gap-2">{props.children}</Scroll>
       </PopoverPrimitive.Content>
     </PopoverPrimitive.Root>
   );

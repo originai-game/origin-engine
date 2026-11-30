@@ -1,8 +1,10 @@
 import { Show, Text, View, formatNumber, packClass, t } from "@origingame/engine/ui";
 import { HudTimer } from "../hud/hud-timer";
+import { useDockedHudSlot } from "../../layout/hud-stage";
 import "./racing.en.strings.ts";
 
 export interface RacingLapHudProps {
+  class?: string;
   /** The lap the player is on, from 1; 0 before the start shows a dash. */
   lap: number;
   /** Laps in the race; 0 hides the lap's total (an open session). */
@@ -45,26 +47,27 @@ export interface RacingLapHudProps {
  * the game, formatted; read only.
  */
 export function RacingLapHud(props: RacingLapHudProps) {
+  const slot = useDockedHudSlot();
   return (
-    <View class={`flex-col gap-y-4.5 w-62.5 max-w-full text-fg phone:gap-y-2 phone:w-full`} label={t("racing.lap.name")} data-final={props.finalLap}>
+    <View class={`@container/lap-hud-body group/lap-hud @Layout.content flex-col gap-y-4.5 w-full max-w-pane-xs text-fg data-compact:gap-y-2 ${props.class ?? ""}`} label={t("racing.lap.name")} data-final={props.finalLap} data-compact={slot?.().compact}>
       {/* Head */}
-      <View class="flex-row items-end gap-x-lg min-w-0">
+      <View class="flex-row items-end gap-x-lg @Layout.text">
         <Show when={props.racers > 0}>
           <View
-            class="shrink-0 flex-row items-baseline"
+            class="@Layout.content flex-row items-baseline"
             role="group"
             label={props.position > 0 ? t("racing.lap.positionValue", { position: props.position, racers: props.racers }) : t("racing.lap.position")}
           >
-            <Text class={`text-8xl leading-flat italic font-bold tabular-nums whitespace-nowrap text-fg text-stroke-3 text-stroke-bg phone:text-6xl`}>
+            <Text class={`text-8xl leading-flat italic font-bold tabular-nums whitespace-nowrap text-fg text-stroke-3 text-stroke-bg @max-reflow/lap-hud-body:text-6xl group-data-compact/lap-hud:text-6xl`}>
               {props.position > 0 ? formatNumber(props.position) : t("racing.lap.pending")}
             </Text>
-            <Text class={`text-4xl leading-flat italic font-bold whitespace-nowrap text-fg-muted text-stroke-3 text-stroke-bg phone:text-title`}>{t("racing.lap.of", { total: props.racers })}</Text>
+            <Text class={`text-4xl leading-flat italic font-bold whitespace-nowrap text-fg-muted text-stroke-3 text-stroke-bg @max-reflow/lap-hud-body:text-title`}>{t("racing.lap.of", { total: props.racers })}</Text>
           </View>
         </Show>
-        <View class="flex min-w-0 flex-col items-start gap-y-sm pb-1 phone:pb-0">
+        <View class="flex @Layout.text flex-col items-start gap-y-sm pb-1">
           <Show when={props.laps > 0 || props.lap > 0}>
             <View
-              class={`group/lap shrink-0 flex-row items-baseline gap-x-2 py-0.75 px-2.25 ${packClass("Plate", "frame")}`}
+              class={`group/lap @Layout.content flex-row items-baseline gap-x-2 ${packClass("Plate", "frame", "tight")}`}
               role="group"
               label={props.laps > 0 && props.lap > 0 ? t("racing.lap.lapValue", { lap: props.lap, laps: props.laps }) : t("racing.lap.lap")}
               data-final={props.finalLap}
@@ -79,11 +82,11 @@ export function RacingLapHud(props: RacingLapHudProps) {
             </View>
           </Show>
           <Show when={props.gained !== 0}>
-            <View class={`group/gained flex-row items-center gap-x-1.25 max-w-full min-w-0 py-0.5 px-2 ${packClass("Plate", "frame")}`} data-trend-down={props.gained < 0}>
+            <View class={`group/gained flex-row items-center gap-x-1.25 max-w-full @Layout.text ${packClass("Plate", "frame", "tag")}`} data-trend-down={props.gained < 0}>
               <View
-                class={`shrink-0 size-2 -rotate-45 border-l-regular border-b-regular border-hud-accent group-data-trend-down/gained:rotate-45 group-data-trend-down/gained:border-t-regular group-data-trend-down/gained:border-r-regular group-data-trend-down/gained:border-l-0 group-data-trend-down/gained:border-b-0 group-data-trend-down/gained:border-foe`}
+                class={`@Layout.content size-2 -rotate-45 border-l-regular border-b-regular border-hud-accent group-data-trend-down/gained:rotate-45 group-data-trend-down/gained:border-t-regular group-data-trend-down/gained:border-r-regular group-data-trend-down/gained:border-l-0 group-data-trend-down/gained:border-b-0 group-data-trend-down/gained:border-foe`}
               />
-              <Text class={`min-w-0 text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden text-hud-accent-ink group-data-trend-down/gained:text-foe-ink phone:tracking-normal`}>
+              <Text class={`@Layout.text text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden text-hud-accent-ink group-data-trend-down/gained:text-foe-ink @max-reflow/lap-hud-body:tracking-normal`}>
                 {props.gained > 0 ? t("racing.lap.up", { n: props.gained }) : t("racing.lap.down", { n: -props.gained })}
               </Text>
             </View>
@@ -91,28 +94,28 @@ export function RacingLapHud(props: RacingLapHudProps) {
         </View>
       </View>
       {/* Times: on a plate, so the rows and times read over a bright scene in every pack. */}
-      <View class={`flex-col gap-y-1 phone:gap-y-0.5 py-sm px-md ${packClass("Plate", "frame")}`} role="list" label={t("racing.lap.times")}>
-        <View class="flex-row items-baseline justify-between gap-x-2 min-w-0" role="listitem">
-          <Text class={`min-w-0 text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden text-fg-muted phone:tracking-normal`}>{t("racing.lap.current")}</Text>
+      <View class={`flex-col gap-y-1 @max-reflow/lap-hud-body:gap-y-0.5 ${packClass("Plate", "frame")}`} role="list" label={t("racing.lap.times")}>
+        <View class="flex-row items-baseline justify-between gap-x-2 @Layout.text" role="listitem">
+          <Text class={`@Layout.text text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden text-fg-muted @max-reflow/lap-hud-body:tracking-normal`}>{t("racing.lap.current")}</Text>
           <Text class={`text-title leading-flat font-bold tabular-nums whitespace-nowrap text-fg`}>{props.current !== "" ? props.current : t("racing.lap.none")}</Text>
         </View>
-        <View class="group/lastrow flex-row items-baseline justify-between gap-x-2 min-w-0 phone:hidden" role="listitem" data-fresh={props.freshBest}>
-          <Text class={`min-w-0 text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden text-fg-muted phone:tracking-normal`}>{t("racing.lap.last")}</Text>
+        <View class="group/lastrow flex-row items-baseline justify-between gap-x-2 @Layout.text" role="listitem" data-fresh={props.freshBest}>
+          <Text class={`@Layout.text text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden text-fg-muted @max-reflow/lap-hud-body:tracking-normal`}>{t("racing.lap.last")}</Text>
           <View class="flex-row items-baseline gap-x-1.5">
             <Show when={props.freshBest}>
               {/* A tag in the best lap's own colour (the fixed dark well and the violet ink): the pack's neutral chip does not dress it. */}
-              <Text class={`shrink-0 py-0 px-1.25 text-xs font-semibold tracking-label uppercase whitespace-nowrap text-epic bg-well rounded-control`}>{t("racing.lap.newBest")}</Text>
+              <Text class={`@Layout.content py-0 px-1.25 text-xs font-semibold tracking-label uppercase whitespace-nowrap text-epic bg-well rounded-control`}>{t("racing.lap.newBest")}</Text>
             </Show>
             <Text class={`text-base font-bold tabular-nums whitespace-nowrap text-fg-muted`}>{props.last !== "" ? props.last : t("racing.lap.none")}</Text>
           </View>
         </View>
-        <View class="flex-row items-baseline justify-between gap-x-2 min-w-0" role="listitem">
-          <Text class={`min-w-0 text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden text-fg-muted phone:tracking-normal`}>{t("racing.lap.best")}</Text>
-          <Text class={`shrink-0 py-0 px-1.5 text-base font-bold tabular-nums whitespace-nowrap text-epic bg-well rounded-control`}>{props.best !== "" ? props.best : t("racing.lap.none")}</Text>
+        <View class="flex-row items-baseline justify-between gap-x-2 @Layout.text" role="listitem">
+          <Text class={`@Layout.text text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden text-fg-muted @max-reflow/lap-hud-body:tracking-normal`}>{t("racing.lap.best")}</Text>
+          <Text class={`@Layout.content py-0 px-1.5 text-base font-bold tabular-nums whitespace-nowrap text-epic bg-well rounded-control`}>{props.best !== "" ? props.best : t("racing.lap.none")}</Text>
         </View>
         <Show when={props.split !== ""}>
           <View
-            class="flex-row items-baseline justify-between gap-x-2 min-w-0"
+            class="flex-row items-baseline justify-between gap-x-2 @Layout.text"
             role="listitem"
             label={
               (props.splitState ?? "even") === "ahead"
@@ -124,10 +127,10 @@ export function RacingLapHud(props: RacingLapHudProps) {
             data-ahead={(props.splitState ?? "even") === "ahead"}
             data-behind={(props.splitState ?? "even") === "behind"}
           >
-            <Text class={`min-w-0 text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden text-fg-muted phone:tracking-normal`}>{props.sector !== "" ? props.sector : t("racing.lap.split")}</Text>
+            <Text class={`@Layout.text text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden text-fg-muted @max-reflow/lap-hud-body:tracking-normal`}>{props.sector !== "" ? props.sector : t("racing.lap.split")}</Text>
             {/* A tag in the split's own colour ahead and behind (boon and foe fills with their inks); the pack's neutral chip dresses only the even state. */}
             <Text
-              class={`shrink-0 text-reading font-bold tabular-nums whitespace-nowrap text-fg bg-well rounded-control data-ahead:bg-boon data-ahead:nine-none data-ahead:text-boon-fg data-behind:bg-foe data-behind:nine-none data-behind:text-foe-fg ${(props.splitState ?? "even") === "even" ? packClass("Chip", "frame") :""}`}
+              class={`@Layout.content text-reading font-bold tabular-nums whitespace-nowrap text-fg bg-well rounded-control data-ahead:bg-boon data-ahead:nine-none data-ahead:text-boon-fg data-behind:bg-foe data-behind:nine-none data-behind:text-foe-fg ${(props.splitState ?? "even") === "even" ? packClass("Chip", "frame") :""}`}
               data-ahead={(props.splitState ?? "even") === "ahead"}
               data-behind={(props.splitState ?? "even") === "behind"}
             >

@@ -1,62 +1,27 @@
-import { For, Show, Text, View, packClass, t } from "@origingame/engine/ui";
+import { t } from "@origingame/engine/ui";
+import { ObjectiveList } from "./objective-list";
 import "./quest-tracker.en.strings.ts";
 
 export interface RpgQuestTrackerProps {
-  /** The tracker's heading as the game words it (Side quest); empty takes the component's Main quest. */
+  /** Empty uses Main quest. */
   label: string;
-  /** The tracked quest's name; empty hides the tracker. */
+  /** Empty hides the tracker. */
   name: string;
-  /** Its objectives in order, keyed rows of { id, text, done, tag }: done ones are struck and dimmed with a filled diamond; the first not done is the step in play (lit, on data-current); the ones after it are upcoming (dim); tag its progress as the game words it (1 / 3) on a tag, empty for none. A phone shows the step in play alone. */
   steps: ReadonlyArray<{ id: string; text: string; done: boolean; tag?: string }>;
-  /** How far its marker is, as the game words it (312 m), on a tag beside the name; empty hides it. */
   distance: string;
+  class?: string | undefined;
 }
 
-/**
- * The tracked quest on the HUD: a heading in gold, the quest's name, then
- * its objectives, the done ones struck through, the one in play lit with
- * its progress on a tag and the upcoming ones dim. Read only; the journal
- * owns choosing what to track.
- */
+/** Tracked quest; the first unfinished step is current. Read only. */
 export function RpgQuestTracker(props: RpgQuestTrackerProps) {
   const firstUndone = () => props.steps.findIndex((s) => !s.done);
   return (
-    <View class={`gap-y-1.5 gap-x-2 w-62.5 max-w-full px-3 py-2.5 data-empty:hidden phone:w-full ${packClass("Plate", "frame")}`} role="status" label={props.label !== '' ? props.label : t("rpg.quests.main")} data-empty={!props.name}>
-      <Show when={props.name}>
-        <View class="gap-y-0.5 pb-1 border-b border-border-muted phone:hidden">
-          <Text class={`text-xs font-semibold tracking-label uppercase text-gold whitespace-nowrap text-shadow-lift text-shadow-bg overflow-hidden`}>
-            {props.label !== '' ? props.label : t("rpg.quests.main")}
-          </Text>
-          <View class="flex-row items-baseline gap-1.5">
-            <Text class={`shrink min-w-0 text-base font-semibold whitespace-nowrap truncate text-fg text-shadow-lift text-shadow-bg`}>
-              {props.name}
-            </Text>
-            <Show when={props.distance}>
-              <Text class={`shrink-0 max-w-9/20 text-xs font-bold tabular-nums whitespace-nowrap text-ellipsis overflow-hidden ${packClass("Chip", "frame")}`}>
-                {props.distance}
-              </Text>
-            </Show>
-          </View>
-        </View>
-        <View class="gap-y-1 gap-x-2 p-0 m-0">
-          <For each={props.steps}>
-            {(s, i) => (
-            <View class={`group/step flex-row items-center opacity-quiet gap-1.5 phone:hidden data-current:opacity-100 phone:data-current:flex`} data-done={s().done} data-current={i() === firstUndone()}>
-              <View class={`shrink-0 rotate-45 inset-ring-regular inset-ring-gold mx-0.5 size-2 group-data-done/step:bg-none group-data-done/step:bg-gold`} />
-              <Text class={`shrink min-w-0 text-caption font-semibold whitespace-nowrap truncate text-fg text-shadow-lift text-shadow-bg group-data-done/step:line-through`}>
-                {s().text}
-              </Text>
-              <Show when={s().tag}>
-                <Text class={`shrink-0 max-w-9/20 text-xs font-bold tabular-nums whitespace-nowrap text-ellipsis overflow-hidden ${packClass("Chip", "frame")}`}>
-                  {s().tag}
-                </Text>
-              </Show>
-            </View>
-            )}
-          </For>
-        </View>
-      </Show>
-    </View>
+    <ObjectiveList
+      appearance="quest" heading={props.label || t("rpg.quests.main")} title={props.name}
+      distance={props.distance} hidden={!props.name}
+      items={props.steps.map((step, i) => ({ ...step, current: i === firstUndone() }))}
+      class={props.class}
+    />
   );
 }
 

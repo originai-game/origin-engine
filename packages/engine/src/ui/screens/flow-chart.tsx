@@ -53,28 +53,28 @@ export function FlowChartScreen(props: FlowChartScreenProps) {
       screen="flow-chart"
       glass
       class={props.class}
-      mainClass="@container/flow-chart-body grow shrink basis-0 min-h-0"
+      mainClass="@container/flow-chart-body @Layout.fill"
       onAction={{ back: (e) => props.onBack?.(e) }}
       header={() => (
         <View class="flex-row items-baseline gap-x-4 p-0 @max-reflow/flow-chart-body:flex-wrap @max-reflow/flow-chart-body:gap-y-1">
-          <Button class="@max-reflow/flow-chart-body:-ml-2" onPress={(e) => props.onBack?.(e)}>
+          <Button class="@max-reflow/flow-chart-body:-ms-2" onPress={(e) => props.onBack?.(e)}>
             <View class="flex-row items-center gap-x-1">
-              <Icon class="size-4 rtl:-scale-x-100 rtl:scale-y-100 shrink" name="chevronLeft" />
-              <Text class="shrink">{t("screen.common.back")}</Text>
+              <Icon class="size-icon-sm rtl:-scale-x-100 rtl:scale-y-100 " name="chevronLeft" />
+              <Text class="">{t("screen.common.back")}</Text>
             </View>
           </Button>
-          <Text class={`font-display text-display-lg font-bold leading-tight tracking-xs grow shrink m-0 @max-reflow/flow-chart-body:text-3xl @max-reflow/flow-chart-body:basis-full ${packClass("FlowChart", "heading")}`}>
+          <Text class={`font-display text-display-lg font-bold leading-tight tracking-xs @Layout.viewport @max-reflow/flow-chart-body:text-3xl @max-reflow/flow-chart-body:@Layout.break ${packClass("FlowChart", "heading")}`}>
             {t("screen.flow-chart.title")}
           </Text>
         </View>
       )}
       footer={props.detail !== "" ? () => (
-        <View class={`flex-row flex-wrap items-center gap-x-4 gap-y-2 py-3 px-4 shrink-0 ${packClass("Plate", "frame")}`}>
-          <View class="grow shrink basis-50 min-w-0 gap-y-0.5">
+        <View class={`flex-row flex-wrap items-center gap-x-lg gap-y-sm @Layout.content ${packClass("Plate", "frame")}`}>
+          <View class="@Layout.viewport w-50 gap-y-0.5">
             <Text class="text-sm font-bold uppercase tracking-wide text-accent-ink">{t("screen.flow-chart.selected")}</Text>
             <Text class="text-xl font-semibold leading-snug">{props.detail}</Text>
           </View>
-          <Button variant="primary" class="ml-auto min-w-45 @max-reflow/flow-chart-body:basis-full" disabled={!props.canPlay} onPress={(e) => { if (props.canPlay) props.onPlay?.(e); }}>
+          <Button variant="primary" class="ms-auto min-w-action @max-reflow/flow-chart-body:@Layout.break" disabled={!props.canPlay} onPress={(e) => { if (props.canPlay) props.onPlay?.(e); }}>
             <Text>{t("screen.flow-chart.play")}</Text>
           </Button>
         </View>

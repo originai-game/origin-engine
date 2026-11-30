@@ -7,10 +7,10 @@ import { Flourish } from "../hud/flourish";
 import "./general.en.strings.ts";
 
 /** A binding's key cap: hidden on touch, where no key is pressed. */
-const keyCap = `shrink-0 pointer-coarse:hidden text-lg leading-none`;
+const keyCap = `@Layout.content pointer-coarse:hidden size-glyph leading-none`;
 
 export interface ShopProps {
-  /** Classes after the shop's own: it fills its parent by default; `grow-0 basis-auto` makes it hug its offers. */
+  /** Classes after the shop's own: it fills its parent by default; `@Layout.content` makes it hug its offers. */
   class?: string | undefined;
   /** The shop's heading; empty takes the group's (Shop). */
   title: string;
@@ -66,26 +66,26 @@ export interface ShopProps {
  */
 export function Shop(props: ShopProps) {
   return (
-    <View class={`@container/shop-body @container grow shrink basis-0 min-h-0 gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title !== '' ? props.title : t("general.shop.name")} busy={props.loading}>
-      <View class="absolute left-4 right-3/10 top-0 h-px bg-linear-to-r from-sheen to-transparent to-70% pointer-events-none" />
-      <View class={`flex-row flex-wrap items-end min-h-12 border-b border-border-muted w-full py-1 px-4 gap-3`}>
-        <View class="grow shrink basis-30 gap-0.5 @max-sm:basis-full @max-reflow/shop-body:basis-full">
+    <View class={`@container/shop-body @Layout.fill gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title !== '' ? props.title : t("general.shop.name")} busy={props.loading}>
+      <View class="absolute start-4 end-3/10 top-0 h-px bg-linear-to-r from-sheen to-transparent to-70% pointer-events-none" />
+      <View class={`flex-row flex-wrap items-end min-h-control border-b border-border-muted w-full py-1 px-4 gap-3`}>
+        <View class="@Layout.viewport w-action gap-0.5 @max-reflow/shop-body:@Layout.break">
           <Show when={props.kicker}>
             <Text class={`text-xs font-semibold tracking-kicker uppercase text-fg-muted whitespace-nowrap text-ellipsis overflow-hidden`}>
               {props.kicker}
             </Text>
           </Show>
-          <Text class={`font-display text-base font-bold leading-tight text-fg line-clamp-2 m-0 overflow-hidden`}>
+          <Text class={`font-display text-base font-bold leading-tight text-fg line-clamp-2 overflow-hidden`}>
             {props.title !== '' ? props.title : t("general.shop.name")}
           </Text>
         </View>
         <Show when={props.wallet.length}>
-          <View class={`flex-row flex-wrap items-center justify-end max-w-full p-0 m-0 gap-1 @max-sm:justify-start @max-reflow/shop-body:justify-start shrink`} label={t("general.shop.wallet")}>
+          <View class={`flex-row flex-wrap items-center justify-end max-w-full p-0 gap-1 @max-reflow/shop-body:justify-start`} label={t("general.shop.wallet")}>
             <For each={props.wallet}>
               {(w) => (
-              <View class={`flex-row items-center max-w-full pr-2 pl-1 bg-glass inset-ring-hairline inset-ring-border py-0.5 gap-1 rounded-capsule`} label={t("general.shop.amount", { amount: w().amount, currency: w().label })}>
-                <Icon class="size-5" name={w().icon} />
-                <Text class={`tabular-nums text-fg whitespace-nowrap font-bold text-ellipsis overflow-hidden shrink ${packClass("Count", "roll")}`}>
+              <View class={`flex-row items-center max-w-full pe-2 ps-1 bg-glass inset-ring-hairline inset-ring-border py-0.5 gap-1 rounded-capsule`} label={t("general.shop.amount", { amount: w().amount, currency: w().label })}>
+                <Icon class="size-icon" name={w().icon} />
+                <Text class={`tabular-nums text-fg whitespace-nowrap font-bold text-ellipsis overflow-hidden  ${packClass("Count", "roll")}`}>
                   {w().amount}
                 </Text>
               </View>
@@ -97,11 +97,11 @@ export function Shop(props: ShopProps) {
       <Show when={props.tabs.length}>
         <View class="flex-row items-center w-full gap-1" onAction={{ tabNext: (e) => props.onTabNext?.(e), tabPrev: (e) => props.onTabPrev?.(e) }}>
           <Text glyph={"tabPrev"} class={keyCap} />
-          <Scroll class="grow shrink basis-0" scrollbar={false}>
+          <Scroll class="" scrollbar={false}>
             <Tabs label={t("general.shop.tabs")} value={props.tab} onValueChange={(v, d) => props.onChoosetab?.(d.event!, v)}>
               <For each={props.tabs} key={(c) => c.id}>
                 {(c) => (
-                <Tab class="shrink-0 px-1.5 gap-1" value={c().id}>
+                <Tab class="@Layout.content px-1.5 gap-1" value={c().id}>
                   <Text class="whitespace-nowrap">{c().label}</Text>
                   <Show when={c().count > 0}>
                     <Text class={packClass("Tab", "count")}>{formatNumber(c().count)}</Text>
@@ -117,38 +117,38 @@ export function Shop(props: ShopProps) {
       <Show when={props.error !== ''} fallback={
           <Show when={props.loading} fallback={
               <Show when={props.offers.length} fallback={
-                  <View class="grow shrink basis-0 justify-center items-center w-full p-4 gap-2" role="status">
-                    <Icon class="size-12" name="bag" />
-                    <Text class="text-center m-0">{t("general.shop.empty")}</Text>
+                  <View class="@Layout.fill justify-center items-center w-full p-4 gap-2" role="status">
+                    <Icon class="size-icon-art" name="bag" />
+                    <Text class="text-center">{t("general.shop.empty")}</Text>
                   </View>
               }>
-                <Scroll class="grow shrink basis-auto min-h-0 gap-2">
-                  <View class={`grid grid-cols-fill-45 w-full p-1 gap-1 @max-sm:grid-cols-2 @max-reflow/shop-body:grid-cols-2 ${packClass("List", "cascade")}`} role="grid" label={props.title !== '' ? props.title : t("general.shop.name")}>
+                <Scroll class="" contentClass="gap-2">
+                  <View class={`@Layout.grid grid-cols-fill-tile w-full p-1 gap-1 ${packClass("List", "cascade")}`} role="grid" label={props.title !== '' ? props.title : t("general.shop.name")}>
                     <For each={props.offers}>
                       {(o) => (
                       <Show when={!o().soldOut && !o().owned && o().affordable} fallback={
-                          <View class={`group/offer relative w-full pt-1 pb-2 px-1 overflow-hidden data-featured:col-span-2 ${packClass("Plate", "frame")} ${packClass("List", "item")}`} role="gridcell" tabIndex={0} data-sold-out={o().soldOut} data-owned={o().owned} data-affordable={o().affordable} selected={o().id === props.selected} label={t("general.shop.refused", { name: o().name, status: o().soldOut ? t("general.shop.soldOut") : o().owned ? t("general.shop.owned") : t("general.shop.short") })} data-plain={!o().featured} data-featured={o().featured} data-refused={true} data-selected={o().id === props.selected} data-tier-common={(o().rarity || 'common') === "common"} data-tier-uncommon={o().rarity === "uncommon"} data-tier-rare={o().rarity === "rare"} data-tier-epic={o().rarity === "epic"} data-tier-legendary={o().rarity === "legendary"} data-tier-mythic={o().rarity === "mythic"}>
+                          <View class={`group/offer relative w-full overflow-hidden data-featured:col-span-2 ${packClass("Plate", "frame")} ${packClass("List", "item")}`} role="gridcell" tabIndex={0} data-sold-out={o().soldOut} data-owned={o().owned} data-affordable={o().affordable} selected={o().id === props.selected} label={t("general.shop.refused", { name: o().name, status: o().soldOut ? t("general.shop.soldOut") : o().owned ? t("general.shop.owned") : t("general.shop.short") })} data-plain={!o().featured} data-featured={o().featured} data-refused={true} data-selected={o().id === props.selected} data-tier-common={(o().rarity || 'common') === "common"} data-tier-uncommon={o().rarity === "uncommon"} data-tier-rare={o().rarity === "rare"} data-tier-epic={o().rarity === "epic"} data-tier-legendary={o().rarity === "legendary"} data-tier-mythic={o().rarity === "mythic"}>
                             <View class="w-full gap-1">
                               <Flourish kind="purchase" shots={(props.purchases ?? []).filter((b) => b.offer === o().id)} class="w-full">
-                                <View class={`relative justify-center items-center w-full h-24 text-fg-muted gap-2 overflow-hidden @max-sm:h-15 @max-reflow/shop-body:h-15 group-data-tier-uncommon/offer:inset-ring-regular group-data-tier-uncommon/offer:inset-ring-uncommon group-data-tier-rare/offer:inset-ring-regular group-data-tier-rare/offer:inset-ring-rare group-data-tier-epic/offer:inset-ring-regular group-data-tier-epic/offer:inset-ring-epic group-data-tier-legendary/offer:inset-ring-regular group-data-tier-legendary/offer:inset-ring-legendary group-data-tier-mythic/offer:inset-ring-regular group-data-tier-mythic/offer:inset-ring-mythic ${packClass("Slot", "frame")}`}>
+                                <View class={`relative justify-center items-center w-full h-art text-fg-muted gap-2 overflow-hidden   group-data-tier-uncommon/offer:inset-ring-regular group-data-tier-uncommon/offer:inset-ring-uncommon group-data-tier-rare/offer:inset-ring-regular group-data-tier-rare/offer:inset-ring-rare group-data-tier-epic/offer:inset-ring-regular group-data-tier-epic/offer:inset-ring-epic group-data-tier-legendary/offer:inset-ring-regular group-data-tier-legendary/offer:inset-ring-legendary group-data-tier-mythic/offer:inset-ring-regular group-data-tier-mythic/offer:inset-ring-mythic ${packClass("Slot", "frame")}`}>
                                   <View class="absolute opacity-faint inset-0 bg-linear-to-b from-common to-transparent group-data-tier-uncommon/offer:from-uncommon group-data-tier-rare/offer:from-rare group-data-tier-epic/offer:from-epic group-data-tier-legendary/offer:from-legendary group-data-tier-mythic/offer:from-mythic" />
-                                  <Show when={o().image} fallback={<Icon class="size-12 @max-sm:size-9 @max-reflow/shop-body:size-9 opacity-dim" name={o().icon} />}>
+                                  <Show when={o().image} fallback={<Icon class="size-icon-art @max-reflow/shop-body:size-icon-xl opacity-dim" name={o().icon} />}>
                                     <Image class="absolute inset-0 size-full object-cover opacity-dim" src={o().image} />
                                   </Show>
                                 </View>
                               </Flourish>
                               <Show when={o().featured}>
-                                <Text class={`absolute top-2 left-2 bg-hud-accent text-hud-accent-fg text-xs font-bold tracking-label uppercase leading-tight whitespace-nowrap text-ellipsis rounded-card py-0.5 px-1 overflow-hidden max-w-2/5`}>
+                                <Text class={`absolute top-2 start-2 bg-hud-accent text-hud-accent-fg text-xs font-bold tracking-label uppercase leading-tight whitespace-nowrap text-ellipsis rounded-card py-0.5 px-1 overflow-hidden max-w-2/5`}>
                                   {t("general.shop.featured")}
                                 </Text>
                               </Show>
                               <Show when={o().badge}>
-                                <Text class={`font-bold text-xs leading-tight tabular-nums bg-gold text-gold-fg rounded-control transition duration-control absolute top-2 tracking-label uppercase whitespace-nowrap text-ellipsis right-2 py-0.5 px-1 overflow-hidden data-tone-success:bg-none data-tone-success:bg-success data-tone-success:text-success-fg`} data-tone-success={(o().badgeTone) === 'success'}>
+                                <Text class={`font-bold text-xs leading-tight tabular-nums bg-gold text-gold-fg rounded-control transition duration-control absolute top-2 tracking-label uppercase whitespace-nowrap text-ellipsis end-2 py-0.5 px-1 overflow-hidden data-tone-success:bg-none data-tone-success:bg-success data-tone-success:text-success-fg`} data-tone-success={(o().badgeTone) === 'success'}>
                                   {o().badge}
                                 </Text>
                               </Show>
                               <View class="w-full gap-0.5">
-                                <Text class={`text-fg text-start text-base font-bold leading-tight m-0 group-data-refused/offer:text-fg-muted`}>
+                                <Text class={`text-fg text-start text-base font-bold leading-tight group-data-refused/offer:text-fg-muted`}>
                                   {o().name}
                                 </Text>
                                 <Show when={o().detail}>
@@ -164,11 +164,11 @@ export function Shop(props: ShopProps) {
                                     <View class={`flex-row items-center max-w-full text-lg text-fg gap-0.5 data-short:text-danger`} data-short={p().short}>
                                       <Icon class="size-4.5" name={p().icon} />
                                       <Show when={p().was}>
-                                        <Text class={`line-through text-fg-muted mr-1 whitespace-nowrap text-reading font-semibold shrink`}>
+                                        <Text class={`line-through text-fg-muted me-1 whitespace-nowrap text-reading font-semibold `}>
                                           {p().was}
                                         </Text>
                                       </Show>
-                                      <Text class={`tabular-nums text-fg whitespace-nowrap font-bold text-ellipsis overflow-hidden shrink`} label={p().was ? t("general.shop.amountWas", { amount: p().amount, currency: p().label, was: p().was }) : t("general.shop.amount", { amount: p().amount, currency: p().label })}>
+                                      <Text class={`tabular-nums text-fg whitespace-nowrap font-bold text-ellipsis overflow-hidden `} label={p().was ? t("general.shop.amountWas", { amount: p().amount, currency: p().label, was: p().was }) : t("general.shop.amount", { amount: p().amount, currency: p().label })}>
                                         {p().amount}
                                       </Text>
                                     </View>
@@ -176,19 +176,19 @@ export function Shop(props: ShopProps) {
                                   )}
                                 </For>
                                 <Show when={o().soldOut}>
-                                  <View class={`flex-row items-center ml-auto text-xs font-bold tracking-label uppercase text-fg-muted gap-0.5 ${packClass("Chip", "frame")}`}>
-                                    <Text class="whitespace-nowrap shrink">{t("general.shop.soldOut")}</Text>
+                                  <View class={`flex-row items-center ms-auto text-xs font-bold tracking-label uppercase text-fg-muted gap-0.5 ${packClass("Chip", "frame")}`}>
+                                    <Text class="whitespace-nowrap ">{t("general.shop.soldOut")}</Text>
                                   </View>
                                 </Show>
                                 <Show when={o().owned && !o().soldOut}>
-                                  <View class={`flex-row items-center ml-auto text-xs font-bold tracking-label uppercase text-fg-muted gap-0.5 data-kind-owned:bg-none data-kind-owned:bg-success data-kind-owned:nine-none data-kind-owned:text-success-fg ${packClass("Chip", "frame")}`} data-kind-owned={true}>
+                                  <View class={`flex-row items-center ms-auto text-xs font-bold tracking-label uppercase text-fg-muted gap-0.5 data-kind-owned:bg-none data-kind-owned:bg-success data-kind-owned:nine-none data-kind-owned:text-success-fg ${packClass("Chip", "frame")}`} data-kind-owned={true}>
                                     <Icon class="size-3" name="check" />
-                                    <Text class="whitespace-nowrap shrink">{t("general.shop.owned")}</Text>
+                                    <Text class="whitespace-nowrap ">{t("general.shop.owned")}</Text>
                                   </View>
                                 </Show>
                                 <Show when={!o().affordable && !o().soldOut && !o().owned}>
-                                  <View class={`flex-row items-center ml-auto text-xs font-bold tracking-label uppercase text-fg-muted gap-0.5 data-kind-short:bg-none data-kind-short:bg-danger data-kind-short:nine-none data-kind-short:text-danger-fg ${packClass("Chip", "frame")}`} data-kind-short={true}>
-                                    <Text class="whitespace-nowrap shrink">{t("general.shop.short")}</Text>
+                                  <View class={`flex-row items-center ms-auto text-xs font-bold tracking-label uppercase text-fg-muted gap-0.5 data-kind-short:bg-none data-kind-short:bg-danger data-kind-short:nine-none data-kind-short:text-danger-fg ${packClass("Chip", "frame")}`} data-kind-short={true}>
+                                    <Text class="whitespace-nowrap ">{t("general.shop.short")}</Text>
                                   </View>
                                 </Show>
                               </View>
@@ -198,28 +198,28 @@ export function Shop(props: ShopProps) {
                             </Show>
                           </View>
                       }>
-                        <View class={`group/offer relative w-full pt-1 pb-2 px-1 overflow-hidden data-featured:col-span-2 hover:bg-surface-hover transition duration-control ${packClass("Plate", "frame")} ${packClass("List", "item")}`} role="gridcell" data-sold-out={o().soldOut} data-owned={o().owned} data-affordable={o().affordable} selected={o().id === props.selected} label={o().name} onPress={(e) => props.onBuy?.(e, o().id)} data-plain={!o().featured} data-featured={o().featured} data-selected={o().id === props.selected} data-tier-common={(o().rarity || 'common') === "common"} data-tier-uncommon={o().rarity === "uncommon"} data-tier-rare={o().rarity === "rare"} data-tier-epic={o().rarity === "epic"} data-tier-legendary={o().rarity === "legendary"} data-tier-mythic={o().rarity === "mythic"}>
+                        <View class={`group/offer relative w-full overflow-hidden data-featured:col-span-2 hover:bg-surface-hover transition duration-control ${packClass("Plate", "frame")} ${packClass("List", "item")}`} role="gridcell" data-sold-out={o().soldOut} data-owned={o().owned} data-affordable={o().affordable} selected={o().id === props.selected} label={o().name} onPress={(e) => props.onBuy?.(e, o().id)} data-plain={!o().featured} data-featured={o().featured} data-selected={o().id === props.selected} data-tier-common={(o().rarity || 'common') === "common"} data-tier-uncommon={o().rarity === "uncommon"} data-tier-rare={o().rarity === "rare"} data-tier-epic={o().rarity === "epic"} data-tier-legendary={o().rarity === "legendary"} data-tier-mythic={o().rarity === "mythic"}>
                           <View class="w-full gap-1">
                             <Flourish kind="purchase" shots={(props.purchases ?? []).filter((b) => b.offer === o().id)} class="w-full">
-                              <View class={`relative justify-center items-center w-full h-24 text-fg-muted gap-2 overflow-hidden @max-sm:h-15 @max-reflow/shop-body:h-15 group-data-tier-uncommon/offer:inset-ring-regular group-data-tier-uncommon/offer:inset-ring-uncommon group-data-tier-rare/offer:inset-ring-regular group-data-tier-rare/offer:inset-ring-rare group-data-tier-epic/offer:inset-ring-regular group-data-tier-epic/offer:inset-ring-epic group-data-tier-legendary/offer:inset-ring-regular group-data-tier-legendary/offer:inset-ring-legendary group-data-tier-mythic/offer:inset-ring-regular group-data-tier-mythic/offer:inset-ring-mythic ${packClass("Slot", "frame")}`}>
+                              <View class={`relative justify-center items-center w-full h-art text-fg-muted gap-2 overflow-hidden   group-data-tier-uncommon/offer:inset-ring-regular group-data-tier-uncommon/offer:inset-ring-uncommon group-data-tier-rare/offer:inset-ring-regular group-data-tier-rare/offer:inset-ring-rare group-data-tier-epic/offer:inset-ring-regular group-data-tier-epic/offer:inset-ring-epic group-data-tier-legendary/offer:inset-ring-regular group-data-tier-legendary/offer:inset-ring-legendary group-data-tier-mythic/offer:inset-ring-regular group-data-tier-mythic/offer:inset-ring-mythic ${packClass("Slot", "frame")}`}>
                                 <View class="absolute opacity-faint inset-0 bg-linear-to-b from-common to-transparent group-data-tier-uncommon/offer:from-uncommon group-data-tier-rare/offer:from-rare group-data-tier-epic/offer:from-epic group-data-tier-legendary/offer:from-legendary group-data-tier-mythic/offer:from-mythic" />
-                                <Show when={o().image} fallback={<Icon class="size-12 @max-sm:size-9 @max-reflow/shop-body:size-9" name={o().icon} />}>
+                                <Show when={o().image} fallback={<Icon class="size-icon-art @max-reflow/shop-body:size-icon-xl" name={o().icon} />}>
                                     <Image class="absolute inset-0 size-full object-cover" src={o().image} />
                                   </Show>
                               </View>
                             </Flourish>
                             <Show when={o().featured}>
-                              <Text class={`absolute top-2 left-2 bg-hud-accent text-hud-accent-fg text-xs font-bold tracking-label uppercase leading-tight whitespace-nowrap text-ellipsis rounded-card py-0.5 px-1 overflow-hidden max-w-2/5`}>
+                              <Text class={`absolute top-2 start-2 bg-hud-accent text-hud-accent-fg text-xs font-bold tracking-label uppercase leading-tight whitespace-nowrap text-ellipsis rounded-card py-0.5 px-1 overflow-hidden max-w-2/5`}>
                                 {t("general.shop.featured")}
                               </Text>
                             </Show>
                             <Show when={o().badge}>
-                              <Text class={`font-bold text-xs leading-tight tabular-nums bg-gold text-gold-fg rounded-control transition duration-control absolute top-2 tracking-label uppercase whitespace-nowrap text-ellipsis right-2 py-0.5 px-1 overflow-hidden data-tone-success:bg-none data-tone-success:bg-success data-tone-success:text-success-fg`} data-tone-success={(o().badgeTone) === 'success'}>
+                              <Text class={`font-bold text-xs leading-tight tabular-nums bg-gold text-gold-fg rounded-control transition duration-control absolute top-2 tracking-label uppercase whitespace-nowrap text-ellipsis end-2 py-0.5 px-1 overflow-hidden data-tone-success:bg-none data-tone-success:bg-success data-tone-success:text-success-fg`} data-tone-success={(o().badgeTone) === 'success'}>
                                 {o().badge}
                               </Text>
                             </Show>
                             <View class="w-full gap-0.5">
-                              <Text class={`text-fg text-start text-base font-bold leading-tight m-0`}>
+                              <Text class={`text-fg text-start text-base font-bold leading-tight`}>
                                 {o().name}
                               </Text>
                               <Show when={o().detail}>
@@ -235,11 +235,11 @@ export function Shop(props: ShopProps) {
                                   <View class={`flex-row items-center max-w-full text-lg text-fg gap-0.5 data-short:text-danger`} data-short={p().short}>
                                     <Icon class="size-4.5" name={p().icon} />
                                     <Show when={p().was}>
-                                      <Text class={`line-through text-fg-muted mr-1 whitespace-nowrap text-reading font-semibold shrink`}>
+                                      <Text class={`line-through text-fg-muted me-1 whitespace-nowrap text-reading font-semibold `}>
                                         {p().was}
                                       </Text>
                                     </Show>
-                                    <Text class={`tabular-nums text-fg whitespace-nowrap font-bold text-ellipsis overflow-hidden shrink`} label={p().was ? t("general.shop.amountWas", { amount: p().amount, currency: p().label, was: p().was }) : t("general.shop.amount", { amount: p().amount, currency: p().label })}>
+                                    <Text class={`tabular-nums text-fg whitespace-nowrap font-bold text-ellipsis overflow-hidden `} label={p().was ? t("general.shop.amountWas", { amount: p().amount, currency: p().label, was: p().was }) : t("general.shop.amount", { amount: p().amount, currency: p().label })}>
                                       {p().amount}
                                     </Text>
                                   </View>
@@ -259,16 +259,16 @@ export function Shop(props: ShopProps) {
                 </Scroll>
               </Show>
           }>
-            <View class="grow shrink basis-0 justify-center items-center w-full p-4 gap-2" role="status">
+            <View class="@Layout.fill justify-center items-center w-full p-4 gap-2" role="status">
               <Spinner name={t("general.shop.loading")} />
-              <Text class="text-center m-0">{t("general.shop.loading")}</Text>
+              <Text class="text-center">{t("general.shop.loading")}</Text>
             </View>
           </Show>
       }>
-        <View class="grow shrink basis-0 justify-center items-center w-full p-4 gap-2" role="alert">
-          <Icon class="size-12" name="close" />
-          <Text class="text-center m-0">{props.error}</Text>
-          <Button class="min-h-11" onPress={(e) => props.onRetry?.(e)}><Text>{t("general.shop.retry")}</Text></Button>
+        <View class="@Layout.fill justify-center items-center w-full p-4 gap-2" role="alert">
+          <Icon class="size-icon-art" name="close" />
+          <Text class="text-center">{props.error}</Text>
+          <Button class="min-h-control" onPress={(e) => props.onRetry?.(e)}><Text>{t("general.shop.retry")}</Text></Button>
         </View>
       </Show>
     </View>

@@ -1385,24 +1385,40 @@ fn parse_token(theme: &Theme, token: &str) -> Option<Token> {
     if ignored(utility) {
         return Some(Token::Ignored);
     }
-    if let Some(values) = theme.density_utility(utility) {
+    let density_values = theme.density_utility(utility);
+    if density_values.is_some() || utilities::logical_env(theme, utility, false).is_some() {
+        let values = density_values.unwrap_or_else(|| std::array::from_fn(|_| utility.to_owned()));
         let mut rules = Vec::new();
         let fixed = values.iter().all(|v| *v == values[0]);
         for (density, value) in values.iter().enumerate() {
-            let decls = utilities::parse(theme, value)?;
             if cond.pseudo() {
                 return None;
             }
-            rules.push(Rule {
-                cond: Condition {
-                    density: (!fixed).then_some(density),
-                    ..cond.clone()
-                },
-                decls,
-                rank: rank.clone(),
-                important,
-                theme: true,
-            });
+            let logical = utilities::logical_env(theme, value, false).is_some();
+            for rtl in [false, true] {
+                if logical && cond.rtl.is_some_and(|required| required != rtl) {
+                    continue;
+                }
+                let decls = if logical {
+                    utilities::logical_env(theme, value, rtl)?
+                } else {
+                    utilities::parse(theme, value)?
+                };
+                rules.push(Rule {
+                    cond: Condition {
+                        density: (!fixed).then_some(density),
+                        rtl: if logical { Some(rtl) } else { cond.rtl },
+                        ..cond.clone()
+                    },
+                    decls,
+                    rank: rank.clone(),
+                    important,
+                    theme: true,
+                });
+                if !logical {
+                    break;
+                }
+            }
             if fixed {
                 break;
             }

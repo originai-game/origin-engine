@@ -1,7 +1,9 @@
+import { Button } from "../../controls/button";
 import { For, Icon, Show, Text, View, t, type UiEvent } from "@origingame/engine/ui";
 import "./states.en.strings.ts";
 
 export interface StepsProps {
+  class?: string;
   /** Optional visible heading; the accessible fallback is Progress steps. */
   title?: string;
   /** Keyed { id, label, detail, number, state, disabled } rows. number is the game's formatted marker, state upcoming/current/done/error. The game chooses order and allowed navigation. Default []. */
@@ -20,30 +22,30 @@ export interface StepsProps {
  */
 export function Steps(props: StepsProps) {
   return (
-    <View class="@container/steps-body grow shrink basis-0 h-auto gap-2">
+    <View class={`@container/steps-body @Layout.fill h-auto gap-2 ${props.class ?? ""}`}>
       <View class={`group/steps text-fg p-0 gap-3 disabled:text-fg-subtle`} label={props.title || t("base.steps.title")} data-column={(props.column ?? false)}>
         <Show when={props.title}>
-          <Text class={`font-display text-base font-bold leading-tight text-fg m-0`}>
+          <Text class={`font-display text-base font-bold leading-tight text-fg`}>
             {props.title}
           </Text>
         </Show>
-        <View class={`flex-row p-0 m-0 group-data-column/steps:flex-col @max-reflow/steps-body:flex-col`}>
-          <Show when={(props.steps ?? []).length} fallback={<View class={`text-caption text-fg-muted shrink`} role="status"><Text>{t("base.steps.empty")}</Text></View>}>
+        <View class={`flex-row p-0 group-data-column/steps:flex-col @max-reflow/steps-body:flex-col`}>
+          <Show when={(props.steps ?? []).length} fallback={<View class={`text-caption text-fg-muted `} role="status"><Text>{t("base.steps.empty")}</Text></View>}>
           <For each={(props.steps ?? [])}>
             {(step, i) => (
-            <View class={`group/step flex-row grow shrink basis-0 min-w-0 group-data-column/steps:flex-none @max-reflow/steps-body:flex-none`} data-last={i() === (props.steps ?? []).length - 1} data-state-done={(step().state) === 'done'} data-state-upcoming={(step().state) === 'upcoming'}>
-              <View class={`group/row text-fg transition duration-control items-start w-full min-h-11 text-start p-2 rounded-control hover:bg-surface-hover hover:bg-none active:bg-raised-pressed active:bg-none data-selected:bg-transparent data-selected:bg-none data-selected:text-fg data-selected:shadow-none disabled:bg-transparent disabled:bg-none disabled:text-fg-subtle data-done:text-fg-subtle data-down:opacity-dim shrink`} role="button" disabled={step().disabled} current={(step().state === 'current' ? 'step' : null) != null} label={step().label} description={step().detail} onPress={(e) => props.onChoose?.(e, step().id)}>
-                <View class="grid self-start grid-cols-1 gap-y-2 gap-x-3 w-full group-data-column/steps:grid-cols-[auto_minmax(0,1fr)] @max-reflow/steps-body:grid-cols-[auto_minmax(0,1fr)]">
+            <View class={`group/step flex-row @Layout.fill group-data-column/steps:@Layout.content @max-reflow/steps-body:@Layout.content`} data-last={i() === (props.steps ?? []).length - 1} data-state-done={(step().state) === 'done'} data-state-upcoming={(step().state) === 'upcoming'}>
+              <Button class={`group/row text-fg transition duration-control items-start w-full min-h-control text-start p-2 rounded-control hover:bg-surface-hover hover:bg-none active:bg-raised-pressed active:bg-none data-selected:bg-transparent data-selected:bg-none data-selected:text-fg data-selected:shadow-none disabled:bg-transparent disabled:bg-none disabled:text-fg-subtle data-done:text-fg-subtle data-down:opacity-dim`} variant="ghost" disabled={step().disabled} current={(step().state === 'current' ? 'step' : null) != null} label={step().label} description={step().detail} onPress={(e) => props.onChoose?.(e, step().id)}>
+                <View class="@Layout.grid self-start grid-cols-1 gap-y-2 gap-x-3 w-full group-data-column/steps:@Layout.labelled @max-reflow/steps-body:@Layout.labelled">
                   <View class="flex-row items-center gap-1 group-data-column/steps:flex-col @max-reflow/steps-body:flex-col">
                     <View class={`bg-accent text-accent-fg justify-center items-center gap-2 size-8 rounded-capsule group-data-state-upcoming/step:border-border group-data-state-upcoming/step:bg-none group-data-state-upcoming/step:bg-tile group-data-state-upcoming/step:text-fg-muted group-data-state-upcoming/step:border data-tone-success:bg-none data-tone-success:bg-success data-tone-success:text-success-fg data-tone-danger:bg-none data-tone-danger:bg-danger data-tone-danger:text-danger-fg data-tone-primary:bg-none data-tone-primary:bg-accent data-tone-primary:text-accent-fg data-play-pop:animate-pop`} data-play-pop={(step().state === 'current' ? 'pop' : null) === "pop"} data-tone-success={(step().state === 'done' ? 'success' : step().state === 'error' ? 'danger' : step().state === 'current' ? 'primary' : null) === "success"} data-tone-danger={(step().state === 'done' ? 'success' : step().state === 'error' ? 'danger' : step().state === 'current' ? 'primary' : null) === "danger"} data-tone-primary={(step().state === 'done' ? 'success' : step().state === 'error' ? 'danger' : step().state === 'current' ? 'primary' : null) === "primary"}>
                       <Show when={step().state === 'done' || step().state === 'error'} fallback={
                           <Text>{step().number}</Text>
                       }>
-                        <Icon class="size-4" name={step().state === 'done' ? 'check' : 'close'} />
+                        <Icon class="size-icon-sm" name={step().state === 'done' ? 'check' : 'close'} />
                       </Show>
                     </View>
-                    <View class={`flex-row bg-rim-soft grow shrink basis-0 min-w-3 h-0.75 -mr-3 rounded-capsule overflow-hidden group-data-last/step:invisible group-data-column/steps:min-w-0 group-data-column/steps:h-auto group-data-column/steps:mr-0 group-data-column/steps:flex-col group-data-column/steps:w-0.75 group-data-column/steps:min-h-3 group-data-column/steps:-mb-3 @max-reflow/steps-body:min-w-0 @max-reflow/steps-body:h-auto @max-reflow/steps-body:mr-0 @max-reflow/steps-body:flex-col @max-reflow/steps-body:w-0.75 @max-reflow/steps-body:min-h-3 @max-reflow/steps-body:-mb-3`}>
-                      <View class={`bg-success text-success basis-0 group-data-state-done/step:grow group-data-state-done/step:shrink group-data-state-done/step:basis-0`} />
+                    <View class={`flex-row bg-rim-soft @Layout.fill min-w-3 h-0.75 -me-3 rounded-capsule overflow-hidden group-data-last/step:invisible group-data-column/steps:@Layout.text group-data-column/steps:h-auto group-data-column/steps:me-0 group-data-column/steps:flex-col group-data-column/steps:w-0.75 group-data-column/steps:min-h-3 group-data-column/steps:-mb-3 @max-reflow/steps-body:@Layout.text @max-reflow/steps-body:h-auto @max-reflow/steps-body:me-0 @max-reflow/steps-body:flex-col @max-reflow/steps-body:w-0.75 @max-reflow/steps-body:min-h-3 @max-reflow/steps-body:-mb-3`}>
+                      <View class={`bg-success text-success @Layout.fill group-data-state-done/step:@Layout.fill`} />
                     </View>
                   </View>
                   <View class="gap-0.5">
@@ -60,7 +62,7 @@ export function Steps(props: StepsProps) {
                     </Show>
                   </View>
                 </View>
-              </View>
+              </Button>
             </View>
             )}
           </For>

@@ -19,6 +19,7 @@ export interface KillfeedRow {
 }
 
 export interface KillfeedProps {
+  class?: string;
   /** The eliminations to show, newest first. The game trims old rows (a phone shows the two newest upright, three on its side); a new row slides in and an old one stays whole until it fades out over its last 300 ms. */
   rows?: ReadonlyArray<KillfeedRow>;
 }
@@ -41,7 +42,7 @@ const KIND_ICON: Record<string, string> = {
  */
 export function Killfeed(props: KillfeedProps) {
   return (
-    <View class={`flex-col items-end max-w-full gap-y-1.25 text-fg`} role="log" label={t("shooter.killfeed.name")}>
+    <View class={`flex-col items-end max-w-full gap-y-1.25 text-fg ${props.class ?? ""}`} role="log" label={t("shooter.killfeed.name")}>
       <For each={props.rows ?? []} key={(r) => r.id}>
         {(r) => {
           const team = () => r().team ?? "";
@@ -60,28 +61,28 @@ export function Killfeed(props: KillfeedProps) {
                 : "text-fg-muted";
           return (
             <View
-              class={`group/row relative flex-row items-center min-w-0 max-w-full overflow-hidden pl-md ${packClass("Plate", "frame")} ${packClass("Feed", "row")} ${r().self ? packClass("Feed", "row", "self") : ""}`}
+              class={`group/row relative flex-row items-center @Layout.text max-w-full overflow-hidden ${packClass("Plate", "frame")} ${packClass("Feed", "row")} ${r().self ? packClass("Feed", "row", "self") : ""}`}
               label={t("shooter.killfeed.row", { killer: r().killer, victim: r().victim, weapon: r().weapon ?? "" })}
               data-self={r().self}
             >
-              <Text class={`shrink min-w-0 py-0.75 whitespace-nowrap truncate ${packClass("Feed", "name")} ${killerTone()}`}>
+              <Text class={`@Layout.text py-0.75 whitespace-nowrap truncate ${packClass("Feed", "name")} ${killerTone()}`}>
                 {r().killer}
               </Text>
               <Show when={kindIcon() !== ""}>
-                <Icon class="shrink-0 size-3.5 text-fg-muted" name={kindIcon()} />
+                <Icon class="@Layout.content size-icon-xs text-fg-muted" name={kindIcon()} />
               </Show>
               <Show when={(r().weapon ?? "") !== ""}>
-                <Text class={`shrink-[4] min-w-0 whitespace-nowrap truncate ${packClass("Feed", "weapon")}`}>{r().weapon ?? ""}</Text>
+                <Text class={`@Layout.text whitespace-nowrap truncate ${packClass("Feed", "weapon")}`}>{r().weapon ?? ""}</Text>
               </Show>
-              <Text class={`shrink min-w-0 py-0.75 whitespace-nowrap truncate ${packClass("Feed", "name")} ${victimTone()}`}>
+              <Text class={`@Layout.text py-0.75 whitespace-nowrap truncate ${packClass("Feed", "name")} ${victimTone()}`}>
                 {r().victim}
               </Text>
               <Show when={r().headshot}>
-                <Text class={`shrink-0 text-xs font-bold tracking-label uppercase whitespace-nowrap text-foe-ink text-shadow-none ${packClass("Chip", "frame")}`}>
+                <Text class={`@Layout.content text-xs font-bold tracking-label uppercase whitespace-nowrap text-foe-ink text-shadow-none ${packClass("Chip", "frame")}`}>
                   {t("shooter.killfeed.hs")}
                 </Text>
               </Show>
-              <View class={`shrink-0 self-stretch w-0.75 ml-1 bg-sheen group-data-self/row:bg-hud-accent`} />
+              <View class={`@Layout.content self-stretch w-0.75 ms-1 bg-sheen group-data-self/row:bg-hud-accent`} />
             </View>
           );
         }}

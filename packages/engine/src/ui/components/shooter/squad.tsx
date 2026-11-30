@@ -1,3 +1,4 @@
+import { useDockedHudSlot } from "../../layout/hud-stage";
 import { For, Icon, Image, Show, Text, View, t, packClass } from "@origingame/engine/ui";
 import type { Texture } from "@origingame/engine";
 import "./shooter.en.strings.ts";
@@ -25,6 +26,7 @@ export interface SquadMember {
 }
 
 export interface ShooterSquadProps {
+  class?: string;
   /** The player's squadmates in the game's order. The game owns every value and state; read only. */
   members?: ReadonlyArray<SquadMember>;
   /** Shield per cell of each shield bar (25). */
@@ -40,8 +42,9 @@ export interface ShooterSquadProps {
  * dividers, and a phone's side-by-side reflow keeps the plate's stack.
  */
 export function ShooterSquad(props: ShooterSquadProps) {
+  const dock = useDockedHudSlot();
   return (
-    <View class={`flex-col gap-y-2.5 w-55 max-w-full phone:flex-row phone:w-full phone:gap-x-3 text-fg`} role="group" label={t("shooter.squad.name")}>
+    <View class={`@Layout.content group/dock-shooter-squad @container/shooter-squad flex-col gap-y-2.5 w-55 max-w-full data-compact:flex-row data-compact:w-full data-compact:gap-x-3 text-fg ${props.class ?? ""}`} role="group" label={t("shooter.squad.name")} data-compact={dock?.().compact}>
       <For each={props.members ?? []} key={(m) => m.id}>
         {(m) => {
           const down = () => m().state == "down" || m().state == "out";
@@ -51,13 +54,13 @@ export function ShooterSquad(props: ShooterSquadProps) {
           const cells = () => ((props.segment ?? 25) > 0 ? Math.floor((m().shieldMax ?? 0) / (props.segment ?? 25)) : 1);
           return (
             <View
-              class={`group/mate flex-1 flex-col gap-y-1 min-w-0`}
+              class={`group/mate @Layout.fill flex-col gap-y-1`}
               role="group"
               label={m().status ? t("shooter.squad.mate", { name: m().name, status: m().status }) : m().name}
               data-down={down()}
             >
-              <View class="flex-row items-baseline gap-x-2.5 min-w-0">
-                <View class="shrink-0 self-center size-10 phone:size-7 group-data-down/mate:grayscale rounded-card bg-linear-to-b from-rim-strong via-rim to-rim-soft">
+              <View class="flex-row items-baseline gap-x-2.5 @Layout.text">
+                <View class="@Layout.content self-center size-10 @max-reflow/shooter-squad:size-7 group-data-compact/dock-shooter-squad:size-7 group-data-down/mate:grayscale rounded-card bg-linear-to-b from-rim-strong via-rim to-rim-soft">
                   <View class="absolute inset-0.5 rounded-block overflow-hidden bg-plate-hi">
                     <Show when={(m().portrait ?? 0) > 0} fallback={
                       <View class="size-full flex-row items-center justify-center">
@@ -68,10 +71,10 @@ export function ShooterSquad(props: ShooterSquadProps) {
                     </Show>
                   </View>
                 </View>
-                <View class="flex-1 flex-row items-baseline gap-x-2 min-w-0">
-                  <Text class={`min-w-0 text-reading font-semibold whitespace-nowrap truncate phone:text-caption py-0.25 px-1.5 ${packClass("Plate", "frame")}`}>{m().name}</Text>
+                <View class="@Layout.fill flex-row items-baseline gap-x-2">
+                  <Text class={`@Layout.text text-reading font-semibold whitespace-nowrap truncate @max-reflow/shooter-squad:text-caption group-data-compact/dock-shooter-squad:text-caption ${packClass("Plate", "frame", "tag")}`}>{m().name}</Text>
                   <Show when={(m().status ?? "") != ""}>
-                    <Text class={`shrink-0 max-w-full min-w-0 text-xs font-semibold tracking-label uppercase whitespace-nowrap truncate py-0.25 px-1.5 ${packClass("Plate", "frame")} text-fg-muted data-reviving:text-ally-ink data-down:text-danger`}
+                    <Text class={`@Layout.content max-w-full text-xs font-semibold tracking-label uppercase whitespace-nowrap truncate ${packClass("Plate", "frame", "tag")} text-fg-muted data-reviving:text-ally-ink data-down:text-danger`}
                       data-reviving={m().state == "reviving"}
                       data-down={down()}
                     >
@@ -81,9 +84,9 @@ export function ShooterSquad(props: ShooterSquadProps) {
                 </View>
               </View>
               <Show when={(m().shieldMax ?? 0) > 0}>
-                <View class="relative self-center w-full h-1.5 phone:h-1 overflow-hidden -skew-x-22 bg-track shadow-plate ring ring-rim group-data-down/mate:grayscale">
-                  <View class={`absolute left-0 top-0 h-full bg-ally shadow-glow shadow-ally ${packClass("Bar", "fill")}`} style={{ width: `${shieldShare() * 100}%` }}>
-                    <View class="absolute left-0 right-0 top-0 h-21/50 bg-linear-to-b from-sheen to-transparent to-42%" />
+                <View class="relative self-center w-full h-1.5 @max-reflow/shooter-squad:h-1 group-data-compact/dock-shooter-squad:h-1 overflow-hidden -skew-x-22 bg-track shadow-plate ring ring-rim group-data-down/mate:grayscale">
+                  <View class={`absolute start-0 top-0 h-full bg-ally shadow-glow shadow-ally ${packClass("Bar", "fill")}`} style={{ width: `${shieldShare() * 100}%` }}>
+                    <View class="absolute start-0 end-0 top-0 h-21/50 bg-linear-to-b from-sheen to-transparent to-42%" />
                   </View>
                   <View class="absolute inset-0 pointer-events-none">
                     <For each={Array.from({ length: Math.max(cells() - 1, 0) }, (_, k) => k)} key={(k) => `c${k}`}>
@@ -93,16 +96,16 @@ export function ShooterSquad(props: ShooterSquadProps) {
                 </View>
               </Show>
               <View
-                class="relative self-center w-full h-1.5 phone:h-1 overflow-hidden -skew-x-22 bg-track shadow-plate ring ring-rim group-data-down/mate:grayscale"
+                class="relative self-center w-full h-1.5 @max-reflow/shooter-squad:h-1 group-data-compact/dock-shooter-squad:h-1 overflow-hidden -skew-x-22 bg-track shadow-plate ring ring-rim group-data-down/mate:grayscale"
                 role="meter"
                 label={t("shooter.vitals.health")}
                 valueMin={0}
                 valueMax={m().healthMax ?? 0}
                 valueNow={m().health ?? 0}
               >
-                <View class={`absolute left-0 top-0 h-full bg-gold ${packClass("Bar", "trail")}`} style={{ width: `${ghostShare() * 100}%` }} />
-                <View class={`absolute left-0 top-0 h-full bg-health ${packClass("Bar", "fill")}`} style={{ width: `${healthShare() * 100}%` }}>
-                  <View class="absolute left-0 right-0 top-0 h-21/50 bg-linear-to-b from-sheen to-transparent to-42%" />
+                <View class={`absolute start-0 top-0 h-full bg-gold ${packClass("Bar", "trail")}`} style={{ width: `${ghostShare() * 100}%` }} />
+                <View class={`absolute start-0 top-0 h-full bg-health ${packClass("Bar", "fill")}`} style={{ width: `${healthShare() * 100}%` }}>
+                  <View class="absolute start-0 end-0 top-0 h-21/50 bg-linear-to-b from-sheen to-transparent to-42%" />
                 </View>
               </View>
             </View>

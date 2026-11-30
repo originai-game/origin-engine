@@ -446,12 +446,25 @@ impl Theme {
     /// Resolve a named space/size through the ordinary utility parser, once
     /// per density. Container measures retain their existing max-w names.
     pub(crate) fn density_utility(&self, utility: &str) -> Option<[String; 4]> {
+        for (prefix, repeat) in [
+            ("grid-cols-fill-", "auto-fill"),
+            ("grid-cols-fit-", "auto-fit"),
+        ] {
+            if let Some(values) = utility
+                .strip_prefix(prefix)
+                .and_then(|name| self.size.get(name))
+            {
+                return Some(
+                    values.map(|v| format!("grid-cols-[repeat({repeat},minmax({v}px,1fr))]")),
+                );
+            }
+        }
         let bare = utility.strip_prefix('-').unwrap_or(utility);
         let prefix = [
-            "inset-x-", "inset-y-", "inset-", "bottom-", "right-", "left-", "top-", "min-w-",
-            "max-w-", "min-h-", "max-h-", "gap-x-", "gap-y-", "size-", "basis-", "gap-", "px-",
-            "py-", "pt-", "pr-", "pb-", "pl-", "ps-", "pe-", "mx-", "my-", "mt-", "mr-", "mb-",
-            "ml-", "ms-", "me-", "p-", "m-", "w-", "h-",
+            "inset-x-", "inset-y-", "inset-s-", "inset-e-", "inset-", "bottom-", "right-", "left-",
+            "start-", "end-", "top-", "min-w-", "max-w-", "min-h-", "max-h-", "gap-x-", "gap-y-",
+            "size-", "basis-", "gap-", "px-", "py-", "pt-", "pr-", "pb-", "pl-", "ps-", "pe-",
+            "mx-", "my-", "mt-", "mr-", "mb-", "ml-", "ms-", "me-", "p-", "m-", "w-", "h-",
         ]
         .into_iter()
         .find(|p| bare.starts_with(p))?;

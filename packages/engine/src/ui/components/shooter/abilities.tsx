@@ -1,3 +1,4 @@
+import { useDockedHudSlot } from "../../layout/hud-stage";
 import { For, Icon, Image, Show, Text, View, formatNumber, packClass, t } from "@origingame/engine/ui";
 import type { Texture } from "@origingame/engine";
 import "./shooter.en.strings.ts";
@@ -29,6 +30,7 @@ export interface AbilitySlotData {
 }
 
 export interface ShooterAbilitiesProps {
+  class?: string;
   /** The abilities and items on the bar in the game's order. The game owns every cooldown and charge; read only. */
   slots?: ReadonlyArray<AbilitySlotData>;
 }
@@ -42,8 +44,9 @@ export interface ShooterAbilitiesProps {
  * (listed below), so a theme sets its size, shape, ring, glow, sweep and type.
  */
 export function ShooterAbilities(props: ShooterAbilitiesProps) {
+  const dock = useDockedHudSlot();
   return (
-    <View class="flex-row items-end gap-x-3.5 max-w-full phone:gap-x-2 text-fg" label={t("shooter.abilities.name")}>
+    <View class={`@Layout.content group/dock-shooter-abilities @container/shooter-abilities flex-row flex-wrap items-end gap-x-3.5 max-w-full data-compact:gap-x-2 text-fg ${props.class ?? ""}`} label={t("shooter.abilities.name")} data-compact={dock?.().compact}>
       <For each={props.slots ?? []} key={(s) => s.id}>
         {(s) => {
           const ult = () => s().ultimate === true;
@@ -51,7 +54,7 @@ export function ShooterAbilities(props: ShooterAbilitiesProps) {
           const ready = () => (s().ready ?? false) || (ult() && charge() >= 1);
           const cooling = () => (s().cooldown ?? 0) > 0;
           return (
-            <View class="flex-col items-center gap-y-1.25 shrink basis-auto min-w-0 data-ultimate:gap-y-3" label={s().name} data-ultimate={ult()}>
+            <View class="flex-col items-center gap-y-1.25 @Layout.text data-ultimate:gap-y-3" label={s().name} data-ultimate={ult()}>
               <View
                 class={`relative ${packClass("Ability", "box")} ${ult() ? packClass("Ability", "box", "ultimate") : ""} ${ult() ? packClass("Ability", "frame", "ultimate") : packClass("Ability", "frame")} ${ready() && !ult() ? packClass("Ability", "frame", "ready") : ""} ${s().disabled ? packClass("Ability", "frame", "disabled") : ""}`}
               >
@@ -102,13 +105,13 @@ export function ShooterAbilities(props: ShooterAbilitiesProps) {
                   </View>
                 </Show>
                 <Show when={(s().count ?? 0) > 0}>
-                  <Text class={`absolute -top-1.5 -right-1.5 max-w-15.5 whitespace-nowrap truncate ${packClass("Ability", "chip", "charges")}`}>
+                  <Text class={`absolute -top-1.5 -end-1.5 max-w-15.5 whitespace-nowrap truncate ${packClass("Ability", "chip", "charges")}`}>
                     {t("shooter.abilities.count", { count: formatNumber(s().count ?? 0) })}
                   </Text>
                 </Show>
               </View>
               <Show when={(s().key ?? "") != ""}>
-                <Text class={`shrink basis-auto max-w-full min-w-5.5 whitespace-nowrap truncate pointer-coarse:hidden ${packClass("Ability", "chip", "key")}`}>
+                <Text class={`@Layout.pane max-w-full min-w-5.5 whitespace-nowrap truncate pointer-coarse:hidden ${packClass("Ability", "chip", "key")}`}>
                   {s().key}
                 </Text>
               </Show>

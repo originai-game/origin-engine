@@ -1,11 +1,13 @@
 import { og, type Entity, type FlowView, type Texture } from "@origingame/engine";
 import { Image, Show, Text, View, createMemo, packClass, t, useClock, useWorld, type UiEvent } from "@origingame/engine/ui";
 import { Progress } from "../controls/progress";
+import { Button } from "../controls/button";
 import { FlowChoices, type VideoBox } from "./flow-choices";
 import { Subtitles } from "./subtitles";
 import "./flow-screen.en.strings.ts";
 
 export interface FlowPictureProps {
+  class?: string | undefined;
   /** The footage's picture: FlowView.texture, or a cutscene's og.VideoPlayer.texture (0 before its first frame). */
   picture: Texture | 0;
   /** The picture dissolving out under it (FlowView.previous; 0: none). */
@@ -55,7 +57,7 @@ export function computeVideoBox(
 export function FlowPicture(props: FlowPictureProps) {
   const objectFit = () => (props.fit === "contain" ? "object-contain" : "object-cover");
   return (
-    <View class={`absolute inset-0 pointer-events-none ${packClass("Screen", "frame")}`}>
+    <View class={`absolute inset-0 pointer-events-none ${packClass("Screen", "frame")} ${props.class ?? ""}`}>
       <Show when={props.previous}>
         <Image class={`absolute inset-0 size-full pointer-events-none ${objectFit()}`} src={props.previous} />
       </Show>
@@ -67,10 +69,10 @@ export function FlowPicture(props: FlowPictureProps) {
         />
       </Show>
       <Show when={props.onSkip}>
-        <View class="absolute top-0 left-0 pt-hud pl-hud pointer-events-none">
-          <View class={`mt-4 ml-4 min-h-11 px-4 flex-row items-center justify-center pointer-events-auto ${packClass("Button", "plate")}`} role="button" onPress={(e) => props.onSkip?.(e)}>
+        <View class="absolute top-0 start-0 pt-hud ps-hud pointer-events-none">
+          <Button class="mt-md ms-md pointer-events-auto" onPress={(e) => props.onSkip?.(e)}>
             <Text class="text-sm font-semibold uppercase tracking-wide">{t("screen.flow-screen.skip")}</Text>
-          </View>
+          </Button>
         </View>
       </Show>
     </View>
@@ -78,6 +80,7 @@ export function FlowPicture(props: FlowPictureProps) {
 }
 
 export interface FlowScreenProps {
+  class?: string | undefined;
   /** The flow it draws; left out, og.flow.current's (project.ts's `flow`). */
   flow?: Entity | undefined;
   /** How the footage fits the play surface (`"cover"` default, or `"contain"`). */
@@ -146,7 +149,7 @@ export function FlowScreen(props: FlowScreenProps) {
   };
 
   return (
-    <View class="absolute inset-0 scheme-dark pointer-events-none">
+    <View class={`absolute inset-0 scheme-dark pointer-events-none ${props.class ?? ""}`}>
       {/* Footage itself draws in the main render pipeline before Tonemap and Stylise
           so the project's look styles video and live scenes alike; FlowPicture keeps
           the Skip overlay (and standalone callers may still pass `picture`). */}
@@ -184,7 +187,7 @@ export function FlowScreen(props: FlowScreenProps) {
       />
       <Show when={view()?.buffering}>
         <View class="absolute inset-0 items-center justify-center pointer-events-none">
-          <View class={`items-center gap-2 py-3 px-5 rounded-panel ${packClass("Plate", "frame")}`}>
+          <View class={`items-center gap-sm rounded-panel ${packClass("Plate", "frame")}`}>
             <Text class="text-sm font-semibold uppercase tracking-wide text-fg">{t("screen.flow-screen.buffering")}</Text>
             <Progress value={(view()?.bufferProgress ?? 0) * 100} class="w-40" />
           </View>

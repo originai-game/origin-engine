@@ -1,6 +1,7 @@
 import { For, Show, Text, View, createMemo, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import type { CheckView, FlowView, QteView, TextSpan } from "@origingame/engine";
 import { Progress } from "../controls/progress";
+import { Button } from "../controls/button";
 import "./flow-choices.en.strings.ts";
 
 /** Rendered video rectangle in normalized surface fractions (`0..1`), as returned by `computeVideoBox`. */
@@ -16,6 +17,7 @@ export interface VideoBox {
 }
 
 export interface FlowChoicesProps {
+  class?: string | undefined;
   /** What the flow shows now (og.flow.view's value, set each tick); null or a view without a window/hotspots hides the screen. */
   view: FlowView | null;
   /** Rendered video rect in normalized surface fractions so hotspots align on any aspect ratio (16:9, 21:9, 9:16). */
@@ -137,20 +139,19 @@ export function FlowChoices(props: FlowChoicesProps) {
   const now = createMemo(() => buildState(props.view, props.videoBox));
   return (
     <Show when={now().open || now().hasSpots}>
-      <View class={`absolute inset-0 pointer-events-none ${packClass("Screen", "frame")}`}>
+      <View class={`@container/flow-choices absolute inset-0 pointer-events-none ${packClass("Screen", "frame")} ${props.class ?? ""}`}>
         <Show when={now().hasSpots}>
           <View class="absolute inset-0 pointer-events-none">
             <For each={now().spots} key={(s) => s.key}>
               {(s) => (
-                <View
-                  class={`flex-row items-center justify-center gap-1 absolute min-w-11 min-h-11 pointer-events-auto ${
+                <Button
+                  class={`flex-row items-center justify-center gap-1 absolute min-w-control min-h-control pointer-events-auto ${
                     s().shape === "circle" ? "rounded-full" : "rounded-control"
                   } ${packClass("Flow", "hotspot")} ${
                     s().kind === "inspect"
                       ? packClass("Flow", "hotspot", s().inspected ? "inspected" : "inspect")
                       : ""
                   }`}
-                  role="button"
                   label={s().label}
                   data-inspected={s().inspected}
                   disabled={s().kind === "choice" && now().locked}
@@ -169,30 +170,29 @@ export function FlowChoices(props: FlowChoicesProps) {
                   }}
                 >
                   <Show when={s().kind === "inspect" && s().label}>
-                    <Text class={`px-2 py-0.5 text-xs font-semibold uppercase tracking-wide ${packClass("Plate", "frame")}`}>
+                    <Text class={`text-xs font-semibold uppercase tracking-wide ${packClass("Plate", "frame", "tag")}`}>
                       {s().label}
                     </Text>
                   </Show>
-                </View>
+                </Button>
               )}
             </For>
           </View>
         </Show>
         <Show when={now().open}>
           <View class="absolute inset-x-0 bottom-0 items-center pointer-events-none bg-linear-to-t from-shade-deep to-transparent pt-12 pb-hud px-hud">
-            <View class="w-full items-center pb-xl px-12 phone:px-4 pointer-events-none">
+            <View class="w-full items-center pb-xl px-12 @max-md/flow-choices:px-4 pointer-events-none">
               <View class="w-full max-w-240 gap-2 pointer-events-none" role="group" label={t("screen.flow-choices.label")}>
                 <Show when={!now().held}>
                   <Progress value={now().left * 100} />
                 </Show>
-                <View class="flex-row flex-wrap gap-2 phone:flex-col phone:flex-nowrap pointer-events-none">
+                <View class="flex-row flex-wrap gap-2 @max-md/flow-choices:flex-col @max-md/flow-choices:flex-nowrap pointer-events-none">
                   <For each={now().choices} key={(c) => c.index}>
                     {(c) => (
-                      <View
-                        class={`grow shrink basis-42 min-h-14 items-center justify-center gap-1 py-2 px-3 pointer-events-auto transition-transform duration-control active:scale-press disabled:opacity-dim phone:basis-auto ${packClass("Button", "plate")} ${
+                      <Button
+                        class={`@Layout.viewport flex-col w-action min-h-control-lg items-center justify-center gap-1 py-2 px-3 pointer-events-auto transition-transform duration-control active:scale-press disabled:opacity-dim @max-md/flow-choices:@Layout.pane ${packClass("Button", "plate")} ${
                           c().chosen ? packClass("Button", "plate", "primary") : ""
                         } ${c().isDefault ? "ring-regular ring-gold" : ""}`}
-                        role="button"
                         current={c().chosen}
                         data-chosen={c().chosen}
                         data-visited={c().visited}
@@ -273,7 +273,7 @@ export function FlowChoices(props: FlowChoicesProps) {
                             </Text>
                           </Show>
                         </Show>
-                      </View>
+                      </Button>
                     )}
                   </For>
                 </View>

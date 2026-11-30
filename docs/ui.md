@@ -71,8 +71,8 @@ Current sampled vectors and button pressed states are semantic readouts.
 With `TouchControls id="thumbs"`, child IDs are `thumbs-move`, `thumbs-look`
 and `thumbs-action-<action.id>`; a standalone ActionButton accepts its own ID.
 All controls retain the existing Touch pack slots and physical feedback.
-`TouchControls` applies `pb-hud px-hud` by default; pass `inset={false}` when
-placed inside `<HudStage touch={...}>` (which already applies `p-hud`).
+`TouchControls` applies `pb-hud px-hud` outside a `HudStage`; inside one it
+inherits the stage's safe area automatically. `inset` explicitly overrides this.
 
 `HudEditorScreen`, `HudLayout` and `HudPlace` place each `HudRegion` by a
 semantic anchor `zone` (`UiHudZone`: `top-start`, `top-center`, `top-end`,
@@ -198,11 +198,26 @@ primitives.
   `aside` and `footer` slots. `<HudStage>` and `<HudDock slot="...">` dock HUD
   widgets into nine semantic zones plus a `floating` layer and clear on-screen
   `touch` controls according to `hud.touchClearance` (`stack`, `inset`,
-  `overlay`). `<AdaptiveSplit>` switches two panes from stacked to side-by-side
+  `overlay`). The connected shell's optional third `mountShell` callback feeds
+  `HudStage.touch`; kit HUD content and touch controls share its safe band.
+  `<AdaptiveSplit>` switches two panes from stacked to side-by-side
   at a container-query breakpoint (`@sm`..`@xl`). `<Stack>`, `<Inline>`, `<Grid>`
-  and `<Overlay>` supply pack-owned `Layout.*` flow/spacing; additional classes
-  choose arrangement. Menu labels select named type steps from their
-  `@container/menu` width rather than the viewport's orientation.
+  and `<Overlay>` supply pack-owned `Layout.*` flow/spacing. Content retains
+  CSS automatic minima; `@Layout.fill` shares bounded room, `@Layout.pane`
+  retains an intrinsic basis, `@Layout.action` shares an action row without
+  losing its content width or minimum height, and `@Layout.text` bounds labels. Grids keep
+  intrinsic implicit rows; `@Layout.equal` selects equal rows. `Scroll` owns
+  a shrinkable `Layout.viewport` around a nonshrinking, intrinsic-width `Layout.document`:
+  `class` sizes/decorates the viewport and `contentClass` arranges its children.
+  AdaptiveSplit owns its bounded tracks and pane minimums. Named size roles
+  cover controls, rows, icons/glyphs, art/tiles, actions and screen panes;
+  ordinary gaps and padding remain on the spacing scale. Menu labels select
+  named type steps from their `@container/menu` width rather than the viewport's
+  orientation. Stage rule spacing precedes pack/layout variants and caller
+  classes. Screen measure bounds header, body and footer consistently.
+  `useDockedHudSlot()` returns the enclosing dock's resolved slot accessor, or
+  undefined outside a dock. Widgets consume compact mode without applying scale,
+  opacity or safe insets again. Shell Pause and kit widgets share one registry.
 
 ## 3. Style contract
 
@@ -219,6 +234,8 @@ shape, shadow, motion, sound and haptics. `packClass(component, slot, variant?)`
 adds pack artwork and feedback after structural classes. A slot that paints a
 ground owns its paired ink. Small scene-overlay text needs a plate; an artwork
 frame owns its edge and must not receive a second border.
+`Panel.frame`, `Chip.frame` and `Plate.frame` own their padding. Choose `Plate.frame.tight` for a small counter, `.tag` for a caption
+strip or `.flush` for edge-to-edge imagery; packs own each variant's room.
 
 `animate-[name_duration_delay]` stages an existing keyframe with explicit
 duration and optional delay (`animate-[stamp_420ms_180ms]`). It keeps the

@@ -49,7 +49,7 @@ export const SliderPrimitive = definePrimitive({
     });
   },
   slots: (slot) => ({
-    root: slot({ class: "group/slider flex-row items-center min-h-11 rounded-control", use: (api) => [api.track] }),
+    root: slot({ class: "group/slider flex-row items-center min-h-control rounded-control", use: (api) => [api.track] }),
     track: slot({ attrs: (s) => ({ disabled: s.disabled }) }),
     range: slot({ attrs: (_s, p) => ({ style: { width: `${p.api.share() * 100}%` } }) }),
     thumb: slot({ attrs: (s, p) => ({ disabled: s.disabled, style: { left: `${p.api.share() * 100}%` } }) }),

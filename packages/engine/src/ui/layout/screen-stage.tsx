@@ -7,7 +7,7 @@ export interface ScreenStageProps {
   screen: string;
   /** Override the resolved layout rule's spatial arrangement. */
   arrangement?: UiScreenArrangement | undefined;
-  /** Override the resolved layout rule's primary column width measure. */
+  /** Override the resolved layout rule's shared header, body and footer width measure. */
   measure?: UiLayoutMeasure | undefined;
   /** Override whether the secondary `aside` rail shows at the active breakpoint. */
   showAside?: boolean | undefined;
@@ -69,11 +69,11 @@ const DEFAULT_RULE: UiScreenRule = {
 };
 
 const MEASURE_CLASS: Record<UiLayoutMeasure, string> = {
-  xs: "max-w-80",
-  sm: "max-w-104",
-  md: "max-w-136",
-  lg: "max-w-192",
-  xl: "max-w-256",
+  xs: "max-w-pane-xs",
+  sm: "max-w-pane-sm",
+  md: "max-w-pane-md",
+  lg: "max-w-pane-lg",
+  xl: "max-w-pane-xl",
   full: "max-w-full",
 };
 
@@ -87,12 +87,12 @@ const BODY_CLASS: Record<UiScreenArrangement, string> = {
 };
 
 const ASIDE_CLASS: Record<UiScreenArrangement, string> = {
-  "rail-start": "grow shrink basis-0 min-w-0 min-h-0 flex-col items-end justify-end",
-  "rail-end": "grow shrink basis-0 min-w-0 min-h-0 flex-col items-start justify-end",
-  center: "w-full min-w-0 shrink-0 flex-col items-center",
-  split: "grow shrink basis-0 min-w-0 min-h-0 flex-col",
-  "bottom-stack": "w-full min-w-0 shrink-0 flex-col",
-  sheet: "w-full min-w-0 shrink-0 flex-col",
+  "rail-start": "@Layout.fill flex-col items-end justify-end",
+  "rail-end": "@Layout.fill flex-col items-start justify-end",
+  center: "w-full @Layout.content flex-col items-center",
+  split: "@Layout.fill flex-col",
+  "bottom-stack": "w-full @Layout.content flex-col",
+  sheet: "w-full @Layout.content flex-col",
 };
 
 /**
@@ -110,20 +110,21 @@ export function ScreenStage(props: ScreenStageProps) {
   const hasAside = () => Boolean(props.aside) && (props.showAside ?? rule().showAside);
   const hasFooter = () => Boolean(props.footer) && (props.showFooter ?? rule().showFooter);
   const schemeClass = () => (props.scheme === "dark" ? "scheme-dark" : props.scheme === "light" ? "scheme-light" : "");
+  const measured = () => `w-full ${MEASURE_CLASS[measure()]} mx-auto`;
 
   const mainClass = () => {
     const arr = arrangement();
     const cap = MEASURE_CLASS[measure()];
     if (arr === "split" && hasAside()) {
-      return `grow shrink basis-0 min-w-0 min-h-0 max-h-full flex-col ${packClass("Screen", "main")} ${props.mainClass ?? ""}`;
+      return `@Layout.fill max-h-full flex-col ${packClass("Screen", "main")} ${props.mainClass ?? ""}`;
     }
     if (arr === "bottom-stack") {
-      return `w-full ${cap} mx-auto min-w-0 min-h-0 max-h-full flex-col ${packClass("Screen", "main")} ${props.mainClass ?? ""}`;
+      return `w-full ${cap} mx-auto @Layout.pane max-h-full flex-col ${packClass("Screen", "main")} ${props.mainClass ?? ""}`;
     }
     if (arr === "sheet") {
-      return `w-full min-w-0 min-h-0 max-h-full flex-col ${packClass("Screen", "main")} ${props.mainClass ?? ""}`;
+      return `w-full @Layout.pane max-h-full flex-col ${packClass("Screen", "main")} ${props.mainClass ?? ""}`;
     }
-    return `w-full ${cap} min-w-0 min-h-0 max-h-full flex-col ${packClass("Screen", "main")} ${props.mainClass ?? ""}`;
+    return `w-full ${cap} @Layout.pane max-h-full flex-col ${packClass("Screen", "main")} ${props.mainClass ?? ""}`;
   };
 
   return (
@@ -153,17 +154,15 @@ export function ScreenStage(props: ScreenStageProps) {
       </Show>
       <View class="absolute inset-0 p-hud">
         <View
-          class={`relative size-full flex-col min-w-0 min-h-0 @container ${packClass("Screen", "stage")} ${props.stageClass ?? ""}`}
-          style={{ padding: `${rule().padding}px`, gap: `${rule().gap}px` }}
+          class={`relative size-full flex-col @Layout.pane @container p-[${rule().padding}px] gap-[${rule().gap}px] ${packClass("Screen", "stage")} ${props.stageClass ?? ""}`}
         >
           <Show when={props.header}>
-            <View class={`shrink-0 min-w-0 w-full ${packClass("Screen", "header")} ${props.headerClass ?? ""}`}>
+            <View class={`@Layout.content ${measured()} ${packClass("Screen", "header")} ${props.headerClass ?? ""}`}>
               {props.header?.()}
             </View>
           </Show>
           <View
-            class={`grow shrink basis-0 min-w-0 min-h-0 w-full ${BODY_CLASS[arrangement()]}`}
-            style={{ gap: `${rule().gap}px` }}
+            class={`@Layout.fill ${measured()} ${BODY_CLASS[arrangement()]} gap-[${rule().gap}px] ${packClass("Screen", "body")}`}
           >
             <View class={mainClass()}>{props.children}</View>
             <Show when={hasAside()}>
@@ -173,7 +172,7 @@ export function ScreenStage(props: ScreenStageProps) {
             </Show>
           </View>
           <Show when={hasFooter()}>
-            <View class={`shrink-0 min-w-0 w-full ${packClass("Screen", "footer")} ${props.footerClass ?? ""}`}>
+            <View class={`@Layout.content ${measured()} ${packClass("Screen", "footer")} ${props.footerClass ?? ""}`}>
               {props.footer?.()}
             </View>
           </Show>

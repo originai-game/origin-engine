@@ -1,8 +1,10 @@
-import { For, packClass, t, Text, View, type UiEvent, Show } from "@origingame/engine/ui";
+import { For, packClass, t, Text, View, type UiEvent } from "@origingame/engine/ui";
 import { IconButton } from "../../controls/icon-button";
+import { Tab, Tabs } from "../../controls/tabs";
 import "./rpg.en.strings.ts";
 
 export interface RpgMenuBarProps {
+  class?: string;
   /** The menu's screens, keyed rows of { id, label } (Character, Inventory, Skills, Quests, Map). */
   tabs?: ReadonlyArray<{ id: string; label: string }>;
   /** The screen shown. */
@@ -24,21 +26,20 @@ export interface RpgMenuBarProps {
  */
 export function RpgMenuBar(props: RpgMenuBarProps) {
   return (
-    <View class={`@container/menu-bar-body flex-row items-center w-full text-fg gap-x-2 phone:gap-x-0`} role="navigation" label={t("rpg.menu.name")}
+    <View class={`@container/menu-bar-body @Layout.content flex-row items-center w-full text-fg gap-x-2 ${props.class ?? ""}`} role="navigation" label={t("rpg.menu.name")}
       onAction={{ tabPrev: (e) => props.onTabPrev?.(e), tabNext: (e) => props.onTabNext?.(e), back: (e) => props.onClose?.(e) }}>
-      <View class={`relative flex-1 min-w-0 ${packClass("Plate", "frame")}`}>
-        <View class="flex-row w-full">
+      <View class={`relative @Layout.fill ${packClass("Plate", "frame")}`}>
+        <Tabs class="flex-row flex-wrap w-full" label={t("rpg.menu.name")} value={props.tab} onValueChange={(value, details) => { if (details.event) props.onChoose?.(details.event, value); }}>
           <For each={props.tabs ?? []} key={(c) => c.id}>
             {(c) => (
-            <View class={`group/tab flex-1 min-w-0 @max-reflow/menu-bar-body:flex-none @max-reflow/menu-bar-body:basis-auto flex-row items-center justify-center min-h-11 whitespace-nowrap text-base @max-reflow/menu-bar-body:text-caption font-bold tracking-wide @max-reflow/menu-bar-body:tracking-sm uppercase focus-visible:inset-ring-regular focus-visible:inset-ring-knob ${packClass("Tab", "item")}`} role="tab" label={c().label} selected={c().id === props.tab} data-selected={c().id === props.tab} onPress={(e) => props.onChoose?.(e, c().id)}>
-              <Show when={c().id === props.tab}><View class={`absolute inset-x-1 bottom-0 h-0.75 bg-hud-accent shadow-glow pointer-events-none ${packClass("Tab", "indicator")}`} /></Show>
+            <Tab class={`group/tab @Layout.fill @max-reflow/menu-bar-body:@Layout.content flex-row items-center justify-center min-h-control whitespace-nowrap text-base @max-reflow/menu-bar-body:text-caption font-bold tracking-wide @max-reflow/menu-bar-body:tracking-sm uppercase focus-visible:inset-ring-regular focus-visible:inset-ring-knob ${packClass("Tab", "item")}`} value={c().id} label={c().label} data-selected={c().id === props.tab}>
               <Text class="whitespace-nowrap overflow-hidden">
                 {c().label}
               </Text>
-            </View>
+            </Tab>
             )}
           </For>
-        </View>
+        </Tabs>
       </View>
       <IconButton icon="close" variant="neutral" label={t("rpg.menu.close")} onPress={(e) => props.onClose?.(e)} />
     </View>

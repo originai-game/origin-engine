@@ -1,8 +1,10 @@
 import type { Texture } from "@origingame/engine";
 import { For, Icon, Image, Show, Text, View, packClass, t } from "@origingame/engine/ui";
 import "./rhythm.en.strings.ts";
+import { useDockedHudSlot } from "../../layout/hud-stage";
 
 export interface RhythmSongPlateProps {
+  class?: string;
   /** The song's title. */
   title: string;
   /** The artist as the game words it; empty hides it. */
@@ -27,13 +29,15 @@ export interface RhythmSongPlateProps {
  * colour with its level, and the modifiers in play. Read only.
  */
 export function RhythmSongPlate(props: RhythmSongPlateProps) {
+  const slot = useDockedHudSlot();
   return (
     <View
-      class={`flex-row items-center gap-4 max-w-lg text-fg`}
+      class={`@container/song-plate-body group/song-plate @Layout.content w-full flex-row items-center gap-4 max-w-pane-sm text-fg data-compact:gap-2 ${props.class ?? ""}`}
+      data-compact={slot?.().compact}
       role="group"
       label={t("rhythm.plate.name", { title: props.title })}
     >
-      <View class={`shrink size-21 phone:size-14 rounded-panel bg-linear-to-b from-rim-strong via-rim to-rim-soft p-0.5`}>
+      <View class={`@Layout.content size-art max-w-full @max-reflow/song-plate-body:size-portrait group-data-compact/song-plate:size-portrait rounded-panel bg-linear-to-b from-rim-strong via-rim to-rim-soft p-0.5`}>
         <Show when={props.jacket} fallback={
           <View class={`size-full rounded-panel bg-plate-hi flex-row items-center justify-center`}>
             <Icon class={`size-11/25 text-hud-accent-ink`} name="music" />
@@ -42,12 +46,12 @@ export function RhythmSongPlate(props: RhythmSongPlateProps) {
           <Image class={`size-full rounded-panel object-cover`} src={props.jacket} />
         </Show>
       </View>
-      <View class={`flex-col gap-0.5 min-w-0 grow`}>
-        <Text class={`text-title phone:text-base leading-tight font-bold whitespace-nowrap text-ellipsis overflow-hidden text-fg text-stroke-3 text-stroke-bg`}>
+      <View class={`flex-col gap-0.5 @Layout.viewport`}>
+        <Text class={`text-title @max-reflow/song-plate-body:text-base leading-tight font-bold whitespace-nowrap text-ellipsis overflow-hidden text-fg text-stroke-3 text-stroke-bg`}>
           {props.title}
         </Text>
         <Show when={props.artist !== "" || props.bpm !== ""}>
-          <Text class={`text-base phone:text-caption font-semibold whitespace-nowrap text-ellipsis overflow-hidden text-fg-muted text-stroke-3 text-stroke-bg`}>
+          <Text class={`text-base @max-reflow/song-plate-body:text-caption font-semibold whitespace-nowrap text-ellipsis overflow-hidden text-fg-muted text-stroke-3 text-stroke-bg`}>
             {props.artist !== "" && props.bpm !== "" ? t("rhythm.plate.byline", { artist: props.artist, bpm: props.bpm }) : (props.artist !== "" ? props.artist : t("rhythm.songs.bpm", { bpm: props.bpm }))}
           </Text>
         </Show>

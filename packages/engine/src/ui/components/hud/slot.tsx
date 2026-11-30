@@ -82,7 +82,7 @@ export function HudSlot(props: HudSlotProps) {
             {(i) => (
               <View class="relative w-3 h-1.25 rounded-control bg-sheen overflow-hidden">
                 <View
-                  class="absolute inset-y-0 left-0 bg-hud-accent shadow-glow-sm"
+                  class="absolute inset-y-0 start-0 bg-hud-accent shadow-glow-sm"
                   style={{ width: `${Math.min(Math.max(charges() - i(), 0), 1) * 100}%` }}
                 />
               </View>
@@ -91,7 +91,7 @@ export function HudSlot(props: HudSlotProps) {
         </View>
       </Show>
       <View
-        class={`relative size-12.75 rounded-card ${ready() ? "shadow-glow" : ""} ${ready() && ultimate() ? "shadow-glow shadow-gold" : ""} ${ultimate() ? packClass("Slot", "frame", "ultimate") : packClass("Slot", "frame")}`}
+        class={`relative size-ability max-w-full aspect-square rounded-card ${ready() ? "shadow-glow" : ""} ${ready() && ultimate() ? "shadow-glow shadow-gold" : ""} ${ultimate() ? packClass("Slot", "frame", "ultimate") : packClass("Slot", "frame")}`}
       >
         <Show when={ultimate()}>
           <View
@@ -141,7 +141,7 @@ export function HudSlot(props: HudSlotProps) {
           </Show>
         </View>
         <Show when={(props.count ?? 0) > 0}>
-          <View class="absolute -top-1.5 -right-1 pointer-events-none">
+          <View class="absolute -top-1.5 -end-1 pointer-events-none">
             <Text class="max-w-15.25 bg-surface inset-ring-hairline inset-ring-border inset-shadow-lit px-1.25 text-xs font-bold tabular-nums whitespace-nowrap leading-normal text-fg rounded-control overflow-hidden">
               {t("hud.slot.count", { count: formatNumber(props.count ?? 0) })}
             </Text>

@@ -1,7 +1,9 @@
+import { useDockedHudSlot } from "../../layout/hud-stage";
 import { packClass, Show, Text, View, formatNumber, t } from "@origingame/engine/ui";
 import "./rpg.en.strings.ts";
 
 export interface RpgExperienceProps {
+  class?: string;
   /** The level now; 0 hides the caption's level. */
   level: number;
   /** The share of the way to the next level, 0 to 1. */
@@ -15,24 +17,25 @@ export interface RpgExperienceProps {
  * HUD is. Read only.
  */
 export function RpgExperience(props: RpgExperienceProps) {
+  const dock = useDockedHudSlot();
   const share = (v: number) => `${formatNumber(v * 100, { decimals: 0 })}%`;
   return (
     <View
-      class={`flex-col w-full gap-y-2 p-2 ${packClass("Plate", "frame")}`}
+      class={`group/dock-rpg-experience @container/experience @Layout.content flex-col w-full gap-y-2 ${packClass("Plate", "frame")} ${props.class ?? ""}`}
       role="meter"
       label={t("rpg.xp.name")}
       valueMin={0}
       valueMax={100}
-      valueNow={props.value <= 0 ? 0 : props.value >= 1 ? 100 : props.value * 100}
+      valueNow={props.value <= 0 ? 0 : props.value >= 1 ? 100 : props.value * 100} data-compact={dock?.().compact}
     >
       <Text
-        class={`self-start max-w-full px-6 text-xs font-semibold tracking-label uppercase text-fg-muted whitespace-nowrap overflow-hidden text-stroke-3 text-stroke-bg phone:px-3 phone:tracking-normal`}
+        class={`self-start max-w-full px-6 text-xs font-semibold tracking-label uppercase text-fg-muted whitespace-nowrap overflow-hidden text-stroke-3 text-stroke-bg @max-reflow/experience:px-3 group-data-compact/dock-rpg-experience:px-3 @max-reflow/experience:tracking-normal group-data-compact/dock-rpg-experience:tracking-normal`}
       >
         {props.level > 0
           ? t("rpg.xp.caption", { level: props.level, share: share(props.value <= 0 ? 0 : props.value >= 1 ? 1 : props.value) })
           : t("rpg.xp.share", { share: share(props.value <= 0 ? 0 : props.value >= 1 ? 1 : props.value) })}
       </Text>
-      <View class={`w-full h-1.5 bg-track phone:h-1`}>
+      <View class={`w-full h-1.5 bg-track @max-reflow/experience:h-1 group-data-compact/dock-rpg-experience:h-1`}>
         <View
           class={`h-full bg-linear-to-r from-xp to-xp shadow-glow shadow-xp`}
           style={{ width: `${(props.value <= 0 ? 0 : props.value >= 1 ? 1 : props.value) * 100}%` }}

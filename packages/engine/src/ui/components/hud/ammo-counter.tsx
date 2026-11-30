@@ -1,8 +1,10 @@
 import { For, Show, Text, View, formatNumber, packClass, t } from "@origingame/engine/ui";
 import "./ammo-counter.en.strings.ts";
 import { InputGlyph } from "../../controls/input-glyph";
+import { useDockedHudSlot } from "../../layout/hud-stage";
 
 export interface AmmoCounterProps {
+  class?: string;
   /** The weapon's name. */
   weapon: string;
   /** Its fire mode: auto, burst or single (beside the name in words, and as three leaning pips: all lit for auto, two for burst, one for single). Default auto. */
@@ -35,6 +37,7 @@ export interface AmmoCounterProps {
  * the ticks are separate views, the lean is dropped.
  */
 export function AmmoCounter(props: AmmoCounterProps) {
+  const slot = useDockedHudSlot();
   const low = () => props.magazine > 0 && props.magazine <= props.capacity * (props.low ?? 0.25);
   const empty = () => props.magazine <= 0;
   const reload = () => Math.min(Math.max(props.reloading ?? 0, 0), 1);
@@ -42,7 +45,8 @@ export function AmmoCounter(props: AmmoCounterProps) {
     (props.mode ?? "auto") == "auto" || ((props.mode ?? "auto") == "burst" && i < 2) || ((props.mode ?? "auto") == "single" && i < 1);
   return (
     <View
-      class={`flex-col items-end gap-y-1.25 w-57.5 max-w-full text-fg phone:w-auto phone:gap-y-0.5`}
+      class={`@container/ammo group/ammo flex-col items-end gap-y-1.25 w-pane-xs min-w-0 max-w-full text-fg data-compact:gap-y-0.5 ${props.class ?? ""}`}
+      data-compact={slot?.().compact}
       role="group"
       label={t("shooter.ammo.name")}
       valueText={t("shooter.ammo.value", { magazine: props.magazine, capacity: props.capacity, reserve: props.reserve })}
@@ -50,10 +54,10 @@ export function AmmoCounter(props: AmmoCounterProps) {
       data-empty={empty()}
     >
       <Show when={(props.secondary ?? "") != ""}>
-        <View class={`flex-row items-center gap-1 max-w-full min-w-0 py-0.5 px-1.5 ${packClass("Plate", "frame")}`}>
-          <Text class="text-xs font-semibold tracking-label uppercase text-fg-muted whitespace-nowrap truncate min-w-0">{props.secondary}</Text>
+        <View class={`flex-row items-center gap-1 max-w-full @Layout.text ${packClass("Plate", "frame")} ${packClass("Plate", "frame", "tag")}`}>
+          <Text class="text-xs font-semibold tracking-label uppercase text-fg-muted whitespace-nowrap truncate @Layout.text">{props.secondary}</Text>
           <Show when={(props.secondaryAmmo ?? -1) >= 0}>
-            <Text class="shrink-0 text-base font-bold tabular-nums whitespace-nowrap text-fg phone:text-caption">{formatNumber(props.secondaryAmmo ?? 0)}</Text>
+            <Text class="@Layout.content text-base font-bold tabular-nums whitespace-nowrap text-fg @max-xs/ammo:text-caption group-data-compact/ammo:text-caption">{formatNumber(props.secondaryAmmo ?? 0)}</Text>
           </Show>
           <Show when={(props.secondaryKey ?? "") != ""}>
             <InputGlyph class="max-w-1/2 pointer-coarse:hidden" keyLabel={props.secondaryKey} size="sm" />
@@ -61,54 +65,54 @@ export function AmmoCounter(props: AmmoCounterProps) {
         </View>
       </Show>
       <View class="flex-row items-baseline gap-2 max-w-full">
-        <Text class="min-w-0 text-8xl leading-flat font-bold tabular-nums whitespace-nowrap text-fg text-shadow-tag text-stroke-3 text-stroke-bg data-low:text-warn data-empty:text-foe-ink phone:text-5xl" data-low={low()} data-empty={empty()}>
+        <Text class="@Layout.text text-8xl leading-flat font-bold tabular-nums whitespace-nowrap text-fg text-shadow-tag text-stroke-3 text-stroke-bg data-low:text-warn data-empty:text-foe-ink @max-xs/ammo:text-5xl group-data-compact/ammo:text-5xl" data-low={low()} data-empty={empty()}>
           {formatNumber(props.magazine)}
         </Text>
-        <Text class="shrink-0 text-display-sm leading-none font-bold tabular-nums whitespace-nowrap text-fg-muted text-shadow-tag text-stroke-3 text-stroke-bg phone:text-base">{formatNumber(props.reserve)}</Text>
+        <Text class="@Layout.content text-display-sm leading-none font-bold tabular-nums whitespace-nowrap text-fg-muted text-shadow-tag text-stroke-3 text-stroke-bg @max-xs/ammo:text-base group-data-compact/ammo:text-base">{formatNumber(props.reserve)}</Text>
       </View>
       <Show when={props.capacity > 0}>
         <Show
           when={props.capacity > 60}
           fallback={
-            <View class="flex-row gap-x-0.5 w-full max-w-full h-3.5 phone:h-1.5">
+            <View class="flex-row gap-x-0.5 w-full max-w-full h-3.5 @max-xs/ammo:h-1.5 group-data-compact/ammo:h-1.5">
               <For each={Array.from({ length: Math.min(props.capacity, 60) }, (_, i) => i)}>
-                {(i) => <View class="flex-1 h-full rounded-control bg-track data-on:bg-fg" data-on={i() < props.magazine} />}
+                {(i) => <View class="@Layout.fill h-full rounded-control bg-track data-on:bg-fg" data-on={i() < props.magazine} />}
               </For>
             </View>
           }
         >
           <View class="relative w-full max-w-full h-1.5 rounded-capsule overflow-hidden bg-track">
-            <View class="absolute left-0 top-0 h-full rounded-capsule bg-fg transition-layout duration-fast ease-out" style={{ width: `${Math.min(Math.max(props.magazine / props.capacity, 0), 1) * 100}%` }} />
+            <View class="absolute start-0 top-0 h-full rounded-capsule bg-fg transition-layout duration-fast ease-out" style={{ width: `${Math.min(Math.max(props.magazine / props.capacity, 0), 1) * 100}%` }} />
           </View>
         </Show>
       </Show>
-      <View class={`flex-row items-center gap-1 max-w-full min-w-0 py-0.5 px-1.5 phone:flex-wrap phone:justify-end ${packClass("Plate", "frame")}`}>
-        <View class="flex-row shrink-0 gap-x-0.75 phone:hidden" data-auto={(props.mode ?? "auto") == "auto"} data-burst={(props.mode ?? "auto") == "burst"} data-single={(props.mode ?? "auto") == "single"}>
+      <View class={`flex-row items-center gap-1 max-w-full @Layout.text @max-xs/ammo:flex-wrap @max-xs/ammo:justify-end group-data-compact/ammo:flex-wrap group-data-compact/ammo:justify-end ${packClass("Plate", "frame")} ${packClass("Plate", "frame", "tag")}`}>
+        <View class="flex-row @Layout.content gap-x-0.75 @max-xs/ammo:hidden group-data-compact/ammo:hidden" data-auto={(props.mode ?? "auto") == "auto"} data-burst={(props.mode ?? "auto") == "burst"} data-single={(props.mode ?? "auto") == "single"}>
           <For each={[0, 1, 2]}>
             {(i) => <View class="w-2.5 h-1 rounded-capsule bg-sheen data-lit:bg-hud-accent data-lit:shadow-glow-sm" data-lit={lit(i())} />}
           </For>
         </View>
-        <Text class="min-w-0 text-xs font-semibold tracking-label uppercase text-fg whitespace-nowrap truncate">{props.weapon}</Text>
+        <Text class="@Layout.text text-xs font-semibold tracking-label uppercase text-fg whitespace-nowrap truncate">{props.weapon}</Text>
         <Show when={(props.mode ?? "auto") == "auto"}>
-          <Text class="shrink-0 text-xs font-semibold tracking-label uppercase text-fg">{t("shooter.ammo.auto")}</Text>
+          <Text class="@Layout.content text-xs font-semibold tracking-label uppercase text-fg">{t("shooter.ammo.auto")}</Text>
         </Show>
         <Show when={(props.mode ?? "auto") == "burst"}>
-          <Text class="shrink-0 text-xs font-semibold tracking-label uppercase text-fg">{t("shooter.ammo.burst")}</Text>
+          <Text class="@Layout.content text-xs font-semibold tracking-label uppercase text-fg">{t("shooter.ammo.burst")}</Text>
         </Show>
         <Show when={(props.mode ?? "auto") == "single"}>
-          <Text class="shrink-0 text-xs font-semibold tracking-label uppercase text-fg">{t("shooter.ammo.single")}</Text>
+          <Text class="@Layout.content text-xs font-semibold tracking-label uppercase text-fg">{t("shooter.ammo.single")}</Text>
         </Show>
       </View>
       <Show when={(props.reloading ?? -1) >= 0}>
-        <View class={`flex-row items-center gap-1 w-full py-0.5 px-1.5 ${packClass("Plate", "frame")}`}>
+        <View class={`flex-row items-center gap-1 w-full ${packClass("Plate", "frame")} ${packClass("Plate", "frame", "tag")}`}>
           <Text class="text-xs font-semibold tracking-label uppercase text-fg whitespace-nowrap">{t("shooter.ammo.reloading")}</Text>
-          <View role="progressbar" label={t("shooter.ammo.reloading")} valueMin={0} valueMax={1} valueNow={reload()} class="flex-1 h-1.5 rounded-capsule overflow-hidden bg-track inset-shadow-lit inset-ring-hairline inset-ring-border">
+          <View role="progressbar" label={t("shooter.ammo.reloading")} valueMin={0} valueMax={1} valueNow={reload()} class="@Layout.fill h-1.5 rounded-capsule overflow-hidden bg-track inset-shadow-lit inset-ring-hairline inset-ring-border">
             <View class="h-full rounded-capsule bg-hud-accent transition-layout duration-fast ease-out" style={{ width: `${reload() * 100}%` }} />
           </View>
         </View>
       </Show>
       <Show when={props.magazine <= 0 && (props.reloading ?? -1) < 0}>
-        <Text class={`py-0.5 px-1.5 text-xs font-semibold tracking-label uppercase animate-pulse ${packClass("Plate", "frame")} text-foe-ink`}>{t("shooter.ammo.empty")}</Text>
+        <Text class={`text-xs font-semibold tracking-label uppercase animate-pulse ${packClass("Plate", "frame")} ${packClass("Plate", "frame", "tag")} text-foe-ink`}>{t("shooter.ammo.empty")}</Text>
       </Show>
     </View>
   );

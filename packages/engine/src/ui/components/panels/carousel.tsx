@@ -1,8 +1,12 @@
 import { For, Icon, Image, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import type { Texture } from "@origingame/engine";
+import { Button } from "../../controls/button";
+import { Toolbar } from "../../controls/toolbar";
 import "./carousel.en.strings.ts";
 
 export interface CarouselProps {
+  /** Caller classes, applied last to the root. */
+  class?: string;
   /** The pages: each { id, title, body, image }, image a texture handle (0: none). */
   pages: ReadonlyArray<{ id: string; title: string; body: string; image: Texture | 0 }>;
   /** The current page, from 0 (its dot lit). */
@@ -31,17 +35,17 @@ export function Carousel(props: CarouselProps) {
     return Math.min(Math.max(raw, 0), n - 1);
   };
   return (
-    <View class={`w-90 max-w-full items-center gap-2 ${packClass("Panel", "frame", "tight")}`} role="region" label={props.label || t("component.carousel.name")}>
+    <View class={`@container/carousel-body @Layout.pane w-pane-sm max-w-full items-center gap-2 ${packClass("Panel", "frame", "tight")} ${props.class ?? ""}`} role="region" label={props.label || t("component.carousel.name")}>
       <View class="w-full overflow-hidden">
         <Show when={!props.pages.length}>
-          <Text class={`text-caption text-fg-muted p-3 m-0 shrink`} role="status">
+          <Text class={`text-caption text-fg-muted p-3`} role="status">
             {t("component.carousel.empty")}
           </Text>
         </Show>
         <For each={props.pages} key={(page) => page.id}>
           {(page, i) => (
           <Show when={i() === active()}>
-            <View class={`w-full min-w-0 gap-1.5 p-0 border border-hud-accent rounded-field overflow-hidden transition duration-fast ease-out starting:opacity-0`} data-selected={true}>
+            <View class={`w-full @Layout.text gap-1.5 p-0 border border-hud-accent rounded-field overflow-hidden transition duration-fast ease-out starting:opacity-0`} data-selected={true}>
               <Show when={page().image} fallback={
                   <View class={`bg-tile shadow-sunk w-full h-32 rounded-field`} />
               }>
@@ -49,7 +53,7 @@ export function Carousel(props: CarouselProps) {
               </Show>
               <View class="px-2 pb-2 gap-0.5">
                 <Show when={page().title}>
-                  <Text class={`font-display text-base font-bold leading-tight text-fg m-0`}>
+                  <Text class={`font-display text-base font-bold leading-tight text-fg`}>
                     {page().title}
                   </Text>
                 </Show>
@@ -64,21 +68,21 @@ export function Carousel(props: CarouselProps) {
           )}
         </For>
       </View>
-      <View class="flex-row items-center w-full mt-2 gap-3">
-        <View class={`flex-row gap-1 p-0 size-11 shrink-0 items-center justify-center ${packClass("Button", "plate")}`} role="button" label={t("component.carousel.prev")} disabled={props.pages.length < 2} onPress={(e) => props.onPrev?.(e)}>
-          <Icon class="size-4" name="back" />
-        </View>
-        <View class="flex-row items-center grow shrink justify-center gap-1.5">
+      <Toolbar class="flex-row items-center w-full mt-2 gap-3" label={props.label || t("component.carousel.name")}>
+        <Button class="gap-1 p-0 size-control" label={t("component.carousel.prev")} disabled={props.pages.length < 2} onPress={(e) => props.onPrev?.(e)}>
+          <Icon class="size-icon-sm" name="back" />
+        </Button>
+        <View class="flex-row items-center @Layout.viewport justify-center gap-1.5">
           <For each={props.pages} key={(page) => page.id}>
             {(_, i) => (
-            <View class={`bg-fg-subtle w-4 h-1 rounded-capsule shrink-0 transition duration-fast data-active:bg-hud-accent data-active:shadow-glow-sm`} data-active={i() === active()} />
+            <View class={`bg-fg-subtle w-4 h-1 rounded-capsule @Layout.content transition duration-fast data-active:bg-hud-accent data-active:shadow-glow-sm`} data-active={i() === active()} />
             )}
           </For>
         </View>
-        <View class={`flex-row gap-1 p-0 size-11 shrink-0 items-center justify-center ${packClass("Button", "plate")}`} role="button" label={t("component.carousel.next")} disabled={props.pages.length < 2} onPress={(e) => props.onNext?.(e)}>
-          <Icon class="size-4 rotate-180" name="back" />
-        </View>
-      </View>
+        <Button class="gap-1 p-0 size-control" label={t("component.carousel.next")} disabled={props.pages.length < 2} onPress={(e) => props.onNext?.(e)}>
+          <Icon class="size-icon-sm rotate-180" name="back" />
+        </Button>
+      </Toolbar>
     </View>
   );
 }

@@ -19,9 +19,9 @@ import { createSignal } from "../src/ui/signals.ts";
 import { UiReactor } from "../src/ui/reactive.ts";
 
 const SOURCE = `import { View, Text, Show, Switch, Match, packClass } from "@origingame/engine/ui";
-export function Hud(props: { hp: number; on: boolean; press: (e: unknown) => void }) {
+export function Hud(props: { hp: number; on: boolean; press: (e: unknown) => void; root?: { description: string } }) {
   return (
-    <View class="p-4 bg-surface" onPress={props.press} onLayout={props.press}>
+    <View {...props.root} class="p-4 bg-surface" onPress={props.press} onLayout={props.press}>
       <Text class="text-fg">HP {props.hp}</Text>
       <Show when={props.on}><Text>on</Text></Show>
       <Switch fallback={<Text>low</Text>}>

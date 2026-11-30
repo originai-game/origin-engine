@@ -1,110 +1,47 @@
-import { Icon, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import type { Entity } from "@origingame/engine";
+import type { UiEvent } from "@origingame/engine/ui";
+import { PromptRenderer } from "./prompt-renderer";
 import "./world.en.strings.ts";
-import { InputGlyph } from "../../controls/input-glyph";
 
 export interface InteractionPromptProps {
-  /** What it is over, by its bits (0: use at). */
+  /** Entity bits; zero uses the world point in at. */
   entity?: number;
-  /** A world point it sits over without an entity (x y z). */
+  /** World point, x y z. */
   at?: string;
-  /** World units above the point. */
   height?: number;
-  /** The action whose glyph the key cap shows, its binding on the device used last (interact); empty shows key. */
+  /** Device-adaptive action; used when key is empty. */
   action?: string;
-  /** The key as the game names it (E), shown when action is empty. */
   key?: string;
-  /** A gamepad's face button: a round cap. */
   pad?: boolean;
-  /** What it does, in condensed capitals (Open, Talk, Revive); it always fits whole. */
   verb: string;
-  /** What it is under the verb (Gilded Chest); empty is none. */
   name?: string;
-  /** The key is down: the cap sinks 2 px and lights. */
   pressed?: boolean;
-  /** A hold's progress 0 to 1: an accent ring round the cap on a dark disc (1 is done: the cap lights); negative draws none. */
+  /** Game-owned hold progress, 0..1; negative hides the ring. */
   hold?: number;
-  /** It cannot be used now: the cap greys and the reason shows in red with a lock. */
   disabled?: boolean;
-  /** Why it cannot (Needs the Warden's key). */
   reason?: string;
-  /** Hidden past this many world units (6). */
   maxDistance?: number;
-  /** Distance at which the prompt is drawn at scale 1. */
   scaleAt?: number;
-  /** Minimum world-distance scale. */
   scaleMin?: number;
-  /** Maximum world-distance scale. */
   scaleMax?: number;
-  /** Behaviour when behind world geometry. */
   occlusion?: "fade" | "hide" | "none";
-  /** Optional tap/click handler for direct touch or pointer interaction. */
   onPress?: (e: UiEvent) => void;
+  class?: string;
 }
 
 function parsePoint(at?: string): [number, number, number] {
   const parts = (at ?? "0 0 0").trim().split(/\s+/).map(Number);
-  return [
-    Number.isFinite(parts[0]) ? parts[0]! : 0,
-    Number.isFinite(parts[1]) ? parts[1]! : 0,
-    Number.isFinite(parts[2]) ? parts[2]! : 0,
-  ];
+  return [Number.isFinite(parts[0]) ? parts[0]! : 0, Number.isFinite(parts[1]) ? parts[1]! : 0, Number.isFinite(parts[2]) ? parts[2]! : 0];
 }
 
-/**
- * What the player can do with what is in front of them: a key cap (or
- * device-adaptive action glyph) beside a frosted glass plate, the verb in
- * condensed capitals and the object under it; a hold's ring round the cap.
- */
+/** An anchored prompt with device glyph, object name, hold ring and disabled reason. */
 export function InteractionPrompt(props: InteractionPromptProps) {
-  const hold = () => props.hold ?? -1;
-  const action = () => props.action ?? "";
-  const key = () => props.key ?? "";
-  const name = () => props.name ?? "";
-  const reason = () => props.reason ?? "";
-  const lit = () => props.pressed || hold() >= 1;
-  return (
-    <View
-      anchor={props.entity ? (props.entity as Entity) : parsePoint(props.at)}
-      lift={[0, props.height ?? 0, 0]}
-      declutter="stack"
-      priority={1}
-      maxDistance={props.maxDistance}
-      scaleAt={props.scaleAt}
-      scaleMin={props.scaleMin}
-      scaleMax={props.scaleMax}
-      occlusion={props.occlusion}
-      class="-translate-x-1/2 -translate-y-full group flex-row items-center animate-pop text-fg"
-      role={props.onPress ? "button" : "status"}
-      disabled={props.onPress ? props.disabled : undefined}
-      onPress={props.onPress ? (e) => props.onPress?.(e) : undefined}
-      label={`${props.verb}${name() !== "" ? ` ${name()}` : ""}`}
-      description={props.disabled && reason() !== "" ? reason() : ""}
-      data-pad={props.pad}
-      data-pressed={lit()}
-      data-disabled={props.disabled}
-    >
-      <View class="relative z-1 shrink-0 flex-row items-center justify-center size-9">
-        <Show when={hold() >= 0}>
-          <View class="absolute inset-0 rounded-full bg-scrim" />
-          <View class="absolute inset-0 nine-ring bg-hud-accent transition-layout duration-fast ease-out" wipe={Math.min(Math.max(hold(), 0), 1)} role="meter" label={t("world.prompt.hold")} valueMin={0} valueMax={1} valueNow={Math.min(Math.max(hold(), 0), 1)} />
-        </Show>
-        <InputGlyph class="z-1" action={key() !== "" ? undefined : action() || undefined} keyLabel={key()} pad={props.pad} pressed={lit()} disabled={props.disabled} />
-      </View>
-      <View class={`flex-col min-w-0 -ml-2.5 pt-1 px-3 pb-1.25 pl-4 ${packClass("Plate", "frame")}`}>
-        <Text class="text-reading leading-tight font-bold tracking-md uppercase whitespace-nowrap group-data-disabled:text-fg-muted">{props.verb}</Text>
-        <Show when={name() !== ""}>
-          <Text class="min-w-0 max-w-50 text-2xs leading-tight font-semibold tracking-wide uppercase whitespace-nowrap truncate text-fg-muted">{name()}</Text>
-        </Show>
-        <Show when={props.disabled && reason() !== ""}>
-          <View class="flex-row items-center gap-x-1 min-w-0 text-2xs leading-tight font-bold tracking-wide uppercase whitespace-nowrap text-danger">
-            <Icon class="shrink-0 size-3" name="lock" />
-            <Text class="min-w-0 max-w-50 whitespace-nowrap truncate">{reason()}</Text>
-          </View>
-        </Show>
-      </View>
-    </View>
-  );
+  return <PromptRenderer world text={props.verb} name={props.name} keyLabel={props.key} action={props.action}
+    pad={props.pad} pressed={props.pressed} progress={props.hold} disabled={props.disabled} reason={props.reason}
+    root={{ anchor: props.entity ? props.entity as Entity : parsePoint(props.at), lift: [0, props.height ?? 0, 0],
+      declutter: "stack", priority: 1, maxDistance: props.maxDistance, scaleAt: props.scaleAt,
+      scaleMin: props.scaleMin, scaleMax: props.scaleMax, occlusion: props.occlusion, onPress: props.onPress }}
+    class={`-translate-x-1/2 -translate-y-full animate-pop ${props.class ?? ""}`} />;
 }
 
 export const fixtures: Record<string, Partial<InteractionPromptProps>> = {

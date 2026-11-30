@@ -96,42 +96,6 @@ pub fn pages(
             }
         }
     }
-    let layouts = root.join("packages/engine/src/ui/layouts");
-    if layouts.is_dir() {
-        let mut files = Vec::new();
-        for entry in std::fs::read_dir(&layouts).map_err(|e| e.to_string())? {
-            let entry = entry.map_err(|e| e.to_string())?;
-            if entry.file_type().map_err(|e| e.to_string())?.is_file()
-                && entry.path().extension().is_some_and(|ext| ext == "tsx")
-            {
-                files.push(entry.path());
-            }
-        }
-        files.sort();
-        for path in files {
-            let name = path
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .ok_or("invalid layout name")?;
-            let source = format!("packages/engine/src/ui/layouts/{name}.tsx");
-            let mut generated = data_page(
-                "layout",
-                name,
-                "Built-in typed HUD composition (TSX), not a declarative spatial preset. The game supplies every displayed value and gameplay rule. Copy it into the project; optionally compose it into an existing TSX root with --into. This does not change project.ts ui.layout.",
-                &json!({
-                    "kind": "composition",
-                    "source": source,
-                    "usage": format!("og add layout @layouts/{name} [--into src/ui/composition.tsx]"),
-                    "destination": format!("src/ui/layouts/{name}.tsx"),
-                }),
-            )?;
-            let text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
-            generated
-                .contents
-                .push_str(&format!("\n```tsx\n{}\n```\n", text.trim_end()));
-            out.push(generated);
-        }
-    }
     // The cook owns discovery and resolution of the declarative presets in
     // both source checkouts and installed packages. Never duplicate its list.
     for name in og_cook::cook::ui_layouts::builtin_slugs() {
@@ -142,7 +106,7 @@ pub fn pages(
         let mut generated = data_page(
             "layout",
             &format!("@layouts/{name}"),
-            "Built-in declarative spatial layout (file.layout): responsive HUD slots and screen topology, not a typed TSX composition. Select the built-in directly with project.ts ui.layout, or copy its editable source and wire a project-owned reference with og add layout. --into is only for TSX compositions.",
+            "Built-in declarative spatial layout (file.layout): responsive HUD slots and screen topology. Select the built-in directly with project.ts ui.layout, or copy its editable source and wire a project-owned reference with og add layout.",
             &json!({
                 "kind": "spatial",
                 "source": format!("templates/layouts/{name}.layout.ts"),

@@ -1,7 +1,9 @@
+import { useDockedHudSlot } from "../../layout/hud-stage";
 import { Show, Text, View, formatNumber, t } from "@origingame/engine/ui";
 import "./rpg.en.strings.ts";
 
 export interface RpgComboProps {
+  class?: string;
   /** The hits in the chain; 0 hides the counter. */
   count: number;
   /** The word after the figure as the game words it; empty takes the component's Hits. */
@@ -18,26 +20,27 @@ export interface RpgComboProps {
  * damage multiplier the chain gives. The game owns the chain; read only.
  */
 export function RpgCombo(props: RpgComboProps) {
+  const dock = useDockedHudSlot();
   return (
     <View
-      class={`flex-col items-end max-w-full text-fg text-stroke-3 text-stroke-bg`}
+      class={`group/dock-rpg-combo @container/combo @Layout.content flex-col items-end max-w-full text-fg text-stroke-3 text-stroke-bg ${props.class ?? ""}`}
       role="status"
-      label={t("rpg.combo.hits", { count: props.count })}
+      label={t("rpg.combo.hits", { count: props.count })} data-compact={dock?.().compact}
     >
       <Show when={props.count > 0}>
-        <View class={`flex-row items-baseline justify-end max-w-full min-w-0 gap-1`}>
-          <Text class={`shrink-0 text-8xl leading-flat font-bold italic tabular-nums whitespace-nowrap phone:text-4xl animate-pop`}>
+        <View class={`flex-row items-baseline justify-end max-w-full @Layout.text gap-1`}>
+          <Text class={`@Layout.content text-8xl leading-flat font-bold italic tabular-nums whitespace-nowrap @max-reflow/combo:text-4xl group-data-compact/dock-rpg-combo:text-4xl animate-pop`}>
             {formatNumber(props.count)}
           </Text>
           <Text
-            class={`min-w-0 text-title font-bold italic tracking-label uppercase whitespace-nowrap overflow-hidden phone:text-caption`}
+            class={`@Layout.text text-title font-bold italic tracking-label uppercase whitespace-nowrap overflow-hidden @max-reflow/combo:text-caption group-data-compact/dock-rpg-combo:text-caption`}
           >
             {props.word !== "" ? props.word : t("rpg.combo.word")}
           </Text>
         </View>
         <Show when={(props.remaining ?? -1) >= 0}>
           <View
-            class={`w-40 max-w-full h-1.5 mt-1.5 overflow-hidden -skew-x-22 bg-track shadow-raise ring ring-rim phone:w-27.5 phone:h-1.25 phone:mt-1`}
+            class={`w-40 max-w-full h-1.5 mt-1.5 overflow-hidden -skew-x-22 bg-track shadow-raise ring ring-rim @max-reflow/combo:w-27.5 group-data-compact/dock-rpg-combo:w-27.5 @max-reflow/combo:h-1.25 group-data-compact/dock-rpg-combo:h-1.25 @max-reflow/combo:mt-1 group-data-compact/dock-rpg-combo:mt-1`}
           >
             <View
               class={`h-full bg-hud-accent bg-linear-to-b from-sheen to-transparent to-42% shadow-glow`}
@@ -47,7 +50,7 @@ export function RpgCombo(props: RpgComboProps) {
         </Show>
         <Show when={(props.multiplier ?? 0) > 1}>
           <Text
-            class={`mt-1.5 text-xs font-semibold tracking-label uppercase text-hud-accent-ink whitespace-nowrap phone:mt-0.75 phone:tracking-normal`}
+            class={`mt-1.5 text-xs font-semibold tracking-label uppercase text-hud-accent-ink whitespace-nowrap @max-reflow/combo:mt-0.75 group-data-compact/dock-rpg-combo:mt-0.75 @max-reflow/combo:tracking-normal group-data-compact/dock-rpg-combo:tracking-normal`}
           >
             {t("rpg.combo.bonus", { value: props.multiplier ?? 0 })}
           </Text>

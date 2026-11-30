@@ -275,7 +275,7 @@ export function HudEditorScreen(props: HudEditorScreenProps) {
                     data-dragging={isDragging()}
                     data-hidden={r().hidden === true}
                     data-zone={r().zone}
-                    class={`absolute min-w-28 min-h-11 px-3 py-2 flex-col items-center justify-center gap-0.5 rounded-card bg-glass inset-ring-hairline inset-ring-border transition duration-fast hover:bg-surface-hover focus-visible:inset-ring-regular focus-visible:inset-ring-hud-accent data-selected:inset-ring-regular data-selected:inset-ring-hud-accent data-selected:bg-surface-hover data-selected:shadow-glow data-selected:shadow-hud-accent data-dragging:scale-lift data-hidden:opacity-muted`}
+                    class={`absolute min-w-28 min-h-control px-3 py-2 flex-col items-center justify-center gap-0.5 rounded-card bg-glass inset-ring-hairline inset-ring-border transition duration-fast hover:bg-surface-hover focus-visible:inset-ring-regular focus-visible:inset-ring-hud-accent data-selected:inset-ring-regular data-selected:inset-ring-hud-accent data-selected:bg-surface-hover data-selected:shadow-glow data-selected:shadow-hud-accent data-dragging:scale-lift data-hidden:opacity-muted`}
                     style={hudRegionStyle(r(), { keepOpacityWhenHidden: true })}
                     onPointerDown={(e) => startDrag(e, r())}
                     onPress={(e) => select(e, r().id)}
@@ -284,9 +284,9 @@ export function HudEditorScreen(props: HudEditorScreenProps) {
                     <Show when={props.renderRegion}>
                       <View class="pointer-events-none flex-col items-center">{props.renderRegion?.(r())}</View>
                     </Show>
-                    <View class="flex-row items-center gap-1.5 min-w-0">
+                    <View class="flex-row items-center gap-1.5 @Layout.text">
                       <Show when={r().hidden}>
-                        <Icon name="eyeOff" class="size-3.5 text-fg-muted shrink-0" />
+                        <Icon name="eyeOff" class="size-icon-xs text-fg-muted @Layout.content" />
                       </Show>
                       <Text class="text-caption font-semibold uppercase tracking-label text-fg whitespace-nowrap truncate">
                         {r().label}
@@ -306,31 +306,31 @@ export function HudEditorScreen(props: HudEditorScreenProps) {
       </Show>
       <Show when={props.showHint}>
         <View class={`absolute w-max top-hud-xl mx-auto inset-x-0 ${packClass("Panel", "frame")}`}>
-          <Text class={`text-center line-clamp-2 text-reading font-semibold text-fg m-0`}>
+          <Text class={`text-center line-clamp-2 text-reading font-semibold text-fg`}>
             {t("screen.hud-editor.hint")}
           </Text>
         </View>
       </Show>
-      <View class={`absolute w-max max-w-full bottom-hud-xl mx-auto inset-x-0 flex-col items-center gap-sm px-hud-gutter-hud @max-reflow/hud-editor-body:left-hud-gutter-hud @max-reflow/hud-editor-body:right-hud-gutter-hud @max-reflow/hud-editor-body:w-auto @max-reflow/hud-editor-body:mx-0 short:left-hud-xl short:right-hud-xl short:w-auto short:mx-0`}>
+      <View class={`absolute w-max max-w-full bottom-hud-xl mx-auto inset-x-0 flex-col items-center gap-sm px-hud-gutter-hud @max-reflow/hud-editor-body:start-hud-gutter-hud @max-reflow/hud-editor-body:end-hud-gutter-hud @max-reflow/hud-editor-body:w-auto @max-reflow/hud-editor-body:mx-0 phone-landscape:start-hud-xl phone-landscape:end-hud-xl phone-landscape:w-auto phone-landscape:mx-0`}>
         <Show when={hasRegions()}>
-          <View class={`min-w-0 max-w-full flex-row flex-wrap items-center justify-center gap-x-4 gap-y-2 short:w-full short:flex-col short:flex-nowrap ${packClass("Panel", "frame")}`}>
+          <View class={`@Layout.text max-w-full flex-row flex-wrap items-center justify-center gap-x-4 gap-y-2 phone-landscape:w-full phone-landscape:flex-col phone-landscape:flex-nowrap ${packClass("Panel", "frame")}`}>
             <Show
               when={activeRegion()}
               fallback={
-                <Text class="min-w-0 max-w-full text-caption text-fg-muted">
+                <Text class="@Layout.text max-w-full text-caption text-fg-muted">
                   {t("screen.hud-editor.none")}
                 </Text>
               }
             >
               {(selected) => (
-                <View class="min-w-0 max-w-full flex-row flex-wrap items-center gap-x-4 gap-y-2 @max-reflow/hud-editor-body:w-full @max-reflow/hud-editor-body:flex-col @max-reflow/hud-editor-body:items-stretch short:w-full">
-                  <Text class="text-caption font-bold uppercase tracking-label text-hud-accent-ink whitespace-nowrap @max-reflow/hud-editor-body:whitespace-normal short:w-full short:whitespace-normal">
+                <View class="@Layout.text max-w-full flex-row flex-wrap items-center gap-x-4 gap-y-2 @max-reflow/hud-editor-body:w-full @max-reflow/hud-editor-body:flex-col @max-reflow/hud-editor-body:items-stretch phone-landscape:w-full">
+                  <Text class="text-caption font-bold uppercase tracking-label text-hud-accent-ink whitespace-nowrap @max-reflow/hud-editor-body:whitespace-normal phone-landscape:w-full phone-landscape:whitespace-normal">
                     {selected().label}
                   </Text>
                   <View class="flex-row items-center gap-3">
                     <Text class="text-xs font-semibold text-fg-muted whitespace-nowrap">{t("screen.hud-editor.zone")}</Text>
                     <Select
-                      class="w-36 @max-reflow/hud-editor-body:w-28 @max-reflow/hud-editor-body:flex-1 @max-reflow/hud-editor-body:min-w-0"
+                      class="w-36 @max-reflow/hud-editor-body:w-28 @max-reflow/hud-editor-body:@Layout.fill"
                       label={t("screen.hud-editor.zone")}
                       value={selected().zone}
                       options={zoneOptions()}
@@ -344,7 +344,7 @@ export function HudEditorScreen(props: HudEditorScreenProps) {
                   <View class="flex-row items-center gap-6">
                     <Text class="text-xs font-semibold text-fg-muted whitespace-nowrap">{t("screen.hud-editor.scale")}</Text>
                     <Slider
-                      class="w-28 @max-reflow/hud-editor-body:w-20 @max-reflow/hud-editor-body:flex-1 @max-reflow/hud-editor-body:min-w-0"
+                      class="w-28 @max-reflow/hud-editor-body:w-20 @max-reflow/hud-editor-body:@Layout.fill"
                       label={t("screen.hud-editor.scale")}
                       value={selected().scale ?? 1}
                       min={0.5}
@@ -360,7 +360,7 @@ export function HudEditorScreen(props: HudEditorScreenProps) {
                   <View class="flex-row items-center gap-6">
                     <Text class="text-xs font-semibold text-fg-muted whitespace-nowrap">{t("screen.hud-editor.opacity")}</Text>
                     <Slider
-                      class="w-28 @max-reflow/hud-editor-body:w-20 @max-reflow/hud-editor-body:flex-1 @max-reflow/hud-editor-body:min-w-0"
+                      class="w-28 @max-reflow/hud-editor-body:w-20 @max-reflow/hud-editor-body:@Layout.fill"
                       label={t("screen.hud-editor.opacity")}
                       value={selected().opacity ?? 1}
                       min={0.2}

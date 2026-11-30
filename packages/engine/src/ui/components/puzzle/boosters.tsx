@@ -1,7 +1,11 @@
 import {For, Icon, Scroll, Show, Text, packClass, type UiEvent, View, formatNumber, t} from "@origingame/engine/ui";
+import { Button } from "../../controls/button";
+import { Toolbar } from "../../controls/toolbar";
+import { useDockedHudSlot } from "../../layout/hud-stage";
 import "./puzzle.en.strings.ts";
 
 export interface PuzzleBoostersProps {
+  class?: string;
   /** The boosters in tray order, keyed rows of { id, icon, name, count, available }: count how many the player holds, as the game counts them; available false when the game will not take it now (none left, not allowed on this level, a move in progress): the booster is disabled, sends nothing and says so. */
   boosters?: ReadonlyArray<{ id: string; icon: string; name: string; count: number; available: boolean }>;
   /** The booster the game has armed (waiting for its target on the board); empty is none. Shown pressed and worded Armed. */
@@ -21,18 +25,19 @@ export interface PuzzleBoostersProps {
  * across the tray; a narrow tray wraps them onto more rows.
  */
 export function PuzzleBoosters(props: PuzzleBoostersProps) {
+  const slot = useDockedHudSlot();
   return (
-    <View class={`@container/boosters-body grow shrink basis-0 p-1 gap-2 disabled:text-fg-subtle ${packClass("Plate", "frame")}`} label={t("puzzle.boosters.name")}>
+    <View class={`@container/boosters-body group/boosters @Layout.content w-full max-w-full gap-2 disabled:text-fg-subtle ${packClass("Plate", "frame", "tight")} ${props.class ?? ""}`} label={t("puzzle.boosters.name")} data-compact={slot?.().compact}>
       <Show when={(props.boosters ?? []).length} fallback={
-          <Text class={`grow shrink basis-0 text-center text-shadow-tag p-4 m-0`} role="status">
+          <Text class={`@Layout.fill text-center text-shadow-tag p-4`} role="status">
             {t("puzzle.boosters.empty")}
           </Text>
       }>
-        <Scroll class="grow shrink basis-0">
-          <View class="flex-row items-center w-max min-w-full justify-center pt-1 pb-0.5 px-0.5 gap-1 @max-reflow/boosters-body:gap-y-1 @max-reflow/boosters-body:gap-x-0.5 @max-reflow/boosters-body:w-full @max-reflow/boosters-body:min-w-0 @max-reflow/boosters-body:justify-center @max-reflow/boosters-body:flex-wrap" role="toolbar" label={t("puzzle.boosters.name")}>
+        <Scroll class="">
+          <Toolbar class="flex-row flex-wrap items-center w-full justify-center pt-1 pb-0.5 px-0.5 gap-1" label={t("puzzle.boosters.name")}>
             <For each={props.boosters}>
               {(b) => (
-              <View class={`flex-row items-center justify-center gap-1 group/booster w-max min-w-24 max-w-40 min-h-11 py-0.5 px-1 @max-reflow/boosters-body:min-w-22.75 @max-reflow/boosters-body:max-w-none`} role="button" pressed={b().id === props.armed} disabled={!b().available} label={!b().available ? t("puzzle.boosters.unavailable", { name: b().name }) : b().id === props.armed ? t("puzzle.boosters.armedName", { name: b().name, count: b().count }) : t("puzzle.boosters.count", { name: b().name, count: b().count })} onPress={(e) => props.onChoose?.(e, b().id)} data-armed={b().available && b().id === props.armed} data-not-available={!(b().available)} data-out={b().count === 0}>
+              <Button variant="ghost" class={`flex-row items-center justify-center gap-1 group/booster @Layout.text max-w-tile min-h-control py-0.5 px-1`} pressed={b().id === props.armed} disabled={!b().available} label={!b().available ? t("puzzle.boosters.unavailable", { name: b().name }) : b().id === props.armed ? t("puzzle.boosters.armedName", { name: b().name, count: b().count }) : t("puzzle.boosters.count", { name: b().name, count: b().count })} onPress={(e) => props.onChoose?.(e, b().id)} data-armed={b().available && b().id === props.armed} data-not-available={!(b().available)} data-out={b().count === 0}>
                 <View class="items-center gap-0.5">
                   <Show when={!b().available || b().id === props.armed} fallback={
                       <View class="h-4.25 mb-0.5" />
@@ -41,8 +46,8 @@ export function PuzzleBoosters(props: PuzzleBoostersProps) {
                       {b().available ? t("puzzle.boosters.armed") : t("puzzle.boosters.locked")}
                     </Text>
                   </Show>
-                  <View class="size-16 @max-reflow/boosters-body:size-12">
-                    <View class={`grow shrink basis-0 justify-center items-center absolute shadow-plate inset-ring-regular inset-ring-border inset-0 gap-2 rounded-full group-data-armed/booster:shadow-glow-lg group-data-armed/booster:inset-ring-thick group-data-armed/booster:inset-ring-hud-accent group-data-armed/booster:translate-x-0 group-data-armed/booster:-translate-y-1.5`}>
+                  <View class="size-slot @max-reflow/boosters-body:size-icon-art group-data-compact/boosters:size-icon-art">
+                    <View class={`@Layout.fill justify-center items-center absolute shadow-plate inset-ring-regular inset-ring-border inset-0 gap-2 rounded-full group-data-armed/booster:shadow-glow-lg group-data-armed/booster:inset-ring-thick group-data-armed/booster:inset-ring-hud-accent group-data-armed/booster:translate-x-0 group-data-armed/booster:-translate-y-1.5`}>
                       <Icon class="text-shadow-tag size-7/10" name={b().icon} />
                     </View>
                     <Text class={`absolute -right-1 -bottom-0.5 min-w-4 text-center whitespace-nowrap text-xs font-bold text-shadow-tag data-out:nine-none data-out:text-gold-fg data-out:bg-none data-out:bg-gold ${packClass("Chip", "frame")}`} data-out={b().count === 0}>
@@ -53,10 +58,10 @@ export function PuzzleBoosters(props: PuzzleBoostersProps) {
                     {b().name}
                   </Text>
                 </View>
-              </View>
+              </Button>
               )}
             </For>
-          </View>
+          </Toolbar>
         </Scroll>
       </Show>
     </View>

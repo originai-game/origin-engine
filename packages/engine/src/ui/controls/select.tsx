@@ -1,4 +1,5 @@
 import { For, Icon, Scroll, Show, Text, createChange, createPopup, definePrimitive, type ChangeDetails, type UiChild } from "@origingame/engine/ui";
+import { popupBounds } from "./popup-bounds";
 
 export interface SelectOption {
   value: string;
@@ -49,6 +50,7 @@ export const SelectPrimitive = definePrimitive({
     };
     return {
       popup,
+      bounds: popupBounds(),
       pick,
       step,
       chosen: () => ctx.options().options.find((o) => o.value === ctx.store().value),
@@ -56,7 +58,7 @@ export const SelectPrimitive = definePrimitive({
     };
   },
   slots: (slot) => ({
-    root: slot({ class: "relative h-fit" }),
+    root: slot({ class: "relative h-fit @Layout.text" }),
     trigger: slot({
       role: "combobox",
       focus: "self",
@@ -72,7 +74,7 @@ export const SelectPrimitive = definePrimitive({
       },
     }),
     outside: slot({ present: (s) => s.open, use: (api) => [api.popup.outside] }),
-    list: slot({ role: "listbox", class: "z-40 min-w-44 max-w-80", present: (s) => s.open, use: (api) => [api.popup.content] }),
+    list: slot({ role: "listbox", class: "@Layout.pane z-40 w-pane-xs overflow-hidden", present: (s) => s.open, use: (api) => [api.popup.content, api.bounds] }),
     option: slot<{ value: string; disabled?: boolean | undefined }>({
       role: "option",
       focus: "roving",
@@ -91,7 +93,7 @@ export interface SelectProps extends SelectOptions {
   id?: string | undefined;
   /** What screen readers call it ("Quality"). */
   label?: string | undefined;
-  /** Classes of the document that uses it, on its trigger. */
+  /** Classes after the wrapper's own, on its root. Restyle the trigger through Select.trigger. */
   class?: string | undefined;
 }
 
@@ -104,20 +106,21 @@ export interface SelectProps extends SelectOptions {
 export function Select(props: SelectProps): UiChild {
   const inst = SelectPrimitive.use(() => props);
   return inst.part("root", {
+    class: props.class,
     children: [
       inst.part("trigger", {
-        class: props.class,
+        class: "w-full focus-visible:@Focus.ring",
         label: props.label,
         children: [
-          <Text class="min-w-0 truncate">{() => inst.api.chosen()?.label ?? ""}</Text>,
-          <Icon name="chevronDown" class="size-4 shrink-0" />,
+          <Text class="@Layout.text truncate">{() => inst.api.chosen()?.label ?? ""}</Text>,
+          <Icon name="chevronDown" class="size-icon-sm @Layout.content" />,
         ],
       }),
       inst.part("outside"),
       inst.part("list", {
         label: props.label,
         children: (
-          <Scroll class="max-h-64 flex-col">
+          <Scroll>
             <For each={props.options} key={(o) => o.value}>
               {(o) =>
                 inst.part("option", {
@@ -125,9 +128,9 @@ export function Select(props: SelectProps): UiChild {
                   disabled: o().disabled,
                   label: o().label,
                   children: [
-                    <Text class="grow min-w-0 truncate">{o().label}</Text>,
+                    <Text class="@Layout.viewport truncate">{o().label}</Text>,
                     <Show when={inst.state().value === o().value}>
-                      <Icon name="check" class="size-4 shrink-0" />
+                      <Icon name="check" class="size-icon-sm @Layout.content" />
                     </Show>,
                   ],
                 })

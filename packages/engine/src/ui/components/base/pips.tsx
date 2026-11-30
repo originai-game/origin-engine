@@ -33,23 +33,23 @@ const FILL: Record<string, string> = {
  */
 export function Pips(props: PipsProps) {
   return (
-    <View class={`group/pips flex-row flex-wrap items-center text-fg max-w-full p-0 gap-2 disabled:text-fg-subtle ${props.class ?? ""}`} role="group" label={props.label || t("base.pips.resource")} busy={(props.loading ?? false)} disabled={(props.disabled ?? false)} data-off={(props.disabled ?? false)}>
-      <View class={`shrink ${packClass("Pips", "label")}`}>
+    <View class={`@Layout.content group/pips flex-row flex-wrap items-center text-fg max-w-full p-0 gap-2 disabled:text-fg-subtle ${props.class ?? ""}`} role="group" label={props.label || t("base.pips.resource")} busy={(props.loading ?? false)} disabled={(props.disabled ?? false)} data-off={(props.disabled ?? false)}>
+      <View class={` ${packClass("Pips", "label")}`}>
         <Text>{props.label || t("base.pips.resource")}</Text>
       </View>
       <Show when={(props.loading ?? false)} fallback={
         <>
           <Show when={(props.items ?? []).length} fallback={
-              <View class={`text-caption text-fg-muted shrink`}>
+              <View class={`text-caption text-fg-muted `}>
                 <Text>{t("base.pips.empty")}</Text>
               </View>
           }>
-            <View class={`flex-row flex-wrap items-center shrink ${packClass("Pips", "units")}`}>
+            <View class={`flex-row flex-wrap items-center ${packClass("Pips", "units")}`}>
               <For each={props.items ?? []}>
                 {(item) => (
-                <View class={`shrink ${packClass("Pips", "pip")}`} role="meter" label={item().label || props.label || t("base.pips.resource")} valueMin={0} valueMax={1} valueNow={item().value < 0 ? 0 : item().value > 1 ? 1 : item().value} valueText={`${formatNumber((item().value < 0 ? 0 : item().value > 1 ? 1 : item().value) * 100, { decimals: 0 })}%`}>
+                <View class={` ${packClass("Pips", "pip")}`} role="meter" label={item().label || props.label || t("base.pips.resource")} valueMin={0} valueMax={1} valueNow={item().value < 0 ? 0 : item().value > 1 ? 1 : item().value} valueText={`${formatNumber((item().value < 0 ? 0 : item().value > 1 ? 1 : item().value) * 100, { decimals: 0 })}%`}>
                   <Icon class={`absolute inset-0 size-full`} name={(props.icon ?? "heart")} />
-                  <View class={`absolute inset-y-0 left-0 overflow-hidden ${FILL[props.tone ?? ""] ?? packClass("Pips", "fill")}`} style={{ width: `${Math.min(Math.max(item().value, 0), 1) * 100}%` }}>
+                  <View class={`absolute inset-y-0 start-0 overflow-hidden ${FILL[props.tone ?? ""] ?? packClass("Pips", "fill")}`} style={{ width: `${Math.min(Math.max(item().value, 0), 1) * 100}%` }}>
                     <Icon class={`aspect-square h-full group-data-off/pips:text-fg-muted`} name={(props.icon ?? "heart")} />
                   </View>
                 </View>
@@ -58,15 +58,15 @@ export function Pips(props: PipsProps) {
             </View>
           </Show>
           <Show when={(props.disabled ?? false)}>
-            <View class={`text-caption bg-raised-lo inset-ring-hairline inset-ring-border text-fg transition duration-control py-0 px-2 rounded-capsule shrink`}>
+            <View class={`text-caption bg-raised-lo inset-ring-hairline inset-ring-border text-fg transition duration-control py-0 px-2 rounded-capsule `}>
               <Text class="tabular-nums">{t("base.pips.disabled")}</Text>
             </View>
           </Show>
         </>
       }>
-        <View class={`flex-row items-center gap-1 shrink`}>
+        <View class={`flex-row items-center gap-1 `}>
           <Spinner size={18} name={t("base.pips.loading")} />
-          <View class={`text-caption text-fg-muted shrink`} role="status">
+          <View class={`text-caption text-fg-muted `} role="status">
             <Text>{t("base.pips.loading")}</Text>
           </View>
         </View>

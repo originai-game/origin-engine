@@ -1,7 +1,9 @@
 import { For, Show, Text, View, t, packClass } from "@origingame/engine/ui";
 import "./rhythm.en.strings.ts";
+import { useDockedHudSlot } from "../../layout/hud-stage";
 
 export interface RhythmGaugeProps {
+  class?: string;
   /** What it measures: life (the run fails at empty) or fever (a charge the player spends when full); on data-kind. Default "life". */
   kind?: string;
   /** How full, 0 to 1. */
@@ -26,17 +28,19 @@ export interface RhythmGaugeProps {
  * gives it. The game owns the value and every verdict; read only.
  */
 export function RhythmGauge(props: RhythmGaugeProps) {
+  const slot = useDockedHudSlot();
   const full = () => (props.value <= 0 ? 0 : props.value >= 1 ? 1 : props.value);
   return (
     <View
-      class={`group/gauge flex-col items-center gap-1 h-full min-h-30 phone:min-h-0 max-w-24 w-full text-fg`}
+      class={`@container/gauge-body @Layout.pane group/gauge flex-col items-center gap-1 h-full max-w-slot w-full text-fg ${props.class ?? ""}`}
+      data-compact={slot?.().compact}
       data-kind-fever={(props.kind ?? "life") === "fever"}
       data-side-end={(props.side ?? "start") === "end"}
       data-danger={props.danger}
       data-ready={props.ready}
     >
       <View
-        class={`relative flex-1 min-h-0 w-6.5 phone:w-4 overflow-hidden -skew-y-12 group-data-side-end/gauge:skew-y-12 bg-well shadow-plate ring ring-rim data-danger:shadow-glow data-danger:shadow-foe data-danger:ring data-danger:ring-foe data-danger:animate-pulse data-ready:shadow-glow-lg data-ready:inset-ring-hairline data-ready:inset-ring-border`}
+        class={`relative @Layout.fill w-icon-lg @max-reflow/gauge-body:w-icon-sm group-data-compact/gauge:w-icon-sm overflow-hidden -skew-y-12 group-data-side-end/gauge:skew-y-12 bg-well shadow-plate ring ring-rim data-danger:shadow-glow data-danger:shadow-foe data-danger:ring data-danger:ring-foe data-danger:animate-pulse data-ready:shadow-glow-lg data-ready:inset-ring-hairline data-ready:inset-ring-border`}
         role="meter"
         label={(props.kind ?? "life") === "fever" ? t("rhythm.gauge.fever") : t("rhythm.gauge.life")}
         valueMin={0}
@@ -53,7 +57,7 @@ export function RhythmGauge(props: RhythmGaugeProps) {
           {(i) => <View class={`absolute left-0 right-0 h-0.75 -translate-y-1/2 bg-shade-deep`} style={{ top: `${(i() + 1) * 10}%` }} />}
         </For>
       </View>
-      <Text class={`text-xs font-semibold tracking-label uppercase whitespace-nowrap py-0.25 px-1.5 ${packClass("Plate", "frame")} text-fg-muted group-data-kind-fever/gauge:text-fever-ink`}>
+      <Text class={`text-xs font-semibold tracking-label uppercase whitespace-nowrap ${packClass("Plate", "frame", "tag")} text-fg-muted group-data-kind-fever/gauge:text-fever-ink`}>
         {(props.kind ?? "life") === "fever" ? t("rhythm.gauge.fever") : t("rhythm.gauge.life")}
       </Text>
       <Show when={props.failed} fallback={

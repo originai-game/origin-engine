@@ -3,6 +3,8 @@ import { apiEvent, boxOf, createRange, definePrimitive, packClass, stepKey, t, V
 import "./split-view.en.strings.ts";
 
 export interface SplitViewProps {
+  /** Caller classes, applied last to the root. */
+  class?: string;
   /** A stable probe target for the divider. */
   id?: string | undefined;
   /** The start pane's share of the room excluding the divider, 0 to 1; the game owns it. Default 0.5. */
@@ -92,21 +94,21 @@ const Divider = definePrimitive({
 export function SplitView(props: SplitViewProps) {
   let container: UiNode | undefined;
   return (
-    <View class={`relative w-140 max-w-full h-90 @container ${packClass("Panel", "frame")} ${packClass("Panel", "body")}`}>
-      <View ref={(node) => { container = node; }} class="group/splitview grow shrink min-w-0 min-h-0 flex-row gap-0 rounded-control overflow-hidden data-column:flex-col" data-column={props.column}>
-        <View class="overflow-auto @container group-data-column/splitview:w-full shrink basis-0 min-w-0 min-h-0" style={{ "flex-grow": share(props.ratio) }}>
+    <View class={`@container/split-view-body relative @Layout.fill w-full max-w-full max-h-full ${packClass("Panel", "frame")} ${packClass("Panel", "body")} ${props.class ?? ""}`}>
+      <View ref={(node) => { container = node; }} class="group/splitview @Layout.viewport flex-row gap-0 rounded-control overflow-hidden data-column:flex-col" data-column={props.column}>
+        <View class="overflow-auto @container/split-view-start group-data-column/splitview:w-full @Layout.fill" style={{ "flex-grow": share(props.ratio) }}>
           {props.start?.()}
         </View>
         <Divider.Root
           id={props.id} ratio={props.ratio} column={props.column} onResize={props.onResize} container={() => container}
-          class={`justify-center items-center shrink-0 w-2 gap-0 group-data-column/splitview:w-full group-data-column/splitview:h-2 ${packClass("SplitView", "divider")}`}
+          class={`justify-center items-center @Layout.content w-2 gap-0 group-data-column/splitview:w-full group-data-column/splitview:h-2 ${packClass("SplitView", "divider")}`}
           label={props.label || t("component.split-view.name")}
           valueText={t(props.column ? "component.split-view.column" : "component.split-view.row", { ratio: Math.round(share(props.ratio) * 100) })}
           disabled={!props.onResize}
         >
           <View class={`w-0.5 h-3 group-data-column/splitview:w-3 group-data-column/splitview:h-0.5 ${packClass("SplitView", "grip")}`} data-dim={!props.onResize} />
         </Divider.Root>
-        <View class="shrink basis-0 min-w-0 min-h-0 overflow-auto @container" style={{ "flex-grow": 1 - share(props.ratio) }}>{props.end?.()}</View>
+        <View class="@Layout.fill overflow-auto @container/split-view-end" style={{ "flex-grow": 1 - share(props.ratio) }}>{props.end?.()}</View>
       </View>
     </View>
   );

@@ -28,30 +28,37 @@ const SPLIT_GRID: Record<AdaptiveSplitAt, Record<AdaptiveSplitProportion, string
     even: "@sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]",
     "wide-start": "@sm:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]",
     "wide-end": "@sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]",
-    "sidebar-start": "@sm:grid-cols-[auto_minmax(0,1fr)]",
-    "sidebar-end": "@sm:grid-cols-[minmax(0,1fr)_auto]",
+    "sidebar-start": "@sm:@Layout.labelled",
+    "sidebar-end": "@sm:@Layout.trailing",
   },
   md: {
     even: "@md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]",
     "wide-start": "@md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]",
     "wide-end": "@md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]",
-    "sidebar-start": "@md:grid-cols-[auto_minmax(0,1fr)]",
-    "sidebar-end": "@md:grid-cols-[minmax(0,1fr)_auto]",
+    "sidebar-start": "@md:@Layout.labelled",
+    "sidebar-end": "@md:@Layout.trailing",
   },
   lg: {
     even: "@lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]",
     "wide-start": "@lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]",
     "wide-end": "@lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]",
-    "sidebar-start": "@lg:grid-cols-[auto_minmax(0,1fr)]",
-    "sidebar-end": "@lg:grid-cols-[minmax(0,1fr)_auto]",
+    "sidebar-start": "@lg:@Layout.labelled",
+    "sidebar-end": "@lg:@Layout.trailing",
   },
   xl: {
     even: "@xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]",
     "wide-start": "@xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]",
     "wide-end": "@xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]",
-    "sidebar-start": "@xl:grid-cols-[auto_minmax(0,1fr)]",
-    "sidebar-end": "@xl:grid-cols-[minmax(0,1fr)_auto]",
+    "sidebar-start": "@xl:@Layout.labelled",
+    "sidebar-end": "@xl:@Layout.trailing",
   },
+};
+
+const SPLIT_ROWS: Record<AdaptiveSplitAt, string> = {
+  sm: "grid-rows-[minmax(0,1fr)_auto] @sm:grid-rows-1",
+  md: "grid-rows-[minmax(0,1fr)_auto] @md:grid-rows-1",
+  lg: "grid-rows-[minmax(0,1fr)_auto] @lg:grid-rows-1",
+  xl: "grid-rows-[minmax(0,1fr)_auto] @xl:grid-rows-1",
 };
 
 /**
@@ -62,10 +69,10 @@ const SPLIT_GRID: Record<AdaptiveSplitAt, Record<AdaptiveSplitProportion, string
 export function AdaptiveSplit(props: AdaptiveSplitProps) {
   const grid = () => SPLIT_GRID[props.at ?? "md"][props.proportion ?? "wide-start"];
   return (
-    <View class={`@container grow shrink basis-0 min-w-0 min-h-0 w-full ${props.class ?? ""}`}>
-      <Grid class={`size-full ${grid()} ${props.gridClass ?? ""}`}>
-        <Stack class={`gap-0 ${props.startClass ?? ""}`}>{props.start()}</Stack>
-        <Stack class={`gap-0 ${props.endClass ?? ""}`}>{props.end()}</Stack>
+    <View class={`@container @Layout.fill w-full ${props.class ?? ""}`}>
+      <Grid class={`size-full @Layout.pane ${SPLIT_ROWS[props.at ?? "md"]} ${grid()} ${props.gridClass ?? ""}`}>
+        <Stack class={`@Layout.pane gap-0 ${props.startClass ?? ""}`}>{props.start()}</Stack>
+        <Stack class={`@Layout.pane gap-0 ${props.endClass ?? ""}`}>{props.end()}</Stack>
       </Grid>
     </View>
   );

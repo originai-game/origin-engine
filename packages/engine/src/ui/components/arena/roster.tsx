@@ -33,6 +33,7 @@ export interface RosterPlayer {
 }
 
 export interface ArenaRosterProps {
+  class?: string;
   /** The screen's heading; empty takes the kit's (Choose your champion). */
   title?: string;
   /** The roster in the game's order. */
@@ -62,7 +63,7 @@ export interface ArenaRosterProps {
 const CARD = `w-full max-h-full flex-col gap-y-3 ${packClass("Panel", "frame")}`;
 const MARK = "flex-row items-center gap-x-0.5 py-0 px-1 whitespace-nowrap text-xs leading-normal font-bold text-key-fg bg-linear-to-b from-key-hi to-key-lo shadow-key rounded-control data-ready:bg-none data-ready:bg-success data-ready:text-success-fg";
 /** A tag in a state's own colour (an accent or gold fill and its ink): the pack's neutral chip does not dress it. */
-const ACCENT_TAG = `flex-none max-w-full self-center text-xs leading-normal font-bold tracking-label uppercase text-center text-fg rounded-control bg-raised-pressed`;
+const ACCENT_TAG = `@Layout.content max-w-full self-center text-xs leading-normal font-bold tracking-label uppercase text-center text-fg rounded-control bg-raised-pressed`;
 const TAG = `${ACCENT_TAG} ${packClass("Chip", "frame")}`;
 const CELL = "flex-col gap-y-0.5 pb-2 rounded-panel bg-glass-hi hover:bg-raised-hi data-selected:bg-surface-hover data-selected:inset-shadow-bar data-disabled:text-fg-muted data-disabled:bg-glass-hi";
 
@@ -77,13 +78,13 @@ export function ArenaRoster(props: ArenaRosterProps) {
   const players = () => props.players ?? [];
   const chosen = () => characters().find((c) => c.id == props.selected);
   return (
-    <View class={`group/roster ${CARD}`} label={heading()} data-compact={props.compact === true}>
-      <Text class="text-title leading-tight font-bold uppercase tracking-sm text-fg">{heading()}</Text>
+    <View class={`@container/roster-body @Layout.pane max-w-full group/roster ${CARD} ${props.class ?? ""}`} label={heading()} data-compact={props.compact === true}>
+      <Text class="text-title @max-reflow/roster-body:text-base leading-tight font-bold uppercase tracking-sm text-fg">{heading()}</Text>
       <Show when={characters().length} fallback={
         <Text class="p-4 text-center text-base text-fg-muted" role="status">{t("arena.roster.empty")}</Text>
       }>
-        <Scroll class="min-h-0">
-          <View class="grid grid-cols-fill-33 gap-1 p-0.5 pb-4 group-data-compact/roster:grid-cols-fill-25 group-data-compact/roster:gap-1" role="listbox" label={t("arena.roster.characters")}>
+        <Scroll class="">
+          <View class="@Layout.grid grid-cols-fill-card gap-1 p-0.5 pb-4 group-data-compact/roster:grid-cols-fill-card group-data-compact/roster:gap-1" role="listbox" label={t("arena.roster.characters")}>
             <For each={characters()} key={(c) => c.id}>
               {(c) => (
                 <View
@@ -100,7 +101,7 @@ export function ArenaRoster(props: ArenaRosterProps) {
                   <View class="relative w-full h-9.5 overflow-hidden group-data-compact/roster:h-8">
                     <Show when={(c().portrait ?? 0) != 0} fallback={
                       <View class="size-full flex-row items-center justify-center">
-                        <Icon class={`size-12 text-fg data-disabled:text-fg-muted group-data-compact/roster:size-8`} name={c().icon ?? ""} data-disabled={c().locked || (c().takenBy ?? "") != ""} />
+                        <Icon class={`size-icon-art text-fg data-disabled:text-fg-muted group-data-compact/roster:size-icon-xl`} name={c().icon ?? ""} data-disabled={c().locked || (c().takenBy ?? "") != ""} />
                       </View>
                     }>
                       <Image class="size-full data-disabled:opacity-dim" src={c().portrait ?? 0} data-disabled={c().locked || (c().takenBy ?? "") != ""} />
@@ -116,7 +117,7 @@ export function ArenaRoster(props: ArenaRosterProps) {
                             >
                               <Text class="text-xs leading-normal font-bold">{t("arena.roster.slot", { slot: p().slot ?? 0 })}</Text>
                               <Show when={p().ready}>
-                                <Icon class="size-4" name="check" />
+                                <Icon class="size-icon-sm" name="check" />
                               </Show>
                             </View>
                           )}
@@ -134,10 +135,10 @@ export function ArenaRoster(props: ArenaRosterProps) {
           </View>
         </Scroll>
         <Show when={(props.selected ?? "") != "" && chosen()}>
-          <View class="flex-none flex-row flex-wrap items-center gap-x-1 gap-y-0.5 py-2 px-3 rounded-card bg-layer-2 group-data-compact/roster:gap-y-1 group-data-compact/roster:py-1 px-2" role="status">
+          <View class="@Layout.content flex-row flex-wrap items-center gap-x-1 gap-y-0.5 py-2 px-3 rounded-card bg-layer-2 group-data-compact/roster:gap-y-1 group-data-compact/roster:py-1 px-2" role="status">
             <Text class={`${ACCENT_TAG} bg-hud-accent text-hud-accent-fg shadow-none`}>{t("arena.roster.chosen")}</Text>
-            <Text class="min-w-0 text-3xl leading-tight font-bold uppercase text-fg group-data-compact/roster:text-xl">{chosen()?.name}</Text>
-            <Text class="shrink min-w-0 max-w-full text-xs leading-snug font-semibold tracking-label uppercase text-fg-muted">{chosen()?.roleLabel}</Text>
+            <Text class="@Layout.text text-3xl @max-reflow/roster-body:text-xl leading-tight font-bold uppercase text-fg group-data-compact/roster:text-xl">{chosen()?.name}</Text>
+            <Text class="@Layout.text max-w-full text-xs leading-snug font-semibold tracking-label uppercase text-fg-muted">{chosen()?.roleLabel}</Text>
           </View>
         </Show>
       </Show>

@@ -1,4 +1,4 @@
-import { Text, createChange, createSpatialNav, createValueGroup, definePrimitive, packClass, type ChangeDetails, type UiChild } from "@origingame/engine/ui";
+import { Text, createChange, createSpatialNav, createValueGroup, definePrimitive, packClass, type ChangeDetails, type HostProps, type UiChild } from "@origingame/engine/ui";
 
 export interface TabsOptions {
   /** The selected tab's value. Given, the game owns it: a press, or the arrows reaching a tab, reports it with `onValueChange`. Left out, the tabs keep their own, from `defaultValue`. */
@@ -34,11 +34,11 @@ export const TabsPrimitive = definePrimitive({
     };
   },
   slots: (slot) => ({
-    root: slot({ pack: "list", role: "tablist", use: (api) => [api.nav.region] }),
+    root: slot({ pack: "list", role: "tablist", class: "flex-wrap @Layout.text", use: (api) => [api.nav.region] }),
     item: slot<{ value: string }>({
       role: "tab",
       focus: "roving",
-      class: "relative group/tab",
+      class: "@Layout.content focus-visible:@Focus.ring relative group/tab min-h-control",
       attrs: () => ({ haptic: "tick" }),
       use: (api) => [api.group.item],
     }),
@@ -52,7 +52,7 @@ export const TabsPrimitive = definePrimitive({
   agent: { actions: ["select"] },
 });
 
-export interface TabsProps extends TabsOptions {
+export interface TabsProps extends TabsOptions, HostProps {
   /** A stable id: the probe's `#id`, and with no `value` its own selection is checkpointed. */
   id?: string | undefined;
   /** What screen readers call the list ("Sections"). */
@@ -72,7 +72,7 @@ export function Tabs(props: TabsProps): UiChild {
   return <TabsPrimitive.Root {...props} />;
 }
 
-export interface TabProps {
+export interface TabProps extends HostProps {
   /** Its value, unique in its list. */
   value: string;
   disabled?: boolean | undefined;

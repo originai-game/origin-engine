@@ -1,3 +1,4 @@
+import { useDockedHudSlot } from "../../layout/hud-stage";
 import { For, Icon, Image, Show, Text, View, packClass, t } from "@origingame/engine/ui";
 import type { Texture } from "@origingame/engine";
 import "./shooter.en.strings.ts";
@@ -19,6 +20,7 @@ export interface ShooterEffect {
 }
 
 export interface ShooterEffectsProps {
+  class?: string;
   /** The effects on the player in the game's order. Read only. */
   effects?: ReadonlyArray<ShooterEffect>;
 }
@@ -31,8 +33,9 @@ export interface ShooterEffectsProps {
  * corners have no TSX surface: they are rounded ones.
  */
 export function ShooterEffects(props: ShooterEffectsProps) {
+  const dock = useDockedHudSlot();
   return (
-    <View class="flex-row flex-wrap gap-1 max-w-full text-fg" label={t("shooter.effects.name")}>
+    <View class={`@Layout.content group/dock-shooter-effects @container/shooter-effects flex-row flex-wrap gap-1 max-w-full text-fg ${props.class ?? ""}`} label={t("shooter.effects.name")} data-compact={dock?.().compact}>
       <For each={props.effects ?? []} key={(e) => e.id}>
         {(e) => (
           <View
@@ -40,7 +43,7 @@ export function ShooterEffects(props: ShooterEffectsProps) {
             label={e().label ? t("shooter.effects.effect", { name: e().name, label: e().label }) : e().name}
             data-harmful={e().harmful}
           >
-            <View class="relative size-8 phone:size-6 rounded-control bg-success group-data-harmful/effects:bg-danger">
+            <View class="relative size-8 @max-reflow/shooter-effects:size-6 group-data-compact/dock-shooter-effects:size-6 rounded-control bg-success group-data-harmful/effects:bg-danger">
               <Show when={e().icon} fallback={
                 <View class="absolute inset-0.5 rounded-control flex-row items-center justify-center bg-plate-hi">
                   <Show when={e().glyph}>

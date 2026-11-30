@@ -1,7 +1,9 @@
 import { Show, Text, View, formatNumber, t } from "@origingame/engine/ui";
 import "./rhythm.en.strings.ts";
+import { useDockedHudSlot } from "../../layout/hud-stage";
 
 export interface RhythmSongProgressProps {
+  class?: string;
   /** How far through the song, 0 to 1. */
   value: number;
   /** The time played as the game words it (2:07); empty hides the time. */
@@ -16,10 +18,12 @@ export interface RhythmSongProgressProps {
  * keeps time; read only.
  */
 export function RhythmSongProgress(props: RhythmSongProgressProps) {
+  const slot = useDockedHudSlot();
   const full = () => (props.value <= 0 ? 0 : props.value >= 1 ? 1 : props.value);
   return (
     <View
-      class={`flex-col w-full`}
+      class={`@container/song-progress-body @Layout.content flex-col w-full max-w-full data-compact:gap-0.5 ${props.class ?? ""}`}
+      data-compact={slot?.().compact}
       role="progressbar"
       label={t("rhythm.hud.progress")}
       valueMin={0}
@@ -33,7 +37,7 @@ export function RhythmSongProgress(props: RhythmSongProgressProps) {
       <Show when={props.elapsed !== ""}>
         <Show when={full() < 0.9} fallback={
           <View class={`flex-row w-full px-3 mt-1 justify-end`}>
-            <View class={`flex-row items-baseline gap-0.5 shrink`}>
+            <View class={`@Layout.text max-w-full flex-row items-baseline gap-0.5 @max-reflow/song-progress-body:flex-wrap @max-reflow/song-progress-body:justify-end`}>
               <Text class={`text-caption font-bold tabular-nums whitespace-nowrap text-fg text-stroke-3 text-stroke-bg`}>{props.elapsed}</Text>
               <Show when={props.length !== ""}>
                 <Text class={`text-caption font-bold tabular-nums whitespace-nowrap text-fg-muted text-stroke-3 text-stroke-bg`}>
@@ -44,7 +48,7 @@ export function RhythmSongProgress(props: RhythmSongProgressProps) {
           </View>
         }>
           <View class={`flex-row w-full px-3 mt-1`}>
-            <View class={`flex-row items-baseline gap-0.5 shrink`} style={{ marginLeft: `${full() * 100}%` }}>
+            <View class={`@Layout.text max-w-full flex-row items-baseline gap-0.5 @max-reflow/song-progress-body:flex-wrap`} style={{ marginLeft: `${full() * 100}%` }}>
               <Text class={`text-caption font-bold tabular-nums whitespace-nowrap text-fg text-stroke-3 text-stroke-bg`}>{props.elapsed}</Text>
               <Show when={props.length !== ""}>
                 <Text class={`text-caption font-bold tabular-nums whitespace-nowrap text-fg-muted text-stroke-3 text-stroke-bg`}>

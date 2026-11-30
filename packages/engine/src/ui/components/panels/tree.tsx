@@ -51,7 +51,7 @@ export const TreePrimitive = definePrimitive({
           disabled: row?.node.disabled,
           autofocus: (s.focusAsk && s.focusAsk.key === p.key ? s.focusAsk.ask : undefined) as unknown as boolean,
           level: row ? row.depth + 1 : undefined,
-          style: { paddingLeft: `calc(${(row?.depth ?? 0) * 1.143}rem + 0.571rem)` },
+          style: { paddingStart: `calc(${row?.depth ?? 0}em + 0.5em)` },
         };
       },
       state: (_s, p) => {
@@ -97,17 +97,17 @@ export function Tree(props: TreeProps): UiChild {
             value: r().node.value,
             label: r().node.label,
             selected: props.value === r().node.value,
-            class: "group/row relative flex-row items-start gap-0.5 py-0.5 pr-3 w-full text-fg-muted hover:bg-surface-hover focus:bg-surface-hover data-selected:text-fg data-selected:bg-surface-hover data-selected:inset-shadow-bar data-selected:inset-shadow-hud-accent",
+            class: "group/row relative flex-row items-start gap-xs py-xs pe-md w-full text-fg-muted hover:bg-surface-hover focus:bg-surface-hover data-selected:text-fg data-selected:bg-surface-hover data-selected:inset-shadow-bar data-selected:inset-shadow-hud-accent",
             children: [
               <Show when={r().depth > 0}>
-                <View class="absolute top-0 bottom-0 w-px bg-rim-soft" style={{ left: `calc(${(r().depth - 0.5) * 1.143}rem + 0.571rem)` }} />
+                <View class="absolute top-0 bottom-0 w-px bg-rim-soft" style={{ start: `${r().depth}em` }} />
               </Show>,
-              <View class="flex size-6 shrink-0 items-center justify-center">
+              <View class="flex size-6 @Layout.content items-center justify-center">
                 <Show when={r().branch}>
-                  <Icon class={`size-3.5 transition duration-control rtl:-scale-x-100 ${r().expanded ? "rotate-90" : ""}`} name="chevronRight" />
+                  <Icon class={`size-icon-xs transition duration-control rtl:-scale-x-100 ${r().expanded ? "rotate-90" : ""}`} name="chevronRight" />
                 </Show>
               </View>,
-              <Text class="grow shrink basis-0 min-w-0 text-start py-1.5 group-data-selected/row:font-semibold">{r().node.label}</Text>,
+              <Text class="@Layout.fill text-start py-1.5 group-data-selected/row:font-semibold">{r().node.label}</Text>,
             ],
           })
         }

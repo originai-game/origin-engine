@@ -1,4 +1,5 @@
 import { For, Icon, Show, Text, View, packClass, type UiEvent } from "@origingame/engine/ui";
+import { Button } from "./button";
 
 export type RichTone = "fg" | "muted" | "accent" | "success" | "warn" | "danger" | "info" | "gold" | "common" | "uncommon" | "rare" | "epic" | "legendary" | "mythic";
 
@@ -53,15 +54,15 @@ const TONE: Record<RichTone, string> = {
  */
 export function RichText(props: RichTextProps) {
   return (
-    <View class={`flex-row flex-wrap items-baseline gap-x-1 gap-y-0.5 min-w-0 ${props.class ?? ""}`}>
+    <View class={`flex-row flex-wrap items-baseline gap-x-1 gap-y-0.5 @Layout.text ${props.class ?? ""}`}>
       <For each={props.spans}>
         {(s) => (
           <Show
             when={s().keyword}
             fallback={
-              <View class="flex-row items-baseline gap-0.5 min-w-0">
+              <View class="flex-row items-baseline gap-0.5 @Layout.text">
                 <Show when={s().icon}>
-                  <Icon class={`size-4 self-center ${TONE[s().tone ?? "fg"]}`} name={s().icon ?? ""} />
+                  <Icon class={`size-icon-sm self-center ${TONE[s().tone ?? "fg"]}`} name={s().icon ?? ""} />
                 </Show>
                 <Show when={s().text}>
                   <Text class={`${TONE[s().tone ?? "fg"]} ${s().bold ? "font-bold" : ""} ${s().italic ? "italic" : ""}`}>{s().text}</Text>
@@ -69,26 +70,25 @@ export function RichText(props: RichTextProps) {
               </View>
             }
           >
-            <View
-              class={`group/kw relative flex-row items-baseline gap-0.5 ${packClass("RichText", "keyword")}`}
-              role="button"
-              tabIndex={0}
+            <Button
+              variant="ghost"
+              class={`group/kw relative items-baseline gap-0.5 px-0 ${packClass("RichText", "keyword")}`}
               label={s().keyword}
               description={s().gloss}
               onFocus={(e) => props.onKeyword?.(e, s().keyword ?? "")}
               onPress={(e) => props.onKeyword?.(e, s().keyword ?? "")}
             >
               <Show when={s().icon}>
-                <Icon class={`size-4 self-center ${TONE[s().tone ?? "accent"]}`} name={s().icon ?? ""} />
+                <Icon class={`size-icon-sm self-center ${TONE[s().tone ?? "accent"]}`} name={s().icon ?? ""} />
               </Show>
               <Text class={`${TONE[s().tone ?? "accent"]} ${s().bold === false ? "" : "font-semibold"}`}>{s().text || s().keyword}</Text>
               <Show when={s().gloss}>
-                <View class={`absolute bottom-full left-0 mb-1 w-max max-w-64 z-10 pointer-events-none hidden group-hover/kw:flex group-focus-visible/kw:flex ${packClass("RichText", "gloss")}`} hidden>
+                <View class={`absolute bottom-full start-0 mb-1 w-max max-w-pane-xs z-10 pointer-events-none hidden group-hover/kw:flex group-focus-visible/kw:flex ${packClass("RichText", "gloss")}`} hidden>
                   <Text class="font-bold">{s().keyword}</Text>
                   <Text class="text-fg-muted">{s().gloss}</Text>
                 </View>
               </Show>
-            </View>
+            </Button>
           </Show>
         )}
       </For>

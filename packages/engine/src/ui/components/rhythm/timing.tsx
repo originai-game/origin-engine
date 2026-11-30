@@ -1,7 +1,9 @@
 import { For, Show, Text, View, formatNumber, packClass, t } from "@origingame/engine/ui";
 import "./rhythm.en.strings.ts";
+import { useDockedHudSlot } from "../../layout/hud-stage";
 
 export interface RhythmTimingProps {
+  class?: string;
   /** The judgement tally so far in the game's order, keyed rows of { id, judgement, label, count }: judgement the kind (perfect, great, good, bad, miss; its colour, on data-judgement), label its word as the game names it, count how many. */
   counts: ReadonlyArray<{ id: string; judgement: string; label: string; count: number }>;
   /** The latest hits on the timing scale, keyed rows of { id, judgement, offset, age }: offset from −1 (earliest the game judges) through 0 (on the beat) to 1 (latest); age from 0 (this hit) to 1 (about to drop), which fades it. The game keeps the list short (eight or so). */
@@ -15,39 +17,41 @@ export interface RhythmTimingProps {
  * newest brightest. The game judges and counts; read only.
  */
 export function RhythmTiming(props: RhythmTimingProps) {
+  const slot = useDockedHudSlot();
   return (
     <View
-      class={`flex-col gap-1 w-49 max-w-full py-2 px-3 ${packClass("Plate", "frame")}`}
+      class={`@container/timing-body group/timing @Layout.content flex-col gap-1 w-full max-w-pane-xs ${packClass("Plate", "frame")} ${props.class ?? ""}`}
+      data-compact={slot?.().compact}
       role="group"
       label={t("rhythm.timing.name")}
     >
       <Show when={(props.counts ?? []).length}>
-        <View role="list" label={t("rhythm.results.counts")} class={`flex-col gap-0 phone:flex-row phone:flex-wrap phone:gap-x-3`}>
+        <View role="list" label={t("rhythm.results.counts")} class={`flex-col gap-0 @max-reflow/timing-body:flex-row @max-reflow/timing-body:flex-wrap @max-reflow/timing-body:gap-x-3`}>
           <For each={props.counts ?? []} key={(c) => c.id}>
             {(c) => (
               <View
                 role="listitem"
                 label={c().label}
-                class={`flex-row items-baseline gap-4 phone:gap-1 text-fg data-judgement-perfect:text-gold data-judgement-great:text-hud-accent-ink data-judgement-good:text-boon-ink data-judgement-bad:text-warn data-judgement-miss:text-fg-muted`}
+                class={`flex-row items-baseline gap-4 @max-reflow/timing-body:gap-1 text-fg data-judgement-perfect:text-gold data-judgement-great:text-hud-accent-ink data-judgement-good:text-boon-ink data-judgement-bad:text-warn data-judgement-miss:text-fg-muted`}
                 data-judgement-perfect={c().judgement === "perfect"}
                 data-judgement-great={c().judgement === "great"}
                 data-judgement-good={c().judgement === "good"}
                 data-judgement-bad={c().judgement === "bad"}
                 data-judgement-miss={c().judgement === "miss"}
               >
-                <Text class={`min-w-0 flex-1 text-base phone:text-caption font-bold whitespace-nowrap text-ellipsis overflow-hidden`}>{c().label}</Text>
-                <Text class={`shrink text-base phone:text-caption font-bold tabular-nums whitespace-nowrap`}>{formatNumber(c().count)}</Text>
+                <Text class={`@Layout.fill text-base @max-reflow/timing-body:text-caption group-data-compact/timing:text-caption font-bold whitespace-nowrap text-ellipsis overflow-hidden`}>{c().label}</Text>
+                <Text class={`text-base @max-reflow/timing-body:text-caption group-data-compact/timing:text-caption font-bold tabular-nums whitespace-nowrap`}>{formatNumber(c().count)}</Text>
               </View>
             )}
           </For>
         </View>
       </Show>
       <View class={`flex-col gap-0.5`}>
-        <Text class={`text-xs font-semibold tracking-label uppercase whitespace-nowrap text-fg-muted phone:hidden`}>
+        <Text class={`text-xs font-semibold tracking-label uppercase whitespace-nowrap text-fg-muted`}>
           {t("rhythm.timing.label")}
         </Text>
-        <View class={`flex flex-row flex-wrap justify-between items-center gap-y-0.5 gap-x-1 phone:flex-nowrap`}>
-          <View class={`relative h-1.5 flex-1 basis-full phone:basis-0 phone:min-w-0 bg-well ring ring-rim`}>
+        <View class={`flex flex-row flex-wrap justify-between items-center gap-y-0.5 gap-x-1`}>
+          <View class={`relative h-1.5 @Layout.fill @Layout.break bg-well ring ring-rim`}>
             <View class={`absolute left-1/2 -translate-x-1/2 top-0 -mt-1 w-0.5 h-3.5 bg-sheen`} />
             <For each={props.hits ?? []} key={(h) => h.id}>
               {(h) => (
