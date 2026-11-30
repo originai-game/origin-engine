@@ -1,0 +1,13 @@
+{
+  "breaking": [
+    {
+      "member": "text-shadow-xs, text-shadow-sm",
+      "change": "Text over a busy ground takes the theme's `text-shadow-lift` and `text-shadow-soft` (design tokens `--text-shadow-*`), which a pack restyles; Tailwind's `xs` and `sm` are the same in every pack.",
+      "fix": "Write `text-shadow-lift` for `text-shadow-xs` and `text-shadow-soft` for `text-shadow-sm`.",
+      "find": [
+        "text-shadow-xs",
+        "text-shadow-sm"
+      ]
+    }
+  ]
+}

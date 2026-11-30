@@ -63,6 +63,9 @@
   --stroke-dial: 8px;
   --stroke-pointer: 11px;
   --stroke-pointer-side: 7px;
+  /* The room a HUD element keeps inside the HUD's safe band
+     (`env(hud-inset-*)`), what the HUD's padding utilities add to it. */
+  --space-gutter-hud: 16px;
   /* Device safe-area insets (notch, home indicator, rounded corners) as
      --safe-area-*; index.html sets viewport-fit=cover. @origingame/ui turns them
      into pt-safe / pb-safe / px-safe / top-safe / bottom-safe utilities (with

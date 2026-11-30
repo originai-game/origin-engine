@@ -1,7 +1,7 @@
 {
   "about": "An italic bold display face with a soft drop, the wordmark lit by the stage's glow (anime RPG title screens).",
   "variants": {
-    "Screen.heading": "font-display italic font-bold text-display-lg leading-tight tracking-display-lg text-fg text-shadow-sm text-shadow-bg",
-    "Title.wordmark": "font-display italic font-bold text-display-3xl leading-none tracking-display-3xl text-fg text-shadow-sm text-shadow-stage-glow"
+    "Screen.heading": "font-display italic font-bold text-display-lg leading-tight tracking-display-lg text-fg text-shadow-soft text-shadow-bg",
+    "Title.wordmark": "font-display italic font-bold text-display-3xl leading-none tracking-display-3xl text-fg text-shadow-soft text-shadow-stage-glow"
   }
 }

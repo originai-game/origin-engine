@@ -1,0 +1,35 @@
+{
+  "breaking": [
+    {
+      "member": "Panel.frame",
+      "change": "The panel frame now carries the room inside it: the default pack's pad, or a framed pack's drawn rim as a transparent border plus its `panel-pad`. `Panel.body` keeps only the gap between parts. `Panel.frame.tight` (toolbars, tool panes, small cards) and `Panel.frame.flush` (tables, grids, a card's picture running to the rim) give a closer room.",
+      "fix": "Delete the padding classes on an element dressed with `packClass(\"Panel\", \"frame\")`; take the `tight` or `flush` variant where it held a smaller pad or none. `og check` reports each as OG9115.",
+      "find": [
+        "Panel.frame",
+        "Panel.body"
+      ]
+    },
+    {
+      "member": "Chip.frame",
+      "change": "A chip carries its own pad (`chip-pad`), and `Chip.frame.tight` the closer one of a count badge on a tile's corner. Pixel's dark chip draws its inks from the dark scheme, so a tone ink on it (a Pit or DNF tag) holds its contrast on the light pack.",
+      "fix": "Delete the padding classes on an element dressed with `packClass(\"Chip\", \"frame\")`; a corner count takes `packClass(\"Chip\", \"frame\", \"tight\")`.",
+      "find": [
+        "Chip.frame"
+      ]
+    },
+    {
+      "member": "theme frame params",
+      "change": "The frame dimensions take `panel-rim`, `panel-tight`, `chip-pad` and `chip-tight` params, and `panel-pad` is the room inside the rim rather than inside the art's outer edge.",
+      "fix": "A recipe that overrides `panel-pad` subtracts its art's rim from it and sets `panel-rim` to that rim.",
+      "find": [
+        "panel-pad"
+      ]
+    }
+  ],
+  "fixed": [
+    {
+      "member": "Panel.frame",
+      "summary": "Titles and rows on a framed pack's panel (candy's creator tools, cartoon's and pixel's cards) no longer sit on the drawn rim."
+    }
+  ]
+}

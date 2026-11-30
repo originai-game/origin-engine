@@ -1,7 +1,9 @@
 {
-  "about": "Controls on frames drawn as lines over a dark glass (luminous, technical): no tab plate, wide capital labels, the accent lighting what is under the pointer. Holes (params): panel-pad, title, dialog-title, dialog-body, button-ink, button-type, button-pad, button-hover, button-press, disabled, primary-ink, danger-ink, warning-ink, plain (what a ghost or outline button drops of the plate's ink), ghost-hover, outline, outline-down (the art an outline button keeps under a press), primary-hover (the primary button under the pointer: its own ink kept, since the accent button-hover lights a label with is the colour of its plate, and the button a step larger), tab-gap, tab-pad, tab-art, tab-type, tab-ink, tab-on, track, inset, thumb, switch, switch-art, knob, switch-motion (a motion refines it), check, bar, tip-pad, small-size, small, toast-pad, row, prompt-pad, prompt-art, prompt-ink, prompt-type, ability, ultimate, ability-art (the art an ability's slot stands on, the pack's slot), radio (a radio's disc and rim), radio-dot, toggle-pad, toggle-art (an idle toggle's or segment's art and ink), toggle-on-art (the art of a pressed toggle or the chosen segment), toggle-on (its ink), toggle-gap, toolbar (the tray a toolbar's items sit in), field-pad, field (the well a text field, a select and a number input sit in), pop-pad (a menu's or a select list's pad), chip (a chip's art and ink: a line in the accent on the dark glass, where the plate's border outgrows a one-line tag). label: the label treatment buttons, tabs and small text share; lit: the glow on a lit label, ghost-on (a ghost button's ink on the pressed plate it takes while selected).",
+  "about": "Controls on frames drawn as lines over a dark glass (luminous, technical): no tab plate, wide capital labels, the accent lighting what is under the pointer. Holes (params): panel-pad (the room inside the panel art's rim), panel-tight (the closer room of Panel.frame.tight: a toolbar's, a tool pane's, a small card's), panel-rim (the panel art's drawn rim as a transparent layout border, so whatever stands on Panel.frame, Dialog.frame or Sheet.frame is measured from inside its outline, lip and corners), title, dialog-title, dialog-body, button-ink, button-type, button-pad, button-hover, button-press, disabled, primary-ink, danger-ink, warning-ink, plain (what a ghost or outline button drops of the plate's ink), ghost-hover, outline, outline-down (the art an outline button keeps under a press), primary-hover (the primary button under the pointer: its own ink kept, since the accent button-hover lights a label with is the colour of its plate, and the button a step larger), tab-gap, tab-pad, tab-art, tab-type, tab-ink, tab-on, track, inset, thumb, switch, switch-art, knob, switch-motion (a motion refines it), check, bar, tip-pad, small-size, small, toast-pad, row, prompt-pad, prompt-art, prompt-ink, prompt-type, ability, ultimate, ability-art (the art an ability's slot stands on, the pack's slot), radio (a radio's disc and rim), radio-dot, toggle-pad, toggle-art (an idle toggle's or segment's art and ink), toggle-on-art (the art of a pressed toggle or the chosen segment), toggle-on (its ink), toggle-gap, toolbar (the tray a toolbar's items sit in), field-pad, field (the well a text field, a select and a number input sit in), pop-pad (a menu's or a select list's pad), chip-pad (a chip's room inside its art), chip-tight (Chip.frame.tight's: a count badge on a tile's corner), chip (a chip's art and ink: a line in the accent on the dark glass, where the plate's border outgrows a one-line tag). label: the label treatment buttons, tabs and small text share; lit: the glow on a lit label, ghost-on (a ghost button's ink on the pressed plate it takes while selected).",
   "variants": {
-    "Panel.frame": "nine-panel scheme-{scheme} text-part-fg",
+    "Panel.frame": "nine-panel {panel-rim} {panel-pad} scheme-{scheme} text-part-fg",
+    "Panel.frame.tight": "{panel-tight}",
+    "Panel.frame.flush": "p-0",
     "Plate.frame": "nine-plate scheme-{scheme} text-part-fg",
     "Slot.frame": "nine-slot scheme-{scheme} text-part-fg",
     "Slot.frame.ultimate": "nine-none rounded-full",
@@ -9,10 +11,11 @@
     "Slot.face.ultimate": "bg-plate-hi",
     "Slot.face.ready": "inset-shadow-glow",
     "Slot.glyph": "",
-    "Chip.frame": "{chip}",
-    "Panel.body": "gap-4 {panel-pad}",
+    "Chip.frame": "{chip} {chip-pad}",
+    "Chip.frame.tight": "{chip-tight}",
+    "Panel.body": "gap-4",
     "Panel.title": "{title}",
-    "Dialog.frame": "flex-col gap-4 w-115 max-w-full max-h-[85vh] overflow-y-auto m-auto {panel-pad} nine-panel scheme-{scheme} text-part-fg",
+    "Dialog.frame": "flex-col gap-4 w-115 max-w-full max-h-[85vh] overflow-y-auto m-auto {panel-pad} nine-panel {panel-rim} scheme-{scheme} text-part-fg",
     "Dialog.title": "{dialog-title}",
     "Dialog.body": "text-base leading-normal text-fg-muted {dialog-body}",
     "Button.plate": "relative nine-button {button-ink} {button-type} {button-pad} {button-hover} active:nine-button-down {button-press} aria-pressed:nine-button-down selected:nine-button-down {disabled}",
@@ -49,7 +52,7 @@
     "NumberInput.frame": "flex-row items-center {field} focus-within:outline-regular focus-within:outline-focus {disabled}",
     "NumberInput.step": "flex items-center justify-center size-11 shrink-0 rounded-control text-lg font-bold text-part-fg transition duration-instant hover:bg-hover focus-visible:bg-hover active:bg-pressed disabled:opacity-40",
     "Toolbar.frame": "flex-row items-center gap-1 p-1 {toolbar}",
-    "Sheet.frame": "flex-col gap-3 w-full max-h-[85%] mt-auto mb-[env(hud-inset-bottom)] {panel-pad} nine-panel scheme-{scheme} text-part-fg transition ease-out duration-base starting:translate-y-12 starting:opacity-0 exit:translate-y-12 exit:opacity-0 exit:duration-fast exit:ease-exit",
+    "Sheet.frame": "flex-col gap-3 w-full max-h-[85%] mt-auto mb-[env(hud-inset-bottom)] {panel-pad} nine-panel {panel-rim} scheme-{scheme} text-part-fg transition ease-out duration-base starting:translate-y-12 starting:opacity-0 exit:translate-y-12 exit:opacity-0 exit:duration-fast exit:ease-exit",
     "Menu.frame": "flex-col min-w-52 max-w-80 {pop-pad} nine-plate scheme-{scheme} text-part-fg transition duration-instant ease-out starting:opacity-0 starting:scale-95 exit:opacity-0 exit:duration-90",
     "Popover.frame": "flex-col gap-2 min-w-48 max-w-80 {tip-pad} nine-plate scheme-{scheme} text-part-fg transition duration-instant ease-out starting:opacity-0 starting:scale-95 exit:opacity-0",
     "Command.frame": "flex-col gap-2 w-full max-w-120 {pop-pad} nine-plate scheme-{scheme} text-part-fg",
@@ -73,7 +76,9 @@
   "params": {
     "label": "font-bold uppercase tracking-label",
     "lit": "text-shadow-glow",
-    "panel-pad": "px-8 pt-7 pb-8",
+    "panel-tight": "px-3 py-2.5",
+    "panel-pad": "px-5.5 pt-4.5 pb-5.5",
+    "panel-rim": "border-[10px] border-transparent",
     "title": "font-display font-bold text-xl uppercase tracking-label text-accent {lit}",
     "dialog-title": "{title}",
     "dialog-body": "",
@@ -131,6 +136,8 @@
     "field-pad": "px-4 py-2",
     "field": "nine-slot scheme-{scheme} text-part-fg",
     "pop-pad": "p-2",
-    "chip": "rounded-control bg-part-on inset-ring-hairline inset-ring-accent text-part-fg"
+    "chip-pad": "px-1.5",
+    "chip-tight": "px-0.5",
+    "chip": "rounded-control bg-part-on scheme-{scheme} inset-ring-hairline inset-ring-accent text-part-fg"
   }
 }

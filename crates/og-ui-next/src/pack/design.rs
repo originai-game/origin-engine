@@ -223,6 +223,8 @@ fn theme(t: &Tokens, names: &[String]) -> Map<String, Value> {
         } else if n == "--role-tag-halo" {
             // The halo text over the scene wears: `text-shadow-tag`.
             put("textShadow", "tag", Value::String(shadow(v)));
+        } else if let Some(name) = after("--text-shadow-") {
+            put("textShadow", name, Value::String(shadow(v)));
         } else if let Some(name) = after("--inset-shadow-") {
             put("insetShadow", name, Value::String(shadow(v)));
         } else if let Some(name) = after("--shadow-") {

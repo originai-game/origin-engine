@@ -30,6 +30,12 @@
   --shadow-glow: 0 0 12px 0 var(--color-hud-accent);
   --shadow-glow-lg: 0 0 16px 0 var(--color-hud-accent);
   --shadow-key: 0 2px 0 0 var(--color-shade-deep), inset 0 -2px 0 0 var(--color-shade);
+  /* What text over a busy ground wears (`text-shadow-*`, in the colour a
+     colour class names: `text-shadow-lift text-shadow-bg`): `lift` a
+     one-pixel drop under a label, a count or a tag over the scene; `soft`
+     a spread under a heading, a title or a subtitle. */
+  --text-shadow-lift: 0 1px 1px rgb(0 0 0 / 0.2);
+  --text-shadow-soft: 0 1px 0 rgb(0 0 0 / 0.075), 0 1px 1px rgb(0 0 0 / 0.075), 0 2px 2px rgb(0 0 0 / 0.075);
   /* What a face carries inside its edge (`--inset-shadow-*`, one to an
      element beside its `shadow-*`): `lit` the light along its top, `lip`
      the shade under its foot, `sunk` a recess, `glow` light held inside

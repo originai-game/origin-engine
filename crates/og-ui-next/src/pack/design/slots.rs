@@ -306,7 +306,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "MenuList.label",
         "a menu entry's words (MenuEntry): the main menu's size; the pack sets the face, case and treatment",
-        "text-start text-4xl leading-tight font-semibold text-shadow-xs text-shadow-bg portrait:text-5xl",
+        "text-start text-4xl leading-tight font-semibold text-shadow-lift text-shadow-bg portrait:text-5xl",
     ),
     (
         "MenuList.label.md",
@@ -316,7 +316,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "MenuList.line",
         "the line under a menu entry's words (where the last save stands)",
-        "text-start text-base font-medium text-fg-muted group-data-current/entry:text-fg text-shadow-xs text-shadow-bg whitespace-nowrap overflow-hidden",
+        "text-start text-base font-medium text-fg-muted group-data-current/entry:text-fg text-shadow-lift text-shadow-bg whitespace-nowrap overflow-hidden",
     ),
     (
         "MenuList.chevron",
@@ -630,8 +630,18 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Panel.frame",
-        "a window or panel's frame (the first glass layer)",
-        "rounded-panel bg-linear-to-b from-glass-hi to-glass-lo backdrop-blur-regular text-fg shadow-panel inset-ring-hairline inset-ring-border",
+        "a window or panel's frame (the first glass layer) and the room inside it, which a pack measures from its art's rim: what stands on it takes no pad of its own",
+        "p-5 compact:p-3 rounded-panel bg-linear-to-b from-glass-hi to-glass-lo backdrop-blur-regular text-fg shadow-panel inset-ring-hairline inset-ring-border",
+    ),
+    (
+        "Panel.frame.tight",
+        "a panel that holds a toolbar, a tool pane or a small card: a closer room inside the same frame",
+        "p-2.5 compact:p-1.5",
+    ),
+    (
+        "Panel.frame.flush",
+        "a panel whose rows, table or picture run to its frame's inner edge: no room inside the rim",
+        "p-0",
     ),
     (
         "SplitView.divider",
@@ -701,7 +711,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Title.wordmark",
         "a game's name set in type where it has no logo (a title or main menu's wordmark): the pack's display face, size and treatment",
-        "font-display text-display-3xl leading-none font-bold tracking-tight text-fg text-shadow-sm text-shadow-bg",
+        "font-display text-display-3xl leading-none font-bold tracking-tight text-fg text-shadow-soft text-shadow-bg",
     ),
     (
         "Screen.veil",
@@ -716,17 +726,17 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Screen.heading",
         "a full-screen built-in's title set straight over the game or the key art (Paused, Settings, You died): the pack's display face and the treatment that keeps it legible on any picture",
-        "font-display text-display-lg leading-tight font-bold uppercase text-fg text-shadow-sm text-shadow-bg",
+        "font-display text-display-lg leading-tight font-bold uppercase text-fg text-shadow-soft text-shadow-bg",
     ),
     (
         "Screen.note",
         "small words set straight over the picture: a legal line, a version, a key hint",
-        "text-xs text-fg-muted text-shadow-xs text-shadow-bg",
+        "text-xs text-fg-muted text-shadow-lift text-shadow-bg",
     ),
     (
         "Screen.prompt",
         "a title screen's call to start (Press any button): its plate, if any, and its type",
-        "flex-row items-center gap-x-3 py-2 px-5 text-lg font-semibold uppercase tracking-kicker text-fg text-shadow-sm text-shadow-bg",
+        "flex-row items-center gap-x-3 py-2 px-5 text-lg font-semibold uppercase tracking-kicker text-fg text-shadow-soft text-shadow-bg",
     ),
     (
         "Screen.backdrop",
@@ -761,7 +771,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Screen.figure",
         "a headline number set over the picture (a game over's score): the pack's display face at its largest",
-        "font-display text-display-3xl leading-none font-bold tabular-nums text-fg text-shadow-sm text-shadow-bg",
+        "font-display text-display-3xl leading-none font-bold tabular-nums text-fg text-shadow-soft text-shadow-bg",
     ),
     (
         "Hint.bar",
@@ -810,8 +820,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Panel.body",
-        "a titled panel's inside (Panel): the room between its frame and its content, and the gap between its parts",
-        "flex-col gap-4 p-6 compact:p-4",
+        "a titled panel's inside (Panel): the gap between its parts (Panel.frame is the room around them)",
+        "flex-col gap-4",
     ),
     (
         "Panel.title",
@@ -1479,8 +1489,13 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Chip.frame",
-        "a tag, badge or chip",
-        "rounded-control bg-layer-3 text-fg inset-ring-hairline inset-ring-border",
+        "a tag, badge or chip, and the room inside it: what stands on it takes no pad of its own",
+        "px-1.5 rounded-control bg-layer-3 text-fg inset-ring-hairline inset-ring-border",
+    ),
+    (
+        "Chip.frame.tight",
+        "a count badge on a corner of a tile: a closer room inside the same chip",
+        "px-0.5",
     ),
     (
         "Field.frame",
