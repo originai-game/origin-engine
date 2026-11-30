@@ -10,10 +10,15 @@ Platform contracts implemented here:
 
 - This repository owns the engine runtime, its TypeScript API, the cook, the
   `og` tool, the project skeleton, the built-in UI components and style
-  packs, and the generated wiki. Accounts, money, publishing, threads and the
-  agent loop stay in the platform (`originai-game/origin-agent` and
-  `originai-game/origingame`), reached through the host ABI with game-scoped
-  tokens. Neither side imports the other's internals.
+  packs, and the generated wiki.
+- **The engine stands alone; the platform plugs in.** For every service a
+  game uses (player identity, storage, payments, publishing, game servers)
+  the engine defines the interface and ships a working default, so a game
+  builds, runs and deploys without the platform. The platform
+  (`originai-game/origin-agent`, `originai-game/origingame`) is one
+  implementation of those interfaces, reached through the host ABI with
+  game-scoped tokens; its threads and agent loop stay there. Neither side
+  imports the other's internals, and no engine code names a platform.
 - The platform consumes released versions only: the signed archives at
   `https://origingame.ai/downloads/engine/<version>/` (`docs/release.md` §1).
   A version is tested locally before a sandbox installs it. Development
