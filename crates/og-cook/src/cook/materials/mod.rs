@@ -412,7 +412,9 @@ pub(crate) fn expand(sources: &mut Vec<super::Source>) {
                 let path = super::source_path::checked(&module, &format!("assets/{}", r.source))
                     .map_err(|e| format!("{}: {e}", r.source))?;
                 let source = std::fs::read(path).map_err(|e| format!("{}: {e}", r.source))?;
-                s.settings.files.insert(r.source.clone(), source.clone());
+                s.settings
+                    .files
+                    .insert(r.source.clone(), source.as_slice().into());
                 let options = serde_json::to_vec(&r).map_err(|e| e.to_string())?;
                 let key = cache::key(
                     &[crate::format::Area::Texture],
@@ -483,7 +485,7 @@ pub(crate) fn expand(sources: &mut Vec<super::Source>) {
                             input: Some(std::sync::Arc::new(input)),
                             files: std::collections::BTreeMap::from([(
                                 format!("assets/{file}"),
-                                bytes.clone(),
+                                bytes.as_slice().into(),
                             )]),
                             ..Default::default()
                         },

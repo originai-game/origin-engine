@@ -252,6 +252,8 @@ pub(crate) fn expand(
             source.scene = Some(std::sync::Arc::new(doc));
             extra.push(source);
         }
+        let images: std::collections::BTreeMap<String, std::sync::Arc<[u8]>> =
+            images.into_iter().map(|(k, v)| (k, v.into())).collect();
         for (rel, glb) in out.models {
             let mut source = made(rel, &crate::cook::model::MODEL, glb);
             source.settings.files = images.clone();

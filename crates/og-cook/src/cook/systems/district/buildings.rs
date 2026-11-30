@@ -603,11 +603,13 @@ pub(crate) fn expand(
                     consumed.insert(input.materials.id);
                 }
                 s.scene = Some(std::sync::Arc::new(m.doc));
+                let images: std::collections::BTreeMap<String, std::sync::Arc<[u8]>> =
+                    m.images.into_iter().map(|(k, v)| (k, v.into())).collect();
                 for (rel, glb) in m.models {
                     let collision = rel.ends_with("#collision");
                     let mut model = Source::made(root, rel, &crate::cook::model::MODEL, glb);
                     if !collision {
-                        model.settings.files = m.images.clone();
+                        model.settings.files = images.clone();
                     }
                     model.settings.role = crate::cook::conform::ModelRole::Architecture;
                     extra.push(model);

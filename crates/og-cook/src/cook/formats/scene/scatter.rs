@@ -1029,7 +1029,7 @@ fn make(
                 .ok_or_else(|| format!("{file}: not a map of the road materials"))
         };
         source.gltf = Some(crate::cook::model::load_with(&source.bytes, &read)?);
-        source.settings.files = images;
+        source.settings.files = images.into_iter().map(|(k, v)| (k, v.into())).collect();
         source.settings.role = crate::cook::conform::ModelRole::Architecture;
         model = Some(source);
         doc.scene.entities.push(

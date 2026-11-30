@@ -10,7 +10,8 @@ pub(crate) struct Settings {
     /// Checked declaration identity, before the external bytes replace it.
     pub stamp: Vec<u8>,
     /// Explicit owning-module paths and importer-discovered dependencies.
-    pub files: BTreeMap<String, Vec<u8>>,
+    /// Shared: every model a buildings asset makes holds the same maps.
+    pub files: BTreeMap<String, Arc<[u8]>>,
     /// The conformance pass and sheet producers may require pixel encoding.
     pub pixel: bool,
     /// A generated sheet may already satisfy its renderer's art contract.
@@ -69,7 +70,7 @@ impl Settings {
         paths.sort();
         paths.dedup();
         for path in paths {
-            settings.files.insert(path.clone(), read(&path)?);
+            settings.files.insert(path.clone(), read(&path)?.into());
         }
         Ok(settings)
     }
@@ -142,7 +143,7 @@ impl Settings {
     pub fn read(&self, file: &str) -> Result<Vec<u8>, String> {
         self.files
             .get(file)
-            .cloned()
+            .map(|b| b.to_vec())
             .ok_or_else(|| format!("{file}: not a captured import input"))
     }
 

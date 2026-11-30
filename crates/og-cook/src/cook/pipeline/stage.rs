@@ -630,7 +630,7 @@ fn import_source(
             return model.read(file);
         }
         if let Some(bytes) = captured.borrow().get(file) {
-            return Ok(bytes.clone());
+            return Ok(bytes.to_vec());
         }
         if imported_input.is_some() {
             if file.starts_with('/') || file.contains(['\\', ':']) {
@@ -643,12 +643,12 @@ fn import_source(
                 ));
             }
             if let Some(bytes) = captured.borrow().get(&path) {
-                return Ok(bytes.clone());
+                return Ok(bytes.to_vec());
             }
             let checked =
                 source_path::checked(&module_root, &path).map_err(|e| format!("{file}: {e}"))?;
             let bytes = std::fs::read(checked).map_err(|e| format!("{file}: {e}"))?;
-            captured.borrow_mut().insert(path, bytes.clone());
+            captured.borrow_mut().insert(path, bytes.as_slice().into());
             return Ok(bytes);
         }
         let id = normalise_rel(&format!("{base}{file}"));
