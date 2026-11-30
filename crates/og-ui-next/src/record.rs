@@ -583,6 +583,11 @@ pub struct Record {
     /// Pack-selected subtree shader and particle emitter; explicit props win.
     pub material: Option<og_draw::paint::PaintMaterial>,
     pub emitter: Option<u64>,
+    /// Its `orbit-[<from>,<step>]`: its shown children sit on a circle
+    /// round its centre, child `i` at `from + i * step` degrees (0 to the
+    /// right, 90 up), its edge its `gap-*` clear of this box's inscribed
+    /// circle ([`crate::arena::Arena::set_orbit`]).
+    pub orbit: Option<[f32; 2]>,
     /// Its `scheme-dark` (true) or `scheme-light`: the scheme its subtree
     /// is drawn in whatever the page's, for art that is one picture in
     /// both; `None` follows its parent.
@@ -724,6 +729,7 @@ impl Default for Record {
             mask: None,
             material: None,
             emitter: None,
+            orbit: None,
             hidden: false,
             touch: None,
             fill: None,

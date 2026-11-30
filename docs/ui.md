@@ -259,6 +259,14 @@ frame owns its edge and must not receive a second border.
 `Panel.frame`, `Chip.frame` and `Plate.frame` own their padding. Choose `Plate.frame.tight` for a small counter, `.tag` for a caption
 strip or `.flush` for edge-to-edge imagery; packs own each variant's room.
 
+A pack theme's `size` scale names squares: `size-touch-primary` is the
+theme's `touch-primary` side in points (the default pack's are the
+`--size-*` tokens). `orbit-[from,step]` seats an element's shown children,
+which should be `absolute`, on a circle round its centre: child `i` at
+`from + i * step` degrees (0 right, 90 up), its edge the element's `gap-*`
+clear of its inscribed circle, so the radius is a theme space step; layout, paint, hit testing and touch zones all
+read the seat, and variants pick one per breakpoint.
+
 `animate-[name_duration_delay]` stages an existing keyframe with explicit
 duration and optional delay (`animate-[stamp_420ms_180ms]`). It keeps the
 keyframe's easing and iteration count. `duration-*` and `delay-*` affect

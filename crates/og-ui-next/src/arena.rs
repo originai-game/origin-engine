@@ -20,6 +20,8 @@ struct Node {
     style: CompactStyle,
     /// What its `space-*` gives its children ([`spaced`]).
     space: crate::record::Spacing,
+    /// Its `orbit-*`: where its children sit ([`Arena::set_orbit`]).
+    orbit: Option<[f32; 3]>,
     /// A text leaf's text and how it runs.
     text: Option<(String, Run)>,
     /// A text leaf's last two measures, by the width given
@@ -212,6 +214,7 @@ impl Arena {
             n.key = self.next_key;
             n.style = CompactStyle::default();
             n.space = crate::record::Spacing::default();
+            n.orbit = None;
             n.text = None;
             n.memo.set(NO_MEMO);
             n.slot = DETACHED;
@@ -225,6 +228,7 @@ impl Arena {
                 key: self.next_key,
                 style: CompactStyle::default(),
                 space: crate::record::Spacing::default(),
+                orbit: None,
                 text: None,
                 memo: std::cell::Cell::new(NO_MEMO),
                 // Not laid out yet: an empty box until a reconcile reaches it.
@@ -340,6 +344,19 @@ impl Arena {
             for k in 0..self.nodes[id as usize].children.len() {
                 self.touch(self.nodes[id as usize].children[k], true);
             }
+        }
+    }
+
+    /// Sets an element's `orbit-*` ([`crate::record::Record::orbit`]) as
+    /// `[from, step, gap]`, the gap its resolved `gap-*` in px:
+    /// [`Arena::box_of`] then places each of its shown children on the
+    /// circle instead of where the flow put it, so painting, hit testing
+    /// and touch zones all read the orbit's place. A child should be
+    /// `absolute`, out of the flow it leaves.
+    pub fn set_orbit(&mut self, id: Id, orbit: Option<[f32; 3]>) {
+        if self.nodes[id as usize].orbit != orbit {
+            self.nodes[id as usize].orbit = orbit;
+            self.touch(id, true);
         }
     }
 
@@ -599,10 +616,33 @@ impl Arena {
     /// An element's box, relative to its parent's.
     /// A node out of the tree (taken out or released) has an empty box.
     pub fn box_of(&self, id: Id) -> BoxLayout {
-        match self.nodes[id as usize].slot {
-            DETACHED => BoxLayout::default(),
+        let mut b = match self.nodes[id as usize].slot {
+            DETACHED => return BoxLayout::default(),
             slot => self.store.box_layout(slot),
+        };
+        let p = self.nodes[id as usize].parent;
+        if let Some(&Node {
+            orbit: Some([from, step, gap]),
+            slot,
+            ref children,
+            ..
+        }) = self.nodes.get(p as usize)
+            && slot != DETACHED
+        {
+            // Its seat: the shown children before it, from `from` by
+            // `step`, the hub's inscribed circle plus the gap plus its own.
+            let i = children
+                .iter()
+                .take_while(|&&c| c != id)
+                .filter(|&&c| self.shown(c))
+                .count();
+            let hub = self.store.box_layout(slot);
+            let r = hub.w.min(hub.h) / 2.0 + gap + b.w.min(b.h) / 2.0;
+            let a = (from + step * i as f32).to_radians();
+            b.x = hub.w / 2.0 + r * og_core::math::cos(a) - b.w / 2.0;
+            b.y = hub.h / 2.0 - r * og_core::math::sin(a) - b.h / 2.0;
         }
+        b
     }
 
     /// Whether `id`'s children run past the end of its content box, as a

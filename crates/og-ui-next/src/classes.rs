@@ -98,7 +98,7 @@ struct Parsed {
     list: ClassList,
     /// Resource utilities projected to independent z-index lists so NSH
     /// applies its own variant and order rules to each resource kind.
-    resources: [(Vec<Box<str>>, Option<ClassList>); 3],
+    resources: [(Vec<Box<str>>, Option<ClassList>); 4],
     /// Its last `scheme-dark` (true) or `scheme-light`.
     scheme: Option<bool>,
     /// Its last `stagger-<step>[/<cap>]`, in seconds.
@@ -127,6 +127,24 @@ fn stagger(class: &str) -> Option<[f32; 2]> {
             .filter(|c| c.is_finite() && *c >= 0.0)?,
     };
     Some([step / 1000.0, cap / 1000.0])
+}
+
+/// The utilities resolved by name after NSH picks one under its variants:
+/// a pack image, material or emitter, and an orbit.
+const RESOURCES: [&str; 4] = ["nine-", "material-", "emitter-", "orbit-"];
+
+/// `orbit-[<from>,<step>]` (`orbit-[195,-46]`): its children sit on a
+/// circle round its centre, the first at `from` degrees (0 to the right,
+/// 90 up), each next `step` further, each its `gap-*` clear of its edge
+/// ([`crate::record::Record::orbit`]).
+fn orbit(name: &str) -> Option<[f32; 2]> {
+    let mut it = name
+        .strip_prefix('[')?
+        .strip_suffix(']')?
+        .split(',')
+        .map(|v| v.trim().parse::<f32>().ok().filter(|v| v.is_finite()));
+    let o = [it.next()??, it.next()??];
+    it.next().is_none().then_some(o)
 }
 
 /// A pack image (`Pack::images`) as the box image it draws, its texture
@@ -278,7 +296,7 @@ impl Classes {
         if !self.lists.contains_key(classes) {
             let expanded = self.expand(classes);
             let mut rest = String::new();
-            let mut resources: [(Vec<Box<str>>, String); 3] = Default::default();
+            let mut resources: [(Vec<Box<str>>, String); 4] = Default::default();
             let (mut scheme, mut stag, mut count) = (None, None, false);
             let mut glide = None;
             for class in expanded
@@ -323,7 +341,7 @@ impl Classes {
                     }
                     _ => {}
                 }
-                let Some((kind, name)) = ["nine-", "material-", "emitter-"]
+                let Some((kind, name)) = RESOURCES
                     .iter()
                     .enumerate()
                     .find_map(|(i, prefix)| utility.strip_prefix(prefix).map(|n| (i, n)))
@@ -397,12 +415,13 @@ impl Classes {
         let p = self.parsed(classes);
         let mut out: Vec<String> = p.list.unknown().iter().map(|c| c.to_string()).collect();
         let names = p.resources.clone().map(|(names, _)| names);
-        for (i, prefix) in ["nine-", "material-", "emitter-"].iter().enumerate() {
+        for (i, prefix) in RESOURCES.iter().enumerate() {
             for name in &names[i] {
                 let known = match i {
                     0 => self.images.contains_key(&**name),
                     1 => self.materials.contains_key(&**name),
-                    _ => self.emitters.contains_key(&**name),
+                    2 => self.emitters.contains_key(&**name),
+                    _ => orbit(name).is_some(),
                 };
                 if &**name != "none" && !known {
                     out.push(format!("{prefix}{name}"));
@@ -573,7 +592,8 @@ impl Classes {
                         }
                     }
                     1 => record.material = self.materials.get(&**name).copied().flatten(),
-                    _ => record.emitter = self.emitters.get(&**name).copied().flatten(),
+                    2 => record.emitter = self.emitters.get(&**name).copied().flatten(),
+                    _ => record.orbit = orbit(name),
                 }
             }
         }

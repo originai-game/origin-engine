@@ -119,8 +119,20 @@ impl Tree {
         }
         let in_para = el.inline != NONE || el.para.is_some();
         let (node, leaf, space) = (el.node, el.leaf, r.space);
+        // An orbit's radius past its hub is the element's own gap, a theme
+        // space step like any other.
+        let orbit = r.orbit.map(|[from, step]| {
+            let g = taffy::Style::from(&layout).gap.width.into_raw();
+            let gap = if g.tag() == taffy::CompactLength::LENGTH_TAG {
+                g.value()
+            } else {
+                0.0
+            };
+            [from, step, gap]
+        });
         self.arena.set_style(node, layout);
         self.arena.set_space(node, space);
+        self.arena.set_orbit(node, orbit);
         if let Some(leaf) = leaf {
             // The player's text size scales the size and what is a
             // length with it, before the text is laid out.
