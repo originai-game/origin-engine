@@ -37,7 +37,7 @@ export interface ChatProps {
  */
 export function Chat(props: ChatProps) {
   return (
-    <View class={`grow shrink basis-0 gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame")}`} label={t("general.chat.name")}>
+    <View class={`@container/chat-body grow shrink basis-0 gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame")}`} label={t("general.chat.name")}>
       <Show when={props.channels.length}>
         <View class="w-full pb-0.5" role="tablist" label={t("general.chat.channels")}>
           <Scroll class="w-full">
@@ -121,7 +121,7 @@ export function Chat(props: ChatProps) {
         <Button variant="primary" class={`min-h-11 min-w-11`} label={t("general.chat.send")} disabled={!props.canSend} onPress={(e) => props.onSend?.(e)}>
           <View class="flex-row items-center gap-1">
             <Icon class="size-4 shrink" name="play" />
-            <Text class="compact:hidden shrink">{t("general.chat.send")}</Text>
+            <Text class="@max-reflow/chat-body:hidden shrink">{t("general.chat.send")}</Text>
           </View>
         </Button>
       </View>

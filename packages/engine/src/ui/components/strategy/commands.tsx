@@ -28,7 +28,7 @@ export function StrategyCommands(props: StrategyCommandsProps) {
       <For each={props.commands ?? []} key={(c) => c.id}>
         {(c) => (
         <Show when={c().id === props.focused && c().name}>
-          <View class={`flex-col gap-y-1 w-59.25 max-w-full min-w-0 compact:hidden ${packClass("Panel", "frame", "tight")}`} role="tooltip">
+          <View class={`flex-col gap-y-1 w-59.25 max-w-full min-w-0 phone:hidden ${packClass("Panel", "frame", "tight")}`} role="tooltip">
             <View class="flex-row items-center justify-between gap-x-2 min-w-0">
               <Text class={`shrink min-w-0 text-reading font-bold whitespace-nowrap overflow-hidden`}>
                 {c().name}
@@ -77,7 +77,7 @@ export function StrategyCommands(props: StrategyCommandsProps) {
         </Show>
         )}
       </For>
-      <View class={`group/grid grid grid-cols-4 gap-1 justify-start self-end compact:grid-cols-8 compact:justify-between compact:self-stretch ${packClass("Panel", "frame", "tight")}`} role="toolbar" label={t("strategy.commands.name")}>
+      <View class={`group/grid grid grid-cols-4 gap-1 justify-start self-end phone:grid-cols-8 phone:justify-between phone:self-stretch ${packClass("Panel", "frame", "tight")}`} role="toolbar" label={t("strategy.commands.name")}>
         <For each={props.commands ?? []} key={(c) => c.id}>
           {(c) => (
           <Show when={c().name} fallback={

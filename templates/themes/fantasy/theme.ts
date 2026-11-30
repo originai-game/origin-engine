@@ -13,7 +13,7 @@ export default file.theme({
   "params": {
     "toggle-on": "aria-pressed:text-part-night checked:text-part-night", "radio-dot": "size-3.5",
     "primary-ink": "text-part-night", "warning-ink": "text-part-night", "tab-ink": "text-part-fg", "tab-on": "selected:text-part-night", "menu-ink": "text-fg-muted",
-    "thumb": "size-6", "check": "size-7", "prompt-ink": "text-part-fg", "ability": "size-16 compact:size-11", "ultimate": "size-24 compact:size-14"
+    "thumb": "size-6", "check": "size-7", "prompt-ink": "text-part-fg"
   },
   "pack": {
     "images": { ...images, "celebrate-crest": { "src": ref('@styles/shared/fx/fantasy/reward-crest.svg'), "slice": 0 } },
@@ -43,11 +43,12 @@ export default file.theme({
       "Flourish.pose.purchase": "animate-[beat_420ms]",
       "Celebrate.badge": "animate-[zoom_440ms]",
       "Celebrate.heading": "nine-header px-10 py-3 animate-[zoom_360ms_280ms]",
-      "Celebrate.title": "font-display text-display-3xl compact:text-display-xl font-bold uppercase leading-flat text-part-gold text-stroke-1 text-stroke-part-night text-shadow-wordmark animate-[fade-out_100ms_1300ms]",
-      "Celebrate.value": "font-display text-display-4xl compact:text-display-3xl font-bold leading-flat text-part-gold text-shadow-wordmark -translate-y-2 animate-[fade-out_100ms_1300ms]",
+      "Celebrate.title": "font-display text-display-3xl phone:text-display-xl font-bold uppercase leading-flat text-part-gold text-stroke-1 text-stroke-part-night text-shadow-wordmark animate-[fade-out_100ms_1300ms]",
+      "Celebrate.value": "font-display text-display-4xl phone:text-display-3xl font-bold leading-flat text-part-gold text-shadow-wordmark -translate-y-2 animate-[fade-out_100ms_1300ms]",
       "Hold.track": "w-full h-3 shrink-0 rounded-capsule bg-part-well ring-regular ring-part-gold overflow-hidden pointer-events-none"
     },
     "theme": {
+      "size": { "ability": { "compact": 44, "comfortable": 64, "touch": 64, "pad": 64 }, "ultimate": { "compact": 56, "comfortable": 96, "touch": 96, "pad": 96 } },
       "colors": {
         "stage-hi": "#3d2818", "stage-lo": "#0d0805", "stage-glow": "#b8782c",
         "fg": { "light": "#2b1a0e", "dark": "#f3e3bf" }, "fg-muted": { "light": "#5a3f26", "dark": "#e3cea4" }, "fg-subtle": { "light": "#6e553a", "dark": "#d0b68c" },

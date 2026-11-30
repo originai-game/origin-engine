@@ -43,19 +43,19 @@ export function StrategyWave(props: StrategyWaveProps) {
   const next = () => props.next ?? -1;
   return (
     <View
-      class={`group/wave flex-col gap-y-1.25 w-fit max-w-full min-w-0 text-fg compact:w-full`}
+      class={`group/wave flex-col gap-y-1.25 w-fit max-w-full min-w-0 text-fg phone:w-full`}
       label={t("strategy.wave.name")}
       data-final={props.finalWave}
       data-done={props.phase === "done"}
       data-near={props.phase === "countdown" && next() >= 0 && next() <= (props.warnAt ?? 5)}
     >
-      <View class={`flex-row items-center gap-x-2.5 min-w-0 py-1.5 px-4 compact:gap-x-2 compact:py-1 compact:px-2.5 ${packClass("Plate", "frame")}`}>
+      <View class={`flex-row items-center gap-x-2.5 min-w-0 py-1.5 px-4 phone:gap-x-2 phone:py-1 phone:px-2.5 ${packClass("Plate", "frame")}`}>
         <Show when={props.icon}>
           <Image class={`shrink size-6 rounded-control`} src={props.icon} />
         </Show>
         <View class={`flex-col gap-y-0.25 flex-1 min-w-0`}>
           <View class={`flex-row items-center gap-x-1.5 min-w-0`}>
-            <Text class={`shrink min-w-0 text-xs font-semibold tracking-label uppercase whitespace-nowrap text-danger group-data-done/wave:opacity-quiet compact:text-xs compact:tracking-normal`}>
+            <Text class={`shrink min-w-0 text-xs font-semibold tracking-label uppercase whitespace-nowrap text-danger group-data-done/wave:opacity-quiet phone:text-xs phone:tracking-normal`}>
               {props.waves > 0
                 ? (props.name !== "" ? t("strategy.wave.titleOfNamed", { wave: props.wave, waves: props.waves, name: props.name }) : t("strategy.wave.titleOf", { wave: props.wave, waves: props.waves }))
                 : (props.name !== "" ? t("strategy.wave.titleNamed", { wave: props.wave, name: props.name }) : t("strategy.wave.title", { wave: props.wave }))}
@@ -72,11 +72,11 @@ export function StrategyWave(props: StrategyWaveProps) {
               </Text>
           }>
             <View class={`flex-row items-center gap-x-2 min-w-0`} role="timer" label={t("strategy.wave.next")} valueText={formatDuration(next())}>
-              <Text class={`shrink text-lg leading-tight font-bold tabular-nums whitespace-nowrap text-stroke-3 text-stroke-bg group-data-near/wave:text-danger compact:text-reading`}>
+              <Text class={`shrink text-lg leading-tight font-bold tabular-nums whitespace-nowrap text-stroke-3 text-stroke-bg group-data-near/wave:text-danger phone:text-reading`}>
                 {formatDuration(next())}
               </Text>
               <Show when={props.nextTotal > 0}>
-                <View class={`relative flex-1 min-w-19.25 compact:min-w-12 h-1.5 overflow-hidden bg-track shadow-raise ring ring-rim`}>
+                <View class={`relative flex-1 min-w-19.25 phone:min-w-12 h-1.5 overflow-hidden bg-track shadow-raise ring ring-rim`}>
                   <View class={`absolute inset-y-0 left-0 bg-danger bg-linear-to-b from-sheen to-transparent to-42%`} style={{ width: `${(next() >= props.nextTotal ? 1 : next() / props.nextTotal) * 100}%` }} />
                 </View>
               </Show>

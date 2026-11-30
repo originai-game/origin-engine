@@ -50,7 +50,7 @@ export interface RevealProps {
  */
 export function Reveal(props: RevealProps) {
   return (
-    <View class={`grow shrink basis-0 w-full gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")}`} label={props.title || t("meta.reveal.title")} busy={(props.state ?? "sealed") === 'loading'|| (props.state ?? "sealed") === 'revealing'}>
+    <View class={`@container/reveal-body grow shrink basis-0 w-full gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")}`} label={props.title || t("meta.reveal.title")} busy={(props.state ?? "sealed") === 'loading'|| (props.state ?? "sealed") === 'revealing'}>
       <View class="absolute left-4 right-3/10 top-0 h-px bg-linear-to-r from-sheen to-transparent to-70% pointer-events-none" />
       <View class={`min-h-12 border-b border-border-muted w-full items-center text-center py-1 px-4 gap-0.5`}>
         <Show when={props.kicker}>
@@ -79,14 +79,14 @@ export function Reveal(props: RevealProps) {
                 </>
               }>
                 <Scroll class="grow shrink basis-0 gap-2" sound="reward">
-                  <View class={`flex-row flex-wrap justify-center w-full p-1 m-0 gap-3 compact:grid compact:grid-cols-2`} label={props.title || t("meta.reveal.title")}>
+                  <View class={`flex-row flex-wrap justify-center w-full p-1 m-0 gap-3 @max-reflow/reveal-body:grid @max-reflow/reveal-body:grid-cols-2`} label={props.title || t("meta.reveal.title")}>
                     <Show when={((props.rewards ?? []))?.length ?? 0} fallback={<View class="grow shrink basis-0"><EmptyState title={t("meta.reveal.empty")} icon="bag" /></View>}><For each={(props.rewards ?? [])}>
                       {(reward) => (
                       <View class="shrink basis-30">
                         <View class={`flex-row items-center justify-center gap-1 group/reward w-full p-0 hover:bg-transparent hover:bg-none hover:shadow-none`} role="button" disabled={(props.disabled ?? false)} label={t("meta.reveal.reward", { name: reward().name, rarity: reward().rarity === 'mythic' ? t("meta.rarity.mythic") : reward().rarity === 'legendary' ? t("meta.rarity.legendary") : reward().rarity === 'epic' ? t("meta.rarity.epic") : reward().rarity === 'rare' ? t("meta.rarity.rare") : reward().rarity === 'uncommon' ? t("meta.rarity.uncommon") : t("meta.rarity.common") })} onPress={(e) => props.onInspect?.(e, reward().id)} data-tier-common={(reward().rarity || 'common') === "common"} data-tier-uncommon={reward().rarity === "uncommon"} data-tier-rare={reward().rarity === "rare"} data-tier-epic={reward().rarity === "epic"} data-tier-legendary={reward().rarity === "legendary"} data-tier-mythic={reward().rarity === "mythic"}>
                           <View class="w-full items-center text-center gap-1">
                             <Flourish kind="reveal" rarity={reward().rarity} shots={[{ id: reward().id }]} class="max-w-full">
-                              <View class={`relative grow shrink basis-0 justify-center items-center w-30 max-w-full aspect-square gap-2 overflow-hidden compact:w-24 group-data-tier-uncommon/reward:inset-ring-regular group-data-tier-uncommon/reward:inset-ring-uncommon group-data-tier-rare/reward:inset-ring-regular group-data-tier-rare/reward:inset-ring-rare group-data-tier-epic/reward:inset-ring-regular group-data-tier-epic/reward:inset-ring-epic group-data-tier-legendary/reward:inset-ring-regular group-data-tier-legendary/reward:inset-ring-legendary group-data-tier-mythic/reward:inset-ring-regular group-data-tier-mythic/reward:inset-ring-mythic ${packClass("Slot", "frame")}`}>
+                              <View class={`relative grow shrink basis-0 justify-center items-center w-30 max-w-full aspect-square gap-2 overflow-hidden @max-reflow/reveal-body:w-24 group-data-tier-uncommon/reward:inset-ring-regular group-data-tier-uncommon/reward:inset-ring-uncommon group-data-tier-rare/reward:inset-ring-regular group-data-tier-rare/reward:inset-ring-rare group-data-tier-epic/reward:inset-ring-regular group-data-tier-epic/reward:inset-ring-epic group-data-tier-legendary/reward:inset-ring-regular group-data-tier-legendary/reward:inset-ring-legendary group-data-tier-mythic/reward:inset-ring-regular group-data-tier-mythic/reward:inset-ring-mythic ${packClass("Slot", "frame")}`}>
                                 <Icon class="size-7/10" name={reward().icon} />
                                 <View class="absolute bottom-0 h-0.75 text-common bg-current inset-x-2 group-data-tier-uncommon/reward:text-uncommon group-data-tier-rare/reward:text-rare group-data-tier-epic/reward:text-epic group-data-tier-legendary/reward:text-legendary group-data-tier-mythic/reward:text-mythic" />
                                 <Show when={reward().amount}>
@@ -127,17 +127,17 @@ export function Reveal(props: RevealProps) {
           <Show when={(props.state ?? "sealed") === 'sealed'} fallback={
               <Show when={(props.state ?? "sealed") === 'revealing' && (props.canSkip ?? true)} fallback={
                   <Show when={(props.state ?? "sealed") === 'revealed'}>
-                    <Button variant="primary" class={`shrink basis-65 min-h-12.75 compact:grow compact:shrink compact:basis-auto`} disabled={(props.disabled ?? false)} label={props.continueLabel || t("meta.continue")} onPress={(e) => props.onContinue?.(e)}>
+                    <Button variant="primary" class={`shrink basis-65 min-h-12.75 @max-reflow/reveal-body:grow @max-reflow/reveal-body:shrink @max-reflow/reveal-body:basis-auto`} disabled={(props.disabled ?? false)} label={props.continueLabel || t("meta.continue")} onPress={(e) => props.onContinue?.(e)}>
                       <Text class="whitespace-normal">{props.continueLabel || t("meta.continue")}</Text>
                     </Button>
                   </Show>
               }>
-                <Button class={`shrink basis-65 min-h-12.75 compact:grow compact:shrink compact:basis-auto`} disabled={(props.disabled ?? false)} label={t("meta.reveal.skip")} onPress={(e) => props.onSkip?.(e)}>
+                <Button class={`shrink basis-65 min-h-12.75 @max-reflow/reveal-body:grow @max-reflow/reveal-body:shrink @max-reflow/reveal-body:basis-auto`} disabled={(props.disabled ?? false)} label={t("meta.reveal.skip")} onPress={(e) => props.onSkip?.(e)}>
                   <Text class="whitespace-normal">{t("meta.reveal.skip")}</Text>
                 </Button>
               </Show>
           }>
-            <Button variant="primary" class={`shrink basis-65 min-h-12.75 compact:grow compact:shrink compact:basis-auto`} disabled={(props.disabled ?? false)} label={t("meta.reveal.open")} onPress={(e) => props.onOpen?.(e)}>
+            <Button variant="primary" class={`shrink basis-65 min-h-12.75 @max-reflow/reveal-body:grow @max-reflow/reveal-body:shrink @max-reflow/reveal-body:basis-auto`} disabled={(props.disabled ?? false)} label={t("meta.reveal.open")} onPress={(e) => props.onOpen?.(e)}>
               <Text class="whitespace-normal">{t("meta.reveal.open")}</Text>
             </Button>
           </Show>

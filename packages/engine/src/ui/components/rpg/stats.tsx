@@ -35,7 +35,7 @@ export function RpgStats(props: RpgStatsProps) {
     </View>
   );
   return (
-    <View class={`flex-col size-full bg-raised-pressed ${packClass("Panel", "frame")}`} label={props.title}>
+    <View class={`@container/stats-body flex-col size-full bg-raised-pressed ${packClass("Panel", "frame")}`} label={props.title}>
       <View class={`shrink flex-row items-center justify-center gap-3 w-full`}>
         <View class="shrink-0 w-12 h-4" />
         <Text class={`min-w-0 text-title leading-tight font-bold tracking-sm uppercase text-fg text-center whitespace-normal`} role="heading" level={2}>
@@ -46,7 +46,7 @@ export function RpgStats(props: RpgStatsProps) {
       <Scroll class={`grow min-h-0 w-full`}>
         <View class={`flex-row flex-wrap items-stretch gap-3 w-full px-1`}>
           {column("a")}
-          <View class={`shrink-0 w-px self-stretch bg-rim compact:hidden`} />
+          <View class={`shrink-0 w-px self-stretch bg-rim @max-reflow/stats-body:hidden`} />
           {column("b")}
         </View>
       </Scroll>

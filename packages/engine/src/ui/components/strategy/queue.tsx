@@ -28,15 +28,15 @@ export interface StrategyQueueProps {
  */
 export function StrategyQueue(props: StrategyQueueProps) {
   return (
-    <View class={`flex-row flex-wrap items-center gap-x-2.5 gap-y-1 w-full min-w-0 text-fg compact:gap-x-1.5`} label={props.title !== "" ? props.title : t("strategy.queue.title")} data-full={props.full}>
-      <Text class={`min-w-0 text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden text-fg-muted compact:text-xs compact:tracking-normal`}>
+    <View class={`flex-row flex-wrap items-center gap-x-2.5 gap-y-1 w-full min-w-0 text-fg phone:gap-x-1.5`} label={props.title !== "" ? props.title : t("strategy.queue.title")} data-full={props.full}>
+      <Text class={`min-w-0 text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden text-fg-muted phone:text-xs phone:tracking-normal`}>
         {props.title !== "" ? props.title : t("strategy.queue.title")}
       </Text>
-      <View class={`flex-row items-center gap-x-1.5 min-w-0 shrink overflow-hidden compact:gap-x-1`} role="group" label={t("strategy.queue.items")}>
+      <View class={`flex-row items-center gap-x-1.5 min-w-0 shrink overflow-hidden phone:gap-x-1`} role="group" label={t("strategy.queue.items")}>
         <For each={props.items ?? []} key={(q) => q.id}>
           {(q, i) => (
           <View
-            class={`flex-row items-center justify-center gap-1 shrink size-6.75 compact:size-6.25 p-0.5 data-state-blocked:bg-danger data-first:size-8.75 compact:data-first:size-8 text-fg ${packClass("Button", "plate")}`}
+            class={`flex-row items-center justify-center gap-1 shrink size-6.75 phone:size-6.25 p-0.5 data-state-blocked:bg-danger data-first:size-8.75 phone:data-first:size-8 text-fg ${packClass("Button", "plate")}`}
             role="button"
             label={t("strategy.queue.cancel", { name: q().name })}
             description={q().reason !== "" ? q().reason : q().timeText}
@@ -82,7 +82,7 @@ export function StrategyQueue(props: StrategyQueueProps) {
         <Show when={props.limit > props.queued}>
           <For each={Array.from({ length: Math.min(12, props.limit - props.queued) }, (_, i) => i)} key={(i) => i}>
             {() => (
-              <View class={`shrink size-6.75 compact:size-6.25 rounded-control bg-sheen`} />
+              <View class={`shrink size-6.75 phone:size-6.25 rounded-control bg-sheen`} />
             )}
           </For>
         </Show>

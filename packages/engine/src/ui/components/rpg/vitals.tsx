@@ -32,7 +32,7 @@ export function RpgVitals(props: RpgVitalsProps) {
   const bar = (fill: number) => Math.min(Math.max(fill, 0), 1) * 100;
   return (
     <View class={`group/plate relative w-fit flex-row items-center gap-x-2.5 text-fg data-down:opacity-dim`} role="group" label={props.name} data-down={props.down} data-plate-large={props.plate === "large"} data-plate-compact={props.plate === "compact"}>
-      <View class={`shrink-0 size-16 overflow-hidden rounded-capsule bg-tile shadow-sunk inset-ring-hairline inset-ring-border items-center justify-center group-data-plate-large/plate:size-24 compact:group-data-plate-large/plate:size-18`}>
+      <View class={`shrink-0 size-16 overflow-hidden rounded-capsule bg-tile shadow-sunk inset-ring-hairline inset-ring-border items-center justify-center group-data-plate-large/plate:size-24 phone:group-data-plate-large/plate:size-18`}>
         <Show when={props.portrait !== 0} fallback={
           <Icon class="size-1/2 text-fg-muted" name="person" />
         }>
@@ -44,11 +44,11 @@ export function RpgVitals(props: RpgVitalsProps) {
           <Text class={`text-caption font-bold tabular-nums`}>{formatNumber(props.level)}</Text>
         </View>
       </Show>
-      <View class={`flex-col gap-1 w-33.5 group-data-plate-large/plate:w-60 group-data-plate-large/plate:gap-y-1.5 compact:group-data-plate-compact/plate:w-24 compact:group-data-plate-large/plate:w-40.75`}>
+      <View class={`flex-col gap-1 w-33.5 group-data-plate-large/plate:w-60 group-data-plate-large/plate:gap-y-1.5 phone:group-data-plate-compact/plate:w-24 phone:group-data-plate-large/plate:w-40.75`}>
         <Show when={props.plate === "large" && props.name !== ""}>
           <Text class="text-sm font-bold text-fg text-shadow-tag truncate">{props.name}</Text>
         </Show>
-        <View class={`relative flex-row items-center justify-center rounded-capsule overflow-hidden h-2.5 group-data-plate-large/plate:h-5 compact:group-data-plate-large/plate:h-4 bg-track shadow-sunk inset-ring-hairline inset-ring-border`} role="meter" label={t("rpg.party.health")} valueText={t("rpg.party.figure", { now: props.health, max: props.healthMax })}>
+        <View class={`relative flex-row items-center justify-center rounded-capsule overflow-hidden h-2.5 group-data-plate-large/plate:h-5 phone:group-data-plate-large/plate:h-4 bg-track shadow-sunk inset-ring-hairline inset-ring-border`} role="meter" label={t("rpg.party.health")} valueText={t("rpg.party.figure", { now: props.health, max: props.healthMax })}>
           <View class="absolute left-0 inset-y-0 rounded-capsule bg-health" style={{ width: `${bar(props.healthMax > 0 ? props.health / props.healthMax : 0)}%` }} />
           <Show when={props.plate === "large"}>
             <Text class={`relative whitespace-nowrap px-1.5 text-xs font-bold tabular-nums text-fg text-stroke-2 text-stroke-bg text-shadow-tag`}>
@@ -57,7 +57,7 @@ export function RpgVitals(props: RpgVitalsProps) {
           </Show>
         </View>
         <Show when={props.manaMax !== 0}>
-          <View class={`relative flex-row items-center justify-center rounded-capsule overflow-hidden h-2 group-data-plate-large/plate:h-4.5 compact:group-data-plate-large/plate:h-3.5 bg-track shadow-sunk inset-ring-hairline inset-ring-border`} role="meter" label={t("rpg.party.mana")} valueText={t("rpg.party.figure", { now: props.mana, max: props.manaMax })}>
+          <View class={`relative flex-row items-center justify-center rounded-capsule overflow-hidden h-2 group-data-plate-large/plate:h-4.5 phone:group-data-plate-large/plate:h-3.5 bg-track shadow-sunk inset-ring-hairline inset-ring-border`} role="meter" label={t("rpg.party.mana")} valueText={t("rpg.party.figure", { now: props.mana, max: props.manaMax })}>
             <View class="absolute left-0 inset-y-0 rounded-capsule bg-mana" style={{ width: `${bar(props.manaMax > 0 ? props.mana / props.manaMax : 0)}%` }} />
             <Show when={props.plate === "large"}>
               <Text class={`relative whitespace-nowrap px-1.5 text-xs font-bold tabular-nums text-fg text-stroke-2 text-stroke-bg text-shadow-tag`}>

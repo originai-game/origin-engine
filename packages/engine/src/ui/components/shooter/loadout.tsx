@@ -56,10 +56,10 @@ export function Loadout(props: LoadoutProps) {
   const selected = () => (props.slots ?? []).find((s) => s.id == props.selected);
   const categoryLabel = (c: LoadoutCategory) => (c.label ?? "") != "" ? c.label : t(`shooter.loadout.category.${c.id}`);
   const KEY = "shrink-0 pointer-coarse:hidden text-xl leading-none";
-  const BUTTON = `flex-row items-center justify-center gap-x-1 min-h-11 px-4 min-w-26.25 text-caption font-bold tracking-label uppercase bg-raised-lo hover:bg-raised-hover-lo disabled:opacity-dim compact:flex-1 ${packClass("Button", "plate")}`;
+  const BUTTON = `flex-row items-center justify-center gap-x-1 min-h-11 px-4 min-w-26.25 text-caption font-bold tracking-label uppercase bg-raised-lo hover:bg-raised-hover-lo disabled:opacity-dim @max-reflow/loadout-body:flex-1 ${packClass("Button", "plate")}`;
   return (
-    <View class={`flex-col w-full h-full max-w-full gap-y-4 ${packClass("Panel", "frame")}`} role="group" label={heading()}>
-      <Text class="max-w-full text-display-xl leading-none font-bold uppercase tracking-sm compact:text-display-sm">{heading()}</Text>
+    <View class={`@container/loadout-body flex-col w-full h-full max-w-full gap-y-4 ${packClass("Panel", "frame")}`} role="group" label={heading()}>
+      <Text class="max-w-full text-display-xl leading-none font-bold uppercase tracking-sm @max-reflow/loadout-body:text-display-sm">{heading()}</Text>
       <View class="flex-1 min-h-0 flex-col gap-y-4">
         <Scroll class="flex-1 min-h-0 w-full pr-4">
           <View class="flex-row flex-wrap gap-x-4 gap-y-4 content-start">
@@ -121,7 +121,7 @@ export function Loadout(props: LoadoutProps) {
           </View>
           <Show when={selected()}>
             <View
-              class={`flex-row items-center justify-center gap-x-1 min-h-11 px-4 min-w-26.25 text-caption font-bold tracking-label uppercase text-accent-fg bg-accent disabled:opacity-dim compact:flex-1 ${packClass("Button", "plate", "primary")}`}
+              class={`flex-row items-center justify-center gap-x-1 min-h-11 px-4 min-w-26.25 text-caption font-bold tracking-label uppercase text-accent-fg bg-accent disabled:opacity-dim @max-reflow/loadout-body:flex-1 ${packClass("Button", "plate", "primary")}`}
               role="button"
               label={t("shooter.loadout.equip")}
               disabled={selected()?.locked || selected()?.equipped}

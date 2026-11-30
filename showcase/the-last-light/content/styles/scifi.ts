@@ -11,8 +11,9 @@ export default file.theme({
   "sound": "arcade",
   "icons": "glow",
   "pack": {
-    "variants": {"Ability.box": "size-16 compact:size-11", "Ability.box.ultimate": "size-24 compact:size-14"},
+    "variants": {"Ability.box": "size-ability", "Ability.box.ultimate": "size-ultimate"},
     "theme": {
+      "size": {"ability":{"compact":44,"comfortable":64,"touch":64,"pad":64},"ultimate":{"compact":56,"comfortable":96,"touch":96,"pad":96}},
       "duration": {"ready-pulse": 1200, "flash": 180, "damage": 800, "damage-stagger": 40, "trail-hold": 200, "trail": 400, "hit": 400, "arc": 600},
       "scale": {"ready-pulse": 1.03, "damage-pop": 1.4, "combo-pop": 1.2, "press": 0.94},
       "opacity": {"sweep": 0.7, "flash": 0.9},

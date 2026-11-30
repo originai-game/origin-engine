@@ -48,7 +48,7 @@ export function RacingTelemetry(props: RacingTelemetryProps) {
       data-redline={props.redline > 0 && props.rpm >= props.redline}
     >
       <View
-        class={`relative size-57.5 max-w-full compact:size-37`}
+        class={`relative size-57.5 max-w-full phone:size-37`}
         role="meter"
         label={t("racing.telemetry.rpm")}
         valueMin={0}
@@ -75,12 +75,12 @@ export function RacingTelemetry(props: RacingTelemetryProps) {
             return (
               <>
                 <View
-                  class={`absolute w-0.5 h-1.75 bg-fg data-red:bg-foe compact:h-1.25`}
+                  class={`absolute w-0.5 h-1.75 bg-fg data-red:bg-foe phone:h-1.25`}
                   style={{ left: `${50 + Math.sin(a()) * 40.5}%`, top: `${50 - Math.cos(a()) * 40.5}%`, transform: `translate(-50%,-50%) rotate(${deg()}deg)` }}
                   data-red={red()}
                 />
                 <Text
-                  class={`absolute text-xs leading-none font-bold tabular-nums whitespace-nowrap text-fg data-red:text-foe-ink compact:hidden`}
+                  class={`absolute text-xs leading-none font-bold tabular-nums whitespace-nowrap text-fg data-red:text-foe-ink phone:hidden`}
                   style={{ left: `${50 + Math.sin(a()) * 35}%`, top: `${50 - Math.cos(a()) * 35}%`, transform: "translate(-50%,-50%)" }}
                   data-red={red()}
                 >
@@ -91,13 +91,13 @@ export function RacingTelemetry(props: RacingTelemetryProps) {
           }}
         </For>
         <View
-          class={`absolute inset-0 m-auto w-3/5 aspect-square flex-col items-center justify-center gap-y-0.75 p-1.5 rounded-full bg-glass shadow-overlay inset-shadow-lit compact:gap-y-0.25 compact:p-0.75`}
+          class={`absolute inset-0 m-auto w-3/5 aspect-square flex-col items-center justify-center gap-y-0.75 p-1.5 rounded-full bg-glass shadow-overlay inset-shadow-lit phone:gap-y-0.25 phone:p-0.75`}
           role="group"
           label={t("racing.telemetry.speed", { speed: props.speed, units: props.units })}
         >
           <Show when={(props.lights ?? -1) >= 0}>
             <View
-              class={`flex-row items-center gap-x-0.75 w-1/2 h-1.5 mb-0.5 compact:h-1`}
+              class={`flex-row items-center gap-x-0.75 w-1/2 h-1.5 mb-0.5 phone:h-1`}
               role="meter"
               label={t("racing.telemetry.lights")}
               valueMin={0}
@@ -113,13 +113,13 @@ export function RacingTelemetry(props: RacingTelemetryProps) {
               </For>
             </View>
           </Show>
-          <Text class={`text-8xl leading-flat font-bold tabular-nums whitespace-nowrap text-fg compact:text-5xl compact:leading-none`}>{formatNumber(props.speed)}</Text>
-          <Text class={`max-w-full min-w-0 text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden text-fg-muted compact:tracking-normal compact:leading-none`}>{props.units}</Text>
+          <Text class={`text-8xl leading-flat font-bold tabular-nums whitespace-nowrap text-fg phone:text-5xl phone:leading-none`}>{formatNumber(props.speed)}</Text>
+          <Text class={`max-w-full min-w-0 text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden text-fg-muted phone:tracking-normal phone:leading-none`}>{props.units}</Text>
           <Show when={props.gear !== "" || props.mode !== "" || props.shift}>
-            <View class={`flex-row items-center justify-center gap-x-2 max-w-full min-w-0 mt-1 compact:absolute compact:top-full compact:left-0 compact:right-0 compact:mt-0.5 compact:gap-x-1.25 compact:justify-start`}>
+            <View class={`flex-row items-center justify-center gap-x-2 max-w-full min-w-0 mt-1 phone:absolute phone:top-full phone:left-0 phone:right-0 phone:mt-0.5 phone:gap-x-1.25 phone:justify-start`}>
               <Show when={props.gear !== ""}>
                 <Text
-                  class={`shrink-0 py-0 px-2 text-base leading-tight font-bold tabular-nums whitespace-nowrap text-hud-accent-fg bg-hud-accent rounded-control compact:text-caption`}
+                  class={`shrink-0 py-0 px-2 text-base leading-tight font-bold tabular-nums whitespace-nowrap text-hud-accent-fg bg-hud-accent rounded-control phone:text-caption`}
                   role="image"
                   label={t("racing.telemetry.gearValue", { gear: props.gear })}
                 >
@@ -128,10 +128,10 @@ export function RacingTelemetry(props: RacingTelemetryProps) {
               </Show>
               <Show when={props.shift} fallback={
                 <Show when={props.mode !== ""}>
-                  <Text class={`max-w-full min-w-0 text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden text-fg-muted compact:hidden compact:tracking-normal compact:leading-none`}>{props.mode}</Text>
+                  <Text class={`max-w-full min-w-0 text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden text-fg-muted phone:hidden phone:tracking-normal phone:leading-none`}>{props.mode}</Text>
                 </Show>
               }>
-                <Text class={`max-w-full min-w-0 text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden text-foe-ink compact:tracking-normal compact:leading-none`} role="status">{t("racing.telemetry.shift")}</Text>
+                <Text class={`max-w-full min-w-0 text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden text-foe-ink phone:tracking-normal phone:leading-none`} role="status">{t("racing.telemetry.shift")}</Text>
               </Show>
             </View>
           </Show>

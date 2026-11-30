@@ -306,12 +306,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "MenuList.label",
         "a menu entry's words (MenuEntry): the main menu's size; the pack sets the face, case and treatment",
-        "text-start text-4xl leading-tight font-semibold text-shadow-lift text-shadow-bg portrait:text-5xl",
+        "text-start text-menu @sm/menu:text-menu-wide leading-tight font-semibold text-shadow-lift text-shadow-bg",
     ),
     (
         "MenuList.label.md",
         "a pause menu's entry words (MenuEntry size md)",
-        "text-3xl portrait:text-4xl compact:text-2xl",
+        "text-menu-minor @sm/menu:text-menu-minor-wide",
     ),
     (
         "MenuList.line",
@@ -361,7 +361,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Tab.item",
         "a tab of a tab list",
-        "flex-row items-center justify-center gap-2 min-h-11 px-3 text-sm font-semibold text-fg-muted transition duration-instant hover:text-fg active:bg-pressed selected:text-fg disabled:text-fg-subtle",
+        "flex-row items-center justify-center gap-2 min-h-control px-3 text-sm font-semibold text-fg-muted transition duration-instant hover:text-fg active:bg-pressed selected:text-fg disabled:text-fg-subtle",
     ),
     (
         "Checkbox.mark",
@@ -391,7 +391,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Toggle.item",
         "a toggle button, alone or in a toggle group, and a segmented control's segment; aria-pressed: is a toggle that is on, checked: the chosen segment",
-        "flex-row items-center justify-center gap-2 min-h-11 min-w-11 px-3 rounded-control text-sm font-semibold text-fg-muted transition duration-instant hover:bg-hover hover:text-fg active:bg-pressed aria-pressed:bg-layer-4 aria-pressed:text-fg aria-pressed:shadow-raise checked:bg-layer-4 checked:text-fg checked:shadow-raise disabled:text-fg-subtle",
+        "flex-row items-center justify-center gap-2 min-h-control min-w-control px-3 rounded-control text-sm font-semibold text-fg-muted transition duration-instant hover:bg-hover hover:text-fg active:bg-pressed aria-pressed:bg-layer-4 aria-pressed:text-fg aria-pressed:shadow-raise checked:bg-layer-4 checked:text-fg checked:shadow-raise disabled:text-fg-subtle",
     ),
     (
         "ToggleGroup.frame",
@@ -436,12 +436,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "NumberInput.step",
         "a number input's decrement and increment buttons",
-        "flex items-center justify-center size-11 shrink-0 rounded-control text-lg font-bold text-fg-muted transition duration-instant hover:bg-hover hover:text-fg focus-visible:bg-hover focus-visible:text-fg active:bg-pressed disabled:text-fg-subtle disabled:opacity-40",
+        "flex items-center justify-center size-control shrink-0 rounded-control text-lg font-bold text-fg-muted transition duration-instant hover:bg-hover hover:text-fg focus-visible:bg-hover focus-visible:text-fg active:bg-pressed disabled:text-fg-subtle disabled:opacity-40",
     ),
     (
         "Dialog.frame",
         "a dialog's panel, over Modal.scrim (Modal.frame is how it pops in)",
-        "flex-col gap-3 w-115 max-w-full max-h-[85vh] overflow-y-auto m-auto p-6 compact:p-4 rounded-panel bg-linear-to-b from-glass-hi to-glass-lo backdrop-blur-regular text-fg shadow-overlay inset-ring-hairline inset-ring-border",
+        "flex-col gap-3 w-115 max-w-full max-h-[85vh] overflow-y-auto m-auto p-xl rounded-panel bg-linear-to-b from-glass-hi to-glass-lo backdrop-blur-regular text-fg shadow-overlay inset-ring-hairline inset-ring-border",
     ),
     (
         "Dialog.title",
@@ -461,12 +461,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Sheet.frame",
         "a sheet's panel at the bottom of the screen",
-        "flex-col gap-3 w-full max-h-[85%] mt-auto px-4 pt-2 pb-[calc(env(hud-inset-bottom)+1.5rem)] rounded-t-sheet bg-linear-to-b from-glass-hi to-glass-lo backdrop-blur-regular text-fg shadow-overlay inset-ring-hairline inset-ring-border transition ease-out duration-base starting:translate-y-12 starting:opacity-0 exit:translate-y-12 exit:opacity-0 exit:duration-fast exit:ease-exit",
+        "flex-col gap-md w-full max-h-[85%] mt-auto px-lg pt-sm pb-safe-gutter rounded-t-sheet bg-linear-to-b from-glass-hi to-glass-lo backdrop-blur-regular text-fg shadow-overlay inset-ring-hairline inset-ring-border transition ease-out duration-base starting:translate-y-12 starting:opacity-0 exit:translate-y-12 exit:opacity-0 exit:duration-fast exit:ease-exit",
     ),
     (
         "Sheet.grabber",
         "the handle at the top of a sheet",
-        "self-center w-10 h-1.5 my-1 rounded-capsule bg-border-strong",
+        "self-center w-10 h-1.5 my-xs rounded-capsule bg-current",
     ),
     (
         "Scrollbar.track",
@@ -491,7 +491,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Menu.item",
         "an item of a menu; focus: is the one the keys are on",
-        "flex-row items-center gap-2.5 min-h-11 px-3 rounded-control text-sm font-semibold text-fg transition duration-90 hover:bg-hover focus:bg-hover active:bg-pressed disabled:text-fg-subtle",
+        "flex-row items-center gap-2.5 min-h-control px-3 rounded-control text-sm font-semibold text-fg transition duration-90 hover:bg-hover focus:bg-hover active:bg-pressed disabled:text-fg-subtle",
     ),
     (
         "Menu.item.danger",
@@ -526,7 +526,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Command.item",
         "an item of a command palette; data-highlighted: is the one Enter chooses",
-        "flex-row items-center gap-2.5 min-h-11 px-3 rounded-control text-sm font-semibold text-fg transition duration-90 data-highlighted:bg-hover active:bg-pressed disabled:text-fg-subtle",
+        "flex-row items-center gap-2.5 min-h-control px-3 rounded-control text-sm font-semibold text-fg transition duration-90 data-highlighted:bg-hover active:bg-pressed disabled:text-fg-subtle",
     ),
     (
         "Command.label",
@@ -581,7 +581,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Select.trigger",
         "a select's button, showing its value",
-        "flex-row items-center justify-between gap-2 min-h-11 px-3 rounded-field bg-well inset-ring-hairline inset-ring-well-rim text-fg transition duration-instant hover:inset-ring-rim-strong active:bg-pressed aria-expanded:inset-ring-accent aria-invalid:inset-ring-regular aria-invalid:inset-ring-danger disabled:text-fg-subtle disabled:opacity-50",
+        "flex-row items-center justify-between gap-2 min-h-control px-3 rounded-field bg-well inset-ring-hairline inset-ring-well-rim text-fg transition duration-instant hover:inset-ring-rim-strong active:bg-pressed aria-expanded:inset-ring-accent aria-invalid:inset-ring-regular aria-invalid:inset-ring-danger disabled:text-fg-subtle disabled:opacity-50",
     ),
     (
         "Select.list",
@@ -591,12 +591,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Select.option",
         "an option of a select's list",
-        "flex-row items-center gap-2 min-h-11 px-3 rounded-control text-fg hover:bg-hover active:bg-pressed selected:bg-layer-4 selected:font-semibold disabled:text-fg-subtle",
+        "flex-row items-center gap-2 min-h-control px-3 rounded-control text-fg hover:bg-hover active:bg-pressed selected:bg-layer-4 selected:font-semibold disabled:text-fg-subtle",
     ),
     (
         "Collapsible.trigger",
         "what a collapsible's or accordion item's header presses",
-        "flex-row items-center justify-between gap-2 min-h-11 px-3 rounded-control text-fg font-semibold hover:bg-hover active:bg-pressed disabled:text-fg-subtle disabled:opacity-50",
+        "flex-row items-center justify-between gap-2 min-h-control px-3 rounded-control text-fg font-semibold hover:bg-hover active:bg-pressed disabled:text-fg-subtle disabled:opacity-50",
     ),
     (
         "Collapsible.chevron",
@@ -631,17 +631,22 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Panel.frame",
         "a window or panel's frame (the first glass layer) and the room inside it, which a pack measures from its art's rim: what stands on it takes no pad of its own",
-        "p-5 compact:p-3 rounded-panel bg-linear-to-b from-glass-hi to-glass-lo backdrop-blur-regular text-fg shadow-panel inset-ring-hairline inset-ring-border",
+        "p-panel rounded-panel bg-linear-to-b from-glass-hi to-glass-lo backdrop-blur-regular text-fg shadow-panel inset-ring-hairline inset-ring-border",
     ),
     (
         "Panel.frame.tight",
         "a panel that holds a toolbar, a tool pane or a small card: a closer room inside the same frame",
-        "p-2.5 compact:p-1.5",
+        "p-panel-tight",
     ),
     (
         "Panel.frame.flush",
         "a panel whose rows, table or picture run to its frame's inner edge: no room inside the rim",
         "p-0",
+    ),
+    (
+        "Panel.frame.preview",
+        "an optional preview pane: folds into its document when narrow or data-blank, removing the frame and its room together",
+        "@max-md:nine-none @max-md:border-0 @max-md:p-0 @max-md:bg-none @max-md:bg-transparent @max-md:shadow-none @max-md:inset-ring-0 data-blank:nine-none data-blank:border-0 data-blank:p-0 data-blank:bg-none data-blank:bg-transparent data-blank:shadow-none data-blank:inset-ring-0",
     ),
     (
         "SplitView.divider",
@@ -761,7 +766,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Screen.veil.side",
         "the shade behind a menu set down the leading third of the screen (a main menu over its key art); in portrait it rises from the foot",
-        "bg-linear-to-r from-bg via-scrim to-transparent portrait:bg-linear-to-t compact:bg-linear-to-t",
+        "bg-linear-to-r from-bg via-scrim to-transparent portrait:bg-linear-to-t phone:bg-linear-to-t",
     ),
     (
         "Screen.veil.foot",
@@ -866,12 +871,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Ability.box",
         "an ability's side on a HUD's ability bar (combat HUD design §4.1)",
-        "size-13 compact:size-9",
+        "size-ability",
     ),
     (
         "Ability.box.ultimate",
         "an ultimate's side",
-        "size-21 compact:size-11",
+        "size-ultimate",
     ),
     (
         "Ability.frame",
@@ -931,7 +936,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Ability.count",
         "the seconds left over a cooldown's sweep",
-        "text-title leading-none font-bold tabular-nums text-fg text-shadow-tag text-stroke-3 text-stroke-bg compact:text-base",
+        "text-title leading-none font-bold tabular-nums text-fg text-shadow-tag text-stroke-3 text-stroke-bg phone:text-base",
     ),
     (
         "Ability.chip.ult",
@@ -1002,7 +1007,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Bar.frame.thick",
         "a bar thick enough to hold its figure (a boss's health, StatBar)",
-        "h-3.5 compact:h-2.25",
+        "h-3.5 phone:h-2.25",
     ),
     (
         "Bar.frame.low",
@@ -1157,7 +1162,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Boss.figure",
         "a boss's health in percent",
-        "text-base leading-none font-bold tabular-nums text-fg bg-raised-pressed px-1.5 py-0.5 rounded-capsule compact:text-caption",
+        "text-base leading-none font-bold tabular-nums text-fg bg-raised-pressed px-1.5 py-0.5 rounded-capsule phone:text-caption",
     ),
     (
         "Damage.number",
@@ -1184,7 +1189,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Hit.ring",
         "the ring the hit direction arcs sit on, round the view's centre",
-        "size-48 compact:size-36",
+        "size-48 phone:size-36",
     ),
     (
         "Hit.arc",
@@ -1255,7 +1260,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Celebrate.title",
         "the reward heading, clearing before the crest's exit",
-        "scheme-dark text-display-3xl compact:text-display-xl font-display font-bold uppercase leading-flat text-gold-hi text-stroke-2 text-stroke-raised-lo text-shadow-tag animate-[fade-out_100ms_1300ms]",
+        "scheme-dark text-display-3xl phone:text-display-xl font-display font-bold uppercase leading-flat text-gold-hi text-stroke-2 text-stroke-raised-lo text-shadow-tag animate-[fade-out_100ms_1300ms]",
     ),
     (
         "Celebrate.stage",
@@ -1300,7 +1305,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Celebrate.value",
         "the protected level number, clearing before the crest's exit",
-        "scheme-dark font-display text-display-4xl compact:text-display-3xl font-bold leading-flat text-gold-hi text-shadow-tag animate-[fade-out_100ms_1300ms]",
+        "scheme-dark font-display text-display-4xl phone:text-display-3xl font-bold leading-flat text-gold-hi text-shadow-tag animate-[fade-out_100ms_1300ms]",
     ),
     (
         "Celebrate.crest",
@@ -1310,7 +1315,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Touch.base",
         "a touch stick's ring, the stick zone's box",
-        "size-40 compact:size-28 rounded-full inset-ring-regular inset-ring-border-strong bg-tile shadow-plate opacity-soft active:opacity-100 active:bg-tile-pressed disabled:opacity-dim",
+        "size-40 phone:size-28 rounded-full inset-ring-regular inset-ring-border-strong bg-tile shadow-plate opacity-soft active:opacity-100 active:bg-tile-pressed disabled:opacity-dim",
     ),
     (
         "Touch.knob",
@@ -1320,7 +1325,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Touch.pad",
         "a touch d-pad's cross, the d-pad zone's box",
-        "size-40 compact:size-28 bg-tile active:scale-press disabled:opacity-dim",
+        "size-40 phone:size-28 bg-tile active:scale-press disabled:opacity-dim",
     ),
     (
         "Touch.button",
@@ -1350,7 +1355,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Touch.bar",
         "the touch controls' row: its padding and the gap between zones",
-        "gap-6 p-4 compact:gap-4 compact:p-3",
+        "gap-6 p-4 phone:gap-4 phone:p-3",
     ),
     ("Touch.icon", "a touch action's glyph", "size-8"),
     (
@@ -1500,12 +1505,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Field.frame",
         "a text field or input's box (an Input's own, by default): its focus, invalid value, read-only and disabled states",
-        "min-h-11 px-3 py-2 rounded-field bg-well text-base text-fg inset-ring-hairline inset-ring-well-rim placeholder:text-fg-subtle data-readonly:bg-transparent data-readonly:inset-ring-border aria-invalid:inset-ring-regular aria-invalid:inset-ring-danger focus:inset-ring-regular focus:inset-ring-accent focus-visible:inset-ring-thick focus-visible:inset-ring-focus disabled:opacity-50 disabled:inset-ring-well-rim",
+        "min-h-control px-3 py-2 rounded-field bg-well text-base text-fg inset-ring-hairline inset-ring-well-rim placeholder:text-fg-subtle data-readonly:bg-transparent data-readonly:inset-ring-border aria-invalid:inset-ring-regular aria-invalid:inset-ring-danger focus:inset-ring-regular focus:inset-ring-accent focus-visible:inset-ring-thick focus-visible:inset-ring-focus disabled:opacity-50 disabled:inset-ring-well-rim",
     ),
     (
         "Field.area",
         "a multi-line text field's box (an Input with multiline or rows, by default), in the same states",
-        "min-h-11 px-3 py-2 rounded-field bg-well text-base text-fg inset-ring-hairline inset-ring-well-rim placeholder:text-fg-subtle data-readonly:bg-transparent data-readonly:inset-ring-border aria-invalid:inset-ring-regular aria-invalid:inset-ring-danger focus:inset-ring-regular focus:inset-ring-accent focus-visible:inset-ring-thick focus-visible:inset-ring-focus disabled:opacity-50 disabled:inset-ring-well-rim",
+        "min-h-control px-3 py-2 rounded-field bg-well text-base text-fg inset-ring-hairline inset-ring-well-rim placeholder:text-fg-subtle data-readonly:bg-transparent data-readonly:inset-ring-border aria-invalid:inset-ring-regular aria-invalid:inset-ring-danger focus:inset-ring-regular focus:inset-ring-accent focus-visible:inset-ring-thick focus-visible:inset-ring-focus disabled:opacity-50 disabled:inset-ring-well-rim",
     ),
     (
         "Field.label",
@@ -1613,6 +1618,26 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "HudLayout.region",
         "one placed HUD region inside a HudLayout",
         "",
+    ),
+    (
+        "Layout.stack",
+        "an in-flow column (Stack), with density-scaled spacing",
+        "flex-col min-w-0 min-h-0 gap-md",
+    ),
+    (
+        "Layout.inline",
+        "a wrapping in-flow row (Inline), with density-scaled spacing",
+        "flex-row flex-wrap items-center min-w-0 gap-sm",
+    ),
+    (
+        "Layout.grid",
+        "a grid (Grid), whose caller supplies columns and container queries",
+        "grid grid-cols-1 min-w-0 min-h-0 gap-lg",
+    ),
+    (
+        "Layout.overlay",
+        "a full-parent overlay (Overlay), with no implicit HUD placement",
+        "absolute inset-0",
     ),
     (
         "Screen.stage",

@@ -1,4 +1,5 @@
-import { Show, Text, View, packClass } from "@origingame/engine/ui";
+import { Show, Text, packClass } from "@origingame/engine/ui";
+import { Stack } from "../layout/flow";
 
 export interface PanelProps {
   /** Its heading (Settings, Inventory); empty: none. */
@@ -16,12 +17,12 @@ export interface PanelProps {
  */
 export function Panel(props: PanelProps) {
   return (
-    <View class={`flex-col ${packClass("Panel", "frame")} ${packClass("Panel", "body")} ${props.class ?? ""}`}>
+    <Stack class={`${packClass("Panel", "frame")} ${packClass("Panel", "body")} ${props.class ?? ""}`}>
       <Show when={props.title}>
         <Text class={packClass("Panel", "title")} role="heading" level={2}>{props.title}</Text>
       </Show>
       {props.children}
-    </View>
+    </Stack>
   );
 }
 

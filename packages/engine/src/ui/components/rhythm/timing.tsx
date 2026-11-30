@@ -22,32 +22,32 @@ export function RhythmTiming(props: RhythmTimingProps) {
       label={t("rhythm.timing.name")}
     >
       <Show when={(props.counts ?? []).length}>
-        <View role="list" label={t("rhythm.results.counts")} class={`flex-col gap-0 compact:flex-row compact:flex-wrap compact:gap-x-3`}>
+        <View role="list" label={t("rhythm.results.counts")} class={`flex-col gap-0 phone:flex-row phone:flex-wrap phone:gap-x-3`}>
           <For each={props.counts ?? []} key={(c) => c.id}>
             {(c) => (
               <View
                 role="listitem"
                 label={c().label}
-                class={`flex-row items-baseline gap-4 compact:gap-1 text-fg data-judgement-perfect:text-gold data-judgement-great:text-hud-accent-ink data-judgement-good:text-boon-ink data-judgement-bad:text-warn data-judgement-miss:text-fg-muted`}
+                class={`flex-row items-baseline gap-4 phone:gap-1 text-fg data-judgement-perfect:text-gold data-judgement-great:text-hud-accent-ink data-judgement-good:text-boon-ink data-judgement-bad:text-warn data-judgement-miss:text-fg-muted`}
                 data-judgement-perfect={c().judgement === "perfect"}
                 data-judgement-great={c().judgement === "great"}
                 data-judgement-good={c().judgement === "good"}
                 data-judgement-bad={c().judgement === "bad"}
                 data-judgement-miss={c().judgement === "miss"}
               >
-                <Text class={`min-w-0 flex-1 text-base compact:text-caption font-bold whitespace-nowrap text-ellipsis overflow-hidden`}>{c().label}</Text>
-                <Text class={`shrink text-base compact:text-caption font-bold tabular-nums whitespace-nowrap`}>{formatNumber(c().count)}</Text>
+                <Text class={`min-w-0 flex-1 text-base phone:text-caption font-bold whitespace-nowrap text-ellipsis overflow-hidden`}>{c().label}</Text>
+                <Text class={`shrink text-base phone:text-caption font-bold tabular-nums whitespace-nowrap`}>{formatNumber(c().count)}</Text>
               </View>
             )}
           </For>
         </View>
       </Show>
       <View class={`flex-col gap-0.5`}>
-        <Text class={`text-xs font-semibold tracking-label uppercase whitespace-nowrap text-fg-muted compact:hidden`}>
+        <Text class={`text-xs font-semibold tracking-label uppercase whitespace-nowrap text-fg-muted phone:hidden`}>
           {t("rhythm.timing.label")}
         </Text>
-        <View class={`flex flex-row flex-wrap justify-between items-center gap-y-0.5 gap-x-1 compact:flex-nowrap`}>
-          <View class={`relative h-1.5 flex-1 basis-full compact:basis-0 compact:min-w-0 bg-well ring ring-rim`}>
+        <View class={`flex flex-row flex-wrap justify-between items-center gap-y-0.5 gap-x-1 phone:flex-nowrap`}>
+          <View class={`relative h-1.5 flex-1 basis-full phone:basis-0 phone:min-w-0 bg-well ring ring-rim`}>
             <View class={`absolute left-1/2 -translate-x-1/2 top-0 -mt-1 w-0.5 h-3.5 bg-sheen`} />
             <For each={props.hits ?? []} key={(h) => h.id}>
               {(h) => (

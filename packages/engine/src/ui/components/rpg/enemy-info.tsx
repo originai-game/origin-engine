@@ -26,7 +26,7 @@ export interface RpgEnemyInfoProps {
 export function RpgEnemyInfo(props: RpgEnemyInfoProps) {
   return (
     <View
-      class={`flex-col items-center w-full text-stroke-3 text-stroke-bg p-2 gap-y-2 ${packClass("Plate", "frame")}`}
+      class={`@container/enemy-info-body flex-col items-center w-full text-stroke-3 text-stroke-bg p-2 gap-y-2 ${packClass("Plate", "frame")}`}
       label={props.name}
     >
       <View class={`flex-row items-center justify-center w-full shrink-0 min-h-8 py-0.5 px-3 inset-shadow-underline inset-shadow-rim-soft`}>
@@ -40,7 +40,7 @@ export function RpgEnemyInfo(props: RpgEnemyInfoProps) {
       </View>
       <Text class={`text-sm font-semibold text-center`}>{props.name}</Text>
       <Show when={props.portrait !== 0}>
-        <View class={`w-23/50 max-w-24 aspect-square overflow-hidden compact:hidden`}>
+        <View class={`w-23/50 max-w-24 aspect-square overflow-hidden @max-reflow/enemy-info-body:hidden`}>
           <Image class={`size-full`} src={props.portrait} label="" />
         </View>
       </Show>
@@ -53,7 +53,7 @@ export function RpgEnemyInfo(props: RpgEnemyInfoProps) {
           <For each={props.effects ?? []} key={(e) => e.id}>
             {(e) => (
             <View
-              class={`group/tone flex-row items-center gap-2 w-full compact:w-fit`}
+              class={`group/tone flex-row items-center gap-2 w-full @max-reflow/enemy-info-body:w-fit`}
               role="listitem"
               data-harm={e().tone === "harm"}
               data-boon={e().tone === "boon"}

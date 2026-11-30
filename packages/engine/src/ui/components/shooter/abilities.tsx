@@ -43,7 +43,7 @@ export interface ShooterAbilitiesProps {
  */
 export function ShooterAbilities(props: ShooterAbilitiesProps) {
   return (
-    <View class="flex-row items-end gap-x-3.5 max-w-full compact:gap-x-2 text-fg" label={t("shooter.abilities.name")}>
+    <View class="flex-row items-end gap-x-3.5 max-w-full phone:gap-x-2 text-fg" label={t("shooter.abilities.name")}>
       <For each={props.slots ?? []} key={(s) => s.id}>
         {(s) => {
           const ult = () => s().ultimate === true;

@@ -60,7 +60,7 @@ export function Killfeed(props: KillfeedProps) {
                 : "text-fg-muted";
           return (
             <View
-              class={`group/row relative flex-row items-center min-w-0 max-w-full overflow-hidden pl-3 compact:pl-2 ${packClass("Plate", "frame")} ${packClass("Feed", "row")} ${r().self ? packClass("Feed", "row", "self") : ""}`}
+              class={`group/row relative flex-row items-center min-w-0 max-w-full overflow-hidden pl-md ${packClass("Plate", "frame")} ${packClass("Feed", "row")} ${r().self ? packClass("Feed", "row", "self") : ""}`}
               label={t("shooter.killfeed.row", { killer: r().killer, victim: r().victim, weapon: r().weapon ?? "" })}
               data-self={r().self}
             >

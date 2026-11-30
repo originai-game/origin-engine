@@ -52,8 +52,8 @@ const TEAM_PLATE = `bg-glass ${PLATE_RIM}`;
 const TEAM_A_PLATE = "inset-shadow-underline inset-shadow-team1 inset-ring-hairline inset-ring-border";
 const TEAM_B_PLATE = "inset-shadow-underline inset-shadow-team2 inset-ring-hairline inset-ring-border";
 const NAME = "min-w-0 text-base leading-tight font-bold uppercase tracking-sm text-fg";
-const SCORE_A = "shrink-0 min-w-8 text-center text-display-lg leading-none font-bold tabular-nums whitespace-nowrap text-team1 text-shadow-tag compact:text-3xl";
-const SCORE_B = "shrink-0 min-w-8 text-center text-display-lg leading-none font-bold tabular-nums whitespace-nowrap text-team2 text-shadow-tag compact:text-3xl";
+const SCORE_A = "shrink-0 min-w-8 text-center text-display-lg leading-none font-bold tabular-nums whitespace-nowrap text-team1 text-shadow-tag phone:text-3xl";
+const SCORE_B = "shrink-0 min-w-8 text-center text-display-lg leading-none font-bold tabular-nums whitespace-nowrap text-team2 text-shadow-tag phone:text-3xl";
 const YOU = `shrink-0 py-0 px-1 text-xs leading-normal font-bold tracking-label uppercase text-hud-accent-fg rounded-control bg-hud-accent whitespace-nowrap`;
 const ROUND_PLATE = `flex-col items-center justify-center gap-y-0.5 py-0.5 px-4 ${packClass("Plate", "frame")}`;
 
@@ -67,15 +67,15 @@ export function ArenaRoundHud(props: ArenaRoundHudProps) {
   const nameB = () => (props.nameB ?? "") != "" ? props.nameB : t("arena.team.b");
   const ended = () => props.outcome == "won" || props.outcome == "lost" || props.outcome == "draw";
   return (
-    <View class="flex-col items-center gap-y-6 max-w-full min-w-0 pointer-events-none text-fg compact:gap-y-4" role="group" label={t("arena.round.name")}>
-      <View class="flex-row items-stretch justify-center gap-x-0.5 max-w-full min-w-0 compact:w-full compact:flex-wrap">
+    <View class="@container/round-hud-body flex-col items-center gap-y-xl max-w-full min-w-0 pointer-events-none text-fg" role="group" label={t("arena.round.name")}>
+      <View class="flex-row items-stretch justify-center gap-x-0.5 max-w-full min-w-0 @max-reflow/round-hud-body:w-full @max-reflow/round-hud-body:flex-wrap">
         <View
-          class={`shrink basis-auto min-w-0 flex-row items-center justify-end gap-x-2 rounded-card py-1 px-4 ${TEAM_PLATE} ${TEAM_A_PLATE} compact:flex-1 compact:basis-0 compact:flex-wrap compact:content-center compact:gap-x-1 compact:py-0.5 compact:px-2`}
+          class={`shrink basis-auto min-w-0 flex-row items-center justify-end gap-x-sm rounded-card py-1 px-lg ${TEAM_PLATE} ${TEAM_A_PLATE} @max-reflow/round-hud-body:flex-1 @max-reflow/round-hud-body:basis-0 @max-reflow/round-hud-body:flex-wrap @max-reflow/round-hud-body:content-center @max-reflow/round-hud-body:py-0.5`}
           role="group"
           label={nameA()}
           data-local={props.localTeam == "a"}
         >
-          <Text class={`${NAME} compact:basis-full compact:text-caption compact:text-end`}>{nameA()}</Text>
+          <Text class={`${NAME} @max-reflow/round-hud-body:basis-full @max-reflow/round-hud-body:text-caption @max-reflow/round-hud-body:text-end`}>{nameA()}</Text>
           <Show when={props.localTeam == "a"}>
             <Text class={YOU}>{t("arena.you")}</Text>
           </Show>
@@ -83,8 +83,8 @@ export function ArenaRoundHud(props: ArenaRoundHudProps) {
             {formatNumber(props.scoreA ?? 0)}
           </Text>
         </View>
-        <View class={`shrink-0 ${ROUND_PLATE} compact:basis-full compact:flex-row compact:flex-wrap compact:min-w-0 compact:gap-y-2 compact:py-0.5 compact:px-2`}>
-          <Text class="text-xs leading-snug font-semibold tracking-label uppercase text-fg-muted whitespace-nowrap compact:whitespace-normal compact:text-center">
+        <View class={`shrink-0 ${ROUND_PLATE} @max-reflow/round-hud-body:basis-full @max-reflow/round-hud-body:flex-row @max-reflow/round-hud-body:flex-wrap @max-reflow/round-hud-body:min-w-0 @max-reflow/round-hud-body:gap-y-2 @max-reflow/round-hud-body:py-0.5 @max-reflow/round-hud-body:px-2`}>
+          <Text class="text-xs leading-snug font-semibold tracking-label uppercase text-fg-muted whitespace-nowrap @max-reflow/round-hud-body:whitespace-normal @max-reflow/round-hud-body:text-center">
             {(props.rounds ?? 0) > 0 ? t("arena.round.roundOf", { round: props.round ?? 0, rounds: props.rounds ?? 0 }) : t("arena.round.round", { round: props.round ?? 0 })}
           </Text>
           <Show when={(props.timeLeft ?? -1) >= 0}>
@@ -92,7 +92,7 @@ export function ArenaRoundHud(props: ArenaRoundHudProps) {
           </Show>
         </View>
         <View
-          class={`shrink basis-auto min-w-0 flex-row items-center justify-start gap-x-2 rounded-card py-1 px-4 ${TEAM_PLATE} ${TEAM_B_PLATE} compact:flex-1 compact:basis-0 compact:flex-wrap compact:content-center compact:gap-x-1 compact:py-0.5 compact:px-2`}
+          class={`shrink basis-auto min-w-0 flex-row items-center justify-start gap-x-sm rounded-card py-1 px-lg ${TEAM_PLATE} ${TEAM_B_PLATE} @max-reflow/round-hud-body:flex-1 @max-reflow/round-hud-body:basis-0 @max-reflow/round-hud-body:flex-wrap @max-reflow/round-hud-body:content-center @max-reflow/round-hud-body:py-0.5`}
           role="group"
           label={nameB()}
           data-local={props.localTeam == "b"}
@@ -103,7 +103,7 @@ export function ArenaRoundHud(props: ArenaRoundHudProps) {
           <Show when={props.localTeam == "b"}>
             <Text class={YOU}>{t("arena.you")}</Text>
           </Show>
-          <Text class={`${NAME} compact:basis-full compact:text-caption compact:text-start`}>{nameB()}</Text>
+          <Text class={`${NAME} @max-reflow/round-hud-body:basis-full @max-reflow/round-hud-body:text-caption @max-reflow/round-hud-body:text-start`}>{nameB()}</Text>
         </View>
       </View>
       <View class="w-full flex-row justify-center" role="status" live="assertive">

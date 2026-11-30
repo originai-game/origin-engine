@@ -34,7 +34,7 @@ export interface FriendsProps {
  */
 export function Friends(props: FriendsProps) {
   return (
-    <View class={`grow shrink basis-0 gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame")}`} label={props.title !== '' ? props.title : t("general.friends.name")}>
+    <View class={`@container/friends-body grow shrink basis-0 gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame")}`} label={props.title !== '' ? props.title : t("general.friends.name")}>
       <View class={`flex-row flex-wrap items-center min-h-12 border-b border-border-muted w-full py-1 px-4 gap-3`}>
         <Text class={`grow shrink font-display text-base font-bold leading-tight text-fg m-0`}>
           {props.title !== '' ? props.title : t("general.friends.name")}
@@ -70,11 +70,11 @@ export function Friends(props: FriendsProps) {
                   <View class="flex-row items-center ml-auto gap-1">
                     <Button variant="primary" class={`min-h-11 min-w-11`} label={t("general.friends.acceptName", { name: r().name })} onPress={(e) => props.onAccept?.(e, r().id)}>
                       <Icon class="size-4" name="check" />
-                      <Text class="compact:hidden">{t("general.friends.accept")}</Text>
+                      <Text class="@max-reflow/friends-body:hidden">{t("general.friends.accept")}</Text>
                     </Button>
                     <Button class={`min-h-11 min-w-11`} label={t("general.friends.declineName", { name: r().name })} onPress={(e) => props.onDecline?.(e, r().id)}>
                       <Icon class="size-4" name="close" />
-                      <Text class="compact:hidden">{t("general.friends.decline")}</Text>
+                      <Text class="@max-reflow/friends-body:hidden">{t("general.friends.decline")}</Text>
                     </Button>
                   </View>
                 </View>
@@ -127,7 +127,7 @@ export function Friends(props: FriendsProps) {
                   <Show when={f().canInvite || f().invited}>
                     <Button class={`min-h-11 min-w-11`} data-invited={f().invited} disabled={f().invited} label={f().invited ? t("general.friends.invitedName", { name: f().name }) : t("general.friends.inviteName", { name: f().name })} onPress={(e) => props.onInvite?.(e, f().id)}>
                       <Icon class="size-4" name={f().invited ? 'clock' : 'plus'} />
-                      <Text class="compact:hidden">
+                      <Text class="@max-reflow/friends-body:hidden">
                         {f().invited ? t("general.friends.invited") : t("general.friends.invite")}
                       </Text>
                     </Button>

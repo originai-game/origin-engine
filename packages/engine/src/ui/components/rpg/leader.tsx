@@ -42,18 +42,18 @@ export interface RpgLeaderProps {
 export function RpgLeader(props: RpgLeaderProps) {
   const low = () => props.healthMax > 0 && props.health <= props.healthMax * (props.low ?? 0.25);
   return (
-    <View class={`flex-row items-center gap-x-3 w-82.5 max-w-full text-fg text-stroke-3 text-stroke-bg compact:gap-x-2 compact:w-full`} role="group" label={props.name !== "" ? props.name : t("rpg.party.health")}>
+    <View class={`@container/leader-body flex-row items-center gap-x-md w-82.5 max-w-full text-fg text-stroke-3 text-stroke-bg phone:w-full`} role="group" label={props.name !== "" ? props.name : t("rpg.party.health")}>
       {/* Portrait: the HUD's portrait block. */}
       <View class="shrink-0">
         <HudPortrait portrait={props.portrait} dimmed={false} />
       </View>
       {/* Body: the name and level take the row first, the figure at its
           end; the bars, each shorter and thinner than the one above. */}
-      <View class="flex-col grow min-w-0 gap-y-1.25 compact:gap-y-1">
+      <View class="flex-col grow min-w-0 gap-y-1.25 @max-reflow/leader-body:gap-y-1">
         <View class="flex-row flex-wrap items-baseline gap-x-1 min-w-0">
           <View class="flex-row items-baseline gap-x-1 min-w-0 shrink">
             <Show when={props.name !== ""}>
-              <Text class={`min-w-0 text-base font-semibold whitespace-nowrap overflow-hidden text-fg compact:text-base`}>
+              <Text class={`min-w-0 text-base font-semibold whitespace-nowrap overflow-hidden text-fg @max-reflow/leader-body:text-base`}>
                 {props.name}
               </Text>
             </Show>
@@ -65,10 +65,10 @@ export function RpgLeader(props: RpgLeaderProps) {
           </View>
           <Show when={props.healthMax > 0}>
             <View class="flex-row items-baseline gap-x-1 ml-auto shrink">
-              <Text class={`shrink text-base leading-none font-bold tabular-nums whitespace-nowrap text-fg data-low:text-danger compact:text-base`} data-low={low()}>
+              <Text class={`shrink text-base leading-none font-bold tabular-nums whitespace-nowrap text-fg data-low:text-danger @max-reflow/leader-body:text-base`} data-low={low()}>
                 {formatNumber(props.health < 0 ? 0 : props.health)}
               </Text>
-              <Text class={`shrink text-base font-bold tabular-nums whitespace-nowrap text-fg-muted compact:text-caption`}>
+              <Text class={`shrink text-base font-bold tabular-nums whitespace-nowrap text-fg-muted @max-reflow/leader-body:text-caption`}>
                 {t("rpg.leader.max", { max: formatNumber(props.healthMax) })}
               </Text>
             </View>

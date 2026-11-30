@@ -32,7 +32,7 @@ export const MenuListPrimitive = definePrimitive({
       role: "menu",
       // What it stands in is the pack's (`MenuList.frame`: a drawn panel, or nothing); a menu's column is bounded, so a pack's entry bars never stretch across the screen.
       pack: "frame",
-      class: `w-120 max-w-full gap-y-0.5 ${packClass("List", "cascade")}`,
+      class: `@container/menu w-120 max-w-full gap-y-0.5 ${packClass("List", "cascade")}`,
       attrs: (_s, p) => ({ focusGroup: p.props.wrap ? "wrap" : "stop", focusMemory: true }),
     }),
     entry: slot<Lit>({
@@ -105,7 +105,7 @@ export function MenuEntry(props: MenuEntryProps): UiChild {
     <MenuListPrimitive.Entry id={props.id} danger={props.danger} disabled={props.disabled} autofocus={props.autofocus} class={props.class} onPress={(e) => props.onPress?.(e)}>
       <MenuListPrimitive.Indicator id={props.id} danger={props.danger} disabled={props.disabled} />
       <MenuListPrimitive.Cursor id={props.id} danger={props.danger} disabled={props.disabled} />
-      <View class="relative grow shrink transition-transform duration-control ease-out group-data-current/entry:translate-x-2 rtl:group-data-current/entry:-translate-x-2">
+      <View class="relative grow shrink min-w-0 transition-transform duration-control ease-out group-data-current/entry:translate-x-2 rtl:group-data-current/entry:-translate-x-2">
         <Text class={`${packClass("MenuList", "label")} ${props.size === "md" ? packClass("MenuList", "label", "md") : ""}`}>{props.label}</Text>
         <Show when={props.line}>
           <Text class={packClass("MenuList", "line")}>{props.line}</Text>

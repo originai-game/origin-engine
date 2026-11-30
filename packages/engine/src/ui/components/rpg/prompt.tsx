@@ -25,7 +25,7 @@ export function RpgPrompt(props: RpgPromptProps) {
         <Show when={props.key !== ""}>
           <InputGlyph class="max-w-2/5 pointer-coarse:hidden" keyLabel={props.key} size="sm" disabled={props.disabled} />
         </Show>
-        <Text class={`min-w-0 text-base font-semibold whitespace-nowrap overflow-hidden group-data-disabled/prompt:opacity-dim compact:text-base`}>
+        <Text class={`min-w-0 text-base font-semibold whitespace-nowrap overflow-hidden group-data-disabled/prompt:opacity-dim phone:text-base`}>
           {props.text}
         </Text>
         <Show when={props.disabled && props.reason !== ""}>

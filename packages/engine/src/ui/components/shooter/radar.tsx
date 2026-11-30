@@ -63,7 +63,7 @@ export function ShooterRadar(props: ShooterRadarProps) {
   };
   return (
     <View
-      class="relative size-38.5 compact:size-20 max-w-full text-fg"
+      class="relative size-38.5 phone:size-20 max-w-full text-fg"
       role="image"
       label={t("shooter.radar.name")}
     >
@@ -81,7 +81,7 @@ export function ShooterRadar(props: ShooterRadarProps) {
         <For each={props.blips ?? []} key={(b) => b.id}>
           {(b) => (
             <View
-              class={`absolute size-2.25 compact:size-1.75 -translate-x-1/2 -translate-y-1/2 data-ally:rounded-full data-ally:bg-ally data-ally:ring-regular data-ally:ring-material-thick data-foe:rotate-45 data-foe:bg-danger data-foe:shadow-glow-sm data-foe:shadow-foe data-objective:size-3.25 data-objective:rotate-45 data-objective:bg-gold`}
+              class={`absolute size-2.25 phone:size-1.75 -translate-x-1/2 -translate-y-1/2 data-ally:rounded-full data-ally:bg-ally data-ally:ring-regular data-ally:ring-material-thick data-foe:rotate-45 data-foe:bg-danger data-foe:shadow-glow-sm data-foe:shadow-foe data-objective:size-3.25 data-objective:rotate-45 data-objective:bg-gold`}
               label={b().label}
               style={{
                 left: `${(0.5 + place(b()).x) * 100}%`,

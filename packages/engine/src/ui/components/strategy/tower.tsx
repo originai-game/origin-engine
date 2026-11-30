@@ -107,7 +107,7 @@ export function StrategyTower(props: StrategyTowerProps) {
                   </Text>
                 </Show>
               </View>
-              <View class={`flex-row items-center justify-center gap-1 shrink min-h-11 min-w-31 max-w-2/5 py-0.5 px-3 compact:col-start-2 compact:min-w-0 compact:max-w-none compact:py-1 compact:px-2 ${packClass("Button", "plate", p().state === "affordable" ? "primary" : undefined)}`} role="button" label={t("strategy.tower.upgrade", { name: p().name })} description={p().state === "locked" ? p().reason : p().cost} disabled={p().state !== "affordable"} data-affordable={p().state === "affordable"} data-locked={p().state === "locked"} data-maxed={p().state === "maxed"} data-unaffordable={p().state === "unaffordable"} onPress={(e) => props.onUpgrade?.(e, p().id)}>
+              <View class={`flex-row items-center justify-center gap-1 shrink min-h-11 min-w-31 max-w-2/5 py-0.5 px-md phone:col-start-2 phone:min-w-0 phone:max-w-none phone:py-1 ${packClass("Button", "plate", p().state === "affordable" ? "primary" : undefined)}`} role="button" label={t("strategy.tower.upgrade", { name: p().name })} description={p().state === "locked" ? p().reason : p().cost} disabled={p().state !== "affordable"} data-affordable={p().state === "affordable"} data-locked={p().state === "locked"} data-maxed={p().state === "maxed"} data-unaffordable={p().state === "unaffordable"} onPress={(e) => props.onUpgrade?.(e, p().id)}>
                 <View class="flex-col items-center gap-y-0.5">
                   <Show when={p().state !== "affordable"}>
                     <Text class={`max-w-full whitespace-nowrap leading-loose text-xs font-bold tabular-nums text-danger data-maxed:text-gold ${packClass("Chip", "frame")}`} data-maxed={p().state === "maxed"}>
@@ -126,8 +126,8 @@ export function StrategyTower(props: StrategyTowerProps) {
           </For>
         </Scroll>
       </Show>
-      <View class="flex-row justify-end compact:justify-stretch">
-        <View class={`flex-row justify-center items-center gap-x-1 min-h-11 py-0.5 px-3 text-xs font-bold tracking-label uppercase compact:w-full ${packClass("Button", "plate")}`} role="button" label={t("strategy.tower.sell")} disabled={!(props.canSell ?? false)} onPress={(e) => props.onSell?.(e)}>
+      <View class="flex-row justify-end phone:justify-stretch">
+        <View class={`flex-row justify-center items-center gap-x-1 min-h-11 py-0.5 px-3 text-xs font-bold tracking-label uppercase phone:w-full ${packClass("Button", "plate")}`} role="button" label={t("strategy.tower.sell")} disabled={!(props.canSell ?? false)} onPress={(e) => props.onSell?.(e)}>
           <Text>{t("strategy.tower.sell")}</Text>
           <Show when={props.sellText !== ""}>
             <Text class={`min-w-0 whitespace-nowrap overflow-hidden tracking-normal normal-case`}>

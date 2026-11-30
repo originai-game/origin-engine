@@ -32,7 +32,7 @@ export interface IdleOfflineProps {
  */
 export function IdleOffline(props: IdleOfflineProps) {
   return (
-    <View class={`w-full max-w-105 max-h-full gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")}`} label={props.title !== '' ? props.title : t("idle.offline.name")}>
+    <View class={`@container/offline-body w-full max-w-105 max-h-full gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")}`} label={props.title !== '' ? props.title : t("idle.offline.name")}>
       <View class="absolute left-4 right-3/10 top-0 h-px bg-linear-to-r from-sheen to-transparent to-70% pointer-events-none" />
       <View class={`min-h-12 border-b border-border-muted w-full items-start py-1 px-4 gap-0`}>
         <Text class={`whitespace-nowrap text-ellipsis text-xs font-semibold tracking-kicker uppercase text-fg-muted overflow-hidden`}>
@@ -59,7 +59,7 @@ export function IdleOffline(props: IdleOfflineProps) {
           <View class="flex-row flex-wrap items-center w-full p-0 m-0 gap-1" label={t("idle.offline.earned")}>
             <For each={props.earned}>
               {(e) => (
-              <View class={`w-full grow shrink basis-0 items-center min-w-27.25 max-w-48 bg-tile rounded-card p-1 m-0 gap-0 compact:min-w-22.5`} label={t("idle.offline.row", { name: e().name, amount: e().amount })}>
+              <View class={`w-full grow shrink basis-0 items-center min-w-27.25 max-w-48 bg-tile rounded-card p-1 m-0 gap-0 @max-reflow/offline-body:min-w-22.5`} label={t("idle.offline.row", { name: e().name, amount: e().amount })}>
                 <View class={`grow shrink basis-0 justify-center items-center gap-2 size-12`}>
                   <Icon class="size-full" name={e().icon} />
                 </View>
@@ -77,7 +77,7 @@ export function IdleOffline(props: IdleOfflineProps) {
       </Show>
       <View class="flex-row flex-wrap items-center w-full justify-end gap-2">
         <Show when={props.canDouble}>
-          <Button class={`text-gold-fg bg-linear-to-b from-gold-hi to-gold min-h-11 min-w-30 max-w-full gap-1 active:bg-linear-to-b active:from-gold-hi active:to-gold active:bg-transparent hover:bg-linear-to-b hover:from-gold-hi hover:to-gold hover:bg-transparent compact:min-w-0 compact:grow compact:shrink compact:basis-0 pointer-coarse:grow pointer-coarse:shrink pointer-coarse:basis-0`} onPress={(e) => props.onDouble?.(e)}>
+          <Button class={`text-gold-fg bg-linear-to-b from-gold-hi to-gold min-h-11 min-w-30 max-w-full gap-1 active:bg-linear-to-b active:from-gold-hi active:to-gold active:bg-transparent hover:bg-linear-to-b hover:from-gold-hi hover:to-gold hover:bg-transparent @max-reflow/offline-body:min-w-0 @max-reflow/offline-body:grow @max-reflow/offline-body:shrink @max-reflow/offline-body:basis-0 pointer-coarse:grow pointer-coarse:shrink pointer-coarse:basis-0`} onPress={(e) => props.onDouble?.(e)}>
             <View class="items-center max-w-full gap-0">
               <Text>{t("idle.offline.double")}</Text>
               <Show when={props.doubleText !== ''}>
@@ -88,7 +88,7 @@ export function IdleOffline(props: IdleOfflineProps) {
             </View>
           </Button>
         </Show>
-        <Button variant="primary" class={`min-h-11 min-w-30 max-w-full gap-1 compact:min-w-0 compact:grow compact:shrink compact:basis-0 pointer-coarse:grow pointer-coarse:shrink pointer-coarse:basis-0`} onPress={(e) => props.onCollect?.(e)}>
+        <Button variant="primary" class={`min-h-11 min-w-30 max-w-full gap-1 @max-reflow/offline-body:min-w-0 @max-reflow/offline-body:grow @max-reflow/offline-body:shrink @max-reflow/offline-body:basis-0 pointer-coarse:grow pointer-coarse:shrink pointer-coarse:basis-0`} onPress={(e) => props.onCollect?.(e)}>
           <Text>{t("idle.offline.collect")}</Text>
         </Button>
       </View>

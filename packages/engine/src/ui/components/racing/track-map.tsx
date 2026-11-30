@@ -82,7 +82,7 @@ export function RacingTrackMap(props: RacingTrackMapProps) {
   const track = () => pathPoints(props.path);
   const driven = () => pathPoints(props.driven);
   return (
-    <View class={`flex-col gap-y-1 w-55 max-w-full text-fg compact:w-30`} role="group" label={props.name !== "" ? props.name : t("racing.map.name")}>
+    <View class={`flex-col gap-y-1 w-55 max-w-full text-fg phone:w-30`} role="group" label={props.name !== "" ? props.name : t("racing.map.name")}>
       <View class="relative w-full aspect-13/11" role="image" label={t("racing.map.name")}>
         <Show when={props.path !== ""}>
           {/* The road's band, then its line, from the same path data; the
@@ -125,7 +125,7 @@ export function RacingTrackMap(props: RacingTrackMapProps) {
         </For>
       </View>
       <Show when={props.name !== "" || props.length !== ""}>
-        <View class="flex-row items-center justify-between gap-x-2 min-w-0 compact:hidden">
+        <View class="flex-row items-center justify-between gap-x-2 min-w-0 phone:hidden">
           <Show when={props.name !== ""}>
             <Text class={`shrink min-w-0 text-reading font-semibold whitespace-nowrap overflow-hidden text-fg text-stroke-3 text-stroke-bg`}>{props.name}</Text>
           </Show>

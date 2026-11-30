@@ -43,18 +43,18 @@ export interface RpgQuestDetailProps {
 export function RpgQuestDetail(props: RpgQuestDetailProps) {
   const firstStage = () => (props.objectives ?? []).findIndex((o) => o.step === 0 && !o.done);
   return (
-    <View class={`group/frame flex-col size-full min-h-0 overflow-hidden ${packClass("Panel", "frame")}`} label={props.name} data-with-scenery={props.scenery !== 0}>
+    <View class={`@container/quest-detail-body group/frame flex-col size-full min-h-0 overflow-hidden ${packClass("Panel", "frame")}`} label={props.name} data-with-scenery={props.scenery !== 0}>
       {/* Band */}
       <View class={`relative shrink-0 w-full min-h-24 group-data-with-scenery/frame:min-h-48`}>
         <Show when={props.scenery !== 0}>
           <Image class={`absolute inset-0 size-full`} src={props.scenery} />
           <View class="absolute inset-0 bg-linear-to-b from-transparent via-glass-lo via-55% to-glass-lo" />
         </Show>
-        <View class="absolute bottom-0 left-0 flex-col gap-0.5 min-w-0 pt-3 pb-2 px-4 compact:px-3">
+        <View class="absolute bottom-0 left-0 flex-col gap-0.5 min-w-0 pt-3 pb-2 px-4 @max-reflow/quest-detail-body:px-3">
           <Show when={props.label}>
             <Text class={`text-caption font-semibold tracking-label uppercase whitespace-nowrap text-gold`}>{props.label}</Text>
           </Show>
-          <Text class={`min-w-0 text-display-md leading-tight text-fg text-stroke-3 text-stroke-bg compact:text-title`} role="heading" level={2}>
+          <Text class={`min-w-0 text-display-md leading-tight text-fg text-stroke-3 text-stroke-bg @max-reflow/quest-detail-body:text-title`} role="heading" level={2}>
             {props.name}
           </Text>
         </View>
@@ -62,7 +62,7 @@ export function RpgQuestDetail(props: RpgQuestDetailProps) {
       {/* Body */}
       <View class="relative grow min-h-0 w-full">
         <Scroll class="absolute inset-0">
-          <View class={`flex-col gap-3 pt-1 px-4 pb-4 compact:px-3`}>
+          <View class={`flex-col gap-3 pt-1 px-4 pb-4 @max-reflow/quest-detail-body:px-3`}>
             <Show when={props.summary}>
               <Text class={`max-w-120 text-fg-muted`}>{props.summary}</Text>
             </Show>
@@ -100,7 +100,7 @@ export function RpgQuestDetail(props: RpgQuestDetailProps) {
                 <View class={`flex-row flex-wrap items-stretch gap-2`} role="list">
                   <For each={props.rewards ?? []} key={(r) => r.id}>
                     {(r) => (
-                      <View class={`group/reward flex-row items-center gap-3 grow min-w-62.5 compact:min-w-0 compact:w-full ${packClass("Chip", "frame")}`} role="listitem" data-unique={r().detail !== ""}>
+                      <View class={`group/reward flex-row items-center gap-3 grow min-w-62.5 @max-reflow/quest-detail-body:min-w-0 @max-reflow/quest-detail-body:w-full ${packClass("Chip", "frame")}`} role="listitem" data-unique={r().detail !== ""}>
                         <View class={`relative shrink-0 size-12 rounded-card overflow-hidden bg-tile`}>
                           <View class={`absolute inset-0 rounded-card bg-transparent inset-ring-regular inset-ring-rim group-data-unique/reward:inset-ring-gold`} />
                           <View class={`size-full flex-row items-center justify-center`}>
@@ -126,7 +126,7 @@ export function RpgQuestDetail(props: RpgQuestDetailProps) {
         </Show>
       </View>
       <Show when={props.canTrack || props.canLocate}>
-        <View class={`shrink flex-row flex-wrap justify-end gap-2 pt-2 px-4 pb-3 compact:px-3`}>
+        <View class={`shrink flex-row flex-wrap justify-end gap-2 pt-2 px-4 pb-3 @max-reflow/quest-detail-body:px-3`}>
           <Show when={props.canLocate}>
             <View class={`min-h-11 flex-row items-center justify-center gap-1 px-3 disabled:opacity-dim ${packClass("Button", "plate")}`} role="button" label={t("rpg.quest.locate")} onPress={(e) => props.onLocate?.(e)}>
               <Icon class="shrink size-4" name="map" />

@@ -477,46 +477,6 @@ pub fn compile(recipe: &Map<String, Value>, read: &mut Read) -> Result<Theme, St
         .and_then(|d| d.get("density").and_then(Value::as_str))
     {
         pack.insert("density".into(), json!(d));
-        let extra: &[(&str, &str)] = match d {
-            "comfortable" => &[
-                ("Button.plate", "min-h-11 px-4"),
-                ("Button.plate.primary", "min-h-11 px-4"),
-                ("Button.plate.danger", "min-h-11 px-4"),
-                ("Field.frame", "min-h-11 px-3.5 py-2.5"),
-                ("Row.frame", "min-h-11 px-3.5 py-2"),
-                ("Tab.item", "min-h-11 px-4"),
-            ],
-            "touch" => &[
-                ("Button.plate", "min-h-11 px-4"),
-                ("Button.plate.primary", "min-h-11 px-4"),
-                ("Button.plate.danger", "min-h-11 px-4"),
-                ("Field.frame", "min-h-12 px-4 py-2.5"),
-                ("Row.frame", "min-h-12 px-4 py-2.5"),
-                ("Tab.item", "min-h-12 px-4"),
-            ],
-            _ => &[],
-        };
-        // A slot a dimension sets is sized by it (a frame's pads fit its
-        // art); the density sizes the default pack's.
-        for &(slot, add) in extra.iter().filter(|(s, _)| !owner.contains_key(*s)) {
-            let base = variants
-                .get(slot)
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-                .unwrap_or_else(|| {
-                    crate::pack::design::SLOTS
-                        .iter()
-                        .find(|(k, _, _)| *k == slot)
-                        .map(|(_, _, v)| (*v).to_owned())
-                        .unwrap_or_default()
-                });
-            let merged = if base.is_empty() {
-                add.to_owned()
-            } else {
-                format!("{base} {add}")
-            };
-            variants.insert(slot.into(), json!(merged));
-        }
     }
     if pack.contains_key("seeds") {
         solve_pairs(&seed_css(&pack), &mut colors);

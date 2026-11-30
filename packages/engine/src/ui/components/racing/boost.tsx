@@ -33,7 +33,7 @@ export function RacingBoost(props: RacingBoostProps) {
   };
   return (
     <View
-      class={`group/boost flex-row items-center gap-x-2.5 w-60 max-w-full text-fg compact:w-full compact:gap-x-1.5`}
+      class={`group/boost flex-row items-center gap-x-2.5 w-60 max-w-full text-fg phone:w-full phone:gap-x-1.5`}
       role="meter"
       label={label()}
       valueMin={0}
@@ -42,16 +42,16 @@ export function RacingBoost(props: RacingBoostProps) {
       data-firing={props.firing}
     >
       <Show when={props.icon}>
-        <Image src={props.icon} class={`size-8.5 shrink-0 rounded-card compact:size-6`} />
+        <Image src={props.icon} class={`size-8.5 shrink-0 rounded-card phone:size-6`} />
       </Show>
       <View class={`flex-1 min-w-0 flex-col gap-y-1.25`}>
         <View class="flex-row items-center gap-x-2 min-w-0">
-          <Text class={`shrink min-w-0 text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden compact:tracking-normal py-0.25 px-1.5 ${packClass("Plate", "frame")} text-ally-ink`}>{label()}</Text>
+          <Text class={`shrink min-w-0 text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden phone:tracking-normal py-0.25 px-1.5 ${packClass("Plate", "frame")} text-ally-ink`}>{label()}</Text>
           <Show when={(props.key ?? "") !== ""}>
             <Text class={`shrink min-w-5.5 max-w-3/5 pointer-coarse:hidden bg-linear-to-b from-key-hi to-key-lo text-key-fg rounded-control shadow-key text-xs leading-normal font-bold tabular-nums text-center whitespace-nowrap overflow-hidden py-0 px-1`}>{props.key}</Text>
           </Show>
         </View>
-        <View class={`relative w-full h-3 overflow-hidden bg-well shadow-plate ring ring-rim compact:h-2`}>
+        <View class={`relative w-full h-3 overflow-hidden bg-well shadow-plate ring ring-rim phone:h-2`}>
           <View class="absolute left-0 top-0 h-full bg-ally group-data-firing/boost:shadow-glow group-data-firing/boost:shadow-ally" style={{ width: `${frac() * 100}%` }} />
           {/* The cell cuts (a repeating-gradient mask in the svelte): one separator per cell. */}
           <For each={Array.from({ length: Math.max(1, Math.floor(props.cells ?? 5)) - 1 })}>

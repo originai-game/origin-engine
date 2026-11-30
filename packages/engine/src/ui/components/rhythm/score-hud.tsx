@@ -25,14 +25,14 @@ export function RhythmScoreHud(props: RhythmScoreHudProps) {
       <Text class={`text-xs font-semibold tracking-label uppercase whitespace-nowrap py-0.25 px-1.5 ${packClass("Plate", "frame")} text-fg-muted`}>
         {t("rhythm.hud.score")}
       </Text>
-      <Text class={`text-8xl compact:text-5xl leading-flat font-bold tabular-nums whitespace-nowrap text-fg text-stroke-3 text-stroke-bg ${packClass("Count", "roll")}`}>
+      <Text class={`text-8xl phone:text-5xl leading-flat font-bold tabular-nums whitespace-nowrap text-fg text-stroke-3 text-stroke-bg ${packClass("Count", "roll")}`}>
         {formatNumber(props.score)}
       </Text>
       <Show when={props.accuracy !== "" || props.grade !== ""}>
-        <View class={`flex-row items-baseline justify-end gap-1 mt-1 py-0.5 px-2 compact:mt-0.5 ${packClass("Plate", "frame")}`}>
+        <View class={`flex-row items-baseline justify-end gap-1 mt-1 py-0.5 px-2 phone:mt-0.5 ${packClass("Plate", "frame")}`}>
           <Show when={props.accuracy !== ""}>
             <Text
-              class={`text-title compact:text-base font-bold tabular-nums whitespace-nowrap text-fg`}
+              class={`text-title phone:text-base font-bold tabular-nums whitespace-nowrap text-fg`}
               label={t("rhythm.hud.accuracyName", { accuracy: props.accuracy })}
             >
               {props.accuracy}
@@ -40,7 +40,7 @@ export function RhythmScoreHud(props: RhythmScoreHudProps) {
           </Show>
           <Show when={props.grade !== ""}>
             <Text
-              class={`text-display-md compact:text-title leading-none font-bold italic whitespace-nowrap text-gold`}
+              class={`text-display-md phone:text-title leading-none font-bold italic whitespace-nowrap text-gold`}
               label={t("rhythm.hud.gradeName", { grade: props.grade })}
             >
               {props.grade}

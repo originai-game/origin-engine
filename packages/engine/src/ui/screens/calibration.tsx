@@ -91,47 +91,47 @@ export function CalibrationScreen(props: CalibrationScreenProps) {
       mainClass="items-center justify-center"
       onAction={{ back: (e) => props.onBack?.(e) }}
     >
-      <View class={`gap-y-4 w-full compact:gap-y-3 disabled:text-fg-subtle ${packClass("Panel", "frame")}`}>
-        <View class="flex-row items-center gap-x-2 p-0 m-0 compact:gap-x-1">
-          <View class="group/brightness flex-row items-center gap-x-2 text-caption font-semibold tracking-label uppercase text-fg-muted compact:gap-x-1 compact:tracking-md data-done:text-fg-muted data-on:text-fg compact:data-on:grow-0 compact:data-on:shrink compact:data-on:basis-auto compact:data-on:min-w-0" data-on={props.step === "brightness"} data-done={props.step !== "brightness"}>
+      <View class={`gap-y-4 w-full phone:gap-y-3 disabled:text-fg-subtle ${packClass("Panel", "frame")}`}>
+        <View class="flex-row items-center gap-x-sm p-0 m-0">
+          <View class="group/brightness flex-row items-center gap-x-sm text-caption font-semibold tracking-label uppercase text-fg-muted phone:tracking-md data-done:text-fg-muted data-on:text-fg phone:data-on:grow-0 phone:data-on:shrink phone:data-on:basis-auto phone:data-on:min-w-0" data-on={props.step === "brightness"} data-done={props.step !== "brightness"}>
             <View class="grid items-center justify-items-center inset-ring-hairline inset-ring-border text-caption size-6.5 rounded-full group-data-on/brightness:shadow-glow group-data-on/brightness:bg-none group-data-on/brightness:bg-hud-accent group-data-on/brightness:text-hud-accent-fg group-data-done/brightness:bg-none group-data-done/brightness:bg-raised-hi shrink">
               <Text class="tabular-nums whitespace-nowrap">{1}</Text>
             </View>
-            <Text class="whitespace-nowrap m-0 compact:hidden compact:group-data-on/brightness:flex compact:group-data-on/brightness:min-w-0 compact:group-data-on/brightness:text-ellipsis compact:group-data-on/brightness:overflow-hidden shrink">
+            <Text class="whitespace-nowrap m-0 phone:hidden phone:group-data-on/brightness:flex phone:group-data-on/brightness:min-w-0 phone:group-data-on/brightness:text-ellipsis phone:group-data-on/brightness:overflow-hidden shrink">
               {t("screen.calibration.brightness")}
             </Text>
           </View>
-          <View class="grow shrink basis-0 min-w-2 h-px bg-rim compact:min-w-1" role="separator" />
-          <View class="group/offset flex-row items-center gap-x-2 text-caption font-semibold tracking-label uppercase text-fg-muted compact:gap-x-1 compact:tracking-md data-done:text-fg-muted data-on:text-fg compact:data-on:grow-0 compact:data-on:shrink compact:data-on:basis-auto compact:data-on:min-w-0" data-on={props.step === "offset"} data-done={props.step === "controller"}>
+          <View class="grow shrink basis-0 min-w-2 h-px bg-rim phone:min-w-1" role="separator" />
+          <View class="group/offset flex-row items-center gap-x-sm text-caption font-semibold tracking-label uppercase text-fg-muted phone:tracking-md data-done:text-fg-muted data-on:text-fg phone:data-on:grow-0 phone:data-on:shrink phone:data-on:basis-auto phone:data-on:min-w-0" data-on={props.step === "offset"} data-done={props.step === "controller"}>
             <View class="grid items-center justify-items-center inset-ring-hairline inset-ring-border text-caption size-6.5 rounded-full group-data-on/offset:shadow-glow group-data-on/offset:bg-none group-data-on/offset:bg-hud-accent group-data-on/offset:text-hud-accent-fg group-data-done/offset:bg-none group-data-done/offset:bg-raised-hi shrink">
               <Text class="tabular-nums whitespace-nowrap">{2}</Text>
             </View>
-            <Text class="whitespace-nowrap m-0 compact:hidden compact:group-data-on/offset:flex compact:group-data-on/offset:min-w-0 compact:group-data-on/offset:text-ellipsis compact:group-data-on/offset:overflow-hidden shrink">
+            <Text class="whitespace-nowrap m-0 phone:hidden phone:group-data-on/offset:flex phone:group-data-on/offset:min-w-0 phone:group-data-on/offset:text-ellipsis phone:group-data-on/offset:overflow-hidden shrink">
               {t("screen.calibration.offset")}
             </Text>
           </View>
-          <View class="grow shrink basis-0 min-w-2 h-px bg-rim compact:min-w-1" role="separator" />
-          <View class="group/controller flex-row items-center gap-x-2 text-caption font-semibold tracking-label uppercase text-fg-muted compact:gap-x-1 compact:tracking-md data-on:text-fg compact:data-on:grow-0 compact:data-on:shrink compact:data-on:basis-auto compact:data-on:min-w-0" data-on={props.step === "controller"}>
+          <View class="grow shrink basis-0 min-w-2 h-px bg-rim phone:min-w-1" role="separator" />
+          <View class="group/controller flex-row items-center gap-x-sm text-caption font-semibold tracking-label uppercase text-fg-muted phone:tracking-md data-on:text-fg phone:data-on:grow-0 phone:data-on:shrink phone:data-on:basis-auto phone:data-on:min-w-0" data-on={props.step === "controller"}>
             <View class="grid items-center justify-items-center inset-ring-hairline inset-ring-border text-caption size-6.5 rounded-full group-data-on/controller:shadow-glow group-data-on/controller:bg-none group-data-on/controller:bg-hud-accent group-data-on/controller:text-hud-accent-fg shrink">
               <Text class="tabular-nums whitespace-nowrap">{3}</Text>
             </View>
-            <Text class="whitespace-nowrap m-0 compact:hidden compact:group-data-on/controller:flex compact:group-data-on/controller:min-w-0 compact:group-data-on/controller:text-ellipsis compact:group-data-on/controller:overflow-hidden shrink">
+            <Text class="whitespace-nowrap m-0 phone:hidden phone:group-data-on/controller:flex phone:group-data-on/controller:min-w-0 phone:group-data-on/controller:text-ellipsis phone:group-data-on/controller:overflow-hidden shrink">
               {t("screen.calibration.controller")}
             </Text>
           </View>
         </View>
-        <View class="min-h-40 inset-ring-hairline inset-ring-border compact:min-h-32">
+        <View class="min-h-40 inset-ring-hairline inset-ring-border phone:min-h-32">
           {props.test?.()}
         </View>
         <Show when={props.step === "brightness"} fallback={
             <Show when={props.step === "offset"} fallback={
                 <Show when={props.step === "controller"}>
                   <View class="gap-y-3">
-                    <Text class="text-base leading-normal text-fg-muted line-clamp-3 m-0 compact:text-base">
+                    <Text class="text-base leading-normal text-fg-muted line-clamp-3 m-0 phone:text-base">
                       {t("screen.calibration.controllerHint")}
                     </Text>
                     <View class="flex-row flex-wrap items-center gap-y-2 gap-x-3">
-                      <Text class="tracking-xs text-fg-muted text-base leading-normal line-clamp-3 font-semibold m-0 compact:text-base shrink">
+                      <Text class="tracking-xs text-fg-muted text-base leading-normal line-clamp-3 font-semibold m-0 phone:text-base shrink">
                         {t("screen.calibration.deadZone")}
                       </Text>
                       <Slider label={t("screen.calibration.deadZone")} value={props.deadZone} min={0} max={0.5} step={0.01} onChange={(e, v) => props.onDeadZone?.(e, v)} />
@@ -140,17 +140,17 @@ export function CalibrationScreen(props: CalibrationScreenProps) {
                 </Show>
             }>
               <View class="gap-y-3">
-                <Text class="text-base leading-normal text-fg-muted line-clamp-3 m-0 compact:text-base">
+                <Text class="text-base leading-normal text-fg-muted line-clamp-3 m-0 phone:text-base">
                   {t("screen.calibration.offsetHint")}
                 </Text>
                 <View class="flex-row flex-wrap items-center gap-y-2 gap-x-3">
-                  <Button class="min-w-40 compact:min-w-0 compact:grow compact:shrink compact:basis-full" onPress={(e) => props.onMeasure?.(e)}>
+                  <Button class="min-w-40 phone:min-w-0 phone:grow phone:shrink phone:basis-full" onPress={(e) => props.onMeasure?.(e)}>
                     <Text>{t("screen.calibration.start")}</Text>
                   </Button>
-                  <Button class="min-w-40 compact:min-w-0 compact:grow compact:shrink compact:basis-0" onPress={(e) => props.onTap?.(e)}>
+                  <Button class="min-w-40 phone:min-w-0 phone:grow phone:shrink phone:basis-0" onPress={(e) => props.onTap?.(e)}>
                     <Text>{t("screen.calibration.tap")}</Text>
                   </Button>
-                  <Text class="text-base leading-normal text-fg-muted line-clamp-3 tabular-nums m-0 compact:text-base shrink">
+                  <Text class="text-base leading-normal text-fg-muted line-clamp-3 tabular-nums m-0 phone:text-base shrink">
                     {t("screen.calibration.Taps", { taps: props.taps })}
                   </Text>
                 </View>
@@ -164,22 +164,22 @@ export function CalibrationScreen(props: CalibrationScreenProps) {
             </Show>
         }>
           <View class="gap-y-3">
-            <Text class="text-base leading-normal text-fg-muted line-clamp-3 m-0 compact:text-base">
+            <Text class="text-base leading-normal text-fg-muted line-clamp-3 m-0 phone:text-base">
               {t("screen.calibration.brightnessHint")}
             </Text>
             <Slider label={t("screen.calibration.brightness")} value={props.brightness} min={0} max={1} step={0.01} onChange={(e, v) => props.onBrightness?.(e, v)} />
           </View>
         </Show>
         <View class="flex-row flex-wrap items-center justify-between gap-2">
-          <Button class="min-w-40 compact:min-w-0 compact:grow compact:shrink compact:basis-0" onPress={(e) => props.onBack?.(e)}>
+          <Button class="min-w-40 phone:min-w-0 phone:grow phone:shrink phone:basis-0" onPress={(e) => props.onBack?.(e)}>
             <Text>{t("screen.common.back")}</Text>
           </Button>
           <Show when={props.step === "controller"} fallback={
-              <Button variant="primary" class="min-w-40 compact:min-w-0 compact:grow compact:shrink compact:basis-0" onPress={(e) => props.onNext?.(e)}>
+              <Button variant="primary" class="min-w-40 phone:min-w-0 phone:grow phone:shrink phone:basis-0" onPress={(e) => props.onNext?.(e)}>
                 <Text>{t("screen.calibration.next")}</Text>
               </Button>
           }>
-            <Button variant="primary" class="min-w-40 compact:min-w-0 compact:grow compact:shrink compact:basis-0" onPress={(e) => props.onDone?.(e)}>
+            <Button variant="primary" class="min-w-40 phone:min-w-0 phone:grow phone:shrink phone:basis-0" onPress={(e) => props.onDone?.(e)}>
               <Text>{t("screen.calibration.done")}</Text>
             </Button>
           </Show>

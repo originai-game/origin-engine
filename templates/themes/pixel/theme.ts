@@ -10,7 +10,7 @@ export default file.theme({
   "color": { "source": "#e89a44", "accent": "#ffd23d", "neutral": "#6b3415", "variant": "fidelity", "scheme": "light" },
   "material": "pixel", "shape": "pixel", "type": "pixel", "motion": "stepped", "effects": "pixel-burst", "sound": "chiptune", "icons": "pixel",
   "frame": "flat", "selection": "cursor", "pattern": "scanlines", "heading": "outline", "layout": "compact",
-  "params": { "panel-pad": "px-4 pt-2 pb-4 compact:px-2", "panel-tight": "px-1.5 py-1 compact:px-1", "panel-rim": "border-[12px] border-transparent", "prompt-ink": "text-part-night", "chip": "bg-part-fg scheme-dark text-part-on", "row-art": "nine-button-primary", "radio": "bg-part-on inset-ring-regular inset-ring-part-fg group-hover/radio:inset-ring-accent",
+  "params": { "panel-pad": "px-panel-x pt-2 pb-4", "panel-tight": "px-panel-tight-x py-1", "panel-rim": "border-[12px] border-transparent", "prompt-ink": "text-part-night", "chip": "bg-part-fg scheme-dark text-part-on", "row-art": "nine-button-primary", "radio": "bg-part-on inset-ring-regular inset-ring-part-fg group-hover/radio:inset-ring-accent",
     "toggle-pad": "px-4 pb-1", "toggle-art": "nine-button text-part-fg", "toggle-on-art": "aria-pressed:nine-button-primary checked:nine-button-primary" },
   "pack": {
     "images": {
@@ -45,11 +45,12 @@ export default file.theme({
       "Flourish.pose.purchase": "animate-[beat_280ms]",
       "Celebrate.badge": "animate-[zoom_320ms]",
       "Celebrate.heading": "nine-header px-10 py-3 animate-[zoom_240ms_280ms]",
-      "Celebrate.title": "font-display text-display-3xl compact:text-display-xl font-bold uppercase leading-flat text-part-gold text-stroke-2 text-stroke-part-night text-shadow-tag animate-[fade-out_100ms_1300ms]",
-      "Celebrate.value": "font-display text-display-4xl compact:text-display-3xl font-bold leading-flat text-part-gold text-shadow-none -translate-y-2 animate-[fade-out_100ms_1300ms]",
+      "Celebrate.title": "font-display text-display-3xl phone:text-display-xl font-bold uppercase leading-flat text-part-gold text-stroke-2 text-stroke-part-night text-shadow-tag animate-[fade-out_100ms_1300ms]",
+      "Celebrate.value": "font-display text-display-4xl phone:text-display-3xl font-bold leading-flat text-part-gold text-shadow-none -translate-y-2 animate-[fade-out_100ms_1300ms]",
       "Plate.frame": "nine-plate scheme-light px-4 py-3 text-part-fg"
     },
     "theme": {
+      "space": { "panel-x": { "compact": 8, "comfortable": 16, "touch": 16, "pad": 16 }, "panel-tight-x": { "compact": 4, "comfortable": 6, "touch": 6, "pad": 6 } },
       "colors": {
         "stage-hi": "#3b2a5e", "stage-lo": "#120c1e", "stage-glow": "#e89a44",
         "fg": { "light": "#2a1206", "dark": "#ffe6b3" }, "fg-muted": { "light": "#4e2e12", "dark": "#e6c08a" }, "fg-subtle": { "light": "#5c3a1c", "dark": "#b38b5c" },

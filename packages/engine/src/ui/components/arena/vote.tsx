@@ -58,7 +58,7 @@ const CARD = `w-full max-h-full ${packClass("Panel", "frame")}`;
 export function ArenaVote(props: ArenaVoteProps) {
   const heading = () => (props.title ?? "") != "" ? props.title : t("vote.title");
   return (
-    <View class={`flex-col gap-y-2 text-fg ${CARD}`} label={heading()} busy={props.loading}>
+    <View class={`@container/vote-body flex-col gap-y-2 text-fg ${CARD}`} label={heading()} busy={props.loading}>
       <Text class="text-title leading-tight font-bold uppercase tracking-sm text-fg text-center">{heading()}</Text>
       <Show when={(props.detail ?? "") != ""}>
         <Text class="text-caption font-semibold text-fg-muted">{props.detail}</Text>
@@ -77,7 +77,7 @@ export function ArenaVote(props: ArenaVoteProps) {
               <For each={props.options ?? []} key={(o) => o.id}>
                 {(o) => (
                   <View
-                    class={`group/vote flex-row flex-wrap items-center gap-x-2 gap-y-1 w-full min-h-11 py-2 px-3 text-start rounded-card bg-glass-hi hover:bg-raised-hi data-selected:bg-surface-hover data-selected:border-l-thick data-selected:border-hud-accent disabled:text-fg-muted transition duration-control compact:py-1 compact:px-2`}
+                    class={`group/vote flex-row flex-wrap items-center gap-x-2 gap-y-1 w-full min-h-11 py-sm px-md text-start rounded-card bg-glass-hi hover:bg-raised-hi data-selected:bg-surface-hover data-selected:border-l-thick data-selected:border-hud-accent disabled:text-fg-muted transition duration-control`}
                     role="button"
                     label={o().name}
                     pressed={props.selected == o().id}
@@ -104,7 +104,7 @@ export function ArenaVote(props: ArenaVoteProps) {
                         <Text class="text-xs leading-normal font-bold tracking-label uppercase text-fg-muted">{o().reason}</Text>
                       </Show>
                     </View>
-                    <Text class="shrink basis-auto text-base font-bold tabular-nums text-fg compact:basis-full compact:text-end">{t("vote.tally", { count: formatNumber(o().votes ?? 0) })}</Text>
+                    <Text class="shrink basis-auto text-base font-bold tabular-nums text-fg @max-reflow/vote-body:basis-full @max-reflow/vote-body:text-end">{t("vote.tally", { count: formatNumber(o().votes ?? 0) })}</Text>
                   </View>
                 )}
               </For>

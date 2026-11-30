@@ -180,16 +180,16 @@ export function FlowChoices(props: FlowChoicesProps) {
         </Show>
         <Show when={now().open}>
           <View class="absolute inset-x-0 bottom-0 items-center pointer-events-none bg-linear-to-t from-shade-deep to-transparent pt-12 pb-hud px-hud">
-            <View class="w-full items-center pb-6 px-12 compact:px-4 compact:pb-4 pointer-events-none">
+            <View class="w-full items-center pb-xl px-12 phone:px-4 pointer-events-none">
               <View class="w-full max-w-240 gap-2 pointer-events-none" role="group" label={t("screen.flow-choices.label")}>
                 <Show when={!now().held}>
-                  <Progress value={now().left * 100} class="h-1" />
+                  <Progress value={now().left * 100} />
                 </Show>
-                <View class="flex-row flex-wrap gap-2 compact:flex-col compact:flex-nowrap pointer-events-none">
+                <View class="flex-row flex-wrap gap-2 phone:flex-col phone:flex-nowrap pointer-events-none">
                   <For each={now().choices} key={(c) => c.index}>
                     {(c) => (
                       <View
-                        class={`grow shrink basis-42 min-h-14 items-center justify-center gap-1 py-2 px-3 pointer-events-auto transition-transform duration-control active:scale-press disabled:opacity-dim compact:basis-auto ${packClass("Button", "plate")} ${
+                        class={`grow shrink basis-42 min-h-14 items-center justify-center gap-1 py-2 px-3 pointer-events-auto transition-transform duration-control active:scale-press disabled:opacity-dim phone:basis-auto ${packClass("Button", "plate")} ${
                           c().chosen ? packClass("Button", "plate", "primary") : ""
                         } ${c().isDefault ? "ring-regular ring-gold" : ""}`}
                         role="button"
@@ -242,7 +242,7 @@ export function FlowChoices(props: FlowChoicesProps) {
                                     <Progress
                                       value={c().qte!.progress * 100}
                                       label={t(qtePromptKey(c().qte!.kind))}
-                                      class="w-full h-1.5"
+                                      class="w-full"
                                     />
                                   </View>
                                 }

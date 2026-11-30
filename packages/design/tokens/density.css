@@ -1,34 +1,46 @@
 /* Density: control, row and header heights per density, and the paddings. */
 :root {
-  /* Compact is the default; data-density="comfortable" on any element switches
-     its subtree; coarse pointers or widths under 768px raise controls to the
-     touch size. */
-  --density-compact-control-sm: 28px;
-  --density-compact-control-md: 32px;
-  --density-compact-control-lg: 36px;
-  --density-compact-row: 36px;
-  --density-compact-header: 48px;
-  --density-compact-gutter: 16px;
-  --density-compact-section: 24px;
-  --density-comfortable-control-sm: 32px;
-  --density-comfortable-control-md: 36px;
-  --density-comfortable-control-lg: 40px;
-  --density-comfortable-row: 44px;
-  --density-comfortable-header: 56px;
-  --density-comfortable-gutter: 24px;
-  --density-comfortable-section: 40px;
-  --density-touch-control-sm: 44px;
-  --density-touch-control-md: 44px;
-  --density-touch-control-lg: 48px;
-  --density-touch-row: 48px;
-  --density-touch-header: 52px;
-  /* A gamepad across a room (the engine's): larger controls and rows, wider
-     gutters, so a focused control reads from a couch. */
-  --density-pad-control-sm: 40px;
-  --density-pad-control-md: 48px;
-  --density-pad-control-lg: 52px;
-  --density-pad-row: 52px;
-  --density-pad-header: 64px;
-  --density-pad-gutter: 32px;
-  --density-pad-section: 40px;
+  /* Auto selects touch for a coarse pointer, compact below 600 wide or 500
+     high, comfortable otherwise. A layout's explicit density wins. Named
+     space/size utilities consume these values, independently of container
+     queries (which change arrangement, not density). */
+  --density-compact-space-sm: 4px;
+  --density-compact-space-md: 8px;
+  --density-compact-space-lg: 8px;
+  --density-compact-space-xl: 16px;
+  --density-compact-space-xxl: 16px;
+  --density-compact-space-3xl: 24px;
+  --density-compact-space-panel: 12px;
+  --density-compact-space-panel-tight: 6px;
+  --density-compact-space-gutter: 16px;
+  --density-compact-space-section: 24px;
+  --density-touch-space-gutter: 20px;
+  --density-touch-space-section: 32px;
+  --density-pad-space-gutter: 32px;
+  --density-pad-space-section: 40px;
+  --density-compact-size-control-sm: 28px;
+  --density-compact-size-control: 32px;
+  --density-compact-size-control-lg: 36px;
+  --density-compact-size-row: 36px;
+  --density-compact-size-header: 48px;
+  --density-compact-size-portrait: 40px;
+  --density-compact-size-ability: 36px;
+  --density-compact-size-ultimate: 44px;
+  --density-touch-size-control-sm: 44px;
+  --density-touch-size-control: 44px;
+  --density-touch-size-control-lg: 48px;
+  --density-touch-size-row: 48px;
+  --density-touch-size-header: 52px;
+  --density-pad-size-control-sm: 40px;
+  --density-pad-size-control: 48px;
+  --density-pad-size-control-lg: 52px;
+  --density-pad-size-row: 52px;
+  --density-pad-size-header: 64px;
+  --density-comfortable-size-control-sm: 32px;
+  --density-comfortable-size-control: 36px;
+  --density-comfortable-size-control-lg: 40px;
+  --density-comfortable-size-row: 44px;
+  --density-comfortable-size-header: 56px;
+  --density-comfortable-space-gutter: 24px;
+  --density-comfortable-space-section: 40px;
 }

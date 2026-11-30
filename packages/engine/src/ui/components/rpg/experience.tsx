@@ -26,13 +26,13 @@ export function RpgExperience(props: RpgExperienceProps) {
       valueNow={props.value <= 0 ? 0 : props.value >= 1 ? 100 : props.value * 100}
     >
       <Text
-        class={`self-start max-w-full px-6 text-xs font-semibold tracking-label uppercase text-fg-muted whitespace-nowrap overflow-hidden text-stroke-3 text-stroke-bg compact:px-3 compact:tracking-normal`}
+        class={`self-start max-w-full px-6 text-xs font-semibold tracking-label uppercase text-fg-muted whitespace-nowrap overflow-hidden text-stroke-3 text-stroke-bg phone:px-3 phone:tracking-normal`}
       >
         {props.level > 0
           ? t("rpg.xp.caption", { level: props.level, share: share(props.value <= 0 ? 0 : props.value >= 1 ? 1 : props.value) })
           : t("rpg.xp.share", { share: share(props.value <= 0 ? 0 : props.value >= 1 ? 1 : props.value) })}
       </Text>
-      <View class={`w-full h-1.5 bg-track compact:h-1`}>
+      <View class={`w-full h-1.5 bg-track phone:h-1`}>
         <View
           class={`h-full bg-linear-to-r from-xp to-xp shadow-glow shadow-xp`}
           style={{ width: `${(props.value <= 0 ? 0 : props.value >= 1 ? 1 : props.value) * 100}%` }}

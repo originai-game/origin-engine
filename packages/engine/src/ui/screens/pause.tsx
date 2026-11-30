@@ -98,7 +98,7 @@ export function PauseScreen(props: PauseScreenProps) {
       veil="full"
       class={props.class}
       onAction={{ back: (e) => props.onResume?.(e) }}
-      mainClass="justify-center gap-6 transition duration-base ease-out starting:opacity-0 starting:-translate-x-6 compact:gap-4 short:gap-3"
+      mainClass="justify-center gap-xl transition duration-base ease-out starting:opacity-0 starting:-translate-x-6 short:gap-3"
       asideClass="items-center justify-center p-4"
       aside={props.side}
       footer={() => (
@@ -107,7 +107,7 @@ export function PauseScreen(props: PauseScreenProps) {
         </View>
       )}
     >
-      <Text class={`m-0 ${packClass("Screen", "heading")} portrait:self-center portrait:text-center portrait:text-display-xl compact:self-center compact:text-center`}>
+      <Text class={`m-0 ${packClass("Screen", "heading")} portrait:self-center portrait:text-center portrait:text-display-xl phone:self-center phone:text-center`}>
         {t("screen.pause.title")}
       </Text>
       <View class={`flex-col gap-y-1 w-full py-4 px-5 short:hidden ${packClass("Plate", "frame")}`}>
@@ -115,7 +115,7 @@ export function PauseScreen(props: PauseScreenProps) {
           <Text class="text-sm font-bold tracking-kicker uppercase text-fg-muted m-0">
             {t("screen.pause.objectiveLabel")}
           </Text>
-          <Text class="text-xl leading-snug font-semibold line-clamp-2 m-0 portrait:text-2xl compact:text-lg">
+          <Text class="text-xl leading-snug font-semibold line-clamp-2 m-0 portrait:text-2xl phone:text-lg">
             {props.objective}
           </Text>
         </Show>

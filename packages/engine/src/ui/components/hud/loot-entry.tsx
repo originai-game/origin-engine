@@ -39,7 +39,7 @@ export function HudLootEntry(props: HudLootEntryProps) {
       data-fading={props.fading}
     >
       <View class={`shrink-0 self-stretch w-0.75 bg-sheen data-uncommon:bg-uncommon data-rare:bg-rare data-epic:bg-epic data-legendary:bg-legendary data-mythic:bg-mythic`} data-uncommon={rarity() === "uncommon"} data-rare={rarity() === "rare"} data-epic={rarity() === "epic"} data-legendary={rarity() === "legendary"} data-mythic={rarity() === "mythic"} />
-      <View class="relative shrink-0 my-1 size-5 rounded-control overflow-hidden bg-raised-lo compact:size-4.5">
+      <View class="relative shrink-0 my-1 size-5 rounded-control overflow-hidden bg-raised-lo phone:size-4.5">
         <Show when={props.icon} fallback={
           <Show when={props.glyph}>
             <Icon class="absolute inset-0 size-full text-fg" name={props.glyph} />

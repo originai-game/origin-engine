@@ -49,21 +49,21 @@ export interface FlowChartScreenProps {
  */
 export function FlowChartScreen(props: FlowChartScreenProps) {
   return (
-    <ScreenStage
+    <ScreenStage stageClass="@container/flow-chart-body"
       screen="flow-chart"
       glass
       class={props.class}
-      mainClass="grow shrink basis-0 min-h-0"
+      mainClass="@container/flow-chart-body grow shrink basis-0 min-h-0"
       onAction={{ back: (e) => props.onBack?.(e) }}
       header={() => (
-        <View class="flex-row items-baseline gap-x-4 p-0 compact:flex-wrap compact:gap-y-1">
-          <Button class="compact:-ml-2" onPress={(e) => props.onBack?.(e)}>
+        <View class="flex-row items-baseline gap-x-4 p-0 @max-reflow/flow-chart-body:flex-wrap @max-reflow/flow-chart-body:gap-y-1">
+          <Button class="@max-reflow/flow-chart-body:-ml-2" onPress={(e) => props.onBack?.(e)}>
             <View class="flex-row items-center gap-x-1">
               <Icon class="size-4 rtl:-scale-x-100 rtl:scale-y-100 shrink" name="chevronLeft" />
               <Text class="shrink">{t("screen.common.back")}</Text>
             </View>
           </Button>
-          <Text class={`font-display text-display-lg font-bold leading-tight tracking-xs grow shrink m-0 compact:text-3xl compact:basis-full ${packClass("FlowChart", "heading")}`}>
+          <Text class={`font-display text-display-lg font-bold leading-tight tracking-xs grow shrink m-0 @max-reflow/flow-chart-body:text-3xl @max-reflow/flow-chart-body:basis-full ${packClass("FlowChart", "heading")}`}>
             {t("screen.flow-chart.title")}
           </Text>
         </View>
@@ -74,7 +74,7 @@ export function FlowChartScreen(props: FlowChartScreenProps) {
             <Text class="text-sm font-bold uppercase tracking-wide text-accent-ink">{t("screen.flow-chart.selected")}</Text>
             <Text class="text-xl font-semibold leading-snug">{props.detail}</Text>
           </View>
-          <Button variant="primary" class="ml-auto min-w-45 compact:basis-full" disabled={!props.canPlay} onPress={(e) => { if (props.canPlay) props.onPlay?.(e); }}>
+          <Button variant="primary" class="ml-auto min-w-45 @max-reflow/flow-chart-body:basis-full" disabled={!props.canPlay} onPress={(e) => { if (props.canPlay) props.onPlay?.(e); }}>
             <Text>{t("screen.flow-chart.play")}</Text>
           </Button>
         </View>

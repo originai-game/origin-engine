@@ -20,18 +20,18 @@ export interface StrategyClockProps {
 export function StrategyClock(props: StrategyClockProps) {
   return (
     <View
-      class={`group/clock flex-row items-center gap-x-2.5 w-fit max-w-full min-w-0 py-1.5 px-4 compact:w-full compact:gap-x-1.5 compact:py-1 compact:px-2.5 ${packClass("Plate", "frame")}`}
+      class={`group/clock flex-row items-center gap-x-2.5 w-fit max-w-full min-w-0 py-1.5 px-4 phone:w-full phone:gap-x-1.5 phone:py-1 phone:px-2.5 ${packClass("Plate", "frame")}`}
       role="timer"
       label={props.label !== "" ? props.label : t("strategy.clock.name")}
       valueText={props.time}
       data-paused={props.paused}
     >
       <Show when={props.label !== ""}>
-        <Text class={`min-w-0 text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden opacity-quiet compact:text-xs compact:tracking-normal`}>
+        <Text class={`min-w-0 text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden opacity-quiet phone:text-xs phone:tracking-normal`}>
           {props.label}
         </Text>
       </Show>
-      <Text class={`shrink text-lg leading-tight font-bold tabular-nums whitespace-nowrap text-stroke-3 text-stroke-bg compact:text-reading`}>
+      <Text class={`shrink text-lg leading-tight font-bold tabular-nums whitespace-nowrap text-stroke-3 text-stroke-bg phone:text-reading`}>
         {props.time}
       </Text>
       <Show when={props.paused} fallback={

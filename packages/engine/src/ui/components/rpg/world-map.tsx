@@ -69,7 +69,7 @@ function LegendMark(props: { kind: string }) {
 export function RpgWorldMap(props: RpgWorldMapProps) {
   let node: UiNode | undefined;
   return (
-    <View class={`relative flex-col size-full text-fg`}>
+    <View class={`@container/world-map-body relative flex-col size-full text-fg`}>
       <ViewportPrimitive.Root
         id={props.id} panX={props.panX} panY={props.panY} zoom={props.zoom}
         minZoom={props.minZoom} maxZoom={props.maxZoom} panStep={props.panStep}
@@ -128,7 +128,7 @@ export function RpgWorldMap(props: RpgWorldMapProps) {
                       </Match>
                     </Switch>
                   </View>
-                  <Text class={`absolute left-1/2 -translate-x-1/2 top-10.25 whitespace-nowrap text-sm font-semibold compact:hidden compact:group-data-selected/marker:block group-data-selected/marker:top-11.5 group-data-selected/marker:text-base ${packClass("Chip", "frame")}`}>
+                  <Text class={`absolute left-1/2 -translate-x-1/2 top-10.25 whitespace-nowrap text-sm font-semibold @max-reflow/world-map-body:hidden @max-reflow/world-map-body:group-data-selected/marker:block group-data-selected/marker:top-11.5 group-data-selected/marker:text-base ${packClass("Chip", "frame")}`}>
                     {m().label}
                   </Text>
                 </View>
@@ -138,18 +138,18 @@ export function RpgWorldMap(props: RpgWorldMapProps) {
         </View>
       </ViewportPrimitive.Root>
       <Show when={props.here}>
-        <View class={`absolute left-2 top-2 flex-row items-center gap-1 py-0.5 px-2 compact:left-1 compact:top-1 ${packClass("Plate", "frame")}`}>
+        <View class={`absolute left-2 top-2 flex-row items-center gap-1 py-0.5 px-2 @max-reflow/world-map-body:left-1 @max-reflow/world-map-body:top-1 ${packClass("Plate", "frame")}`}>
           <View class={`shrink size-4 rounded-full bg-hud-accent shadow-glow`} />
           <Text class={`text-caption whitespace-nowrap`}>{props.here}</Text>
         </View>
       </Show>
       <Show when={(props.legend ?? []).length}>
-        <View class={`absolute left-2 bottom-2 max-w-47/50 flex-row flex-wrap items-center gap-x-2 gap-y-1 py-0.5 px-3 text-caption compact:left-1 compact:right-1 compact:bottom-1 compact:flex-nowrap compact:justify-center compact:px-2 compact:text-sm ${packClass("Plate", "frame")}`} role="group" label={t("rpg.map.legend")}>
+        <View class={`absolute left-2 bottom-2 max-w-47/50 flex-row flex-wrap items-center gap-x-2 gap-y-1 py-0.5 px-md text-caption @max-reflow/world-map-body:left-1 @max-reflow/world-map-body:right-1 @max-reflow/world-map-body:bottom-1 @max-reflow/world-map-body:flex-nowrap @max-reflow/world-map-body:justify-center @max-reflow/world-map-body:text-sm ${packClass("Plate", "frame")}`} role="group" label={t("rpg.map.legend")}>
           <For each={props.legend ?? []} key={(l) => l.id}>
             {(l) => (
               <View class={`shrink-0 flex-row items-center gap-1 whitespace-nowrap`}>
                 <LegendMark kind={l().kind} />
-                <Text class={`text-caption compact:text-sm`}>{l().label}</Text>
+                <Text class={`text-caption @max-reflow/world-map-body:text-sm`}>{l().label}</Text>
               </View>
             )}
           </For>

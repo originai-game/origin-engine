@@ -38,7 +38,7 @@ export interface RpgCharacterProps {
 export function RpgCharacter(props: RpgCharacterProps) {
   return (
     <View
-      class={`group/sheet flex-col ${packClass("Panel", "frame")}`}
+      class={`@container/character-body group/sheet flex-col ${packClass("Panel", "frame")}`}
       label={props.title !== "" ? props.title : props.name}
       data-narrow={props.compact}
       data-dense={props.dense}
@@ -47,14 +47,14 @@ export function RpgCharacter(props: RpgCharacterProps) {
           <View class={`flex-row items-start w-full gap-x-3 pb-2 inset-shadow-underline inset-shadow-sheen`}>
             <Show when={props.portrait !== 0}>
               <Image
-                class={`size-16 shrink-0 rounded-block compact:size-12`}
+                class={`size-16 shrink-0 rounded-block @max-reflow/character-body:size-12`}
                 src={props.portrait}
                 label=""
               />
             </Show>
             <View class={`flex-col items-start min-w-0 gap-y-0.5`}>
               <Text
-                class={`max-w-full text-3xl leading-flat font-bold tracking-label uppercase text-fg compact:text-xl`}
+                class={`max-w-full text-3xl leading-flat font-bold tracking-label uppercase text-fg @max-reflow/character-body:text-xl`}
               >
                 {props.name}
               </Text>
@@ -88,7 +88,7 @@ export function RpgCharacter(props: RpgCharacterProps) {
             {(s) => (
             <Show when={s().side === "start"}>
               <View
-                class={`flex-row items-center justify-center gap-1 group/cell flex size-19 p-1 text-fg data-empty:bg-tile data-empty:text-fg-muted compact:size-13.5 compact:p-0.5 group-data-dense/sheet:size-12 group-data-dense/sheet:p-0.5 ${packClass("Button", "plate")}`}
+                class={`flex-row items-center justify-center gap-1 group/cell flex size-19 p-1 text-fg data-empty:bg-tile data-empty:text-fg-muted @max-reflow/character-body:size-13.5 @max-reflow/character-body:p-0.5 group-data-dense/sheet:size-12 group-data-dense/sheet:p-0.5 ${packClass("Button", "plate")}`}
                 role="button"
                 label={s().label}
                 selected={s().id === props.selected}
@@ -121,7 +121,7 @@ export function RpgCharacter(props: RpgCharacterProps) {
             {(s) => (
             <Show when={s().side === "end"}>
               <View
-                class={`flex-row items-center justify-center gap-1 group/cell flex size-19 p-1 text-fg data-empty:bg-tile data-empty:text-fg-muted compact:size-13.5 compact:p-0.5 group-data-dense/sheet:size-12 group-data-dense/sheet:p-0.5 ${packClass("Button", "plate")}`}
+                class={`flex-row items-center justify-center gap-1 group/cell flex size-19 p-1 text-fg data-empty:bg-tile data-empty:text-fg-muted @max-reflow/character-body:size-13.5 @max-reflow/character-body:p-0.5 group-data-dense/sheet:size-12 group-data-dense/sheet:p-0.5 ${packClass("Button", "plate")}`}
                 role="button"
                 label={s().label}
                 selected={s().id === props.selected}

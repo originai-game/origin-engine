@@ -53,7 +53,7 @@ export interface RpgCraftingProps {
  */
 export function RpgCrafting(props: RpgCraftingProps) {
   return (
-    <View class={`grow shrink basis-0 w-full gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")}`} label={props.title || t("rpg.craft.title")} busy={(props.loading ?? false) || (props.busy ?? false)}>
+    <View class={`@container/crafting-body grow shrink basis-0 w-full gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")}`} label={props.title || t("rpg.craft.title")} busy={(props.loading ?? false) || (props.busy ?? false)}>
       <View class="absolute left-4 right-3/10 top-0 h-px bg-linear-to-r from-slot-selected-edge to-transparent to-70% pointer-events-none" />
       <View class={`min-h-12 border-b border-border-muted w-full py-1 px-4 gap-0.5`}>
         <Text class={`text-xs font-semibold tracking-kicker uppercase text-fg-muted whitespace-nowrap`}>
@@ -81,8 +81,8 @@ export function RpgCrafting(props: RpgCraftingProps) {
             </Text>
           </Show>
       }>
-        <View class="grow shrink basis-0 grid grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] gap-x-4 gap-y-3 w-full compact:flex compact:flex-col">
-          <View class={`gap-1 overflow-auto compact:grow-0 compact:shrink compact:basis-auto compact:max-h-2/5`} role="listbox" label={t("rpg.craft.title")}>
+        <View class="grow shrink basis-0 grid grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] gap-x-4 gap-y-3 w-full @max-reflow/crafting-body:flex @max-reflow/crafting-body:flex-col">
+          <View class={`gap-1 overflow-auto @max-reflow/crafting-body:grow-0 @max-reflow/crafting-body:shrink @max-reflow/crafting-body:basis-auto @max-reflow/crafting-body:max-h-2/5`} role="listbox" label={t("rpg.craft.title")}>
             <For each={(props.recipes ?? [])} key={(recipe) => recipe.id}>
               {(recipe) => (
               <View class={`flex-row items-center justify-start gap-1 group/row relative text-fg transition duration-control w-full min-h-11 pr-2 pl-3 py-1 hover:bg-surface-hover ${recipe().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} disabled:text-fg-subtle data-down:opacity-dim data-tier-uncommon:text-uncommon data-tier-rare:text-rare data-tier-epic:text-epic data-tier-legendary:text-legendary data-tier-mythic:text-mythic`} role="option" selected={recipe().id === props.selected} disabled={(props.loading ?? false) || (props.busy ?? false)} onPress={(e) => props.onChoose?.(e, recipe().id)} data-not-can={!(recipe().canCraft)} data-selected={recipe().id === props.selected} data-tier-uncommon={(recipe().rarity ||'common') === "uncommon"} data-tier-rare={(recipe().rarity ||'common') === "rare"} data-tier-epic={(recipe().rarity ||'common') === "epic"} data-tier-legendary={(recipe().rarity ||'common') === "legendary"} data-tier-mythic={(recipe().rarity ||'common') === "mythic"}>
@@ -116,7 +116,7 @@ export function RpgCrafting(props: RpgCraftingProps) {
           <For each={(props.recipes ?? [])} key={(recipe) => recipe.id}>
             {(recipe) => (
             <Show when={recipe().id === props.selected}>
-              <View class={`group/tier gap-0 compact:grow compact:shrink compact:basis-0 text-common data-tier-uncommon:text-uncommon data-tier-rare:text-rare data-tier-epic:text-epic data-tier-legendary:text-legendary data-tier-mythic:text-mythic`} label={recipe().name} data-tier-uncommon={(recipe().rarity || 'common') === "uncommon"} data-tier-rare={(recipe().rarity || 'common') === "rare"} data-tier-epic={(recipe().rarity || 'common') === "epic"} data-tier-legendary={(recipe().rarity || 'common') === "legendary"} data-tier-mythic={(recipe().rarity || 'common') === "mythic"}>
+              <View class={`group/tier gap-0 @max-reflow/crafting-body:grow @max-reflow/crafting-body:shrink @max-reflow/crafting-body:basis-0 text-common data-tier-uncommon:text-uncommon data-tier-rare:text-rare data-tier-epic:text-epic data-tier-legendary:text-legendary data-tier-mythic:text-mythic`} label={recipe().name} data-tier-uncommon={(recipe().rarity || 'common') === "uncommon"} data-tier-rare={(recipe().rarity || 'common') === "rare"} data-tier-epic={(recipe().rarity || 'common') === "epic"} data-tier-legendary={(recipe().rarity || 'common') === "legendary"} data-tier-mythic={(recipe().rarity || 'common') === "mythic"}>
                 <View class="shrink w-full gap-3 overflow-auto">
                   <View class={`items-center justify-center h-24 relative`}>
                     <View class={`absolute inset-0 opacity-dim bg-linear-to-b from-fg-subtle to-transparent group-data-tier-uncommon/tier:from-uncommon group-data-tier-rare/tier:from-rare group-data-tier-epic/tier:from-epic group-data-tier-legendary/tier:from-legendary group-data-tier-mythic/tier:from-mythic`} />

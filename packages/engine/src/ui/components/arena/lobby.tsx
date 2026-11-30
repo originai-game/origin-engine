@@ -60,13 +60,13 @@ export interface ArenaLobbyProps {
  * dropped, and a long word wraps without breaking.
  */
 const CARD = `w-full max-h-full flex-col gap-y-3 ${packClass("Panel", "frame")}`;
-const BUTTON = `flex-row items-center justify-center gap-x-1 min-h-11 px-4 min-w-30 text-caption font-bold tracking-label uppercase disabled:opacity-dim compact:flex-1 ${packClass("Button", "plate")}`;
+const BUTTON = `flex-row items-center justify-center gap-x-1 min-h-11 px-4 min-w-30 text-caption font-bold tracking-label uppercase disabled:opacity-dim @max-reflow/lobby-body:flex-1 ${packClass("Button", "plate")}`;
 const KEYCAP = "shrink-0 pointer-coarse:hidden text-xl leading-none";
 /** A tag in a state's own colour (an accent or gold fill and its ink): the pack's neutral chip does not dress it. */
 const ACCENT_TAG = `shrink-0 py-0 px-1 text-xs leading-normal font-bold tracking-label uppercase whitespace-nowrap rounded-control`;
 const TAG = `${ACCENT_TAG} ${packClass("Chip", "frame")}`;
-const PORTRAIT = "shrink-0 size-13 p-0.75 rounded-panel bg-linear-to-b from-rim-strong via-rim via-45% to-rim-soft compact:size-10";
-const SEAT = "flex-row flex-wrap items-center gap-x-1 gap-y-0.5 min-h-11 py-1 px-2 rounded-card compact:min-h-9 compact:py-0.5 compact:px-1 compact:gap-x-1";
+const PORTRAIT = "shrink-0 size-13 p-0.75 rounded-panel bg-linear-to-b from-rim-strong via-rim via-45% to-rim-soft @max-reflow/lobby-body:size-10";
+const SEAT = "flex-row flex-wrap items-center gap-x-1 gap-y-0.5 min-h-11 py-1 px-sm rounded-card @max-reflow/lobby-body:min-h-9 @max-reflow/lobby-body:py-0.5 @max-reflow/lobby-body:gap-x-1";
 
 /**
  * A match lobby: its heading and detail line, the seats in the game's order
@@ -78,7 +78,7 @@ export function ArenaLobby(props: ArenaLobbyProps) {
   const heading = () => (props.title ?? "") != "" ? props.title : t("arena.lobby.title");
   const slots = () => props.slots ?? [];
   return (
-    <View class={CARD} label={heading()}>
+    <View class={`@container/lobby-body ${CARD ?? ""}`} label={heading()}>
       <View class="flex-row flex-wrap items-baseline gap-x-3 gap-y-1">
         <Text class="min-w-0 text-title leading-tight font-bold uppercase tracking-sm text-fg">{heading()}</Text>
         <Show when={(props.detail ?? "") != ""}>
@@ -108,7 +108,7 @@ export function ArenaLobby(props: ArenaLobbyProps) {
                       </Show>
                     </View>
                   </View>
-                  <View class="flex-1 min-w-0 flex-col gap-y-0.5 compact:basis-24">
+                  <View class="flex-1 min-w-0 flex-col gap-y-0.5 @max-reflow/lobby-body:basis-24">
                     <Text class={`text-start text-reading leading-tight font-bold text-fg ${s().open ? "text-fg-muted" : ""}`}>{s().open ? t("arena.lobby.open") : s().name}</Text>
                     <Show when={s().host || s().local}>
                       <View class="flex-row flex-wrap gap-x-0.5 gap-y-0.5">
@@ -123,7 +123,7 @@ export function ArenaLobby(props: ArenaLobbyProps) {
                   </View>
                   <Show when={!s().open}>
                     <View
-                      class={`flex-row items-center gap-x-1 whitespace-nowrap text-caption font-bold tracking-label uppercase compact:ml-auto ${s().ready ? "text-success shadow-glow-sm shadow-boon" : "text-fg-muted"}`}
+                      class={`flex-row items-center gap-x-1 whitespace-nowrap text-caption font-bold tracking-label uppercase @max-reflow/lobby-body:ml-auto ${s().ready ? "text-success shadow-glow-sm shadow-boon" : "text-fg-muted"}`}
                     >
                       <Icon class="size-4" name={s().ready ? "check" : "clock"} />
                       <Text class="whitespace-nowrap">{s().ready ? t("arena.lobby.ready") : t("arena.lobby.notReady")}</Text>
@@ -131,7 +131,7 @@ export function ArenaLobby(props: ArenaLobbyProps) {
                   </Show>
                   <Show when={s().open && props.canInvite}>
                     <View
-                      class="flex-none flex-row items-center gap-x-0.5 min-h-8 px-4 text-caption font-bold tracking-label uppercase text-fg bg-linear-to-b from-glass-hi to-raised-pressed inset-shadow-lit inset-ring-hairline inset-ring-border rounded-button hover:bg-none hover:bg-linear-to-b hover:from-raised-hi hover:to-raised-lo compact:ml-auto"
+                      class="flex-none flex-row items-center gap-x-0.5 min-h-8 px-4 text-caption font-bold tracking-label uppercase text-fg bg-linear-to-b from-glass-hi to-raised-pressed inset-shadow-lit inset-ring-hairline inset-ring-border rounded-button hover:bg-none hover:bg-linear-to-b hover:from-raised-hi hover:to-raised-lo @max-reflow/lobby-body:ml-auto"
                       role="button"
                       label={t("arena.lobby.invite")}
                       onPress={(e) => props.onInvite?.(e, s().id)}
@@ -146,7 +146,7 @@ export function ArenaLobby(props: ArenaLobbyProps) {
           </View>
         </Scroll>
       </Show>
-      <View class="flex-row flex-wrap justify-end gap-x-1 gap-y-1 pb-hud compact:flex-wrap">
+      <View class="flex-row flex-wrap justify-end gap-x-1 gap-y-1 pb-hud @max-reflow/lobby-body:flex-wrap">
         <Show when={props.isReady} fallback={
           <View class={BUTTON} role="button" label={t("arena.lobby.readyUp")} disabled={!(props.canReady ?? false)} onPress={(e) => props.onReady?.(e)}>
             <Text class={KEYCAP} glyph="details" />
@@ -160,7 +160,7 @@ export function ArenaLobby(props: ArenaLobbyProps) {
         </Show>
         <Show when={props.isHost}>
           <View
-            class={`flex-row items-center justify-center gap-x-1 min-h-11 px-4 min-w-30 text-caption font-bold tracking-label uppercase disabled:opacity-dim compact:flex-1 ${packClass("Button", "plate", "primary")}`}
+            class={`flex-row items-center justify-center gap-x-1 min-h-11 px-4 min-w-30 text-caption font-bold tracking-label uppercase disabled:opacity-dim @max-reflow/lobby-body:flex-1 ${packClass("Button", "plate", "primary")}`}
             role="button"
             label={t("arena.lobby.start")}
             disabled={!(props.canStart ?? false)}

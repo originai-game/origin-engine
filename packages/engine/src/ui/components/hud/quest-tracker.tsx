@@ -21,9 +21,9 @@ export interface RpgQuestTrackerProps {
 export function RpgQuestTracker(props: RpgQuestTrackerProps) {
   const firstUndone = () => props.steps.findIndex((s) => !s.done);
   return (
-    <View class={`gap-y-1.5 gap-x-2 w-62.5 max-w-full px-3 py-2.5 data-empty:hidden compact:w-full ${packClass("Plate", "frame")}`} role="status" label={props.label !== '' ? props.label : t("rpg.quests.main")} data-empty={!props.name}>
+    <View class={`gap-y-1.5 gap-x-2 w-62.5 max-w-full px-3 py-2.5 data-empty:hidden phone:w-full ${packClass("Plate", "frame")}`} role="status" label={props.label !== '' ? props.label : t("rpg.quests.main")} data-empty={!props.name}>
       <Show when={props.name}>
-        <View class="gap-y-0.5 pb-1 border-b border-border-muted compact:hidden">
+        <View class="gap-y-0.5 pb-1 border-b border-border-muted phone:hidden">
           <Text class={`text-xs font-semibold tracking-label uppercase text-gold whitespace-nowrap text-shadow-lift text-shadow-bg overflow-hidden`}>
             {props.label !== '' ? props.label : t("rpg.quests.main")}
           </Text>
@@ -41,7 +41,7 @@ export function RpgQuestTracker(props: RpgQuestTrackerProps) {
         <View class="gap-y-1 gap-x-2 p-0 m-0">
           <For each={props.steps}>
             {(s, i) => (
-            <View class={`group/step flex-row items-center opacity-quiet gap-1.5 compact:hidden data-current:opacity-100 compact:data-current:flex`} data-done={s().done} data-current={i() === firstUndone()}>
+            <View class={`group/step flex-row items-center opacity-quiet gap-1.5 phone:hidden data-current:opacity-100 phone:data-current:flex`} data-done={s().done} data-current={i() === firstUndone()}>
               <View class={`shrink-0 rotate-45 inset-ring-regular inset-ring-gold mx-0.5 size-2 group-data-done/step:bg-none group-data-done/step:bg-gold`} />
               <Text class={`shrink min-w-0 text-caption font-semibold whitespace-nowrap truncate text-fg text-shadow-lift text-shadow-bg group-data-done/step:line-through`}>
                 {s().text}

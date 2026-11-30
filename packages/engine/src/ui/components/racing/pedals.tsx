@@ -15,10 +15,10 @@ export interface RacingPedalsProps {
  */
 export function RacingPedals(props: RacingPedalsProps) {
   return (
-    <View class={`flex-row items-end gap-x-3 text-fg compact:gap-x-2`} role="group" label={t("racing.pedals.name")}>
+    <View class={`flex-row items-end gap-x-md text-fg`} role="group" label={t("racing.pedals.name")}>
       <View class="flex-col items-center gap-y-1.25">
         <View
-          class={`relative w-3 h-14.5 overflow-hidden bg-well ring ring-rim compact:w-2.25 compact:h-10`}
+          class={`relative w-3 h-14.5 overflow-hidden bg-well ring ring-rim phone:w-2.25 phone:h-10`}
           role="meter"
           label={t("racing.pedals.throttleName")}
           valueMin={0}
@@ -27,11 +27,11 @@ export function RacingPedals(props: RacingPedalsProps) {
         >
           <View class="absolute bottom-0 left-0 w-full bg-boon" style={{ height: `${(props.throttle <= 0 ? 0 : props.throttle >= 1 ? 1 : props.throttle) * 100}%` }} />
         </View>
-        <Text class={`text-xs font-semibold tracking-label uppercase whitespace-nowrap compact:tracking-normal py-0.25 px-1.5 ${packClass("Plate", "frame")} text-fg-muted`}>{t("racing.pedals.throttle")}</Text>
+        <Text class={`text-xs font-semibold tracking-label uppercase whitespace-nowrap phone:tracking-normal py-0.25 px-1.5 ${packClass("Plate", "frame")} text-fg-muted`}>{t("racing.pedals.throttle")}</Text>
       </View>
       <View class="flex-col items-center gap-y-1.25">
         <View
-          class={`relative w-3 h-14.5 overflow-hidden bg-well ring ring-rim compact:w-2.25 compact:h-10`}
+          class={`relative w-3 h-14.5 overflow-hidden bg-well ring ring-rim phone:w-2.25 phone:h-10`}
           role="meter"
           label={t("racing.pedals.brakeName")}
           valueMin={0}
@@ -40,7 +40,7 @@ export function RacingPedals(props: RacingPedalsProps) {
         >
           <View class="absolute bottom-0 left-0 w-full bg-foe" style={{ height: `${(props.brake <= 0 ? 0 : props.brake >= 1 ? 1 : props.brake) * 100}%` }} />
         </View>
-        <Text class={`text-xs font-semibold tracking-label uppercase whitespace-nowrap compact:tracking-normal py-0.25 px-1.5 ${packClass("Plate", "frame")} text-fg-muted`}>{t("racing.pedals.brake")}</Text>
+        <Text class={`text-xs font-semibold tracking-label uppercase whitespace-nowrap phone:tracking-normal py-0.25 px-1.5 ${packClass("Plate", "frame")} text-fg-muted`}>{t("racing.pedals.brake")}</Text>
       </View>
     </View>
   );

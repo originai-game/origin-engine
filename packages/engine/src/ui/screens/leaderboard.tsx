@@ -46,17 +46,17 @@ export interface LeaderboardScreenProps {
  */
 export function LeaderboardScreen(props: LeaderboardScreenProps) {
   return (
-    <ScreenStage
+    <ScreenStage stageClass="@container/leaderboard-body"
       screen="leaderboard"
       scheme="dark"
       veil="full"
       class={`disabled:text-fg-subtle ${props.class ?? ""}`}
-      mainClass="grow shrink basis-0 min-h-0 gap-3 compact:gap-2"
+      mainClass="@container/leaderboard-body grow shrink basis-0 min-h-0 gap-md"
       onAction={{ back: (e) => props.onBack?.(e) }}
       header={() => (
         <View class="w-full max-w-256 flex-row flex-wrap items-center gap-y-2 gap-x-3 p-0 mx-auto">
           <Button class="shrink" onPress={(e) => props.onBack?.(e)}><Text>{t("screen.common.back")}</Text></Button>
-          <Text class="font-display text-display-xl font-bold leading-flat tracking-sm uppercase text-fg grow shrink m-0 compact:text-display-sm">
+          <Text class="font-display text-display-xl font-bold leading-flat tracking-sm uppercase text-fg grow shrink m-0 @max-reflow/leaderboard-body:text-display-sm">
             {t("screen.leaderboard.title")}
           </Text>
           <Button size="sm" class="shrink" onPress={(e) => props.onPeriod?.(e)}>
@@ -66,7 +66,7 @@ export function LeaderboardScreen(props: LeaderboardScreenProps) {
       )}
       footer={() => (
         <View class={`w-full max-w-256 flex-row items-center pr-3 pl-1 py-2 mx-auto gap-3 ${packClass("Plate", "frame")}`}>
-          <Text class={`text-center min-w-13 leading-9.5 whitespace-nowrap text-base font-bold tabular-nums m-0 compact:min-w-9.5 compact:leading-8 shrink ${packClass("Chip", "frame")}`}>
+          <Text class={`text-center min-w-13 leading-9.5 whitespace-nowrap text-base font-bold tabular-nums m-0 @max-reflow/leaderboard-body:min-w-9.5 @max-reflow/leaderboard-body:leading-8 shrink ${packClass("Chip", "frame")}`}>
             {t("screen.leaderboard.MeRank", { value: ordinal(props.me.rank) })}
           </Text>
           <Text class="text-base font-semibold whitespace-nowrap shrink m-0 overflow-hidden">
@@ -75,20 +75,20 @@ export function LeaderboardScreen(props: LeaderboardScreenProps) {
           <Text class="text-xs font-bold tracking-label uppercase text-hud-accent-ink bg-tile inset-shadow-overline inset-shadow-hud-accent inset-ring-hairline inset-ring-hud-accent whitespace-nowrap mr-auto py-0 px-1">
             {t("screen.leaderboard.you")}
           </Text>
-          <Text class="tabular-nums text-fg text-display-md font-bold whitespace-nowrap text-end m-0 compact:text-title shrink">
+          <Text class="tabular-nums text-fg text-display-md font-bold whitespace-nowrap text-end m-0 @max-reflow/leaderboard-body:text-title shrink">
             {t("screen.leaderboard.MeScore", { value: props.me.score })}
           </Text>
         </View>
       )}
     >
-      <Tabs class={`w-fit max-w-full mx-auto px-1 compact:w-full ${packClass("Plate", "frame")}`} label={t("screen.leaderboard.title")} value={props.tab} onValueChange={(v, d) => props.onTab?.(d.event!, v)}>
-        <Tab class="uppercase tracking-wide compact:tracking-sm compact:grow compact:basis-0 compact:min-w-0 compact:px-1" value="global">
+      <Tabs class={`w-fit max-w-full mx-auto px-1 @max-reflow/leaderboard-body:w-full ${packClass("Plate", "frame")}`} label={t("screen.leaderboard.title")} value={props.tab} onValueChange={(v, d) => props.onTab?.(d.event!, v)}>
+        <Tab class="uppercase tracking-wide @max-reflow/leaderboard-body:tracking-sm @max-reflow/leaderboard-body:grow @max-reflow/leaderboard-body:basis-0 @max-reflow/leaderboard-body:min-w-0 @max-reflow/leaderboard-body:px-1" value="global">
           <Text class="truncate">{t("screen.leaderboard.global")}</Text>
         </Tab>
-        <Tab class="uppercase tracking-wide compact:tracking-sm compact:grow compact:basis-0 compact:min-w-0 compact:px-1" value="friends">
+        <Tab class="uppercase tracking-wide @max-reflow/leaderboard-body:tracking-sm @max-reflow/leaderboard-body:grow @max-reflow/leaderboard-body:basis-0 @max-reflow/leaderboard-body:min-w-0 @max-reflow/leaderboard-body:px-1" value="friends">
           <Text class="truncate">{t("screen.leaderboard.friends")}</Text>
         </Tab>
-        <Tab class="uppercase tracking-wide compact:tracking-sm compact:grow compact:basis-0 compact:min-w-0 compact:px-1" value="league">
+        <Tab class="uppercase tracking-wide @max-reflow/leaderboard-body:tracking-sm @max-reflow/leaderboard-body:grow @max-reflow/leaderboard-body:basis-0 @max-reflow/leaderboard-body:min-w-0 @max-reflow/leaderboard-body:px-1" value="league">
           <Text class="truncate">{t("screen.leaderboard.league")}</Text>
         </Tab>
       </Tabs>
@@ -110,11 +110,11 @@ export function LeaderboardScreen(props: LeaderboardScreenProps) {
           <View>{props.board?.()}</View>
           <For each={props.rows}>
             {(r) => (
-            <View class={`group/row text-fg transition duration-control grid grid-cols-[auto_auto_minmax(0,1fr)_auto] items-center gap-x-3 pr-3 pl-1 py-1 hover:bg-surface-hover data-mine-you:text-fg data-down:opacity-dim compact:gap-x-2 active:scale-nudge ${r().you ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} ${packClass("List", "item")}`} onPress={(e) => props.onRow?.(e, r().id)} tabIndex={0} data-mine-other={!r().you} data-mine-you={r().you} data-promote={props.tab === "league"&& r().rank <= props.league.promote} data-place-1={(r().rank <= 3 ? r().rank : 0) === 1} data-place-2={(r().rank <= 3 ? r().rank : 0) === 2} data-place-3={(r().rank <= 3 ? r().rank : 0) === 3}>
-              <Text class={`text-center min-w-13 leading-9.5 whitespace-nowrap text-base font-bold tabular-nums rounded-control bg-layer-2 m-0 compact:min-w-9.5 compact:leading-8 group-data-place-1/row:bg-none group-data-place-1/row:bg-gold group-data-place-1/row:nine-none group-data-place-1/row:text-gold-fg group-data-place-2/row:bg-none group-data-place-2/row:bg-raised-hi group-data-place-2/row:nine-none group-data-place-2/row:text-fg group-data-place-3/row:bg-none group-data-place-3/row:bg-legendary group-data-place-3/row:nine-none group-data-place-3/row:text-legendary-fg ${r().rank <= 3 ? "" : packClass("Chip", "frame")}`}>
+            <View class={`group/row text-fg transition duration-control grid grid-cols-[auto_auto_minmax(0,1fr)_auto] items-center gap-x-md pr-3 pl-1 py-1 hover:bg-surface-hover data-mine-you:text-fg data-down:opacity-dim active:scale-nudge ${r().you ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} ${packClass("List", "item")}`} onPress={(e) => props.onRow?.(e, r().id)} tabIndex={0} data-mine-other={!r().you} data-mine-you={r().you} data-promote={props.tab === "league"&& r().rank <= props.league.promote} data-place-1={(r().rank <= 3 ? r().rank : 0) === 1} data-place-2={(r().rank <= 3 ? r().rank : 0) === 2} data-place-3={(r().rank <= 3 ? r().rank : 0) === 3}>
+              <Text class={`text-center min-w-13 leading-9.5 whitespace-nowrap text-base font-bold tabular-nums rounded-control bg-layer-2 m-0 @max-reflow/leaderboard-body:min-w-9.5 @max-reflow/leaderboard-body:leading-8 group-data-place-1/row:bg-none group-data-place-1/row:bg-gold group-data-place-1/row:nine-none group-data-place-1/row:text-gold-fg group-data-place-2/row:bg-none group-data-place-2/row:bg-raised-hi group-data-place-2/row:nine-none group-data-place-2/row:text-fg group-data-place-3/row:bg-none group-data-place-3/row:bg-legendary group-data-place-3/row:nine-none group-data-place-3/row:text-legendary-fg ${r().rank <= 3 ? "" : packClass("Chip", "frame")}`}>
                 {t("screen.leaderboard.RowRank", { value: ordinal(r().rank) })}
               </Text>
-              <Art class="size-8 compact:size-6" kind="emblem" src={r().texture} />
+              <Art class="size-8 @max-reflow/leaderboard-body:size-6" kind="emblem" src={r().texture} />
               <View class="flex-row items-center gap-1">
                 <Text class="text-base font-semibold whitespace-nowrap m-0 overflow-hidden shrink">
                   {r().name}
@@ -125,7 +125,7 @@ export function LeaderboardScreen(props: LeaderboardScreenProps) {
                   </Text>
                 </Show>
               </View>
-              <Text class="tabular-nums text-fg text-title font-bold whitespace-nowrap text-end m-0 group-data-place-1/row:text-gold group-data-mine-you/row:text-fg compact:text-base">
+              <Text class="tabular-nums text-fg text-title font-bold whitespace-nowrap text-end m-0 group-data-place-1/row:text-gold group-data-mine-you/row:text-fg @max-reflow/leaderboard-body:text-base">
                 {t("screen.leaderboard.RowScore", { value: r().score })}
               </Text>
             </View>

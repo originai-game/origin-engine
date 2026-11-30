@@ -9,6 +9,10 @@
   --space-xl: 24px;
   --space-xxl: 32px;
   --space-3xl: 48px;
+  --space-panel: 20px;
+  --space-panel-tight: 10px;
+  --space-gutter: 24px;
+  --space-section: 40px;
   --radius-control: 4px;
   --radius-field: 6px;
   --radius-block: 8px;
@@ -31,6 +35,14 @@
   --size-6xl: 240px;
   --size-7xl: 288px;
   --size-touch: 44px;
+  --size-control-sm: 32px;
+  --size-control: 36px;
+  --size-control-lg: 40px;
+  --size-row: 44px;
+  --size-header: 56px;
+  --size-portrait: 52px;
+  --size-ability: 52px;
+  --size-ultimate: 84px;
   /* Panel, column and track widths (`--measure-*`): how wide a block of
      content runs before it wraps or scrolls. */
   --measure-xs: 200px;
@@ -40,6 +52,9 @@
   --measure-xl: 560px;
   --measure-xxl: 720px;
   --measure-3xl: 960px;
+  /* Component-body reflow preserves the former 600-point arrangement
+     threshold while allowing packs to choose it independently of density. */
+  --measure-reflow: 600px;
   /* Line widths (`--stroke-*`): material edges, hairline frames, field rims,
      open triggers, thick marks and the focus ring. */
   --stroke-edge: 0.5px;

@@ -1,5 +1,6 @@
 import { For, View, t, type UiEvent } from "@origingame/engine/ui";
 import { AbilitySlot } from "./ability-slot";
+import { Inline } from "../../layout/flow";
 import "./ability-bar.en.strings.ts";
 
 export interface AbilityBarProps {
@@ -13,24 +14,24 @@ export interface AbilityBarProps {
 
 /**
  * A strip of AbilitySlot blocks, and nothing else: the slot draws
- * itself, the strip places them. Each place is --ability-bar-slot-size
- * wide and, where the strip is given less, shrinks alike down to
- * --ability-bar-slot-min; under that the strip breaks into lines, so it
+ * itself, the strip places them. Each place uses the theme's ability size
+ * and, where the strip is given less, shrinks alike down to the touch
+ * minimum; under that the strip breaks into lines, so it
  * never overflows. A game that wants another arrangement (two rows,
  * groups, an ultimate at the end) lays AbilitySlot out itself in the
  * same way.
  */
 export function AbilityBar(props: AbilityBarProps) {
   return (
-    <View class={`flex-row flex-wrap items-start justify-center p-0 m-0 gap-1 data-column:flex-col data-column:flex-nowrap`} role="toolbar" label={t("component.ability-bar.name")} data-column={props.column}>
+    <Inline class="items-start justify-center p-0 m-0 gap-xs data-column:flex-col data-column:flex-nowrap" role="toolbar" label={t("component.ability-bar.name")} data-column={props.column}>
       <For each={props.slots}>
         {(s) => (
-        <View class="shrink basis-16 w-16 min-w-11 items-center gap-2">
+        <View class="shrink basis-ability w-ability min-w-touch items-center gap-sm">
           <AbilitySlot icon={s().icon} name={s().name} action={s().action} hotkey={s().hotkey} cooldown={s().cooldown} cooldownMax={s().cooldownMax} charges={0} maxCharges={0} count={s().count ?? 0} cost={s().cost} unaffordable={s().unaffordable} outOfRange={false} active={s().active} locked={s().locked} disabled={false} ultimate={-1} level={0} maxLevel={0} fit={true} onUse={(e) => props.onUse?.(e, s().id)} />
         </View>
         )}
       </For>
-    </View>
+    </Inline>
   );
 }
 

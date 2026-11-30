@@ -4,8 +4,8 @@
     "MenuList.frame": "flex-col gap-1",
     "MenuList.indicator": "absolute inset-0 -skew-x-12 bg-linear-to-r from-accent/45 via-accent/15 to-transparent border-s-4 border-accent shadow-glow shadow-accent/40 pointer-events-none",
     "MenuList.indicator.danger": "from-danger/45 via-danger/15 border-danger shadow-danger/40",
-    "MenuList.label": "text-start font-display italic font-bold text-3xl leading-tight tracking-wide text-shadow-lift text-shadow-bg portrait:text-4xl",
-    "MenuList.label.md": "text-2xl portrait:text-3xl",
+    "MenuList.label": "text-start font-display italic font-bold text-menu @sm/menu:text-menu-wide leading-tight tracking-wide text-shadow-lift text-shadow-bg",
+    "MenuList.label.md": "text-menu-minor @sm/menu:text-menu-minor-wide",
     "MenuList.line": "text-start text-base font-semibold text-fg-muted group-data-current/entry:text-fg whitespace-nowrap overflow-hidden"
   }
 }

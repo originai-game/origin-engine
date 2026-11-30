@@ -34,7 +34,7 @@ export interface SplashScreenProps {
  */
 export function SplashScreen(props: SplashScreenProps) {
   return (
-    <View class={`absolute inset-0 scheme-dark text-fg items-center gap-y-6 p-12 compact:pt-8 compact:pb-15 compact:px-6 ${packClass("Screen", "frame")} ${props.class ?? ""}`} onPress={(e) => props.onSkip?.(e)} onAction={{ confirm: (e) => props.onSkip?.(e) }}>
+    <View class={`absolute inset-0 scheme-dark text-fg items-center gap-y-6 p-12 phone:pt-8 phone:pb-15 phone:px-6 ${packClass("Screen", "frame")} ${props.class ?? ""}`} onPress={(e) => props.onSkip?.(e)} onAction={{ confirm: (e) => props.onSkip?.(e) }}>
       <Backdrop art={0} />
       <View class="items-center gap-y-6 w-full mt-auto">
         <For each={props.marks}>
@@ -45,7 +45,7 @@ export function SplashScreen(props: SplashScreenProps) {
                   {m().name}
                 </Text>
             }>
-              <Art class="aspect-2/1 h-auto object-contain compact:w-4/5" kind="logo" src={m().texture} />
+              <Art class="aspect-2/1 h-auto object-contain phone:w-4/5" kind="logo" src={m().texture} />
             </Show>
           </View>
           )}
@@ -72,7 +72,7 @@ export function SplashScreen(props: SplashScreenProps) {
           <Progress value={100 * (props.progress > 1 ? 1 : props.progress)} label={props.status} />
         </View>
       </Show>
-      <View class={`flex-row absolute right-6 bottom-4 items-center gap-x-2 text-caption text-fg-muted compact:bottom-4 compact:justify-center compact:inset-x-4`}>
+      <View class={`flex-row absolute right-6 bottom-4 items-center gap-x-2 text-caption text-fg-muted phone:bottom-4 phone:justify-center phone:inset-x-4`}>
         <InputGlyph class="pointer-coarse:hidden" keyLabel={t("screen.splash.skipKey")} size="sm" />
         <Text class="pointer-coarse:hidden shrink">{t("screen.splash.skip")}</Text>
         <Text class="hidden pointer-coarse:flex shrink">{t("screen.splash.tap")}</Text>

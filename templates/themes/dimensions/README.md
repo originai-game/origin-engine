@@ -31,7 +31,9 @@ a param. A value's `params` give each hole a default (a param may hold
 holes itself); the type, motion and density values may refine one, and the
 recipe's `params` win. A param no picked value has is an error, and two
 dimensions may not write the same slot. The type values carry the
-display `fontSize` steps in `theme`. A pack is then its colours, one pick
+display `fontSize` steps in `theme`. Frames carry their ability/ultimate
+geometry in `theme.size`, not class-string params; each entry is fixed points
+or a complete `{compact, comfortable, touch, pad}` table. A pack is then its colours, one pick
 per dimension, a few params and only the overrides no value has.
 
 Colour refs inside `art` are palette roles, `top` and `bottom` (the piece's

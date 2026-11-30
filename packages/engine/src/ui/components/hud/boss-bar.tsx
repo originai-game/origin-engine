@@ -85,7 +85,7 @@ export function BossBar(props: BossBarProps) {
   };
   return (
     <View
-      class={`flex-col items-center w-full max-w-150 gap-y-1.5 py-2 px-4 compact:gap-y-1 compact:py-1 compact:px-2 ${packClass("Plate", "frame")}`}
+      class={`flex-col items-center w-full max-w-150 gap-y-1.5 py-sm px-lg phone:gap-y-1 ${packClass("Plate", "frame")}`}
       role="region"
       label={(props.name ?? "") !== "" ? props.name : t("hud.boss-bar.name")}
       busy={props.loading}
@@ -95,11 +95,11 @@ export function BossBar(props: BossBarProps) {
           <View class={`shrink-0 size-1.5 rotate-45 bg-foe`} />
           <Text class={`text-xs font-semibold tracking-label uppercase whitespace-nowrap text-foe-ink`}>{t("hud.boss-bar.tag")}</Text>
         </View>
-        <Text class={`shrink min-w-0 text-2xl leading-tight font-bold tracking-label uppercase whitespace-nowrap truncate text-fg compact:text-reading`}>
+        <Text class={`shrink min-w-0 text-2xl leading-tight font-bold tracking-label uppercase whitespace-nowrap truncate text-fg phone:text-reading`}>
           {(props.name ?? "") !== "" ? props.name : t("hud.boss-bar.name")}
         </Text>
         <Show when={(props.epithet ?? "") !== ""}>
-          <Text class={`shrink min-w-0 text-xs font-semibold tracking-label uppercase whitespace-nowrap truncate text-fg-muted compact:hidden`}>
+          <Text class={`shrink min-w-0 text-xs font-semibold tracking-label uppercase whitespace-nowrap truncate text-fg-muted phone:hidden`}>
             {props.epithet}
           </Text>
         </Show>
@@ -134,7 +134,7 @@ export function BossBar(props: BossBarProps) {
                 const pos = () => phaseAt(p(), i(), (props.phases ?? []).length);
                 return (
                   <View
-                    class={`absolute size-2.25 rotate-45 compact:size-1.75 data-passed:opacity-muted ${packClass("Boss", "phase")}`}
+                    class={`absolute size-2.25 rotate-45 phone:size-1.75 data-passed:opacity-muted ${packClass("Boss", "phase")}`}
                     data-passed={p().complete === true || (max() > 0 && (props.value ?? 0) / max() <= pos())}
                     style={{ left: `calc(${pos() * 100}% - 0.321rem)`, top: "calc(50% - 0.321rem)" }}
                   />
@@ -169,7 +169,7 @@ export function BossBar(props: BossBarProps) {
               </Show>
               <For each={props.weaknesses ?? []} key={(w) => w.id}>
                 {(w) => (
-                  <View class={`relative shrink-0 size-5.5 rounded-control bg-foe compact:size-4`} role="image" label={t("hud.boss-bar.weak", { name: w().name ?? ""})}>
+                  <View class={`relative shrink-0 size-5.5 rounded-control bg-foe phone:size-4`} role="image" label={t("hud.boss-bar.weak", { name: w().name ?? ""})}>
                     <Show when={w().icon} fallback={
                       <View class="absolute inset-0.5 rounded-control flex-row items-center justify-center bg-raised-lo">
                         <Show when={w().glyph}>

@@ -23,7 +23,7 @@ export interface RpgPartyProps {
 
 export function RpgParty(props: RpgPartyProps) {
   return (
-    <View class={`group/party flex-col w-full text-fg text-stroke-3 text-stroke-bg`} role="group" label={t("rpg.party.name")} data-dense={props.dense}>
+    <View class={`@container/party-body group/party flex-col w-full text-fg text-stroke-3 text-stroke-bg`} role="group" label={t("rpg.party.name")} data-dense={props.dense}>
       <Show when={(props.members ?? []).length} fallback={
           <View class="text-fg-muted" role="status">
             <Text>{t("rpg.party.empty")}</Text>
@@ -33,7 +33,7 @@ export function RpgParty(props: RpgPartyProps) {
           <For each={props.members ?? []} key={(m) => m.id}>
             {(m) => (
             <View class="relative flex-1 min-w-0 flex-col gap-y-px p-1" role="option" label={m().name} selected={m().id === props.selected} data-selected={m().id === props.selected} data-down={m().down} onPress={(e) => props.onChoose?.(e, m().id)}>
-              <View class="relative w-full aspect-[1.5] compact:aspect-[1.15] group-data-dense/party:aspect-[2] overflow-hidden bg-tile">
+              <View class="relative w-full aspect-[1.5] @max-reflow/party-body:aspect-[1.15] group-data-dense/party:aspect-[2] overflow-hidden bg-tile">
                 <Show when={m().portrait}>
                   <Image class="absolute inset-0 size-full" src={m().portrait} />
                 </Show>

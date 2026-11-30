@@ -46,12 +46,12 @@ export interface GameOverScreenProps {
  */
 export function GameOverScreen(props: GameOverScreenProps) {
   return (
-    <ScreenStage
+    <ScreenStage stageClass="@container/game-over-body"
       screen="game-over"
       scheme="dark"
       veil="full"
       class={props.class}
-      mainClass="items-center justify-center gap-8 compact:gap-5 short:flex-row short:gap-10"
+      mainClass="@container/game-over-body items-center justify-center gap-8 phone:gap-5 short:flex-row short:gap-10"
       footer={() => (
         <View class="flex-row justify-center pointer-events-none">
           <HintBar hints={[{ action: "confirm", label: t("screen.common.select") }]} />
@@ -59,14 +59,14 @@ export function GameOverScreen(props: GameOverScreenProps) {
       )}
     >
       <View class="flex-col items-center gap-4 max-w-full transition duration-pulse ease-out starting:opacity-0 starting:scale-lift short:shrink short:basis-0 short:grow">
-        <Text sound="error" class={`max-w-full text-center m-0 ${packClass("Screen", "heading")} text-display-3xl tracking-display-3xl compact:text-display-xl short:text-display-lg`}>
+        <Text sound="error" class={`max-w-full text-center m-0 ${packClass("Screen", "heading")} text-display-3xl tracking-display-3xl @max-reflow/game-over-body:text-display-xl short:text-display-lg`}>
           {props.title}
         </Text>
         <View class="flex-col items-center gap-1">
           <Text class={`m-0 ${packClass("Screen", "note")} text-base font-bold uppercase tracking-kicker`}>
             {t("screen.game-over.score")}
           </Text>
-          <Text class={`m-0 ${packClass("Screen", "figure")} ${packClass("Count", "roll")} compact:text-display-xl`}>
+          <Text class={`m-0 ${packClass("Screen", "figure")} ${packClass("Count", "roll")} @max-reflow/game-over-body:text-display-xl`}>
             {t("screen.game-over.Value", { value: props.score })}
           </Text>
           <Text class={`m-0 ${packClass("Screen", "note")} text-lg font-bold tabular-nums`}>
@@ -102,7 +102,7 @@ export function GameOverScreen(props: GameOverScreenProps) {
             <Text class="text-center leading-18 text-display-sm font-bold tabular-nums m-0 size-18 shrink-0 rounded-full inset-ring-marker inset-ring-accent text-fg short:leading-14 short:size-14">
               {t("screen.game-over.Left", { value: formatDuration(props.left) })}
             </Text>
-            <Text class={`m-0 shrink ${packClass("Screen", "note")} text-xl font-bold whitespace-nowrap compact:whitespace-normal`}>
+            <Text class={`m-0 shrink ${packClass("Screen", "note")} text-xl font-bold whitespace-nowrap @max-reflow/game-over-body:whitespace-normal`}>
               {t("screen.game-over.revive")}
             </Text>
           </View>

@@ -25,28 +25,28 @@ export interface FlowChaptersScreenProps {
  */
 export function FlowChaptersScreen(props: FlowChaptersScreenProps) {
   return (
-    <ScreenStage
+    <ScreenStage stageClass="@container/flow-chapters-body"
       screen="flow-chapters"
       glass
       class={props.class}
-      mainClass="grow shrink basis-0 min-h-0"
+      mainClass="@container/flow-chapters-body grow shrink basis-0 min-h-0"
       onAction={{ back: (e) => props.onBack?.(e) }}
       header={() => (
-        <View class="flex-row items-baseline gap-x-4 p-0 compact:flex-wrap compact:gap-y-1">
-          <Button class="compact:-ml-2" onPress={(e) => props.onBack?.(e)}>
+        <View class="flex-row items-baseline gap-x-4 p-0 @max-reflow/flow-chapters-body:flex-wrap @max-reflow/flow-chapters-body:gap-y-1">
+          <Button class="@max-reflow/flow-chapters-body:-ml-2" onPress={(e) => props.onBack?.(e)}>
             <View class="flex-row items-center gap-x-1">
               <Icon class="size-4 rtl:-scale-x-100 rtl:scale-y-100 shrink" name="chevronLeft" />
               <Text class="shrink">{t("screen.common.back")}</Text>
             </View>
           </Button>
-          <Text class={`grow shrink m-0 ${packClass("Screen", "heading")} compact:text-3xl compact:grow compact:shrink-0 compact:basis-full`}>
+          <Text class={`grow shrink m-0 ${packClass("Screen", "heading")} @max-reflow/flow-chapters-body:text-3xl @max-reflow/flow-chapters-body:grow @max-reflow/flow-chapters-body:shrink-0 @max-reflow/flow-chapters-body:basis-full`}>
             {t("screen.flow-chapters.title")}
           </Text>
         </View>
       )}
     >
       <Scroll class="grow shrink basis-0 p-4 -m-4">
-        <View class="grid grid-cols-fill-47.5 items-start gap-4 compact:grid-cols-fill-37.5 compact:gap-3" focusGroup="stop">
+        <View class="grid grid-cols-fill-47.5 items-start gap-4 @max-reflow/flow-chapters-body:grid-cols-fill-37.5 @max-reflow/flow-chapters-body:gap-3" focusGroup="stop">
           <For each={props.chapters} key={(c) => c.id}>
             {(c) => (
             <View class={`group/card transition duration-control gap-y-2 p-2 ${packClass("Plate", "frame")} data-selected:ring-regular data-selected:ring-accent data-down:opacity-dim`} onPress={(e) => props.onSelect?.(e, c().id)} disabled={c().locked} tabIndex={0} data-locked={c().locked} data-selected={c().id === props.selected}>
@@ -61,7 +61,7 @@ export function FlowChaptersScreen(props: FlowChaptersScreenProps) {
                 <View class="absolute inset-shadow-lit inset-ring-hairline inset-ring-border inset-0 group-data-locked/card:inset-ring-hairline group-data-locked/card:inset-ring-border group-data-selected/card:inset-shadow-lit group-data-selected/card:inset-ring-regular group-data-selected/card:inset-ring-hud-accent"/>
               </View>
               <View class="flex-row items-baseline gap-x-2 px-0.5">
-                <Text class="grow shrink basis-0 text-base leading-snug font-semibold m-0 group-data-locked/card:opacity-dim compact:text-reading">
+                <Text class="grow shrink basis-0 text-base leading-snug font-semibold m-0 group-data-locked/card:opacity-dim @max-reflow/flow-chapters-body:text-reading">
                   {c().locked ? t("screen.flow-chapters.locked") : c().title}
                 </Text>
               </View>

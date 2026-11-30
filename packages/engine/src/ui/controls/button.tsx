@@ -3,11 +3,11 @@ import { Text, definePrimitive, type UiChild, type UiEvent } from "@origingame/e
 /** rune-kit's button variants; `quiet` is the old name of `ghost-muted`. */
 export type ButtonVariant = "neutral" | "primary" | "danger" | "warning" | "outline" | "contrast" | "ghost" | "ghost-muted" | "ghost-faint" | "menu" | "menu-danger" | "quiet";
 
-/** Each size's padding, gap and type; every one at least a touch target tall. */
+/** Each size's padding, gap and type; the pack scales height with density. */
 const SIZE = {
-  sm: "min-h-11 px-3 gap-1.5 text-sm",
-  md: "min-h-11 px-4 gap-2 text-base",
-  lg: "min-h-14 px-6 gap-2 text-lg",
+  sm: "min-h-control-sm px-md gap-xs text-sm",
+  md: "min-h-control px-lg gap-sm text-base",
+  lg: "min-h-control-lg px-xl gap-sm text-lg",
 };
 
 /** The pack variant of a look: `neutral` is the plate's base, `quiet` is `ghost-muted`. */
@@ -27,7 +27,7 @@ export interface ButtonOptions {
    * each through `Button.plate.<variant>`.
    */
   variant?: ButtonVariant | undefined;
-  /** Its padding and type: `sm`, `md` (the default) or `lg`. Each is a touch target 44 px tall or more. */
+  /** Its padding and type: `sm`, `md` (the default) or `lg`. The pack's control sizes follow density; touch density keeps at least 44 px. */
   size?: "sm" | "md" | "lg" | undefined;
   /** `size="sm"`, its old name. */
   small?: boolean | undefined;

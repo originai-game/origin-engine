@@ -48,22 +48,22 @@ export function RhythmJudgement(props: RhythmJudgementProps) {
           <Show when={!props.broken}>
             <Show when={Math.max(props.hit, 1)} keyed>
               {() => (
-              <Text class={`text-8xl compact:text-7xl leading-flat font-bold tabular-nums italic whitespace-nowrap text-fg text-stroke-3 text-stroke-bg animate-beat`}>
+              <Text class={`text-8xl phone:text-7xl leading-flat font-bold tabular-nums italic whitespace-nowrap text-fg text-stroke-3 text-stroke-bg animate-beat`}>
                 {formatNumber(props.combo)}
               </Text>
               )}
             </Show>
           </Show>
-          <View class={`flex-col items-center gap-0.5 compact:flex-row compact:items-baseline compact:gap-2`}>
+          <View class={`flex-col items-center gap-0.5 phone:flex-row phone:items-baseline phone:gap-2`}>
             <Text
-              class={`text-base font-semibold uppercase whitespace-nowrap text-hud-accent-ink tracking-kicker compact:tracking-label data-broken:text-fg-muted data-broken:tracking-label`}
+              class={`text-base font-semibold uppercase whitespace-nowrap text-hud-accent-ink tracking-kicker phone:tracking-label data-broken:text-fg-muted data-broken:tracking-label`}
               data-broken={props.broken}
             >
               {props.broken ? t("rhythm.judge.broken") : t("rhythm.judge.combo")}
             </Text>
             <Show when={!props.broken && props.mark !== ""}>
               <Text
-                class={`mt-1 compact:mt-0 text-xs font-semibold tracking-label uppercase whitespace-nowrap text-gold ${packClass("Chip", "frame")}`}
+                class={`mt-1 phone:mt-0 text-xs font-semibold tracking-label uppercase whitespace-nowrap text-gold ${packClass("Chip", "frame")}`}
                 data-mark-fullcombo={props.mark === "fullCombo"}
                 data-mark-allperfect={props.mark === "allPerfect"}
               >
@@ -76,7 +76,7 @@ export function RhythmJudgement(props: RhythmJudgementProps) {
       <Show when={judgement() !== "none" ? Math.max(props.hit, 1) : 0} keyed>
         {() => (
         <View
-          class={`flex-col items-center max-w-full mt-6 compact:mt-3 animate-stamp`}
+          class={`flex-col items-center max-w-full mt-6 phone:mt-3 animate-stamp`}
           data-judgement-perfect={judgement() === "perfect"}
           data-judgement-great={judgement() === "great"}
           data-judgement-good={judgement() === "good"}
@@ -84,7 +84,7 @@ export function RhythmJudgement(props: RhythmJudgementProps) {
           data-judgement-miss={judgement() === "miss"}
         >
           <Text
-            class={`max-w-full min-w-0 text-8xl compact:text-title leading-flat font-bold italic tracking-wide uppercase text-center whitespace-nowrap text-ellipsis overflow-hidden text-gold text-stroke-2 text-stroke-bg text-shadow-tag data-judgement-great:text-hud-accent-ink data-judgement-good:text-boon-ink data-judgement-bad:text-warn data-judgement-miss:text-fg-muted`}
+            class={`max-w-full min-w-0 text-8xl phone:text-title leading-flat font-bold italic tracking-wide uppercase text-center whitespace-nowrap text-ellipsis overflow-hidden text-gold text-stroke-2 text-stroke-bg text-shadow-tag data-judgement-great:text-hud-accent-ink data-judgement-good:text-boon-ink data-judgement-bad:text-warn data-judgement-miss:text-fg-muted`}
             data-judgement-perfect={judgement() === "perfect"}
             data-judgement-great={judgement() === "great"}
             data-judgement-good={judgement() === "good"}

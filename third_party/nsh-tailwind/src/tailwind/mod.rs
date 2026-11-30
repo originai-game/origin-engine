@@ -305,10 +305,11 @@ pub(crate) struct Condition {
     min_width: Option<f32>,
     max_width: Option<f32>,
     landscape: Option<bool>,
-    /// Origin Engine's size classes: the UI's box under 500 tall
-    /// (`short:`), and under 600 wide or 500 tall (`compact:`).
+    /// Origin Engine's short-window condition (under 500 tall).
     short: Option<bool>,
-    compact: Option<bool>,
+    /// Origin Engine: density-selected named lengths (compact, comfortable,
+    /// touch, pad), independent of spatial/container breakpoints.
+    density: Option<usize>,
     /// Origin Engine: device breakpoint (`phone:`, `phone-portrait:`,
     /// `phone-landscape:`, `tablet:`, `desktop:`).
     device: Option<DeviceClass>,
@@ -355,7 +356,6 @@ impl Condition {
             || self.max_width.is_some_and(|mw| w >= mw)
             || self.landscape.is_some_and(|l| l != (w > h))
             || self.short.is_some_and(|v| v != (h < 500.0))
-            || self.compact.is_some_and(|v| v != (w < 600.0 || h < 500.0))
             || self.device.is_some_and(|d| !d.matches(w, h))
             || self.ultrawide.is_some_and(|u| u != is_ultrawide(w, h))
             || cx.states & self.states != self.states
@@ -365,6 +365,28 @@ impl Condition {
         }
         if self.position != 0 && cx.position & self.position == 0 {
             return false;
+        }
+        if let Some(required) = self.density {
+            let density = [
+                "density-compact",
+                "density-comfortable",
+                "density-touch",
+                "density-pad",
+            ]
+            .iter()
+            .position(|name| data(None, name))
+            .unwrap_or_else(|| {
+                if cx.env.pointer == Pointer::Coarse {
+                    2
+                } else if w < 600.0 || h < 500.0 {
+                    0
+                } else {
+                    1
+                }
+            });
+            if density != required {
+                return false;
+            }
         }
         for c in &self.containers {
             let Some(cw) = container(&c.name) else {
@@ -416,6 +438,9 @@ impl Condition {
 
     fn deps(&self) -> u16 {
         let mut d = 0;
+        if self.density.is_some() {
+            d |= deps::DATA | deps::DEVICE | deps::WIDTH | deps::HEIGHT;
+        }
         if self.dark.is_some() {
             d |= deps::DARK;
         }
@@ -424,7 +449,6 @@ impl Condition {
         }
         if self.landscape.is_some()
             || self.short.is_some()
-            || self.compact.is_some()
             || self.device.is_some()
             || self.ultrawide.is_some()
         {
@@ -588,9 +612,7 @@ pub(crate) mod rank {
     pub(crate) const EXIT: Key = Key::new(53);
     pub(crate) const CONTAINER_MAX: u16 = 54;
     pub(crate) const CONTAINER_MIN: u16 = 55;
-    pub(crate) const NARROW: Key = Key::new(56);
     pub(crate) const SHORT: Key = Key::new(57);
-    pub(crate) const COMPACT: Key = Key::new(58);
     pub(crate) const PORTRAIT: Key = Key::new(60);
     pub(crate) const LANDSCAPE: Key = Key::new(61);
     pub(crate) const DESKTOP: Key = Key::new(62);
@@ -819,6 +841,9 @@ impl ClassList {
             }
             if let Some(w) = rule.cond.max_width {
                 out.push(w);
+            }
+            if rule.cond.density.is_some() {
+                out.push(600.0);
             }
         }
         out.sort_by(f32::total_cmp);
@@ -1258,6 +1283,11 @@ pub fn parse(theme: &Theme, classes: &str) -> ClassList {
                     list.add(*dark);
                 }
             }
+            Some(Token::Density(rules)) => {
+                for rule in rules {
+                    list.add(rule);
+                }
+            }
             Some(Token::Group(name)) => {
                 list.tracked |= state::PRESSED | state::HOVERED | state::FOCUS_WITHIN;
                 list.groups.push(name);
@@ -1281,6 +1311,7 @@ enum Token {
     Rule(Rule),
     /// A utility naming theme tokens: one rule, or one per appearance.
     Themed(Rule, Option<Box<Rule>>),
+    Density(Vec<Rule>),
     Group(Box<str>),
     /// Origin Engine: `@container` (`""`) or `@container/<name>`.
     Container(Box<str>),
@@ -1353,6 +1384,30 @@ fn parse_token(theme: &Theme, token: &str) -> Option<Token> {
     }
     if ignored(utility) {
         return Some(Token::Ignored);
+    }
+    if let Some(values) = theme.density_utility(utility) {
+        let mut rules = Vec::new();
+        let fixed = values.iter().all(|v| *v == values[0]);
+        for (density, value) in values.iter().enumerate() {
+            let decls = utilities::parse(theme, value)?;
+            if cond.pseudo() {
+                return None;
+            }
+            rules.push(Rule {
+                cond: Condition {
+                    density: (!fixed).then_some(density),
+                    ..cond.clone()
+                },
+                decls,
+                rank: rank.clone(),
+                important,
+                theme: true,
+            });
+            if fixed {
+                break;
+            }
+        }
+        return Some(Token::Density(rules));
     }
     if theme.tokens().replaces(utility) {
         return themed(theme, cond, rank, important, utility);
@@ -1582,17 +1637,9 @@ fn variant(theme: &Theme, v: &str, cond: &mut Condition) -> Option<Key> {
             rank::LANDSCAPE
         }
         // Origin Engine: the UI's size and device classes (docs: og-ui CONVENTIONS.md).
-        "narrow" => {
-            cond.max_width = Some(600.0);
-            rank::NARROW
-        }
         "short" => {
             cond.short = Some(true);
             rank::SHORT
-        }
-        "compact" => {
-            cond.compact = Some(true);
-            rank::COMPACT
         }
         "phone" => {
             cond.device = Some(DeviceClass::Phone);

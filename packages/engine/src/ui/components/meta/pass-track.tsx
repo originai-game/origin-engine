@@ -50,10 +50,10 @@ export interface PassTrackProps {
  */
 export function PassTrack(props: PassTrackProps) {
   return (
-    <View class={`grow shrink basis-0 w-full gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")}`} label={props.title || t("meta.pass.title")} busy={(props.loading ?? false)}>
+    <View class={`@container/pass-track-body grow shrink basis-0 w-full gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")}`} label={props.title || t("meta.pass.title")} busy={(props.loading ?? false)}>
       <View class="absolute left-4 right-3/10 top-0 h-px bg-linear-to-r from-sheen to-transparent to-70% pointer-events-none" />
       <View class={`flex-row flex-wrap items-end min-h-12 border-b border-border-muted w-full py-1 px-4 gap-3`}>
-        <View class="grow shrink basis-40 gap-0.5 compact:basis-full">
+        <View class="grow shrink basis-40 gap-0.5 @max-reflow/pass-track-body:basis-full">
           <Show when={props.season || props.refresh}>
             <Text class={`text-xs font-semibold tracking-kicker uppercase text-fg-subtle`}>
               {props.season && props.refresh ? t("meta.pass.kicker", { season: props.season, refresh: props.refresh }) : props.season || props.refresh}
@@ -64,7 +64,7 @@ export function PassTrack(props: PassTrackProps) {
           </Text>
         </View>
         <Show when={!(props.premiumUnlocked ?? false) && props.upgradeLabel}>
-          <Button variant="primary" class={`max-w-full compact:w-full`} disabled={(props.disabled ?? false) || (props.loading ?? false) || !!props.error} onPress={(e) => props.onUpgrade?.(e)}>
+          <Button variant="primary" class={`max-w-full @max-reflow/pass-track-body:w-full`} disabled={(props.disabled ?? false) || (props.loading ?? false) || !!props.error} onPress={(e) => props.onUpgrade?.(e)}>
             <Text class="whitespace-normal">{props.upgradeLabel}</Text>
           </Button>
         </Show>
@@ -93,8 +93,8 @@ export function PassTrack(props: PassTrackProps) {
                         </View>
                       </View>
                     </View>
-                    <View class={`grid grid-cols-[auto_minmax(0,1fr)] w-full gap-2 compact:grid-cols-1`} role="group" label={t("meta.pass.rewards")}>
-                      <View class="w-27.5 compact:w-auto justify-center pl-2 font-bold text-fg-muted border-l-thick border-fg-subtle gap-0.5 compact:flex-row compact:justify-start compact:items-baseline compact:py-0.5 compact:gap-1 data-lane-premium:text-gold data-lane-premium:border-l-thick data-lane-premium:border-gold" data-lane-premium={true}>
+                    <View class={`grid grid-cols-[auto_minmax(0,1fr)] w-full gap-2 @max-reflow/pass-track-body:grid-cols-1`} role="group" label={t("meta.pass.rewards")}>
+                      <View class="w-27.5 @max-reflow/pass-track-body:w-auto justify-center pl-2 font-bold text-fg-muted border-l-thick border-fg-subtle gap-0.5 @max-reflow/pass-track-body:flex-row @max-reflow/pass-track-body:justify-start @max-reflow/pass-track-body:items-baseline @max-reflow/pass-track-body:py-0.5 @max-reflow/pass-track-body:gap-1 data-lane-premium:text-gold data-lane-premium:border-l-thick data-lane-premium:border-gold" data-lane-premium={true}>
                         <Text>{t("meta.pass.premium")}</Text>
                         <Show when={!(props.premiumUnlocked ?? false)}>
                           <Text class={`text-caption text-fg-subtle`}>
@@ -145,7 +145,7 @@ export function PassTrack(props: PassTrackProps) {
                           )}
                         </For>
                       </Scroll>
-                      <View class="w-27.5 compact:w-auto justify-center pl-2 font-bold text-fg-muted border-l-thick border-fg-subtle gap-0.5 compact:flex-row compact:justify-start compact:items-baseline compact:py-0.5 compact:gap-1">
+                      <View class="w-27.5 @max-reflow/pass-track-body:w-auto justify-center pl-2 font-bold text-fg-muted border-l-thick border-fg-subtle gap-0.5 @max-reflow/pass-track-body:flex-row @max-reflow/pass-track-body:justify-start @max-reflow/pass-track-body:items-baseline @max-reflow/pass-track-body:py-0.5 @max-reflow/pass-track-body:gap-1">
                         <Text>{t("meta.pass.free")}</Text>
                       </View>
                       <Scroll class={`flex-row items-center pr-12 pl-0.5 py-0.5 m-0 gap-1`} label={t("meta.pass.freeRewards")}>

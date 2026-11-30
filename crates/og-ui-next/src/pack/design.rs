@@ -23,11 +23,12 @@ const MOTION: &str = include_str!("../../../../packages/design/tokens/motion.css
 /// the palette ([`colors`]) reads the seeds and colours and the durations
 /// ([`durations`]) the motion tokens, so a game's module carries no more
 /// of the design's CSS than those.
-const FILES: [&str; 7] = [
+const FILES: [&str; 8] = [
     SEED,
     COLOR,
     include_str!("../../../../packages/design/tokens/type.css"),
     include_str!("../../../../packages/design/tokens/space.css"),
+    include_str!("../../../../packages/design/tokens/density.css"),
     include_str!("../../../../packages/design/tokens/effect.css"),
     MOTION,
     include_str!("../../../../packages/design/tokens/role.css"),
@@ -185,6 +186,26 @@ fn theme(t: &Tokens, names: &[String]) -> Map<String, Value> {
         if let Some(name) = after("--color-") {
             if let Some(c) = hex(v) {
                 put("colors", name, Value::String(c));
+            }
+        } else if let Some((section, name)) = after("--space-")
+            .map(|n| ("space", n))
+            .or_else(|| after("--size-").map(|n| ("size", n)))
+        {
+            if let Some(fixed) = px(v) {
+                let mut values = Map::new();
+                for density in ["compact", "comfortable", "touch", "pad"] {
+                    let value = t
+                        .get(&format!("--density-{density}-{section}-{name}"))
+                        .and_then(px)
+                        .unwrap_or(fixed);
+                    values.insert(density.into(), json!(value));
+                }
+                let value = if values.values().all(|v| *v == json!(fixed)) {
+                    json!(fixed)
+                } else {
+                    Value::Object(values)
+                };
+                put(section, name, value);
             }
         } else if let Some(name) = after("--radius-") {
             if let Some(r) = px(v) {

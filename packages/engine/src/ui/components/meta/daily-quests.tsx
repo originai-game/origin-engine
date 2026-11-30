@@ -29,7 +29,7 @@ export interface DailyQuestsProps {
  */
 export function DailyQuests(props: DailyQuestsProps) {
   return (
-    <View class={`grow shrink basis-0 gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame")}`} label={props.title !== '' ? props.title : t("general.quests.name")} busy={props.loading}>
+    <View class={`@container/daily-quests-body grow shrink basis-0 gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame")}`} label={props.title !== '' ? props.title : t("general.quests.name")} busy={props.loading}>
       <View class={`flex-row flex-wrap items-center min-h-12 border-b border-border-muted w-full py-1 px-4 gap-3`}>
         <Text class={`grow shrink font-display text-base font-bold leading-tight text-fg m-0`}>
           {props.title !== '' ? props.title : t("general.quests.name")}
@@ -52,8 +52,8 @@ export function DailyQuests(props: DailyQuestsProps) {
               <View class={`w-full pt-0 pb-1 px-0 m-0 gap-1 ${packClass("List", "cascade")}`} label={props.title !== '' ? props.title : t("general.quests.name")}>
                 <For each={props.quests}>
                   {(q) => (
-                  <View class={`group/row flex-row items-center rounded-card bg-layer-2 text-fg transition duration-control w-full pr-3 pl-2 py-2 gap-3 compact:gap-y-1 compact:flex-wrap compact:p-2 hover:bg-layer-3 data-state-done:bg-layer-1 data-selected:text-fg disabled:text-fg-subtle data-done:text-fg-subtle data-down:opacity-dim ${packClass("List", "item")}`} label={q().name} data-state-claimed={(q().state) === 'claimed'} data-state-done={(q().state) === 'done'}>
-                    <View class={`group/well relative rounded-card bg-well shadow-sunk gap-2 size-16 compact:hidden group-data-state-claimed/row:opacity-muted`} data-state-claimed={(q().state) === 'claimed'} data-state-done={(q().state) === 'done'}>
+                  <View class={`group/row flex-row items-center rounded-card bg-layer-2 text-fg transition duration-control w-full pr-3 pl-2 py-2 gap-3 @max-reflow/daily-quests-body:gap-y-1 @max-reflow/daily-quests-body:flex-wrap @max-reflow/daily-quests-body:p-2 hover:bg-layer-3 data-state-done:bg-layer-1 data-selected:text-fg disabled:text-fg-subtle data-done:text-fg-subtle data-down:opacity-dim ${packClass("List", "item")}`} label={q().name} data-state-claimed={(q().state) === 'claimed'} data-state-done={(q().state) === 'done'}>
+                    <View class={`group/well relative rounded-card bg-well shadow-sunk gap-2 size-16 @max-reflow/daily-quests-body:hidden group-data-state-claimed/row:opacity-muted`} data-state-claimed={(q().state) === 'claimed'} data-state-done={(q().state) === 'done'}>
                       <View class="absolute inset-0 pointer-events-none rounded-card inset-ring-regular inset-ring-rim group-data-state-done/well:inset-ring-gold group-data-state-claimed/well:inset-ring-sheen" />
                       <View class="absolute justify-center items-center text-fg inset-0 gap-2 group-data-state-done/well:text-gold">
                         <Icon class="size-6" name={q().state === 'claimed' ? 'check' : q().icon} />
@@ -70,8 +70,8 @@ export function DailyQuests(props: DailyQuestsProps) {
                         </Text>
                       </View>
                     </View>
-                    <View class="flex-row items-center max-w-9/20 gap-1 compact:max-w-full compact:w-full compact:justify-between">
-                      <View class={`text-fg min-w-22.5 max-w-full min-h-16 items-center justify-center bg-layer-3 rounded-card py-0.5 px-2 gap-0 compact:flex-row compact:gap-x-1 compact:min-h-0 compact:py-0.5 compact:px-3 data-state-done:text-gold data-state-done:bg-transparent group-data-state-claimed/row:text-fg-subtle`} label={t("general.quests.reward", { reward: q().reward })} data-state-claimed={(q().state) === 'claimed'} data-state-done={(q().state) === 'done'}>
+                    <View class="flex-row items-center max-w-9/20 gap-1 @max-reflow/daily-quests-body:max-w-full @max-reflow/daily-quests-body:w-full @max-reflow/daily-quests-body:justify-between">
+                      <View class={`text-fg min-w-22.5 max-w-full min-h-16 items-center justify-center bg-layer-3 rounded-card py-0.5 px-2 gap-0 @max-reflow/daily-quests-body:flex-row @max-reflow/daily-quests-body:gap-x-1 @max-reflow/daily-quests-body:min-h-0 @max-reflow/daily-quests-body:py-0.5 @max-reflow/daily-quests-body:px-3 data-state-done:text-gold data-state-done:bg-transparent group-data-state-claimed/row:text-fg-subtle`} label={t("general.quests.reward", { reward: q().reward })} data-state-claimed={(q().state) === 'claimed'} data-state-done={(q().state) === 'done'}>
                         <Icon class="size-6" name={q().rewardIcon} />
                         <Text class="text-center text-xl font-bold tabular-nums">{q().reward}</Text>
                       </View>

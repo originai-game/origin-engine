@@ -168,6 +168,10 @@ type Scale<T> = Option<Adaptive<BTreeMap<String, Adaptive<T>>>>;
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Theme {
     pub colors: Scale<Palette>,
+    /// Named spacing in points (`gap-md`, `p-lg`, `pb-safe-xl`).
+    pub space: Scale<DensityLength>,
+    /// Named dimensions in points (`size-portrait`, `min-h-control`).
+    pub size: Scale<DensityLength>,
     /// Base spacing unit in points.
     #[cfg_attr(feature = "source", schemars(extend("x-og-unit" = "pt")))]
     pub spacing: Option<Adaptive<f32>>,
@@ -198,6 +202,34 @@ pub struct Theme {
     pub opacity: Scale<f32>,
     pub stroke: Scale<f32>,
     pub scale: Scale<f32>,
+}
+
+/// A fixed length or one length per layout density. Auto density follows the
+/// pointer and available viewport; an explicit layout density wins.
+#[derive(Clone, Deserialize, Serialize)]
+#[cfg_attr(feature = "source", derive(JsonSchema))]
+#[cfg_attr(
+    feature = "source",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
+#[serde(untagged)]
+pub enum DensityLength {
+    Fixed(f32),
+    Density(DensityLengths),
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[cfg_attr(feature = "source", derive(JsonSchema))]
+#[cfg_attr(
+    feature = "source",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
+#[serde(deny_unknown_fields)]
+pub struct DensityLengths {
+    pub compact: f32,
+    pub comfortable: f32,
+    pub touch: f32,
+    pub pad: f32,
 }
 
 #[derive(Clone, Deserialize, Serialize)]

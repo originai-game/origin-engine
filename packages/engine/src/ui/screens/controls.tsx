@@ -71,7 +71,7 @@ export function ControlsScreen(props: ControlsScreenProps) {
     const value = () => (device === "key" ? b.key : b.pad) ?? "";
     const listening = () => props.listening === `${b.id}:${device}`;
     return (
-      <View class="flex-row items-center gap-x-1 w-40 compact:w-28">
+      <View class="flex-row items-center gap-x-1 w-40 phone:w-28">
         <Button
           class="grow shrink basis-0 min-w-0"
           size="sm"
@@ -96,23 +96,23 @@ export function ControlsScreen(props: ControlsScreenProps) {
     );
   };
   return (
-    <ScreenStage
+    <ScreenStage stageClass="@container/controls-body"
       screen="controls"
       glass
       class={props.class}
-      mainClass="grow shrink basis-0 min-h-0 gap-y-4 compact:gap-y-3"
+      mainClass="@container/controls-body grow shrink basis-0 min-h-0 gap-y-4 phone:gap-y-3"
       onAction={{ back: (e) => props.onBack?.(e), details: (e) => props.onReset?.(e) }}
       header={() => (
-      <View class="flex-row min-h-12 items-center gap-x-4 py-1 px-4 narrow:flex-wrap narrow:gap-y-1">
+      <View class="flex-row min-h-12 items-center gap-x-4 py-1 px-4 @max-reflow/controls-body:flex-wrap @max-reflow/controls-body:gap-y-1">
         <Show when={props.onBack}>
-          <Button size="sm" class="narrow:-ml-2 shrink" onPress={(e) => props.onBack?.(e)}>
+          <Button size="sm" class="@max-reflow/controls-body:-ml-2 shrink" onPress={(e) => props.onBack?.(e)}>
             <View class="flex-row items-center gap-x-1">
               <Icon class="size-4 rtl:-scale-x-100 shrink" name="back" />
               <Text class="shrink">{t("screen.common.back")}</Text>
             </View>
           </Button>
         </Show>
-        <Text class="font-display text-display-lg font-bold leading-tight tracking-xs text-fg text-shadow-lift text-shadow-bg shrink m-0 compact:text-3xl">
+        <Text class="font-display text-display-lg font-bold leading-tight tracking-xs text-fg text-shadow-lift text-shadow-bg shrink m-0 @max-reflow/controls-body:text-3xl">
           {t("screen.controls.title")}
         </Text>
         <View class="grow shrink basis-0" />
@@ -140,7 +140,7 @@ export function ControlsScreen(props: ControlsScreenProps) {
         <View class="grow" />
         <Show when={props.onSearch}>
           <TextField
-            class="w-64 narrow:w-full"
+            class="w-64 @max-reflow/controls-body:w-full"
             type="search"
             label={t("screen.controls.search")}
             placeholder={t("screen.controls.searchHint")}
@@ -151,9 +151,9 @@ export function ControlsScreen(props: ControlsScreenProps) {
       </View>
       <View class="shrink-0 flex-row items-center gap-x-4 px-3 text-xs font-semibold uppercase tracking-label text-fg-muted">
         <Text class="grow shrink basis-0 min-w-0">{t("screen.controls.action")}</Text>
-        <Text class="w-40 compact:w-28">{t("screen.controls.keyboard")}</Text>
+        <Text class="w-40 @max-reflow/controls-body:w-28">{t("screen.controls.keyboard")}</Text>
         <Show when={!props.hidePad}>
-          <Text class="w-40 compact:w-28">{t("screen.controls.gamepad")}</Text>
+          <Text class="w-40 @max-reflow/controls-body:w-28">{t("screen.controls.gamepad")}</Text>
         </Show>
       </View>
       <Scroll class="grow shrink basis-0 min-h-0 p-1 -m-1">

@@ -30,7 +30,7 @@ export function ShooterPrompt(props: ShooterPromptProps) {
         <Show when={props.key != ""}>
           <InputGlyph class="max-w-2/5" keyLabel={props.key} size="sm" />
         </Show>
-        <Text class={`min-w-0 text-base font-semibold whitespace-nowrap truncate compact:text-caption py-0.25 px-1.5 ${packClass("Plate", "frame")}`}>{props.text}</Text>
+        <Text class={`min-w-0 text-base font-semibold whitespace-nowrap truncate phone:text-caption py-0.25 px-1.5 ${packClass("Plate", "frame")}`}>{props.text}</Text>
         <Show when={props.disabled && props.reason != ""}>
           <Text class={`shrink-0 text-xs font-semibold tracking-label uppercase whitespace-nowrap py-0.25 px-1.5 ${packClass("Plate", "frame")} text-danger`}>{props.reason}</Text>
         </Show>

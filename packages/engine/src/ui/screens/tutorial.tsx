@@ -45,7 +45,7 @@ function StepCard(props: TutorialScreenProps) {
     <View
       anchor={target() || undefined}
       lift={target() ? [0, 1, 0] : undefined}
-      class={`data-target:translate-y-3 w-full max-w-100 transition duration-base ease-out absolute gap-2 narrow:w-auto narrow:max-w-none narrow:inset-x-3 starting:opacity-0 starting:scale-enter ${packClass("Panel", "frame")} shadow-overlay inset-shadow-overline inset-ring-hud-accent`}
+      class={`data-target:translate-y-3 w-full max-w-100 transition duration-base ease-out absolute gap-2 phone:w-auto phone:max-w-none phone:inset-x-3 starting:opacity-0 starting:scale-enter ${packClass("Panel", "frame")} shadow-overlay inset-shadow-overline inset-ring-hud-accent`}
       data-target={target() !== ""}
       style={target() ? undefined : { left: `${props.x}px`, top: `${props.y}px` }}
     >
@@ -68,7 +68,7 @@ function StepCard(props: TutorialScreenProps) {
       </Text>
       {props.hint?.()}
       <View class="flex-row flex-wrap items-center justify-between gap-y-2 gap-x-2 mt-1">
-        <Button variant="ghost-muted" class="compact:-ml-2 shrink" onPress={(e) => props.onSkip?.(e)}>
+        <Button variant="ghost-muted" class="phone:-ml-2 shrink" onPress={(e) => props.onSkip?.(e)}>
           <Text>{t("screen.tutorial.skip")}</Text>
         </Button>
         <Show when={!props.waits}>

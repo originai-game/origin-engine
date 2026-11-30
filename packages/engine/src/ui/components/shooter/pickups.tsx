@@ -39,14 +39,14 @@ export function ShooterPickups(props: ShooterPickupsProps) {
       <For each={props.items ?? []} key={(p) => p.id}>
         {(p, i) => (
           <View
-            class={`group/pickup relative flex-row items-center min-w-0 max-w-full pl-2 compact:data-later:hidden transition duration-base ease-out starting:opacity-0 starting:translate-x-4 exit:opacity-0 ${packClass("Plate", "frame")}`}
+            class={`group/pickup relative flex-row items-center min-w-0 max-w-full pl-2 phone:data-later:hidden transition duration-base ease-out starting:opacity-0 starting:translate-x-4 exit:opacity-0 ${packClass("Plate", "frame")}`}
             label={t("shooter.pickups.row", { name: p().name, quantity: p().quantity ?? 0 })}
             data-rarity-rare={p().rarity === "rare"}
             data-rarity-epic={p().rarity === "epic"}
             data-rarity-legendary={p().rarity === "legendary"}
             data-later={i() >= 1}
           >
-            <View class="shrink-0 my-0.5 size-5.5 compact:size-4.5 rounded-control overflow-hidden bg-plate-hi">
+            <View class="shrink-0 my-0.5 size-5.5 phone:size-4.5 rounded-control overflow-hidden bg-plate-hi">
               <Show when={p().icon} fallback={
                 <Show when={p().glyph}>
                   <Icon class="size-full text-fg" name={p().glyph} />
@@ -55,9 +55,9 @@ export function ShooterPickups(props: ShooterPickupsProps) {
                 <Image class="size-full" src={p().icon} />
               </Show>
             </View>
-            <Text class="min-w-0 text-sm font-semibold whitespace-nowrap truncate text-shadow-tag text-stroke-3 text-stroke-bg compact:text-caption">{p().name}</Text>
+            <Text class="min-w-0 text-sm font-semibold whitespace-nowrap truncate text-shadow-tag text-stroke-3 text-stroke-bg phone:text-caption">{p().name}</Text>
             <Text
-              class={`shrink-0 text-sm font-bold tabular-nums whitespace-nowrap text-fg-muted text-shadow-tag text-stroke-3 text-stroke-bg compact:text-caption group-data-rarity-rare/pickup:text-rare group-data-rarity-epic/pickup:text-epic group-data-rarity-legendary/pickup:text-gold`}
+              class={`shrink-0 text-sm font-bold tabular-nums whitespace-nowrap text-fg-muted text-shadow-tag text-stroke-3 text-stroke-bg phone:text-caption group-data-rarity-rare/pickup:text-rare group-data-rarity-epic/pickup:text-epic group-data-rarity-legendary/pickup:text-gold`}
             >
               {t("shooter.pickups.count", { quantity: formatNumber(p().quantity ?? 0) })}
             </Text>

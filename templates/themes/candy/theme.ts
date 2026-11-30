@@ -14,7 +14,7 @@ export default file.theme({
     "outline-down": "active:nine-button-down", "toggle-on": "aria-pressed:text-part-on aria-pressed:text-stroke-2 aria-pressed:text-stroke-part-fg checked:text-part-on checked:text-stroke-2 checked:text-stroke-part-fg",
     "heading-ink": "text-part-on", "heading-stroke": "text-stroke-part-pink", "wordmark-stroke": "4",
     "primary-ink": "text-part-on text-stroke-2 text-stroke-part-fg active:text-part-night active:text-stroke-part-on", "danger-ink": "text-part-on text-stroke-2 text-stroke-part-fg active:text-part-night active:text-stroke-part-on",
-    "tab-on": "selected:text-part-on selected:text-stroke-2 selected:text-stroke-part-fg", "outline": "nine-button", "bar": "h-5 px-1 pt-1 pb-1.5", "row": "nine-entry", "ultimate": "size-27 compact:size-16",
+    "tab-on": "selected:text-part-on selected:text-stroke-2 selected:text-stroke-part-fg", "outline": "nine-button", "bar": "h-5 px-1 pt-1 pb-1.5", "row": "nine-entry",
     "field": "rounded-field bg-well text-fg inset-ring-hairline inset-ring-well-rim data-readonly:bg-transparent data-readonly:inset-ring-border", "field-pad": "px-4 py-2"
   },
   "pack": {
@@ -45,10 +45,11 @@ export default file.theme({
       "Flourish.pose.purchase": "animate-[beat_440ms]",
       "Celebrate.badge": "animate-[zoom_440ms]",
       "Celebrate.heading": "animate-[zoom_400ms_280ms]",
-      "Celebrate.title": "font-display text-display-3xl compact:text-display-xl font-bold uppercase leading-flat text-part-on text-stroke-3 text-stroke-part-pink text-shadow-wordmark animate-[fade-out_100ms_1300ms]",
-      "Celebrate.value": "font-display text-display-4xl compact:text-display-3xl font-bold leading-flat text-part-pink text-shadow-pop animate-[fade-out_100ms_1300ms]",
+      "Celebrate.title": "font-display text-display-3xl phone:text-display-xl font-bold uppercase leading-flat text-part-on text-stroke-3 text-stroke-part-pink text-shadow-wordmark animate-[fade-out_100ms_1300ms]",
+      "Celebrate.value": "font-display text-display-4xl phone:text-display-3xl font-bold leading-flat text-part-pink text-shadow-pop animate-[fade-out_100ms_1300ms]",
     },
     "theme": {
+      "size": { "ultimate": { "compact": 64, "comfortable": 108, "touch": 108, "pad": 108 } },
       "colors": {
         "stage-hi": "#7b5cf0", "stage-lo": "#3a1f8c", "stage-glow": "#ff9ad5",
         "fg": { "light": "#2a1f5c", "dark": "#ffffff" }, "fg-muted": { "light": "#4e4486", "dark": "#d9d6f2" }, "fg-subtle": { "light": "#5d5691", "dark": "#a8a3d0" },

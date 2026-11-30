@@ -34,7 +34,7 @@ export function HudEffect(props: HudEffectProps) {
       label={props.label ? t("hud.effect.label", { name: props.name, label: props.label }) : props.name}
       data-harmful={props.harmful}
     >
-      <View class="relative size-7.5 compact:size-6.5 rounded-control bg-boon group-data-harmful/effect:bg-foe">
+      <View class="relative size-7.5 phone:size-6.5 rounded-control bg-boon group-data-harmful/effect:bg-foe">
         <Show when={props.icon} fallback={
           <View class="absolute inset-0.5 rounded-control flex-row items-center justify-center bg-raised-lo">
             <Show when={props.glyph}>

@@ -78,7 +78,7 @@ placed inside `<HudStage touch={...}>` (which already applies `p-hud`).
 semantic anchor `zone` (`UiHudZone`: `top-start`, `top-center`, `top-end`,
 `center-start`, `center`, `center-end`, `bottom-start`, `bottom-center`,
 `bottom-end`, `floating`) plus CSS-pixel offsets (`offsetX`, `offsetY`) inside
-the `p-hud-4` safe/ultrawide stage so HUD regions keep their corner or edge
+the `p-hud-gutter-hud` safe/ultrawide stage so HUD regions keep their corner or edge
 across desktop, ultrawide and 9:16 portrait viewports. Regions publish
 `position` (`"offsetX offsetY"` CSS px relative to the active zone anchor,
 snapped to the drag grid) and `anchor` (a `UiHudZone` name). Both request
@@ -162,10 +162,19 @@ primitives.
 - **Unified device breakpoints and container queries**: `phone:`,
   `phone-portrait:`, `phone-landscape:`, `tablet:`, `desktop:` and `ultrawide:`
   match `Viewport.breakpoint()` / ultrawide aspect across CSS and runtime;
-  `compact:` and `narrow:` remain as ergonomic aliases. `@container` and named
+  device decisions use those variants. `@container` and named
   `@container/<name>` mark container-query ancestors; `@sm:`, `@max-sm:`,
   `@md/panel:` and `@[400px]:` resolve against the nearest matching ancestor's
-  laid-out width in zero steady-state frame allocations.
+  laid-out width in zero steady-state frame allocations. Built-in component
+  bodies use `@max-reflow/name:`; pack `theme.container.reflow` owns that
+  arrangement threshold independently of density.
+- **Density-scaled lengths**: pack `theme.space` and `theme.size` entries are
+  fixed points or complete `{ compact, comfortable, touch, pad }` tables,
+  optionally scheme-paired. `gap-md`, `p-panel`, `size-ability`,
+  `min-h-control` and `pb-safe-gutter` read those scales. Explicit layout
+  density wins; `auto` selects touch for a coarse pointer, otherwise compact
+  below 600 px wide or 500 px high, comfortable otherwise. Container queries
+  change arrangement independently. Numeric utilities remain fixed steps.
 - **Declarative layouts (`file.layout` and `@layouts/*`)**: Checked `file.layout`
   content declarations cook to `og.UiLayout` blobs and compose in order:
   engine defaults → active theme/pack layout → configured layout
@@ -190,7 +199,10 @@ primitives.
   widgets into nine semantic zones plus a `floating` layer and clear on-screen
   `touch` controls according to `hud.touchClearance` (`stack`, `inset`,
   `overlay`). `<AdaptiveSplit>` switches two panes from stacked to side-by-side
-  at a container-query breakpoint (`@sm`..`@xl`).
+  at a container-query breakpoint (`@sm`..`@xl`). `<Stack>`, `<Inline>`, `<Grid>`
+  and `<Overlay>` supply pack-owned `Layout.*` flow/spacing; additional classes
+  choose arrangement. Menu labels select named type steps from their
+  `@container/menu` width rather than the viewport's orientation.
 
 ## 3. Style contract
 

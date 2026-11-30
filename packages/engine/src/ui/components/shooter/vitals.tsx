@@ -44,12 +44,12 @@ export function ShooterVitals(props: ShooterVitalsProps) {
   const rim = "shadow-plate ring ring-rim";
   return (
     <View
-      class={`group/vitals flex-row items-end gap-x-3.5 w-82.5 max-w-full compact:w-full compact:gap-x-2 text-fg`}
+      class={`group/vitals flex-row items-end gap-x-3.5 w-82.5 max-w-full phone:w-full phone:gap-x-2 text-fg`}
       role="group"
       label={t("shooter.vitals.name")}
       data-low={low()}
     >
-      <View class="shrink-0 size-16 compact:size-10 rounded-panel bg-linear-to-b from-rim-strong via-rim to-rim-soft">
+      <View class="shrink-0 size-16 phone:size-10 rounded-panel bg-linear-to-b from-rim-strong via-rim to-rim-soft">
         <View class="absolute inset-0.5 rounded-panel overflow-hidden bg-linear-to-b from-plate-hi to-plate-lo">
           <Show when={(props.portrait ?? 0) > 0} fallback={
             <View class="size-full flex-row items-center justify-center">
@@ -73,7 +73,7 @@ export function ShooterVitals(props: ShooterVitalsProps) {
             </Show>
           </View>
           <View class={`shrink-0 ml-auto flex-row items-baseline gap-x-1 py-0.5 px-2 ${packClass("Plate", "frame")}`}>
-            <Text class="text-title leading-none font-bold tabular-nums whitespace-nowrap text-fg group-data-low/vitals:text-foe-ink compact:text-base">
+            <Text class="text-title leading-none font-bold tabular-nums whitespace-nowrap text-fg group-data-low/vitals:text-foe-ink phone:text-base">
               {formatNumber(props.health)}
             </Text>
             <Text class="text-caption font-bold tabular-nums whitespace-nowrap text-fg-muted">
@@ -83,7 +83,7 @@ export function ShooterVitals(props: ShooterVitalsProps) {
         </View>
         <Show when={shieldMax() > 0}>
           <View
-            class={`relative w-full h-2.25 compact:h-1.5 overflow-hidden -skew-x-22 bg-track ${rim}`}
+            class={`relative w-full h-2.25 phone:h-1.5 overflow-hidden -skew-x-22 bg-track ${rim}`}
             role="meter"
             label={t("shooter.vitals.shield")}
             valueMin={0}
@@ -101,7 +101,7 @@ export function ShooterVitals(props: ShooterVitalsProps) {
           </View>
         </Show>
         <View
-          class={`relative w-full h-4 compact:h-2.75 overflow-hidden -skew-x-22 bg-track ${rim} group-data-low/vitals:shadow-glow group-data-low/vitals:shadow-foe group-data-low/vitals:ring group-data-low/vitals:ring-foe group-data-low/vitals:animate-pulse`}
+          class={`relative w-full h-4 phone:h-2.75 overflow-hidden -skew-x-22 bg-track ${rim} group-data-low/vitals:shadow-glow group-data-low/vitals:shadow-foe group-data-low/vitals:ring group-data-low/vitals:ring-foe group-data-low/vitals:animate-pulse`}
           role="meter"
           label={t("shooter.vitals.health")}
           valueMin={0}

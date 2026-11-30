@@ -32,7 +32,7 @@ export interface CardHandProps {
  */
 export function CardHand(props: CardHandProps) {
   return (
-    <View class={`grow shrink basis-0 text-fg justify-center p-0 gap-0 disabled:text-fg-subtle`} label={props.label || t("card.hand.name")}>
+    <View class={`@container/hand-body grow shrink basis-0 text-fg justify-center p-0 gap-0 disabled:text-fg-subtle`} label={props.label || t("card.hand.name")}>
       <Show when={props.cards.length} fallback={
           <View class="grow shrink basis-0 justify-center items-center w-full gap-2" role="status">
             <Text class={`m-0 py-2 px-4 ${packClass("Plate", "frame")}`}>{t("card.hand.empty")}</Text>
@@ -41,8 +41,8 @@ export function CardHand(props: CardHandProps) {
         <View class="flex-row items-end grow shrink basis-0 w-full justify-center pt-14 pb-14 px-8 gap-0" role="listbox" label={props.label || t("card.hand.name")}>
           <For each={props.cards}>
             {(c) => (
-            <View class={`group/card relative shrink min-w-0 basis-48 h-68.5 compact:basis-30 compact:h-42.75 origin-[50%_100%] data-tail:shrink-0 data-selected:translate-x-0 data-selected:-translate-y-12 data-selected:z-1 hover:translate-x-0 hover:-translate-y-2 transition-transform duration-fast ease-out`} data-playable={c().playable} data-tail={c().at === 1 || props.cards.length === 1} data-selected={c().id === props.selected} style={{ rotate: c().id === props.selected ? "0deg" : `${((c().at) * (props.fan))}deg` }}>
-              <View class="absolute left-0 inset-y-0 w-48 compact:w-30">
+            <View class={`group/card relative shrink min-w-0 basis-48 h-68.5 @max-reflow/hand-body:basis-30 @max-reflow/hand-body:h-42.75 origin-[50%_100%] data-tail:shrink-0 data-selected:translate-x-0 data-selected:-translate-y-12 data-selected:z-1 hover:translate-x-0 hover:-translate-y-2 transition-transform duration-fast ease-out`} data-playable={c().playable} data-tail={c().at === 1 || props.cards.length === 1} data-selected={c().id === props.selected} style={{ rotate: c().id === props.selected ? "0deg" : `${((c().at) * (props.fan))}deg` }}>
+              <View class="absolute left-0 inset-y-0 w-48 @max-reflow/hand-body:w-30">
                 <Show when={c().playable} fallback={
                     <View class={`flex-row items-stretch gap-1 bg-surface-raised inset-shadow-lit transition duration-control size-full justify-stretch p-0 rounded-card inset-ring-hairline inset-ring-border group-data-selected/card:inset-ring-regular group-data-selected/card:inset-ring-accent data-down:opacity-dim`} role="option" data-playable={c().playable} selected={c().id === props.selected} label={c().name} description={c().reason || t("card.hand.unplayable")} onPress={(e) => props.onSelect?.(e, c().id)}>
                       <View class="size-full">

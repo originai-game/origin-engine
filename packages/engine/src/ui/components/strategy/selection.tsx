@@ -41,14 +41,14 @@ export interface StrategySelectionProps {
  */
 export function StrategySelection(props: StrategySelectionProps) {
   return (
-    <View class={`flex-row items-start gap-x-4 w-full min-w-0 text-fg compact:gap-x-2`} label={props.name !== "" ? props.name : t("strategy.selection.title")} data-kind-unit={props.kind === "unit"} data-kind-building={props.kind === "building"}>
+    <View class={`flex-row items-start gap-x-lg w-full min-w-0 text-fg`} label={props.name !== "" ? props.name : t("strategy.selection.title")} data-kind-unit={props.kind === "unit"} data-kind-building={props.kind === "building"}>
       <Show when={props.name !== ""} fallback={
           <Text class={`flex-1 py-4 text-center text-xs font-semibold tracking-label uppercase text-fg-muted`} role="status">
             {t("strategy.selection.empty")}
           </Text>
       }>
-        <View class={`flex-col gap-y-1.25 shrink min-w-21.5 compact:gap-y-0.75 compact:min-w-12`}>
-          <View class={`self-center size-21.5 compact:size-12 p-0.5 rounded-card bg-hud-accent`}>
+        <View class={`flex-col gap-y-1.25 shrink min-w-21.5 phone:gap-y-0.75 phone:min-w-12`}>
+          <View class={`self-center size-21.5 phone:size-12 p-0.5 rounded-card bg-hud-accent`}>
             <View class={`size-full flex-row items-center justify-center overflow-hidden rounded-card bg-plate-hi`}>
               <Show when={props.portrait} fallback={
                   <Icon class={`size-11/20 text-fg`} name={props.icon} />
@@ -59,7 +59,7 @@ export function StrategySelection(props: StrategySelectionProps) {
           </View>
           <Show when={(props.healthMax ?? 1) > 0}>
             <View
-              class={`group/health relative h-2 compact:h-1.25 overflow-hidden bg-track shadow-raise ring ring-rim`}
+              class={`group/health relative h-2 phone:h-1.25 overflow-hidden bg-track shadow-raise ring ring-rim`}
               role="meter"
               label={t("strategy.selection.health")}
               valueMin={0}
@@ -74,27 +74,27 @@ export function StrategySelection(props: StrategySelectionProps) {
               <Text class={`shrink text-caption font-bold tabular-nums whitespace-nowrap`}>
                 {formatNumber(props.health)}
               </Text>
-              <Text class={`shrink text-caption font-bold tabular-nums whitespace-nowrap text-fg-muted compact:hidden`}>
+              <Text class={`shrink text-caption font-bold tabular-nums whitespace-nowrap text-fg-muted phone:hidden`}>
                 {t("strategy.selection.healthMax", { max: props.healthMax ?? 1 })}
               </Text>
             </View>
           </Show>
         </View>
-        <View class={`flex-col gap-y-2 flex-1 min-w-0 compact:gap-y-1.25`}>
+        <View class={`flex-col gap-y-2 flex-1 min-w-0 phone:gap-y-1.25`}>
           <View class={`flex-row flex-wrap items-start justify-between gap-x-3 gap-y-1 min-w-0`}>
             <View class={`flex-col gap-y-0.25 flex-1 min-w-0`}>
               <View class={`flex-row items-baseline gap-x-1.5 min-w-0`}>
-                <Text class={`shrink min-w-0 text-xl leading-tight font-bold whitespace-nowrap overflow-hidden compact:text-base`}>
+                <Text class={`shrink min-w-0 text-xl leading-tight font-bold whitespace-nowrap overflow-hidden phone:text-base`}>
                   {props.name}
                 </Text>
                 <Show when={props.count > 1}>
-                  <Text class={`shrink text-base font-bold tabular-nums whitespace-nowrap text-fg-muted compact:text-caption`}>
+                  <Text class={`shrink text-base font-bold tabular-nums whitespace-nowrap text-fg-muted phone:text-caption`}>
                     {t("strategy.selection.count", { count: props.count })}
                   </Text>
                 </Show>
               </View>
               <Show when={props.line !== ""}>
-                <Text class={`min-w-0 text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden text-fg-muted compact:text-xs compact:tracking-normal`}>
+                <Text class={`min-w-0 text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden text-fg-muted phone:text-xs phone:tracking-normal`}>
                   {props.line}
                 </Text>
               </Show>
@@ -117,12 +117,12 @@ export function StrategySelection(props: StrategySelectionProps) {
             </Show>
           </View>
           <Show when={(props.units ?? []).length > 1}>
-            <Scroll class={`max-h-16 min-h-0 compact:max-h-none`} role="listbox" label={t("strategy.selection.units")}>
-              <View class={`flex flex-wrap content-start gap-1 min-w-0 compact:flex-nowrap`}>
+            <Scroll class={`max-h-16 min-h-0 phone:max-h-none`} role="listbox" label={t("strategy.selection.units")}>
+              <View class={`flex flex-wrap content-start gap-1 min-w-0 phone:flex-nowrap`}>
               <For each={props.units ?? []} key={(u) => u.id}>
                 {(u, i) => (
                 <View
-                  class={`flex-row items-center justify-center gap-1 shrink p-0.5 size-7.5 compact:size-8 compact:data-past:hidden ${u().id === props.focused ? "rounded-button bg-hud-accent text-hud-accent-fg shadow-none" : packClass("Button", "plate")}`}
+                  class={`flex-row items-center justify-center gap-1 shrink p-0.5 size-7.5 phone:size-8 phone:data-past:hidden ${u().id === props.focused ? "rounded-button bg-hud-accent text-hud-accent-fg shadow-none" : packClass("Button", "plate")}`}
                   role="option"
                   label={u().name}
                   description={t("strategy.selection.unitValue", { count: u().count, now: u().health, max: u().healthMax })}
@@ -157,7 +157,7 @@ export function StrategySelection(props: StrategySelectionProps) {
                 )}
               </For>
               <Show when={(props.units ?? []).length > 4}>
-                <View class={`hidden compact:flex-row compact:items-center compact:justify-center shrink compact:size-8 text-caption font-bold tabular-nums whitespace-nowrap ${packClass("Chip", "frame")}`} role="status" label={t("strategy.selection.more", { n: (props.units ?? []).length - 4 })}>
+                <View class={`hidden phone:flex-row phone:items-center phone:justify-center shrink phone:size-8 text-caption font-bold tabular-nums whitespace-nowrap ${packClass("Chip", "frame")}`} role="status" label={t("strategy.selection.more", { n: (props.units ?? []).length - 4 })}>
                   <Text>{t("strategy.selection.moreCount", { n: (props.units ?? []).length - 4 })}</Text>
                 </View>
               </Show>

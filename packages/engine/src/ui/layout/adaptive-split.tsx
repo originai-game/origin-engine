@@ -1,4 +1,5 @@
 import { View, type UiChild } from "@origingame/engine/ui";
+import { Grid, Stack } from "./flow";
 
 export type AdaptiveSplitAt = "sm" | "md" | "lg" | "xl";
 export type AdaptiveSplitProportion = "even" | "wide-start" | "wide-end" | "sidebar-start" | "sidebar-end";
@@ -62,10 +63,10 @@ export function AdaptiveSplit(props: AdaptiveSplitProps) {
   const grid = () => SPLIT_GRID[props.at ?? "md"][props.proportion ?? "wide-start"];
   return (
     <View class={`@container grow shrink basis-0 min-w-0 min-h-0 w-full ${props.class ?? ""}`}>
-      <View class={`grid grid-cols-1 gap-4 size-full min-w-0 min-h-0 ${grid()} ${props.gridClass ?? ""}`}>
-        <View class={`min-w-0 min-h-0 flex-col ${props.startClass ?? ""}`}>{props.start()}</View>
-        <View class={`min-w-0 min-h-0 flex-col ${props.endClass ?? ""}`}>{props.end()}</View>
-      </View>
+      <Grid class={`size-full ${grid()} ${props.gridClass ?? ""}`}>
+        <Stack class={`gap-0 ${props.startClass ?? ""}`}>{props.start()}</Stack>
+        <Stack class={`gap-0 ${props.endClass ?? ""}`}>{props.end()}</Stack>
+      </Grid>
     </View>
   );
 }

@@ -18,34 +18,34 @@ export interface StrategyResourcesProps {
  */
 export function StrategyResources(props: StrategyResourcesProps) {
   return (
-    <View class={`flex-row flex-wrap items-center w-fit max-w-full min-w-0 gap-x-5.5 gap-y-1.5 py-1.5 px-4 compact:w-full compact:justify-between compact:gap-x-2 compact:gap-y-1 compact:py-1 compact:px-2.5 ${packClass("Plate", "frame")}`} role="group" label={t("strategy.resources.name")}>
+    <View class={`flex-row flex-wrap items-center w-fit max-w-full min-w-0 gap-x-5.5 gap-y-1.5 py-1.5 px-4 phone:w-full phone:justify-between phone:gap-x-2 phone:gap-y-1 phone:py-1 phone:px-2.5 ${packClass("Plate", "frame")}`} role="group" label={t("strategy.resources.name")}>
       <For each={props.resources ?? []} key={(r) => r.id}>
         {(r) => (
-        <View class={`group/res flex-row items-center gap-x-2 min-w-0 compact:gap-x-1`} role="group" label={t("strategy.resources.value", { name: r().name, amount: r().amount })} data-warn={r().warn}>
+        <View class={`group/res flex-row items-center gap-x-sm min-w-0`} role="group" label={t("strategy.resources.value", { name: r().name, amount: r().amount })} data-warn={r().warn}>
           <Show when={r().icon} fallback={
-              <Icon class={`shrink size-6 compact:size-4`} name={r().glyph} />
+              <Icon class={`shrink size-6 phone:size-4`} name={r().glyph} />
           }>
-            <Image class={`shrink size-6 rounded-control compact:size-4`} src={r().icon} />
+            <Image class={`shrink size-6 rounded-control phone:size-4`} src={r().icon} />
           </Show>
           <View class="flex-col min-w-0">
             <View class="flex-row items-baseline gap-x-0.75 min-w-0">
-              <Text class={`min-w-0 text-lg leading-tight font-bold tabular-nums whitespace-nowrap overflow-hidden text-stroke-3 text-stroke-bg group-data-warn/res:text-gold compact:text-reading`}>
+              <Text class={`min-w-0 text-lg leading-tight font-bold tabular-nums whitespace-nowrap overflow-hidden text-stroke-3 text-stroke-bg group-data-warn/res:text-gold phone:text-reading`}>
                 {r().amount}
               </Text>
               <Show when={r().cap}>
-                <Text class={`shrink text-caption leading-tight font-bold tabular-nums whitespace-nowrap text-fg-muted compact:text-xs`}>
+                <Text class={`shrink text-caption leading-tight font-bold tabular-nums whitespace-nowrap text-fg-muted phone:text-xs`}>
                   {t("strategy.resources.cap", { cap: r().cap })}
                 </Text>
               </Show>
             </View>
             <Show when={r().note} fallback={
                 <Show when={r().rate}>
-                  <Text class={`leading-tight text-xs font-semibold tabular-nums whitespace-nowrap text-fg-muted data-gain:text-success data-loss:text-danger data-note:text-gold compact:text-xs`} data-gain={r().trend === "gain"} data-loss={r().trend === "loss"} data-note={r().trend === "note"}>
+                  <Text class={`leading-tight text-xs font-semibold tabular-nums whitespace-nowrap text-fg-muted data-gain:text-success data-loss:text-danger data-note:text-gold phone:text-xs`} data-gain={r().trend === "gain"} data-loss={r().trend === "loss"} data-note={r().trend === "note"}>
                     {r().rate}
                   </Text>
                 </Show>
             }>
-              <Text class={`leading-tight text-xs font-semibold tabular-nums whitespace-nowrap text-gold compact:text-xs`}>
+              <Text class={`leading-tight text-xs font-semibold tabular-nums whitespace-nowrap text-gold phone:text-xs`}>
                 {r().note}
               </Text>
             </Show>

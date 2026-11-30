@@ -30,29 +30,29 @@ function isLow(props: RpgCompanionsProps, m: { fallen: boolean; health: number; 
 export function RpgCompanions(props: RpgCompanionsProps) {
   return (
     <View
-      class={`flex-col w-64 max-w-full text-stroke-3 text-stroke-bg p-2 gap-y-2.25 compact:flex-row compact:flex-wrap compact:w-full compact:gap-x-3 compact:gap-y-2 ${packClass("Plate", "frame")}`}
+      class={`flex-col w-64 max-w-full text-stroke-3 text-stroke-bg p-2 gap-y-2.25 phone:flex-row phone:flex-wrap phone:w-full phone:gap-x-3 phone:gap-y-2 ${packClass("Plate", "frame")}`}
       role="group"
       label={t("rpg.party.name")}
     >
       <For each={props.members ?? []} key={(m) => m.id}>
         {(m) => (
         <View
-          class={`group/member flex-row gap-x-2.5 items-center min-w-0 compact:flex-col compact:items-stretch compact:gap-y-0.75`}
+          class={`group/member flex-row gap-x-2.5 items-center min-w-0 phone:flex-col phone:items-stretch phone:gap-y-0.75`}
           role="group"
           label={m().fallen ? t("rpg.companions.member", { name: m().name, state: t("rpg.companions.fallen") }) : m().name}
           data-fallen={m().fallen}
           data-low={isLow(props, m())}
         >
-          <View class={`shrink-0 self-center compact:hidden group-data-fallen/member:grayscale`}>
+          <View class={`shrink-0 self-center phone:hidden group-data-fallen/member:grayscale`}>
             <HudPortrait portrait={m().portrait} dimmed={m().fallen} />
           </View>
           <View class={`flex-1 min-w-0 flex-col gap-y-1`}>
             <View class={`flex-row items-baseline min-w-0 gap-1`}>
-              <Text class={`shrink text-reading font-semibold whitespace-nowrap overflow-hidden text-ellipsis compact:text-caption`}>
+              <Text class={`shrink text-reading font-semibold whitespace-nowrap overflow-hidden text-ellipsis phone:text-caption`}>
                 {m().name}
               </Text>
               <Show when={m().fallen}>
-                <Text class={`shrink-0 text-xs font-semibold tracking-label uppercase text-danger whitespace-nowrap compact:tracking-normal`}>
+                <Text class={`shrink-0 text-xs font-semibold tracking-label uppercase text-danger whitespace-nowrap phone:tracking-normal`}>
                   {t("rpg.companions.fallen")}
                 </Text>
               </Show>

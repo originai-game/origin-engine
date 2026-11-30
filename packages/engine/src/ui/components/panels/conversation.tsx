@@ -90,18 +90,18 @@ export function RpgConversation(props: RpgConversationProps) {
     }
   });
   return (
-    <View class={`flex-row grow shrink basis-0 flex-wrap overflow-y-auto p-4 gap-4 ${packClass("Plate", "frame")} disabled:text-fg-subtle`} label={props.speaker ? props.speaker : t("rpg.talk.narration")}>
+    <View class={`@container/conversation-body flex-row grow shrink basis-0 flex-wrap overflow-y-auto p-4 gap-4 ${packClass("Plate", "frame")} disabled:text-fg-subtle`} label={props.speaker ? props.speaker : t("rpg.talk.narration")}>
       <View class="absolute left-4 right-3/10 top-0 h-px bg-linear-to-r from-gold to-transparent pointer-events-none" />
       <Show when={props.portrait}>
-        <Image class="w-40 object-cover object-top compact:size-24 shrink-0" src={props.portrait} />
+        <Image class="w-40 object-cover object-top @max-reflow/conversation-body:size-24 shrink-0" src={props.portrait} />
       </Show>
-      <View class="w-21/50 py-3 px-0 gap-2 compact:w-full compact:grow compact:shrink compact:basis-0 compact:p-0">
+      <View class="w-21/50 py-3 px-0 gap-2 @max-reflow/conversation-body:w-full @max-reflow/conversation-body:grow @max-reflow/conversation-body:shrink @max-reflow/conversation-body:basis-0 @max-reflow/conversation-body:p-0">
         <Show when={props.speaker}>
           <Text class={`font-bold text-lg text-gold-fg self-start max-w-full pr-4 pl-2 tracking-label bg-gold rounded-control py-0.5 m-0`}>
             {props.speaker}
           </Text>
         </Show>
-        <Text class={`text-2xl font-bold m-0 compact:text-lg`} label={props.line}>
+        <Text class={`text-2xl font-bold m-0 @max-reflow/conversation-body:text-lg`} label={props.line}>
           {shown()}
         </Text>
         <Show when={(props.showControls ?? false)}>
@@ -120,13 +120,13 @@ export function RpgConversation(props: RpgConversationProps) {
         </Show>
       </View>
       <Show when={props.replies.length} fallback={
-          <View class="grow shrink basis-0 items-end justify-end p-3 gap-2 compact:basis-full compact:p-0">
+          <View class="grow shrink basis-0 items-end justify-end p-3 gap-2 @max-reflow/conversation-body:basis-full @max-reflow/conversation-body:p-0">
             <Button onPress={(e) => props.onNext?.(e)} onAction={{ confirm: (e) => props.onNext?.(e) }}>
               <Text>{t("rpg.talk.continue")}</Text>
             </Button>
           </View>
       }>
-        <View class="grow shrink basis-0 justify-center py-3 px-0 m-0 gap-0.5 compact:basis-full compact:p-0" role="listbox" label={t("rpg.talk.replies")}>
+        <View class="grow shrink basis-0 justify-center py-3 px-0 m-0 gap-0.5 @max-reflow/conversation-body:basis-full @max-reflow/conversation-body:p-0" role="listbox" label={t("rpg.talk.replies")}>
           <For each={props.replies} key={(r) => r.id}>
             {(r) => (
             <View class="w-full">

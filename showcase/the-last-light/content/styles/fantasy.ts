@@ -11,8 +11,9 @@ export default file.theme({
   "sound": "wood",
   "icons": "sticker",
   "pack": {
-    "variants": {"Ability.box": "size-16 compact:size-11", "Ability.box.ultimate": "size-24 compact:size-14"},
+    "variants": {"Ability.box": "size-ability", "Ability.box.ultimate": "size-ultimate"},
     "theme": {
+      "size": {"ability":{"compact":44,"comfortable":64,"touch":64,"pad":64},"ultimate":{"compact":56,"comfortable":96,"touch":96,"pad":96}},
       "duration": {"ready-pulse": 1700, "flash": 240, "damage": 950, "damage-stagger": 55, "trail-hold": 320, "trail": 580, "hit": 460, "arc": 720},
       "scale": {"ready-pulse": 1.05, "damage-pop": 1.48, "combo-pop": 1.24, "press": 0.94},
       "opacity": {"sweep": 0.68, "flash": 0.78},

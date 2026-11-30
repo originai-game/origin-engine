@@ -50,11 +50,11 @@ export function RacingGarage(props: RacingGarageProps) {
   const stats = () => props.stats ?? [];
   const shownVehicle = () => vehicles().find((v) => v.id === props.shown);
   return (
-    <View class={`relative flex-col gap-6 w-full h-full overflow-hidden bg-tile text-fg p-6 compact:p-2`} role="group" label={heading()}>
+    <View class={`@container/garage-body relative flex-col gap-6 w-full h-full overflow-hidden bg-tile text-fg p-6 phone:p-2`} role="group" label={heading()}>
       <Show when={shownVehicle()?.image} keyed>
         {(img) => <Image src={img()} class="absolute inset-0 size-full" />}
       </Show>
-      <View class="absolute inset-0 pointer-events-none bg-linear-to-b from-well via-transparent to-plate-lo compact:bottom-auto compact:h-19/50" />
+      <View class="absolute inset-0 pointer-events-none bg-linear-to-b from-well via-transparent to-plate-lo @max-reflow/garage-body:bottom-auto @max-reflow/garage-body:h-19/50" />
       <View class="relative flex-row w-full shrink-0">
         <Text class={`flex-1 min-w-0 text-xs leading-snug font-semibold tracking-label uppercase py-0.25 px-1.5 ${packClass("Plate", "frame")}`}>{heading()}</Text>
       </View>
@@ -67,9 +67,9 @@ export function RacingGarage(props: RacingGarageProps) {
           </View>
         </View>
       }>
-        <Scroll class="relative w-full min-h-0 flex-1 flex-row flex-wrap items-end justify-between gap-3 compact:flex-col compact:flex-nowrap compact:items-stretch compact:justify-end">
+        <Scroll class="relative w-full min-h-0 flex-1 flex-row flex-wrap items-end justify-between gap-3 @max-reflow/garage-body:flex-col @max-reflow/garage-body:flex-nowrap @max-reflow/garage-body:items-stretch @max-reflow/garage-body:justify-end">
           <View
-            class="relative flex-col items-start min-w-0 max-w-full compact:w-full compact:shrink-0"
+            class="relative flex-col items-start min-w-0 max-w-full @max-reflow/garage-body:w-full @max-reflow/garage-body:shrink-0"
             onAction={{ tabPrev: (e) => props.onTabPrev?.(e), tabNext: (e) => props.onTabNext?.(e) }}
           >
             <Show when={shownVehicle()} keyed>
@@ -95,7 +95,7 @@ export function RacingGarage(props: RacingGarageProps) {
               </View>
             </View>
           </View>
-          <View class={`grow-[0.6] max-w-full flex-col gap-3 bg-raised-pressed compact:w-full compact:shrink-0 ${packClass("Panel", "frame", "tight")}`}>
+          <View class={`grow-[0.6] max-w-full flex-col gap-3 bg-raised-pressed @max-reflow/garage-body:w-full @max-reflow/garage-body:shrink-0 ${packClass("Panel", "frame", "tight")}`}>
             <View class="flex-col gap-3" role="list" label={t("racing.garage.stats")}>
               <For each={stats()} key={(s) => s.id}>
                 {(s) => (
@@ -105,7 +105,7 @@ export function RacingGarage(props: RacingGarageProps) {
                 )}
               </For>
             </View>
-            <View class="flex-row flex-wrap justify-end gap-2 compact:w-full">
+            <View class="flex-row flex-wrap justify-end gap-2 @max-reflow/garage-body:w-full">
               <View class={buttonBase} role="button" label={t("racing.garage.back")} onPress={(e) => props.onBack?.(e)} onAction={{ back: (e) => props.onBack?.(e) }}>
                 <Text glyph="back" class={keyCap} />
                 <Text>{t("racing.garage.back")}</Text>
@@ -149,7 +149,7 @@ export function RacingGarage(props: RacingGarageProps) {
             <For each={vehicles()} key={(v) => v.id}>
               {(v) => (
                 <View
-                  class={`flex-row items-center justify-center gap-1 shrink-0 w-42.5 min-h-16 px-2 py-1 bg-glass rounded-card data-selected:bg-raised-pressed data-locked:text-fg-muted compact:w-31`}
+                  class={`flex-row items-center justify-center gap-1 shrink-0 w-42.5 min-h-16 px-2 py-1 bg-glass rounded-card data-selected:bg-raised-pressed data-locked:text-fg-muted @max-reflow/garage-body:w-31`}
                   role="option"
                   selected={v().id === props.shown}
                   label={v().title}

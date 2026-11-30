@@ -41,7 +41,7 @@ export interface ShooterSquadProps {
  */
 export function ShooterSquad(props: ShooterSquadProps) {
   return (
-    <View class={`flex-col gap-y-2.5 w-55 max-w-full compact:flex-row compact:w-full compact:gap-x-3 text-fg`} role="group" label={t("shooter.squad.name")}>
+    <View class={`flex-col gap-y-2.5 w-55 max-w-full phone:flex-row phone:w-full phone:gap-x-3 text-fg`} role="group" label={t("shooter.squad.name")}>
       <For each={props.members ?? []} key={(m) => m.id}>
         {(m) => {
           const down = () => m().state == "down" || m().state == "out";
@@ -57,7 +57,7 @@ export function ShooterSquad(props: ShooterSquadProps) {
               data-down={down()}
             >
               <View class="flex-row items-baseline gap-x-2.5 min-w-0">
-                <View class="shrink-0 self-center size-10 compact:size-7 group-data-down/mate:grayscale rounded-card bg-linear-to-b from-rim-strong via-rim to-rim-soft">
+                <View class="shrink-0 self-center size-10 phone:size-7 group-data-down/mate:grayscale rounded-card bg-linear-to-b from-rim-strong via-rim to-rim-soft">
                   <View class="absolute inset-0.5 rounded-block overflow-hidden bg-plate-hi">
                     <Show when={(m().portrait ?? 0) > 0} fallback={
                       <View class="size-full flex-row items-center justify-center">
@@ -69,7 +69,7 @@ export function ShooterSquad(props: ShooterSquadProps) {
                   </View>
                 </View>
                 <View class="flex-1 flex-row items-baseline gap-x-2 min-w-0">
-                  <Text class={`min-w-0 text-reading font-semibold whitespace-nowrap truncate compact:text-caption py-0.25 px-1.5 ${packClass("Plate", "frame")}`}>{m().name}</Text>
+                  <Text class={`min-w-0 text-reading font-semibold whitespace-nowrap truncate phone:text-caption py-0.25 px-1.5 ${packClass("Plate", "frame")}`}>{m().name}</Text>
                   <Show when={(m().status ?? "") != ""}>
                     <Text class={`shrink-0 max-w-full min-w-0 text-xs font-semibold tracking-label uppercase whitespace-nowrap truncate py-0.25 px-1.5 ${packClass("Plate", "frame")} text-fg-muted data-reviving:text-ally-ink data-down:text-danger`}
                       data-reviving={m().state == "reviving"}
@@ -81,7 +81,7 @@ export function ShooterSquad(props: ShooterSquadProps) {
                 </View>
               </View>
               <Show when={(m().shieldMax ?? 0) > 0}>
-                <View class="relative self-center w-full h-1.5 compact:h-1 overflow-hidden -skew-x-22 bg-track shadow-plate ring ring-rim group-data-down/mate:grayscale">
+                <View class="relative self-center w-full h-1.5 phone:h-1 overflow-hidden -skew-x-22 bg-track shadow-plate ring ring-rim group-data-down/mate:grayscale">
                   <View class={`absolute left-0 top-0 h-full bg-ally shadow-glow shadow-ally ${packClass("Bar", "fill")}`} style={{ width: `${shieldShare() * 100}%` }}>
                     <View class="absolute left-0 right-0 top-0 h-21/50 bg-linear-to-b from-sheen to-transparent to-42%" />
                   </View>
@@ -93,7 +93,7 @@ export function ShooterSquad(props: ShooterSquadProps) {
                 </View>
               </Show>
               <View
-                class="relative self-center w-full h-1.5 compact:h-1 overflow-hidden -skew-x-22 bg-track shadow-plate ring ring-rim group-data-down/mate:grayscale"
+                class="relative self-center w-full h-1.5 phone:h-1 overflow-hidden -skew-x-22 bg-track shadow-plate ring ring-rim group-data-down/mate:grayscale"
                 role="meter"
                 label={t("shooter.vitals.health")}
                 valueMin={0}

@@ -53,9 +53,10 @@ export function TooltipCard(props: TooltipCardProps) {
   const tiered = () =>
     tier() === "common" || tier() === "uncommon" || tier() === "rare" || tier() === "epic" || tier() === "legendary" || tier() === "mythic";
   return (
-    <View class="flex-row flex-wrap items-start max-w-full text-fg gap-2 compact:flex-col-reverse compact:flex-nowrap compact:items-stretch" role="tooltip" label={props.title} description={props.body}>
+    <View class="@container/tooltip-card-body max-w-full min-w-0">
+    <View class="flex-row flex-wrap items-start max-w-full text-fg gap-2 @max-reflow/tooltip-card-body:flex-col-reverse @max-reflow/tooltip-card-body:flex-nowrap @max-reflow/tooltip-card-body:items-stretch" role="tooltip" label={props.title} description={props.body}>
       <Show when={props.compareTitle !== ""}>
-        <View class={`from-raised-pressed inset-shadow-lit inset-ring-hairline inset-ring-border w-75 max-w-full gap-2 compact:w-auto shrink ${packClass("Panel", "frame", "tight")}`}>
+        <View class={`from-raised-pressed inset-shadow-lit inset-ring-hairline inset-ring-border w-75 max-w-full gap-2 @max-reflow/tooltip-card-body:w-auto shrink ${packClass("Panel", "frame", "tight")}`}>
           <Text class="font-semibold text-xs leading-snug text-fg-subtle tracking-label uppercase">
             {props.compareTitle}
           </Text>
@@ -77,7 +78,7 @@ export function TooltipCard(props: TooltipCardProps) {
         </View>
       </Show>
       <View
-        class={`group/card relative from-raised-pressed data-common:text-common data-uncommon:text-uncommon data-rare:text-rare data-epic:text-epic data-legendary:text-legendary data-mythic:text-mythic w-75 max-w-full gap-2 compact:w-auto shrink overflow-hidden ${packClass("Panel", "frame", "tight")}`}
+        class={`group/card relative from-raised-pressed data-common:text-common data-uncommon:text-uncommon data-rare:text-rare data-epic:text-epic data-legendary:text-legendary data-mythic:text-mythic w-75 max-w-full gap-2 @max-reflow/tooltip-card-body:w-auto shrink overflow-hidden ${packClass("Panel", "frame", "tight")}`}
         data-common={tier() === "common"}
         data-uncommon={tier() === "uncommon"}
         data-rare={tier() === "rare"}
@@ -189,6 +190,7 @@ export function TooltipCard(props: TooltipCardProps) {
           </View>
         </Show>
       </View>
+    </View>
     </View>
   );
 }

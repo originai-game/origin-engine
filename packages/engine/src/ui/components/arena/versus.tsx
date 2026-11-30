@@ -62,7 +62,7 @@ function Side(props: { name?: string | undefined; team: "a" | "b"; fighters?: Re
     ? "border-l-thick border-team1"
     : "flex-row-reverse border-r-thick border-team2";
   return (
-    <View class="flex-1 min-w-0 flex-col gap-y-1 compact:flex-none compact:gap-y-1" role="group" label={heading()}>
+    <View class="flex-1 min-w-0 flex-col gap-y-1 @max-reflow/versus-body:flex-none" role="group" label={heading()}>
       <Text class={`pb-1 max-w-full ${props.team == "b" ? "text-end " : "text-start "}${ink()} ${glow()} text-display-xl leading-none font-bold uppercase tracking-sm group-data-compact/versus:text-display-sm whitespace-normal`}>{heading()}</Text>
       <Show when={fighters().length} fallback={
         <Text class="p-4 text-center text-base text-fg-muted text-shadow-tag" role="status">{t("arena.versus.waiting")}</Text>
@@ -71,7 +71,7 @@ function Side(props: { name?: string | undefined; team: "a" | "b"; fighters?: Re
           <For each={fighters()} key={(f) => f.id}>
             {(f) => (
               <View
-                class={`group/fighter flex-row items-center justify-start gap-x-3 py-1 px-3 ${row()} compact:gap-x-1 compact:py-0.5 compact:px-1`}
+                class={`group/fighter flex-row items-center justify-start gap-x-3 py-1 px-3 ${row()} @max-reflow/versus-body:gap-x-1 @max-reflow/versus-body:py-0.5 @max-reflow/versus-body:px-1`}
                 role="listitem"
                 data-local={f().local === true}
               >
@@ -112,13 +112,13 @@ function Side(props: { name?: string | undefined; team: "a" | "b"; fighters?: Re
  */
 export function ArenaVersus(props: ArenaVersusProps) {
   return (
-    <View class={`group/versus w-full max-h-full flex-row items-stretch compact:flex-col ${packClass("Panel", "frame")}`} label={t("arena.versus.name")} data-compact={props.compact === true}>
-      <View class="w-full min-w-0 flex-row items-stretch gap-x-4 compact:flex-col compact:items-stretch compact:gap-x-0 compact:gap-y-1">
+    <View class={`@container/versus-body group/versus w-full max-h-full flex-row items-stretch ${packClass("Panel", "frame")}`} label={t("arena.versus.name")} data-compact={props.compact === true}>
+      <View class="w-full min-w-0 flex-row items-stretch gap-x-4 @max-reflow/versus-body:flex-col @max-reflow/versus-body:items-stretch @max-reflow/versus-body:gap-x-0 @max-reflow/versus-body:gap-y-1">
         <Side name={props.nameA || undefined} team="a" fighters={props.sideA ?? []} />
-        <View class="flex-none self-center w-22 p-0.75 rounded-panel bg-gold shadow-glow-lg shadow-gold compact:w-13 compact:self-center" aria-hidden="true">
-          <View class="relative w-full h-25 rounded-card bg-gold-fg overflow-hidden flex-row items-center justify-center compact:h-15">
+        <View class="flex-none self-center w-22 p-0.75 rounded-panel bg-gold shadow-glow-lg shadow-gold @max-reflow/versus-body:w-13 @max-reflow/versus-body:self-center" aria-hidden="true">
+          <View class="relative w-full h-25 rounded-card bg-gold-fg overflow-hidden flex-row items-center justify-center @max-reflow/versus-body:h-15">
             <View class="absolute -inset-x-4 -top-6 bottom-0 nine-glow bg-gold opacity-dim" />
-            <Text class="text-6xl leading-none font-bold italic text-gold compact:text-3xl">{t("arena.versus.vs")}</Text>
+            <Text class="text-6xl leading-none font-bold italic text-gold @max-reflow/versus-body:text-3xl">{t("arena.versus.vs")}</Text>
           </View>
         </View>
         <Side name={props.nameB || undefined} team="b" fighters={props.sideB ?? []} />

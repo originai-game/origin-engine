@@ -24,8 +24,7 @@ the changes after it are only these:
   not part of this set).
 
 - `tailwind/mod.rs` adds Origin Engine's variants, each marked in place:
-  `narrow:` (the UI's box under 600 wide), `short:` (under 500 tall),
-  `compact:` (either), the device breakpoint variants (`phone:`,
+  `short:` (under 500 tall), the device breakpoint variants (`phone:`,
   `phone-portrait:`, `phone-landscape:`, `tablet:`, `desktop:`, `ultrawide:`),
   container markers and queries (`@container`, `@container/<name>`, `@<size>:`,
   `@max-<size>:`, `@[<len>]:`, named `/name` variants, `deps::CONTAINER`,
@@ -74,6 +73,12 @@ the changes after it are only these:
   makes its `rem_lengths` crate-visible): a style prop's value with its
   `rem` lengths in px at the theme's rem, which og-ui-next applies before
   `Style::set`, so a style prop and a bracketed class read the same rem.
+
+- `tailwind/theme.rs` accepts named `space`/`size` lengths, fixed or per
+  compact/comfortable/touch/pad density. `tailwind/mod.rs` resolves those
+  utilities through the existing length parser with density conditions;
+  explicit tree density wins over pointer/viewport auto selection. Insets
+  use space names, including the existing safe/HUD environment utilities.
 
 - `style.rs` makes `apply_direction` public: og-ui-next has no NSH core to
   place a style's start and end sides (`ps-*`, `me-*`, `rounded-s-*`), so

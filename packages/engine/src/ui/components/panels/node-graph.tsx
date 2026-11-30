@@ -70,11 +70,11 @@ export function NodeGraph(props: NodeGraphProps) {
         const rect = node && og.ui.nodeRect(world, node.id);
         return rect ? [rect.x + rect.width / 2, rect.y + rect.height / 2] : [0, 0];
       }}
-      class="relative grow self-stretch min-h-48 min-w-0 overflow-hidden rounded-panel bg-glass inset-ring-hairline inset-ring-border"
+      class="@container/node-graph-body relative grow self-stretch min-h-48 min-w-0 overflow-hidden rounded-panel bg-glass inset-ring-hairline inset-ring-border"
       label={props.name || t("component.node-graph.name")}
       valueText={t("component.node-graph.zoom", { zoom: props.zoom || 1, x: props.panX ?? 0, y: props.panY ?? 0 })}
     >
-      <View class="absolute inset-12 compact:inset-8 items-center justify-center" onLayout={(e) => {
+      <View class="absolute inset-12 @max-reflow/node-graph-body:inset-8 items-center justify-center" onLayout={(e) => {
         const b = e.bounds;
         if (b && (b.width !== room().width || b.height !== room().height)) room.set({ width: b.width, height: b.height });
       }}>
@@ -90,7 +90,7 @@ export function NodeGraph(props: NodeGraphProps) {
           <For each={props.nodes} key={(n) => n.id}>
             {(n) => (
               <View
-                class="group/node absolute items-center w-min min-w-20 compact:min-w-16 max-w-50 px-1 pb-2 gap-y-1"
+                class="group/node absolute items-center w-min min-w-20 @max-reflow/node-graph-body:min-w-16 max-w-50 px-1 pb-2 gap-y-1"
                 style={{ left: `${fit().x.project(n().x) - (sizes().get(n().id)?.width ?? 0) / 2}px`, top: `${fit().y.project(n().y) - body() / 2}px` }}
                 onLayout={(e) => measure(n().id, e)}
                 data-locked={n().state === "locked"}
@@ -105,9 +105,9 @@ export function NodeGraph(props: NodeGraphProps) {
                 data-square={n().shape === "square"}
                 data-hex={n().shape === "hex"}
               >
-                <View class="size-18 compact:size-14 shrink-0 items-center justify-center" onLayout={(e) => { if (e.bounds) body.set(e.bounds.height); }}>
+                <View class="size-18 @max-reflow/node-graph-body:size-14 shrink-0 items-center justify-center" onLayout={(e) => { if (e.bounds) body.set(e.bounds.height); }}>
                   <View
-                    class="relative size-12 compact:size-9 shrink-0 items-center justify-center rounded-full bg-well border-regular border-border text-fg group-data-square/node:rounded-field group-data-diamond/node:rounded-control group-data-diamond/node:rotate-45 group-data-hex/node:rounded-none group-data-hex/node:bg-transparent group-data-hex/node:border-transparent group-data-ally/node:bg-info group-data-ally/node:text-info-fg group-data-enemy/node:bg-danger group-data-enemy/node:text-danger-fg group-data-done/node:border-success group-data-active/node:border-hud-accent group-data-current/node:border-hud-accent group-data-locked/node:text-fg-subtle group-data-ringed/node:border-focus group-data-ringed/node:border-thick"
+                    class="relative size-12 @max-reflow/node-graph-body:size-9 shrink-0 items-center justify-center rounded-full bg-well border-regular border-border text-fg group-data-square/node:rounded-field group-data-diamond/node:rounded-control group-data-diamond/node:rotate-45 group-data-hex/node:rounded-none group-data-hex/node:bg-transparent group-data-hex/node:border-transparent group-data-ally/node:bg-info group-data-ally/node:text-info-fg group-data-enemy/node:bg-danger group-data-enemy/node:text-danger-fg group-data-done/node:border-success group-data-active/node:border-hud-accent group-data-current/node:border-hud-accent group-data-locked/node:text-fg-subtle group-data-ringed/node:border-focus group-data-ringed/node:border-thick"
                     role="button"
                     label={n().label}
                     valueText={n().state}
@@ -118,7 +118,7 @@ export function NodeGraph(props: NodeGraphProps) {
                       <View class="absolute inset-0 rounded-full bg-well group-data-ally/node:bg-info group-data-enemy/node:bg-danger" />
                       <Line class="absolute inset-0 size-full stroke-2 stroke-rim group-data-done/node:stroke-success group-data-active/node:stroke-hud-accent group-data-current/node:stroke-hud-accent group-data-selected/node:stroke-focus group-data-selected/node:stroke-3" points={[50, 2, 92, 26, 92, 74, 50, 98, 8, 74, 8, 26]} closed viewBox={[100, 100]} />
                     </Show>
-                    <Icon class="size-6 compact:size-4.5 group-data-diamond/node:-rotate-45 group-data-locked/node:opacity-dim" name={n().icon} />
+                    <Icon class="size-6 @max-reflow/node-graph-body:size-4.5 group-data-diamond/node:-rotate-45 group-data-locked/node:opacity-dim" name={n().icon} />
                   </View>
                 </View>
                 <Text class={`self-stretch text-center text-xs font-semibold break-words ${packClass("NodeGraph", "caption")}`}>

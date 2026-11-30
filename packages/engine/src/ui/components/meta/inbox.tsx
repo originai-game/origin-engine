@@ -38,7 +38,7 @@ export interface InboxProps {
  */
 export function Inbox(props: InboxProps) {
   return (
-    <View class={`grow shrink basis-0 h-auto gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")}`} label={props.title || t("meta.inbox.title")} busy={(props.loading ?? false) || (props.busy ?? false)}>
+    <View class={`@container/inbox-body grow shrink basis-0 h-auto gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")}`} label={props.title || t("meta.inbox.title")} busy={(props.loading ?? false) || (props.busy ?? false)}>
       <View class={`flex-row flex-wrap items-center min-h-12 border-b border-border-muted py-1 px-4 gap-2`}>
         <Text class={`grow shrink basis-0 font-display text-base font-bold leading-tight text-fg m-0`}>
           {props.title || t("meta.inbox.title")}
@@ -52,8 +52,8 @@ export function Inbox(props: InboxProps) {
       <Show when={(props.loading ?? false)} fallback={
           <Show when={props.error} fallback={
               <Show when={!(props.messages ?? []).length} fallback={
-                  <View class={`grid grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)] gap-3 compact:grid-cols-1`}>
-                    <Scroll class={`max-h-140 p-0.5 m-0 gap-1 compact:min-h-40 compact:max-h-48`} label={t("meta.inbox.messages")}>
+                  <View class={`grid grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)] gap-3 @max-reflow/inbox-body:grid-cols-1`}>
+                    <Scroll class={`max-h-140 p-0.5 m-0 gap-1 @max-reflow/inbox-body:min-h-40 @max-reflow/inbox-body:max-h-48`} label={t("meta.inbox.messages")}>
                       <For each={(props.messages ?? [])}>
                         {(message) => (
                         <View>
@@ -85,7 +85,7 @@ export function Inbox(props: InboxProps) {
                         )}
                       </For>
                     </Scroll>
-                    <View class="max-h-140 overflow-y-auto bg-glass inset-shadow-lit inset-ring-hairline inset-ring-border py-3 px-4 rounded-card compact:max-h-none">
+                    <View class="max-h-140 overflow-y-auto bg-glass inset-shadow-lit inset-ring-hairline inset-ring-border py-3 px-4 rounded-card @max-reflow/inbox-body:max-h-none">
                       <Show when={!props.selected}>
                         <Text class={`text-caption text-fg-muted m-0`}>
                           {t("meta.inbox.select")}

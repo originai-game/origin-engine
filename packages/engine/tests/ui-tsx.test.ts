@@ -4,13 +4,15 @@
 // and a generated event reply calls the node's handler with the world.
 
 import { expect, test } from "bun:test";
-import type { UiOp, UiEventKind, World } from "@origingame/engine";
+import { og, type UiOp, type UiEventKind, type World } from "@origingame/engine";
 import { decodeUiPatch, encodeUiPatchReply } from "../src/generated/ui-wire.ts";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { compileJsx } from "../src/node/build.ts";
+import { loadNativeHost } from "../src/node/index.ts";
+import { createEngine, type GameToken } from "../src/runtime.ts";
 import { mount, renderers } from "../src/ui/index.ts";
 import { Renderer } from "../src/ui/rt.ts";
 import { createSignal } from "../src/ui/signals.ts";
@@ -77,6 +79,11 @@ test("named presentation stores settle a diamond, reload callbacks and stop shar
 test("a TSX component's ops, its updates and its events", async () => {
   const compiled = compileJsx("Hud.tsx", SOURCE);
   if (!compiled.ok) throw new Error(compiled.reason);
+  loadNativeHost();
+  const made = createEngine(og.game({}) as unknown as GameToken);
+  if (!made.ok) throw new Error(made.reason);
+  const engine = made.value;
+  const worldId = (engine.world as unknown as { readonly id: number }).id;
   const dir = mkdtempSync(join(tmpdir(), "og-tsx-"));
   try {
     const rt = fileURLToPath(new URL("../src/ui/rt.ts", import.meta.url));
@@ -87,9 +94,9 @@ test("a TSX component's ops, its updates and its events", async () => {
 
     const batches: (readonly UiOp[])[] = [];
     let next: Uint8Array = reply([]);
-    // The runtime's worlds carry their id; the public World does not name it.
-    const world = { id: 9001 } as unknown as World;
-    renderers.set(9001, new Renderer((bytes) => { batches.push(decodeUiPatch(bytes).ops); const r = next; next = reply([]); return r; }, world));
+    // Mount reads the world's locale, viewport and resolved layout from its host.
+    const world = engine.world as unknown as World;
+    renderers.set(worldId, new Renderer((bytes) => { batches.push(decodeUiPatch(bytes).ops); const r = next; next = reply([]); return r; }, world));
     const hp = createSignal(3), on = createSignal(false);
     const pressed: unknown[] = [];
     mount(world, Hud, { get hp() { return hp(); }, get on() { return on(); }, press: (e: unknown) => pressed.push(e) }, { layer: "hud" });
@@ -114,7 +121,7 @@ test("a TSX component's ops, its updates and its events", async () => {
     // A changed signal sends only its text; the branch shows when `on` does.
     hp.set(4);
     on.set(true);
-    renderers.get(9001)!.flush();
+    renderers.get(worldId)!.flush();
     const second = batches[1]!;
     expect(second).toContainEqual({ op: "setText", id: 5, text: "4" });
     // The Switch's case changes with hp: "high" is made, with its pack token, and "low" goes.
@@ -130,15 +137,16 @@ test("a TSX component's ops, its updates and its events", async () => {
 
     // A press on the view (id 2) calls its handler with the world.
     next = reply([[2, "press"]]);
-    renderers.get(9001)!.flush();
+    renderers.get(worldId)!.flush();
     expect(pressed).toEqual([expect.objectContaining({ world, type: "press", x: 12, y: 34, bounds: null })]);
     // Layout keeps its typed, asymmetric box through the generated wire.
     const bounds = { x: 11, y: 17, width: 123, height: 47 };
     next = encodeUiPatchReply({ events: [{ id: 2, event: "layout", x: 0, y: 0, key: "", value: "", bounds }], refusal: "", checkpoint: null });
-    renderers.get(9001)!.flush();
+    renderers.get(worldId)!.flush();
     expect(pressed.at(-1)).toEqual({ world, type: "layout", x: 0, y: 0, key: "", value: "", bounds });
   } finally {
     rmSync(dir, { recursive: true, force: true });
-    renderers.delete(9001);
+    renderers.delete(worldId);
+    engine.destroy();
   }
 });

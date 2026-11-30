@@ -22,17 +22,17 @@ export interface PuzzleBoostersProps {
  */
 export function PuzzleBoosters(props: PuzzleBoostersProps) {
   return (
-    <View class={`grow shrink basis-0 p-1 gap-2 disabled:text-fg-subtle ${packClass("Plate", "frame")}`} label={t("puzzle.boosters.name")}>
+    <View class={`@container/boosters-body grow shrink basis-0 p-1 gap-2 disabled:text-fg-subtle ${packClass("Plate", "frame")}`} label={t("puzzle.boosters.name")}>
       <Show when={(props.boosters ?? []).length} fallback={
           <Text class={`grow shrink basis-0 text-center text-shadow-tag p-4 m-0`} role="status">
             {t("puzzle.boosters.empty")}
           </Text>
       }>
         <Scroll class="grow shrink basis-0">
-          <View class="flex-row items-center w-max min-w-full justify-center pt-1 pb-0.5 px-0.5 gap-1 compact:gap-y-1 compact:gap-x-0.5 compact:w-full compact:min-w-0 compact:justify-center compact:flex-wrap" role="toolbar" label={t("puzzle.boosters.name")}>
+          <View class="flex-row items-center w-max min-w-full justify-center pt-1 pb-0.5 px-0.5 gap-1 @max-reflow/boosters-body:gap-y-1 @max-reflow/boosters-body:gap-x-0.5 @max-reflow/boosters-body:w-full @max-reflow/boosters-body:min-w-0 @max-reflow/boosters-body:justify-center @max-reflow/boosters-body:flex-wrap" role="toolbar" label={t("puzzle.boosters.name")}>
             <For each={props.boosters}>
               {(b) => (
-              <View class={`flex-row items-center justify-center gap-1 group/booster w-max min-w-24 max-w-40 min-h-11 py-0.5 px-1 compact:min-w-22.75 compact:max-w-none`} role="button" pressed={b().id === props.armed} disabled={!b().available} label={!b().available ? t("puzzle.boosters.unavailable", { name: b().name }) : b().id === props.armed ? t("puzzle.boosters.armedName", { name: b().name, count: b().count }) : t("puzzle.boosters.count", { name: b().name, count: b().count })} onPress={(e) => props.onChoose?.(e, b().id)} data-armed={b().available && b().id === props.armed} data-not-available={!(b().available)} data-out={b().count === 0}>
+              <View class={`flex-row items-center justify-center gap-1 group/booster w-max min-w-24 max-w-40 min-h-11 py-0.5 px-1 @max-reflow/boosters-body:min-w-22.75 @max-reflow/boosters-body:max-w-none`} role="button" pressed={b().id === props.armed} disabled={!b().available} label={!b().available ? t("puzzle.boosters.unavailable", { name: b().name }) : b().id === props.armed ? t("puzzle.boosters.armedName", { name: b().name, count: b().count }) : t("puzzle.boosters.count", { name: b().name, count: b().count })} onPress={(e) => props.onChoose?.(e, b().id)} data-armed={b().available && b().id === props.armed} data-not-available={!(b().available)} data-out={b().count === 0}>
                 <View class="items-center gap-0.5">
                   <Show when={!b().available || b().id === props.armed} fallback={
                       <View class="h-4.25 mb-0.5" />
@@ -41,7 +41,7 @@ export function PuzzleBoosters(props: PuzzleBoostersProps) {
                       {b().available ? t("puzzle.boosters.armed") : t("puzzle.boosters.locked")}
                     </Text>
                   </Show>
-                  <View class="size-16 compact:size-12">
+                  <View class="size-16 @max-reflow/boosters-body:size-12">
                     <View class={`grow shrink basis-0 justify-center items-center absolute shadow-plate inset-ring-regular inset-ring-border inset-0 gap-2 rounded-full group-data-armed/booster:shadow-glow-lg group-data-armed/booster:inset-ring-thick group-data-armed/booster:inset-ring-hud-accent group-data-armed/booster:translate-x-0 group-data-armed/booster:-translate-y-1.5`}>
                       <Icon class="text-shadow-tag size-7/10" name={b().icon} />
                     </View>
@@ -49,7 +49,7 @@ export function PuzzleBoosters(props: PuzzleBoostersProps) {
                       {b().count === 0 ? '+' : t("puzzle.boosters.times", { count: formatNumber(b().count) })}
                     </Text>
                   </View>
-                  <Text class={`text-fg max-w-32 text-center line-clamp-2 text-xs font-semibold overflow-hidden group-data-armed/booster:text-hud-accent-ink group-data-not-available/booster:text-fg-muted compact:max-w-22.75`}>
+                  <Text class={`text-fg max-w-32 text-center line-clamp-2 text-xs font-semibold overflow-hidden group-data-armed/booster:text-hud-accent-ink group-data-not-available/booster:text-fg-muted @max-reflow/boosters-body:max-w-22.75`}>
                     {b().name}
                   </Text>
                 </View>

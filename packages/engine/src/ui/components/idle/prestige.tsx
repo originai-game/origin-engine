@@ -45,7 +45,7 @@ export interface IdlePrestigeProps {
  */
 export function IdlePrestige(props: IdlePrestigeProps) {
   return (
-    <View class={`grow shrink basis-0 w-full h-auto max-h-full gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")}`} label={props.title !== '' ? props.title : t("idle.prestige.name")} data-confirming={props.confirming === true} data-met={props.met === true}>
+    <View class={`@container/prestige-body grow shrink basis-0 w-full h-auto max-h-full gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")}`} label={props.title !== '' ? props.title : t("idle.prestige.name")} data-confirming={props.confirming === true} data-met={props.met === true}>
       <View class="absolute left-4 right-3/10 top-0 h-px bg-linear-to-r from-sheen to-transparent to-70% pointer-events-none" />
       <View class={`min-h-12 border-b border-border-muted w-full items-start py-1 px-4 gap-0`}>
         <Text class={`whitespace-nowrap text-ellipsis text-xs font-semibold tracking-kicker uppercase text-fg-muted overflow-hidden`}>
@@ -82,12 +82,12 @@ export function IdlePrestige(props: IdlePrestigeProps) {
             <View class="w-full p-0 m-0 gap-0.5" label={t("idle.prestige.bonus")}>
               <For each={props.rows}>
                 {(r) => (
-                <View class={`flex-row items-center text-fg transition duration-control w-full min-h-8 py-0.5 px-2 gap-1 data-selected:text-fg disabled:text-fg-subtle data-done:text-fg-subtle data-down:opacity-dim compact:flex-wrap compact:py-0.5 compact:px-1 ${packClass("Row", "frame")}`} label={t("idle.prestige.rowName", { label: r().label, now: r().now, after: r().after })}>
+                <View class={`flex-row items-center text-fg transition duration-control w-full min-h-8 py-0.5 px-sm gap-1 data-selected:text-fg disabled:text-fg-subtle data-done:text-fg-subtle data-down:opacity-dim @max-reflow/prestige-body:flex-wrap @max-reflow/prestige-body:py-0.5 ${packClass("Row", "frame")}`} label={t("idle.prestige.rowName", { label: r().label, now: r().now, after: r().after })}>
                   <Icon class="size-6" name={r().icon} />
                   <Text class={`grow shrink basis-0 text-fg text-start font-semibold`}>
                     {r().label}
                   </Text>
-                  <View class="flex-row items-center justify-end gap-1 compact:grow compact:shrink-0 compact:basis-full">
+                  <View class="flex-row items-center justify-end gap-1 @max-reflow/prestige-body:grow @max-reflow/prestige-body:shrink-0 @max-reflow/prestige-body:basis-full">
                     <Text class={`whitespace-nowrap font-bold tabular-nums text-fg-muted shrink`}>
                       {r().now}
                     </Text>
@@ -128,7 +128,7 @@ export function IdlePrestige(props: IdlePrestigeProps) {
       </Scroll>
       <Show when={props.confirming} fallback={
           <View class="flex-row flex-wrap items-center w-full justify-end gap-2">
-            <Button variant="primary" class={`min-h-11 min-w-30 gap-1 compact:min-w-0 compact:grow compact:shrink compact:basis-0 pointer-coarse:grow pointer-coarse:shrink pointer-coarse:basis-0`} disabled={!props.met} onPress={(e) => props.onRequest?.(e)}>
+            <Button variant="primary" class={`min-h-11 min-w-30 gap-1 @max-reflow/prestige-body:min-w-0 @max-reflow/prestige-body:grow @max-reflow/prestige-body:shrink @max-reflow/prestige-body:basis-0 pointer-coarse:grow pointer-coarse:shrink pointer-coarse:basis-0`} disabled={!props.met} onPress={(e) => props.onRequest?.(e)}>
               <Icon class="size-4" name={props.icon} />
               <Text>{t("idle.prestige.request")}</Text>
             </Button>
@@ -137,10 +137,10 @@ export function IdlePrestige(props: IdlePrestigeProps) {
         <View class={`bg-tile shadow-glow-lg shadow-warn inset-ring-regular inset-ring-warn p-3 gap-3`} role="alertdialog" label={t("idle.prestige.ask", { gain: props.gain, currency: props.currency })} onAction={{ back: (e) => props.onCancel?.(e) }}>
           <Text class="text-fg m-0">{t("idle.prestige.ask", { gain: props.gain, currency: props.currency })}</Text>
           <View class="flex-row flex-wrap items-center w-full justify-end gap-2">
-            <Button class={`min-h-11 min-w-30 gap-1 compact:min-w-0 compact:grow compact:shrink compact:basis-0 pointer-coarse:grow pointer-coarse:shrink pointer-coarse:basis-0`} onPress={(e) => props.onCancel?.(e)}>
+            <Button class={`min-h-11 min-w-30 gap-1 @max-reflow/prestige-body:min-w-0 @max-reflow/prestige-body:grow @max-reflow/prestige-body:shrink @max-reflow/prestige-body:basis-0 pointer-coarse:grow pointer-coarse:shrink pointer-coarse:basis-0`} onPress={(e) => props.onCancel?.(e)}>
               <Text>{t("idle.prestige.cancel")}</Text>
             </Button>
-            <Button variant="danger" class={`min-h-11 min-w-30 gap-1 compact:min-w-0 compact:grow compact:shrink compact:basis-0 pointer-coarse:grow pointer-coarse:shrink pointer-coarse:basis-0`} onPress={(e) => props.onConfirm?.(e)}>
+            <Button variant="danger" class={`min-h-11 min-w-30 gap-1 @max-reflow/prestige-body:min-w-0 @max-reflow/prestige-body:grow @max-reflow/prestige-body:shrink @max-reflow/prestige-body:basis-0 pointer-coarse:grow pointer-coarse:shrink pointer-coarse:basis-0`} onPress={(e) => props.onConfirm?.(e)}>
               <Text>{t("idle.prestige.confirm")}</Text>
             </Button>
           </View>

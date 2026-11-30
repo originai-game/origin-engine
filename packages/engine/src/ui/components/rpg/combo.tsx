@@ -26,18 +26,18 @@ export function RpgCombo(props: RpgComboProps) {
     >
       <Show when={props.count > 0}>
         <View class={`flex-row items-baseline justify-end max-w-full min-w-0 gap-1`}>
-          <Text class={`shrink-0 text-8xl leading-flat font-bold italic tabular-nums whitespace-nowrap compact:text-4xl animate-pop`}>
+          <Text class={`shrink-0 text-8xl leading-flat font-bold italic tabular-nums whitespace-nowrap phone:text-4xl animate-pop`}>
             {formatNumber(props.count)}
           </Text>
           <Text
-            class={`min-w-0 text-title font-bold italic tracking-label uppercase whitespace-nowrap overflow-hidden compact:text-caption`}
+            class={`min-w-0 text-title font-bold italic tracking-label uppercase whitespace-nowrap overflow-hidden phone:text-caption`}
           >
             {props.word !== "" ? props.word : t("rpg.combo.word")}
           </Text>
         </View>
         <Show when={(props.remaining ?? -1) >= 0}>
           <View
-            class={`w-40 max-w-full h-1.5 mt-1.5 overflow-hidden -skew-x-22 bg-track shadow-raise ring ring-rim compact:w-27.5 compact:h-1.25 compact:mt-1`}
+            class={`w-40 max-w-full h-1.5 mt-1.5 overflow-hidden -skew-x-22 bg-track shadow-raise ring ring-rim phone:w-27.5 phone:h-1.25 phone:mt-1`}
           >
             <View
               class={`h-full bg-hud-accent bg-linear-to-b from-sheen to-transparent to-42% shadow-glow`}
@@ -47,7 +47,7 @@ export function RpgCombo(props: RpgComboProps) {
         </Show>
         <Show when={(props.multiplier ?? 0) > 1}>
           <Text
-            class={`mt-1.5 text-xs font-semibold tracking-label uppercase text-hud-accent-ink whitespace-nowrap compact:mt-0.75 compact:tracking-normal`}
+            class={`mt-1.5 text-xs font-semibold tracking-label uppercase text-hud-accent-ink whitespace-nowrap phone:mt-0.75 phone:tracking-normal`}
           >
             {t("rpg.combo.bonus", { value: props.multiplier ?? 0 })}
           </Text>

@@ -53,8 +53,8 @@ export function Celebration(props: CelebrationProps) {
               <View class={`absolute inset-0 items-center justify-center ${packClass("Celebrate", "stage")}`}>
                 <View class={`absolute inset-0 ${packClass("Celebrate", "scrim")}`} />
                 <View class="relative w-160 max-w-full flex-col items-center justify-center">
-                  <View class="relative size-64 compact:size-48 items-center justify-center">
-                    <View class={`absolute size-160 compact:size-[min(24rem,48vh)] ${packClass("Celebrate", "light")}`}>
+                  <View class="relative size-64 phone:size-48 items-center justify-center">
+                    <View class={`absolute size-160 phone:size-[min(24rem,48vh)] ${packClass("Celebrate", "light")}`}>
                       <View class={`absolute inset-0 ${packClass("Celebrate", "backlight")}`} />
                     </View>
                     <View class="absolute size-2">
@@ -79,7 +79,7 @@ export function Celebration(props: CelebrationProps) {
               </View>
             </Show>
             <Show when={kind() == "burst"}>
-              <View class={`absolute size-128 compact:size-80 ${packClass("Celebrate", "impact")}`} />
+              <View class={`absolute size-128 phone:size-80 ${packClass("Celebrate", "impact")}`} />
               <View class="absolute size-2">
                 <Particles class={`absolute inset-0 text-hud-accent-ink ${packClass("Celebrate", "sparks")}`} seed={1} />
                 <Particles class={`absolute inset-0 text-gold ${packClass("Celebrate", "sparks")}`} seed={2} />

@@ -42,7 +42,7 @@ export function AmmoCounter(props: AmmoCounterProps) {
     (props.mode ?? "auto") == "auto" || ((props.mode ?? "auto") == "burst" && i < 2) || ((props.mode ?? "auto") == "single" && i < 1);
   return (
     <View
-      class={`flex-col items-end gap-y-1.25 w-57.5 max-w-full text-fg compact:w-auto compact:gap-y-0.5`}
+      class={`flex-col items-end gap-y-1.25 w-57.5 max-w-full text-fg phone:w-auto phone:gap-y-0.5`}
       role="group"
       label={t("shooter.ammo.name")}
       valueText={t("shooter.ammo.value", { magazine: props.magazine, capacity: props.capacity, reserve: props.reserve })}
@@ -53,7 +53,7 @@ export function AmmoCounter(props: AmmoCounterProps) {
         <View class={`flex-row items-center gap-1 max-w-full min-w-0 py-0.5 px-1.5 ${packClass("Plate", "frame")}`}>
           <Text class="text-xs font-semibold tracking-label uppercase text-fg-muted whitespace-nowrap truncate min-w-0">{props.secondary}</Text>
           <Show when={(props.secondaryAmmo ?? -1) >= 0}>
-            <Text class="shrink-0 text-base font-bold tabular-nums whitespace-nowrap text-fg compact:text-caption">{formatNumber(props.secondaryAmmo ?? 0)}</Text>
+            <Text class="shrink-0 text-base font-bold tabular-nums whitespace-nowrap text-fg phone:text-caption">{formatNumber(props.secondaryAmmo ?? 0)}</Text>
           </Show>
           <Show when={(props.secondaryKey ?? "") != ""}>
             <InputGlyph class="max-w-1/2 pointer-coarse:hidden" keyLabel={props.secondaryKey} size="sm" />
@@ -61,16 +61,16 @@ export function AmmoCounter(props: AmmoCounterProps) {
         </View>
       </Show>
       <View class="flex-row items-baseline gap-2 max-w-full">
-        <Text class="min-w-0 text-8xl leading-flat font-bold tabular-nums whitespace-nowrap text-fg text-shadow-tag text-stroke-3 text-stroke-bg data-low:text-warn data-empty:text-foe-ink compact:text-5xl" data-low={low()} data-empty={empty()}>
+        <Text class="min-w-0 text-8xl leading-flat font-bold tabular-nums whitespace-nowrap text-fg text-shadow-tag text-stroke-3 text-stroke-bg data-low:text-warn data-empty:text-foe-ink phone:text-5xl" data-low={low()} data-empty={empty()}>
           {formatNumber(props.magazine)}
         </Text>
-        <Text class="shrink-0 text-display-sm leading-none font-bold tabular-nums whitespace-nowrap text-fg-muted text-shadow-tag text-stroke-3 text-stroke-bg compact:text-base">{formatNumber(props.reserve)}</Text>
+        <Text class="shrink-0 text-display-sm leading-none font-bold tabular-nums whitespace-nowrap text-fg-muted text-shadow-tag text-stroke-3 text-stroke-bg phone:text-base">{formatNumber(props.reserve)}</Text>
       </View>
       <Show when={props.capacity > 0}>
         <Show
           when={props.capacity > 60}
           fallback={
-            <View class="flex-row gap-x-0.5 w-full max-w-full h-3.5 compact:h-1.5">
+            <View class="flex-row gap-x-0.5 w-full max-w-full h-3.5 phone:h-1.5">
               <For each={Array.from({ length: Math.min(props.capacity, 60) }, (_, i) => i)}>
                 {(i) => <View class="flex-1 h-full rounded-control bg-track data-on:bg-fg" data-on={i() < props.magazine} />}
               </For>
@@ -82,8 +82,8 @@ export function AmmoCounter(props: AmmoCounterProps) {
           </View>
         </Show>
       </Show>
-      <View class={`flex-row items-center gap-1 max-w-full min-w-0 py-0.5 px-1.5 compact:flex-wrap compact:justify-end ${packClass("Plate", "frame")}`}>
-        <View class="flex-row shrink-0 gap-x-0.75 compact:hidden" data-auto={(props.mode ?? "auto") == "auto"} data-burst={(props.mode ?? "auto") == "burst"} data-single={(props.mode ?? "auto") == "single"}>
+      <View class={`flex-row items-center gap-1 max-w-full min-w-0 py-0.5 px-1.5 phone:flex-wrap phone:justify-end ${packClass("Plate", "frame")}`}>
+        <View class="flex-row shrink-0 gap-x-0.75 phone:hidden" data-auto={(props.mode ?? "auto") == "auto"} data-burst={(props.mode ?? "auto") == "burst"} data-single={(props.mode ?? "auto") == "single"}>
           <For each={[0, 1, 2]}>
             {(i) => <View class="w-2.5 h-1 rounded-capsule bg-sheen data-lit:bg-hud-accent data-lit:shadow-glow-sm" data-lit={lit(i())} />}
           </For>

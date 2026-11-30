@@ -22,6 +22,10 @@ use crate::{
 pub struct Theme {
     /// Points per spacing step (`p-1`).
     pub(crate) spacing: f32,
+    /// Origin Engine: named spacing and dimensions, ordered compact,
+    /// comfortable, touch, pad. Fixed entries repeat the same length.
+    space: FxHashMap<Box<str>, [f32; 4]>,
+    size: FxHashMap<Box<str>, [f32; 4]>,
     /// Points per `rem` (arbitrary values in `rem`).
     pub(crate) rem: f32,
     /// Flat color names: `red-500`, `black`, `brand`.
@@ -418,6 +422,8 @@ impl Default for Theme {
             opacities: FxHashMap::default(),
             strokes: FxHashMap::default(),
             scales: FxHashMap::default(),
+            space: FxHashMap::default(),
+            size: FxHashMap::default(),
             transition: (150.0, [0.4, 0.0, 0.2, 1.0]),
             tokens: None,
         }
@@ -437,6 +443,36 @@ impl std::fmt::Display for ThemeError {
 impl std::error::Error for ThemeError {}
 
 impl Theme {
+    /// Resolve a named space/size through the ordinary utility parser, once
+    /// per density. Container measures retain their existing max-w names.
+    pub(crate) fn density_utility(&self, utility: &str) -> Option<[String; 4]> {
+        let bare = utility.strip_prefix('-').unwrap_or(utility);
+        let prefix = [
+            "inset-x-", "inset-y-", "inset-", "bottom-", "right-", "left-", "top-", "min-w-",
+            "max-w-", "min-h-", "max-h-", "gap-x-", "gap-y-", "size-", "basis-", "gap-", "px-",
+            "py-", "pt-", "pr-", "pb-", "pl-", "ps-", "pe-", "mx-", "my-", "mt-", "mr-", "mb-",
+            "ml-", "ms-", "me-", "p-", "m-", "w-", "h-",
+        ]
+        .into_iter()
+        .find(|p| bare.starts_with(p))?;
+        let name = &bare[prefix.len()..];
+        if prefix == "max-w-" && self.containers.contains_key(name) {
+            return None;
+        }
+        let space = !matches!(
+            prefix,
+            "min-w-" | "max-w-" | "min-h-" | "max-h-" | "size-" | "basis-" | "w-" | "h-"
+        );
+        let (inset, name) = name
+            .strip_prefix("safe-")
+            .map(|n| ("safe-", n))
+            .or_else(|| name.strip_prefix("hud-").map(|n| ("hud-", n)))
+            .unwrap_or(("", name));
+        let values = if space { &self.space } else { &self.size }.get(name)?;
+        let sign = if bare.len() != utility.len() { "-" } else { "" };
+        Some(values.map(|v| format!("{sign}{prefix}{inset}[{v}px]")))
+    }
+
     /// Origin Engine: a style prop's value with each `rem` length written in
     /// px at this theme's rem, as an arbitrary class value's is, so the
     /// shared CSS parsers (16 px to the rem) read one rem everywhere.
@@ -568,6 +604,40 @@ impl Theme {
                     });
                     self.breakpoints.sort_by(|a, b| a.1.total_cmp(&b.1));
                 }
+                "space" | "size" => each(v, key, ignored, &mut |name, value| {
+                    let values = if let Value::Object(values) = value {
+                        let mut out = [0.0; 4];
+                        if values.len() != 4 {
+                            return Err(ThemeError(format!(
+                                "{key} `{name}` needs compact, comfortable, touch and pad"
+                            )));
+                        }
+                        for (i, density) in ["compact", "comfortable", "touch", "pad"]
+                            .iter()
+                            .enumerate()
+                        {
+                            out[i] = num(
+                                values.get(*density).unwrap_or(&Value::Null),
+                                &format!("{key} `{name}` {density}"),
+                            )?;
+                        }
+                        out
+                    } else {
+                        [num(value, &format!("{key} `{name}`"))?; 4]
+                    };
+                    if values.iter().any(|v| !v.is_finite() || *v < 0.0) {
+                        return Err(ThemeError(format!(
+                            "{key} `{name}` must contain finite nonnegative lengths"
+                        )));
+                    }
+                    if key == "space" {
+                        &mut self.space
+                    } else {
+                        &mut self.size
+                    }
+                    .insert(name.into(), values);
+                    Ok(())
+                }),
                 "container" => each(v, "container", ignored, &mut |name, w| {
                     let w = num(w, &format!("container `{name}`"))?;
                     self.containers.insert(name.into(), w);

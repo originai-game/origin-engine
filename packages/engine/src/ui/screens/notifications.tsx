@@ -24,10 +24,10 @@ export interface NotificationsScreenProps {
  */
 export function NotificationsScreen(props: NotificationsScreenProps) {
   return (
-    <View class="items-end gap-2" role="log" live="polite">
+    <View class="@container/notifications-body items-end gap-2" role="log" live="polite">
       <For each={props.items}>
         {(n) => (
-        <View class={`relative group/frame flex-row pr-1 pl-4.25 items-center w-90 max-w-full py-2 gap-3 compact:w-full ${packClass("Plate", "frame")} disabled:text-fg-subtle`} data-tone-danger={(n().tone) === 'danger'} data-tone-success={(n().tone) === 'success'} data-tone-warn={(n().tone) === 'warn'}>
+        <View class={`relative group/frame flex-row pr-1 pl-4.25 items-center w-90 max-w-full py-2 gap-3 @max-reflow/notifications-body:w-full ${packClass("Plate", "frame")} disabled:text-fg-subtle`} data-tone-danger={(n().tone) === 'danger'} data-tone-success={(n().tone) === 'success'} data-tone-warn={(n().tone) === 'warn'}>
           <View class="absolute left-0 w-1 bg-info inset-y-0 group-data-tone-success/frame:bg-none group-data-tone-success/frame:bg-success group-data-tone-warn/frame:bg-none group-data-tone-warn/frame:bg-warn group-data-tone-danger/frame:bg-none group-data-tone-danger/frame:bg-danger" />
           <View class={`relative shrink-0 flex-row size-12 rounded-card overflow-hidden bg-tile`}>
             <View class="absolute inset-0 rounded-card bg-transparent inset-ring-regular inset-ring-info group-data-tone-success/frame:inset-ring-success group-data-tone-warn/frame:inset-ring-warn group-data-tone-danger/frame:inset-ring-danger" />
@@ -47,7 +47,7 @@ export function NotificationsScreen(props: NotificationsScreenProps) {
       </For>
       <For each={props.toasts}>
         {(t) => (
-        <View class={`relative group/frame flex-row pr-0 pl-1 items-center w-auto max-w-full py-0 gap-3 transition duration-base ease-exit data-leaving:translate-x-8 data-leaving:opacity-0 compact:w-auto ${packClass("Plate", "frame")} disabled:text-fg-subtle`} data-leaving={t().leaving === true} data-tone-danger={(t().tone) === 'danger'} data-tone-success={(t().tone) === 'success'} data-tone-warn={(t().tone) === 'warn'}>
+        <View class={`relative group/frame flex-row pr-0 pl-1 items-center w-auto max-w-full py-0 gap-3 transition duration-base ease-exit data-leaving:translate-x-8 data-leaving:opacity-0 @max-reflow/notifications-body:w-auto ${packClass("Plate", "frame")} disabled:text-fg-subtle`} data-leaving={t().leaving === true} data-tone-danger={(t().tone) === 'danger'} data-tone-success={(t().tone) === 'success'} data-tone-warn={(t().tone) === 'warn'}>
           <View class="absolute left-0 w-1 bg-info inset-y-0 group-data-tone-success/frame:bg-none group-data-tone-success/frame:bg-success group-data-tone-warn/frame:bg-none group-data-tone-warn/frame:bg-warn group-data-tone-danger/frame:bg-none group-data-tone-danger/frame:bg-danger" />
           <Button variant="ghost" class={`w-full text-start gap-1 shrink text-fg`} onPress={(e) => props.onDismissToast?.(e, t().id)}>
             <Icon class="text-info size-4 group-data-tone-success/frame:text-success group-data-tone-warn/frame:text-warn group-data-tone-danger/frame:text-danger" name={t().tone === 'success' ? 'check' : t().tone === 'warn' ? 'bolt' : t().tone === 'danger' ? 'close' : 'star'} />

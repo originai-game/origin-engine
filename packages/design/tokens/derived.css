@@ -37,14 +37,12 @@
   --derived-alias-radius-pill: var(--radius-capsule);
   --derived-alias-motion-enter: var(--motion-duration-base) ease-out;
   --derived-alias-motion-exit: var(--motion-duration-fast) ease-in;
-  --derived-alias-density-touch-gutter: var(--density-compact-gutter);
-  --derived-alias-density-touch-section: var(--density-compact-section);
-  --derived-alias-control-sm: var(--density-active-control-sm, var(--density-compact-control-sm));
-  --derived-alias-control-md: var(--density-active-control-md, var(--density-compact-control-md));
-  --derived-alias-control-lg: var(--density-active-control-lg, var(--density-compact-control-lg));
-  --derived-alias-row: var(--density-active-row, var(--density-compact-row));
-  --derived-alias-header: var(--density-active-header, var(--density-compact-header));
-  --derived-alias-gutter: var(--density-active-gutter, var(--density-compact-gutter));
-  --derived-alias-section: var(--density-active-section, var(--density-compact-section));
+  --derived-alias-control-sm: var(--density-active-size-control-sm, var(--size-control-sm));
+  --derived-alias-control-md: var(--density-active-size-control, var(--size-control));
+  --derived-alias-control-lg: var(--density-active-size-control-lg, var(--size-control-lg));
+  --derived-alias-row: var(--density-active-size-row, var(--size-row));
+  --derived-alias-header: var(--density-active-size-header, var(--size-header));
+  --derived-alias-gutter: var(--density-active-space-gutter, var(--space-gutter));
+  --derived-alias-section: var(--density-active-space-section, var(--space-section));
   --derived-alias-touch-target: var(--size-touch);
 }

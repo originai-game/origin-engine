@@ -29,14 +29,14 @@ export function RhythmGauge(props: RhythmGaugeProps) {
   const full = () => (props.value <= 0 ? 0 : props.value >= 1 ? 1 : props.value);
   return (
     <View
-      class={`group/gauge flex-col items-center gap-1 h-full min-h-30 compact:min-h-0 max-w-24 w-full text-fg`}
+      class={`group/gauge flex-col items-center gap-1 h-full min-h-30 phone:min-h-0 max-w-24 w-full text-fg`}
       data-kind-fever={(props.kind ?? "life") === "fever"}
       data-side-end={(props.side ?? "start") === "end"}
       data-danger={props.danger}
       data-ready={props.ready}
     >
       <View
-        class={`relative flex-1 min-h-0 w-6.5 compact:w-4 overflow-hidden -skew-y-12 group-data-side-end/gauge:skew-y-12 bg-well shadow-plate ring ring-rim data-danger:shadow-glow data-danger:shadow-foe data-danger:ring data-danger:ring-foe data-danger:animate-pulse data-ready:shadow-glow-lg data-ready:inset-ring-hairline data-ready:inset-ring-border`}
+        class={`relative flex-1 min-h-0 w-6.5 phone:w-4 overflow-hidden -skew-y-12 group-data-side-end/gauge:skew-y-12 bg-well shadow-plate ring ring-rim data-danger:shadow-glow data-danger:shadow-foe data-danger:ring data-danger:ring-foe data-danger:animate-pulse data-ready:shadow-glow-lg data-ready:inset-ring-hairline data-ready:inset-ring-border`}
         role="meter"
         label={(props.kind ?? "life") === "fever" ? t("rhythm.gauge.fever") : t("rhythm.gauge.life")}
         valueMin={0}

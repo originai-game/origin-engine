@@ -66,14 +66,14 @@ const CARD = `w-full max-h-full flex-col gap-y-3 ${packClass("Panel", "frame")}`
 const ACCENT_TAG = `shrink-0 text-xs leading-normal font-bold tracking-label uppercase text-fg whitespace-nowrap rounded-control bg-layer-2`;
 const TAG = `${ACCENT_TAG} ${packClass("Chip", "frame")}`;
 const KEYCAP = "shrink-0 pointer-coarse:hidden text-xl leading-none";
-const CONFIRM = `flex-row items-center justify-center gap-x-1 min-h-11 px-4 min-w-30 text-caption font-bold tracking-label uppercase disabled:opacity-dim compact:flex-1 ${packClass("Button", "plate", "primary")}`;
+const CONFIRM = `flex-row items-center justify-center gap-x-1 min-h-11 px-4 min-w-30 text-caption font-bold tracking-label uppercase disabled:opacity-dim @max-reflow/draft-body:flex-1 ${packClass("Button", "plate", "primary")}`;
 
 function Portrait(props: { slot: () => DraftSlot; small?: boolean }) {
   const s = props.slot;
   const hasName = () => (s().name ?? "") != "";
   return (
     <View
-      class={`relative shrink-0 ${props.small ? "size-11" : "size-13"} compact:size-10 p-0.75 rounded-panel bg-linear-to-b from-rim-strong via-rim via-45% to-rim-soft overflow-hidden data-empty:p-px data-empty:bg-none data-empty:bg-rim`}
+      class={`relative shrink-0 ${props.small ? "size-11" : "size-13"} @max-reflow/draft-body:size-10 p-0.75 rounded-panel bg-linear-to-b from-rim-strong via-rim via-45% to-rim-soft overflow-hidden data-empty:p-px data-empty:bg-none data-empty:bg-rim`}
       data-empty={!hasName()}
     >
       <View class="size-full rounded-block overflow-hidden flex-row items-center justify-center bg-surface">
@@ -100,7 +100,7 @@ function DraftTeam(props: { team: "a" | "b"; name: string; active: boolean; slot
   const bans = () => (props.slots ?? []).filter((s) => s.kind == "ban");
   const picks = () => (props.slots ?? []).filter((s) => s.kind == "pick");
   return (
-    <View class="min-w-0 flex-1 flex-col gap-y-1 compact:flex-none" role="group" label={props.name} current={props.active === true}>
+    <View class="min-w-0 flex-1 flex-col gap-y-1 @max-reflow/draft-body:flex-none" role="group" label={props.name} current={props.active === true}>
       <Text role="heading" level={3} class={`pb-1 text-lg leading-tight font-bold tracking-sm uppercase ${ink} ${rule}`}>{props.name}</Text>
       <Text class="text-xs leading-snug font-semibold tracking-label uppercase text-fg-muted whitespace-nowrap">{t("arena.draft.bans")}</Text>
       <View class="flex-row flex-wrap gap-1" role="list" label={t("arena.draft.bans")}>
@@ -127,7 +127,7 @@ function DraftTeam(props: { team: "a" | "b"; name: string; active: boolean; slot
         <For each={picks()} key={(s) => s.id}>
           {(s) => (
             <View
-              class={`flex-row items-center gap-x-2 min-h-11 py-1 px-2 compact:gap-x-1 compact:py-0.5 compact:px-1 ${wash} ${s().active ? packClass("Row", "frame", "selected") : packClass("Row", "frame")}`}
+              class={`flex-row items-center gap-x-sm min-h-11 py-1 px-sm @max-reflow/draft-body:py-0.5 ${wash} ${s().active ? packClass("Row", "frame", "selected") : packClass("Row", "frame")}`}
               role="listitem"
               current={s().active === true}
               data-active={s().active === true}
@@ -169,7 +169,7 @@ export function ArenaDraft(props: ArenaDraftProps) {
   const nameA = () => props.nameA || t("arena.team.a");
   const nameB = () => props.nameB || t("arena.team.b");
   return (
-    <View class={CARD} label={heading()}>
+    <View class={`@container/draft-body ${CARD ?? ""}`} label={heading()}>
       <View class="flex-none flex-row flex-wrap items-start justify-between gap-x-3 gap-y-1 w-full">
         <View class="flex-1 min-w-0 flex-row flex-wrap items-center gap-x-3 gap-y-1">
           <Text class="min-w-0 text-title leading-tight font-bold tracking-sm uppercase text-fg">{heading()}</Text>
@@ -194,7 +194,7 @@ export function ArenaDraft(props: ArenaDraftProps) {
         <Text class="p-4 text-center text-base text-fg-muted" role="status">{t("arena.draft.empty")}</Text>
       }>
         <Scroll class="min-h-0">
-          <View class="flex-row items-start gap-x-3 w-full compact:flex-col compact:items-stretch">
+          <View class="flex-row items-start gap-x-3 w-full @max-reflow/draft-body:flex-col @max-reflow/draft-body:items-stretch">
             <DraftTeam team="a" name={nameA()} active={props.active == "a"} slots={slots().filter((s) => s.team == "a")} />
             <DraftTeam team="b" name={nameB()} active={props.active == "b"} slots={slots().filter((s) => s.team == "b")} />
           </View>

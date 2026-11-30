@@ -17,14 +17,14 @@ export interface ObjectiveTrackerProps {
 export function ObjectiveTracker(props: ObjectiveTrackerProps) {
   const firstUndone = () => props.objectives.findIndex((o) => !o.done);
   return (
-    <View class={`w-75 max-w-full mb-0 p-0 gap-1.5 compact:w-full ${packClass("Plate", "frame")}`} role="status" label={props.title}>
+    <View class={`w-75 max-w-full mb-0 p-0 gap-1.5 phone:w-full ${packClass("Plate", "frame")}`} role="status" label={props.title}>
       <Text class={`font-display text-xs font-semibold leading-tight tracking-label uppercase text-gold whitespace-nowrap m-0 overflow-hidden`}>
         {props.title}
       </Text>
       <View class="p-0 m-0 gap-1.5">
         <For each={props.objectives}>
           {(o, i) => (
-          <View class={`group/row transition duration-control opacity-quiet gap-1 rounded-control hover:bg-surface-hover active:bg-surface-hover data-selected:bg-rim-soft data-selected:bg-none data-selected:inset-shadow-bar data-selected:inset-shadow-accent disabled:bg-transparent disabled:bg-none disabled:opacity-muted data-current:opacity-100 compact:hidden compact:data-current:flex compact:data-closing:flex`} data-closing={i() === props.objectives.length - 1 && o().done} data-current={i() === firstUndone()} data-done={o().done}>
+          <View class={`group/row transition duration-control opacity-quiet gap-1 rounded-control hover:bg-surface-hover active:bg-surface-hover data-selected:bg-rim-soft data-selected:bg-none data-selected:inset-shadow-bar data-selected:inset-shadow-accent disabled:bg-transparent disabled:bg-none disabled:opacity-muted data-current:opacity-100 phone:hidden phone:data-current:flex phone:data-closing:flex`} data-closing={i() === props.objectives.length - 1 && o().done} data-current={i() === firstUndone()} data-done={o().done}>
             <View class="flex-row items-baseline gap-2">
               <View class="rotate-45 inset-ring-regular inset-ring-gold mx-0.5 size-2 group-data-current/row:shadow-glow group-data-current/row:shadow-gold group-data-current/row:bg-none group-data-current/row:bg-gold group-data-done/row:bg-none group-data-done/row:bg-gold" />
               <Text class="text-reading font-semibold text-stroke-3 text-stroke-bg text-shadow-lift text-shadow-bg m-0 group-data-done/row:line-through shrink">

@@ -31,10 +31,10 @@ export interface PuzzleGoalsProps {
  */
 export function PuzzleGoals(props: PuzzleGoalsProps) {
   return (
-    <View class={`grow shrink basis-0 h-auto p-2 gap-2 disabled:text-fg-subtle ${packClass("Plate", "frame")}`} label={t("puzzle.goals.name")} data-low={props.low === true}>
-      <View class="flex-row flex-wrap p-1 gap-3 compact:gap-1">
-        <View class={`items-center justify-center min-w-25.5 py-1 px-2 gap-0 compact:min-w-20.75 data-low:inset-ring-regular data-low:inset-ring-warn ${packClass("Plate", "frame")}`} role={props.counter === 'time' ? 'timer' : 'status'} label={props.counter === 'time' ? t("puzzle.goals.timeLeft", { time: formatDuration(props.seconds) }) : t("puzzle.goals.movesLeft", { moves: props.moves })} data-low={props.low === true}>
-          <Text class={`tabular-nums whitespace-nowrap text-display-lg font-bold data-low:text-warn compact:text-4xl`} data-low={props.low === true}>
+    <View class={`@container/goals-body grow shrink basis-0 h-auto p-2 gap-2 disabled:text-fg-subtle ${packClass("Plate", "frame")}`} label={t("puzzle.goals.name")} data-low={props.low === true}>
+      <View class="flex-row flex-wrap p-1 gap-3 @max-reflow/goals-body:gap-1">
+        <View class={`items-center justify-center min-w-25.5 py-1 px-2 gap-0 @max-reflow/goals-body:min-w-20.75 data-low:inset-ring-regular data-low:inset-ring-warn ${packClass("Plate", "frame")}`} role={props.counter === 'time' ? 'timer' : 'status'} label={props.counter === 'time' ? t("puzzle.goals.timeLeft", { time: formatDuration(props.seconds) }) : t("puzzle.goals.movesLeft", { moves: props.moves })} data-low={props.low === true}>
+          <Text class={`tabular-nums whitespace-nowrap text-display-lg font-bold data-low:text-warn @max-reflow/goals-body:text-4xl`} data-low={props.low === true}>
             {props.counter === 'time' ? formatDuration(props.seconds) : formatNumber(props.moves)}
           </Text>
           <Text class={`tracking-label uppercase opacity-quiet whitespace-nowrap text-xs font-semibold text-shadow-tag`}>
@@ -46,11 +46,11 @@ export function PuzzleGoals(props: PuzzleGoalsProps) {
             </Text>
           </Show>
         </View>
-        <View class={`flex-row flex-wrap grow shrink basis-0 justify-center gap-1 compact:basis-full`} role="list" label={t("puzzle.goals.name")}>
+        <View class={`flex-row flex-wrap grow shrink basis-0 justify-center gap-1 @max-reflow/goals-body:basis-full`} role="list" label={t("puzzle.goals.name")}>
           <Show when={(props.goals)?.length ?? 0} fallback={<Text class={`tracking-xs text-fg-muted self-center text-center text-shadow-tag m-0 shrink`}> {t("puzzle.goals.none")} </Text>}><For each={props.goals}>
             {(g) => (
-            <View class={`relative items-center min-w-20.75 max-w-32 gap-0 compact:min-w-0 compact:grow compact:shrink compact:basis-0 ${packClass("Chip", "frame")}`} role="listitem" label={g().done ? t("puzzle.goals.done", { label: g().label }) : t("puzzle.goals.left", { label: g().label, left: g().left })} data-done={g().done}>
-              <View class={`group/socket grow shrink basis-0 justify-center items-center gap-2 size-12 compact:size-8`}>
+            <View class={`relative items-center min-w-20.75 max-w-32 gap-0 @max-reflow/goals-body:min-w-0 @max-reflow/goals-body:grow @max-reflow/goals-body:shrink @max-reflow/goals-body:basis-0 ${packClass("Chip", "frame")}`} role="listitem" label={g().done ? t("puzzle.goals.done", { label: g().label }) : t("puzzle.goals.left", { label: g().label, left: g().left })} data-done={g().done}>
+              <View class={`group/socket grow shrink basis-0 justify-center items-center gap-2 size-12 @max-reflow/goals-body:size-8`}>
                 <Icon class="text-shadow-tag size-full" name={g().icon} />
               </View>
               <Show when={g().done}>
@@ -66,7 +66,7 @@ export function PuzzleGoals(props: PuzzleGoalsProps) {
             )}
           </For></Show>
         </View>
-        <View class={`justify-center min-w-57.5 py-1 px-2 gap-0.5 compact:grow compact:shrink compact:basis-0 compact:min-w-0`} role="status" label={t("puzzle.goals.scoreName", { score: formatNumber(props.score) })}>
+        <View class={`justify-center min-w-57.5 py-1 px-2 gap-0.5 @max-reflow/goals-body:grow @max-reflow/goals-body:shrink @max-reflow/goals-body:basis-0 @max-reflow/goals-body:min-w-0`} role="status" label={t("puzzle.goals.scoreName", { score: formatNumber(props.score) })}>
           <View class="flex-row items-baseline gap-1">
             <Text class={`grow shrink basis-0 tracking-label uppercase text-fg-muted whitespace-nowrap text-xs font-semibold text-shadow-tag`}>
               {t("puzzle.goals.score")}

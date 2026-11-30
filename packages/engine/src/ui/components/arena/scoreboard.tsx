@@ -58,7 +58,7 @@ export interface ArenaScoreboardProps {
  */
 const TAG = `shrink-0 text-xs leading-normal font-bold tracking-label uppercase whitespace-nowrap ${packClass("Chip", "frame")}`;
 const CAPTION = "text-end whitespace-nowrap text-xs font-semibold tracking-label uppercase text-fg-muted";
-const STAT = "text-end whitespace-nowrap text-base font-bold tabular-nums compact:flex-1 compact:min-w-0";
+const STAT = "text-end whitespace-nowrap text-base font-bold tabular-nums @max-reflow/scoreboard-body:flex-1 @max-reflow/scoreboard-body:min-w-0";
 
 function TeamTable(props: { team: "a" | "b"; name: string; score: string; columns: string; rows: ReadonlyArray<ScoreboardRow> }) {
   const blue = props.team == "a";
@@ -67,7 +67,7 @@ function TeamTable(props: { team: "a" | "b"; name: string; score: string; column
   const edge = blue ? "border-l-thick border-team1" : "border-l-thick border-team2";
   const kda = () => props.columns == "kda";
   return (
-    <View class="min-w-0 flex-col" role="table" label={props.name}>
+    <View class="@container/scoreboard-body min-w-0 flex-col" role="table" label={props.name}>
       <View class={`flex-row items-end w-full ${rule}`} role="row">
         <View class="flex-1 min-w-0 flex-row items-baseline gap-x-3 py-1 px-2" role="columnheader">
           <Text class="min-w-0 text-title font-bold tracking-sm uppercase text-fg text-start">{props.name}</Text>
@@ -86,13 +86,13 @@ function TeamTable(props: { team: "a" | "b"; name: string; score: string; column
         <For each={props.rows ?? []} key={(r) => r.id}>
           {(r) => (
             <View
-              class={`flex-row items-center min-h-8 compact:flex-wrap ${edge} ${r().disconnected ? packClass("Row", "frame", "muted") : r().local ? packClass("Row", "frame", "selected") : packClass("Row", "frame")}`}
+              class={`flex-row items-center min-h-8 @max-reflow/scoreboard-body:flex-wrap ${edge} ${r().disconnected ? packClass("Row", "frame", "muted") : r().local ? packClass("Row", "frame", "selected") : packClass("Row", "frame")}`}
               role="row"
               current={r().local === true}
               data-local={r().local === true}
               data-disconnected={r().disconnected === true}
             >
-              <View class="flex-1 min-w-0 flex-row flex-wrap items-center gap-x-1 gap-y-0.5 py-1 px-2 compact:basis-full compact:grow compact:shrink" role="rowheader">
+              <View class="flex-1 min-w-0 flex-row flex-wrap items-center gap-x-1 gap-y-0.5 py-1 px-2 @max-reflow/scoreboard-body:basis-full @max-reflow/scoreboard-body:grow @max-reflow/scoreboard-body:shrink" role="rowheader">
                 <Text class="min-w-0 text-start text-reading font-semibold text-inherit">{r().name}</Text>
                 <Show when={r().local === true}>
                   <Text class={TAG}>{t("arena.you")}</Text>
@@ -106,7 +106,7 @@ function TeamTable(props: { team: "a" | "b"; name: string; score: string; column
                 <Text class={`py-1 px-2 min-w-8 ${STAT}`} role="cell">{formatNumber(r().deaths ?? 0)}</Text>
                 <Text class={`py-1 px-2 min-w-8 ${STAT}`} role="cell">{formatNumber(r().assists ?? 0)}</Text>
               </Show>
-              <Text class="py-1 px-2 text-end whitespace-nowrap text-title font-bold tabular-nums compact:flex-[2_1_0] compact:min-w-0" role="cell">{formatNumber(r().score ?? 0)}</Text>
+              <Text class="py-1 px-2 text-end whitespace-nowrap text-title font-bold tabular-nums @max-reflow/scoreboard-body:flex-[2_1_0] @max-reflow/scoreboard-body:min-w-0" role="cell">{formatNumber(r().score ?? 0)}</Text>
             </View>
           )}
         </For>

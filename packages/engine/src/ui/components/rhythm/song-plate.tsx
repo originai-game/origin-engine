@@ -33,7 +33,7 @@ export function RhythmSongPlate(props: RhythmSongPlateProps) {
       role="group"
       label={t("rhythm.plate.name", { title: props.title })}
     >
-      <View class={`shrink size-21 compact:size-14 rounded-panel bg-linear-to-b from-rim-strong via-rim to-rim-soft p-0.5`}>
+      <View class={`shrink size-21 phone:size-14 rounded-panel bg-linear-to-b from-rim-strong via-rim to-rim-soft p-0.5`}>
         <Show when={props.jacket} fallback={
           <View class={`size-full rounded-panel bg-plate-hi flex-row items-center justify-center`}>
             <Icon class={`size-11/25 text-hud-accent-ink`} name="music" />
@@ -43,11 +43,11 @@ export function RhythmSongPlate(props: RhythmSongPlateProps) {
         </Show>
       </View>
       <View class={`flex-col gap-0.5 min-w-0 grow`}>
-        <Text class={`text-title compact:text-base leading-tight font-bold whitespace-nowrap text-ellipsis overflow-hidden text-fg text-stroke-3 text-stroke-bg`}>
+        <Text class={`text-title phone:text-base leading-tight font-bold whitespace-nowrap text-ellipsis overflow-hidden text-fg text-stroke-3 text-stroke-bg`}>
           {props.title}
         </Text>
         <Show when={props.artist !== "" || props.bpm !== ""}>
-          <Text class={`text-base compact:text-caption font-semibold whitespace-nowrap text-ellipsis overflow-hidden text-fg-muted text-stroke-3 text-stroke-bg`}>
+          <Text class={`text-base phone:text-caption font-semibold whitespace-nowrap text-ellipsis overflow-hidden text-fg-muted text-stroke-3 text-stroke-bg`}>
             {props.artist !== "" && props.bpm !== "" ? t("rhythm.plate.byline", { artist: props.artist, bpm: props.bpm }) : (props.artist !== "" ? props.artist : t("rhythm.songs.bpm", { bpm: props.bpm }))}
           </Text>
         </Show>

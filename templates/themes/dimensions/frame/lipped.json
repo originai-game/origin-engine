@@ -1,5 +1,5 @@
 {
-  "about": "Controls on drawn parts with a lip or a drop under their face (toy plastic, thick cartoon outlines): roomy pads with extra room at the bottom for the lip, display labels, a press that sinks the label. Holes (params): panel-pad (the room inside the panel art's rim), panel-tight (the closer room of Panel.frame.tight: a toolbar's, a tool pane's, a small card's), panel-rim (the panel art's drawn rim as a transparent layout border, so whatever stands on Panel.frame, Dialog.frame or Sheet.frame is measured from inside its outline, lip and corners), title, dialog-title, dialog-body, button-ink, button-type, button-pad, button-hover, button-press, disabled, primary-ink, danger-ink, warning-ink, plain (what a ghost or outline button drops of the plate's ink), ghost-hover, outline, outline-down (the art an outline button keeps under a press), tab-gap, tab-pad, tab-art, tab-type, tab-ink, tab-on, track, inset, thumb, switch, switch-art, knob, switch-motion (a motion refines it), check, bar, tip-pad, small-size, small, toast-pad, row, prompt-pad, prompt-art, prompt-ink, prompt-type, ability, ultimate, ability-art (the art an ability's slot stands on, the pack's slot), radio (a radio's disc and rim), radio-dot, toggle-pad, toggle-art (an idle toggle's or segment's art and ink), toggle-on-art (the art of a pressed toggle or the chosen segment), toggle-on (its ink), toggle-gap, toolbar (the tray a toolbar's items sit in), field-pad, field (the well a text field, a select and a number input sit in), pop-pad (a menu's or a select list's pad), chip-pad (a chip's room inside the plate's outline and lip), chip-tight (Chip.frame.tight's: a count badge on a tile's corner), ghost-on (a ghost button's ink on the pressed plate it takes while selected).",
+  "about": "Controls on drawn parts with a lip or a drop under their face (toy plastic, thick cartoon outlines): roomy pads with extra room at the bottom for the lip, display labels, a press that sinks the label. Holes (params): panel-pad (the room inside the panel art's rim), panel-tight (the closer room of Panel.frame.tight: a toolbar's, a tool pane's, a small card's), panel-rim (the panel art's drawn rim as a transparent layout border, so whatever stands on Panel.frame, Dialog.frame or Sheet.frame is measured from inside its outline, lip and corners), title, dialog-title, dialog-body, button-ink, button-type, button-pad, button-hover, button-press, disabled, primary-ink, danger-ink, warning-ink, plain (what a ghost or outline button drops of the plate's ink), ghost-hover, outline, outline-down (the art an outline button keeps under a press), tab-gap, tab-pad, tab-art, tab-type, tab-ink, tab-on, track, inset, thumb, switch, switch-art, knob, switch-motion (a motion refines it), check, bar, tip-pad, small-size, small, toast-pad, row, prompt-pad, prompt-art, prompt-ink, prompt-type, ability-art (the art an ability's slot stands on, the pack's slot), radio (a radio's disc and rim), radio-dot, toggle-pad, toggle-art (an idle toggle's or segment's art and ink), toggle-on-art (the art of a pressed toggle or the chosen segment), toggle-on (its ink), toggle-gap, toolbar (the tray a toolbar's items sit in), field-pad, field (the well a text field, a select and a number input sit in), pop-pad (a menu's or a select list's pad), chip-pad (a chip's room inside the plate's outline and lip), chip-tight (Chip.frame.tight's: a count badge on a tile's corner), ghost-on (a ghost button's ink on the pressed plate it takes while selected).",
   "variants": {
     "Panel.frame": "nine-panel {panel-rim} {panel-pad} scheme-{scheme} text-part-fg",
     "Panel.frame.tight": "{panel-tight}",
@@ -13,7 +13,7 @@
     "Slot.glyph": "",
     "Chip.frame": "nine-plate scheme-{scheme} text-part-fg {chip-pad}",
     "Chip.frame.tight": "{chip-tight}",
-    "Panel.body": "gap-4",
+    "Panel.body": "gap-lg",
     "Panel.title": "{title}",
     "Dialog.frame": "flex-col gap-4 w-115 max-w-full max-h-[85vh] overflow-y-auto m-auto {panel-pad} nine-panel {panel-rim} scheme-{scheme} text-part-fg",
     "Dialog.title": "{dialog-title}",
@@ -28,7 +28,7 @@
     "Button.plate.ghost-faint": "nine-none bg-transparent rounded-control text-fg-subtle {plain} hover:text-fg-muted active:nine-none active:bg-pressed",
     "Button.plate.outline": "{outline} {outline-down} text-part-fg {plain}",
     "Tab.list": "flex-row items-end {tab-gap}",
-    "Tab.item": "flex-row items-center justify-center gap-2 min-h-11 {tab-pad} {tab-art} {tab-type} {tab-ink} selected:nine-tab-on {tab-on} {disabled}",
+    "Tab.item": "flex-row items-center justify-center gap-2 min-h-control {tab-pad} {tab-art} {tab-type} {tab-ink} selected:nine-tab-on {tab-on} {disabled}",
     "Tab.mark": "hidden",
     "Progress.track": "w-full {track} p-{inset} nine-track overflow-hidden",
     "Progress.fill": "nine-range",
@@ -43,16 +43,16 @@
     "Checkbox.dash": "w-3 h-1 rounded-capsule bg-part-fg",
     "Radio.indicator": "flex items-center justify-center {check} shrink-0 rounded-capsule {radio} {disabled}",
     "Radio.dot": "{radio-dot} rounded-capsule bg-accent scale-0 transition-transform duration-instant group-checked/radio:scale-100",
-    "Toggle.item": "flex-row items-center justify-center gap-2 min-h-11 min-w-11 {toggle-pad} {toggle-art} {tab-type} {toggle-on-art} {toggle-on} {disabled}",
+    "Toggle.item": "flex-row items-center justify-center gap-2 min-h-control min-w-control {toggle-pad} {toggle-art} {tab-type} {toggle-on-art} {toggle-on} {disabled}",
     "ToggleGroup.frame": "flex-row items-stretch {toggle-gap}",
-    "Field.frame": "min-h-11 {field-pad} {field} text-base data-readonly:nine-none aria-invalid:outline-regular aria-invalid:outline-danger focus:outline-regular focus:outline-focus {disabled}",
-    "Field.area": "min-h-11 {field-pad} {field} text-base data-readonly:nine-none aria-invalid:outline-regular aria-invalid:outline-danger focus:outline-regular focus:outline-focus {disabled}",
-    "Select.trigger": "flex-row items-center justify-between gap-2 min-h-11 {field-pad} {field} aria-expanded:outline-regular aria-expanded:outline-focus aria-invalid:outline-regular aria-invalid:outline-danger {disabled}",
+    "Field.frame": "min-h-control {field-pad} {field} text-base data-readonly:nine-none aria-invalid:outline-regular aria-invalid:outline-danger focus:outline-regular focus:outline-focus {disabled}",
+    "Field.area": "min-h-control {field-pad} {field} text-base data-readonly:nine-none aria-invalid:outline-regular aria-invalid:outline-danger focus:outline-regular focus:outline-focus {disabled}",
+    "Select.trigger": "flex-row items-center justify-between gap-2 min-h-control {field-pad} {field} aria-expanded:outline-regular aria-expanded:outline-focus aria-invalid:outline-regular aria-invalid:outline-danger {disabled}",
     "Select.list": "flex-col {pop-pad} nine-plate scheme-{scheme} text-part-fg transition duration-instant ease-out starting:opacity-0 starting:-translate-y-1 exit:opacity-0",
     "NumberInput.frame": "flex-row items-center {field} focus-within:outline-regular focus-within:outline-focus {disabled}",
-    "NumberInput.step": "flex items-center justify-center size-11 shrink-0 rounded-control text-lg font-bold text-part-fg transition duration-instant hover:bg-hover focus-visible:bg-hover active:bg-pressed disabled:opacity-40",
+    "NumberInput.step": "flex items-center justify-center size-control shrink-0 rounded-control text-lg font-bold text-part-fg transition duration-instant hover:bg-hover focus-visible:bg-hover active:bg-pressed disabled:opacity-40",
     "Toolbar.frame": "flex-row items-center gap-1 p-1 {toolbar}",
-    "Sheet.frame": "flex-col gap-3 w-full max-h-[85%] mt-auto mb-[env(hud-inset-bottom)] {panel-pad} nine-panel {panel-rim} scheme-{scheme} text-part-fg transition ease-out duration-base starting:translate-y-12 starting:opacity-0 exit:translate-y-12 exit:opacity-0 exit:duration-fast exit:ease-exit",
+    "Sheet.frame": "flex-col gap-md w-full max-h-[85%] mt-auto {panel-pad} pb-safe-gutter nine-panel {panel-rim} scheme-{scheme} text-part-fg transition ease-out duration-base starting:translate-y-12 starting:opacity-0 exit:translate-y-12 exit:opacity-0 exit:duration-fast exit:ease-exit",
     "Menu.frame": "flex-col min-w-52 max-w-80 {pop-pad} nine-plate scheme-{scheme} text-part-fg transition duration-instant ease-out starting:opacity-0 starting:scale-95 exit:opacity-0 exit:duration-90",
     "Popover.frame": "flex-col gap-2 min-w-48 max-w-80 {tip-pad} nine-plate scheme-{scheme} text-part-fg transition duration-instant ease-out starting:opacity-0 starting:scale-95 exit:opacity-0",
     "Command.frame": "flex-col gap-2 w-full max-w-120 {pop-pad} nine-plate scheme-{scheme} text-part-fg",
@@ -65,8 +65,8 @@
     "Row.frame": "{row} scheme-{scheme} text-part-fg",
     "Screen.prompt": "flex-row items-center gap-x-3 {prompt-pad} {prompt-art} scheme-{scheme} {prompt-ink} font-display {prompt-type}",
     "Screen.veil.full": "bg-scrim",
-    "Ability.box": "{ability}",
-    "Ability.box.ultimate": "{ultimate}",
+    "Ability.box": "size-ability",
+    "Ability.box.ultimate": "size-ultimate",
     "Ability.frame": "{ability-art} transition duration-control",
     "Ability.frame.ultimate": "nine-none rounded-full transition duration-control",
     "Ability.frame.ready": "inset-shadow-glow shadow-glow animate-breathe",
@@ -120,8 +120,6 @@
     "prompt-art": "nine-button",
     "prompt-ink": "text-part-fg",
     "prompt-type": "text-xl",
-    "ability": "size-18 compact:size-12",
-    "ultimate": "size-26 compact:size-15",
     "ability-art": "nine-slot rounded-card scheme-{scheme} text-part-fg",
     "warning-ink": "text-part-fg text-stroke-0",
     "radio": "bg-part-on inset-ring-thick inset-ring-track group-hover/radio:inset-ring-accent",
@@ -135,5 +133,21 @@
     "field-pad": "px-4 pt-2 pb-3",
     "field": "nine-slot scheme-{scheme} text-part-fg",
     "pop-pad": "px-2 pt-2 pb-3"
+  },
+  "theme": {
+    "size": {
+      "ability": {
+        "compact": 48,
+        "comfortable": 72,
+        "touch": 72,
+        "pad": 72
+      },
+      "ultimate": {
+        "compact": 60,
+        "comfortable": 104,
+        "touch": 104,
+        "pad": 104
+      }
+    }
   }
 }

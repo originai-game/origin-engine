@@ -227,14 +227,14 @@ export function HudEditorScreen(props: HudEditorScreenProps) {
 
   return (
     <View
-      class={`absolute inset-0 ${packClass("Screen", "frame")} ${props.class ?? ""}`}
+      class={`@container/hud-editor-body absolute inset-0 ${packClass("Screen", "frame")} ${props.class ?? ""}`}
       role="region"
       label={t("screen.hud-editor.stage")}
       agentId={props.id}
       onAction={{ back: (e) => props.onDone?.(e) }}
     >
       <Show when={hasRegions() || showSafe()}>
-        <View class="absolute inset-0 p-hud-4">
+        <View class="absolute inset-0 p-hud-gutter-hud">
           <View
             class="relative size-full"
             onLayout={(e) => {
@@ -305,13 +305,13 @@ export function HudEditorScreen(props: HudEditorScreenProps) {
         </View>
       </Show>
       <Show when={props.showHint}>
-        <View class={`absolute w-max top-hud-6 mx-auto inset-x-0 compact:top-hud-4 ${packClass("Panel", "frame")}`}>
+        <View class={`absolute w-max top-hud-xl mx-auto inset-x-0 ${packClass("Panel", "frame")}`}>
           <Text class={`text-center line-clamp-2 text-reading font-semibold text-fg m-0`}>
             {t("screen.hud-editor.hint")}
           </Text>
         </View>
       </Show>
-      <View class={`absolute w-max max-w-full bottom-hud-6 mx-auto inset-x-0 flex-col items-center gap-2 px-hud-4 narrow:left-hud-4 narrow:right-hud-4 narrow:w-auto narrow:mx-0 short:left-hud-6 short:right-hud-6 short:w-auto short:mx-0`}>
+      <View class={`absolute w-max max-w-full bottom-hud-xl mx-auto inset-x-0 flex-col items-center gap-sm px-hud-gutter-hud @max-reflow/hud-editor-body:left-hud-gutter-hud @max-reflow/hud-editor-body:right-hud-gutter-hud @max-reflow/hud-editor-body:w-auto @max-reflow/hud-editor-body:mx-0 short:left-hud-xl short:right-hud-xl short:w-auto short:mx-0`}>
         <Show when={hasRegions()}>
           <View class={`min-w-0 max-w-full flex-row flex-wrap items-center justify-center gap-x-4 gap-y-2 short:w-full short:flex-col short:flex-nowrap ${packClass("Panel", "frame")}`}>
             <Show
@@ -323,14 +323,14 @@ export function HudEditorScreen(props: HudEditorScreenProps) {
               }
             >
               {(selected) => (
-                <View class="min-w-0 max-w-full flex-row flex-wrap items-center gap-x-4 gap-y-2 narrow:w-full narrow:flex-col narrow:items-stretch short:w-full">
-                  <Text class="text-caption font-bold uppercase tracking-label text-hud-accent-ink whitespace-nowrap narrow:whitespace-normal short:w-full short:whitespace-normal">
+                <View class="min-w-0 max-w-full flex-row flex-wrap items-center gap-x-4 gap-y-2 @max-reflow/hud-editor-body:w-full @max-reflow/hud-editor-body:flex-col @max-reflow/hud-editor-body:items-stretch short:w-full">
+                  <Text class="text-caption font-bold uppercase tracking-label text-hud-accent-ink whitespace-nowrap @max-reflow/hud-editor-body:whitespace-normal short:w-full short:whitespace-normal">
                     {selected().label}
                   </Text>
                   <View class="flex-row items-center gap-3">
                     <Text class="text-xs font-semibold text-fg-muted whitespace-nowrap">{t("screen.hud-editor.zone")}</Text>
                     <Select
-                      class="w-36 compact:w-28 narrow:flex-1 narrow:min-w-0"
+                      class="w-36 @max-reflow/hud-editor-body:w-28 @max-reflow/hud-editor-body:flex-1 @max-reflow/hud-editor-body:min-w-0"
                       label={t("screen.hud-editor.zone")}
                       value={selected().zone}
                       options={zoneOptions()}
@@ -344,7 +344,7 @@ export function HudEditorScreen(props: HudEditorScreenProps) {
                   <View class="flex-row items-center gap-6">
                     <Text class="text-xs font-semibold text-fg-muted whitespace-nowrap">{t("screen.hud-editor.scale")}</Text>
                     <Slider
-                      class="w-28 compact:w-20 narrow:flex-1 narrow:min-w-0"
+                      class="w-28 @max-reflow/hud-editor-body:w-20 @max-reflow/hud-editor-body:flex-1 @max-reflow/hud-editor-body:min-w-0"
                       label={t("screen.hud-editor.scale")}
                       value={selected().scale ?? 1}
                       min={0.5}
@@ -360,7 +360,7 @@ export function HudEditorScreen(props: HudEditorScreenProps) {
                   <View class="flex-row items-center gap-6">
                     <Text class="text-xs font-semibold text-fg-muted whitespace-nowrap">{t("screen.hud-editor.opacity")}</Text>
                     <Slider
-                      class="w-28 compact:w-20 narrow:flex-1 narrow:min-w-0"
+                      class="w-28 @max-reflow/hud-editor-body:w-20 @max-reflow/hud-editor-body:flex-1 @max-reflow/hud-editor-body:min-w-0"
                       label={t("screen.hud-editor.opacity")}
                       value={selected().opacity ?? 1}
                       min={0.2}

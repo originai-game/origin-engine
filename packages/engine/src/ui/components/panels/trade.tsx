@@ -64,13 +64,13 @@ export function RpgTrade(props: RpgTradeProps) {
   const locked = () => (props.loading ?? false) || (props.busy ?? false);
   return (
     <View
-      class={`relative grow shrink basis-0 min-h-0 gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")}`}
+      class={`@container/trade-body relative grow shrink basis-0 min-h-0 gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")}`}
       label={props.title || t("rpg.trade.title")}
       busy={locked()}
     >
       <View class="absolute left-4 right-3/10 top-0 h-px bg-linear-to-r from-sheen to-transparent to-70% pointer-events-none" />
       <View class="shrink flex-row flex-wrap items-end min-h-12 border-b border-border-muted w-full py-1 px-4 gap-3">
-        <View class="grow shrink basis-0 gap-0.5 compact:basis-full">
+        <View class="grow shrink basis-0 gap-0.5 @max-reflow/trade-body:basis-full">
           <Text class="text-xs font-semibold tracking-kicker uppercase text-fg-subtle whitespace-nowrap">
             {t("rpg.trade.kicker")}
           </Text>
@@ -138,7 +138,7 @@ export function RpgTrade(props: RpgTradeProps) {
                 data-tier-mythic={(good().rarity || "common") === "mythic"}
               >
                 <View class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 w-full">
-                  <View class={`${socket} gap-2 size-11 group-data-not-available/row:opacity-dim compact:row-span-2`}>
+                  <View class={`${socket} gap-2 size-11 group-data-not-available/row:opacity-dim @max-reflow/trade-body:row-span-2`}>
                     <Show when={(good().rarity || "common") !== "common"}>
                       <View class="absolute inset-0 rounded-card bg-current opacity-faint"/>
                     </Show>
@@ -158,7 +158,7 @@ export function RpgTrade(props: RpgTradeProps) {
                       </Text>
                     </Show>
                   </View>
-                  <View class="shrink flex-row items-baseline text-fg font-bold gap-1 group-data-not-available/row:text-danger compact:col-[2] compact:justify-self-start">
+                  <View class="shrink flex-row items-baseline text-fg font-bold gap-1 group-data-not-available/row:text-danger @max-reflow/trade-body:col-[2] @max-reflow/trade-body:justify-self-start">
                     <Show when={good().was}>
                       <Text class="line-through text-fg-muted font-semibold whitespace-nowrap tabular-nums shrink" label={t("rpg.trade.was", { price: good().was })}>
                         {good().was}
@@ -189,7 +189,7 @@ export function RpgTrade(props: RpgTradeProps) {
                 data-tier-legendary={(good().rarity || "common") === "legendary"}
                 data-tier-mythic={(good().rarity || "common") === "mythic"}
               >
-                <View class="flex-row items-center w-full gap-2 compact:flex-wrap">
+                <View class="flex-row items-center w-full gap-2 @max-reflow/trade-body:flex-wrap">
                   <View class={`${socket} gap-2 size-15`}>
                     <Show when={(good().rarity || "common") !== "common"}>
                       <View class="absolute inset-0 rounded-card bg-current opacity-faint"/>
@@ -208,7 +208,7 @@ export function RpgTrade(props: RpgTradeProps) {
                       <Text class="text-danger">{good().reason || t("rpg.economy.unavailable")}</Text>
                     </Show>
                   </View>
-                  <View class="shrink items-end text-end gap-0.5 compact:basis-full compact:flex-row compact:items-baseline compact:justify-end compact:gap-2">
+                  <View class="shrink items-end text-end gap-0.5 @max-reflow/trade-body:basis-full @max-reflow/trade-body:flex-row @max-reflow/trade-body:items-baseline @max-reflow/trade-body:justify-end @max-reflow/trade-body:gap-2">
                     <Text class="text-xs font-semibold tracking-kicker uppercase text-fg-subtle whitespace-nowrap">
                       {t("rpg.trade.total")}
                     </Text>

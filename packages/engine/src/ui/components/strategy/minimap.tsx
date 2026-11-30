@@ -64,7 +64,7 @@ export function StrategyMinimap(props: StrategyMinimapProps) {
     };
   };
   return (
-    <View class={`shrink p-0.5 w-50 h-50 compact:w-24 compact:h-24 ${packClass("Plate", "frame")}`}>
+    <View class={`shrink p-0.5 w-50 h-50 phone:w-24 phone:h-24 ${packClass("Plate", "frame")}`}>
       <MinimapPrimitive.Root
         id={props.id}
         onNavigate={props.onNavigate}
@@ -93,7 +93,7 @@ export function StrategyMinimap(props: StrategyMinimapProps) {
         </Show>
         <For each={props.dots ?? []} key={(d) => d.id}>
           {(d) => (
-          <View class={`absolute size-1.25 -translate-x-1/2 -translate-y-1/2 pointer-events-none rounded-full bg-fg data-base:size-2.25 data-base:rounded-control data-own:bg-hud-accent data-ally:bg-info data-foe:bg-danger data-neutral:rotate-45 data-neutral:rounded-none data-neutral:bg-gold compact:size-1 compact:data-base:size-2 ${packClass("StrategyMinimap", "marker")}`} style={{ left: `${clamp01(d().x) * 100}%`, top: `${clamp01(d().y) * 100}%` }} role="image" label={d().label} data-base={d().base} data-own={d().kind === "own"} data-ally={d().kind === "ally"} data-foe={d().kind === "foe"} data-neutral={d().kind === "neutral"} />
+          <View class={`absolute size-1.25 -translate-x-1/2 -translate-y-1/2 pointer-events-none rounded-full bg-fg data-base:size-2.25 data-base:rounded-control data-own:bg-hud-accent data-ally:bg-info data-foe:bg-danger data-neutral:rotate-45 data-neutral:rounded-none data-neutral:bg-gold phone:size-1 phone:data-base:size-2 ${packClass("StrategyMinimap", "marker")}`} style={{ left: `${clamp01(d().x) * 100}%`, top: `${clamp01(d().y) * 100}%` }} role="image" label={d().label} data-base={d().base} data-own={d().kind === "own"} data-ally={d().kind === "ally"} data-foe={d().kind === "foe"} data-neutral={d().kind === "neutral"} />
           )}
         </For>
         <Show when={props.viewWidth > 0}>
@@ -101,7 +101,7 @@ export function StrategyMinimap(props: StrategyMinimapProps) {
         </Show>
         <For each={props.pings ?? []} key={(p) => p.id}>
           {(p) => (
-          <View class="absolute size-4.5 -translate-x-1/2 -translate-y-1/2 pointer-events-none rounded-full shadow-glow-sm shadow-foe inset-ring-regular inset-ring-foe animate-ping compact:size-3.25" style={{ left: `${clamp01(p().x) * 100}%`, top: `${clamp01(p().y) * 100}%` }} role="image" label={p().label} />
+          <View class="absolute size-4.5 -translate-x-1/2 -translate-y-1/2 pointer-events-none rounded-full shadow-glow-sm shadow-foe inset-ring-regular inset-ring-foe animate-ping phone:size-3.25" style={{ left: `${clamp01(p().x) * 100}%`, top: `${clamp01(p().y) * 100}%` }} role="image" label={p().label} />
           )}
         </For>
       </MinimapPrimitive.Root>

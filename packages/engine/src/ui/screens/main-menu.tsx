@@ -59,7 +59,7 @@ export function MainMenuScreen(props: MainMenuScreenProps) {
       background={props.background}
       veil="side"
       class={props.class}
-      mainClass="justify-center gap-8 transition duration-pulse ease-out starting:opacity-0 starting:-translate-x-6 portrait:starting:translate-x-0 portrait:starting:translate-y-6 compact:gap-4 short:gap-3"
+      mainClass="justify-center gap-xxl transition duration-pulse ease-out starting:opacity-0 starting:-translate-x-6 portrait:starting:translate-x-0 portrait:starting:translate-y-6 short:gap-3"
       aside={
         props.news !== ""
           ? () => (
@@ -96,14 +96,14 @@ export function MainMenuScreen(props: MainMenuScreenProps) {
         when={props.logo === 0 && props.name !== ""}
         fallback={
           <Art
-            class="self-start w-120 max-w-full aspect-12/5 h-auto object-contain portrait:self-center portrait:w-full compact:self-center compact:w-4/5 short:w-72"
+            class="self-start w-120 max-w-full aspect-12/5 h-auto object-contain portrait:self-center portrait:w-full phone:self-center phone:w-4/5 short:w-72"
             kind="logo"
             src={props.logo}
           />
         }
       >
         <Text
-          class={`self-start max-w-full ${packClass("Title", "wordmark")} portrait:self-center portrait:text-center compact:self-center compact:text-center compact:text-display-xl short:text-display-lg`}
+          class={`self-start max-w-full ${packClass("Title", "wordmark")} portrait:self-center portrait:text-center phone:self-center phone:text-center phone:text-display-xl short:text-display-lg`}
         >
           {props.name}
         </Text>

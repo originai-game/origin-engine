@@ -54,7 +54,7 @@ export interface CombatHudProps {
 export function CombatHud(props: CombatHudProps) {
   return (
     <HudStage>
-      <View class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 size-63 compact:size-42 pointer-events-none">
+      <View class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 size-63 phone:size-42 pointer-events-none">
         <DamageDirection hits={props.hits ?? []} />
       </View>
       <View class="absolute inset-0 flex-row items-center justify-center pointer-events-none">

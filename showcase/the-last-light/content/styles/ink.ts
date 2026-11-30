@@ -12,8 +12,9 @@ export default file.theme({
   "icons": "ink",
   "density": "comfortable",
   "pack": {
-    "variants": {"Ability.box": "size-16 compact:size-11", "Ability.box.ultimate": "size-24 compact:size-14"},
+    "variants": {"Ability.box": "size-ability", "Ability.box.ultimate": "size-ultimate"},
     "theme": {
+      "size": {"ability":{"compact":44,"comfortable":64,"touch":64,"pad":64},"ultimate":{"compact":56,"comfortable":96,"touch":96,"pad":96}},
       "duration": {"ready-pulse": 2000, "flash": 280, "damage": 1050, "damage-stagger": 65, "trail-hold": 360, "trail": 640, "hit": 520, "arc": 800},
       "scale": {"ready-pulse": 1.03, "damage-pop": 1.35, "combo-pop": 1.18, "press": 0.97},
       "opacity": {"sweep": 0.55, "flash": 0.65},

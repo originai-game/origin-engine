@@ -23,10 +23,10 @@ export function StarRating(props: StarRatingProps) {
   const lg = () => props.size === "lg";
   const centre = (index: number) => lg() && props.stars.length === 3 && index === 1;
   return (
-    <View class={`flex-row text-fg p-0 gap-1 disabled:text-fg-subtle data-size-lg:items-end data-size-lg:gap-2 ${props.class ?? ""}`} role="image" label={props.label} data-size-lg={lg()}>
+    <View class={`@container/star-rating-body flex-row text-fg p-0 gap-1 disabled:text-fg-subtle data-size-lg:items-end data-size-lg:gap-2 ${props.class ?? ""}`} role="image" label={props.label} data-size-lg={lg()}>
       <For each={props.stars}>
         {(s) => (
-        <View class={`size-8 shrink data-size-lg:size-19.5 data-size-lg:compact:size-13 data-centre:size-25 data-centre:mb-3 data-centre:compact:size-17 data-centre:compact:mb-2 ${s().lit ? "data-lit:animate-pop" : ""}`} data-lit={s().lit} data-size-lg={lg() && !centre(s().index)} data-centre={centre(s().index)} style={{ animationDelay: `${(120 * (s().index))}ms` }}>
+        <View class={`size-8 shrink data-size-lg:size-19.5 data-size-lg:@max-reflow/star-rating-body:size-13 data-centre:size-25 data-centre:mb-3 data-centre:@max-reflow/star-rating-body:size-17 data-centre:@max-reflow/star-rating-body:mb-2 ${s().lit ? "data-lit:animate-pop" : ""}`} data-lit={s().lit} data-size-lg={lg() && !centre(s().index)} data-centre={centre(s().index)} style={{ animationDelay: `${(120 * (s().index))}ms` }}>
           <Icon class={`inset-0 size-full ${s().lit ? "text-gold" : lg() ? "text-fg-subtle" : "text-fg"}`} name="star" />
         </View>
         )}

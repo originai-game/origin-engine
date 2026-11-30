@@ -15,16 +15,16 @@ const HINTS = [
 /** The wanderer's HUD: the objective top right, the controls along the bottom. */
 export function Hud(props: HudProps) {
   return (
-    <View class="absolute inset-0 justify-between pt-[calc(env(hud-inset-top)+16px)] pr-[calc(env(hud-inset-right)+16px)] pb-[calc(env(hud-inset-bottom)+16px)] pl-[calc(env(hud-inset-left)+16px)] compact:p-2">
+    <View class="absolute inset-0 justify-between pt-[calc(env(hud-inset-top)+16px)] pr-[calc(env(hud-inset-right)+16px)] pb-[calc(env(hud-inset-bottom)+16px)] pl-[calc(env(hud-inset-left)+16px)] phone:p-2">
       <View class="flex-row justify-end">
-        <View class="w-76 compact:w-full">
+        <View class="w-76 phone:w-full">
           <RpgQuestTracker label="" name="The Last Light" distance={props.distance} steps={[
             { id: "path", text: "Follow the cliff path", done: false, tag: "" },
             { id: "lamp", text: "Reach the lighthouse", done: false, tag: "" },
           ]} />
         </View>
       </View>
-      <View class="items-center compact:hidden">
+      <View class="items-center phone:hidden">
         <ActionHints hints={HINTS} label={t("hud.controls")} />
       </View>
     </View>

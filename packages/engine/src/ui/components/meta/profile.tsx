@@ -45,7 +45,7 @@ export interface ProfileProps {
  */
 export function Profile(props: ProfileProps) {
   return (
-    <View class={`w-full gap-3 ${packClass("Panel", "frame")}`} label={t("profile.title")} busy={props.loading}>
+    <View class={`@container/profile-body w-full gap-3 ${packClass("Panel", "frame")}`} label={t("profile.title")} busy={props.loading}>
       <Show when={props.loading} fallback={
           <Show when={props.error} fallback={
               <Show when={props.empty} fallback={
@@ -57,7 +57,7 @@ export function Profile(props: ProfileProps) {
                           <Avatar name={props.name || t("profile.player")} showName={false} portrait={props.portrait} level={props.level} status={props.status} />
                         </View>
                         <View class="grow shrink basis-0 items-start gap-1">
-                          <Text class={`font-display text-3xl font-bold leading-flat tracking-sm uppercase text-fg max-w-full m-0 compact:text-xl`}>
+                          <Text class={`font-display text-3xl font-bold leading-flat tracking-sm uppercase text-fg max-w-full m-0 @max-reflow/profile-body:text-xl`}>
                             {props.name || t("profile.player")}
                           </Text>
                           <Show when={props.handle}>
@@ -83,14 +83,14 @@ export function Profile(props: ProfileProps) {
                                 {t("profile.noStats")}
                               </Text>
                           }>
-                            <View class={`grid grid-cols-fill-50 compact:grid-cols-1`} role="list" label={t("profile.stats")}>
+                            <View class={`grid grid-cols-fill-50 @max-reflow/profile-body:grid-cols-1`} role="list" label={t("profile.stats")}>
                               <For each={props.stats}>
                                 {(s) => (
-                                <View class={`transition duration-control py-2 px-3 gap-1 data-selected:inset-ring-regular data-selected:inset-ring-accent data-done:inset-ring-regular data-done:inset-ring-success active:inset-ring-regular active:inset-ring-accent data-locked:scale-100 data-down:opacity-dim compact:py-1 compact:px-3 ${packClass("Plate", "frame")}`} role="listitem">
+                                <View class={`transition duration-control py-sm px-3 gap-1 data-selected:inset-ring-regular data-selected:inset-ring-accent data-done:inset-ring-regular data-done:inset-ring-success active:inset-ring-regular active:inset-ring-accent data-locked:scale-100 data-down:opacity-dim @max-reflow/profile-body:px-3 ${packClass("Plate", "frame")}`} role="listitem">
                                   <View class={`font-semibold text-xs leading-snug text-fg-muted tracking-label uppercase`}>
                                     <Text>{s().label}</Text>
                                   </View>
-                                  <View class={`text-fg leading-flat font-bold compact:text-3xl`}>
+                                  <View class={`text-fg leading-flat font-bold @max-reflow/profile-body:text-3xl`}>
                                     <Text class="tabular-nums">{s().value}</Text>
                                   </View>
                                   <Show when={s().detail}>

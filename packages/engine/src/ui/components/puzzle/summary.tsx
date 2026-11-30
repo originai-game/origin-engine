@@ -43,7 +43,7 @@ export interface PuzzleSummaryProps {
  */
 export function PuzzleSummary(props: PuzzleSummaryProps) {
   return (
-    <View class={`transition duration-control w-full max-w-115.5 gap-3 compact:gap-1 data-selected:inset-ring-regular data-selected:inset-ring-accent data-down:opacity-dim ${packClass("Panel", "frame")}`} label={props.result === 'win' ? t("puzzle.summary.win") : t("puzzle.summary.lose")} onAction={{ back: (e) => props.onMenu?.(e) }} data-result-lose={(props.result) === 'lose'}>
+    <View class={`@container/summary-body transition duration-control w-full max-w-115.5 gap-3 phone:gap-1 data-selected:inset-ring-regular data-selected:inset-ring-accent data-down:opacity-dim ${packClass("Panel", "frame")}`} label={props.result === 'win' ? t("puzzle.summary.win") : t("puzzle.summary.lose")} onAction={{ back: (e) => props.onMenu?.(e) }} data-result-lose={(props.result) === 'lose'}>
       <View class={`group/band items-center p-0 gap-0.5`} data-result-lose={(props.result) === 'lose'}>
         <Text class={`font-display text-display-sm font-bold leading-tight tracking-sm uppercase text-gold-hi text-center m-0 group-data-result-lose/band:text-danger`}>
           {props.result === 'win' ? t("puzzle.summary.win") : t("puzzle.summary.lose")}
@@ -59,7 +59,7 @@ export function PuzzleSummary(props: PuzzleSummaryProps) {
           <View class="flex-row items-end justify-center gap-2">
             <For each={props.thresholds}>
               {(th, i) => (
-              <Icon class="text-fg-subtle size-19.5 data-centre:mb-3 data-centre:size-25 compact:size-13 data-lit:text-gold compact:data-centre:mb-2 compact:data-centre:size-17 shrink" name="star" data-lit={i() < props.stars} data-centre={i() === 1 && (props.thresholds ?? []).length === 3} />
+              <Icon class="text-fg-subtle size-19.5 data-centre:mb-3 data-centre:size-25 @max-reflow/summary-body:size-13 data-lit:text-gold @max-reflow/summary-body:data-centre:mb-2 @max-reflow/summary-body:data-centre:size-17 shrink" name="star" data-lit={i() < props.stars} data-centre={i() === 1 && (props.thresholds ?? []).length === 3} />
               )}
             </For>
           </View>
@@ -79,7 +79,7 @@ export function PuzzleSummary(props: PuzzleSummaryProps) {
           <Scroll class={`py-1 px-3 gap-2`} role="table" label={t("puzzle.summary.breakdown")}>
             <For each={props.rows}>
               {(r) => (
-              <View class={`flex-row items-baseline text-fg transition duration-control py-1 px-0 gap-3 rounded-control compact:gap-1 hover:bg-transparent hover:bg-none data-selected:text-fg data-selected:inset-shadow-bar data-selected:inset-shadow-accent disabled:text-fg-subtle data-done:text-fg-subtle data-down:opacity-dim`} role="row">
+              <View class={`flex-row items-baseline text-fg transition duration-control py-1 px-0 gap-3 rounded-control @max-reflow/summary-body:gap-1 hover:bg-transparent hover:bg-none data-selected:text-fg data-selected:inset-shadow-bar data-selected:inset-shadow-accent disabled:text-fg-subtle data-done:text-fg-subtle data-down:opacity-dim`} role="row">
                 <Text class={`grow shrink basis-0 text-start text-fg`} role="rowheader">
                   {r().label}
                 </Text>
@@ -90,7 +90,7 @@ export function PuzzleSummary(props: PuzzleSummaryProps) {
               )}
             </For>
             <Show when={props.total}>
-              <View class={`flex-row items-baseline text-fg transition duration-control mt-1 border-t border-border-muted py-1 px-0 gap-3 rounded-control compact:gap-1 hover:bg-transparent hover:bg-none data-selected:text-fg data-selected:inset-shadow-bar data-selected:inset-shadow-accent disabled:text-fg-subtle data-done:text-fg-subtle data-down:opacity-dim`} role="row">
+              <View class={`flex-row items-baseline text-fg transition duration-control mt-1 border-t border-border-muted py-1 px-0 gap-3 rounded-control @max-reflow/summary-body:gap-1 hover:bg-transparent hover:bg-none data-selected:text-fg data-selected:inset-shadow-bar data-selected:inset-shadow-accent disabled:text-fg-subtle data-done:text-fg-subtle data-down:opacity-dim`} role="row">
                 <Text class="grow shrink basis-0 text-start text-fg font-bold" role="rowheader">
                   {t("puzzle.summary.total")}
                 </Text>
@@ -102,7 +102,7 @@ export function PuzzleSummary(props: PuzzleSummaryProps) {
           </Scroll>
         </View>
       </Show>
-      <View class={`flex-row flex-wrap items-center justify-center gap-2 compact:gap-1`}>
+      <View class={`flex-row flex-wrap items-center justify-center gap-sm`}>
         <Button class={`grow shrink basis-0`} label={t("puzzle.summary.menu")} onPress={(e) => props.onMenu?.(e)}>
           <Text>{t("puzzle.summary.menu")}</Text>
         </Button>

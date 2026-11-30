@@ -24,14 +24,14 @@ export function ShooterRound(props: ShooterRoundProps) {
   const score = () => (props.theirs ?? -1) >= 0;
   return (
     <View
-      class={`group/round flex-row items-center gap-x-3 max-w-full text-fg compact:flex-wrap compact:justify-start compact:gap-y-0.5`}
+      class={`group/round flex-row items-center gap-x-3 max-w-full text-fg phone:flex-wrap phone:justify-start phone:gap-y-0.5`}
       role="group"
       label={score() ? t("shooter.round.score", { ours: props.ours ?? 0, theirs: props.theirs ?? 0 }) : t("shooter.round.name")}
       data-urgent={props.urgent}
     >
       <Show when={(props.round ?? 0) > 0 || (props.clock ?? "") != ""}>
         <View
-          class={`shrink basis-auto min-w-0 flex-row items-baseline gap-1 py-0.75 px-2 compact:flex-wrap ${packClass("Plate", "frame")}`}
+          class={`shrink basis-auto min-w-0 flex-row items-baseline gap-1 py-0.75 px-2 phone:flex-wrap ${packClass("Plate", "frame")}`}
         >
           <Show when={(props.round ?? 0) > 0}>
             <Text class="min-w-0 text-xs font-semibold tracking-label uppercase whitespace-nowrap truncate opacity-quiet">
@@ -40,7 +40,7 @@ export function ShooterRound(props: ShooterRoundProps) {
           </Show>
           <Show when={(props.clock ?? "") != ""}>
             <Text
-              class={`shrink-0 text-base leading-tight font-bold tabular-nums whitespace-nowrap data-urgent:text-danger compact:text-caption`}
+              class={`shrink-0 text-base leading-tight font-bold tabular-nums whitespace-nowrap data-urgent:text-danger phone:text-caption`}
               role="timer"
               data-urgent={props.urgent}
             >
@@ -49,14 +49,14 @@ export function ShooterRound(props: ShooterRoundProps) {
           </Show>
         </View>
       </Show>
-      <View class="min-w-0 flex-1 compact:hidden" />
+      <View class="min-w-0 flex-1 phone:hidden" />
       <Show when={score()}>
         <View class={`shrink-0 flex-row items-baseline gap-1 py-0.5 px-2 ${packClass("Plate", "frame")}`}>
-          <Text class="text-title leading-none font-bold tabular-nums whitespace-nowrap text-ally-ink compact:text-base">
+          <Text class="text-title leading-none font-bold tabular-nums whitespace-nowrap text-ally-ink phone:text-base">
             {formatNumber(props.ours ?? 0)}
           </Text>
           <View class="self-center w-2.5 h-0.5 bg-fg" />
-          <Text class="text-title leading-none font-bold tabular-nums whitespace-nowrap text-foe-ink compact:text-base">
+          <Text class="text-title leading-none font-bold tabular-nums whitespace-nowrap text-foe-ink phone:text-base">
             {formatNumber(props.theirs ?? 0)}
           </Text>
         </View>

@@ -62,11 +62,11 @@ export function SettingsScreen(props: SettingsScreenProps) {
     return list.find((e) => e.id === activeEntryId()) ?? list.find((e) => e.description) ?? list[0];
   };
   return (
-    <ScreenStage
+    <ScreenStage stageClass="@container/settings-body"
       screen="settings"
       veil="full"
       class={props.class}
-      mainClass="mx-auto max-w-240 w-full grow shrink basis-0 min-h-0 max-h-full gap-y-4 transition duration-base ease-out starting:opacity-0 starting:translate-y-4 compact:gap-y-3"
+      mainClass="@container/settings-body mx-auto max-w-240 w-full grow shrink basis-0 min-h-0 max-h-full gap-y-4 transition duration-base ease-out starting:opacity-0 starting:translate-y-4 phone:gap-y-3"
       onAction={{
         back: (e) => {
           if (listening()) {
@@ -83,7 +83,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
         tabNext: (e) => stepPage(e, 1),
       }}
       header={() => (
-        <View class="flex-row min-h-12 items-end gap-x-5 max-w-240 mx-auto w-full compact:flex-wrap compact:gap-y-1">
+        <View class="flex-row min-h-12 items-end gap-x-5 max-w-240 mx-auto w-full @max-reflow/settings-body:flex-wrap @max-reflow/settings-body:gap-y-1">
           <Show when={props.onBack}>
             <Button size="sm" class="shrink self-center" autofocus onPress={(e) => props.onBack?.(e)}>
               <View class="flex-row items-center gap-x-1">
@@ -92,7 +92,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
               </View>
             </Button>
           </Show>
-          <Text class={`m-0 shrink ${packClass("Screen", "heading")} compact:text-display-md`}>
+          <Text class={`m-0 shrink ${packClass("Screen", "heading")} @max-reflow/settings-body:text-display-md`}>
             {t("screen.settings.title")}
           </Text>
         </View>
@@ -107,7 +107,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
         <Show when={props.page}>
           <View class="flex-row items-center gap-x-3 shrink-0">
             <InputGlyph class="flex-none" action="tabPrev" size="lg" />
-            <Scroll class="grow shrink compact:-mx-2">
+            <Scroll class="grow shrink @max-reflow/settings-body:-mx-2">
               <Tabs class="border-b-0 gap-x-2 px-1" label={t("screen.settings.title")} value={props.page} onValueChange={(v, d) => props.onPage?.(d.event!, v)}>
                 <For each={props.pages}>
                   {(p) => (
@@ -135,12 +135,12 @@ export function SettingsScreen(props: SettingsScreenProps) {
                     onPointerDown={() => activeEntryId.set(entry().id)}
                   >
                     <Show when={entry().kind === "toggle"}>
-                      <Switch class="min-h-14 text-lg portrait:text-xl py-2 px-5 compact:text-base compact:px-3" checked={entry().value === true} onCheckedChange={(on, d) => { activeEntryId.set(entry().id); props.onChange?.(d.event!, entry().id, on); }}>
+                      <Switch class="min-h-14 text-lg portrait:text-xl py-2 px-panel @max-reflow/settings-body:text-base" checked={entry().value === true} onCheckedChange={(on, d) => { activeEntryId.set(entry().id); props.onChange?.(d.event!, entry().id, on); }}>
                         <Text class="grow shrink font-semibold">{entry().name}</Text>
                       </Switch>
                     </Show>
                     <Show when={entry().kind === "range"}>
-                      <View class="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-x-6 min-h-14 py-2 px-5 text-lg portrait:text-xl compact:grid-cols-1 compact:items-stretch compact:gap-y-1 compact:px-3 compact:text-base">
+                      <View class="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-x-6 min-h-14 py-2 px-panel text-lg portrait:text-xl @max-reflow/settings-body:grid-cols-1 @max-reflow/settings-body:items-stretch @max-reflow/settings-body:gap-y-1 @max-reflow/settings-body:text-base">
                         <Text class="grow shrink font-semibold m-0">{entry().name}</Text>
                         <View class="flex-row items-center gap-x-4">
                           <Slider
@@ -157,7 +157,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
                       </View>
                     </Show>
                     <Show when={entry().kind === "select"}>
-                      <View class="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-x-6 min-h-14 py-2 px-5 text-lg portrait:text-xl compact:grid-cols-1 compact:items-stretch compact:gap-y-1 compact:px-3 compact:text-base">
+                      <View class="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-x-6 min-h-14 py-2 px-panel text-lg portrait:text-xl @max-reflow/settings-body:grid-cols-1 @max-reflow/settings-body:items-stretch @max-reflow/settings-body:gap-y-1 @max-reflow/settings-body:text-base">
                         <Text class="grow shrink font-semibold m-0">{entry().name}</Text>
                         <Select
                           value={String(entry().value)}
@@ -170,7 +170,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
                       </View>
                     </Show>
                     <Show when={entry().kind === "binding"}>
-                      <View class={`grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-x-6 min-h-14 py-2 px-5 text-lg portrait:text-xl compact:grid-cols-1 compact:items-stretch compact:gap-y-1 compact:px-3 compact:text-base compact:grid-cols-[minmax(0,1fr)_auto] data-listening:bg-hud-accent data-listening:text-hud-accent-fg`} role="button" tabIndex={0} label={entry().name} data-listening={listening() === entry().id} onPress={() => { activeEntryId.set(entry().id); listening.set(listening() === entry().id ? "" : entry().id); }} onKey={(e) => {
+                      <View class={`grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-x-6 min-h-14 py-2 px-panel text-lg portrait:text-xl @max-reflow/settings-body:grid-cols-1 @max-reflow/settings-body:items-stretch @max-reflow/settings-body:gap-y-1 @max-reflow/settings-body:text-base @max-reflow/settings-body:grid-cols-[minmax(0,1fr)_auto] data-listening:bg-hud-accent data-listening:text-hud-accent-fg`} role="button" tabIndex={0} label={entry().name} data-listening={listening() === entry().id} onPress={() => { activeEntryId.set(entry().id); listening.set(listening() === entry().id ? "" : entry().id); }} onKey={(e) => {
                         if (listening() !== entry().id) return;
                         if (e.key === "Escape") {
                           listening.set("");
@@ -200,9 +200,9 @@ export function SettingsScreen(props: SettingsScreenProps) {
               </Show>
             )}
           </Show>
-          <View class="shrink-0 flex-row flex-wrap items-center justify-end gap-y-2 gap-x-3 compact:grid compact:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+          <View class="shrink-0 flex-row flex-wrap items-center justify-end gap-y-2 gap-x-3 @max-reflow/settings-body:grid @max-reflow/settings-body:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
             <Show when={props.note !== ""}>
-              <Text class="mr-auto text-base text-fg-muted m-0 shrink line-clamp-2 portrait:w-full compact:col-span-full">{props.note}</Text>
+              <Text class="mr-auto text-base text-fg-muted m-0 shrink line-clamp-2 portrait:w-full @max-reflow/settings-body:col-span-full">{props.note}</Text>
             </Show>
             <Show when={props.onDefaults}>
               <Button class="shrink" onPress={(e) => props.onDefaults?.(e)}>
@@ -210,12 +210,12 @@ export function SettingsScreen(props: SettingsScreenProps) {
               </Button>
             </Show>
             <Show when={props.onRevert}>
-              <Button class="min-w-36 compact:min-w-0 shrink" onPress={(e) => props.onRevert?.(e)} disabled={!props.pending}>
+              <Button class="min-w-36 @max-reflow/settings-body:min-w-0 shrink" onPress={(e) => props.onRevert?.(e)} disabled={!props.pending}>
                 <Text>{t("screen.settings.revert")}</Text>
               </Button>
             </Show>
             <Show when={props.onApply}>
-              <Button variant="primary" class="min-w-36 compact:min-w-0 shrink" disabled={!props.pending} onPress={(e) => props.onApply?.(e)}>
+              <Button variant="primary" class="min-w-36 @max-reflow/settings-body:min-w-0 shrink" disabled={!props.pending} onPress={(e) => props.onApply?.(e)}>
                 <Text>{t("screen.settings.apply")}</Text>
               </Button>
             </Show>

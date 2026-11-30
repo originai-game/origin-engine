@@ -40,7 +40,7 @@ export function ShooterEffects(props: ShooterEffectsProps) {
             label={e().label ? t("shooter.effects.effect", { name: e().name, label: e().label }) : e().name}
             data-harmful={e().harmful}
           >
-            <View class="relative size-8 compact:size-6 rounded-control bg-success group-data-harmful/effects:bg-danger">
+            <View class="relative size-8 phone:size-6 rounded-control bg-success group-data-harmful/effects:bg-danger">
               <Show when={e().icon} fallback={
                 <View class="absolute inset-0.5 rounded-control flex-row items-center justify-center bg-plate-hi">
                   <Show when={e().glyph}>

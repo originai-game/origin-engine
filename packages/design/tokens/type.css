@@ -37,6 +37,15 @@
   /* `title` is a menu row, a results figure or a HUD's leading number. */
   --font-scale-title-size: 24px;
   --font-scale-title-line-height: 28px;
+  /* A menu measures its own column, never the viewport's orientation. */
+  --font-scale-menu-size: 20px;
+  --font-scale-menu-line-height: 26px;
+  --font-scale-menu-wide-size: 30px;
+  --font-scale-menu-wide-line-height: 36px;
+  --font-scale-menu-minor-size: 18px;
+  --font-scale-menu-minor-line-height: 24px;
+  --font-scale-menu-minor-wide-size: 26px;
+  --font-scale-menu-minor-wide-line-height: 32px;
   --font-scale-3xl-size: 26px;
   --font-scale-3xl-line-height: 32px;
   --font-scale-3xl-letter-spacing: -0.02em;

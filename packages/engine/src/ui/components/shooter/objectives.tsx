@@ -34,15 +34,15 @@ export function ShooterObjectives(props: ShooterObjectivesProps) {
   const heading = () => (props.label ?? "") != "" ? props.label : t("shooter.objective.label");
   return (
     <View
-      class={`flex-col gap-y-1.5 w-70 max-w-full compact:w-full text-fg`}
+      class={`flex-col gap-y-1.5 w-70 max-w-full phone:w-full text-fg`}
       role="group"
       label={heading()}
     >
       <Show when={(props.goals ?? []).length}>
-        <Text class={`min-w-0 text-xs font-semibold tracking-label uppercase whitespace-nowrap truncate compact:hidden py-0.25 px-1.5 ${packClass("Plate", "frame")} text-hud-accent-ink`}>{heading()}</Text>
+        <Text class={`min-w-0 text-xs font-semibold tracking-label uppercase whitespace-nowrap truncate phone:hidden py-0.25 px-1.5 ${packClass("Plate", "frame")} text-hud-accent-ink`}>{heading()}</Text>
         <For each={props.goals ?? []} key={(g) => g.id}>
           {(g) => (
-            <View class={`group/goal flex-row items-center gap-1 min-w-0 compact:hidden data-current:compact:flex`} data-current={g().current === true}>
+            <View class={`group/goal flex-row items-center gap-1 min-w-0 phone:hidden data-current:phone:flex`} data-current={g().current === true}>
               <View
                 class={`shrink-0 size-2 mx-0.5 rotate-45 bg-fg ring-regular ring-entry-hi group-data-current/goal:size-2.5 group-data-current/goal:mx-0.25 group-data-current/goal:bg-gold`}
               />

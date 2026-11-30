@@ -17,7 +17,7 @@ export interface RpgCommandsProps {
 export function RpgCommands(props: RpgCommandsProps) {
   return (
     <View
-      class={`flex-col w-full gap-y-2 ${packClass("Panel", "frame", "tight")}`}
+      class={`@container/commands-body flex-col w-full gap-y-2 ${packClass("Panel", "frame", "tight")}`}
       label={t("rpg.commands.name")}
     >
       <View class={`flex-row items-center justify-center w-full shrink-0 min-h-8 py-0.5 px-3 inset-shadow-underline inset-shadow-rim-soft`}>
@@ -29,7 +29,7 @@ export function RpgCommands(props: RpgCommandsProps) {
           {t("rpg.commands.name")}
         </Text>
       </View>
-      <View class={`grid grid-flow-col auto-cols-fr gap-1 compact:grid-flow-row compact:grid-cols-3`} role="toolbar" label={t("rpg.commands.name")}>
+      <View class={`grid grid-flow-col auto-cols-fr gap-1 @max-reflow/commands-body:grid-flow-row @max-reflow/commands-body:grid-cols-3`} role="toolbar" label={t("rpg.commands.name")}>
         <For each={props.commands ?? []} key={(c) => c.id}>
           {(c) => (
           <View

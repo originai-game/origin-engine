@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// Target control and spacing density emitted as `density-<name>` data on the
-/// UI root (`Auto` leaves density to viewport/pointer variants).
+/// UI root (`Auto` resolves named lengths from the viewport and pointer).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "source", derive(JsonSchema))]
 #[cfg_attr(

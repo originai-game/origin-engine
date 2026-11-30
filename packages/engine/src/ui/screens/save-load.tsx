@@ -40,16 +40,16 @@ export interface SaveLoadScreenProps {
 export function SaveLoadScreen(props: SaveLoadScreenProps) {
   const selectedFull = () => props.slots.some((s) => s.id === props.selected && !s.empty);
   return (
-    <ScreenStage
+    <ScreenStage stageClass="@container/save-load-body"
       screen="save-load"
       class={props.class}
       background={() => <View class="absolute bg-glass backdrop-blur-regular inset-0" />}
-      mainClass="grow shrink basis-0 min-h-0"
+      mainClass="@container/save-load-body grow shrink basis-0 min-h-0"
       onAction={{ back: (e) => props.onBack?.(e) }}
       header={() => (
-        <View class="flex-row min-h-12 items-center gap-x-4 py-1 px-4 narrow:flex-wrap narrow:gap-y-1">
+        <View class="flex-row min-h-12 items-center gap-x-4 py-1 px-4 @max-reflow/save-load-body:flex-wrap @max-reflow/save-load-body:gap-y-1">
           <Show when={props.onBack}>
-            <Button class="narrow:-ml-2 shrink" autofocus onPress={(e) => props.onBack?.(e)}>
+            <Button class="@max-reflow/save-load-body:-ml-2 shrink" autofocus onPress={(e) => props.onBack?.(e)}>
               <View class="flex-row items-center gap-x-1">
                 <Icon class="size-4 rtl:-scale-x-100 rtl:scale-y-100 shrink" name="chevronLeft" />
                 <Text class="shrink">{t("screen.common.back")}</Text>
@@ -59,12 +59,12 @@ export function SaveLoadScreen(props: SaveLoadScreenProps) {
           <Show
             when={props.mode === "save"}
             fallback={
-              <Text class="font-display text-display-lg font-bold leading-tight tracking-xs text-fg text-shadow-lift text-shadow-bg shrink m-0 compact:text-3xl narrow:grow narrow:shrink-0 narrow:basis-full">
+              <Text class="font-display text-display-lg font-bold leading-tight tracking-xs text-fg text-shadow-lift text-shadow-bg shrink m-0 @max-reflow/save-load-body:text-3xl @max-reflow/save-load-body:grow @max-reflow/save-load-body:shrink-0 @max-reflow/save-load-body:basis-full">
                 {t("screen.save-load.loadTitle")}
               </Text>
             }
           >
-            <Text class="font-display text-display-lg font-bold leading-tight tracking-xs text-fg text-shadow-lift text-shadow-bg shrink m-0 compact:text-3xl narrow:grow narrow:shrink-0 narrow:basis-full">
+            <Text class="font-display text-display-lg font-bold leading-tight tracking-xs text-fg text-shadow-lift text-shadow-bg shrink m-0 @max-reflow/save-load-body:text-3xl @max-reflow/save-load-body:grow @max-reflow/save-load-body:shrink-0 @max-reflow/save-load-body:basis-full">
               {t("screen.save-load.saveTitle")}
             </Text>
           </Show>
@@ -74,7 +74,7 @@ export function SaveLoadScreen(props: SaveLoadScreenProps) {
       <AdaptiveSplit
         at="md"
         proportion="wide-start"
-        gridClass="gap-x-12 narrow:grid-rows-[minmax(0,1fr)_auto] narrow:gap-y-3"
+        gridClass="gap-x-12 @max-md:grid-rows-[minmax(0,1fr)_auto] @max-md:gap-y-3"
         start={() => (
           <Scroll class="grow shrink basis-0 min-h-0 p-1 -m-1">
             <View class={`gap-y-2 ${packClass("List", "cascade")}`} focusGroup="stop">
@@ -88,19 +88,19 @@ export function SaveLoadScreen(props: SaveLoadScreenProps) {
                     data-selection-on={s().id === props.selected}
                     data-empty-slot={s().empty}
                   >
-                    <Art class="w-37.5 aspect-89/50 h-auto object-cover compact:w-24 group-data-empty-slot/slot:hidden" kind="saveThumb" src={s().thumb} />
-                    <View class="grow shrink basis-0 gap-y-0.5 pr-12 group-data-empty-slot/slot:pr-0 compact:pr-0">
+                    <Art class="w-37.5 aspect-89/50 h-auto object-cover @max-reflow/save-load-body:w-24 group-data-empty-slot/slot:hidden" kind="saveThumb" src={s().thumb} />
+                    <View class="grow shrink basis-0 gap-y-0.5 pr-12 group-data-empty-slot/slot:pr-0 @max-reflow/save-load-body:pr-0">
                       <Show
                         when={s().empty}
                         fallback={
                           <>
-                            <Text class="text-xl leading-tight font-bold line-clamp-1 text-ellipsis m-0 compact:text-base">{s().title}</Text>
+                            <Text class="text-xl leading-tight font-bold line-clamp-1 text-ellipsis m-0 @max-reflow/save-load-body:text-base">{s().title}</Text>
                             <Text class="line-clamp-1 text-ellipsis text-base text-fg-muted m-0">{s().place}</Text>
                             <View class="flex-row flex-wrap gap-x-3">
-                              <Text class="text-caption tabular-nums text-fg-muted m-0 compact:whitespace-nowrap shrink">
+                              <Text class="text-caption tabular-nums text-fg-muted m-0 @max-reflow/save-load-body:whitespace-nowrap shrink">
                                 {t("screen.save-load.Played", { s_played: formatDuration(s().played) })}
                               </Text>
-                              <Text class="text-caption tabular-nums text-fg-muted m-0 compact:whitespace-nowrap shrink">{s().date}</Text>
+                              <Text class="text-caption tabular-nums text-fg-muted m-0 @max-reflow/save-load-body:whitespace-nowrap shrink">{s().date}</Text>
                             </View>
                           </>
                         }
@@ -109,7 +109,7 @@ export function SaveLoadScreen(props: SaveLoadScreenProps) {
                       </Show>
                     </View>
                     <Show when={s().auto}>
-                      <Text class="text-shadow-tag bg-tile absolute top-2 right-3 text-xs font-bold tracking-label uppercase inset-shadow-lit py-0.5 px-2 rounded-control compact:right-auto compact:left-2">
+                      <Text class="text-shadow-tag bg-tile absolute top-2 right-3 text-xs font-bold tracking-label uppercase inset-shadow-lit py-0.5 px-2 rounded-control @max-reflow/save-load-body:right-auto @max-reflow/save-load-body:left-2">
                         {t("screen.save-load.auto")}
                       </Text>
                     </Show>
@@ -121,19 +121,19 @@ export function SaveLoadScreen(props: SaveLoadScreenProps) {
         )}
         end={() => (
           <Scroll
-            class={`grow shrink basis-0 min-h-0 gap-y-2 narrow:bg-none narrow:bg-transparent narrow:shadow-none narrow:inset-ring-0 data-blank:bg-none data-blank:bg-transparent data-blank:shadow-none data-blank:inset-ring-0 ${packClass("Panel", "frame")}`}
+            class={`grow shrink basis-0 min-h-0 gap-sm ${packClass("Panel", "frame", "preview")}`}
             data-blank={props.selected === ""}
           >
             <For each={props.slots}>
               {(s) => (
                 <Show when={s().id === props.selected}>
-                  <Art class="w-full aspect-89/50 h-auto object-cover mb-1 rounded-card inset-ring-hairline inset-ring-border narrow:hidden" kind="saveThumb" src={s().thumb} />
+                  <Art class="w-full aspect-89/50 h-auto object-cover mb-1 rounded-card inset-ring-hairline inset-ring-border @max-md:hidden" kind="saveThumb" src={s().thumb} />
                   <Show
                     when={s().empty}
                     fallback={
                       <>
-                        <Text class="text-title leading-tight font-bold line-clamp-2 m-0 narrow:hidden">{s().title}</Text>
-                        <View class="flex-row flex-wrap gap-x-3 gap-y-0.5 narrow:hidden">
+                        <Text class="text-title leading-tight font-bold line-clamp-2 m-0 @max-md:hidden">{s().title}</Text>
+                        <View class="flex-row flex-wrap gap-x-3 gap-y-0.5 @max-md:hidden">
                           <Text class="text-base tabular-nums text-fg-muted grow shrink basis-full line-clamp-2 m-0">{s().place}</Text>
                           <Text class="text-base tabular-nums text-fg-muted m-0 shrink">
                             {t("screen.save-load.Played", { s_played: formatDuration(s().played) })}
@@ -143,15 +143,15 @@ export function SaveLoadScreen(props: SaveLoadScreenProps) {
                       </>
                     }
                   >
-                    <Text class="text-lg text-fg-muted m-0 narrow:hidden">{t("screen.save-load.empty")}</Text>
+                    <Text class="text-lg text-fg-muted m-0 @max-md:hidden">{t("screen.save-load.empty")}</Text>
                   </Show>
                 </Show>
               )}
             </For>
-            <View class="shrink narrow:hidden">{props.preview?.()}</View>
-            <View class="flex-row flex-wrap justify-end mt-auto pt-3 gap-2 narrow:pt-0">
+            <View class="shrink @max-md:hidden">{props.preview?.()}</View>
+            <View class="flex-row flex-wrap justify-end mt-auto pt-3 gap-2 @max-md:pt-0">
               <Show when={props.onDelete}>
-                <Button variant="danger" class="grow shrink basis-30 narrow:basis-25" disabled={!selectedFull()} onPress={(e) => { if (selectedFull()) props.onDelete?.(e); }} onAction={{ details: (e) => { if (selectedFull()) props.onDelete?.(e); } }}>
+                <Button variant="danger" class="grow shrink basis-30 @max-reflow/save-load-body:basis-25" disabled={!selectedFull()} onPress={(e) => { if (selectedFull()) props.onDelete?.(e); }} onAction={{ details: (e) => { if (selectedFull()) props.onDelete?.(e); } }}>
                   <Text>{t("screen.save-load.delete")}</Text>
                 </Button>
               </Show>
@@ -160,7 +160,7 @@ export function SaveLoadScreen(props: SaveLoadScreenProps) {
                 fallback={
                   <Show when={props.slots.length > 0}>
                     <Show when={props.onLoad}>
-                      <Button variant="primary" class="grow shrink basis-30 narrow:basis-25" disabled={!selectedFull()} onPress={(e) => { if (selectedFull()) props.onLoad?.(e); }}>
+                      <Button variant="primary" class="grow shrink basis-30 @max-reflow/save-load-body:basis-25" disabled={!selectedFull()} onPress={(e) => { if (selectedFull()) props.onLoad?.(e); }}>
                         <Text>{t("screen.save-load.load")}</Text>
                       </Button>
                     </Show>
@@ -168,12 +168,12 @@ export function SaveLoadScreen(props: SaveLoadScreenProps) {
                 }
               >
                 <Show when={props.onNewSlot}>
-                  <Button class="grow shrink basis-30 narrow:basis-25" onPress={(e) => props.onNewSlot?.(e)}>
+                  <Button class="grow shrink basis-30 @max-reflow/save-load-body:basis-25" onPress={(e) => props.onNewSlot?.(e)}>
                     <Text>{t("screen.save-load.new")}</Text>
                   </Button>
                 </Show>
                 <Show when={props.onSave}>
-                  <Button variant="primary" class="grow shrink basis-30 narrow:basis-25" onPress={(e) => props.onSave?.(e)}>
+                  <Button variant="primary" class="grow shrink basis-30 @max-reflow/save-load-body:basis-25" onPress={(e) => props.onSave?.(e)}>
                     <Text>{t("screen.save-load.save")}</Text>
                   </Button>
                 </Show>

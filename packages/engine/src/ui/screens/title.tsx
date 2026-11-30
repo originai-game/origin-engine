@@ -55,25 +55,25 @@ export function TitleScreen(props: TitleScreenProps) {
       )}
       mainClass="grow shrink basis-0 grid grid-cols-1 grid-rows-[1fr_auto_1fr_auto] justify-items-center w-full"
       footer={() => (
-        <View class="flex-row justify-between items-end self-stretch gap-x-6 transition-opacity duration-bounce delay-breathe ease-out starting:opacity-0 compact:flex-col compact:items-center compact:gap-y-1">
-          <Text class={`m-0 compact:text-center ${packClass("Screen", "note")}`}>{props.legal}</Text>
+        <View class="flex-row justify-between items-end self-stretch gap-x-6 transition-opacity duration-bounce delay-breathe ease-out starting:opacity-0 phone:flex-col phone:items-center phone:gap-y-1">
+          <Text class={`m-0 phone:text-center ${packClass("Screen", "note")}`}>{props.legal}</Text>
           <Text class={`m-0 tabular-nums ${packClass("Screen", "note")}`}>{props.version}</Text>
         </View>
       )}
     >
       <View class="row-[2] items-center max-w-full transition duration-pulse delay-spring ease-out starting:opacity-0 starting:translate-y-6">
-        <View class="absolute -inset-x-24 -inset-y-16 bg-radial from-bg via-scrim via-30% to-transparent to-70% pointer-events-none compact:-inset-x-8" />
+        <View class="absolute -inset-x-24 -inset-y-16 bg-radial from-bg via-scrim via-30% to-transparent to-70% pointer-events-none phone:-inset-x-8" />
         <Show
           when={props.logo === 0 && props.name !== ""}
-          fallback={<Art class={`aspect-12/5 h-auto object-contain compact:w-43/50`} kind="logo" src={props.logo} />}
+          fallback={<Art class={`aspect-12/5 h-auto object-contain phone:w-43/50`} kind="logo" src={props.logo} />}
         >
-          <Text class={`max-w-full text-center m-0 ${packClass("Title", "wordmark")} text-display-4xl compact:text-display-xl`}>
+          <Text class={`max-w-full text-center m-0 ${packClass("Title", "wordmark")} text-display-4xl phone:text-display-xl`}>
             {props.name}
           </Text>
         </Show>
       </View>
       <Show when={props.onStart}>
-        <View class="row-[4] mb-4 transition duration-bounce delay-breathe ease-out starting:opacity-0 starting:translate-y-3 compact:mb-2">
+        <View class="row-[4] mb-lg transition duration-bounce delay-breathe ease-out starting:opacity-0 starting:translate-y-3">
           <View class={`animate-pulse ${packClass("Screen", "prompt")}`}>
             <InputGlyph class="pointer-coarse:hidden" action="confirm" />
             <Text class="m-0 pointer-coarse:hidden">{t("screen.title.press")}</Text>
