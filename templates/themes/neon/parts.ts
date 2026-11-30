@@ -20,7 +20,7 @@ export const images = {
   "panel": { "src": ref("@styles/shared/ui/neon/panel.png"), "size": [192, 192], "brief": "styleFrame", "slice": 72, "width": 18 },
   "plate": { "src": ref("@styles/shared/ui/neon/plate.png"), "size": [128, 128], "brief": "styleFrame", "slice": 48, "width": 12 },
   "range": { "src": ref("@styles/shared/ui/neon/range.png"), "size": [96, 64], "brief": "styleFrame", "slice": [0, 16, 0, 16], "width": [0, 4, 0, 4] },
-  "row-on": { "src": ref("@styles/shared/ui/neon/row-on.png"), "size": [256, 96], "brief": "styleFrame", "slice": [0, 64, 28, 64], "width": [0, 16, 7, 16] },
+  "row-on": { "src": ref("@styles/shared/ui/neon/row-on.png"), "size": [128, 128], "brief": "styleFrame", "slice": 48, "width": 12 },
   "slot": { "src": ref("@styles/shared/ui/neon/slot.png"), "size": [128, 128], "brief": "styleFrame", "slice": 48, "width": 12 },
   "tab-on": { "src": ref("@styles/shared/ui/neon/tab-on.png"), "size": [96, 96], "brief": "styleFrame", "slice": [0, 16, 24, 16], "width": [0, 4, 6, 4] },
   "thumb": { "src": ref("@styles/shared/ui/neon/thumb.png"), "size": [96, 96], "brief": "ornament", "slice": 0, "width": 0 },

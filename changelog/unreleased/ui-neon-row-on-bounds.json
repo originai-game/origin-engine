@@ -1,0 +1,8 @@
+{
+  "fixed": [
+    {
+      "member": "Row.frame.selected (neon)",
+      "summary": "Neon's selected row stands inside the same bounds as the rows around it, instead of running edge to edge."
+    }
+  ]
+}
