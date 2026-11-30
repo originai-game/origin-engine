@@ -12,12 +12,13 @@ const VIEWS = [
   { eye: { x: 17, y: 25.5, z: -41 }, at: { x: 8, y: 24.5, z: -30 }, name: "slope foundation and steps" },
   { eye: { x: 150, y: 85, z: 115 }, at: { x: 70, y: 20, z: 10 }, name: "aerial" },
   // The three-storey house on plot 7 (floors at 19.5, 23.0 and 26.3 m):
-  // from its hall towards the living room on each floor, and down its
-  // stair well.
-  { eye: { x: 78.6, y: 21.1, z: 55.6 }, at: { x: 70.2, y: 20.5, z: 53.0 }, name: "ground floor" },
-  { eye: { x: 78.6, y: 24.6, z: 55.6 }, at: { x: 70.2, y: 24.0, z: 53.0 }, name: "upstairs" },
+  // the living room with its table and benches, the bedroom over it, down
+  // the stair well, and the top bedroom up to its ceiling's line; each
+  // room from its short wall by the hall, along it.
+  { eye: { x: 72.6, y: 21.1, z: 54.05 }, at: { x: 68.5, y: 20.0, z: 52.3 }, name: "ground floor" },
+  { eye: { x: 72.6, y: 24.5, z: 54.05 }, at: { x: 68.3, y: 23.3, z: 52.0 }, name: "upstairs" },
   { eye: { x: 79.6, y: 28.0, z: 52.3 }, at: { x: 77.9, y: 23.2, z: 50.2 }, name: "stairwell" },
-  { eye: { x: 78.6, y: 27.9, z: 55.6 }, at: { x: 70.2, y: 27.3, z: 53.0 }, name: "top floor" },
+  { eye: { x: 72.6, y: 27.9, z: 54.05 }, at: { x: 68.3, y: 27.2, z: 52.0 }, name: "top floor" },
   { eye: { x: -62, y: 1.7, z: -75.2 }, at: { x: -25, y: 1.2, z: -56 }, name: "road", ground: true },
   { eye: { x: -44.2, y: 1.7, z: -68 }, at: { x: -32.8, y: 0.5, z: -52.5 }, name: "cut slope", ground: true },
   { eye: { x: -42.9, y: 0.9, z: -73.6 }, at: { x: -34.7, y: 0.1, z: -67.6 }, name: "verge", ground: true },
