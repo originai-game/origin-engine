@@ -12,6 +12,12 @@ impl WaterRenderer {
         if waters.iter().any(|w| w.mesh.is_some() || w.river.is_some()) {
             self.mesh_pipeline.start(features);
         }
+        if waters
+            .iter()
+            .any(|w| w.river.as_ref().is_some_and(|r| !r.falls().is_empty()))
+        {
+            crate::deferred::Start::start(&self.fall_pipeline);
+        }
         if waters.iter().any(|w| w.mesh.is_none() && w.river.is_none()) {
             self.pipeline.start(features);
             if let Some((_, _, fill)) = &self.grid {
@@ -36,6 +42,7 @@ impl WaterRenderer {
             self.pipeline.full(),
             self.mesh_pipeline.full(),
             &self.spray_pipeline,
+            &self.fall_pipeline,
             &self.waterline_pipeline,
             &self.ao_depth_pipelines,
         ];
@@ -130,6 +137,9 @@ impl WaterRenderer {
                         Some((_, view)) if sea && self.grid.is_some() => view,
                         _ => &self.no_grid,
                     }),
+                    tex(river
+                        .and_then(|m| m.pools.as_ref())
+                        .map_or(&self.no_pool, |p| p.view())),
                 ];
                 let entries: Vec<wgpu::BindGroupEntry> = entries
                     .into_iter()
@@ -156,6 +166,7 @@ impl WaterRenderer {
                     mesh,
                     // The spray is the camera's alone (its droplets are about the view), as the waterline is.
                     spray: 0,
+                    falls: river.and_then(|m| m.falls.clone()),
                     waterline: false,
                     bounds: (center, ((hi - lo) * 0.5).length()),
                 }
@@ -219,8 +230,22 @@ impl WaterRenderer {
             }
         }
         probes.reset(pass);
-        // The spray over every surface (it lies in front of the water it leaves).
         let mut calls = draws.len() as u32;
+        // The falls' curtains over the water they fall into.
+        for d in draws {
+            let (Some((vertices, indices, count)), Some(pipeline)) =
+                (&d.falls, self.fall_pipeline.get())
+            else {
+                continue;
+            };
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(1, &d.group, &[]);
+            pass.set_vertex_buffer(0, vertices.slice(..));
+            pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw_indexed(0..*count, 0, 0..1);
+            calls += 1;
+        }
+        // The spray over every surface (it lies in front of the water it leaves).
         for d in draws.iter().filter(|d| d.spray > 0) {
             let Some(spray) = self.spray_pipeline.get() else {
                 break;
@@ -271,6 +296,7 @@ fn water_parts() -> String {
         wgsl!("water_detail.wgsl"),
         wgsl!("water_below.wgsl"),
         wgsl!("water_spray.wgsl"),
+        wgsl!("water_fall.wgsl"),
         wgsl!("water_waterline.wgsl"),
     ]
     .concat()

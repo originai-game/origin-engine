@@ -71,6 +71,8 @@ struct WaterUniform {
   // W3: the wakes of the bodies in this water (sea_wakes.rs): xy the grid's centre (frame xz), z one over its side
   // (1/m), w 1 with one.
   wake: vec4<f32>,
+  // A river's plunge pools (water_pool.rs): per pool its square's centre (frame xz), its half side (m), 1 with one.
+  pools: array<vec4<f32>, 8>,
 };
 
 @group(1) @binding(0) var<uniform> water: WaterUniform;
@@ -126,6 +128,8 @@ const SUN_DISC: f32 = 5.5e-6;
 // W3: the wakes of the bodies in the water (sea_wakes.wgsl): (height, its slopes along world x and z, foam), a
 // camera-centred square.
 @group(1) @binding(11) var wake_tex: texture_2d<f32>;
+// A river's plunge pools' foam (water_pool.wgsl): per pool a layer of (foam, how fresh it is), over its square.
+@group(1) @binding(13) var pool_tex: texture_2d_array<f32>;
 
 struct WaterOut {
   @builtin(position) clip: vec4<f32>,
@@ -180,7 +184,7 @@ fn hg_water(cos_t: f32) -> f32 {
   return mix(hg_phase(cos_t, 0.9), 0.25 / PI, 0.2);
 }
 
-// The light on white water (a bank's or a ripple's foam, a wake's, a fall's sheet), over its colour: a cloud of
+// The light on white water (a bank's or a ripple's foam, a wake's, a fall's curtain), over its colour: a cloud of
 // bubbles and drops, lit through its depth by the sun from any side (wrapped: under Lambert's cosine the flecks on a
 // face turned from the sun went ambient grey and read as grit) and by the whole sky. The sun's share is Lambert's,
 // its irradiance over pi as the sea's foam: without it white water glowed three times brighter than a white wall.
@@ -188,6 +192,21 @@ fn hg_water(cos_t: f32) -> f32 {
 fn white_water_light(n: vec3<f32>, l: vec3<f32>, sun: f32) -> vec3<f32> {
   let wrap = clamp((dot(n, l) + 0.6) / 1.6, 0.0, 1.0);
   return wrap * frame.light_color.rgb * sun * 0.31831 + vec3<f32>(frame.params.x * 0.6);
+}
+
+// A river's pools' foam at frame point p (xz): their most (x foam, y how fresh), none off their squares.
+fn pool_foam(p: vec2<f32>) -> vec2<f32> {
+  var out = vec2<f32>(0.0);
+  for (var i = 0; i < 8; i++) {
+    let sq = water.pools[i];
+    if (sq.w < 0.5) { continue; }
+    let uv = (p - sq.xy) / (2.0 * sq.z) + 0.5;
+    if (any(uv <= vec2<f32>(0.0)) || any(uv >= vec2<f32>(1.0))) { continue; }
+    // Faded out well inside the square, so its edge never shows across the river.
+    let fade = 1.0 - smoothstep(0.6, 0.95, length(uv - 0.5) * 2.0);
+    out = max(out, textureSampleLevel(pool_tex, water_sampler, uv, i, 0.0).xy * fade);
+  }
+  return out;
 }
 
 // The wakes at frame point p (xz), as wake_tex holds them: none off their square or without one. A sea's waves
@@ -883,50 +902,31 @@ if (flowing) {
   let lumpy = smoothstep(1.0 - amount, 1.12 - amount, lumps) * (0.5 + 0.5 * amount);
   let foam = clamp(band + crest * noise + lumpy, 0.0, 1.0);
   color = mix(color, foam_albedo * white_water_light(in.normal, l, sun), foam * step(0.001, water.foam.w));
-  // How much of the surface a fall's sheet covers at its sides (below; 1 off falls).
-  var sheet = 1.0;
   if (water.waterline.w > 0.5) {
-    // W5: a river. Below a fall its pool churns white (the flow map's b: 1 at the fall's foot, none a fall's churn
-    // length on), in patches carried down by the current in two phases as the bank foam: the patches cover the water
-    // as b grows, closing up at the foot and thinning to scattered flecks over the water's own colour (a floor of
-    // white under every patch drew the whole reach as one grey sheet); and down a fall's arc (water_river.rs) the
-    // water is a sheet falling some 7 m/s, streaked along its fall.
+    // W5: a river. Its rapids break white (the flow map's b), in patches carried down by the current in two phases
+    // as the bank foam: the patches cover the water as b grows and thin to scattered flecks over the water's own
+    // colour. Below each fall its pool's foam is the advected field (water_pool.wgsl): made where the jet strikes,
+    // carried out on the pool's current and down the channel, bursting as it goes.
     let ft = flow_texel(in.uv);
     let current = (ft.rg * 2.0 - 1.0) * length(water.normals.yz);
     let ph0 = fract(water.spray.w / 8.0);
     let ph1 = fract(water.spray.w / 8.0 + 0.5);
-    // The patches drawn out along the current, at least two of the coarse octave's cells (about three times as long
-    // as wide) where the churn is thickest and more as it thins (to five times their length at its end): white water
-    // is torn into streaks down the current all through it, and the tail's flecks drift downstream as streaks. (Drawn
-    // out only as it thinned, the thickest churn under a fall and down a rapid was round blots, a cow's hide.)
+    // The patches drawn out along the current, at least two of the coarse octave's cells where the churn is
+    // thickest and more as it thins: white water is torn into streaks down the current.
     let along = normalize(current + vec2<f32>(1e-5, 0.0));
     let len = max((1.0 / mix(0.2, 1.0, ft.b) - 1.0) * 1.1, 2.2);
     let q = in.local * 1.7;
     let pa = churn_streaked(q - current * (ph0 * 8.0), along, len);
     let pb = churn_streaked(q - current * (ph1 * 8.0) + vec2<f32>(5.3, 11.7), along, len);
-    // The noise's middle half spread over 0 to 1 (its sum of octaves gathers about one half), so every cover from
-    // a closed sheet to a few flecks shows over the churn's length; and the flecks fade as well as thin (thinned
-    // alone, the last of them stopped at full white along a line across the river).
     let lumps = clamp((mix(pa, pb, abs(ph0 - 0.5) * 2.0) - 0.25) * 2.0, 0.0, 1.0);
     let churned = foam_cut(lumps, 1.0 - ft.b, 1.2 - ft.b, 5.5 * foot) * smoothstep(0.0, 1.0, ft.b);
-    let fall = water.spray.w * 7.0;
-    let streak = foam_noise(vec2<f32>(in.uv.x * 40.0, in.world.y * 0.9 + fall * 0.9)) * 0.65
-      + foam_noise(vec2<f32>(in.uv.x * 113.0, in.world.y * 2.7 + fall * 2.7)) * 0.35;
-    // The sheet takes air as it falls (the flow map's a: 0 at the lip, 1 at the foot): glassy over the brink, the
-    // first strands opening a little way down, white nearly across by the foot, the water's own colour between its
-    // streaks to the end (a sheet white from the lip, its tilt alone deciding, drew a flat white board under a hard
-    // line).
-    let aired = smoothstep(0.0, 0.8, ft.a);
-    let streak_w = 65.6 * uv_foot + 1.5 * (abs(dx.y) + abs(dy.y));
-    let white_water = foam_cut(streak, 1.05 - 0.75 * aired, 1.25 - 0.75 * aired, streak_w);
-    let fall_white = step(1e-3, ft.a) * white_water * mix(0.7, 1.0, aired);
-    let river_white = clamp(max(churned, fall_white), 0.0, 1.0);
-    // A fall's sheet thins at its sides into strands with the rock showing between them, more of it broken the further
-    // down (a sheet the ribbon's whole width, opaque to its straight sides, hung in front of the gorge's walls as a
-    // board with two vertical cuts).
-    let side = min(in.uv.x, 1.0 - in.uv.x) / 0.14 + (streak - 0.5) * 1.4 - 0.4 * aired;
-    sheet = select(1.0, foam_cut(side, 0.15, 0.6, streak_w * 2.0 + 2.0 * uv_foot / 0.14), ft.a > 1e-3);
-    let white_lit = white_water_light(in.normal, l, sun) * mix(0.85, 1.0, white_water);
+    // The pools' foam: its cover cut from the same lace, so a thin film reads as threads and a thick one closes.
+    let pool = pool_foam(in.local);
+    let laced = foam_cut(lumps * 0.6 + 0.4 * foam_noise(in.local * 5.3), 1.0 - pool.x, 1.15 - pool.x, 5.5 * foot);
+    let pooled = max(laced * smoothstep(0.0, 0.6, pool.x), smoothstep(0.6, 1.2, pool.x));
+    let river_white = clamp(max(churned, pooled), 0.0, 1.0);
+    // Freshly aerated water is brighter: its bubbles are fine and many.
+    let white_lit = white_water_light(in.normal, l, sun) * mix(0.85, 1.05, pool.y);
     color = mix(color, foam_albedo * white_lit, river_white);
   }
   if (OG_SEA) {
@@ -970,7 +970,7 @@ if (sea) {
   // in one pixel).
   // Only where the water is as thin as a few of the pixel's footprints: behind the water a jump in what lies below (a
   // submerged bank against the far bed) changes the thickness as fast, and faded it drew a dotted line across the water.
-  let edge = max(clamp(thin / max(1.5 * edge_rate, 1e-5), 0.0, 1.0), smoothstep(2.0, 4.0, thin / max(foot, 1e-4))) * sheet;
+  let edge = max(clamp(thin / max(1.5 * edge_rate, 1e-5), 0.0, 1.0), smoothstep(2.0, 4.0, thin / max(foot, 1e-4)));
   if (edge < 0.999) {
     color = mix(textureSampleLevel(scene_color, water_sampler, uv, 0.0).rgb, color, edge);
   }

@@ -38,6 +38,8 @@ mod sea;
 pub(crate) mod sea_wakes;
 mod surface;
 mod wakes;
+pub mod water_fall;
+pub(crate) mod water_pool;
 pub(crate) mod water_ripples;
 pub(crate) mod water_river;
 use build::*;
@@ -425,12 +427,15 @@ struct WaterGpu {
     optics: [[f32; 4]; 2],
     /// W6: x 1 when the near plane crosses this surface ([`waterline`]),
     /// y the underwater fog's density, z the meniscus's width (px); w 1 for
-    /// a river (W5: its fronts turn with its flow, and it falls).
+    /// a river (W5: its fronts turn with its flow).
     waterline: [f32; 4],
     /// W3: the wakes of the bodies in this water ([`crate::sea_wakes`]): xy
     /// the square's centre (frame xz), z one over its side (1/m), w 1 with
     /// them (the one water the square stands on, [`wakes::stirred`]).
     wake: [f32; 4],
+    /// A river's plunge pools ([`crate::water_pool`]): per pool its square's
+    /// centre (frame xz), its half side (m), 1 with one.
+    pools: [[f32; 4]; crate::water_pool::POOLS],
 }
 
 /// The spray's droplet slots per population (`SPRAY_SLOTS` in
@@ -614,6 +619,14 @@ pub(crate) struct WaterRenderer {
     no_wake: wgpu::TextureView,
     /// W5: the rivers' ribbons of this frame's surfaces.
     rivers: Vec<crate::water_river::RiverMesh>,
+    /// The falls' curtains (`water_fall.wgsl` `vs_fall`, `fs_fall`),
+    /// premultiplied over the surfaces, tested against the depth and
+    /// writing none.
+    fall_pipeline: crate::deferred::Sampled<wgpu::RenderPipeline>,
+    /// The pools' foam compute, made with the first river that falls where
+    /// compute runs; and what a surface without pools binds (clear water).
+    pool_pipeline: Option<crate::water_pool::PoolPipeline>,
+    no_pool: wgpu::TextureView,
     /// The foam steps the last [`WaterRenderer::prepare`] planned
     /// ([`FrameStats::foam_steps`]).
     ///
@@ -656,6 +669,9 @@ pub(crate) struct WaterDraw {
     spray: u32,
     /// W6: the waterline pass after it (the near plane crosses it).
     waterline: bool,
+    /// A river's falls' curtains after it: their vertices, indices and
+    /// index count.
+    falls: Option<(wgpu::Buffer, wgpu::Buffer, u32)>,
     /// The surface's world bounding sphere (its reflection probe: probe_select.rs).
     bounds: (Vec3, f32),
     /// Its mesh's vertex and index buffers and index count.
@@ -702,5 +718,6 @@ pub(crate) fn shader_sources(add: &mut dyn FnMut(&str, String)) {
         add(label, wgsl);
     }
     add("water ripples", crate::water_ripples::WGSL.to_string());
+    add("water pools", crate::water_pool::WGSL.to_string());
     add("sea wakes", crate::sea_wakes::WGSL.to_string());
 }

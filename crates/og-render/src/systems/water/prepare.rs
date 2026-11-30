@@ -71,13 +71,22 @@ impl WaterRenderer {
             if let Some(r) = &w.river
                 && !self.rivers.iter().any(|m| m.fits(r, w.transform))
             {
+                let pools = (self.compute && !r.falls().is_empty()).then(|| {
+                    &*self
+                        .pool_pipeline
+                        .get_or_insert_with(|| crate::water_pool::PoolPipeline::new(device))
+                });
                 self.rivers.push(crate::water_river::RiverMesh::new(
                     device,
                     queue,
                     r.clone(),
                     w.transform,
+                    pools,
                 ));
             }
+        }
+        for pools in self.rivers.iter_mut().filter_map(|m| m.pools.as_mut()) {
+            pools.update(queue, seconds);
         }
         let (sea_segments, sea_cascades) = sea_tier(quality);
         self.foam_steps = 0;
@@ -284,6 +293,9 @@ impl WaterRenderer {
                     }
                     _ => [0.0; 4],
                 },
+                pools: river
+                    .and_then(|m| m.pools.as_ref())
+                    .map_or([[0.0; 4]; crate::water_pool::POOLS], |p| p.squares),
                 optics: {
                     let on = f32::from(
                         water.absorption.max_element() > 0.0
@@ -392,6 +404,14 @@ impl WaterRenderer {
                         grid.as_ref().map_or(&self.no_grid, |(v, _)| *v),
                     ),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 13,
+                    resource: wgpu::BindingResource::TextureView(
+                        river
+                            .and_then(|m| m.pools.as_ref())
+                            .map_or(&self.no_pool, |p| p.view()),
+                    ),
+                },
             ];
             let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("water"),
@@ -430,6 +450,7 @@ impl WaterRenderer {
                     0
                 },
                 waterline: line == Some(index),
+                falls: river.and_then(|m| m.falls.clone()),
             });
         }
         draws

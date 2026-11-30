@@ -12,6 +12,13 @@
 //! close to a power law of the distance from the bank (Chow, *Open-Channel
 //! Hydraulics*, 1959, §8-1), here (1 − a²)^¼ of the speed for `a` the share
 //! of the half width from the centre.
+//!
+//! **Falls.** Where the course drops more than it runs between two points
+//! and at least [`FALL_DROP`], the water leaves the first as a jet and
+//! lands at the second ([`Fall`]): the worldgen's water stage lays every
+//! fall as one such step, lip to where its jet lands. A fall's heading is
+//! the course's direction leaving the point it lands at, so the jet falls
+//! the way the channel below it runs.
 
 use og_core::glam::{Vec2, Vec3, Vec3Swizzles};
 use std::collections::BTreeMap;
@@ -27,6 +34,7 @@ pub struct River {
     widths: Vec<f32>,
     speeds: Vec<f32>,
     white: Vec<f32>,
+    depths: Vec<f32>,
     /// The arc length to each point (m, along xz).
     along: Vec<f64>,
     /// Segment AABBs expanded by half width, in canonical segment order.
@@ -46,6 +54,49 @@ pub struct Station {
     pub speed: f32,
     /// How white the water breaks there (0 to 1): rapids.
     pub white: f32,
+    /// The water's depth mid-stream (m).
+    pub depth: f32,
+}
+
+/// The least drop a step of the course falls to be a fall (m), as the
+/// worldgen's water stage lays them.
+pub const FALL_DROP: f32 = 0.5;
+
+/// A fall: the water leaving its lip as a jet and landing in its pool
+/// ([`River::falls`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Fall {
+    /// The index of the lip's point; the foot is the next.
+    pub point: usize,
+    /// The lip's centre (frame xz, the water's level y) and where the jet
+    /// lands (the pool's level).
+    pub lip: Vec3,
+    pub foot: Vec3,
+    /// Which way the jet leaves the lip and the channel below runs (unit
+    /// xz): the course's direction leaving the foot.
+    pub heading: Vec2,
+    /// The water's width and depth at the lip (m) and its speed there (m/s).
+    pub width: f32,
+    pub depth: f32,
+    pub speed: f32,
+}
+
+impl Fall {
+    /// The metres the water falls.
+    pub fn drop(&self) -> f32 {
+        self.lip.y - self.foot.y
+    }
+
+    /// The water going over it (m³/s).
+    pub fn discharge(&self) -> f32 {
+        self.width * self.depth * self.speed
+    }
+
+    /// The speed the jet strikes its pool at (m/s): its speed at the lip
+    /// with what the fall adds, `√(v² + 2 g H)`.
+    pub fn impact(&self) -> f32 {
+        (self.speed * self.speed + 2.0 * 9.81 * self.drop().max(0.0)).sqrt()
+    }
 }
 
 /// The river at a point ([`River::at`]).
@@ -84,6 +135,7 @@ impl River {
                 width,
                 speed,
                 white: 0.0,
+                depth: 0.0,
             })
             .collect();
         River::stations(&stations)
@@ -98,6 +150,7 @@ impl River {
                 || !(s.width.is_finite() && s.width > 0.0)
                 || !s.speed.is_finite()
                 || !s.white.is_finite()
+                || !s.depth.is_finite()
             {
                 return None;
             }
@@ -139,6 +192,7 @@ impl River {
             widths: kept.iter().map(|s| s.width).collect(),
             speeds: kept.iter().map(|s| s.speed.max(0.0)).collect(),
             white: kept.iter().map(|s| s.white.clamp(0.0, 1.0)).collect(),
+            depths: kept.iter().map(|s| s.depth.max(0.0)).collect(),
             along,
             grid,
             grid_origin,
@@ -159,6 +213,40 @@ impl River {
     /// How white the water breaks at each point (0 to 1).
     pub fn white(&self) -> &[f32] {
         &self.white
+    }
+
+    /// The depth mid-stream at each point (m).
+    pub fn depths(&self) -> &[f32] {
+        &self.depths
+    }
+
+    /// Its falls, in order down the course.
+    pub fn falls(&self) -> Vec<Fall> {
+        let p = &self.points;
+        (0..p.len().saturating_sub(1))
+            .filter(|&i| {
+                let drop = p[i].y - p[i + 1].y;
+                drop >= FALL_DROP && drop >= p[i].xz().distance(p[i + 1].xz())
+            })
+            .map(|i| {
+                let below = p.get(i + 2).copied().unwrap_or(p[i + 1]);
+                let leaving = (below.xz() - p[i + 1].xz()).normalize_or_zero();
+                let heading = if leaving == Vec2::ZERO {
+                    (p[i + 1].xz() - p[i].xz()).normalize_or(Vec2::X)
+                } else {
+                    leaving
+                };
+                Fall {
+                    point: i,
+                    lip: p[i],
+                    foot: p[i + 1],
+                    heading,
+                    width: self.widths[i],
+                    depth: self.depths[i],
+                    speed: self.speeds[i],
+                }
+            })
+            .collect()
     }
 
     /// The fastest mid-stream speed anywhere along it (m/s).

@@ -119,6 +119,17 @@ impl WaterRenderer {
                     },
                     count: None,
                 },
+                // A river's plunge pools' foam (water_pool.rs; one clear layer without), read by its fragments.
+                wgpu::BindGroupLayoutEntry {
+                    binding: 13,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2Array,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
             ],
         });
         let module = crate::deferred::module(device, "water", water_source(off));
@@ -293,6 +304,26 @@ impl WaterRenderer {
                 samples,
             },
         );
+        let fall_pipeline = crate::deferred_hdr(
+            device,
+            &pl,
+            module.clone(),
+            samples,
+            move |layout, module| crate::HdrPipeline {
+                alpha_to_coverage: false,
+                label: "water fall",
+                layout,
+                module,
+                vs: "vs_fall",
+                fs: "fs_fall",
+                buffers: &[Some(crate::VERTEX_LAYOUT)],
+                cull: None,
+                depth_write: false,
+                depth_compare: wgpu::CompareFunction::Greater,
+                blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                samples,
+            },
+        );
         let waterline_pipeline = crate::deferred_hdr(
             device,
             &pl,
@@ -368,6 +399,26 @@ impl WaterRenderer {
             t.create_view(&Default::default())
         };
         let no_grid = sea_grid_texture(device, 0, 1, false);
+        let no_pool = device
+            .create_texture(&wgpu::TextureDescriptor {
+                label: Some("water no pool"),
+                size: wgpu::Extent3d {
+                    width: 1,
+                    height: 1,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba16Float,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+                texture_binding_view_dimension: Some(wgpu::TextureViewDimension::D2Array),
+            })
+            .create_view(&wgpu::TextureViewDescriptor {
+                dimension: Some(wgpu::TextureViewDimension::D2Array),
+                ..Default::default()
+            });
         WaterRenderer {
             no_shore,
             no_grid,
@@ -393,6 +444,9 @@ impl WaterRenderer {
             wakes: None,
             wake: None,
             rivers: Vec::new(),
+            fall_pipeline,
+            pool_pipeline: None,
+            no_pool,
             no_wake,
             caustics: None,
             caustics_left_out,

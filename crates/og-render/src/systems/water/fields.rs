@@ -168,6 +168,11 @@ impl WaterRenderer {
         if let Some(wakes) = &mut self.wakes {
             wakes.encode(encoder);
         }
+        if let Some(pipe) = &self.pool_pipeline {
+            for pools in self.rivers.iter_mut().filter_map(|m| m.pools.as_mut()) {
+                pools.encode(encoder, pipe);
+            }
+        }
         if let Some(pipes) = &self.ripple_pipelines {
             for ripples in self.slots.iter_mut().filter_map(|s| s.ripples.as_mut()) {
                 ripples.encode(encoder, pipes);

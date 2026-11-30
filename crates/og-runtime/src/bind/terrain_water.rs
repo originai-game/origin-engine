@@ -100,6 +100,7 @@ pub(crate) fn waters_of(
                             width: p.width * across,
                             speed: p.speed,
                             white: p.white,
+                            depth: p.depth * scale.y.abs(),
                         })
                         .collect();
                     let deepest =
