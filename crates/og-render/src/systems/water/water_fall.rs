@@ -210,13 +210,18 @@ pub struct FallLook {
     pub mist: crate::FogVolume,
 }
 
-/// The density of water (kg/m³).
-const RHO: f32 = 1000.0;
+/// 0 below `a`, 1 above `b`, Hermite between.
+fn smooth(a: f32, b: f32, x: f32) -> f32 {
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
 
 /// A fall's particles and mist ([`FallLook`]), `fall` in world space.
 /// Their amounts follow the water: the drops with the discharge over the
-/// lip, the spray and the mist with the power the jet strikes its pool
-/// with, ρ g Q H (W).
+/// lip; the spray and the mist with how far the jet shatters where it
+/// strikes, which its impact speed sets (not its power: a narrow stream
+/// off a high ledge stands in mist as a river's plunge does, only a
+/// narrower cloud of it).
 pub fn fall_look(fall: &Fall) -> FallLook {
     use crate::{
         ColorCurve, Curve, EmitterShape, ParticleAlign, ParticleBlend, ParticleCollision,
@@ -225,9 +230,12 @@ pub fn fall_look(fall: &Fall) -> FallLook {
     let jet = Jet::new(*fall);
     let drop = fall.drop().max(0.0);
     let q = fall.discharge().max(1e-3);
-    let power = RHO * G * q * drop;
-    // One megawatt's fall (some 25 m³/s over 4 m) at full spray.
-    let strength = (power / 1.0e6).sqrt().clamp(0.05, 1.0);
+    let strike = fall.impact();
+    // How much of the jet shatters into spray where it strikes: a plunging
+    // jet entrains air from about 1 m/s (Ervine & Falvey 1987) but tears
+    // into drops only once its surface turbulence beats its tension, a few
+    // m/s on; a jet that has fallen 4 m or more (9 m/s) strikes as spray.
+    let shatter = smooth(3.0, 9.0, strike);
     // The spray and the whitewater are as big as the drop throws them: a
     // half-metre step's splash is drops and a little froth, a plunge's
     // is clouds (their sizes, growth and lives scale with it, full from a
@@ -286,11 +294,10 @@ pub fn fall_look(fall: &Fall) -> FallLook {
         ..ParticleEmitter::default()
     };
     let at_pool = Mat4::from_translation(pool);
-    let strike = fall.impact();
     // The spray: drops thrown up and out of the impact at a fraction of
     // the jet's speed, falling back in a few seconds and drifting with the
-    // air.
-    let spray_rate = (fall.width * 120.0 * strength).clamp(30.0, 3000.0);
+    // air, as many to a metre of the jet's width as it shatters.
+    let spray_rate = (fall.width * 240.0 * shatter).clamp(30.0, 3000.0);
     let spray = ParticleEmitter {
         max_particles: (spray_rate * 3.0 * (0.3 + 0.7 * scale)).ceil() as u32,
         shape: EmitterShape::Cone {
@@ -325,7 +332,7 @@ pub fn fall_look(fall: &Fall) -> FallLook {
     };
     // The whitewater: the aerated water boiling out over the pool, low,
     // spreading and bursting.
-    let boil_rate = (radius * 40.0 * strength.sqrt()).clamp(20.0, 1500.0);
+    let boil_rate = (radius * 40.0 * (0.3 + 0.7 * shatter)).clamp(20.0, 1500.0);
     let boil = ParticleEmitter {
         max_particles: (boil_rate * 2.5 * (0.4 + 0.6 * scale)).ceil() as u32,
         shape: EmitterShape::Cone {
@@ -368,10 +375,11 @@ pub fn fall_look(fall: &Fall) -> FallLook {
             fade: reach * 0.8,
         }),
         color: Vec3::new(0.92, 0.95, 0.98),
-        // The finest spray, made where the jet's energy shatters its drops:
-        // as much as its power itself, so a riffle's step makes none and a
-        // megawatt's plunge stands in a cloud.
-        density: 0.25 * (power / 1.0e6).min(1.0),
+        // The finest spray, made where the jet shatters: by the impact a
+        // drizzle cloud of some 5 g/m³ in 30 µm drops, whose extinction
+        // 3 · LWC / (2 ρ r) is 0.25 per metre (sight a few metres in), and
+        // none from a riffle's step.
+        density: 0.25 * shatter,
         scattering: 0.95,
     };
     FallLook {
