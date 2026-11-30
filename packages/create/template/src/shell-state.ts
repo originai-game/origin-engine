@@ -103,6 +103,10 @@ function navigate(world: World, view: string) {
   must(world.setState("session", view));
   must(og.time.setScale(world, view === "playing" ? 1 : 0));
   og.input.setActionMaps(world, view === "playing" ? ["shell", "gameplay"] : ["shell", "menu"]);
+  if (view !== "playing") {
+    const lock = world.resource(og.PointerLock);
+    if (lock.ok && lock.value.wanted) lock.value.wanted = false;
+  }
   const flow = og.flow.current(world);
   if (flow !== null) must(view === "playing" ? og.flow.play(world, flow) : og.flow.pause(world, flow));
   must(shellStores(world).view.set(view));
@@ -214,7 +218,7 @@ export function startShell(world: World) {
 }
 
 export const Shell = defineSystem("Shell", {
-  reads: [ShellAction, og.WorldRestored], writes: [og.Audio],
+  reads: [ShellAction, og.WorldRestored], writes: [og.Audio, og.PointerLock],
 }, (_q, time, world) => {
   const s = shellStores(world), get = s.scope.get.bind(s.scope);
   const view = () => get(s.view);

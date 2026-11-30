@@ -244,9 +244,10 @@ export function checkLayout(dir: string, t: Target): void {
     `engine/native/origin-engine.${platform}.node`,
     "create/bin/create.ts",
     "create/bin/kits.ts",
-    ...["shooter", "rpg", "platformer", "arena", "strategy", "card", "racing", "puzzle", "idle", "rhythm", "interactive-film"]
+    ...["shooter", "rpg", "action-platformer", "arena", "strategy-tower-defense", "roguelike-card", "racing", "puzzle-match", "idle", "rhythm", "interactive-film"]
       .map(name => `create/kits/${name}/kit.json`),
     "create/kits/_shared/src/main.ts",
+    "create/kits/_rigs/third-person-3d/src/rig/rig.ts",
     "create/kits/interactive-film/assets/clips/opening.mp4",
     "create/template/og-project.json",
     "create/template/project.ts",

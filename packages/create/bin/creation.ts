@@ -2,6 +2,7 @@ import { CHOICE_LABELS, CREATION_CHOICES, CREATION_FIELDS, creationSchema, defau
 import type { Form, View } from "./knowledge.ts";
 import { catalogueFile, creationLooks, readCatalogue, resolveCreationChoices } from "./create.ts";
 import type { Style } from "./create.ts";
+import { listKits } from "./kits.ts";
 
 /**
  * The creation document (packages/create/README.md §Creation document): every
@@ -60,6 +61,8 @@ export interface CreationCompat {
   /** The create block's fields, in its order; `view` may be left out by an interactive film. */
   readonly fields: readonly string[];
   readonly looks: Record<string, { forms: Form[]; views: readonly string[]; ui: string; variants: string[] }>;
+  /** Each gameplay kit's supported forms and views. */
+  readonly kits: Record<string, { forms: readonly string[]; views?: readonly string[] }>;
 }
 
 /** The rules between options, as data. */
@@ -73,6 +76,7 @@ export function creationCompat(catalogue: string = catalogueFile()): CreationCom
       ["none", { forms: [...CREATION_CHOICES.form], views: [...CREATION_CHOICES.view], ui: "default", variants: [] }],
       ...styles(catalogue).map(s => [s.slug, { forms: lookForms(s), views: s.look.views, ui: s.ui, variants: (s.variants ?? []).map(v => v.name) }]),
     ]),
+    kits: Object.fromEntries(listKits().map(k => [k.name, { forms: k.forms, ...(k.views ? { views: k.views } : {}) }])),
   };
 }
 

@@ -1,1 +1,1 @@
-{ "name": "strategy", "forms": ["2d"], "summary": "Recruit a lane army, advance turns and capture the enemy fortress before raiders overwhelm yours.", "controls": "W/S selects a lane; E recruits for two gold; Space advances one turn." }
+{ "name": "strategy-tower-defense", "forms": ["2d"], "summary": "Recruit a lane army, advance turns and capture the enemy fortress before raiders overwhelm yours.", "controls": "W/S selects a lane; E recruits for two gold; Space advances one turn." }

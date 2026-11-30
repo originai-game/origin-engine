@@ -212,11 +212,30 @@ function readPacks(packs: string): ({ dir: string } & FontPackLanguages)[] {
 }
 
 export function createProject(options: CreateOptions): Created {
+  const kitInfo = options.kit === undefined ? undefined : kitManifest(options.kit);
+  const inferredGenre = options.choices?.genre === undefined && options.kit !== undefined
+    && (CREATION_CHOICES.genre as readonly string[]).includes(options.kit)
+    ? { genre: options.kit as (typeof CREATION_CHOICES.genre)[number] }
+    : {};
+  const inferredKitShape = (() => {
+    if (kitInfo === undefined || options.choices?.view !== undefined) return {};
+    const prelim = inferCreationChoices(options.premise ?? "", { ...inferredGenre, ...options.choices });
+    const form = options.choices?.form ?? (kitInfo.forms.includes(prelim.form) ? prelim.form : kitInfo.forms[0]!);
+    const needForm = options.choices?.form === undefined && form !== prelim.form;
+    const needView = Boolean(kitInfo.views?.length) && (prelim.view === undefined || !kitInfo.views!.includes(prelim.view));
+    const view = needView ? (kitInfo.views!.find(v => formOf(v as View) === form) as View | undefined) : undefined;
+    return { ...(needForm ? { form } : {}), ...(view !== undefined ? { view } : {}) };
+  })();
   const choices = resolveCreationChoices(options.premise ?? "", {
-    ...options.choices, ...(options.look === undefined ? {} : { look: options.look }),
+    ...inferredGenre, ...inferredKitShape, ...options.choices, ...(options.look === undefined ? {} : { look: options.look }),
   }, options.catalogue);
-  if (options.kit !== undefined && !kitManifest(options.kit).forms.includes(choices.form)) {
-    throw new Error(`kit ${options.kit} does not support ${choices.form}; choose ${kitManifest(options.kit).forms.join(", ")}`);
+  if (kitInfo !== undefined) {
+    if (!kitInfo.forms.includes(choices.form)) {
+      throw new Error(`kit ${kitInfo.name} does not support ${choices.form}; choose ${kitInfo.forms.join(", ")}`);
+    }
+    if (kitInfo.views?.length && options.choices?.view !== undefined && !kitInfo.views.includes(options.choices.view)) {
+      throw new Error(`kit ${kitInfo.name} does not support view ${options.choices.view}; choose ${kitInfo.views.join(", ")}`);
+    }
   }
   const dir = resolve(options.dir);
   const id = options.id ?? slug(options.name ?? basename(dir));
@@ -294,8 +313,14 @@ export function createProject(options: CreateOptions): Created {
     for (const table of [
       "screens/title", "screens/main-menu", "screens/pause", "screens/settings",
       "screens/save-load", "screens/confirm", "screens/loading", "screens/controls", "screens/credits",
+      "screens/results", "screens/game-over",
       "screens/flow-screen", "screens/flow-choices", "screens/flow-chart", "screens/flow-chapters", "screens/flow-gallery",
       "components/panels/node-graph",
+      "components/hud/touch-controls", "components/hud/stat-bar", "components/hud/ammo-counter",
+      "components/hud/crosshair", "components/hud/quest-tracker", "components/hud/combo",
+      "components/panels/backpack", "components/panels/conversation",
+      "components/world/world", "components/world/minimap-view",
+      "components/shooter/shooter", "components/rpg/rpg",
     ]) {
       const en = builtinTables.find(t => t.path === `${table}.en.strings.ts`);
       if (!en) throw new Error(`no built-in ${table} English table`);
