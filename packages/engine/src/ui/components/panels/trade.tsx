@@ -71,7 +71,7 @@ export function RpgTrade(props: RpgTradeProps) {
       label={props.title || t("rpg.trade.title")}
       busy={locked()}
     >
-      <View class="absolute start-4 end-3/10 top-0 h-px bg-linear-to-r from-sheen to-transparent to-70% pointer-events-none" />
+      <View class="absolute start-lg end-3/10 top-0 h-line bg-linear-to-r from-sheen to-transparent to-70% pointer-events-none" />
       <View class=" flex-row flex-wrap items-end min-h-control border-b border-border-muted w-full py-1 px-4 gap-3">
         <View class="@Layout.fill gap-0.5 @max-reflow/trade-body:@Layout.break">
           <Text class="text-xs font-semibold tracking-kicker uppercase text-fg-subtle whitespace-nowrap">
@@ -97,7 +97,7 @@ export function RpgTrade(props: RpgTradeProps) {
         </SwitchPrimitive.Root>
         <Show when={props.wallet}>
           <View class=" flex-row items-center text-fg pe-2 ps-0.5 bg-tile-pressed inset-ring-hairline inset-ring-border font-bold py-0.5 gap-1 rounded-capsule">
-            <View class="@Layout.content bg-gold rounded-capsule size-5.5" />
+            <View class="@Layout.content bg-gold rounded-capsule size-icon" />
             <Text class="whitespace-nowrap tabular-nums">{props.wallet}</Text>
           </View>
         </Show>
@@ -192,7 +192,7 @@ export function RpgTrade(props: RpgTradeProps) {
                 data-tier-mythic={(good().rarity || "common") === "mythic"}
               >
                 <View class="flex-row items-center w-full gap-2 @max-reflow/trade-body:flex-wrap">
-                  <View class={`${socket} gap-2 size-15`}>
+                  <View class={`${socket} gap-2 size-lg`}>
                     <Show when={(good().rarity || "common") !== "common"}>
                       <View class="absolute inset-0 rounded-card bg-current opacity-faint"/>
                     </Show>

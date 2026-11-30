@@ -61,8 +61,8 @@ export function TitleScreen(props: TitleScreenProps) {
         </View>
       )}
     >
-      <View class="row-[2] items-center max-w-full transition duration-pulse delay-spring ease-out starting:opacity-0 starting:translate-y-6">
-        <View class="absolute -inset-x-24 -inset-y-16 bg-radial from-bg via-scrim via-30% to-transparent to-70% pointer-events-none @max-md/title-body:-inset-x-8" />
+      <View class="row-[2] items-center max-w-full transition duration-pulse delay-spring ease-out starting:opacity-0 starting:translate-y-xl">
+        <View class="absolute -inset-x-3xl -inset-y-3xl bg-radial from-bg via-scrim via-30% to-transparent to-70% pointer-events-none @max-md/title-body:-inset-x-xl" />
         <Show
           when={props.logo === 0 && props.name !== ""}
           fallback={<Art class={`aspect-12/5 h-auto object-contain @max-md/title-body:w-43/50`} kind="logo" src={props.logo} />}
@@ -73,7 +73,7 @@ export function TitleScreen(props: TitleScreenProps) {
         </Show>
       </View>
       <Show when={props.onStart}>
-        <View class="row-[4] mb-lg transition duration-bounce delay-breathe ease-out starting:opacity-0 starting:translate-y-3">
+        <View class="row-[4] mb-lg transition duration-bounce delay-breathe ease-out starting:opacity-0 starting:translate-y-md">
           <View class={`animate-pulse ${packClass("Screen", "prompt")}`}>
             <InputGlyph class="pointer-coarse:hidden" action="confirm" />
             <Text class="pointer-coarse:hidden">{t("screen.title.press")}</Text>

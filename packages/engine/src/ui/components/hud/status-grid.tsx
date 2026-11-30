@@ -58,7 +58,7 @@ function EffectTile(props: { effect: StatusGridEffect; debuff: boolean }) {
   const edge = () => (props.debuff ? EDGES[props.effect.type ?? ""] ?? "inset-ring-danger" : "inset-ring-border-strong");
   return (
     <View
-      class="group/statusgrid flex-col items-center gap-y-0.5 min-w-9"
+      class="group/statusgrid flex-col items-center gap-y-0.5 min-w-md"
       label={props.effect.name}
       data-expiring={props.effect.expiring === true}
       data-type-magic={props.effect.type === "magic"}
@@ -68,7 +68,7 @@ function EffectTile(props: { effect: StatusGridEffect; debuff: boolean }) {
       data-type-bleed={props.effect.type === "bleed"}
     >
       <View
-        class={`relative size-8 overflow-hidden rounded-control bg-linear-to-b from-raised-lo to-surface ring ring-shade-deep flex-col items-center justify-center inset-ring-hairline ${edge()}`}
+        class={`relative size-md overflow-hidden rounded-control bg-linear-to-b from-raised-lo to-surface ring ring-shade-deep flex-col items-center justify-center inset-ring-hairline ${edge()}`}
       >
         <Icon class="size-icon-lg text-fg text-shadow-tag group-data-expiring/statusgrid:animate-pulse" name={props.effect.icon} />
         <Show when={duration() > 0 && remaining() < duration()}>
@@ -108,8 +108,8 @@ export function StatusGrid(props: StatusGridProps) {
           {(e) => <EffectTile effect={e()} debuff={false} />}
         </For>
         <Show when={(props.more ?? 0) > 0}>
-          <View class="flex-col items-center gap-y-0.5 min-w-9">
-            <View class="relative size-8 overflow-hidden rounded-control bg-linear-to-b from-raised-lo to-surface ring ring-shade-deep inset-ring-hairline inset-ring-border-strong flex-row items-center justify-center">
+          <View class="flex-col items-center gap-y-0.5 min-w-md">
+            <View class="relative size-md overflow-hidden rounded-control bg-linear-to-b from-raised-lo to-surface ring ring-shade-deep inset-ring-hairline inset-ring-border-strong flex-row items-center justify-center">
               <Text class="text-reading font-bold tabular-nums whitespace-nowrap text-fg text-shadow-lift">{`+${formatNumber(props.more ?? 0)}`}</Text>
             </View>
           </View>

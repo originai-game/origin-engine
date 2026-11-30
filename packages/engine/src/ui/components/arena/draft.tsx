@@ -75,7 +75,7 @@ function Portrait(props: { slot: () => DraftSlot; small?: boolean }) {
   const hasName = () => (s().name ?? "") != "";
   return (
     <View
-      class={`relative @Layout.content ${props.small ? "size-control" : "size-13"} @max-reflow/draft-body:size-10 p-0.75 rounded-panel bg-linear-to-b from-rim-strong via-rim via-45% to-rim-soft overflow-hidden data-empty:p-px data-empty:bg-none data-empty:bg-rim`}
+      class={`relative @Layout.content ${props.small ? "size-control" : "size-touch"} @max-reflow/draft-body:size-control p-0.75 rounded-panel bg-linear-to-b from-rim-strong via-rim via-45% to-rim-soft overflow-hidden data-empty:p-px data-empty:bg-none data-empty:bg-rim`}
       data-empty={!hasName()}
     >
       <View class="size-full rounded-block overflow-hidden flex-row items-center justify-center bg-surface">
@@ -108,7 +108,7 @@ function DraftTeam(props: { team: "a" | "b"; name: string; active: boolean; slot
       <View class="flex-row flex-wrap gap-1" role="list" label={t("arena.draft.bans")}>
         <For each={bans()} key={(s) => s.id}>
           {(s) => (
-            <View class="@Layout.pane min-w-16 max-w-full flex-col items-center gap-y-0.5" role="listitem" current={s().active === true}>
+            <View class="@Layout.pane min-w-xl max-w-full flex-col items-center gap-y-0.5" role="listitem" current={s().active === true}>
               <Portrait slot={s} small={true} />
               <Text
                 class={`${s().active === true ? `${ACCENT_TAG} bg-hud-accent text-hud-accent-fg shadow-none` : TAG} data-open:text-fg-muted`}

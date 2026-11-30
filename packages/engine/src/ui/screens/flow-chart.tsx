@@ -70,7 +70,7 @@ export function FlowChartScreen(props: FlowChartScreenProps) {
       )}
       footer={props.detail !== "" ? () => (
         <View class={`flex-row flex-wrap items-center gap-x-lg gap-y-sm @Layout.content ${packClass("Plate", "frame")}`}>
-          <View class="@Layout.viewport w-50 gap-y-0.5">
+          <View class="@Layout.viewport w-4xl gap-y-0.5">
             <Text class="text-sm font-bold uppercase tracking-wide text-accent-ink">{t("screen.flow-chart.selected")}</Text>
             <Text class="text-xl font-semibold leading-snug">{props.detail}</Text>
           </View>

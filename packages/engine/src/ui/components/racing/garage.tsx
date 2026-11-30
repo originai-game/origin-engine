@@ -90,7 +90,7 @@ export function RacingGarage(props: RacingGarageProps) {
               <Button class={stepButton} label={t("racing.garage.prev")} onPress={(e) => props.onTabPrev?.(e)}>
                 <Icon name="back" class="size-icon-lg text-fg" />
               </Button>
-              <Text class={`min-w-16 text-center whitespace-nowrap text-lg font-bold tabular-nums text-fg text-stroke-3 text-stroke-bg`}>
+              <Text class={`min-w-xl text-center whitespace-nowrap text-lg font-bold tabular-nums text-fg text-stroke-3 text-stroke-bg`}>
                 {t("racing.garage.count", { n: props.index + 1, total: vehicles().length })}
               </Text>
               <Button class={stepButton} label={t("racing.garage.next")} onPress={(e) => props.onTabNext?.(e)}>
@@ -152,7 +152,7 @@ export function RacingGarage(props: RacingGarageProps) {
             <For each={vehicles()} key={(v) => v.id}>
               {(v) => (
                 <Button variant="ghost" pressed={v().id === props.shown} selected={v().id === props.shown}
-                  class={`flex-row items-center justify-center gap-1 @Layout.content w-tile min-h-16 px-2 py-1 bg-glass rounded-card data-selected:bg-raised-pressed data-locked:text-fg-muted `}
+                  class={`flex-row items-center justify-center gap-1 @Layout.content w-tile min-h-lg px-2 py-1 bg-glass rounded-card data-selected:bg-raised-pressed data-locked:text-fg-muted `}
                   label={v().title}
                   onPress={(e) => props.onChoose?.(e, v().id)}
                   data-selected={v().id === props.shown}

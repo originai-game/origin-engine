@@ -50,7 +50,7 @@ export function ListItem(props: ListItemProps) {
               </Show>
             </View>
           </Show>
-          <View class={`@Layout.viewport w-40 min-w-40 gap-0.5`}>
+          <View class={`@Layout.viewport w-3xl min-w-3xl gap-0.5`}>
             <Text class={`font-semibold text-lg text-fg group-disabled/listitem:text-fg-subtle`}>
               {props.title}
             </Text>

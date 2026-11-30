@@ -74,14 +74,14 @@ export function AmmoCounter(props: AmmoCounterProps) {
         <Show
           when={props.capacity > 60}
           fallback={
-            <View class="flex-row gap-x-0.5 w-full max-w-full h-3.5 @max-xs/ammo:h-1.5 group-data-compact/ammo:h-1.5">
+            <View class="flex-row gap-x-0.5 w-full max-w-full h-meter-lg @max-xs/ammo:h-meter group-data-compact/ammo:h-meter">
               <For each={Array.from({ length: Math.min(props.capacity, 60) }, (_, i) => i)}>
                 {(i) => <View class="@Layout.fill h-full rounded-control bg-track data-on:bg-fg" data-on={i() < props.magazine} />}
               </For>
             </View>
           }
         >
-          <View class="relative w-full max-w-full h-1.5 rounded-capsule overflow-hidden bg-track">
+          <View class="relative w-full max-w-full h-meter rounded-capsule overflow-hidden bg-track">
             <View class="absolute start-0 top-0 h-full rounded-capsule bg-fg transition-layout duration-fast ease-out" style={{ width: `${Math.min(Math.max(props.magazine / props.capacity, 0), 1) * 100}%` }} />
           </View>
         </Show>
@@ -89,7 +89,7 @@ export function AmmoCounter(props: AmmoCounterProps) {
       <View class={`flex-row items-center gap-1 max-w-full @Layout.text @max-xs/ammo:flex-wrap @max-xs/ammo:justify-end group-data-compact/ammo:flex-wrap group-data-compact/ammo:justify-end ${packClass("Plate", "frame")} ${packClass("Plate", "frame", "tag")}`}>
         <View class="flex-row @Layout.content gap-x-0.75 @max-xs/ammo:hidden group-data-compact/ammo:hidden" data-auto={(props.mode ?? "auto") == "auto"} data-burst={(props.mode ?? "auto") == "burst"} data-single={(props.mode ?? "auto") == "single"}>
           <For each={[0, 1, 2]}>
-            {(i) => <View class="w-2.5 h-1 rounded-capsule bg-sheen data-lit:bg-hud-accent data-lit:shadow-glow-sm" data-lit={lit(i())} />}
+            {(i) => <View class="w-dot-lg h-meter-thin rounded-capsule bg-sheen data-lit:bg-hud-accent data-lit:shadow-glow-sm" data-lit={lit(i())} />}
           </For>
         </View>
         <Text class="@Layout.text text-xs font-semibold tracking-label uppercase text-fg whitespace-nowrap truncate">{props.weapon}</Text>
@@ -106,7 +106,7 @@ export function AmmoCounter(props: AmmoCounterProps) {
       <Show when={(props.reloading ?? -1) >= 0}>
         <View class={`flex-row items-center gap-1 w-full ${packClass("Plate", "frame")} ${packClass("Plate", "frame", "tag")}`}>
           <Text class="text-xs font-semibold tracking-label uppercase text-fg whitespace-nowrap">{t("shooter.ammo.reloading")}</Text>
-          <View role="progressbar" label={t("shooter.ammo.reloading")} valueMin={0} valueMax={1} valueNow={reload()} class="@Layout.fill h-1.5 rounded-capsule overflow-hidden bg-track inset-shadow-lit inset-ring-hairline inset-ring-border">
+          <View role="progressbar" label={t("shooter.ammo.reloading")} valueMin={0} valueMax={1} valueNow={reload()} class="@Layout.fill h-meter rounded-capsule overflow-hidden bg-track inset-shadow-lit inset-ring-hairline inset-ring-border">
             <View class="h-full rounded-capsule bg-hud-accent transition-layout duration-fast ease-out" style={{ width: `${reload() * 100}%` }} />
           </View>
         </View>

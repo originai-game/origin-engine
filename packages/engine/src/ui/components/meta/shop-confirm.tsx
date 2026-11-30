@@ -52,7 +52,7 @@ export interface ShopConfirmProps {
 export function ShopConfirm(props: ShopConfirmProps) {
   return (
     <View class={`@container/shop-confirm-body group/confirm @Layout.fill w-full max-w-pane-sm max-h-full gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title !== '' ? props.title : t("general.confirm.name")} busy={props.busy} onAction={{ back: (e) => props.onCancel?.(e) }} data-tier-common={(props.rarity ||'common') === "common"} data-tier-uncommon={props.rarity === "uncommon"} data-tier-rare={props.rarity === "rare"} data-tier-epic={props.rarity === "epic"} data-tier-legendary={props.rarity === "legendary"} data-tier-mythic={props.rarity === "mythic"}>
-      <View class="absolute start-4 end-3/10 top-0 h-px bg-linear-to-r from-sheen to-transparent to-70% pointer-events-none" />
+      <View class="absolute start-lg end-3/10 top-0 h-line bg-linear-to-r from-sheen to-transparent to-70% pointer-events-none" />
       <View class={`min-h-control border-b border-border-muted w-full items-start text-start py-1 px-4 gap-0.5`}>
         <Text class={`font-display text-xs font-semibold leading-tight tracking-kicker uppercase text-fg-subtle`}>
           {props.title !== '' ? props.title : t("general.confirm.name")}
@@ -63,7 +63,7 @@ export function ShopConfirm(props: ShopConfirmProps) {
       </View>
       <Scroll class="w-full" contentClass="gap-3">
         <View class="flex-row items-center w-full gap-3">
-          <View class={`relative justify-center items-center gap-2 size-24 @max-reflow/shop-confirm-body:size-16 overflow-hidden group-data-tier-uncommon/confirm:inset-ring-regular group-data-tier-uncommon/confirm:inset-ring-uncommon group-data-tier-rare/confirm:inset-ring-regular group-data-tier-rare/confirm:inset-ring-rare group-data-tier-epic/confirm:inset-ring-regular group-data-tier-epic/confirm:inset-ring-epic group-data-tier-legendary/confirm:inset-ring-regular group-data-tier-legendary/confirm:inset-ring-legendary group-data-tier-mythic/confirm:inset-ring-regular group-data-tier-mythic/confirm:inset-ring-mythic ${packClass("Slot", "frame")}`}>
+          <View class={`relative justify-center items-center gap-2 size-art @max-reflow/shop-confirm-body:size-xl overflow-hidden group-data-tier-uncommon/confirm:inset-ring-regular group-data-tier-uncommon/confirm:inset-ring-uncommon group-data-tier-rare/confirm:inset-ring-regular group-data-tier-rare/confirm:inset-ring-rare group-data-tier-epic/confirm:inset-ring-regular group-data-tier-epic/confirm:inset-ring-epic group-data-tier-legendary/confirm:inset-ring-regular group-data-tier-legendary/confirm:inset-ring-legendary group-data-tier-mythic/confirm:inset-ring-regular group-data-tier-mythic/confirm:inset-ring-mythic ${packClass("Slot", "frame")}`}>
             <View class="absolute inset-0 opacity-faint bg-linear-to-b from-common to-transparent group-data-tier-uncommon/confirm:from-uncommon group-data-tier-rare/confirm:from-rare group-data-tier-epic/confirm:from-epic group-data-tier-legendary/confirm:from-legendary group-data-tier-mythic/confirm:from-mythic" />
             <Icon class="relative size-37/50" name={props.icon} />
           </View>

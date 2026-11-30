@@ -51,7 +51,7 @@ export function OverlayBar(props: OverlayBarProps) {
               label={`${o().name}: ${o().low ?? ""} – ${o().high ?? ""}`}
             >
               <Text class="text-sm font-semibold whitespace-nowrap text-fg text-shadow-lift">{o().name}</Text>
-              <View class="h-2 w-full rounded-control" style={{ backgroundImage: `linear-gradient(90deg, ${o().ramp ?? ""})` }} />
+              <View class="h-meter w-full rounded-control" style={{ backgroundImage: `linear-gradient(90deg, ${o().ramp ?? ""})` }} />
               <View class="flex-row w-full gap-x-3">
                 <Text class="@Layout.text text-xs font-semibold tracking-label uppercase text-fg-muted text-shadow-lift">{o().low ?? ""}</Text>
                 <Text class="@Layout.fill text-end text-xs font-semibold tracking-label uppercase text-fg-muted text-shadow-lift">{o().high ?? ""}</Text>
@@ -72,13 +72,13 @@ export function OverlayBar(props: OverlayBarProps) {
                 onPress={(e) => props.onChoose?.(e, o().id)}
               >
                 <Show when={o().image} fallback={
-                  <View class="size-12 flex-col items-center justify-center rounded-control bg-tile inset-ring-hairline inset-ring-border">
+                  <View class="size-icon-xxl flex-col items-center justify-center rounded-control bg-tile inset-ring-hairline inset-ring-border">
                     <Show when={o().icon}>
                       <Icon class="size-icon-lg text-fg" name={o().icon} />
                     </Show>
                   </View>
                 }>
-                  <Image class="size-12 rounded-control" src={o().image} />
+                  <Image class="size-icon-xxl rounded-control" src={o().image} />
                 </Show>
                 <Text class="text-caption font-semibold whitespace-nowrap text-fg text-shadow-lift">{o().name}</Text>
               </Button>

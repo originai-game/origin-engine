@@ -107,7 +107,7 @@ export function QtePrompt(props: QtePromptProps) {
         </Text>
       </Show>
       <Show when={(props.mode ?? "press") === "mash"}>
-        <View class="relative w-full h-2 rounded-capsule overflow-hidden bg-track shadow-sunk inset-ring-hairline inset-ring-border" role="progressbar" label={t("hud.qte-prompt.progress")} valueMin={0} valueMax={100} valueNow={Math.min(Math.max(props.progress ?? 0, 0), 1) * 100}>
+        <View class="relative w-full h-meter rounded-capsule overflow-hidden bg-track shadow-sunk inset-ring-hairline inset-ring-border" role="progressbar" label={t("hud.qte-prompt.progress")} valueMin={0} valueMax={100} valueNow={Math.min(Math.max(props.progress ?? 0, 0), 1) * 100}>
           <View class="absolute start-0 top-0 h-full rounded-capsule bg-accent transition-layout duration-control ease-out" style={{ width: `${Math.min(Math.max(props.progress ?? 0, 0), 1) * 100}%` }} />
         </View>
       </Show>

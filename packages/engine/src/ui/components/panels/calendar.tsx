@@ -28,7 +28,7 @@ export interface CalendarProps {
 export function Calendar(props: CalendarProps) {
   return (
     <View class={`@container/calendar w-full max-w-pane-sm gap-sm ${packClass("Panel", "frame", "tight")} ${props.class ?? ""}`} label={props.month}>
-      <View class={`flex-row min-h-12 border-b border-border-muted items-center py-1 px-4 gap-1`}>
+      <View class={`flex-row min-h-row border-b border-border-muted items-center py-1 px-4 gap-1`}>
         <Button class={`bg-tile inset-ring-hairline inset-ring-border min-w-control min-h-control p-0 rounded-control`} onPress={(e) => props.onPrevious?.(e)} label={props.previousLabel ?? props.month}>
           <Icon class="size-icon-sm rtl:-scale-x-100" name="chevronLeft" />
         </Button>
@@ -52,7 +52,7 @@ export function Calendar(props: CalendarProps) {
           <Button variant={d().today ? "primary" : "ghost"} class="relative @Layout.text w-full px-0 data-outside:text-fg-muted" current={d().today} onPress={(e) => props.onPick?.(e, d().id)} data-outside={d().outside} data-marked={d().marked} data-today={d().today}>
             <Text class="tabular-nums">{d().label}</Text>
             <Show when={d().marked}>
-              <View class="absolute bottom-1 rotate-45 bg-gold shadow-glow-sm shadow-gold size-1" />
+              <View class="absolute bottom-xs rotate-45 bg-gold shadow-glow-sm shadow-gold size-dot-xs" />
             </Show>
           </Button>
           )}

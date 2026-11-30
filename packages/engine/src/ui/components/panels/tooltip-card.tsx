@@ -58,16 +58,16 @@ export function TooltipCard(props: TooltipCardProps) {
     <View class={`@container/tooltip-card-body w-full max-w-full @Layout.text ${props.class ?? ""}`}>
     <View class="flex-row flex-wrap items-start max-w-full text-fg gap-2 @max-reflow/tooltip-card-body:flex-col-reverse @max-reflow/tooltip-card-body:flex-nowrap @max-reflow/tooltip-card-body:items-stretch" role="tooltip" label={props.title} description={props.body}>
       <Show when={props.compareTitle !== ""}>
-        <View class={`from-raised-pressed inset-shadow-lit inset-ring-hairline inset-ring-border w-75 max-w-full gap-2 @max-reflow/tooltip-card-body:w-auto  ${packClass("Panel", "frame", "tight")}`}>
+        <View class={`from-raised-pressed inset-shadow-lit inset-ring-hairline inset-ring-border w-6xl max-w-full gap-2 @max-reflow/tooltip-card-body:w-auto  ${packClass("Panel", "frame", "tight")}`}>
           <Text class="font-semibold text-xs leading-snug text-fg-subtle tracking-label uppercase">
             {props.compareTitle}
           </Text>
-          <View class="w-full h-px bg-rim" role="separator" />
+          <View class="w-full h-line bg-rim" role="separator" />
           <View class="gap-y-0 gap-x-0.5 w-full p-0">
             <For each={props.compareStats}>
               {(s, i) => (
                 <View class={`${statRow}`} data-last={i() === props.compareStats.length - 1}>
-                  <Text class="@Layout.viewport w-27.5 text-fg-muted text-base leading-snug">
+                  <Text class="@Layout.viewport w-xxl text-fg-muted text-base leading-snug">
                     {s().label}
                   </Text>
                   <Text class="tabular-nums text-fg text-base font-bold whitespace-nowrap ">
@@ -80,7 +80,7 @@ export function TooltipCard(props: TooltipCardProps) {
         </View>
       </Show>
       <View
-        class={`group/card relative from-raised-pressed data-common:text-common data-uncommon:text-uncommon data-rare:text-rare data-epic:text-epic data-legendary:text-legendary data-mythic:text-mythic w-75 max-w-full gap-2 @max-reflow/tooltip-card-body:w-auto  overflow-hidden ${packClass("Panel", "frame", "tight")}`}
+        class={`group/card relative from-raised-pressed data-common:text-common data-uncommon:text-uncommon data-rare:text-rare data-epic:text-epic data-legendary:text-legendary data-mythic:text-mythic w-6xl max-w-full gap-2 @max-reflow/tooltip-card-body:w-auto  overflow-hidden ${packClass("Panel", "frame", "tight")}`}
         data-common={tier() === "common"}
         data-uncommon={tier() === "uncommon"}
         data-rare={tier() === "rare"}
@@ -89,12 +89,12 @@ export function TooltipCard(props: TooltipCardProps) {
         data-mythic={tier() === "mythic"}
       >
         <Show when={tiered()}>
-          <View class="absolute inset-x-0 top-0 h-22.5 bg-linear-to-b from-current to-transparent opacity-veil pointer-events-none" />
-          <View class="absolute inset-x-0 top-0 h-0.5 bg-current pointer-events-none" />
+          <View class="absolute inset-x-0 top-0 h-xl bg-linear-to-b from-current to-transparent opacity-veil pointer-events-none" />
+          <View class="absolute inset-x-0 top-0 h-line-thick bg-current pointer-events-none" />
         </Show>
         <View class="relative flex-row items-center gap-y-2 gap-x-3 w-full">
           <Show when={props.image || props.icon}>
-            <View class="flex-row items-center justify-center gap-2 size-12 overflow-hidden bg-tile">
+            <View class="flex-row items-center justify-center gap-2 size-icon-xxl overflow-hidden bg-tile">
               <Show when={tiered()}>
                 <View class="absolute inset-0 bg-current opacity-dim" />
               </Show>
@@ -113,22 +113,22 @@ export function TooltipCard(props: TooltipCardProps) {
               <View class="flex-row flex-wrap items-center gap-y-0.5 gap-x-2 mt-0.5">
                 <View class="flex-row items-center gap-1 ">
                   <Show when={tier()}>
-                    <View class="bg-current rotate-45 size-1.5" />
+                    <View class="bg-current rotate-45 size-dot" />
                   </Show>
                   <Show when={tier() && tier() !== "common"}>
-                    <View class="bg-current rotate-45 size-1.5" />
+                    <View class="bg-current rotate-45 size-dot" />
                   </Show>
                   <Show when={tier() === "rare" || tier() === "epic" || tier() === "legendary" || tier() === "mythic"}>
-                    <View class="bg-current rotate-45 size-1.5" />
+                    <View class="bg-current rotate-45 size-dot" />
                   </Show>
                   <Show when={tier() === "epic" || tier() === "legendary" || tier() === "mythic"}>
-                    <View class="bg-current rotate-45 size-1.5" />
+                    <View class="bg-current rotate-45 size-dot" />
                   </Show>
                   <Show when={tier() === "legendary" || tier() === "mythic"}>
-                    <View class="bg-current rotate-45 size-1.5" />
+                    <View class="bg-current rotate-45 size-dot" />
                   </Show>
                   <Show when={tier() === "mythic"}>
-                    <View class="bg-current rotate-45 size-1.5" />
+                    <View class="bg-current rotate-45 size-dot" />
                   </Show>
                 </View>
                 <Text class="font-semibold text-xs leading-snug text-fg-muted tracking-label uppercase ">
@@ -138,13 +138,13 @@ export function TooltipCard(props: TooltipCardProps) {
             </Show>
           </View>
         </View>
-        <View class="w-full h-px bg-rim relative" role="separator" />
+        <View class="w-full h-line bg-rim relative" role="separator" />
         <Show when={props.stats.length}>
           <View class="gap-y-0 gap-x-0.5 w-full p-0">
             <For each={props.stats}>
               {(s, i) => (
                 <View class={statRow} data-last={i() === props.stats.length - 1} data-change-removed={(s().change) === "removed"}>
-                  <Text class="@Layout.viewport w-27.5 text-fg-muted text-base leading-snug">
+                  <Text class="@Layout.viewport w-xxl text-fg-muted text-base leading-snug">
                     {s().label}
                   </Text>
                   <Text class="tabular-nums text-fg text-base font-bold whitespace-nowrap ">
@@ -153,7 +153,7 @@ export function TooltipCard(props: TooltipCardProps) {
                   <Show when={s().change === "added" || s().change === "removed"} fallback={
                     <Show when={(s().delta ?? 0) !== 0}>
                       <View class="flex-row items-center @Layout.content justify-end text-base font-bold gap-0.5 data-good:text-success data-bad:text-danger " data-good={s().better ? (s().delta ?? 0) < 0 : (s().delta ?? 0) > 0} data-bad={s().better ? (s().delta ?? 0) > 0 : (s().delta ?? 0) < 0}>
-                        <Icon name="play" class="size-2.25 -rotate-90 data-bad:rotate-90" data-bad={(s().delta ?? 0) < 0} />
+                        <Icon name="play" class="size-dot-lg -rotate-90 data-bad:rotate-90" data-bad={(s().delta ?? 0) < 0} />
                         <Text class="tabular-nums whitespace-nowrap ">
                           {s().deltaText}
                         </Text>

@@ -19,7 +19,7 @@ export function HudHint(props: HudHintProps) {
   return (
     <View class={`flex-row items-center gap-1 w-fit @Layout.text max-w-full pointer-coarse:hidden ${props.class ?? ""}`}>
       <Show when={props.key}>
-        <InputGlyph class="max-w-30" keyLabel={props.key} size="sm" />
+        <InputGlyph class="max-w-4xl" keyLabel={props.key} size="sm" />
       </Show>
       <Text class={`@Layout.text text-xs font-semibold tracking-label uppercase whitespace-nowrap truncate ${packClass("Plate", "frame")} ${packClass("Plate", "frame", "tag")} text-fg-muted`}>{props.label}</Text>
     </View>

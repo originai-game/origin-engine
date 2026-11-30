@@ -35,7 +35,7 @@ export function RpgExperience(props: RpgExperienceProps) {
           ? t("rpg.xp.caption", { level: props.level, share: share(props.value <= 0 ? 0 : props.value >= 1 ? 1 : props.value) })
           : t("rpg.xp.share", { share: share(props.value <= 0 ? 0 : props.value >= 1 ? 1 : props.value) })}
       </Text>
-      <View class={`w-full h-1.5 bg-track @max-reflow/experience:h-1 group-data-compact/dock-rpg-experience:h-1`}>
+      <View class={`w-full h-meter bg-track @max-reflow/experience:h-meter-thin group-data-compact/dock-rpg-experience:h-meter-thin`}>
         <View
           class={`h-full bg-linear-to-r from-xp to-xp shadow-glow shadow-xp`}
           style={{ width: `${(props.value <= 0 ? 0 : props.value >= 1 ? 1 : props.value) * 100}%` }}

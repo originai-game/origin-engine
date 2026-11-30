@@ -47,7 +47,7 @@ export function SaveLoadScreen(props: SaveLoadScreenProps) {
       mainClass="@container/save-load-body @Layout.fill"
       onAction={{ back: (e) => props.onBack?.(e) }}
       header={() => (
-        <View class="flex-row min-h-12 items-center gap-x-4 py-1 px-4 @max-reflow/save-load-body:flex-wrap @max-reflow/save-load-body:gap-y-1">
+        <View class="flex-row min-h-row items-center gap-x-4 py-1 px-4 @max-reflow/save-load-body:flex-wrap @max-reflow/save-load-body:gap-y-1">
           <Show when={props.onBack}>
             <Button class="@max-reflow/save-load-body:-ms-2" autofocus onPress={(e) => props.onBack?.(e)}>
               <View class="flex-row items-center gap-x-1">
@@ -81,14 +81,14 @@ export function SaveLoadScreen(props: SaveLoadScreenProps) {
               <For each={props.slots}>
                 {(s) => (
                   <View
-                    class={`flex-row group/slot text-fg transition duration-control items-center gap-x-4 p-2 hover:bg-surface-hover data-empty-slot:justify-center data-empty-slot:min-h-26 data-selected:text-fg disabled:text-fg-subtle data-done:text-fg-subtle data-down:opacity-dim ${s().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} ${packClass("List", "item")}`}
+                    class={`flex-row group/slot text-fg transition duration-control items-center gap-x-4 p-2 hover:bg-surface-hover data-empty-slot:justify-center data-empty-slot:min-h-xxl data-selected:text-fg disabled:text-fg-subtle data-done:text-fg-subtle data-down:opacity-dim ${s().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} ${packClass("List", "item")}`}
                     onPress={(e) => props.onSelect?.(e, s().id)}
                     tabIndex={0}
                     data-selection-off={s().id !== props.selected}
                     data-selection-on={s().id === props.selected}
                     data-empty-slot={s().empty}
                   >
-                    <Art class="w-37.5 aspect-89/50 h-auto object-cover @max-reflow/save-load-body:w-24 group-data-empty-slot/slot:hidden" kind="saveThumb" src={s().thumb} />
+                    <Art class="w-3xl aspect-89/50 h-auto object-cover @max-reflow/save-load-body:w-xxl group-data-empty-slot/slot:hidden" kind="saveThumb" src={s().thumb} />
                     <View class="@Layout.fill gap-y-0.5 pe-12 group-data-empty-slot/slot:pe-0 @max-reflow/save-load-body:pe-0">
                       <Show
                         when={s().empty}
@@ -109,7 +109,7 @@ export function SaveLoadScreen(props: SaveLoadScreenProps) {
                       </Show>
                     </View>
                     <Show when={s().auto}>
-                      <Text class="text-shadow-tag bg-tile absolute top-2 end-3 text-xs font-bold tracking-label uppercase inset-shadow-lit py-0.5 px-2 rounded-control @max-reflow/save-load-body:end-auto @max-reflow/save-load-body:start-2">
+                      <Text class="text-shadow-tag bg-tile absolute top-sm end-md text-xs font-bold tracking-label uppercase inset-shadow-lit py-0.5 px-2 rounded-control @max-reflow/save-load-body:end-auto @max-reflow/save-load-body:start-sm">
                         {t("screen.save-load.auto")}
                       </Text>
                     </Show>

@@ -40,7 +40,7 @@ export function StrategyQueue(props: StrategyQueueProps) {
         <For each={props.items ?? []} key={(q) => q.id}>
           {(q, i) => (
           <Button
-            class={`flex-row items-center justify-center gap-1 size-6.75 @max-reflow/strategy-queue:size-6.25 group-data-compact/dock-strategy-queue:size-6.25 p-0.5 data-state-blocked:bg-danger data-first:size-8.75 @max-reflow/strategy-queue:data-first:size-8 group-data-compact/dock-strategy-queue:data-first:size-8 text-fg `}
+            class={`flex-row items-center justify-center gap-1 size-sm @max-reflow/strategy-queue:size-icon group-data-compact/dock-strategy-queue:size-icon p-0.5 data-state-blocked:bg-danger data-first:size-md @max-reflow/strategy-queue:data-first:size-md group-data-compact/dock-strategy-queue:data-first:size-md text-fg `}
             variant="neutral"
             label={t("strategy.queue.cancel", { name: q().name })}
             description={q().reason !== "" ? q().reason : q().timeText}
@@ -86,7 +86,7 @@ export function StrategyQueue(props: StrategyQueueProps) {
         <Show when={props.limit > props.queued}>
           <For each={Array.from({ length: Math.min(12, props.limit - props.queued) }, (_, i) => i)} key={(i) => i}>
             {() => (
-              <View class={` size-6.75 @max-reflow/strategy-queue:size-6.25 group-data-compact/dock-strategy-queue:size-6.25 rounded-control bg-sheen`} />
+              <View class={` size-sm @max-reflow/strategy-queue:size-icon group-data-compact/dock-strategy-queue:size-icon rounded-control bg-sheen`} />
             )}
           </For>
         </Show>

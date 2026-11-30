@@ -80,7 +80,7 @@ export function HudSlot(props: HudSlotProps) {
         >
           <For each={Array.from({ length: chargesMax() }, (_, i) => i)} key={(i) => i}>
             {(i) => (
-              <View class="relative w-3 h-1.25 rounded-control bg-sheen overflow-hidden">
+              <View class="relative w-icon-xxs h-meter-thin rounded-control bg-sheen overflow-hidden">
                 <View
                   class="absolute inset-y-0 start-0 bg-hud-accent shadow-glow-sm"
                   style={{ width: `${Math.min(Math.max(charges() - i(), 0), 1) * 100}%` }}
@@ -106,7 +106,7 @@ export function HudSlot(props: HudSlotProps) {
           </View>
         </Show>
         <View
-          class={`absolute inset-0.5 rounded-field data-ultimate:inset-1.5 data-ultimate:rounded-capsule overflow-hidden ${ultimate() ? packClass("Slot", "face", "ultimate") : packClass("Slot", "face")} ${ready() ? packClass("Slot", "face", "ready") : ""}`}
+          class={`absolute inset-xxs rounded-field data-ultimate:inset-xs data-ultimate:rounded-capsule overflow-hidden ${ultimate() ? packClass("Slot", "face", "ultimate") : packClass("Slot", "face")} ${ready() ? packClass("Slot", "face", "ready") : ""}`}
           data-ultimate={ultimate()}
         >
           <Show when={(props.icon ?? 0) > 0} fallback={
@@ -141,8 +141,8 @@ export function HudSlot(props: HudSlotProps) {
           </Show>
         </View>
         <Show when={(props.count ?? 0) > 0}>
-          <View class="absolute -top-1.5 -end-1 pointer-events-none">
-            <Text class="max-w-15.25 bg-surface inset-ring-hairline inset-ring-border inset-shadow-lit px-1.25 text-xs font-bold tabular-nums whitespace-nowrap leading-normal text-fg rounded-control overflow-hidden">
+          <View class="absolute -top-xs -end-xs max-w-full pointer-events-none">
+            <Text class="max-w-full bg-surface inset-ring-hairline inset-ring-border inset-shadow-lit px-1.25 text-xs font-bold tabular-nums whitespace-nowrap leading-normal text-fg rounded-control overflow-hidden">
               {t("hud.slot.count", { count: formatNumber(props.count ?? 0) })}
             </Text>
           </View>
@@ -150,7 +150,7 @@ export function HudSlot(props: HudSlotProps) {
       </View>
       <Show when={(props.key ?? "") !== ""}>
         <Text
-          class={`min-w-6 max-w-16.75 px-1 pointer-coarse:hidden text-xs leading-loose font-bold text-center rounded-control shadow-key text-shadow-none whitespace-nowrap text-ellipsis overflow-hidden ${ultimate() ? "text-gold-fg bg-linear-to-b from-gold-hi to-gold" : "text-key-fg bg-linear-to-b from-key-hi to-key-lo"}`}
+          class={`min-w-icon max-w-icon-display px-1 pointer-coarse:hidden text-xs leading-loose font-bold text-center rounded-control shadow-key text-shadow-none whitespace-nowrap text-ellipsis overflow-hidden ${ultimate() ? "text-gold-fg bg-linear-to-b from-gold-hi to-gold" : "text-key-fg bg-linear-to-b from-key-hi to-key-lo"}`}
         >
           {props.key}
         </Text>

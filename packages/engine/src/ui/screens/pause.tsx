@@ -98,7 +98,7 @@ export function PauseScreen(props: PauseScreenProps) {
       veil="full"
       class={props.class}
       onAction={{ back: (e) => props.onResume?.(e) }}
-      mainClass="@container/pause-body justify-center gap-xl transition duration-base ease-out starting:opacity-0 starting:-translate-x-6 phone-landscape:gap-3"
+      mainClass="@container/pause-body justify-center gap-xl transition duration-base ease-out starting:opacity-0 starting:-translate-x-xl phone-landscape:gap-3"
       asideClass="items-center justify-center p-4"
       aside={props.side}
       footer={() => (
@@ -128,7 +128,7 @@ export function PauseScreen(props: PauseScreenProps) {
           {(r) => (
             <>
               <Show when={r().apart}>
-                <View class="h-4 phone-landscape:h-1" />
+                <View class="mt-4 phone-landscape:mt-1" />
               </Show>
               <MenuEntry id={r().name} size="md" label={r().label} minor={r().minor} danger={r().danger} autofocus={r().key === "resume"} disabled={r().disabled === true} onPress={(e) => r().press(e)} />
             </>

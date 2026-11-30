@@ -79,7 +79,7 @@ export function RhythmSongSelect(props: RhythmSongSelectProps) {
                         class={`group/song transition duration-control self-stretch @Layout.text min-h-control py-1 pl-1 pr-3 @max-reflow/song-select-body:data-selected:pl-1 rounded-card bg-tile hover:bg-surface disabled:opacity-muted disabled:bg-tile data-selected:ml-6 @max-reflow/song-select-body:data-selected:ml-0 data-selected:py-2 data-selected:bg-surface-hover data-selected:inset-ring-regular data-selected:inset-ring-hud-accent`}
                       >
                         <View class={`flex-row items-center gap-4 w-full @Layout.text`}>
-                          <View class={`@Layout.content size-15 @max-reflow/song-select-body:size-12 group-data-selected/song:size-20 rounded-panel bg-linear-to-b from-rim-strong via-rim to-rim-soft p-0.5 group-data-selected/song:from-rim-strong group-data-selected/song:via-rim group-data-selected/song:to-hud-accent`}>
+                          <View class={`@Layout.content size-lg group-data-selected/song:size-xl rounded-panel bg-linear-to-b from-rim-strong via-rim to-rim-soft p-0.5 group-data-selected/song:from-rim-strong group-data-selected/song:via-rim group-data-selected/song:to-hud-accent`}>
                             <Show when={s().jacket} fallback={
                               <View class={`size-full rounded-card bg-glass flex-row items-center justify-center`}>
                                 <Icon class={`size-11/25 text-hud-accent-ink`} name="music" />
@@ -104,10 +104,10 @@ export function RhythmSongSelect(props: RhythmSongSelectProps) {
                                 </Show>
                                 <Show when={s().id === props.previewing}>
                                   <View class={`flex-row items-center gap-1  text-hud-accent-ink ${packClass("Chip", "frame")}`} data-tag-previewing={true}>
-                                    <View class={` flex-row items-end gap-0.5 h-2.75`}>
-                                      <View class={`w-0.75 h-3/5 bg-hud-accent animate-pulse`} />
-                                      <View class={`w-0.75 h-full bg-hud-accent animate-pulse`} />
-                                      <View class={`w-0.75 h-2/5 bg-hud-accent animate-pulse`} />
+                                    <View class={` flex-row items-end gap-0.5 h-icon-xxs`}>
+                                      <View class={`w-indicator h-3/5 bg-hud-accent animate-pulse`} />
+                                      <View class={`w-indicator h-full bg-hud-accent animate-pulse`} />
+                                      <View class={`w-indicator h-2/5 bg-hud-accent animate-pulse`} />
                                     </View>
                                     <Text class={`text-xs font-bold tracking-label uppercase whitespace-nowrap`}>{t("rhythm.songs.previewing")}</Text>
                                   </View>
@@ -155,7 +155,7 @@ export function RhythmSongSelect(props: RhythmSongSelectProps) {
                       class={`group/detail @Layout.pane @max-reflow/song-select-body:@Layout.content @max-reflow/song-select-body:w-full ${packClass("Panel", "frame", "flush")}`}
                     >
                       <View class={`flex-row items-start gap-4 w-full @Layout.text @max-reflow/song-select-body:items-center`}>
-                        <View class={`@Layout.content w-21/50 max-w-75 @max-reflow/song-select-body:w-23 @max-reflow/song-select-body:max-w-none aspect-square rounded-sheet bg-linear-to-b from-sheen to-hud-accent shadow-glow p-0.75 group-data-locked/detail:from-rim-strong group-data-locked/detail:via-rim group-data-locked/detail:to-rim-soft group-data-locked/detail:shadow-none`}>
+                        <View class={`@Layout.content w-21/50 max-w-sm @max-reflow/song-select-body:w-xxl @max-reflow/song-select-body:max-w-none aspect-square rounded-sheet bg-linear-to-b from-sheen to-hud-accent shadow-glow p-0.75 group-data-locked/detail:from-rim-strong group-data-locked/detail:via-rim group-data-locked/detail:to-rim-soft group-data-locked/detail:shadow-none`}>
                           <View class={`relative size-full rounded-panel bg-glass`}>
                             <Show when={s().jacket} fallback={
                               <View class={`absolute inset-0 flex-row items-center justify-center`}>
@@ -209,10 +209,10 @@ export function RhythmSongSelect(props: RhythmSongSelectProps) {
                             >
                               <Text class={`@Layout.content pointer-coarse:hidden text-title leading-none`} glyph="details" />
                               <Show when={s().id === props.previewing}>
-                                <View class={` flex-row items-end gap-0.5 h-2.75 @max-reflow/song-select-body:hidden`}>
-                                  <View class={`w-0.75 h-3/5 bg-current animate-pulse`} />
-                                  <View class={`w-0.75 h-full bg-current animate-pulse`} />
-                                  <View class={`w-0.75 h-2/5 bg-current animate-pulse`} />
+                                <View class={` flex-row items-end gap-0.5 h-icon-xxs @max-reflow/song-select-body:hidden`}>
+                                  <View class={`w-indicator h-3/5 bg-current animate-pulse`} />
+                                  <View class={`w-indicator h-full bg-current animate-pulse`} />
+                                  <View class={`w-indicator h-2/5 bg-current animate-pulse`} />
                                 </View>
                               </Show>
                               <Text class={`@Layout.content text-caption font-bold tracking-label uppercase whitespace-nowrap`}>

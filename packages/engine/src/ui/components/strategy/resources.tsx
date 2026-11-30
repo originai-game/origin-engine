@@ -28,7 +28,7 @@ export function StrategyResources(props: StrategyResourcesProps) {
           <Show when={r().icon} fallback={
               <Icon class={` size-icon-lg @max-reflow/strategy-resources:size-icon-sm group-data-compact/dock-strategy-resources:size-icon-sm`} name={r().glyph} />
           }>
-            <Image class={` size-6 rounded-control @max-reflow/strategy-resources:size-4 group-data-compact/dock-strategy-resources:size-4`} src={r().icon} />
+            <Image class={` size-icon rounded-control @max-reflow/strategy-resources:size-icon-xs group-data-compact/dock-strategy-resources:size-icon-xs`} src={r().icon} />
           </Show>
           <View class="flex-col @Layout.text">
             <View class="flex-row items-baseline gap-x-0.75 @Layout.text">

@@ -84,7 +84,7 @@ export function RacingLapHud(props: RacingLapHudProps) {
           <Show when={props.gained !== 0}>
             <View class={`group/gained flex-row items-center gap-x-1.25 max-w-full @Layout.text ${packClass("Plate", "frame", "tag")}`} data-trend-down={props.gained < 0}>
               <View
-                class={`@Layout.content size-2 -rotate-45 border-l-regular border-b-regular border-hud-accent group-data-trend-down/gained:rotate-45 group-data-trend-down/gained:border-t-regular group-data-trend-down/gained:border-r-regular group-data-trend-down/gained:border-l-0 group-data-trend-down/gained:border-b-0 group-data-trend-down/gained:border-foe`}
+                class={`@Layout.content size-dot-lg -rotate-45 border-l-regular border-b-regular border-hud-accent group-data-trend-down/gained:rotate-45 group-data-trend-down/gained:border-t-regular group-data-trend-down/gained:border-r-regular group-data-trend-down/gained:border-l-0 group-data-trend-down/gained:border-b-0 group-data-trend-down/gained:border-foe`}
               />
               <Text class={`@Layout.text text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden text-hud-accent-ink group-data-trend-down/gained:text-foe-ink @max-reflow/lap-hud-body:tracking-normal`}>
                 {props.gained > 0 ? t("racing.lap.up", { n: props.gained }) : t("racing.lap.down", { n: -props.gained })}

@@ -94,7 +94,7 @@ export function ShooterAbilities(props: ShooterAbilitiesProps) {
                   </View>
                 </Show>
                 <Show when={ult() && !cooling()}>
-                  <View class="absolute inset-x-0 -bottom-2 flex-row justify-center pointer-events-none">
+                  <View class="absolute inset-x-0 -bottom-sm flex-row justify-center pointer-events-none">
                     <Show when={charge() < 1} fallback={
                       <Text class={`whitespace-nowrap ${packClass("Ability", "chip", "ready")}`}>{t("shooter.abilities.ready")}</Text>
                     }>
@@ -105,13 +105,13 @@ export function ShooterAbilities(props: ShooterAbilitiesProps) {
                   </View>
                 </Show>
                 <Show when={(s().count ?? 0) > 0}>
-                  <Text class={`absolute -top-1.5 -end-1.5 max-w-15.5 whitespace-nowrap truncate ${packClass("Ability", "chip", "charges")}`}>
+                  <Text class={`absolute -top-xs -end-xs max-w-ability whitespace-nowrap truncate ${packClass("Ability", "chip", "charges")}`}>
                     {t("shooter.abilities.count", { count: formatNumber(s().count ?? 0) })}
                   </Text>
                 </Show>
               </View>
               <Show when={(s().key ?? "") != ""}>
-                <Text class={`@Layout.pane max-w-full min-w-5.5 whitespace-nowrap truncate pointer-coarse:hidden ${packClass("Ability", "chip", "key")}`}>
+                <Text class={`@Layout.pane max-w-full min-w-icon whitespace-nowrap truncate pointer-coarse:hidden ${packClass("Ability", "chip", "key")}`}>
                   {s().key}
                 </Text>
               </Show>

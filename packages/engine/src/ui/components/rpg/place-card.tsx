@@ -42,7 +42,7 @@ export function RpgPlaceCard(props: RpgPlaceCardProps) {
         <Text role="heading" level={3} class={`max-w-full text-start text-display-lg leading-flat font-bold whitespace-nowrap overflow-hidden text-fg @max-reflow/place-card-body:text-3xl`}>
           {props.name}
         </Text>
-        <View class="w-full h-0.5 @Layout.content bg-linear-to-r from-gold to-transparent" />
+        <View class="w-full h-line-thick @Layout.content bg-linear-to-r from-gold to-transparent" />
         <Show when={props.about}>
           <Text class={`line-clamp-2 text-start text-base leading-normal text-fg-muted overflow-hidden @max-reflow/place-card-body:hidden`}>
             {props.about}
@@ -50,11 +50,11 @@ export function RpgPlaceCard(props: RpgPlaceCardProps) {
         </Show>
         <View class="flex-row w-full @Layout.content gap-1 pt-1">
           <Button class={`transition duration-fast @Layout.action flex-row items-center justify-center gap-1 px-sm text-caption font-bold tracking-label uppercase `} variant="neutral" label={props.marked ? t("rpg.place.unmark") : t("rpg.place.mark")} pressed={props.marked} selected={props.marked} data-marked={props.marked} onPress={(e) => props.onMark?.(e)}>
-            <Icon class="@Layout.content size-3.75 @max-reflow/place-card-body:hidden" name="flag" />
+            <Icon class="@Layout.content size-icon-xs @max-reflow/place-card-body:hidden" name="flag" />
             <Text class="whitespace-nowrap">{props.marked ? t("rpg.place.unmark") : t("rpg.place.mark")}</Text>
           </Button>
           <Button class={`transition duration-fast @Layout.action flex-row items-center justify-center gap-1 px-sm text-caption font-bold tracking-label uppercase disabled:opacity-dim `} variant={"primary"} label={t("rpg.place.travel")} disabled={!props.canTravel} onPress={(e) => props.onTravel?.(e)}>
-            <Icon class="@Layout.content size-3.75 @max-reflow/place-card-body:hidden" name="map" />
+            <Icon class="@Layout.content size-icon-xs @max-reflow/place-card-body:hidden" name="map" />
             <Text class="whitespace-nowrap">{t("rpg.place.travel")}</Text>
           </Button>
         </View>

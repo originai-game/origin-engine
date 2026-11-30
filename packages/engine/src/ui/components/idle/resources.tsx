@@ -42,7 +42,7 @@ export function IdleResources(props: IdleResourcesProps) {
                   {c().name}
                 </Text>
                 <Show when={!props.loading} fallback={
-                    <View class={`w-16 h-2 bg-tile my-0.5`} />
+                    <View class={`w-lg h-meter bg-tile my-0.5`} />
                 }>
                   <View class="flex-row items-center gap-1">
                     <Show when={c().value} fallback={

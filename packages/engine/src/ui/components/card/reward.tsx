@@ -35,7 +35,7 @@ export interface CardRewardProps {
 export function CardReward(props: CardRewardProps) {
   return (
     <View class={`@container/reward-body @Layout.fill w-full max-w-full text-fg items-center justify-center p-0 gap-4 disabled:text-fg-subtle ${props.class ?? ""}`} label={props.title} onAction={{ back: (e) => props.onSkip?.(e) }}>
-      <View class={`min-h-12 border-b border-border-muted w-full items-center py-1 px-4 gap-0.5`}>
+      <View class={`min-h-header border-b border-border-muted w-full items-center py-1 px-4 gap-0.5`}>
         <Show when={props.kicker}>
           <Text class={`text-center whitespace-nowrap text-ellipsis text-xs font-semibold tracking-kicker uppercase text-fg-muted overflow-hidden`}>
             {props.kicker}
@@ -50,18 +50,18 @@ export function CardReward(props: CardRewardProps) {
           <Show when={(props.choices)?.length ?? 0} fallback={<Text class="text-center" role="status">{t("card.reward.empty")}</Text>}><For each={props.choices}>
             {(c) => (
             <Show when={c().relic} fallback={
-                <View class={`flex-row items-stretch gap-1 w-48 min-w-26.5 aspect-7/10 justify-stretch p-0 @max-reflow/reward-body:@Layout.content ${packClass("Reward", "pop")}`} role="option" disabled={!c().enabled} selected={c().id === props.selected} label={c().name} description={c().text} onPress={(e) => props.onPick?.(e, c().id)}>
+                <View class={`flex-row items-stretch gap-1 w-4xl min-w-xxl aspect-7/10 justify-stretch p-0 @max-reflow/reward-body:@Layout.content ${packClass("Reward", "pop")}`} role="option" disabled={!c().enabled} selected={c().id === props.selected} label={c().name} description={c().text} onPress={(e) => props.onPick?.(e, c().id)}>
                   <View class="@Layout.viewport w-full">
                     <View class="@Layout.viewport w-full">
                       <CardFace name={c().name} cost={c().cost} icon={c().icon} art={c().art} type={c().type} typeLabel={c().typeLabel} rarity={c().rarity} text={c().text} dim={!c().enabled} />
                     </View>
                     <Show when={c().id === props.selected}>
-                      <View class={`absolute pointer-events-none -inset-0.5`} />
+                      <View class={`absolute pointer-events-none -inset-xxs`} />
                     </Show>
                   </View>
                 </View>
             }>
-              <View class={`flex-row items-stretch gap-1 group/relic w-48 min-w-26.5 aspect-7/10 justify-stretch p-0 @max-reflow/reward-body:@Layout.content ${packClass("Reward", "pop")}`} role="option" disabled={!c().enabled} selected={c().id === props.selected} label={c().name} description={c().text} onPress={(e) => props.onPick?.(e, c().id)}>
+              <View class={`flex-row items-stretch gap-1 group/relic w-4xl min-w-xxl aspect-7/10 justify-stretch p-0 @max-reflow/reward-body:@Layout.content ${packClass("Reward", "pop")}`} role="option" disabled={!c().enabled} selected={c().id === props.selected} label={c().name} description={c().text} onPress={(e) => props.onPick?.(e, c().id)}>
                 <View class="@Layout.viewport w-full">
                   <View class={`@Layout.viewport w-full items-center justify-center text-center gap-1 overflow-hidden ${packClass("Plate", "frame", "tight")}`}>
                     <View class={`flex-row items-center w-21/50 aspect-square justify-center bg-tile-pressed gap-0`}>
@@ -78,7 +78,7 @@ export function CardReward(props: CardRewardProps) {
                     </Text>
                   </View>
                   <Show when={c().id === props.selected}>
-                    <View class={`absolute pointer-events-none -inset-0.5`} />
+                    <View class={`absolute pointer-events-none -inset-xxs`} />
                   </Show>
                 </View>
               </View>
@@ -89,7 +89,7 @@ export function CardReward(props: CardRewardProps) {
       </Scroll>
       <Show when={props.skipLabel}>
         <View class="flex-row items-center justify-center gap-2">
-          <Button class={`min-w-48 min-h-control`} onPress={(e) => props.onSkip?.(e)}>
+          <Button class={`min-w-4xl min-h-control`} onPress={(e) => props.onSkip?.(e)}>
             <Text>{props.skipLabel}</Text>
           </Button>
         </View>

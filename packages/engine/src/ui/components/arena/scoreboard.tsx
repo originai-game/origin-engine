@@ -73,13 +73,13 @@ function TeamTable(props: { team: "a" | "b"; name: string; score: string; column
         <View class="@Layout.fill flex-row items-baseline gap-x-3 py-1 px-2" role="columnheader">
           <Text class="@Layout.text text-title font-bold tracking-sm uppercase text-fg text-start">{props.name}</Text>
           <Show when={props.score != ""}>
-            <Text class={`@Layout.content min-w-8 text-center whitespace-nowrap text-display-md font-bold tabular-nums text-shadow-tag ${ink}`} description={t("arena.score.teamScore")}>{props.score}</Text>
+            <Text class={`@Layout.content min-w-md text-center whitespace-nowrap text-display-md font-bold tabular-nums text-shadow-tag ${ink}`} description={t("arena.score.teamScore")}>{props.score}</Text>
           </Show>
         </View>
         <Show when={kda()}>
-          <Text class={`py-1 px-2 min-w-8 ${CAPTION}`} role="columnheader" label={t("arena.score.killsName")}>{t("arena.score.kills")}</Text>
-          <Text class={`py-1 px-2 min-w-8 ${CAPTION}`} role="columnheader" label={t("arena.score.deathsName")}>{t("arena.score.deaths")}</Text>
-          <Text class={`py-1 px-2 min-w-8 ${CAPTION}`} role="columnheader" label={t("arena.score.assistsName")}>{t("arena.score.assists")}</Text>
+          <Text class={`py-1 px-2 min-w-md ${CAPTION}`} role="columnheader" label={t("arena.score.killsName")}>{t("arena.score.kills")}</Text>
+          <Text class={`py-1 px-2 min-w-md ${CAPTION}`} role="columnheader" label={t("arena.score.deathsName")}>{t("arena.score.deaths")}</Text>
+          <Text class={`py-1 px-2 min-w-md ${CAPTION}`} role="columnheader" label={t("arena.score.assistsName")}>{t("arena.score.assists")}</Text>
         </Show>
         <Text class={`py-1 px-2 ${CAPTION}`} role="columnheader">{t("arena.score.score")}</Text>
       </View>
@@ -87,7 +87,7 @@ function TeamTable(props: { team: "a" | "b"; name: string; score: string; column
         <For each={props.rows ?? []} key={(r) => r.id}>
           {(r) => (
             <View
-              class={`flex-row items-center min-h-8 @max-reflow/scoreboard-body:flex-wrap ${edge} ${r().disconnected ? packClass("Row", "frame", "muted") : r().local ? packClass("Row", "frame", "selected") : packClass("Row", "frame")}`}
+              class={`flex-row items-center min-h-control-sm @max-reflow/scoreboard-body:flex-wrap ${edge} ${r().disconnected ? packClass("Row", "frame", "muted") : r().local ? packClass("Row", "frame", "selected") : packClass("Row", "frame")}`}
               role="row"
               current={r().local === true}
               data-local={r().local === true}
@@ -103,9 +103,9 @@ function TeamTable(props: { team: "a" | "b"; name: string; score: string; column
                 </Show>
               </View>
               <Show when={kda()}>
-                <Text class={`py-1 px-2 min-w-8 ${STAT}`} role="cell">{formatNumber(r().kills ?? 0)}</Text>
-                <Text class={`py-1 px-2 min-w-8 ${STAT}`} role="cell">{formatNumber(r().deaths ?? 0)}</Text>
-                <Text class={`py-1 px-2 min-w-8 ${STAT}`} role="cell">{formatNumber(r().assists ?? 0)}</Text>
+                <Text class={`py-1 px-2 min-w-md ${STAT}`} role="cell">{formatNumber(r().kills ?? 0)}</Text>
+                <Text class={`py-1 px-2 min-w-md ${STAT}`} role="cell">{formatNumber(r().deaths ?? 0)}</Text>
+                <Text class={`py-1 px-2 min-w-md ${STAT}`} role="cell">{formatNumber(r().assists ?? 0)}</Text>
               </Show>
               <Text class="py-1 px-2 text-end whitespace-nowrap text-title font-bold tabular-nums @max-reflow/scoreboard-body:@Layout.fill.double @max-reflow/scoreboard-body:@Layout.text" role="cell">{formatNumber(r().score ?? 0)}</Text>
             </View>

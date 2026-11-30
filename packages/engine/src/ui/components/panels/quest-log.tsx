@@ -52,7 +52,7 @@ export function RpgQuestLog(props: RpgQuestLogProps) {
             {(g) => (
             <View class="w-full gap-0.5" label={g().label} data-done={g().done}>
               <View class={`group/heading flex-row items-center tracking-xs text-fg-muted pt-1 pb-0.5 px-2 gap-1`} role="heading" data-done={g().done}>
-                <View class="w-2 h-0.75 bg-gold data-done:bg-none data-done:bg-fg-subtle" data-done={g().done} />
+                <View class="w-dot-lg h-indicator bg-gold data-done:bg-none data-done:bg-fg-subtle" data-done={g().done} />
                 <Text class={`font-semibold text-caption text-gold tracking-label uppercase whitespace-nowrap text-ellipsis overflow-hidden group-data-done/heading:text-fg-subtle `}>
                   {g().label}
                 </Text>
@@ -67,7 +67,7 @@ export function RpgQuestLog(props: RpgQuestLogProps) {
                       onAgent={(e) => { if (e.key === "track") props.onTrack?.(e, q().id); }}
                     >
                       <View class="flex-row items-center w-full gap-3">
-                        <View class={`text-fg rotate-45 inset-ring-regular inset-ring-fg-subtle mx-0.5 size-2 data-tracked:bg-gold data-tracked:bg-none data-tracked:shadow-glow data-tracked:shadow-gold data-tracked:ring-thick data-tracked:ring-glow data-done:bg-success data-done:bg-none data-done:shadow-none`} data-tracked={q().tracked} data-done={g().done} />
+                        <View class={`text-fg rotate-45 inset-ring-regular inset-ring-fg-subtle mx-0.5 size-dot-lg data-tracked:bg-gold data-tracked:bg-none data-tracked:shadow-glow data-tracked:shadow-gold data-tracked:ring-thick data-tracked:ring-glow data-done:bg-success data-done:bg-none data-done:shadow-none`} data-tracked={q().tracked} data-done={g().done} />
                         <Text class="@Layout.fill text-start font-semibold whitespace-nowrap text-ellipsis overflow-hidden group-data-done/row:text-fg-subtle group-data-done/row:line-through">
                           {q().name}
                         </Text>

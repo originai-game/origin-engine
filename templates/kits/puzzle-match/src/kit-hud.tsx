@@ -14,7 +14,7 @@ export function PuzzleHud(props: { state: () => PuzzlePresentation; class?: stri
       <Text class="font-bold">CRATES ON GOALS · {props.state().goals.filter((goal) => goal.occupied).length} / {props.state().goals.length}</Text>
       <For each={props.state().goals} key={(goal) => goal.id}>{(goal) =>
         <View class="flex-row items-center gap-x-2">
-          <View class="size-4 rounded-control bg-well data-done:bg-success" data-done={goal().occupied} />
+          <View class="size-xs rounded-control bg-well data-done:bg-success" data-done={goal().occupied} />
           <Text class="text-caption">{goal().id} · {goal().occupied ? "Crate placed" : "Empty"}</Text>
         </View>
       }</For>

@@ -47,9 +47,9 @@ export function Carousel(props: CarouselProps) {
           <Show when={i() === active()}>
             <View class={`w-full @Layout.text gap-1.5 p-0 border border-hud-accent rounded-field overflow-hidden transition duration-fast ease-out starting:opacity-0`} data-selected={true}>
               <Show when={page().image} fallback={
-                  <View class={`bg-tile shadow-sunk w-full h-32 rounded-field`} />
+                  <View class={`bg-tile shadow-sunk w-full h-3xl rounded-field`} />
               }>
-                <Image class={`object-cover w-full h-32 rounded-field`} src={page().image} />
+                <Image class={`object-cover w-full h-3xl rounded-field`} src={page().image} />
               </Show>
               <View class="px-2 pb-2 gap-0.5">
                 <Show when={page().title}>
@@ -75,7 +75,7 @@ export function Carousel(props: CarouselProps) {
         <View class="flex-row items-center @Layout.viewport justify-center gap-1.5">
           <For each={props.pages} key={(page) => page.id}>
             {(_, i) => (
-            <View class={`bg-fg-subtle w-4 h-1 rounded-capsule @Layout.content transition duration-fast data-active:bg-hud-accent data-active:shadow-glow-sm`} data-active={i() === active()} />
+            <View class={`bg-fg-subtle w-icon-xs h-dot-xs rounded-capsule @Layout.content transition duration-fast data-active:bg-hud-accent data-active:shadow-glow-sm`} data-active={i() === active()} />
             )}
           </For>
         </View>

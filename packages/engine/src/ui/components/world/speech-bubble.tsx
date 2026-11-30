@@ -74,12 +74,12 @@ export function SpeechBubble(props: SpeechBubbleProps) {
         </Show>
         <Text class="@Layout.text group-data-shout:font-bold">{props.text}</Text>
         <Show when={left() >= 0}>
-          <View class="absolute start-2.5 end-2.5 bottom-0.75 h-0.5 rounded-capsule overflow-hidden bg-track">
+          <View class="absolute start-sm end-sm bottom-xxs h-line-thick rounded-capsule overflow-hidden bg-track">
             <View class="h-full rounded-capsule bg-sheen" style={{ width: `${Math.min(Math.max(left(), 0), 1) * 100}%` }} />
           </View>
         </Show>
       </View>
-      <View class="size-2.5 rotate-45 -mt-1.25 bg-plate-lo border-r border-b border-border" />
+      <View class="size-dot-lg rotate-45 -mt-1.25 bg-plate-lo border-r border-b border-border" />
     </View>
   );
 }

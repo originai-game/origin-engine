@@ -1424,6 +1424,24 @@
         "pad": 40.0,
         "touch": 44.0
       },
+      "dot": {
+        "comfortable": 6.0,
+        "compact": 4.0,
+        "pad": 8.0,
+        "touch": 8.0
+      },
+      "dot-lg": {
+        "comfortable": 8.0,
+        "compact": 6.0,
+        "pad": 10.0,
+        "touch": 10.0
+      },
+      "dot-xs": {
+        "comfortable": 4.0,
+        "compact": 3.0,
+        "pad": 5.0,
+        "touch": 5.0
+      },
       "glyph": 16.0,
       "glyph-lg": 24.0,
       "header": {
@@ -1444,13 +1462,64 @@
         "pad": 360.0,
         "touch": 360.0
       },
-      "icon": 20.0,
-      "icon-art": 48.0,
-      "icon-lg": 24.0,
-      "icon-sm": 16.0,
-      "icon-xl": 32.0,
-      "icon-xs": 14.0,
+      "icon": {
+        "comfortable": 20.0,
+        "compact": 16.0,
+        "pad": 24.0,
+        "touch": 24.0
+      },
+      "icon-art": {
+        "comfortable": 48.0,
+        "compact": 40.0,
+        "pad": 64.0,
+        "touch": 52.0
+      },
+      "icon-display": {
+        "comfortable": 64.0,
+        "compact": 52.0,
+        "pad": 80.0,
+        "touch": 72.0
+      },
+      "icon-lg": {
+        "comfortable": 24.0,
+        "compact": 20.0,
+        "pad": 32.0,
+        "touch": 28.0
+      },
+      "icon-sm": {
+        "comfortable": 16.0,
+        "compact": 14.0,
+        "pad": 20.0,
+        "touch": 18.0
+      },
+      "icon-xl": {
+        "comfortable": 32.0,
+        "compact": 28.0,
+        "pad": 40.0,
+        "touch": 36.0
+      },
+      "icon-xs": {
+        "comfortable": 14.0,
+        "compact": 12.0,
+        "pad": 16.0,
+        "touch": 16.0
+      },
+      "icon-xxl": {
+        "comfortable": 40.0,
+        "compact": 32.0,
+        "pad": 48.0,
+        "touch": 44.0
+      },
+      "icon-xxs": {
+        "comfortable": 12.0,
+        "compact": 10.0,
+        "pad": 14.0,
+        "touch": 14.0
+      },
+      "indicator": 3.0,
       "lg": 48.0,
+      "line": 1.0,
+      "line-thick": 2.0,
       "md": 32.0,
       "meter": {
         "comfortable": 6.0,
@@ -1458,12 +1527,14 @@
         "pad": 8.0,
         "touch": 8.0
       },
+      "meter-lg": 12.0,
       "meter-thick": {
         "comfortable": 18.0,
         "compact": 14.0,
         "pad": 20.0,
         "touch": 20.0
       },
+      "meter-thin": 4.0,
       "minimap": 160.0,
       "minimap-compact": 96.0,
       "minimap-player": 16.0,
@@ -1504,6 +1575,7 @@
         "touch": 180.0
       },
       "touch": 44.0,
+      "touch-clearance": 144.0,
       "track-map": 220.0,
       "track-map-compact": 120.0,
       "ultimate": {

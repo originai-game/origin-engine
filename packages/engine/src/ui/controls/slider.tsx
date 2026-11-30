@@ -92,7 +92,7 @@ export const ground = "panel";
 
 export const fixtures: Record<string, Partial<SliderProps>> = {
   // At a settings row's width: a slider has no width of its own (every fixture takes the default's class).
-  default: { value: 70, label: "Music volume", onValueChange: change, class: "w-72" },
+  default: { value: 70, label: "Music volume", onValueChange: change, class: "w-6xl" },
   empty: { value: 0, label: "Shake", onValueChange: change },
   full: { value: 100, label: "Brightness", onValueChange: change },
   disabled: { value: 40, label: "Voice volume", disabled: true, onValueChange: change },

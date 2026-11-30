@@ -219,7 +219,7 @@ function page(world: World, n: number): void {
     shown.set(mount(world, () => (
       <View class="absolute inset-0">
         {/* A fixture that points at an element by its name (a tutorial step's target) gets one to point at: the game's button it would light; a fixture named \`…Missing\` gets none (a target not on screen). */}
-        {(() => { const target = ({ ...fixtures.default, ...fixtures[fixture] } as { target?: unknown }).target; return typeof target === "string" && target !== "" && !fixture.endsWith("Missing") ? <View name={target} class="absolute left-1/4 top-1/5 size-24 rounded-full border-2 border-rim-strong bg-surface shadow-float" /> : null; })()}
+        {(() => { const target = ({ ...fixtures.default, ...fixtures[fixture] } as { target?: unknown }).target; return typeof target === "string" && target !== "" && !fixture.endsWith("Missing") ? <View name={target} class="absolute left-1/4 top-1/5 size-xxl rounded-full border-2 border-rim-strong bg-surface shadow-float" /> : null; })()}
         {place === "screen" ? (
           <View class="absolute inset-0 p-6 grid grid-cols-1 grid-rows-1">{Component(withArt(world, { ...fixtures.default, ...fixtures[fixture] }, art))}</View>
         ) : (
@@ -227,14 +227,14 @@ function page(world: World, n: number): void {
             {/* A front end's piece (\`export const ground = "veil"\`) stands on the pack's side veil over the art, in the dark scheme, as a menu screen puts it. */}
             {place === "veil" ? <View class={\`absolute inset-0 \${packClass("Screen", "veil", "side")}\`} /> : null}
             {place === "panel" ? (
-              <View class={\`max-w-120 \${packClass("Panel", "frame")}\`}>
-                {/* The sheet crops to what this body holds, on the panel's face: min-w-72 only gives a control that fills its row (a bar, a divider) a row to fill. */}
-                <View class={\`min-w-72 items-center \${packClass("Panel", "body")}\`}>{Component(withArt(world, { ...fixtures.default, ...fixtures[fixture] }, art))}</View>
+              <View class={\`max-w-lg \${packClass("Panel", "frame")}\`}>
+                {/* The sheet crops to what this body holds, on the panel's face: min-w-6xl only gives a control that fills its row (a bar, a divider) a row to fill. */}
+                <View class={\`min-w-6xl items-center \${packClass("Panel", "body")}\`}>{Component(withArt(world, { ...fixtures.default, ...fixtures[fixture] }, art))}</View>
               </View>
             ) : Component(withArt(world, { ...fixtures.default, ...fixtures[fixture] }, art))}
           </View>
         )}
-        <Text class="absolute left-2 bottom-1 px-2 py-1 rounded-control bg-surface text-fg text-xs font-mono">{\`\${name} · \${fixture}\`}</Text>
+        <Text class="absolute start-sm bottom-xs px-2 py-1 rounded-control bg-surface text-fg text-xs font-mono">{\`\${name} · \${fixture}\`}</Text>
       </View>
     ), {}, { layer: "hud" }));
   } catch (e) {

@@ -63,7 +63,7 @@ export function HudBar(props: HudBarProps) {
         <View class={`absolute start-0 top-0 ${packClass("Bar", "shield")}`} style={{ width: `${Math.min(Math.max((props.shield ?? 0) / (props.shieldMax ?? 1), 0), 1) * 100}%` }} />
       </Show>
       <For each={Array.from({ length: Math.max(Math.ceil(cells()) - 1, 0) }, (_, i) => i)}>
-        {(i) => <View class={`absolute top-0 bottom-0 start-[${((i() + 1) / cells()) * 100}%] ${packClass("Bar", "tick")}`} />}
+        {(i) => <View class={`absolute top-0 bottom-0 ${packClass("Bar", "tick")}`} style={{ start: `${((i() + 1) / cells()) * 100}%` }} />}
       </For>
       <Show when={props.showValue}>
         <View class={`absolute inset-0 flex-row items-center px-1 overflow-hidden pointer-events-none ${props.valueAtEnd ? "justify-end" : "justify-center"}`}>

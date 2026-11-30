@@ -55,7 +55,7 @@ export function RacingCar(props: RacingCarProps) {
           <Text class={`@Layout.content text-xs font-semibold tracking-label uppercase whitespace-nowrap @max-reflow/car-body:tracking-normal ${packClass("Plate", "frame", "tag")} text-fg-muted group-data-low/car:text-foe-ink`}>
             {props.fuelLow ? t("racing.car.fuelLow") : t("racing.car.fuel")}
           </Text>
-          <View class={`@Layout.text relative w-art h-1.5 max-w-full overflow-hidden bg-well shadow-plate ring ring-rim group-data-low/car:shadow-glow group-data-low/car:shadow-foe group-data-low/car:ring group-data-low/car:ring-foe`}>
+          <View class={`@Layout.text relative w-xxl h-meter max-w-full overflow-hidden bg-well shadow-plate ring ring-rim group-data-low/car:shadow-glow group-data-low/car:shadow-foe group-data-low/car:ring group-data-low/car:ring-foe`}>
             <View class="absolute left-0 top-0 h-full bg-fg group-data-low/car:bg-foe group-data-low/car:shadow-glow group-data-low/car:shadow-foe" style={{ width: `${Math.min(props.fuel ?? 0, 1) * 100}%` }} />
           </View>
           <Show when={props.fuelText !== ""}>

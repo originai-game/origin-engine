@@ -163,12 +163,12 @@ export function MenuItem(props: MenuItemProps): UiChild {
       <Show when={props.checked !== undefined}>
         <View class={packClass("Menu", "indicator")} checked={props.checked}>
           <Show when={props.radio} fallback={<Icon name="check" class="size-full" />}>
-            <View class="size-2 rounded-capsule bg-current" />
+            <View class="size-dot-lg rounded-capsule bg-current" />
           </Show>
         </View>
       </Show>
       <Show when={props.icon}>
-        <Icon name={props.icon!} class="size-4.5 @Layout.content" />
+        <Icon name={props.icon!} class="size-icon-sm @Layout.content" />
       </Show>
       <View class="flex-row items-center @Layout.viewport gap-2">{props.children}</View>
       <Show when={props.shortcut}>

@@ -62,7 +62,7 @@ export function FlowGalleryScreen(props: FlowGalleryScreenProps) {
               </View>
               <View class="flex-row items-baseline gap-x-2 px-0.5">
                 <Show when={!c().locked}>
-                  <View class="self-center rotate-45 bg-gold shadow-glow-sm shadow-gold size-2 @Layout.content" />
+                  <View class="self-center rotate-45 bg-gold shadow-glow-sm shadow-gold size-dot-lg @Layout.content" />
                 </Show>
                 <Text class="@Layout.fill text-base leading-snug font-semibold group-data-locked/card:opacity-dim @max-reflow/flow-gallery-body:text-reading">
                   {c().locked ? t("screen.flow-gallery.locked") : c().title}

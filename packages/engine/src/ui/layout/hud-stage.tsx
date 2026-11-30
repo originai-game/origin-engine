@@ -117,11 +117,12 @@ export function HudDock(props: HudDockProps): UiChild {
     return (
       <Show when={!resolved().hidden}>
         <View
-          class={`pointer-events-auto @Layout.text @container ${resolved().zone === "floating" ? "absolute inset-0" : ""} ${DIRECTION_CLASS[resolved().direction]} ${ALIGN_CLASS[resolved().align]} gap-[${resolved().gap}px] ${packClass("Hud", "dock")} ${props.class ?? ""}`}
+          class={`pointer-events-auto @Layout.text @container ${resolved().zone === "floating" ? "absolute inset-0" : ""} ${DIRECTION_CLASS[resolved().direction]} ${ALIGN_CLASS[resolved().align]} ${packClass("Hud", "dock")} ${props.class ?? ""}`}
           data-hud-slot={props.slot}
           data-compact={resolved().compact}
           data-anchor-obstacle={resolved().zone !== "floating"}
           style={{
+            gap: resolved().gap,
             opacity: resolved().opacity < 1 ? resolved().opacity : undefined,
             transform: resolved().scale !== 1 ? `scale(${resolved().scale})` : undefined,
           }}
@@ -194,11 +195,12 @@ export function HudStage(props: HudStageProps) {
     const s = entry.resolved;
     return (
       <View
-        class={`pointer-events-auto ${s().zone.startsWith("center") ? "@Layout.fill justify-center" : "@Layout.text"} min-h-0 max-h-full @container ${s().zone === "floating" ? "absolute inset-0" : ""} ${DIRECTION_CLASS[s().direction]} ${s().zone.startsWith("center") ? "items-stretch" : ALIGN_CLASS[s().align]} gap-[${s().gap}px] ${packClass("Hud", "dock")} ${entry.class() ?? ""} ${sheet ? "w-full max-w-full" : ""}`}
+        class={`pointer-events-auto ${s().zone.startsWith("center") ? "@Layout.fill justify-center" : "@Layout.text"} min-h-0 max-h-full @container ${s().zone === "floating" ? "absolute inset-0" : ""} ${DIRECTION_CLASS[s().direction]} ${s().zone.startsWith("center") ? "items-stretch" : ALIGN_CLASS[s().align]} ${packClass("Hud", "dock")} ${entry.class() ?? ""} ${sheet ? "w-full max-w-full" : ""}`}
         data-hud-slot={entry.slot()}
         data-compact={s().compact}
         data-anchor-obstacle={s().zone !== "floating"}
         style={{
+          gap: s().gap,
           opacity: s().opacity < 1 ? s().opacity : undefined,
           transform: s().scale !== 1 ? `scale(${s().scale})` : undefined,
         }}
@@ -213,7 +215,8 @@ export function HudStage(props: HudStageProps) {
     return (
       <Show when={items().length > 0}>
         <View
-          class={`pointer-events-none ${ZONE_BASE[zprops.zone]} min-h-0 max-h-full ${zprops.zone.startsWith("center") ? "h-full" : ""} ${viewport().breakpoint === "phonePortrait" && zprops.zone.startsWith("center") ? "ms-0 w-full items-stretch" : ""} gap-[${hud().gap}px] ${packClass("Hud", "zone")}`}
+          class={`pointer-events-none ${ZONE_BASE[zprops.zone]} min-h-0 max-h-full ${zprops.zone.startsWith("center") ? "h-full" : ""} ${viewport().breakpoint === "phonePortrait" && zprops.zone.startsWith("center") ? "ms-0 w-full items-stretch" : ""} ${packClass("Hud", "zone")}`}
+          style={{ gap: hud().gap }}
           data-zone={zprops.zone}
         >
           <For each={items()} key={(e) => e.id}>
@@ -249,22 +252,24 @@ export function HudStage(props: HudStageProps) {
       <View class="absolute inset-0 pointer-events-none">{props.children}</View>
       <View class="absolute inset-0 p-hud pointer-events-none">
         <View
-          class={`relative size-full flex-col @Layout.pane pointer-events-none p-[${hud().margin}px] gap-[${hud().gap}px] ${packClass("Hud", "stage")} ${props.stageClass ?? ""}`}
+          class={`relative size-full flex-col @Layout.pane pointer-events-none ${packClass("Hud", "stage")} ${props.stageClass ?? ""}`}
+          style={{ padding: hud().margin, gap: hud().gap }}
         >
           <View
-            class={`@Layout.fill w-full flex-col justify-between pointer-events-none gap-[${hud().gap}px] ${props.touch && hud().touchClearance === "inset" ? "pointer-coarse:pb-36" : ""} ${packClass("Hud", "body")}`}
+            class={`@Layout.fill w-full flex-col justify-between pointer-events-none ${props.touch && hud().touchClearance === "inset" ? "pointer-coarse:pb-36" : ""} ${packClass("Hud", "body")}`}
+            style={{ gap: hud().gap }}
           >
-            <View class={`@Layout.content ${bandClass(topCenter().length > 0, "items-start", false)} gap-[${hud().gap}px] ${packClass("Hud", "band")}`} data-anchor-obstacle>
+            <View class={`@Layout.content ${bandClass(topCenter().length > 0, "items-start", false)} ${packClass("Hud", "band")}`} style={{ gap: hud().gap }} data-anchor-obstacle>
               <Zone zone="top-start" />
               <Zone zone="top-center" />
               <Zone zone="top-end" />
             </View>
-            <View class={`@Layout.fill ${bandClass(middleCenter().length > 0, "items-center")} gap-[${hud().gap}px] ${packClass("Hud", "band")}`}>
+            <View class={`@Layout.fill ${bandClass(middleCenter().length > 0, "items-center")} ${packClass("Hud", "band")}`} style={{ gap: hud().gap }}>
               <Zone zone="center-start" />
               <Zone zone="center" />
               <Zone zone="center-end" />
             </View>
-            <View class={`@Layout.content ${bandClass(bottomCenter().length > 0, "items-end")} gap-[${hud().gap}px] ${packClass("Hud", "band")}`} data-anchor-obstacle>
+            <View class={`@Layout.content ${bandClass(bottomCenter().length > 0, "items-end")} ${packClass("Hud", "band")}`} style={{ gap: hud().gap }} data-anchor-obstacle>
               <Zone zone="bottom-start" />
               <Zone zone="bottom-center" />
               <Zone zone="bottom-end" />

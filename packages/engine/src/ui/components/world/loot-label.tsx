@@ -87,18 +87,18 @@ export function LootLabel(props: LootLabelProps) {
         label={more() > 0 ? t("world.loot.moreName", { n: more() }) : name()}
         onPress={(e) => props.onPick?.(e)}
       >
-        <View class="absolute start-0 top-0 bottom-0 w-0.75 bg-fg-subtle group-data-uncommon:bg-uncommon group-data-rare:bg-rare group-data-epic:bg-epic group-data-legendary:bg-gold group-data-mythic:bg-mythic" />
+        <View class="absolute start-0 top-0 bottom-0 w-indicator bg-fg-subtle group-data-uncommon:bg-uncommon group-data-rare:bg-rare group-data-epic:bg-epic group-data-legendary:bg-gold group-data-mythic:bg-mythic" />
         <Show when={props.hovered && action() !== ""}>
           <Text class="@Layout.content text-base leading-none text-fg" glyph={action()} />
         </Show>
         <Show when={more() > 0}>
           <Text class="@Layout.content font-bold tabular-nums">{t("world.loot.more", { n: more() })}</Text>
           <For each={props.tiers ?? []} key={(d) => d.id}>
-            {(d) => <View class="@Layout.content size-2 rotate-45 bg-fg-subtle data-rarity-uncommon:bg-uncommon data-rarity-rare:bg-rare data-rarity-epic:bg-epic data-rarity-legendary:bg-gold data-rarity-mythic:bg-mythic" data-rarity-uncommon={d().rarity === "uncommon"} data-rarity-rare={d().rarity === "rare"} data-rarity-epic={d().rarity === "epic"} data-rarity-legendary={d().rarity === "legendary"} data-rarity-mythic={d().rarity === "mythic"} />}
+            {(d) => <View class="@Layout.content size-dot-lg rotate-45 bg-fg-subtle data-rarity-uncommon:bg-uncommon data-rarity-rare:bg-rare data-rarity-epic:bg-epic data-rarity-legendary:bg-gold data-rarity-mythic:bg-mythic" data-rarity-uncommon={d().rarity === "uncommon"} data-rarity-rare={d().rarity === "rare"} data-rarity-epic={d().rarity === "epic"} data-rarity-legendary={d().rarity === "legendary"} data-rarity-mythic={d().rarity === "mythic"} />}
           </For>
         </Show>
         <Show when={more() === 0}>
-          <Text class="@Layout.text max-w-47.5 truncate opacity-soft group-data-uncommon:text-uncommon group-data-rare:text-rare group-data-epic:text-epic group-data-legendary:text-gold group-data-mythic:text-mythic">{name()}</Text>
+          <Text class="@Layout.text max-w-4xl truncate opacity-soft group-data-uncommon:text-uncommon group-data-rare:text-rare group-data-epic:text-epic group-data-legendary:text-gold group-data-mythic:text-mythic">{name()}</Text>
           <Show when={(props.count ?? 0) > 1}>
             <Text class="@Layout.content font-bold tabular-nums">{t("world.loot.count", { count: props.count ?? 0 })}</Text>
           </Show>
@@ -108,7 +108,7 @@ export function LootLabel(props: LootLabelProps) {
         </Show>
       </Button>
       <Show when={more() === 0 && (rarity() === "epic" || rarity() === "legendary" || rarity() === "mythic")}>
-        <View class="@Layout.content w-0.75 h-control bg-epic shadow-glow-lg shadow-xp group-data-legendary:bg-gold group-data-legendary:shadow-glow-lg group-data-legendary:shadow-gold group-data-mythic:bg-mythic group-data-mythic:shadow-glow-lg group-data-mythic:shadow-mythic opacity-quiet pointer-events-none" />
+        <View class="@Layout.content w-indicator h-control bg-epic shadow-glow-lg shadow-xp group-data-legendary:bg-gold group-data-legendary:shadow-glow-lg group-data-legendary:shadow-gold group-data-mythic:bg-mythic group-data-mythic:shadow-glow-lg group-data-mythic:shadow-mythic opacity-quiet pointer-events-none" />
       </Show>
     </View>
   );

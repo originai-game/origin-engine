@@ -66,7 +66,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
       screen="settings"
       veil="full"
       class={props.class}
-      mainClass="@container/settings-body mx-auto max-w-pane-lg w-full @Layout.fill max-h-full gap-y-4 transition duration-base ease-out starting:opacity-0 starting:translate-y-4"
+      mainClass="@container/settings-body mx-auto max-w-pane-lg w-full @Layout.fill max-h-full gap-y-4 transition duration-base ease-out starting:opacity-0 starting:translate-y-lg"
       onAction={{
         back: (e) => {
           if (listening()) {
@@ -83,7 +83,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
         tabNext: (e) => stepPage(e, 1),
       }}
       header={() => (
-        <View class="flex-row min-h-12 items-end gap-x-5 max-w-240 mx-auto w-full @max-reflow/settings-body:flex-wrap @max-reflow/settings-body:gap-y-1">
+        <View class="flex-row min-h-row items-end gap-x-5 max-w-pane-lg mx-auto w-full @max-reflow/settings-body:flex-wrap @max-reflow/settings-body:gap-y-1">
           <Show when={props.onBack}>
             <Button size="sm" class=" self-center" autofocus onPress={(e) => props.onBack?.(e)}>
               <View class="flex-row items-center gap-x-1">
@@ -98,7 +98,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
         </View>
       )}
       footer={() => (
-        <View class="flex-row max-w-240 mx-auto w-full pointer-events-none">
+        <View class="flex-row max-w-pane-lg mx-auto w-full pointer-events-none">
           <HintBar hints={[{ action: "confirm", label: t("screen.common.select") }, { action: "back", label: t("screen.common.back") }, { action: "tabNext", label: t("screen.settings.page") }]} />
         </View>
       )}
@@ -152,7 +152,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
                             label={entry().name}
                             onValueChange={(v, d) => { activeEntryId.set(entry().id); props.onChange?.(d.event!, entry().id, v); }}
                           />
-                          <Text class="w-12 text-end tabular-nums font-bold">{String(entry().value)}</Text>
+                          <Text class="w-lg text-end tabular-nums font-bold">{String(entry().value)}</Text>
                         </View>
                       </View>
                     </Show>
@@ -210,12 +210,12 @@ export function SettingsScreen(props: SettingsScreenProps) {
               </Button>
             </Show>
             <Show when={props.onRevert}>
-              <Button class="min-w-36 @max-reflow/settings-body:@Layout.text" onPress={(e) => props.onRevert?.(e)} disabled={!props.pending}>
+              <Button class="min-w-3xl @max-reflow/settings-body:@Layout.text" onPress={(e) => props.onRevert?.(e)} disabled={!props.pending}>
                 <Text>{t("screen.settings.revert")}</Text>
               </Button>
             </Show>
             <Show when={props.onApply}>
-              <Button variant="primary" class="min-w-36 @max-reflow/settings-body:@Layout.text" disabled={!props.pending} onPress={(e) => props.onApply?.(e)}>
+              <Button variant="primary" class="min-w-3xl @max-reflow/settings-body:@Layout.text" disabled={!props.pending} onPress={(e) => props.onApply?.(e)}>
                 <Text>{t("screen.settings.apply")}</Text>
               </Button>
             </Show>

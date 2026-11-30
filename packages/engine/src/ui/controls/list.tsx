@@ -85,7 +85,7 @@ export const fixtures: Record<string, Partial<ListProps<(typeof ROWS)[number]>>>
     label: "Ranking",
     children: (r, i) => (
       <View class={`flex-row items-center gap-3 h-full px-3 ${packClass("Row", "frame")}`}>
-        <Text class="w-14 text-fg-muted tabular-nums">{`#${i() + 1}`}</Text>
+        <Text class="w-lg text-fg-muted tabular-nums">{`#${i() + 1}`}</Text>
         <Text class="@Layout.viewport truncate font-semibold">{r().name}</Text>
         <Text class="tabular-nums font-bold">{formatNumber(r().score)}</Text>
       </View>

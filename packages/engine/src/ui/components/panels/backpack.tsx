@@ -57,7 +57,7 @@ export interface RpgBackpackProps {
 export function RpgBackpack(props: RpgBackpackProps) {
   return (
     <View class={`@container/backpack-body @Layout.fill gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title}>
-      <View class="absolute start-4 end-3/10 top-0 h-px bg-linear-to-r from-slot-selected-edge to-transparent to-70% pointer-events-none" />
+      <View class="absolute start-lg end-3/10 top-0 h-line bg-linear-to-r from-slot-selected-edge to-transparent to-70% pointer-events-none" />
       <View class={`flex-row flex-wrap items-end min-h-control border-b border-border-muted w-full py-1 px-4 gap-3 @max-reflow/backpack-body:py-1`}>
         <View class="@Layout.viewport w-action gap-0.5">
           <Show when={props.kicker}>
@@ -71,7 +71,7 @@ export function RpgBackpack(props: RpgBackpackProps) {
         </View>
         <Show when={props.gold}>
           <View class={`flex-row items-center gap-1 ${packClass("Chip", "frame")}`} label={t("rpg.backpack.gold", { gold: props.gold })}>
-            <Icon class="size-5.5 text-gold" name="coin" />
+            <Icon class="size-icon text-gold" name="coin" />
             <Text class={`tabular-nums whitespace-nowrap font-bold `}>
               {props.gold}
             </Text>
@@ -118,41 +118,41 @@ export function RpgBackpack(props: RpgBackpackProps) {
               <View class={`group/cell text-fg transition duration-control w-full aspect-square min-w-control p-0.5 data-down:opacity-dim`} role="gridcell" selected={i().id === props.selected} label={i().name} onPress={(e) => props.onChoose?.(e, i().id)} draggable={i().locked ? undefined : i().id} dropTarget={i().id} onDrop={(e) => { if (e.key !== i().id) props.onMove?.(e, { dragged: e.key, target: i().id }); }} data-selected={i().id === props.selected} data-broken={i().broken} data-tier-uncommon={(i().rarity || 'common') === "uncommon"} data-tier-rare={(i().rarity || 'common') === "rare"} data-tier-epic={(i().rarity || 'common') === "epic"} data-tier-legendary={(i().rarity || 'common') === "legendary"} data-tier-mythic={(i().rarity || 'common') === "mythic"}>
                 <View class={`relative @Layout.fill justify-center items-center w-full gap-0 overflow-hidden hover:inset-ring-border-strong group-data-tier-uncommon/cell:inset-ring-regular group-data-tier-uncommon/cell:inset-ring-uncommon group-data-tier-rare/cell:inset-ring-regular group-data-tier-rare/cell:inset-ring-rare group-data-tier-epic/cell:inset-ring-regular group-data-tier-epic/cell:inset-ring-epic group-data-tier-legendary/cell:inset-ring-regular group-data-tier-legendary/cell:inset-ring-legendary group-data-tier-mythic/cell:inset-ring-regular group-data-tier-mythic/cell:inset-ring-mythic group-data-selected/cell:inset-ring-regular group-data-selected/cell:inset-ring-hud-accent ${packClass("Slot", "frame")}`}>
                   <Icon class="size-17/25" name={i().icon} />
-                  <View class="absolute bottom-0 h-0.75 bg-current inset-x-2 text-common group-data-tier-uncommon/cell:text-uncommon group-data-tier-rare/cell:text-rare group-data-tier-epic/cell:text-epic group-data-tier-legendary/cell:text-legendary group-data-tier-mythic/cell:text-mythic" />
+                  <View class="absolute bottom-0 h-indicator bg-current inset-x-sm text-common group-data-tier-uncommon/cell:text-uncommon group-data-tier-rare/cell:text-rare group-data-tier-epic/cell:text-epic group-data-tier-legendary/cell:text-legendary group-data-tier-mythic/cell:text-mythic" />
                   <Show when={i().broken}>
-                    <Text class={`absolute bottom-1 text-center text-xs font-bold text-danger whitespace-nowrap inset-x-0`}>
+                    <Text class={`absolute bottom-xs text-center text-xs font-bold text-danger whitespace-nowrap inset-x-0`}>
                       {t("rpg.backpack.broken")}
                     </Text>
                   </Show>
                 </View>
                 <Show when={i().count > 1}>
-                  <Text class={`font-bold text-xs leading-snug tabular-nums transition duration-control absolute whitespace-nowrap end-1 bottom-2 group-data-broken/cell:bottom-7.5 ${packClass("Chip", "frame")}`} label={formatNumber(i().count)}>
+                  <Text class={`font-bold text-xs leading-snug tabular-nums transition duration-control absolute whitespace-nowrap end-xs bottom-sm group-data-broken/cell:bottom-xl ${packClass("Chip", "frame")}`} label={formatNumber(i().count)}>
                     {formatCompact(i().count)}
                   </Text>
                 </Show>
                 <Show when={i().equipped}>
-                  <Text class={`absolute text-xs font-bold leading-snug text-success-fg bg-success whitespace-nowrap start-1 top-1 py-0 px-1 rounded-control`} label={t("rpg.backpack.equipped")}>
+                  <Text class={`absolute text-xs font-bold leading-snug text-success-fg bg-success whitespace-nowrap start-xs top-xs py-0 px-1 rounded-control`} label={t("rpg.backpack.equipped")}>
                     {t("rpg.backpack.equippedMark")}
                   </Text>
                 </Show>
                 <Show when={i().locked}>
-                  <View class={`absolute items-center justify-center end-1 top-1 size-icon ${packClass("Chip", "frame")}`} label={t("rpg.backpack.locked")}>
+                  <View class={`absolute items-center justify-center end-xs top-xs size-icon ${packClass("Chip", "frame")}`} label={t("rpg.backpack.locked")}>
                     <Icon class="size-16/25" name="lock" />
                   </View>
                 </Show>
                 <Show when={i().fresh}>
-                  <View class={`bg-hud-accent absolute end-2 top-2 shadow-glow-sm ring-regular ring-shade-deep size-1 rounded-capsule data-locked:end-8.5`} label={t("rpg.backpack.new")} data-locked={i().locked} />
+                  <View class={`bg-hud-accent absolute end-sm top-sm shadow-glow-sm ring-regular ring-shade-deep size-dot-xs rounded-capsule data-locked:end-xxl`} label={t("rpg.backpack.new")} data-locked={i().locked} />
                 </Show>
                 <Show when={i().id === props.selected}>
                   <View class="absolute pointer-events-none inset-0">
-                    <View class="absolute start-0 top-0 w-3 h-0.5 bg-fg" />
-                    <View class="absolute start-0 top-0 w-0.5 h-3 bg-fg" />
-                    <View class="absolute end-0 top-0 w-3 h-0.5 bg-fg" />
-                    <View class="absolute end-0 top-0 w-0.5 h-3 bg-fg" />
-                    <View class="absolute start-0 bottom-0 w-3 h-0.5 bg-fg" />
-                    <View class="absolute start-0 bottom-0 w-0.5 h-3 bg-fg" />
-                    <View class="absolute end-0 bottom-0 w-3 h-0.5 bg-fg" />
-                    <View class="absolute end-0 bottom-0 w-0.5 h-3 bg-fg" />
+                    <View class="absolute start-0 top-0 w-icon-xxs h-line-thick bg-fg" />
+                    <View class="absolute start-0 top-0 w-line-thick h-icon-xxs bg-fg" />
+                    <View class="absolute end-0 top-0 w-icon-xxs h-line-thick bg-fg" />
+                    <View class="absolute end-0 top-0 w-line-thick h-icon-xxs bg-fg" />
+                    <View class="absolute start-0 bottom-0 w-icon-xxs h-line-thick bg-fg" />
+                    <View class="absolute start-0 bottom-0 w-line-thick h-icon-xxs bg-fg" />
+                    <View class="absolute end-0 bottom-0 w-icon-xxs h-line-thick bg-fg" />
+                    <View class="absolute end-0 bottom-0 w-line-thick h-icon-xxs bg-fg" />
                   </View>
                 </Show>
               </View>
@@ -171,7 +171,7 @@ export function RpgBackpack(props: RpgBackpackProps) {
               {props.weight}
             </Text>
           </View>
-          <View class={`bg-track shadow-sunk h-2.5 mx-1 rounded-capsule data-over:shadow-glow-lg data-over:shadow-warn data-over:ring data-over:ring-warn`} role="meter" label={t("rpg.backpack.weight")} valueText={props.weight} data-over={props.load > 1}>
+          <View class={`bg-track shadow-sunk h-meter mx-1 rounded-capsule data-over:shadow-glow-lg data-over:shadow-warn data-over:ring data-over:ring-warn`} role="meter" label={t("rpg.backpack.weight")} valueText={props.weight} data-over={props.load > 1}>
             <View class={`bg-hud-accent absolute start-0 inset-y-0 data-over:bg-none data-over:bg-warn`} data-over={props.load > 1} style={{ width: `${(100 * (props.load > 1 ? 1 : props.load))}%` }} />
           </View>
           <Show when={props.load > 1}>

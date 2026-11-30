@@ -29,7 +29,7 @@ export function Panel(props: PanelProps) {
 export const fixtures: Record<string, Partial<PanelProps>> = {
   default: {
     title: "Inventory",
-    class: "w-96",
+    class: "w-pane-xs",
     children: () => <Text>Twelve slots, three of them filled.</Text>,
   },
 };

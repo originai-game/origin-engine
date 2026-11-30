@@ -44,15 +44,15 @@ export function CardHand(props: CardHandProps) {
         <View class="flex-row items-end @Layout.fill w-full justify-center pt-14 pb-14 px-8 gap-0" role="listbox" label={props.label || t("card.hand.name")}>
           <For each={props.cards}>
             {(c) => (
-            <View class={`group/card relative @Layout.text w-card h-tile @max-reflow/hand-body:w-action group-data-compact/hand:w-action origin-[50%_100%] data-tail:@Layout.content data-selected:translate-x-0 data-selected:-translate-y-12 data-selected:z-1 hover:translate-x-0 hover:-translate-y-2 transition-transform duration-fast ease-out`} data-playable={c().playable} data-tail={c().at === 1 || props.cards.length === 1} data-selected={c().id === props.selected} style={{ rotate: c().id === props.selected ? "0deg" : `${((c().at) * (props.fan))}deg` }}>
-              <View class="absolute left-0 inset-y-0 w-card @max-reflow/hand-body:w-action group-data-compact/hand:w-action">
+            <View class={`group/card relative @Layout.text w-card aspect-32/45 origin-[50%_100%] data-tail:@Layout.content data-selected:translate-x-0 data-selected:-translate-y-section data-selected:z-1 hover:translate-x-0 hover:-translate-y-sm transition-transform duration-fast ease-out`} data-playable={c().playable} data-tail={c().at === 1 || props.cards.length === 1} data-selected={c().id === props.selected} style={{ rotate: c().id === props.selected ? "0deg" : `${((c().at) * (props.fan))}deg` }}>
+              <View class="absolute left-0 inset-y-0 w-card">
                 <Show when={c().playable} fallback={
                     <View class={`flex-row items-stretch gap-1 bg-surface-raised inset-shadow-lit transition duration-control size-full justify-stretch p-0 rounded-card inset-ring-hairline inset-ring-border group-data-selected/card:inset-ring-regular group-data-selected/card:inset-ring-accent data-down:opacity-dim`} role="option" data-playable={c().playable} selected={c().id === props.selected} label={c().name} description={c().reason || t("card.hand.unplayable")} onPress={(e) => props.onSelect?.(e, c().id)}>
                       <View class="size-full">
                         <CardFace name={c().name} cost={c().cost} icon={c().icon} art={c().art} type={c().type} typeLabel={c().typeLabel} rarity={c().rarity} text={c().text} dim={true} />
                       </View>
-                      <View class={`flex-row items-center absolute left-9 right-1 top-2 rounded-control bg-foe-fg text-danger text-2xs font-bold tracking-xs py-0.5 px-1 gap-0.5 data-not-cost:left-1`} data-not-cost={!(!!c().cost)}>
-                        <Icon class="size-2.75" name="lock" />
+                      <View class={`flex-row items-center absolute start-xxl end-xs top-sm rounded-control bg-foe-fg text-danger text-2xs font-bold tracking-xs py-0.5 px-1 gap-0.5 data-not-cost:start-xs`} data-not-cost={!(!!c().cost)}>
+                        <Icon class="size-icon-xxs" name="lock" />
                         <Text class="text-start line-clamp-2 leading-tight overflow-hidden">
                           {c().reason || t("card.hand.unplayable")}
                         </Text>

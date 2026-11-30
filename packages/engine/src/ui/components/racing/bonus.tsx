@@ -30,7 +30,7 @@ export function RacingBonus(props: RacingBonusProps) {
       <Show when={props.meter !== ""}>
         <View class={`flex-col items-center gap-y-1.5 max-w-full @Layout.text`} role="meter" label={props.meter} valueMin={0} valueMax={100} valueNow={share() * 100}>
           <Text class={`max-w-full @Layout.text text-xs font-semibold tracking-kicker uppercase whitespace-nowrap overflow-hidden @max-reflow/bonus-body:tracking-normal ${packClass("Plate", "frame", "tag")} text-hud-accent-ink`}>{props.meter}</Text>
-          <View class={`relative w-art max-w-full h-1.75 overflow-hidden bg-well shadow-plate ring ring-rim @max-reflow/bonus-body:h-1.25 group-data-compact/bonus:h-1.25`}>
+          <View class={`relative w-xxl max-w-full h-meter overflow-hidden bg-well shadow-plate ring ring-rim @max-reflow/bonus-body:h-meter-thin group-data-compact/bonus:h-meter-thin`}>
             <View class="absolute left-0 top-0 h-full bg-hud-accent shadow-glow" style={{ width: `${share() * 100}%` }} />
           </View>
         </View>

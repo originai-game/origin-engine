@@ -31,8 +31,8 @@ export interface IdlePurchasesProps {
 export function IdlePurchases(props: IdlePurchasesProps) {
   return (
     <View class={`@container/purchases-body @Layout.fill w-full max-w-full gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title !== '' ? props.title : t("idle.purchases.name")}>
-      <View class="absolute left-4 right-3/10 top-0 h-px bg-linear-to-r from-sheen to-transparent to-70% pointer-events-none" />
-      <View class={`flex-row flex-wrap items-end min-h-12 border-b border-border-muted w-full py-1 px-4 gap-3`}>
+      <View class="absolute left-lg right-3/10 top-0 h-line bg-linear-to-r from-sheen to-transparent to-70% pointer-events-none" />
+      <View class={`flex-row flex-wrap items-end min-h-header border-b border-border-muted w-full py-1 px-4 gap-3`}>
         <Text class={`@Layout.fill font-display text-base font-bold leading-tight text-fg whitespace-nowrap text-ellipsis overflow-hidden`}>
           {props.title !== '' ? props.title : t("idle.purchases.name")}
         </Text>
@@ -45,7 +45,7 @@ export function IdlePurchases(props: IdlePurchasesProps) {
                 onFocus={() => false}
                 onPress={(e: UiEvent) => { props.onChooseamount?.(e, a().id); return false; }}
               >
-                <Show when={a().id === props.amount}><View class={`absolute inset-x-2 bottom-0 h-0.75 rounded-capsule bg-accent pointer-events-none ${packClass("Tab", "indicator")}`} /></Show>
+                <Show when={a().id === props.amount}><View class={`absolute inset-x-sm bottom-0 h-indicator rounded-capsule bg-accent pointer-events-none ${packClass("Tab", "indicator")}`} /></Show>
                 <Text>{a().label ? a().label : a().id === 'max' ? t("idle.purchases.max") : t("idle.purchases.times", { count: a().id })}</Text>
               </SegmentedControlPrimitive.Item>
               )}
@@ -64,8 +64,8 @@ export function IdlePurchases(props: IdlePurchasesProps) {
               <For each={props.upgrades}>
                 {(u) => (
                 <View class={`group/row relative flex-row items-center bg-layer-2 text-fg transition duration-control py-1 px-2 gap-3 data-selected:text-fg disabled:text-fg-subtle data-done:text-fg-subtle data-down:opacity-dim @max-reflow/purchases-body:flex-wrap ${packClass("Row", "frame")}`} label={u().name} data-maxed={u().maxed} data-not-affordable={!(u().affordable)} data-locked={u().locked}>
-                  <View class="absolute start-0 inset-y-1.5 w-0.75 bg-hud-accent" />
-                  <View class={`justify-center items-center gap-2 size-12 group-data-locked/row:opacity-dim @max-reflow/purchases-body:size-10 ${packClass("Slot", "frame")}`}>
+                  <View class="absolute start-0 inset-y-xs w-indicator bg-hud-accent" />
+                  <View class={`justify-center items-center gap-2 size-lg group-data-locked/row:opacity-dim @max-reflow/purchases-body:size-md ${packClass("Slot", "frame")}`}>
                     <Icon class="size-16/25" name={u().locked ? 'lock' : u().icon} />
                   </View>
                   <View class="@Layout.fill gap-0.5 @max-reflow/purchases-body:@Layout.fill">
@@ -100,7 +100,7 @@ export function IdlePurchases(props: IdlePurchasesProps) {
                       </Text>
                     </Show>
                     <Show when={!u().maxed}>
-                      <Button variant="primary" class={`min-h-control min-w-32 max-w-full py-0.5 px-2 data-not-affordable:text-danger`} disabled={!u().affordable || u().maxed || u().locked} label={u().cost ? t("idle.purchases.buyFor", { name: u().name, cost: u().cost }) : t("idle.purchases.buyNamed", { name: u().name })} onPress={(e) => props.onBuy?.(e, u().id)} data-not-affordable={!(u().affordable)}>
+                      <Button variant="primary" class={`min-h-control min-w-action max-w-full py-0.5 px-2 data-not-affordable:text-danger`} disabled={!u().affordable || u().maxed || u().locked} label={u().cost ? t("idle.purchases.buyFor", { name: u().name, cost: u().cost }) : t("idle.purchases.buyNamed", { name: u().name })} onPress={(e) => props.onBuy?.(e, u().id)} data-not-affordable={!(u().affordable)}>
                         <View class="items-center max-w-full gap-0">
                           <Show when={u().count}>
                             <Text class={`tabular-nums text-current whitespace-nowrap text-xs font-bold opacity-quiet`}>
@@ -126,7 +126,7 @@ export function IdlePurchases(props: IdlePurchasesProps) {
               </For>
             </View>
           </Scroll>
-          <View class={`absolute bottom-0 h-4 pointer-events-none bg-linear-to-b from-transparent to-surface inset-x-0`} />
+          <View class={`absolute bottom-0 h-xs pointer-events-none bg-linear-to-b from-transparent to-surface inset-x-0`} />
         </View>
       </Show>
     </View>

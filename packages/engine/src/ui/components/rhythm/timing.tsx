@@ -51,12 +51,12 @@ export function RhythmTiming(props: RhythmTimingProps) {
           {t("rhythm.timing.label")}
         </Text>
         <View class={`flex flex-row flex-wrap justify-between items-center gap-y-0.5 gap-x-1`}>
-          <View class={`relative h-1.5 @Layout.fill @Layout.break bg-well ring ring-rim`}>
-            <View class={`absolute left-1/2 -translate-x-1/2 top-0 -mt-1 w-0.5 h-3.5 bg-sheen`} />
+          <View class={`relative h-meter @Layout.fill @Layout.break bg-well ring ring-rim`}>
+            <View class={`absolute left-1/2 -translate-x-1/2 top-0 -mt-1 w-line-thick h-meter-lg bg-sheen`} />
             <For each={props.hits ?? []} key={(h) => h.id}>
               {(h) => (
                 <View
-                  class={`absolute top-0 -translate-x-1/2 w-0.75 h-3 -mt-0.75 bg-gold data-judgement-great:bg-hud-accent data-judgement-good:bg-boon data-judgement-bad:bg-warn data-judgement-miss:bg-fg-muted`}
+                  class={`absolute top-0 -translate-x-1/2 w-indicator h-meter-lg -mt-0.75 bg-gold data-judgement-great:bg-hud-accent data-judgement-good:bg-boon data-judgement-bad:bg-warn data-judgement-miss:bg-fg-muted`}
                   style={{
                     left: `${(h().offset <= -1 ? 0 : h().offset >= 1 ? 1 : (h().offset + 1) / 2) * 100}%`,
                     opacity: 1 - (h().age <= 0 ? 0 : h().age >= 1 ? 1 : h().age) * 0.8,

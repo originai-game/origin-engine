@@ -61,7 +61,7 @@ export function RacingBanner(props: RacingBannerProps) {
               when={kind() === "countdown"}
               fallback={
                 <View
-                  class={`group/plate flex-col items-center max-w-full @Layout.text gap-y-0.5 transition duration-base ease-out starting:opacity-0 starting:translate-y-2 ${packClass("Plate", "frame")}`}
+                  class={`group/plate flex-col items-center max-w-full @Layout.text gap-y-0.5 transition duration-base ease-out starting:opacity-0 starting:translate-y-sm ${packClass("Plate", "frame")}`}
                   data-kind-countdown={false}
                 >
                   {plateInner()}

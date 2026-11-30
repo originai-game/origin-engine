@@ -49,7 +49,7 @@ export function Chat(props: ChatProps) {
                 {(c) => (
                 <Tab class="flex-row items-center justify-center gap-1 text-fg-muted transition duration-control min-h-control rounded-card bg-layer-2 py-0 px-3 selected:text-fg selected:bg-surface-hover selected:border-s-thick selected:border-hud-accent hover:bg-none hover:bg-surface-hover" value={c().id} label={c().unread > 0 ? t("general.chat.unread", { channel: c().label, count: c().unread }) : c().label}>
                   <View class="flex-row items-center gap-1">
-                    <Text class="whitespace-nowrap max-w-60 text-ellipsis font-bold overflow-hidden ">
+                    <Text class="whitespace-nowrap max-w-xs text-ellipsis font-bold overflow-hidden ">
                       {c().label}
                     </Text>
                     <Show when={c().unread > 0}>

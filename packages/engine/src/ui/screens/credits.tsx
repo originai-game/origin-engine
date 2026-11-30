@@ -62,14 +62,14 @@ export function CreditsScreen(props: CreditsScreenProps) {
     >
       <View class="relative @Layout.fill w-full overflow-hidden mask-[linear-gradient(to_bottom,transparent,black_6%,black_80%,transparent_90%)]">
         <View class="absolute top-0 inset-x-0 items-center gap-y-14 pt-24 pb-16 px-6 @max-md/credits-body:gap-y-10 @max-md/credits-body:pt-16" style={{ translate: `0 ${-props.offset}px` }}>
-          <Show when={props.logo === 0} fallback={<Art class="w-full max-w-115 aspect-12/5 h-auto object-contain" kind="logo" src={props.logo} />}>
+          <Show when={props.logo === 0} fallback={<Art class="w-full max-w-pane-sm aspect-12/5 h-auto object-contain" kind="logo" src={props.logo} />}>
             <Show when={props.name}>
               <Text class={`text-center max-w-full ${packClass("Title", "wordmark")} @max-md/credits-body:text-display-xl`}>{props.name}</Text>
             </Show>
           </Show>
           <For each={[...props.sections, ...engineCredits.map((s) => ({ ...s, title: t(s.title) }))]}>
             {(s) => (
-            <View class="w-full max-w-140 items-center text-center gap-y-5">
+            <View class="w-full max-w-pane-md items-center text-center gap-y-5">
               <Text class={`${packClass("Screen", "note")} text-lg font-bold uppercase tracking-kicker text-fg`}>
                 {s().title}
               </Text>
@@ -90,8 +90,8 @@ export function CreditsScreen(props: CreditsScreenProps) {
             </View>
             )}
           </For>
-          <View class="w-full max-w-140">{props.end?.()}</View>
-          <View class="w-full max-w-140">{props.licences?.()}</View>
+          <View class="w-full max-w-pane-md">{props.end?.()}</View>
+          <View class="w-full max-w-pane-md">{props.licences?.()}</View>
         </View>
       </View>
     </ScreenStage>

@@ -97,20 +97,20 @@ export function AbilitySlot(props: AbilitySlotProps) {
           </View>
         </Show>
         <Show when={ult() && !cooling() && !off()}>
-          <View class="absolute inset-x-0 -bottom-2 flex-row justify-center pointer-events-none">
+          <View class="absolute inset-x-0 -bottom-sm flex-row justify-center pointer-events-none">
             <Show when={!full()} fallback={<Text class={`whitespace-nowrap ${packClass("Ability", "chip", "ready")}`}>{t("component.ability-slot.ready")}</Text>}>
               <Text class={`whitespace-nowrap ${packClass("Ability", "chip", "ult")}`}>{`${formatNumber(charge() * 100, { decimals: 0 })}%`}</Text>
             </Show>
           </View>
         </Show>
         <Show when={props.cost && !cooling() && !props.locked && !ult()}>
-          <Text class={`absolute bottom-0.5 start-0.5 whitespace-nowrap ${packClass("Ability", "chip", "cost")} ${props.unaffordable ? packClass("Ability", "chip", "short") : ""}`}>{props.cost}</Text>
+          <Text class={`absolute bottom-xxs start-xxs whitespace-nowrap ${packClass("Ability", "chip", "cost")} ${props.unaffordable ? packClass("Ability", "chip", "short") : ""}`}>{props.cost}</Text>
         </Show>
         <Show when={props.count > 0}>
-          <Text class={`absolute end-1.5 bottom-1.5 ${packClass("Ability", "chip", "count")}`}>{formatNumber(props.count)}</Text>
+          <Text class={`absolute end-xs bottom-xs ${packClass("Ability", "chip", "count")}`}>{formatNumber(props.count)}</Text>
         </Show>
         <Show when={props.maxCharges > 1 && !props.locked}>
-          <Text class={`absolute -top-1.5 -end-1.5 whitespace-nowrap ${packClass("Ability", "chip", "charges")}`}>{formatNumber(props.charges)}</Text>
+          <Text class={`absolute -top-xs -end-xs whitespace-nowrap ${packClass("Ability", "chip", "charges")}`}>{formatNumber(props.charges)}</Text>
         </Show>
       </Button>
       <Show when={props.maxLevel > 0}>

@@ -51,11 +51,20 @@
   --size-ultimate: 84px;
   /* Independent presentation roles, not aliases for individual literals. */
   --size-icon-xs: 14px;
+  --size-icon-xxs: 12px;
   --size-icon-sm: 16px;
   --size-icon: 20px;
   --size-icon-lg: 24px;
   --size-icon-xl: 32px;
+  --size-icon-xxl: 40px;
   --size-icon-art: 48px;
+  --size-icon-display: 64px;
+  --size-dot-xs: 4px;
+  --size-dot: 6px;
+  --size-dot-lg: 8px;
+  --size-line: 1px;
+  --size-line-thick: 2px;
+  --size-indicator: 3px;
   --size-glyph: 16px;
   --size-glyph-lg: 24px;
   --size-tile: 180px;
@@ -81,10 +90,13 @@
   --size-overhead-bar: 46px;
   --size-overhead-resource: 37px;
   --size-meter: 6px;
+  --size-meter-thin: 4px;
+  --size-meter-lg: 12px;
   --size-meter-thick: 18px;
   --size-objective-marker: 8px;
   --size-hud-vitals: 360px;
   --size-hud-objectives: 300px;
+  --size-touch-clearance: 144px;
   /* Panel, column and track widths (`--measure-*`): how wide a block of
      content runs before it wraps or scrolls. */
   --measure-xs: 200px;

@@ -53,7 +53,7 @@ export interface RevealProps {
 export function Reveal(props: RevealProps) {
   return (
     <View class={`@container/reveal-body @Layout.fill w-full gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title || t("meta.reveal.title")} busy={(props.state ?? "sealed") === 'loading'|| (props.state ?? "sealed") === 'revealing'}>
-      <View class="absolute start-4 end-3/10 top-0 h-px bg-linear-to-r from-sheen to-transparent to-70% pointer-events-none" />
+      <View class="absolute start-lg end-3/10 top-0 h-line bg-linear-to-r from-sheen to-transparent to-70% pointer-events-none" />
       <View class={`min-h-control border-b border-border-muted w-full items-center text-center py-1 px-4 gap-0.5`}>
         <Show when={props.kicker}>
           <Text class={`text-xs font-semibold tracking-kicker uppercase text-fg-subtle`}>
@@ -69,12 +69,12 @@ export function Reveal(props: RevealProps) {
               <Show when={(props.state ?? "sealed") === 'revealed'} fallback={
                 <>
                   <View class={`@Layout.fill justify-center items-center w-full py-6 gap-2`}>
-                    <View class="size-28 rounded-capsule bg-well inset-ring-regular inset-ring-gold shadow-glow items-center justify-center">
-                      <Icon class="size-16 text-gold" name={props.icon || 'bag'} />
+                    <View class="size-xxl rounded-capsule bg-well inset-ring-regular inset-ring-gold shadow-glow items-center justify-center">
+                      <Icon class="size-icon-display text-gold" name={props.icon || 'bag'} />
                     </View>
                   </View>
                   <Show when={props.body}>
-                    <Text class={`text-caption text-fg-muted self-center max-w-105 text-center`}>
+                    <Text class={`text-caption text-fg-muted self-center max-w-md text-center`}>
                       {props.body}
                     </Text>
                   </Show>
@@ -88,16 +88,16 @@ export function Reveal(props: RevealProps) {
                         <Button variant="ghost" class="gap-1 group/reward w-full p-0 hover:bg-transparent hover:bg-none hover:shadow-none" disabled={(props.disabled ?? false)} label={t("meta.reveal.reward", { name: reward().name, rarity: reward().rarity === 'mythic' ? t("meta.rarity.mythic") : reward().rarity === 'legendary' ? t("meta.rarity.legendary") : reward().rarity === 'epic' ? t("meta.rarity.epic") : reward().rarity === 'rare' ? t("meta.rarity.rare") : reward().rarity === 'uncommon' ? t("meta.rarity.uncommon") : t("meta.rarity.common") })} onPress={(e) => props.onInspect?.(e, reward().id)} data-tier-common={(reward().rarity || 'common') === "common"} data-tier-uncommon={reward().rarity === "uncommon"} data-tier-rare={reward().rarity === "rare"} data-tier-epic={reward().rarity === "epic"} data-tier-legendary={reward().rarity === "legendary"} data-tier-mythic={reward().rarity === "mythic"}>
                           <View class="w-full items-center text-center gap-1">
                             <Flourish kind="reveal" rarity={reward().rarity} shots={[{ id: reward().id }]} class="max-w-full">
-                              <View class={`relative @Layout.fill justify-center items-center w-30 max-w-full aspect-square gap-2 overflow-hidden @max-reflow/reveal-body:w-24 group-data-tier-uncommon/reward:inset-ring-regular group-data-tier-uncommon/reward:inset-ring-uncommon group-data-tier-rare/reward:inset-ring-regular group-data-tier-rare/reward:inset-ring-rare group-data-tier-epic/reward:inset-ring-regular group-data-tier-epic/reward:inset-ring-epic group-data-tier-legendary/reward:inset-ring-regular group-data-tier-legendary/reward:inset-ring-legendary group-data-tier-mythic/reward:inset-ring-regular group-data-tier-mythic/reward:inset-ring-mythic ${packClass("Slot", "frame")}`}>
+                              <View class={`relative @Layout.fill justify-center items-center w-art max-w-full aspect-square gap-2 overflow-hidden @max-reflow/reveal-body:w-xl group-data-tier-uncommon/reward:inset-ring-regular group-data-tier-uncommon/reward:inset-ring-uncommon group-data-tier-rare/reward:inset-ring-regular group-data-tier-rare/reward:inset-ring-rare group-data-tier-epic/reward:inset-ring-regular group-data-tier-epic/reward:inset-ring-epic group-data-tier-legendary/reward:inset-ring-regular group-data-tier-legendary/reward:inset-ring-legendary group-data-tier-mythic/reward:inset-ring-regular group-data-tier-mythic/reward:inset-ring-mythic ${packClass("Slot", "frame")}`}>
                                 <Icon class="size-7/10" name={reward().icon} />
-                                <View class="absolute bottom-0 h-0.75 text-common bg-current inset-x-2 group-data-tier-uncommon/reward:text-uncommon group-data-tier-rare/reward:text-rare group-data-tier-epic/reward:text-epic group-data-tier-legendary/reward:text-legendary group-data-tier-mythic/reward:text-mythic" />
+                                <View class="absolute bottom-0 h-indicator text-common bg-current inset-x-sm group-data-tier-uncommon/reward:text-uncommon group-data-tier-rare/reward:text-rare group-data-tier-epic/reward:text-epic group-data-tier-legendary/reward:text-legendary group-data-tier-mythic/reward:text-mythic" />
                                 <Show when={reward().amount}>
-                                  <Text class={`absolute end-1 bottom-2 text-xs font-bold leading-snug whitespace-nowrap ${packClass("Chip", "frame", "tight")}`}>
+                                  <Text class={`absolute end-xs bottom-sm text-xs font-bold leading-snug whitespace-nowrap ${packClass("Chip", "frame", "tight")}`}>
                                     {reward().amount}
                                   </Text>
                                 </Show>
                                 <Show when={reward().fresh}>
-                                  <View class={`bg-hud-accent text-fg absolute end-2 top-2 shadow-glow-sm ring-regular ring-shade-deep size-1 rounded-capsule`} label={t("meta.new")} />
+                                  <View class={`bg-hud-accent text-fg absolute end-sm top-sm shadow-glow-sm ring-regular ring-shade-deep size-dot-xs rounded-capsule`} label={t("meta.new")} />
                                 </Show>
                               </View>
                             </Flourish>

@@ -13,10 +13,10 @@ export interface EffectSheetProps {
 
 function Target(props: EffectSheetProps) {
   if (props.kind == "levelUp") return <View class="px-6 py-2 rounded-panel bg-glass"><Text class="text-display-md font-bold text-gold">LV 12</Text></View>;
-  if (props.kind == "highlight") return <Button variant="primary" class="h-14 w-56" onPress={() => {}}><Text>Claim</Text></Button>;
-  if (props.kind == "purchase") return <View class="flex-row items-center gap-1 pl-2 pr-4 h-10 rounded-full bg-glass"><Icon class="size-7" name="coin" /><Text class="text-lg font-bold text-fg">12,480</Text></View>;
+  if (props.kind == "highlight") return <Button variant="primary" class="h-lg w-5xl" onPress={() => {}}><Text>Claim</Text></Button>;
+  if (props.kind == "purchase") return <View class="flex-row items-center gap-1 pl-2 pr-4 h-control rounded-full bg-glass"><Icon class="size-icon-lg" name="coin" /><Text class="text-lg font-bold text-fg">12,480</Text></View>;
   const name = props.kind == "reward" ? "chest" : props.rarity == "legendary" ? "crown" : props.rarity == "rare" ? "shield" : "gem";
-  return <View class="size-24 items-center justify-center rounded-field bg-tile border-2 border-border-strong"><Icon class="size-16" name={name} /></View>;
+  return <View class="size-xxl items-center justify-center rounded-field bg-tile border-2 border-border-strong"><Icon class="size-icon-display" name={name} /></View>;
 }
 
 export function EffectSheet(props: EffectSheetProps) {
@@ -26,9 +26,9 @@ export function EffectSheet(props: EffectSheetProps) {
         <Target {...props} />
       </Flourish>
       {/* The gallery's caption sits on the pack's ground, clear of the effect's light. */}
-      <View class="absolute bottom-0 inset-x-0 h-10 bg-bg" />
-      <View class="absolute bottom-0 inset-x-0 h-10 bg-scrim" />
-      <Text class="absolute bottom-16 text-sm text-fg-muted">{`Flourish · ${props.kind}${props.rarity ? ` · ${props.rarity}` : ""}`}</Text>
+      <View class="absolute bottom-0 inset-x-0 h-md bg-bg" />
+      <View class="absolute bottom-0 inset-x-0 h-md bg-scrim" />
+      <Text class="absolute bottom-3xl text-sm text-fg-muted">{`Flourish · ${props.kind}${props.rarity ? ` · ${props.rarity}` : ""}`}</Text>
     </View>
   );
 }

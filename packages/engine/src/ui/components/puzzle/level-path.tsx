@@ -56,78 +56,81 @@ export function PuzzleLevelPath(props: PuzzleLevelPathProps) {
                     </Text>
                   </View>
                 </View>
-                <View class={`w-full h-1.25 bg-track gap-2`}>
-                  <View class="absolute top-1 left-1 h-full bg-linear-to-r from-gold to-gold-hi shadow-glow shadow-gold" style={{ width: `${(100 * (c().total > 0 ? (c().earned >= c().total ? 1 : c().earned / c().total) : 0))}%` }} />
+                <View class={`w-full h-meter-thin bg-track gap-2`}>
+                  <View class="absolute top-0 left-0 h-full bg-linear-to-r from-gold to-gold-hi shadow-glow shadow-gold" style={{ width: `${(100 * (c().total > 0 ? (c().earned >= c().total ? 1 : c().earned / c().total) : 0))}%` }} />
                 </View>
               </View>
               <View class="gap-0" role="listbox" label={c().label}>
                 <For each={props.levels}>
                   {(l, i) => (
                   <Show when={l().chapter === c().id}>
-                    <View class={`group/lane flex-row items-center w-full pt-1 pb-8.75 gap-0 data-worded:pb-14.75`} data-starred={l().state === 'done'} data-worded={l().state === 'current' || l().state === 'open' || l().id === props.selected} data-state-current={(l().state) === 'current'} data-state-locked={(l().state) === 'locked'} data-state-open={(l().state) === 'open'} data-selected={l().id === props.selected}>
-                      {/* The roads run across the track the discs' centres span: the lane less a stop, inset by half a stop. */}
-                      <View class="absolute inset-y-0 left-18 right-18">
+                    <View class="group/lane w-full px-18" data-starred={l().state === 'done'} data-worded={l().state === 'current' || l().state === 'open' || l().id === props.selected} data-state-current={(l().state) === 'current'} data-state-locked={(l().state) === 'locked'} data-state-open={(l().state) === 'open'} data-selected={l().id === props.selected}>
+                      {/* The lane's inline padding is half a stop and each stop is a zero-width column, so x places a disc's centre across the row the roads run in. */}
+                      <View class="relative flex-row items-center w-full pt-xs pb-xxl gap-0 group-data-worded/lane:pb-3xl">
                         <Show when={i() > 0 && (props.levels ?? [])[i() - 1]['chapter'] === l().chapter}>
                           <View class="absolute inset-y-0" style={{ left: `${100 * Math.min((props.levels ?? [])[i() - 1]['x'], l().x)}%`, width: `${100 * Math.abs((props.levels ?? [])[i() - 1]['x'] - l().x)}%` }}>
-                            <View class={`absolute -left-1.5 -right-1.5 @max-reflow/level-path-body:-left-1.25 @max-reflow/level-path-body:-right-1.25 bg-fg shadow-plate ring-thick ring-shade-deep -top-1.5 h-3 rounded-capsule data-lit:bg-linear-to-r data-lit:from-gold-hi data-lit:to-gold data-lit:bg-transparent @max-reflow/level-path-body:-top-1.25 @max-reflow/level-path-body:h-2.5`} data-lit={l().state === 'done' || l().state === 'current'} />
-                          </View>
-                          <View class="absolute inset-y-0 w-0" style={{ left: `${100 * l().x}%` }}>
-                            <View class={`absolute -left-1.5 @max-reflow/level-path-body:-left-1.25 bg-fg shadow-plate ring-thick ring-shade-deep -top-1.5 h-14.75 w-3 rounded-capsule data-lit:bg-linear-to-r data-lit:from-gold-hi data-lit:to-gold data-lit:bg-transparent @max-reflow/level-path-body:-top-1.25 @max-reflow/level-path-body:h-10.5 @max-reflow/level-path-body:w-2.5`} data-lit={l().state === 'done' || l().state === 'current'} />
-                          </View>
-                        </Show>
-                        <Show when={i() + 1 < (props.levels ?? []).length && (props.levels ?? [])[i() + 1]['chapter'] === l().chapter}>
-                          <View class="absolute inset-y-0 w-0" style={{ left: `${100 * l().x}%` }}>
-                            <View class={`absolute -left-1.5 @max-reflow/level-path-body:-left-1.25 bg-fg shadow-plate ring-thick ring-shade-deep bottom-0 w-3 rounded-capsule data-lit:bg-linear-to-r data-lit:from-gold-hi data-lit:to-gold data-lit:bg-transparent top-13 @max-reflow/level-path-body:top-9.5 @max-reflow/level-path-body:w-2.5`} data-lit={(props.levels ?? [])[i() + 1]['state'] === 'done' || (props.levels ?? [])[i() + 1]['state'] === 'current'} />
+                            {/* The road along the lane's top edge, with a round joint at each end where it meets the vertical roads. */}
+                            <View class={`absolute inset-x-0 top-0 -translate-y-1/2 h-meter-lg bg-fg shadow-plate ring-thick ring-shade-deep rounded-capsule data-lit:bg-linear-to-r data-lit:from-gold-hi data-lit:to-gold data-lit:bg-transparent`} data-lit={l().state === 'done' || l().state === 'current'} />
+                            <View class={`absolute left-0 top-0 -translate-x-1/2 -translate-y-1/2 size-meter-lg bg-fg shadow-plate ring-thick ring-shade-deep rounded-capsule data-lit:bg-linear-to-r data-lit:from-gold-hi data-lit:to-gold data-lit:bg-transparent`} data-lit={l().state === 'done' || l().state === 'current'} />
+                            <View class={`absolute right-0 top-0 translate-x-1/2 -translate-y-1/2 size-meter-lg bg-fg shadow-plate ring-thick ring-shade-deep rounded-capsule data-lit:bg-linear-to-r data-lit:from-gold-hi data-lit:to-gold data-lit:bg-transparent`} data-lit={l().state === 'done' || l().state === 'current'} />
                           </View>
                         </Show>
-                      </View>
-                      <View class="@Layout.fill" style={{ flexGrow: String(String(l().x)) }} />
-                      <View class="items-center justify-center @Layout.content w-36 h-24 @max-reflow/level-path-body:h-16.75">
-                        <View class={`flex-row items-center justify-center gap-1 group/node min-h-control min-w-control text-fg bg-linear-to-b from-plate-hi to-plate-lo shadow-float inset-ring-regular inset-ring-border-strong transition duration-control p-0 size-16 rounded-capsule @max-reflow/level-path-body:size-12.75 data-state-current:text-hud-accent-fg data-state-current:from-hud-accent-hi data-state-current:to-hud-accent data-state-current:shadow-glow-lg data-state-current:ring-beacon data-state-current:ring-entry-grain data-state-current:inset-ring-thick data-state-current:inset-ring-knob data-state-current:size-24 data-state-locked:text-fg-muted data-state-locked:from-layer-2 data-state-locked:to-layer-1 data-state-locked:shadow-plate data-state-locked:inset-ring-regular data-state-locked:inset-ring-border data-state-open:shadow-float data-state-open:inset-ring-thick data-state-open:inset-ring-hud-accent hover:shadow-float hover:inset-ring-regular hover:inset-ring-border-strong data-selected:inset-shadow-lit data-selected:ring-marker data-selected:ring-knob data-selected:inset-ring-regular data-selected:inset-ring-border-strong focus-visible:ring-marker focus-visible:ring-rim-strong focus-visible:inset-ring-regular focus-visible:inset-ring-border-strong @max-reflow/level-path-body:data-state-current:size-16.75`} role="option" selected={l().id === props.selected} disabled={l().state === 'locked'} label={l().state === 'locked' ? t("puzzle.path.levelLocked", { number: l().number }) : l().state === 'done' ? t("puzzle.path.levelDone", { number: l().number, stars: l().stars, max: l().maxStars }) : l().state === 'current' ? t("puzzle.path.levelCurrent", { number: l().number }) : t("puzzle.path.levelOpen", { number: l().number })} onPress={(e) => props.onChoose?.(e, l().id)} onAction={{ details: (e) => props.onDetails?.(e, l().id) }} data-state-current={(l().state) === 'current'} data-state-locked={(l().state) === 'locked'} data-state-open={(l().state) === 'open'} data-selected={l().id === props.selected}
-                          current={l().state === "current"}
-                          agentActions={props.onDetails && l().state !== "locked" ? "details" : undefined}
-                          onAgent={(e) => { if (e.key === "details") props.onDetails?.(e, l().id); }}
-                        >
-                          <View class="items-center max-w-105 mx-auto gap-2 size-full">
-                            <Show when={l().state === 'locked'} fallback={
-                                <Text class={`text-4xl leading-flat font-bold tabular-nums whitespace-nowrap text-shadow-lift text-shadow-bg group-data-state-current/node:text-display-lg group-data-state-current/node:text-shadow-none`} data-length-long={(l().number >= 10000 ? 'longer' : l().number >= 1000 ? 'long' : null) === 'long'} data-length-longer={(l().number >= 10000 ? 'longer' : l().number >= 1000 ? 'long' : null) === 'longer'}>
-                                  {formatNumber(l().number)}
-                                </Text>
-                            }>
-                              <Icon class="size-19/50" name="lock" />
+                        <View class="@Layout.fill" style={{ flexGrow: String(String(l().x)) }} />
+                        <View class="relative @Layout.content w-0 h-xxl @max-reflow/level-path-body:h-xl">
+                          <Show when={i() > 0 && (props.levels ?? [])[i() - 1]['chapter'] === l().chapter}>
+                            <View class={`absolute left-0 -translate-x-1/2 -top-xs bottom-1/2 w-meter-lg bg-fg shadow-plate ring-thick ring-shade-deep rounded-capsule data-lit:bg-linear-to-r data-lit:from-gold-hi data-lit:to-gold data-lit:bg-transparent`} data-lit={l().state === 'done' || l().state === 'current'} />
+                          </Show>
+                          <Show when={i() + 1 < (props.levels ?? []).length && (props.levels ?? [])[i() + 1]['chapter'] === l().chapter}>
+                            <View class={`absolute left-0 -translate-x-1/2 top-1/2 -bottom-xxl group-data-worded/lane:-bottom-3xl w-meter-lg bg-fg shadow-plate ring-thick ring-shade-deep rounded-capsule data-lit:bg-linear-to-r data-lit:from-gold-hi data-lit:to-gold data-lit:bg-transparent`} data-lit={(props.levels ?? [])[i() + 1]['state'] === 'done' || (props.levels ?? [])[i() + 1]['state'] === 'current'} />
+                          </Show>
+                          <View class="absolute left-0 top-1/2 -translate-x-1/2 -translate-y-1/2">
+                            <View class={`flex-row items-center justify-center gap-1 group/node min-h-control min-w-control text-fg bg-linear-to-b from-plate-hi to-plate-lo shadow-float inset-ring-regular inset-ring-border-strong transition duration-control p-0 size-xl rounded-capsule @max-reflow/level-path-body:size-lg data-state-current:text-hud-accent-fg data-state-current:from-hud-accent-hi data-state-current:to-hud-accent data-state-current:shadow-glow-lg data-state-current:ring-beacon data-state-current:ring-entry-grain data-state-current:inset-ring-thick data-state-current:inset-ring-knob data-state-current:size-xxl data-state-locked:text-fg-muted data-state-locked:from-layer-2 data-state-locked:to-layer-1 data-state-locked:shadow-plate data-state-locked:inset-ring-regular data-state-locked:inset-ring-border data-state-open:shadow-float data-state-open:inset-ring-thick data-state-open:inset-ring-hud-accent hover:shadow-float hover:inset-ring-regular hover:inset-ring-border-strong data-selected:inset-shadow-lit data-selected:ring-marker data-selected:ring-knob data-selected:inset-ring-regular data-selected:inset-ring-border-strong focus-visible:ring-marker focus-visible:ring-rim-strong focus-visible:inset-ring-regular focus-visible:inset-ring-border-strong @max-reflow/level-path-body:data-state-current:size-xl`} role="option" selected={l().id === props.selected} disabled={l().state === 'locked'} label={l().state === 'locked' ? t("puzzle.path.levelLocked", { number: l().number }) : l().state === 'done' ? t("puzzle.path.levelDone", { number: l().number, stars: l().stars, max: l().maxStars }) : l().state === 'current' ? t("puzzle.path.levelCurrent", { number: l().number }) : t("puzzle.path.levelOpen", { number: l().number })} onPress={(e) => props.onChoose?.(e, l().id)} onAction={{ details: (e) => props.onDetails?.(e, l().id) }} data-state-current={(l().state) === 'current'} data-state-locked={(l().state) === 'locked'} data-state-open={(l().state) === 'open'} data-selected={l().id === props.selected}
+                              current={l().state === "current"}
+                              agentActions={props.onDetails && l().state !== "locked" ? "details" : undefined}
+                              onAgent={(e) => { if (e.key === "details") props.onDetails?.(e, l().id); }}
+                            >
+                              <View class="items-center mx-auto gap-2 size-full">
+                                <Show when={l().state === 'locked'} fallback={
+                                    <Text class={`text-4xl leading-flat font-bold tabular-nums whitespace-nowrap text-shadow-lift text-shadow-bg group-data-state-current/node:text-display-lg group-data-state-current/node:text-shadow-none`} data-length-long={(l().number >= 10000 ? 'longer' : l().number >= 1000 ? 'long' : null) === 'long'} data-length-longer={(l().number >= 10000 ? 'longer' : l().number >= 1000 ? 'long' : null) === 'longer'}>
+                                      {formatNumber(l().number)}
+                                    </Text>
+                                }>
+                                  <Icon class="size-19/50" name="lock" />
+                                </Show>
+                              </View>
+                            </View>
+                            <Show when={l().state === 'done'}>
+                              <View class={`flex-row items-end absolute top-full -mt-3 left-1/2 -translate-x-1/2 bg-linear-to-b from-plate-hi to-plate-lo shadow-plate py-0.5 px-1 gap-0 rounded-capsule`} data-state-current={(l().state) === 'current'} data-state-locked={(l().state) === 'locked'} data-state-open={(l().state) === 'open'}>
+                                <Icon class="text-fg-muted size-icon-xs @max-reflow/level-path-body:size-icon-xxs data-lit:text-gold " name="star" data-lit={l().stars >= 1} />
+                                <Show when={l().maxStars >= 2}>
+                                  <Icon class="text-fg-muted size-icon @max-reflow/level-path-body:size-icon-sm data-lit:text-gold " name="star" data-lit={l().stars >= 2} />
+                                </Show>
+                                <Show when={l().maxStars >= 3}>
+                                  <Icon class="text-fg-muted size-icon-xs @max-reflow/level-path-body:size-icon-xxs data-lit:text-gold " name="star" data-lit={l().stars >= 3} />
+                                </Show>
+                              </View>
                             </Show>
-                          </View>
-                        </View>
-                        <Show when={l().state === 'done'}>
-                          <View class={`flex-row items-end absolute top-17 @max-reflow/level-path-body:top-11.75 left-1/2 -translate-x-1/2 bg-linear-to-b from-plate-hi to-plate-lo shadow-plate py-0.5 px-1 gap-0 rounded-capsule`} data-state-current={(l().state) === 'current'} data-state-locked={(l().state) === 'locked'} data-state-open={(l().state) === 'open'}>
-                            <Icon class="text-fg-muted size-4.25 @max-reflow/level-path-body:size-3.25 data-lit:text-gold " name="star" data-lit={l().stars >= 1} />
-                            <Show when={l().maxStars >= 2}>
-                              <Icon class="text-fg-muted size-icon @max-reflow/level-path-body:size-icon-sm data-lit:text-gold " name="star" data-lit={l().stars >= 2} />
-                            </Show>
-                            <Show when={l().maxStars >= 3}>
-                              <Icon class="text-fg-muted size-4.25 @max-reflow/level-path-body:size-3.25 data-lit:text-gold " name="star" data-lit={l().stars >= 3} />
-                            </Show>
-                          </View>
-                        </Show>
-                        <Show when={l().state === 'current'} fallback={
-                            <Show when={l().id === props.selected} fallback={
-                                <Show when={l().state === 'open'}>
-                                  <Text class={`font-bold text-xs leading-loose text-fg absolute top-21 left-1/2 -translate-x-1/2 whitespace-nowrap tracking-label uppercase bg-tile py-0 px-1 @max-reflow/level-path-body:top-15.75 group-data-starred/lane:top-23 @max-reflow/level-path-body:group-data-starred/lane:top-17.75`}>
-                                    {t("puzzle.path.open")}
+                            <Show when={l().state === 'current'} fallback={
+                                <Show when={l().id === props.selected} fallback={
+                                    <Show when={l().state === 'open'}>
+                                      <Text class={`font-bold text-xs leading-loose text-fg absolute top-full mt-1 left-1/2 -translate-x-1/2 whitespace-nowrap tracking-label uppercase bg-tile py-0 px-1 group-data-starred/lane:mt-3`}>
+                                        {t("puzzle.path.open")}
+                                      </Text>
+                                    </Show>
+                                }>
+                                  <Text class={`font-bold text-xs leading-loose text-fg absolute top-full mt-1 left-1/2 -translate-x-1/2 whitespace-nowrap tracking-label uppercase bg-tile py-0 px-1 group-data-starred/lane:mt-3`}>
+                                    {t("puzzle.path.selected")}
                                   </Text>
                                 </Show>
                             }>
-                              <Text class={`font-bold text-xs leading-loose text-fg absolute top-21 left-1/2 -translate-x-1/2 whitespace-nowrap tracking-label uppercase bg-tile py-0 px-1 @max-reflow/level-path-body:top-15.75 group-data-starred/lane:top-23 @max-reflow/level-path-body:group-data-starred/lane:top-17.75`}>
-                                {t("puzzle.path.selected")}
+                              <Text class={`absolute top-full mt-1 left-1/2 -translate-x-1/2 whitespace-nowrap font-bold tracking-label uppercase text-caption text-hud-accent-fg bg-hud-accent-hi rounded-control py-0.75 px-3`}>
+                                {t("puzzle.path.play")}
                               </Text>
                             </Show>
-                        }>
-                          <Text class={`absolute top-25 left-1/2 -translate-x-1/2 whitespace-nowrap font-bold tracking-label uppercase text-caption @max-reflow/level-path-body:top-17.75 text-hud-accent-fg bg-hud-accent-hi rounded-control py-0.75 px-3`}>
-                            {t("puzzle.path.play")}
-                          </Text>
-                        </Show>
+                          </View>
+                        </View>
+                        <View class="@Layout.fill" style={{ flexGrow: String(`${(1 + (-(l().x)))}`) }} />
                       </View>
-                      <View class="@Layout.fill" style={{ flexGrow: String(`${(1 + (-(l().x)))}`) }} />
                     </View>
                   </Show>
                   )}

@@ -21,6 +21,8 @@ export interface MapGlyph {
 
 export interface MapRendererProps {
   class?: string | undefined;
+  /** A fixed width in px over the slot's size role, compact or not (a game's own minimap size). */
+  width?: number | undefined;
   slot?: string | undefined;
   label: string;
   texture?: Texture | 0 | undefined;
@@ -100,7 +102,7 @@ function MapMarker(props: { marker: MapGlyph; round: boolean; rim: number; clipO
     <View class={`absolute -translate-x-1/2 -translate-y-1/2 pointer-events-none data-edge:opacity-soft ${props.class ?? ""}`}
       style={{ left: `${at().x * 100}%`, top: `${at().y * 100}%` }} data-edge={edge()} role="image" label={m().label}>
       <View
-        class={`relative size-2 rounded-full bg-fg ring-regular ring-well data-ally:bg-ally-ink data-own:bg-hud-accent data-foe:rounded-none data-foe:rotate-45 data-foe:bg-danger data-foe:shadow-glow-sm data-foe:shadow-foe data-boss:size-3 data-boss:rounded-none data-boss:rotate-45 data-boss:bg-danger data-objective:size-3 data-objective:rounded-none data-objective:rotate-45 data-objective:bg-gold data-loot:rounded-none data-loot:bg-epic data-poi:bg-ally-ink data-neutral:rounded-none data-neutral:rotate-45 data-neutral:bg-gold data-base:size-2.5 data-base:rounded-control data-player:size-3 data-player:bg-hud-accent data-player:border-regular data-player:border-accent data-ping:size-4.5 data-ping:bg-transparent data-ping:inset-ring-regular data-ping:inset-ring-warn data-ping:animate-ping data-alert:size-4.5 data-alert:bg-transparent data-alert:inset-ring-regular data-alert:inset-ring-foe data-alert:animate-ping data-car:size-3 data-car:bg-sheen data-arrow:size-0 data-arrow:rounded-none data-arrow:bg-transparent data-arrow:ring-0 data-arrow:border-x-pointer-side data-arrow:border-b-pointer data-arrow:border-x-transparent data-arrow:border-b-fg data-start:w-3.5 data-start:h-1 data-start:rounded-none data-start:ring-0 ${packClass("Map", "marker")} ${m().class ?? ""}`}
+        class={`relative size-dot rounded-full bg-fg ring-regular ring-well data-ally:bg-ally-ink data-own:bg-hud-accent data-foe:rounded-none data-foe:rotate-45 data-foe:bg-danger data-foe:shadow-glow-sm data-foe:shadow-foe data-boss:size-icon-xxs data-boss:rounded-none data-boss:rotate-45 data-boss:bg-danger data-objective:size-icon-xxs data-objective:rounded-none data-objective:rotate-45 data-objective:bg-gold data-loot:rounded-none data-loot:bg-epic data-poi:bg-ally-ink data-neutral:rounded-none data-neutral:rotate-45 data-neutral:bg-gold data-base:size-dot-lg data-base:rounded-control data-player:size-icon-xxs data-player:bg-hud-accent data-player:border-regular data-player:border-accent data-ping:size-icon-sm data-ping:bg-transparent data-ping:inset-ring-regular data-ping:inset-ring-warn data-ping:animate-ping data-alert:size-icon-sm data-alert:bg-transparent data-alert:inset-ring-regular data-alert:inset-ring-foe data-alert:animate-ping data-car:size-icon-xxs data-car:bg-sheen data-arrow:size-0 data-arrow:rounded-none data-arrow:bg-transparent data-arrow:ring-0 data-arrow:border-x-pointer-side data-arrow:border-b-pointer data-arrow:border-x-transparent data-arrow:border-b-fg data-start:w-icon-xxs data-start:h-dot-xs data-start:rounded-none data-start:ring-0 ${packClass("Map", "marker")} ${m().class ?? ""}`}
         style={{ backgroundColor: m().color || undefined, transform: m().heading === undefined ? undefined : `rotate(${m().heading}deg)` }}
         data-ally={m().kind === "ally"} data-own={m().kind === "own"} data-foe={m().kind === "foe" || m().kind === "enemy"}
         data-boss={m().kind === "boss"} data-objective={m().kind === "objective"} data-loot={m().kind === "loot"}
@@ -109,11 +111,11 @@ function MapMarker(props: { marker: MapGlyph; round: boolean; rim: number; clipO
         data-car={m().kind === "car"} data-arrow={m().kind === "arrow"} data-start={m().kind === "start"} />
       <Show when={edge()}>
         <View class="absolute inset-0" style={{ transform: `rotate(${bearing()}deg)` }}>
-          <View class="absolute left-1/2 -top-1.5 w-0.75 h-1.25 -translate-x-1/2 rounded-capsule bg-fg" />
+          <View class="absolute left-1/2 -top-xs w-indicator h-dot-xs -translate-x-1/2 rounded-capsule bg-fg" />
         </View>
       </Show>
       <Show when={m().elevation === "above" || m().elevation === "below"}>
-        <View class="absolute -end-1.5 -top-1 w-2 h-1.75">
+        <View class="absolute -end-xs -top-xs w-dot-lg h-dot">
           <Line class="size-full stroke-fg stroke-[1.5]" viewBox={[8, 7]}
             points={m().elevation === "above" ? [1, 5, 4, 2, 7, 5] : [1, 2, 4, 5, 7, 2]}
             label={t(m().elevation === "above" ? "component.minimap-view.above" : "component.minimap-view.below")} />
@@ -134,6 +136,7 @@ export function MapRenderer(props: MapRendererProps) {
   const driven = () => pathPoints(props.track?.driven ?? "");
   return (
     <View class={`@container/map @Layout.content flex-col items-center gap-y-1 w-minimap max-w-full text-fg data-compact:w-minimap-compact ${packClass("Map", "root")} ${props.class ?? ""}`}
+      style={{ width: props.width === undefined ? undefined : `${props.width}px` }}
       role={props.label ? "group" : undefined} label={props.label || undefined} data-compact={slot().compact}>
       <View class={`relative w-full ${props.track ? "aspect-13/11" : "aspect-square"} ${props.bezel ? "p-1.25 bg-conic from-rim-strong via-rim-soft to-rim-strong shadow-float" : ""} ${props.round ? "rounded-full" : "rounded-card"} ${packClass("Map", "frame")}`}>
         <View class={`relative size-full ${props.round ? "rounded-full" : "rounded-card"} ${props.track ? "" : "overflow-hidden bg-tile shadow-minimap"}`}>
@@ -141,8 +144,8 @@ export function MapRenderer(props: MapRendererProps) {
             <Show when={(props.texture ?? 0) > 0} fallback={
               <For each={Array.from({ length: props.grid ?? 0 }, (_, k) => (k + 1) / ((props.grid ?? 0) + 1))} key={(p) => p}>
                 {(p) => <>
-                  <View class="absolute top-0 bottom-0 w-px bg-rim" style={{ left: `${p() * 100}%` }} />
-                  <View class="absolute left-0 right-0 h-px bg-rim" style={{ top: `${p() * 100}%` }} />
+                  <View class="absolute top-0 bottom-0 w-line bg-rim" style={{ left: `${p() * 100}%` }} />
+                  <View class="absolute left-0 right-0 h-line bg-rim" style={{ top: `${p() * 100}%` }} />
                 </>}
               </For>
             }>

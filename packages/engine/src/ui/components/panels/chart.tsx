@@ -36,8 +36,8 @@ export function Chart(props: ChartProps) {
       <Show when={props.title}>
         <Text class="text-base font-bold text-fg">{props.title}</Text>
       </Show>
-      <View class="flex-row h-48 mt-2 gap-2">
-        <View class="relative w-8 @Layout.content">
+      <View class="flex-row h-4xl mt-2 gap-2">
+        <View class="relative w-md @Layout.content">
           <For each={props.ticks ?? []} key={(k) => k.id}>
             {(k) => (
               <Text class="absolute end-0 -mb-2 text-caption tabular-nums text-fg-muted" style={{ bottom: `${k().at * 100}%` }}>{k().label}</Text>
@@ -47,7 +47,7 @@ export function Chart(props: ChartProps) {
         <View class="relative @Layout.viewport border-s border-border">
           <For each={props.ticks ?? []} key={(k) => k.id}>
             {(k) => (
-              <View class="absolute inset-x-0 h-px bg-rim" style={{ bottom: `${k().at * 100}%` }} />
+              <View class="absolute inset-x-0 h-line bg-rim" style={{ bottom: `${k().at * 100}%` }} />
             )}
           </For>
           <View class="absolute inset-0 flex-row items-end">

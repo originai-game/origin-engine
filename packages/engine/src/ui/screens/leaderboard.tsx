@@ -66,7 +66,7 @@ export function LeaderboardScreen(props: LeaderboardScreenProps) {
       )}
       footer={() => (
         <View class={`w-full max-w-pane-xl flex-row flex-wrap items-center mx-auto gap-md ${packClass("Plate", "frame")}`}>
-          <Text class={`text-center min-w-13 leading-9.5 whitespace-nowrap text-base font-bold tabular-nums @max-reflow/leaderboard-body:min-w-9.5 @max-reflow/leaderboard-body:leading-8 ${packClass("Chip", "frame")}`}>
+          <Text class={`text-center min-w-lg leading-9.5 whitespace-nowrap text-base font-bold tabular-nums @max-reflow/leaderboard-body:min-w-md @max-reflow/leaderboard-body:leading-8 ${packClass("Chip", "frame")}`}>
             {t("screen.leaderboard.MeRank", { value: ordinal(props.me.rank) })}
           </Text>
           <Text class="text-base font-semibold whitespace-nowrap overflow-hidden">
@@ -111,10 +111,10 @@ export function LeaderboardScreen(props: LeaderboardScreenProps) {
           <For each={props.rows}>
             {(r) => (
             <Button variant="ghost" class={`group/row text-fg transition duration-control @Layout.grid grid-cols-[auto_auto_minmax(0,1fr)_auto] items-center gap-x-md pe-md ps-xs py-xs hover:bg-surface-hover data-mine-you:text-fg data-down:opacity-dim active:scale-nudge ${r().you ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} ${packClass("List", "item")}`} onPress={(e) => props.onRow?.(e, r().id)} data-mine-other={!r().you} data-mine-you={r().you} data-promote={props.tab === "league"&& r().rank <= props.league.promote} data-place-1={(r().rank <= 3 ? r().rank : 0) === 1} data-place-2={(r().rank <= 3 ? r().rank : 0) === 2} data-place-3={(r().rank <= 3 ? r().rank : 0) === 3}>
-              <Text class={`text-center min-w-13 leading-9.5 whitespace-nowrap text-base font-bold tabular-nums rounded-control bg-layer-2 @max-reflow/leaderboard-body:min-w-9.5 @max-reflow/leaderboard-body:leading-8 group-data-place-1/row:bg-none group-data-place-1/row:bg-gold group-data-place-1/row:nine-none group-data-place-1/row:text-gold-fg group-data-place-2/row:bg-none group-data-place-2/row:bg-raised-hi group-data-place-2/row:nine-none group-data-place-2/row:text-fg group-data-place-3/row:bg-none group-data-place-3/row:bg-legendary group-data-place-3/row:nine-none group-data-place-3/row:text-legendary-fg ${r().rank <= 3 ? "" : packClass("Chip", "frame")}`}>
+              <Text class={`text-center min-w-lg leading-9.5 whitespace-nowrap text-base font-bold tabular-nums rounded-control bg-layer-2 @max-reflow/leaderboard-body:min-w-md @max-reflow/leaderboard-body:leading-8 group-data-place-1/row:bg-none group-data-place-1/row:bg-gold group-data-place-1/row:nine-none group-data-place-1/row:text-gold-fg group-data-place-2/row:bg-none group-data-place-2/row:bg-raised-hi group-data-place-2/row:nine-none group-data-place-2/row:text-fg group-data-place-3/row:bg-none group-data-place-3/row:bg-legendary group-data-place-3/row:nine-none group-data-place-3/row:text-legendary-fg ${r().rank <= 3 ? "" : packClass("Chip", "frame")}`}>
                 {t("screen.leaderboard.RowRank", { value: ordinal(r().rank) })}
               </Text>
-              <Art class="size-8 @max-reflow/leaderboard-body:size-6" kind="emblem" src={r().texture} />
+              <Art class="size-icon-lg @max-reflow/leaderboard-body:size-icon" kind="emblem" src={r().texture} />
               <View class="flex-row items-center gap-1">
                 <Text class="text-base font-semibold whitespace-nowrap overflow-hidden">
                   {r().name}

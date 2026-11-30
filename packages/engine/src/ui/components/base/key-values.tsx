@@ -22,7 +22,7 @@ export function KeyValues(props: KeyValuesProps) {
           <Text class={`tabular-nums text-fg font-semibold`}>
             {r().value}
           </Text>
-          <Text class={`min-w-12 text-end tabular-nums text-fg-muted data-up:text-success data-down:text-danger data-hidden:hidden`} data-hidden={!r().delta} data-up={r().delta[0] === "+"} data-down={r().delta[0] === "-" || r().delta[0] === "−"}>
+          <Text class={`min-w-icon-xxl text-end tabular-nums text-fg-muted data-up:text-success data-down:text-danger data-hidden:hidden`} data-hidden={!r().delta} data-up={r().delta[0] === "+"} data-down={r().delta[0] === "-" || r().delta[0] === "−"}>
             {r().delta}
           </Text>
         </View>

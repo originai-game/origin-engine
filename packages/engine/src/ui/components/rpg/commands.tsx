@@ -25,7 +25,7 @@ export function RpgCommands(props: RpgCommandsProps) {
       class={`group/dock-rpg-commands @container/commands-body @Layout.content flex-col w-full gap-y-2 ${packClass("Panel", "frame", "tight")} ${props.class ?? ""}`}
       label={t("rpg.commands.name")} data-compact={dock?.().compact}
     >
-      <View class={`flex-row items-center justify-center w-full @Layout.content min-h-8 py-0.5 px-3 inset-shadow-underline inset-shadow-rim-soft`}>
+      <View class={`flex-row items-center justify-center w-full @Layout.content min-h-control-sm py-0.5 px-3 inset-shadow-underline inset-shadow-rim-soft`}>
         <Text
           role="heading"
           level={3}
@@ -38,7 +38,7 @@ export function RpgCommands(props: RpgCommandsProps) {
         <For each={props.commands ?? []} key={(c) => c.id}>
           {(c) => (
           <Button
-            class={`flex-row items-center justify-center gap-1 group/cmd flex h-19.25 @Layout.text p-0 hover:inset-ring-hairline hover:inset-ring-well-rim data-selected:inset-shadow-lit data-selected:inset-ring-regular data-selected:inset-ring-accent disabled:text-fg-subtle `}
+            class={`flex-row items-center justify-center gap-1 group/cmd flex h-xl @Layout.text p-0 hover:inset-ring-hairline hover:inset-ring-well-rim data-selected:inset-shadow-lit data-selected:inset-ring-regular data-selected:inset-ring-accent disabled:text-fg-subtle `}
             variant={c().id === props.selected ? "primary" : undefined}
             label={c().label}
             selected={c().id === props.selected}

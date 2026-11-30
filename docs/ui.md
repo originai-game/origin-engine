@@ -174,7 +174,11 @@ primitives.
   `min-h-control` and `pb-safe-gutter` read those scales. Explicit layout
   density wins; `auto` selects touch for a coarse pointer, otherwise compact
   below 600 px wide or 500 px high, comfortable otherwise. Container queries
-  change arrangement independently. Numeric utilities remain fixed steps.
+  change arrangement independently. Targets use `touch` or `control*`, icons
+  use `icon*`, dots use `dot*`, bars use `meter*`, rules use `line*` or
+  `indicator`, and panels use `pane-*`; packs can restyle each role.
+  Built-in components size and offset their parts only through these roles;
+  data-driven geometry stays in style expressions.
 - **Declarative layouts (`file.layout` and `@layouts/*`)**: Checked `file.layout`
   content declarations cook to `og.UiLayout` blobs and compose in order:
   engine defaults → active theme/pack layout → configured layout

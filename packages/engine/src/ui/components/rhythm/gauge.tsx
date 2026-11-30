@@ -32,7 +32,7 @@ export function RhythmGauge(props: RhythmGaugeProps) {
   const full = () => (props.value <= 0 ? 0 : props.value >= 1 ? 1 : props.value);
   return (
     <View
-      class={`@container/gauge-body @Layout.pane group/gauge flex-col items-center gap-1 h-full max-w-slot w-full text-fg ${props.class ?? ""}`}
+      class={`@container/gauge-body @Layout.pane group/gauge flex-col items-center gap-1 h-full text-fg ${props.class ?? ""}`}
       data-compact={slot?.().compact}
       data-kind-fever={(props.kind ?? "life") === "fever"}
       data-side-end={(props.side ?? "start") === "end"}
@@ -40,7 +40,7 @@ export function RhythmGauge(props: RhythmGaugeProps) {
       data-ready={props.ready}
     >
       <View
-        class={`relative @Layout.fill w-icon-lg @max-reflow/gauge-body:w-icon-sm group-data-compact/gauge:w-icon-sm overflow-hidden -skew-y-12 group-data-side-end/gauge:skew-y-12 bg-well shadow-plate ring ring-rim data-danger:shadow-glow data-danger:shadow-foe data-danger:ring data-danger:ring-foe data-danger:animate-pulse data-ready:shadow-glow-lg data-ready:inset-ring-hairline data-ready:inset-ring-border`}
+        class={`relative @Layout.fill w-sm @max-reflow/gauge-body:w-xs group-data-compact/gauge:w-xs overflow-hidden -skew-y-12 group-data-side-end/gauge:skew-y-12 bg-well shadow-plate ring ring-rim data-danger:shadow-glow data-danger:shadow-foe data-danger:ring data-danger:ring-foe data-danger:animate-pulse data-ready:shadow-glow-lg data-ready:inset-ring-hairline data-ready:inset-ring-border`}
         role="meter"
         label={(props.kind ?? "life") === "fever" ? t("rhythm.gauge.fever") : t("rhythm.gauge.life")}
         valueMin={0}
@@ -54,7 +54,7 @@ export function RhythmGauge(props: RhythmGaugeProps) {
           style={{ height: `${full() * 100}%` }}
         />
         <For each={Array.from({ length: 9 }, (_, i) => i)}>
-          {(i) => <View class={`absolute left-0 right-0 h-0.75 -translate-y-1/2 bg-shade-deep`} style={{ top: `${(i() + 1) * 10}%` }} />}
+          {(i) => <View class={`absolute left-0 right-0 h-indicator -translate-y-1/2 bg-shade-deep`} style={{ top: `${(i() + 1) * 10}%` }} />}
         </For>
       </View>
       <Text class={`text-xs font-semibold tracking-label uppercase whitespace-nowrap ${packClass("Plate", "frame", "tag")} text-fg-muted group-data-kind-fever/gauge:text-fever-ink`}>

@@ -66,7 +66,7 @@ export function RacingStandings(props: RacingStandingsProps) {
                     {formatNumber(r().position)}
                   </Text>
                   <View
-                    class={`@Layout.content w-1.25 h-icon bg-sheen @max-reflow/standings-body:h-icon-xs group-data-retired/srow:grayscale`}
+                    class={`@Layout.content w-indicator h-icon bg-sheen @max-reflow/standings-body:h-icon-xs group-data-retired/srow:grayscale`}
                     style={{ backgroundColor: r().color || undefined }}
                   />
                   <Text class={`@Layout.fill text-reading font-semibold whitespace-nowrap overflow-hidden text-fg group-data-retired/srow:text-fg-muted group-data-player/srow:text-hud-accent-fg @max-reflow/standings-body:text-caption`}>{r().name}</Text>

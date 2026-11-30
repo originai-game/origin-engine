@@ -39,7 +39,7 @@ export function RhythmDifficulty(props: RhythmDifficultyProps) {
             <For each={props.levels ?? []} key={(l) => l.id}>
               {(l) => (
                 <View
-                  class={`group/difficulty relative @Layout.viewport w-tile max-w-full min-h-slot flex-col items-stretch justify-start pt-3.25 @max-reflow/difficulty-body:pt-1.75 px-4.5 @max-reflow/difficulty-body:px-2.5 pb-sm transition duration-control bg-tile hover:bg-glass shadow-none rounded-none data-selected:bg-surface-hover data-selected:inset-shadow-bar data-selected:inset-shadow-hud-accent data-selected:-translate-y-1.5 @max-reflow/difficulty-body:data-selected:translate-y-0 disabled:opacity-dim disabled:bg-tile disabled:shadow-none`}
+                  class={`group/difficulty relative @Layout.viewport w-tile max-w-full min-h-xl flex-col items-stretch justify-start pt-3.25 @max-reflow/difficulty-body:pt-1.75 px-4.5 @max-reflow/difficulty-body:px-2.5 pb-sm transition duration-control bg-tile hover:bg-glass shadow-none rounded-none data-selected:bg-surface-hover data-selected:inset-shadow-bar data-selected:inset-shadow-hud-accent data-selected:-translate-y-xs @max-reflow/difficulty-body:data-selected:translate-y-0 disabled:opacity-dim disabled:bg-tile disabled:shadow-none`}
                   role="option"
                   label={t("rhythm.difficulty.ratingName", { label: l().label, rating: l().rating })}
                   selected={l().id === props.selected}
@@ -54,7 +54,7 @@ export function RhythmDifficulty(props: RhythmDifficultyProps) {
                   data-tier-special={l().tier === "special"}
                   data-selected={l().id === props.selected}
                 >
-                  <View class={`absolute left-0 right-0 top-0 h-1.25 bg-chart-normal group-data-tier-easy/difficulty:bg-chart-easy group-data-tier-hard/difficulty:bg-chart-hard group-data-tier-expert/difficulty:bg-chart-expert group-data-tier-master/difficulty:bg-chart-master group-data-tier-special/difficulty:bg-fever`} />
+                  <View class={`absolute left-0 right-0 top-0 h-meter-thin bg-chart-normal group-data-tier-easy/difficulty:bg-chart-easy group-data-tier-hard/difficulty:bg-chart-hard group-data-tier-expert/difficulty:bg-chart-expert group-data-tier-master/difficulty:bg-chart-master group-data-tier-special/difficulty:bg-fever`} />
                   <View class={`flex-col items-start @Layout.viewport gap-0.5 @max-reflow/difficulty-body:flex-row @max-reflow/difficulty-body:flex-wrap @max-reflow/difficulty-body:items-center @max-reflow/difficulty-body:gap-x-1`}>
                     <View class={`flex-row items-center flex-wrap gap-y-0.5 gap-x-1 max-w-full @Layout.text @max-reflow/difficulty-body:@Layout.fill @max-reflow/difficulty-body:@Layout.break`}>
                       <Text class={`text-xs font-bold tracking-label uppercase @Layout.text max-w-full whitespace-nowrap text-ellipsis overflow-hidden text-chart-normal group-data-tier-easy/difficulty:text-chart-easy group-data-tier-hard/difficulty:text-chart-hard group-data-tier-expert/difficulty:text-chart-expert group-data-tier-master/difficulty:text-chart-master group-data-tier-special/difficulty:text-fever-ink group-data-selected/difficulty:text-fg`}>

@@ -49,7 +49,7 @@ export interface ArenaVersusProps {
  * the condensed stretch and the fit-down of a too-long team name are
  * dropped, and a phone stacks the sides with the seal between them.
  */
-const PORTRAIT = "@Layout.content size-16 p-0.75 rounded-panel bg-linear-to-b from-rim-strong via-rim via-45% to-rim-soft group-data-compact/versus:size-10";
+const PORTRAIT = "@Layout.content size-portrait p-0.75 rounded-panel bg-linear-to-b from-rim-strong via-rim via-45% to-rim-soft group-data-compact/versus:size-control";
 const NAME = "@Layout.text text-start text-lg leading-tight font-bold text-fg";
 const CAPTION = "@Layout.text text-start text-caption leading-snug font-semibold text-fg-muted";
 const YOU = `@Layout.content self-start text-xs leading-normal font-bold tracking-label uppercase whitespace-nowrap ${packClass("Chip", "frame")}`;
@@ -116,9 +116,9 @@ export function ArenaVersus(props: ArenaVersusProps) {
     <View class={`@container/versus-body @Layout.pane max-w-full group/versus w-full max-h-full flex-row items-stretch ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={t("arena.versus.name")} data-compact={props.compact === true}>
       <View class="w-full @Layout.text flex-row items-stretch gap-x-4 @max-reflow/versus-body:flex-col @max-reflow/versus-body:items-stretch @max-reflow/versus-body:gap-x-0 @max-reflow/versus-body:gap-y-1">
         <Side name={props.nameA || undefined} team="a" fighters={props.sideA ?? []} />
-        <View class="@Layout.content self-center w-22 p-0.75 rounded-panel bg-gold shadow-glow-lg shadow-gold @max-reflow/versus-body:w-13 @max-reflow/versus-body:self-center" aria-hidden="true">
-          <View class="relative w-full h-25 rounded-card bg-gold-fg overflow-hidden flex-row items-center justify-center @max-reflow/versus-body:h-15">
-            <View class="absolute -inset-x-4 -top-6 bottom-0 nine-glow bg-gold opacity-dim" />
+        <View class="@Layout.content self-center w-xl p-0.75 rounded-panel bg-gold shadow-glow-lg shadow-gold @max-reflow/versus-body:w-touch @max-reflow/versus-body:self-center" aria-hidden="true">
+          <View class="relative w-full h-xxl rounded-card bg-gold-fg overflow-hidden flex-row items-center justify-center @max-reflow/versus-body:h-xl">
+            <View class="absolute -inset-x-lg -top-panel bottom-0 nine-glow bg-gold opacity-dim" />
             <Text class="text-6xl leading-none font-bold italic text-gold @max-reflow/versus-body:text-3xl">{t("arena.versus.vs")}</Text>
           </View>
         </View>

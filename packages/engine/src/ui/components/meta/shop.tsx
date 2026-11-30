@@ -67,7 +67,7 @@ export interface ShopProps {
 export function Shop(props: ShopProps) {
   return (
     <View class={`@container/shop-body @Layout.fill gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title !== '' ? props.title : t("general.shop.name")} busy={props.loading}>
-      <View class="absolute start-4 end-3/10 top-0 h-px bg-linear-to-r from-sheen to-transparent to-70% pointer-events-none" />
+      <View class="absolute start-lg end-3/10 top-0 h-line bg-linear-to-r from-sheen to-transparent to-70% pointer-events-none" />
       <View class={`flex-row flex-wrap items-end min-h-control border-b border-border-muted w-full py-1 px-4 gap-3`}>
         <View class="@Layout.viewport w-action gap-0.5 @max-reflow/shop-body:@Layout.break">
           <Show when={props.kicker}>
@@ -138,12 +138,12 @@ export function Shop(props: ShopProps) {
                                 </View>
                               </Flourish>
                               <Show when={o().featured}>
-                                <Text class={`absolute top-2 start-2 bg-hud-accent text-hud-accent-fg text-xs font-bold tracking-label uppercase leading-tight whitespace-nowrap text-ellipsis rounded-card py-0.5 px-1 overflow-hidden max-w-2/5`}>
+                                <Text class={`absolute top-sm start-sm bg-hud-accent text-hud-accent-fg text-xs font-bold tracking-label uppercase leading-tight whitespace-nowrap text-ellipsis rounded-card py-0.5 px-1 overflow-hidden max-w-2/5`}>
                                   {t("general.shop.featured")}
                                 </Text>
                               </Show>
                               <Show when={o().badge}>
-                                <Text class={`font-bold text-xs leading-tight tabular-nums bg-gold text-gold-fg rounded-control transition duration-control absolute top-2 tracking-label uppercase whitespace-nowrap text-ellipsis end-2 py-0.5 px-1 overflow-hidden data-tone-success:bg-none data-tone-success:bg-success data-tone-success:text-success-fg`} data-tone-success={(o().badgeTone) === 'success'}>
+                                <Text class={`font-bold text-xs leading-tight tabular-nums bg-gold text-gold-fg rounded-control transition duration-control absolute top-sm tracking-label uppercase whitespace-nowrap text-ellipsis end-sm py-0.5 px-1 overflow-hidden data-tone-success:bg-none data-tone-success:bg-success data-tone-success:text-success-fg`} data-tone-success={(o().badgeTone) === 'success'}>
                                   {o().badge}
                                 </Text>
                               </Show>
@@ -162,7 +162,7 @@ export function Shop(props: ShopProps) {
                                   {(p) => (
                                   <Show when={p().offer === o().id}>
                                     <View class={`flex-row items-center max-w-full text-lg text-fg gap-0.5 data-short:text-danger`} data-short={p().short}>
-                                      <Icon class="size-4.5" name={p().icon} />
+                                      <Icon class="size-icon-sm" name={p().icon} />
                                       <Show when={p().was}>
                                         <Text class={`line-through text-fg-muted me-1 whitespace-nowrap text-reading font-semibold `}>
                                           {p().was}
@@ -182,7 +182,7 @@ export function Shop(props: ShopProps) {
                                 </Show>
                                 <Show when={o().owned && !o().soldOut}>
                                   <View class={`flex-row items-center ms-auto text-xs font-bold tracking-label uppercase text-fg-muted gap-0.5 data-kind-owned:bg-none data-kind-owned:bg-success data-kind-owned:nine-none data-kind-owned:text-success-fg ${packClass("Chip", "frame")}`} data-kind-owned={true}>
-                                    <Icon class="size-3" name="check" />
+                                    <Icon class="size-icon-xxs" name="check" />
                                     <Text class="whitespace-nowrap ">{t("general.shop.owned")}</Text>
                                   </View>
                                 </Show>
@@ -209,12 +209,12 @@ export function Shop(props: ShopProps) {
                               </View>
                             </Flourish>
                             <Show when={o().featured}>
-                              <Text class={`absolute top-2 start-2 bg-hud-accent text-hud-accent-fg text-xs font-bold tracking-label uppercase leading-tight whitespace-nowrap text-ellipsis rounded-card py-0.5 px-1 overflow-hidden max-w-2/5`}>
+                              <Text class={`absolute top-sm start-sm bg-hud-accent text-hud-accent-fg text-xs font-bold tracking-label uppercase leading-tight whitespace-nowrap text-ellipsis rounded-card py-0.5 px-1 overflow-hidden max-w-2/5`}>
                                 {t("general.shop.featured")}
                               </Text>
                             </Show>
                             <Show when={o().badge}>
-                              <Text class={`font-bold text-xs leading-tight tabular-nums bg-gold text-gold-fg rounded-control transition duration-control absolute top-2 tracking-label uppercase whitespace-nowrap text-ellipsis end-2 py-0.5 px-1 overflow-hidden data-tone-success:bg-none data-tone-success:bg-success data-tone-success:text-success-fg`} data-tone-success={(o().badgeTone) === 'success'}>
+                              <Text class={`font-bold text-xs leading-tight tabular-nums bg-gold text-gold-fg rounded-control transition duration-control absolute top-sm tracking-label uppercase whitespace-nowrap text-ellipsis end-sm py-0.5 px-1 overflow-hidden data-tone-success:bg-none data-tone-success:bg-success data-tone-success:text-success-fg`} data-tone-success={(o().badgeTone) === 'success'}>
                                 {o().badge}
                               </Text>
                             </Show>
@@ -233,7 +233,7 @@ export function Shop(props: ShopProps) {
                                 {(p) => (
                                 <Show when={p().offer === o().id}>
                                   <View class={`flex-row items-center max-w-full text-lg text-fg gap-0.5 data-short:text-danger`} data-short={p().short}>
-                                    <Icon class="size-4.5" name={p().icon} />
+                                    <Icon class="size-icon-sm" name={p().icon} />
                                     <Show when={p().was}>
                                       <Text class={`line-through text-fg-muted me-1 whitespace-nowrap text-reading font-semibold `}>
                                         {p().was}

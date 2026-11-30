@@ -64,7 +64,7 @@ export function DailyRewards(props: DailyRewardsProps) {
                           <Icon class="text-fg size-icon-art @max-reflow/daily-rewards-body:size-icon-xl group-data-milestone/cell:text-epic-hi group-data-state-today/cell:text-gold" name={d().icon} />
                         </View>
                         <Show when={d().state === 'claimed'}>
-                          <View class="absolute m-auto justify-center items-center bg-success text-success-fg shadow-plate ring-thick ring-fill -rotate-8 inset-0 gap-2 size-12 rounded-capsule @max-reflow/daily-rewards-body:size-10 animate-stamp">
+                          <View class="absolute m-auto justify-center items-center bg-success text-success-fg shadow-plate ring-thick ring-fill -rotate-8 inset-0 gap-2 size-icon-xxl rounded-capsule @max-reflow/daily-rewards-body:size-control animate-stamp">
                             <Icon class="size-icon-lg @max-reflow/daily-rewards-body:size-icon-sm" name="check" />
                           </View>
                         </Show>
@@ -106,7 +106,7 @@ export function DailyRewards(props: DailyRewardsProps) {
                 </Button>
               </Show>
               <Show when={d().milestone}>
-                <Text class="absolute end-0 top-8.5 pe-1 ps-2 font-bold text-caption tracking-label uppercase whitespace-nowrap text-epic-fg bg-epic pointer-events-none py-0">
+                <Text class="absolute end-0 top-xxl pe-1 ps-2 font-bold text-caption tracking-label uppercase whitespace-nowrap text-epic-fg bg-epic pointer-events-none py-0">
                   {t("general.rewards.milestone")}
                 </Text>
               </Show>

@@ -98,7 +98,7 @@ export function ArenaRoster(props: ArenaRosterProps) {
                   data-taken={(c().takenBy ?? "") != ""}
                   onPress={(e) => props.onChoose?.(e, c().id)}
                 >
-                  <View class="relative w-full h-9.5 overflow-hidden group-data-compact/roster:h-8">
+                  <View class="relative w-full h-control-sm overflow-hidden group-data-compact/roster:h-sm">
                     <Show when={(c().portrait ?? 0) != 0} fallback={
                       <View class="size-full flex-row items-center justify-center">
                         <Icon class={`size-icon-art text-fg data-disabled:text-fg-muted group-data-compact/roster:size-icon-xl`} name={c().icon ?? ""} data-disabled={c().locked || (c().takenBy ?? "") != ""} />
@@ -107,7 +107,7 @@ export function ArenaRoster(props: ArenaRosterProps) {
                       <Image class="size-full data-disabled:opacity-dim" src={c().portrait ?? 0} data-disabled={c().locked || (c().takenBy ?? "") != ""} />
                     </Show>
                     <Show when={(players() ?? []).some((p) => p.at == c().id)}>
-                      <View class="absolute left-1 right-1 top-1 flex-row flex-wrap gap-x-0.5 gap-y-0.5">
+                      <View class="absolute start-xs end-xs top-xs flex-row flex-wrap gap-x-0.5 gap-y-0.5">
                         <For each={(players() ?? []).filter((p) => p.at == c().id)} key={(p) => p.id}>
                           {(p) => (
                             <View

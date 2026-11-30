@@ -39,7 +39,7 @@ export function StrategyTower(props: StrategyTowerProps) {
   return (
     <View class={`@container/strategy-tower w-full max-h-full @Layout.pane flex-col gap-y-4 ${packClass("Panel", "frame", "tight")} ${props.class ?? ""}`} label={props.name !== "" ? props.name : t("strategy.tower.name")}>
       <View class="flex-row items-center gap-x-2.5">
-        <View class=" flex-row items-center justify-center p-0.5 size-12 overflow-hidden rounded-control bg-hud-accent">
+        <View class=" flex-row items-center justify-center p-0.5 size-icon-xxl overflow-hidden rounded-control bg-hud-accent">
           <Show when={props.portrait} fallback={
               <Icon class={`size-7/10 text-fg`} name={props.icon} />
           }>
@@ -99,7 +99,7 @@ export function StrategyTower(props: StrategyTowerProps) {
                   <Text class={` text-xs font-bold tabular-nums whitespace-nowrap text-fg-muted`}>
                     {t("strategy.tower.tier", { tier: p().tier, tiers: p().tiers })}
                   </Text>
-                  <View class="relative @Layout.fill h-1 overflow-hidden bg-track shadow-raise ring ring-rim">
+                  <View class="relative @Layout.fill h-meter-thin overflow-hidden bg-track shadow-raise ring ring-rim">
                     <View class={`absolute inset-y-0 start-0 bg-hud-accent bg-linear-to-b from-sheen to-transparent to-42% group-data-maxed/path:from-sheen group-data-maxed/path:to-gold`} style={{ width: `${(p().tiers > 0 ? p().tier / p().tiers : 0) * 100}%` }} />
                   </View>
                 </View>
@@ -109,7 +109,7 @@ export function StrategyTower(props: StrategyTowerProps) {
                   </Text>
                 </Show>
               </View>
-              <Button class={`flex-row items-center justify-center gap-1 min-h-control min-w-31 max-w-2/5 py-0.5 px-md @max-reflow/strategy-tower:col-start-2 @max-reflow/strategy-tower:@Layout.text @max-reflow/strategy-tower:max-w-none @max-reflow/strategy-tower:py-1 `} variant={p().state === "affordable" ? "primary" : undefined} label={t("strategy.tower.upgrade", { name: p().name })} description={p().state === "locked" ? p().reason : p().cost} disabled={p().state !== "affordable"} data-affordable={p().state === "affordable"} data-locked={p().state === "locked"} data-maxed={p().state === "maxed"} data-unaffordable={p().state === "unaffordable"} onPress={(e) => props.onUpgrade?.(e, p().id)}>
+              <Button class={`flex-row items-center justify-center gap-1 min-h-control min-w-action max-w-2/5 py-0.5 px-md @max-reflow/strategy-tower:col-start-2 @max-reflow/strategy-tower:@Layout.text @max-reflow/strategy-tower:max-w-none @max-reflow/strategy-tower:py-1 `} variant={p().state === "affordable" ? "primary" : undefined} label={t("strategy.tower.upgrade", { name: p().name })} description={p().state === "locked" ? p().reason : p().cost} disabled={p().state !== "affordable"} data-affordable={p().state === "affordable"} data-locked={p().state === "locked"} data-maxed={p().state === "maxed"} data-unaffordable={p().state === "unaffordable"} onPress={(e) => props.onUpgrade?.(e, p().id)}>
                 <View class="flex-col items-center gap-y-0.5">
                   <Show when={p().state !== "affordable"}>
                     <Text class={`max-w-full whitespace-nowrap leading-loose text-xs font-bold tabular-nums text-danger data-maxed:text-gold ${packClass("Chip", "frame")}`} data-maxed={p().state === "maxed"}>

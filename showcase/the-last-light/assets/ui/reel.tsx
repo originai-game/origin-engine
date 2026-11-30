@@ -41,21 +41,23 @@ export function Reel(props: ReelProps) {
       <Show when={props.mode === "cards" || props.mode === "plain"}>
         <View class="absolute inset-x-0 bottom-0 flex-row justify-center items-end gap-5 pb-24">
           {props.cards.map((c) => (
-            <View class={`w-46 h-66 ${c.lift > 0 ? "mb-6" : ""}`} material={props.mode === "plain" ? undefined : finish(c, props.burn)}>
+            <View class={`w-4xl h-6xl ${c.lift > 0 ? "mb-6" : ""}`} material={props.mode === "plain" ? undefined : finish(c, props.burn)}>
               <CardFace name={c.name} cost={c.cost} icon="fire" art={c.art} type={c.type} typeLabel={c.typeLabel} rarity={c.rarity} text={c.text} />
             </View>
           ))}
         </View>
       </Show>
       <Show when={props.mode === "rpg"}>
-        <View class="absolute top-4 left-4 w-80">
+        <View class="absolute top-lg start-lg w-7xl">
           <RpgVitals {...(vitals.default as RpgVitalsProps)} name="Wanderer" portrait={props.portrait} health={612} />
         </View>
-        <View class="absolute bottom-24 inset-x-0 items-center">
-          <View class="w-120"><BossBar name="The Drowned Keeper" epithet="Warden of the Reef" value={72} max={100} /></View>
+        <View class="absolute bottom-0 inset-x-0 items-center pb-24">
+          <View class="w-pane-sm"><BossBar name="The Drowned Keeper" epithet="Warden of the Reef" value={72} max={100} /></View>
         </View>
-        <View class="absolute top-44 right-4 w-56 h-56">
-          <RpgMinimap {...(minimap.default as RpgMinimapProps)} place="Lantern Coast" clock="17:54" />
+        <View class="absolute top-0 end-0 pt-44 pe-4">
+          <View class="size-5xl">
+            <RpgMinimap {...(minimap.default as RpgMinimapProps)} place="Lantern Coast" clock="17:54" />
+          </View>
         </View>
       </Show>
       <Show when={props.mode === "pause"}>

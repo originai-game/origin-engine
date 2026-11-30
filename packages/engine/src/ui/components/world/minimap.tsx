@@ -39,7 +39,7 @@ export function Minimap(props: MinimapProps) {
       width: Math.max((props.u1 ?? 1) - (props.u0 ?? 0), 0.0001),
       height: Math.max((props.v1 ?? 1) - (props.v0 ?? 0), 0.0001) }}
     markers={(props.markers ?? []).map((m) => ({ ...m, kind: m.player ? "player" : "dot", class: m.player ? "" : TONES[m.tone ?? ""] ?? "bg-fg" }))}
-    class={`${props.size === undefined ? "" : `w-[${props.size}px] data-compact:w-[${props.size}px]`} ${props.class ?? ""}`} />;
+    width={props.size} class={props.class} />;
 }
 
 export const fixtures: Record<string, Partial<MinimapProps>> = {

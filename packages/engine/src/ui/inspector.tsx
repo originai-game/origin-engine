@@ -79,7 +79,7 @@ function Tool(props: { label: string; on?: boolean | undefined; quiet?: boolean 
 function Chevron(props: { open: boolean }) {
   return (
     <Line
-      class="size-4 @Layout.content stroke-fg-muted stroke-2"
+      class="size-icon-xs @Layout.content stroke-fg-muted stroke-2"
       viewBox={[14, 14]}
       points={props.open ? [3.4, 5.3, 7, 9, 10.6, 5.3] : [5.3, 3.4, 9, 7, 5.3, 10.6]}
     />
@@ -176,7 +176,7 @@ export function Inspector(props: InspectorProps) {
             <For each={v().tree} key={(r) => r.id}>
               {(r) => (
                 <View class="flex-row items-center gap-xs @Layout.content" style={{ paddingStart: `${r().depth}em` }}>
-                  <Show when={r().fold !== "leaf"} fallback={<View class="size-6 @Layout.content" />}>
+                  <Show when={r().fold !== "leaf"} fallback={<View class="size-icon @Layout.content" />}>
                     <Button variant="ghost" size="sm" label={r().label} class="@Layout.content px-xs" onPress={() => click("Fold", r().id)}>
                       <Chevron open={r().fold === "open"} />
                     </Button>
@@ -199,7 +199,7 @@ export function Inspector(props: InspectorProps) {
               )}
             </For>
           </Scroll>
-          <View class="h-px @Layout.content bg-border" />
+          <View class="h-line @Layout.content bg-border" />
         </Show>
         <Show when={v().tab === "ui"}>
           <Check label="Layout bounds" on={v().bounds} onPress={() => changed("checked", !v().bounds)} />
@@ -241,7 +241,7 @@ export function Inspector(props: InspectorProps) {
                   {(f) => (
                     <View class="flex-col @Layout.content">
                       <View class="flex-row flex-wrap items-center gap-xs min-h-row">
-                        <View data-on={f().mark} class="size-2 @Layout.content rounded-capsule data-on:bg-fg" />
+                        <View data-on={f().mark} class="size-dot-lg @Layout.content rounded-capsule data-on:bg-fg" />
                         <Text
                           data-override={f().tone === "override"}
                           data-flash={f().tone === "flash"}
@@ -268,13 +268,13 @@ export function Inspector(props: InspectorProps) {
                           <Text class="@Layout.viewport truncate text-xs text-fg-subtle">{f().text}</Text>
                         </Show>
                         <Show when={f().swatch !== ""}>
-                          <View class="size-6 @Layout.content rounded-control inset-ring-hairline inset-ring-border" style={{ backgroundColor: f().swatch }} />
+                          <View class="size-icon @Layout.content rounded-control inset-ring-hairline inset-ring-border" style={{ backgroundColor: f().swatch }} />
                         </Show>
                         <For each={f().parts} key={(p) => p.id}>
                           {(p) => (
                             <Input
                               data-narrow={f().editor === "slider"}
-                              class="@Layout.fill py-1 px-1.5 rounded-control bg-well inset-ring-hairline inset-ring-border text-sm text-fg data-narrow:@Layout.pane data-narrow:w-16"
+                              class="@Layout.fill py-1 px-1.5 rounded-control bg-well inset-ring-hairline inset-ring-border text-sm text-fg data-narrow:@Layout.pane data-narrow:w-lg"
                               label={`${f().name} ${p().hint}`}
                               placeholder={p().hint}
                               value={p().text}

@@ -58,7 +58,7 @@ export function Loadout(props: LoadoutProps) {
   const selected = () => (props.slots ?? []).find((s) => s.id == props.selected);
   const categoryLabel = (c: LoadoutCategory) => (c.label ?? "") != "" ? c.label : t(`shooter.loadout.category.${c.id}`);
   const KEY = "@Layout.content pointer-coarse:hidden text-xl leading-none";
-  const BUTTON = `flex-row items-center justify-center gap-x-1 px-4 min-w-26.25 text-caption font-bold tracking-label uppercase bg-raised-lo hover:bg-raised-hover-lo disabled:opacity-dim @max-reflow/loadout-body:@Layout.action ${packClass("Button", "plate")}`;
+  const BUTTON = `flex-row items-center justify-center gap-x-1 px-4 min-w-xxl text-caption font-bold tracking-label uppercase bg-raised-lo hover:bg-raised-hover-lo disabled:opacity-dim @max-reflow/loadout-body:@Layout.action ${packClass("Button", "plate")}`;
   return (
     <View class={`@Layout.pane @container/loadout-body flex-col w-full h-full max-w-full gap-y-4 ${packClass("Panel", "frame")} ${props.class ?? ""}`} role="group" label={heading()}>
       <Text class="max-w-full text-display-xl leading-none font-bold uppercase tracking-sm @max-reflow/loadout-body:text-display-sm">{heading()}</Text>
@@ -67,7 +67,7 @@ export function Loadout(props: LoadoutProps) {
           <View class="flex-row flex-wrap gap-x-4 gap-y-4 content-start">
           <For each={props.categories ?? []} key={(c) => c.id}>
             {(c) => (
-              <View class="group/cat w-63 @Layout.viewport flex-col" label={categoryLabel(c())}>
+              <View class="group/cat w-6xl @Layout.viewport flex-col" label={categoryLabel(c())}>
                 <Text class="w-full pb-1 border-b border-border text-xs leading-snug font-semibold tracking-label uppercase">{categoryLabel(c())}</Text>
                 <View class="flex-col gap-y-1 pt-2">
                   <For each={(props.slots ?? []).filter((s) => s.category == c().id)} key={(s) => s.id}>
@@ -123,7 +123,7 @@ export function Loadout(props: LoadoutProps) {
           </Button>
           <Show when={selected()}>
             <Button
-              class={`flex-row items-center justify-center gap-x-1 px-4 min-w-26.25 text-caption font-bold tracking-label uppercase text-accent-fg bg-accent disabled:opacity-dim @max-reflow/loadout-body:@Layout.action `}
+              class={`flex-row items-center justify-center gap-x-1 px-4 min-w-xxl text-caption font-bold tracking-label uppercase text-accent-fg bg-accent disabled:opacity-dim @max-reflow/loadout-body:@Layout.action `}
               variant={"primary"}
               label={t("shooter.loadout.equip")}
               disabled={selected()?.locked || selected()?.equipped}

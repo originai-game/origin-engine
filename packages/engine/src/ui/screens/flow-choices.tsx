@@ -182,7 +182,7 @@ export function FlowChoices(props: FlowChoicesProps) {
         <Show when={now().open}>
           <View class="absolute inset-x-0 bottom-0 items-center pointer-events-none bg-linear-to-t from-shade-deep to-transparent pt-12 pb-hud px-hud">
             <View class="w-full items-center pb-xl px-12 @max-md/flow-choices:px-4 pointer-events-none">
-              <View class="w-full max-w-240 gap-2 pointer-events-none" role="group" label={t("screen.flow-choices.label")}>
+              <View class="w-full max-w-pane-lg gap-2 pointer-events-none" role="group" label={t("screen.flow-choices.label")}>
                 <Show when={!now().held}>
                   <Progress value={now().left * 100} />
                 </Show>
@@ -253,7 +253,7 @@ export function FlowChoices(props: FlowChoicesProps) {
                               </Show>
                             }
                           >
-                            <View class={`relative w-full h-2 overflow-hidden ${packClass("Flow", "timing-track")}`}>
+                            <View class={`relative w-full h-meter overflow-hidden ${packClass("Flow", "timing-track")}`}>
                               <View
                                 class={`absolute inset-y-0 ${packClass("Flow", "timing-zone")}`}
                                 style={{
@@ -262,7 +262,7 @@ export function FlowChoices(props: FlowChoicesProps) {
                                 }}
                               />
                               <View
-                                class={`absolute inset-y-0 w-1 ${packClass("Flow", "timing-cursor")}`}
+                                class={`absolute inset-y-0 w-indicator ${packClass("Flow", "timing-cursor")}`}
                                 style={{ left: `${c().qte!.progress * 100}%` }}
                               />
                             </View>

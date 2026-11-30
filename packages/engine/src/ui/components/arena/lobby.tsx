@@ -69,8 +69,8 @@ const KEYCAP = "@Layout.content pointer-coarse:hidden text-xl leading-none";
 /** A tag in a state's own colour (an accent or gold fill and its ink): the pack's neutral chip does not dress it. */
 const ACCENT_TAG = `@Layout.content py-0 px-1 text-xs leading-normal font-bold tracking-label uppercase whitespace-nowrap rounded-control`;
 const TAG = `${ACCENT_TAG} ${packClass("Chip", "frame")}`;
-const PORTRAIT = "@Layout.content size-13 p-0.75 rounded-panel bg-linear-to-b from-rim-strong via-rim via-45% to-rim-soft @max-reflow/lobby-body:size-10";
-const SEAT = "flex-row flex-wrap items-center gap-x-1 gap-y-0.5 min-h-control py-1 px-sm rounded-card @max-reflow/lobby-body:min-h-9 @max-reflow/lobby-body:py-0.5 @max-reflow/lobby-body:gap-x-1";
+const PORTRAIT = "@Layout.content size-touch p-0.75 rounded-panel bg-linear-to-b from-rim-strong via-rim via-45% to-rim-soft @max-reflow/lobby-body:size-control";
+const SEAT = "flex-row flex-wrap items-center gap-x-1 gap-y-0.5 min-h-control py-1 px-sm rounded-card @max-reflow/lobby-body:min-h-control-sm @max-reflow/lobby-body:py-0.5 @max-reflow/lobby-body:gap-x-1";
 
 /**
  * A match lobby: its heading and detail line, the seats in the game's order
@@ -112,7 +112,7 @@ export function ArenaLobby(props: ArenaLobbyProps) {
                       </Show>
                     </View>
                   </View>
-                  <View class="@Layout.fill flex-col gap-y-0.5 @max-reflow/lobby-body:w-24">
+                  <View class="@Layout.fill flex-col gap-y-0.5 @max-reflow/lobby-body:w-xxl">
                     <Text class={`text-start text-reading leading-tight font-bold text-fg ${s().open ? "text-fg-muted" : ""}`}>{s().open ? t("arena.lobby.open") : s().name}</Text>
                     <Show when={s().host || s().local}>
                       <View class="flex-row flex-wrap gap-x-0.5 gap-y-0.5">
@@ -135,7 +135,7 @@ export function ArenaLobby(props: ArenaLobbyProps) {
                   </Show>
                   <Show when={s().open && props.canInvite}>
                     <Button size="sm"
-                      class="@Layout.content flex-row items-center gap-x-0.5 min-h-8 px-4 text-caption font-bold tracking-label uppercase text-fg bg-linear-to-b from-glass-hi to-raised-pressed inset-shadow-lit inset-ring-hairline inset-ring-border rounded-button hover:bg-none hover:bg-linear-to-b hover:from-raised-hi hover:to-raised-lo @max-reflow/lobby-body:ml-auto"
+                      class="@Layout.content flex-row items-center gap-x-0.5 min-h-control-sm px-4 text-caption font-bold tracking-label uppercase text-fg bg-linear-to-b from-glass-hi to-raised-pressed inset-shadow-lit inset-ring-hairline inset-ring-border rounded-button hover:bg-none hover:bg-linear-to-b hover:from-raised-hi hover:to-raised-lo @max-reflow/lobby-body:ml-auto"
                       label={t("arena.lobby.invite")}
                       onPress={(e) => props.onInvite?.(e, s().id)}
                     >

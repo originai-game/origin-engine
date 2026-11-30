@@ -52,16 +52,16 @@ export function RacingBoost(props: RacingBoostProps) {
         <View class="flex-row items-center gap-x-2 @Layout.text">
           <Text class={`@Layout.text text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden @max-reflow/boost-body:tracking-normal ${packClass("Plate", "frame", "tag")} text-ally-ink`}>{label()}</Text>
           <Show when={(props.key ?? "") !== ""}>
-            <Text class={` min-w-5.5 max-w-3/5 pointer-coarse:hidden bg-linear-to-b from-key-hi to-key-lo text-key-fg rounded-control shadow-key text-xs leading-normal font-bold tabular-nums text-center whitespace-nowrap overflow-hidden py-0 px-1`}>{props.key}</Text>
+            <Text class={` min-w-xs max-w-3/5 pointer-coarse:hidden bg-linear-to-b from-key-hi to-key-lo text-key-fg rounded-control shadow-key text-xs leading-normal font-bold tabular-nums text-center whitespace-nowrap overflow-hidden py-0 px-1`}>{props.key}</Text>
           </Show>
         </View>
-        <View class={`relative w-full h-3 overflow-hidden bg-well shadow-plate ring ring-rim @max-reflow/boost-body:h-2 group-data-compact/boost:h-2`}>
+        <View class={`relative w-full h-meter-lg overflow-hidden bg-well shadow-plate ring ring-rim @max-reflow/boost-body:h-meter group-data-compact/boost:h-meter`}>
           <View class="absolute left-0 top-0 h-full bg-ally group-data-firing/boost:shadow-glow group-data-firing/boost:shadow-ally" style={{ width: `${frac() * 100}%` }} />
           {/* The cell cuts (a repeating-gradient mask in the svelte): one separator per cell. */}
           <For each={Array.from({ length: Math.max(1, Math.floor(props.cells ?? 5)) - 1 })}>
             {(_, i) => (
               <View
-                class="absolute h-full w-0.75 bg-tile pointer-events-none"
+                class="absolute h-full w-indicator bg-tile pointer-events-none"
                 style={{ left: `${((i() + 1) / Math.max(1, Math.floor(props.cells ?? 5))) * 100}%` }}
               />
             )}

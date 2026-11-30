@@ -47,7 +47,7 @@ export function RpgQuestDetail(props: RpgQuestDetailProps) {
   return (
     <View class={`@container/quest-detail-body group/frame flex-col size-full @Layout.pane overflow-hidden ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.name} data-with-scenery={props.scenery !== 0}>
       {/* Band */}
-      <View class={`relative @Layout.content w-full min-h-art group-data-with-scenery/frame:min-h-48`}>
+      <View class={`relative @Layout.content w-full min-h-art group-data-with-scenery/frame:min-h-4xl`}>
         <Show when={props.scenery !== 0}>
           <Image class={`absolute inset-0 size-full`} src={props.scenery} />
           <View class="absolute inset-0 bg-linear-to-b from-transparent via-glass-lo via-55% to-glass-lo" />
@@ -66,19 +66,19 @@ export function RpgQuestDetail(props: RpgQuestDetailProps) {
         <Scroll class="absolute inset-0 @Layout.pane" contentClass="@Layout.content w-full">
           <View class={`flex-col gap-3 pt-1 px-4 pb-4 @max-reflow/quest-detail-body:px-3`}>
             <Show when={props.summary}>
-              <Text class={`max-w-120 text-fg-muted`}>{props.summary}</Text>
+              <Text class={`max-w-lg text-fg-muted`}>{props.summary}</Text>
             </Show>
             <Show when={(props.objectives ?? []).length}>
               <View class={`flex-col gap-1`} role="group" label={t("rpg.quest.objectives")}>
                 <View class="flex-row items-center gap-1" role="heading">
                   <Text class={`text-caption font-semibold tracking-label uppercase text-fg-muted`}>{t("rpg.quest.objectives")}</Text>
-                  <View class="@Layout.viewport h-px bg-rim" />
+                  <View class="@Layout.viewport h-line bg-rim" />
                 </View>
                 <View class={`flex-col`} role="list">
                   <For each={props.objectives ?? []} key={(o) => o.id}>
                     {(o, i) => (
                       <View class={`group/obj flex-row items-start gap-3 py-0.5 @Layout.text data-step1:ms-1 data-step1:ps-4 data-step1:border-l data-step1:border-border`} role="listitem" data-optional={o().optional} data-step1={o().step === 1} data-current={i() === firstStage()} data-done={o().done}>
-                        <View class={`@Layout.content rotate-45 size-2 mx-0.5 mt-1 group-data-step1/obj:size-1 inset-ring-regular inset-ring-gold group-data-current/obj:bg-gold group-data-current/obj:shadow-glow group-data-current/obj:inset-ring-regular group-data-current/obj:inset-ring-gold group-data-done/obj:bg-success group-data-done/obj:shadow-glow-sm group-data-done/obj:shadow-health group-data-done/obj:inset-ring-regular group-data-done/obj:inset-ring-health`} />
+                        <View class={`@Layout.content rotate-45 size-objective-marker mx-0.5 mt-1 group-data-step1/obj:size-dot-xs inset-ring-regular inset-ring-gold group-data-current/obj:bg-gold group-data-current/obj:shadow-glow group-data-current/obj:inset-ring-regular group-data-current/obj:inset-ring-gold group-data-done/obj:bg-success group-data-done/obj:shadow-glow-sm group-data-done/obj:shadow-health group-data-done/obj:inset-ring-regular group-data-done/obj:inset-ring-health`} />
                         <Text class={`@Layout.viewport group-data-step1/obj:text-fg-muted group-data-step1/obj:font-semibold group-data-done/obj:text-fg-subtle group-data-done/obj:line-through`}>
                           {o().text}
                         </Text>
@@ -97,13 +97,13 @@ export function RpgQuestDetail(props: RpgQuestDetailProps) {
               <View class={`flex-col gap-1 p-2 rounded-panel bg-tile`} role="group" label={t("rpg.quest.rewards")}>
                 <View class="flex-row items-center gap-1" role="heading">
                   <Text class={`text-caption font-semibold tracking-label uppercase text-fg-muted`}>{t("rpg.quest.rewards")}</Text>
-                  <View class="@Layout.viewport h-px bg-rim" />
+                  <View class="@Layout.viewport h-line bg-rim" />
                 </View>
                 <View class={`flex-row flex-wrap items-stretch gap-2`} role="list">
                   <For each={props.rewards ?? []} key={(r) => r.id}>
                     {(r) => (
-                      <View class={`group/reward flex-row items-center gap-3 @Layout.viewport min-w-62.5 @max-reflow/quest-detail-body:@Layout.text @max-reflow/quest-detail-body:w-full ${packClass("Chip", "frame")}`} role="listitem" data-unique={r().detail !== ""}>
-                        <View class={`relative @Layout.content size-12 rounded-card overflow-hidden bg-tile`}>
+                      <View class={`group/reward flex-row items-center gap-3 @Layout.viewport min-w-5xl @max-reflow/quest-detail-body:@Layout.text @max-reflow/quest-detail-body:w-full ${packClass("Chip", "frame")}`} role="listitem" data-unique={r().detail !== ""}>
+                        <View class={`relative @Layout.content size-icon-xxl rounded-card overflow-hidden bg-tile`}>
                           <View class={`absolute inset-0 rounded-card bg-transparent inset-ring-regular inset-ring-rim group-data-unique/reward:inset-ring-gold`} />
                           <View class={`size-full flex-row items-center justify-center`}>
                             <Icon class={`size-icon-lg group-data-unique/reward:text-gold`} name={r().icon} />
@@ -124,7 +124,7 @@ export function RpgQuestDetail(props: RpgQuestDetailProps) {
           </View>
         </Scroll>
         <Show when={props.canTrack || props.canLocate}>
-          <View class="absolute bottom-0 inset-x-0 h-6 bg-linear-to-b from-transparent to-glass" />
+          <View class="absolute bottom-0 inset-x-0 h-sm bg-linear-to-b from-transparent to-glass" />
         </Show>
       </View>
       <Show when={props.canTrack || props.canLocate}>

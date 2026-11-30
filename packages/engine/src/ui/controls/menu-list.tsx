@@ -104,7 +104,7 @@ export function MenuEntry(props: MenuEntryProps): UiChild {
     <MenuListPrimitive.Entry {...props}>
       <MenuListPrimitive.Indicator id={props.id} danger={props.danger} disabled={props.disabled} />
       <MenuListPrimitive.Cursor id={props.id} danger={props.danger} disabled={props.disabled} />
-      <View class="relative @Layout.viewport transition-transform duration-control ease-out group-data-current/entry:translate-x-2 rtl:group-data-current/entry:-translate-x-2">
+      <View class="relative @Layout.viewport transition-transform duration-control ease-out group-data-current/entry:translate-x-sm rtl:group-data-current/entry:-translate-x-sm">
         <Text class={`${packClass("MenuList", "label")} ${props.size === "md" ? packClass("MenuList", "label", "md") : ""}`}>{props.label}</Text>
         <Show when={props.line}>
           <Text class={packClass("MenuList", "line")}>{props.line}</Text>
@@ -129,7 +129,7 @@ export const fixtures: Record<string, Partial<MenuListProps>> = {
       <MenuEntry id="continue" label="Continue" line="Chapter 2 · 1:24" autofocus onPress={press} />,
       <MenuEntry id="newGame" label="New game" onPress={press} />,
       <MenuEntry id="settings" label="Settings" onPress={press} />,
-      <View class="h-4" />,
+      <View class="mt-4" />,
       <MenuEntry id="quit" label="Quit game" minor danger onPress={press} />,
     ],
   },

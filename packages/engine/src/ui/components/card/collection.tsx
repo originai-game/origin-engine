@@ -96,12 +96,12 @@ export function CardCollection(props: CardCollectionProps) {
                           <View class="absolute pointer-events-none inset-0" />
                         </Show>
                         <Show when={c().owned > 0}>
-                          <Text class={`absolute right-0.5 top-0.5 text-xs font-bold ${packClass("Chip", "frame")}`}>
+                          <Text class={`absolute end-xxs top-xxs text-xs font-bold ${packClass("Chip", "frame")}`}>
                             {t("card.collection.owned", { count: c().owned })}
                           </Text>
                         </Show>
                         <Show when={c().id === props.selected}>
-                          <View class="absolute pointer-events-none -inset-0.5" />
+                          <View class="absolute pointer-events-none -inset-xxs" />
                         </Show>
                       </View>
                     </View>
@@ -115,12 +115,12 @@ export function CardCollection(props: CardCollectionProps) {
                         <CardFace name={c().name} cost={c().cost} icon={c().icon} art={c().art} type={c().type} typeLabel={c().typeLabel} rarity={c().rarity} text={c().text} dim={false} />
                       </View>
                       <Show when={c().owned > 0}>
-                        <Text class={`absolute right-0.5 top-0.5 text-xs font-bold ${packClass("Chip", "frame")}`}>
+                        <Text class={`absolute end-xxs top-xxs text-xs font-bold ${packClass("Chip", "frame")}`}>
                           {t("card.collection.owned", { count: c().owned })}
                         </Text>
                       </Show>
                       <Show when={c().id === props.selected}>
-                        <View class="absolute pointer-events-none -inset-0.5" />
+                        <View class="absolute pointer-events-none -inset-xxs" />
                       </Show>
                     </View>
                   </View>

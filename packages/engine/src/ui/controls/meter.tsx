@@ -33,7 +33,7 @@ export function Meter(props: MeterProps) {
       data-poor={props.region === "poor"}
     >
       <View
-        class={`h-full min-w-2 rounded-capsule bg-success inset-shadow-lit ${packClass("Bar", "fill")} data-empty:hidden group-data-suboptimum/meter:bg-warn group-data-poor/meter:bg-danger`}
+        class={`h-full min-w-dot-lg rounded-capsule bg-success inset-shadow-lit ${packClass("Bar", "fill")} data-empty:hidden group-data-suboptimum/meter:bg-warn group-data-poor/meter:bg-danger`}
         data-empty={fraction() <= 0}
         style={{ width: `${fraction() * 100}%` }}
       />

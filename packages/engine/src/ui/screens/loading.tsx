@@ -53,11 +53,11 @@ export function LoadingScreen(props: LoadingScreenProps) {
       onPress={(e) => props.onNextTip?.(e)}
     >
       <View class="flex-row items-end gap-10 @max-reflow/loading-body:flex-col @max-reflow/loading-body:items-stretch @max-reflow/loading-body:gap-4">
-        <View class="flex-col gap-1 @Layout.fill transition duration-base ease-out starting:opacity-0 starting:translate-y-2 @max-reflow/loading-body:@Layout.pane">
+        <View class="flex-col gap-1 @Layout.fill transition duration-base ease-out starting:opacity-0 starting:translate-y-sm @max-reflow/loading-body:@Layout.pane">
           <Text class={`${packClass("Screen", "note")} text-base uppercase tracking-kicker font-bold`}>{t("screen.loading.entering")}</Text>
           <Text class={`${packClass("Screen", "heading")} @max-reflow/loading-body:text-display-md`}>{props.place}</Text>
         </View>
-        <View class="flex-col gap-2 w-pane-lg max-w-full transition duration-base ease-out starting:opacity-0 starting:translate-y-2 @max-reflow/loading-body:w-full">
+        <View class="flex-col gap-2 w-pane-lg max-w-full transition duration-base ease-out starting:opacity-0 starting:translate-y-sm @max-reflow/loading-body:w-full">
           <View class="flex-row items-center gap-3">
             <Text class={`@Layout.viewport ${packClass("Screen", "note")} text-base font-bold tracking-kicker uppercase`}>{t("screen.loading.tip")}</Text>
             <Button variant="ghost" class={`${packClass("Screen", "note")} text-base font-semibold`} onPress={(e) => props.onNextTip?.(e)}>
@@ -78,7 +78,7 @@ export function LoadingScreen(props: LoadingScreenProps) {
           <Text class={`${packClass("Screen", "note")} text-base uppercase tracking-label font-semibold`}>{props.status}</Text>
         </Show>
         <Show when={!(props.ready && props.waits)}>
-          <Text class={`min-w-20 text-end tabular-nums whitespace-nowrap ${packClass("Screen", "heading")} text-display-sm @max-reflow/loading-body:text-title`}>
+          <Text class={`min-w-xl text-end tabular-nums whitespace-nowrap ${packClass("Screen", "heading")} text-display-sm @max-reflow/loading-body:text-title`}>
             {t("screen.loading.Percent", { progress: `${formatNumber(percent(), { decimals: 0 })}%` })}
           </Text>
         </Show>

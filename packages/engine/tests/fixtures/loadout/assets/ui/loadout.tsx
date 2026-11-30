@@ -49,7 +49,7 @@ export const Loadout = definePrimitive({
     cell: slot<{ id: string }>({
       role: "gridcell",
       pack: "Slot.frame",
-      class: "flex items-center justify-center w-40 h-12",
+      class: "flex items-center justify-center w-3xl h-lg",
       attrs: (_s, p) => ({ label: p.api.label(p.key) }),
       use: (api) => [api.drag.slot, api.grid.cell],
     }),

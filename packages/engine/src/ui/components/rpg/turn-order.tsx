@@ -22,7 +22,7 @@ export function RpgTurnOrder(props: RpgTurnOrderProps) {
   return (
     <View class={`group/dock-rpg-turn-order @Layout.content flex-col items-center gap-1 w-full text-fg ${props.class ?? ""}`} label={t("rpg.turns.name")} data-compact={dock?.().compact}>
       <View class="flex-row items-center gap-1 w-full">
-        <View class="@Layout.content w-6 h-8" />
+        <View class="@Layout.content w-glyph-lg h-control-sm" />
         <View class={`@Layout.viewport @Layout.grid grid-flow-col auto-cols-fr py-1 px-0`} role="list">
           <For each={props.turns ?? []} key={(u) => u.id}>
             {(u) => (
@@ -36,14 +36,14 @@ export function RpgTurnOrder(props: RpgTurnOrderProps) {
             )}
           </For>
         </View>
-        <View class="@Layout.content w-6 h-8" />
+        <View class="@Layout.content w-glyph-lg h-control-sm" />
       </View>
       <View class="flex-row items-center w-full gap-2">
-        <View class={`@Layout.viewport h-px bg-rim`} role="separator" />
+        <View class={`@Layout.viewport h-line bg-rim`} role="separator" />
         <View class={` text-lg font-bold tabular-nums whitespace-nowrap text-gold ${packClass("Chip", "frame")}`}>
           <Text class={`text-stroke-3 text-stroke-bg`}>{t("rpg.turns.round", { round: props.round })}</Text>
         </View>
-        <View class={`@Layout.viewport h-px bg-rim`} role="separator" />
+        <View class={`@Layout.viewport h-line bg-rim`} role="separator" />
       </View>
     </View>
   );

@@ -29,10 +29,10 @@ const STEP = 0.05;
 /** A labelled switch row: the row is the switch, named by its words. */
 function Switch(props: { label: string; on: boolean; onToggle: (e: UiEvent) => void }) {
   return (
-    <View class="flex-row items-center justify-between w-full min-h-11 gap-3" role="switch" tabIndex={0} checked={props.on} onPress={props.onToggle}>
+    <View class="flex-row items-center justify-between w-full min-h-touch gap-3" role="switch" tabIndex={0} checked={props.on} onPress={props.onToggle}>
       <Text>{props.label}</Text>
-      <View class="w-10 h-6 p-0.5 rounded-capsule bg-tile data-on:bg-accent data-on:items-end" data-on={props.on}>
-        <View class="size-5 rounded-full bg-fg" />
+      <View class="w-md p-0.5 rounded-capsule bg-tile data-on:bg-accent data-on:items-end" data-on={props.on}>
+        <View class="size-xs rounded-full bg-fg" />
       </View>
     </View>
   );
@@ -43,9 +43,9 @@ function Volume(props: { label: string; value: number; onSet: (e: UiEvent, value
   const set = (e: UiEvent, v: number) => props.onSet(e, Math.min(1, Math.max(0, Math.round(v / STEP) * STEP)));
   return (
     <View class="flex-row items-center w-full gap-4">
-      <Text class="w-35">{props.label}</Text>
+      <Text class="w-3xl">{props.label}</Text>
       <View
-        class="grow h-11 justify-center"
+        class="grow h-touch justify-center"
         role="slider"
         label={props.label}
         tabIndex={0}
@@ -56,7 +56,7 @@ function Volume(props: { label: string; value: number; onSet: (e: UiEvent, value
         onChange={(e) => set(e, Number(e.value))}
         onKey={(e) => (e.key === "ArrowLeft" || e.key === "ArrowDown" ? set(e, props.value - STEP) : e.key === "ArrowRight" || e.key === "ArrowUp" ? set(e, props.value + STEP) : undefined)}
       >
-        <View class="h-1.5 w-full rounded-capsule bg-tile">
+        <View class="h-meter w-full rounded-capsule bg-tile">
           <View class="h-full rounded-capsule bg-accent" style={{ width: `${props.value * 100}%` }} />
         </View>
       </View>
@@ -69,13 +69,13 @@ export function A11y(props: A11yProps) {
   return (
     <View class="absolute inset-0 items-center justify-center">
       <Show when={props.settings}>
-        <View class="w-150 max-w-full gap-3 p-6 rounded-panel bg-surface shadow-overlay" role="dialog" modal={true} label="Settings">
+        <View class="w-pane-md max-w-full gap-3 p-6 rounded-panel bg-surface shadow-overlay" role="dialog" modal={true} label="Settings">
           <Text class="text-xl font-bold" role="heading" level={2}>Settings</Text>
           <View class="flex-row w-full gap-2" role="radiogroup" label="Section">
             <For each={TABS}>
               {(tab) => (
                 <View
-                  class="min-h-11 px-4 justify-center rounded-control bg-tile data-on:bg-accent data-on:text-bg"
+                  class="min-h-touch px-4 justify-center rounded-control bg-tile data-on:bg-accent data-on:text-bg"
                   role="radio"
                   tabIndex={0}
                   checked={props.tab === tab().id}
@@ -94,7 +94,7 @@ export function A11y(props: A11yProps) {
             <Switch label="Subtitles" on={props.subtitles} onToggle={(e) => props.onSwitch(e, "subtitles")} />
           </Show>
           <View class="flex-row justify-end w-full">
-            <View class="min-h-11 px-6 justify-center rounded-button bg-accent text-bg font-semibold" role="button" tabIndex={0} onPress={props.onDone}>
+            <View class="min-h-touch px-6 justify-center rounded-button bg-accent text-bg font-semibold" role="button" tabIndex={0} onPress={props.onDone}>
               <Text>Done</Text>
             </View>
           </View>
@@ -103,12 +103,12 @@ export function A11y(props: A11yProps) {
       <Show when={props.pause}>
         <View class="gap-3 p-6 rounded-panel bg-surface shadow-overlay transition duration-200 starting:opacity-0 starting:scale-90 motion-reduce:starting:scale-100" role="dialog" modal={true} label="Paused">
           <Text class="text-xl font-bold" role="heading" level={2}>Paused</Text>
-          <View class="min-h-11 px-6 justify-center rounded-button bg-accent text-bg font-semibold" role="button" tabIndex={0} onPress={props.onResume}>
+          <View class="min-h-touch px-6 justify-center rounded-button bg-accent text-bg font-semibold" role="button" tabIndex={0} onPress={props.onResume}>
             <Text>Resume</Text>
           </View>
         </View>
       </Show>
-      <View class="absolute bottom-6 inset-x-0 items-center" role="status" live="polite">
+      <View class="absolute bottom-xl inset-x-0 items-center" role="status" live="polite">
         <Show when={props.saved}>
           <Text class="px-4 py-2 rounded-capsule bg-surface-raised">{props.saved}</Text>
         </Show>

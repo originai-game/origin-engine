@@ -37,7 +37,7 @@ export function RhythmChain(props: RhythmChainProps) {
         </Show>
         <Show when={(props.steps ?? 8) > 0}>
           <View
-            class={`relative  h-1.25 -skew-x-22`}
+            class={`relative  h-meter-thin -skew-x-22`}
             style={{ width: `${(props.steps ?? 8) * 15 - 3}px` }}
             role="meter"
             label={t("rhythm.chain.steps")}
@@ -47,7 +47,7 @@ export function RhythmChain(props: RhythmChainProps) {
           >
             <View class={`absolute inset-0 flex-row gap-0.75`}>
               <For each={Array.from({ length: props.steps ?? 8 }, (_, i) => i)}>
-                {() => <View class={`w-3 @Layout.content bg-sheen`} />}
+                {() => <View class={`@Layout.fill bg-sheen`} />}
               </For>
             </View>
             <View
@@ -56,7 +56,7 @@ export function RhythmChain(props: RhythmChainProps) {
             >
               <View class={`h-full flex-row gap-0.75`} style={{ width: `${(props.steps ?? 8) * 15 - 3}px` }}>
                 <For each={Array.from({ length: props.steps ?? 8 }, (_, i) => i)}>
-                  {() => <View class={`w-3 @Layout.content bg-hud-accent shadow-glow-sm`} />}
+                  {() => <View class={`@Layout.fill bg-hud-accent shadow-glow-sm`} />}
                 </For>
               </View>
             </View>

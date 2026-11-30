@@ -26,10 +26,10 @@ const CalibrationSlider = definePrimitive({
       },
     }),
   slots: (slot) => ({
-    root: slot({ class: "@Layout.viewport w-50 flex-row items-center", use: (api) => [api.track] }),
-    track: slot({ class: "relative @Layout.fill h-1 rounded-capsule bg-track inset-shadow-lit ring ring-rim" }),
+    root: slot({ class: "@Layout.viewport w-4xl flex-row items-center", use: (api) => [api.track] }),
+    track: slot({ class: "relative @Layout.fill h-meter-thin rounded-capsule bg-track inset-shadow-lit ring ring-rim" }),
     range: slot({ class: "absolute start-0 top-0 h-full rounded-capsule bg-accent", attrs: (_s, p) => ({ style: { width: `${p.api.share() * 100}%` } }) }),
-    thumb: slot({ class: "absolute top-0 size-2.5 -translate-x-1/2 rtl:translate-x-1/2 -translate-y-1 rounded-capsule bg-accent shadow-panel", attrs: (_s, p) => ({ style: { start: `${p.api.share() * 100}%` } }) }),
+    thumb: slot({ class: "absolute top-0 size-dot-lg -translate-x-1/2 rtl:translate-x-1/2 -translate-y-xxs rounded-capsule bg-accent shadow-panel", attrs: (_s, p) => ({ style: { start: `${p.api.share() * 100}%` } }) }),
   }),
   agent: { actions: ["set", "increment", "decrement"], args: { set: "number" } },
 });
@@ -94,25 +94,25 @@ export function CalibrationScreen(props: CalibrationScreenProps) {
       <View class={`gap-y-4 w-full disabled:text-fg-subtle ${packClass("Panel", "frame")}`}>
         <View class="flex-row items-center gap-x-sm p-0">
           <View class="group/brightness flex-row items-center gap-x-sm text-caption font-semibold tracking-label uppercase text-fg-muted @max-md/calibration-body:tracking-md data-done:text-fg-muted data-on:text-fg @max-md/calibration-body:data-on:@Layout.text" data-on={props.step === "brightness"} data-done={props.step !== "brightness"}>
-            <View class="@Layout.grid items-center justify-items-center inset-ring-hairline inset-ring-border text-caption size-6.5 rounded-full group-data-on/brightness:shadow-glow group-data-on/brightness:bg-none group-data-on/brightness:bg-hud-accent group-data-on/brightness:text-hud-accent-fg group-data-done/brightness:bg-none group-data-done/brightness:bg-raised-hi">
+            <View class="@Layout.grid items-center justify-items-center inset-ring-hairline inset-ring-border text-caption size-icon-lg rounded-full group-data-on/brightness:shadow-glow group-data-on/brightness:bg-none group-data-on/brightness:bg-hud-accent group-data-on/brightness:text-hud-accent-fg group-data-done/brightness:bg-none group-data-done/brightness:bg-raised-hi">
               <Text class="tabular-nums whitespace-nowrap">{1}</Text>
             </View>
             <Text class="whitespace-nowrap @max-md/calibration-body:hidden @max-md/calibration-body:group-data-on/brightness:flex @max-md/calibration-body:group-data-on/brightness:@Layout.text @max-md/calibration-body:group-data-on/brightness:text-ellipsis @max-md/calibration-body:group-data-on/brightness:overflow-hidden">
               {t("screen.calibration.brightness")}
             </Text>
           </View>
-          <View class="@Layout.fill h-px bg-rim" role="separator" />
+          <View class="@Layout.fill h-line bg-rim" role="separator" />
           <View class="group/offset flex-row items-center gap-x-sm text-caption font-semibold tracking-label uppercase text-fg-muted @max-md/calibration-body:tracking-md data-done:text-fg-muted data-on:text-fg @max-md/calibration-body:data-on:@Layout.text" data-on={props.step === "offset"} data-done={props.step === "controller"}>
-            <View class="@Layout.grid items-center justify-items-center inset-ring-hairline inset-ring-border text-caption size-6.5 rounded-full group-data-on/offset:shadow-glow group-data-on/offset:bg-none group-data-on/offset:bg-hud-accent group-data-on/offset:text-hud-accent-fg group-data-done/offset:bg-none group-data-done/offset:bg-raised-hi">
+            <View class="@Layout.grid items-center justify-items-center inset-ring-hairline inset-ring-border text-caption size-icon-lg rounded-full group-data-on/offset:shadow-glow group-data-on/offset:bg-none group-data-on/offset:bg-hud-accent group-data-on/offset:text-hud-accent-fg group-data-done/offset:bg-none group-data-done/offset:bg-raised-hi">
               <Text class="tabular-nums whitespace-nowrap">{2}</Text>
             </View>
             <Text class="whitespace-nowrap @max-md/calibration-body:hidden @max-md/calibration-body:group-data-on/offset:flex @max-md/calibration-body:group-data-on/offset:@Layout.text @max-md/calibration-body:group-data-on/offset:text-ellipsis @max-md/calibration-body:group-data-on/offset:overflow-hidden">
               {t("screen.calibration.offset")}
             </Text>
           </View>
-          <View class="@Layout.fill h-px bg-rim" role="separator" />
+          <View class="@Layout.fill h-line bg-rim" role="separator" />
           <View class="group/controller flex-row items-center gap-x-sm text-caption font-semibold tracking-label uppercase text-fg-muted @max-md/calibration-body:tracking-md data-on:text-fg @max-md/calibration-body:data-on:@Layout.text" data-on={props.step === "controller"}>
-            <View class="@Layout.grid items-center justify-items-center inset-ring-hairline inset-ring-border text-caption size-6.5 rounded-full group-data-on/controller:shadow-glow group-data-on/controller:bg-none group-data-on/controller:bg-hud-accent group-data-on/controller:text-hud-accent-fg">
+            <View class="@Layout.grid items-center justify-items-center inset-ring-hairline inset-ring-border text-caption size-icon-lg rounded-full group-data-on/controller:shadow-glow group-data-on/controller:bg-none group-data-on/controller:bg-hud-accent group-data-on/controller:text-hud-accent-fg">
               <Text class="tabular-nums whitespace-nowrap">{3}</Text>
             </View>
             <Text class="whitespace-nowrap @max-md/calibration-body:hidden @max-md/calibration-body:group-data-on/controller:flex @max-md/calibration-body:group-data-on/controller:@Layout.text @max-md/calibration-body:group-data-on/controller:text-ellipsis @max-md/calibration-body:group-data-on/controller:overflow-hidden">
@@ -156,7 +156,7 @@ export function CalibrationScreen(props: CalibrationScreenProps) {
                 </View>
                 <View class="flex-row flex-wrap items-center gap-y-2 gap-x-3">
                   <Slider label={t("screen.calibration.offset")} value={props.offset} min={-200} max={200} step={1} onChange={(e, v) => props.onOffset?.(e, v)} />
-                  <Text class="min-w-16 text-end text-lg font-semibold tabular-nums ">
+                  <Text class="min-w-lg text-end text-lg font-semibold tabular-nums ">
                     {t("screen.calibration.Ms", { offset: props.offset })}
                   </Text>
                 </View>

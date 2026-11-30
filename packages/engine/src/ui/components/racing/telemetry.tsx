@@ -44,7 +44,7 @@ export function RacingTelemetry(props: RacingTelemetryProps) {
   const angle = (v: number) => (at(v) * 270 - 135) * (Math.PI / 180);
   return (
     <View
-      class={`@container/telemetry-body @Layout.content group/tel w-full max-w-tile text-fg ${props.class ?? ""}`}
+      class={`@container/telemetry-body @Layout.content group/tel w-full max-w-xs text-fg ${props.class ?? ""}`}
       data-compact={slot?.().compact}
       role="group"
       label={t("racing.telemetry.name")}
@@ -79,7 +79,7 @@ export function RacingTelemetry(props: RacingTelemetryProps) {
             return (
               <>
                 <View
-                  class={`absolute w-0.5 h-1.75 bg-fg data-red:bg-foe @max-reflow/telemetry-body:h-1.25`}
+                  class={`absolute w-line-thick h-meter bg-fg data-red:bg-foe @max-reflow/telemetry-body:h-meter-thin`}
                   style={{ left: `${50 + Math.sin(a()) * 40.5}%`, top: `${50 - Math.cos(a()) * 40.5}%`, transform: `translate(-50%,-50%) rotate(${deg()}deg)` }}
                   data-red={red()}
                 />
@@ -101,7 +101,7 @@ export function RacingTelemetry(props: RacingTelemetryProps) {
         >
           <Show when={(props.lights ?? -1) >= 0}>
             <View
-              class={`flex-row items-center gap-x-0.75 w-1/2 h-1.5 mb-0.5 @max-reflow/telemetry-body:h-1`}
+              class={`flex-row items-center gap-x-0.75 w-1/2 h-meter mb-0.5 @max-reflow/telemetry-body:h-meter-thin`}
               role="meter"
               label={t("racing.telemetry.lights")}
               valueMin={0}

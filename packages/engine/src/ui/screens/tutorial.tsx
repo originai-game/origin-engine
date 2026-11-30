@@ -62,7 +62,7 @@ function StepCard(props: TutorialScreenProps) {
         <Text class={`text-xs font-bold tracking-label uppercase tabular-nums text-fg`}>
           {t("screen.tutorial.Step", { step: props.step, steps: props.steps })}
         </Text>
-        <View class="@Layout.fill h-0.5 rounded-capsule bg-raised-hi">
+        <View class="@Layout.fill h-line-thick rounded-capsule bg-raised-hi">
           <View class="h-full rounded-capsule bg-hud-accent shadow-glow-sm" style={{ width: `${(props.step / (props.steps || 1)) * 100}%` }} />
         </View>
       </View>

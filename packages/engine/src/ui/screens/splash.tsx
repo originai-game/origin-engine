@@ -60,7 +60,7 @@ export function SplashScreen(props: SplashScreenProps) {
           <View class={`flex-row gap-x-1`}>
             <For each={props.marks}>
               {(m) => (
-              <View class={`bg-border-strong w-4.5 h-0.5 transition-colors duration-control rounded-capsule data-on:bg-none data-on:bg-hud-accent `} data-on={m().id === props.mark} />
+              <View class={`bg-border-strong w-xs h-line-thick transition-colors duration-control rounded-capsule data-on:bg-none data-on:bg-hud-accent `} data-on={m().id === props.mark} />
               )}
             </For>
           </View>
@@ -68,7 +68,7 @@ export function SplashScreen(props: SplashScreenProps) {
       </View>
       <View class="mb-auto">{props.custom?.()}</View>
       <Show when={props.progress >= 0}>
-        <View class={`gap-y-2 w-full max-w-120`}>
+        <View class={`gap-y-2 w-full max-w-lg`}>
           <View class="flex-row items-baseline gap-x-3">
             <Text class="@Layout.viewport text-xs font-semibold tracking-label uppercase text-fg-muted whitespace-nowrap overflow-hidden">
               {props.status}

@@ -54,18 +54,21 @@ export function StarBar(props: StarBarProps) {
         </Show>
         <Text class="text-display-sm font-bold tabular-nums whitespace-nowrap text-fg group-data-compact/starbar:text-xl">{props.valueText || formatNumber(props.value ?? 0)}</Text>
       </View>
-      <View class={`relative w-full min-w-0 max-w-xs group-data-compact/starbar:w-art group-data-compact/starbar:h-icon-lg h-icon-xl`}>
-        <View class="absolute inset-x-4 top-3 h-2 overflow-hidden rounded-capsule bg-bg-subtle group-data-compact/starbar:inset-x-3 group-data-compact/starbar:top-2.5 group-data-compact/starbar:h-1">
+      <View class={`relative w-full min-w-0 max-w-xs group-data-compact/starbar:w-xxl group-data-compact/starbar:h-icon-lg h-icon-xl`}>
+        <View class="absolute inset-x-lg top-md h-dot-lg overflow-hidden rounded-capsule bg-bg-subtle group-data-compact/starbar:inset-x-md group-data-compact/starbar:top-panel-tight group-data-compact/starbar:h-meter-thin">
           <View class="h-full bg-gold" style={{ width: `${((props.value ?? 0) / max()) * 100}%` }} />
         </View>
         <For each={stars()} key={(star) => star.id}>
           {(star) => (
-            <View
-              class={`absolute top-0 size-8 rounded-full border bg-gold-fg flex-row items-center justify-center group-data-compact/starbar:size-6 -translate-x-[${Math.min(Math.max(star().at, 0), 1) * 100}%] rtl:translate-x-[${Math.min(Math.max(star().at, 0), 1) * 100}%] ${lit(star().at) ? "border-gold data-lit:animate-beat" : "border-rim-strong"}`}
-              data-lit={lit(star().at)}
-              style={{ start: `${Math.min(Math.max(star().at, 0), 1) * 100}%` }}
-            >
-              <Icon class={`size-37/50 ${lit(star().at) ? "text-gold" : "text-fg-muted"}`} name="star" />
+            <View class="absolute inset-x-0 top-0 flex-row pointer-events-none">
+              <View class="basis-0" style={{ flexGrow: Math.min(Math.max(star().at, 0), 1) }} />
+              <View
+                class={`@Layout.content size-icon-xl rounded-full border bg-gold-fg flex-row items-center justify-center group-data-compact/starbar:size-icon-lg ${lit(star().at) ? "border-gold data-lit:animate-beat" : "border-rim-strong"}`}
+                data-lit={lit(star().at)}
+              >
+                <Icon class={`size-37/50 ${lit(star().at) ? "text-gold" : "text-fg-muted"}`} name="star" />
+              </View>
+              <View class="basis-0" style={{ flexGrow: 1 - Math.min(Math.max(star().at, 0), 1) }} />
             </View>
           )}
         </For>

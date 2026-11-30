@@ -3,6 +3,9 @@ import { createSignal, For, Match, Show, Switch, Text, View, type UiChild, type 
 import { ActionButton, AmmoCounter, Button, CardCollection, DataGrid, FlowChartScreen, HoldButton, HudEditorScreen, IconButton, IdlePurchases, MinimapView, NodeGraph, PuzzleLevelPath, QtePrompt, RpgCharacter, RpgQuestLog, RpgWorldMap, SplitView, StrategyMinimap, Table, TextArea, TextField, TouchControls } from "@origingame/engine/ui/components";
 import type { HudRegion } from "@origingame/engine/ui/components";
 
+/** Test data: the box semantic-ui.test.ts reads back exactly through onLayout (`layout:11,17,123,47`). */
+const LAYOUT_PROBE = { x: 11, y: 17, width: 123, height: 47 };
+
 /** Pages driven by semantic-ui.test.ts, with game-owned callbacks made observable. */
 export function SemanticCatalogue(props: { children: () => UiChild }) {
   const page = createSignal("loadout");
@@ -90,7 +93,7 @@ export function SemanticCatalogue(props: { children: () => UiChild }) {
             </Show>
           </Match>
           <Match when={page() === "layout"}>
-            <View class="absolute opacity-0" style={{ left: "11px", top: "17px", width: "123px", height: "47px" }} onLayout={(e) => {
+            <View class="absolute opacity-0" style={{ left: `${LAYOUT_PROBE.x}px`, top: `${LAYOUT_PROBE.y}px`, width: `${LAYOUT_PROBE.width}px`, height: `${LAYOUT_PROBE.height}px` }} onLayout={(e) => {
               const b = e.bounds;
               if (b) intent.set(`layout:${b.x},${b.y},${b.width},${b.height}`);
             }} />

@@ -96,7 +96,7 @@ export function BossBar(props: BossBarProps) {
     >
       <View class={`flex-row items-baseline justify-center w-full @Layout.text gap-x-2.5`}>
         <View class={`flex-row items-center @Layout.content gap-x-1.25`}>
-          <View class={`@Layout.content size-1.5 rotate-45 bg-foe`} />
+          <View class={`@Layout.content size-dot rotate-45 bg-foe`} />
           <Text class={`text-xs font-semibold tracking-label uppercase whitespace-nowrap text-foe-ink`}>{t("hud.boss-bar.tag")}</Text>
         </View>
         <Text class={`@Layout.text text-2xl leading-tight font-bold tracking-label uppercase whitespace-nowrap truncate text-fg @max-sm/boss:text-reading group-data-compact/boss:text-reading`}>
@@ -138,9 +138,9 @@ export function BossBar(props: BossBarProps) {
                 const pos = () => phaseAt(p(), i(), (props.phases ?? []).length);
                 return (
                   <View
-                    class={`absolute size-2.25 rotate-45 @max-sm/boss:size-1.75 group-data-compact/boss:size-1.75 data-passed:opacity-muted ${packClass("Boss", "phase")}`}
+                    class={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 size-dot-lg rotate-45 @max-sm/boss:size-dot group-data-compact/boss:size-dot data-passed:opacity-muted ${packClass("Boss", "phase")}`}
                     data-passed={p().complete === true || (max() > 0 && (props.value ?? 0) / max() <= pos())}
-                    style={{ left: `calc(${pos() * 100}% - 0.321rem)`, top: "calc(50% - 0.321rem)" }}
+                    style={{ left: `${pos() * 100}%` }}
                   />
                 );
               }}
@@ -151,7 +151,7 @@ export function BossBar(props: BossBarProps) {
               <View class={`@Layout.fill flex-row items-center gap-x-1`}>
                 <Text class={`@Layout.content text-xs font-semibold tracking-label uppercase whitespace-nowrap text-fg-muted`}>{t("hud.boss-bar.stagger")}</Text>
                 <View
-                  class={`relative @Layout.fill min-w-10 max-w-42.5 ${packClass("Bar", "frame")}`}
+                  class={`relative @Layout.fill min-w-control max-w-4xl ${packClass("Bar", "frame")}`}
                   role="meter"
                   label={t("hud.boss-bar.stagger")}
                   valueMin={0}
@@ -173,15 +173,15 @@ export function BossBar(props: BossBarProps) {
               </Show>
               <For each={props.weaknesses ?? []} key={(w) => w.id}>
                 {(w) => (
-                  <View class={`relative @Layout.content size-5.5 rounded-control bg-foe @max-sm/boss:size-4 group-data-compact/boss:size-4`} role="image" label={t("hud.boss-bar.weak", { name: w().name ?? ""})}>
+                  <View class={`relative @Layout.content size-icon rounded-control bg-foe @max-sm/boss:size-icon-xs group-data-compact/boss:size-icon-xs`} role="image" label={t("hud.boss-bar.weak", { name: w().name ?? ""})}>
                     <Show when={w().icon} fallback={
-                      <View class="absolute inset-0.5 rounded-control flex-row items-center justify-center bg-raised-lo">
+                      <View class="absolute inset-xxs rounded-control flex-row items-center justify-center bg-raised-lo">
                         <Show when={w().glyph}>
                           <Icon class="size-16/25 text-fg" name={w().glyph} />
                         </Show>
                       </View>
                     }>
-                      <Image class="absolute inset-0.5 rounded-control" src={w().icon} />
+                      <Image class="absolute inset-xxs rounded-control" src={w().icon} />
                     </Show>
                   </View>
                 )}

@@ -23,21 +23,21 @@ export function SkeletonGroup(props: SkeletonGroupProps) {
         {(item) => (
         <View class="gap-1 group-data-row/skeletongroup:flex-row group-data-row/skeletongroup:items-center group-data-row/skeletongroup:gap-3">
           <Show when={props.shape === 'avatar' || props.shape === 'block' || props.shape === 'row' || props.shape === 'card'}>
-            <View class={`bg-bg-subtle rounded-control overflow-hidden group-data-avatar/skeletongroup:size-12 group-data-avatar/skeletongroup:rounded-capsule group-data-row/skeletongroup:size-control group-data-row/skeletongroup:rounded-capsule group-data-block/skeletongroup:h-32 group-data-card/skeletongroup:h-32`}>
+            <View class={`bg-bg-subtle rounded-control overflow-hidden group-data-avatar/skeletongroup:size-icon-xxl group-data-avatar/skeletongroup:rounded-capsule group-data-row/skeletongroup:size-control group-data-row/skeletongroup:rounded-capsule group-data-block/skeletongroup:h-action group-data-card/skeletongroup:h-action`}>
               <View class={`absolute start-0 w-1/4 pointer-events-none bg-linear-to-r from-transparent via-border to-transparent inset-y-0 animate-shimmer`} />
             </View>
           </Show>
           <Show when={props.shape !== 'avatar' && props.shape !== 'block'}>
             <View class="@Layout.fill gap-1 group-data-row/skeletongroup:gap-3">
-              <View class={`bg-bg-subtle w-full h-3 rounded-capsule overflow-hidden group-data-row/skeletongroup:w-3/5 group-data-card/skeletongroup:w-11/20 group-data-card/skeletongroup:h-4`}>
-                <View class={`absolute start-0 w-1/4 pointer-events-none bg-linear-to-r from-transparent via-border to-transparent inset-y-0 group-data-row/skeletongroup:-start-14 animate-shimmer`} />
+              <View class={`bg-bg-subtle w-full h-icon-xxs rounded-capsule overflow-hidden group-data-row/skeletongroup:w-3/5 group-data-card/skeletongroup:w-11/20 group-data-card/skeletongroup:h-icon-xs`}>
+                <View class={`absolute start-0 w-1/4 pointer-events-none bg-linear-to-r from-transparent via-border to-transparent inset-y-0 group-data-row/skeletongroup:-start-3xl animate-shimmer`} />
               </View>
-              <View class={`bg-bg-subtle w-full h-3 rounded-capsule overflow-hidden`}>
-                <View class={`absolute start-0 w-1/4 pointer-events-none bg-linear-to-r from-transparent via-border to-transparent inset-y-0 group-data-row/skeletongroup:-start-14 animate-shimmer`} />
+              <View class={`bg-bg-subtle w-full h-icon-xxs rounded-capsule overflow-hidden`}>
+                <View class={`absolute start-0 w-1/4 pointer-events-none bg-linear-to-r from-transparent via-border to-transparent inset-y-0 group-data-row/skeletongroup:-start-3xl animate-shimmer`} />
               </View>
               <Show when={props.shape !== 'row'}>
-                <View class={`bg-bg-subtle w-31/50 h-3 rounded-capsule overflow-hidden`}>
-                  <View class={`absolute start-0 w-1/4 pointer-events-none bg-linear-to-r from-transparent via-border to-transparent inset-y-0 group-data-row/skeletongroup:-start-14 animate-shimmer`} />
+                <View class={`bg-bg-subtle w-31/50 h-icon-xxs rounded-capsule overflow-hidden`}>
+                  <View class={`absolute start-0 w-1/4 pointer-events-none bg-linear-to-r from-transparent via-border to-transparent inset-y-0 group-data-row/skeletongroup:-start-3xl animate-shimmer`} />
                 </View>
               </Show>
             </View>

@@ -49,7 +49,7 @@ export function RpgCharacter(props: RpgCharacterProps) {
           <View class={`flex-row items-start w-full gap-x-3 pb-2 inset-shadow-underline inset-shadow-sheen`}>
             <Show when={props.portrait !== 0}>
               <Image
-                class={`size-16 @Layout.content rounded-block @max-reflow/character-body:size-12`}
+                class={`size-portrait @Layout.content rounded-block @max-reflow/character-body:size-icon-xxl`}
                 src={props.portrait}
                 label=""
               />
@@ -65,18 +65,18 @@ export function RpgCharacter(props: RpgCharacterProps) {
               >
                 {props.line}
               </Text>
-              <View class={`w-full h-px bg-rim`} role="separator" />
+              <View class={`w-full h-line bg-rim`} role="separator" />
             </View>
           </View>
       }>
         <View class={`flex-row items-center justify-center w-full @Layout.content`}>
-          <View class={`w-12 h-4 @Layout.content`} />
+          <View class={`w-icon-xxl h-icon-xs @Layout.content`} />
           <Text
             class={`@Layout.text text-title leading-tight font-bold tracking-label uppercase text-fg text-center whitespace-normal`}
           >
             {props.title}
           </Text>
-          <View class={`w-12 h-4 @Layout.content`} />
+          <View class={`w-icon-xxl h-icon-xs @Layout.content`} />
         </View>
       </Show>
       <View class={`relative flex-row justify-between w-full px-1 py-2 bg-linear-to-b from-hud-accent to-transparent`}>
@@ -90,7 +90,7 @@ export function RpgCharacter(props: RpgCharacterProps) {
             {(s) => (
             <Show when={s().side === "start"}>
               <Button
-                class={`flex-row items-center justify-center gap-1 group/cell flex size-19 p-1 text-fg data-empty:bg-tile data-empty:text-fg-muted @max-reflow/character-body:size-13.5 @max-reflow/character-body:p-0.5 group-data-dense/sheet:size-12 group-data-dense/sheet:p-0.5 `}
+                class={`flex-row items-center justify-center gap-1 group/cell flex size-slot p-1 text-fg data-empty:bg-tile data-empty:text-fg-muted @max-reflow/character-body:size-lg @max-reflow/character-body:p-0.5 group-data-dense/sheet:size-icon-xxl group-data-dense/sheet:p-0.5 `}
                 variant="neutral"
                 label={s().label}
                 selected={s().id === props.selected}
@@ -123,7 +123,7 @@ export function RpgCharacter(props: RpgCharacterProps) {
             {(s) => (
             <Show when={s().side === "end"}>
               <Button
-                class={`flex-row items-center justify-center gap-1 group/cell flex size-19 p-1 text-fg data-empty:bg-tile data-empty:text-fg-muted @max-reflow/character-body:size-13.5 @max-reflow/character-body:p-0.5 group-data-dense/sheet:size-12 group-data-dense/sheet:p-0.5 `}
+                class={`flex-row items-center justify-center gap-1 group/cell flex size-slot p-1 text-fg data-empty:bg-tile data-empty:text-fg-muted @max-reflow/character-body:size-lg @max-reflow/character-body:p-0.5 group-data-dense/sheet:size-icon-xxl group-data-dense/sheet:p-0.5 `}
                 variant="neutral"
                 label={s().label}
                 selected={s().id === props.selected}
@@ -175,7 +175,7 @@ export function RpgCharacter(props: RpgCharacterProps) {
               )}
             </For>
           </View>
-          <View class={`w-px self-stretch group-data-narrow/sheet:hidden`} />
+          <View class={`w-line self-stretch group-data-narrow/sheet:hidden`} />
           <View class={`flex-col self-stretch @Layout.fill`}>
             <For each={props.attributes ?? []} key={(a) => a.id}>
               {(a) => (

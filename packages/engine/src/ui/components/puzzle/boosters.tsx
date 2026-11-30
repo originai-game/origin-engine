@@ -37,24 +37,24 @@ export function PuzzleBoosters(props: PuzzleBoostersProps) {
           <Toolbar class="flex-row flex-wrap items-center w-full justify-center pt-1 pb-0.5 px-0.5 gap-1" label={t("puzzle.boosters.name")}>
             <For each={props.boosters}>
               {(b) => (
-              <Button variant="ghost" class={`flex-row items-center justify-center gap-1 group/booster @Layout.text max-w-tile min-h-control py-0.5 px-1`} pressed={b().id === props.armed} disabled={!b().available} label={!b().available ? t("puzzle.boosters.unavailable", { name: b().name }) : b().id === props.armed ? t("puzzle.boosters.armedName", { name: b().name, count: b().count }) : t("puzzle.boosters.count", { name: b().name, count: b().count })} onPress={(e) => props.onChoose?.(e, b().id)} data-armed={b().available && b().id === props.armed} data-not-available={!(b().available)} data-out={b().count === 0}>
+              <Button variant="ghost" class={`flex-row items-center justify-center gap-1 group/booster @Layout.text max-w-4xl min-h-control py-0.5 px-1`} pressed={b().id === props.armed} disabled={!b().available} label={!b().available ? t("puzzle.boosters.unavailable", { name: b().name }) : b().id === props.armed ? t("puzzle.boosters.armedName", { name: b().name, count: b().count }) : t("puzzle.boosters.count", { name: b().name, count: b().count })} onPress={(e) => props.onChoose?.(e, b().id)} data-armed={b().available && b().id === props.armed} data-not-available={!(b().available)} data-out={b().count === 0}>
                 <View class="items-center gap-0.5">
                   <Show when={!b().available || b().id === props.armed} fallback={
-                      <View class="h-4.25 mb-0.5" />
+                      <View class="h-xs mb-0.5" />
                   }>
-                    <Text class={`h-4.25 mb-0.5 whitespace-nowrap leading-normal text-xs font-semibold tracking-label uppercase text-fg-muted bg-tile inset-shadow-lit text-shadow-tag py-0 px-0.5 group-data-armed/booster:text-hud-accent-fg group-data-armed/booster:bg-none group-data-armed/booster:bg-hud-accent`} data-armed={b().available && b().id === props.armed}>
+                    <Text class={`h-xs mb-0.5 whitespace-nowrap leading-normal text-xs font-semibold tracking-label uppercase text-fg-muted bg-tile inset-shadow-lit text-shadow-tag py-0 px-0.5 group-data-armed/booster:text-hud-accent-fg group-data-armed/booster:bg-none group-data-armed/booster:bg-hud-accent`} data-armed={b().available && b().id === props.armed}>
                       {b().available ? t("puzzle.boosters.armed") : t("puzzle.boosters.locked")}
                     </Text>
                   </Show>
-                  <View class="size-slot @max-reflow/boosters-body:size-icon-art group-data-compact/boosters:size-icon-art">
-                    <View class={`@Layout.fill justify-center items-center absolute shadow-plate inset-ring-regular inset-ring-border inset-0 gap-2 rounded-full group-data-armed/booster:shadow-glow-lg group-data-armed/booster:inset-ring-thick group-data-armed/booster:inset-ring-hud-accent group-data-armed/booster:translate-x-0 group-data-armed/booster:-translate-y-1.5`}>
+                  <View class="size-slot @max-reflow/boosters-body:size-lg group-data-compact/boosters:size-lg">
+                    <View class={`@Layout.fill justify-center items-center absolute shadow-plate inset-ring-regular inset-ring-border inset-0 gap-2 rounded-full group-data-armed/booster:shadow-glow-lg group-data-armed/booster:inset-ring-thick group-data-armed/booster:inset-ring-hud-accent group-data-armed/booster:translate-x-0 group-data-armed/booster:-translate-y-xs`}>
                       <Icon class="text-shadow-tag size-7/10" name={b().icon} />
                     </View>
-                    <Text class={`absolute -right-1 -bottom-0.5 min-w-4 text-center whitespace-nowrap text-xs font-bold text-shadow-tag data-out:nine-none data-out:text-gold-fg data-out:bg-none data-out:bg-gold ${packClass("Chip", "frame")}`} data-out={b().count === 0}>
+                    <Text class={`absolute -end-xs -bottom-xxs min-w-xs text-center whitespace-nowrap text-xs font-bold text-shadow-tag data-out:nine-none data-out:text-gold-fg data-out:bg-none data-out:bg-gold ${packClass("Chip", "frame")}`} data-out={b().count === 0}>
                       {b().count === 0 ? '+' : t("puzzle.boosters.times", { count: formatNumber(b().count) })}
                     </Text>
                   </View>
-                  <Text class={`text-fg max-w-32 text-center line-clamp-2 text-xs font-semibold overflow-hidden group-data-armed/booster:text-hud-accent-ink group-data-not-available/booster:text-fg-muted @max-reflow/boosters-body:max-w-22.75`}>
+                  <Text class={`text-fg max-w-4xl text-center line-clamp-2 text-xs font-semibold overflow-hidden group-data-armed/booster:text-hud-accent-ink group-data-not-available/booster:text-fg-muted`}>
                     {b().name}
                   </Text>
                 </View>

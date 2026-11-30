@@ -275,7 +275,7 @@ export function HudEditorScreen(props: HudEditorScreenProps) {
                     data-dragging={isDragging()}
                     data-hidden={r().hidden === true}
                     data-zone={r().zone}
-                    class={`absolute min-w-28 min-h-control px-3 py-2 flex-col items-center justify-center gap-0.5 rounded-card bg-glass inset-ring-hairline inset-ring-border transition duration-fast hover:bg-surface-hover focus-visible:inset-ring-regular focus-visible:inset-ring-hud-accent data-selected:inset-ring-regular data-selected:inset-ring-hud-accent data-selected:bg-surface-hover data-selected:shadow-glow data-selected:shadow-hud-accent data-dragging:scale-lift data-hidden:opacity-muted`}
+                    class={`absolute min-w-xxl min-h-control px-3 py-2 flex-col items-center justify-center gap-0.5 rounded-card bg-glass inset-ring-hairline inset-ring-border transition duration-fast hover:bg-surface-hover focus-visible:inset-ring-regular focus-visible:inset-ring-hud-accent data-selected:inset-ring-regular data-selected:inset-ring-hud-accent data-selected:bg-surface-hover data-selected:shadow-glow data-selected:shadow-hud-accent data-dragging:scale-lift data-hidden:opacity-muted`}
                     style={hudRegionStyle(r(), { keepOpacityWhenHidden: true })}
                     onPointerDown={(e) => startDrag(e, r())}
                     onPress={(e) => select(e, r().id)}
@@ -330,7 +330,7 @@ export function HudEditorScreen(props: HudEditorScreenProps) {
                   <View class="flex-row items-center gap-3">
                     <Text class="text-xs font-semibold text-fg-muted whitespace-nowrap">{t("screen.hud-editor.zone")}</Text>
                     <Select
-                      class="w-36 @max-reflow/hud-editor-body:w-28 @max-reflow/hud-editor-body:@Layout.fill"
+                      class="w-3xl @max-reflow/hud-editor-body:w-xxl @max-reflow/hud-editor-body:@Layout.fill"
                       label={t("screen.hud-editor.zone")}
                       value={selected().zone}
                       options={zoneOptions()}
@@ -344,7 +344,7 @@ export function HudEditorScreen(props: HudEditorScreenProps) {
                   <View class="flex-row items-center gap-6">
                     <Text class="text-xs font-semibold text-fg-muted whitespace-nowrap">{t("screen.hud-editor.scale")}</Text>
                     <Slider
-                      class="w-28 @max-reflow/hud-editor-body:w-20 @max-reflow/hud-editor-body:@Layout.fill"
+                      class="w-xxl @max-reflow/hud-editor-body:w-xl @max-reflow/hud-editor-body:@Layout.fill"
                       label={t("screen.hud-editor.scale")}
                       value={selected().scale ?? 1}
                       min={0.5}
@@ -353,14 +353,14 @@ export function HudEditorScreen(props: HudEditorScreenProps) {
                       valueText={`${formatNumber(Math.round((selected().scale ?? 1) * 100))}%`}
                       onValueChange={(v, d) => emitChange(d.event!, selected(), { scale: Math.round(v * 100) / 100 })}
                     />
-                    <Text class="text-xs tabular-nums text-fg min-w-10 text-end">
+                    <Text class="text-xs tabular-nums text-fg min-w-md text-end">
                       {`${formatNumber(Math.round((selected().scale ?? 1) * 100))}%`}
                     </Text>
                   </View>
                   <View class="flex-row items-center gap-6">
                     <Text class="text-xs font-semibold text-fg-muted whitespace-nowrap">{t("screen.hud-editor.opacity")}</Text>
                     <Slider
-                      class="w-28 @max-reflow/hud-editor-body:w-20 @max-reflow/hud-editor-body:@Layout.fill"
+                      class="w-xxl @max-reflow/hud-editor-body:w-xl @max-reflow/hud-editor-body:@Layout.fill"
                       label={t("screen.hud-editor.opacity")}
                       value={selected().opacity ?? 1}
                       min={0.2}
@@ -369,7 +369,7 @@ export function HudEditorScreen(props: HudEditorScreenProps) {
                       valueText={`${formatNumber(Math.round((selected().opacity ?? 1) * 100))}%`}
                       onValueChange={(v, d) => emitChange(d.event!, selected(), { opacity: Math.round(v * 100) / 100 })}
                     />
-                    <Text class="text-xs tabular-nums text-fg min-w-10 text-end">
+                    <Text class="text-xs tabular-nums text-fg min-w-md text-end">
                       {`${formatNumber(Math.round((selected().opacity ?? 1) * 100))}%`}
                     </Text>
                   </View>

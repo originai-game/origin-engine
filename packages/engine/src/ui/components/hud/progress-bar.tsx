@@ -57,7 +57,7 @@ export function ProgressBar(props: ProgressBarProps) {
           </Show>
         </View>
       </Show>
-      <View class="relative w-full h-2 rounded-capsule overflow-hidden bg-track shadow-sunk inset-ring-hairline inset-ring-border">
+      <View class="relative w-full h-meter rounded-capsule overflow-hidden bg-track shadow-sunk inset-ring-hairline inset-ring-border">
         <Show when={!props.indeterminate}>
           <View
             class={`absolute start-0 top-0 h-full rounded-capsule opacity-faint bg-accent group-data-tone-success/progress:bg-success group-data-tone-warn/progress:bg-warn group-data-tone-danger/progress:bg-danger group-data-tone-info/progress:bg-info`}

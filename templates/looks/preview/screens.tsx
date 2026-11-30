@@ -23,11 +23,11 @@ export function reviewUi(world: World) {
           stats={[{ id: "gems", name: "Lantern shards", value: 7, best: true }, { id: "paths", name: "Paths discovered", value: 3, best: false }]}
           rewards={[]} onAgain={press} onContinue={press} />
         : <>
-          <View class="absolute top-6 left-6 rounded-panel bg-glass border border-rim px-5 py-3 gap-1">
+          <View class="absolute top-xl start-xl rounded-panel bg-glass border border-rim px-5 py-3 gap-1">
             <Text class="font-display text-xl font-bold text-fg">Lantern Valley</Text>
             <Text class="text-sm text-fg-muted">Find the path through the valley</Text>
           </View>
-          <View class="absolute bottom-6 right-6"><Button onPress={press} label="Journal"><Text>Journal · 7 shards</Text></Button></View>
+          <View class="absolute bottom-xl end-xl"><Button onPress={press} label="Journal"><Text>Journal · 7 shards</Text></Button></View>
         </>}
     </View>
     );

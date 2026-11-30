@@ -35,7 +35,7 @@ export function Currency(props: CurrencyProps) {
   return (
     <View class={`@Layout.content flex-row items-center w-fit max-w-full gap-2 disabled:text-fg-subtle ${packClass("Plate", "frame", "tight")} ${props.class ?? ""}`} label={props.name || t("currency.name")} busy={props.loading} disabled={props.unavailable} data-full={props.full} data-unavailable={props.unavailable}>
       <Show when={props.icon}>
-        <View class={`bg-tile shadow-sunk justify-center items-center gap-2 size-9 rounded-control`}>
+        <View class={`bg-tile shadow-sunk justify-center items-center gap-2 size-md rounded-control`}>
           <Icon class={`size-icon-lg`} name={props.icon} />
         </View>
       </Show>

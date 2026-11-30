@@ -26,13 +26,13 @@ export interface EmptyStateProps {
  */
 export function EmptyState(props: EmptyStateProps) {
   return (
-    <View class={`@Layout.content bg-tile shadow-sunk text-fg items-center text-center p-6 gap-4 rounded-block disabled:text-fg-subtle transition duration-base ease-out starting:opacity-0 starting:translate-y-2 ${props.class ?? ""}`} role="status" label={props.title || t("base.empty.title")}>
+    <View class={`@Layout.content bg-tile shadow-sunk text-fg items-center text-center p-6 gap-4 rounded-block disabled:text-fg-subtle transition duration-base ease-out starting:opacity-0 starting:translate-y-sm ${props.class ?? ""}`} role="status" label={props.title || t("base.empty.title")}>
       <Show when={(props.icon ?? "bag")}>
-        <View class={`bg-card border-border text-fg justify-center items-center gap-4 size-16 rounded-capsule border`}>
+        <View class={`bg-card border-border text-fg justify-center items-center gap-4 size-xl rounded-capsule border`}>
           <Icon class={`text-fg-muted size-icon-xl`} name={(props.icon ?? "bag")} />
         </View>
       </Show>
-      <View class="items-center max-w-105 gap-1">
+      <View class="items-center max-w-md gap-1">
         <Text class={`font-semibold text-lg text-fg`}>
           {props.title || t("base.empty.title")}
         </Text>

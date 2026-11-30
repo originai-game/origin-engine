@@ -55,7 +55,7 @@ export function StrategyWave(props: StrategyWaveProps) {
     >
       <View class={`flex-row items-center gap-x-2.5 @Layout.text @max-reflow/strategy-wave:gap-x-2 group-data-compact/dock-strategy-wave:gap-x-2 ${packClass("Plate", "frame")}`}>
         <Show when={props.icon}>
-          <Image class={` size-6 rounded-control`} src={props.icon} />
+          <Image class={` size-icon rounded-control`} src={props.icon} />
         </Show>
         <View class={`flex-col gap-y-0.25 @Layout.fill`}>
           <View class={`flex-row items-center gap-x-1.5 @Layout.text`}>
@@ -80,7 +80,7 @@ export function StrategyWave(props: StrategyWaveProps) {
                 {formatDuration(next())}
               </Text>
               <Show when={props.nextTotal > 0}>
-                <View class={`relative @Layout.fill min-w-19.25 @max-reflow/strategy-wave:min-w-12 group-data-compact/dock-strategy-wave:min-w-12 h-1.5 overflow-hidden bg-track shadow-raise ring ring-rim`}>
+                <View class={`relative @Layout.fill min-w-xl @max-reflow/strategy-wave:min-w-icon-xxl group-data-compact/dock-strategy-wave:min-w-icon-xxl h-meter overflow-hidden bg-track shadow-raise ring ring-rim`}>
                   <View class={`absolute inset-y-0 start-0 bg-danger bg-linear-to-b from-sheen to-transparent to-42%`} style={{ width: `${(next() >= props.nextTotal ? 1 : next() / props.nextTotal) * 100}%` }} />
                 </View>
               </Show>
@@ -93,7 +93,7 @@ export function StrategyWave(props: StrategyWaveProps) {
           <For each={props.enemies ?? []} key={(e) => e.id}>
             {(e) => (
             <View class={`group/enemy flex-row items-center gap-x-1.5 @Layout.text pt-0.5 pb-0.5 pe-2.5 ${e().scouted ? packClass("Row", "frame") : packClass("Row", "frame", "muted")}`} role="listitem" label={e().scouted ? t("strategy.wave.enemyName", { count: e().count, name: e().name }) : t("strategy.wave.unknown")} data-boss={e().boss} data-unscouted={!e().scouted}>
-              <View class={` self-stretch w-0.75 me-1 bg-danger group-data-unscouted/enemy:bg-sheen`} />
+              <View class={` self-stretch w-indicator me-1 bg-danger group-data-unscouted/enemy:bg-sheen`} />
               <Icon class={` size-icon-sm text-fg`} name={e().icon} />
               <Text class={`@Layout.fill text-sm font-semibold whitespace-nowrap overflow-hidden group-data-unscouted/enemy:text-fg-muted`}>
                 {e().scouted ? e().name : t("strategy.wave.unknown")}

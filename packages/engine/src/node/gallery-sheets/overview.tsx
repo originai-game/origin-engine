@@ -41,8 +41,8 @@ function Settings() {
         <Tab value="controls"><Text>Controls</Text></Tab>
       </Tabs>
       <View class="flex-col gap-1 w-full">
-        <View class="flex-row items-center gap-4"><Text class="w-24">Music</Text><Slider class="grow" value={70} label="Music" onValueChange={change} /></View>
-        <View class="flex-row items-center gap-4"><Text class="w-24">Effects</Text><Slider class="grow" value={35} label="Effects" onValueChange={change} /></View>
+        <View class="flex-row items-center gap-4"><Text class="w-xxl">Music</Text><Slider class="grow" value={70} label="Music" onValueChange={change} /></View>
+        <View class="flex-row items-center gap-4"><Text class="w-xxl">Effects</Text><Slider class="grow" value={35} label="Effects" onValueChange={change} /></View>
         <Switch checked onCheckedChange={change}><Text>Subtitles</Text></Switch>
         <Switch onCheckedChange={change}><Text>Screen shake</Text></Switch>
         <Checkbox checked onCheckedChange={change}><Text>Show damage numbers</Text></Checkbox>
@@ -104,12 +104,12 @@ export function OverviewSheet(props: OverviewSheetProps) {
     </View>
   ) : (
     <View class="absolute inset-0 flex-row gap-8 p-8 overflow-hidden">
-      <View class="flex-col gap-6 w-80 shrink-0">
+      <View class="flex-col gap-6 w-7xl shrink-0">
         <Text class={`${packClass("Title", "wordmark")} text-display-xl`}>Lantern Coast</Text>
         <Menu />
         <Hud />
       </View>
-      <View class="flex-col w-120 shrink-0"><Settings /></View>
+      <View class="flex-col w-pane-sm shrink-0"><Settings /></View>
       <View class="flex-col grow"><Feedback /></View>
     </View>
   );

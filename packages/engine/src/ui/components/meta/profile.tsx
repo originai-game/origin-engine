@@ -113,7 +113,7 @@ export function Profile(props: ProfileProps) {
                         </Text>
                       </Show>
                     </Scroll>
-                    <View class={`absolute bottom-0 h-4 pointer-events-none bg-linear-to-b from-transparent to-tile inset-x-0`} />
+                    <View class={`absolute bottom-0 h-icon-xs pointer-events-none bg-linear-to-b from-transparent to-tile inset-x-0`} />
                   </View>
                   <Show when={props.actions.length}>
                     <Toolbar class="flex-row flex-wrap items-center gap-2" label={t("profile.title")}>

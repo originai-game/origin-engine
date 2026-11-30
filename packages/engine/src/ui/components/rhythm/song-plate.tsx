@@ -37,7 +37,7 @@ export function RhythmSongPlate(props: RhythmSongPlateProps) {
       role="group"
       label={t("rhythm.plate.name", { title: props.title })}
     >
-      <View class={`@Layout.content size-art max-w-full @max-reflow/song-plate-body:size-portrait group-data-compact/song-plate:size-portrait rounded-panel bg-linear-to-b from-rim-strong via-rim to-rim-soft p-0.5`}>
+      <View class={`@Layout.content size-art max-w-full @max-reflow/song-plate-body:size-lg group-data-compact/song-plate:size-lg rounded-panel bg-linear-to-b from-rim-strong via-rim to-rim-soft p-0.5`}>
         <Show when={props.jacket} fallback={
           <View class={`size-full rounded-panel bg-plate-hi flex-row items-center justify-center`}>
             <Icon class={`size-11/25 text-hud-accent-ink`} name="music" />

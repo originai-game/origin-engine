@@ -52,12 +52,12 @@ export function PuzzleGoals(props: PuzzleGoalsProps) {
         <View class={`flex-row flex-wrap @Layout.fill justify-center gap-1 @max-reflow/goals-body:@Layout.break`} role="list" label={t("puzzle.goals.name")}>
           <Show when={(props.goals)?.length ?? 0} fallback={<Text class={`tracking-xs text-fg-muted self-center text-center text-shadow-tag`}> {t("puzzle.goals.none")} </Text>}><For each={props.goals}>
             {(g) => (
-            <View class={`relative @Layout.text items-center max-w-card gap-0 @max-reflow/goals-body:@Layout.fill ${packClass("Chip", "frame")}`} role="listitem" label={g().done ? t("puzzle.goals.done", { label: g().label }) : t("puzzle.goals.left", { label: g().label, left: g().left })} data-done={g().done}>
+            <View class={`relative @Layout.text items-center max-w-4xl gap-0 @max-reflow/goals-body:@Layout.fill ${packClass("Chip", "frame")}`} role="listitem" label={g().done ? t("puzzle.goals.done", { label: g().label }) : t("puzzle.goals.left", { label: g().label, left: g().left })} data-done={g().done}>
               <View class={`group/socket @Layout.content justify-center items-center gap-2 size-icon-art @max-reflow/goals-body:size-icon-xl group-data-compact/goals:size-icon-xl`}>
                 <Icon class="text-shadow-tag size-full" name={g().icon} />
               </View>
               <Show when={g().done}>
-                <Icon class={`absolute top-0.5 right-0.5 bg-success shadow-glow-sm shadow-success size-icon-sm rounded-control text-success-fg`} name="check" />
+                <Icon class={`absolute top-xxs end-xxs bg-success shadow-glow-sm shadow-success size-icon-sm rounded-control text-success-fg`} name="check" />
               </Show>
               <Text class={`whitespace-nowrap text-xl font-bold tabular-nums text-fg text-shadow-tag data-done:text-success`} data-done={g().done}>
                 {formatNumber(g().left)}
@@ -79,13 +79,13 @@ export function PuzzleGoals(props: PuzzleGoalsProps) {
             </Text>
           </View>
           <Show when={(props.progress ?? -1) >= 0}>
-            <View class="relative w-full h-4">
-              <View class={`bg-track shadow-sunk absolute top-3/10 h-2 inset-x-0 rounded-capsule overflow-hidden`}>
+            <View class="relative w-full h-xs">
+              <View class={`bg-track shadow-sunk absolute top-3/10 h-meter inset-x-0 rounded-capsule overflow-hidden`}>
                 <View class={`bg-gold h-full rounded-capsule`} style={{ width: `${(100 * Math.min(Math.max(props.progress ?? 0, 0), 1))}%` }} />
               </View>
               <For each={props.stars}>
                 {(s) => (
-                <View class={`absolute top-0 -translate-x-1/2 text-fg-muted size-4 data-lit:text-gold`} data-lit={(props.progress ?? -1) >= s().at} style={{ left: `${Math.min(Math.max(s().at, 0), 1) * 100}%` }}>
+                <View class={`absolute top-0 -translate-x-1/2 text-fg-muted size-icon-xs data-lit:text-gold`} data-lit={(props.progress ?? -1) >= s().at} style={{ left: `${Math.min(Math.max(s().at, 0), 1) * 100}%` }}>
                   <Icon class="text-shadow-tag size-full" name="star" />
                 </View>
                 )}

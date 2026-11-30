@@ -56,7 +56,7 @@ export function CardDeckList(props: CardDeckListProps) {
           <Text class="whitespace-nowrap text-lg font-bold text-fg group-data-over/size:text-danger">
             {t("card.deck.count", { count: props.total, limit: props.limit })}
           </Text>
-          <View class="col-span-full h-2 bg-track shadow-sunk overflow-hidden" role="meter" label={t("card.deck.size")} valueText={t("card.deck.count", { count: props.total, limit: props.limit })}>
+          <View class="col-span-full h-meter bg-track shadow-sunk overflow-hidden" role="meter" label={t("card.deck.size")} valueText={t("card.deck.count", { count: props.total, limit: props.limit })}>
             <View class="absolute left-0 bg-hud-accent inset-y-0 data-tone-danger:text-danger data-tone-danger:bg-none data-tone-danger:bg-danger" data-tone-danger={((props.total > props.limit ? 'danger' : '') === 'danger') || ((props.total > props.limit ? 'danger' : '') === "danger")} style={{ width: `${(100 * (props.limit ? (props.total > props.limit ? 1 : props.total / props.limit) : 0))}%` }} />
           </View>
         </View>
@@ -73,7 +73,7 @@ export function CardDeckList(props: CardDeckListProps) {
               <View class={`flex-row items-center text-rim-strong transition duration-control w-full pr-0.5 gap-0.5 rounded-control data-type-attack:text-danger data-type-skill:text-info data-type-power:text-epic data-type-curse:text-fg-subtle data-down:opacity-dim ${e().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")}`} role="listitem" current={e().id === props.selected} data-type-attack={(e().type) === 'attack'} data-type-curse={(e().type) === 'curse'} data-type-power={(e().type) === 'power'} data-type-skill={(e().type) === 'skill'} data-type-status={(e().type) === 'status'} data-selected={e().id === props.selected}>
                 <Button variant="ghost" class={`@Layout.action px-2`} label={e().name} onPress={(ev) => props.onChoose?.(ev, e().id)}>
                   <View class="flex-row items-center w-full gap-2">
-                    <View class={`flex-row items-center w-6.25 h-7.25 justify-center bg-linear-to-b from-hud-accent-hi to-hud-accent text-hud-accent-fg font-bold gap-0`} label={t("card.face.cost", { cost: e().cost })}>
+                    <View class={`flex-row items-center size-sm justify-center bg-linear-to-b from-hud-accent-hi to-hud-accent text-hud-accent-fg font-bold gap-0`} label={t("card.face.cost", { cost: e().cost })}>
                       <Text class="">{e().cost}</Text>
                     </View>
                     <Text class={`@Layout.fill text-start whitespace-nowrap text-ellipsis font-semibold overflow-hidden`}>

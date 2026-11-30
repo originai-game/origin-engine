@@ -27,7 +27,7 @@ export function RpgCombatLog(props: CombatLogProps) {
   const tone = (t?: string) => t === "damage" ? "text-danger" : t === "heal" ? "text-success" : t === "crit" ? "text-warn" : "text-fg";
   return (
     <View class={`flex-col w-full h-full @Layout.pane overflow-hidden ${packClass("Plate", "frame")} ${props.class ?? ""}`} role="log" label={t("rpg.log.name")}>
-      <View class="flex-row @Layout.content h-8 items-center px-3">
+      <View class="flex-row @Layout.content h-control-sm items-center px-3">
         <Text class="text-sm font-semibold whitespace-nowrap text-fg text-shadow-lift">{t("rpg.log.name")}</Text>
       </View>
       <View class="relative @Layout.fill">
@@ -48,7 +48,7 @@ export function RpgCombatLog(props: CombatLogProps) {
             )}
           </For>
         </Scroll>
-        <View class="absolute inset-x-0 bottom-0 h-4 bg-linear-to-t from-plate-lo to-transparent pointer-events-none" />
+        <View class="absolute inset-x-0 bottom-0 h-xs bg-linear-to-t from-plate-lo to-transparent pointer-events-none" />
       </View>
     </View>
   );

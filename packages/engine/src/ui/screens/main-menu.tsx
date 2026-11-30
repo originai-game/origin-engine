@@ -60,7 +60,7 @@ export function MainMenuScreen(props: MainMenuScreenProps) {
       background={props.background}
       veil="side"
       class={props.class}
-      mainClass="@container/main-menu-body justify-center gap-xxl transition duration-pulse ease-out starting:opacity-0 starting:-translate-x-6 phone-portrait:starting:translate-x-0 phone-portrait:starting:translate-y-6 phone-landscape:gap-3"
+      mainClass="@container/main-menu-body justify-center gap-xxl transition duration-pulse ease-out starting:opacity-0 starting:-translate-x-xl phone-portrait:starting:translate-x-0 phone-portrait:starting:translate-y-xl phone-landscape:gap-3"
       aside={
         props.news !== ""
           ? () => (
@@ -123,7 +123,7 @@ export function MainMenuScreen(props: MainMenuScreenProps) {
           <MenuEntry id="settings" label={t("screen.main-menu.settings")} onPress={(e) => props.onSettings?.(e)} />
         </Show>
         <Show when={(props.onNewGame || props.onModes || props.onSettings || (props.canContinue && props.onContinue)) && (props.onCredits || props.onQuit)}>
-          <View class="h-4 phone-landscape:h-1" />
+          <View class="mt-4 phone-landscape:mt-1" />
         </Show>
         <Show when={props.onCredits}>
           <MenuEntry id="credits" label={t("screen.main-menu.credits")} onPress={(e) => props.onCredits?.(e)} minor />

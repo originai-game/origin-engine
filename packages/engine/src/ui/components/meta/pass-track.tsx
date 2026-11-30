@@ -53,9 +53,9 @@ export interface PassTrackProps {
 export function PassTrack(props: PassTrackProps) {
   return (
     <View class={`@container/pass-track-body @Layout.fill w-full gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title || t("meta.pass.title")} busy={(props.loading ?? false)}>
-      <View class="absolute start-4 end-3/10 top-0 h-px bg-linear-to-r from-sheen to-transparent to-70% pointer-events-none" />
+      <View class="absolute start-lg end-3/10 top-0 h-line bg-linear-to-r from-sheen to-transparent to-70% pointer-events-none" />
       <View class={`flex-row flex-wrap items-end min-h-control border-b border-border-muted w-full py-1 px-4 gap-3`}>
-        <View class="@Layout.viewport w-40 gap-0.5 @max-reflow/pass-track-body:@Layout.break">
+        <View class="@Layout.viewport w-3xl gap-0.5 @max-reflow/pass-track-body:@Layout.break">
           <Show when={props.season || props.refresh}>
             <Text class={`text-xs font-semibold tracking-kicker uppercase text-fg-subtle`}>
               {props.season && props.refresh ? t("meta.pass.kicker", { season: props.season, refresh: props.refresh }) : props.season || props.refresh}
@@ -77,7 +77,7 @@ export function PassTrack(props: PassTrackProps) {
                   <Scroll class="w-full" contentClass="gap-3">
                     <View class={`flex-row items-center w-full gap-3`}>
                       <Show when={props.level}>
-                        <View class={`justify-center items-center text-title font-bold text-hud-accent-fg bg-linear-to-b from-hud-accent-hi to-hud-accent rounded-card shadow-glow gap-2 size-16`} label={t("meta.pass.level", { level: props.level })}>
+                        <View class={`justify-center items-center text-title font-bold text-hud-accent-fg bg-linear-to-b from-hud-accent-hi to-hud-accent rounded-card shadow-glow gap-2 size-xl`} label={t("meta.pass.level", { level: props.level })}>
                           <Text>{props.level}</Text>
                         </View>
                       </Show>
@@ -90,7 +90,7 @@ export function PassTrack(props: PassTrackProps) {
                             {props.progressText || `${formatNumber((props.progress ?? 0) * 100, { decimals: 0 })}%`}
                           </Text>
                         </View>
-                        <View class={`relative bg-track shadow-sunk w-full h-2.5 mx-1 rounded-capsule overflow-hidden`} role="meter" label={t("meta.pass.progress")} valueText={props.progressText || `${formatNumber((props.progress ?? 0) * 100, { decimals: 0 })}%`}>
+                        <View class={`relative bg-track shadow-sunk w-full h-meter mx-1 rounded-capsule overflow-hidden`} role="meter" label={t("meta.pass.progress")} valueText={props.progressText || `${formatNumber((props.progress ?? 0) * 100, { decimals: 0 })}%`}>
                           <View class={`bg-hud-accent absolute start-0 inset-y-0 rounded-capsule`} style={{ width: `${(100 * ((props.progress ?? 0) > 1 ? 1 : (props.progress ?? 0) < 0 ? 0 : (props.progress ?? 0)))}%` }} />
                         </View>
                       </View>
@@ -112,7 +112,7 @@ export function PassTrack(props: PassTrackProps) {
                               <Text class={`self-start text-xs font-bold tracking-kicker uppercase text-fg-subtle whitespace-nowrap`}>
                                 {t("meta.pass.tier", { tier: r().tier })}
                               </Text>
-                              <Icon class={`size-14.5 group-data-state-claimed/reward:opacity-dim`} name={r().icon} />
+                              <Icon class={`size-icon-art group-data-state-claimed/reward:opacity-dim`} name={r().icon} />
                               <Text class={`text-fg max-w-full font-semibold`}>
                                 {r().name}
                               </Text>
@@ -138,7 +138,7 @@ export function PassTrack(props: PassTrackProps) {
                                   </Show>
                               }>
                                 <View class={`flex-row items-center mt-auto text-xs font-bold tracking-label uppercase text-fg-muted gap-0.5 data-kind-claimed:bg-none data-kind-claimed:bg-success data-kind-claimed:nine-none data-kind-claimed:text-success-fg ${packClass("Chip", "frame")}`} data-kind-claimed={true}>
-                                  <Icon class="size-3" name="check" />
+                                  <Icon class="size-icon-xxs" name="check" />
                                   <Text class="whitespace-nowrap">{t("meta.claimed")}</Text>
                                 </View>
                               </Show>
@@ -158,7 +158,7 @@ export function PassTrack(props: PassTrackProps) {
                               <Text class={`self-start text-xs font-bold tracking-kicker uppercase text-fg-subtle whitespace-nowrap`}>
                                 {t("meta.pass.tier", { tier: r().tier })}
                               </Text>
-                              <Icon class={`size-14.5 group-data-state-claimed/reward:opacity-dim`} name={r().icon} />
+                              <Icon class={`size-icon-art group-data-state-claimed/reward:opacity-dim`} name={r().icon} />
                               <Text class={`text-fg max-w-full font-semibold`}>
                                 {r().name}
                               </Text>
@@ -184,7 +184,7 @@ export function PassTrack(props: PassTrackProps) {
                                   </Show>
                               }>
                                 <View class={`flex-row items-center mt-auto text-xs font-bold tracking-label uppercase text-fg-muted gap-0.5 data-kind-claimed:bg-none data-kind-claimed:bg-success data-kind-claimed:nine-none data-kind-claimed:text-success-fg ${packClass("Chip", "frame")}`} data-kind-claimed={true}>
-                                  <Icon class="size-3" name="check" />
+                                  <Icon class="size-icon-xxs" name="check" />
                                   <Text class="whitespace-nowrap">{t("meta.claimed")}</Text>
                                 </View>
                               </Show>

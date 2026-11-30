@@ -39,7 +39,7 @@ export function RpgParty(props: RpgPartyProps) {
                   <Image class="absolute inset-0 size-full" src={m().portrait} />
                 </Show>
               </View>
-              <View class={`absolute start-1 top-1 w-8 min-h-8 flex-col items-center justify-center ${packClass("Chip", "frame")} rounded-capsule`} label={m().down ? t("rpg.party.down") : t("rpg.party.level", { level: m().level })}>
+              <View class={`absolute start-xs top-xs w-control-sm min-h-control-sm flex-col items-center justify-center ${packClass("Chip", "frame")} rounded-capsule`} label={m().down ? t("rpg.party.down") : t("rpg.party.level", { level: m().level })}>
                 <Show when={!m().down} fallback={
                     <Icon class="size-icon-sm" name="skull" />
                 }>

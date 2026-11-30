@@ -71,20 +71,20 @@ function PoiCopy(props: { poi: CompassPoi; wrap: number; units: string }) {
   const bearing = () => ((((props.poi.bearing || 0) % TAU) + TAU) % TAU);
   return (
     <View
-      class="absolute flex-col items-center gap-y-0.5 w-20 top-9.5"
+      class="absolute flex-col items-center gap-y-0.5 top-xxl -translate-x-1/2"
       label={props.poi.label}
-      style={{ left: `calc(${((bearing() * K + props.wrap) / 9) * 100}% - 2.857rem)` }}
+      style={{ left: `${((bearing() * K + props.wrap) / 9) * 100}%` }}
     >
       <Show when={props.poi.elevation === "above"}>
-        <View class="size-1.25 rotate-45 border-l-regular border-t-regular border-fg" />
+        <View class="size-dot-xs rotate-45 border-l-regular border-t-regular border-fg" />
       </Show>
       <Show when={(props.poi.icon ?? "") !== ""} fallback={
-        <View class={`size-2.5 m-0.25 rotate-45 ring-regular ring-entry-hi ${ink()[0]}`} />
+        <View class={`size-dot-lg m-0.25 rotate-45 ring-regular ring-entry-hi ${ink()[0]}`} />
       }>
-        <Icon class={`size-3 ${ink()[1]}`} name={props.poi.icon} />
+        <Icon class={`size-icon-xxs ${ink()[1]}`} name={props.poi.icon} />
       </Show>
       <Show when={props.poi.elevation === "below"}>
-        <View class="size-1.25 rotate-45 border-r-regular border-b-regular border-fg" />
+        <View class="size-dot-xs rotate-45 border-r-regular border-b-regular border-fg" />
       </Show>
       <Show when={(props.poi.distance ?? -1) >= 0}>
         <Text class="text-caption leading-tight font-bold tabular-nums whitespace-nowrap text-fg text-shadow-lift">{`${formatNumber(props.poi.distance ?? 0, { decimals: 0 })}${props.units}`}</Text>
@@ -116,8 +116,8 @@ export function Compass(props: CompassProps) {
           {degText()}
         </Text>
       </View>
-      <View class="relative w-full h-18 overflow-hidden mask-[linear-gradient(to_right,transparent,black_12%,black_88%,transparent)]">
-        <View class="absolute inset-x-0 top-0 h-9 bg-glass" />
+      <View class="relative w-full h-xl overflow-hidden mask-[linear-gradient(to_right,transparent,black_12%,black_88%,transparent)]">
+        <View class="absolute inset-x-0 top-0 h-md bg-glass" />
         <View
           class="absolute top-0 bottom-0 left-1/2 w-9/1"
           style={{ transform: `translateX(${(-(heading() * K + 3) / 9) * 100}%)` }}
@@ -141,7 +141,7 @@ export function Compass(props: CompassProps) {
           <For each={Array.from({ length: 72 }, (_, k) => k)} key={(k) => k}>
             {(k) => (
               <View
-                class="absolute top-6.5 w-0.5 h-1.5 bg-rim-soft"
+                class="absolute top-xl w-line-thick h-dot-xs bg-rim-soft"
                 style={{ left: `${((k() * 0.125) / 9) * 100}%` }}
               />
             )}
@@ -149,7 +149,7 @@ export function Compass(props: CompassProps) {
           <For each={Array.from({ length: 24 }, (_, k) => k)} key={(k) => k}>
             {(k) => (
               <View
-                class="absolute top-5.5 w-0.5 h-2.5 bg-rim"
+                class="absolute top-panel w-line-thick h-dot-lg bg-rim"
                 style={{ left: `${((k() * 0.375) / 9) * 100}%` }}
               />
             )}
@@ -164,7 +164,7 @@ export function Compass(props: CompassProps) {
             )}
           </For>
         </View>
-        <View class="absolute top-8 left-1/2 -translate-x-1/2 size-2 rotate-45 bg-hud-accent" />
+        <View class="absolute top-xxl left-1/2 -translate-x-1/2 -translate-y-1/2 size-dot-lg rotate-45 bg-hud-accent" />
       </View>
     </View>
   );

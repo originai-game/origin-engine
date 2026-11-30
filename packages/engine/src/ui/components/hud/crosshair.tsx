@@ -29,14 +29,14 @@ export function Crosshair(props: CrosshairProps) {
   const tickOffset = () => gap() + 0.45;
   const hitKey = () => ((props.hit ?? "none") !== "none" ? `${props.hit}:${props.hitAt ?? 0}` : false);
   const reload = () => (typeof props.reload === "number" && props.reload > 0 && props.reload < 1 ? props.reload : 0);
-  const tickClass = `absolute w-3.5 h-0.75 rounded-capsule bg-fg ring ring-shade-deep data-headshot:bg-foe data-headshot:shadow-glow-sm data-headshot:shadow-foe data-kill:h-1 data-kill:bg-foe data-kill:shadow-glow-sm data-kill:shadow-foe data-shieldbreak:bg-ally data-shieldbreak:shadow-glow-sm data-shieldbreak:shadow-ally animate-pop`;
+  const tickClass = `absolute w-icon-xxs h-indicator rounded-capsule bg-fg ring ring-shade-deep data-headshot:bg-foe data-headshot:shadow-glow-sm data-headshot:shadow-foe data-kill:h-dot-xs data-kill:bg-foe data-kill:shadow-glow-sm data-kill:shadow-foe data-shieldbreak:bg-ally data-shieldbreak:shadow-glow-sm data-shieldbreak:shadow-ally animate-pop`;
   const armClass = `absolute bg-fg ring ring-shade-deep data-aimed:bg-foe data-dot:hidden data-circle:hidden`;
   return (
-    <View class={`relative size-art pointer-events-none ${props.class ?? ""}`} role="image" label={t("shooter.crosshair.name")} data-aimed={props.aimed} data-dot={(props.shape ?? "cross") == "dot"} data-circle={(props.shape ?? "cross") == "circle"}>
-      <View class={`${armClass} w-0.5 h-2.5`} data-aimed={props.aimed} data-dot={(props.shape ?? "cross") == "dot"} data-circle={(props.shape ?? "cross") == "circle"} style={{ left: "calc(50% - 0.0715rem)", bottom: `calc(50% + ${gap()}rem)` }} />
-      <View class={`${armClass} w-0.5 h-2.5`} data-aimed={props.aimed} data-dot={(props.shape ?? "cross") == "dot"} data-circle={(props.shape ?? "cross") == "circle"} style={{ left: "calc(50% - 0.0715rem)", top: `calc(50% + ${gap()}rem)` }} />
-      <View class={`${armClass} w-2.5 h-0.5`} data-aimed={props.aimed} data-dot={(props.shape ?? "cross") == "dot"} data-circle={(props.shape ?? "cross") == "circle"} style={{ top: "calc(50% - 0.0715rem)", right: `calc(50% + ${gap()}rem)` }} />
-      <View class={`${armClass} w-2.5 h-0.5`} data-aimed={props.aimed} data-dot={(props.shape ?? "cross") == "dot"} data-circle={(props.shape ?? "cross") == "circle"} style={{ top: "calc(50% - 0.0715rem)", left: `calc(50% + ${gap()}rem)` }} />
+    <View class={`relative size-xxl pointer-events-none ${props.class ?? ""}`} role="image" label={t("shooter.crosshair.name")} data-aimed={props.aimed} data-dot={(props.shape ?? "cross") == "dot"} data-circle={(props.shape ?? "cross") == "circle"}>
+      <View class={`${armClass} left-1/2 -translate-x-1/2 w-line-thick h-dot-lg`} data-aimed={props.aimed} data-dot={(props.shape ?? "cross") == "dot"} data-circle={(props.shape ?? "cross") == "circle"} style={{ bottom: `calc(50% + ${gap()}rem)` }} />
+      <View class={`${armClass} left-1/2 -translate-x-1/2 w-line-thick h-dot-lg`} data-aimed={props.aimed} data-dot={(props.shape ?? "cross") == "dot"} data-circle={(props.shape ?? "cross") == "circle"} style={{ top: `calc(50% + ${gap()}rem)` }} />
+      <View class={`${armClass} top-1/2 -translate-y-1/2 w-dot-lg h-line-thick`} data-aimed={props.aimed} data-dot={(props.shape ?? "cross") == "dot"} data-circle={(props.shape ?? "cross") == "circle"} style={{ right: `calc(50% + ${gap()}rem)` }} />
+      <View class={`${armClass} top-1/2 -translate-y-1/2 w-dot-lg h-line-thick`} data-aimed={props.aimed} data-dot={(props.shape ?? "cross") == "dot"} data-circle={(props.shape ?? "cross") == "circle"} style={{ left: `calc(50% + ${gap()}rem)` }} />
       <View
         class="absolute rounded-full border-regular border-fg ring ring-shade-deep hidden data-circle:block data-aimed:border-foe"
         data-circle={(props.shape ?? "cross") == "circle"}
@@ -50,9 +50,8 @@ export function Crosshair(props: CrosshairProps) {
         </View>
       </Show>
       <View
-        class="absolute size-1 rounded-full bg-fg ring ring-shade-deep data-aimed:bg-foe"
+        class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 size-dot-xs rounded-full bg-fg ring ring-shade-deep data-aimed:bg-foe"
         data-aimed={props.aimed}
-        style={{ left: "calc(50% - 0.143rem)", top: "calc(50% - 0.143rem)" }}
       />
       <Show when={hitKey()} keyed>
         <View class="absolute inset-0" data-headshot={(props.hit ?? "") == "headshot"} data-kill={(props.hit ?? "") == "kill"} data-shieldbreak={(props.hit ?? "") == "shieldBreak"}>

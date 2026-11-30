@@ -61,7 +61,7 @@ export function PuzzleSummary(props: PuzzleSummaryProps) {
           <View class="flex-row items-end justify-center gap-2">
             <For each={props.thresholds}>
               {(th, i) => (
-              <Icon class="text-fg-subtle size-19.5 data-centre:mb-3 data-centre:size-25 @max-reflow/summary-body:size-13 data-lit:text-gold @max-reflow/summary-body:data-centre:mb-2 @max-reflow/summary-body:data-centre:size-17 " name="star" data-lit={i() < props.stars} data-centre={i() === 1 && (props.thresholds ?? []).length === 3} />
+              <Icon class="text-fg-subtle size-xl data-centre:mb-3 data-centre:size-xxl @max-reflow/summary-body:size-lg data-lit:text-gold @max-reflow/summary-body:data-centre:mb-2 @max-reflow/summary-body:data-centre:size-xl " name="star" data-lit={i() < props.stars} data-centre={i() === 1 && (props.thresholds ?? []).length === 3} />
               )}
             </For>
           </View>

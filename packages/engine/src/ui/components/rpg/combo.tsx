@@ -40,7 +40,7 @@ export function RpgCombo(props: RpgComboProps) {
         </View>
         <Show when={(props.remaining ?? -1) >= 0}>
           <View
-            class={`w-40 max-w-full h-1.5 mt-1.5 overflow-hidden -skew-x-22 bg-track shadow-raise ring ring-rim @max-reflow/combo:w-27.5 group-data-compact/dock-rpg-combo:w-27.5 @max-reflow/combo:h-1.25 group-data-compact/dock-rpg-combo:h-1.25 @max-reflow/combo:mt-1 group-data-compact/dock-rpg-combo:mt-1`}
+            class={`w-3xl max-w-full h-meter mt-1.5 overflow-hidden -skew-x-22 bg-track shadow-raise ring ring-rim @max-reflow/combo:w-xxl group-data-compact/dock-rpg-combo:w-xxl @max-reflow/combo:h-meter-thin group-data-compact/dock-rpg-combo:h-meter-thin @max-reflow/combo:mt-1 group-data-compact/dock-rpg-combo:mt-1`}
           >
             <View
               class={`h-full bg-hud-accent bg-linear-to-b from-sheen to-transparent to-42% shadow-glow`}

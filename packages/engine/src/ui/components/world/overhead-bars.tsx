@@ -72,7 +72,7 @@ export function OverheadBars(props: OverheadBarsProps) {
               maxDistance={props.maxDistance}
               class="-translate-x-1/2 pointer-events-none flex-col items-center gap-y-0.5"
             >
-              <View class="relative h-1.25 w-overhead-bar max-w-full rounded-capsule overflow-hidden bg-track ring ring-rim">
+              <View class="relative h-meter-thin w-overhead-bar max-w-full rounded-capsule overflow-hidden bg-track ring ring-rim">
                 <View
                   class={`absolute start-0 top-0 h-full rounded-capsule ${packClass("Bar", "ghost")} ${packClass("Bar", "trail")}`}
                   style={{ width: `${share() * 100}%` }}
@@ -86,7 +86,7 @@ export function OverheadBars(props: OverheadBarsProps) {
                 />
               </View>
               <Show when={(b().resourceMax ?? 0) > 0}>
-                <View class="relative h-0.75 w-overhead-resource max-w-full rounded-capsule overflow-hidden bg-track ring ring-rim">
+                <View class="relative h-indicator w-overhead-resource max-w-full rounded-capsule overflow-hidden bg-track ring ring-rim">
                   <View
                     class={`absolute start-0 top-0 h-full rounded-capsule bg-mana ${packClass("Bar", "fill")}`}
                     style={{ width: `${resourceShare() * 100}%` }}

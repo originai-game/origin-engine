@@ -21,7 +21,7 @@ export function RacingPedals(props: RacingPedalsProps) {
     <View class={`@container/pedals-body @Layout.content group/pedals w-full max-w-pane-xs flex-row flex-wrap items-end gap-x-md text-fg ${props.class ?? ""}`} role="group" label={t("racing.pedals.name")} data-compact={slot?.().compact}>
       <View class="flex-col items-center gap-y-1.25">
         <View
-          class={`relative w-3 h-art overflow-hidden bg-well ring ring-rim @max-reflow/pedals-body:w-2.25 group-data-compact/pedals:w-2.25`}
+          class={`relative w-meter-lg h-xxl overflow-hidden bg-well ring ring-rim @max-reflow/pedals-body:w-meter group-data-compact/pedals:w-meter`}
           role="meter"
           label={t("racing.pedals.throttleName")}
           valueMin={0}
@@ -34,7 +34,7 @@ export function RacingPedals(props: RacingPedalsProps) {
       </View>
       <View class="flex-col items-center gap-y-1.25">
         <View
-          class={`relative w-3 h-art overflow-hidden bg-well ring ring-rim @max-reflow/pedals-body:w-2.25 group-data-compact/pedals:w-2.25`}
+          class={`relative w-meter-lg h-xxl overflow-hidden bg-well ring ring-rim @max-reflow/pedals-body:w-meter group-data-compact/pedals:w-meter`}
           role="meter"
           label={t("racing.pedals.brakeName")}
           valueMin={0}

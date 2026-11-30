@@ -59,7 +59,7 @@ export function RpgLoot(props: RpgLootProps) {
       busy={loading() || busy()}
       onAction={{ back: (e) => props.onClose?.(e) }}
     >
-      <View class="absolute start-4 end-3/10 top-0 h-px bg-linear-to-r from-sheen to-transparent to-70% pointer-events-none" />
+      <View class="absolute start-lg end-3/10 top-0 h-line bg-linear-to-r from-sheen to-transparent to-70% pointer-events-none" />
       <View class=" border-b border-border-muted w-full py-1 px-4 gap-0.5">
         <Text class="text-xs font-semibold tracking-kicker uppercase text-fg-subtle whitespace-nowrap">
           {items().length ? t("rpg.loot.kicker", { count: formatNumber(items().length) }) : t("rpg.loot.title")}
@@ -100,8 +100,8 @@ export function RpgLoot(props: RpgLootProps) {
                 data-tier-mythic={(item().rarity || "common") === "mythic"}
               >
                 {/* The rarity's leading edge, inside the frame, which is the row's edge. */}
-                <View class="absolute start-0 inset-y-1.5 w-0.75 hidden group-focus-within/row:block group-focus-within/row:bg-hud-accent group-data-tier-uncommon/row:block group-data-tier-uncommon/row:bg-uncommon group-data-tier-rare/row:block group-data-tier-rare/row:bg-rare group-data-tier-epic/row:block group-data-tier-epic/row:bg-epic group-data-tier-legendary/row:block group-data-tier-legendary/row:bg-legendary group-data-tier-mythic/row:block group-data-tier-mythic/row:bg-mythic" />
-                <View class={`${socket} self-start gap-2 size-12 group-data-not-available/row:opacity-dim @max-reflow/loot-body:row-span-2`}>
+                <View class="absolute start-0 inset-y-xs w-indicator hidden group-focus-within/row:block group-focus-within/row:bg-hud-accent group-data-tier-uncommon/row:block group-data-tier-uncommon/row:bg-uncommon group-data-tier-rare/row:block group-data-tier-rare/row:bg-rare group-data-tier-epic/row:block group-data-tier-epic/row:bg-epic group-data-tier-legendary/row:block group-data-tier-legendary/row:bg-legendary group-data-tier-mythic/row:block group-data-tier-mythic/row:bg-mythic" />
+                <View class={`${socket} self-start gap-2 size-icon-xxl group-data-not-available/row:opacity-dim @max-reflow/loot-body:row-span-2`}>
                   <Show when={(item().rarity || "common") !== "common"}>
                     <View class="absolute inset-0 rounded-card bg-current opacity-faint"/>
                   </Show>

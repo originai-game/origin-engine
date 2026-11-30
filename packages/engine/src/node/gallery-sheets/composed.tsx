@@ -68,7 +68,7 @@ const Inventory = definePrimitive({
     row: slot({ class: "flex-row gap-2" }),
     slot: slot<{ id: string }>({
       pack: "Slot.frame",
-      class: "relative flex items-center justify-center size-16 transition duration-instant data-carried:opacity-dim data-accepts:shadow-glow data-accepts:shadow-success data-accepts:scale-105 data-refuses:opacity-dim data-refuses:grayscale",
+      class: "relative flex items-center justify-center size-slot transition duration-instant data-carried:opacity-dim data-accepts:shadow-glow data-accepts:shadow-success data-accepts:scale-105 data-refuses:opacity-dim data-refuses:grayscale",
       attrs: (s, p) => {
         const it = p.api.item(p.key);
         const c = s.carrying;
@@ -89,7 +89,7 @@ function InventorySheet(props: InventoryOptions): UiChild {
       id,
       children: (
         <Show when={inst.api.item(id)} fallback={<Text class="text-2xs font-semibold uppercase tracking-label">{id.startsWith("equip/") ? id.slice(6) : ""}</Text>}>
-          {(it) => <Icon name={it().icon} class="size-8" />}
+          {(it) => <Icon name={it().icon} class="size-icon-xl" />}
         </Show>
       ),
     });
@@ -125,19 +125,20 @@ const Wheel = definePrimitive({
     }),
   slots: (slot) => ({
     // The wheel stands in the pack's panel; a sector is the pack's row, and the lit one its selected row.
-    root: slot({ pack: "Panel.frame", class: "relative size-80", use: (api) => [api.wheel] }),
+    root: slot({ pack: "Panel.frame", class: "relative size-7xl", use: (api) => [api.wheel] }),
     sector: slot<{ value: number }>({
       pack: "Row.frame",
       variant: (s, p) => (s.highlighted === Number(p.key) ? "selected" : undefined),
       variants: ["selected"],
-      class: "absolute flex-col items-center justify-center gap-1 size-20 -translate-x-1/2 -translate-y-1/2 text-xs font-semibold transition duration-instant data-highlighted:scale-110",
+      class: "absolute flex-col items-center justify-center gap-1 size-xl -translate-x-1/2 -translate-y-1/2 text-xs font-semibold transition duration-instant data-highlighted:scale-110",
       attrs: (_s, p) => {
-        const [x, y] = p.api.place(Number(p.key), 112);
-        return { style: { left: `${160 + x}px`, top: `${160 + y}px` } };
+        // Radius and centre in percent of the wheel, so the sectors follow its size role.
+        const [x, y] = p.api.place(Number(p.key), 35);
+        return { style: { left: `${50 + x}%`, top: `${50 + y}%` } };
       },
       use: (api) => [api.item],
     }),
-    hub: slot({ pack: "Plate.frame", class: "absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 flex items-center justify-center size-24 text-sm font-bold" }),
+    hub: slot({ pack: "Plate.frame", class: "absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 flex items-center justify-center size-xxl text-sm font-bold" }),
   }),
 });
 
@@ -146,7 +147,7 @@ function WheelSheet(props: { defaultHighlighted?: number | undefined }): UiChild
   return inst.part("root", {
     label: "Emotes",
     children: [
-      ...EMOTES.map((name, i) => inst.part("sector", { value: i, label: name, children: [<Icon name={ICONS[i]!} class="size-6" />, <Text>{name}</Text>] })),
+      ...EMOTES.map((name, i) => inst.part("sector", { value: i, label: name, children: [<Icon name={ICONS[i]!} class="size-icon" />, <Text>{name}</Text>] })),
       inst.part("hub", { children: <Text>{() => (inst.state().highlighted !== null ? EMOTES[inst.state().highlighted!] : "Emote")}</Text> }),
     ],
   });
@@ -170,14 +171,14 @@ const Finder = definePrimitive({
   api: (ctx) => createListbox(ctx.store, { items: () => LOOT, onPick: (v) => ctx.store.set({ picked: v }) }),
   slots: (slot) => ({
     // The pack's panel, its field, and its rows, the highlighted option its selected row.
-    root: slot({ pack: "Panel.frame", class: "flex-col w-96" }),
+    root: slot({ pack: "Panel.frame", class: "flex-col w-pane-xs" }),
     body: slot({ pack: "Panel.body" }),
     search: slot({ render: "input", pack: "Field.frame", class: "w-full", use: (api) => [api.input] }),
     option: slot<{ value: string }>({
       pack: "Row.frame",
       variant: (_s, p) => (p.api.highlighted() === p.key ? "selected" : undefined),
       variants: ["selected"],
-      class: "flex-row items-center justify-between gap-2 min-h-11 px-3 text-sm font-semibold",
+      class: "flex-row items-center justify-between gap-2 min-h-row px-3 text-sm font-semibold",
       use: (api) => [api.option],
     }),
   }),
@@ -189,7 +190,7 @@ function FinderSheet(props: { defaultQuery?: string | undefined }): UiChild {
     children: inst.part("body", {
       children: [
         inst.part("search", { label: "Search loot", placeholder: "Search loot" }),
-        <Scroll class="max-h-72 flex-col">
+        <Scroll class="max-h-6xl flex-col">
           <View role="listbox" label="Loot" class="flex-col gap-1">
             <For each={inst.api.visible()} key={(i) => i.value}>
               {(i) => inst.part("option", { value: i().value, label: i().label, children: [<Text class="truncate">{i().label}</Text>, <Text class="text-xs font-medium">{i().group ?? ""}</Text>] })}

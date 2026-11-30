@@ -37,6 +37,12 @@ fn cooked_pack_lengths_follow_density_scheme_and_container_independently() {
         ["compact:p-2", "narrow:flex-col"]
     );
     assert_eq!(classes.unknown("@Test.cycle"), ["@Test.cycle"]);
+    // Offsets, including transforms, take named space steps.
+    assert!(
+        classes
+            .unknown("top-gutter -translate-y-gutter translate-x-gutter")
+            .is_empty()
+    );
     let class = "@Test.frame @sm:@Test.narrow";
     assert!(classes.unknown(class).is_empty());
     let resolve = |classes: &mut Classes, window, touch, data| {

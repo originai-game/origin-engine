@@ -88,7 +88,7 @@ export function DataRows(props: DataRowsProps) {
                     <For each={props.rows} key={(r) => r.id}>
                       {(r) => (
                       <Row class={`group/row relative w-full @Layout.content text-start border-b border-border-muted ${packClass("DataRows", "item")} ${r().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")}`} role={kind() === "list" ? "listitem" : "row"} label={r().cells.map((c) => c.text).join(", ")} selected={r().id === props.selected} onPress={(e) => props.onChoose?.(e, r().id)} data-selected={r().id === props.selected}>
-                        <View class="absolute start-0 inset-y-0 w-0.75 bg-hud-accent hidden group-data-selected/row:block" />
+                        <View class="absolute start-0 inset-y-0 w-indicator bg-hud-accent hidden group-data-selected/row:block" />
                         {row(r().cells)}
                       </Row>
                       )}
@@ -96,7 +96,7 @@ export function DataRows(props: DataRowsProps) {
                   </Scroll>
               }>
                 <View class={`w-full items-center p-6 gap-3`} role="status">
-                  <View class={`@Layout.fill bg-well inset-ring-hairline inset-ring-border justify-center items-center gap-3 size-16 rounded-capsule`}>
+                  <View class={`@Layout.fill bg-well inset-ring-hairline inset-ring-border justify-center items-center gap-3 size-xl rounded-capsule`}>
                     <Icon class="size-icon-sm" name="bag" />
                   </View>
                   <Text class={`font-semibold text-lg text-fg text-center w-full`}>
@@ -111,7 +111,7 @@ export function DataRows(props: DataRowsProps) {
               </Show>
           }>
             <View class={`w-full items-center p-6 gap-3`} role="alert" sound="error" label={props.error}>
-              <View class={`@Layout.fill bg-danger text-danger-fg inset-ring-regular inset-ring-danger justify-center items-center gap-3 size-16 rounded-capsule`}>
+              <View class={`@Layout.fill bg-danger text-danger-fg inset-ring-regular inset-ring-danger justify-center items-center gap-3 size-xl rounded-capsule`}>
                 <Icon class="size-icon-xl text-danger-fg" name="close" />
               </View>
               <Text class={`font-semibold text-lg text-fg text-center w-full`}>

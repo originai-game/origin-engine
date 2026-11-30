@@ -44,7 +44,7 @@ export function Menu(props: MenuProps) {
             </Text>
           </View>
         </View>
-        <View class="w-auto self-stretch h-px bg-rim my-1 mx-4" role="separator" />
+        <View class="w-auto self-stretch h-line bg-rim my-1 mx-4" role="separator" />
       </Show>
       <For each={props.entries}>
         {(e) => (
@@ -61,7 +61,7 @@ export function Menu(props: MenuProps) {
                   data-danger={e().danger}
                 >
                   <View class="flex-row items-center w-full gap-2">
-                    <View class="flex-row items-center justify-center gap-0 size-4.5">
+                    <View class="flex-row items-center justify-center gap-0 size-icon-sm">
                       <Show when={e().icon && e().kind !== "check" && e().kind !== "radio"}>
                         <Icon class="size-full" name={e().icon} />
                       </Show>
@@ -91,7 +91,7 @@ export function Menu(props: MenuProps) {
                 </Text>
               </Show>
             }>
-              <View class="w-auto self-stretch h-px bg-rim my-1 mx-4" role="separator" />
+              <View class="w-auto self-stretch h-line bg-rim my-1 mx-4" role="separator" />
             </Show>
           </Show>
         )}

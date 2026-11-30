@@ -81,7 +81,7 @@ export function News(props: NewsProps) {
                             </Show>
                             <Show when={entry().id === props.selected}>
                               <Show when={entry().image}>
-                                <Image class={`w-full max-h-60 aspect-2/1 object-cover rounded-card bg-layer-2`} src={entry().image} />
+                                <Image class={`w-full max-h-5xl aspect-2/1 object-cover rounded-card bg-layer-2`} src={entry().image} />
                               </Show>
                               <Show when={entry().body}>
                                 <Text class={`text-fg-muted`}>

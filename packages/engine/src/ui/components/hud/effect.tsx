@@ -40,20 +40,20 @@ export function HudEffect(props: HudEffectProps) {
     >
       <View class="relative size-icon-xl group-data-compact/effect:size-icon-lg rounded-control bg-boon group-data-harmful/effect:bg-foe">
         <Show when={props.icon} fallback={
-          <View class="absolute inset-0.5 rounded-control flex-row items-center justify-center bg-raised-lo">
+          <View class="absolute inset-xxs rounded-control flex-row items-center justify-center bg-raised-lo">
             <Show when={props.glyph}>
               <Icon class="size-3/5 text-fg" name={props.glyph} />
             </Show>
           </View>
         }>
-          <Image class="absolute inset-0.5 rounded-control" src={props.icon} />
+          <Image class="absolute inset-xxs rounded-control" src={props.icon} />
         </Show>
         <Show when={timed()}>
           <View class="absolute inset-0 nine-tile bg-shade-deep" wipe={1 - Math.min(Math.max(props.remaining ?? 0, 0), 1)} wipeCcw />
         </Show>
       </View>
       <Show when={props.label}>
-        <Text class={`max-w-16 text-xs font-bold tabular-nums whitespace-nowrap truncate text-shadow-tag group-data-harmful/effect:text-foe-ink ${packClass("Chip", "frame")}`}>
+        <Text class={`max-w-icon-display text-xs font-bold tabular-nums whitespace-nowrap truncate text-shadow-tag group-data-harmful/effect:text-foe-ink ${packClass("Chip", "frame")}`}>
           {props.label}
         </Text>
       </Show>

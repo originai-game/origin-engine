@@ -54,8 +54,8 @@ const TEAM_PLATE = `bg-glass ${PLATE_RIM}`;
 const TEAM_A_PLATE = "inset-shadow-underline inset-shadow-team1 inset-ring-hairline inset-ring-border";
 const TEAM_B_PLATE = "inset-shadow-underline inset-shadow-team2 inset-ring-hairline inset-ring-border";
 const NAME = "@Layout.text text-base leading-tight font-bold uppercase tracking-sm text-fg";
-const SCORE_A = "@Layout.content min-w-8 text-center text-display-lg leading-none font-bold tabular-nums whitespace-nowrap text-team1 text-shadow-tag @max-reflow/round-hud-body:text-3xl group-data-compact/round-hud:text-3xl";
-const SCORE_B = "@Layout.content min-w-8 text-center text-display-lg leading-none font-bold tabular-nums whitespace-nowrap text-team2 text-shadow-tag @max-reflow/round-hud-body:text-3xl group-data-compact/round-hud:text-3xl";
+const SCORE_A = "@Layout.content min-w-md text-center text-display-lg leading-none font-bold tabular-nums whitespace-nowrap text-team1 text-shadow-tag @max-reflow/round-hud-body:text-3xl group-data-compact/round-hud:text-3xl";
+const SCORE_B = "@Layout.content min-w-md text-center text-display-lg leading-none font-bold tabular-nums whitespace-nowrap text-team2 text-shadow-tag @max-reflow/round-hud-body:text-3xl group-data-compact/round-hud:text-3xl";
 const YOU = `@Layout.content py-0 px-1 text-xs leading-normal font-bold tracking-label uppercase text-hud-accent-fg rounded-control bg-hud-accent whitespace-nowrap`;
 const ROUND_PLATE = `flex-col items-center justify-center gap-y-0.5 ${packClass("Plate", "frame", "tight")}`;
 

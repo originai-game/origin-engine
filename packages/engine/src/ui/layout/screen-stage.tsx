@@ -154,7 +154,8 @@ export function ScreenStage(props: ScreenStageProps) {
       </Show>
       <View class="absolute inset-0 p-hud">
         <View
-          class={`relative size-full flex-col @Layout.pane @container p-[${rule().padding}px] gap-[${rule().gap}px] ${packClass("Screen", "stage")} ${props.stageClass ?? ""}`}
+          class={`relative size-full flex-col @Layout.pane @container ${packClass("Screen", "stage")} ${props.stageClass ?? ""}`}
+          style={{ padding: rule().padding, gap: rule().gap }}
         >
           <Show when={props.header}>
             <View class={`@Layout.content ${measured()} ${packClass("Screen", "header")} ${props.headerClass ?? ""}`}>
@@ -162,7 +163,8 @@ export function ScreenStage(props: ScreenStageProps) {
             </View>
           </Show>
           <View
-            class={`@Layout.fill ${measured()} ${BODY_CLASS[arrangement()]} gap-[${rule().gap}px] ${packClass("Screen", "body")}`}
+            class={`@Layout.fill ${measured()} ${BODY_CLASS[arrangement()]} ${packClass("Screen", "body")}`}
+            style={{ gap: rule().gap }}
           >
             <View class={mainClass()}>{props.children}</View>
             <Show when={hasAside()}>

@@ -13,13 +13,13 @@ export interface IconSheetProps {
   plates: Array<"dark" | "light">;
 }
 
-const SIZE: Record<number, string> = { 16: "size-4", 24: "size-6", 32: "size-8", 48: "size-12", 64: "size-16" };
+const SIZE: Record<number, string> = { 16: "size-icon-sm", 24: "size-icon-lg", 32: "size-icon-xl", 48: "size-icon-art", 64: "size-icon-display" };
 const RAMP = ["coin", "gem", "energy", "attack", "home"];
 
 function Band(props: { names: string[]; size: number; light: boolean }) {
   return (
     <View class={`${props.light ? "scheme-light" : ""} bg-surface text-fg rounded-panel p-2 flex flex-row flex-wrap gap-2`}>
-      {props.names.map((name) => <Icon class={SIZE[props.size] ?? "size-8"} name={name} />)}
+      {props.names.map((name) => <Icon class={SIZE[props.size] ?? "size-icon-xl"} name={name} />)}
     </View>
   );
 }

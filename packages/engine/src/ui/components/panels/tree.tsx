@@ -100,9 +100,9 @@ export function Tree(props: TreeProps): UiChild {
             class: "group/row relative flex-row items-start gap-xs py-xs pe-md w-full text-fg-muted hover:bg-surface-hover focus:bg-surface-hover data-selected:text-fg data-selected:bg-surface-hover data-selected:inset-shadow-bar data-selected:inset-shadow-hud-accent",
             children: [
               <Show when={r().depth > 0}>
-                <View class="absolute top-0 bottom-0 w-px bg-rim-soft" style={{ start: `${r().depth}em` }} />
+                <View class="absolute top-0 bottom-0 w-line bg-rim-soft" style={{ start: `${r().depth}em` }} />
               </Show>,
-              <View class="flex size-6 @Layout.content items-center justify-center">
+              <View class="flex size-icon @Layout.content items-center justify-center">
                 <Show when={r().branch}>
                   <Icon class={`size-icon-xs transition duration-control rtl:-scale-x-100 ${r().expanded ? "rotate-90" : ""}`} name="chevronRight" />
                 </Show>

@@ -26,14 +26,14 @@ export function Breadcrumbs(props: BreadcrumbsProps) {
           {(crumb) => (
           <View class={`flex-row items-center max-w-full min-h-control-sm gap-1 pointer-coarse:min-h-control`} role="listitem" data-current={crumb().current}>
             <Show when={crumb().icon}>
-              <Icon class={`text-fg-muted size-4.5 @Layout.content`} name={crumb().icon} />
+              <Icon class={`text-fg-muted size-icon-sm @Layout.content`} name={crumb().icon} />
             </Show>
             <Show when={crumb().current} fallback={
                 <>
                   <View class={`flex-row items-center justify-center gap-1 font-semibold text-reading leading-snug text-fg-muted hover:text-fg focus-visible:text-fg @Layout.text`} role="link" onPress={(e) => props.onChoose?.(e, crumb().id)}>
                     <Text class="@Layout.text">{crumb().label}</Text>
                   </View>
-                  <Line class={`text-fg-subtle w-2 h-3 @Layout.content rtl:-scale-x-100`} points={[2, 1, 6, 6, 2, 11]} viewBox="0 0 8 12" />
+                  <Line class={`text-fg-subtle w-dot-lg h-icon-xxs @Layout.content rtl:-scale-x-100`} points={[2, 1, 6, 6, 2, 11]} viewBox="0 0 8 12" />
                 </>
             }>
               <Text class={`text-fg pb-0.5 text-reading font-bold leading-snug tracking-normal normal-case border-b-regular border-hud-accent @Layout.text`} current={true}>

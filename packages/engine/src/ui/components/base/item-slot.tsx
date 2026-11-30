@@ -59,22 +59,22 @@ export function ItemSlot(props: ItemSlotProps) {
         </Show>
         <Show when={(props.cooldown ?? 0) > 0 && !(props.empty ?? false) && !(props.loading ?? false)}>
           <View class={`bg-shade-deep absolute bottom-0 pointer-events-none inset-x-0`} style={{ height: `${Math.min(Math.max((props.cooldownMax ?? 1) > 0 ? (props.cooldown ?? 0) / (props.cooldownMax ?? 1) : 0, 0), 1) * 100}%` }} />
-          <View class={`items-center justify-center max-w-105 absolute text-lg font-bold text-fg mx-auto inset-0 gap-2`}>
+          <View class={`items-center justify-center absolute text-lg font-bold text-fg mx-auto inset-0 gap-2`}>
             <Text class="tabular-nums">{formatDuration((props.cooldown ?? 0))}</Text>
           </View>
         </Show>
         <Show when={(props.count ?? 1) > 1 && !(props.empty ?? false) && !(props.loading ?? false)}>
-          <View class={`text-caption bg-raised-lo inset-ring-hairline inset-ring-border text-fg transition duration-control absolute end-0.5 bottom-0.5 py-0 px-1 rounded-capsule`}>
+          <View class={`text-caption bg-raised-lo inset-ring-hairline inset-ring-border text-fg transition duration-control absolute end-xxs bottom-xxs py-0 px-1 rounded-capsule`}>
             <Text class="tabular-nums">{formatNumber((props.count ?? 1))}</Text>
           </View>
         </Show>
         <Show when={props.keyLabel}>
-          <View class={`text-caption bg-raised-lo inset-ring-hairline inset-ring-border text-fg transition duration-control absolute start-0.5 top-0.5 py-0 px-1 rounded-capsule`}>
+          <View class={`text-caption bg-raised-lo inset-ring-hairline inset-ring-border text-fg transition duration-control absolute start-xxs top-xxs py-0 px-1 rounded-capsule`}>
             <Text class="tabular-nums">{props.keyLabel}</Text>
           </View>
         </Show>
         <Show when={((props.locked ?? false) || (props.disabled ?? false)) && !(props.loading ?? false)}>
-          <View class={`text-caption bg-raised-lo inset-ring-hairline inset-ring-border text-fg transition duration-control absolute bottom-0.5 text-center p-0.5 inset-x-0.5 rounded-capsule overflow-hidden`}>
+          <View class={`text-caption bg-raised-lo inset-ring-hairline inset-ring-border text-fg transition duration-control absolute bottom-xxs text-center p-0.5 inset-x-xxs rounded-capsule overflow-hidden`}>
             <Text class="tabular-nums whitespace-nowrap text-ellipsis">{(props.locked ?? false) ? t("base.item-slot.locked") : t("base.item-slot.disabled")}</Text>
           </View>
         </Show>

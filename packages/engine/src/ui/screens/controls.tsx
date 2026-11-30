@@ -103,7 +103,7 @@ export function ControlsScreen(props: ControlsScreenProps) {
       mainClass="@container/controls-body @Layout.fill gap-y-4"
       onAction={{ back: (e) => props.onBack?.(e), details: (e) => props.onReset?.(e) }}
       header={() => (
-      <View class="flex-row min-h-12 items-center gap-x-4 py-1 px-4 @max-reflow/controls-body:flex-wrap @max-reflow/controls-body:gap-y-1">
+      <View class="flex-row min-h-row items-center gap-x-4 py-1 px-4 @max-reflow/controls-body:flex-wrap @max-reflow/controls-body:gap-y-1">
         <Show when={props.onBack}>
           <Button size="sm" class="@max-reflow/controls-body:-ms-2" onPress={(e) => props.onBack?.(e)}>
             <View class="flex-row items-center gap-x-1">
@@ -140,7 +140,7 @@ export function ControlsScreen(props: ControlsScreenProps) {
         <View class="@Layout.viewport" />
         <Show when={props.onSearch}>
           <TextField
-            class="w-64 @max-reflow/controls-body:w-full"
+            class="w-6xl @max-reflow/controls-body:w-full"
             type="search"
             label={t("screen.controls.search")}
             placeholder={t("screen.controls.searchHint")}
@@ -151,9 +151,9 @@ export function ControlsScreen(props: ControlsScreenProps) {
       </View>
       <View class="@Layout.content flex-row items-center gap-x-4 px-3 text-xs font-semibold uppercase tracking-label text-fg-muted">
         <Text class="@Layout.fill">{t("screen.controls.action")}</Text>
-        <Text class="w-40 @max-reflow/controls-body:w-28">{t("screen.controls.keyboard")}</Text>
+        <Text class="w-3xl @max-reflow/controls-body:w-xxl">{t("screen.controls.keyboard")}</Text>
         <Show when={!props.hidePad}>
-          <Text class="w-40 @max-reflow/controls-body:w-28">{t("screen.controls.gamepad")}</Text>
+          <Text class="w-3xl @max-reflow/controls-body:w-xxl">{t("screen.controls.gamepad")}</Text>
         </Show>
       </View>
       <Scroll class="p-1 -m-1">

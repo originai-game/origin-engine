@@ -43,7 +43,7 @@ export function PickupFeed(props: PickupFeedProps) {
             <View class="flex-col gap-y-1" role="log" live="polite">
               <For each={props.items ?? []} key={(item) => item.id}>
                 {(item) => (
-                  <View class="flex-row items-start gap-x-2 transition duration-base ease-out starting:opacity-0 starting:translate-x-4">
+                  <View class="flex-row items-start gap-x-2 transition duration-base ease-out starting:opacity-0 starting:translate-x-lg">
                     <Show when={item().icon}>
                       <Icon class="@Layout.content size-icon-sm text-fg" name={item().icon} />
                     </Show>

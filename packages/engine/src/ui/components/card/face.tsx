@@ -62,7 +62,7 @@ export function CardFace(props: CardFaceProps) {
       </Show>
       <View class="absolute inset-0 pointer-events-none hidden group-data-framed/cardface:flex nine-card-frame" />
       <Show when={props.cost}>
-        <View class={`flex-row items-center absolute left-1 top-1 size-7.5 justify-center rounded-capsule bg-linear-to-b from-hud-accent-hi to-hud-accent text-hud-accent-fg shadow-plate inset-ring-hairline inset-ring-sheen text-base font-bold gap-0`} label={t("card.face.cost", { cost: props.cost })}>
+        <View class={`flex-row items-center absolute start-xs top-xs size-sm justify-center rounded-capsule bg-linear-to-b from-hud-accent-hi to-hud-accent text-hud-accent-fg shadow-plate inset-ring-hairline inset-ring-sheen text-base font-bold gap-0`} label={t("card.face.cost", { cost: props.cost })}>
           <Text class="whitespace-nowrap ">{props.cost}</Text>
         </View>
       </Show>

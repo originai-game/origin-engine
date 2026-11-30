@@ -82,7 +82,7 @@ export function Killfeed(props: KillfeedProps) {
                   {t("shooter.killfeed.hs")}
                 </Text>
               </Show>
-              <View class={`@Layout.content self-stretch w-0.75 ms-1 bg-sheen group-data-self/row:bg-hud-accent`} />
+              <View class={`@Layout.content self-stretch w-indicator ms-1 bg-sheen group-data-self/row:bg-hud-accent`} />
             </View>
           );
         }}

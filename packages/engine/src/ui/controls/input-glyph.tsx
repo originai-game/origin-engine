@@ -18,11 +18,11 @@ export interface InputGlyphProps {
 }
 
 const CAP = {
-  sm: "min-w-5 h-5 px-1 text-2xs leading-5",
-  md: "min-w-6.5 h-6.5 px-1.25 text-sm leading-6.5",
-  lg: "min-w-8 h-8 px-1.5 text-base leading-8",
+  sm: "min-w-glyph h-glyph px-1 text-2xs leading-4.5",
+  md: "min-w-glyph-lg h-glyph-lg px-1.25 text-sm leading-7",
+  lg: "min-w-md h-md px-1.5 text-base leading-9",
 };
-const PAD = { sm: "w-5 px-0", md: "w-6.5 px-0", lg: "w-8 px-0" };
+const PAD = { sm: "w-glyph px-0", md: "w-glyph-lg px-0", lg: "w-md px-0" };
 const GLYPH = { sm: "text-base", md: "text-xl", lg: "text-2xl" };
 
 /**
@@ -47,14 +47,14 @@ export function InputGlyph(props: InputGlyphProps) {
         when={props.action}
         fallback={
           <Text
-            class={`${CAP[size()]} ${props.pad ? `${PAD[size()]} rounded-full` : "rounded-control"} text-center font-bold whitespace-nowrap text-key-fg bg-linear-to-b from-key-hi to-key-lo shadow-key transition duration-instant group-data-pressed/glyph:translate-y-0.5 group-data-pressed/glyph:from-hud-accent-hi group-data-pressed/glyph:to-hud-accent group-data-pressed/glyph:text-hud-accent-fg group-data-pressed/glyph:shadow-glow group-data-disabled/glyph:grayscale group-data-disabled/glyph:brightness-75`}
+            class={`${CAP[size()]} ${props.pad ? `${PAD[size()]} rounded-full` : "rounded-control"} text-center font-bold whitespace-nowrap text-key-fg bg-linear-to-b from-key-hi to-key-lo shadow-key transition duration-instant group-data-pressed/glyph:translate-y-xxs group-data-pressed/glyph:from-hud-accent-hi group-data-pressed/glyph:to-hud-accent group-data-pressed/glyph:text-hud-accent-fg group-data-pressed/glyph:shadow-glow group-data-disabled/glyph:grayscale group-data-disabled/glyph:brightness-75`}
           >
             {props.keyLabel ?? ""}
           </Text>
         }
       >
         <Text
-          class={`${GLYPH[size()]} leading-none text-fg text-shadow-tag transition duration-instant group-data-pressed/glyph:translate-y-0.5 group-data-pressed/glyph:text-hud-accent-ink group-data-disabled/glyph:grayscale group-data-disabled/glyph:brightness-75`}
+          class={`${GLYPH[size()]} leading-none text-fg text-shadow-tag transition duration-instant group-data-pressed/glyph:translate-y-xxs group-data-pressed/glyph:text-hud-accent-ink group-data-disabled/glyph:grayscale group-data-disabled/glyph:brightness-75`}
           glyph={props.action}
         />
       </Show>

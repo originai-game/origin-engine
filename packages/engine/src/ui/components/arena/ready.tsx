@@ -75,12 +75,12 @@ export function ArenaReady(props: ArenaReadyProps) {
               <For each={props.players ?? []} key={(p) => p.id}>
                 {(p) => (
                   <View
-                    class={`group/readyrow flex-row flex-wrap items-center justify-between gap-x-2 min-h-8 py-1 px-3 ${packClass("Row", "frame")} data-ready:border-l-thick data-ready:border-success data-declined:border-l-thick data-declined:border-danger`}
+                    class={`group/readyrow flex-row flex-wrap items-center justify-between gap-x-2 min-h-control-sm py-1 px-3 ${packClass("Row", "frame")} data-ready:border-l-thick data-ready:border-success data-declined:border-l-thick data-declined:border-danger`}
                     role="listitem"
                     data-ready={p().state == "ready"}
                     data-declined={p().state == "declined"}
                   >
-                    <Text class={`@Layout.viewport w-16 text-reading font-semibold text-fg data-offline:text-fg-muted`} data-offline={p().state == "offline"}>{p().name}</Text>
+                    <Text class={`@Layout.viewport w-xl text-reading font-semibold text-fg data-offline:text-fg-muted`} data-offline={p().state == "offline"}>{p().name}</Text>
                     <Text
                       class={`ml-auto text-caption leading-snug font-bold tracking-label uppercase text-fg-muted text-center data-ready:text-success data-declined:text-danger`}
                       data-ready={p().state == "ready"}

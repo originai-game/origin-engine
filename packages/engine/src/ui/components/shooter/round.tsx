@@ -58,7 +58,7 @@ export function ShooterRound(props: ShooterRoundProps) {
           <Text class="text-title leading-none font-bold tabular-nums whitespace-nowrap text-ally-ink @max-reflow/shooter-round:text-base group-data-compact/dock-shooter-round:text-base">
             {formatNumber(props.ours ?? 0)}
           </Text>
-          <View class="self-center w-2.5 h-0.5 bg-fg" />
+          <View class="self-center w-dot-lg h-line-thick bg-fg" />
           <Text class="text-title leading-none font-bold tabular-nums whitespace-nowrap text-foe-ink @max-reflow/shooter-round:text-base group-data-compact/dock-shooter-round:text-base">
             {formatNumber(props.theirs ?? 0)}
           </Text>

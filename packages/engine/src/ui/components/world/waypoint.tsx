@@ -83,13 +83,13 @@ export function Waypoint(props: WaypointProps) {
       data-way-right={edge() === "right"}
     >
       <Show when={props.elevation === "above"}>
-        <View class="size-1.5 rotate-45 border-l-regular border-t-regular border-fg" />
+        <View class="size-dot rotate-45 border-l-regular border-t-regular border-fg" />
       </Show>
       <View class="relative flex-row items-center justify-center gap-x-1">
-        <View class="hidden group-data-way-left:block group-data-edge-left:block size-2 rotate-45 border-l-regular border-b-regular border-gold group-data-danger:border-danger group-data-ally:border-success group-data-loot:border-epic group-data-ping:border-rare" />
+        <View class="hidden group-data-way-left:block group-data-edge-left:block size-dot-lg rotate-45 border-l-regular border-b-regular border-gold group-data-danger:border-danger group-data-ally:border-success group-data-loot:border-epic group-data-ping:border-rare" />
         <View class="relative flex-col items-center justify-center gap-y-1">
-          <View class="hidden group-data-edge-top:block size-2 rotate-45 border-l-regular border-t-regular border-gold group-data-danger:border-danger group-data-ally:border-success group-data-loot:border-epic group-data-ping:border-rare" />
-          <View class="relative m-1 size-5 items-center justify-center">
+          <View class="hidden group-data-edge-top:block size-dot-lg rotate-45 border-l-regular border-t-regular border-gold group-data-danger:border-danger group-data-ally:border-success group-data-loot:border-epic group-data-ping:border-rare" />
+          <View class="relative m-1 size-icon-sm items-center justify-center">
             <Show when={kind() === "ping"}>
               <View class="absolute inset-0 rotate-45 bg-rare opacity-soft animate-ping pointer-events-none" />
             </Show>
@@ -99,15 +99,15 @@ export function Waypoint(props: WaypointProps) {
               </Show>
             </View>
             <Show when={props.icon}>
-              <Icon class="relative size-3 text-bg" name={props.icon} />
+              <Icon class="relative size-icon-xxs text-bg" name={props.icon} />
             </Show>
           </View>
-          <View class="hidden group-data-edge-bottom:block size-2 rotate-45 border-r-regular border-b-regular border-gold group-data-danger:border-danger group-data-ally:border-success group-data-loot:border-epic group-data-ping:border-rare" />
+          <View class="hidden group-data-edge-bottom:block size-dot-lg rotate-45 border-r-regular border-b-regular border-gold group-data-danger:border-danger group-data-ally:border-success group-data-loot:border-epic group-data-ping:border-rare" />
         </View>
-        <View class="hidden group-data-way-right:block group-data-edge-right:block size-2 rotate-45 border-r-regular border-t-regular border-gold group-data-danger:border-danger group-data-ally:border-success group-data-loot:border-epic group-data-ping:border-rare" />
+        <View class="hidden group-data-way-right:block group-data-edge-right:block size-dot-lg rotate-45 border-r-regular border-t-regular border-gold group-data-danger:border-danger group-data-ally:border-success group-data-loot:border-epic group-data-ping:border-rare" />
       </View>
       <Show when={props.elevation === "below"}>
-        <View class="size-1.5 rotate-45 border-r-regular border-b-regular border-fg" />
+        <View class="size-dot rotate-45 border-r-regular border-b-regular border-fg" />
       </Show>
       <Show when={(label() !== "" && range() !== "far") || (distance() !== "")}>
         <View class="flex-col items-center gap-y-0.5 @Layout.text group-data-way-left:items-start group-data-edge-left:items-start group-data-way-right:items-end group-data-edge-right:items-end">

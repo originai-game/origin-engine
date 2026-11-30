@@ -39,7 +39,7 @@ export function ModeSelectScreen(props: ModeSelectScreenProps) {
       mainClass="@container/mode-select-body @Layout.fill gap-y-4"
       onAction={{ back: (e) => props.onBack?.(e) }}
       header={() => (
-        <View class="flex-row min-h-12 border-b border-border-muted items-center gap-x-4 py-1 px-4 @max-reflow/mode-select-body:flex-wrap @max-reflow/mode-select-body:gap-y-1">
+        <View class="flex-row min-h-row border-b border-border-muted items-center gap-x-4 py-1 px-4 @max-reflow/mode-select-body:flex-wrap @max-reflow/mode-select-body:gap-y-1">
           <Show when={props.onBack}>
             <Button class="@max-reflow/mode-select-body:-ms-2" onPress={(e) => props.onBack?.(e)}>
               <View class="flex-row items-center gap-x-1">
@@ -51,12 +51,12 @@ export function ModeSelectScreen(props: ModeSelectScreenProps) {
           <Text class="font-display text-display-lg font-bold leading-tight tracking-xs text-fg text-shadow-lift text-shadow-bg @max-reflow/mode-select-body:text-3xl @max-reflow/mode-select-body:@Layout.content @max-reflow/mode-select-body:@Layout.break">
             {t("screen.mode-select.title")}
           </Text>
-          <View class="@Layout.fill h-px bg-linear-to-r from-sheen to-transparent to-80% @max-reflow/mode-select-body:hidden" />
+          <View class="@Layout.fill h-line bg-linear-to-r from-sheen to-transparent to-80% @max-reflow/mode-select-body:hidden" />
         </View>
       )}
       footer={props.onPlay ? () => (
         <View class="flex-row justify-end">
-          <Button variant="primary" class="min-w-60 h-9 @max-reflow/mode-select-body:@Layout.action" disabled={props.modes.length === 0} onPress={(e) => props.onPlay?.(e)} onAction={{ confirm: (e) => props.onPlay?.(e) }}>
+          <Button variant="primary" class="min-w-5xl h-control-sm @max-reflow/mode-select-body:@Layout.action" disabled={props.modes.length === 0} onPress={(e) => props.onPlay?.(e)} onAction={{ confirm: (e) => props.onPlay?.(e) }}>
             <Text>{t("screen.mode-select.play")}</Text>
           </Button>
         </View>
@@ -66,12 +66,12 @@ export function ModeSelectScreen(props: ModeSelectScreenProps) {
         <View class="@Layout.grid grid-cols-3 auto-rows-[1fr] h-full gap-6 @max-reflow/mode-select-body:grid-cols-1 @max-reflow/mode-select-body:auto-rows-auto @max-reflow/mode-select-body:h-auto @max-reflow/mode-select-body:gap-3" focusGroup="stop">
           <For each={props.modes}>
             {(mode) => (
-            <Button variant="ghost" class="group/mode flex-col items-stretch p-0 min-h-pane-xs @max-reflow/mode-select-body:min-h-tile text-start text-fg transition duration-control data-selected:inset-ring-regular data-selected:inset-ring-accent data-done:inset-ring-regular data-done:inset-ring-success active:inset-ring-regular active:inset-ring-accent disabled:text-fg-subtle disabled:scale-100 active:scale-press active:translate-x-0 active:translate-y-0 data-locked:scale-100 hover:translate-x-0 hover:-translate-y-0.25" onPress={(e) => props.onSelect?.(e, mode().id)} data-selection-off={mode().id !== props.selected} data-selection-on={mode().id === props.selected} data-lock-open={!mode().locked} data-lock-locked={mode().locked}>
+            <Button variant="ghost" class="group/mode flex-col items-stretch p-0 min-h-pane-xs @max-reflow/mode-select-body:min-h-tile text-start text-fg transition duration-control data-selected:inset-ring-regular data-selected:inset-ring-accent data-done:inset-ring-regular data-done:inset-ring-success active:inset-ring-regular active:inset-ring-accent disabled:text-fg-subtle disabled:scale-100 active:scale-press active:translate-x-0 active:translate-y-0 data-locked:scale-100 hover:translate-x-0 hover:-translate-y-xxs" onPress={(e) => props.onSelect?.(e, mode().id)} data-selection-off={mode().id !== props.selected} data-selection-on={mode().id === props.selected} data-lock-open={!mode().locked} data-lock-locked={mode().locked}>
               <View class="@Layout.viewport justify-end rounded-panel overflow-hidden">
                 <Art class="absolute object-cover inset-0 size-full" kind="levelThumb" src={mode().texture} />
                 <View class="absolute bg-linear-to-b from-transparent from-35% via-scrim via-60% to-shade-deep inset-0" />
                 <Show when={mode().tag}>
-                  <Text class={`text-shadow-tag absolute top-4 end-4 text-xs font-bold tracking-label uppercase whitespace-nowrap text-ellipsis overflow-hidden data-fresh:bg-hud-accent data-fresh:bg-none data-fresh:nine-none data-fresh:text-hud-accent-fg @max-reflow/mode-select-body:top-2 @max-reflow/mode-select-body:end-2 ${packClass("Chip", "frame")}`} data-fresh={!mode().locked}>
+                  <Text class={`text-shadow-tag absolute top-md end-md text-xs font-bold tracking-label uppercase whitespace-nowrap text-ellipsis overflow-hidden data-fresh:bg-hud-accent data-fresh:bg-none data-fresh:nine-none data-fresh:text-hud-accent-fg @max-reflow/mode-select-body:top-sm @max-reflow/mode-select-body:end-sm ${packClass("Chip", "frame")}`} data-fresh={!mode().locked}>
                     {mode().tag}
                   </Text>
                 </Show>

@@ -58,7 +58,7 @@ export function CastBar(props: CastBarProps) {
             <Icon class="@Layout.content size-icon-sm text-fg" name={props.glyph} />
           </Show>
         }>
-          <Image class="@Layout.content size-5 rounded-control" src={props.icon as Texture} />
+          <Image class="@Layout.content size-icon-sm rounded-control" src={props.icon as Texture} />
         </Show>
         <Text class="@Layout.fill truncate text-sm font-semibold">{name()}</Text>
         <Show when={props.locked}>

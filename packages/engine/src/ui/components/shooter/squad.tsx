@@ -44,7 +44,7 @@ export interface ShooterSquadProps {
 export function ShooterSquad(props: ShooterSquadProps) {
   const dock = useDockedHudSlot();
   return (
-    <View class={`@Layout.content group/dock-shooter-squad @container/shooter-squad flex-col gap-y-2.5 w-55 max-w-full data-compact:flex-row data-compact:w-full data-compact:gap-x-3 text-fg ${props.class ?? ""}`} role="group" label={t("shooter.squad.name")} data-compact={dock?.().compact}>
+    <View class={`@Layout.content group/dock-shooter-squad @container/shooter-squad flex-col gap-y-2.5 w-5xl max-w-full data-compact:flex-row data-compact:w-full data-compact:gap-x-3 text-fg ${props.class ?? ""}`} role="group" label={t("shooter.squad.name")} data-compact={dock?.().compact}>
       <For each={props.members ?? []} key={(m) => m.id}>
         {(m) => {
           const down = () => m().state == "down" || m().state == "out";
@@ -60,8 +60,8 @@ export function ShooterSquad(props: ShooterSquadProps) {
               data-down={down()}
             >
               <View class="flex-row items-baseline gap-x-2.5 @Layout.text">
-                <View class="@Layout.content self-center size-10 @max-reflow/shooter-squad:size-7 group-data-compact/dock-shooter-squad:size-7 group-data-down/mate:grayscale rounded-card bg-linear-to-b from-rim-strong via-rim to-rim-soft">
-                  <View class="absolute inset-0.5 rounded-block overflow-hidden bg-plate-hi">
+                <View class="@Layout.content self-center size-control @max-reflow/shooter-squad:size-sm group-data-compact/dock-shooter-squad:size-sm group-data-down/mate:grayscale rounded-card bg-linear-to-b from-rim-strong via-rim to-rim-soft">
+                  <View class="absolute inset-xxs rounded-block overflow-hidden bg-plate-hi">
                     <Show when={(m().portrait ?? 0) > 0} fallback={
                       <View class="size-full flex-row items-center justify-center">
                         <Icon class="size-1/2 text-fg-muted" name="person" />
@@ -84,19 +84,19 @@ export function ShooterSquad(props: ShooterSquadProps) {
                 </View>
               </View>
               <Show when={(m().shieldMax ?? 0) > 0}>
-                <View class="relative self-center w-full h-1.5 @max-reflow/shooter-squad:h-1 group-data-compact/dock-shooter-squad:h-1 overflow-hidden -skew-x-22 bg-track shadow-plate ring ring-rim group-data-down/mate:grayscale">
+                <View class="relative self-center w-full h-meter @max-reflow/shooter-squad:h-meter-thin group-data-compact/dock-shooter-squad:h-meter-thin overflow-hidden -skew-x-22 bg-track shadow-plate ring ring-rim group-data-down/mate:grayscale">
                   <View class={`absolute start-0 top-0 h-full bg-ally shadow-glow shadow-ally ${packClass("Bar", "fill")}`} style={{ width: `${shieldShare() * 100}%` }}>
                     <View class="absolute start-0 end-0 top-0 h-21/50 bg-linear-to-b from-sheen to-transparent to-42%" />
                   </View>
                   <View class="absolute inset-0 pointer-events-none">
                     <For each={Array.from({ length: Math.max(cells() - 1, 0) }, (_, k) => k)} key={(k) => `c${k}`}>
-                      {(k) => <View class="absolute top-0 bottom-0 w-0.5 bg-tile" style={{ left: `${((k() + 1) / cells()) * 100}%` }} />}
+                      {(k) => <View class="absolute top-0 bottom-0 w-line-thick bg-tile" style={{ left: `${((k() + 1) / cells()) * 100}%` }} />}
                     </For>
                   </View>
                 </View>
               </Show>
               <View
-                class="relative self-center w-full h-1.5 @max-reflow/shooter-squad:h-1 group-data-compact/dock-shooter-squad:h-1 overflow-hidden -skew-x-22 bg-track shadow-plate ring ring-rim group-data-down/mate:grayscale"
+                class="relative self-center w-full h-meter @max-reflow/shooter-squad:h-meter-thin group-data-compact/dock-shooter-squad:h-meter-thin overflow-hidden -skew-x-22 bg-track shadow-plate ring ring-rim group-data-down/mate:grayscale"
                 role="meter"
                 label={t("shooter.vitals.health")}
                 valueMin={0}

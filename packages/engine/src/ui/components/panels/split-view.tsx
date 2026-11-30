@@ -101,12 +101,12 @@ export function SplitView(props: SplitViewProps) {
         </View>
         <Divider.Root
           id={props.id} ratio={props.ratio} column={props.column} onResize={props.onResize} container={() => container}
-          class={`justify-center items-center @Layout.content w-2 gap-0 group-data-column/splitview:w-full group-data-column/splitview:h-2 ${packClass("SplitView", "divider")}`}
+          class={`justify-center items-center @Layout.content w-dot-lg gap-0 group-data-column/splitview:w-full group-data-column/splitview:h-dot-lg ${packClass("SplitView", "divider")}`}
           label={props.label || t("component.split-view.name")}
           valueText={t(props.column ? "component.split-view.column" : "component.split-view.row", { ratio: Math.round(share(props.ratio) * 100) })}
           disabled={!props.onResize}
         >
-          <View class={`w-0.5 h-3 group-data-column/splitview:w-3 group-data-column/splitview:h-0.5 ${packClass("SplitView", "grip")}`} data-dim={!props.onResize} />
+          <View class={`w-line-thick h-icon-xxs group-data-column/splitview:w-icon-xxs group-data-column/splitview:h-line-thick ${packClass("SplitView", "grip")}`} data-dim={!props.onResize} />
         </Divider.Root>
         <View class="@Layout.fill overflow-auto @container/split-view-end" style={{ "flex-grow": 1 - share(props.ratio) }}>{props.end?.()}</View>
       </View>

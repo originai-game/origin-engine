@@ -58,7 +58,7 @@ export function Achievements(props: AchievementsProps) {
             <For each={props.achievements}>
               {(a) => (
               <View class={`group/row flex-row items-center rounded-card bg-layer-2 text-fg transition duration-control w-full pe-3 ps-2 py-2 gap-3 @max-reflow/achievements-body:items-start @max-reflow/achievements-body:gap-y-1 @max-reflow/achievements-body:flex-wrap @max-reflow/achievements-body:p-2 hover:bg-layer-3 data-ready:bg-layer-3 data-hidden:bg-layer-1 data-selected:text-fg disabled:text-fg-subtle data-done:text-fg-subtle data-down:opacity-dim ${packClass("List", "item")}`} label={a().hidden && a().state !== 'unlocked' ? t("general.achievements.hidden") : a().name} data-ready={a().claimable && !a().claimed} data-hidden={a().hidden && a().state !== 'unlocked'} data-claimed={a().claimed} data-tier-epic={(a().tier) === 'epic'} data-tier-legendary={(a().tier) === 'legendary'} data-tier-rare={(a().tier) === 'rare'} data-state-locked={(a().state) === 'locked'} data-state-unlocked={(a().state) === 'unlocked'}>
-                <View class={`w-16 h-17.5 text-fg-muted bg-linear-to-b from-lit via-current via-40% to-entry-lo to-125% gap-2 group-data-claimed/row:opacity-muted @max-reflow/achievements-body:w-12 @max-reflow/achievements-body:h-13.25 data-tier-rare:text-info data-tier-epic:text-xp data-tier-legendary:text-warn data-state-locked:text-fg-subtle data-state-locked:bg-linear-to-b data-state-locked:from-sheen data-state-locked:to-lit data-state-locked:bg-transparent`} data-tier-epic={(a().tier) === 'epic'} data-tier-legendary={(a().tier) === 'legendary'} data-tier-rare={(a().tier) === 'rare'} data-state-locked={(a().state) === 'locked'} data-state-unlocked={(a().state) === 'unlocked'}>
+                <View class={`w-xl h-xl text-fg-muted bg-linear-to-b from-lit via-current via-40% to-entry-lo to-125% gap-2 group-data-claimed/row:opacity-muted @max-reflow/achievements-body:w-icon-xxl @max-reflow/achievements-body:h-lg data-tier-rare:text-info data-tier-epic:text-xp data-tier-legendary:text-warn data-state-locked:text-fg-subtle data-state-locked:bg-linear-to-b data-state-locked:from-sheen data-state-locked:to-lit data-state-locked:bg-transparent`} data-tier-epic={(a().tier) === 'epic'} data-tier-legendary={(a().tier) === 'legendary'} data-tier-rare={(a().tier) === 'rare'} data-state-locked={(a().state) === 'locked'} data-state-unlocked={(a().state) === 'unlocked'}>
                   <View class="absolute justify-center items-center inset-0 gap-2">
                     <Icon class="size-icon-lg" name={a().hidden && a().state !== 'unlocked' ? 'lock' : a().icon} />
                   </View>
@@ -81,7 +81,7 @@ export function Achievements(props: AchievementsProps) {
                           </Text>
                         </View>
                     }>
-                      <View class="w-72 max-w-full ">
+                      <View class="w-6xl max-w-full ">
                         <ProgressBar class="bg-layer-3" value={a().progress} valueText={a().progressText} />
                       </View>
                       <Text class="whitespace-nowrap font-bold tabular-nums text-fg" label={t("general.achievements.progress")}>

@@ -75,7 +75,7 @@ export function GameOverScreen(props: GameOverScreenProps) {
         </View>
         <View class="self-stretch">{props.stats?.()}</View>
       </View>
-      <View class="flex-col items-stretch gap-3 w-pane-sm max-w-full @max-reflow/game-over-body:w-4/5 transition duration-pulse delay-spring ease-out starting:opacity-0 starting:translate-y-4">
+      <View class="flex-col items-stretch gap-3 w-pane-sm max-w-full @max-reflow/game-over-body:w-4/5 transition duration-pulse delay-spring ease-out starting:opacity-0 starting:translate-y-lg">
         <Show
           when={props.offer}
           fallback={

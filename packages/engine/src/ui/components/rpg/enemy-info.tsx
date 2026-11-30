@@ -32,7 +32,7 @@ export function RpgEnemyInfo(props: RpgEnemyInfoProps) {
       class={`group/dock-rpg-enemy-info @container/enemy-info-body @Layout.content flex-col items-center w-full text-stroke-3 text-stroke-bg gap-y-2 ${packClass("Plate", "frame")} ${props.class ?? ""}`}
       label={props.name} data-compact={dock?.().compact}
     >
-      <View class={`flex-row items-center justify-center w-full @Layout.content min-h-8 py-0.5 px-3 inset-shadow-underline inset-shadow-rim-soft`}>
+      <View class={`flex-row items-center justify-center w-full @Layout.content min-h-control-sm py-0.5 px-3 inset-shadow-underline inset-shadow-rim-soft`}>
         <Text
           role="heading"
           level={3}

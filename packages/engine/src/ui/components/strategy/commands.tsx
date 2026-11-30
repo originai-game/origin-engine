@@ -33,13 +33,13 @@ export function StrategyCommands(props: StrategyCommandsProps) {
       <For each={props.commands ?? []} key={(c) => c.id}>
         {(c) => (
         <Show when={c().id === props.focused && c().name}>
-          <View class={`flex-col gap-y-1 w-59.25 max-w-full @Layout.text @max-reflow/strategy-commands:hidden group-data-compact/dock-strategy-commands:hidden ${packClass("Panel", "frame", "tight")}`} role="tooltip">
+          <View class={`flex-col gap-y-1 w-5xl max-w-full @Layout.text @max-reflow/strategy-commands:hidden group-data-compact/dock-strategy-commands:hidden ${packClass("Panel", "frame", "tight")}`} role="tooltip">
             <View class="flex-row items-center justify-between gap-x-2 @Layout.text">
               <Text class={`@Layout.text text-reading font-bold whitespace-nowrap overflow-hidden`}>
                 {c().name}
               </Text>
               <Show when={c().key}>
-                <Text class={` min-w-5 max-w-2/5 py-0 px-1.25 leading-normal text-xs font-bold text-center text-key-fg bg-linear-to-b from-key-hi to-key-lo rounded-control shadow-key whitespace-nowrap overflow-hidden pointer-coarse:hidden`}>
+                <Text class={` min-w-icon-sm max-w-2/5 py-0 px-1.25 leading-normal text-xs font-bold text-center text-key-fg bg-linear-to-b from-key-hi to-key-lo rounded-control shadow-key whitespace-nowrap overflow-hidden pointer-coarse:hidden`}>
                   {c().key}
                 </Text>
               </Show>
@@ -54,7 +54,7 @@ export function StrategyCommands(props: StrategyCommandsProps) {
                 <Show when={c().cost}>
                   <View class={`flex-row items-center gap-x-1 data-short:text-danger`} data-short={!c().affordable}>
                     <Show when={c().costIcon}>
-                      <Image class={` size-4`} src={c().costIcon} />
+                      <Image class={` size-icon-xs`} src={c().costIcon} />
                     </Show>
                     <Text class={`text-base font-bold tabular-nums whitespace-nowrap data-short:text-danger`} data-short={!c().affordable}>
                       {c().cost}
@@ -86,9 +86,9 @@ export function StrategyCommands(props: StrategyCommandsProps) {
         <For each={props.commands ?? []} key={(c) => c.id}>
           {(c) => (
           <Show when={c().name} fallback={
-              <View class={`h-12.75 rounded-card bg-sheen`} />
+              <View class={`h-touch rounded-card bg-sheen`} />
           }>
-            <Button class={`h-12.75 flex-row items-center justify-center gap-1 group/cmd flex p-0.5 data-active:bg-hud-accent disabled:opacity-dim text-fg `} variant="neutral" label={c().name} description={c().reason ? c().reason : c().readyText ? c().readyText : c().detail} pressed={c().active} disabled={!c().enabled || !c().affordable} data-cooling={c().cooldown > 0} data-active={c().active} onPress={(e) => props.onCommand?.(e, c().id)}>
+            <Button class={`h-touch flex-row items-center justify-center gap-1 group/cmd flex p-0.5 data-active:bg-hud-accent disabled:opacity-dim text-fg `} variant="neutral" label={c().name} description={c().reason ? c().reason : c().readyText ? c().readyText : c().detail} pressed={c().active} disabled={!c().enabled || !c().affordable} data-cooling={c().cooldown > 0} data-active={c().active} onPress={(e) => props.onCommand?.(e, c().id)}>
               <View class="relative size-full overflow-hidden">
                 <Show when={c().icon} fallback={
                     <View class="absolute inset-0 flex-row items-center justify-center bg-linear-to-b from-plate-hi to-plate-lo">
@@ -112,12 +112,12 @@ export function StrategyCommands(props: StrategyCommandsProps) {
                   </View>
                 </Show>
                 <Show when={c().action || c().key}>
-                  <Text class={`absolute start-1 top-0.5 max-w-47/50 py-0 px-0 leading-tight text-xs font-bold whitespace-nowrap overflow-hidden text-stroke-3 text-stroke-bg pointer-coarse:hidden`} glyph={c().key ? undefined : c().action}>
+                  <Text class={`absolute start-xs top-xxs max-w-47/50 py-0 px-0 leading-tight text-xs font-bold whitespace-nowrap overflow-hidden text-stroke-3 text-stroke-bg pointer-coarse:hidden`} glyph={c().key ? undefined : c().action}>
                     {c().key}
                   </Text>
                 </Show>
                 <Show when={!c().affordable && c().cost}>
-                  <Text class={`absolute end-0.75 bottom-0.75 max-w-97/100 leading-snug text-xs font-bold tabular-nums whitespace-nowrap overflow-hidden text-danger ${packClass("Chip", "frame", "tight")}`}>
+                  <Text class={`absolute end-xxs bottom-xxs max-w-97/100 leading-snug text-xs font-bold tabular-nums whitespace-nowrap overflow-hidden text-danger ${packClass("Chip", "frame", "tight")}`}>
                     {c().cost}
                   </Text>
                 </Show>
