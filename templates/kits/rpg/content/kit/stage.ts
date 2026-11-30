@@ -8,7 +8,7 @@ export default file.scene({
       name: "key-light",
       components: {
         "og.Transform": { quaternion: [-0.382683, -0.239118, -0.099046, 0.886399] },
-        "og.DirectionalLight": { color: [1.0, 0.96, 0.88], intensity: 2.8 },
+        "og.DirectionalLight": { color: [1.0, 0.96, 0.88], intensity: 1.5 },
       },
     },
     { name: "kit-player", prefab: ref("base/kit/player"), components: { "og.Transform": { position: [0, 0.8, 2.0] } } },
