@@ -30,9 +30,23 @@ function aim(world: World, camera: Camera, data: TerrainData, k: number) {
   camera.quaternion = og.transform.lookAt(camera.position, { x: 2992, y: groundAt(world, data, 2992, -16) + 2, z: -16 });
 }
 
+// After the dive (the presentation check reads its first 110 ticks), the
+// camera holds on the fall at (-17, -48) about the valley's centre from its
+// pool, then on the scarp either side of it, for frame review.
+const views = [
+  { eye: { x: 2987, z: -72, up: 5 }, at: { x: 2983, y: 13, z: -49 } },
+  { eye: { x: 3025, z: -80, up: 4 }, at: { x: 3025, y: 16, z: -50 } },
+  // The short falls below it: 1.3 m at (-17, -61) and 0.5 m at (-13, -71).
+  { eye: { x: 2995, z: -79, up: 2 }, at: { x: 2984, y: 5.5, z: -64 } },
+];
+
 const fly = defineSystem("Fly", { reads: [og.Terrain], writes: [og.Camera] }, (_query, time, world) => {
   const terrain = must(world.get(world.find("terrain")!, og.Terrain));
-  aim(world, must(world.resource(og.Camera)), terrain.data, Math.max(0, 1 - time.tick / 120));
+  const camera = must(world.resource(og.Camera));
+  const view = time.tick < 150 ? undefined : views[time.tick < 330 ? 0 : time.tick < 510 ? 1 : 2];
+  if (!view) return aim(world, camera, terrain.data, Math.max(0, 1 - time.tick / 120));
+  camera.position = { x: view.eye.x, y: groundAt(world, terrain.data, view.eye.x, view.eye.z) + view.eye.up, z: view.eye.z };
+  camera.quaternion = og.transform.lookAt(camera.position, view.at);
 });
 
 export default og.game({
@@ -48,7 +62,7 @@ export default og.game({
     // draws hazy green land through the air instead of a flat backdrop.
     const sky = must(world.resource(og.PhysicalSky));
     sky.enabled = true;
-    sky.haze = 3;
+    sky.haze = 1;
     sky.groundAlbedo = { r: 0.12, g: 0.16, b: 0.08 };
     aim(world, must(world.resource(og.Camera)), info.data, 0);
   },
