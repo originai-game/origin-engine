@@ -191,6 +191,9 @@ export interface HostProps {
    * screen, behind the camera or on a dead entity it is hidden (unless
    * `clamp`): it paints nothing, takes no press and leaves the
    * accessibility tree. Never seen by the simulation.
+   * World anchors move to the nearest free position around visible HUD
+   * bands and docks (`data-anchor-obstacle`), within the safe area. They
+   * hide only when no free position fits; UI-node popups keep their own placement.
    *
    * A string anchors it to the UI node of that `name` instead: its top
    * left at that node's laid-out box's top left, `lift`'s x and y fractions

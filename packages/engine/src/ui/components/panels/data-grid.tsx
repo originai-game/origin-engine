@@ -61,13 +61,11 @@ export function DataRows(props: DataRowsProps) {
   const cells = (items: DataRowsProps["rows"][number]["cells"], header = false) => (
     <For each={items} key={(c) => c.id}>
       {(c, i) => (
-        <View class="@Layout.text gap-xs data-numeric:items-end @max-md/data-rows:order-2 @max-md/data-rows:data-first:order-0 @max-md/data-rows:data-last:order-1 @max-md/data-rows:data-middle:col-span-full" data-numeric={c().numeric} data-first={i() === 0} data-last={i() === items.length - 1 && i() > 0} data-middle={i() > 0 && i() < items.length - 1} role={header ? "columnheader" : kind() === "grid" ? "gridcell" : kind() === "table" ? "cell" : undefined}>
+        <View class="@Layout.text gap-xs data-numeric:items-end @max-md/data-rows:order-2 @max-md/data-rows:data-first:order-0 @max-md/data-rows:data-last:order-1 @max-md/data-rows:data-middle:col-span-full" data-numeric={c().numeric} data-first={i() === 0} data-last={i() === items.length - 1 && i() > 0} data-middle={i() > 0 && i() < items.length - 1} role={header ? "columnheader" : kind() === "grid" ? "gridcell" : kind() === "table" ? "cell" : undefined} label={header || kind() !== "list" ? c().text : undefined} onPress={!header && props.onCellChoose ? (e) => props.onCellChoose?.(e, c().id) : undefined}>
           <Show when={!header && kind() !== "list" && i() > 0}>
-            <Text class="hidden @max-md/data-rows:flex text-xs text-fg-muted">{props.columns[i()]?.label}</Text>
+            <Text class="hidden @max-md/data-rows:flex w-max text-xs text-fg-muted">{props.columns[i()]?.label}</Text>
           </Show>
-          <Show when={!header && props.onCellChoose} fallback={<Text class="whitespace-normal data-numeric:whitespace-nowrap data-numeric:tabular-nums data-numeric:font-bold" data-numeric={c().numeric}>{c().text}</Text>}>
-            <Button variant="ghost" class="w-full justify-start text-start data-numeric:justify-end data-numeric:text-end" data-numeric={c().numeric} onPress={(e) => props.onCellChoose?.(e, c().id)}><Text class="whitespace-normal data-numeric:whitespace-nowrap data-numeric:tabular-nums data-numeric:font-bold" data-numeric={c().numeric}>{c().text}</Text></Button>
-          </Show>
+          <Text class="whitespace-normal data-numeric:whitespace-nowrap data-numeric:tabular-nums data-numeric:font-bold" data-numeric={c().numeric}>{c().text}</Text>
           <Show when={c().detail}><Text class="text-fg-muted whitespace-normal">{c().detail}</Text></Show>
         </View>
       )}
@@ -86,7 +84,7 @@ export function DataRows(props: DataRowsProps) {
       <Show when={props.loading} fallback={
           <Show when={props.error} fallback={
               <Show when={!props.rows.length} fallback={
-                  <Scroll class="w-full" contentClass="gap-0">
+                  <Scroll class="w-full" contentClass="gap-0 w-full">
                     <For each={props.rows} key={(r) => r.id}>
                       {(r) => (
                       <Row class={`group/row relative w-full @Layout.content text-start border-b border-border-muted ${packClass("DataRows", "item")} ${r().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")}`} role={kind() === "list" ? "listitem" : "row"} label={r().cells.map((c) => c.text).join(", ")} selected={r().id === props.selected} onPress={(e) => props.onChoose?.(e, r().id)} data-selected={r().id === props.selected}>

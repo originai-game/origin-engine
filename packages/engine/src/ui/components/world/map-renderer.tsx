@@ -46,6 +46,7 @@ export interface MapRendererProps {
   detail?: string | undefined;
   detailLabel?: string | undefined;
   viewport?: { x: number; y: number; width: number; height: number } | undefined;
+  pickLabel?: string | undefined;
   onPick?: ((e: UiEvent) => void) | undefined;
   /** Racing paths remain in their author-supplied 260 by 220 coordinate box. */
   track?: { path: string; driven: string } | undefined;
@@ -133,9 +134,9 @@ export function MapRenderer(props: MapRendererProps) {
   const driven = () => pathPoints(props.track?.driven ?? "");
   return (
     <View class={`@container/map @Layout.content flex-col items-center gap-y-1 w-minimap max-w-full text-fg data-compact:w-minimap-compact ${packClass("Map", "root")} ${props.class ?? ""}`}
-      role="group" label={props.label} data-compact={slot().compact}>
+      role={props.label ? "group" : undefined} label={props.label || undefined} data-compact={slot().compact}>
       <View class={`relative w-full ${props.track ? "aspect-13/11" : "aspect-square"} ${props.bezel ? "p-1.25 bg-conic from-rim-strong via-rim-soft to-rim-strong shadow-float" : ""} ${props.round ? "rounded-full" : "rounded-card"} ${packClass("Map", "frame")}`}>
-        <View class={`relative size-full ${props.round ? "rounded-full" : "rounded-card"} ${props.track ? "" : "overflow-hidden bg-tile shadow-minimap"}`} role="image" label={props.label}>
+        <View class={`relative size-full ${props.round ? "rounded-full" : "rounded-card"} ${props.track ? "" : "overflow-hidden bg-tile shadow-minimap"}`}>
           <View class="absolute inset-0 pointer-events-none" style={{ transform: props.rotation ? `rotate(${props.rotation}deg)` : undefined }}>
             <Show when={(props.texture ?? 0) > 0} fallback={
               <For each={Array.from({ length: props.grid ?? 0 }, (_, k) => (k + 1) / ((props.grid ?? 0) + 1))} key={(p) => p}>
@@ -184,7 +185,7 @@ export function MapRenderer(props: MapRendererProps) {
             <View class="absolute inset-0 pointer-events-none bg-linear-to-b from-sheen to-transparent to-30% inset-ring-hairline inset-ring-border" />
           </Show>
           <Show when={props.onPick}>
-            <Button variant="ghost" label={props.label} onPress={props.onPick} class={`absolute inset-0 size-full ${packClass("Map", "hit")}`} />
+            <Button variant="ghost" label={props.pickLabel ?? props.label} onPress={props.onPick} class={`absolute inset-0 size-full ${packClass("Map", "hit")}`} />
           </Show>
         </View>
         <Show when={props.north}>

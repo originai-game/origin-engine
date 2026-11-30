@@ -769,12 +769,32 @@ impl Layout {
         slots.insert("objectives".into(), slot(HudZone::TopStart, 0, true));
         slots.insert("status".into(), slot(HudZone::TopStart, 1, true));
         slots.insert("banner".into(), slot(HudZone::TopCenter, 0, true));
+        slots.insert("pause".into(), slot(HudZone::TopEnd, -10, true));
         slots.insert("minimap".into(), slot(HudZone::TopEnd, 0, true));
         slots.insert("feed".into(), slot(HudZone::TopEnd, 1, true));
         slots.insert("prompt".into(), slot(HudZone::Center, 0, false));
         slots.insert("vitals".into(), slot(HudZone::BottomStart, 0, true));
         slots.insert("abilities".into(), slot(HudZone::BottomCenter, 0, true));
         slots.insert("ammo".into(), slot(HudZone::BottomEnd, 0, true));
+        // A short landscape phone has only one HUD row above the measured
+        // touch band. Keep every readout, using the free leading/centre space
+        // instead of a second row below Pause and the radar.
+        for (name, zone, order, align) in [
+            ("vitals", HudZone::TopStart, 0, LayoutAlign::Start),
+            ("abilities", HudZone::TopStart, 1, LayoutAlign::Start),
+            ("ammo", HudZone::TopCenter, 1, LayoutAlign::Center),
+        ] {
+            let landscape = slots
+                .get_mut(name)
+                .unwrap()
+                .overrides
+                .get_or_insert_default()
+                .phone_landscape
+                .get_or_insert_default();
+            landscape.zone = Some(zone);
+            landscape.order = Some(order);
+            landscape.align = Some(align);
+        }
         slots.insert(
             "touch".into(),
             HudSlotSpec {

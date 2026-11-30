@@ -337,6 +337,19 @@ impl Tree {
         let mut placed = std::mem::take(&mut self.anchor_placed);
         order.clear();
         placed.clear();
+        // HUD bands and docks opt their occupied, visible boxes into the
+        // same placement pass. Hidden descendants and empty bands reserve
+        // nothing; no geometry is inferred from their decorative paint.
+        placed.extend(self.els.iter().enumerate().filter_map(|(e, el)| {
+            if el.dead
+                || el.anchored().is_some()
+                || !el.attrs.iter().any(|a| &**a == "anchor-obstacle")
+            {
+                return None;
+            }
+            self.laid_box(e as u32).filter(|r| r[2] > 0.0 && r[3] > 0.0)
+        }));
+        let keepouts = placed.len();
         order.extend(self.anchored.iter().copied().filter(|&e| {
             let el = &self.els[e as usize];
             !el.dead && el.anchored().is_some()
@@ -366,8 +379,11 @@ impl Tree {
                 at = [shift(at[0] + ox, bw, w) - ox, shift(at[1] + oy, bh, h) - oy];
             } else if shown && a.declutter != Declutter::None {
                 let mut r = [at[0] + ox, at[1] + oy, bw, bh];
-                for _ in 0..=placed.len() {
-                    let Some(p) = placed.iter().find(|p| overlaps(p, &r, DECLUTTER_GAP)) else {
+                for _ in keepouts..=placed.len() {
+                    let Some(p) = placed[keepouts..]
+                        .iter()
+                        .find(|p| overlaps(p, &r, DECLUTTER_GAP))
+                    else {
                         break;
                     };
                     if a.declutter == Declutter::Hide {
@@ -377,12 +393,44 @@ impl Tree {
                     r[1] = p[1] - DECLUTTER_GAP - bh;
                 }
                 // Nothing clear on the screen: hidden.
-                if r[1] < 0.0 || placed.iter().any(|p| overlaps(p, &r, DECLUTTER_GAP)) {
+                if r[1] < 0.0
+                    || placed[keepouts..]
+                        .iter()
+                        .any(|p| overlaps(p, &r, DECLUTTER_GAP))
+                {
                     shown = false;
                 }
                 if shown {
                     at[1] = r[1] - oy;
-                    placed.push(r);
+                }
+            }
+            if shown && !matches!(a.target, Some(AnchorTarget::Node(_))) {
+                let count = if a.declutter == Declutter::None {
+                    keepouts
+                } else {
+                    placed.len()
+                };
+                let r = [at[0] + ox, at[1] + oy, bw, bh];
+                if placed[..keepouts]
+                    .iter()
+                    .any(|p| overlaps(p, &r, DECLUTTER_GAP))
+                {
+                    let [top, right, bottom, left] = self.safe_insets;
+                    let margin = if a.clamp { a.margin } else { 0.0 };
+                    let bounds = [
+                        left.max(margin),
+                        top.max(margin),
+                        w - right.max(margin),
+                        h - bottom.max(margin),
+                    ];
+                    if let Some(r) = nearest_free(r, bounds, &placed[..count]) {
+                        at = [r[0] - ox, r[1] - oy];
+                    } else {
+                        shown = false;
+                    }
+                }
+                if shown && a.declutter != Declutter::None {
+                    placed.push([at[0] + ox, at[1] + oy, bw, bh]);
                 }
             }
             let el = &mut self.els[e as usize];
@@ -516,6 +564,49 @@ fn overlaps(a: &[f32; 4], b: &[f32; 4], gap: f32) -> bool {
         && b[0] < a[0] + a[2] + gap
         && a[1] < b[1] + b[3] + gap
         && b[1] < a[1] + a[3] + gap
+}
+
+/// Nearest collision-free rectangle inside the safe bounds. A closest
+/// point is either the original coordinate or on an obstacle's edge;
+/// test their Cartesian product so corners and a flip below the target
+/// work as well as a single upward shift. Stable iteration breaks ties.
+fn nearest_free(r: [f32; 4], bounds: [f32; 4], occupied: &[[f32; 4]]) -> Option<[f32; 4]> {
+    let [x, y, w, h] = r;
+    let [left, top, right, bottom] = bounds;
+    if right - left < w || bottom - top < h {
+        return None;
+    }
+    let xs = std::iter::once(x).chain(
+        occupied
+            .iter()
+            .flat_map(|p| [p[0] - w - DECLUTTER_GAP, p[0] + p[2] + DECLUTTER_GAP]),
+    );
+    let ys = || {
+        std::iter::once(y).chain(
+            occupied
+                .iter()
+                .flat_map(|p| [p[1] - h - DECLUTTER_GAP, p[1] + p[3] + DECLUTTER_GAP]),
+        )
+    };
+    let mut best = None;
+    let mut distance = f32::INFINITY;
+    for xx in xs {
+        for yy in ys() {
+            let candidate = [xx.clamp(left, right - w), yy.clamp(top, bottom - h), w, h];
+            let dx = candidate[0] - x;
+            let dy = candidate[1] - y;
+            let d = dx * dx + dy * dy;
+            if d < distance
+                && occupied
+                    .iter()
+                    .all(|p| !overlaps(p, &candidate, DECLUTTER_GAP))
+            {
+                best = Some(candidate);
+                distance = d;
+            }
+        }
+    }
+    best
 }
 
 /// An edge-clamped node's box centre as its sighting puts it, the screen

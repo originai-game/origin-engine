@@ -781,6 +781,55 @@ fn world_anchor_honours_max_distance_scale_at_and_lod() {
         tree.drawn.quads.is_empty(),
         "anchor past maxDistance must paint no quads"
     );
+
+    // A transformed world label clears both an occupied top band and a
+    // right-hand dock. Moving only upward cannot clear this arrangement:
+    // the nearest free position is below the band and left of the dock.
+    let mut tree = pack_tree();
+    let mut b = Batch::default();
+    b.create(1, UiHostTag::View);
+    b.class(1, "w-20 h-10 bg-surface -translate-x-1/2 -translate-y-full");
+    b.prop(1, "anchor", "1 2 3");
+    b.prop(1, "clamp", "edge");
+    b.insert(0, 1);
+    for (id, style) in [
+        (2, "position:absolute;left:0;top:0;width:800px;height:190px"),
+        (
+            3,
+            "position:absolute;left:500px;top:190px;width:300px;height:410px",
+        ),
+    ] {
+        b.create(id, UiHostTag::View);
+        b.style(id, style);
+        b.prop(id, "data-anchor-obstacle", "true");
+        b.insert(0, id);
+    }
+    tree.apply(b.ops()).unwrap();
+    tree.place_anchors(|_, _, _| {
+        Some(Sighting {
+            at: [540.0, 210.0],
+            ..Default::default()
+        })
+    });
+    tree.present(&mut fonts, &mut atlas, &icons);
+    let bounds = |tree: &Tree| {
+        tree.dump_ops()
+            .into_iter()
+            .find(|n| n.id == 1)
+            .unwrap()
+            .bounds
+    };
+    assert_eq!(bounds(&tree), [418.0, 192.0, 498.0, 232.0]);
+    let mut b = Batch::default();
+    b.class(2, "hidden");
+    tree.apply(b.ops()).unwrap();
+    tree.present(&mut fonts, &mut atlas, &icons);
+    assert_eq!(bounds(&tree), [500.0, 148.0, 580.0, 188.0]);
+    let mut b = Batch::default();
+    b.class(3, "hidden");
+    tree.apply(b.ops()).unwrap();
+    tree.present(&mut fonts, &mut atlas, &icons);
+    assert_eq!(bounds(&tree), [500.0, 170.0, 580.0, 210.0]);
 }
 
 #[test]

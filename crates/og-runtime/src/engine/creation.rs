@@ -190,6 +190,11 @@ fn create_inner(game: u32, options: og_api::wire::EngineCreateOptions) -> Result
 
 /// GameDesc.start, once, when the first scene is in (or there is none).
 pub(super) fn run_start(eng: &Engine) -> Result<(), String> {
+    // Registration is pending even without a GameDesc.ui callback. Once it
+    // ran, project defaults must not replace the game's live configuration.
+    if eng.state.borrow().ui_setup.is_none() {
+        return Ok(());
+    }
     if eng.state.borrow().boot_scene.is_some() {
         return Ok(());
     }

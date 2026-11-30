@@ -15,13 +15,17 @@ import {
   useViewport,
   type Accessor,
   type UiChild,
+  type UiEvent,
 } from "@origingame/engine/ui";
+import { ModalPrimitive } from "../controls/dialog";
 
 interface DockEntry {
   readonly id: number;
   readonly slot: () => string;
   readonly resolved: Accessor<UiHudSlot>;
   readonly class: () => string | undefined;
+  readonly label: () => string | undefined;
+  readonly onClose: () => ((e: UiEvent) => void) | undefined;
   readonly render: () => UiChild;
 }
 
@@ -79,6 +83,10 @@ export interface HudDockProps {
   order?: number | undefined;
   /** Extra classes applied to the docked wrapper. */
   class?: string | undefined;
+  /** Accessible name when a centre panel is presented as a sheet. */
+  label?: string | undefined;
+  /** Dismiss a centre panel when the short-phone stage presents it as a sheet. The game owns its visibility. */
+  onClose?: ((e: UiEvent) => void) | undefined;
   /** HUD content, or a render callback receiving the reactive resolved `UiHudSlot`. */
   children?: UiChild | ((slot: Accessor<UiHudSlot>) => UiChild);
 }
@@ -112,6 +120,7 @@ export function HudDock(props: HudDockProps): UiChild {
           class={`pointer-events-auto @Layout.text @container ${resolved().zone === "floating" ? "absolute inset-0" : ""} ${DIRECTION_CLASS[resolved().direction]} ${ALIGN_CLASS[resolved().align]} gap-[${resolved().gap}px] ${packClass("Hud", "dock")} ${props.class ?? ""}`}
           data-hud-slot={props.slot}
           data-compact={resolved().compact}
+          data-anchor-obstacle={resolved().zone !== "floating"}
           style={{
             opacity: resolved().opacity < 1 ? resolved().opacity : undefined,
             transform: resolved().scale !== 1 ? `scale(${resolved().scale})` : undefined,
@@ -129,6 +138,8 @@ export function HudDock(props: HudDockProps): UiChild {
       slot: () => props.slot,
       resolved,
       class: () => props.class,
+      label: () => props.label,
+      onClose: () => props.onClose,
       render,
     }),
   );
@@ -157,6 +168,11 @@ export function HudStage(props: HudStageProps) {
   const viewport = useViewport();
   const hud = () => layout().hud;
   const entries = createSignal<readonly DockEntry[]>([], { equals: false });
+  // Centre panels need the playfield's height on a short phone, not the
+  // sliver left between its HUD and touch bands. Keep that policy here so
+  // inventory, dialogue and other kit panels all get the same presentation.
+  const asSheet = (entry: DockEntry) =>
+    viewport().breakpoint === "phoneLandscape" && entry.resolved().zone.startsWith("center");
 
   const registry: HudStageRegistry = {
     register(entry) {
@@ -170,17 +186,18 @@ export function HudStage(props: HudStageProps) {
   const inZone = (zone: UiHudZone) =>
     createMemo(() =>
       entries()
-        .filter((e) => !e.resolved().hidden && e.resolved().zone === zone)
+        .filter((e) => !e.resolved().hidden && !asSheet(e) && e.resolved().zone === zone)
         .sort((a, b) => a.resolved().order - b.resolved().order || a.id - b.id),
     );
 
-  const renderDock = (entry: DockEntry) => {
+  const renderDock = (entry: DockEntry, sheet = false) => {
     const s = entry.resolved;
     return (
       <View
-        class={`pointer-events-auto @Layout.text @container ${s().zone === "floating" ? "absolute inset-0" : ""} ${DIRECTION_CLASS[s().direction]} ${ALIGN_CLASS[s().align]} gap-[${s().gap}px] ${packClass("Hud", "dock")} ${entry.class() ?? ""}`}
+        class={`pointer-events-auto ${s().zone.startsWith("center") ? "@Layout.fill justify-center" : "@Layout.text"} min-h-0 max-h-full @container ${s().zone === "floating" ? "absolute inset-0" : ""} ${DIRECTION_CLASS[s().direction]} ${s().zone.startsWith("center") ? "items-stretch" : ALIGN_CLASS[s().align]} gap-[${s().gap}px] ${packClass("Hud", "dock")} ${entry.class() ?? ""} ${sheet ? "w-full max-w-full" : ""}`}
         data-hud-slot={entry.slot()}
         data-compact={s().compact}
+        data-anchor-obstacle={s().zone !== "floating"}
         style={{
           opacity: s().opacity < 1 ? s().opacity : undefined,
           transform: s().scale !== 1 ? `scale(${s().scale})` : undefined,
@@ -196,7 +213,7 @@ export function HudStage(props: HudStageProps) {
     return (
       <Show when={items().length > 0}>
         <View
-          class={`pointer-events-none ${ZONE_BASE[zprops.zone]} gap-[${hud().gap}px] ${packClass("Hud", "zone")}`}
+          class={`pointer-events-none ${ZONE_BASE[zprops.zone]} min-h-0 max-h-full ${zprops.zone.startsWith("center") ? "h-full" : ""} ${viewport().breakpoint === "phonePortrait" && zprops.zone.startsWith("center") ? "ms-0 w-full items-stretch" : ""} gap-[${hud().gap}px] ${packClass("Hud", "zone")}`}
           data-zone={zprops.zone}
         >
           <For each={items()} key={(e) => e.id}>
@@ -211,10 +228,15 @@ export function HudStage(props: HudStageProps) {
   const middleCenter = inZone("center");
   const bottomCenter = inZone("bottom-center");
   const floating = inZone("floating");
+  const sheets = createMemo(() =>
+    entries()
+      .filter((e) => !e.resolved().hidden && asSheet(e))
+      .sort((a, b) => a.resolved().order - b.resolved().order || a.id - b.id),
+  );
 
-  const bandClass = (hasCenter: boolean, align: string) =>
+  const bandClass = (hasCenter: boolean, align: string, stackPortrait = true) =>
     viewport().breakpoint === "phonePortrait"
-      ? "flex-col items-stretch w-full @Layout.text pointer-events-none"
+      ? `${stackPortrait ? "flex-col items-stretch" : "flex-row flex-wrap items-start justify-between"} w-full @Layout.text pointer-events-none`
       : hasCenter
         ? `@Layout.grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)_minmax(0,1fr)] ${align} w-full @Layout.text pointer-events-none`
         : `flex-row ${align} justify-between w-full @Layout.text pointer-events-none`;
@@ -232,7 +254,7 @@ export function HudStage(props: HudStageProps) {
           <View
             class={`@Layout.fill w-full flex-col justify-between pointer-events-none gap-[${hud().gap}px] ${props.touch && hud().touchClearance === "inset" ? "pointer-coarse:pb-36" : ""} ${packClass("Hud", "body")}`}
           >
-            <View class={`@Layout.content ${bandClass(topCenter().length > 0, "items-start")} gap-[${hud().gap}px] ${packClass("Hud", "band")}`}>
+            <View class={`@Layout.content ${bandClass(topCenter().length > 0, "items-start", false)} gap-[${hud().gap}px] ${packClass("Hud", "band")}`} data-anchor-obstacle>
               <Zone zone="top-start" />
               <Zone zone="top-center" />
               <Zone zone="top-end" />
@@ -242,7 +264,7 @@ export function HudStage(props: HudStageProps) {
               <Zone zone="center" />
               <Zone zone="center-end" />
             </View>
-            <View class={`@Layout.content ${bandClass(bottomCenter().length > 0, "items-end")} gap-[${hud().gap}px] ${packClass("Hud", "band")}`}>
+            <View class={`@Layout.content ${bandClass(bottomCenter().length > 0, "items-end")} gap-[${hud().gap}px] ${packClass("Hud", "band")}`} data-anchor-obstacle>
               <Zone zone="bottom-start" />
               <Zone zone="bottom-center" />
               <Zone zone="bottom-end" />
@@ -256,13 +278,39 @@ export function HudStage(props: HudStageProps) {
             </View>
           </Show>
           <Show when={props.touch && hud().touchClearance === "stack"}>
-            <View class="@Layout.content w-full pointer-events-none">{props.touch?.()}</View>
+            <View class="@Layout.content w-full pointer-events-none" data-anchor-obstacle>{props.touch?.()}</View>
           </Show>
           <Show when={props.touch && hud().touchClearance !== "stack"}>
-            <View class="absolute inset-x-0 bottom-0 pointer-events-none">{props.touch?.()}</View>
+            <View class="absolute inset-x-0 bottom-0 pointer-events-none" data-anchor-obstacle>{props.touch?.()}</View>
           </Show>
         </View>
       </View>
+      <For each={sheets()} key={(e) => e.id}>
+        {(entry) => (
+          <ModalPrimitive.Root
+            open
+            dismissible={Boolean(entry().onClose())}
+            onClose={(e) => entry().onClose()?.(e)}
+            class="p-hud pointer-events-auto"
+            data-hud-presentation="sheet"
+          >
+            <ModalPrimitive.Scrim />
+            <ModalPrimitive.Panel
+              role="dialog"
+              label={entry().label()}
+              class={`${packClass("Sheet", "frame")} h-full @Layout.pane max-h-full overflow-hidden`}
+              onSwipe={(e: UiEvent) => {
+                if (e.key === "down") entry().onClose()?.(e);
+              }}
+            >
+              <Show when={entry().onClose()}>
+                <View class={`${packClass("Sheet", "grabber")} @Layout.content`} />
+              </Show>
+              {renderDock(entry(), true)}
+            </ModalPrimitive.Panel>
+          </ModalPrimitive.Root>
+        )}
+      </For>
     </View>
   ));
 }

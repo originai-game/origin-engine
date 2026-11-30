@@ -1,5 +1,5 @@
 import type { Entity } from "@origingame/engine";
-import type { UiEvent } from "@origingame/engine/ui";
+import { useViewport, type UiEvent } from "@origingame/engine/ui";
 import { PromptRenderer } from "./prompt-renderer";
 import "./world.en.strings.ts";
 
@@ -25,6 +25,8 @@ export interface InteractionPromptProps {
   scaleMin?: number;
   scaleMax?: number;
   occlusion?: "fade" | "hide" | "none";
+  /** Keep the whole prompt inside the device safe area; false lets it leave the screen. */
+  clamp?: boolean;
   onPress?: (e: UiEvent) => void;
   class?: string;
 }
@@ -36,9 +38,15 @@ function parsePoint(at?: string): [number, number, number] {
 
 /** An anchored prompt with device glyph, object name, hold ring and disabled reason. */
 export function InteractionPrompt(props: InteractionPromptProps) {
+  const viewport = useViewport();
+  // The shared anchor accepts one symmetric margin. Preserve its 24px
+  // default gutter and include every unsafe device edge in that bound.
+  const margin = () => Math.max(24, ...Object.values(viewport().safeArea));
   return <PromptRenderer world text={props.verb} name={props.name} keyLabel={props.key} action={props.action}
     pad={props.pad} pressed={props.pressed} progress={props.hold} disabled={props.disabled} reason={props.reason}
     root={{ anchor: props.entity ? props.entity as Entity : parsePoint(props.at), lift: [0, props.height ?? 0, 0],
+      clamp: props.clamp === false ? "none" : "edge", clampMargin: margin(),
+      style: props.clamp === false ? undefined : { maxWidth: `${Math.max(0, viewport().width - margin() * 2)}px` },
       declutter: "stack", priority: 1, maxDistance: props.maxDistance, scaleAt: props.scaleAt,
       scaleMin: props.scaleMin, scaleMax: props.scaleMax, occlusion: props.occlusion, onPress: props.onPress }}
     class={`-translate-x-1/2 -translate-y-full animate-pop ${props.class ?? ""}`} />;

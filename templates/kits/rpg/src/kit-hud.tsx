@@ -60,6 +60,8 @@ export function renderKitHud(world: World) {
           slot="dialogue"
           fallbackZone="center"
           class="w-full max-w-pane-lg pointer-events-auto"
+          label={t(state().conversation.speakerKey)}
+          onClose={() => sendRpgUi(world, "close-dialogue")}
         >
           <RpgConversation
             speaker={t(state().conversation.speakerKey)}
@@ -75,7 +77,9 @@ export function renderKitHud(world: World) {
         <HudDock
           slot="inventory"
           fallbackZone="center-end"
-          class="w-full max-w-pane-sm h-80 max-h-full pointer-events-auto"
+          class="w-full max-w-pane-sm pointer-events-auto"
+          label={t("kit.rpg.bag.title")}
+          onClose={() => sendRpgUi(world, "toggle-bag")}
         >
           <RpgBackpack
             title={t("kit.rpg.bag.title")}

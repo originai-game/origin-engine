@@ -4,7 +4,7 @@ use og_ui_next::{
     classes::{Classes, Env},
     pack::{Layer, Pack, Scheme, input::PackInput},
 };
-use rune_taffy::prelude::{LengthPercentage, LengthPercentageAuto};
+use rune_taffy::prelude::{Dimension, LengthPercentage, LengthPercentageAuto};
 use taffy::style::CoreStyle;
 
 #[test]
@@ -12,12 +12,16 @@ fn cooked_pack_lengths_follow_density_scheme_and_container_independently() {
     let input: PackInput = serde_json::from_str(r#"{
         "theme": {
             "space": { "gutter": { "compact": 7, "comfortable": 19, "touch": 23, "pad": 31 } },
-            "size": { "control": { "light": { "compact": 29, "comfortable": 37, "touch": 47, "pad": 53 }, "dark": 61 } }
+            "size": {
+                "control": { "light": { "compact": 29, "comfortable": 37, "touch": 47, "pad": 53 }, "dark": 61 },
+                "hud-control": 173,
+                "safe-control": 83
+            }
         },
         "variants": {
             "Test.frame": "@Test.spacing @Test.control",
             "Test.spacing": "gap-gutter pb-safe-gutter",
-            "Test.control": "min-h-control",
+            "Test.control": "min-h-control w-hud-control max-w-safe-control",
             "Test.narrow": "gap-1",
             "Test.cycle": "@Test.cycle"
         }
@@ -64,6 +68,11 @@ fn cooked_pack_lengths_follow_density_scheme_and_container_independently() {
         assert_eq!(
             record.layout.min_size().height,
             LengthPercentageAuto::length(height)
+        );
+        assert_eq!(record.layout.size().width, Dimension::length(173.0));
+        assert_eq!(
+            record.layout.max_size().width,
+            LengthPercentageAuto::length(83.0)
         );
         assert_ne!(record.safe[0][1] & 4, 0);
     }

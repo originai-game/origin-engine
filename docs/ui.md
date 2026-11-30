@@ -200,6 +200,20 @@ primitives.
   `touch` controls according to `hud.touchClearance` (`stack`, `inset`,
   `overlay`). The connected shell's optional third `mountShell` callback feeds
   `HudStage.touch`; kit HUD content and touch controls share its safe band.
+  The default phone-landscape topology places vitals and abilities at the top
+  start, banner and ammo at the top centre, and Pause and radar at the top end,
+  leaving the measured touch band clear without hiding readouts.
+  Portrait top zones share a wrapping row; lower zones remain stacked.
+  Centre docks fill the remaining stage height. On phone landscape they use
+  the shared modal sheet over gameplay instead of squeezing between the HUD
+  and touch bands; `HudDock.onClose` reports scrim, back and downward-swipe
+  dismissal to the game, which owns panel visibility.
+  World `InteractionPrompt` anchors clamp to the device safe area with at least
+  a 24px gutter and a matching maximum width; `clamp={false}` opts out.
+  Shared world-anchor placement avoids visible `data-anchor-obstacle` boxes;
+  HUD bands, docks and touch bands mark their occupied bounds. A colliding
+  anchor moves to the nearest free safe position, including below or beside
+  its target, and hides only when none fits. UI-node popups are unchanged.
   `<AdaptiveSplit>` switches two panes from stacked to side-by-side
   at a container-query breakpoint (`@sm`..`@xl`). `<Stack>`, `<Inline>`, `<Grid>`
   and `<Overlay>` supply pack-owned `Layout.*` flow/spacing. Content retains

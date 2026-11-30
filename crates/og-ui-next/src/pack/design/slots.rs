@@ -1802,7 +1802,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "DataRows.row",
         "DataRows.row",
-        "@Layout.grid gap-md items-baseline @max-md/data-rows:grid-cols-[minmax(0,1fr)_auto] @max-md/data-rows:gap-sm",
+        "@Layout.grid gap-md items-start @max-md/data-rows:grid-cols-[minmax(0,1fr)_auto] @max-md/data-rows:gap-sm",
     ),
     (
         "DataRows.item",

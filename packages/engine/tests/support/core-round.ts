@@ -55,11 +55,15 @@ if (which === "startup") {
   const config = (project: unknown) => readConfig({
     getElementById: () => ({ textContent: JSON.stringify({ project }) }),
   } as unknown as Document).project!;
-  const project = config({ tick: 30, seed: 83, saveVersion: 4, profile: "3d" });
+  const project = config({ tick: 30, seed: 83, saveVersion: 4, profile: "3d", ui: { seeds: { primary: "#0088ff" } } });
   const created = createEngine(game, { project });
   if (!created.ok) throw new Error(created.reason);
   const engine = created.value;
+  const initialColors = og.ui.theme(engine.world).colors;
+  og.ui.configure(engine.world, { seeds: { primary: { r: 0.8, g: 0.01, b: 0.03 } } });
+  const configuredColors = og.ui.theme(engine.world).colors;
   engine.advance(15);
+  out.liveColors = [initialColors, configuredColors, og.ui.theme(engine.world).colors];
   out.time = JSON.parse(JSON.stringify(engine.world.resource(og.Time)));
   out.rng = JSON.parse(JSON.stringify(engine.world.resource(og.Rng)));
   const saved = engine.world.snapshot();

@@ -41,12 +41,15 @@ test("checked startup data sets the clock, seed and save contract; replay seed r
     oldSave: { ok: boolean; reason: string };
     conflicts: string[];
     invalid: string[];
+    liveColors: Record<string, string>[];
   };
   const node = run<Startup>("node", "startup");
   expect(node.time).toMatchObject({ ok: true, value: { rate: 30, tick: 15, elapsed: 0.5 } });
   expect(node.rng).toMatchObject({ ok: true, value: { seed: 83 } });
   expect(node.defaults).toMatchObject({ ok: true, value: { rate: 60 } });
   expect(node.override).toMatchObject({ ok: true, value: { seed: 197 } });
+  expect(node.liveColors[1]).not.toEqual(node.liveColors[0]);
+  expect(node.liveColors[2]).toEqual(node.liveColors[1]);
   expect(node.oldSave.ok).toBeFalse();
   expect(node.oldSave.reason).toContain("4");
   for (const [i, field] of ["tick", "seed", "saveVersion"].entries()) expect(node.conflicts[i]).toContain(`GameDesc.${field}`);
@@ -58,7 +61,7 @@ test("checked startup data sets the clock, seed and save contract; replay seed r
   ] as const) expect(node.invalid[i]).toContain(path);
   if (!STALE_WASM) {
     const web = run<Startup>("web", "startup");
-    for (const field of ["time", "rng", "defaults", "override", "oldSave", "conflicts", "invalid"] as const) expect(web[field]).toEqual(node[field]);
+    for (const field of ["time", "rng", "defaults", "override", "oldSave", "conflicts", "invalid", "liveColors"] as const) expect(web[field]).toEqual(node[field]);
   }
 }, 120_000);
 

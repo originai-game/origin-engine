@@ -44,7 +44,7 @@ export function MinimapView(props: MinimapViewProps) {
     markers={(props.markers ?? []).map((m) => ({ ...m, x: 0.5 + (m.x - cx()) / zoom(), y: 0.5 + (m.y - cy()) / zoom() }))}
     round={!props.square} circularPins={props.rotate} rim={0.5 - 10 / 192} grid={9} bezel cone clipOutside insetMarkers
     rotation={props.rotate ? -(props.heading ?? 0) : 0} playerHeading={props.rotate ? 0 : props.heading ?? 0}
-    north={t("component.minimap-view.north")} onPick={props.onPick} class={props.class} />;
+    north={t("component.minimap-view.north")} pickLabel={t("component.minimap-view.name")} onPick={props.onPick} class={props.class} />;
 }
 
 export const fixtures: Record<string, Partial<MinimapViewProps>> = {

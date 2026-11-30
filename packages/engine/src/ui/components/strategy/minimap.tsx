@@ -94,7 +94,7 @@ export function StrategyMinimap(props: StrategyMinimapProps) {
           props.onPing?.(e, coords(e));
         }}
       >
-        <MapRenderer texture={props.map} label={t("strategy.minimap.name")} class="w-full data-compact:w-full pointer-events-none"
+        <MapRenderer texture={props.map} label="" class="w-full data-compact:w-full pointer-events-none"
           viewport={props.viewWidth > 0 ? { x: clamp01(props.viewX), y: clamp01(props.viewY), width: clamp01(props.viewWidth), height: clamp01(props.viewHeight) } : undefined}
           markers={[
             ...(props.dots ?? []).map((d) => ({ ...d, x: clamp01(d.x), y: clamp01(d.y), class: packClass("StrategyMinimap", "marker") })),

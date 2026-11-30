@@ -476,12 +476,17 @@ impl Theme {
             prefix,
             "min-w-" | "max-w-" | "min-h-" | "max-h-" | "size-" | "basis-" | "w-" | "h-"
         );
-        let (inset, name) = name
-            .strip_prefix("safe-")
-            .map(|n| ("safe-", n))
-            .or_else(|| name.strip_prefix("hud-").map(|n| ("hud-", n)))
-            .unwrap_or(("", name));
-        let values = if space { &self.space } else { &self.size }.get(name)?;
+        let table = if space { &self.space } else { &self.size };
+        // A named length (such as hud-vitals) wins before inset modifiers.
+        let (inset, name) = if table.contains_key(name) {
+            ("", name)
+        } else {
+            name.strip_prefix("safe-")
+                .map(|n| ("safe-", n))
+                .or_else(|| name.strip_prefix("hud-").map(|n| ("hud-", n)))
+                .unwrap_or(("", name))
+        };
+        let values = table.get(name)?;
         let sign = if bare.len() != utility.len() { "-" } else { "" };
         Some(values.map(|v| format!("{sign}{prefix}{inset}[{v}px]")))
     }
