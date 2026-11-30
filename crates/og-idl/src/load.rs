@@ -981,6 +981,7 @@ impl Loader {
         let mut is_handle = false;
         let mut column: Option<ColumnAttr> = None;
         let mut desc = false;
+        let mut strict = false;
         let mut record_kind: Option<RecordKind> = None;
         let mut split: Option<Vec<String>> = None;
 
@@ -995,6 +996,7 @@ impl Loader {
             };
             match aname.as_str() {
                 "handle" => is_handle = true,
+                "strict" if matches!(attr.meta, Meta::Path(_)) => strict = true,
                 "column" => match attr.parse_args::<ColumnAttr>() {
                     Ok(c) => column = Some(c),
                     Err(e) => self.error(line_of(attr.span(), offset), e.to_string()),
@@ -1071,6 +1073,7 @@ impl Loader {
                 doc,
                 aliases,
                 desc,
+                strict,
                 fields,
                 groups,
                 line,

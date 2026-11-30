@@ -14,13 +14,14 @@ Host startup options, transported as OGWire on every host.
 | `root` | `string` | `""` | — | — | — | Project directory or URL base. |
 | `content` | `string` | `""` | — | — | — | Content catalogue directory or URL base. |
 | `contentLater` | `boolean` | `false` | — | — | — | The host will provide the content base after startup. |
-| `project` | `ProjectStartup \| null` | `null` | — | — | — | Checked project startup data. |
+| `project` | `ProjectStartup` | `{}` | — | — | optional | Checked project startup data. |
 | `deferStart` | `boolean` | `false` | — | — | — | Run start at the first tick boundary after renderer attachment. |
 | `locale` | `string` | `""` | — | — | — | Requested locale. |
 | `a11y` | `boolean` | `false` | — | — | — | Mirror accessibility changes in frame answers. |
 
 ```rust
 /// Host startup options, transported as OGWire on every host.
+#[og::strict]
 pub struct EngineCreateOptions {
     /// Replay override of the game's seed.
     #[og::optional]
@@ -32,7 +33,8 @@ pub struct EngineCreateOptions {
     /// The host will provide the content base after startup.
     pub contentLater: bool,
     /// Checked project startup data.
-    pub project: Option<ProjectStartup>,
+    #[og::optional]
+    pub project: ProjectStartup,
     /// Run start at the first tick boundary after renderer attachment.
     pub deferStart: bool,
     /// Requested locale.

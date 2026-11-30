@@ -66,7 +66,12 @@ fn generated_open_values_preserve_binary_domains_and_reject_malformed_packets() 
 
     // JSON storage adapters are independent of the binary codec and never
     // substitute a JSON-shaped decoder for FromWire.
-    let stored = serde_json::json!({"name": "stored", "items": [true, null]});
+    let stored = serde_json::json!({
+        "name": "stored", "items": [true, null],
+        "tick": 600, "signed": -19, "fraction": 1.25,
+        "u32": 4294967295u64, "safe": 9007199254740991u64,
+        "large": 9223372036854775808u64, "min": i64::MIN
+    });
     assert_eq!(
         serde_json::to_value(V::from(stored.clone())).unwrap(),
         stored
@@ -92,7 +97,10 @@ fn generated_open_values_preserve_binary_domains_and_reject_malformed_packets() 
         assert_eq!(bytes[0], tag);
         assert_eq!(wire::decode::<V>(Some(&bytes), "math").unwrap(), value);
         assert_eq!(serde_json::to_value(&value).unwrap(), json);
-        assert_eq!(serde_json::to_value(V::from(json.clone())).unwrap(), json);
+        assert_eq!(
+            V::from(serde_json::to_value(V::from(json.clone())).unwrap()),
+            V::from(json)
+        );
     }
     let special = [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -0.0];
     let bytes = wire::encode_value(&V::Quaternion(glam::Quat::from_array(special)));
@@ -120,6 +128,16 @@ fn generated_open_values_preserve_binary_domains_and_reject_malformed_packets() 
     );
     assert_eq!(fields.get("scale"), Some(&V::Vector3(desc.scale)));
     assert_eq!(wire::encode_result::<()>(Ok(())), [wire::TAG_OK_VOID]);
+
+    use wire::ToJson;
+    assert_eq!(
+        (-0.0f64).to_json().as_f64().unwrap().to_bits(),
+        (-0.0f64).to_bits()
+    );
+    for number in [18446744073709551616.0f64, -18446744073709551616.0] {
+        assert!(number.to_json().is_f64());
+        assert_eq!(number.to_json().as_f64(), Some(number));
+    }
 }
 
 #[test]

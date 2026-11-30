@@ -12,6 +12,7 @@ pub struct DispatchReply {
 }
 
 /// Host startup options, transported as OGWire on every host.
+#[og::strict]
 pub struct EngineCreateOptions {
     /// Replay override of the game's seed.
     #[og::optional]
@@ -23,7 +24,8 @@ pub struct EngineCreateOptions {
     /// The host will provide the content base after startup.
     pub contentLater: bool,
     /// Checked project startup data.
-    pub project: Option<ProjectStartup>,
+    #[og::optional]
+    pub project: ProjectStartup,
     /// Run start at the first tick boundary after renderer attachment.
     pub deferStart: bool,
     /// Requested locale.
@@ -423,6 +425,7 @@ pub enum ProjectFlowScreen {
 }
 
 /// The dialogue started before GameDesc.start; no source code or pack metadata.
+#[og::strict]
 pub struct ProjectStartupFlow {
     /// The dialogue's physical cooked ID, resolved by og project from its checked project ref.
     pub dialogue: String,
@@ -435,6 +438,7 @@ pub struct ProjectStartupFlow {
 }
 
 /// og-project.json's `ui`: the UI's pack and seed colours, independent of the look, given to og.ui.configure before GameDesc.start (the game's own og.ui.configure calls merge over them).
+#[og::strict]
 pub struct ProjectStartupUi {
     /// The pack's physical cooked ID (`@themes/<slug>`, `@styles/<slug>` or a project pack's), resolved by og project; omitted means the default pack.
     #[og::optional]
@@ -445,6 +449,7 @@ pub struct ProjectStartupUi {
 }
 
 /// Checked project.ts startup data for CreateOptions.project on both hosts. Not project source text or the full manifest. Omitted simulation fields retain GameDesc defaults; conflicting explicit values refuse creation.
+#[og::strict]
 pub struct ProjectStartup {
     /// Fixed ticks per second, 1 to 240.
     #[og::min(1)]

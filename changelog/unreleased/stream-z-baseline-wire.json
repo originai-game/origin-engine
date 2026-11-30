@@ -1,0 +1,15 @@
+{
+  "simulation": "changed",
+  "breaking": [
+    {
+      "member": "OGWire native JSON adapters",
+      "change": "Whole open numbers retain integer JSON identity. Explicit game startup conflicts are refused and lockstep handshake and tick messages decode as integers instead of failing to start a session.",
+      "fix": "Remove conflicting GameDesc and project startup values. Send ordinary whole numbers for integer protocol fields; no wire layout changes are needed."
+    },
+    {
+      "member": "CreateOptions.project and startup options",
+      "change": "Startup structs use strict IDL-generated readers that reject unknown fields and null for non-nullable fields. Project startup is optional, not nullable.",
+      "fix": "Omit absent startup fields, including project, instead of sending null. Remove undeclared startup fields. Other transport structs and desc-object patch behavior are unchanged."
+    }
+  ]
+}

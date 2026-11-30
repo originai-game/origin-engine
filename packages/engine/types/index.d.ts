@@ -2360,7 +2360,7 @@ export interface EngineCreateOptions {
   /** The host will provide the content base after startup. */
   readonly contentLater: boolean;
   /** Checked project startup data. */
-  readonly project: ProjectStartup | null;
+  readonly project?: ProjectStartup;
   /** Run start at the first tick boundary after renderer attachment. */
   readonly deferStart: boolean;
   /** Requested locale. */

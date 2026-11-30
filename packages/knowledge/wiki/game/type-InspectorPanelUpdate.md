@@ -23,4 +23,4 @@ pub struct InspectorPanelUpdate {
 }
 ```
 
-<sub>Module `game` line 251</sub>
+<sub>Module `game` line 253</sub>

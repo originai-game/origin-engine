@@ -16,6 +16,7 @@ The dialogue started before GameDesc.start; no source code or pack metadata.
 
 ```rust
 /// The dialogue started before GameDesc.start; no source code or pack metadata.
+#[og::strict]
 pub struct ProjectStartupFlow {
     /// The dialogue's physical cooked ID, resolved by og project from its checked project ref.
     pub dialogue: String,
@@ -28,4 +29,4 @@ pub struct ProjectStartupFlow {
 }
 ```
 
-<sub>Module `game` line 425</sub>
+<sub>Module `game` line 427</sub>

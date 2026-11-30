@@ -26,4 +26,4 @@ pub struct ExploreIntent {
 }
 ```
 
-<sub>Module `game` line 576</sub>
+<sub>Module `game` line 581</sub>

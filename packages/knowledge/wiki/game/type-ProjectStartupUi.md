@@ -15,6 +15,7 @@ og-project.json's `ui`: the UI's pack and seed colours, independent of the look,
 
 ```rust
 /// og-project.json's `ui`: the UI's pack and seed colours, independent of the look, given to og.ui.configure before GameDesc.start (the game's own og.ui.configure calls merge over them).
+#[og::strict]
 pub struct ProjectStartupUi {
     /// The pack's physical cooked ID (`@themes/<slug>`, `@styles/<slug>` or a project pack's), resolved by og project; omitted means the default pack.
     #[og::optional]
@@ -25,4 +26,4 @@ pub struct ProjectStartupUi {
 }
 ```
 
-<sub>Module `game` line 437</sub>
+<sub>Module `game` line 440</sub>

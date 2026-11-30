@@ -214,6 +214,12 @@ Generated OGWire readers validate supplied desc fields against their declared
 types, including scalar kinds, list element types and enum tags; malformed
 values are refused rather than coerced through JSON. Omitted fields retain
 their declared defaults.
+IDL structs marked `#[og::strict]` reject unknown fields and accept supplied null
+only for a declared `Option<T>`. Startup options and project startup structs are
+strict: omit absent fields, including `CreateOptions.project`, instead of null.
+Native JSON adapters preserve whole open numbers within the signed or unsigned
+64-bit integer range as JSON integers, except negative zero. Startup presence
+and lockstep protocol fields retain their integer meaning after OGWire.
 Generated declarations and `og check` are the authority for accepted inputs.
 
 ### 3.3 Command channel

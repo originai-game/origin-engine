@@ -20117,14 +20117,7 @@
           "description": "The host will provide the content base after startup."
         },
         "project": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/ProjectStartup"
-            },
-            {
-              "type": "null"
-            }
-          ],
+          "$ref": "#/$defs/ProjectStartup",
           "description": "Checked project startup data."
         },
         "deferStart": {
@@ -20144,7 +20137,6 @@
         "root",
         "content",
         "contentLater",
-        "project",
         "deferStart",
         "locale",
         "a11y"

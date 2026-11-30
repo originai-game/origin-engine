@@ -1832,15 +1832,15 @@ pub mod game {
             let count = r.read_map_len()?;
             for _ in 0..count {
                 match r.read_key()? {
-                    "seed" => out.seed = wire_field_over(r, "seed", out.seed)?,
-                    "root" => out.root = wire_field_over(r, "root", out.root)?,
-                    "content" => out.content = wire_field_over(r, "content", out.content)?,
-                    "contentLater" => out.content_later = wire_field_over(r, "contentLater", out.content_later)?,
-                    "project" => out.project = wire_field_over(r, "project", out.project)?,
-                    "deferStart" => out.defer_start = wire_field_over(r, "deferStart", out.defer_start)?,
-                    "locale" => out.locale = wire_field_over(r, "locale", out.locale)?,
-                    "a11y" => out.a11y = wire_field_over(r, "a11y", out.a11y)?,
-                    _ => r.skip_value()?,
+                    "seed" => out.seed = Some(<u32>::from_wire_over(r, out.seed.unwrap_or_default()).map_err(|e| at("seed", e))?),
+                    "root" => out.root = FromWire::from_wire_over(r, out.root).map_err(|e| at("root", e))?,
+                    "content" => out.content = FromWire::from_wire_over(r, out.content).map_err(|e| at("content", e))?,
+                    "contentLater" => out.content_later = FromWire::from_wire_over(r, out.content_later).map_err(|e| at("contentLater", e))?,
+                    "project" => out.project = Some(<ProjectStartup>::from_wire_over(r, out.project.unwrap_or_default()).map_err(|e| at("project", e))?),
+                    "deferStart" => out.defer_start = FromWire::from_wire_over(r, out.defer_start).map_err(|e| at("deferStart", e))?,
+                    "locale" => out.locale = FromWire::from_wire_over(r, out.locale).map_err(|e| at("locale", e))?,
+                    "a11y" => out.a11y = FromWire::from_wire_over(r, out.a11y).map_err(|e| at("a11y", e))?,
+                    key => return Err(at(key, "unknown field".into())),
                 }
             }
             Ok(out)
@@ -1865,9 +1865,11 @@ pub mod game {
             w.write_key("contentLater");
             self.content_later.to_wire(w);
             n += 1;
-            w.write_key("project");
-            self.project.to_wire(w);
-            n += 1;
+            if let Some(x) = &self.project {
+                w.write_key("project");
+                x.to_wire(w);
+                n += 1;
+            }
             w.write_key("deferStart");
             self.defer_start.to_wire(w);
             n += 1;
@@ -1898,7 +1900,9 @@ pub mod game {
             o.insert("root".into(), self.root.to_json());
             o.insert("content".into(), self.content.to_json());
             o.insert("contentLater".into(), self.content_later.to_json());
-            o.insert("project".into(), self.project.to_json());
+            if let Some(x) = &self.project {
+                o.insert("project".into(), x.to_json());
+            }
             o.insert("deferStart".into(), self.defer_start.to_json());
             o.insert("locale".into(), self.locale.to_json());
             o.insert("a11y".into(), self.a11y.to_json());
@@ -4023,10 +4027,10 @@ pub mod game {
             let count = r.read_map_len()?;
             for _ in 0..count {
                 match r.read_key()? {
-                    "dialogue" => out.dialogue = wire_field_over(r, "dialogue", out.dialogue)?,
-                    "screen" => out.screen = wire_field_over(r, "screen", out.screen)?,
-                    "fit" => out.fit = wire_field_over(r, "fit", out.fit)?,
-                    _ => r.skip_value()?,
+                    "dialogue" => out.dialogue = FromWire::from_wire_over(r, out.dialogue).map_err(|e| at("dialogue", e))?,
+                    "screen" => out.screen = Some(<ProjectFlowScreen>::from_wire_over(r, out.screen.unwrap_or_default()).map_err(|e| at("screen", e))?),
+                    "fit" => out.fit = Some(<BackgroundFit>::from_wire_over(r, out.fit.unwrap_or_default()).map_err(|e| at("fit", e))?),
+                    key => return Err(at(key, "unknown field".into())),
                 }
             }
             Ok(out)
@@ -4100,9 +4104,9 @@ pub mod game {
             let count = r.read_map_len()?;
             for _ in 0..count {
                 match r.read_key()? {
-                    "pack" => out.pack = wire_field_over(r, "pack", out.pack)?,
-                    "seeds" => out.seeds = wire_field_over(r, "seeds", out.seeds)?,
-                    _ => r.skip_value()?,
+                    "pack" => out.pack = Some(<String>::from_wire_over(r, out.pack.unwrap_or_default()).map_err(|e| at("pack", e))?),
+                    "seeds" => out.seeds = Some(<BTreeMap<String, String>>::from_wire_over(r, out.seeds.unwrap_or_default()).map_err(|e| at("seeds", e))?),
+                    key => return Err(at(key, "unknown field".into())),
                 }
             }
             Ok(out)
@@ -4188,17 +4192,17 @@ pub mod game {
             let count = r.read_map_len()?;
             for _ in 0..count {
                 match r.read_key()? {
-                    "tick" => out.tick = wire_field_over(r, "tick", out.tick)?,
-                    "seed" => out.seed = wire_field_over(r, "seed", out.seed)?,
-                    "scenes" => out.scenes = wire_field_over(r, "scenes", out.scenes)?,
-                    "scene" => out.scene = wire_field_over(r, "scene", out.scene)?,
-                    "look" => out.look = wire_field_over(r, "look", out.look)?,
-                    "ui" => out.ui = wire_field_over(r, "ui", out.ui)?,
-                    "saveVersion" => out.save_version = wire_field_over(r, "saveVersion", out.save_version)?,
-                    "loading" => out.loading = wire_field_over(r, "loading", out.loading)?,
-                    "flow" => out.flow = wire_field_over(r, "flow", out.flow)?,
-                    "profile" => out.profile = wire_field_over(r, "profile", out.profile)?,
-                    _ => r.skip_value()?,
+                    "tick" => out.tick = Some(<u32>::from_wire_over(r, out.tick.unwrap_or_default()).map_err(|e| at("tick", e))?),
+                    "seed" => out.seed = Some(<u32>::from_wire_over(r, out.seed.unwrap_or_default()).map_err(|e| at("seed", e))?),
+                    "scenes" => out.scenes = Some(<BTreeMap<String, String>>::from_wire_over(r, out.scenes.unwrap_or_default()).map_err(|e| at("scenes", e))?),
+                    "scene" => out.scene = Some(<String>::from_wire_over(r, out.scene.unwrap_or_default()).map_err(|e| at("scene", e))?),
+                    "look" => out.look = Some(<String>::from_wire_over(r, out.look.unwrap_or_default()).map_err(|e| at("look", e))?),
+                    "ui" => out.ui = Some(<ProjectStartupUi>::from_wire_over(r, out.ui.unwrap_or_default()).map_err(|e| at("ui", e))?),
+                    "saveVersion" => out.save_version = Some(<u32>::from_wire_over(r, out.save_version.unwrap_or_default()).map_err(|e| at("saveVersion", e))?),
+                    "loading" => out.loading = Some(<LoadingScreen>::from_wire_over(r, out.loading.unwrap_or_default()).map_err(|e| at("loading", e))?),
+                    "flow" => out.flow = Some(<ProjectStartupFlow>::from_wire_over(r, out.flow.unwrap_or_default()).map_err(|e| at("flow", e))?),
+                    "profile" => out.profile = Some(<ProjectProfile>::from_wire_over(r, out.profile.unwrap_or_default()).map_err(|e| at("profile", e))?),
+                    key => return Err(at(key, "unknown field".into())),
                 }
             }
             Ok(out)

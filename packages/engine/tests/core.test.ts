@@ -50,7 +50,12 @@ test("checked startup data sets the clock, seed and save contract; replay seed r
   expect(node.oldSave.ok).toBeFalse();
   expect(node.oldSave.reason).toContain("4");
   for (const [i, field] of ["tick", "seed", "saveVersion"].entries()) expect(node.conflicts[i]).toContain(`GameDesc.${field}`);
-  expect(node.invalid.length).toBe(11);
+  expect(node.invalid.length).toBe(13);
+  for (const [i, path] of [
+    [1, "options.project"], [8, "options.project.unknown"],
+    [9, "options.project.flow.unknown"], [10, "options.project.tick"],
+    [11, "options.project.ui.unknown"], [12, "options.project.ui.pack"],
+  ] as const) expect(node.invalid[i]).toContain(path);
   if (!STALE_WASM) {
     const web = run<Startup>("web", "startup");
     for (const field of ["time", "rng", "defaults", "override", "oldSave", "conflicts", "invalid"] as const) expect(web[field]).toEqual(node[field]);

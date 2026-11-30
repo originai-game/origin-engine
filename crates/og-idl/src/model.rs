@@ -346,6 +346,8 @@ pub struct Struct {
     pub aliases: Vec<String>,
     /// A desc struct: every field may be omitted and takes its default.
     pub desc: bool,
+    /// Reject unknown fields and supplied null unless its field type is Option.
+    pub strict: bool,
     pub fields: Vec<Field>,
     /// The headings over its fields, in order.
     pub groups: Vec<FieldGroup>,

@@ -81,9 +81,10 @@ if (which === "startup") {
     "type project\n---\ntick 30", null,
     { tick: 0 }, { tick: 241 }, { tick: 30.5 }, { seed: -1 }, { seed: 4294967296 },
     { saveVersion: 0 }, { unknown: 1 }, { flow: { dialogue: "x", unknown: true } }, { tick: null },
+    { ui: { unknown: true } }, { ui: { pack: null } },
   ].map((project) => {
     const result = createEngine(game, { project: config(project) });
-    if (result.ok) { result.value.destroy(); throw new Error("invalid project startup accepted"); }
+    if (result.ok) { result.value.destroy(); throw new Error(`invalid project startup accepted: ${JSON.stringify(project)}`); }
     return result.reason;
   });
   defaults.destroy();

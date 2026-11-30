@@ -74,7 +74,24 @@ macro_rules! to_json_from {
         }
     )*};
 }
-to_json_from!(bool, f32, f64, u8, u32, i32, u64);
+to_json_from!(bool, f32, u8, u32, i32, u64);
+
+impl ToJson for f64 {
+    fn to_json(&self) -> Value {
+        let n = *self;
+        // Open JS numbers have no integer tag. Native JSON consumers must
+        // still recognize integral fields after an OGWire round trip.
+        if n.fract() == 0.0 && !(n == 0.0 && n.is_sign_negative()) {
+            if (0.0..u64::MAX as f64).contains(&n) {
+                return Value::from(n as u64);
+            }
+            if (i64::MIN as f64..0.0).contains(&n) {
+                return Value::from(n as i64);
+            }
+        }
+        Value::from(n)
+    }
+}
 
 impl ToJson for String {
     fn to_json(&self) -> Value {

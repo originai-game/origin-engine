@@ -420,6 +420,7 @@ impl<'a> Gen<'a, '_> {
         fields: &[Field],
         writer: bool,
     ) {
+        let strict = matches!(self.ix.decl(name), Some(TypeDecl::Struct(s)) if s.strict);
         let _ = writeln!(out, "/// `{}`: packages/knowledge/wiki/{module}.md.", name);
         let _ = writeln!(out, "#[derive(Clone, Debug, PartialEq)]");
         let _ = writeln!(out, "pub struct {} {{", name);
@@ -454,7 +455,12 @@ impl<'a> Gen<'a, '_> {
             out,
             "    fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {{"
         );
-        if fields.is_empty() {
+        if fields.is_empty() && strict {
+            let _ = writeln!(
+                out,
+                "        let count = r.read_map_len()?;\n        if count != 0 {{\n            return Err(at(r.read_key()?, \"unknown field\".into()));\n        }}\n        Ok(Self {{}})"
+            );
+        } else if fields.is_empty() {
             let _ = writeln!(
                 out,
                 "        let count = r.read_map_len()?;\n        for _ in 0..count {{\n            let _ = r.read_key()?;\n            r.skip_value()?;\n        }}\n        Ok(Self {{}})"
@@ -473,13 +479,19 @@ impl<'a> Gen<'a, '_> {
             let _ = writeln!(out, "            match r.read_key()? {{");
             for f in fields {
                 let n = field_name(&f.name);
-                if f.optional && f.ty.name() == "Option" {
-                    // Presence belongs to the outer Option; decode null through
-                    // the declared inner Option rather than the field fallback.
+                if f.optional && (strict || f.ty.name() == "Option") {
+                    // Presence belongs to the outer Option; only a declared
+                    // inner Option accepts a supplied null.
                     let t = self.rust(None, &f.ty);
                     let _ = writeln!(
                         out,
                         "                {:?} => out.{n} = Some(<{t}>::from_wire_over(r, out.{n}.unwrap_or_default()).map_err(|e| at({:?}, e))?),",
+                        f.name, f.name
+                    );
+                } else if strict {
+                    let _ = writeln!(
+                        out,
+                        "                {:?} => out.{n} = FromWire::from_wire_over(r, out.{n}).map_err(|e| at({:?}, e))?,",
                         f.name, f.name
                     );
                 } else {
@@ -490,7 +502,14 @@ impl<'a> Gen<'a, '_> {
                     );
                 }
             }
-            let _ = writeln!(out, "                _ => r.skip_value()?,");
+            if strict {
+                let _ = writeln!(
+                    out,
+                    "                key => return Err(at(key, \"unknown field\".into())),"
+                );
+            } else {
+                let _ = writeln!(out, "                _ => r.skip_value()?,");
+            }
             let _ = writeln!(out, "            }}");
             let _ = writeln!(out, "        }}");
             let _ = writeln!(out, "        Ok(out)\n    }}");

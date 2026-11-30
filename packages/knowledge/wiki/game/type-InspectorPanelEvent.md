@@ -29,4 +29,4 @@ pub struct InspectorPanelEvent {
 }
 ```
 
-<sub>Module `game` line 239</sub>
+<sub>Module `game` line 241</sub>
