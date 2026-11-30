@@ -45,7 +45,7 @@ export default file.terrain({
     // Limestone scree and gravel: the stream's banks and the cliffs' talus
     // aprons.
     {
-      albedo: ref("base/textures/terrain-scree"), normal: ref("base/textures/terrain-scree-n"),
+      albedo: ref("base/terrain/textures/rocks_ground_06_diff_1k"), normal: ref("base/terrain/textures/rocks_ground_06_nor_gl_1k"),
       roughness: 0.95, tile: 4, antiTiling: 0.6, normalStrength: 1.2, macroVariation: 0.3,
     },
   ],

@@ -1,9 +1,9 @@
 // Tileable road textures: asphalt and gravel, and a bridge's oak planks
-// and ashlar, and a cliff's scree, albedo/normal/mr/ao PNGs.
+// and ashlar, albedo/normal/mr/ao PNGs.
 //
 // Run from the repository root, naming the textures to make (default all):
 // bun scripts/road-textures.ts tests/fixtures/settlement-slope/assets/textures asphalt gravel
-// bun scripts/road-textures.ts tests/fixtures/terrain-stream/assets/textures planks ashlar scree
+// bun scripts/road-textures.ts tests/fixtures/terrain-stream/assets/textures planks ashlar
 //
 // Each stone is a cell of a periodic Voronoi diagram, its top the lowest
 // of a few tilted planes through its middle (a crushed stone's facets), its
@@ -345,32 +345,9 @@ function ashlar(out: string): void {
   }, h, i => 0.86 + 0.06 * jt[i]! + 0.04 * patch[i]!, 0.8);
 }
 
-function scree(out: string): void {
-  // Talus under a cliff: angular clasts of the cliff's grey limestone, a
-  // few a hand across among many smaller, lying in rock dust and grit, the
-  // larger ones lit on their tops and the fines between them darker.
-  const big = stones(9, [12, 22], 5, 0.6, 1.5, 2.5, 2, 0.12, 83);
-  const small = stones(30, [4, 8], 4, 0.6, 1.4, 1.2, 0.8, 0.1, 89);
-  const dust = fbm(4, 4, 97), grit = fbm(96, 2, 101);
-  const h = new Float64Array(N * N);
-  for (let i = 0; i < N * N; i++) h[i] = Math.max(big.height[i]!, small.height[i]! * 0.8) + grit[i]! * 0.3;
-  const pale = [0.5, 0.48, 0.45], dark = [0.3, 0.29, 0.27], fines = [0.24, 0.22, 0.19];
-  save(out, "scree", i => {
-    const onBig = big.height[i]! >= small.height[i]! * 0.8;
-    const t = (onBig ? big.tone[i]! : small.tone[i]!) * 0.5 + 0.5;
-    const e = Math.max(big.exposed[i]!, small.exposed[i]!);
-    const lift = 0.85 + 0.25 * Math.min(1, h[i]! / 18);
-    return [0, 1, 2].map(k => {
-      const stone = (pale[k]! * t + dark[k]! * (1 - t)) * lift;
-      const bed = fines[k]! * (1 + 0.25 * dust[i]! + 0.1 * grit[i]!);
-      return stone * e + bed * (1 - e);
-    }) as [number, number, number];
-  }, h, i => 0.9 + 0.05 * Math.max(-1, Math.min(1, dust[i]!)), 0.9);
-}
-
 const [out, ...names] = process.argv.slice(2);
-if (!out) throw new Error("usage: bun scripts/road-textures.ts <out-dir> [asphalt|gravel|planks|ashlar|scree ...]");
-const all: Record<string, (out: string) => void> = { asphalt, gravel, planks, ashlar, scree };
+if (!out) throw new Error("usage: bun scripts/road-textures.ts <out-dir> [asphalt|gravel|planks|ashlar ...]");
+const all: Record<string, (out: string) => void> = { asphalt, gravel, planks, ashlar };
 for (const name of names.length ? names : Object.keys(all)) {
   const make = all[name];
   if (!make) throw new Error(`no texture \`${name}\` (${Object.keys(all).join(", ")})`);

@@ -7,6 +7,8 @@ node_modules/
 # og-assets: the files og-assets.json pins, installed by `bun scripts/assets.ts ensure` (written by the tool)
 /assets/terrain/textures/rock_face_03_grey_1k.jpg
 /assets/terrain/textures/rock_face_03_nor_gl_1k.jpg
+/assets/terrain/textures/rocks_ground_06_diff_1k.jpg
+/assets/terrain/textures/rocks_ground_06_nor_gl_1k.jpg
 /assets/textures/ashlar-ao.png
 /assets/textures/ashlar-mr.png
 /assets/textures/ashlar-n.png
@@ -15,8 +17,6 @@ node_modules/
 /assets/textures/planks-mr.png
 /assets/textures/planks-n.png
 /assets/textures/planks.png
-/assets/textures/scree-n.png
-/assets/textures/scree.png
 /assets/textures/terrain-grass.png
 /assets/textures/terrain-path.png
 # og-assets end

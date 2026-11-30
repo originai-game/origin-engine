@@ -13,6 +13,18 @@
       "visibility": "public"
     },
     {
+      "path": "assets/terrain/textures/rocks_ground_06_diff_1k.jpg",
+      "sha256": "ea41cf6eef931346e43071a2ec7c1fced87e1e42eee565fe5600484fdcfe2b06",
+      "size": 782316,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/terrain/textures/rocks_ground_06_nor_gl_1k.jpg",
+      "sha256": "9dd8e0ef4e845290d44b7007ea257330a971eda51f11be16dbc5aa8c5583e3ac",
+      "size": 1343952,
+      "visibility": "public"
+    },
+    {
       "path": "assets/textures/ashlar-ao.png",
       "sha256": "b6947170ae3912b0cfb16990dd78afd5f724f281d9c6656f4bf079c00712980d",
       "size": 91179,
@@ -58,18 +70,6 @@
       "path": "assets/textures/planks.png",
       "sha256": "fabf9d29c8f7406d9a9c1a8f09c9a71b9a67636be85d9170f94ab8a554f8c4a7",
       "size": 156782,
-      "visibility": "public"
-    },
-    {
-      "path": "assets/textures/scree-n.png",
-      "sha256": "9d21269002ede1f26155230427a1cbe91aab314842813204027b786940f615cf",
-      "size": 425096,
-      "visibility": "public"
-    },
-    {
-      "path": "assets/textures/scree.png",
-      "sha256": "ba713278a79beaaf83c32935c6bb68dc87a72fe7bbf260c31179df2ea0d6fff5",
-      "size": 213148,
       "visibility": "public"
     },
     {
