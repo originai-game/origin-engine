@@ -461,7 +461,8 @@ struct Laid {
     outer: Vec<DVec2>,
     inner: Vec<DVec2>,
     floor: f64,
-    /// Its ceiling's height (the next slab's underside, or the top).
+    /// Its ceiling's height (the next slab's underside, or the top less
+    /// a pitched roof's build-up).
     ceiling: f64,
     height: f64,
 }
@@ -556,6 +557,10 @@ pub fn build(b: &Building) -> Result<Built, String> {
     for k in 0..laid.len() {
         laid[k].ceiling = match b.storeys.get(k + 1) {
             Some(next) => laid[k + 1].floor - next.slab,
+            // Under a pitched roof the top ceiling hangs its build-up
+            // below the walls' top, so the slopes' undersides, which
+            // dip that far at the outer face, stay above it.
+            None if b.roof.kind != RoofKind::Flat => top - b.roof.thickness,
             None => top,
         };
         if laid[k].ceiling <= laid[k].floor {
@@ -1031,6 +1036,21 @@ pub fn build(b: &Building) -> Result<Built, String> {
         let poly = if parapet > 0.0 { &tl.inner } else { &tl.outer };
         acc.poly("roof", &level(poly, top), &[], DVec3::Y, &floor_uv, FLOOR);
     } else {
+        // The top storey's slab: closed at the walls' top over its ceiling,
+        // as each storey's floor closes the slab over the one below, and
+        // reaching half the wall into the walls so their tops run into it.
+        // A bare ceiling plane under the roof let the sun through its
+        // contact with the walls (a shadow map's bias is wider than none).
+        let slab = face::offset(&tl.inner, -wall / 2.0)
+            .ok_or("the top storey's slab does not reach into its walls")?;
+        acc.poly(
+            "ceiling",
+            &level(&slab, top),
+            &[],
+            DVec3::Y,
+            &floor_uv,
+            SOLID,
+        );
         let origin = DVec3::new(0.0, top, 0.0);
         let f = Face::new(
             origin,

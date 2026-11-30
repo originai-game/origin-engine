@@ -8040,7 +8040,7 @@ export interface BuildingRoof {
    */
   readonly overhang: number;
   /**
-   * Pitched: the roof's build-up. Soffits (`eave`) hang this far under the slopes, closing them onto the walls; fascia and barge boards (`fascia`) this deep run along every free edge (0: soffits only).
+   * Pitched: the roof's build-up. Soffits (`eave`) hang this far under the slopes, closing them onto the walls; fascia and barge boards (`fascia`) this deep run along every free edge (0: soffits only); the top storey's ceiling hangs this far under the walls' top.
    *
    * @range 0..
    * @unit m (metres)

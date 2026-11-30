@@ -2885,7 +2885,7 @@ pub struct BuildingRoof {
     #[og::min(0)]
     #[og::unit(m)]
     pub overhang: f64,
-    /// Pitched: the roof's build-up. Soffits (`eave`) hang this far under the slopes, closing them onto the walls; fascia and barge boards (`fascia`) this deep run along every free edge (0: soffits only).
+    /// Pitched: the roof's build-up. Soffits (`eave`) hang this far under the slopes, closing them onto the walls; fascia and barge boards (`fascia`) this deep run along every free edge (0: soffits only); the top storey's ceiling hangs this far under the walls' top.
     #[og::min(0)]
     #[og::unit(m)]
     pub thickness: f64,
