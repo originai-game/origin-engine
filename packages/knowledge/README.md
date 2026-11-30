@@ -47,7 +47,10 @@ bun scripts/validate.ts
 bun test
 ```
 
-Validation checks platform rules, wiki links/headers, catalogue and scaffold.
+Validation checks the platform payload's paths, text encoding, scaffold pins
+and binary asset resolution. It does not lint prose or inspect generated wiki,
+catalogue, preset or API outputs. Mounting and bundle export refuse broken
+payloads before execution.
 `rules/platform.json` records source locations; `scripts/sync-rules.ts` refreshes
 it from a platform checkout. `validate.ts --bundle` prints `{ files }`.
 The engine build runs `og api gen` for reference, preset and VFX outputs at

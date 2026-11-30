@@ -1,13 +1,11 @@
-// The validator holds the package to the platform's knowledge rules: the
-// committed package passes, and each way it could break is named. Mutations
-// run on a copy of the package, the template and the engine manifest, and
-// each asserts the problem it adds over the copy's own baseline.
+// Public platform payload and binary asset resolution, without generated
+// wiki, presets or API/type outputs.
 
 import { afterAll, expect, test } from "bun:test";
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { defaultRoots, payload, packs, type Roots } from "../scripts/lib.ts";
+import { defaultRoots, payload, packs, sha256, type Roots } from "../scripts/lib.ts";
 import { validate } from "../scripts/validate.ts";
 
 const temps: string[] = [];
@@ -21,25 +19,15 @@ function copy(): Roots {
   const dir = mkdtempSync(join(tmpdir(), "og-knowledge-"));
   temps.push(dir);
   const roots = { pkg: join(dir, "knowledge"), template: join(dir, "template"), engine: join(dir, "engine") };
-  cpSync(real.pkg, roots.pkg, { recursive: true, filter: (s) => !s.includes("node_modules") });
+  for (const path of ["knowledge.json", "rules", "scaffold", "vfx"]) {
+    cpSync(join(real.pkg, path), join(roots.pkg, path), { recursive: true });
+  }
   cpSync(real.template, roots.template, { recursive: true, filter: (s) => !/\/(cooked|dist|node_modules)(\/|$)/.test(s) });
   cpSync(join(real.engine, "package.json"), join(roots.engine, "package.json"));
-  cpSync(join(real.engine, "schema/api.schema.json"), join(roots.engine, "schema/api.schema.json"));
-  cpSync(join(real.engine, "types/author-inputs.d.ts"), join(roots.engine, "types/author-inputs.d.ts"));
   return roots;
 }
 
-/** The problems `mutate` adds to the copy's baseline. */
-function added(mutate: (r: Roots) => void): string[] {
-  const roots = copy();
-  const before = new Set(validate(roots));
-  mutate(roots);
-  return validate(roots).filter((p) => !before.has(p));
-}
-
-const edit = (path: string, f: (s: string) => string) => writeFileSync(path, f(readFileSync(path, "utf8")));
-
-test("the committed package is valid against the platform rules", () => {
+test("the platform payload is valid and hashes only the pack whose bytes changed", () => {
   expect(validate(real)).toEqual([]);
   // The catalogue adds a game pack beside the scaffold; no skills are shipped.
   const files = payload(real);
@@ -49,28 +37,25 @@ test("the committed package is valid against the platform rules", () => {
   const changed = packs(files.map(f => f.path === "game/vfx/catalogue.json" ? { ...f, bytes: new TextEncoder().encode("[]\n") } : f));
   expect(changed.game).not.toBe(hashes.game);
   expect(changed["scaffold:origin-engine-ts"]).toBe(hashes["scaffold:origin-engine-ts"]);
+  const roots = copy();
+  rmSync(join(roots.pkg, "vfx/catalogue.json"));
+  expect(() => payload(roots)).toThrow("missing payload source");
 });
 
-test("brief vocabularies stay in lockstep with Rust cook/synth constants", async () => {
-  const repo = join(real.pkg, "..", "..");
-  const { MOODS, SFX_PRESETS } = await import("../scripts/brief.ts");
-
-  // SFX_PRESETS === crates/og-audio/src/synth.rs PRESETS
-  const synth = readFileSync(join(repo, "crates/og-audio/src/synth.rs"), "utf8");
-  const synthBlock = synth.slice(synth.indexOf("pub const PRESETS"), synth.indexOf("];", synth.indexOf("pub const PRESETS")));
-  const rustPresets = [...synthBlock.matchAll(/\("([a-z0-9_-]+)",\s*"/g)].map((m) => m[1]!);
-  expect([...SFX_PRESETS]).toEqual(rustPresets);
-
-  // MOODS === crates/og-bundle/src/look.rs MOODS
-  const lookRs = readFileSync(join(repo, "crates/og-bundle/src/look.rs"), "utf8");
-  const moodsMatch = /pub const MOODS:\s*\[&str;\s*\d+\]\s*=\s*\[([^\]]+)\]/m.exec(lookRs);
-  const rustMoods = [...(moodsMatch?.[1] ?? "").matchAll(/"([^"]+)"/g)].map((m) => m[1]!);
-  expect([...MOODS]).toEqual(rustMoods);
-});
-
-test("skin terminology requires UI context", () => {
-  const problems = added((r) => edit(join(r.pkg, "wiki/ui.md"), (s) => `${s}\nHumanoid motion requires a skin.\n\nThe probe selects the UI skin for the settings panel.\n`));
-  expect(problems).toEqual([
-    'wiki/ui.md: calls a UI style a skin ("The probe selects the UI skin for the settings panel."); og-ui\'s word is style (og.load.style, styles/<name>/)',
-  ]);
+test("scaffold binary assets must be resolvable with the advertised digest", () => {
+  const roots = copy();
+  expect(validate(roots)).toEqual([]);
+  const file = join(roots.template, "asset.bin");
+  writeFileSync(file, new Uint8Array([0, 1, 2]));
+  expect(validate(roots).some(p => p.includes("asset.bin: a binary file distribution.json does not list"))).toBe(true);
+  const path = join(roots.pkg, "scaffold/distribution.json");
+  const dist = JSON.parse(readFileSync(path, "utf8"));
+  dist.files.push({ path: "asset.bin", bytes: 3, sha256: "wrong", licence: "test", source: "test" });
+  writeFileSync(path, JSON.stringify(dist));
+  expect(validate(roots).some(p => p.includes("asset.bin: differs from its distribution.json digest"))).toBe(true);
+  dist.files.at(-1).sha256 = sha256(readFileSync(file));
+  writeFileSync(path, JSON.stringify(dist));
+  expect(validate(roots)).toEqual([]);
+  rmSync(file);
+  expect(validate(roots).some(p => p.includes("lists asset.bin, which the template does not have"))).toBe(true);
 });

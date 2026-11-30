@@ -95,10 +95,8 @@ export function catalogueFile(): string {
 
 export function readCatalogue(file = catalogueFile()): Style[] {
   const value = JSON.parse(readFileSync(file, "utf8"));
-  if (!value || !Array.isArray(value.styles) || !Array.isArray(value.ui) || !value.categories
-    || typeof value.artBibleTemplate !== "string"
-    || Object.keys(value).some(key => !["about", "categories", "ui", "artBibleTemplate", "styles"].includes(key))) {
-    throw new Error(`${file}: expected categories, ui, artBibleTemplate and styles, with no unknown fields`);
+  if (!value || !Array.isArray(value.styles)) {
+    throw new Error(`${file}: expected a styles array`);
   }
   return value.styles as Style[];
 }

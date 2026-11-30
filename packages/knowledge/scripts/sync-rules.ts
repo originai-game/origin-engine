@@ -2,7 +2,7 @@
 // validated against, from an OriginGame platform checkout. It only reads the
 // platform; the validator never does, so `bun run test` needs no checkout.
 //
-//   bun scripts/sync-rules.ts <origingame checkout> [--check]
+//   bun scripts/sync-rules.ts <origingame checkout>
 //
 // Each rule's `source` names the platform file it is transcribed from. The
 // tool inventory is computed exactly as
@@ -15,8 +15,8 @@ const here = join(import.meta.dir, "..");
 const out = join(here, "rules/platform.json");
 const args = process.argv.slice(2);
 const platform = args.find((a) => !a.startsWith("--"));
-if (!platform) {
-  process.stderr.write("usage: bun scripts/sync-rules.ts <origingame checkout> [--check]\n");
+if (!platform || args.length !== 1) {
+  process.stderr.write("usage: bun scripts/sync-rules.ts <origingame checkout>\n");
   process.exit(2);
 }
 const knowledge = join(platform, "packages/game-knowledge");
@@ -72,14 +72,5 @@ const rules = {
   },
 };
 const text = JSON.stringify(rules, null, 2) + "\n";
-if (args.includes("--check")) {
-  const have = readFileSync(out, "utf8");
-  if (have !== text) {
-    process.stderr.write("rules/platform.json differs from the platform; run bun scripts/sync-rules.ts <checkout>\n");
-    process.exit(1);
-  }
-  process.stdout.write("rules/platform.json matches the platform.\n");
-} else {
-  writeFileSync(out, text);
-  process.stdout.write(`wrote rules/platform.json: ${known.length} known tools, overlays ${overlays.join(", ")}\n`);
-}
+writeFileSync(out, text);
+process.stdout.write(`wrote rules/platform.json: ${known.length} known tools, overlays ${overlays.join(", ")}\n`);

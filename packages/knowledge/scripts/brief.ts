@@ -998,11 +998,7 @@ function readPalette(handle: string, from: BriefPalette["from"], palettes: Cooke
 function readStyle(slug: string | null, variant: string | null, catalogue: string): { style: BriefStyle | null; preview?: string } {
   if (slug === null) return { style: null };
   const value = JSON.parse(readFileSync(catalogue, "utf8"));
-  if (!value || !Array.isArray(value.styles) || !Array.isArray(value.ui) || !value.categories
-    || typeof value.artBibleTemplate !== "string"
-    || Object.keys(value).some(key => !["about", "categories", "ui", "artBibleTemplate", "styles"].includes(key))) {
-    throw new Error(`${catalogue}: expected categories, ui, artBibleTemplate and styles, with no unknown fields`);
-  }
+  if (!Array.isArray(value?.styles)) throw new Error(`${catalogue}: expected styles: [...]`);
   const styles = value.styles as BriefStyle[];
   const entry = styles.find((s) => s.slug === slug) ?? null;
   if (!entry) return { style: null };

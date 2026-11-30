@@ -11,7 +11,7 @@ belong in their source files; this table locates them.
 |---|---|---|
 | Rust | nightly-2026-11-05 | `rust-toolchain.toml` |
 | bun | 1.4.5 | `BUN_VERSION` in `scripts/install-tools.sh` |
-| bun-types (vendored) | 1.4.5 | `packages/engine/vendor/bun-types/test.d.ts`; checked by `scripts/toolchain.test.ts` |
+| bun-types (vendored) | 1.4.5 | `packages/engine/vendor/bun-types/test.d.ts` |
 | tsrs | 7.1.0-beta.tsrs5 | `scripts/install-tools.sh`, `packages/engine/package.json` |
 | tsgo fallback | 7.0.2 | `crates/og-cli/src/commands/check.rs` |
 | wgpu / naga | pinned wgpu-flash commit | workspace `Cargo.toml` `[patch.crates-io]` |
@@ -200,9 +200,9 @@ sources may be private pins; player-facing files must be public.
 
 `packages/engine/scripts/build.sh` packages native/wasm products, reusing gate
 products only through the scheduler's readiness contract. Standalone builds
-may compile them. `scripts/release-wasm.sh` builds shipping variants and checks
-their compressed-size budgets from `scripts/budgets.txt`. Size reductions must
-not remove features; an intentional budget change needs its measurement.
+may compile them. `scripts/release-wasm.sh` builds shipping variants and reports
+their compressed sizes. Missing artifacts and failed compression are errors;
+download size is information, not a release gate. Size reductions must not remove features.
 Release archives and publication are specified in [release](release.md).
 
 Ordinary Cargo builds call rustc directly. Only release wasm builds set

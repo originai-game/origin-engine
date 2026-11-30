@@ -1,10 +1,8 @@
 // Single source of truth for game creation choices, bilingual labels,
 // compatibility rules, inference, and JSON Schema.
 //
-// `packages/knowledge/scripts/validate.ts` holds `CREATION_CHOICES.ui`,
-// `LOOK_ZH`, and `VARIANT_ZH` equal to `looks/catalogue.json` and
-// `templates/themes/`, and `@origingame/create-game` re-exports everything
-// from here (`packages/create/bin/knowledge.ts`) without copying it.
+// `@origingame/create-game` re-exports everything from here
+// (`packages/create/bin/knowledge.ts`) without copying it.
 
 import { MUSIC_STYLES } from "./brief.ts";
 

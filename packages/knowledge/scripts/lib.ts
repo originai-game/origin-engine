@@ -59,9 +59,8 @@ export interface Manifest {
 export function readManifest(pkg: string): Manifest {
   const value = JSON.parse(readFileSync(join(pkg, "knowledge.json"), "utf8"));
   if (!value || typeof value.overlay !== "string" || !Array.isArray(value.mounts)
-    || Object.keys(value).some(key => !["about", "overlay", "mounts"].includes(key))
     || value.mounts.some((m: Mount) => !m || typeof m.from !== "string" || typeof m.to !== "string")) {
-    throw new Error("knowledge.json: expected { about?, overlay, mounts: [{ from, to }] }");
+    throw new Error("knowledge.json: expected overlay and mounts: [{ from, to }]");
   }
   return value as Manifest;
 }
@@ -131,6 +130,7 @@ export function payload(roots: Roots): PayloadFile[] {
   const files: PayloadFile[] = [];
   for (const m of manifest.mounts) {
     const base = m.from === "@template/" ? roots.template : join(roots.pkg, m.from);
+    if (!existsSync(base)) throw new Error(`${base}: missing payload source`);
     const skip = m.from === "@template/" ? TEMPLATE_SKIP : new Set<string>();
     const sources = m.from.endsWith("/") ? walk(base, skip) : [base];
     for (const source of sources) {

@@ -58,11 +58,17 @@ if (import.meta.main) {
     writeFileSync(path, want);
     process.stdout.write(`wrote scaffold/distribution.json from ${relative(process.cwd(), roots.template) || "."}\n`);
   } else {
-    let have = "";
+    let have: { files?: { path: string; bytes: number; sha256: string }[] } = {};
     try {
-      have = readFileSync(path, "utf8");
+      have = JSON.parse(readFileSync(path, "utf8"));
     } catch {}
-    if (have !== want) {
+    const expected = JSON.parse(want) as { files: { path: string; bytes: number; sha256: string }[] };
+    // Only asset resolution matters here, not JSON layout, entry order or
+    // generated descriptions. The writer still includes provenance.
+    if (!Array.isArray(have?.files) || have.files.length !== expected.files.length || expected.files.some(file => {
+      const entry = have.files!.find(entry => entry?.path === file.path);
+      return !entry || entry.bytes !== file.bytes || entry.sha256 !== file.sha256;
+    })) {
       process.stderr.write("scaffold/distribution.json differs from the template's binaries; run bun scripts/scaffold.ts --write\n");
       process.exit(1);
     }

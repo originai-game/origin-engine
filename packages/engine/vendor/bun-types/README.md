@@ -13,5 +13,4 @@ it. To move bun: copy the new version's `test.d.ts` and
 `vendor/expect-type/`, keep the header with its version updated, reapply
 only the patches the new version still needs (type-check a playtest under
 the template's tsconfig without each), and move `BUN_VERSION` and the
-docs/ci.md row in the same commit. `scripts/toolchain.test.ts` holds the
-three equal.
+docs/ci.md row in the same commit.

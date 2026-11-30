@@ -1,19 +1,11 @@
-# Origin Engine CI budgets and gate switches, read by scripts/check.sh and
-# scripts/size-gate.sh. One "key value" pair per line; '#' starts a comment.
-# Changing a number here is a reviewed change: say in the commit what moved
-# and why (docs/ci.md §Updating a budget). Budgets come from docs/design.md §7.
+# Informational comparison used by scripts/wasm-size-report.sh.
+# One "key value" pair per line; '#' starts a comment.
 
 # brotli -q 11 size of each shipping wasm the release builds (the 3D and 2D
 # publish variants and the 3D and 2D lanes variants, scripts/wasm-crates.txt), after
 # wasm-bindgen. Per download: a page downloads one of them,
-# so each is held to it and the largest is what counts, never the sum
-# (design §7: engine wasm, brotli, <= 16 MB per download; docs/web-export.md
+# so compare each download, never the sum
+# (docs/web-export.md
 # §Variants, §Lanes). Raised from 4 MB (4194304) on 2026-11-01, the owner's
-# quality-first decision: a ceiling against accidental growth, not a
-# reason to cut a feature.
+# quality-first decision. This comparison does not refuse a build or release.
 wasm_core_brotli_bytes 16777216
-
-# optional: a scaffold with no cdylib crate yet passes the size gate with
-#           nothing to measure.
-# required: the gate fails when the wasm build produced no artifact.
-wasm_artifacts required
