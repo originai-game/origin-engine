@@ -47,7 +47,8 @@
 //! `sill`, `lintel` and `canopy` (`trim.rs`), `quoin`, and each course's
 //! own label), one collision mesh of every solid surface, one walkable mesh
 //! of every floor, tread and threshold (a navmesh bake's input), the
-//! pieces placed, the rooms and the doors. f64 throughout, basic
+//! pieces placed, the rooms and the doors, each with the leaf its
+//! dressing fills it with (a leaf is its own mesh). f64 throughout, basic
 //! arithmetic and `og_core::math::double`, so every host makes the same
 //! bytes.
 
@@ -282,26 +283,27 @@ pub struct Room {
 /// No room: the outside, through an outer door.
 pub const OUTSIDE: u32 = u32::MAX;
 
-/// A door: the rooms it joins (an outer door's second is [`OUTSIDE`]),
-/// its threshold's middle and its width.
+/// A door: the rooms it joins (an outer door's second is [`OUTSIDE`]; an
+/// inner door's second is the room its leaf swings toward), its
+/// threshold's middle, its width and the leaf its dressing fills it with.
+/// A door with a leaf is the one thing the game opens and a navmesh links
+/// across.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Door {
     pub storey: u32,
     pub rooms: [u32; 2],
     pub position: DVec3,
     pub width: f64,
+    pub leaf: Option<Leaf>,
 }
 
 /// A door leaf: its own mesh (label `leaf`) in its own frame, the hinge's
 /// foot at the origin, +x across the doorway, +y up and +z out of its wall
-/// (out of the building, or toward its second room), placed at `position`
-/// turned `yaw` about +y. It is no part of the building's meshes or its
-/// collision: the game swings it.
+/// (out of the building, or toward its door's second room), placed at
+/// `position` turned `yaw` about +y. It is no part of the building's
+/// meshes or its collision: the game swings it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Leaf {
-    pub storey: u32,
-    /// The rooms its doorway joins (an outer door's second is [`OUTSIDE`]).
-    pub rooms: [u32; 2],
     pub position: DVec3,
     pub yaw: f64,
     pub width: f64,
@@ -311,10 +313,8 @@ pub struct Leaf {
 }
 
 impl Leaf {
-    fn of(s: trim::LeafShape, storey: u32, rooms: [u32; 2], yaw: f64) -> Leaf {
+    fn of(s: trim::LeafShape, yaw: f64) -> Leaf {
         Leaf {
-            storey,
-            rooms,
             position: s.hinge,
             yaw,
             width: s.width,
@@ -334,7 +334,6 @@ pub struct Built {
     pub pieces: Vec<Piece>,
     pub rooms: Vec<Room>,
     pub doors: Vec<Door>,
-    pub leaves: Vec<Leaf>,
     /// The ground floor's height.
     pub floor: f64,
     /// The top of the walls (where the roof starts).
@@ -507,6 +506,11 @@ pub fn build(b: &Building) -> Result<Built, String> {
         positive(o.width, &format!("opening {i}'s width"))?;
         positive(o.height, &format!("opening {i}'s height"))?;
         at_least_0(o.sill, &format!("opening {i}'s sill"))?;
+        if o.sill > 0.0 && o.dressing.as_ref().is_some_and(|d| d.fill == Fill::Leaf) {
+            return Err(format!(
+                "opening {i} has a sill: a leaf fills only a door (sill 0)"
+            ));
+        }
     }
     for u in &b.uses {
         if u.facade >= b.facades.len() {
@@ -821,16 +825,13 @@ pub fn build(b: &Building) -> Result<Built, String> {
                         }
                         _ => OUTSIDE,
                     };
-                    if let Some(lf) = leaf {
-                        out.leaves
-                            .push(Leaf::of(lf, k as u32, [room, OUTSIDE], yaw(out_n)));
-                    }
                     if o.sill == 0.0 {
                         out.doors.push(Door {
                             storey: k as u32,
                             rooms: [room, OUTSIDE],
                             position: at(foot, l.floor),
                             width: o.width,
+                            leaf: leaf.map(|lf| Leaf::of(lf, yaw(out_n))),
                         });
                         if k == 0 {
                             steps(&mut acc, b, foot, e, out_n, o.width, l.floor, depth)
@@ -1788,12 +1789,6 @@ fn partitions(
             ];
             holes.push(h);
             let mid = cut.a + along * d.at;
-            out.doors.push(Door {
-                storey: k,
-                rooms: [d.rooms[0] as u32, d.rooms[1] as u32],
-                position: at(mid, l.floor),
-                width: door.width,
-            });
             out.pieces.push(Piece {
                 kind: door.kind,
                 position: at(mid, l.floor),
@@ -1806,19 +1801,24 @@ fn partitions(
             // swings toward the room +z faces.
             let face = cut.a - along.perp() * (t / 2.0);
             reveals(acc, face, along, t, h, true);
-            if let Some(dr) = &door.dressing
-                && let Some(lf) = trim::dress(acc, face, along, t, h, true, dr)
-                    .map_err(|e| format!("storey {k}: an inner door: {e}"))?
-            {
-                let z = -along.perp();
-                let [lo, hi] = [d.rooms[0] as u32, d.rooms[1] as u32];
-                let rooms = if z.dot(cut.g) > 0.0 {
+            let leaf = match &door.dressing {
+                Some(dr) => trim::dress(acc, face, along, t, h, true, dr)
+                    .map_err(|e| format!("storey {k}: an inner door: {e}"))?,
+                None => None,
+            };
+            let z = -along.perp();
+            let [lo, hi] = [d.rooms[0] as u32, d.rooms[1] as u32];
+            out.doors.push(Door {
+                storey: k,
+                rooms: if z.dot(cut.g) > 0.0 {
                     [lo, hi]
                 } else {
                     [hi, lo]
-                };
-                out.leaves.push(Leaf::of(lf, k, rooms, yaw(z)));
-            }
+                },
+                position: at(mid, l.floor),
+                width: door.width,
+                leaf: leaf.map(|lf| Leaf::of(lf, yaw(z))),
+            });
         }
         for sgn in [-1.0, 1.0] {
             let n = cut.g * sgn;

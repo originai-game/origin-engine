@@ -2298,26 +2298,19 @@ pub fn og_procgen_building(desc: Option<&[u8]>) -> Result<wire::BuildingResult, 
                 b: r.rooms[1],
                 position: v3(r.position),
                 width: r.width,
-            })
-            .collect(),
-        leaves: built
-            .leaves
-            .iter()
-            .map(|l| wire::BuildingLeaf {
-                storey: l.storey,
-                a: l.rooms[0],
-                b: l.rooms[1],
-                position: v3(l.position),
-                yaw: l.yaw,
-                width: l.width,
-                height: l.height,
-                thickness: l.thickness,
-                mesh: wire::SplineMesh {
-                    positions: flat3(&l.mesh.positions),
-                    normals: flat3(&l.mesh.normals),
-                    uvs: l.mesh.uvs.iter().flatten().copied().collect(),
-                    indices: l.mesh.indices.clone(),
-                },
+                leaf: r.leaf.as_ref().map(|l| wire::BuildingLeaf {
+                    position: v3(l.position),
+                    yaw: l.yaw,
+                    width: l.width,
+                    height: l.height,
+                    thickness: l.thickness,
+                    mesh: wire::SplineMesh {
+                        positions: flat3(&l.mesh.positions),
+                        normals: flat3(&l.mesh.normals),
+                        uvs: l.mesh.uvs.iter().flatten().copied().collect(),
+                        indices: l.mesh.indices.clone(),
+                    },
+                }),
             })
             .collect(),
         floor: built.floor,

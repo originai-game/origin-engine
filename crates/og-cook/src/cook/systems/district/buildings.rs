@@ -392,10 +392,11 @@ fn make(
         }
         let collision_id = format!("{id}#collision");
         models.push((collision_id.clone(), collision_glb(&collision)?));
-        // Each leaf an entity the game swings: an og.Door with its navmesh
-        // link (the bake seals the doorway with the leaf and links its
-        // sides), used through og.Interactable, its box kinematic.
-        for (j, l) in made.leaves.iter().enumerate() {
+        // Each door with a leaf an entity the game swings: an og.Door with
+        // its navmesh link (the bake seals the doorway with the leaf and
+        // links its sides), used through og.Interactable, its box
+        // kinematic.
+        for (j, l) in made.doors.iter().filter_map(|d| d.leaf.as_ref()).enumerate() {
             let look = library.draw("leaf", desc.seed, &whose)?;
             let mut acc: Acc = BTreeMap::new();
             add_mesh(&mut acc, &look, 0, &l.mesh, glam::DVec3::ZERO);

@@ -2711,7 +2711,7 @@ pub enum BuildingFill {
     none,
     /// A pane (`glass`), one face facing out (give its material doubleSided and an opacity or transmission), solid.
     glass,
-    /// A door leaf: no part of the building's meshes or collision but its own mesh in BuildingResult.leaves, which the game swings.
+    /// A door leaf: no part of the building's meshes or collision but its own mesh in its BuildingDoor.leaf, which the game swings. Only a door (sill 0) takes one.
     leaf,
 }
 
@@ -3140,7 +3140,7 @@ pub struct BuildingDesc {
     pub quoins: Option<BuildingQuoins>,
 }
 
-/// One label's triangles: wall, interior, reveal, floor, ceiling, terrace, foundation, roof, gable, eave, fascia, coping, stairs, rail, steps, frame, glass, sill, lintel, canopy, quoin, or a course's own label (a leaf is BuildingResult.leaves').
+/// One label's triangles: wall, interior, reveal, floor, ceiling, terrace, foundation, roof, gable, eave, fascia, coping, stairs, rail, steps, frame, glass, sill, lintel, canopy, quoin, or a course's own label (a leaf is its BuildingDoor.leaf's own mesh).
 pub struct BuildingPart {
     /// The label.
     pub label: String,
@@ -3189,29 +3189,25 @@ pub struct BuildingRoom {
     pub polygon: List<Vector2>,
 }
 
-/// A door: the rooms it joins (4294967295 the outside), its threshold's middle and width.
+/// A door: the rooms it joins (4294967295 the outside), its threshold's middle and width, and the leaf its dressing fills it with.
 pub struct BuildingDoor {
     /// Its storey, from 0.
     pub storey: u32,
-    /// One room's index (4294967295: the outside).
+    /// The room on its inner side (an outer door's room inside; an inner door's, the room its leaf's -z faces).
     pub a: u32,
-    /// The other's.
+    /// The room on its other side (4294967295: the outside), the one its leaf's +z faces.
     pub b: u32,
     /// Its threshold's middle.
     pub position: Vector3,
     /// Its width.
     #[og::unit(m)]
     pub width: f64,
+    /// Its leaf, when its opening's dressing fills it with one: the game swings it, and a navmesh links across it.
+    pub leaf: Option<BuildingLeaf>,
 }
 
-/// A door leaf, its mesh in its own frame: the hinge's foot at the origin, +x across the doorway, +y up, +z out of its wall (out of the building, or toward room `b`).
+/// A door leaf, its mesh in its own frame: the hinge's foot at the origin, +x across the doorway, +y up, +z out of its wall (out of the building, or toward its door's room `b`).
 pub struct BuildingLeaf {
-    /// Its storey, from 0.
-    pub storey: u32,
-    /// The room on its -z side (4294967295: the outside).
-    pub a: u32,
-    /// The room its +z faces (4294967295: the outside).
-    pub b: u32,
     /// Its hinge's foot, closed.
     pub position: Vector3,
     /// Radians about +y turning its frame into the building's.
@@ -3241,10 +3237,8 @@ pub struct BuildingResult {
     pub pieces: List<BuildingPiece>,
     /// Every storey's rooms.
     pub rooms: List<BuildingRoom>,
-    /// Outer doors and the doors between rooms; every room reaches every other on its storey.
+    /// Outer doors and the doors between rooms, each with its leaf; every room reaches every other on its storey.
     pub doors: List<BuildingDoor>,
-    /// The door leaves its outer and inner doors' dressings fill.
-    pub leaves: List<BuildingLeaf>,
     /// The ground floor's height.
     #[og::unit(m)]
     pub floor: f64,
