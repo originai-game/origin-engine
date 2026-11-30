@@ -68,6 +68,8 @@ const uiRegistrationReads = new Set([
   "og_i18n_format_date", "og_i18n_format_time", "og_i18n_format_duration",
   // What FlowScreen reads as it mounts.
   "og_flow_current", "og_flow_view", "og_timeline_captions",
+  // The surface and resolved layout ScreenStage and HudStage read as they mount.
+  "og_ui_viewport", "og_ui_layout",
   // A built-in's particles as it mounts (Celebration, Flourish): a render-side load, kept by path.
   "og_load_emitter",
 ]);
