@@ -217,3 +217,78 @@ fn floating_move_and_look_drag_replay_with_two_fingers() {
     assert_eq!(a.state("move").vector, Vec2::ZERO);
     assert_eq!(a.state("look").vector, Vec2::ZERO);
 }
+
+#[test]
+fn aimed_button_aims_cancels_and_keeps_its_drag_from_the_look_pad() {
+    use og_core::glam::Vec2;
+    use og_input::{ControlZone, PointerAction, PointerButton, ZoneKind};
+
+    let defs = [
+        action("skill", ActionKind::Button, vec![]),
+        action("aim", ActionKind::Axis2, vec![]),
+        action("look", ActionKind::Axis2, vec![]),
+    ];
+    // A 40 px button aiming out to 100 px, a cancel target above it, and a
+    // look pad under both.
+    let zones = vec![
+        ControlZone {
+            action: "look".into(),
+            kind: ZoneKind::Look,
+            width: 400.0,
+            height: 400.0,
+            ..Default::default()
+        },
+        ControlZone {
+            action: "skill".into(),
+            kind: ZoneKind::Button,
+            x: 180.0,
+            y: 280.0,
+            width: 40.0,
+            height: 40.0,
+            aim: "aim".into(),
+            reach: 100.0,
+            ..Default::default()
+        },
+        ControlZone {
+            action: "cancel".into(),
+            kind: ZoneKind::Cancel,
+            x: 170.0,
+            y: 20.0,
+            width: 60.0,
+            height: 60.0,
+            ..Default::default()
+        },
+    ];
+    let pointer = |action, x, y| InjectedInput::Pointer {
+        id: 1,
+        action,
+        x,
+        y,
+        button: PointerButton::Left,
+        movement_x: 0.0,
+        movement_y: 0.0,
+    };
+    let mut a = Rig::new(&defs);
+    a.map.lock().unwrap().set_zones(zones);
+    a.tick(&[pointer(PointerAction::Down, 200.0, 300.0)]);
+    assert!(a.state("skill").down);
+    // 50 px right and 50 px up of the centre over a 100 px reach, past the
+    // 0.15 dead zone; the look pad reads none of a drag begun on the button.
+    a.tick(&[pointer(PointerAction::Move, 250.0, 250.0)]);
+    let len = (0.5f32 * 0.5 * 2.0).sqrt();
+    let want = Vec2::new(0.5, 0.5) / len * ((len - 0.15) / 0.85);
+    assert!((a.state("aim").vector - want).length() < 1e-5);
+    assert_eq!(a.state("look").vector, Vec2::ZERO);
+    // Released away from the target: fired.
+    a.tick(&[pointer(PointerAction::Up, 250.0, 250.0)]);
+    assert!(a.state("skill").released && !a.state("skill").cancelled);
+    // Dragged over the target: no aim, and the release is cancelled.
+    a.tick(&[pointer(PointerAction::Down, 200.0, 300.0)]);
+    a.tick(&[pointer(PointerAction::Move, 200.0, 50.0)]);
+    assert_eq!(a.state("aim").vector, Vec2::ZERO);
+    assert!(a.state("skill").down);
+    a.tick(&[pointer(PointerAction::Up, 200.0, 50.0)]);
+    assert!(a.state("skill").released && a.state("skill").cancelled);
+    a.tick(&[]);
+    assert!(!a.state("skill").cancelled);
+}

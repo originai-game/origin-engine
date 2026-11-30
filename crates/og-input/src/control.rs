@@ -327,8 +327,9 @@ pub struct Reader<'a> {
 /// What an on-screen control reads as ([`ControlZone::kind`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ZoneKind {
-    /// A stick: the finger's offset from the zone's centre over its
-    /// radius (half its smaller side), y up, past the dead zone.
+    /// A stick: the finger's offset from the zone's centre (a floating
+    /// stick's: where its finger landed) over its reach
+    /// ([`ControlZone::reach`]), y up, past the dead zone.
     #[default]
     Stick,
     /// A d-pad: the nearest of eight directions from the centre, each
@@ -340,6 +341,11 @@ pub enum ZoneKind {
     /// A look pad: this tick's drag in CSS px, x right and y up.
     /// The action map supplies the previous sampled pointer position.
     Look,
+    /// A cancel target: an aimed button ([`ControlZone::aim`]) whose
+    /// finger lifts over it releases its action as cancelled
+    /// ([`crate::ActionState::cancelled`]) and feeds its aim nothing
+    /// while the finger is over it. It reads nothing itself.
+    Cancel,
 }
 
 /// An on-screen control the UI lays out (a document's `<joystick>`,
@@ -355,16 +361,26 @@ pub struct ControlZone {
     pub y: f32,
     pub width: f32,
     pub height: f32,
-    /// The dead zone as a ratio of its radius (half its smaller side). 0:
+    /// The dead zone as a ratio of its reach ([`ControlZone::reach`]). 0:
     /// a stick's 0.15, past which the value is rescaled to rise from 0; a
     /// d-pad's 0.4, the circle in the built-in pad's hub.
     pub dead_zone: f32,
     /// A stick whose centre is where its finger landed, not the zone's
     /// middle: a floating stick over a part of the screen.
     pub floating: bool,
+    /// A button's aim: the two-axis action its drag feeds while it is
+    /// held, the finger's offset from its centre over `reach`, y up, past
+    /// the dead zone, as a stick's (Honor of Kings' skill buttons). Empty:
+    /// none.
+    pub aim: String,
+    /// How far a drag reaches, CSS px: a stick's ring radius (its zone
+    /// may be wider, a floating stick's whole side), an aimed button's
+    /// aim radius; 0 is the zone's radius.
+    pub reach: f32,
     /// Semantic input held on this zone, sampled like a touch when no
-    /// physical pointer holds it. Stick/pad: normalized deflection before
-    /// the dead zone; look: CSS px per tick. None releases the source.
+    /// physical pointer holds it. Stick/pad and an aimed button's aim:
+    /// normalized deflection before the dead zone; look: CSS px per tick;
+    /// any other button holds while it is set. None releases the source.
     pub input: Option<Vec2>,
 }
 
@@ -383,10 +399,18 @@ pub struct ZoneState {
     /// The reading it gives its action (y up): a stick's value past the
     /// dead zone, a d-pad's direction, a button's 1.
     pub value: Vec2,
+    /// An aimed button's aim (y up): the finger's offset over its reach,
+    /// past its dead zone, as a stick reads; zero over a cancel target.
+    pub aim: Vec2,
+    /// An aimed button: its finger is over a cancel target. A cancel
+    /// target: an aimed button's finger is over it.
+    pub cancel: bool,
+    /// A cancel target: an aimed button is held, so it shows.
+    pub aiming: bool,
 }
 
 impl ControlZone {
-    fn contains(&self, p: Vec2) -> bool {
+    pub(crate) fn contains(&self, p: Vec2) -> bool {
         p.x >= self.x && p.y >= self.y && p.x < self.x + self.width && p.y < self.y + self.height
     }
 
@@ -397,6 +421,15 @@ impl ControlZone {
     /// Half its smaller side, CSS px.
     pub fn radius(&self) -> f32 {
         (self.width.min(self.height) / 2.0).max(1.0)
+    }
+
+    /// How far a stick's or an aimed button's drag reaches, CSS px.
+    pub fn reach(&self) -> f32 {
+        if self.reach > 0.0 {
+            self.reach
+        } else {
+            self.radius()
+        }
     }
 }
 
@@ -442,10 +475,15 @@ impl Reader<'_> {
         };
         let pointer = (0..MAX_POINTERS as u32)
             .find(|&id| self.pointers.down(id) && z.contains(self.pointers.start(id)));
-        if pointer.is_none() && z.input.is_none() {
+        if pointer.is_none() && z.input.is_none() || z.kind == ZoneKind::Cancel {
             return (r, state);
         }
-        let radius = z.radius();
+        // A stick reads over its ring (its reach); the rest over the zone.
+        let radius = if z.kind == ZoneKind::Stick {
+            z.reach()
+        } else {
+            z.radius()
+        };
         if let Some(id) = pointer
             && z.floating
             && z.kind == ZoneKind::Stick
@@ -454,13 +492,16 @@ impl Reader<'_> {
         }
         let off = pointer.map_or_else(
             || {
+                // An aimed button's semantic input is its aim, over its reach.
+                let aimed = z.kind == ZoneKind::Button && !z.aim.is_empty();
+                let scale = if aimed { z.reach() } else { radius };
                 z.input
-                    .filter(|_| matches!(z.kind, ZoneKind::Stick | ZoneKind::Pad))
+                    .filter(|_| aimed || matches!(z.kind, ZoneKind::Stick | ZoneKind::Pad))
                     .map_or(Vec2::ZERO, |v| {
                         // Keep huge finite semantic deflections finite before the
                         // radius multiplication; the normal radial clamp still applies.
                         let v = v / v.abs().max_element().max(1.0);
-                        Vec2::new(v.x, -v.y) * radius
+                        Vec2::new(v.x, -v.y) * scale
                     })
             },
             |id| self.pointers.position(id) - state.centre,
@@ -475,6 +516,7 @@ impl Reader<'_> {
         };
         r.value = match z.kind {
             ZoneKind::Button => Vec2::new(1.0, 0.0),
+            ZoneKind::Cancel => Vec2::ZERO,
             ZoneKind::Look => {
                 if pointer.is_none() {
                     z.input.unwrap_or_default()
@@ -516,11 +558,26 @@ impl Reader<'_> {
             Device::Touch
         });
         state.pointer = pointer;
-        state.knob = if off.length() > radius {
-            off.normalize() * radius
+        // An aimed button's knob is its aim, out to its reach.
+        let room = if z.kind == ZoneKind::Button {
+            z.reach()
+        } else {
+            radius
+        };
+        state.knob = if off.length() > room {
+            off.normalize() * room
         } else {
             off
         };
+        if z.kind == ZoneKind::Button && !z.aim.is_empty() {
+            let a = Vec2::new(off.x, -off.y) / z.reach();
+            let (len, dz) = (a.length(), dz(0.15));
+            state.aim = if len <= dz {
+                Vec2::ZERO
+            } else {
+                a / len * ((len.min(1.0) - dz) / (1.0 - dz))
+            };
+        }
         state.value = r.value;
         (r, state)
     }

@@ -213,6 +213,7 @@ pub fn og_input_action(world: u32, name: String) -> Option<crate::host::wire::Ac
         device: input_device(s.device),
         pressed_at: s.pressed_at,
         buffered: s.buffered,
+        cancelled: s.cancelled,
     })
 }
 

@@ -170,6 +170,8 @@ pub struct ActionState {
     pub pressedAt: f32,
     /// A press og.input.consume would take now: within its bufferTicks and not taken yet.
     pub buffered: bool,
+    /// It went up this tick from an aimed on-screen skill button whose finger lifted over the cancel target: the player called it off, so do not fire it.
+    pub cancelled: bool,
 }
 
 /// An action as a controls screen lists it.

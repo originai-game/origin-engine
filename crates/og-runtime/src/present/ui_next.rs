@@ -352,6 +352,7 @@ impl Next {
                 y: z.y * u,
                 width: z.width * u,
                 height: z.height * u,
+                reach: z.reach * u,
                 ..z
             })
             .collect();

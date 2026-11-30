@@ -277,6 +277,10 @@ pub struct ActionState {
     pub pressed_at: f32,
     /// A press [`ActionMap::consume`] would take now.
     pub buffered: bool,
+    /// It went up this tick from an aimed touch button whose finger lifted
+    /// over a cancel target ([`crate::ZoneKind::Cancel`]): the player
+    /// called the skill off, so the game does not fire it.
+    pub cancelled: bool,
 }
 
 impl ActionState {
@@ -284,7 +288,7 @@ impl ActionState {
         json!({
             "down": self.down, "justPressed": self.pressed, "justReleased": self.released, "held": self.held,
             "value": self.value, "vector": { "x": self.vector.x, "y": self.vector.y },
-            "device": self.device.name(), "pressedAt": self.pressed_at, "buffered": self.buffered,
+            "device": self.device.name(), "pressedAt": self.pressed_at, "buffered": self.buffered, "cancelled": self.cancelled,
         })
     }
 }
@@ -336,6 +340,9 @@ struct Runtime {
     suppressed: bool,
     /// The tick of the last press not yet consumed.
     unconsumed: Option<u64>,
+    /// An aimed touch button of it was over a cancel target at the last
+    /// sample: its release then is cancelled.
+    cancelling: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -905,6 +912,54 @@ impl ActionMap {
             }
             self.zone_states.push((r, state));
         }
+        // A drag that starts on a button, a stick or a d-pad is theirs: a
+        // look pad under them (a camera drag over the right half) reads
+        // nothing of it.
+        for k in 0..self.zones.len() {
+            let Some(id) = self.zone_states[k].1.pointer else {
+                continue;
+            };
+            let start = pointers.start(id);
+            if self.zones[k].kind == ZoneKind::Look
+                && self.zones.iter().any(|o| {
+                    matches!(o.kind, ZoneKind::Button | ZoneKind::Stick | ZoneKind::Pad)
+                        && o.contains(start)
+                })
+            {
+                self.zone_states[k] = (Reading::default(), ZoneState::default());
+            }
+        }
+        // An aimed button's finger over a cancel target: the button shows
+        // it, its aim reads nothing, and every cancel target shows while
+        // any aimed button is held.
+        let aiming = self.zones.iter().zip(&self.zone_states).any(|(z, (_, s))| {
+            z.kind == ZoneKind::Button
+                && !z.aim.is_empty()
+                && (s.pointer.is_some() || z.input.is_some())
+        });
+        for k in 0..self.zones.len() {
+            let z = &self.zones[k];
+            let Some(id) = self.zone_states[k].1.pointer else {
+                continue;
+            };
+            if z.kind != ZoneKind::Button || z.aim.is_empty() {
+                continue;
+            }
+            let at = pointers.position(id);
+            let over = self
+                .zones
+                .iter()
+                .position(|c| c.kind == ZoneKind::Cancel && c.contains(at));
+            if let Some(c) = over {
+                self.zone_states[c].1.cancel = true;
+                let s = &mut self.zone_states[k].1;
+                s.cancel = true;
+                s.aim = Vec2::ZERO;
+            }
+        }
+        for (z, (_, s)) in self.zones.iter().zip(&mut self.zone_states) {
+            s.aiming = aiming && z.kind == ZoneKind::Cancel;
+        }
         self.look_pointers.clear();
         if self.zones.iter().any(|z| z.kind == ZoneKind::Look) {
             self.look_pointers.extend(
@@ -933,11 +988,26 @@ impl ActionMap {
             let mut best = Reading::default();
             let mut best_len = 0.0f32;
             let mut any_pressed = false;
+            let mut cancelling = false;
             if rank.is_some() && !capturing {
-                for (z, (r, _)) in zones.iter().zip(zone_states) {
+                for (z, (r, st)) in zones.iter().zip(zone_states) {
+                    // An aimed button's drag feeds its aim action, a stick's way.
+                    if z.aim == a.desc.name && (st.pointer.is_some() || z.input.is_some()) {
+                        let len = st.aim.length();
+                        if a.desc.kind == ActionKind::Axis2 && len > best_len {
+                            best_len = len;
+                            best = Reading {
+                                value: st.aim,
+                                device: r.device,
+                                ..Reading::default()
+                            };
+                        }
+                        continue;
+                    }
                     if z.action != a.desc.name {
                         continue;
                     }
+                    cancelling |= st.cancel;
                     let mut r = *r;
                     if a.desc.kind == ActionKind::Axis && z.kind == ZoneKind::Button {
                         r.value.x = r.value.length();
@@ -1026,10 +1096,13 @@ impl ActionMap {
             let pressed = (!rt.raw_down && on) || tap;
             let released = (rt.raw_down && !on) || tap;
             rt.raw_down = on;
+            let cancelled = released && rt.cancelling;
+            rt.cancelling = cancelling;
             let mut s = ActionState {
                 value,
                 vector,
                 device: best.device.unwrap_or(rt.state.device),
+                cancelled,
                 ..ActionState::default()
             };
             if a.toggle.unwrap_or(a.desc.toggle) {

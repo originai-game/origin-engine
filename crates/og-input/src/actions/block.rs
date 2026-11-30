@@ -19,6 +19,12 @@ fn rt_json(rt: &Runtime) -> Value {
     if let Some(t) = rt.unconsumed {
         v["unconsumed"] = json!(t);
     }
+    if s.cancelled {
+        v["cancelled"] = json!(true);
+    }
+    if rt.cancelling {
+        v["cancelling"] = json!(true);
+    }
     v
 }
 
@@ -35,12 +41,14 @@ fn rt_of(v: &Value) -> Result<Runtime, String> {
                 .unwrap_or_default(),
             pressed_at: f32_of(v, "pressedAt", 0.0)?,
             buffered: bool_of(v, "buffered", false)?,
+            cancelled: bool_of(v, "cancelled", false)?,
         },
         raw_down: bool_of(v, "rawDown", false)?,
         since: v["since"].as_u64().unwrap_or(0),
         toggled: bool_of(v, "toggled", false)?,
         suppressed: bool_of(v, "suppressed", false)?,
         unconsumed: v["unconsumed"].as_u64(),
+        cancelling: bool_of(v, "cancelling", false)?,
     })
 }
 
