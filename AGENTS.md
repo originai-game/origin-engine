@@ -193,9 +193,10 @@ Platform contracts implemented here:
   on both native Vulkan and WebGPU (Node + Dawn, `og test --host web
   --capture`) and judged on both; timings report both. A feature beyond
   WebGPU's limits goes behind a capability query.
-- **GPU hosts.** Frames are reviewed for quality on any real GPU: an
-  NVIDIA GPU through the workspace plugins `colab-gpu` or `modal-gpu`
-  (whichever allocates first, any model), or Metal on macrunner. A
+- **GPU hosts.** Frames are reviewed for quality on any hardware GPU
+  with Vulkan (any vendor or model; through the workspace plugins `colab-gpu` or
+  `modal-gpu`, whichever allocates first), or Metal on macrunner; only a
+  software rasterizer is unchecked. A
   checkout's frames are captured with `colab_gpu_capture_frames` or
   `modal_gpu_capture_frames`; no per-thread staging scripts. A Mac
   satellite packs and signs apps only and never renders frames. Timings and

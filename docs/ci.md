@@ -124,7 +124,7 @@ on a software rasterizer: without a hardware adapter they are skipped.
 
 ## The GPU host
 
-Use the workspace Colab or Modal GPU plugin. Any real NVIDIA GPU or Mac Metal
+Use the workspace Colab or Modal GPU plugin. Any hardware Vulkan GPU, of any vendor, or Mac Metal
 can support frame-quality review; timings and recorded reference frames come
 only from an NVIDIA L4 and name that adapter. GPU jobs run captures and
 measurements, not a second full gate. Lavapipe is unchecked. SwiftShader can
