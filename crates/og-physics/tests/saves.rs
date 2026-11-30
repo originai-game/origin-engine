@@ -263,6 +263,7 @@ fn register(p: &PhysicsSystem) {
             size: Vec2::new(30.0, 30.0),
             heights,
             holes: None,
+            stamps: Default::default(),
         },
     )
     .unwrap();

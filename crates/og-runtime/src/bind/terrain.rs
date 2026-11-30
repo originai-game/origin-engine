@@ -395,14 +395,44 @@ fn scales(m: Mat4) -> (f32, f32) {
     (along.max(1e-6), m.y_axis.truncate().length().max(1e-6))
 }
 
-fn heightfield(d: &TerrainData) -> og_physics::HeightfieldDesc {
+fn heightfield(d: &TerrainData, stamps: Stamps) -> og_physics::HeightfieldDesc {
     og_physics::HeightfieldDesc {
         columns: d.columns,
         rows: d.rows,
         size: d.size,
         heights: d.heights.clone(),
         holes: d.holes.clone(),
+        stamps,
     }
+}
+
+/// A terrain's stamps as triangles physics collides with as its own.
+type Stamps = Arc<[[Vec3; 3]]>;
+
+/// A cooked terrain's cliff faces as [`Stamps`] (about its centre, as its
+/// field is): the walls and ledges its height field cannot hold.
+fn stamps_of(cooked: &og_bundle::runtime::CookedTerrain) -> Stamps {
+    cooked
+        .cliffs
+        .iter()
+        .flat_map(|c| {
+            c.indices
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .map(|t| t.map(|i| Vec3::from_array(c.positions[i as usize])))
+        })
+        .collect()
+}
+
+/// The stamps registered with `geometry`'s field (none: none yet).
+fn stamps(eng: &Engine, geometry: u64) -> Stamps {
+    eng.state
+        .borrow()
+        .physics_heightfields
+        .get(&geometry)
+        .map(|f| f.stamps.clone())
+        .unwrap_or_default()
 }
 
 /// The height field a SHAPE_HEIGHTFIELD collider's `mesh` names (a
@@ -414,8 +444,13 @@ pub(crate) fn field_of_geometry(t: &TerrainState, geometry: u64) -> Option<Terra
 
 /// Registers a terrain's height field with physics and remembers it, so
 /// a hot reload's new physics gets it too.
+/// A field already registered keeps its stamps.
 fn set_heightfield(eng: &Engine, geometry: u64, d: &TerrainData) -> Result<(), String> {
-    let field = heightfield(d);
+    let field = heightfield(d, stamps(eng, geometry));
+    register(eng, geometry, field)
+}
+
+fn register(eng: &Engine, geometry: u64, field: og_physics::HeightfieldDesc) -> Result<(), String> {
     let physics = eng.state.borrow().physics.clone();
     if let Some(p) = physics {
         p.set_heightfield(geometry, field.clone())
@@ -437,7 +472,7 @@ fn edit_heightfield(
     lo: Vec2,
     hi: Vec2,
 ) -> Result<(), String> {
-    let field = heightfield(d);
+    let field = heightfield(d, stamps(eng, geometry));
     let physics = eng.state.borrow().physics.clone();
     if let Some(p) = physics {
         p.edit_heightfield(geometry, field.clone(), lo, hi)
@@ -526,7 +561,11 @@ pub(crate) fn load(eng: &Engine, path: &str) -> Result<TerrainInfo, String> {
     // Physics needs the whole field (one height field); nothing else does.
     let field = if cooked.collision {
         let f = cooked.field().map_err(|e| e.to_string())?;
-        set_heightfield(eng, GEOMETRY_BASE + index as u64, &f)?;
+        register(
+            eng,
+            GEOMETRY_BASE + index as u64,
+            heightfield(&f, stamps_of(&cooked)),
+        )?;
         Some(f)
     } else {
         None

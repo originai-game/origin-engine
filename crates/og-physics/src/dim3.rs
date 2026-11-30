@@ -180,7 +180,33 @@ fn field_rect(
             field.set_cell_status(r - r0, c - c0, status);
         }
     }
-    rp::SharedShape::new(field)
+    let field = rp::SharedShape::new(field);
+    // The stamps whose centres lie over these cells, about the rect's
+    // centre: a stamp on the field's last row or column belongs to it.
+    let cell = crate::field_cell(f);
+    let half = f.size * 0.5;
+    let lo = cell * og_core::glam::Vec2::new(c0 as f32, r0 as f32) - half;
+    let hi = cell * og_core::glam::Vec2::new(c1 as f32, r1 as f32) - half;
+    let centre = (lo + hi) * 0.5;
+    let last = (c1 + 1 == cols, r1 + 1 == f.rows as usize);
+    let inside = |v: f32, a: f32, b: f32, last: bool| v >= a && (v < b || last && v <= b);
+    let mut mesh = crate::MeshDesc::default();
+    for t in f.stamps.iter() {
+        let m = (t[0] + t[1] + t[2]) / 3.0;
+        if inside(m.x, lo.x, hi.x, last.0) && inside(m.z, lo.y, hi.y, last.1) {
+            let first = mesh.positions.len() as u32;
+            mesh.positions
+                .extend(t.iter().map(|p| *p - Vec3::new(centre.x, 0.0, centre.y)));
+            mesh.indices.push([first, first + 1, first + 2]);
+        }
+    }
+    match trimesh(&mesh, s) {
+        Ok(stamps) if !mesh.indices.is_empty() => {
+            let at = pose(Vec3::ZERO, Quat::IDENTITY);
+            rp::SharedShape::compound(vec![(at, field), (at, stamps)])
+        }
+        _ => field,
+    }
 }
 
 /// Segments extracted from a `MeshDesc` for [`SHAPE_POLYLINE`]: empty `indices`

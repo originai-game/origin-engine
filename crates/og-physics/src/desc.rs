@@ -19,6 +19,11 @@ pub struct HeightfieldDesc {
     /// `(rows - 1)` bytes, row-major like the heights, non-zero removed;
     /// nothing collides with a removed cell. `None`: none.
     pub holes: Option<Arc<[u8]>>,
+    /// The terrain's stamps (its cliff faces) as triangles in the field's
+    /// own space (metres, centred on it, heights as `heights` are): they
+    /// collide as part of the field, each in the chunk its centre lies
+    /// over, where the field alone cannot hold a wall or a ledge.
+    pub stamps: Arc<[[Vec3; 3]]>,
 }
 
 /// The shape of a shape cast or an overlap test: the shape fields of a

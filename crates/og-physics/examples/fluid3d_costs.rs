@@ -39,6 +39,7 @@ fn world(bowl: bool) -> (World, PhysicsSystem) {
                 size: Vec2::splat(size),
                 heights: Arc::from(heights),
                 holes: None,
+                stamps: Default::default(),
             },
         )
         .unwrap();
