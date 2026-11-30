@@ -130,18 +130,22 @@ impl Successor {
         self,
         surface: Option<(&wgpu::Instance, wgpu::Surface<'static>)>,
     ) -> Result<Renderer, RenderError> {
-        let mut renderer = match surface {
+        let mut result = match surface {
             Some((instance, surface)) => {
-                Renderer::with_surface(&self.desc, instance, surface).await?
+                Renderer::with_surface(&self.desc, instance, surface).await
             }
-            None => Renderer::new(&self.desc).await?,
+            None => Renderer::new(&self.desc).await,
         };
-        renderer.render_scale = self.render_scale;
-        renderer.set_clock(self.clock);
-        if self.keep_frame {
-            let _ = renderer.set_keep_frame(true);
+        // Keep the large renderer in its result: unwrap/rewrap temporaries
+        // otherwise exhaust a default debug thread's stack while polling init.
+        if let Ok(renderer) = &mut result {
+            renderer.render_scale = self.render_scale;
+            renderer.set_clock(self.clock);
+            if self.keep_frame {
+                let _ = renderer.set_keep_frame(true);
+            }
         }
-        Ok(renderer)
+        result
     }
 }
 
