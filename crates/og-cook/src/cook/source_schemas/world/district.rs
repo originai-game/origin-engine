@@ -175,35 +175,34 @@ pub struct Cells {
 }
 
 /// The terrain the district is laid on, in the terrain's own metres about
-/// its centre. Its streets, pavements and lots follow the terrain's relief
-/// smoothed over `smooth` metres (the terrain before any district); the
-/// terrain takes that relief under its roadways (lowered by `depth`),
-/// pavements and lots, and its banks (`section`) meet the terrain round
-/// them, block backs and edges no lot takes included.
+/// its centre. Its streets are corridors of the terrain, as a roads
+/// stage's roads are: each street's line follows the ground, smoothed
+/// over `smooth` metres, and `section` is conformed along it, as wide as
+/// its roadway and pavements; `parts` paint its bands. Its lots are
+/// levelled as plots are, each to its ground's mean, blending back over
+/// `bank`. Its streets, pavements, lots and props lie on the ground that
+/// leaves.
 #[derive(Deserialize, JsonSchema)]
 #[schemars(crate = "og_core::reflect::source::schemars")]
 #[serde(deny_unknown_fields)]
 pub struct Terrain {
     #[schemars(extend("x-og-ref-kinds" = ["terrain"]))]
     pub terrain: ContentRef,
-    /// Metres the ground lies below the roadways' surface (default 0.25).
-    #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
-    pub depth: Option<f32>,
-    /// Metres the relief is smoothed over (about a Gaussian this wide;
-    /// default 40, 0 keeps the terrain's own).
+    /// The streets' cross-section: og.procgen's SplineSection, its width
+    /// each street's roadway and pavements (`width` unused), its depth
+    /// the ground under the roadway's surface.
+    pub section: Option<Desc<wire::SplineSection>>,
+    /// Metres a street's height is smoothed over along it (default 40).
     #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
     pub smooth: Option<f32>,
-    /// The banks round what the district builds on: og.procgen's
-    /// SplineSection by the distance from its edge (its width and depth
-    /// unused; shoulder, slopes, reach, round, lower and raise as the
-    /// section states).
-    pub section: Option<Desc<wire::SplineSection>>,
-    /// The terrain layer its banks are painted with (a rubble or stone
-    /// face), over the terrain's materials where the carve moved the
-    /// ground by more than 0.1 m, fully past 0.5 m; omitted: the terrain's
-    /// materials, which run after the carve and classify its banks.
-    #[schemars(range(min = 0, max = 15))]
-    pub layer: Option<u32>,
+    /// Metres a levelled lot blends back to the ground over (default 6).
+    #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
+    pub bank: Option<f32>,
+    /// The bands the streets paint into the terrain's paint overlay,
+    /// outward from their lines, as a roads stage's parts; none paints
+    /// nothing. At most 8, the last within the widest street's shoulder.
+    #[serde(default)]
+    pub parts: Vec<Desc<wire::RoadPart>>,
 }
 
 impl DistrictInput {

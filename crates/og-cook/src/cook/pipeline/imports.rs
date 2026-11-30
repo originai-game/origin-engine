@@ -19,8 +19,9 @@ pub(crate) struct Settings {
     /// effect's mesh or generated architecture (roads, buildings, their
     /// collision) has none.
     pub role: crate::cook::conform::ModelRole,
-    /// District's internal native stamps, never an author settings document.
-    pub carves: Vec<crate::cook::systems::district::terrain::DistrictCarve>,
+    /// Districts' streets laid into this terrain, never an author settings
+    /// document.
+    pub streets: Vec<crate::cook::systems::district::terrain::DistrictStreets>,
     /// Imported animation libraries share the same captured model boundary.
     pub libraries: Arc<std::sync::OnceLock<BTreeMap<String, crate::cook::anim::Library>>>,
 }
@@ -155,9 +156,9 @@ impl Settings {
             h.write_str(path);
             h.write(bytes);
         }
-        h.write_u64(self.carves.len() as u64);
-        for carve in &self.carves {
-            carve.hash(&mut h);
+        h.write_u64(self.streets.len() as u64);
+        for streets in &self.streets {
+            streets.hash(&mut h);
         }
         h.finish()
     }

@@ -23,7 +23,6 @@ pub(super) struct Output {
         crate::cook::source_schemas::world::scene::SceneInput,
     )>,
     pub models: Vec<(String, Vec<u8>)>,
-    pub carve: Option<super::terrain::DistrictCarve>,
 }
 
 /// Triangles by material and detail level.
@@ -323,10 +322,24 @@ fn yaw_z(f: DVec2) -> DQuat {
     yaw(og_core::math::double::atan2(f.x, f.y))
 }
 
-/// Builds district `d` (at content ID `rel`) with its checked material library.
+/// District `d`'s plan: its streets, blocks, lots and prop sites.
+pub(super) fn plan(d: &District) -> Result<Layout, String> {
+    layout::layout(&LayoutDesc {
+        seed: d.seed,
+        region: d.region.clone(),
+        grid: d.grid.clone(),
+        streets: d.streets.clone(),
+        lots: d.lots.clone(),
+        props: d.props.iter().map(|p| p.desc.clone()).collect(),
+    })
+}
+
+/// Builds district `d` (at content ID `rel`) to its `plan` with its checked
+/// material library, on `relief`, the ground its terrain's streets left.
 pub(super) fn build(
     rel: &str,
     d: &District,
+    plan: &Layout,
     materials: &[Material],
     prepared: &BTreeMap<String, Grammar>,
     relief: Option<&Relief>,
@@ -334,6 +347,14 @@ pub(super) fn build(
     let library = Library::new(materials);
     // The relief under a point, else level at 0.
     let relief_at = |p: DVec2| relief.map_or(0.0, |r| r.at(p));
+    // The streets' surface stands their section's depth over the ground
+    // their corridors levelled.
+    let depth = d
+        .terrain
+        .as_ref()
+        .filter(|_| relief.is_some())
+        .map_or(0.0, |t| f64::from(t.section.depth));
+    let surface = |p: DVec2| relief_at(p) + depth;
     let mut grammars: BTreeMap<&str, &Grammar> = BTreeMap::new();
     for r in &d.buildings.rules {
         let g = prepared
@@ -341,14 +362,6 @@ pub(super) fn build(
             .ok_or_else(|| format!("{}: not a checked grammar content ID", r.grammar))?;
         grammars.insert(&r.grammar, g);
     }
-    let plan = layout::layout(&LayoutDesc {
-        seed: d.seed,
-        region: d.region.clone(),
-        grid: d.grid.clone(),
-        streets: d.streets.clone(),
-        lots: d.lots.clone(),
-        props: d.props.iter().map(|p| p.desc.clone()).collect(),
-    })?;
     for r in &d.buildings.rules {
         if let Some(n) = &r.street
             && !plan.streets.iter().any(|s| &s.name == n)
@@ -360,7 +373,7 @@ pub(super) fn build(
         }
     }
     // Cells over the plan's ground: (i, j) from its least corner.
-    let ground: Vec<DVec2> = roads(d, &plan).into_iter().flatten().collect();
+    let ground: Vec<DVec2> = roads(d, plan).into_iter().flatten().collect();
     let lo = ground
         .iter()
         .fold(DVec2::splat(f64::INFINITY), |a, p| a.min(*p));
@@ -388,7 +401,7 @@ pub(super) fn build(
 
     // The roads, cut along the cells: the road's ground less its blocks,
     // which draw their own pavement and yards.
-    for road in super::terrain::roadway(d, &plan) {
+    for road in super::terrain::roadway(d, plan) {
         let pieces: Vec<((i64, i64), Vec<DVec2>)> = match size {
             None => vec![((0, 0), road)],
             Some(s) => {
@@ -419,7 +432,7 @@ pub(super) fn build(
         for (c, poly) in pieces {
             let look = street_look("road")?;
             let pts: Vec<DVec3> = poly.iter().map(|p| at(*p, 0.0)).collect();
-            let m = level_at(polygon(&pts, &[], DVec3::Y, &level), relief, 0.0);
+            let m = level_at(polygon(&pts, &[], DVec3::Y, &level), relief, depth);
             add_mesh(
                 cells
                     .entry(c)
@@ -452,7 +465,7 @@ pub(super) fn build(
                 acc,
                 &street_look("pavement")?,
                 0,
-                &level_at(polygon(&pave, &own, DVec3::Y, &level), relief, kerb),
+                &level_at(polygon(&pave, &own, DVec3::Y, &level), relief, depth + kerb),
                 centre(c),
             );
         }
@@ -492,11 +505,11 @@ pub(super) fn build(
                 }
                 for w in cuts.windows(2) {
                     let (a, b) = (p + (q - p) * w[0], p + (q - p) * w[1]);
-                    let (ga, gb) = (relief_at(a), relief_at(b));
+                    let (ga, gb) = (surface(a), surface(b));
                     let quad = [at(a, ga), at(b, gb), at(b, gb + kerb), at(a, ga + kerb)];
                     let m = polygon(&quad, &[], out, &|x: DVec3| {
                         let foot = DVec2::new(x.x, x.z);
-                        DVec2::new((foot - p).dot(e) % (len + 1.0), -(x.y - relief_at(foot)))
+                        DVec2::new((foot - p).dot(e) % (len + 1.0), -(x.y - surface(foot)))
                     });
                     add_mesh(acc, &look, 0, &m, centre(c));
                 }
@@ -538,14 +551,18 @@ pub(super) fn build(
             } else {
                 BTreeMap::new()
             };
-        // It stands at its lowest corner's pavement: on a slope its uphill
+        // It stands at its lowest corner: its front's on the pavement, on
+        // relief its others' on its levelled lot. On a slope its uphill
         // side runs into the ground, as a terrace's does.
-        let base = kerb
-            + lot
-                .footprint
-                .iter()
-                .map(|p| relief_at(*p))
-                .fold(f64::INFINITY, f64::min);
+        let base = lot
+            .footprint
+            .iter()
+            .enumerate()
+            .map(|(i, p)| match relief {
+                Some(r) if i >= 2 => r.at(*p),
+                _ => surface(*p) + kerb,
+            })
+            .fold(f64::INFINITY, f64::min);
         let built = grammar::build(
             g,
             &grammar::Lot {
@@ -623,7 +640,7 @@ pub(super) fn build(
     for (n, s) in plan.sites.iter().enumerate() {
         let prop = &d.props[s.prop];
         let c = cell_of(s.position);
-        let p = at(s.position, kerb + relief_at(s.position)) - centre(c);
+        let p = at(s.position, kerb + surface(s.position)) - centre(c);
         let cell = cells.entry(c).or_default();
         let name = format!("{rel}/{}-{n}", prop.desc.name);
         cell.entities.push(texts::placed(
@@ -642,10 +659,6 @@ pub(super) fn build(
         scene: Default::default(),
         scenes: Vec::new(),
         models: Vec::new(),
-        carve: d
-            .terrain
-            .as_ref()
-            .map(|on| super::terrain::carve(d, &plan, on)),
     };
     let mut placed = Vec::new();
     let group = format!("district-{:08x}", hash_bytes(rel.as_bytes()) as u32);

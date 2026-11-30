@@ -1,11 +1,12 @@
 # District street
 
 A 240 × 160 m cook-time district laid on a generated hillside (up to
-36 m of relief): its streets, pavements and lots follow the terrain
-smoothed over 30 m, the terrain takes that relief inside the district and
-banks into the hills round its streets and lots at 2:1 in cut and 1.5:1
-in fill, the banks painted with the terrain's stone layer; block backs no
-lot takes stay the hillside's turf. The
+36 m of relief): its streets are corridors of the terrain, each line
+following the ground smoothed over 30 m and conformed into it by the
+roads' grader, banked into the hills at 2:1 in cut and 1.5:1 in fill,
+painted with the terrain's stone layer out to the shoulders; its lots are
+levelled as plots are and block backs no lot takes stay the hillside's
+turf. The
 terrain's materials stage lays turf on the flats, rock on the steep faces
 and earth on the crests. Seeded building heights, facade materials,
 residential entrances and shopfronts. The street-facing ground storey has

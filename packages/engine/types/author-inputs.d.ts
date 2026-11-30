@@ -1204,28 +1204,34 @@ readonly "kerb"?: ((number) | (null));
 readonly "streets"?: (ReadonlyArray<(Input_districtDefinitions["Street"])> | (number extends ((Input_districtDefinitions["Street"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
 });
 /** The terrain the district is laid on, in the terrain's own metres about
-its centre. Its streets, pavements and lots follow the terrain's relief
-smoothed over `smooth` metres (the terrain before any district); the
-terrain takes that relief under its roadways (lowered by `depth`),
-pavements and lots, and its banks (`section`) meet the terrain round
-them, block backs and edges no lot takes included. */
+its centre. Its streets are corridors of the terrain, as a roads
+stage's roads are: each street's line follows the ground, smoothed
+over `smooth` metres, and `section` is conformed along it, as wide as
+its roadway and pavements; `parts` paint its bands. Its lots are
+levelled as plots are, each to its ground's mean, blending back over
+`bank`. Its streets, pavements, lots and props lie on the ground that
+leaves. */
 readonly "Terrain": ({
-/** Metres the ground lies below the roadways' surface (default 0.25). */
-readonly "depth"?: ((number) | (null));
-/** The terrain layer its banks are painted with (a rubble or stone
-face), over the terrain's materials where the carve moved the
-ground by more than 0.1 m, fully past 0.5 m; omitted: the terrain's
-materials, which run after the carve and classify its banks. */
-readonly "layer"?: ((number) | (null));
-/** The banks round what the district builds on: og.procgen's
-SplineSection by the distance from its edge (its width and depth
-unused; shoulder, slopes, reach, round, lower and raise as the
-section states). */
+/** Metres a levelled lot blends back to the ground over (default 6). */
+readonly "bank"?: ((number) | (null));
+/** The bands the streets paint into the terrain's paint overlay,
+outward from their lines, as a roads stage's parts; none paints
+nothing. At most 8, the last within the widest street's shoulder. */
+readonly "parts"?: (ReadonlyArray<(Input_districtDefinitions["og.RoadPart"])> | (number extends ((Input_districtDefinitions["og.RoadPart"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+/** The streets' cross-section: og.procgen's SplineSection, its width
+each street's roadway and pavements (`width` unused), its depth
+the ground under the roadway's surface. */
 readonly "section"?: (((Input_districtDefinitions["og.SplineSection"])) | ((null)));
-/** Metres the relief is smoothed over (about a Gaussian this wide;
-default 40, 0 keeps the terrain's own). */
+/** Metres a street's height is smoothed over along it (default 40). */
 readonly "smooth"?: ((number) | (null));
 readonly "terrain": (Input_districtDefinitions["ContentRef"]);
+});
+/** A band of a road a roads stage paints: from the previous part's `to` (the road's line, for the first) out to its own, either side. */
+readonly "og.RoadPart": ({
+/** The terrain layer it paints, 0 to 15. */
+readonly "layer"?: (number);
+/** Metres from the road's line the band reaches. */
+readonly "to"?: (number);
 });
 /** A cross-section stamped into the ground along a spline: a bed, a level shoulder, then banks that cut down into ground above the line and fill up from ground below it. */
 readonly "og.SplineSection": ({

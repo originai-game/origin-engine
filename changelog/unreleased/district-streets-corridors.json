@@ -1,0 +1,42 @@
+{
+  "breaking": [
+    {
+      "member": "file.district terrain.depth",
+      "change": "Removed. A district's streets are corridors of its terrain, conformed by the grader a roads stage uses; the ground lies `section.depth` under a street's surface, as under a road's.",
+      "fix": "Write `section: { depth: <the old depth> }` (the old default was 0.25; the section's is 0).",
+      "find": [
+        "file.district"
+      ]
+    },
+    {
+      "member": "file.district terrain.smooth",
+      "change": "Now the metres a street's height is smoothed over along its line, as a roads stage's `smooth`; the district no longer lies on a smoothed copy of the terrain but on the ground its streets and lots leave.",
+      "fix": "Keep the value to smooth each street's profile over the same metres.",
+      "find": [
+        "file.district"
+      ]
+    },
+    {
+      "member": "file.district terrain.section",
+      "change": "The section conformed along each street's centreline, its width the street's roadway and pavements (`width` unused) and its `depth` the ground under the roadway's surface; no longer the banks round a polygon carve.",
+      "fix": "Keep shoulder, slopes, reach, round, lower and raise; add `depth` for the old `terrain.depth`.",
+      "find": [
+        "file.district"
+      ]
+    },
+    {
+      "member": "file.district terrain.layer",
+      "change": "Replaced by `parts`: bands of the streets outward from their lines, each painting its own layer, as a roads stage's parts. Banks are no longer painted: the terrain's materials classify them.",
+      "fix": "Write `parts: [{ to: <metres from the street's line>, layer: <the old layer> }]`, at most to the widest street's shoulder edge.",
+      "find": [
+        "file.district"
+      ]
+    }
+  ],
+  "added": [
+    {
+      "member": "file.district terrain.bank",
+      "summary": "A district's lots are levelled as a plots stage levels its plots, each to its ground's mean, blending back to the ground over `bank` metres (default 6); a building's back stands on its lot, its front on the pavement."
+    }
+  ]
+}

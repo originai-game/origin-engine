@@ -1,8 +1,8 @@
 import { file, ref } from "@origingame/engine/author";
 
 // Rolling noise 0 to 36 m the district is laid on: turf on the flats, rock
-// on the steep faces, and a fourth layer of earth and stones the
-// district's carve paints on the banks round it (districts/town.ts).
+// on the steep faces, and a fourth layer of stone the district's streets
+// paint out to their shoulders (districts/town.ts).
 export default file.terrain({
   generate: {
     size: { x: 512, y: 512 }, columns: 257, rows: 257, seed: 3,
@@ -32,7 +32,7 @@ export default file.terrain({
       normal: ref("base/terrain/textures/forest_ground_04_nor_gl_1k"),
       color: [0.9, 0.8, 0.66], roughness: 1, tile: 3, antiTiling: 0.6, macroVariation: 0.3, far: 4,
     },
-    // The district's banks: dressed stone over the cut and fill.
+    // The district's streets: dressed stone along their shoulders.
     {
       albedo: ref("base/terrain/textures/rock_face_03_grey_1k"),
       normal: ref("base/terrain/textures/rock_face_03_nor_gl_1k"),

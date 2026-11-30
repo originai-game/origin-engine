@@ -871,30 +871,8 @@ impl Roads {
         // the hills it was laid over.
         // The router's roads come first, then the given ones.
         let planned = routed.len();
-        for p in &self.paths {
-            routed.push(Road {
-                points: p
-                    .iter()
-                    .map(|q| {
-                        let y = crate::place::drawn(lattice, height, q[0], q[1])
-                            .map_or(0.0, |s| f64::from(s.0));
-                        [q[0], y, q[1]]
-                    })
-                    .collect(),
-                bridges: vec![],
-                fords: vec![],
-                ends: [u32::MAX; 2],
-            });
-        }
-        let mut weight = Field {
-            region: height.region,
-            data: vec![0.0f32; height.data.len()],
-        };
-        let mut distance = Field {
-            region: height.region,
-            data: vec![f32::INFINITY; height.data.len()],
-        };
-        let step = lattice.spacing[0].min(lattice.spacing[1]);
+        routed.extend(self.paths.iter().map(|p| given(lattice, height, p)));
+        let mut grader = Grader::new(lattice, height.region);
         let mut laid = Vec::with_capacity(routed.len());
         for (k, road) in routed.iter().enumerate() {
             let profile = Profile {
@@ -907,55 +885,11 @@ impl Roads {
                 },
                 lift: 0.0,
             };
-            let mut points: Vec<Vec3> = road
-                .points
-                .iter()
-                .map(|p| Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32))
-                .collect();
-            points.dedup();
-            if points.len() < 2 {
-                continue;
-            }
-            let curve = Curve::new(PathDesc {
-                points: points.clone(),
-                closed: false,
-                kind: PathKind::CatmullRom,
-                tension: 0.5,
-            })?;
-            // Each point's distance along the curve, for its crossings.
-            let along: Vec<f64> = points
-                .iter()
-                .map(|&p| f64::from(curve.nearest(p).t) * f64::from(curve.length()))
-                .collect();
-            let ranges = |list: &[[usize; 2]]| -> Vec<[f64; 2]> {
-                list.iter()
-                    .filter(|[a, b]| *b < along.len() && a < b)
-                    .map(|&[a, b]| [along[a], along[b]])
-                    .collect()
-            };
-            let (bridges, fords) = (ranges(&road.bridges), ranges(&road.fords));
-            let line = Line::new(
-                &curve,
-                &profile,
-                Some(spline::Ground { lattice, height }),
-                step,
-                &bridges,
-            )?;
-            spline::conform(
-                lattice,
-                height,
-                Some(&mut weight),
-                Some(&mut distance),
-                &line,
-                &self.section,
-                &bridges,
-            )?;
-            laid.push(Laid {
-                line,
-                bridges,
-                fords,
-            });
+            laid.extend(grader.lay(height, road, PathKind::CatmullRom, &profile, &self.section)?);
         }
+        let Grader {
+            weight, distance, ..
+        } = grader;
         let blocked = Field {
             region: height.region,
             data: (0..height.data.len())
@@ -969,5 +903,265 @@ impl Roads {
             blocked,
             sites,
         })
+    }
+}
+
+/// A road given as points (world x and z), at the ground's heights there.
+fn given(lattice: &Lattice, height: &Field<f32>, points: &[[f64; 2]]) -> Road {
+    Road {
+        points: points
+            .iter()
+            .map(|q| {
+                let y = crate::place::drawn(lattice, height, q[0], q[1])
+                    .map_or(0.0, |s| f64::from(s.0));
+                [q[0], y, q[1]]
+            })
+            .collect(),
+        bridges: vec![],
+        fords: vec![],
+        ends: [u32::MAX; 2],
+    }
+}
+
+/// The corridor grader: lines laid over the ground one after another and
+/// conformed into it ([`spline::conform`]), each later line's banks giving
+/// way to the beds and shoulders before it, two beds meeting halfway.
+pub struct Grader<'a> {
+    lattice: &'a Lattice,
+    /// 1 on a line's bed, falling to 0 across its shoulder.
+    pub weight: Field<f32>,
+    /// Metres from each sample to the nearest line, within its bed and
+    /// shoulders (infinite elsewhere and under bridges).
+    pub distance: Field<f32>,
+}
+
+impl<'a> Grader<'a> {
+    pub fn new(lattice: &'a Lattice, region: crate::region::Region) -> Grader<'a> {
+        Grader {
+            lattice,
+            weight: Field {
+                region,
+                data: vec![0.0; region.len()],
+            },
+            distance: Field {
+                region,
+                data: vec![f32::INFINITY; region.len()],
+            },
+        }
+    }
+
+    /// Lays `road` as a curve of `kind` through its points, its heights
+    /// by `profile`, and conforms `section` along it into `height` (its
+    /// bridges left alone). None when its points do not make a line.
+    pub fn lay(
+        &mut self,
+        height: &mut Field<f32>,
+        road: &Road,
+        kind: PathKind,
+        profile: &Profile,
+        section: &Section,
+    ) -> Result<Option<Laid>, String> {
+        let lattice = self.lattice;
+        let mut points: Vec<Vec3> = road
+            .points
+            .iter()
+            .map(|p| Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32))
+            .collect();
+        points.dedup();
+        if points.len() < 2 {
+            return Ok(None);
+        }
+        let curve = Curve::new(PathDesc {
+            points: points.clone(),
+            closed: false,
+            kind,
+            tension: 0.5,
+        })?;
+        // Each point's distance along the curve, for its crossings.
+        let along: Vec<f64> = points
+            .iter()
+            .map(|&p| f64::from(curve.nearest(p).t) * f64::from(curve.length()))
+            .collect();
+        let ranges = |list: &[[usize; 2]]| -> Vec<[f64; 2]> {
+            list.iter()
+                .filter(|[a, b]| *b < along.len() && a < b)
+                .map(|&[a, b]| [along[a], along[b]])
+                .collect()
+        };
+        let (bridges, fords) = (ranges(&road.bridges), ranges(&road.fords));
+        let line = Line::new(
+            &curve,
+            profile,
+            Some(spline::Ground { lattice, height }),
+            lattice.spacing[0].min(lattice.spacing[1]),
+            &bridges,
+        )?;
+        spline::conform(
+            lattice,
+            height,
+            Some(&mut self.weight),
+            Some(&mut self.distance),
+            &line,
+            section,
+            &bridges,
+        )?;
+        Ok(Some(Laid {
+            line,
+            bridges,
+            fords,
+        }))
+    }
+}
+
+/// A street a [`Streets`] step lays: the points (world x and z) its line
+/// runs straight between, and the full width its section levels.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Street {
+    pub points: Vec<[f64; 2]>,
+    pub width: f32,
+}
+
+/// Streets laid where they are given (a district's), each its own width
+/// of one section, conformed into the ground by the grader roads are
+/// ([`Grader`]); then lots between them levelled as plots are
+/// ([`crate::settle::level`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Streets {
+    pub streets: Vec<Street>,
+    /// The cross-section; each street's width replaces its own.
+    pub section: Section,
+    /// The profile's smoothing window in metres.
+    pub smooth: f32,
+    /// Lots, world x and z, convex and counter-clockwise (positive area
+    /// in x, z): each levelled to its ground's mean.
+    pub lots: Vec<Vec<[f64; 2]>>,
+    /// Metres a levelled lot blends back to the ground over.
+    pub bank: f32,
+}
+
+impl Streets {
+    pub fn check(&self) -> Result<(), String> {
+        for s in &self.streets {
+            Section {
+                width: s.width,
+                ..self.section
+            }
+            .check()?;
+            if s.points.len() < 2 || s.points.iter().flatten().any(|v| !v.is_finite()) {
+                return Err("streets: a street needs at least two finite points".into());
+            }
+        }
+        for (key, v) in [("smooth", self.smooth), ("bank", self.bank)] {
+            if !(v.is_finite() && v >= 0.0) {
+                return Err(format!("streets.{key} must be at least 0, got {v}"));
+            }
+        }
+        for lot in &self.lots {
+            let n = lot.len();
+            let convex = n >= 3
+                && lot.iter().flatten().all(|v| v.is_finite())
+                && (0..n).all(|i| {
+                    let (o, a, b) = (lot[i], lot[(i + 1) % n], lot[(i + 2) % n]);
+                    (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]) >= -1e-9
+                });
+            if !convex {
+                return Err("streets: a lot needs three or more finite points, convex and counter-clockwise".into());
+            }
+        }
+        Ok(())
+    }
+
+    /// The widest street's level zone: the farthest from its line a part
+    /// may paint.
+    pub fn level(&self) -> f64 {
+        self.streets
+            .iter()
+            .map(|s| {
+                Section {
+                    width: s.width,
+                    ..self.section
+                }
+                .level()
+            })
+            .fold(0.0, f64::max)
+    }
+
+    /// Every parameter that changes what it makes.
+    pub fn params(&self, h: &mut og_core::hash::StableHasher) {
+        let Section {
+            width,
+            shoulder,
+            depth,
+            bowl,
+            cut,
+            fill,
+            reach,
+            round,
+            lower,
+            raise,
+        } = self.section;
+        for v in [
+            width,
+            shoulder,
+            depth,
+            cut,
+            fill,
+            reach,
+            round,
+            self.smooth,
+            self.bank,
+        ] {
+            h.write_u32(v.to_bits());
+        }
+        h.write_u32(u32::from(bowl) | u32::from(lower) << 1 | u32::from(raise) << 2);
+        h.write_u64(self.streets.len() as u64);
+        for s in &self.streets {
+            h.write_u32(s.width.to_bits());
+            h.write_u64(s.points.len() as u64);
+            for p in &s.points {
+                h.write_u64(p[0].to_bits());
+                h.write_u64(p[1].to_bits());
+            }
+        }
+        h.write_u64(self.lots.len() as u64);
+        for lot in &self.lots {
+            h.write_u64(lot.len() as u64);
+            for p in lot {
+                h.write_u64(p[0].to_bits());
+                h.write_u64(p[1].to_bits());
+            }
+        }
+    }
+
+    /// Lays the streets over `height` at its grade, straight between their
+    /// points, and levels the lots off them; answers the streets' weight
+    /// and distance fields ([`Grader`]).
+    pub fn run(
+        &self,
+        lattice: &Lattice,
+        height: &mut Field<f32>,
+    ) -> Result<(Field<f32>, Field<f32>), String> {
+        self.check()?;
+        let profile = Profile {
+            height: Height::Ground,
+            smooth: self.smooth,
+            grade: 0.0,
+            lift: 0.0,
+        };
+        let mut grader = Grader::new(lattice, height.region);
+        for s in &self.streets {
+            let section = Section {
+                width: s.width,
+                ..self.section
+            };
+            let road = given(lattice, height, &s.points);
+            grader.lay(height, &road, PathKind::Linear, &profile, &section)?;
+        }
+        let blocked = Field {
+            region: height.region,
+            data: grader.weight.data.iter().map(|&w| w > 0.0).collect(),
+        };
+        crate::settle::level(lattice, height, &blocked, &self.lots, self.bank);
+        Ok((grader.weight, grader.distance))
     }
 }

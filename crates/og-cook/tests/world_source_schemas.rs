@@ -409,7 +409,8 @@ fn district_and_grammar_author_contracts() {
         "buildings":{"density":0.6,"height":[3,12],"heightNoise":{"frequency":0.03,"share":0.7},
             "rules":[{"grammar":{"$ogRef":"base/grammar/blocks"},"weight":2}]},
         "props":[{"name":"lamp","model":{"$ogRef":"base/model/lamp"},"collider":{"kind":"box","size":[1,3,2]}}],
-        "cells":{"size":64,"load":90},"terrain":{"terrain":{"$ogRef":"base/terrain/north"},"depth":0.3}});
+        "cells":{"size":64,"load":90},"terrain":{"terrain":{"$ogRef":"base/terrain/north"},"section":{"depth":0.3},"smooth":30,
+            "parts":[{"to":3,"layer":2}]}});
     let mut ts = String::new();
     for (kind, name, value) in [
         ("grammar", "Grammar", grammar),
@@ -434,7 +435,8 @@ fn district_and_grammar_author_contracts() {
         ("/buildings/density", json!(1.01)),
         ("/props/0/collider/size", json!([1, 0, 2])),
         ("/cells/size", json!(7.99)),
-        ("/terrain/depth", json!(1e39)),
+        ("/terrain/smooth", json!(1e39)),
+        ("/terrain/parts/0/layer", json!(16)),
         ("/materials", json!("base/materials/stone")),
         (
             "/region",

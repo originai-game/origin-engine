@@ -182,52 +182,61 @@ pub(crate) fn expand(
 ) -> Result<(), String> {
     let packed = std::sync::Arc::new(records.packed()?);
     let (libraries, generated) = libraries(sources)?;
-    let mut extra = Vec::new();
-    let mut carves = Vec::new();
-    for s in sources.iter_mut() {
+    let located = |rel: &str, e: String| {
+        let content = &declarations[rel];
+        crate::cook::source_content::diagnostic(content.source(), &content.entry().file, "", e)
+            .to_string()
+    };
+    // Each district's plan, and the streets it lays into its terrain.
+    let mut planned = Vec::new();
+    let mut laid: BTreeMap<String, Vec<terrain::DistrictStreets>> = BTreeMap::new();
+    for (at, s) in sources.iter().enumerate() {
         if s.kind != &DISTRICT || s.error.is_some() {
             continue;
         }
+        let d = parse::district(s.input()?).map_err(|e| located(&s.rel, e))?;
+        let plan = build::plan(&d).map_err(|e| located(&s.rel, e))?;
+        if let Some(on) = &d.terrain {
+            if !terrains.contains_key(&on.id) {
+                let e = format!("terrain `{}` is not a terrain content ID", on.id);
+                return Err(located(&s.rel, e));
+            }
+            laid.entry(on.id.clone())
+                .or_default()
+                .push(terrain::streets(&plan, on));
+        }
+        planned.push((at, d, plan));
+    }
+    // The ground each terrain's districts lie on: its surface with every
+    // district's streets laid.
+    let mut reliefs = BTreeMap::new();
+    for (id, streets) in &laid {
+        let field = terrains[id].with_streets(streets)?;
+        reliefs.insert(id.clone(), terrain::Relief::of(&field));
+    }
+    let mut extra = Vec::new();
+    for (at, d, plan) in planned {
+        let s = &mut sources[at];
         let content = &declarations[&s.rel];
         let mut images = BTreeMap::new();
-        let out = parse::district(s.input()?)
-            .and_then(|d| {
-                let (materials, module) = libraries.get(&d.materials).ok_or_else(|| {
-                    format!("`{}` is not a material library content ID", d.materials)
-                })?;
-                images = library_images(&s.rel, materials, module, &generated)?;
-                // What it names is part of it, built or not.
-                consumed.insert(d.materials.clone());
-                consumed.extend(d.buildings.rules.iter().map(|r| r.grammar.clone()));
-                let relief = match &d.terrain {
-                    Some(on) => {
-                        let t = terrains.get(&on.id).ok_or_else(|| {
-                            format!("terrain `{}` is not a terrain content ID", on.id)
-                        })?;
-                        Some(terrain::Relief::of(&t.before_districts()?, on.smooth))
-                    }
-                    None => None,
-                };
-                build::build(&s.rel, &d, materials, grammars, relief.as_ref())
-            })
-            .map_err(|e| {
-                crate::cook::source_content::diagnostic(
-                    content.source(),
-                    &content.entry().file,
-                    "",
-                    e,
-                )
-                .to_string()
-            })?;
+        let out = (|| {
+            let (materials, module) = libraries
+                .get(&d.materials)
+                .ok_or_else(|| format!("`{}` is not a material library content ID", d.materials))?;
+            images = library_images(&s.rel, materials, module, &generated)?;
+            // What it names is part of it, built or not.
+            consumed.insert(d.materials.clone());
+            consumed.extend(d.buildings.rules.iter().map(|r| r.grammar.clone()));
+            let relief = d.terrain.as_ref().map(|on| &reliefs[&on.id]);
+            build::build(&s.rel, &d, &plan, materials, grammars, relief)
+        })()
+        .map_err(|e| located(&s.rel, e))?;
         let mut doc = scene::Document::scene(out.scene);
         doc.locate(content);
         doc.records = packed.clone();
         s.bytes = serde_json::to_vec(&doc).map_err(|e| e.to_string())?;
         s.scene = Some(std::sync::Arc::new(doc));
         s.kind = &scene::SCENE;
-        if let Some(carve) = out.carve {
-            carves.push(carve);
-        }
         // Generated glTF URIs are rooted at the captured material
         // library's assets/. There is no authored model file to re-read.
         let made = |rel: String, kind: Kind, bytes: Vec<u8>| Source::made(root, rel, kind, bytes);
@@ -250,16 +259,13 @@ pub(crate) fn expand(
             extra.push(source);
         }
     }
-    for carve in carves {
-        // Settings enter the cook stamp. A nav bake reading this terrain
-        // needs the same carve and must invalidate when its streets move.
-        for s in sources.iter_mut() {
-            // Navigation consumes the terrain's shared checked surface, so
-            // only the owning terrain receives these native district stamps.
-            if s.rel != carve.terrain {
-                continue;
-            }
-            s.settings.carves.push(carve.clone());
+    // Settings enter the cook stamp. A nav bake reading this terrain
+    // needs the same streets and must invalidate when they move.
+    // Navigation consumes the terrain's shared checked surface, so only
+    // the owning terrain receives these native district steps.
+    for s in sources.iter_mut() {
+        if let Some(streets) = laid.remove(&s.rel) {
+            s.settings.streets.extend(streets);
         }
     }
     sources.extend(extra);

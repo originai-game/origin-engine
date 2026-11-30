@@ -72,8 +72,8 @@ pub enum Step {
     },
     /// Lakes and rivers on the latest flow, their channels carved
     /// ([`water`]). At most one, and no step after it changes the ground
-    /// but roads, which bridge its rivers or ford them in their beds, and
-    /// plots, which keep clear of its water.
+    /// but roads, which bridge its rivers or ford them in their beds,
+    /// plots, which keep clear of its water, and streets.
     Water(Water),
     /// Limits the heights to `[low, high]` metres.
     Clamp([f32; 2]),
@@ -106,42 +106,21 @@ pub enum Step {
     },
     /// The material control map over the heights as they stand. No step
     /// after it moves the ground: it classifies the final slopes, heights
-    /// and cuts, and what roads, plots, edits and shapes paint lies over it.
+    /// and cuts, and what roads, plots, streets and edits paint lies over
+    /// it.
     Materials(Materials),
     /// An edit layer over the heights, the paint overlay and the holes as
     /// they stand, in metres about the terrain's centre
     /// ([`crate::edit`]).
     Edit(EditLayer),
-    /// A change to the ground made outside the recipe (a district's
-    /// carve), over the heights as they stand.
-    Shape(Shape),
-}
-
-/// A change to the whole ground a recipe's host makes ([`Step::Shape`]):
-/// it moves the heights and may paint what it moved on one layer into
-/// the paint overlay.
-pub trait Shaping: Send + Sync + std::fmt::Debug {
-    /// Every parameter that changes what it makes.
-    fn params(&self, h: &mut StableHasher);
-    /// The layer it paints (`None`: it paints nothing).
-    fn layer(&self) -> Option<u32>;
-    /// `heights` (the whole lattice) moved, and each sample's paint
-    /// weight in 0..=1 when it paints.
-    fn run(
-        &self,
-        lattice: &Lattice,
-        heights: &mut Field<f32>,
-    ) -> Result<Option<Field<f32>>, String>;
-}
-
-/// A [`Shaping`] a recipe holds; two are equal when they are the same.
-#[derive(Clone, Debug)]
-pub struct Shape(pub Arc<dyn Shaping>);
-
-impl PartialEq for Shape {
-    fn eq(&self, other: &Shape) -> bool {
-        Arc::ptr_eq(&self.0, &other.0)
-    }
+    /// Streets laid where they are given (a district's) and conformed by
+    /// the grader roads are, then the lots between them levelled as plots
+    /// are; each of `parts` paints its band of the streets as a roads
+    /// step's parts do. Points are terrain-centred metres.
+    Streets {
+        streets: crate::road::Streets,
+        parts: Vec<Part>,
+    },
 }
 
 impl Step {
@@ -159,7 +138,7 @@ impl Step {
             Step::Plots { .. } => "plots",
             Step::Materials(_) => "materials",
             Step::Edit(_) => "edit",
-            Step::Shape(_) => "shape",
+            Step::Streets { .. } => "streets",
         }
     }
 }
@@ -320,7 +299,7 @@ impl Recipe {
             let ground = moves
                 && !matches!(
                     step,
-                    Step::Water(_) | Step::Roads { .. } | Step::Plots { .. } | Step::Shape(_)
+                    Step::Water(_) | Step::Roads { .. } | Step::Plots { .. } | Step::Streets { .. }
                 );
             if watered && ground {
                 return Err(format!(
@@ -329,13 +308,13 @@ impl Recipe {
                 ));
             }
             // The phases run in order: relief, water, corridors (roads,
-            // plots, a host's shapes), materials. A corridor is laid on the
+            // plots, streets), materials. A corridor is laid on the
             // ground the relief and the water left, so nothing reshapes or
             // re-routes it after; an edit layer may sculpt the relief or
             // dress the corridors, wherever it stands before the materials.
             let phase = match step {
                 Step::Water(_) => Some(1),
-                Step::Roads { .. } | Step::Plots { .. } | Step::Shape(_) => Some(2),
+                Step::Roads { .. } | Step::Plots { .. } | Step::Streets { .. } => Some(2),
                 Step::Materials(_) | Step::Edit(_) => None,
                 _ => Some(0),
             };
@@ -405,17 +384,11 @@ impl Recipe {
                 }
                 Step::Roads { roads, parts } => {
                     roads.check().map_err(|e| format!("stages[{i}]: {e}"))?;
-                    if parts.len() > PARTS {
-                        return Err(format!("{}: at most {PARTS} parts", at("parts")));
-                    }
-                    let mut inner = 0.0f32;
-                    for (k, p) in parts.iter().enumerate() {
-                        let at = |key: &str| format!("stages[{i}].parts[{k}].{key}");
-                        whole(&at("layer"), p.layer, 0, MAX_TERRAIN_LAYERS as u32 - 1)?;
-                        number(&at("to"), p.to, inner + 1e-3, roads.section.level() as f32)
-                            .map_err(|e| format!("{e} (each part reaches past the last, at most to the shoulder's edge)"))?;
-                        inner = p.to;
-                    }
+                    check_parts(i, parts, roads.section.level())?;
+                }
+                Step::Streets { streets, parts } => {
+                    streets.check().map_err(|e| format!("stages[{i}]: {e}"))?;
+                    check_parts(i, parts, streets.level())?;
                 }
                 Step::Plots { plots, layer } => {
                     plots.check().map_err(|e| format!("stages[{i}]: {e}"))?;
@@ -432,11 +405,6 @@ impl Recipe {
                     }
                 }
                 Step::Edit(layer) => layer.check().map_err(|e| format!("stages[{i}]: {e}"))?,
-                Step::Shape(s) => {
-                    if let Some(l) = s.0.layer() {
-                        whole(&at("layer"), l, 0, MAX_TERRAIN_LAYERS as u32 - 1)?;
-                    }
-                }
                 Step::Materials(m) => {
                     laid = Some(i);
                     if self.control.is_some() {
@@ -675,18 +643,7 @@ impl Recipe {
                     roads.push((g.port(at, "lines")?, g.port(at, "heights")?, w));
                     sites.push(g.port(at, "sites")?);
                     let distance = g.port(at, "distance")?;
-                    let mut inner = 0.0;
-                    for p in parts {
-                        let band = g.add(
-                            PartStage {
-                                band: [inner, p.to],
-                            },
-                            &[distance],
-                        )?;
-                        let w = g.port(band, "weight")?;
-                        overlay = paint_step(&mut g, w, p.layer, &overlay)?;
-                        inner = p.to;
-                    }
+                    overlay = paint_parts(&mut g, distance, parts, overlay)?;
                     laid = Some([
                         g.port(at, "blocked")?,
                         g.port(at, "lines")?,
@@ -779,12 +736,21 @@ impl Recipe {
                         .collect();
                     at
                 }
-                Step::Shape(shape) => {
-                    let at = g.add(ShapeStage(shape.clone()), &[heights])?;
-                    if let Some(l) = shape.0.layer() {
-                        let w = g.port(at, "weight")?;
-                        overlay = paint_step(&mut g, w, l, &overlay)?;
+                Step::Streets { streets: st, parts } => {
+                    let half = [f64::from(size[0]) * 0.5, f64::from(size[1]) * 0.5];
+                    let shift = |p: &[f64; 2]| [p[0] + half[0], p[1] + half[1]];
+                    let mut st = st.clone();
+                    for s in &mut st.streets {
+                        s.points = s.points.iter().map(shift).collect();
                     }
+                    st.lots = st
+                        .lots
+                        .iter()
+                        .map(|l| l.iter().map(shift).collect())
+                        .collect();
+                    let at = g.add(StreetsStage(st), &[heights])?;
+                    let distance = g.port(at, "distance")?;
+                    overlay = paint_parts(&mut g, distance, parts, overlay)?;
                     at
                 }
             };
@@ -1413,30 +1379,28 @@ impl Stage for ClampStage {
 /// The inputs of a paint node: its weight, then the control pages.
 const PAINT_READS: [&str; 5] = ["weight", "control0", "control1", "control2", "control3"];
 
-/// A [`Step::Shape`]: the host's change to the whole ground.
-struct ShapeStage(Shape);
+/// [`crate::road::Streets`] over the region (its points lattice metres):
+/// global (its lines cross it).
+struct StreetsStage(crate::road::Streets);
 
-impl Stage for ShapeStage {
-    fn kind(&self) -> &'static str {
-        "shape"
-    }
-    fn reads(&self) -> &'static [&'static str] {
-        &["heights"]
-    }
-    fn writes(&self) -> &'static [&'static str] {
-        &["heights", "weight"]
-    }
-    fn reach(&self) -> Reach {
+impl Stage for StreetsStage {
+    slots!(
+        "streets",
+        ["heights"],
+        ["heights", "weight", "distance"],
         Reach::Global
-    }
+    );
     fn params(&self, h: &mut StableHasher) {
-        self.0.0.params(h);
+        self.0.params(h);
     }
     fn run(&self, cx: &Context, i: &[&Layer]) -> Result<Vec<Layer>, String> {
         let mut heights = i[0].f32()?.clone();
-        let weight = self.0.0.run(cx.lattice, &mut heights)?;
-        let weight = weight.unwrap_or_else(|| Field::from_fn(cx.region, |_, _| 0.0));
-        Ok(vec![Layer::F32(heights), Layer::F32(weight)])
+        let (weight, distance) = self.0.run(cx.lattice, &mut heights)?;
+        Ok(vec![
+            Layer::F32(heights),
+            Layer::F32(weight),
+            Layer::F32(distance),
+        ])
     }
 }
 
@@ -1960,6 +1924,61 @@ impl Stage for RoadsStage {
 
 /// The most parts a roads step paints.
 const PARTS: usize = 8;
+
+/// Refuses more than [`PARTS`] parts of step `i`, a layer out of range, and
+/// a part that does not reach past the last or reaches past `level`, the
+/// level zone's edge.
+fn check_parts(i: usize, parts: &[Part], level: f64) -> Result<(), String> {
+    if parts.len() > PARTS {
+        return Err(format!("stages[{i}].parts: at most {PARTS} parts"));
+    }
+    let mut inner = 0.0f32;
+    for (k, p) in parts.iter().enumerate() {
+        let at = |key: &str| format!("stages[{i}].parts[{k}].{key}");
+        if p.layer >= MAX_TERRAIN_LAYERS as u32 {
+            return Err(format!(
+                "{}: expected an integer in 0..={}, got {}",
+                at("layer"),
+                MAX_TERRAIN_LAYERS - 1,
+                p.layer
+            ));
+        }
+        let hi = level as f32;
+        if !(p.to.is_finite() && p.to >= inner + 1e-3 && p.to <= hi) {
+            return Err(format!(
+                "{}: expected a finite number in {}..={hi}, got {} (each part reaches past the last, at most to the shoulder's edge)",
+                at("to"),
+                inner + 1e-3,
+                p.to
+            ));
+        }
+        inner = p.to;
+    }
+    Ok(())
+}
+
+/// Each of `parts`, outward from the line, painted by its band of a
+/// distance field over `overlay`.
+fn paint_parts(
+    g: &mut Graph,
+    distance: Port,
+    parts: &[Part],
+    mut overlay: Vec<Port>,
+) -> Result<Vec<Port>, String> {
+    let mut inner = 0.0;
+    for p in parts {
+        let band = g.add(
+            PartStage {
+                band: [inner, p.to],
+            },
+            &[distance],
+        )?;
+        let w = g.port(band, "weight")?;
+        overlay = paint_step(g, w, p.layer, &overlay)?;
+        inner = p.to;
+    }
+    Ok(overlay)
+}
 
 /// A band of a road's bed and shoulders a roads step paints: from the
 /// last part's `to` (the line, for the first) out to its own, in metres

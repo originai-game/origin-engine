@@ -56,6 +56,7 @@ idl_types!(
     SplineAlongDesc,
     BuildingDesc,
     SplineSection,
+    RoadPart,
 );
 
 /// The fields a cook struct supplies in place of an IDL desc's, by their

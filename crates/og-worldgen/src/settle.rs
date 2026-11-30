@@ -323,19 +323,21 @@ fn cross(o: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
     (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
 }
 
-/// Whether `p` is inside the counter-clockwise convex quad `q`.
-fn inside(q: &[[f64; 2]; 4], p: [f64; 2]) -> bool {
-    (0..4).all(|i| cross(q[i], q[(i + 1) % 4], p) >= 0.0)
+/// Whether `p` is inside the counter-clockwise convex polygon `q`.
+fn inside(q: &[[f64; 2]], p: [f64; 2]) -> bool {
+    let n = q.len();
+    (0..n).all(|i| cross(q[i], q[(i + 1) % n], p) >= 0.0)
 }
 
-/// Distance from `p` to the convex quad `q` (0 inside).
-pub(crate) fn outside(q: &[[f64; 2]; 4], p: [f64; 2]) -> f64 {
+/// Distance from `p` to the convex polygon `q` (0 inside).
+pub(crate) fn outside(q: &[[f64; 2]], p: [f64; 2]) -> f64 {
     if inside(q, p) {
         return 0.0;
     }
-    (0..4)
+    let n = q.len();
+    (0..n)
         .map(|i| {
-            let (a, b) = (q[i], q[(i + 1) % 4]);
+            let (a, b) = (q[i], q[(i + 1) % n]);
             let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
             let l2 = dx * dx + dz * dz;
             let t = if l2 > 0.0 {
@@ -350,7 +352,7 @@ pub(crate) fn outside(q: &[[f64; 2]; 4], p: [f64; 2]) -> f64 {
 }
 
 /// The lattice samples (haloed column, row) inside `q`, in row order.
-fn samples(lattice: &Lattice, f: &Field<f32>, q: &[[f64; 2]; 4], grow: f64) -> Vec<(usize, usize)> {
+fn samples(lattice: &Lattice, f: &Field<f32>, q: &[[f64; 2]], grow: f64) -> Vec<(usize, usize)> {
     let region = f.region;
     let first = region.index(0, 0);
     let (lo, hi) = q
@@ -446,7 +448,6 @@ pub fn plots(
     let region = height.region;
     let cols = region.columns();
     let mut taken = vec![false; region.len()];
-    let mut owner = vec![u32::MAX; region.len()];
     let mut out: Vec<Plot> = Vec::new();
     let mut samples_of: Vec<Vec<(usize, usize)>> = Vec::new();
     let r2 = f64::from(p.radius) * f64::from(p.radius);
@@ -525,7 +526,6 @@ pub fn plots(
                 }
                 for &(c, r) in &at {
                     taken[r * cols + c] = true;
-                    owner[r * cols + c] = out.len() as u32;
                 }
                 out.push(Plot {
                     footprint: quad,
@@ -542,32 +542,12 @@ pub fn plots(
         }
     }
     if p.level {
-        let grow = f64::from(p.bank);
-        let ground0 = height.data.clone();
-        for (k, plot) in out.iter().enumerate() {
-            let pad = f64::from(plot.height);
-            for (c, r) in samples(lattice, height, &plot.footprint, grow) {
-                let i = r * cols + c;
-                // Roads, water and other plots keep their ground.
-                if (blocked.data[i] && !taken[i]) || (taken[i] && owner[i] != k as u32) {
-                    continue;
-                }
-                let q = lattice.position(region.index(c, r));
-                let dist = outside(&plot.footprint, q);
-                let t = if grow > 0.0 {
-                    (1.0 - dist / grow).clamp(0.0, 1.0)
-                } else {
-                    1.0
-                };
-                let w = t * t * (3.0 - 2.0 * t);
-                let g = f64::from(ground0[i]);
-                let v = g + (pad - g) * w;
-                // Where two banks meet, the one nearer its pad wins.
-                if w >= 1.0 || (f64::from(height.data[i]) - g).abs() < (v - g).abs() {
-                    height.data[i] = v as f32;
-                }
-            }
-        }
+        let pads: Vec<Pad> = out
+            .iter()
+            .zip(&samples_of)
+            .map(|(plot, at)| (&plot.footprint[..], &at[..]))
+            .collect();
+        level_pads(lattice, height, blocked, &pads, p.bank);
         for (plot, at) in out.iter_mut().zip(&samples_of) {
             let (mean, low, high, slope) = ground(lattice, height, at);
             (plot.height, plot.low, plot.high, plot.slope) = (mean, low, high, slope);
@@ -583,4 +563,89 @@ pub fn plots(
         }
     }
     Ok((out, mask))
+}
+
+/// A pad: its footprint and the samples inside it.
+type Pad<'a> = (&'a [[f64; 2]], &'a [(usize, usize)]);
+
+/// Levels each of `pads` (a convex counter-clockwise footprint and the
+/// samples inside it, none shared) to its samples' mean height, blending
+/// back to the ground over `bank` metres. Roads and water (`blocked`) and
+/// the other pads keep their ground; where two banks meet, the one nearer
+/// its pad wins.
+fn level_pads(
+    lattice: &Lattice,
+    height: &mut Field<f32>,
+    blocked: &Field<bool>,
+    pads: &[Pad],
+    bank: f32,
+) {
+    let region = height.region;
+    let cols = region.columns();
+    let mut owner = vec![u32::MAX; region.len()];
+    for (k, (_, at)) in pads.iter().enumerate() {
+        for &(c, r) in *at {
+            owner[r * cols + c] = k as u32;
+        }
+    }
+    let grow = f64::from(bank);
+    let ground0 = height.data.clone();
+    for (k, (footprint, at)) in pads.iter().enumerate() {
+        let pad = at
+            .iter()
+            .map(|&(c, r)| f64::from(ground0[r * cols + c]))
+            .sum::<f64>()
+            / at.len().max(1) as f64;
+        for (c, r) in samples(lattice, height, footprint, grow) {
+            let i = r * cols + c;
+            let taken = owner[i] != u32::MAX;
+            if (blocked.data[i] && !taken) || (taken && owner[i] != k as u32) {
+                continue;
+            }
+            let q = lattice.position(region.index(c, r));
+            let dist = outside(footprint, q);
+            let t = if grow > 0.0 {
+                (1.0 - dist / grow).clamp(0.0, 1.0)
+            } else {
+                1.0
+            };
+            let w = t * t * (3.0 - 2.0 * t);
+            let g = f64::from(ground0[i]);
+            let v = g + (pad - g) * w;
+            if w >= 1.0 || (f64::from(height.data[i]) - g).abs() < (v - g).abs() {
+                height.data[i] = v as f32;
+            }
+        }
+    }
+}
+
+/// Levels each of `lots` (world x and z, convex and counter-clockwise) as
+/// [`plots`] levels its plots: to the mean of the samples inside it that
+/// neither `blocked` (roads, water) nor an earlier lot takes, blending
+/// back to the ground over `bank` metres. A lot no free sample falls in
+/// is left.
+pub fn level(
+    lattice: &Lattice,
+    height: &mut Field<f32>,
+    blocked: &Field<bool>,
+    lots: &[Vec<[f64; 2]>],
+    bank: f32,
+) {
+    let cols = height.region.columns();
+    let mut taken = vec![false; height.region.len()];
+    let mut inside = Vec::with_capacity(lots.len());
+    for lot in lots {
+        let mut at = samples(lattice, height, lot, 0.0);
+        at.retain(|&(c, r)| {
+            let i = r * cols + c;
+            let free = !blocked.data[i] && !taken[i];
+            taken[i] |= free;
+            free
+        });
+        if !at.is_empty() {
+            inside.push((&lot[..], at));
+        }
+    }
+    let pads: Vec<Pad> = inside.iter().map(|(q, at)| (*q, &at[..])).collect();
+    level_pads(lattice, height, blocked, &pads, bank);
 }

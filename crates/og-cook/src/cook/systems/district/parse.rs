@@ -49,14 +49,14 @@ pub(crate) struct Cells {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct OnTerrain {
     pub id: String,
-    /// Metres the ground lies below the roadways.
-    pub depth: f32,
-    /// Metres the relief is smoothed over.
-    pub smooth: f32,
-    /// The banks round the district.
+    /// Its streets' section (each street's width its own).
     pub section: og_worldgen::spline::Section,
-    /// The terrain layer the banks are painted with.
-    pub layer: Option<u32>,
+    /// Metres a street's height is smoothed over along it.
+    pub smooth: f32,
+    /// Metres a levelled lot blends back to the ground over.
+    pub bank: f32,
+    /// The bands its streets paint, outward from their lines.
+    pub parts: Vec<og_worldgen::terrain::Part>,
 }
 
 /// A whole district.
@@ -188,10 +188,20 @@ pub(crate) fn district(d: input::DistrictInput) -> Result<District, String> {
             let section = t.section.map(|s| s.into_inner()).unwrap_or_default();
             OnTerrain {
                 id: t.terrain.id,
-                depth: t.depth.unwrap_or(0.25),
-                smooth: t.smooth.unwrap_or(40.0),
                 section: og_generation::spline_section(&section),
-                layer: t.layer,
+                smooth: t.smooth.unwrap_or(40.0),
+                bank: t.bank.unwrap_or(6.0),
+                parts: t
+                    .parts
+                    .into_iter()
+                    .map(|p| {
+                        let p = p.into_inner();
+                        og_worldgen::terrain::Part {
+                            to: p.to,
+                            layer: p.layer,
+                        }
+                    })
+                    .collect(),
             }
         }),
     })

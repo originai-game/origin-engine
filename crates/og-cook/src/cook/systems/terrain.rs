@@ -12,13 +12,13 @@ use og_blob::BlobWriter;
 pub(crate) struct Prepared {
     pub doc: TerrainDoc,
     pub hash: u64,
-    /// The hash of all but the settings, which a district's carve joins.
+    /// The hash of all but the settings, which a district's streets join.
     base: u64,
     pub files: Vec<std::path::PathBuf>,
     field: std::sync::OnceLock<Result<Field, String>>,
     inputs: std::collections::BTreeMap<String, Vec<u8>>,
     fields: std::sync::Arc<super::field::Fields>,
-    carves: Vec<super::district::terrain::DistrictCarve>,
+    streets: Vec<super::district::terrain::DistrictStreets>,
     id: String,
     origin: crate::cook::generator::source::Diagnostic,
     /// The cooked surface ([`SURFACE_DIR`]), read back while its stamp is
@@ -58,33 +58,36 @@ impl Prepared {
             .map_err(|message| self.diagnostic(message))
     }
 
-    /// The terrain as its generation leaves it, before any district's
-    /// carve: what a district laid on it reads. Its stages come from the
-    /// same per-stage store the surface's do.
-    pub(crate) fn before_districts(&self) -> Result<Field, String> {
+    /// The terrain with `streets` laid into it: what the districts laid
+    /// on it lie on. Its stages come from the same per-stage store the
+    /// surface's do, so the surface made later reads them back.
+    pub(crate) fn with_streets(
+        &self,
+        streets: &[super::district::terrain::DistrictStreets],
+    ) -> Result<Field, String> {
         let mut store = super::terrain_stages::DiskStore::new(self.stages.clone());
         field(
             &self.doc,
             &self.inputs,
             &self.fields,
-            &[],
+            streets,
             &mut store,
             &mut |_, _| {},
         )
         .map_err(|message| self.diagnostic(&message))
     }
 
-    /// Takes the district carves `s` (its source) now holds into its
+    /// Takes the district streets `s` (its source) now holds into its
     /// surface and its stamp.
     pub(crate) fn settle(&mut self, s: &Source) {
-        self.carves = s.settings.carves.clone();
+        self.streets = s.settings.streets.clone();
         self.hash = surface_hash(self.base, s);
     }
 
     /// The surface made again, uncached, with `stage` seeing the heights
     /// after each stage that ran, by its name: the generator's
     /// ([`og_worldgen::terrain::Recipe::run`], its edit layers and
-    /// district carves among them).
+    /// district streets among them).
     pub(crate) fn staged(&self, stage: &mut dyn FnMut(&str, &[f32])) -> Result<Field, String> {
         self.make(&mut og_worldgen::graph::NoStore, stage)
             .map_err(|message| self.diagnostic(&message))
@@ -95,13 +98,20 @@ impl Prepared {
         store: &mut dyn og_worldgen::graph::Store,
         stage: &mut dyn FnMut(&str, &[f32]),
     ) -> Result<Field, String> {
-        let carves: Vec<_> = self
-            .carves
+        let streets: Vec<_> = self
+            .streets
             .iter()
             .filter(|c| c.terrain == self.id)
             .cloned()
             .collect();
-        field(&self.doc, &self.inputs, &self.fields, &carves, store, stage)
+        field(
+            &self.doc,
+            &self.inputs,
+            &self.fields,
+            &streets,
+            store,
+            stage,
+        )
     }
 
     fn diagnostic(&self, message: &str) -> String {
@@ -167,7 +177,7 @@ pub(crate) fn prepare(
         field: Default::default(),
         inputs,
         fields: s.fields.clone(),
-        carves: s.settings.carves.clone(),
+        streets: s.settings.streets.clone(),
         cooked: root.join(SURFACE_DIR).join(format!("{}.ogb", s.rel)),
         stages: root.join(super::terrain_stages::STAGE_DIR).join(&s.rel),
         id: s.rel.clone(),
@@ -766,13 +776,14 @@ impl Field {
     }
 }
 
-/// Reads (or makes) a terrain file's samples, `carves` laid into its
-/// ground as steps before its materials; `stage` as [`Prepared::staged`].
+/// Reads (or makes) a terrain file's samples, districts' `streets` laid
+/// into its ground as steps before its materials; `stage` as
+/// [`Prepared::staged`].
 pub(crate) fn field(
     doc: &TerrainDoc,
     inputs: &std::collections::BTreeMap<String, Vec<u8>>,
     fields: &super::field::Fields,
-    carves: &[super::district::terrain::DistrictCarve],
+    streets: &[super::district::terrain::DistrictStreets],
     store: &mut dyn og_worldgen::graph::Store,
     stage: &mut dyn FnMut(&str, &[f32]),
 ) -> Result<Field, String> {
@@ -871,17 +882,19 @@ pub(crate) fn field(
         };
         let mut recipe = og_generation::terrain_recipe(d, heights, preserve)?;
         let tiled = og_generation::terrain_tiled(d, recipe.clone())?;
-        if tiled.is_some() && !carves.is_empty() {
-            return Err("a district is laid on a tiled terrain: districts carve an untiled terrain (one without generate.tiles)".into());
+        if tiled.is_some() && !streets.is_empty() {
+            return Err("a district is laid on a tiled terrain: districts lay their streets into an untiled terrain (one without generate.tiles)".into());
         }
-        // The carves, after every stage that moves the ground and before
+        // The streets, after every stage that moves the ground and before
         // the materials that classify it.
         let at = recipe
             .steps
             .iter()
             .position(|s| matches!(s, og_worldgen::terrain::Step::Materials(_)))
             .unwrap_or(recipe.steps.len());
-        recipe.steps.splice(at..at, shapes(carves));
+        recipe
+            .steps
+            .splice(at..at, streets.iter().map(|s| s.step()));
         // An untiled recipe's edits start from the source's holes, and from
         // its control images when they are a page per four layers of the
         // samples; a tiled world cuts with its holes image.
@@ -952,14 +965,14 @@ pub(crate) fn field(
     let size = size_of(map.columns, map.rows);
     let mut control = control()?;
     let mut heights = map.values;
-    if !carves.is_empty() {
-        // Its carves run as a recipe over its samples, their paint laid
+    if !streets.is_empty() {
+        // Its streets run as a recipe over its samples, their paint laid
         // over its control maps.
         let given = control.as_ref().map(|c| [c.width, c.height]);
-        let paints = carves.iter().any(|c| c.layer.is_some());
+        let paints = streets.iter().any(|s| !s.parts.is_empty());
         if paints && given.is_some_and(|g| g != [map.columns, map.rows]) {
             return Err(format!(
-                "a district paints its banks over control maps of {} × {}: they need the terrain's {} × {} samples",
+                "a district paints its streets over control maps of {} × {}: they need the terrain's {} × {} samples",
                 given.unwrap()[0],
                 given.unwrap()[1],
                 map.columns,
@@ -975,7 +988,7 @@ pub(crate) fn field(
             source: og_worldgen::terrain::Source::Heights(heights.into()),
             control: control.as_ref().map(|c| c.rgba.clone()),
             holes: None,
-            steps: shapes(carves).collect(),
+            steps: streets.iter().map(|s| s.step()).collect(),
         };
         let made = recipe.run(store, stage)?;
         heights = made.heights;
@@ -1002,17 +1015,6 @@ pub(crate) fn field(
         generated: None,
         settled: None,
         water: None,
-    })
-}
-
-/// Each carve as a recipe step.
-fn shapes(
-    carves: &[super::district::terrain::DistrictCarve],
-) -> impl Iterator<Item = og_worldgen::terrain::Step> + '_ {
-    carves.iter().map(|c| {
-        og_worldgen::terrain::Step::Shape(og_worldgen::terrain::Shape(std::sync::Arc::new(
-            c.clone(),
-        )))
     })
 }
 
@@ -1087,7 +1089,7 @@ pub(crate) fn cook_terrain(
     field.check().map_err(CookError)?;
     let layout = field.layout(doc.tile).map_err(CookError)?;
     let (lo_all, hi_all) = field.range();
-    // A street carve can extend a heightmap below its declared range.
+    // A district's streets can cut a heightmap below its declared range.
     let (step_lo, step_hi) = declared
         .map(|(lo, hi)| (lo.min(lo_all), hi.max(hi_all)))
         .unwrap_or((lo_all, hi_all));

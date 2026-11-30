@@ -727,8 +727,8 @@ pub(crate) fn sources(
         source.flipbook = Some(sheet);
         source.conformed = Some(bytes);
     }
-    // Terrains before districts: a district laid on a terrain reads it as
-    // its generation leaves it, and its carve joins the terrain's surface.
+    // Terrains before districts: a district's streets join its terrain's
+    // surface, and the district lies on the ground they leave.
     field::bind(sources, fields);
     let mut prepared = terrain::Terrains::new();
     for (id, (input, captured, file)) in terrains {
