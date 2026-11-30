@@ -753,6 +753,10 @@ pub struct Done {
     pub roads: Vec<Laid>,
     /// 1 on a road's bed, falling to 0 across its shoulder.
     pub weight: Field<f32>,
+    /// Metres from each sample to the nearest road's line, within its bed
+    /// and shoulders (infinite elsewhere and under bridges): what a road's
+    /// parts paint by.
+    pub distance: Field<f32>,
     /// Where a road or water lies.
     pub blocked: Field<bool>,
     /// The sites it chose.
@@ -886,6 +890,10 @@ impl Roads {
             region: height.region,
             data: vec![0.0f32; height.data.len()],
         };
+        let mut distance = Field {
+            region: height.region,
+            data: vec![f32::INFINITY; height.data.len()],
+        };
         let step = lattice.spacing[0].min(lattice.spacing[1]);
         let mut laid = Vec::with_capacity(routed.len());
         for (k, road) in routed.iter().enumerate() {
@@ -937,6 +945,7 @@ impl Roads {
                 lattice,
                 height,
                 Some(&mut weight),
+                Some(&mut distance),
                 &line,
                 &self.section,
                 &bridges,
@@ -956,6 +965,7 @@ impl Roads {
         Ok(Done {
             roads: laid,
             weight,
+            distance,
             blocked,
             sites,
         })

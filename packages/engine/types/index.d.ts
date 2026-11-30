@@ -5942,7 +5942,7 @@ export interface PlotsDesc {
 }
 
 /**
- * A road network routed over the heights as they stand and conformed into them: the places in `points` joined by a spanning tree of roads (plus `loops`), and the roads in `paths` laid where they are given. Rivers come from the latest flow stage, the sea from the terrain's sea level.
+ * A road network routed over the heights as they stand and conformed into them: the places in `points` joined by a spanning tree of roads (plus `loops`), and the roads in `paths` laid where they are given. Rivers come from the drainage of the ground the roads are laid on, the sea from the terrain's sea level.
  *
  * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
  */
@@ -6018,11 +6018,34 @@ export interface RoadsDesc {
    */
   readonly smooth?: number;
   /**
-   * The layer the roads paint into the terrain's paint overlay, laid over the materials (1 on the road, fading across its shoulder), over earlier stages' paint and under later ones'; absent paints none. 0 to 15.
+   * The bands it paints into the paint overlay, outward from its line (a carriageway, then its verge), over earlier stages' paint; none paints nothing. At most 8, the last within the shoulder. Cut and fill banks keep the ground's materials.
    *
-   * @default null
+   * @default []
    */
-  readonly layer?: number | null;
+  readonly parts?: readonly RoadPart[];
+}
+
+/**
+ * A band of a road a roads stage paints: from the previous part's `to` (the road's line, for the first) out to its own, either side.
+ *
+ * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
+ */
+export interface RoadPart {
+  /**
+   * Metres from the road's line the band reaches.
+   *
+   * @default 1
+   * @range 0.001..
+   * @unit m (metres)
+   */
+  readonly to?: number;
+  /**
+   * The terrain layer it paints, 0 to 15.
+   *
+   * @default 0
+   * @range ..15
+   */
+  readonly layer?: number;
 }
 
 /**

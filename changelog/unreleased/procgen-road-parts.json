@@ -1,0 +1,10 @@
+{
+  "breaking": [
+    {
+      "member": "RoadsDesc.layer",
+      "change": "Replaced by `parts`: bands of a road's bed and shoulders outward from its line, each painting its own layer (a carriageway, then its verge), with a soft edge half a sample wide. The banks a road cuts and fills are no longer painted with the road: the materials classify them on the final ground, so a cut through a hill takes the rock its slope calls for.",
+      "fix": "Write `parts: [{ to: <the shoulder's edge in metres from the line>, layer: <the old layer> }]`, or one part per band.",
+      "find": ["kind: \"roads\""]
+    }
+  ]
+}

@@ -485,7 +485,8 @@ fn project(line: &Line, k: usize, x: f64, z: f64) -> (f64, f64) {
 /// Stamps `section` along `line` into `heights` (on `lattice`), leaving the
 /// ground where the nearest point of the line lies within a `skip` range of
 /// distances (a bridge's span), and raises `weight` to 1 on the bed,
-/// fading to 0 across the shoulder. A sample within the level zone lies on
+/// fading to 0 across the shoulder, and lowers `distance` to each level
+/// zone sample's metres from the line (bridges' spans aside). A sample within the level zone lies on
 /// its nearest point's bed; past it, below every cut bank and above every
 /// fill bank of the line. A later line's banks give way to an earlier
 /// line's bed and shoulder (`weight`), and two beds meet halfway.
@@ -493,6 +494,7 @@ pub fn conform(
     lattice: &Lattice,
     heights: &mut Field<f32>,
     mut weight: Option<&mut Field<f32>>,
+    mut distance: Option<&mut Field<f32>>,
     line: &Line,
     section: &Section,
     skip: &[[f64; 2]],
@@ -501,10 +503,12 @@ pub fn conform(
     if line.stations.len() < 2 {
         return Ok(());
     }
-    if let Some(w) = &weight
-        && w.region != heights.region
+    if weight.as_ref().is_some_and(|w| w.region != heights.region)
+        || distance
+            .as_ref()
+            .is_some_and(|w| w.region != heights.region)
     {
-        return Err("a conform's weight must be over the heights' region".into());
+        return Err("a conform's weight and distance must be over the heights' region".into());
     }
     let region = heights.region;
     let (columns, rows) = (region.columns(), region.rows());
@@ -774,6 +778,11 @@ pub fn conform(
                     0.0
                 };
                 w.data[at] = w.data[at].max(v as f32);
+            }
+            if let Some(m) = distance.as_deref_mut()
+                && d <= flat
+            {
+                m.data[at] = m.data[at].min(d as f32);
             }
         }
     }

@@ -13,8 +13,9 @@ export default file.terrain({
   generate: {
     size: { x: SIZE, y: SIZE }, columns: SAMPLES, rows: SAMPLES, seed: 3, sea: 0,
     stages: [
-      // The path, trodden a hand's breadth into the turf (layer 2).
-      { kind: 'roads', paths: [PATH.map(([x, z]) => ({ x, y: z }))], smooth: 0, layer: 2,
+      // The path, trodden a hand's breadth into the turf, its bare earth
+      // (layer 2) out to its edges.
+      { kind: 'roads', paths: [PATH.map(([x, z]) => ({ x, y: z }))], smooth: 0, parts: [{ to: 0.6, layer: 2 }],
         section: { width: 1.2, shoulder: 0, depth: 0.09, reach: 0.6, round: 0.4, raise: false } },
       { kind: 'materials', breakup: { wavelength: 10 }, rules: [
         // Turf wherever it holds; rock where it is too steep or low.

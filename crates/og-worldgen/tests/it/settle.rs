@@ -86,7 +86,10 @@ fn plots_front_their_road() {
             mask: Mask::None,
         }),
         steps: vec![
-            Step::Roads { roads, layer: None },
+            Step::Roads {
+                roads,
+                parts: Vec::new(),
+            },
             Step::Plots { plots, layer: None },
         ],
     };

@@ -33,4 +33,4 @@ pub fn plant(
 }
 ```
 
-<sub>Module `procgen` line 3506</sub>
+<sub>Module `procgen` line 3519</sub>

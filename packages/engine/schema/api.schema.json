@@ -3941,6 +3941,7 @@
         "SitesDesc",
         "PlotsDesc",
         "RoadsDesc",
+        "RoadPart",
         "EditShapeKind",
         "EditShape",
         "EditRaiseDesc",
@@ -26351,7 +26352,7 @@
     "RoadsDesc": {
       "x-og-kind": "desc",
       "x-og-module": "procgen",
-      "description": "A road network routed over the heights as they stand and conformed into them: the places in `points` joined by a spanning tree of roads (plus `loops`), and the roads in `paths` laid where they are given. Rivers come from the latest flow stage, the sea from the terrain's sea level.",
+      "description": "A road network routed over the heights as they stand and conformed into them: the places in `points` joined by a spanning tree of roads (plus `loops`), and the roads in `paths` laid where they are given. Rivers come from the drainage of the ground the roads are laid on, the sea from the terrain's sea level.",
       "type": "object",
       "properties": {
         "points": {
@@ -26431,19 +26432,37 @@
           "minimum": 0,
           "x-og-unit": "m"
         },
+        "parts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RoadPart"
+          },
+          "description": "The bands it paints into the paint overlay, outward from its line (a carriageway, then its verge), over earlier stages' paint; none paints nothing. At most 8, the last within the shoulder. Cut and fill banks keep the ground's materials.",
+          "default": []
+        }
+      },
+      "additionalProperties": false
+    },
+    "RoadPart": {
+      "x-og-kind": "desc",
+      "x-og-module": "procgen",
+      "description": "A band of a road a roads stage paints: from the previous part's `to` (the road's line, for the first) out to its own, either side.",
+      "type": "object",
+      "properties": {
+        "to": {
+          "type": "number",
+          "description": "Metres from the road's line the band reaches.",
+          "default": 1,
+          "minimum": 0.001,
+          "x-og-unit": "m"
+        },
         "layer": {
-          "anyOf": [
-            {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 4294967295
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "The layer the roads paint into the terrain's paint overlay, laid over the materials (1 on the road, fading across its shoulder), over earlier stages' paint and under later ones'; absent paints none. 0 to 15.",
-          "default": null
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "The terrain layer it paints, 0 to 15.",
+          "default": 0,
+          "maximum": 15
         }
       },
       "additionalProperties": false
@@ -27712,19 +27731,13 @@
               "minimum": 0,
               "x-og-unit": "m"
             },
-            "layer": {
-              "anyOf": [
-                {
-                  "type": "integer",
-                  "minimum": 0,
-                  "maximum": 4294967295
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "The layer the roads paint into the terrain's paint overlay, laid over the materials (1 on the road, fading across its shoulder), over earlier stages' paint and under later ones'; absent paints none. 0 to 15.",
-              "default": null
+            "parts": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/RoadPart"
+              },
+              "description": "The bands it paints into the paint overlay, outward from its line (a carriageway, then its verge), over earlier stages' paint; none paints nothing. At most 8, the last within the shoulder. Cut and fill banks keep the ground's materials.",
+              "default": []
             }
           },
           "required": [

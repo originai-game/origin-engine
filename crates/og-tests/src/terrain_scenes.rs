@@ -85,7 +85,7 @@ fn island_track() -> Vec<Vec2> {
 /// lake's shore and the track, snow on the peaks.
 fn island_desc() -> og_api::wire::TerrainDesc {
     use og_api::wire::{
-        FluvialErosionDesc, MaterialBand, MaterialInput, MaterialRuleDesc, MaterialsDesc,
+        FluvialErosionDesc, MaterialBand, MaterialInput, MaterialRuleDesc, MaterialsDesc, RoadPart,
         RoadsDesc, SplineSection, TerrainDesc, TerrainStage, ThermalErosionDesc,
     };
     let band = |input, min, max, fade, breakup| MaterialBand {
@@ -161,7 +161,7 @@ fn island_desc() -> og_api::wire::TerrainDesc {
                     ..Default::default()
                 },
                 smooth: 60.0,
-                layer: Some(2),
+                parts: vec![RoadPart { to: 6.0, layer: 2 }],
                 ..Default::default()
             }),
         ],

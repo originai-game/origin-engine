@@ -1463,7 +1463,7 @@ pub struct PlotsDesc {
     pub layer: Option<u32>,
 }
 
-/// A road network routed over the heights as they stand and conformed into them: the places in `points` joined by a spanning tree of roads (plus `loops`), and the roads in `paths` laid where they are given. Rivers come from the latest flow stage, the sea from the terrain's sea level.
+/// A road network routed over the heights as they stand and conformed into them: the places in `points` joined by a spanning tree of roads (plus `loops`), and the roads in `paths` laid where they are given. Rivers come from the drainage of the ground the roads are laid on, the sea from the terrain's sea level.
 #[og::desc]
 pub struct RoadsDesc {
     /// Places to join, terrain-local x and z metres (a Vector2's y is z).
@@ -1499,8 +1499,21 @@ pub struct RoadsDesc {
     #[og::min(0)]
     #[og::unit(m)]
     pub smooth: f32,
-    /// The layer the roads paint into the terrain's paint overlay, laid over the materials (1 on the road, fading across its shoulder), over earlier stages' paint and under later ones'; absent paints none. 0 to 15.
-    pub layer: Option<u32>,
+    /// The bands it paints into the paint overlay, outward from its line (a carriageway, then its verge), over earlier stages' paint; none paints nothing. At most 8, the last within the shoulder. Cut and fill banks keep the ground's materials.
+    pub parts: List<RoadPart>,
+}
+
+/// A band of a road a roads stage paints: from the previous part's `to` (the road's line, for the first) out to its own, either side.
+#[og::desc]
+pub struct RoadPart {
+    /// Metres from the road's line the band reaches.
+    #[og::default(1)]
+    #[og::min(0.001)]
+    #[og::unit(m)]
+    pub to: f32,
+    /// The terrain layer it paints, 0 to 15.
+    #[og::max(15)]
+    pub layer: u32,
 }
 
 /// What an EditShape outlines.

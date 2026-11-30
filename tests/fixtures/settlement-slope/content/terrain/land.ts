@@ -14,7 +14,7 @@ export default file.terrain({
           slope: { min: 0, max: 14, fade: 6 }, height: { min: -100, max: 100, fade: 0 },
           water: { min: 0, max: 1e9, fade: 0 } },
         section: { width: 5, shoulder: 2, depth: 0.05, cutSlope: 1, fillSlope: 1.5 },
-        layer: 2,
+        parts: [{ to: 3.6, layer: 2 }],
       },
       { kind: "plots", seed: 3, radius: 110, minWidth: 11, maxWidth: 16, minDepth: 15,
         maxDepth: 22, setback: 6, gap: 3, slope: 16, level: false, layer: 2 },

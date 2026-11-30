@@ -624,7 +624,14 @@ pub fn terrain_recipe(
                     section: spline_section(&r.section),
                     smooth: r.smooth,
                 },
-                layer: r.layer,
+                parts: r
+                    .parts
+                    .iter()
+                    .map(|p| og_worldgen::terrain::Part {
+                        to: p.to,
+                        layer: p.layer,
+                    })
+                    .collect(),
             },
             wire::TerrainStage::Plots(p) => Step::Plots {
                 plots: og_worldgen::settle::Plots {
@@ -1766,6 +1773,7 @@ pub fn og_procgen_spline_conform(
         &lattice,
         &mut heights,
         Some(&mut weight),
+        None,
         &line,
         &spline_section(&s),
         &ranges(&d.spans, "spans")?,

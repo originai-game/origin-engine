@@ -12166,7 +12166,7 @@ pub mod procgen {
         pub deep: f32,
         pub section: SplineSection,
         pub smooth: f32,
-        pub layer: Option<u32>,
+        pub parts: Vec<RoadPart>,
     }
 
     impl Default for RoadsDesc {
@@ -12182,7 +12182,7 @@ pub mod procgen {
                 deep: Default::default(),
                 section: Default::default(),
                 smooth: 40.0_f32,
-                layer: Default::default(),
+                parts: Default::default(),
             }
         }
     }
@@ -12205,7 +12205,7 @@ pub mod procgen {
                     "deep" => out.deep = wire_field_over(r, "deep", out.deep)?,
                     "section" => out.section = wire_field_over(r, "section", out.section)?,
                     "smooth" => out.smooth = wire_field_over(r, "smooth", out.smooth)?,
-                    "layer" => out.layer = wire_field_over(r, "layer", out.layer)?,
+                    "parts" => out.parts = wire_field_over(r, "parts", out.parts)?,
                     _ => r.skip_value()?,
                 }
             }
@@ -12247,8 +12247,8 @@ pub mod procgen {
             w.write_key("smooth");
             self.smooth.to_wire(w);
             n += 1;
-            w.write_key("layer");
-            self.layer.to_wire(w);
+            w.write_key("parts");
+            self.parts.to_wire(w);
             n += 1;
             n
         }
@@ -12275,6 +12275,70 @@ pub mod procgen {
             o.insert("deep".into(), self.deep.to_json());
             o.insert("section".into(), self.section.to_json());
             o.insert("smooth".into(), self.smooth.to_json());
+            o.insert("parts".into(), self.parts.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `RoadPart`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct RoadPart {
+        pub to: f32,
+        pub layer: u32,
+    }
+
+    impl Default for RoadPart {
+        fn default() -> Self {
+            Self {
+                to: 1.0_f32,
+                layer: Default::default(),
+            }
+        }
+    }
+
+    impl FromWire for RoadPart {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "to" => out.to = wire_field_over(r, "to", out.to)?,
+                    "layer" => out.layer = wire_field_over(r, "layer", out.layer)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl RoadPart {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("to");
+            self.to.to_wire(w);
+            n += 1;
+            w.write_key("layer");
+            self.layer.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for RoadPart {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for RoadPart {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("to".into(), self.to.to_json());
             o.insert("layer".into(), self.layer.to_json());
             Value::Object(o)
         }

@@ -13,7 +13,7 @@ export default file.terrain({
       { kind: "thermal", talus: 40, iterations: 12 },
       { kind: "shore", width: 1.5 },
       { kind: "water", source: 3000, width: 1.2, maxWidth: 6, depth: 0.3, maxDepth: 1.2, bank: 2, minLength: 20, lakeArea: 200, lakeDepth: 0.5 },
-      { kind: "roads", points: [{ x: -40, y: 36 }, { x: 50, y: -60 }, { x: -75, y: -30 }], cost: { grade: 0.12, bridge: 30, bridgeCost: 4 }, ford: 1000, deep: 3000, smooth: 12, section: { width: 3, shoulder: 0.5, reach: 6, cutSlope: 1.5 }, layer: 1 },
+      { kind: "roads", points: [{ x: -40, y: 36 }, { x: 50, y: -60 }, { x: -75, y: -30 }], cost: { grade: 0.12, bridge: 30, bridgeCost: 4 }, ford: 1000, deep: 3000, smooth: 12, section: { width: 3, shoulder: 0.5, reach: 6, cutSlope: 1.5 }, parts: [{ to: 2, layer: 1 }] },
       { kind: "materials", breakup: { wavelength: 24 }, rules: [
         { layer: 0, bands: [{ input: "height", min: 3.4, fade: 0.8, breakup: 0.5 }, { input: "slope", max: 30, fade: 4, breakup: 3 }] },
         { layer: 2, bands: [{ input: "slope", min: 32, max: 90, fade: 4, breakup: 3 }] },

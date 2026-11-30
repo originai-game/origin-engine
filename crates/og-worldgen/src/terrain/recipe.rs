@@ -85,15 +85,16 @@ pub enum Step {
         border: u32,
     },
     /// Roads routed over the heights as they stand (their rivers from the
-    /// latest flow, when there is one) and conformed into them; `layer`
-    /// paints their weight on that layer into the paint overlay laid over
-    /// the materials, over what earlier steps painted and under what later
-    /// ones paint.
+    /// drainage, when they ford or bridge) and conformed into them; each of
+    /// `parts`, outward from the line, paints its band of the road's bed
+    /// and shoulders on its layer into the paint overlay laid over the
+    /// materials, over what earlier steps painted and under what later ones
+    /// paint.
     /// Points are terrain-centred metres. A later step that moves the
     /// ground carries the stored stations with it (bridges keep theirs).
     Roads {
         roads: crate::road::Roads,
-        layer: Option<u32>,
+        parts: Vec<Part>,
     },
     /// Plots along the latest roads step's roads, near its sites; `layer`
     /// paints them on that layer into the paint overlay. Each
@@ -402,10 +403,18 @@ impl Recipe {
                     constraints::check_preserve(weights, *border, self.columns, self.rows)
                         .map_err(|e| format!("stages[{i}]: {e}"))?
                 }
-                Step::Roads { roads, layer } => {
+                Step::Roads { roads, parts } => {
                     roads.check().map_err(|e| format!("stages[{i}]: {e}"))?;
-                    if let Some(l) = layer {
-                        whole(&at("layer"), *l, 0, MAX_TERRAIN_LAYERS as u32 - 1)?;
+                    if parts.len() > PARTS {
+                        return Err(format!("{}: at most {PARTS} parts", at("parts")));
+                    }
+                    let mut inner = 0.0f32;
+                    for (k, p) in parts.iter().enumerate() {
+                        let at = |key: &str| format!("stages[{i}].parts[{k}].{key}");
+                        whole(&at("layer"), p.layer, 0, MAX_TERRAIN_LAYERS as u32 - 1)?;
+                        number(&at("to"), p.to, inner + 1e-3, roads.section.level() as f32)
+                            .map_err(|e| format!("{e} (each part reaches past the last, at most to the shoulder's edge)"))?;
+                        inner = p.to;
                     }
                 }
                 Step::Plots { plots, layer } => {
@@ -632,7 +641,7 @@ impl Recipe {
                     },
                     &[heights, original],
                 )?,
-                Step::Roads { roads: r, layer } => {
+                Step::Roads { roads: r, parts } => {
                     let half = [f64::from(size[0]) * 0.5, f64::from(size[1]) * 0.5];
                     let shift = |p: &[f64; 2]| [p[0] + half[0], p[1] + half[1]];
                     let mut r = r.clone();
@@ -665,8 +674,18 @@ impl Recipe {
                     let w = g.port(at, "weight")?;
                     roads.push((g.port(at, "lines")?, g.port(at, "heights")?, w));
                     sites.push(g.port(at, "sites")?);
-                    if let Some(l) = layer {
-                        overlay = paint_step(&mut g, w, *l, &overlay)?;
+                    let distance = g.port(at, "distance")?;
+                    let mut inner = 0.0;
+                    for p in parts {
+                        let band = g.add(
+                            PartStage {
+                                band: [inner, p.to],
+                            },
+                            &[distance],
+                        )?;
+                        let w = g.port(band, "weight")?;
+                        overlay = paint_step(&mut g, w, p.layer, &overlay)?;
+                        inner = p.to;
                     }
                     laid = Some([
                         g.port(at, "blocked")?,
@@ -1779,7 +1798,7 @@ impl Stage for RoadsStage {
         }
     }
     fn writes(&self) -> &'static [&'static str] {
-        &["heights", "weight", "lines", "blocked", "sites"]
+        &["heights", "weight", "lines", "blocked", "sites", "distance"]
     }
     fn reach(&self) -> Reach {
         Reach::Global
@@ -1934,7 +1953,62 @@ impl Stage for RoadsStage {
                 columns: ["x", "z", "score"].map(String::from).to_vec(),
                 data: sites,
             }),
+            Layer::F32(done.distance),
         ])
+    }
+}
+
+/// The most parts a roads step paints.
+const PARTS: usize = 8;
+
+/// A band of a road's bed and shoulders a roads step paints: from the
+/// last part's `to` (the line, for the first) out to its own, in metres
+/// from the road's line, on `layer`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Part {
+    pub to: f32,
+    pub layer: u32,
+}
+
+/// A part's weight from the roads' distance field: 1 within its band,
+/// easing to 0 over half a sample's spacing either side of each edge, so
+/// neighbouring parts sum to 1 across their shared edge and the last one
+/// fades into what lies beyond.
+struct PartStage {
+    band: [f32; 2],
+}
+
+impl Stage for PartStage {
+    slots!("part", ["distance"], ["weight"], Reach::Local(0));
+    fn params(&self, h: &mut StableHasher) {
+        float(h, &self.band);
+    }
+    fn run(&self, cx: &Context, i: &[&Layer]) -> Result<Vec<Layer>, String> {
+        let d = i[0].f32()?;
+        let soft = (0.5 * cx.lattice.spacing[0].min(cx.lattice.spacing[1])) as f32;
+        // How much of a sample `v` metres out lies within `e` of the line.
+        let edge = |e: f32, v: f32| {
+            if e <= 0.0 {
+                0.0
+            } else {
+                ((e - v) / soft.max(1e-6) + 0.5).clamp(0.0, 1.0)
+            }
+        };
+        let [a, b] = self.band;
+        Ok(vec![Layer::F32(Field {
+            region: d.region,
+            data: d
+                .data
+                .iter()
+                .map(|&v| {
+                    if v.is_finite() {
+                        (edge(b, v) - edge(a, v)).max(0.0)
+                    } else {
+                        0.0
+                    }
+                })
+                .collect(),
+        })])
     }
 }
 

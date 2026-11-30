@@ -95,6 +95,7 @@ Weighted picks and shuffles are og.Rng's own; og.tilemap.fill writes Int32Array 
 | [`SitesDesc`](procgen/type-SitesDesc.md) | desc struct |  | Settlement sites chosen from the terrain: every sample scored by the product of its bands, then the best picked no closer than `spacing` to each other, best first (the flatter ground among equal scor… |
 | [`PlotsDesc`](procgen/type-PlotsDesc.md) | desc struct |  | Plots laid along the latest roads stage's roads within `radius` of its sites: rectangles against the road, a drawn frontage set back from its centre line and a drawn depth away from it. |
 | [`RoadsDesc`](procgen/type-RoadsDesc.md) | desc struct |  | A road network routed over the heights as they stand and conformed into them: the places in `points` joined by a spanning tree of roads (plus `loops`), and the roads in `paths` laid where they are gi… |
+| [`RoadPart`](procgen/type-RoadPart.md) | desc struct |  | A band of a road a roads stage paints: from the previous part's `to` (the road's line, for the first) out to its own, either side. |
 | [`EditShapeKind`](procgen/type-EditShapeKind.md) | enum |  | What an EditShape outlines. |
 | [`EditShape`](procgen/type-EditShape.md) | desc struct |  | An outline in metres along x and z (a Vector2's y is z): about a terrain's centre in a terrain edit, in the world frame in a placement edit. |
 | [`EditRaiseDesc`](procgen/type-EditRaiseDesc.md) | desc struct |  | Raises the ground inside an area (lowers it with a negative amount), easing to nothing over `falloff` beyond its outline. |

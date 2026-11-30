@@ -35,4 +35,4 @@ pub struct PlantMeshResult {
 }
 ```
 
-<sub>Module `procgen` line 3490</sub>
+<sub>Module `procgen` line 3503</sub>

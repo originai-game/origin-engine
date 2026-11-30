@@ -23,4 +23,4 @@ pub struct PlantMeshLevel {
 }
 ```
 
-<sub>Module `procgen` line 3482</sub>
+<sub>Module `procgen` line 3495</sub>

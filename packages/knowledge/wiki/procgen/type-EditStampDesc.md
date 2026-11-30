@@ -72,4 +72,4 @@ pub struct EditStampDesc {
 }
 ```
 
-<sub>Module `procgen` line 1621</sub>
+<sub>Module `procgen` line 1634</sub>

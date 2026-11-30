@@ -1073,7 +1073,7 @@ fn tiles_agree_at_their_edges() {
                         },
                         smooth: 20.0,
                     },
-                    layer: None,
+                    parts: Vec::new(),
                 },
                 Step::Plots {
                     plots,

@@ -56,4 +56,4 @@ pub enum TerrainStage {
 }
 ```
 
-<sub>Module `procgen` line 1767</sub>
+<sub>Module `procgen` line 1780</sub>

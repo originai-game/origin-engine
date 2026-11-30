@@ -13,7 +13,7 @@ export default file.terrain({
       { kind: "erosion", steps: 80, erosion: 0.003, uplift: 0.2 },
       { kind: "water", source: 60000, width: 3, maxWidth: 24, depth: 0.6, maxDepth: 3, bank: 4 },
       { kind: "roads", points: [{ x: -620, y: -420 }, { x: 380, y: -150 }, { x: -150, y: 520 }, { x: 560, y: 480 }],
-        sites: { count: 3, spacing: 400, least: 0.1, slope: { min: 0, max: 14, fade: 10 }, height: { min: 6, max: 200, fade: 10 }, water: { min: 0, max: 400, fade: 200 } }, ford: 300, deep: 2000, layer: 3 },
+        sites: { count: 3, spacing: 400, least: 0.1, slope: { min: 0, max: 14, fade: 10 }, height: { min: 6, max: 200, fade: 10 }, water: { min: 0, max: 400, fade: 200 } }, ford: 300, deep: 6000, parts: [{ to: 4, layer: 3 }] },
       { kind: "plots", radius: 140, level: true, bank: 4, layer: 3 },
     ],
     detail: {
