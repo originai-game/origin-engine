@@ -218,6 +218,11 @@ pub fn fall_look(fall: &Fall) -> FallLook {
     let power = RHO * G * q * drop;
     // One megawatt's fall (some 25 m³/s over 4 m) at full spray.
     let strength = (power / 1.0e6).sqrt().clamp(0.05, 1.0);
+    // The spray and the whitewater are as big as the drop throws them: a
+    // half-metre step's splash is drops and a little froth, a plunge's
+    // is clouds (their sizes, growth and lives scale with it, full from a
+    // 4 m drop).
+    let scale = (drop / 4.0).clamp(0.12, 1.0);
     let (pool, radius) = jet.pool();
     let up = Vec3::Y;
     let heading = fall.heading.extend(0.0).xzy().normalize_or(Vec3::X);
@@ -277,16 +282,16 @@ pub fn fall_look(fall: &Fall) -> FallLook {
     // air.
     let spray_rate = (fall.width * 120.0 * strength).clamp(30.0, 3000.0);
     let spray = ParticleEmitter {
-        max_particles: (spray_rate * 3.0) as u32,
+        max_particles: (spray_rate * 3.0 * (0.3 + 0.7 * scale)).ceil() as u32,
         shape: EmitterShape::Cone {
             angle_degrees: 55.0,
             radius: jet.landing(),
         },
         rate: spray_rate,
-        lifetime: [1.2, 2.8],
+        lifetime: [1.2 * (0.3 + 0.7 * scale), 2.8 * (0.3 + 0.7 * scale)],
         speed: [0.15 * strike, 0.35 * strike],
-        size: [0.05, 0.16],
-        size_over_life: Curve::new(&[(0.0, 0.6), (1.0, 2.2)]),
+        size: [0.05 * scale, 0.16 * scale],
+        size_over_life: Curve::new(&[(0.0, 0.6), (1.0, 1.0 + 1.2 * scale)]),
         color: lit_white(0.28),
         color_over_life: ColorCurve::new(&[
             (0.0, [1.0, 1.0, 1.0, 0.0]),
@@ -312,16 +317,16 @@ pub fn fall_look(fall: &Fall) -> FallLook {
     // spreading and bursting.
     let boil_rate = (radius * 40.0 * strength.sqrt()).clamp(20.0, 1500.0);
     let boil = ParticleEmitter {
-        max_particles: (boil_rate * 2.5) as u32,
+        max_particles: (boil_rate * 2.5 * (0.4 + 0.6 * scale)).ceil() as u32,
         shape: EmitterShape::Cone {
             angle_degrees: 80.0,
             radius: jet.landing() * 1.2,
         },
         rate: boil_rate,
-        lifetime: [0.8, 2.0],
-        speed: [0.3, 0.12 * strike + 0.5],
-        size: [0.25, 0.6],
-        size_over_life: Curve::new(&[(0.0, 0.5), (1.0, 1.6)]),
+        lifetime: [0.8 * (0.4 + 0.6 * scale), 2.0 * (0.4 + 0.6 * scale)],
+        speed: [0.3 * scale, 0.12 * strike + 0.5 * scale],
+        size: [0.25 * scale, 0.6 * scale],
+        size_over_life: Curve::new(&[(0.0, 0.5), (1.0, 1.0 + 0.6 * scale)]),
         color: lit_white(0.5),
         color_over_life: ColorCurve::new(&[
             (0.0, [1.0, 1.0, 1.0, 0.0]),

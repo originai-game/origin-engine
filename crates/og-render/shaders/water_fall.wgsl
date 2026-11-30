@@ -49,8 +49,11 @@ fn fs_fall(in: FallOut, @builtin(front_facing) front: bool) -> @location(0) vec4
     + foam_noise(vec2<f32>(x * 7.9 - salt, left * 9.7)) * 0.35;
   // The lumps a breaking jet throws: coarser, tearing it.
   let lump = foam_noise(vec2<f32>(x * 0.9 + salt * 1.7, left * 1.3 + salt));
-  // How much air it holds: none over the brink, its faces first, white nearly through by the break-up length.
-  let air = smoothstep(0.02, 0.9, in.flight.w) * mix(1.0, 0.7, 1.0 - abs(sheet * 2.0 - 1.0));
+  // How much air it holds: none over the brink, its faces first, white nearly through by the break-up length. A jet
+  // entrains air only once its surface turbulence has grown through it (Ervine & Falvey 1987: metres of fall, not a
+  // share of it), so a short step falls glassy, white only at its foot.
+  let core = 1.0 - abs(sheet * 2.0 - 1.0);
+  let air = smoothstep(0.02, 0.9, in.flight.w) * smoothstep(0.2, 3.0, in.uv.y) * mix(1.0, 0.7, core);
   let white = smoothstep(1.0 - air, 1.2 - air, streak);
   // Past the break-up length the jet is drops, not a sheet: its cover falls away in strands.
   let torn = smoothstep(0.7, 1.6, in.flight.w);
@@ -62,7 +65,9 @@ fn fs_fall(in: FallOut, @builtin(front_facing) front: bool) -> @location(0) vec4
   // a white jet carries scatter nearly all of it).
   let path = in.jet.y / 3.0 / max(abs(dot(normalize(frame.view_pos.xyz - in.world), in.normal)), 0.15);
   let glass = 1.0 - exp(-path * 2.5);
-  let a = clamp(mix(0.25 + 0.5 * glass, 0.97, white) * cover * fray, 0.0, 1.0);
+  // The core sheet is the water itself: it draws what lies behind refracted through it, so it covers; the faces
+  // add only the air they carry over it.
+  let a = clamp(mix(mix(0.04, 0.9, core * core), 0.97, white) * cover * fray, 0.0, 1.0);
   if (a < 0.002) { discard; }
   // Lit: the white as white water, the glassy part refracting what lies behind it and mirroring the sky.
   let n = select(-in.normal, in.normal, front);
@@ -78,7 +83,10 @@ fn fs_fall(in: FallOut, @builtin(front_facing) front: bool) -> @location(0) vec4
   let behind = textureSampleLevel(scene_color, water_sampler, bent, 0.0).rgb;
   let fresnel = 0.02 + 0.98 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
   let sky = ambient_light_level(reflect(-v, n), in.world) * frame.params.x;
-  let clear = mix(behind * mix(vec3<f32>(1.0), water.shallow.rgb, glass), sky, fresnel);
+  // The sun on its moving surface: a tight glint that the streaks break up.
+  let glint = pow(max(dot(reflect(-l, n), v), 0.0), 180.0) * sun * (0.4 + 0.6 * streak) * 6.0;
+  let clear = mix(behind * mix(vec3<f32>(1.0), water.shallow.rgb, glass), sky, fresnel)
+    + frame.light_color.rgb * glint * fresnel;
   let lit = mix(clear, whitewater, white);
   return vec4<f32>(apply_fog(lit, in.world) * a, a);
 }
