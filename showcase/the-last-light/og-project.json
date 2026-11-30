@@ -1,13 +1,3 @@
 {
-  "engine": "0.9.0",
-  "name": "The Last Light",
-  "look": {
-    "$ogRef": "base/looks/the-last-light"
-  },
-  "ui": {
-    "seeds": {
-      "primary": "#2f9c8a",
-      "neutral": "#8a8577"
-    }
-  }
+  "engine": "0.9.0"
 }

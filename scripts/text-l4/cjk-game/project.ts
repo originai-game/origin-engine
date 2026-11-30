@@ -2,6 +2,10 @@
 import { defineProject } from "@origingame/engine/author";
 
 export default defineProject({
+  "name": "CJK cold start",
+  "look": {
+    "$ogRef": "base/looks/game"
+  },
   "id": "cjk-cold",
   "entry": "src/main.tsx",
   "tick": 60,

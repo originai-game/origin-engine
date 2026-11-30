@@ -3,6 +3,7 @@
 import { defineProject } from "@origingame/engine/author";
 
 export default defineProject({
+  "name": "Hit volumes",
   "id": "hit-volumes",
   "entry": "src/main.ts",
   "tick": 60,

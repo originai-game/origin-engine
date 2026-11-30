@@ -2,6 +2,7 @@ import { defineProject, ref } from "@origingame/engine/author";
 import { timing } from "./lib/timing.ts";
 
 export default defineProject({
+  "name": "TS startup harbor",
   id: "ts-startup",
   entry: "src/main.ts",
   ...timing,

@@ -437,34 +437,10 @@ impl<'a> GraphBuilder<'a> {
         } else {
             root_refs
         };
-        let mut roots: Vec<_> = located(&self.project.source, &root_refs)?
+        let roots: Vec<_> = located(&self.project.source, &root_refs)?
             .into_iter()
             .map(|r| resolve("project.ts", None, r))
             .collect::<Result<_, _>>()?;
-        let metadata_refs = match self.project.selection {
-            Some(_) => Vec::new(),
-            None => self.project.metadata.refs(),
-        };
-        for (path, id, kind) in metadata_refs {
-            roots.push(resolve(
-                super::source_metadata::FILE,
-                None,
-                PendingReference {
-                    reference: Reference {
-                        path: path.into(),
-                        id: id.into(),
-                        kinds: Some(BTreeSet::from([kind.into()])),
-                        factories: None,
-                    },
-                    location: Location {
-                        start: 0,
-                        end: 0,
-                        line: 1,
-                        column: 1,
-                    },
-                },
-            )?);
-        }
         let mut dependents: BTreeMap<_, BTreeSet<_>> = self
             .index
             .entries

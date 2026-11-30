@@ -3,6 +3,7 @@
 import { defineProject } from "@origingame/engine/author";
 
 export default defineProject({
+  "name": "Inventory Chest",
   "id": "inventory-chest",
   "entry": "src/main.ts",
   "schemas": ["src/schema/items.ts"],

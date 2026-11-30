@@ -3,6 +3,7 @@
 import { defineProject } from "@origingame/engine/author";
 
 export default defineProject({
+  "name": "Animation markers",
   "id": "anim-markers",
   "entry": "src/main.ts",
   "tick": 60,

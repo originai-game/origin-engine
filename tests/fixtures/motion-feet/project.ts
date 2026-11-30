@@ -4,6 +4,7 @@
 import { defineProject } from "@origingame/engine/author";
 
 export default defineProject({
+  "name": "Motion feet",
   "id": "motion-feet",
   "entry": "src/main.ts",
   "tick": 60,

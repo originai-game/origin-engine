@@ -7,9 +7,9 @@
 //! og-project.json's `engine` field (the one pin: a game has no package.json
 //! dependency on the engine since 0.7.8, docs/release.md §1), applies the
 //! mechanical rewrites (`codemod`) of the breaking entries it crosses to the
-//! game's sources (`src/`, `assets/` text), and lists every place the other
+//! game's source tree, and lists every place the other
 //! breaking entries' identifiers (`find`) appear, with the change and its
-//! fix, as `og migrate three` lists what it cannot rewrite. A breaking entry
+//! fix. A breaking entry
 //! without identifiers is listed under `review`. It never downgrades; the og
 //! launcher's `og upgrade` installs the target version and runs this with
 //! it. Versions are concrete x.y.z numbers, ordered numerically.
@@ -155,7 +155,10 @@ fn upgrade(dir: &Path, to: Option<&str>, dry: bool) -> Value {
     } else {
         "unchanged"
     };
-    let sources = game_sources(&p.root);
+    let sources = match game_sources(&p.root) {
+        Ok(files) => files,
+        Err(e) => return failed(format!("reading project sources: {e}"), base),
+    };
     let mut texts: Vec<(PathBuf, String, bool)> = sources
         .iter()
         .filter_map(|f| {
@@ -177,21 +180,6 @@ fn upgrade(dir: &Path, to: Option<&str>, dry: bool) -> Value {
         let version = e["version"].as_str().unwrap_or("");
         for b in e["breaking"].as_array().into_iter().flatten() {
             let member = b["member"].as_str().unwrap_or("");
-            if b["codemod"]["kind"] == "particles-lit-mesh-blend" {
-                // Reported, not rewritten: the new default is the fix, and
-                // an emitter that meant to glow says `blend additive`.
-                for (file, text, _) in &texts {
-                    if file.extension().is_some_and(|e| e == "ogt")
-                        && let Some((line, code)) = lit_mesh_without_blend(text)
-                    {
-                        manual.push(json!({
-                            "version": version, "member": member, "change": b["change"], "fix": b["fix"],
-                            "file": rel(file), "line": line, "text": code,
-                        }));
-                    }
-                }
-                continue;
-            }
             if b["codemod"]["kind"] == "flow-rename" {
                 for (file, text, touched) in &mut texts {
                     if let Some((upgraded, renamed)) = flow_rename(text) {
@@ -201,35 +189,6 @@ fn upgrade(dir: &Path, to: Option<&str>, dry: bool) -> Value {
                             codemods.push(json!({ "version": version, "member": member, "file": rel(file), "from": from, "to": to, "count": n }));
                         }
                     }
-                }
-                continue;
-            }
-            if b["codemod"]["kind"] == "ui-core" {
-                for (file, text, touched) in &mut texts {
-                    if !file.extension().is_some_and(|e| e == "svelte") {
-                        continue;
-                    }
-                    let Some((upgraded, rewrites, lines)) = ui_core(text) else {
-                        continue;
-                    };
-                    let mut counted: Vec<(Rewrite, usize)> = Vec::new();
-                    for r in rewrites {
-                        match counted.iter_mut().find(|(k, _)| *k == r) {
-                            Some((_, n)) => *n += 1,
-                            None => counted.push((r, 1)),
-                        }
-                    }
-                    for ((from_s, to_s), n) in counted {
-                        codemods.push(json!({ "version": version, "member": member, "file": rel(file), "from": from_s, "to": to_s, "count": n }));
-                    }
-                    for line in lines {
-                        manual.push(json!({
-                            "version": version, "member": member, "change": b["change"], "fix": b["fix"],
-                            "file": rel(file), "line": line, "text": upgraded.lines().nth(line - 1).unwrap_or("").trim(),
-                        }));
-                    }
-                    *touched |= upgraded != *text;
-                    *text = upgraded;
                 }
                 continue;
             }
@@ -270,17 +229,6 @@ fn upgrade(dir: &Path, to: Option<&str>, dry: bool) -> Value {
                 }
                 continue;
             }
-            if b["codemod"]["kind"] == "font-atlas-keys" {
-                for (file, text, touched) in &mut texts {
-                    let Some((upgraded, n)) = font_atlas_keys(text) else {
-                        continue;
-                    };
-                    codemods.push(json!({ "version": version, "member": member, "file": rel(file), "from": "font atlas settings", "to": "none (the file ships whole)", "count": n }));
-                    *touched = true;
-                    *text = upgraded;
-                }
-                continue;
-            }
             if b["codemod"]["kind"] == "light-mobility" {
                 for (file, text, touched) in &mut texts {
                     let Some((upgraded, n)) = light_mobility(text) else {
@@ -290,25 +238,6 @@ fn upgrade(dir: &Path, to: Option<&str>, dry: bool) -> Value {
                     *touched = true;
                     *text = upgraded;
                 }
-                continue;
-            }
-            if b["codemod"]["kind"] == "progress-percent" {
-                for (file, text, touched) in &mut texts {
-                    let Some((upgraded, n)) = progress_percent(text) else {
-                        continue;
-                    };
-                    codemods.push(json!({ "version": version, "member": member, "file": rel(file), "from": "Progress value 0 to 1", "to": "0 to 100", "count": n }));
-                    *touched = true;
-                    *text = upgraded;
-                }
-                continue;
-            }
-            if b["codemod"]["kind"] == "ui-kits" {
-                review.push(json!({
-                    "version": version, "member": member,
-                    "change": "The ui-kits codemod and its target kits were removed.",
-                    "fix": "Compose the UI with public core controls; no automatic kit rewrite is available."
-                }));
                 continue;
             }
             if let (Some(from_s), Some(to_s)) =
@@ -346,19 +275,12 @@ fn upgrade(dir: &Path, to: Option<&str>, dry: bool) -> Value {
             }
         }
     }
-    // The pin and the dependency.
+    // The sole engine pin.
     let mut edited = Vec::new();
     let mut writes: Vec<(PathBuf, String)> = Vec::new();
     if kind != "none" {
         let manifest = p.root.join(og_cook::cook::source_metadata::FILE);
-        let mut metadata: Value = match std::fs::read(&manifest)
-            .map_err(|e| e.to_string())
-            .and_then(|bytes| serde_json::from_slice(&bytes).map_err(|e| e.to_string()))
-        {
-            Ok(value) => value,
-            Err(e) => return failed(format!("og-project.json: {e}"), base),
-        };
-        metadata["engine"] = json!(to);
+        let metadata = json!({"engine": to});
         writes.push((
             manifest,
             format!(
@@ -396,33 +318,6 @@ fn upgrade(dir: &Path, to: Option<&str>, dry: bool) -> Value {
         "manual": manual,
         "review": review,
     })
-}
-
-/// A particle emitter (`.ogt` of `type particles`) drawn as lit meshes
-/// with no `blend` line, which blended additive until lit meshes took
-/// alpha as their default. Its `render mesh` line (1-based) and its text.
-fn lit_mesh_without_blend(text: &str) -> Option<(usize, &str)> {
-    let (head, _) = text.split_once("\n---")?;
-    if !head.lines().any(|l| l.trim() == "type particles") {
-        return None;
-    }
-    let body_at = head.lines().count() + 1;
-    let word = |l: &str| l.split('#').next().unwrap_or("").trim().to_string();
-    let mut mesh = None;
-    let mut lit = false;
-    for (n, l) in text.lines().enumerate().skip(body_at) {
-        let w = word(l);
-        if w.starts_with("blend") {
-            return None;
-        }
-        if w.starts_with("render mesh") {
-            mesh = Some((n + 1, l.trim()));
-        }
-        if w == "lit true" {
-            lit = true;
-        }
-    }
-    mesh.filter(|_| lit)
 }
 
 /// How a name og.film gave must sit in the text to be one of its names.
@@ -552,80 +447,15 @@ fn flow_rename(text: &str) -> Option<(String, Vec<FlowRenamed>)> {
     (!renamed.is_empty()).then_some((out, renamed))
 }
 
-/// The font atlas's settings dropped from a font import's `font { … }`
-/// block (and a `.riv` import's `font <name> { … }`): `charset`,
-/// `chars`, `em_px`, `px_range`, `page_size`, `runtime`, `features`,
-/// `color`, `color_px` and `palette` lines, which no longer mean anything
-/// now that a face ships whole and draws at the size it is shown. Lines
-/// outside a font block are left as they are.
-fn font_atlas_keys(text: &str) -> Option<(String, usize)> {
-    const KEYS: [&str; 10] = [
-        "charset",
-        "chars",
-        "em_px",
-        "px_range",
-        "page_size",
-        "runtime",
-        "features",
-        "color",
-        "color_px",
-        "palette",
-    ];
-    let (mut out, mut n) = (String::with_capacity(text.len()), 0);
-    // The open blocks' first words, innermost last.
-    let mut blocks: Vec<&str> = Vec::new();
-    for l in text.split_inclusive('\n') {
-        let code = l.split('#').next().unwrap_or("").trim();
-        let key = code.split_whitespace().next().unwrap_or("");
-        if blocks.last() == Some(&"font") && KEYS.contains(&key) {
-            n += 1;
-            continue;
-        }
-        for c in code.chars() {
-            match c {
-                '{' => blocks.push(code.split_whitespace().next().unwrap_or("")),
-                '}' => {
-                    blocks.pop();
-                }
-                _ => {}
-            }
-        }
-        out.push_str(l);
-    }
-    (n > 0).then_some((out, n))
-}
-
-/// A light's `static` mark moved to its mobility: in a scene's
-/// og.PointLight, og.SpotLight or og.RectLight block, `static true`
-/// becomes `mobility stationary` (and `static false` `mobility movable`);
-/// in code, on a line inserting or setting one of them, `static: true`
-/// becomes `mobility: "stationary"` (`static: false`, `"movable"`). A
-/// static light was one the far field (RenderSettings.staticLightReach)
-/// may cache: a stationary one now.
+/// A light's `static` mark moved to its mobility: on a code line inserting
+/// or setting a light, `static: true` becomes `mobility: "stationary"`
+/// (`static: false`, `"movable"`).
 fn light_mobility(text: &str) -> Option<(String, usize)> {
     const LIGHTS: [&str; 3] = ["PointLight", "SpotLight", "RectLight"];
     let (mut out, mut n) = (String::with_capacity(text.len()), 0);
-    // The scene text's open blocks, innermost last.
-    let mut blocks: Vec<String> = Vec::new();
     for l in text.split_inclusive('\n') {
-        let code = l.split('#').next().unwrap_or("").trim();
-        let in_light = blocks
-            .last()
-            .is_some_and(|b| LIGHTS.contains(&b.trim_start_matches("og.")));
         let mut line = l.to_string();
-        if in_light && let Some(rest) = code.strip_prefix("static ") {
-            let to = match rest.trim() {
-                "true" | "1" => Some("stationary"),
-                "false" | "0" => Some("movable"),
-                _ => None,
-            };
-            if let Some(to) = to {
-                let at = l.find("static").expect("the word");
-                let end = at + l[at..].find(rest.trim()).expect("its value") + rest.trim().len();
-                line = format!("{}mobility {to}{}", &l[..at], &l[end..]);
-                n += 1;
-            }
-        } else if LIGHTS.iter().any(|k| l.contains(&format!("og.{k}"))) {
+        if LIGHTS.iter().any(|k| l.contains(&format!("og.{k}"))) {
             for (from, to) in [
                 ("static: true", "mobility: \"stationary\""),
                 ("static: false", "mobility: \"movable\""),
@@ -637,65 +467,7 @@ fn light_mobility(text: &str) -> Option<(String, usize)> {
                 }
             }
         }
-        for c in code.chars() {
-            match c {
-                '{' => blocks.push(code.split('{').next().unwrap_or("").trim().to_string()),
-                '}' => {
-                    blocks.pop();
-                }
-                _ => {}
-            }
-        }
         out.push_str(&line);
-    }
-    (n > 0).then_some((out, n))
-}
-
-/// The built-in `Progress`'s value, from 0 to 1 to NSH base's percentage:
-/// on a line opening a `<Progress`, its `value={x}` becomes
-/// `value={(x) * 100}` and a literal `value={0.4}` becomes `value={40}`.
-/// A value spread over several lines is left for the author.
-fn progress_percent(text: &str) -> Option<(String, usize)> {
-    let (mut out, mut n) = (String::with_capacity(text.len()), 0);
-    for l in text.split_inclusive('\n') {
-        let Some(tag) = l.find("<Progress") else {
-            out.push_str(l);
-            continue;
-        };
-        let after = &l[tag..];
-        let Some(v) = after.find("value={").map(|v| tag + v + "value={".len()) else {
-            out.push_str(l);
-            continue;
-        };
-        // The expression's closing brace, nested ones skipped.
-        let mut depth = 1;
-        let mut end = None;
-        for (i, c) in l[v..].char_indices() {
-            match c {
-                '{' => depth += 1,
-                '}' => {
-                    depth -= 1;
-                    if depth == 0 {
-                        end = Some(v + i);
-                        break;
-                    }
-                }
-                _ => {}
-            }
-        }
-        let Some(end) = end else {
-            out.push_str(l);
-            continue;
-        };
-        let expr = l[v..end].trim();
-        let to = match expr.parse::<f64>() {
-            Ok(x) => format!("{}", (x * 1e6).round() / 1e4),
-            Err(_) => format!("({expr}) * 100"),
-        };
-        out.push_str(&l[..v]);
-        out.push_str(&to);
-        out.push_str(&l[end..]);
-        n += 1;
     }
     (n > 0).then_some((out, n))
 }
@@ -852,222 +624,24 @@ fn raw_pads(text: &str) -> Option<(String, usize, Vec<usize>)> {
     Some((out, n, left))
 }
 
-/// One attribute's text before and after a codemod.
-type Rewrite = (String, String);
-
-/// A `.svelte` document's markup moved to the new UI core's attributes
-/// (`changelog/unreleased/ui-core-rewrite.json`): the layout data
-/// attributes become typed fields, surface data attributes their names,
-/// `part="Comp.x"` its surface and the `parts` meta line goes. Only tags
-/// are read: text, quoted values, `<style>` and `<script>` stay as they
-/// are. Answers the new text, each rewrite (old, new) and the 1-based lines
-/// of the attributes it could not rewrite; `None` when nothing changed.
-fn ui_core(text: &str) -> Option<(String, Vec<Rewrite>, Vec<usize>)> {
-    let (mut out, mut rewrites, mut manual) = (String::new(), Vec::new(), Vec::new());
-    let line_of = |at: usize| text[..at].matches('\n').count() + 1;
-    let mut i = 0;
-    while let Some(lt) = text[i..].find('<').map(|n| i + n) {
-        out.push_str(&text[i..lt]);
-        // A raw block's body is copied whole.
-        let raw = ["style", "script"].into_iter().find(|t| {
-            text[lt + 1..].starts_with(t)
-                && text[lt + 1 + t.len()..].starts_with(|c: char| c == '>' || c.is_whitespace())
-        });
-        if let Some(t) = raw {
-            let end = text[lt..]
-                .find(&format!("</{t}>"))
-                .map_or(text.len(), |n| lt + n + t.len() + 3);
-            out.push_str(&text[lt..end]);
-            i = end;
-            continue;
-        }
-        let name_end = text[lt + 1..]
-            .find(|c: char| c.is_whitespace() || c == '>' || c == '/')
-            .map_or(text.len(), |n| lt + 1 + n);
-        let tag = &text[lt + 1..name_end];
-        if tag.is_empty() || !tag.starts_with(|c: char| c.is_ascii_alphabetic()) {
-            out.push('<');
-            i = lt + 1;
-            continue;
-        }
-        // The tag's attributes: (leading space, name, raw value with its `=`).
-        let mut attrs: Vec<(&str, &str, &str, usize)> = Vec::new();
-        let mut j = name_end;
-        let close;
-        loop {
-            let ws = j;
-            while text[j..].starts_with(char::is_whitespace) {
-                j += text[j..].chars().next().map_or(1, char::len_utf8);
-            }
-            if j >= text.len() || text[j..].starts_with('>') || text[j..].starts_with("/>") {
-                close = &text
-                    [ws..(j + if text[j..].starts_with("/>") { 2 } else { 1 }).min(text.len())];
-                j = (j + close.trim_start().len()).min(text.len());
-                break;
-            }
-            let n0 = j;
-            while j < text.len()
-                && !text[j..]
-                    .starts_with(|c: char| c.is_whitespace() || c == '=' || c == '>' || c == '/')
-            {
-                j += text[j..].chars().next().map_or(1, char::len_utf8);
-            }
-            if j == n0 {
-                j += 1;
-            }
-            let name = &text[n0..j];
-            let v0 = j;
-            if text[j..].starts_with('=') {
-                j += 1;
-                match text[j..].chars().next() {
-                    Some(q @ ('"' | '\'')) => {
-                        j = text[j + 1..].find(q).map_or(text.len(), |n| j + 1 + n + 1);
-                    }
-                    Some('{') => {
-                        let mut depth = 0;
-                        for (k, c) in text[j..].char_indices() {
-                            depth += match c {
-                                '{' => 1,
-                                '}' => -1,
-                                _ => 0,
-                            };
-                            if depth == 0 {
-                                j += k + 1;
-                                break;
-                            }
-                        }
-                    }
-                    _ => {
-                        while j < text.len()
-                            && !text[j..].starts_with(|c: char| c.is_whitespace() || c == '>')
-                        {
-                            j += text[j..].chars().next().map_or(1, char::len_utf8);
-                        }
-                    }
-                }
-            }
-            attrs.push((&text[ws..n0], name, &text[v0..j], n0));
-        }
-        fn literal(v: &str) -> Option<&str> {
-            let v = v.strip_prefix('=').unwrap_or(v);
-            (v.len() >= 2 && (v.starts_with('"') || v.starts_with('\'')))
-                .then(|| &v[1..v.len() - 1])
-        }
-        if tag == "meta"
-            && attrs
-                .iter()
-                .any(|a| a.1 == "name" && literal(a.2) == Some("parts"))
-        {
-            rewrites.push((text[lt..j].to_string(), String::new()));
-            i = j;
-            if text[i..].starts_with('\n') {
-                i += 1;
-            }
-            continue;
-        }
-        out.push('<');
-        out.push_str(tag);
-        for (ws, name, value, at) in attrs {
-            let lit = literal(value);
-            let new: Option<String> = match (name, lit) {
-                (
-                    "data-layout",
-                    Some("row" | "stack" | "overlay" | "scroll" | "center" | "wrap"),
-                ) => Some(format!("layout{value}")),
-                ("data-layout", Some("cluster" | "switcher")) => Some("layout=\"wrap\"".into()),
-                ("data-layout", Some("shell")) => Some("layout=\"stack\" fill".into()),
-                ("data-gap", Some(_)) => Some(format!("gap{value}")),
-                (
-                    "data-anchor",
-                    Some(
-                        "fill" | "top-start" | "top-end" | "bottom-start" | "bottom-end"
-                        | "top-edge" | "bottom-edge",
-                    ),
-                ) => Some(format!("anchor{value}")),
-                ("data-fill", Some("true" | "")) => Some("fill".into()),
-                ("data-fill", None) if value.is_empty() => Some("fill".into()),
-                ("data-from", Some("end")) => Some("reverse".into()),
-                ("data-rarity", _) => Some(format!("tier{value}")),
-                ("data-tone" | "data-shape" | "data-team" | "data-trend", _) => {
-                    Some(format!("{}{value}", &name[5..]))
-                }
-                ("data-motion", Some(_)) => Some(format!("play{value}")),
-                ("part", Some(v)) if v.contains('.') => Some(format!(
-                    "part=\"{}\"",
-                    v.split_whitespace()
-                        .map(|p| p.rsplit('.').next().unwrap_or(p))
-                        .collect::<Vec<_>>()
-                        .join(" ")
-                )),
-                // Layout fields are literal on the new core: a bound one, or
-                // a value with no field, is the author's to rewrite.
-                (
-                    "data-layout" | "data-gap" | "data-anchor" | "data-fill" | "data-from"
-                    | "data-motion",
-                    _,
-                ) => {
-                    manual.push(line_of(at));
-                    None
-                }
-                _ => None,
-            };
-            out.push_str(ws);
-            match new {
-                Some(n) => {
-                    rewrites.push((format!("{name}{value}"), n.clone()));
-                    out.push_str(&n);
-                }
-                None => {
-                    out.push_str(name);
-                    out.push_str(value);
-                }
-            }
-        }
-        out.push_str(close);
-        i = j;
-    }
-    out.push_str(&text[i..]);
-    (!rewrites.is_empty() || !manual.is_empty()).then_some((out, rewrites, manual))
-}
-
-/// The game's own text: `src/`, `assets/` and `tests/` (TypeScript,
-/// JavaScript, `.ogt`, UI documents, style sheets and Yarn), leaving out
-/// build output and dependencies.
-fn game_sources(root: &Path) -> Vec<PathBuf> {
-    fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
-        let Ok(rd) = std::fs::read_dir(dir) else {
-            return;
-        };
-        let mut entries: Vec<_> = rd.flatten().map(|e| e.path()).collect();
-        entries.sort();
-        for p in entries {
-            let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
-            if p.is_dir() {
-                if !matches!(name, "node_modules" | ".og" | "cooked" | "dist" | "og-out") {
-                    walk(&p, out);
-                }
-            } else if [
-                ".ts", ".tsx", ".js", ".mjs", ".ogt", ".svelte", ".css", ".yarn",
-            ]
-            .iter()
-            .any(|x| name.ends_with(x))
-            {
-                out.push(p);
-            }
-        }
-    }
-    let mut out = Vec::new();
-    walk(&root.join("src"), &mut out);
-    walk(&root.join("assets"), &mut out);
-    walk(&root.join("tests"), &mut out);
-    out
+/// Current project source text, including bootstrap helpers and modules;
+/// the shared walker excludes installs, outputs and directory symlinks.
+fn game_sources(root: &Path) -> std::io::Result<Vec<PathBuf>> {
+    Ok(og_cook::cook::source_project::files(root)?
+        .into_iter()
+        .filter(|path| {
+            path.extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| matches!(e, "ts" | "tsx" | "js" | "mjs" | "css" | "yarn"))
+        })
+        .collect())
 }
 
 /// A game's tsconfig.json with the engine resolved as a package: the
 /// `paths` entries into the old `.og/engine` link (`@origingame/engine`
 /// and its subpaths, `bun:test`) dropped, a `paths` block left empty with
 /// them, and `bun:test`'s declarations named by `types`
-/// (`@origingame/engine/bun-test`). Line by line, as og new writes it (one
+/// (`@origingame/engine/bun-test`). Line by line, as og create writes it (one
 /// entry a line), so the rest of the file stays as the author keeps it.
 /// `None`: it names no `.og/engine`; `Err(line)`: a line the rewrite could
 /// not take (the first that still names `.og/engine`, or 1 when the

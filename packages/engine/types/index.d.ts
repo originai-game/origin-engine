@@ -2738,7 +2738,7 @@ export interface ProjectStartupFlow {
 }
 
 /**
- * og-project.json's `ui`: the UI's pack, layout and seed colours, independent of the look, given to og.ui.configure before GameDesc.start (the game's own og.ui.configure calls merge over them).
+ * project.ts's `ui`: the UI's pack, layout and seed colours, independent of the look, given to og.ui.configure before GameDesc.start (the game's own og.ui.configure calls merge over them).
  */
 export interface ProjectStartupUi {
   /**
@@ -2746,7 +2746,7 @@ export interface ProjectStartupUi {
    */
   readonly pack?: string;
   /**
-   * The layout's physical cooked ID (`@layouts/<slug>` or a project `file.layout`), resolved by og project; omitted means the pack's layout over the engine default.
+   * The layout's physical cooked ID (`@layouts/<slug>` or a project `file.layout`), resolved by og inspect project; omitted means the pack's layout over the engine default.
    */
   readonly layout?: string;
   /**
@@ -2932,7 +2932,7 @@ export interface GameDesc {
    */
   readonly explore?: ExploreDesc;
   /**
-   * A cooked asset ID (og.load.look), applied after the first scene spawned, before start; its antialias applies when render leaves it out. Left unset, checked startup look from og-project.json (whose art contract the cook reads), else none; conflicting explicit values refuse the engine.
+   * A cooked asset ID (og.load.look), applied after the first scene spawned, before start; its antialias applies when render leaves it out. Left unset, checked startup look from project.ts (whose art contract the cook reads), else none; conflicting explicit values refuse the engine.
    *
    * @default ""
    */
@@ -33720,7 +33720,7 @@ export interface Viewport {
 }
 
 /**
- * How the UI looks: the scheme, its fonts, the contrast, the seed colours its palette is derived from, motion, transparency, the icon atlas, the style and the sounds. og.ui.configure takes it in part: a field left out keeps the value the last call (or og-project.json's `ui`, configured before GameDesc.start) gave it, null clears it.
+ * How the UI looks: the scheme, its fonts, the contrast, the seed colours its palette is derived from, motion, transparency, the icon atlas, the style and the sounds. og.ui.configure takes it in part: a field left out keeps the value the last call (or project.ts's `ui`, configured before GameDesc.start) gave it, null clears it.
  *
  * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
  */
@@ -39887,7 +39887,7 @@ export interface SharedStatus {
 
 // ── art ─────────────────────────────────────────────────────────
 // A game's art contract: what every asset of its style holds, as seven resources a look sets beside the render ones (docs/art.md §2.1): ArtPalette, ArtPixels, ArtTexels, ArtShape, ArtLine, ArtMotion and ArtCamera. A style is the assets, not a filter on the frame.
-// Every field is no constraint at its zero value, so a look without these blocks cooks and draws as before. Writing them changes neither the frame nor the simulation; the cook reads the contract of og-project.json's `look`.
+// Every field is no constraint at its zero value, so a look without these blocks cooks and draws as before. Writing them changes neither the frame nor the simulation; the cook reads the contract of project.ts's `look`.
 
 /**
  * How the style's pixel art turns (ArtPixels.rotation).
@@ -45403,7 +45403,7 @@ export declare namespace og {
      */
     function setShaderParam(world: World, material: Material, name: string, value: readonly number[]): Result<void>;
     /**
-     * Apply a look: every resource the look names is replaced whole (the fields it sets take its values, the rest the engine's defaults for the world's profile, so in 3D SSR and GI stay on unless it names them; PostEffects.flash and PostEffects.shakeTrauma keep theirs). It never changes the UI: the UI's pack and seeds are og-project.json's `ui`. Resources it does not name are left as they are. Inside a system, the system must declare those resources among its writes, except the art contract's, which are left as they are when undeclared. A look that switches the stylisation starts TAA's history over.
+     * Apply a look: every resource the look names is replaced whole (the fields it sets take its values, the rest the engine's defaults for the world's profile, so in 3D SSR and GI stay on unless it names them; PostEffects.flash and PostEffects.shakeTrauma keep theirs). It never changes the UI: the UI's pack and seeds are project.ts's `ui`. Resources it does not name are left as they are. Inside a system, the system must declare those resources among its writes, except the art contract's, which are left as they are when undeclared. A look that switches the stylisation starts TAA's history over.
      *
      * @param world The world whose look changes.
      * @param look The look, from og.load.look.
@@ -45927,7 +45927,7 @@ export declare namespace og {
      */
     function layout(world: World, path: string): Result<Layout>;
     /**
-     * Load a cooked file.look TypeScript declaration by canonical content ID. Its name, extends (preset slugs or typed look refs), antialias and reflected resource patches bind a frame's art direction as data; it names no UI (that is og-project.json's `ui`). The cook validates every field and flattens extends into a native binary payload. The textures, LUTs, palettes and environment map it names are loaded with it. Loaded once per ID.
+     * Load a cooked file.look TypeScript declaration by canonical content ID. Its name, extends (preset slugs or typed look refs), antialias and reflected resource patches bind a frame's art direction as data; it names no UI (that is project.ts's `ui`). The cook validates every field and flattens extends into a native binary payload. The textures, LUTs, palettes and environment map it names are loaded with it. Loaded once per ID.
      *
      * @param world The world whose renderer owns it.
      * @param path The canonical content id, such as `base/looks/main`.
@@ -48115,7 +48115,7 @@ export declare namespace og {
    */
   namespace ui {
     /**
-     * Set how the UI looks (the scheme, fonts, style, sounds, motion…), typically in GameDesc.start; it takes effect from the next tick. The desc is a partial: a field left out keeps the last UiDesc's value, the one an earlier call or og-project.json's `ui` gave it, so a settings screen that configures sounds or reducedMotion keeps the style and the fonts; null clears a field to its default (`style: null` goes back to the default style). A UI left with no font at all (no font, no style with fonts, no fallback or locale font) warns: it would draw no text.
+     * Set how the UI looks (the scheme, fonts, style, sounds, motion…), typically in GameDesc.start; it takes effect from the next tick. The desc is a partial: a field left out keeps the last UiDesc's value, the one an earlier call or project.ts's `ui` gave it, so a settings screen that configures sounds or reducedMotion keeps the style and the fonts; null clears a field to its default (`style: null` goes back to the default style). A UI left with no font at all (no font, no style with fonts, no fallback or locale font) warns: it would draw no text.
      *
      * @param world The world whose UI is configured.
      * @param desc The fields to change; the others keep their values.

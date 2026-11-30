@@ -427,7 +427,7 @@ pub enum ProjectFlowScreen {
 /// The dialogue started before GameDesc.start; no source code or pack metadata.
 #[og::strict]
 pub struct ProjectStartupFlow {
-    /// The dialogue's physical cooked ID, resolved by og project from its checked project ref.
+    /// The dialogue's physical cooked ID, resolved by og inspect project from its checked project ref.
     pub dialogue: String,
     /// Who draws the flow; omitted means engine.
     #[og::optional]
@@ -437,13 +437,13 @@ pub struct ProjectStartupFlow {
     pub fit: BackgroundFit,
 }
 
-/// og-project.json's `ui`: the UI's pack, layout and seed colours, independent of the look, given to og.ui.configure before GameDesc.start (the game's own og.ui.configure calls merge over them).
+/// project.ts's `ui`: the UI's pack, layout and seed colours, independent of the look, given to og.ui.configure before GameDesc.start (the game's own og.ui.configure calls merge over them).
 #[og::strict]
 pub struct ProjectStartupUi {
-    /// The pack's physical cooked ID (`@themes/<slug>`, `@styles/<slug>` or a project pack's), resolved by og project; omitted means the default pack.
+    /// The pack's physical cooked ID (`@themes/<slug>`, `@styles/<slug>` or a project pack's), resolved by og inspect project; omitted means the default pack.
     #[og::optional]
     pub pack: String,
-    /// The layout's physical cooked ID (`@layouts/<slug>` or a project `file.layout`), resolved by og project; omitted means the pack's layout over the engine default.
+    /// The layout's physical cooked ID (`@layouts/<slug>` or a project `file.layout`), resolved by og inspect project; omitted means the pack's layout over the engine default.
     #[og::optional]
     pub layout: String,
     /// The UI's seed colours by seed name (UiSeeds' fields), each sRGB `#rrggbb`, over the pack's own.
@@ -462,13 +462,13 @@ pub struct ProjectStartup {
     /// The project's deterministic seed; CreateOptions.seed is a separate replay override.
     #[og::optional]
     pub seed: u32,
-    /// Startup scene names to physical cooked IDs, resolved by og project from checked project refs; no scene contents or pack assembly.
+    /// Startup scene names to physical cooked IDs, resolved by og inspect project from checked project refs; no scene contents or pack assembly.
     #[og::optional]
     pub scenes: Map<String>,
     /// Initial scene name.
     #[og::optional]
     pub scene: String,
-    /// The look's physical cooked ID, resolved by og project from its checked project ref.
+    /// The look's physical cooked ID, resolved by og inspect project from its checked project ref.
     #[og::optional]
     pub look: String,
     /// The UI's pack and seeds; omitted means the default pack in its own colours.
@@ -563,7 +563,7 @@ pub struct GameDesc {
     pub migrations: List<SaveMigration>,
     /// How `og explore` searches this game's states: what a cell reads and which inputs it presses. Left out, cells come from every field of the game's resources and components and the inputs from its own button actions and none of the intents. Read by the tool only; the engine and the world never see it.
     pub explore: ExploreDesc,
-    /// A cooked asset ID (og.load.look), applied after the first scene spawned, before start; its antialias applies when render leaves it out. Left unset, checked startup look from og-project.json (whose art contract the cook reads), else none; conflicting explicit values refuse the engine.
+    /// A cooked asset ID (og.load.look), applied after the first scene spawned, before start; its antialias applies when render leaves it out. Left unset, checked startup look from project.ts (whose art contract the cook reads), else none; conflicting explicit values refuse the engine.
     pub look: String,
 }
 

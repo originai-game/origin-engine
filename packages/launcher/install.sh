@@ -52,4 +52,4 @@ case ":${PATH:-}:" in
   *":$dir/bin:"*) ;;
   *) say "add $dir/bin to PATH, for instance in ~/.zshrc or ~/.bashrc: export PATH=\"$dir/bin:\$PATH\"" ;;
 esac
-say "then: og new my-game && cd my-game && og run ."
+say "then: og create my-game && cd my-game && og run ."

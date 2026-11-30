@@ -1,6 +1,9 @@
 //! Project/module inputs are bootstrap data, never content factories or games.
 //! Their consumers switch together in the project frontend cutover.
-use super::ContentRef;
+use super::{
+    ContentRef,
+    procedural::{LookBase, UiLayout, UiPack},
+};
 use og_core::reflect::source::{InputSchema, schemars::JsonSchema};
 use serde::Deserialize;
 use std::{collections::BTreeMap, sync::OnceLock};
@@ -32,6 +35,17 @@ input!(
     /// One root manifest for small and large projects. Omitted simulation
     /// settings remain the game's responsibility, not inferred cook choices.
     ProjectInput {
+        #[schemars(length(min = 1))]
+        name: String,
+        /// Absent, the engine's realistic rendering.
+        // Default makes omission optional; the checked union itself excludes null.
+        #[serde(default)]
+        #[schemars(with = "LookBase")]
+        look: Option<LookBase>,
+        /// Independent UI pack and seed colours; absent, the default pack.
+        #[serde(default)]
+        #[schemars(with = "ProjectUi")]
+        ui: Option<ProjectUi>,
         #[schemars(regex(pattern = "^[a-z0-9]+(-[a-z0-9]+)*$"))]
         id: String,
         /// Project-relative TypeScript game entry; bootstrap never executes it.
@@ -95,6 +109,62 @@ input!(
         db: Option<String>,
     }
 );
+
+input!(ProjectUi {
+    #[serde(default)]
+    #[schemars(with = "UiPack")]
+    pack: Option<UiPack>,
+    #[serde(default)]
+    #[schemars(with = "UiLayout")]
+    layout: Option<UiLayout>,
+    #[serde(default)]
+    #[schemars(extend("additionalProperties" = {"type":"string","pattern":"^#[0-9a-fA-F]{6}$"}))]
+    seeds: BTreeMap<String, String>,
+});
+
+impl ProjectInput {
+    /// Cross-field and named-seed constraints supplement the reflected schema.
+    pub fn validate(&self) -> Result<(), (String, String)> {
+        let invalid = |path: &str, message: String| Err((path.into(), message));
+        if self.look.as_ref().is_some_and(|look| match look {
+            LookBase::Preset(id) => id.is_empty(),
+            LookBase::Asset(reference) => reference.id.is_empty(),
+        }) {
+            return invalid("/look", "look must not be empty".into());
+        }
+        if let Some(ui) = &self.ui {
+            if ui.pack.is_none() && ui.layout.is_none() && ui.seeds.is_empty() {
+                return invalid(
+                    "/ui",
+                    "ui names neither a pack, layout nor seeds: leave it out for the default pack"
+                        .into(),
+                );
+            }
+            if let Some(UiPack::Asset(reference)) = &ui.pack
+                && reference.id.is_empty()
+            {
+                return invalid("/ui/pack", "ui.pack must not be empty".into());
+            }
+            if let Some(UiLayout::Asset(reference)) = &ui.layout
+                && reference.id.is_empty()
+            {
+                return invalid("/ui/layout", "ui.layout must not be empty".into());
+            }
+            for name in ui.seeds.keys() {
+                if !og_bundle::look::UI_SEEDS.contains(&name.as_str()) {
+                    return invalid(
+                        &format!("/ui/seeds/{name}"),
+                        format!(
+                            "not a seed; one of {}",
+                            og_bundle::look::UI_SEEDS.join(", ")
+                        ),
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+}
 
 input!(StoryFunction {
     returns: StoryType,

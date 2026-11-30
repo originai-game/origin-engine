@@ -3,6 +3,7 @@
 import { defineProject } from "@origingame/engine/author";
 
 export default defineProject({
+  "name": "Side scroller",
   "id": "side-scroller",
   "entry": "src/main.ts",
   "create": {

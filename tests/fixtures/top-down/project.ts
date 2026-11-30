@@ -3,6 +3,7 @@
 import { defineProject } from "@origingame/engine/author";
 
 export default defineProject({
+  "name": "Top down",
   "id": "top-down",
   "entry": "src/main.ts",
   "create": {

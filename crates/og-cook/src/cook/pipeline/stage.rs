@@ -162,17 +162,14 @@ pub(crate) fn reachable_sources(
             .map(|s| crate::runtime::asset_id(s).to_owned()),
     );
     roots.extend(code.ids.iter().cloned());
-    // og-project.json's built-in UI pack and layout (project assets are content roots).
+    // project.ts's built-in UI pack and layout (project assets are content roots).
     if let Some(source_schemas::procedural::UiPack::Builtin(id)) =
-        project.metadata.ui.as_ref().and_then(|ui| ui.pack.as_ref())
+        project.input.ui.as_ref().and_then(|ui| ui.pack.as_ref())
     {
         roots.insert(id.clone());
     }
-    if let Some(source_schemas::procedural::UiLayout::Builtin(id)) = project
-        .metadata
-        .ui
-        .as_ref()
-        .and_then(|ui| ui.layout.as_ref())
+    if let Some(source_schemas::procedural::UiLayout::Builtin(id)) =
+        project.input.ui.as_ref().and_then(|ui| ui.layout.as_ref())
     {
         roots.insert(id.clone());
     }
@@ -963,24 +960,19 @@ pub(crate) fn contract(
     early_errors: &mut Vec<EarlyError>,
 ) -> Result<Contracted, CookError> {
     let assets_dir = project.assets_dir.as_path();
-    // The project's look (og-project.json's `look`): its art
+    // The project's look (project.ts's `look`): its art
     // contract (docs/art.md §2.1), read before anything cooks. A line that
     // names no look of the bundle is that asset's error.
     let mut contract: Option<(String, crate::look::LookFile)> = None;
     // Its `Stylise` paint fields, which the 3D pass paints a model's colour
     // textures with in texel space (painterly 3D).
     let mut mesh_paint = None;
-    let project_look = project
-        .source
-        .metadata
-        .look
-        .as_ref()
-        .map(|look| match look {
-            source_schemas::procedural::LookBase::Asset(reference) => {
-                content.outputs[&reference.id].asset.clone()
-            }
-            source_schemas::procedural::LookBase::Preset(name) => format!("@looks/{name}"),
-        });
+    let project_look = project.source.input.look.as_ref().map(|look| match look {
+        source_schemas::procedural::LookBase::Asset(reference) => {
+            content.outputs[&reference.id].asset.clone()
+        }
+        source_schemas::procedural::LookBase::Preset(name) => format!("@looks/{name}"),
+    });
     if let Some(id) = project_look {
         match sources.iter().find(|s| s.rel == id) {
             Some(s) if s.kind == &look::LOOK => {
@@ -991,7 +983,7 @@ pub(crate) fn contract(
                 // once it is fixed (a mistyped mood recooked every model
                 // texture twice).
                 let c = look::contract(s, assets_dir, &|id| known.contains(id))
-                    .map_err(|e| CookError(format!("assets/{id}: {e} (og-project.json's look)")))?;
+                    .map_err(|e| CookError(format!("assets/{id}: {e} (project.ts's look)")))?;
                 if let Ok(full) = look::flattened(s, assets_dir, &|id| known.contains(id)) {
                     match conform::texture2d::paint_of(&full, assets_dir) {
                         Ok(p) => mesh_paint = p.active().then_some(p),
@@ -1003,12 +995,12 @@ pub(crate) fn contract(
             Some(_) => early_errors.push((
                 id,
                 "look",
-                "og-project.json's `look` names it, and it is not a look output".into(),
+                "project.ts's `look` names it, and it is not a look output".into(),
             )),
             None => early_errors.push((
                 id.clone(),
                 "look",
-                format!("og-project.json's `look` names assets/{id}, which does not exist"),
+                format!("project.ts's `look` names assets/{id}, which does not exist"),
             )),
         }
     }

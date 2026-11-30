@@ -3,6 +3,7 @@
 import { defineProject } from "@origingame/engine/author";
 
 export default defineProject({
+  "name": "Tiled terrain fixture",
   "id": "terrain-tiled",
   "entry": "src/main.ts",
   "tick": 60,

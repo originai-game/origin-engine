@@ -435,6 +435,7 @@ test("og build --json prints check and build events; the build lands in dist/ or
   expect(build).toMatchObject({ ok: true, out: join(game, "dist"), publish: false });
   for (const key of ["files", "total", "downloads", "probe"]) expect(build).toHaveProperty(key);
   expect(build.manifest.entry).toBe("index.html");
+  expect(build.manifest.game.name).toBe("Json");
   expect(existsSync(join(game, "dist", "og-build.json"))).toBe(true);
   expect(existsSync(join(game, "dist", build.manifest.entry))).toBe(true);
   const elsewhere = join(root, "elsewhere");

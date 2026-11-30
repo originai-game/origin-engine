@@ -393,7 +393,7 @@ function sourceEdit(ws: Socket, message: Record<string, unknown>): void {
 
 // ── warming: the other style packs, cooked once into the shared cook cache ──
 //
-// Switching og-project.json's `ui.pack` cooks the new pack's CSS, art and
+// Switching project.ts's `ui.pack` cooks the new pack's CSS, art and
 // fonts once. After the cold build, each built-in pack the project does not
 // use is cooked once in the background, at the lowest priority, in a scratch
 // project with the project's own project.ts and that pack as its `ui.pack`,
@@ -404,7 +404,8 @@ function warmPacks(stylesDir: string | null): Promise<void> {
   if (!stylesDir || warming) return warming ?? Promise.resolve();
   warming = (async () => {
     const checked = readProject(project)!;
-    const { look: _look, ui, ...metadata } = readProjectMetadata(project);
+    const metadata = readProjectMetadata(project);
+    const { ui } = checked.input;
     const pack = ui?.pack;
     const current = pack === undefined ? "default" : typeof pack === "string" ? pack.replace(/^@(themes|styles)\//, "") : null;
     const packs = readdirSync(stylesDir)
@@ -415,10 +416,11 @@ function warmPacks(stylesDir: string | null): Promise<void> {
       const dir = join(project, "og-out", "dev-web-warm", pack);
       rmSync(dir, { recursive: true, force: true });
       mkdirSync(dirname(join(dir, entryRel)), { recursive: true });
-      writeFileSync(join(dir, "og-project.json"), JSON.stringify(pack === "default" ? metadata : { ...metadata, ui: { pack: `@themes/${pack}` } }));
+      writeFileSync(join(dir, "og-project.json"), JSON.stringify(metadata));
       const { entry: _entry, modules: _modules, packs: _packs, dependsOn: _dependsOn,
-        roots: _roots, scenes: _scenes, scene: _scene, flow: _flow, schemas: _schemas, ...input } = checked.input;
-      writeFileSync(join(dir, "project.ts"), `import {defineProject} from '@origingame/engine/author';\nexport default defineProject(${JSON.stringify({ ...input, entry: entryRel })});\n`);
+        roots: _roots, scenes: _scenes, scene: _scene, flow: _flow, schemas: _schemas,
+        look: _look, ui: _ui, ...input } = checked.input;
+      writeFileSync(join(dir, "project.ts"), `import {defineProject} from '@origingame/engine/author';\nexport default defineProject(${JSON.stringify({ ...input, entry: entryRel, ...(pack === "default" ? {} : { ui: { pack: `@themes/${pack}` } }) })});\n`);
       writeFileSync(join(dir, entryRel), "export default null;\n");
       const t0 = performance.now();
       const cmd = [og, "cook", dir, "--threads", "2"];

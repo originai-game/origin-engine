@@ -3,6 +3,7 @@
 import { defineProject } from "@origingame/engine/author";
 
 export default defineProject({
+  "name": "Destruction yard",
   "id": "destruction-yard",
   "entry": "src/main.ts",
   "tick": 60,

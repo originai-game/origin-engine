@@ -3,6 +3,7 @@
 import { defineProject } from "@origingame/engine/author";
 
 export default defineProject({
+  "name": "Loadout",
   "id": "loadout",
   "entry": "src/main.ts",
   "create": {

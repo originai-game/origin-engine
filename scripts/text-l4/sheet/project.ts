@@ -2,6 +2,7 @@
 import { defineProject } from "@origingame/engine/author";
 
 export default defineProject({
+  "name": "Text sheet",
   "id": "text-sheet",
   "entry": "src/main.tsx",
   "create": {

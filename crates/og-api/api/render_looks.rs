@@ -1682,7 +1682,7 @@ pub fn setShaderParam(
 ) -> Result<Void> {
 }
 
-/// Apply a look: every resource the look names is replaced whole (the fields it sets take its values, the rest the engine's defaults for the world's profile, so in 3D SSR and GI stay on unless it names them; PostEffects.flash and PostEffects.shakeTrauma keep theirs). It never changes the UI: the UI's pack and seeds are og-project.json's `ui`. Resources it does not name are left as they are. Inside a system, the system must declare those resources among its writes, except the art contract's, which are left as they are when undeclared. A look that switches the stylisation starts TAA's history over.
+/// Apply a look: every resource the look names is replaced whole (the fields it sets take its values, the rest the engine's defaults for the world's profile, so in 3D SSR and GI stay on unless it names them; PostEffects.flash and PostEffects.shakeTrauma keep theirs). It never changes the UI: the UI's pack and seeds are project.ts's `ui`. Resources it does not name are left as they are. Inside a system, the system must declare those resources among its writes, except the art contract's, which are left as they are when undeclared. A look that switches the stylisation starts TAA's history over.
 #[og::returns(
     "Refused for a look not loaded in this world, one in a streaming group that is not resident (the reason names it), or a resource the system did not declare."
 )]

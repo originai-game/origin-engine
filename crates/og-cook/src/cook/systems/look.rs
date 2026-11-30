@@ -78,12 +78,12 @@ pub fn resolve_style(name: &str, own: &dyn Fn(&str) -> bool) -> Result<String, S
     }
 }
 
-/// The project's UI pack (og-project.json's `ui.pack`) by bundle ID:
+/// The project's UI pack (project.ts's `ui.pack`) by bundle ID:
 /// `None`, the default pack. A project pack must be a declared pack.
 pub fn project_ui_style(root: &Path) -> Result<Option<String>, String> {
     use crate::cook::source_schemas::procedural::UiPack;
     let project = crate::cook::source_project::Project::open(root).map_err(|e| e.to_string())?;
-    let Some(pack) = project.metadata.ui.as_ref().and_then(|ui| ui.pack.as_ref()) else {
+    let Some(pack) = project.input.ui.as_ref().and_then(|ui| ui.pack.as_ref()) else {
         return Ok(None);
     };
     let name = match pack {
@@ -393,7 +393,7 @@ pub(crate) fn write_report(
     sources: &[Source],
     known: &dyn Fn(&str) -> bool,
 ) -> Result<(), CookError> {
-    let Some(look_id) = project.metadata.look.as_ref() else {
+    let Some(look_id) = project.input.look.as_ref() else {
         return Ok(());
     };
     let id = match look_id {
@@ -943,7 +943,7 @@ pub(crate) fn flattened(
     resolve(s, known)
 }
 
-/// The art contract of the look `s` (og-project.json's `look`): the look
+/// The art contract of the look `s` (project.ts's `look`): the look
 /// flattened over its chain and checked, with only its art resources'
 /// blocks (`crate::look::ART_RESOURCES`), which the cook reads before any
 /// asset of the game cooks. An error is the look's own (its cook reports it

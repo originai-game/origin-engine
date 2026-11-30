@@ -152,7 +152,7 @@ export function renameSources(sources: readonly (string | null)[], dir: string, 
  * sites its files listed (src/node/assert-sites.ts) under this module's URL,
  * and drops them from the list: each imported copy of a bundle is its own
  * module with its own sites, so a host that loads many games (a resident
- * session, og ui check's cells) reports each engine's own and keeps none.
+ * session, og inspect ui's cells) reports each engine's own and keeps none.
  */
 const ADOPT_SITES = `{
   const listed = globalThis.__og_assert_sites;

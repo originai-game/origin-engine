@@ -6,22 +6,22 @@ Module [`game`](../game.md) · [index](../index.md)
 
 ### `ProjectStartupUi` (struct)
 
-og-project.json's `ui`: the UI's pack, layout and seed colours, independent of the look, given to og.ui.configure before GameDesc.start (the game's own og.ui.configure calls merge over them).
+project.ts's `ui`: the UI's pack, layout and seed colours, independent of the look, given to og.ui.configure before GameDesc.start (the game's own og.ui.configure calls merge over them).
 
 | Field | Type | Default | Range | Unit | Notes | Doc |
 |---|---|---|---|---|---|---|
-| `pack` | `string` | `""` | — | — | optional | The pack's physical cooked ID (`@themes/<slug>`, `@styles/<slug>` or a project pack's), resolved by og project; omitted means the default pack. |
-| `layout` | `string` | `""` | — | — | optional | The layout's physical cooked ID (`@layouts/<slug>` or a project `file.layout`), resolved by og project; omitted means the pack's layout over the engine default. |
+| `pack` | `string` | `""` | — | — | optional | The pack's physical cooked ID (`@themes/<slug>`, `@styles/<slug>` or a project pack's), resolved by og inspect project; omitted means the default pack. |
+| `layout` | `string` | `""` | — | — | optional | The layout's physical cooked ID (`@layouts/<slug>` or a project `file.layout`), resolved by og inspect project; omitted means the pack's layout over the engine default. |
 | `seeds` | `Readonly<Record<string, string>>` | `{}` | — | — | optional | The UI's seed colours by seed name (UiSeeds' fields), each sRGB `#rrggbb`, over the pack's own. |
 
 ```rust
-/// og-project.json's `ui`: the UI's pack, layout and seed colours, independent of the look, given to og.ui.configure before GameDesc.start (the game's own og.ui.configure calls merge over them).
+/// project.ts's `ui`: the UI's pack, layout and seed colours, independent of the look, given to og.ui.configure before GameDesc.start (the game's own og.ui.configure calls merge over them).
 #[og::strict]
 pub struct ProjectStartupUi {
-    /// The pack's physical cooked ID (`@themes/<slug>`, `@styles/<slug>` or a project pack's), resolved by og project; omitted means the default pack.
+    /// The pack's physical cooked ID (`@themes/<slug>`, `@styles/<slug>` or a project pack's), resolved by og inspect project; omitted means the default pack.
     #[og::optional]
     pub pack: String,
-    /// The layout's physical cooked ID (`@layouts/<slug>` or a project `file.layout`), resolved by og project; omitted means the pack's layout over the engine default.
+    /// The layout's physical cooked ID (`@layouts/<slug>` or a project `file.layout`), resolved by og inspect project; omitted means the pack's layout over the engine default.
     #[og::optional]
     pub layout: String,
     /// The UI's seed colours by seed name (UiSeeds' fields), each sRGB `#rrggbb`, over the pack's own.

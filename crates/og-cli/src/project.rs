@@ -80,7 +80,7 @@ impl Project {
                 });
             }
             return Err(format!(
-                "{}: no og-project.json; scaffold a project with `og new <dir>` or pass a game entry file",
+                "{}: no og-project.json; scaffold a project with `og create <dir>` or pass a game entry file",
                 directory.display()
             ));
         };
@@ -168,13 +168,13 @@ pub fn snapshot(root: &Path) -> Result<serde_json::Value, String> {
                 .collect::<Result<std::collections::BTreeMap<_, _>, String>>()?
         );
     }
-    if let Some(look) = &project.metadata.look {
+    if let Some(look) = &project.input.look {
         startup["look"] = json!(match look {
             LookBase::Asset(reference) => asset(&reference.id, "look")?,
             LookBase::Preset(name) => format!("@looks/{name}"),
         });
     }
-    if let Some(ui) = &project.metadata.ui {
+    if let Some(ui) = &project.input.ui {
         let mut value = json!({});
         match &ui.pack {
             Some(UiPack::Builtin(id)) => value["pack"] = json!(id),
@@ -217,9 +217,7 @@ pub fn snapshot(root: &Path) -> Result<serde_json::Value, String> {
     let bytes = og_api::wire::encode_value(&og_api::wire::WireValue::from(startup));
     let startup: ProjectStartup = og_api::wire::decode(Some(&bytes), "project startup")?;
     Ok(json!({
-        "name": project.metadata.name,
         "engine": project.metadata.engine,
-        "id": project.input.id,
         "input": input,
         "startup": startup.to_json(),
         "publish": crate::publish::normalize(&input["publish"])?,
@@ -228,24 +226,28 @@ pub fn snapshot(root: &Path) -> Result<serde_json::Value, String> {
 }
 
 pub fn run(args: &[&str]) -> std::process::ExitCode {
-    let path = match args {
-        ["--json"] => Path::new("."),
-        [path, "--json"] | ["--json", path] => Path::new(path),
-        _ => {
-            eprintln!("usage: og project [project] --json");
-            return std::process::ExitCode::from(2);
-        }
-    };
+    if args.iter().any(|arg| *arg != "--json") {
+        eprintln!("usage: og inspect project [--project <dir>] [--json]");
+        return std::process::ExitCode::from(2);
+    }
+    let path = Path::new(".");
     let result = crate::author_types::root(path)
         .ok_or_else(|| format!("{}: no og-project.json project", path.display()))
         .and_then(|root| snapshot(&root));
     match result {
         Ok(value) => {
-            println!("{value}");
+            if args.contains(&"--json") {
+                println!("{value}");
+            } else {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&value).expect("project snapshot")
+                );
+            }
             std::process::ExitCode::SUCCESS
         }
         Err(error) => {
-            eprintln!("og project: {error}");
+            eprintln!("og inspect project: {error}");
             std::process::ExitCode::FAILURE
         }
     }

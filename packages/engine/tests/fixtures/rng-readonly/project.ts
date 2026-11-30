@@ -1,6 +1,7 @@
 import { defineProject } from "@origingame/engine/author";
 
 export default defineProject({
+  "name": "Rng Repro",
   "id": "rng-repro",
   "entry": "src/main.ts",
   "create": {

@@ -813,6 +813,44 @@ fn project_bootstrap_checks_namespaces_without_running_game_or_content() {
     assert_eq!(minimal.dependencies, ["og-project.json", "project.ts"]);
     assert_eq!(minimal.data, Project::open(&dir).unwrap().data);
 
+    // The marker is strictly a pin; author configuration has one authority.
+    for key in ["name", "look", "ui", "server"] {
+        let mut metadata = json!({"engine":"0.9.0"});
+        metadata[key] = json!("not-marker-data");
+        write("og-project.json", &metadata.to_string());
+        let error = Project::open(&dir).err().unwrap();
+        assert_eq!(error.file, "og-project.json");
+        assert_eq!(error.code, "project_metadata_invalid");
+    }
+    write("og-project.json", r#"{"engine":"0.9.0"}"#);
+    let mut styled = small.clone();
+    styled["look"] = json!({"$ogRef":"base/look"});
+    styled["ui"] = json!({"pack":{"$ogRef":"base/pack"},"layout":{"$ogRef":"base/layout"},"seeds":{"primary":"#12abCD"}});
+    write("project.ts", &manifest(&styled));
+    let styled = Project::open(&dir).unwrap();
+    let refs = og_cook::cook::source_schemas::references::ReferenceSchema::new(
+        og_cook::cook::source_schemas::project::ProjectInput::schema(),
+    )
+    .unwrap()
+    .collect_ir(&styled.data.root())
+    .unwrap();
+    assert!(
+        refs.iter()
+            .any(|r| r.path == "/look" && r.id == "base/look")
+    );
+    assert!(
+        refs.iter()
+            .any(|r| r.path == "/ui/pack" && r.id == "base/pack")
+    );
+    assert!(
+        refs.iter()
+            .any(|r| r.path == "/ui/layout" && r.id == "base/layout")
+    );
+    let mut spatial = small.clone();
+    spatial["ui"] = json!({"layout":"@layouts/editorial"});
+    write("project.ts", &manifest(&spatial));
+    assert!(Project::open(&dir).is_ok());
+
     write(
         "modules/north/module.ts",
         "import {defineModule} from '@origingame/engine/author'; export default defineModule({id:'north',root:'modules/north',dependsOn:['base'],inputs:['sources/**/*.csv']});",
@@ -888,6 +926,16 @@ fn project_bootstrap_checks_namespaces_without_running_game_or_content() {
     // Each rejected alternative differs at a boundary relevant to discovery,
     // namespacing or delivery. Success on the small project is not sufficient.
     for (key, value, path, message) in [
+        ("name", json!(""), "/name", "shorter"),
+        ("look", json!(""), "/look", "empty"),
+        ("ui", json!({}), "/ui", "neither"),
+        ("ui", json!({"layout":{"$ogRef":""}}), "/ui/layout", "anyOf"),
+        (
+            "ui",
+            json!({"seeds":{"unknown":"#123456"}}),
+            "/ui/seeds/unknown",
+            "not a seed",
+        ),
         (
             "engine",
             json!("not-installed"),

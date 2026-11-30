@@ -3,6 +3,7 @@
 import { defineProject } from "@origingame/engine/author";
 
 export default defineProject({
+  "name": "Terrain caves",
   "id": "terrain-caves",
   "entry": "src/main.ts",
   "tick": 60,

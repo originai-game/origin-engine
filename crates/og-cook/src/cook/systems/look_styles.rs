@@ -15,7 +15,7 @@ use std::sync::OnceLock;
 /// Whether a file is a licence (`LICENSES.md`, a font's `OFL.txt` or
 /// `OFL-<family>.txt`) or a generated style's `art-requests.json` (the art
 /// it asks for): never cooked into a game's bundle, only written beside the
-/// rest by `og style eject`, since a copied font travels with its licence.
+/// rest when copying a style, since a copied font travels with its licence.
 fn licence(file: &str) -> bool {
     file.ends_with(".md")
         || file == "extension.json"

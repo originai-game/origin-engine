@@ -4,6 +4,7 @@
 import { defineProject } from "@origingame/engine/author";
 
 export default defineProject({
+  "name": "Reference scene",
   "id": "reference-scene",
   "entry": "src/main.ts",
   "tick": 60,

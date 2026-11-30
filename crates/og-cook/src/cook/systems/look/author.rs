@@ -145,7 +145,7 @@ pub(crate) fn project(
         })?;
         looks.insert(id.clone(), look);
     }
-    if let Some(source_schemas::procedural::LookBase::Preset(slug)) = &project.metadata.look {
+    if let Some(source_schemas::procedural::LookBase::Preset(slug)) = &project.input.look {
         let id = format!("@looks/{slug}");
         let patch = BTreeMap::from([(
             id.clone(),

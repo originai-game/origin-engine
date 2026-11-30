@@ -3,10 +3,10 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { config, install, installed } from "../og.ts";
+import { LAUNCHER_VERSION, config, install, installed } from "../og.ts";
 
 const fixtures = join(import.meta.dir, "fixtures");
 // Retries in this file wait milliseconds, not seconds.
@@ -23,7 +23,7 @@ afterAll(() => {
 const read = (f: string) => readFileSync(join(fixtures, f));
 const fixtureKey = read("test.pub").toString().split("\n")[1]!;
 
-/** A channel in a directory, signed with a fresh key, holding fake engines whose og prints its arguments and engine. */
+/** A signed channel whose fake engine and creator report their arguments, package and terminal status. */
 function channel() {
   const dir = scratch("og-channel-");
   const { publicKey, privateKey } = generateKeyPairSync("ed25519");
@@ -35,13 +35,22 @@ function channel() {
     const global = sign(null, Buffer.concat([sig, Buffer.from(comment)]), privateKey);
     writeFileSync(`${file}.minisig`, `untrusted comment: test\n${Buffer.concat([Buffer.from("ED"), id, sig]).toString("base64")}\ntrusted comment: ${comment}\n${global.toString("base64")}\n`);
   };
-  const publish = (v: string, opts: { holds?: string; corrupt?: boolean } = {}) => {
+  const publish = (v: string, opts: { holds?: string; corrupt?: boolean; status?: number } = {}) => {
     const name = `origin-engine-${v}-${target}`;
     const stage = scratch("og-stage-");
     mkdirSync(join(stage, name, "bin"), { recursive: true });
     mkdirSync(join(stage, name, "engine"), { recursive: true });
+    mkdirSync(join(stage, name, "create/bin"), { recursive: true });
     writeFileSync(join(stage, name, "origin-engine.json"), JSON.stringify({ build: { version: opts.holds ?? v } }));
-    writeFileSync(join(stage, name, "bin/og"), `#!/bin/sh\necho "engine ${v} $OG_ENGINE_PACKAGE $*"\n`);
+    const child = `#!/usr/bin/env bun
+const args = process.argv.slice(2);
+const status = ${opts.status ?? 0};
+if (args.includes("--json")) console.log(JSON.stringify({ ok: status === 0, version: "${v}", engine: process.env.OG_ENGINE_PACKAGE, args }));
+else console.log("engine ${v} " + process.env.OG_ENGINE_PACKAGE + " " + args.join(" "));
+process.exit(status);
+`;
+    writeFileSync(join(stage, name, "bin/og"), child);
+    writeFileSync(join(stage, name, "create/bin/create.ts"), child);
     chmodSync(join(stage, name, "bin/og"), 0o755);
     mkdirSync(join(dir, v), { recursive: true });
     const archive = join(dir, v, `${name}.tar.gz`);
@@ -114,12 +123,23 @@ describe.if(unix)("install events", () => {
       env: { ...process.env, ORIGIN_ENGINE_CACHE: ch.cache, ORIGIN_ENGINE_DOWNLOADS: downloads, ORIGIN_ENGINE_PUBKEY: ch.pubkey, OG_ENGINE_VERSION: "", ORIGIN_ENGINE_RETRY_MS: "10", ...extra },
     });
     const [stdout, stderr, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
-    const events = stdout.split("\n").filter((l) => l.startsWith("{")).map((l) => JSON.parse(l) as Record<string, any>);
-    return { code, stdout, stderr, events };
+    const records = args.includes("--json") ? stdout.replace(/\n$/, "").split("\n").map((line) => {
+      const record = JSON.parse(line) as Record<string, any>;
+      expect(record).not.toBeNull();
+      expect(typeof record).toBe("object");
+      expect(Array.isArray(record)).toBe(false);
+      return record;
+    }) : [];
+    if (args.includes("--json")) {
+      expect(typeof records.at(-1)?.ok).toBe("boolean");
+      expect(records.filter((record) => typeof record.ok === "boolean")).toHaveLength(1);
+    }
+    const events = records.filter((record) => typeof record.event === "string");
+    return { code, stdout, stderr, events, records, result: records.at(-1) };
   };
   const kinds = (events: Record<string, any>[]) => events.map((e) => e.event).filter((k, i, all) => k !== "download" || all[i - 1] !== "download");
 
-  test("og engine install --json prints only the events: resolve, download, verify, unpack, installed; then installed from the cache", async () => {
+  test("og engine install --json preserves typed progress before one terminal result, including cached installs", async () => {
     const ch = channel();
     ch.publish("3.1.0");
     const http = served(ch);
@@ -132,8 +152,10 @@ describe.if(unix)("install events", () => {
       const size = statSync(join(ch.dir, "3.1.0", `origin-engine-3.1.0-${ch.c.target}.tar.gz`)).size;
       expect(r.events.filter((e) => e.event === "download").at(-1)).toEqual({ event: "download", bytes: size, total: size });
       expect(r.events.at(-1)).toEqual({ event: "installed", version: "3.1.0", path: dist, cached: false });
+      expect(r.result).toEqual({ ok: true, command: "engine install", version: "3.1.0", path: dist, cached: false });
       const again = await run(ch, http.url, ["engine", "install", "3.1.0", "--json"], tmpdir());
       expect(again.events).toEqual([{ event: "resolve", version: "3.1.0", target: ch.c.target }, { event: "installed", version: "3.1.0", path: dist, cached: true }]);
+      expect(again.result).toEqual({ ok: true, command: "engine install", version: "3.1.0", path: dist, cached: true });
       // Nothing is left in tmp/ but the directory.
       expect(readdirSync(join(ch.cache, "tmp"))).toEqual([]);
     } finally {
@@ -176,6 +198,7 @@ describe.if(unix)("install events", () => {
         const r = await run(ch, http.url, args, tmpdir(), extra);
         expect(r.code).toBe(1);
         expect(r.stderr).toContain("og: ");
+        expect(r.result).toEqual({ ok: false, error: r.events.at(-1)!.message, code: r.events.at(-1)!.code, retryable: r.events.at(-1)!.retryable });
         return r.events.at(-1)!;
       };
       expect(await error(["engine", "install", "9.9.9", "--json"])).toMatchObject({ event: "error", code: "not_found", retryable: false });
@@ -196,23 +219,169 @@ describe.if(unix)("install events", () => {
     ch.publish("3.4.0");
     ch.publish("3.4.1");
     const game = scratch("og-game-");
-    writeFileSync(join(game, "og-project.json"), JSON.stringify({name: "Game", engine: "3.4.0"}));
+    writeFileSync(join(game, "og-project.json"), JSON.stringify({engine: "3.4.0"}));
     const pinned = await run(ch, ch.dir, ["engine", "install", "--json"], game);
     expect(pinned.events.at(-1)).toMatchObject({ event: "installed", version: "3.4.0", cached: false });
-    writeFileSync(join(game, "og-project.json"), JSON.stringify({name: "Game", engine: "3.4.1"}));
+    writeFileSync(join(game, "og-project.json"), JSON.stringify({engine: "3.4.1"}));
     const quiet = await run(ch, ch.dir, ["test", "."], game);
     expect(quiet.stdout.trim()).toStartWith("engine 3.4.1 ");
     expect(quiet.stderr.split("\n").filter((l) => l.startsWith("{")).map((l) => JSON.parse(l).event)).toEqual(["resolve", "download", "verify", "unpack", "installed"]);
     rmSync(join(ch.cache, "engines/3.4.1"), { recursive: true });
     const json = await run(ch, ch.dir, ["test", ".", "--json"], game);
-    // The launcher's events, then the engine's own output (here the fake og's line, not JSON).
-    const lines = json.stdout.trim().split("\n");
-    expect(lines.slice(0, -1).map((l) => JSON.parse(l).event)).toEqual(["resolve", "download", "verify", "unpack", "installed"]);
-    expect(lines.at(-1)).toStartWith("engine 3.4.1 ");
+    // The child alone owns the terminal; the launcher only prepends progress.
+    expect(json.events.map((e) => e.event)).toEqual(["resolve", "download", "verify", "unpack", "installed"]);
+    expect(json.result).toEqual({ ok: true, version: "3.4.1", engine: join(ch.cache, "engines/3.4.1", ch.c.target, "engine"), args: ["test", ".", "--json"] });
     expect(json.stderr).not.toContain("{");
   });
 
-  test("only JSON marks projects; invalid identity never resolves latest and explicit install is independent", async () => {
+  test("launcher-owned JSON results cover empty and pinned lists, paths, dry/real pruning and version", async () => {
+    const ch = channel();
+    const cwd = scratch("og-launcher-results-");
+    const empty = await run(ch, ch.dir, ["engine", "list", "--json"], cwd);
+    expect(empty.result).toEqual({ ok: true, command: "engine list", target: ch.c.target, pin: null, versions: [] });
+    const emptyPrune = await run(ch, ch.dir, ["engine", "prune", "--json"], cwd);
+    expect(emptyPrune.result).toEqual({ ok: true, command: "engine prune", dryRun: false, kept: [], removed: [] });
+    const version = await run(ch, ch.dir, ["--launcher-version", "--json"], cwd);
+    expect(version.result).toEqual({ ok: true, launcherVersion: LAUNCHER_VERSION });
+    for (const v of ["3.6.0", "3.6.1", "3.6.2", "3.6.3"]) {
+      ch.publish(v);
+      await install(ch.c, v);
+    }
+    const game = join(cwd, "game");
+    mkdirSync(game);
+    writeFileSync(join(game, "og-project.json"), JSON.stringify({ engine: "3.6.0" }));
+    const list = await run(ch, ch.dir, ["engine", "list", "--project", "game", "--json"], cwd);
+    expect(list.result).toEqual({
+      ok: true, command: "engine list", target: ch.c.target, pin: "3.6.0",
+      versions: ["3.6.3", "3.6.2", "3.6.1", "3.6.0"].map((v) => ({ version: v, path: join(ch.cache, "engines", v, ch.c.target), pinned: v === "3.6.0" })),
+    });
+    const pinnedPath = await run(ch, ch.dir, ["engine", "path", "--json", "--project", game], cwd);
+    expect(pinnedPath.result).toEqual({ ok: true, command: "engine path", version: "3.6.0", path: join(ch.cache, "engines/3.6.0", ch.c.target) });
+    const explicitPath = await run(ch, ch.dir, ["engine", "path", "--json", "3.6.1"], cwd);
+    expect(explicitPath.result).toEqual({ ok: true, command: "engine path", version: "3.6.1", path: join(ch.cache, "engines/3.6.1", ch.c.target) });
+    const kept = ["3.6.3", "3.6.1", "3.6.0"];
+    const dry = await run(ch, ch.dir, ["engine", "prune", "--project", game, "--keep", "3.6.1", "--dry-run", "--json"], cwd);
+    expect(dry.result).toEqual({ ok: true, command: "engine prune", dryRun: true, kept, wouldRemove: ["3.6.2"] });
+    expect(installed(ch.c)).toEqual(["3.6.3", "3.6.2", "3.6.1", "3.6.0"]);
+    const prune = await run(ch, ch.dir, ["engine", "prune", "--project", game, "--keep", "3.6.1", "--json"], cwd);
+    expect(prune.result).toEqual({ ok: true, command: "engine prune", dryRun: false, kept, removed: ["3.6.2"] });
+    expect(installed(ch.c)).toEqual(kept);
+    for (const args of [
+      ["engine", "path", "9.9.9"], ["engine", "path", "not-a-version"],
+      ["engine", "prune", "--keep"], ["engine", "prune", "--keep", "latest"],
+      ["engine", "list", "--unknown"], ["engine", "install"],
+    ]) {
+      const failure = await run(ch, ch.dir, [...args, "--json"], cwd);
+      expect(failure.code).toBe(1);
+      expect(failure.result).toMatchObject({ ok: false, code: "usage", retryable: false });
+      expect(failure.events.at(-1)).toMatchObject({ event: "error", code: "usage" });
+    }
+  });
+
+  test("forwarded engine, upgrade and create children own their success/failure terminals and exit statuses", async () => {
+    const ch = channel();
+    const cwd = scratch("og-launcher-child-");
+    for (const status of [0, 7]) {
+      const v = `3.7.${status}`;
+      ch.publish(v, { status });
+      for (const [args, forwarded] of [
+        [["test", "--json"], ["test", "--json"]],
+        [["create", "game", "--engine", v, "--json"], ["game", "--json"]],
+        [["upgrade", "--to", v, "--json"], ["upgrade", "--json", "--to", v]],
+      ]) {
+        const child = await run(ch, ch.dir, args!, cwd, { OG_ENGINE_VERSION: v });
+        expect(child.code).toBe(status);
+        expect(child.result).toEqual({ ok: status === 0, version: v, engine: join(ch.cache, "engines", v, ch.c.target, "engine"), args: forwarded });
+        expect(child.events.at(-1)).toMatchObject({ event: "installed", version: v });
+      }
+    }
+  });
+
+  test("only explicit projects and declared project inputs override cwd, never asset, reference, output or projection paths", async () => {
+    const ch = channel();
+    ch.publish("3.8.0");
+    ch.publish("3.8.1");
+    const cwd = scratch("og-launcher-roots-");
+    const game = join(cwd, "other game");
+    mkdirSync(game);
+    writeFileSync(join(cwd, "og-project.json"), JSON.stringify({ engine: "3.8.0" }));
+    writeFileSync(join(game, "og-project.json"), JSON.stringify({ engine: "3.8.1" }));
+    writeFileSync(join(cwd, "model.glb"), "mesh");
+    const foreignAsset = join(game, "texture.png");
+    writeFileSync(foreignAsset, "image");
+    const trace = join(cwd, "trace.bin");
+    writeFileSync(trace, "trace");
+    const localLink = join(cwd, "node_modules/@origingame/engine");
+    const foreignLink = join(game, "node_modules/@origingame/engine");
+    const localArgs = [
+      ["add", "asset", foreignAsset],
+      ["brief", "texture", "wall", "--reference", foreignAsset],
+      ["build", "--out", game],
+      ["run", "--out", foreignAsset],
+      ["inspect", "model", foreignAsset],
+      ["replay", "compare", foreignAsset],
+      ["bake", "textures", foreignAsset],
+      ["run", game, "--project", cwd],
+    ];
+    const projectArgs = [
+      ...["run", "dev", "test", "check", "build", "explore", "render", "cost", "cook"].map((cmd) => [cmd, game]),
+      ["run", "--headless", "--out", trace, game],
+      ["build", "--publish", "--out", cwd, game],
+      ["replay", "record", game, "--out", trace],
+      ["replay", "compare", trace, game],
+      ["bake", "lightmaps", game],
+      ["bake", "probes", game],
+      ["run", "--", game],
+    ];
+    for (const [cases, root, version, otherLink] of [
+      [localArgs, cwd, "3.8.0", foreignLink],
+      [projectArgs, game, "3.8.1", localLink],
+    ] as const) {
+      for (const args of cases) {
+        rmSync(localLink, { force: true });
+        rmSync(foreignLink, { force: true });
+        const end = args.indexOf("--");
+        const forwarded = end < 0 ? [...args, "--json"] : [...args.slice(0, end), "--json", ...args.slice(end)];
+        const child = await run(ch, ch.dir, forwarded, cwd);
+        const engine = join(ch.cache, "engines", version, ch.c.target, "engine");
+        expect(child.code).toBe(0);
+        expect(child.result).toEqual({ ok: true, version, engine, args: forwarded });
+        expect(realpathSync(join(root, "node_modules/@origingame/engine"))).toBe(realpathSync(engine));
+        expect(existsSync(otherLink)).toBe(false);
+      }
+    }
+    rmSync(localLink, { force: true });
+    rmSync(foreignLink, { force: true });
+    const selected = await run(ch, ch.dir, ["inspect", "model", "model.glb", "--project", "other game", "--json"], cwd);
+    expect(selected.result).toMatchObject({ ok: true, version: "3.8.1" });
+    expect(existsSync(join(game, "node_modules/@origingame/engine"))).toBe(true);
+    expect(existsSync(join(cwd, "node_modules/@origingame/engine"))).toBe(false);
+    const pinnedInstall = await run(ch, ch.dir, ["engine", "install", "--project", game, "--json"], cwd);
+    expect(pinnedInstall.result).toMatchObject({ ok: true, version: "3.8.1", cached: true });
+    const raw = join(scratch("og-launcher-raw-"), "model.glb");
+    writeFileSync(raw, "mesh");
+    // These literal pair strings are existing directories in another project:
+    // scanning --project values as positional paths would select its wrong pin.
+    for (const view of ["front", "right"]) {
+      const pair = join(cwd, `${view}=concept.png`);
+      mkdirSync(pair);
+      writeFileSync(join(pair, "og-project.json"), JSON.stringify({ engine: "3.8.1" }));
+    }
+    const bakedArgs = ["bake", "textures", raw, "--project", "front=concept.png", "--project", "right=concept.png", "--json"];
+    const baked = await run(ch, ch.dir, bakedArgs, cwd);
+    expect(baked.result).toMatchObject({ ok: true, version: "3.8.0", args: bakedArgs });
+    for (const args of [
+      ["test", "--project"], ["test", "--project", "--json"],
+      ["test", "--project", scratch("og-launcher-not-project-")],
+      ["test", "--project", game, "--project", cwd],
+    ]) {
+      const failure = await run(ch, ch.dir, [...args, "--json"], cwd);
+      expect(failure.code).toBe(1);
+      expect(failure.result).toMatchObject({ ok: false, code: "usage" });
+    }
+  });
+
+  test("only JSON marks projects; invalid pins never resolve latest and explicit install is independent", async () => {
     const ch = channel();
     ch.publish("3.5.0");
     ch.latest("3.5.0");
@@ -223,9 +392,9 @@ describe.if(unix)("install events", () => {
     writeFileSync(join(game, "project.ogt"), 'engine "0.0.1"');
     const outside = await run(ch, ch.dir, ["test", ".", "--json"], child);
     expect(outside.code).toBe(0);
-    expect(outside.stdout).toContain("engine 3.5.0 ");
+    expect(outside.result).toMatchObject({ ok: true, version: "3.5.0" });
     const metadata = join(game, "og-project.json");
-    const text = JSON.stringify({name: "Game", engine: "3.5.0", look: {$ogRef: "base/look/night"}});
+    const text = JSON.stringify({engine: "3.5.0"});
     writeFileSync(metadata, text);
     const pinned = await run(ch, ch.dir, ["test", ".", "--json"], child);
     expect(pinned.code).toBe(0);
@@ -236,15 +405,23 @@ describe.if(unix)("install events", () => {
       [JSON.stringify({name: "Game", engine: "latest"}), "no_pin"],
       [JSON.stringify({name: "Game", engine: "dev.20261127.1"}), "no_pin"],
       [JSON.stringify({name: "Game", engine: "0.1.0-dev.1"}), "no_pin"],
+      [JSON.stringify({name: "Game", engine: "3.5.0"}), "project_metadata_invalid"],
+      [JSON.stringify({engine: "3.5.0", look: {$ogRef: "base/look/night"}}), "project_metadata_invalid"],
+      [JSON.stringify({engine: "3.5.0", ui: {pack: "@themes/candy"}}), "project_metadata_invalid"],
       [JSON.stringify({version: 2, name: "Game", engine: "3.5.0"}), "project_metadata_invalid"],
     ]) {
       writeFileSync(metadata, body!);
-      for (const args of [["test", ".", "--json"], ["upgrade", ".", "--json"]]) {
+      for (const args of [
+        ["test", ".", "--json"], ["upgrade", ".", "--json"],
+        ["engine", "install", "--json"], ["engine", "list", "--json"],
+        ["engine", "path", "--json"], ["engine", "prune", "--json"],
+      ]) {
         const invalid = await run(ch, ch.dir, args, child, {OG_ENGINE_VERSION: "3.5.0"});
         expect(invalid.code).toBe(1);
         expect(invalid.events).toEqual([{event: "error", code, message: expect.any(String), retryable: false}]);
       }
     }
+    expect(installed(ch.c)).toEqual(["3.5.0"]);
     const explicit = await run(ch, ch.dir, ["engine", "install", "3.5.0", "--json"], child);
     expect(explicit.code).toBe(0);
     expect(explicit.events.at(-1)).toMatchObject({event: "installed", version: "3.5.0"});

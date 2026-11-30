@@ -1,5 +1,5 @@
 //! A game's art contract: what every asset of its style holds, as seven resources a look sets beside the render ones (docs/art.md §2.1): ArtPalette, ArtPixels, ArtTexels, ArtShape, ArtLine, ArtMotion and ArtCamera. A style is the assets, not a filter on the frame.
-//! Every field is no constraint at its zero value, so a look without these blocks cooks and draws as before. Writing them changes neither the frame nor the simulation; the cook reads the contract of og-project.json's `look`.
+//! Every field is no constraint at its zero value, so a look without these blocks cooks and draws as before. Writing them changes neither the frame nor the simulation; the cook reads the contract of project.ts's `look`.
 #![og::module(art)]
 
 /// How the style's pixel art turns (ArtPixels.rotation).
@@ -171,7 +171,7 @@ pub struct ArtTexels {
 /// The style's shape language for 3D models: triangle budgets, how faces are shaded, bevelled edges, a voxel grid and the smallest feature a silhouette keeps. Every field is no constraint at its zero value (normalAngle matters only with normals angle).
 #[og::resource]
 pub struct ArtShape {
-    /// The most triangles one prop may have (50 to 500 for faceted low poly); 0 is no budget. An effect's mesh (`conform effect` in its import settings, as og vfx import writes) has none.
+    /// The most triangles one prop may have (50 to 500 for faceted low poly); 0 is no budget. An effect's mesh (`conform effect` in its import settings, as og add asset --to writes for Effekseer effects) has none.
     #[og::min(0)]
     pub propFaces: u32,
     /// The most triangles one character may have; 0 is no budget.

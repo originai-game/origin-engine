@@ -2,6 +2,7 @@
 import { defineProject } from "@origingame/engine/author";
 
 export default defineProject({
+  "name": "Story fixture",
   "id": "story-fixture",
   "entry": "main.ts",
   "create": {

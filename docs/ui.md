@@ -169,7 +169,7 @@ primitives.
 - **Declarative layouts (`file.layout` and `@layouts/*`)**: Checked `file.layout`
   content declarations cook to `og.UiLayout` blobs and compose in order:
   engine defaults → active theme/pack layout → configured layout
-  (`og-project.json` `ui.layout` or `og.ui.configure({ layout })`). Each layer
+  (`project.ts` `ui.layout` or `og.ui.configure({ layout })`). Each layer
   sets optional `extends`, `density` (`auto`, `compact`, `comfortable`,
   `touch`, `pad`), `hud` (`maxAspect`, `margin`, `gap`, `touchClearance`,
   per-slot `zone`/`order`/`gap`/`align`/`direction`/`compact`/`scale`/`opacity`/`hidden`

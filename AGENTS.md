@@ -38,11 +38,11 @@ Platform contracts implemented here:
     `knowledge/presets/`, `knowledge/scaffold/` (`origin-engine.json`,
     `distribution.json`, `template/`) and `knowledge/wiki/` paths
     (`docs/release.md` §2, `packages/knowledge/knowledge.json`).
-  - Scaffold `og-project.json` (concrete `engine`, `name`, optional
-    preset or content-ref `look`) and `project.ts` (`defineProject`), plus the
-    checked JSON from `og project --json`; the platform never evaluates TS.
+  - Scaffold `og-project.json` (only concrete `engine`) and `project.ts`
+    (`defineProject`, sole name/look/UI authority), plus the
+    checked JSON from `og inspect project --project . --json`; the platform never evaluates TS.
   - `og test --json`, `og probe`, `og build --json` and where outputs land
-    (`dist/` and `og-out/`); `og new --look --premise
+    (`dist/` and `og-out/`); `og create --look --premise
     --no-prompt`; the launcher's install events
     (`docs/release.md` §1 The launcher's events).
 - The engine ships no skills. Author documentation is temporarily the API
@@ -63,18 +63,19 @@ Platform contracts implemented here:
   shipped system carries out a rule the game wrote into its components and
   reports what it did; it never picks a value, ranks a play by taste or
   decides an outcome the game did not state.
-- **No gameplay templates; mechanisms by name.** `og create` writes one
+- **Project-owned white-box kits; mechanisms by name.** Project-owned kits
+  may supply gameplay source that the game owns and edits. Default `og create` writes one
   project structure with a connected menu/navigation shell configured by
   project.ts's `create` choices (platform, input, languages and look/UI
   pack). Interactive films use the same shell over the engine's FlowScreen.
   The shell supplies no gameplay, levels, rules or balance. The engine
-  ships mechanisms, never games: primitives report facts
+  ships mechanisms; project-owned kits compose them: primitives report facts
   (a hit, an overlap, a candidate) and the small systems in `og.systems`
   carry out the rules their components state (a window, a cooldown, a
   stack limit). A game lists each system it uses by name, sets every number
   (a zero value does nothing) and may copy a system's source to change it.
-  Nothing the engine ships holds a level, a rule set, a balance or a
-  genre's gameplay composition. Presentation presets may be named for a
+  Shared runtime mechanisms hold no level, rule set, balance or genre's gameplay
+  composition; those belong to the project's source, including its kits. Presentation presets may be named for a
   genre (a `@layouts/shooter` HUD arrangement, a built-in genre
   component); they place and style UI and decide no rule.
 - **Fix at the root; port the state of the art.** A problem is fixed where it
@@ -122,7 +123,8 @@ Platform contracts implemented here:
   dumps and frame capture exist in every build except `publish`.
 - **Reflection is the single schema** for the inspector, Tune, the probe,
   scene records and the wiki. Author configuration is `project.ts`, with ordinary
-  `og-project.json` as the sole project marker and name/engine/look authority.
+  `og-project.json` as the sole project marker and concrete engine pin;
+  `project.ts` is the sole name/look/UI authority.
   Content TS evaluates to schema-checked `OGAV\x01` binary IR and cooks directly
   into `.ogb` blobs and binary `cooked/bundle.ogb` manifests without any text
   intermediary. Scene/prefab/scatter consume captured native TS data;

@@ -3,6 +3,7 @@
 import { defineProject } from "@origingame/engine/author";
 
 export default defineProject({
+  "name": "Abilities",
   "id": "abilities",
   "entry": "src/main.ts",
   "tick": 60,

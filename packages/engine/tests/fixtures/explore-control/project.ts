@@ -1,6 +1,7 @@
 import { defineProject } from "@origingame/engine/author";
 
 export default defineProject({
+  "name": "Explore control",
   "id": "explore-control",
   "entry": "src/main.ts",
   "create": {

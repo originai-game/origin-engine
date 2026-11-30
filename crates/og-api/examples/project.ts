@@ -4,6 +4,7 @@
 import { defineProject } from "@origingame/engine/author";
 
 export default defineProject({
+  "name": "API examples",
   "id": "api-examples",
   "entry": "src/main.ts",
   "tick": 60,

@@ -5,7 +5,7 @@
 //! it writes the resources it names whole, through the same path as
 //! `world.setResource` (so a system that applies one must declare those
 //! writes). A look is the scene alone: the UI's pack and seeds are the
-//! project's (og-project.json's `ui`, configured at boot).
+//! project's (project.ts's `ui`, configured at boot).
 //!
 //! A look is data over existing resources: applying one changes nothing
 //! the world could not change by itself, and rendering reads the resources

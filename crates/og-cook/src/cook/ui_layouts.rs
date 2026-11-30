@@ -213,15 +213,12 @@ pub(crate) fn project<'a>(
         .map_err(|e| CookError(format!("{}: {e}", prepared[id].entry().file)))?;
         layouts.insert(id.clone(), PreparedLayout { layout, inputs });
     }
-    if let Some(crate::cook::source_schemas::procedural::UiLayout::Builtin(id)) = project
-        .metadata
-        .ui
-        .as_ref()
-        .and_then(|ui| ui.layout.as_ref())
+    if let Some(crate::cook::source_schemas::procedural::UiLayout::Builtin(id)) =
+        project.input.ui.as_ref().and_then(|ui| ui.layout.as_ref())
     {
-        resolve_layout(id).map_err(|e| CookError(format!("og-project.json's ui.layout: {e}")))?;
+        resolve_layout(id).map_err(|e| CookError(format!("project.ts ui.layout: {e}")))?;
         let built =
-            builtin(id).map_err(|e| CookError(format!("og-project.json's ui.layout {id}: {e}")))?;
+            builtin(id).map_err(|e| CookError(format!("project.ts ui.layout {id}: {e}")))?;
         layouts.insert(id.clone(), built);
     }
     for id in named.filter(|id| resolve_layout(id).is_ok()) {

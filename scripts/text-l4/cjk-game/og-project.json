@@ -1,7 +1,3 @@
 {
-  "engine": "0.9.0",
-  "name": "CJK cold start",
-  "look": {
-    "$ogRef": "base/looks/game"
-  }
+  "engine": "0.9.0"
 }

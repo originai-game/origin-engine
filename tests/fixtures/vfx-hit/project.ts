@@ -3,6 +3,7 @@
 import { defineProject } from "@origingame/engine/author";
 
 export default defineProject({
+  "name": "VFX hit",
   "id": "vfx-hit",
   "entry": "src/main.ts",
   "tick": 60,

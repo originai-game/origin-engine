@@ -46,4 +46,4 @@ $bin = Join-Path $dir 'bin'
 if (-not (($env:PATH -split ';') -contains $bin)) {
   Say "add $bin to PATH: [Environment]::SetEnvironmentVariable('Path', `"$bin;`" + [Environment]::GetEnvironmentVariable('Path', 'User'), 'User')"
 }
-Say 'then: og new my-game; cd my-game; og run .'
+Say 'then: og create my-game; cd my-game; og run .'

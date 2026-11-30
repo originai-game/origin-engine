@@ -3,6 +3,7 @@
 import { defineProject } from "@origingame/engine/author";
 
 export default defineProject({
+  "name": "Interact house",
   "id": "interact-house",
   "entry": "src/main.ts",
   "tick": 60,

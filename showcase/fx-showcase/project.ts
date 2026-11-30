@@ -1,6 +1,17 @@
 import { defineProject } from "@origingame/engine/author";
 
 export default defineProject({
+  "name": "FX Showcase",
+  "look": {
+    "$ogRef": "base/looks/fx-showcase"
+  },
+  "ui": {
+    "pack": "@themes/candy",
+    "seeds": {
+      "primary": "#2f9c8a",
+      "neutral": "#8a8577"
+    }
+  },
   "id": "fx-showcase",
   "entry": "src/main.ts",
   "tick": 60,

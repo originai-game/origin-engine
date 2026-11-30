@@ -3,6 +3,7 @@
 import { defineProject } from "@origingame/engine/author";
 
 export default defineProject({
+  "name": "Data Tables",
   "id": "data-tables",
   "entry": "src/main.ts",
   "schemas": ["src/schema/items.ts"],

@@ -104,6 +104,9 @@ impl Project {
         let input = schema
             .decode_with(ir.deserializer())
             .map_err(|e| diagnostic(source, &e.path, e.message))?;
+        input
+            .validate()
+            .map_err(|(path, message)| diagnostic(source, &path, message))?;
         drop(ir);
         source_file(root, source, "/entry", &input.entry)?;
         if input.entry.split('/').any(|s| {

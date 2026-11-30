@@ -3,6 +3,7 @@
 import { defineProject } from "@origingame/engine/author";
 
 export default defineProject({
+  "name": "Combat arena",
   "id": "combat-arena",
   "entry": "src/main.ts",
   "tick": 60,

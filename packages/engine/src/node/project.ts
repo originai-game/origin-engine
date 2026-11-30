@@ -15,7 +15,7 @@ import type { PublishSettings } from "./web-build.ts";
 const here = dirname(fileURLToPath(import.meta.url));
 const reader = [join(here, "../../knowledge/scripts/project-output.ts"), join(here, "../../../knowledge/scripts/project-output.ts")].find((file) => existsSync(file));
 if (!reader) throw new Error("no knowledge/scripts/project-output.ts; reinstall the engine distribution");
-const { readProjectOutput }: typeof import("../../../knowledge/scripts/project-output.ts") = await import(pathToFileURL(reader).href);
+const { readOgJson }: typeof import("../../../knowledge/scripts/project-output.ts") = await import(pathToFileURL(reader).href);
 const stringTables: typeof import("../../../knowledge/scripts/string-tables.ts") = await import(pathToFileURL(join(dirname(reader), "string-tables.ts")).href);
 
 /** This engine's CLI, shared by cooking and checked project/content readers. */
@@ -45,9 +45,7 @@ export function readStringTableIndex(root: string, og = ogBin()) {
 }
 
 export interface CheckedProject {
-  readonly name: string;
   readonly engine: string;
-  readonly id: string;
   readonly input: ProjectInput;
   readonly startup: ProjectStartup;
   readonly publish: Partial<PublishSettings>;
@@ -69,6 +67,6 @@ export function readProject(from: string | undefined): CheckedProject | undefine
   if (from === undefined) return undefined;
   const root = projectRoot(from);
   if (!root) return undefined;
-  const result = spawnSync(ogBin(), ["project", root, "--json"], {encoding: "utf8"});
-  return readProjectOutput<CheckedProject>(result);
+  const result = spawnSync(ogBin(), ["inspect", "project", "--project", root, "--json"], {encoding: "utf8"});
+  return readOgJson<CheckedProject>(result);
 }

@@ -589,22 +589,15 @@ pub(crate) fn build(
                 })
                 .map(|a| a.id.clone()),
         );
-        let mut values: Vec<_> = project
-            .input
-            .roots
-            .iter()
-            .chain(project.input.scenes.values())
-            .chain(project.input.packs.iter().flat_map(|p| &p.roots))
-            .chain(project.input.flow.iter().map(|f| &f.source))
-            .map(|r| r.id.clone())
-            .collect();
-        values.extend(
-            project
-                .metadata
-                .refs()
-                .into_iter()
-                .map(|(_, id, _)| id.to_owned()),
-        );
+        let mut values: Vec<_> = crate::cook::source_schemas::references::ReferenceSchema::new(
+            crate::cook::source_schemas::project::ProjectInput::schema(),
+        )
+        .map_err(CookError)?
+        .collect_ir(&project.data.root())
+        .map_err(|e| CookError(e.to_string()))?
+        .into_iter()
+        .map(|r| r.id)
+        .collect();
         let bindings = super::author::bindings(root, &project, sources)?;
         for value in &mut values {
             if let Some(output) = bindings.get(value) {

@@ -305,7 +305,7 @@ pub fn og_load_layout(world: u32, path: String) -> Result<u64, String> {
     }
 }
 
-/// og-project.json's `ui` (ProjectStartup.ui), before GameDesc.start: its
+/// project.ts's `ui` (ProjectStartup.ui), before GameDesc.start: its
 /// pack, layout and seeds loaded and given to og.ui.configure, so the game's
 /// own configure calls merge over them. None set, nothing.
 pub(crate) fn configure_project(

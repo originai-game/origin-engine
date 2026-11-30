@@ -6,6 +6,7 @@
 import { defineProject } from "@origingame/engine/author";
 
 export default defineProject({
+  "name": "Fused flow fixture",
   "id": "fused-flow-fixture",
   "entry": "src/main.ts",
   "create": {

@@ -4,7 +4,7 @@
 //! per-breakpoint overrides) from visual styling and component TSX.
 //!
 //! Layouts compose in order: engine defaults → active style pack's layout →
-//! configured layout (`og-project.json` `ui.layout` or `og.ui.configure`).
+//! configured layout (`project.ts` `ui.layout` or `og.ui.configure`).
 //! Each layer is a sparse patch; resolving for a `(Breakpoint, ultrawide)`
 //! yields concrete values with no missing fields.
 

@@ -21,7 +21,10 @@ readonly "flow"?: (((InputDefinitions["ProjectFlow"])) | ((null)));
 readonly "id": (string);
 /** Explicit input globs for the base module, relative to its root. */
 readonly "inputs"?: (ReadonlyArray<(string)> | (number extends ((string)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+/** Absent, the engine's realistic rendering. */
+readonly "look"?: (InputDefinitions["LookBase"]);
 readonly "modules"?: (ReadonlyArray<(InputDefinitions["ModuleInput"])> | (number extends ((InputDefinitions["ModuleInput"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+readonly "name": (string);
 readonly "packs"?: (ReadonlyArray<(InputDefinitions["DeliveryPack"])> | (number extends ((InputDefinitions["DeliveryPack"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
 /** Named median-time limits in milliseconds, not cook quality choices. */
 readonly "perf"?: (Readonly<Record<string, (number)>>);
@@ -40,6 +43,8 @@ readonly "server"?: (((InputDefinitions["ProjectServer"])) | ((null)));
 /** Pure structured expression functions, checked before story compilation. */
 readonly "storyFunctions"?: (Readonly<Record<string, (InputDefinitions["StoryFunction"])>>);
 readonly "tick"?: ((number) | (null));
+/** Independent UI pack and seed colours; absent, the default pack. */
+readonly "ui"?: (InputDefinitions["ProjectUi"]);
 });
 export interface InputDefinitions {
 /** Explicit overrides of the existing content-report limits. Absence leaves
@@ -158,6 +163,7 @@ readonly "present"?: ((string) | (null));
 readonly "prime"?: ((string) | (null));
 readonly "transcode"?: ((string) | (null));
 });
+readonly "LookBase": (((string)) | ((InputDefinitions["ContentRef"])));
 /** A namespace and source root, independent of delivery and streaming. */
 readonly "ModuleInput": ({
 readonly "dependsOn"?: (ReadonlyArray<(string)> | (number extends ((string)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
@@ -191,6 +197,11 @@ readonly "contract"?: ((string) | (null));
 readonly "db"?: ((string) | (null));
 /** Project-relative TypeScript server entry (`defineServer(...)`). */
 readonly "entry": (string);
+});
+readonly "ProjectUi": ({
+readonly "layout"?: (InputDefinitions["UiLayout"]);
+readonly "pack"?: (InputDefinitions["UiPack"]);
+readonly "seeds"?: (Readonly<Record<string, (string)>>);
 });
 readonly "Publish": ({
 readonly "aspect"?: ((string) | (null));
@@ -228,6 +239,8 @@ readonly "name": (string);
 });
 readonly "StoryType": ("number" | "string" | "bool") & (string);
 readonly "Telemetry": ("on" | "off") & (string);
+readonly "UiLayout": (((string)) | ((InputDefinitions["ContentRef"])));
+readonly "UiPack": (((string)) | ((InputDefinitions["ContentRef"])));
 readonly "Value": (((number)) | ((boolean)) | ((string)));
 }
 

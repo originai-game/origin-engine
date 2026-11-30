@@ -5,6 +5,7 @@
 import { defineProject } from "@origingame/engine/author";
 
 export default defineProject({
+  "name": "Video fixture",
   "id": "video-fixture",
   "entry": "src/main.ts",
   "create": {

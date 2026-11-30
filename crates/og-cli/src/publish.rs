@@ -74,7 +74,14 @@ pub fn normalize(input: &Value) -> Result<Value, String> {
     Ok(Value::Object(publish))
 }
 
-/// The same checked snapshot supplies web build settings and runtime startup.
+/// Export identity and startup from the current checked project snapshot.
 pub fn settings(root: &Path) -> Result<Value, String> {
-    crate::project::snapshot(root)
+    let project = crate::project::snapshot(root)?;
+    Ok(serde_json::json!({
+        "name": project["input"]["name"],
+        "id": project["input"]["id"],
+        "engine": project["engine"],
+        "startup": project["startup"],
+        "publish": project["publish"],
+    }))
 }

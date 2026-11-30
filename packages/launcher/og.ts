@@ -8,7 +8,7 @@
 //
 //   og <command> [args...]           the pinned version's og (outside a project: the newest installed release,
 //                                    else the latest one published)
-//   og new <dir> [--engine <v>] [...] scaffold a game with that version's create (default: the latest release)
+//   og create <dir> [--engine <v>] [...] scaffold a game with that version's create (default: the latest release)
 //   og upgrade [project] [--to <v>] [...]
 //                                    move a game to <v> (default: the latest release): that version's og upgrade,
 //                                    which edits og-project.json's pin and lists what to change
@@ -38,7 +38,9 @@
 // §1 The launcher's events): JSON Lines on stdout with --json (`og engine
 // install --json`, or any command given --json that has to install its
 // engine first), JSON Lines on stderr when stderr is not a terminal, and
-// prose on a terminal. Downloads retry network failures with backoff
+// prose on a terminal. Launcher-owned --json commands end with one result
+// carrying ok:boolean after these typed events; forwarded commands leave
+// their terminal result to the child. Downloads retry network failures with backoff
 // (ORIGIN_ENGINE_RETRIES, default 5 attempts; ORIGIN_ENGINE_RETRY_MS, default
 // 1000, doubling) and resume an interrupted archive with a Range request
 // from cache/tmp/; nothing reaches engines/ before its sha256 verifies.
@@ -52,7 +54,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync, writeSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { DOWNLOADS, ENGINE_PUBKEY, MinisignError, verifyMinisign } from "../engine/src/node/minisign.ts";
 import { METADATA, ProjectMetadataError, readProjectMetadata, type ProjectErrorCode } from "../engine/src/node/project-metadata.ts";
 
@@ -110,6 +112,7 @@ function fail(why: string, code: ErrorCode = "usage", retryable?: boolean): neve
   throw new LauncherError(why, code, retryable);
 }
 const note = (s: string) => process.stderr.write(`og: ${s}\n`);
+const writeResult = (result: { ok: boolean; [key: string]: unknown }) => writeSync(1, `${JSON.stringify(result)}\n`);
 
 /** An install's progress, in order: resolve, download (repeated) with retries, verify, unpack, installed; or error. */
 export type InstallEvent =
@@ -476,14 +479,70 @@ export function pinOf(root: string): string {
   return readProjectMetadata(root).engine;
 }
 
-/** The project a command is about: the first argument naming a path inside one, else the working directory's. */
-export function projectOf(args: string[], cwd = process.cwd()): string | undefined {
-  for (const a of args) {
-    if (a.startsWith("-")) continue;
-    const p = isAbsolute(a) ? a : join(cwd, a);
-    if (existsSync(p)) {
-      const root = projectRoot(p);
-      if (root) return root;
+// Bootstrap subset of crates/og-cli/src/spec.rs: only commands declaring a
+// project input, and their valueless flags. All other options consume a value;
+// none of those values (or other commands' asset paths) can select an engine.
+const PROJECT_INPUT_FLAGS: Readonly<Record<string, string>> = {
+  check: "require-checked",
+  run: "headless gpu-serial no-render capture-only no-check require-checked headed",
+  dev: "web engine",
+  test: "no-check require-checked",
+  explore: "first no-shrink",
+  render: "keyframes no-check",
+  cost: "",
+  build: "publish no-check",
+  upgrade: "dry-run",
+  cook: "watch",
+  "bake lightmaps": "",
+  "bake probes": "",
+  "replay record": "",
+  "replay compare": "",
+};
+
+/** Explicit --project, then a declared project input, else cwd. Texture bake uses view/image pairs. */
+export function projectOf(args: string[], cwd = process.cwd(), command?: string): string | undefined {
+  const projection = command === "bake" && args[0] === "textures";
+  let selected: string | undefined;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]!;
+    if (a === "--") break;
+    if (a === "--project") {
+      const value = args[++i];
+      if (!value || value.startsWith("--")) fail("--project needs a value");
+      if (!projection) {
+        if (selected !== undefined) fail("duplicate --project option");
+        selected = value;
+      }
+    }
+  }
+  if (selected !== undefined) {
+    const root = projectRoot(resolve(cwd, selected));
+    if (!root) fail(`${selected}: no og-project.json`);
+    return root;
+  }
+  const nested = command === "bake" || command === "replay";
+  const path = nested ? `${command} ${args[0]}` : command ?? "";
+  if (Object.hasOwn(PROJECT_INPUT_FLAGS, path)) {
+    const flags = new Set(["--json", "--help", "-h", ...PROJECT_INPUT_FLAGS[path]!.split(" ").filter(Boolean).map((name) => `--${name}`)]);
+    const positional: string[] = [];
+    for (let i = nested ? 1 : 0; i < args.length; i++) {
+      const a = args[i]!;
+      if (a === "--") {
+        positional.push(...args.slice(i + 1));
+        break;
+      }
+      if (a.startsWith("-")) {
+        if (!flags.has(a) && !a.includes("=")) i++;
+      } else positional.push(a);
+    }
+    // A replay trace is not a project input; only its following input is.
+    const input = positional[path === "replay compare" ? 1 : 0];
+    if (input !== undefined) {
+      const p = resolve(cwd, input);
+      if (existsSync(p)) {
+        const root = projectRoot(p);
+        if (root) return root;
+      }
     }
   }
   return projectRoot(cwd);
@@ -494,7 +553,7 @@ export function projectOf(args: string[], cwd = process.cwd()): string | undefin
  * symlink; a junction on Windows): the engine as a package, which the
  * project's type check, the bundler and an editor resolve by its `exports`.
  * The version's own og keeps it too; this makes it before the first run
- * (`og new`, `og upgrade`).
+ * (`og create`, `og upgrade`).
  */
 export function linkEngine(root: string, dist: string) {
   const link = join(root, "node_modules", "@origingame", "engine");
@@ -541,50 +600,77 @@ async function versionFor(c: Config, root: string | undefined, report: Report = 
 
 async function engineCommand(c: Config, args: string[], out: { report: Report; stdout: boolean }): Promise<number> {
   const [sub, ...rest] = args;
+  const positional: string[] = [];
+  const projectArgs: string[] = [];
+  const keep = new Set<string>();
+  let dry = false;
+  for (let i = 0; i < rest.length; i++) {
+    const arg = rest[i]!;
+    if (arg === "--json") continue;
+    if (arg === "--project" || (arg === "--keep" && sub === "prune")) {
+      const value = rest[++i];
+      if (!value || value.startsWith("--")) fail(`${arg} needs a value`);
+      if (arg === "--project") projectArgs.push(arg, value);
+      else {
+        if (!VERSION_RE.test(value)) fail(`${value} is not an engine version (x.y.z)`);
+        keep.add(value);
+      }
+    } else if (arg === "--dry-run" && sub === "prune") dry = true;
+    else if (arg.startsWith("-")) fail(`unknown option ${arg}`);
+    else positional.push(arg);
+  }
+  if (positional.length > (sub === "install" || sub === "path" ? 1 : 0)) fail(`unexpected argument ${positional.at(-1)}`);
   switch (sub) {
     case "install": {
       // A version, else (in a project) the version it runs: its pin.
-      const given = rest.find((a) => !a.startsWith("-"));
-      const root = projectOf([]);
+      const given = positional[0];
+      const root = projectOf(projectArgs);
       if (!given && !root) fail("usage: og engine install [<version>|latest] [--json] (the version, or run it in a project to install its pin)");
       const v = given ? await resolveVersion(c, given, out.report) : await versionFor(c, root, out.report);
       const was = isInstalled(c, v);
       const dist = await install(c, v, out.report);
-      if (was && !out.stdout) process.stdout.write(`engine ${v} is installed: ${dist}\n`);
+      if (out.stdout) writeResult({ ok: true, command: "engine install", version: v, path: dist, cached: was });
+      else if (was) process.stdout.write(`engine ${v} is installed: ${dist}\n`);
       return 0;
     }
     case "list": {
-      const root = projectOf([]);
+      const root = projectOf(projectArgs);
       const pin = root ? pinOf(root) : undefined;
-      for (const v of installed(c)) process.stdout.write(`${v}${v === pin ? "  (this project's pin)" : ""}  ${distDir(c, v)}\n`);
+      const versions = installed(c).map((version) => ({ version, path: distDir(c, version), pinned: version === pin }));
+      if (out.stdout) writeResult({ ok: true, command: "engine list", target: c.target, pin: pin ?? null, versions });
+      else for (const v of versions) process.stdout.write(`${v.version}${v.pinned ? "  (this project's pin)" : ""}  ${v.path}\n`);
       return 0;
     }
     case "path": {
-      const v = rest[0] ?? (await versionFor(c, projectOf([])));
+      const root = projectOf(projectArgs);
+      const v = positional[0] ?? (await versionFor(c, root, out.report));
+      if (!VERSION_RE.test(v)) fail(`${v} is not an engine version (x.y.z)`);
       if (!isInstalled(c, v)) fail(`engine ${v} is not installed (og engine install ${v})`);
-      process.stdout.write(`${distDir(c, v)}\n`);
+      if (out.stdout) writeResult({ ok: true, command: "engine path", version: v, path: distDir(c, v) });
+      else process.stdout.write(`${distDir(c, v)}\n`);
       return 0;
     }
     case "prune": {
-      const keep = new Set<string>();
-      for (let i = 0; i < rest.length; i++) if (rest[i] === "--keep" && rest[i + 1]) keep.add(rest[++i]!);
-      const dry = rest.includes("--dry-run");
       const all = installed(c);
       const newest = all[0];
       if (newest) keep.add(newest);
-      const root = projectOf([]);
+      const root = projectOf(projectArgs);
       const pin = root ? pinOf(root) : undefined;
       if (pin) keep.add(pin);
+      const removed: string[] = [];
       for (const v of all) {
         if (keep.has(v)) continue;
-        process.stdout.write(`${dry ? "would remove" : "removing"} engine ${v}\n`);
+        removed.push(v);
+        if (!out.stdout) process.stdout.write(`${dry ? "would remove" : "removing"} engine ${v}\n`);
         if (!dry) {
           rmSync(distDir(c, v), { recursive: true, force: true });
           const dir = join(c.cache, "engines", v);
           if (existsSync(dir) && readdirSync(dir).length === 0) rmSync(dir, { recursive: true });
         }
       }
-      process.stdout.write(`kept ${[...keep].filter((v) => all.includes(v)).join(", ") || "nothing"}\n`);
+      const kept = all.filter((v) => keep.has(v));
+      if (out.stdout) writeResult({ ok: true, command: "engine prune", dryRun: dry, kept, ...(dry ? { wouldRemove: removed } : { removed }) });
+      else process.stdout.write(`kept ${kept.join(", ") || "nothing"}\n`);
       return 0;
     }
     default:
@@ -593,7 +679,7 @@ async function engineCommand(c: Config, args: string[], out: { report: Report; s
 }
 
 /** create's options that take a value (packages/create/bin/create.ts). */
-const CREATE_VALUES = new Set(["--name", "--id", "--profile", "--archetype", "--premise", "--look"]);
+const CREATE_VALUES = new Set(["--name", "--id", "--premise", "--form", "--genre", "--view", "--look", "--variant", "--ui", "--platform", "--input", "--players", "--lang", "--music", "--kit"]);
 
 export async function main(argv: string[]): Promise<number> {
   const out = reporterFor(argv);
@@ -603,7 +689,10 @@ export async function main(argv: string[]): Promise<number> {
     const err = asLauncherError(e);
     out.report({ event: "error", code: err.code, message: err.message, retryable: err.retryable });
     // The prose too, for a reader of stderr when the events went to stdout.
-    if (out.stdout) note(err.message);
+    if (out.stdout) {
+      writeResult({ ok: false, error: err.message, code: err.code, retryable: err.retryable });
+      note(err.message);
+    }
     if (err.code === "internal" && e instanceof Error && e.stack) process.stderr.write(`${e.stack}\n`);
     return 1;
   }
@@ -614,10 +703,11 @@ async function command(argv: string[], out: { report: Report; stdout: boolean })
   const [cmd, ...rest] = argv;
   if (cmd === "engine") return engineCommand(c, rest, out);
   if (cmd === "--launcher-version") {
-    process.stdout.write(`og launcher ${LAUNCHER_VERSION}\n`);
+    if (out.stdout) writeResult({ ok: true, launcherVersion: LAUNCHER_VERSION });
+    else process.stdout.write(`og launcher ${LAUNCHER_VERSION}\n`);
     return 0;
   }
-  if (cmd === "new") {
+  if (cmd === "create") {
     const v = await resolveVersion(c, optValue(rest, "--engine") ?? process.env.OG_ENGINE_VERSION ?? "latest", out.report);
     const dist = await install(c, v, out.report);
     const args = without(rest, "--engine");
@@ -632,7 +722,7 @@ async function command(argv: string[], out: { report: Report; stdout: boolean })
   }
   if (cmd === "upgrade") {
     // The target version's og does the upgrade: its changelog knows every version up to it.
-    const root = projectOf(rest);
+    const root = projectOf(rest, process.cwd(), cmd);
     if (root) pinOf(root);
     const v = await resolveVersion(c, optValue(rest, "--to") ?? "latest", out.report);
     const dist = await install(c, v, out.report);
@@ -640,7 +730,7 @@ async function command(argv: string[], out: { report: Report; stdout: boolean })
     if ((status === 0 || status === 3) && root && pinOf(root) === v) linkEngine(root, dist);
     return status;
   }
-  const root = projectOf(rest);
+  const root = projectOf(rest, process.cwd(), cmd);
   const v = await versionFor(c, root, out.report);
   const dist = await install(c, v, out.report);
   if (root) linkEngine(root, dist);

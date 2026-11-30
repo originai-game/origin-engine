@@ -2,6 +2,7 @@
 import { defineProject } from "@origingame/engine/author";
 
 export default defineProject({
+  "name": "Filter scenes",
   "id": "filter-scenes",
   "entry": "src/main.tsx",
   "create": {
