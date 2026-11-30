@@ -309,11 +309,11 @@ export const kit = {
     attachRigCamera(world, hero, {
       height: 15,
       eyeHeight: rigMeta.isFirstPerson ? 0.55 : 0.7,
-      distance: 4.4,
-      polar: 1.48,
+      polar: 1.28,
       shoulderX: 0.65,
       shoulderY: 0.12,
       offset: { x: 0, y: 15, z: 12 },
+      lookOffset: { x: 0, y: 0.6, z: -2.5 },
     });
 
     const firstWeapon = getWeapon(world, 0).spec;

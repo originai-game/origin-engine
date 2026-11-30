@@ -240,11 +240,12 @@ export const kit = {
     attachRigCamera(world, hero, {
       height: 11,
       distance: 9.5,
-      polar: 1.32,
+      polar: 1.15,
+      eyeHeight: 0.35,
       shoulderX: 0,
       shoulderY: 0.4,
-      offset: { x: 0, y: 4.8, z: 14 },
-      lookOffset: { x: 0.6, y: 0.6, z: 0 },
+      offset: { x: 0, y: 8.5, z: 12 },
+      lookOffset: { x: 2.2, y: 0.25, z: 0 },
     });
   },
   commands: {},

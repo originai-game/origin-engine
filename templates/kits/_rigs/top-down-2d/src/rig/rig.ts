@@ -1,5 +1,6 @@
 import { og, math, type Entity, type World } from "@origingame/engine";
 import { must } from "../kit-support.ts";
+import { KitFraming } from "../kit-framing.ts";
 import { readLook, readMove } from "./input.ts";
 
 export interface RigCameraOptions {
@@ -34,7 +35,7 @@ export const rigMeta: RigMeta = {
   usesPointerLock: false,
 };
 
-export const rigCameraSystems = og.systems.cameras;
+export const rigCameraSystems = [...og.systems.cameras, KitFraming];
 
 export function attachRigCamera(world: World, hero: Entity, opts: RigCameraOptions = {}) {
   const camera = must(world.resource(og.Camera));

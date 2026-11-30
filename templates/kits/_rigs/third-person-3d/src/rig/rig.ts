@@ -1,5 +1,6 @@
 import { og, math, type Entity, type World } from "@origingame/engine";
 import { must } from "../kit-support.ts";
+import { KitFraming } from "../kit-framing.ts";
 import { readMove } from "./input.ts";
 
 export interface RigCameraOptions {
@@ -34,16 +35,22 @@ export const rigMeta: RigMeta = {
   usesPointerLock: false,
 };
 
-export const rigCameraSystems = og.systems.cameras;
+export const rigCameraSystems = [...og.systems.cameras, KitFraming];
 
 export function attachRigCamera(world: World, hero: Entity, opts: RigCameraOptions = {}) {
   const camera = must(world.resource(og.Camera));
   camera.orthographic = false;
   camera.fov = opts.fov ?? 52;
+  const collider = must(world.get(hero, og.Collider));
+  // Frame the capsule at 30% of the vertical view, rather than placing
+  // differently sized heroes at one fixed distance. Course/arena cameras
+  // can still request an explicit play-area distance.
+  const distance = opts.distance ?? (collider.height + 2 * collider.radius)
+    / (2 * math.tan(camera.fov * Math.PI / 360) * 0.3);
   must(world.insert(hero, og.OrbitCamera, {
     target: { x: 0, y: opts.eyeHeight ?? 1.25, z: 0 },
     shoulderOffset: { x: opts.shoulderX ?? 0.55, y: opts.shoulderY ?? 0.15 },
-    distance: opts.distance ?? 5.6,
+    distance,
     minDistance: 2.2,
     maxDistance: 12,
     azimuth: opts.azimuth ?? 0,
