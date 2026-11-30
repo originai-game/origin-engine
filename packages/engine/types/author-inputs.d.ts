@@ -2709,7 +2709,7 @@ readonly "bloomKnee"?: (number);
 readonly "bloomRadius"?: (number);
 /** Brightness after exposure where bloom starts; 1 is display white. */
 readonly "bloomThreshold"?: (number);
-/** Screen-space contact shadows for the three nearest shadowed point and spot lights, including while screen-space GI runs. High and medium enable them; low disables them. No extra shadows are invented for lights with castShadow false. */
+/** Screen-space contact shadows for the sun and the three nearest shadowed point and spot lights, including while screen-space GI runs: where a caster meets its receiver closer than a shadow map resolves. High and medium enable them; low disables them. Lights with castShadow false get none. */
 readonly "contactShadows"?: (boolean);
 /** The strength of the image-based ambient light from the sky on surfaces; og.Environment.intensity takes its place while an environment map is set. The sky and its clouds are drawn as they are whatever it is. */
 readonly "environmentIntensity"?: (number);
