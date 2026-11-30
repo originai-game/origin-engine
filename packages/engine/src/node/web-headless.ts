@@ -16,11 +16,16 @@ export interface WebReplay {
   readonly inputs?: readonly { readonly tick: number; readonly event: Extract<Message, { type: "input" }>["event"] }[];
   readonly commands?: readonly { readonly action: string; readonly args?: string[] }[];
   readonly capture?: { readonly file: string; readonly warmupFrames: number; readonly webgpu: string };
+  /** Write the complete JSON-RPC UI dump at the captured tick, before teardown. */
+  readonly dump_ui?: string;
 }
 
 /** Dawn supplies WebGPU itself; neither a canvas nor a DOM is emulated. */
 export async function installDawn(module: string) {
   const state = { adapter: undefined as { vendor: string; architecture: string; device: string; description: string } | undefined, errors: [] as string[] };
+  const devices = new Set<{ queue: { onSubmittedWorkDone(): Promise<unknown> }; destroy(): void; lost: Promise<unknown> }>();
+  const savedNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  const savedWorker = Object.getOwnPropertyDescriptor(globalThis, "WorkerGlobalScope");
   const { create, globals } = await import(module);
   Object.assign(globalThis, globals);
   const proto = globals.GPUAdapter.prototype;
@@ -30,26 +35,55 @@ export async function installDawn(module: string) {
     state.adapter = { vendor: info?.vendor, architecture: info?.architecture, device: info?.device, description: info?.description };
     if (info?.isFallbackAdapter || this.isFallbackAdapter) throw new Error("Dawn selected a software adapter: GPU frame unchecked");
     const device = await requestDevice.apply(this, args);
+    devices.add(device);
     device.addEventListener("uncapturederror", (event: { error: { message: string } }) => state.errors.push(event.error.message));
     return device;
   };
   Object.defineProperty(globalThis, "navigator", { value: { gpu: create(process.platform === "darwin" ? [] : ["backend=vulkan"]) }, configurable: true });
   // wgpu discovers the worker-capable WebGPU host through this nominal global.
   Object.defineProperty(globalThis, "WorkerGlobalScope", { value: Object, configurable: true });
-  return state;
+  return Object.assign(state, {
+    /** Stop producers and settle pipeline compilation before closing Dawn. */
+    async close(): Promise<void> {
+      try {
+        const closed = await Promise.allSettled([...devices].map(async (device) => {
+          try {
+            await device.queue.onSubmittedWorkDone();
+          } finally {
+            device.destroy();
+            await device.lost;
+          }
+        }));
+        const failed = closed.find((result) => result.status === "rejected");
+        if (failed?.status === "rejected") throw failed.reason;
+      } finally {
+        devices.clear();
+        proto.requestDevice = requestDevice;
+        // Dawn's poller lives as long as create()'s GPU object. Release it,
+        // rather than forcing Node to exit with compiler threads still live.
+        if (savedNavigator) Object.defineProperty(globalThis, "navigator", savedNavigator);
+        else Reflect.deleteProperty(globalThis, "navigator");
+        if (savedWorker) Object.defineProperty(globalThis, "WorkerGlobalScope", savedWorker);
+        else Reflect.deleteProperty(globalThis, "WorkerGlobalScope");
+      }
+    },
+  });
 }
 
 /** A scripted replay through the web Worker's public message protocol. */
-export async function replayWeb(replay: WebReplay): Promise<{ host: "web"; jsEngine: "JavaScriptCore" | "V8"; hashes: string[] }> {
+export async function replayWeb(replay: WebReplay): Promise<{ host: "web"; jsEngine: "JavaScriptCore" | "V8"; hashes: string[]; renderer?: "Dawn"; gpu?: Awaited<ReturnType<typeof installDawn>>["adapter"] }> {
   if (!Number.isSafeInteger(replay.ticks) || replay.ticks < 0) throw new Error("ticks must be a nonnegative integer");
   for (const input of replay.inputs ?? []) {
     if (!Number.isSafeInteger(input.tick) || input.tick < 0 || input.tick >= replay.ticks) throw new Error("input tick must be inside the replay");
   }
   const savedFetch = globalThis.fetch;
+  const savedSelf = Object.getOwnPropertyDescriptor(globalThis, "self");
+  const savedConsole = { error: console.error, warn: console.warn, log: console.log, info: console.info };
+  let dawn: Awaited<ReturnType<typeof installDawn>> | undefined;
   const scope = {
     onmessage: null as ((event: { data: Message }) => unknown) | null,
     postMessage(message: unknown) {
-      const m = message as { type: string; id?: number; value?: unknown; error?: unknown; message?: string; reason?: string; lines?: string[]; calls?: PlatformCall[] };
+      const m = message as { type: string; id?: number; value?: unknown; error?: unknown; message?: string; reason?: string; lines?: string[]; calls?: PlatformCall[]; frame?: string };
       if (m.type === "error" || m.type === "crash") throw new Error(m.message ?? JSON.stringify(m.error));
       if (m.type === "unsupported") throw new Error(m.reason ?? "WebGPU unavailable: frame unchecked");
       if (m.type === "log" && m.lines?.length) process.stderr.write(`${m.lines.join("\n")}\n`);
@@ -59,6 +93,11 @@ export async function replayWeb(replay: WebReplay): Promise<{ host: "web"; jsEng
       if (m.type === "result") {
         if (m.error) answer?.reject(new Error(String(m.error)));
         else answer?.resolve(m.value);
+      }
+      if (m.type === "rpc") {
+        const rpc = JSON.parse(m.frame!) as { result?: unknown; error?: unknown };
+        if (rpc.error) answer?.reject(new Error(JSON.stringify(rpc.error)));
+        else answer?.resolve(rpc.result);
       }
       if (m.type === "ready") ready = true;
     },
@@ -80,16 +119,19 @@ export async function replayWeb(replay: WebReplay): Promise<{ host: "web"; jsEng
   // host globals (including Dawn's navigator.gpu), not just the message port.
   Object.setPrototypeOf(scope, globalThis);
   Object.defineProperty(globalThis, "self", { value: scope, configurable: true });
+  const send = async (data: Message) => { await scope.onmessage!({ data }); };
   try {
+    if (replay.start.offscreen && !replay.capture) throw new Error("offscreen runner needs capture options");
+    if (replay.capture) dawn = await installDawn(replay.capture.webgpu);
     await import(pathToFileURL(resolve(replay.bundle)).href);
     if (!scope.onmessage) throw new Error("bundle did not install the engine Worker");
-    const send = async (data: Message) => { await scope.onmessage!({ data }); };
     await send({ ...replay.start, type: "start", autoplay: false, prime: false });
     if (!ready) throw new Error("web Worker did not become ready");
-    const call = (method: string, args: unknown[] = []) => new Promise<unknown>((resolve, reject) => {
+    const request = (data: Message) => new Promise<unknown>((resolve, reject) => {
       answer = { resolve, reject };
-      void send({ type: "call", id: 1, method, args }).catch(reject);
+      void send(data).catch(reject);
     });
+    const call = (method: string, args: unknown[] = []) => request({ type: "call", id: 1, method, args });
     for (const command of replay.commands ?? []) {
       const result = await call("command", [command.action, command.args ?? []]) as { ok: boolean; reason?: string };
       if (!result.ok) throw new Error(result.reason);
@@ -126,31 +168,37 @@ export async function replayWeb(replay: WebReplay): Promise<{ host: "web"; jsEng
         await new Promise((done) => setTimeout(done, 1));
       }
     }
-    return { host: "web", jsEngine: "Bun" in globalThis ? "JavaScriptCore" : "V8", hashes };
+    if (replay.dump_ui) {
+      const dump = await request({ type: "rpc", frame: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "dump", params: { what: "ui" } }) });
+      if (!dump || typeof dump !== "object" || !("elements" in dump) || !Array.isArray(dump.elements)) throw new Error("WebGPU did not return dump_ui JSON");
+      writeFileSync(replay.dump_ui, JSON.stringify(dump));
+    }
+    return { host: "web", jsEngine: "Bun" in globalThis ? "JavaScriptCore" : "V8", hashes, ...(dawn ? { renderer: "Dawn", gpu: dawn.adapter } : {}) };
   } finally {
-    globalThis.fetch = savedFetch;
+    try {
+      if (scope.onmessage) await send({ type: "stop" });
+    } finally {
+      try {
+        await dawn?.close();
+      } finally {
+        scope.onmessage = null;
+        globalThis.fetch = savedFetch;
+        Object.assign(console, savedConsole);
+        if (savedSelf) Object.defineProperty(globalThis, "self", savedSelf);
+        else Reflect.deleteProperty(globalThis, "self");
+      }
+    }
+    if (dawn?.errors.length) throw new Error(`Dawn validation: ${dawn.errors.join("; ")}`);
   }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  let rendering = false;
-  let dawn: Awaited<ReturnType<typeof installDawn>> | undefined;
   try {
     const replay = JSON.parse(readFileSync(process.argv[2]!, "utf8")) as WebReplay;
-    if (replay.start.offscreen) {
-      rendering = true;
-      if (!replay.capture) throw new Error("offscreen runner needs capture options");
-      dawn = await installDawn(replay.capture.webgpu);
-    }
     const result = await replayWeb(replay);
-    if (dawn?.errors.length) throw new Error(`Dawn validation: ${dawn.errors.join("; ")}`);
-    console.log(JSON.stringify({ ...result, ...(dawn ? { renderer: "Dawn", gpu: dawn.adapter } : {}) }));
+    console.log(JSON.stringify(result));
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;
-  } finally {
-    // Dawn's poller stays alive while wasm holds the GPU. This is the
-    // isolated command's end, not a second engine lifetime API.
-    if (rendering) process.exit(process.exitCode ?? 0);
   }
 }

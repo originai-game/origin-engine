@@ -12,6 +12,7 @@ import type { WebExtras, WebGlue } from "../host.ts";
 import { drainRing, stampAt, type InjectedInput } from "../input.ts";
 import { PlatformCounter } from "../settle.ts";
 import type { HostError } from "../shell.ts";
+import { compiling } from "./device.ts";
 import type { WorkerScope } from "./messages.ts";
 import { BootClock, EngineTrace, PageRelay, ProbeRequests } from "./state.ts";
 
@@ -151,5 +152,24 @@ export class Run {
 
   pumpInput(now: number): void {
     if (this.engine && this.ring) for (const event of drainRing(this.ring)) this.engine.probe.input(this.stamped(event, now));
+  }
+
+  /** Stop frame/warm producers, drop the renderer, then settle its outstanding compiler promises. */
+  async destroy(): Promise<void> {
+    const engine = this.engine;
+    this.engine = null;
+    this.playing = false;
+    this.rendering = false;
+    this.probes.rings = undefined;
+    this.audio?.close();
+    this.audio = null;
+    try {
+      engine?.destroy();
+      // Destroying the renderer cancels held entries, not pipelines Dawn
+      // already compiles. Their wasm callbacks must finish before Dawn closes.
+      while (compiling(this.glue) > 0) await new Promise((done) => setTimeout(done, 1));
+    } finally {
+      this.glue = null;
+    }
   }
 }

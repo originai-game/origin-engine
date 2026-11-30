@@ -111,6 +111,9 @@ export function startWorker(game: GameToken): void {
       await start(game, data, run, gate, loop);
       return;
     }
+    // Also closes a partially booted or crashed run. Headless replays await
+    // it before destroying Dawn; no timer may start another compile meanwhile.
+    if (data.type === "stop") return run.destroy();
     const engine = run.engine;
     if (!engine || run.crashed) {
       // A request is answered even now, so that nothing on the page waits for an answer that never comes.

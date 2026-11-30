@@ -102,6 +102,7 @@ interface Call {
 export type Message =
   | Start
   | Call
+  | { type: "stop" }
   | { type: "input"; event: InjectedInput }
   | { type: "play"; on: boolean }
   | { type: "rpc"; frame: string }
