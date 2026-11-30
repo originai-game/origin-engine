@@ -1,8 +1,0 @@
-{
-  "fixed": [
-    {
-      "member": "RpgMenuBar",
-      "summary": "The close button is an IconButton, so its glyph keeps the icon size on every pack instead of shrinking with anime's button pad."
-    }
-  ]
-}

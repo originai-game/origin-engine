@@ -1,8 +1,0 @@
-{
-  "fixed": [
-    {
-      "member": "file.scatter",
-      "summary": "A scatter projected onto a terrain, and a navmesh baked over one, read the terrain's cooked surface (`.og/cook/terrain/`) instead of regenerating the terrain on every cook: changing a scatter's seed beside a 1025² eroded terrain no longer re-runs the generator."
-    }
-  ]
-}

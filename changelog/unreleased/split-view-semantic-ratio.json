@@ -1,9 +1,0 @@
-{
-  "breaking": [
-    {
-      "member": "SplitView.onResize / og.ui.nodeRect",
-      "change": "SplitView reports the normalized start-pane ratio through one callback for drag, keyboard and semantic set/increment/decrement. Its range is 0..1 and excludes divider thickness. Panes and divider share one clipped interior inside the pack's panel frame. Adds a generated-wire retained-node bounds query shared by both hosts.",
-      "fix": "Change onResize to (event, ratio) and pass the requested ratio back as the controlled prop. Target the divider by #id or separator/name and set a 0..1 value. Missing callbacks disable resizing and withdraw agent actions. nodeRect(world, ref.id) reads last-painted UI-unit bounds or null; do not use layout in simulation."
-    }
-  ]
-}

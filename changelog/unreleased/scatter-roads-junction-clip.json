@@ -1,8 +1,0 @@
-{
-  "fixed": [
-    {
-      "member": "file.scatter roads",
-      "summary": "Where roads meet, each strip is cut along the other road's edge instead of sinking the vertices it covers: a later road's carriageway stops at an earlier one's edge, a verge stops at any other road's carriageway and at an earlier road's verge, so the carriageway's outline is a clean line and its verges one band round it with no notches, overlaps or gaps."
-    }
-  ]
-}

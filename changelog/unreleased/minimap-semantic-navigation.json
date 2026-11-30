@@ -1,9 +1,0 @@
-{
-  "breaking": [
-    {
-      "member": "StrategyMinimap / AgentSpec.args",
-      "change": "StrategyMinimap is one named group with readable unit and alert markers, a camera rectangle value, an optional stable id and callback-dependent navigate/ping actions. Primitive point arguments parse exactly two finite numbers into a tuple.",
-      "fix": "Target the minimap's group or #id, then use act with name navigate or ping and value \"x y\" in normalized map coordinates. Keep camera and ping state in the game's existing callbacks. Do not target the old button/image leaf; malformed points call no method."
-    }
-  ]
-}

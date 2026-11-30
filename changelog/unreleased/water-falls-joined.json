@@ -1,9 +1,0 @@
-{
-  "breaking": [
-    {
-      "member": "TerrainWaterDesc",
-      "change": "A generated river's white water at its steps rises over a fifth of a width above each lip and eases out below it, at most 0.85 white, instead of starting at full white on the lip line. A fall's arc runs on down the steep foot below its cliff (segments steeper than half a fall's slope), its sheet is drawn at the river's waterline width (no longer wider than its notch), and its last fifth churns white into the pool below, so the sheet meets the pool through one white band.",
-      "fix": "Nothing to change; regenerate the terrain to see it."
-    }
-  ]
-}

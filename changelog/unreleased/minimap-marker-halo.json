@@ -1,9 +1,0 @@
-{
-  "breaking": [
-    {
-      "member": "StrategyMinimap",
-      "change": "Unit and resource dots use the StrategyMinimap.marker pack slot with paired opaque foreground/inverse halo edges instead of a translucent shadow ring. The halo lies outside the coloured marker, preserving small phone fills, kind shapes and map coordinates.",
-      "fix": "Restyle StrategyMinimap.marker to change marker outlines. Keep contrasting exterior edges over light and dark map content rather than relying on the map's colour or per-pack component branches. Camera-frame and alert art are unchanged."
-    }
-  ]
-}

@@ -1,9 +1,0 @@
-{
-  "breaking": [
-    {
-      "member": "og.procgen.splineConform",
-      "change": "Past a section's level zone the ground now lies below every cut bank and above every fill bank of the line, not only its nearest point's, so a switchback's legs and a hairpin's inside hold both banks; where two legs' level zones overlap, their shoulders ramp from one bed to the other instead of meeting in a step. The level zone reaches one ground-sample diagonal past `shoulder`, so the ground drawn between samples never rises into the bed. A bank that has not met the ground by `reach` gives way to it over its outer third instead of ending in a wall. In the terrain's roads stage a later road's banks give way to an earlier road's bed, and two beds meet halfway at a junction.",
-      "fix": "Nothing to write; conformed terrain differs, so recapture frames and reread heights."
-    }
-  ]
-}

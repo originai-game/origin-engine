@@ -1,102 +1,122 @@
-// scripts/changelog.ts: fragments fold into changelog.json's unreleased,
-// and malformed ones are refused before anything is written.
-
+// Public release path: real Git ranges, the preserved migration payload, JSON
+// consumed by the platform, and the Markdown shipped in release archives.
 import { expect, test } from "bun:test";
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { spawnSync } from "node:child_process";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CHANGELOG, type Changelog, check, FRAGMENTS, fold, readLog } from "./changelog.ts";
+import { CHANGELOG, type Changelog, readLog } from "./changelog.ts";
 
-function scratch(log: Changelog, fragments: Record<string, unknown>): string {
+test("release collects commits once, preserves old notes, and refuses incomplete breaking notes/history", () => {
   const root = mkdtempSync(join(tmpdir(), "og-changelog-"));
-  mkdirSync(join(root, "packages/engine"), { recursive: true });
-  mkdirSync(join(root, FRAGMENTS), { recursive: true });
-  writeFileSync(join(root, CHANGELOG), JSON.stringify(log));
-  for (const [name, f] of Object.entries(fragments)) writeFileSync(join(root, FRAGMENTS, name), typeof f === "string" ? f : JSON.stringify(f));
-  return root;
-}
-
-const base = (): Changelog => ({
-  unreleased: { simulation: "unchanged", breaking: [], added: [{ member: "og.old", summary: "already folded" }], fixed: [] },
-  versions: [{ version: "0.7.7", date: "2026-10-31", kind: "patch", simulation: "unchanged", breaking: [], added: [], fixed: ["x"] }],
-});
-
-test("fragments fold in name order, a changed simulation wins, and they are deleted", () => {
-  const root = scratch(base(), {
-    "b-motion.json": { simulation: "changed", breaking: [{ member: "og.motion.walkTo", change: "accelerates", fix: "set acceleration", find: ["walkTo("] }] },
-    "a-ui.json": { added: [{ member: "og.ui.review", summary: "review sheets" }], fixed: ["a dropdown sliver"] },
-    "c-vfx.json": { simulation: "unchanged", added: [{ member: "og.vfx", summary: "composed effects" }] },
-  });
-  expect(fold(root)).toEqual({ problems: [], folded: 3 });
-  const u = readLog(root).unreleased;
-  expect(u.simulation).toBe("changed");
-  expect(u.added.map((n) => (typeof n === "string" ? n : n.member))).toEqual(["og.old", "og.ui.review", "og.vfx"]);
-  expect(u.fixed).toEqual(["a dropdown sliver"]);
-  expect(u.breaking.map((b) => b.member)).toEqual(["og.motion.walkTo"]);
-  expect(readdirSync(join(root, FRAGMENTS))).toEqual([]);
-  expect(readLog(root).versions).toEqual(base().versions);
-});
-
-test("a malformed fragment refuses the whole fold and writes nothing", () => {
-  const root = scratch(base(), {
-    "good.json": { added: [{ member: "og.a", summary: "fine" }] },
-    "bad.json": { breaking: [{ member: "og.b", change: "no fix given" }] },
-  });
-  const { problems, folded } = fold(root);
-  expect(folded).toBe(0);
-  expect(problems.join("\n")).toContain('bad.json breaking[0]: "fix" is a non-empty string');
-  expect(readLog(root)).toEqual(base());
-  expect(readdirSync(join(root, FRAGMENTS)).sort()).toEqual(["bad.json", "good.json"]);
-});
-
-test("check names bad names, unknown keys, empty fragments and invalid JSON", () => {
-  const root = scratch(base(), {
-    "Upper.json": { added: ["x"] },
-    "keys.json": { added: ["x"], notes: "?" },
-    "empty.json": {},
-    "broken.json": "{ not json",
-  });
-  const out = check(root).join("\n");
-  expect(out).toContain("Upper.json: name it with lowercase letters");
-  expect(out).toContain('keys.json: unknown key "notes"');
-  expect(out).toContain("empty.json: records nothing");
-  expect(out).toContain("broken.json: not JSON");
-});
-
-test("publication starts at 0.1.0 and fragments select minor or patch", () => {
-  const log = base();
-  log.versions = [];
-  const root = scratch(log, { "first.json": { breaking: [{ member: "og.x", change: "c", fix: "f" }] } });
   try {
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+    const commit = (message: string) => { git("add", "."); git("-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", message); };
+    const run = (script: string, ...args: string[]) => spawnSync(process.execPath, [join(root, "scripts", script), ...args], { cwd: root, encoding: "utf8" });
+    const bump = (...args: string[]) => run("release-bump.ts", ...args);
+    const notes = (...args: string[]) => run("changelog.ts", "notes", ...args);
+    const save = (log: Changelog) => writeFileSync(join(root, CHANGELOG), `${JSON.stringify(log, null, 2)}\n`);
+    const empty = () => ({ simulation: "unchanged" as const, breaking: [], added: [], fixed: [] });
     mkdirSync(join(root, "scripts"));
     for (const name of ["changelog.ts", "release-bump.ts"]) copyFileSync(join(import.meta.dir, name), join(root, "scripts", name));
     for (const name of ["engine", "create", "design", "knowledge"]) {
       mkdirSync(join(root, "packages", name), { recursive: true });
-      writeFileSync(join(root, "packages", name, "package.json"), JSON.stringify({ version: "0.9.0" }));
+      writeFileSync(join(root, "packages", name, "package.json"), JSON.stringify({
+        version: "0.9.0",
+        ...(name === "engine" ? { optionalDependencies: {
+          "@origingame/engine-linux-x64": "0.9.0", "@origingame/engine-darwin-arm64": "0.9.0", "@origingame/engine-win32-x64": "0.9.0",
+        }, dependencies: { "@origingame/create-game": "0.9.0" } } : {}),
+      }));
     }
     mkdirSync(join(root, "packages/knowledge/scaffold"));
     writeFileSync(join(root, "packages/knowledge/scaffold/origin-engine.json"), '{"engine":{"version":"0.9.0"}}');
-    const bump = (...args: string[]) => spawnSync(process.execPath, [join(root, "scripts/release-bump.ts"), ...args], { encoding: "utf8" });
+    git("init", "-b", "main");
+    git("config", "user.name", "Release Test");
+    git("config", "user.email", "release@example.invalid");
+    save({ unreleased: empty(), versions: [] });
+    commit("chore: initial history");
+    commit("feat: historical addition already recorded by fragments");
+    const preserved = {
+      simulation: "changed" as const,
+      breaking: [{ member: "og.before", change: "old removal", fix: "write og.after", find: ["og.before"], codemod: { kind: "rename", to: "og.after" } }],
+      added: ["historical addition already recorded by fragments"],
+      fixed: [{ member: "og.old", summary: "preserved repair" }],
+    };
+    save({ unreleased: preserved, versions: [] });
+    commit("chore: preserve fragments as the commit-notes checkpoint");
+
+    // Authored before release, reachable only after release: do not lose this
+    // branch's commit to a timestamp, --first-parent notes walk, or tag heuristic.
+    git("checkout", "-b", "late");
+    commit("fix: late merged repair\n\nSimulation: changed");
+    git("checkout", "main");
+    commit("feat(og.tools): new scoped feature");
+    commit("feat: new plain feature");
+    commit("fix(og.audio): scoped repair");
+    commit("fix: plain repair");
+    commit('fix(og.old)!: replace old input\n\nBREAKING CHANGE: Write og.new instead.\nEngine-Find: ["og.old"]\nEngine-Codemod: {"kind":"rename","to":"og.new"}\nSimulation: changed');
+    commit("chore: tooling only\n\nSimulation: unchanged");
+    const before = readFileSync(join(root, CHANGELOG), "utf8");
     expect(bump("--next").stdout.trim()).toBe("0.1.0");
-    expect(readLog(root).versions).toEqual([]);
+    expect(readFileSync(join(root, CHANGELOG), "utf8")).toBe(before);
+    expect(notes().stdout).toContain("*Fix:* Write og.new instead.");
     expect(bump().status).toBe(0);
-    expect(readLog(root).versions[0]).toMatchObject({ version: "0.1.0", kind: "minor", breaking: [{ member: "og.x", change: "c", fix: "f" }] });
-    expect(readdirSync(join(root, FRAGMENTS))).toEqual([]);
-    writeFileSync(join(root, FRAGMENTS, "patch.json"), JSON.stringify({ fixed: ["fixed"] }));
+    expect(bump("--check").status).toBe(0);
+    const first = readLog(root).versions[0]!;
+    expect(first).toEqual({
+      version: "0.1.0", date: new Date().toISOString().slice(0, 10), kind: "minor", simulation: "changed",
+      breaking: [...preserved.breaking, { member: "og.old", change: "replace old input", fix: "Write og.new instead.", find: ["og.old"], codemod: { kind: "rename", to: "og.new" } }],
+      added: [...preserved.added, { member: "og.tools", summary: "new scoped feature" }, "new plain feature"],
+      fixed: [...preserved.fixed, { member: "og.audio", summary: "scoped repair" }, "plain repair"],
+    });
+    expect(readLog(root).unreleased).toEqual(empty());
+    expect(notes("0.1.0").stdout).toContain("**og.before.** old removal *Fix:* write og.after");
+    // Rerunning a bump before committing cannot consume preserved notes twice.
+    expect(bump().status).toBe(1);
+    expect(readLog(root).versions).toEqual([first]);
+    commit("chore: release 0.1.0");
+    expect(notes().stdout).not.toContain("historical addition");
+    expect(notes().stdout).not.toContain("new plain feature");
+
+    git("merge", "--no-ff", "late", "-m", "Merge late repair");
     expect(bump("--next").stdout.trim()).toBe("0.1.1");
     expect(bump().status).toBe(0);
-    expect(readLog(root).versions[0]).toMatchObject({ version: "0.1.1", kind: "patch" });
-    writeFileSync(join(root, FRAGMENTS, "break.json"), JSON.stringify({ breaking: [{ member: "og.y", change: "c", fix: "f" }] }));
+    expect(readLog(root).versions[0]).toEqual({ version: "0.1.1", date: first.date, kind: "patch", ...empty(), simulation: "changed", fixed: ["late merged repair"] });
+    expect(readLog(root).versions[1]).toEqual(first);
+    commit("chore: release 0.1.1");
+    commit("refactor(og.next)!: replace next input\n\nBREAKING CHANGE: Write og.current instead.");
+    expect(bump("--next").stdout.trim()).toBe("0.2.0");
     expect(bump().status).toBe(0);
-    expect(readLog(root).versions[0]).toMatchObject({ version: "0.2.0", kind: "minor" });
+    expect(readLog(root).versions[0]).toMatchObject({ version: "0.2.0", kind: "minor", simulation: "unchanged", added: [], fixed: [] });
     expect(JSON.parse(readFileSync(join(root, "packages/engine/package.json"), "utf8")).version).toBe("0.2.0");
+    expect(bump("--check").status).toBe(0);
+    commit("chore: release 0.2.0");
+
+    // A missing fix, a stray breaking footer, bad metadata, or an ambiguous
+    // simulation flag fails the actual release before touching its public JSON.
+    const released = readFileSync(join(root, CHANGELOG), "utf8");
+    const invalid = [
+      "fix(og.bad)!: missing write-this-instead",
+      "fix: stray migration\n\nBREAKING CHANGE: Write something else.",
+      "fix(og.bad)!: invalid metadata\n\nBREAKING CHANGE: Write something else.\nEngine-Find: {}",
+      "fix: bad simulation\n\nSimulation: perhaps",
+      "fix: duplicate simulation\n\nSimulation: changed\nSimulation: unchanged",
+    ];
+    for (const [i, message] of invalid.entries()) {
+      if (i === 0) commit(message);
+      else git("-c", "commit.gpgsign=false", "commit", "--amend", "--allow-empty", "-m", message);
+      const result = bump();
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(git("rev-parse", "HEAD"));
+      expect(readFileSync(join(root, CHANGELOG), "utf8")).toBe(released);
+    }
+    const shallow = join(root, "shallow");
+    git("clone", "--depth=1", `file://${root}`, shallow);
+    const result = spawnSync(process.execPath, [join(shallow, "scripts/release-bump.ts"), "--next"], { cwd: shallow, encoding: "utf8" });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("fetch --unshallow");
     expect(bump("1.0.0").status).toBe(2);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
-});
-
-test("the repository's changelog and fragments are well formed", () => {
-  expect(check()).toEqual([]);
 });

@@ -1,9 +1,0 @@
-{
-  "simulation": "unchanged",
-  "fixed": [
-    {
-      "member": "og.Terrain horizon shadows",
-      "summary": "Past the shadow cascades a ridge's shadow no longer falls in stepped bands: the horizon map is baked every 4th sample of a tile's level (was every 8th), and the sun's edge softens over the spread of the four texels around each point instead of a fixed 1.5°. Terrains cook again; their horizon rows take about four times the words."
-    }
-  ]
-}

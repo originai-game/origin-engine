@@ -1,8 +1,0 @@
-{
-  "added": [
-    {
-      "member": "TerrainStage cliffs (CliffsDesc)",
-      "summary": "A terrain stage, after the corridors and before the materials, that cuts each band of ground steeper than `slope` and dropping `height` or more into a scarp: the ground is cut to the band's foot in front of it, under a talus apron `talus` of the drop high, and filled to its top behind it, and a near-vertical rock face leaning back `batter` degrees stands over the step. Beds about `bed` metres apart, each its own thickness and hardness, wave along the face; hard ones jut up to `relief` over recessed soft rock, joints about `joint` metres apart cut them into blocks whose steps soften into each other, and the face rolls over its top into the ground. The faces are drawn with terrain layer `layer` whatever the slope rules lay there, tinted in bands along their beds; `apron` (optional) paints the talus aprons with their own layer, thinning to their toes. Tiled terrains refuse it."
-    }
-  ]
-}

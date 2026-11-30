@@ -1,9 +1,0 @@
-{
-  "simulation": "unchanged",
-  "fixed": [
-    {
-      "member": "UI gallery",
-      "summary": "A component's cut in `sheet-<component>.png` holds the whole component: a bottom sheet is cut with its surface and rows (its title was cut at the left edge), and a piece of a panel that opens something past the panel's edge (a menu's list, a select's options, a popover, a tooltip) is cut with what it opens instead of at the panel's face."
-    }
-  ]
-}

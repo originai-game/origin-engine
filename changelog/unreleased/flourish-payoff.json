@@ -1,9 +1,0 @@
-{
-  "breaking": [
-    {
-      "member": "Flourish purchase / Pixel rays",
-      "change": "The pack-owned purchase fountain has a longer apex and shrink/fade tail, settling about 1.2 seconds after firing. Pixel's outer ray steps are brighter and slightly longer while remaining two pixels wide.",
-      "fix": "Retune custom overrides of the Flourish.coins emitter slot if they need the built-in fountain's longer timing. No component props change; packs continue to own the coin emitter and Pixel ray sprite."
-    }
-  ]
-}

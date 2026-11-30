@@ -1,7 +1,0 @@
-{
-  "breaking": [{
-    "member": "og add look / og add style",
-    "change": "Adding or replacing a look or style registers and cooks it without selecting the project default, even when no default exists. --force no longer implicitly activates it; --wire requires --activate for these kinds.",
-    "fix": "Pass --activate to select the new look or UI pack in project.ts. Omit it to add runtime-selectable content without changing the current selection."
-  }]
-}

@@ -1,8 +1,0 @@
-{
-  "added": [
-    {
-      "member": "og gen preview",
-      "summary": "Each scatter's report lists its gpu layers (gpu: layer, kind, the copies their density maps are expected to place and perHectare), and scatter.png counts those expected copies with the points."
-    }
-  ]
-}

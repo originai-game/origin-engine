@@ -1,9 +1,0 @@
-{
-  "breaking": [
-    {
-      "member": "og session",
-      "change": "The warm host is now session warm. Persistent game lifecycle is exposed to both CLI and MCP as session start, status, logs and stop. Sessions authenticate their owner instead of trusting saved PIDs or a probe on a reused port.",
-      "fix": "Use og session warm --project DIR for the optional compilation host. Use og session start|status|logs|stop --project DIR --port P --json for a persistent probe-enabled game and its latest 64 KiB of diagnostics."
-    }
-  ]
-}

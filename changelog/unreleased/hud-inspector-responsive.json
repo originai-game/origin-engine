@@ -1,9 +1,0 @@
-{
-  "breaking": [
-    {
-      "member": "HudEditorScreen",
-      "change": "The inspector panel is constrained to its dock. Narrow layouts stack the selected region's controls with flexible slider tracks, and the empty-selection hint wraps instead of overflowing. Short layouts put the heading and footer on separate rows. Full-size desktop controls retain their existing row layout and pack treatment.",
-      "fix": "Keep using the existing HudEditorScreen props and callbacks. Remove game-side width or clipping workarounds for its inspector; Scale, Opacity and Visible now remain inside the phone panel. No pack override is required."
-    }
-  ]
-}

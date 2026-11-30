@@ -1,9 +1,0 @@
-{
-  "simulation": "unchanged",
-  "added": [
-    {
-      "member": "TerracesDesc run (terrain and detail stages)",
-      "summary": "The least width of a terrace riser across the ground, in metres: where the slope would squeeze a riser narrower than run, that sample's riser takes more of its step (the whole step where the ground is too steep for it). Two samples' spacing or more keeps risers ramps the mesh draws without a sawtooth lip; 0 (the default) keeps blend alone."
-    }
-  ]
-}

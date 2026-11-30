@@ -1,9 +1,0 @@
-{
-  "breaking": [
-    {
-      "member": "SwitchPrimitive, Switch.track, Switch.range, HudEditorScreen",
-      "change": "Switches retain their track edge when checked. SwitchPrimitive.Range and the Switch.range pack slot own the inset checked fill behind the thumb. Switch roots reserve label clearance without negative margins. The HUD inspector retains that clearance and leaves room for slider thumbs, readouts and outside focus rings at every viewport size.",
-      "fix": "Compose custom switches with Range between Track and Thumb, and move checked fill artwork from Switch.track into Switch.range. Theme frame params separate switch-art from switch-fill. Remove game-side padding and negative-margin workarounds around the built-in Switch and HUD inspector. Existing value props and semantic actions are unchanged."
-    }
-  ]
-}

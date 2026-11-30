@@ -1,9 +1,0 @@
-{
-  "simulation": "unchanged",
-  "fixed": [
-    {
-      "member": "Renderer::recreate / Successor::make",
-      "summary": "Device-loss recovery no longer overflows a default debug thread's stack while restoring the renderer's presentation settings."
-    }
-  ]
-}

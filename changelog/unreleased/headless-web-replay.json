@@ -1,9 +1,0 @@
-{
-  "simulation": "unchanged",
-  "added": [
-    {
-      "member": "Engine.prepare",
-      "summary": "Awaits startup content and GameDesc.start without advancing a fixed tick. Deferred hosts call it after attaching their renderer and textures. The web Worker becomes ready only after preparation, and non-deferred loadGame resolves to the same started tick-zero world on native."
-    }
-  ]
-}

@@ -1,9 +1,0 @@
-{
-  "simulation": "unchanged",
-  "added": [
-    {
-      "member": "og test --host web --capture",
-      "summary": "Captures the shipped wasm renderer under Node/V8 and Dawn WebGPU without a browser. Install webgpu@0.6.2 on the GPU host; --size, --ticks, --frames and repeated --setup select the scene and reference capture. The renderer shares its pipelines, submission, capture and recovery with canvas presentation. Release web-reference now includes the existing full-page export/offline and accessibility smoke suites."
-    }
-  ]
-}

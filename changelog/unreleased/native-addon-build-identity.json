@@ -1,9 +1,0 @@
-{
-  "breaking": [
-    {
-      "member": "native addon loading and JSX bundling",
-      "change": "Every native addon loader checks the exact source-derived engine build identity before invoking its ABI, including cook's JSX compiler. Cooked-format stamp checks are removed.",
-      "fix": "Rebuild og and its addon together with RUSTC_WRAPPER= OG_GATE=1 sh packages/engine/scripts/build.sh --native in a development checkout, or reinstall the released engine. Point OG_NATIVE_ADDON at the matching rebuilt addon, or unset it."
-    }
-  ]
-}

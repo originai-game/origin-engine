@@ -1,8 +1,0 @@
-{
-  "added": [
-    {
-      "member": "file.buildings",
-      "summary": "Fills a terrain's plots with buildings: names a `file.terrain` with a plots stage and reads the plots its cook kept (never regenerating it). Each plot takes a rule by its area, frontage and slope bounds and weight, set back from its front, sides and back, and gets the rule's BuildingDesc built on the cooked heights under it (foundations reach down the slope). It cooks to a scene of terrain-local entities: one model of every building, each label's material drawn per building from a `file.materials` library; a trimesh og.Collider over every solid surface (floors and treads included); and, with `pieces`, the windows, doors and corner pieces as one instance set drawn and collided per kind, as a scatter's. Place the scene where the terrain's entity stands."
-    }
-  ]
-}

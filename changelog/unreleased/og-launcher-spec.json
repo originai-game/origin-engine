@@ -1,6 +1,0 @@
-{
-  "fixed": [{
-    "member": "og launcher project selection",
-    "summary": "Generate the bootstrap project-input and boolean-flag table from CommandSpec, drift-checked by og api check; dev database flags, render --audio and serve now preserve positional project selection."
-  }]
-}

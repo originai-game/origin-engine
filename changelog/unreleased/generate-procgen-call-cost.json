@@ -1,9 +1,0 @@
-{
-  "simulation": "unchanged",
-  "fixed": [
-    {
-      "member": "@origingame/engine/generate",
-      "summary": "A cook generator's `procgen` calls cost about half as much: each call's descriptor keys are encoded once per distinct key and numbers are written without a generic dispatch (200,000 `procgen.noise` calls took 4.1 s and now take 2.1 s). Checking a 4097² `Float32Array` argument, such as `procgen.heightmap({ heights })`, for non-finite values takes 1.2 s, down from 2.8 s, and the encoded arguments are no longer copied before the call."
-    }
-  ]
-}

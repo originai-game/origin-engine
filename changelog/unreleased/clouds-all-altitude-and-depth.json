@@ -1,8 +1,0 @@
-{
-  "fixed": [
-    {
-      "member": "og.Clouds",
-      "summary": "All-altitude symmetry and depth-aware occlusion: clouds now clip and bilaterally composite against opaque terrain, mountains, aircraft, and water surfaces from below, inside, and above; temporal reprojection tracks true marched cloud ray depth and defers history commit until pipelines encode; planetary sphere intersection and march height use cancellation-free math; cirrus depth-orders ahead of cumulus from above and applies physical aerial perspective; high-altitude down-views extend to the planetary horizon via an analytical cloud-top sea; thin Stratus/Stratocumulus kinds scale step sizes to active thickness; altitude transitions across the cloud base are continuous for fog, aerial light, deck fallback, stars, and above-cloud sunlight; multi-view cameras, probes, planar reflections, orthographic cameras, water reflections, and volumetric fog crepuscular rays stay consistent with the cloud field."
-    }
-  ]
-}

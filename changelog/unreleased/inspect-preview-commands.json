@@ -1,9 +1,0 @@
-{
-  "breaking": [
-    {
-      "member": "og inspect and og preview",
-      "change": "Read-only project, assets, prefab, flow, localization, UI, art, frame, comparison, model, sprite and video queries are inspect targets. UI, style, effect, terrain and model captures are preview targets. The old domain-named top-level commands are removed.",
-      "fix": "Use og inspect project|assets|prefab|flow|i18n|ui|art|frame|compare|model|sprite|video and og preview ui|style|vfx|terrain|model. Use inspect i18n --tables for string tables, inspect flow --routes for routes, inspect video --edges for edge frames, and inspect art --builtin-style ID for native theme facts. Inspect assets --no-cook reads static declaration facts without cooking."
-    }
-  ]
-}

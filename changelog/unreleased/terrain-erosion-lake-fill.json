@@ -1,9 +1,0 @@
-{
-  "breaking": [
-    {
-      "member": "file.terrain generate erosion stage, og.procgen.heightmap",
-      "change": "Fluvial erosion lays the sediment arriving under a lake on that lake's floor, filling it flat from its lowest samples to at most its surface, and passes the rest on over the lake's outlet. Before, it filled each submerged sample along a stream's path to the water's surface, which raised one-sample fingers and walls as high as the lake was deep (black sawteeth and ragged pits at lake edges). Every terrain with an erosion stage over ground that holds lakes now has other heights.",
-      "fix": "Nothing to write. Re-check cameras, placements and captures that relied on a generated terrain's exact heights near its lakes."
-    }
-  ]
-}

@@ -1,1 +1,0 @@
-{"breaking":[{"member":"knowledge/rules/platform.json","change":"Removed the top-level schemaVersion and scaffold pinSchema revision. The installed document's payload, packs, tools and scaffold rules are the current rules.","fix":"Read current rule data and the actual scaffold fields; remove numeric schema dispatch from platform transcriptions."}]}

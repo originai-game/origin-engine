@@ -1,8 +1,0 @@
-{
-  "fixed": [
-    {
-      "member": "og cook cache",
-      "summary": "A cook no longer reads stale terrain stages, terrains, scatters or procedural outputs back from its caches after an engine update that changes procedural generation: the cook's source identities now cover og-worldgen and og-generation, so such an update recooks them. Before, a terrain could take a new engine's heights while its scatter kept the old one's roads."
-    }
-  ]
-}

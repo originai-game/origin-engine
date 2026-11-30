@@ -1,9 +1,0 @@
-{
-  "breaking": [
-    {
-      "member": "og.RenderSettings.contactShadows",
-      "change": "Screen-space contact shadows now cover the sun as well as the shadowed point and spot lights, whenever the sun casts shadows: the camera's opaque surfaces (standard, physical and terrain) take the sun's shadow where a caster meets its receiver closer than the cascades can resolve. Sunlight no longer leaks as a bright line where a ceiling meets a sunlit wall, or under a stone or a box standing on the ground. The contact pass runs in a scene with a shadow-casting sun and no shadowed local lights.",
-      "fix": "Turn contactShadows off in the render quality to keep the cascades' sun shadow alone."
-    }
-  ]
-}

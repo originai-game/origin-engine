@@ -1,9 +1,0 @@
-{
-  "breaking": [
-    {
-      "member": "Celebration / Celebrate.heading",
-      "change": "The level-up crest is larger, with a compact backlight that stays within the material-layer budget alongside the fullscreen scene dim. Pixel, Fantasy and Cartoon protect the enlarged heading with their own header artwork. The numeral and heading fade out before the crest so their strokes and shadows do not remain as ghost lettering.",
-      "fix": "Move heading entrance and plate styling to Celebrate.heading. Keep heading ink, type and its early fade in Celebrate.title, and the number's early fade in Celebrate.value. The defaults clear text from 1.3 to 1.4 seconds, before Celebrate.stage exits from 1.4 to 1.6 seconds."
-    }
-  ]
-}

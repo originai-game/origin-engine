@@ -1,1 +1,0 @@
-{"breaking":[{"member":"engine package changelog.json","change":"Removed schema. The current changelog is { about?, unreleased, versions }; each release entry still identifies an engine product version.","fix":"Read unreleased and versions directly; remove numbered schema dispatch. Historical release entries are unchanged."}]}

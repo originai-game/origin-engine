@@ -1,8 +1,0 @@
-{
-  "fixed": [
-    {
-      "member": "og-project.json",
-      "summary": "The Node tools and launcher now refuse ui: { seeds: {} } (no pack and no seeds) as og already did, with the same message: leave ui out for the default pack."
-    }
-  ]
-}

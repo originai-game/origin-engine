@@ -1,8 +1,0 @@
-{
-  "added": [
-    {
-      "member": "file.scatter roads",
-      "summary": "A scatter projected on a `file.terrain` lays its roads: `roads.strips` are a cross-section's strips (`profile` points in metres right of and up from the centre line, `mirror`, `on: all | ground | bridge`, `lift`), each swept along every road with a material from `roads.materials` (a `file.materials` library; a material's `tile` is the metres a texture covers across and along), draped on the conformed ground and following the deck across bridges. They cook into one model, `<id>#roads`, placed by the scene's `roads` entity (`castShadows`, default false). `roads.along` lays copies along every road with og.procgen.splineAlong's desc plus `on`, into the scatter's instances."
-    }
-  ]
-}

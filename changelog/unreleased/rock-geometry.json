@@ -1,8 +1,0 @@
-{
-  "added": [
-    {
-      "member": "og.render.rockGeometry, file.model part geometry rockGeometry",
-      "summary": "A rock generator on the fracture kernel's exact plane cuts: a faceted ellipsoid blank cut to the anisotropic Voronoi cell of its centre (joints long across the bedding), flat beds top and bottom, stepped ledges notched out of its upper layers, power-law chips off its edges, then linear tessellation and noise squeezed across the bedding. Normals split at `crease`; its base sits at y 0. The same desc gives the same bytes on every host."
-    }
-  ]
-}

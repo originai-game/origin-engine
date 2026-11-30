@@ -7,9 +7,8 @@
 #
 #   scripts/release.sh check                    every occurrence of the version equals packages/engine's
 #   scripts/release.sh bump                     select minor for breaks, otherwise patch (first: 0.1.0), and write everywhere (scripts/release-bump.ts,
-#                                               which folds changelog/unreleased/ into changelog.json first), Cargo.lock through cargo update
-#   scripts/release.sh fold                     fold changelog/unreleased/'s fragments into changelog.json's unreleased (scripts/changelog.ts);
-#                                               run it at any time between releases, and commit the result
+#                                               which collects commit notes into changelog.json), Cargo.lock through cargo update;
+#                                               commit the generated bump on its own before landing more changes (the next notes boundary)
 #   scripts/release.sh pack --target <target> [--dry-run]
 #                                               linux-x64: orb builds zig/glibc 2.31, wasm, engine/create-game/design;
 #                                               darwin-arm64: Mac satellite builds native (ad-hoc signed as before);
@@ -84,7 +83,7 @@ cmd_bump() {
   [ "$#" = 0 ] || { og_err "release: bump selects the version; takes no arguments"; return 2; }
   bun scripts/release-bump.ts || return 1
   cargo update --workspace --offline -q || { og_err "release: cargo update --workspace failed (Cargo.lock)"; return 1; }
-  og_say "release: bumped to $(checkout_version) (changelog/unreleased/ folded into changelog.json); Cargo.lock updated"
+  og_say "release: bumped to $(checkout_version) (commit notes collected into changelog.json); Cargo.lock updated; commit this bump on its own"
 }
 
 cmd_pack() {
@@ -323,7 +322,6 @@ cmd_promote() {
 case "$verb" in
   check) cmd_check ;;
   bump) cmd_bump "$@" ;;
-  fold) bun scripts/changelog.ts fold ;;
   pack) cmd_pack "$@" ;;
   stage) bun scripts/release-stage.ts "$@" ;;
   archive) cmd_archive "$@" ;;

@@ -1,1 +1,0 @@
-{"breaking":[{"member":"knowledge/knowledge.json","change":"Removed schemaVersion. The current document is { about?, overlay, mounts: [{ from, to }] }; mount, payload and defaultRoots read it directly.","fix":"Read the current overlay and mounts shape from the installed engine; remove schemaVersion from emitted documents and reject unknown fields."}]}

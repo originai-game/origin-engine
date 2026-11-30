@@ -1,8 +1,0 @@
-{
-  "added": [
-    {
-      "member": "og.procgen.modular",
-      "summary": "Lays a modular kit over a 3D grid of cells the game fills (stacked og.procgen.bsp, roomGraph or caves levels, or wfc tiles mapped to values): every floor, ceiling, wall face, inner and outer corner, doorway between two kinds of space and flight of stairs gets the piece the first matching rule draws by weight, turned to face its space, with its level and cell. With a shell, those surfaces are built as meshes by label (floor, ceiling, wall, cap, stairs) with a collision mesh and walkable floors and treads, so a blockout stands and a navmesh bakes before any model exists."
-    }
-  ]
-}

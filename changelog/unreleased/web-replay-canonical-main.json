@@ -1,9 +1,0 @@
-{
-  "breaking": [
-    {
-      "member": "og test --host web",
-      "change": "The replay runner identifies its main module by canonical path so a symlinked temporary directory does not skip Node execution and produce an empty report.",
-      "fix": "Run the replay normally; symlinked checkout and temporary-directory paths are supported."
-    }
-  ]
-}

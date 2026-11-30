@@ -1,8 +1,0 @@
-{
-  "fixed": [
-    {
-      "member": "og.procgen.splineRibbon",
-      "summary": "On the inside of a bend tighter than a profile point's offset (a hairpin, a switchback's turn), the point holds its place until the line's turn carries it forward again, so the ribbon's inner edge pinches instead of folding back over itself in stretched, overlapping triangles. file.scatter roads and a terrain's rivers sweep through it."
-    }
-  ]
-}

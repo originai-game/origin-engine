@@ -1,8 +1,0 @@
-{
-  "added": [
-    {
-      "member": "shooter, action-platformer and rpg kits",
-      "summary": "Upgraded shooter (3D TPS/FPS, 2.5D, 2D), action-platformer (2D, 2.5D, 3D with prefab melee combo, plate-door puzzle and TableRow gems) and rpg (3D, 2.5D, 2D with dialogue, quest tracker, backpack, periodic regen status and melee combat) to full white-box multi-form kits."
-    }
-  ]
-}

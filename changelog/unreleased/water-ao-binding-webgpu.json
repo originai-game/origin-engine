@@ -1,9 +1,0 @@
-{
-  "simulation": "unchanged",
-  "fixed": [
-    {
-      "member": "og.Water",
-      "summary": "On WebGPU, a frame with water and screen-space AO is drawn again: the water bound the frame's two-layer AO target where it declared a single texture, and Dawn dropped the whole frame, which came out blank (the high and medium presets; low draws no screen AO)."
-    }
-  ]
-}

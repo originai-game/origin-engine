@@ -1,9 +1,0 @@
-{
-  "breaking": [
-    {
-      "member": "Engine versions, download manifest and launcher pins",
-      "change": "Every publication uses x.y.z; changelog numbering restarts at 0.1.0. Manifest channel and base and build.base are removed. Unverified publications remain pinnable; only verified versions can become latest.",
-      "fix": "Use concrete x.y.z engine pins and numeric ordering. Stop reading channel/base. Record verification and promote latest separately after host/container installs, previews and GPU frame review. Retire the old downloads only after the platform switches its pin."
-    }
-  ]
-}

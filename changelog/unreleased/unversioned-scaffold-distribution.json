@@ -1,1 +1,0 @@
-{"breaking":[{"member":"knowledge/scaffold/distribution.json","change":"Removed schema. The document is { about?, files }, listing current binary paths, digests and sizes.","fix":"Read files directly and verify their content digests; do not dispatch on a distribution format number."}]}

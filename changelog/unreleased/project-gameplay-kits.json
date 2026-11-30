@@ -1,8 +1,0 @@
-{
-  "simulation": "unchanged",
-  "breaking": [{
-    "member": "og add kit and interactive-film scaffold",
-    "change": "Gameplay starters are explicit project-owned kits; --genre interactive-film no longer injects a film. The creator ships kits/ instead of film/ and removes --creation/--previews.",
-    "fix": "Use og create DIR --kit <name> or og add kit <name> --project DIR for editable gameplay, checked content, HUD and a playtest. List compatible forms with og api list --kind kit; use og api list --kind creation for creation choices."
-  }]
-}

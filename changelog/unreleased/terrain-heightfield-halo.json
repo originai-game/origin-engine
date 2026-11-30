@@ -1,9 +1,0 @@
-{
-  "simulation": "unchanged",
-  "fixed": [
-    {
-      "member": "file.terrain generate, og.procgen.heightmap",
-      "summary": "A heightfield source followed by a materials stage (or any stage reading around each sample) no longer panics: the source holds its nearest edge sample in the halo those stages read beyond the terrain, as the slope fields do."
-    }
-  ]
-}

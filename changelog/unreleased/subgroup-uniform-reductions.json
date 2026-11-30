@@ -1,7 +1,0 @@
-{
-  "simulation": "unchanged",
-  "fixed": [{
-    "member": "og.render subgroup culling and exposure",
-    "summary": "Subgroup scans and luminance reductions run their subgroup operations in uniform control flow, so Dawn accepts the accelerated culling, FSR luma and exposure shaders. Cull scan totals and offsets use separate storage to avoid cross-subgroup read/write races."
-  }]
-}

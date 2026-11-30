@@ -1,1 +1,0 @@
-{"breaking":[{"member":"knowledge/scripts/validate.ts bundle","change":"The platform text bundle is { files: Record<string,string> }, without schemaVersion. PayloadFile, Roots and mount result signatures are unchanged.","fix":"Read files directly from the installed engine's current bundle; stop accepting or selecting a numbered bundle schema."}]}

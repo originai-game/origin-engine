@@ -2,7 +2,7 @@
 // checked equal everywhere (docs/release.md §3).
 //
 //   bun scripts/release-bump.ts --next      print the version selected from unreleased changes
-//   bun scripts/release-bump.ts             fold changes and write that version everywhere
+//   bun scripts/release-bump.ts             collect commits and write that version everywhere
 //   bun scripts/release-bump.ts --check     exit 1 naming every occurrence that differs from packages/engine's
 //   bun scripts/release-bump.ts --print     print the current version
 //
@@ -15,11 +15,11 @@
 // crates' Cargo.toml (og --version prints og-cli's). Cargo.lock
 // follows through `cargo update --workspace --offline`, run by release.sh.
 //
-// packages/engine/changelog.json (the one changelog, which the platform
-// reads): a bump first folds changelog/unreleased/'s fragments into
-// `unreleased` (scripts/changelog.ts), then moves `unreleased` into `versions` as
-// the new version, dated today (UTC). Breaking changes bump minor; other
-// changes bump patch. Empty history starts at 0.1.0.
+// packages/engine/changelog.json (the platform contract): collect commits since
+// its last committed checkpoint, append to preserved `unreleased`, then move
+// that entry into `versions`, dated today (UTC). Breaking changes bump minor;
+// other changes bump patch. Empty history starts at 0.1.0. Commit the generated
+// bump on its own before landing more changes; it is the next range boundary.
 
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -76,7 +76,7 @@ function sites(): Site[] {
   return s;
 }
 
-import { type Changelog, type Entry as ChangeEntry, CHANGELOG, FRAGMENTS, check as checkFragments, fold, foldInto, fragmentNames, readLog, writeLog } from "./changelog.ts";
+import { type Changelog, type Entry as ChangeEntry, CHANGELOG, collect, readLog, writeLog } from "./changelog.ts";
 
 function nextVersion(log: Changelog): string {
   const previous = log.versions[0]?.version;
@@ -85,59 +85,41 @@ function nextVersion(log: Changelog): string {
   return log.unreleased.breaking.length ? `${major}.${minor + 1}.0` : `${major}.${minor}.${patch + 1}`;
 }
 
-/** Problems with the changelog for `version` (an entry, well formed, its fragments too); empty when fine. */
+/** The current version has a release entry once the first release is made. */
 function changelogProblems(log: Changelog, version: string): string[] {
   const out: string[] = [];
   if (log.versions.length && !log.versions.some((e) => e.version === version)) out.push(`${CHANGELOG}: no entry for ${version}`);
-  out.push(...checkFragments());
   return out;
 }
 
 /** Moves the unreleased entry into versions as `target`. */
-function releaseChangelog(target: string): string | null {
-  const problems = checkFragments();
-  if (problems.length) return `the changelog fragments do not fold:\n${problems.map((p) => `  ${p}`).join("\n")}`;
-  if (readLog().versions.some((e) => e.version === target)) return null;
-  fold();
-  const log = readLog();
+function releaseChangelog(log: Changelog, target: string): void {
   const kind = !log.versions.length || log.unreleased.breaking.length ? "minor" : "patch";
   const entry: ChangeEntry = { version: target, date: new Date().toISOString().slice(0, 10), kind, ...log.unreleased };
   log.versions.unshift(entry);
   log.unreleased = { simulation: "unchanged", breaking: [], added: [], fixed: [] };
   writeLog(log);
-  return null;
 }
 
 function main(args: string[]): number {
   const check = args.includes("--check");
+  if (args.length > 1 || args.some((a) => !["--check", "--print", "--next"].includes(a))) {
+    process.stderr.write("usage: bun scripts/release-bump.ts [--next | --check | --print]\n");
+    return 2;
+  }
   const now = current();
   if (args.includes("--print")) {
     process.stdout.write(`${now}\n`);
     return 0;
   }
-  if (args.length > 1 || args.some((a) => !["--check", "--print", "--next"].includes(a))) {
-    process.stderr.write("usage: bun scripts/release-bump.ts [--next | --check | --print]\n");
-    return 2;
-  }
-  const problems = checkFragments();
-  if (problems.length) {
-    process.stderr.write(`${problems.join("\n")}\n`);
-    return 1;
-  }
   const log = readLog();
-  log.unreleased = foldInto(log.unreleased, fragmentNames().map((n) => JSON.parse(read(`${FRAGMENTS}/${n}`))));
+  if (!check) log.unreleased = collect();
   const target = check ? now : nextVersion(log);
   if (args.includes("--next")) {
     process.stdout.write(`${target}\n`);
     return 0;
   }
-  if (!check) {
-    const refused = releaseChangelog(target);
-    if (refused) {
-      process.stderr.write(`release-bump: ${refused}\n`);
-      return 1;
-    }
-  }
+  if (!check) releaseChangelog(log, target);
   const wrong: string[] = [];
   let changed = 0;
   for (const site of sites()) {
@@ -168,4 +150,7 @@ function main(args: string[]): number {
   return 0;
 }
 
-if (import.meta.main) process.exit(main(process.argv.slice(2)));
+if (import.meta.main) {
+  try { process.exit(main(process.argv.slice(2))); }
+  catch (error) { process.stderr.write(`release-bump: ${(error as Error).message}\n`); process.exit(1); }
+}

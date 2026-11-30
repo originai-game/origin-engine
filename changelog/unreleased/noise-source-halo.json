@@ -1,8 +1,0 @@
-{
-  "fixed": [
-    {
-      "member": "file.terrain noise source",
-      "summary": "A noise source's terrain no longer changes when a later stage reads a halo (a materials stage's slope or convexity). The noise was laid over the haloed grid as if it were the terrain, so adding such a stage stretched and renormalised every height and moved the roads stage's settlement sites; the halo now continues the noise past the terrain's edge, and the heights are normalised over the terrain alone."
-    }
-  ]
-}

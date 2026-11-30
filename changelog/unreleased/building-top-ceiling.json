@@ -1,9 +1,0 @@
-{
-  "breaking": [
-    {
-      "member": "og.BuildingRoof.thickness",
-      "change": "Under a pitched roof the top storey's ceiling hangs the roof's thickness below the walls' top, so the slopes' undersides, which dip that far at the walls' outer faces, stay above it. The top storey's headroom is the roof's thickness lower.",
-      "fix": "Raise the top storey's height by the roof's thickness where it needs the old headroom, or fit its openings under the lower ceiling."
-    }
-  ]
-}

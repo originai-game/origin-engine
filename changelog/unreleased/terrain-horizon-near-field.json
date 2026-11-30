@@ -1,9 +1,0 @@
-{
-  "simulation": "unchanged",
-  "fixed": [
-    {
-      "member": "og.Terrain",
-      "summary": "Past the sun's shadow cascades, terrain no longer goes black on slopes that rise gently towards the sun: the horizon map read nearby ground as up to four times steeper than it is, so a 40° sun was put behind slopes of 12° and their sky light was cut too. The next cook rebuilds the horizon; nothing to change in a game."
-    }
-  ]
-}

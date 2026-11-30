@@ -1,8 +1,0 @@
-{
-  "fixed": [
-    {
-      "member": "og check",
-      "summary": "A project with a district no longer fails `og check` with \"is not a material library content ID\": the check's partial cook of the timelines prepared models without the material libraries, so district expansion found none. Every cook now prepares rigs, material libraries, imports and models in one shared step."
-    }
-  ]
-}

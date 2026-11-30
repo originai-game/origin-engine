@@ -1,9 +1,0 @@
-{
-  "breaking": [
-    {
-      "member": "og.procgen CliffsDesc",
-      "change": "A cliffs stage's beds are no longer evenly spaced: their thicknesses are log-normal in packages of thin and massive beds (0.3 to 2.6 times `bed`), each stands out by its own amount, hard beds pinch out along the strike over tens of metres, small faults some 12 to 40 m apart offset the beds by up to a bed's thickness with crushed rock recessed along them, joints open into deeper grooves with the odd block broken out, and a hard bed's nose is rounded over some 0.3 m. The faces' geometry changes for the same desc.",
-      "fix": "Nothing to write; re-check anything placed against a cliff face's relief."
-    }
-  ]
-}

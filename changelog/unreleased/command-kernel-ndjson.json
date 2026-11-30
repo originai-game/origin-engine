@@ -1,9 +1,0 @@
-{
-  "breaking": [
-    {
-      "member": "og CLI and MCP",
-      "change": "CLI parsing, hierarchical help and MCP author tools use one CommandSpec tree. Every --json command writes object NDJSON with a terminal ok boolean; human diagnostics are stderr. MCP calls the command implementation in process instead of exposing a separate subprocess argument interface.",
-      "fix": "Read stdout line by line as JSON objects and require the final object's ok boolean. Use readOgJson for synchronous tool results. Read og test's aggregate uncheckedCount, not the removed aggregate unchecked alias; per-playtest unchecked remains a file list. Discover the typed MCP tools with tools/list and use their named properties, not raw command arguments. Use --project DIR, or run inside the project marker's directory tree."
-    }
-  ]
-}

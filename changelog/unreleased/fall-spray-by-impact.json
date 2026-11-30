@@ -1,8 +1,0 @@
-{
-  "fixed": [
-    {
-      "member": "og.Water.river",
-      "summary": "A river fall's spray and mist follow how hard its jet strikes (its impact speed), not its power: a stream off a 4 m ledge now stands in a visible mist and throws spray as a river's plunge does, over a narrower pool, where before anything under a megawatt drew almost none; a riffle's half-metre step still makes none."
-    }
-  ]
-}

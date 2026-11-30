@@ -1,9 +1,0 @@
-{
-  "simulation": "unchanged",
-  "fixed": [
-    {
-      "member": "og.TerrainStamp",
-      "summary": "A stamp takes the ground's look only within `blend` metres of the ground's surface, below it as well as above. The parts of a mesh deep under the surface, which show where the terrain has holes such as a cave's walls, keep their own normal and layers. Before, every fragment below the surface was shaded as the flat ground over it."
-    }
-  ]
-}

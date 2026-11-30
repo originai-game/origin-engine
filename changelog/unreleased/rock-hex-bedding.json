@@ -1,8 +1,0 @@
-{
-  "fixed": [
-    {
-      "member": "TerrainLayer antiTiling",
-      "summary": "On steep faces (the side projections) hex-tiling turns each hexagon by 5° at most and moves it along the face only, so a rock layer's horizontal bedding stays level across a cliff instead of breaking into a pinwheel of patches. Level ground keeps the full turn."
-    }
-  ]
-}

@@ -1,9 +1,0 @@
-{
-  "simulation": "unchanged",
-  "fixed": [
-    {
-      "member": "og style review",
-      "summary": "Generated UI galleries pass og check: sheets use exported module paths, generated styling names existing tokens, and page presentation state uses signals while disposing the previous fixture before mounting the next."
-    }
-  ]
-}

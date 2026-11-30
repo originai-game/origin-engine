@@ -1,8 +1,0 @@
-{
-  "added": [
-    {
-      "member": "file.materials materials[].flatten",
-      "summary": "A library material whose maps the cook makes from a drawn image can state `flatten` in metres: brightness trends wider than it are levelled in the made map, keeping hue and finer detail. An image whose top and bottom edges differ all along them (boards running across it, a gap on one edge and a face on the other) is made periodic as a ramp from light to dark over the whole tile, so a surface spanning a tile's edge, such as a door leaf, showed two tones; `flatten` levels that ramp and any light the image was drawn with. Absent, the periodic map is kept as made; a facade cannot flatten."
-    }
-  ]
-}

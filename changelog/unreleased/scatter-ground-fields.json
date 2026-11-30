@@ -1,8 +1,0 @@
-{
-  "added": [
-    {
-      "member": "file.scatter",
-      "summary": "A layer's bands and masks read four more ground fields: `convexity` (metres a sample stands above the mean of the 3 × 3 around it, so ridges and break-of-slope lips are positive and hollows and slope feet negative), and on a generated terrain `water` (metres to its water stage's nearest river or lake, 0 in it), `scree` (metres of scree its latest thermal stage left) and `apron` (how much of a sample is a cliff's talus apron, 0 to 1). Rock and boulder layers can follow the loose rock the terrain actually made instead of a painted layer and a slope band."
-    }
-  ]
-}
