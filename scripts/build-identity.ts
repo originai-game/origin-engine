@@ -7,7 +7,7 @@ import { dirname, join, relative, resolve } from "node:path";
 const root = process.argv[2]!;
 // og-generation and og-worldgen are shared: content runs og.procgen while it
 // cooks (generator.rs), as terrains, districts and scatters do.
-const shared = ["Cargo.lock", "Cargo.toml", "crates/og-core", "crates/og-core-derive", "crates/og-blob", "crates/og-bundle", "crates/og-render-data", "crates/og-cook/src/cook/mod.rs", "crates/og-cook/src/cook/pipeline", "crates/og-cook/src/cook/generator", "crates/og-cook/src/cook/generator_value.js", "crates/og-generation", "crates/og-worldgen", "crates/og-cook/src/cook/source_schemas", "third_party/glamx", "third_party/nsh-jsx", "packages/engine/src/author.js", "packages/engine/src/schema.ts", "packages/engine/src/records.ts", "scripts/build-identity.ts"];
+const shared = ["Cargo.lock", "Cargo.toml", "crates/og-core", "crates/og-core-derive", "crates/og-blob", "crates/og-bundle", "crates/og-render-data", "crates/og-cook/src/cook/mod.rs", "crates/og-cook/src/cook/pipeline", "crates/og-cook/src/cook/generator", "crates/og-cook/src/cook/generator_value.js", "crates/og-generation", "crates/og-worldgen", "crates/og-cook/src/cook/source_schemas", "third_party/glamx", "third_party/nsh-jsx", "packages/engine/src/author.js", "packages/engine/src/schema.ts", "packages/engine/src/records.ts", "packages/engine/src/server-schema.ts", "scripts/build-identity.ts"];
 const areas: Record<string, string[]> = {
   blob: shared,
   texture: ["crates/og-cook/src/cook/formats/texture", "crates/og-cook/src/cook/formats/ktx2_source.rs", "crates/og-cook/src/cook/formats/texture_array.rs", "crates/og-cook/src/cook/conform/texture2d", "crates/og-cook/src/cook/conform/mesh.rs", "third_party/basis-universal", "third_party/basis-universal-sys"],
