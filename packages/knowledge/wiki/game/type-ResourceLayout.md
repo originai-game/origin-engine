@@ -26,4 +26,4 @@ pub struct ResourceLayout {
 }
 ```
 
-<sub>Module `game` line 630</sub>
+<sub>Module `game` line 635</sub>
