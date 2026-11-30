@@ -1036,21 +1036,6 @@ pub fn build(b: &Building) -> Result<Built, String> {
         let poly = if parapet > 0.0 { &tl.inner } else { &tl.outer };
         acc.poly("roof", &level(poly, top), &[], DVec3::Y, &floor_uv, FLOOR);
     } else {
-        // The top storey's slab: closed at the walls' top over its ceiling,
-        // as each storey's floor closes the slab over the one below, and
-        // reaching half the wall into the walls so their tops run into it.
-        // A bare ceiling plane under the roof let the sun through its
-        // contact with the walls (a shadow map's bias is wider than none).
-        let slab = face::offset(&tl.inner, -wall / 2.0)
-            .ok_or("the top storey's slab does not reach into its walls")?;
-        acc.poly(
-            "ceiling",
-            &level(&slab, top),
-            &[],
-            DVec3::Y,
-            &floor_uv,
-            SOLID,
-        );
         let origin = DVec3::new(0.0, top, 0.0);
         let f = Face::new(
             origin,
