@@ -20,6 +20,14 @@ const view = defineSystem("View", { writes: [og.Camera] }, (_query, time, world)
     camera.value.position = { x, y: floor + 1.7, z: 80 };
     camera.value.quaternion = og.transform.lookAt(camera.value.position, { x: x + 35, y: ground(world, x + 35, 72) + 4, z: 72 });
     og.assert.reachable("street view");
+  } else if (time.tick >= 300) {
+    // The empty lot between two houses at x 68 to 82, z 16 to 26, whose
+    // yard falls 1.5 m from the pavement: the edging down the pavement's
+    // back at the lot line, seen from the yard.
+    floor = ground(world, 79, 23.5);
+    camera.value.position = { x: 79, y: floor + 1.7, z: 23.5 };
+    camera.value.quaternion = og.transform.lookAt(camera.value.position, { x: 68, y: ground(world, 68, 19) + 0.2, z: 19 });
+    og.assert.reachable("yard gap view");
   } else {
     floor = ground(world, 90, -25);
     camera.value.position = { x: 90, y: floor + 55, z: -25 };
