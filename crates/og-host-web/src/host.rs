@@ -22,7 +22,6 @@ impl Wire for WebHost {
 
 impl HostWire for WebHost {
     fn install(dispatcher: Self::Function) {
-        og_build_id::init();
         rt::set_hooks(Rc::new(WebHooks { dispatcher }));
         rt::set_physics_clock(crate::clock_ms);
         og_lanes::set_trace_clock(crate::epoch_ms);

@@ -1,0 +1,8 @@
+{
+  "fixed": [
+    {
+      "member": "Web host startup",
+      "summary": "Register the compiled engine build identity when wasm initializes, before the loader validates it. Matching development hosts no longer refuse to start with an all-zero identity."
+    }
+  ]
+}

@@ -1,6 +1,7 @@
 // The two hosts are one engine: the design's hello world (10,000 entities,
 // one Move system) gives the same world hash after 600 ticks on the native
 // addon and on the wasm module. Each host runs in its own process.
+import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "bun:test";
 import { dirname, join } from "node:path";
@@ -17,6 +18,21 @@ declare const Bun: {
 };
 
 const pkg = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+// Unlike cross-host comparisons, this contract also holds for a stale build.
+test.skipIf(!existsSync(join(pkg, "dist/web/origin-engine.js")) || !existsSync(join(pkg, "dist/web/origin-engine_bg.wasm")))("the wasm build identity is available before binding its ABI", () => {
+  const source = `
+    import { readFileSync } from "node:fs";
+    import * as module from "./dist/web/origin-engine.js";
+    await module.default({ module_or_path: readFileSync("./dist/web/origin-engine_bg.wasm") });
+    console.log(module.og_runtime_probe_get_engine_build(0));
+  `;
+  const result = Bun.spawnSync(["bun", "-e", source], { cwd: pkg });
+  expect(result.exitCode).toBe(0);
+  const identity = new TextDecoder().decode(result.stdout).trim();
+  expect(identity).toMatch(/^[0-9a-f]{64}$/);
+  expect(identity).not.toBe("0".repeat(64));
+});
 
 test.skipIf(STALE_WASM)("the web host refuses a different build before binding its ABI", () => {
   const source = `
