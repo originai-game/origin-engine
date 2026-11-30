@@ -313,10 +313,9 @@ pub(crate) fn configured_seeds(engine: u32) -> String {
 pub(crate) type TextureSize<'a> = dyn Fn(og_render::TextureHandle) -> Option<(u32, u32)> + 'a;
 
 /// Where a UI box falls among what classes read of it: how many of the
-/// theme's widths it reaches, and whether it is under 500 px tall and
-/// wider than tall. A box that stays in one resolves every class alike
-/// (an arbitrary `min-[…]:` width is not counted).
-type SizeClass = (u8, bool, bool);
+/// theme's and arbitrary parsed widths it reaches, whether it is under 500 px
+/// tall, wider than tall, its device `Breakpoint`, and whether it is ultrawide.
+type SizeClass = (u16, bool, bool, og_ui_model::Breakpoint, bool);
 
 /// What a class resolver was made for: the pack, the dark scheme, high
 /// contrast, the size class, the window when a class it resolved
@@ -335,12 +334,36 @@ pub(super) type Resolved = (
     bool,
 );
 
-fn size_class(widths: &[f32], [w, h]: [f32; 2]) -> SizeClass {
+fn size_class(widths: &[f32], dynamic: &[f32], [w, h]: [f32; 2]) -> SizeClass {
+    let static_n = widths.iter().filter(|&&x| w >= x).count();
+    let dynamic_n = dynamic
+        .iter()
+        .filter(|&&x| !widths.contains(&x) && w >= x)
+        .count();
     (
-        widths.iter().filter(|&&x| w >= x).count() as u8,
+        (static_n + dynamic_n) as u16,
         h < 500.0,
         w > h,
+        og_ui_model::Breakpoint::of(w, h),
+        og_ui_next::classes::is_ultrawide(w, h),
     )
+}
+
+fn sync_thresholds(dst: &RefCell<Vec<f32>>, src: &[f32]) {
+    if src.is_empty() {
+        return;
+    }
+    let mut dst = dst.borrow_mut();
+    let mut added = false;
+    for &w in src {
+        if !dst.contains(&w) {
+            dst.push(w);
+            added = true;
+        }
+    }
+    if added {
+        dst.sort_by(f32::total_cmp);
+    }
 }
 
 /// The op nodes' class resolver: the default pack with style `pack`'s
@@ -360,6 +383,8 @@ fn resolver(
     materials: BTreeMap<String, og_render::paint::PaintMaterial>,
     emitters: BTreeMap<String, u64>,
     sized: Rc<std::cell::Cell<bool>>,
+    dynamic_widths: Rc<RefCell<Vec<f32>>>,
+    container_widths: Rc<RefCell<Vec<f32>>>,
 ) -> (Resolve, Vec<f32>) {
     let scheme = if dark { Scheme::Dark } else { Scheme::Light };
     let pack = Pack::new(&layers(engine, pack));
@@ -431,6 +456,8 @@ fn resolver(
         };
         let record = c.record_data(class, style, &env, data);
         sized.set(c.sized());
+        sync_thresholds(&dynamic_widths, c.widths());
+        sync_thresholds(&container_widths, c.container_widths());
         record
     });
     (resolve, widths)
@@ -448,7 +475,7 @@ impl Next {
         let high = v.high_contrast;
         let touch = tree.is_touch();
         let reduce_motion = settings_of(engine).reduced_motion;
-        let at = size_class(&self.widths, window);
+        let at = size_class(&self.widths, &self.dynamic_widths.borrow(), window);
         let exact = self.sized.get().then_some(window);
         let seeds = configured_seeds(engine);
         let rtl = crate::bind::i18n::rtl(engine);
@@ -497,6 +524,8 @@ impl Next {
             materials,
             self.pack_emitters.clone(),
             sized.clone(),
+            self.dynamic_widths.clone(),
+            self.container_widths.clone(),
         );
         tree.set_resolver(resolve);
         self.sized = sized;
@@ -506,7 +535,7 @@ impl Next {
             seeds,
             dark,
             high,
-            size_class(&widths, window),
+            size_class(&widths, &self.dynamic_widths.borrow(), window),
             exact,
             rtl,
             touch,

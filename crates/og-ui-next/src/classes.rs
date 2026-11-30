@@ -19,7 +19,7 @@ use og_draw::paint::PaintEffect;
 use rune_taffy::CompactStyle;
 use rustc_hash::FxHashMap;
 
-pub use nsh_tailwind::tailwind::state;
+pub use nsh_tailwind::tailwind::{is_ultrawide, state};
 
 /// The [`Env::states`] bit that asks for an element's record in the other
 /// scheme than the page's: it or an ancestor carries `scheme-dark` or
@@ -61,10 +61,36 @@ pub struct Classes {
     emitters: std::collections::BTreeMap<String, Option<u64>>,
     /// A class string it parsed reads the window's exact size.
     sized: bool,
+    /// Sorted deduplicated viewport width thresholds parsed from classes.
+    widths: Vec<f32>,
+    /// Sorted deduplicated container width thresholds parsed from `@...:` queries.
+    container_widths: Vec<f32>,
+    /// Whether any parsed class depends on `ultrawide:`.
+    ultrawide: bool,
     /// The placeholder ink a field without its own takes, per scheme
     /// (light, dark): the theme's `fg-muted`, which the ink solver holds
     /// on every ground. `None` until first read.
     placeholder: [Option<Option<Rgba>>; 2],
+}
+
+/// Whether `class` is a pack-slot token (`@Component.slot[.variant]`, starting
+/// with an ASCII uppercase letter) rather than a Tailwind `@container` marker
+/// or `@sm:` / `@[400px]:` container query variant.
+pub(crate) fn is_pack_slot(class: &str) -> Option<&str> {
+    let key = class.strip_prefix('@')?;
+    key.as_bytes()
+        .first()
+        .is_some_and(u8::is_ascii_uppercase)
+        .then_some(key)
+}
+
+fn merge_thresholds(dst: &mut Vec<f32>, add: Vec<f32>) {
+    if add.is_empty() {
+        return;
+    }
+    dst.extend(add);
+    dst.sort_by(f32::total_cmp);
+    dst.dedup();
 }
 
 /// A class string parsed into Tailwind classes and pack resource selections.
@@ -137,6 +163,9 @@ impl Classes {
                 materials: Default::default(),
                 emitters: Default::default(),
                 sized: false,
+                widths: Vec::new(),
+                container_widths: Vec::new(),
+                ultrawide: false,
                 placeholder: [None; 2],
             },
             ignored,
@@ -179,22 +208,25 @@ impl Classes {
             .collect();
     }
 
-    /// `classes` with its `@…` tokens replaced by the variants they name; a
-    /// token naming no variant stays, so it is reported unknown.
+    /// `classes` with its `@Component.slot[.variant]` tokens replaced by the
+    /// variants they name; Tailwind `@container` markers and `@sm:` container
+    /// queries stay untouched, while unknown pack slots stay so they report.
     fn expand(&self, classes: &str) -> Option<String> {
         if !classes.contains('@') {
             return None;
         }
+        let mut any_slot = false;
         let mut out = String::with_capacity(classes.len() * 4);
         let mut push = |s: &str| {
             out.push_str(s);
             out.push(' ');
         };
         for class in classes.split_ascii_whitespace() {
-            let Some(key) = class.strip_prefix('@') else {
+            let Some(key) = is_pack_slot(class) else {
                 push(class);
                 continue;
             };
+            any_slot = true;
             let end = key.match_indices('.').nth(1).map_or(key.len(), |(i, _)| i);
             match (self.variants.get(&key[..end]), self.variants.get(key)) {
                 (Some(slot), own) => {
@@ -209,7 +241,7 @@ impl Classes {
                 (None, None) => push(class),
             }
         }
-        Some(out)
+        any_slot.then_some(out)
     }
 
     fn parsed(&mut self, classes: &str) -> &Parsed {
@@ -280,11 +312,17 @@ impl Classes {
             }
             let list = tailwind::parse(&self.theme, &rest);
             self.sized |= list.deps() & tailwind::deps::SIZE != 0;
+            merge_thresholds(&mut self.widths, list.width_breakpoints());
+            merge_thresholds(&mut self.container_widths, list.container_breakpoints());
+            self.ultrawide |= list.uses_ultrawide();
             let resources = resources.map(|(names, stand)| {
                 let list = (!names.is_empty()).then(|| tailwind::parse(&self.theme, &stand));
-                self.sized |= list
-                    .as_ref()
-                    .is_some_and(|l| l.deps() & tailwind::deps::SIZE != 0);
+                if let Some(l) = &list {
+                    self.sized |= l.deps() & tailwind::deps::SIZE != 0;
+                    merge_thresholds(&mut self.widths, l.width_breakpoints());
+                    merge_thresholds(&mut self.container_widths, l.container_breakpoints());
+                    self.ultrawide |= l.uses_ultrawide();
+                }
                 (names, list)
             });
             self.lists.insert(
@@ -307,6 +345,21 @@ impl Classes {
     /// only at a breakpoint.
     pub fn sized(&self) -> bool {
         self.sized
+    }
+
+    /// Viewport width thresholds (`min-[...]:`, `max-[...]:`, `sm:` ...) parsed so far.
+    pub fn widths(&self) -> &[f32] {
+        &self.widths
+    }
+
+    /// Container width thresholds (`@sm:`, `@[400px]:` ...) parsed so far.
+    pub fn container_widths(&self) -> &[f32] {
+        &self.container_widths
+    }
+
+    /// Whether any parsed class reads `ultrawide:`.
+    pub fn uses_ultrawide(&self) -> bool {
+        self.ultrawide
     }
 
     /// Unknown utilities and resource names not declared in the pack.
@@ -354,16 +407,23 @@ impl Classes {
         self.record_data(classes, style, env, "")
     }
 
-    /// [`Classes::record_styled`] for an element with `data-*` attributes:
-    /// `data` names them, separated by spaces, the element's own as
-    /// `name` and its nearest ancestor group's as `group/name` (`/name`
-    /// for an unnamed `group`), which `data-<name>:` and
-    /// `group-data-<name>[/group]:` read.
+    /// [`Classes::record_styled`] for an element with `data-*` attributes,
+    /// ancestor groups, and ancestor `@container` widths: `data` encodes them
+    /// separated by spaces (`name`, `group/name`, `group/@states`,
+    /// `container/#width`).
     pub fn record_data(&mut self, classes: &str, style: &str, env: &Env, data: &str) -> Record {
         let has = |group: Option<&str>, name: &str| {
             data.split(' ').any(|t| match group {
                 None => t == name,
                 Some(g) => t.strip_prefix(g).and_then(|r| r.strip_prefix('/')) == Some(name),
+            })
+        };
+        let container = |name: &str| {
+            data.split(' ').find_map(|t| {
+                t.strip_prefix(name)?
+                    .strip_prefix("/#")?
+                    .parse::<f32>()
+                    .ok()
             })
         };
         let env = Env {
@@ -405,9 +465,10 @@ impl Classes {
         out.layout.flex_shrink = 1.0;
         out.layout.min_size = taffy::Size::auto();
         let mut props = ClassProps::default();
-        list.apply_data_inherited(
+        list.apply_data_responsive(
             &cx,
             &has,
+            &container,
             &self.theme,
             Some(CURRENT_SENTINEL),
             &mut out,
@@ -459,10 +520,12 @@ impl Classes {
         for (kind, (names, list)) in resources.into_iter().enumerate() {
             let Some(list) = list else { continue };
             let mut stand = Style::default();
-            list.apply_data(
+            list.apply_data_responsive(
                 &cx,
                 &has,
+                &container,
                 &self.theme,
+                None,
                 &mut stand,
                 &mut ClassProps::default(),
                 |_| {},

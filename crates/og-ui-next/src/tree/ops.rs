@@ -126,7 +126,9 @@ impl Tree {
                     let new = self.classes.with(old, class, text);
                     self.swap_class(e, new);
                     if class {
-                        let slot = text.split_whitespace().find_map(|c| c.strip_prefix('@'));
+                        let slot = text
+                            .split_whitespace()
+                            .find_map(crate::classes::is_pack_slot);
                         let per = &mut self.input.per[e as usize];
                         if *per.slot != *slot.unwrap_or("") {
                             per.slot = slot.unwrap_or("").into();

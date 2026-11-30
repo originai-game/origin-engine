@@ -946,3 +946,66 @@ fn ui_particle_trails_draw_history_without_a_head_in_both_spaces() {
         );
     }
 }
+
+#[test]
+fn safe_hud_insets_and_container_queries_settle_before_first_paint() {
+    let mut tree = pack_tree();
+    tree.resize(1280.0, 720.0);
+    // Safe area: top=20, right=10, bottom=34, left=10.
+    // HUD band (ultrawide): top=20, right=120, bottom=34, left=120.
+    tree.set_insets([20.0, 10.0, 34.0, 10.0], [20.0, 120.0, 34.0, 120.0]);
+    let mut b = Batch::default();
+    // Node 1: safe padding + hud margin.
+    b.create(1, UiHostTag::View);
+    b.class(1, "pl-safe-2 mt-hud-3 w-40 h-10");
+    b.insert(0, 1);
+    // Node 2: absolute inset reading hud top + right.
+    b.create(2, UiHostTag::View);
+    b.class(2, "absolute top-hud-4 right-hud-2 w-20 h-10");
+    b.insert(0, 2);
+    // Node 3: @container 500px wide -> child 4 switches flex-col -> flex-row at @md (360px in default pack).
+    b.create(3, UiHostTag::View);
+    b.class(3, "@container w-[500px] h-40");
+    b.create(4, UiHostTag::View);
+    b.class(4, "flex-col @md:flex-row w-full h-full");
+    b.create(5, UiHostTag::View);
+    b.class(5, "w-20 h-10");
+    b.create(6, UiHostTag::View);
+    b.class(6, "w-20 h-10");
+    b.insert(4, 5);
+    b.insert(4, 6);
+    b.insert(3, 4);
+    b.insert(0, 3);
+    tree.apply(b.ops()).unwrap();
+
+    let mut fonts = face();
+    let mut atlas = Atlas::default();
+    let icons = IconAtlas::default();
+    tree.present(&mut fonts, &mut atlas, &icons);
+
+    let dump = tree.dump_ops();
+    let rect_of = |js: u32| dump.iter().find(|n| n.id == js).unwrap().rect;
+    // Node 1: mt-hud-3 = 20 + 12 = 32 top margin; pl-safe-2 doesn't shift node's own x (stays 0).
+    assert_eq!(rect_of(1)[1], 32.0);
+    // Node 2: top-hud-4 = 20 + 16 = 36; right-hud-2 = 120 + 8 = 128 -> x = 1280 - 128 - 80 = 1072.
+    assert_eq!(rect_of(2)[1], 36.0);
+    assert_eq!(rect_of(2)[0], 1072.0);
+    // Container 3 is 500px >= @md (360px), so children 5 and 6 sit side-by-side on first paint.
+    let (r5, r6) = (rect_of(5), rect_of(6));
+    assert_eq!(r5[1], r6[1], "wide @container lays children in a row");
+    assert!(r6[0] > r5[0], "second child sits to the right of first");
+
+    // Shrink container 3 to 240px (< @md): children reflow vertically into a column.
+    let mut shrink = Batch::default();
+    shrink.class(3, "@container w-[240px] h-40");
+    tree.apply(shrink.ops()).unwrap();
+    tree.present(&mut fonts, &mut atlas, &icons);
+    let dump = tree.dump_ops();
+    let rect_of = |js: u32| dump.iter().find(|n| n.id == js).unwrap().rect;
+    let (r5, r6) = (rect_of(5), rect_of(6));
+    assert_eq!(
+        r5[0], r6[0],
+        "narrow @container stacks children in a column"
+    );
+    assert!(r6[1] > r5[1], "second child sits below first");
+}

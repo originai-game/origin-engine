@@ -16,8 +16,8 @@ use crate::{
     geometry::{DefiniteLength, Length, Points, REM_SIZE, Size, deg, percentage, px},
     props::PointerEvents,
     style::{
-        Color, EllipsizeMode, FontVariant, LineHeight, PropertyValue, Style, StyleDecl, StyleKey,
-        StyleValue, ShadowInk, TextShadow, TextShadows, TransformProperty,
+        Color, EllipsizeMode, EnvVar, FontVariant, LineHeight, PropertyValue, ShadowInk, Style,
+        StyleDecl, StyleKey, StyleValue, TextShadow, TextShadows, TransformProperty,
     },
     transform::TransformKind,
 };
@@ -606,13 +606,7 @@ impl Parts {
 
     /// Writes the built properties of the [`touched`] groups in `only`
     /// into `style`; `window` resolves window-relative lengths.
-    pub(crate) fn finish(
-        &self,
-        style: &mut Style,
-        theme: &Theme,
-        window: Size<Points>,
-        only: u16,
-    ) {
+    pub(crate) fn finish(&self, style: &mut Style, theme: &Theme, window: Size<Points>, only: u16) {
         let has = |group: u16| only & group != 0;
         for &(key, fw, fh) in self.screen.iter().filter(|_| has(touched::SCREEN)) {
             let _ = style.set_key(
@@ -854,7 +848,11 @@ impl Parts {
                 .text_shadow_color
                 .map(|c| mixed(c, self.text_shadow_alpha.unwrap_or(1.0)));
             style.text.shadows = Some(TextShadows::new(layers.iter().map(|l| match color {
-                Some(color) => TextShadow { color, ink: ShadowInk::Color, ..*l },
+                Some(color) => TextShadow {
+                    color,
+                    ink: ShadowInk::Color,
+                    ..*l
+                },
                 None => *l,
             })));
         }
@@ -1003,6 +1001,65 @@ fn spacing(key: StyleKey, theme: &Theme, v: &str, neg: bool, auto: bool) -> Opti
         return if neg { None } else { arb(key, &env?) };
     }
     Some(set(key, spacing_value(theme, v, neg, auto)?))
+}
+
+/// Origin Engine: semantic safe-area (`safe`, `safe-<step>`) and HUD-band
+/// (`hud`, `hud-<step>`) spacing / inset shorthands (`p-safe`, `pt-hud-4`,
+/// `top-hud-4`, `inset-safe`, etc.).
+fn env_shorthand(
+    theme: &Theme,
+    v: &str,
+    neg: bool,
+    edges: &[(StyleKey, EnvVar, EnvVar)],
+) -> Option<Vec<Decl>> {
+    if neg {
+        return None;
+    }
+    let (hud, rest) = if v == "safe" {
+        (false, None)
+    } else if v == "hud" {
+        (true, None)
+    } else if let Some(r) = v.strip_prefix("safe-") {
+        (false, Some(r))
+    } else if let Some(r) = v.strip_prefix("hud-") {
+        (true, Some(r))
+    } else {
+        return None;
+    };
+    let offset = match rest {
+        None => 0.0,
+        Some(step) => points(theme, step)?,
+    };
+    Some(
+        edges
+            .iter()
+            .map(|&(key, safe_var, hud_var)| {
+                Decl::Set(
+                    key,
+                    PropertyValue::EnvLength(Points(offset), if hud { hud_var } else { safe_var }),
+                )
+            })
+            .collect(),
+    )
+}
+
+/// Origin Engine: an inset utility (`top-*`, `right-*`, `bottom-*`, `left-*`),
+/// accepting `safe[-<step>]`, `hud[-<step>]`, `[env(...)]`, or normal lengths.
+fn inset_side(
+    key: StyleKey,
+    safe_var: EnvVar,
+    hud_var: EnvVar,
+    theme: &Theme,
+    v: &str,
+    neg: bool,
+) -> Option<Vec<Decl>> {
+    if let Some(decls) = env_shorthand(theme, v, neg, &[(key, safe_var, hud_var)]) {
+        return Some(decls);
+    }
+    if let Some(env) = env_value(v) {
+        return if neg { None } else { one(arb(key, &env?)?) };
+    }
+    one(set(key, length_value(theme, v, neg, true)?))
 }
 
 /// A length in points (no percentages).
@@ -1291,7 +1348,7 @@ pub(crate) fn parse(theme: &Theme, utility: &str) -> Option<Vec<Decl>> {
 fn valid(decls: Vec<Decl>) -> Option<Vec<Decl>> {
     let negative = |v: &PropertyValue| match v {
         PropertyValue::Number(n) => n.0 < 0.0,
-        PropertyValue::Points(p) => p.0 < 0.0,
+        PropertyValue::Points(p) | PropertyValue::EnvLength(p, _) => p.0 < 0.0,
         PropertyValue::OptPoints(p) => p.is_some_and(|p| p.0 < 0.0),
         PropertyValue::FontSize(p, em) => {
             p.is_some_and(|p| p.0 < 0.0) || em.is_some_and(|e| e.0 < 0.0)
@@ -2028,41 +2085,231 @@ fn filter(backdrop: bool, slot: u8, f: Filter) -> Decl {
 static PREFIXES: &[(&str, Handler)] = &[
     // Spacing.
     ("px", |t, v, n| {
-        one(spacing(K::PaddingHorizontal, t, v, n, false)?)
+        env_shorthand(
+            t,
+            v,
+            n,
+            &[
+                (
+                    K::PaddingLeft,
+                    EnvVar::SafeAreaInsetLeft,
+                    EnvVar::HudInsetLeft,
+                ),
+                (
+                    K::PaddingRight,
+                    EnvVar::SafeAreaInsetRight,
+                    EnvVar::HudInsetRight,
+                ),
+            ],
+        )
+        .or_else(|| one(spacing(K::PaddingHorizontal, t, v, n, false)?))
     }),
     ("py", |t, v, n| {
-        one(spacing(K::PaddingVertical, t, v, n, false)?)
+        env_shorthand(
+            t,
+            v,
+            n,
+            &[
+                (K::PaddingTop, EnvVar::SafeAreaInsetTop, EnvVar::HudInsetTop),
+                (
+                    K::PaddingBottom,
+                    EnvVar::SafeAreaInsetBottom,
+                    EnvVar::HudInsetBottom,
+                ),
+            ],
+        )
+        .or_else(|| one(spacing(K::PaddingVertical, t, v, n, false)?))
     }),
-    ("pt", |t, v, n| one(spacing(K::PaddingTop, t, v, n, false)?)),
+    ("pt", |t, v, n| {
+        env_shorthand(
+            t,
+            v,
+            n,
+            &[(K::PaddingTop, EnvVar::SafeAreaInsetTop, EnvVar::HudInsetTop)],
+        )
+        .or_else(|| one(spacing(K::PaddingTop, t, v, n, false)?))
+    }),
     ("pr", |t, v, n| {
-        one(spacing(K::PaddingRight, t, v, n, false)?)
+        env_shorthand(
+            t,
+            v,
+            n,
+            &[(
+                K::PaddingRight,
+                EnvVar::SafeAreaInsetRight,
+                EnvVar::HudInsetRight,
+            )],
+        )
+        .or_else(|| one(spacing(K::PaddingRight, t, v, n, false)?))
     }),
     ("pb", |t, v, n| {
-        one(spacing(K::PaddingBottom, t, v, n, false)?)
+        env_shorthand(
+            t,
+            v,
+            n,
+            &[(
+                K::PaddingBottom,
+                EnvVar::SafeAreaInsetBottom,
+                EnvVar::HudInsetBottom,
+            )],
+        )
+        .or_else(|| one(spacing(K::PaddingBottom, t, v, n, false)?))
     }),
     ("pl", |t, v, n| {
-        one(spacing(K::PaddingLeft, t, v, n, false)?)
+        env_shorthand(
+            t,
+            v,
+            n,
+            &[(
+                K::PaddingLeft,
+                EnvVar::SafeAreaInsetLeft,
+                EnvVar::HudInsetLeft,
+            )],
+        )
+        .or_else(|| one(spacing(K::PaddingLeft, t, v, n, false)?))
     }),
     ("ps", |t, v, n| {
         one(spacing(K::PaddingStart, t, v, n, false)?)
     }),
     ("pe", |t, v, n| one(spacing(K::PaddingEnd, t, v, n, false)?)),
-    ("p", |t, v, n| one(spacing(K::Padding, t, v, n, false)?)),
+    ("p", |t, v, n| {
+        env_shorthand(
+            t,
+            v,
+            n,
+            &[
+                (K::PaddingTop, EnvVar::SafeAreaInsetTop, EnvVar::HudInsetTop),
+                (
+                    K::PaddingRight,
+                    EnvVar::SafeAreaInsetRight,
+                    EnvVar::HudInsetRight,
+                ),
+                (
+                    K::PaddingBottom,
+                    EnvVar::SafeAreaInsetBottom,
+                    EnvVar::HudInsetBottom,
+                ),
+                (
+                    K::PaddingLeft,
+                    EnvVar::SafeAreaInsetLeft,
+                    EnvVar::HudInsetLeft,
+                ),
+            ],
+        )
+        .or_else(|| one(spacing(K::Padding, t, v, n, false)?))
+    }),
     ("mx", |t, v, n| {
-        one(spacing(K::MarginHorizontal, t, v, n, true)?)
+        env_shorthand(
+            t,
+            v,
+            n,
+            &[
+                (
+                    K::MarginLeft,
+                    EnvVar::SafeAreaInsetLeft,
+                    EnvVar::HudInsetLeft,
+                ),
+                (
+                    K::MarginRight,
+                    EnvVar::SafeAreaInsetRight,
+                    EnvVar::HudInsetRight,
+                ),
+            ],
+        )
+        .or_else(|| one(spacing(K::MarginHorizontal, t, v, n, true)?))
     }),
     ("my", |t, v, n| {
-        one(spacing(K::MarginVertical, t, v, n, true)?)
+        env_shorthand(
+            t,
+            v,
+            n,
+            &[
+                (K::MarginTop, EnvVar::SafeAreaInsetTop, EnvVar::HudInsetTop),
+                (
+                    K::MarginBottom,
+                    EnvVar::SafeAreaInsetBottom,
+                    EnvVar::HudInsetBottom,
+                ),
+            ],
+        )
+        .or_else(|| one(spacing(K::MarginVertical, t, v, n, true)?))
     }),
-    ("mt", |t, v, n| one(spacing(K::MarginTop, t, v, n, true)?)),
-    ("mr", |t, v, n| one(spacing(K::MarginRight, t, v, n, true)?)),
+    ("mt", |t, v, n| {
+        env_shorthand(
+            t,
+            v,
+            n,
+            &[(K::MarginTop, EnvVar::SafeAreaInsetTop, EnvVar::HudInsetTop)],
+        )
+        .or_else(|| one(spacing(K::MarginTop, t, v, n, true)?))
+    }),
+    ("mr", |t, v, n| {
+        env_shorthand(
+            t,
+            v,
+            n,
+            &[(
+                K::MarginRight,
+                EnvVar::SafeAreaInsetRight,
+                EnvVar::HudInsetRight,
+            )],
+        )
+        .or_else(|| one(spacing(K::MarginRight, t, v, n, true)?))
+    }),
     ("mb", |t, v, n| {
-        one(spacing(K::MarginBottom, t, v, n, true)?)
+        env_shorthand(
+            t,
+            v,
+            n,
+            &[(
+                K::MarginBottom,
+                EnvVar::SafeAreaInsetBottom,
+                EnvVar::HudInsetBottom,
+            )],
+        )
+        .or_else(|| one(spacing(K::MarginBottom, t, v, n, true)?))
     }),
-    ("ml", |t, v, n| one(spacing(K::MarginLeft, t, v, n, true)?)),
+    ("ml", |t, v, n| {
+        env_shorthand(
+            t,
+            v,
+            n,
+            &[(
+                K::MarginLeft,
+                EnvVar::SafeAreaInsetLeft,
+                EnvVar::HudInsetLeft,
+            )],
+        )
+        .or_else(|| one(spacing(K::MarginLeft, t, v, n, true)?))
+    }),
     ("ms", |t, v, n| one(spacing(K::MarginStart, t, v, n, true)?)),
     ("me", |t, v, n| one(spacing(K::MarginEnd, t, v, n, true)?)),
-    ("m", |t, v, n| one(spacing(K::Margin, t, v, n, true)?)),
+    ("m", |t, v, n| {
+        env_shorthand(
+            t,
+            v,
+            n,
+            &[
+                (K::MarginTop, EnvVar::SafeAreaInsetTop, EnvVar::HudInsetTop),
+                (
+                    K::MarginRight,
+                    EnvVar::SafeAreaInsetRight,
+                    EnvVar::HudInsetRight,
+                ),
+                (
+                    K::MarginBottom,
+                    EnvVar::SafeAreaInsetBottom,
+                    EnvVar::HudInsetBottom,
+                ),
+                (
+                    K::MarginLeft,
+                    EnvVar::SafeAreaInsetLeft,
+                    EnvVar::HudInsetLeft,
+                ),
+            ],
+        )
+        .or_else(|| one(spacing(K::Margin, t, v, n, true)?))
+    }),
     ("gap-x", |t, v, _| {
         one(set(K::ColumnGap, spacing_value(t, v, false, false)?))
     }),
@@ -2084,33 +2331,104 @@ static PREFIXES: &[(&str, Handler)] = &[
     }),
     // Insets.
     ("inset-x", |t, v, n| {
-        let l = length_value(t, v, n, true)?;
-        Some(vec![set(K::Left, l), set(K::Right, l)])
+        env_shorthand(
+            t,
+            v,
+            n,
+            &[
+                (K::Left, EnvVar::SafeAreaInsetLeft, EnvVar::HudInsetLeft),
+                (K::Right, EnvVar::SafeAreaInsetRight, EnvVar::HudInsetRight),
+            ],
+        )
+        .or_else(|| {
+            let l = length_value(t, v, n, true)?;
+            Some(vec![set(K::Left, l), set(K::Right, l)])
+        })
     }),
     ("inset-y", |t, v, n| {
-        let l = length_value(t, v, n, true)?;
-        Some(vec![set(K::Top, l), set(K::Bottom, l)])
+        env_shorthand(
+            t,
+            v,
+            n,
+            &[
+                (K::Top, EnvVar::SafeAreaInsetTop, EnvVar::HudInsetTop),
+                (
+                    K::Bottom,
+                    EnvVar::SafeAreaInsetBottom,
+                    EnvVar::HudInsetBottom,
+                ),
+            ],
+        )
+        .or_else(|| {
+            let l = length_value(t, v, n, true)?;
+            Some(vec![set(K::Top, l), set(K::Bottom, l)])
+        })
     }),
     ("inset", |t, v, n| {
-        let l = length_value(t, v, n, true)?;
-        Some(vec![
-            set(K::Top, l),
-            set(K::Right, l),
-            set(K::Bottom, l),
-            set(K::Left, l),
-        ])
+        env_shorthand(
+            t,
+            v,
+            n,
+            &[
+                (K::Top, EnvVar::SafeAreaInsetTop, EnvVar::HudInsetTop),
+                (K::Right, EnvVar::SafeAreaInsetRight, EnvVar::HudInsetRight),
+                (
+                    K::Bottom,
+                    EnvVar::SafeAreaInsetBottom,
+                    EnvVar::HudInsetBottom,
+                ),
+                (K::Left, EnvVar::SafeAreaInsetLeft, EnvVar::HudInsetLeft),
+            ],
+        )
+        .or_else(|| {
+            let l = length_value(t, v, n, true)?;
+            Some(vec![
+                set(K::Top, l),
+                set(K::Right, l),
+                set(K::Bottom, l),
+                set(K::Left, l),
+            ])
+        })
     }),
     ("top", |t, v, n| {
-        one(set(K::Top, length_value(t, v, n, true)?))
+        inset_side(
+            K::Top,
+            EnvVar::SafeAreaInsetTop,
+            EnvVar::HudInsetTop,
+            t,
+            v,
+            n,
+        )
     }),
     ("right", |t, v, n| {
-        one(set(K::Right, length_value(t, v, n, true)?))
+        inset_side(
+            K::Right,
+            EnvVar::SafeAreaInsetRight,
+            EnvVar::HudInsetRight,
+            t,
+            v,
+            n,
+        )
     }),
     ("bottom", |t, v, n| {
-        one(set(K::Bottom, length_value(t, v, n, true)?))
+        inset_side(
+            K::Bottom,
+            EnvVar::SafeAreaInsetBottom,
+            EnvVar::HudInsetBottom,
+            t,
+            v,
+            n,
+        )
     }),
     ("left", |t, v, n| {
-        one(set(K::Left, length_value(t, v, n, true)?))
+        inset_side(
+            K::Left,
+            EnvVar::SafeAreaInsetLeft,
+            EnvVar::HudInsetLeft,
+            t,
+            v,
+            n,
+        )
     }),
     ("inset-s", |t, v, n| {
         one(set(K::Start, length_value(t, v, n, true)?))
@@ -2762,10 +3080,16 @@ static PREFIXES: &[(&str, Handler)] = &[
         part(Part::Rotate(signed(degrees(v)?, n)))
     }),
     ("scale-x", |t, v, n| {
-        part(Part::ScaleX(signed(t.scales.get(v).copied().or_else(|| scale_factor(v))?, n)))
+        part(Part::ScaleX(signed(
+            t.scales.get(v).copied().or_else(|| scale_factor(v))?,
+            n,
+        )))
     }),
     ("scale-y", |t, v, n| {
-        part(Part::ScaleY(signed(t.scales.get(v).copied().or_else(|| scale_factor(v))?, n)))
+        part(Part::ScaleY(signed(
+            t.scales.get(v).copied().or_else(|| scale_factor(v))?,
+            n,
+        )))
     }),
     ("scale", |t, v, n| {
         let s = signed(t.scales.get(v).copied().or_else(|| scale_factor(v))?, n);
@@ -2836,10 +3160,14 @@ static PREFIXES: &[(&str, Handler)] = &[
     }),
     // Transitions.
     ("duration", |t, v, _| {
-        part(Part::Duration(t.durations.get(v).copied().or_else(|| millis(v))?))
+        part(Part::Duration(
+            t.durations.get(v).copied().or_else(|| millis(v))?,
+        ))
     }),
     ("delay", |t, v, _| {
-        part(Part::Delay(t.durations.get(v).copied().or_else(|| millis(v))?))
+        part(Part::Delay(
+            t.durations.get(v).copied().or_else(|| millis(v))?,
+        ))
     }),
     ("ease", |t, v, _| {
         let e = match t.ease.get(v) {

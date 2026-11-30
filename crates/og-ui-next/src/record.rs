@@ -550,10 +550,11 @@ pub struct Record {
     pub font_size: f32,
     /// Own `em` size, relative to the parent's computed font size.
     pub font_size_em: Option<f32>,
-    /// The sides of its `inset` (0) and `padding` (1) that add the HUD's
-    /// safe-area inset (`env(-og-hud-inset-left)`), bits top, right,
-    /// bottom, left: the one runtime input a record leaves open.
-    pub safe: [u8; 2],
+    /// The sides of its `inset` (0), `padding` (1), and `margin` (2) that add
+    /// the device safe area (`[0]`, `env(safe-area-inset-*)` / `*-safe-*`) or
+    /// the HUD band inset (`[1]`, `env(hud-inset-*)` / `*-hud-*`), bits top,
+    /// right, bottom, left: the runtime inputs a record leaves open.
+    pub safe: [[u8; 3]; 2],
     pub text: Text,
     /// Its ink was set by its own rules; else it inherits its parent's.
     pub inked: bool,
@@ -640,15 +641,28 @@ impl Record {
         &self.effects[..usize::from(self.effect_count)]
     }
 
-    /// Its layout with the HUD's safe-area `insets` (top, right, bottom,
-    /// left) added where its rules read them.
-    pub fn layout_in(&self, insets: [f32; 4]) -> CompactStyle {
-        if self.safe == [0; 2] {
+    /// Whether any edge reads safe-area or HUD insets.
+    pub fn has_safe(&self) -> bool {
+        self.safe != [[0; 3]; 2]
+    }
+
+    /// Its layout with device safe-area `safe` and HUD-band `hud` insets
+    /// (top, right, bottom, left) added where its rules read them.
+    pub fn layout_in(&self, safe: [f32; 4], hud: [f32; 4]) -> CompactStyle {
+        if !self.has_safe() {
             return self.layout.clone();
         }
         let mut s = taffy::Style::from(&self.layout);
-        let add = |mask: u8, k: usize| if mask & (1 << k) != 0 { insets[k] } else { 0.0 };
-        let [t, r, b, l] = [0, 1, 2, 3].map(|k| add(self.safe[0], k));
+        let add = |group: usize, k: usize| {
+            let mut total = 0.0;
+            if self.safe[0][group] & (1 << k) != 0 {
+                total += safe[k];
+            }
+            if self.safe[1][group] & (1 << k) != 0 {
+                total += hud[k];
+            }
+            total
+        };
         let grow = |v: &mut LengthPercentageAuto, by: f32| {
             let raw = v.into_raw();
             if by != 0.0 && raw.has_calc() {
@@ -657,11 +671,11 @@ impl Record {
                 *v = LengthPercentageAuto::length(raw.value() + by);
             }
         };
+        let [t, r, b, l] = [0, 1, 2, 3].map(|k| add(0, k));
         grow(&mut s.inset.top, t);
         grow(&mut s.inset.right, r);
         grow(&mut s.inset.bottom, b);
         grow(&mut s.inset.left, l);
-        let [t, r, b, l] = [0, 1, 2, 3].map(|k| add(self.safe[1], k));
         let pad = |v: &mut taffy::LengthPercentage, by: f32| {
             let raw = v.into_raw();
             if by != 0.0 && raw.has_calc() {
@@ -670,10 +684,16 @@ impl Record {
                 *v = taffy::LengthPercentage::length(raw.value() + by);
             }
         };
+        let [t, r, b, l] = [0, 1, 2, 3].map(|k| add(1, k));
         pad(&mut s.padding.top, t);
         pad(&mut s.padding.right, r);
         pad(&mut s.padding.bottom, b);
         pad(&mut s.padding.left, l);
+        let [t, r, b, l] = [0, 1, 2, 3].map(|k| add(2, k));
+        grow(&mut s.margin.top, t);
+        grow(&mut s.margin.right, r);
+        grow(&mut s.margin.bottom, b);
+        grow(&mut s.margin.left, l);
         CompactStyle::from(&s)
     }
 }
@@ -689,7 +709,7 @@ impl Default for Record {
             skin: Skin::default(),
             font_size: 16.0,
             font_size_em: None,
-            safe: [0; 2],
+            safe: [[0; 3]; 2],
             text: Text::default(),
             inked: false,
             shadowed: false,

@@ -213,6 +213,7 @@ fn widths_without_a_color_are_current_color() {
         list.apply_with(
             &cx,
             &no_data,
+            &no_container,
             &theme,
             current,
             DEFAULT_CH,
@@ -1392,6 +1393,7 @@ fn styled_data(classes: &str, own: &[&str], group: &[&str], states: u16) -> Styl
     list.apply_with(
         &context,
         &data,
+        &no_container,
         &theme,
         CurrentColor::default(),
         DEFAULT_CH,
@@ -1673,9 +1675,7 @@ fn classes_without_a_native_meaning_are_unknown() {
     };
     // What Tailwind CSS generates that NSH cannot do: unknown, never a
     // different meaning.
-    all_unknown(
-        "transform-3d select-all border-double outline-double",
-    );
+    all_unknown("transform-3d select-all border-double outline-double");
     all_unknown("min-w-fit min-h-max max-w-min max-h-fit");
     all_unknown(
         "snap-x snap-center scroll-smooth scroll-mt-4 scroll-px-2 overscroll-none touch-none isolate md:snap-x scroll-anything",
@@ -2399,11 +2399,123 @@ fn combat_animation_presets_and_theme_tokens() {
     let shake = resolve("animate-shake").view.animation.unwrap();
     assert_eq!((shake.keyframes, shake.duration), (Keyframes::Shake, 320.0));
     let recoil = resolve("animate-recoil").view.animation.unwrap();
-    assert_eq!((recoil.keyframes, recoil.duration), (Keyframes::Recoil, 180.0));
+    assert_eq!(
+        (recoil.keyframes, recoil.duration),
+        (Keyframes::Recoil, 180.0)
+    );
     let flash = resolve("animate-flash").view.animation.unwrap();
     assert_eq!((flash.keyframes, flash.duration), (Keyframes::Flash, 180.0));
-    assert_eq!(resolve("animate-breathe").view.animation.unwrap().duration, 1400.0);
-    assert_eq!(resolve("animate-float").view.animation.unwrap().duration, 650.0);
+    assert_eq!(
+        resolve("animate-breathe").view.animation.unwrap().duration,
+        1400.0
+    );
+    assert_eq!(
+        resolve("animate-float").view.animation.unwrap().duration,
+        650.0
+    );
     // Without theme overrides, animate-flash uses its built-in 240 ms timing.
-    assert_eq!(styled("animate-flash").view.animation.unwrap().duration, 240.0);
+    assert_eq!(
+        styled("animate-flash").view.animation.unwrap().duration,
+        240.0
+    );
+}
+
+#[test]
+fn safe_hud_shorthands_device_breakpoints_and_container_queries() {
+    use crate::style::EnvVar;
+    let s = styled("p-safe-4 mt-hud-2 top-hud-3 left-safe");
+    assert_eq!(
+        s.env_padding(),
+        [
+            Some(EnvVar::SafeAreaInsetTop),
+            Some(EnvVar::SafeAreaInsetRight),
+            Some(EnvVar::SafeAreaInsetBottom),
+            Some(EnvVar::SafeAreaInsetLeft),
+        ]
+    );
+    assert_eq!(s.layout.padding.top, taffy::LengthPercentage::length(16.0));
+    assert_eq!(s.env_margin()[0], Some(EnvVar::HudInsetTop));
+    assert_eq!(
+        s.layout.margin.top,
+        taffy::LengthPercentageAuto::length(8.0)
+    );
+    assert_eq!(s.env_inset()[0], Some(EnvVar::HudInsetTop));
+    assert_eq!(
+        s.layout.inset.top,
+        taffy::LengthPercentageAuto::length(12.0)
+    );
+    assert_eq!(s.env_inset()[3], Some(EnvVar::SafeAreaInsetLeft));
+    assert_eq!(
+        s.layout.inset.left,
+        taffy::LengthPercentageAuto::length(0.0)
+    );
+
+    // Device breakpoint variants match og_ui_model::Breakpoint exactly.
+    let classes =
+        "p-1 phone:p-2 phone-portrait:p-3 phone-landscape:p-4 tablet:p-5 desktop:p-6 ultrawide:p-8";
+    let pad = |w: f32, h: f32| {
+        styled_with(classes, ClassEnvironment::default(), (w, h), 0)
+            .0
+            .layout
+            .padding
+            .top
+    };
+    assert_eq!(pad(390.0, 844.0), taffy::LengthPercentage::length(12.0)); // phone-portrait wins over phone
+    assert_eq!(pad(844.0, 390.0), taffy::LengthPercentage::length(16.0)); // phone-landscape wins over phone
+    assert_eq!(pad(768.0, 1024.0), taffy::LengthPercentage::length(20.0)); // tablet
+    assert_eq!(pad(1280.0, 720.0), taffy::LengthPercentage::length(24.0)); // desktop
+    assert_eq!(pad(2560.0, 1080.0), taffy::LengthPercentage::length(32.0)); // ultrawide wins over desktop
+
+    // Container markers and container queries (unnamed, named, arbitrary, max).
+    let theme = themed();
+    let list = parse(
+        &theme,
+        "@container @container/panel flex-col @sm:flex-row @max-sm:gap-1 @md/panel:p-4 @[500px]:p-6",
+    );
+    assert!(list.unknown().is_empty(), "unknown: {:?}", list.unknown());
+    assert_eq!(list.containers(), &["", "panel"].map(Box::<str>::from));
+    assert_ne!(list.deps() & deps::CONTAINER, 0);
+    assert_eq!(list.container_breakpoints(), vec![384.0, 448.0, 500.0]);
+
+    let resolve_c = |unnamed: Option<f32>, panel: Option<f32>| {
+        let mut style = Style::default();
+        let mut props = ClassProps::default();
+        let group = |_: &str| 0;
+        let cx = Context {
+            env: ClassEnvironment::default(),
+            window: crate::geometry::size_pt(1280.0, 720.0),
+            rtl: false,
+            states: 0,
+            position: 0,
+            group: &group,
+        };
+        let container = |name: &str| match name {
+            "" => unnamed,
+            "panel" => panel,
+            _ => None,
+        };
+        list.apply_data_responsive(
+            &cx,
+            &no_data,
+            &container,
+            &theme,
+            None,
+            &mut style,
+            &mut props,
+            |_| {},
+        );
+        style
+    };
+    let narrow = resolve_c(Some(300.0), Some(300.0));
+    assert_eq!(narrow.layout.flex_direction, taffy::FlexDirection::Column);
+    assert_eq!(
+        narrow.layout.gap.width,
+        taffy::LengthPercentage::length(4.0)
+    );
+    let wide = resolve_c(Some(520.0), Some(460.0));
+    assert_eq!(wide.layout.flex_direction, taffy::FlexDirection::Row);
+    assert_eq!(
+        wide.layout.padding.top,
+        taffy::LengthPercentage::length(24.0)
+    );
 }

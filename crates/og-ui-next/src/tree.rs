@@ -117,6 +117,9 @@ struct El {
     queued: bool,
     /// A span's `ruby`: the annotation drawn over it, its leaf's text.
     ruby: Box<str>,
+    /// Last quantized inline width for `@container` / `@container/<name>`
+    /// elements (`< 0.0` until first measured).
+    container_w: f32,
 }
 
 /// What a frame did: whether it laid out and painted.
@@ -137,9 +140,19 @@ pub struct Tree {
     /// ([`Tree::set_resolver`]).
     root: Inherit,
     paint: bool,
-    /// The HUD's safe-area insets (top, right, bottom, left) a record's
-    /// `env(hud-inset-*)` adds at layout ([`Tree::set_insets`]).
-    insets: [f32; 4],
+    /// Device safe-area insets (top, right, bottom, left), which
+    /// `env(safe-area-inset-*)` and `*-safe-*` read ([`Tree::set_insets`]).
+    safe_insets: [f32; 4],
+    /// HUD-band insets (top, right, bottom, left), which `env(hud-inset-*)`
+    /// and `*-hud-*` read ([`Tree::set_insets`]).
+    hud_insets: [f32; 4],
+    /// Elements carrying `@container` or `@container/<name>`.
+    containers: Vec<u32>,
+    /// Dynamic sorted container width thresholds shared with the class resolver.
+    container_thresholds: std::rc::Rc<std::cell::RefCell<Vec<f32>>>,
+    /// Optional tree-wide density mode (`"compact"`, `"comfortable"`, `"touch"`,
+    /// `"pad"`), exposed to `data-density-<name>:` variants.
+    density: Option<Box<str>>,
     /// What it paints (og-draw's arena, drawn by og-render's paint
     /// pass), refilled in place: its generation moves each repaint.
     pub drawn: Paint,
@@ -399,7 +412,11 @@ impl Tree {
             free_els: Vec::new(),
             arena: Arena::new(),
             paint: true,
-            insets: [0.0; 4],
+            safe_insets: [0.0; 4],
+            hud_insets: [0.0; 4],
+            containers: Vec::new(),
+            container_thresholds: std::rc::Rc::default(),
+            density: None,
             drawn: Paint::default(),
             sem: crate::a11y::Semantics::default(),
             abs: Vec::new(),
@@ -492,22 +509,89 @@ impl Tree {
         }
     }
 
-    /// The HUD's safe-area insets on the tree's surface (top, right,
-    /// bottom, left): the viewport's safe area with the host's covered
-    /// region folded in, which `env(hud-inset-*)` reads. A change lays the
-    /// elements that read them out again.
-    pub fn set_insets(&mut self, insets: [f32; 4]) {
-        if self.insets == insets {
+    /// Device safe-area (`safe`, read by `env(safe-area-inset-*)` and `*-safe-*`)
+    /// and HUD-band (`hud`, read by `env(hud-inset-*)` and `*-hud-*`) insets on
+    /// the tree's surface (top, right, bottom, left). A change lays elements
+    /// that read them out again.
+    pub fn set_insets(&mut self, safe: [f32; 4], hud: [f32; 4]) {
+        if self.safe_insets == safe && self.hud_insets == hud {
             return;
         }
-        self.insets = insets;
+        self.safe_insets = safe;
+        self.hud_insets = hud;
         for e in 0..self.els.len() as u32 {
             let el = &self.els[e as usize];
-            if !el.dead && el.record.safe != [0; 2] {
+            if !el.dead && el.record.has_safe() {
                 self.inherit(e);
             }
         }
         self.paint = true;
+    }
+
+    /// Tree-wide density mode (`"compact"`, `"comfortable"`, `"touch"`, `"pad"`),
+    /// exposed to `data-density-<name>:` variants across the tree.
+    pub fn set_density(&mut self, density: Option<&str>) {
+        if self.density.as_deref() == density {
+            return;
+        }
+        self.density = density.map(Box::from);
+        self.data_dirty = true;
+        self.paint = true;
+    }
+
+    /// Shares the resolver's dynamic container-query breakpoints so `@container`
+    /// widths quantize cleanly to exact query thresholds.
+    pub fn set_container_thresholds(
+        &mut self,
+        thresholds: std::rc::Rc<std::cell::RefCell<Vec<f32>>>,
+    ) {
+        self.container_thresholds = thresholds;
+    }
+
+    /// Quantizes a measured container width to the largest known threshold `<= w`,
+    /// guaranteeing exact match equivalence for every `min` (`w >= t`) and `max`
+    /// (`w < t`) container query while bounding data-context cache entries.
+    fn quantize_container(&self, w: f32) -> f32 {
+        // Default Tailwind + Origin Engine measure thresholds.
+        const BASE: [f32; 20] = [
+            200.0, 256.0, 280.0, 288.0, 320.0, 360.0, 384.0, 420.0, 448.0, 512.0, 560.0, 576.0,
+            672.0, 720.0, 768.0, 896.0, 960.0, 1024.0, 1152.0, 1280.0,
+        ];
+        let mut best = 0.0f32;
+        for &t in &BASE {
+            if t <= w && t > best {
+                best = t;
+            }
+        }
+        for &t in self.container_thresholds.borrow().iter() {
+            if t <= w && t > best {
+                best = t;
+            }
+        }
+        best
+    }
+
+    /// Updates quantized widths of live `@container` nodes after layout.
+    /// Returns `true` when any container crossed a breakpoint threshold.
+    fn sync_containers(&mut self) -> bool {
+        let mut changed = false;
+        let mut i = 0;
+        while i < self.containers.len() {
+            let e = self.containers[i];
+            let el = &self.els[e as usize];
+            if el.dead || !self.classes.has_container(el.class) {
+                self.containers.swap_remove(i);
+                continue;
+            }
+            let w = self.arena.box_of(el.node).w;
+            let q = self.quantize_container(w);
+            if self.els[e as usize].container_w != q {
+                self.els[e as usize].container_w = q;
+                changed = true;
+            }
+            i += 1;
+        }
+        changed
     }
 
     /// Whether the tree's motion is still on its way to rest as of the
@@ -601,9 +685,22 @@ impl Tree {
         }
         self.compose_paras();
         let texts = &mut self.texts;
-        let laid_out = self.arena.layout(w, h, &mut |id, t, run, avail| {
+        let mut laid_out = self.arena.layout(w, h, &mut |id, t, run, avail| {
             texts.measure(fonts, id, t, run, avail)
         });
+        // Bounded 2nd pass for `@container` queries: when any container's
+        // measured width crosses a breakpoint threshold, restyle its subtree
+        // and lay out once more before first paint.
+        if laid_out && !self.containers.is_empty() && self.sync_containers() {
+            self.data_dirty = true;
+            self.refresh_data();
+            self.compose_paras();
+            let texts = &mut self.texts;
+            self.arena.layout(w, h, &mut |id, t, run, avail| {
+                texts.measure(fonts, id, t, run, avail)
+            });
+            laid_out = true;
+        }
         if laid_out {
             self.clamp_scrolls();
         }
