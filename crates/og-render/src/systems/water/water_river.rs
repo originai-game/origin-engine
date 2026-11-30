@@ -164,11 +164,11 @@ pub(crate) fn ribbon(river: &River, inverse: Mat4) -> Ribbon {
             })
             .fold(0.0, f32::max)
     };
-    // Rapids and a steep stream's steps churn as their course says (the
-    // water stage's white: at each step, clearing over the pool below).
-    // Their white breaks along the thread of fastest water and thins to
-    // the banks (each texel across as 1 - x², a third at the banks):
-    // even across, it reached both banks as one hard-edged crust.
+    // Rapids churn as their course says (the water stage's white, where
+    // the flow runs supercritical). Their white breaks along the thread of
+    // fastest water and thins to the banks (each texel across as 1 - x², a
+    // third at the banks): even across, it reached both banks as one
+    // hard-edged crust.
     let rapids: Vec<f32> = (0..n).map(|i| at(river.white(), i)).collect();
     // A field's value a distance `s` (m) down the course, between its points.
     let course_at = |v: &[f32], s: f64| {

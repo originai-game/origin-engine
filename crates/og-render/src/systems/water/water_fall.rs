@@ -103,7 +103,8 @@ impl Jet {
 /// from the world). Per vertex: uv (across 0 to 1, metres down its flight);
 /// colour (the share of its flight, the seconds since it left the lip,
 /// which sheet in 0 to 1, how far through its break-up length it is);
-/// tangent (its speed, its thickness and width there, in metres, and 1).
+/// tangent (its speed, its thickness and width there, in metres, and the
+/// fall's drop in decimetres, whole, plus its own hash in 0 to 1).
 pub(crate) fn curtains(falls: &[Fall], inverse: Mat4) -> (Vec<Vertex>, Vec<u32>) {
     let mut vertices = Vec::new();
     let mut indices = Vec::new();
@@ -128,6 +129,15 @@ pub(crate) fn curtains(falls: &[Fall], inverse: Mat4) -> (Vec<Vertex>, Vec<u32>)
             .ceil()
             .clamp(COLUMNS[0] as f32, COLUMNS[1] as f32) as usize;
         let lb = break_up(jet.q);
+        // The fall's own hash, from where its lip stands: the chutes its
+        // lip breaks into and the lumps its curtain throws are its own.
+        let seed = {
+            let h = fall.lip.to_array().iter().fold(0u64, |h, x| {
+                og_core::hash::mix64(h ^ u64::from(x.to_bits()))
+            });
+            og_core::hash::unit24_of64(h).min(0.999)
+        };
+        let tag = (drop * 10.0).clamp(0.0, 9999.0).floor() + seed;
         // The share of the flight the run under the pool adds.
         let past = UNDER / drop.max(UNDER);
         for k in 0..SHEETS {
@@ -166,7 +176,7 @@ pub(crate) fn curtains(falls: &[Fall], inverse: Mat4) -> (Vec<Vertex>, Vec<u32>)
                             .to_array(),
                         uv: Vec2::new(u, along).to_array(),
                         color: [s.min(1.0), s * jet.time, face + 0.5, fallen / lb],
-                        tangent: [speed, thickness, width, 1.0],
+                        tangent: [speed, thickness, width, tag],
                     });
                 }
             }

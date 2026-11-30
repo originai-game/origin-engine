@@ -19,8 +19,9 @@
 //! catchment's area standing for `Q`. Its current is Manning's,
 //! `v = R^⅔ S^½ / n` (Chow, *Open-Channel Hydraulics*, 1959, §5-6), with
 //! Jarrett's roughness on steep reaches, and where the Froude number
-//! `v / √(g·d)` passes 1, or the reach falls as steeply as a step-pool or
-//! cascade channel, the water breaks white.
+//! `v / √(g·d)` passes 1, the water breaks white. A reach as steep as a
+//! step-pool channel drops in steps with pools between ([`step_pools`]):
+//! falls where its risers are tall, chutes where they are low.
 //!
 //! **Centrelines.** The route's samples are eased and laid as a Catmull-Rom
 //! curve through every one of them, then drawn into the valley floor: each
@@ -216,111 +217,6 @@ fn sample(h: &[f32], cols: usize, rows: usize, cell: [f32; 2], x: f32, z: f32) -
     let at = |c: usize, r: usize| h[r * cols + c];
     let corners = [at(c, r), at(c + 1, r), at(c, r + 1), at(c + 1, r + 1)];
     og_core::math::heightfield_triangle(corners, u - c as f32, v - r as f32).0
-}
-
-/// The steepest reach still read as plane bed (Montgomery & Buffington
-/// 1997: step-pool channels from some 3 %); and the reach over which a
-/// step-pool's slope is taken, in widths.
-const STEP_SLOPE: f32 = 0.03;
-const STEP_REACH: f32 = 3.0;
-
-/// White water at a steep stream's steps. Above [`STEP_SLOPE`] a channel
-/// drops its head in steps with pools between (Montgomery & Buffington
-/// 1997), not as a continuous white chute: the steps lie a wavelength apart
-/// that shortens with the slope, from four widths to one (Grant, Swanson &
-/// Wolman 1990: 1 to 4 widths; Chin 1999: L ∝ S^-1.2), jittered ±30 %, each
-/// as high as `1.5 S L` (Abrahams, Li & Atkinson 1995: H/L between S and
-/// 2S at the most resistant arrangement). Below each the plunging water is
-/// white over `1.5 H` plus a quarter width of roil, but never past two
-/// fifths of the way to the next step: the pool's lower half runs clear
-/// (run on for its whole `1.5 H`, a steep reach's tall steps overlapped and
-/// left some 8 % of it clear, one even white crust). The white rises over a
-/// fifth of a width above the lip (a tenth of the way to the next step at
-/// most), where the water quickens over the crest and starts to break, and
-/// eases out as a smoothstep: rising at the lip itself and easing out as
-/// (1-t)², each step drew a hard line across the river trailing a long thin
-/// tail, a row of white teeth up a hillside stream. A tall step's white
-/// reaches 0.65 to 0.85, each its own, so the steps differ; a step under
-/// some 0.3 m only flecks.
-fn steps(points: &mut [RiverPoint], along: &[f32], river: u64) {
-    let m = points.len();
-    let mut slope = vec![0.0f32; m];
-    for (j, s) in slope.iter_mut().enumerate() {
-        let half = 0.5 * STEP_REACH * points[j].width;
-        let u = along.partition_point(|&a| a < along[j] - half).min(j);
-        let w = (along.partition_point(|&a| a <= along[j] + half)).clamp(j + 1, m) - 1;
-        let run = along[w] - along[u];
-        *s = if run > 1e-3 {
-            ((points[u].level - points[w].level) / run).max(0.0)
-        } else {
-            0.0
-        };
-    }
-    let jitter = |k: u64| {
-        let h = og_core::hash::mix64(river.wrapping_mul(og_core::hash::GOLDEN64) ^ k);
-        0.7 + 0.6 * og_core::hash::unit24_of64(h)
-    };
-    let widths: Vec<f32> = points.iter().map(|p| p.width).collect();
-    let spacing = |j: usize, k: u64| {
-        let s = slope[j].max(STEP_SLOPE);
-        widths[j] * (0.12 / s).clamp(1.0, 4.0) * jitter(k)
-    };
-    let mut k = 0u64;
-    let mut next = along[0] + spacing(0, k) * 0.5;
-    // Each step: where its lip is, how far above it the white begins, how
-    // long it runs below and how white.
-    let mut at: Vec<[f32; 4]> = Vec::new();
-    // Each fall's pool, from its lip to where the pool's plume ends (a
-    // quarter of the drop beyond its width, Chanson 1997): a fall is its own
-    // step and its white is the fall's (its pool's advected foam, the boil
-    // over it and its curtain, og-render's water_fall), so no step is laid
-    // there and the course is drawn clear over it.
-    let mut pools: Vec<[f32; 2]> = Vec::new();
-    for j in 1..m {
-        let drop = points[j - 1].level - points[j].level;
-        if is_fall(drop, along[j] - along[j - 1]) {
-            pools.push([along[j - 1], along[j] + widths[j] + 0.25 * drop.min(16.0)]);
-        }
-    }
-    let in_pool = |a: f32| pools.iter().any(|p| (p[0]..=p[1]).contains(&a));
-    for j in 0..m {
-        while along[j] >= next {
-            let l = spacing(j, k);
-            k += 1;
-            let gap = spacing(j, k);
-            if slope[j] > STEP_SLOPE && !in_pool(next) {
-                let h = 1.5 * slope[j] * l;
-                at.push([
-                    next,
-                    (0.2 * widths[j]).min(0.1 * gap),
-                    (1.5 * h + 0.25 * widths[j]).min(0.4 * gap),
-                    (0.65 + 0.2 * jitter(k ^ 0x5eed) / 1.3) * (h / 0.3).min(1.0),
-                ]);
-            }
-            next += gap;
-        }
-    }
-    let ease = |t: f32| {
-        let t = t.clamp(0.0, 1.0);
-        t * t * (3.0 - 2.0 * t)
-    };
-    let reach = at.iter().map(|s| s[2]).fold(0.0f32, f32::max);
-    for (j, p) in points.iter_mut().enumerate() {
-        let a = along[j];
-        let first = at.partition_point(|s| s[0] + reach < a);
-        for s in at[first..].iter().take_while(|s| s[0] - s[1] <= a) {
-            let d = a - s[0];
-            let w = if d < 0.0 {
-                ease(1.0 + d / s[1].max(1e-3))
-            } else {
-                1.0 - ease(d / s[2].max(1e-3))
-            };
-            p.white = p.white.max(s[3] * w);
-        }
-        if in_pool(a) {
-            p.white = 0.0;
-        }
-    }
 }
 
 /// How a traced route ends.
@@ -780,6 +676,123 @@ fn jet_range(speed: f32, depth: f32, drop: f32) -> f32 {
 /// (1937), `1.9 H^0.225 q^0.54`, `q` the discharge per metre of width.
 fn scour(drop: f32, q: f32) -> f32 {
     1.9 * power(drop, 9, 40) * power(q, 27, 50)
+}
+
+/// The steepest reach still read as plane bed (Montgomery & Buffington
+/// 1997: step-pool channels from some 3 %); and the reach over which a
+/// step-pool's slope is taken, in widths.
+const STEP_SLOPE: f32 = 0.03;
+const STEP_REACH: f32 = 3.0;
+
+/// A steep stream's course as the steps and pools it drops its head in.
+/// Above [`STEP_SLOPE`] a channel does not run as a continuous chute: it
+/// steps, with still pools between (Montgomery & Buffington 1997). The
+/// steps lie a wavelength apart that shortens with the slope from four
+/// widths to one (Grant, Swanson & Wolman 1990: 1 to 4 widths; Chin 1999:
+/// L ∝ S^-1.2), jittered ±30 %. Each pool is level at its step's lip, and
+/// the water drops from it to the next pool: over a riser [`FALL_DROP`] or
+/// taller as a fall ([`falls`] lays its jet), over a lower one down a chute
+/// `1.5 H` long. The water is only ever lowered, so it stays under the
+/// banks and never rises downstream; a pool that would reach over a drop
+/// steeper than 45° is not laid, which leaves that drop to stand as its own
+/// fall.
+fn step_pools(line: &[Vertex], river: u64) -> Vec<Vertex> {
+    let m = line.len();
+    if m < 3 {
+        return line.to_vec();
+    }
+    let along: Vec<f32> = line.iter().map(|v| v.along).collect();
+    // The line between its vertices at `a` metres down it.
+    let at = |a: f32| {
+        let j = along.partition_point(|&x| x <= a).clamp(1, m - 1);
+        let t = (a - along[j - 1]) / (along[j] - along[j - 1]).max(1e-6);
+        Vertex::lerp(&line[j - 1], &line[j], t.clamp(0.0, 1.0))
+    };
+    let slope = |j: usize| {
+        let half = 0.5 * STEP_REACH * 2.0 * line[j].half;
+        let (a, b) = (at(along[j] - half), at(along[j] + half));
+        let run = b.along - a.along;
+        if run > 1e-3 {
+            ((a.level - b.level) / run).max(0.0)
+        } else {
+            0.0
+        }
+    };
+    let steep = |a: f32, b: f32| {
+        (0..m - 1).any(|j| {
+            along[j + 1] > a
+                && along[j] < b
+                && line[j].level - line[j + 1].level > dist(line[j].at, line[j + 1].at)
+        })
+    };
+    let jitter = |k: u64| {
+        let h = og_core::hash::mix64(river.wrapping_mul(og_core::hash::GOLDEN64) ^ k);
+        0.7 + 0.6 * og_core::hash::unit24_of64(h)
+    };
+    // Each step: where its pool begins, its lip, and the riser's run.
+    let mut lips: Vec<[f32; 3]> = Vec::new();
+    let (mut from, mut k) = (along[0], 0u64);
+    let mut j = 0;
+    while j < m {
+        let s = slope(j).max(STEP_SLOPE);
+        let gap = 2.0 * line[j].half * (0.12 / s).clamp(1.0, 4.0) * jitter(k);
+        k += 1;
+        let lip = from + gap;
+        if lip >= along[m - 1] {
+            break;
+        }
+        if slope(j) > STEP_SLOPE && !steep(from, lip + 1.0) && lip + 1.0 < along[m - 1] {
+            lips.push([from, lip, 0.0]);
+        }
+        from = lip;
+        while j < m && along[j] < from {
+            j += 1;
+        }
+    }
+    if lips.is_empty() {
+        return line.to_vec();
+    }
+    // Each riser's run from its height: down to the next pool where one
+    // follows on, else to the course as it was.
+    for i in 0..lips.len() {
+        let next = match lips.get(i + 1) {
+            Some(n) if n[0] == lips[i][1] => at(n[1]).level,
+            _ => at(lips[i][1]).level,
+        };
+        let drop = at(lips[i][1]).level - next;
+        lips[i][2] = if drop >= FALL_DROP {
+            0.05 * drop
+        } else {
+            (1.5 * drop).max(0.01)
+        };
+    }
+    // The level the steps leave at `a`: its pool's, or down its riser.
+    let pooled = |a: f32| {
+        lips.iter()
+            .find(|l| a > l[0] && a <= l[1])
+            .map_or(at(a).level, |l| at(l[1]).level)
+    };
+    let level = |a: f32| match lips.iter().find(|l| a > l[1] && a < l[1] + l[2]) {
+        Some(l) => {
+            let (top, low) = (pooled(l[1]), pooled(l[1] + l[2]));
+            top + (low - top) * (a - l[1]) / l[2].max(1e-6)
+        }
+        None => pooled(a),
+    };
+    let mut out: Vec<Vertex> = line
+        .iter()
+        .copied()
+        .filter(|v| !lips.iter().any(|l| v.along > l[1] && v.along < l[1] + l[2]))
+        .chain(lips.iter().flat_map(|l| [at(l[1]), at(l[1] + l[2])]))
+        .collect();
+    out.sort_by(|a, b| a.along.total_cmp(&b.along));
+    out.dedup_by(|b, a| b.along - a.along < 1e-3);
+    let mut last = f32::MAX;
+    for v in out.iter_mut() {
+        v.level = level(v.along).min(at(v.along).level).min(last);
+        last = v.level;
+    }
+    out
 }
 
 /// Each drop of the water steeper than 45° that falls [`FALL_DROP`] or more
@@ -1449,7 +1462,7 @@ pub(super) fn water(
                 line[j].level = la + (lb - la) * (line[j].along - line[a].along) / span;
             }
         }
-        *line = falls(line, p);
+        *line = falls(&step_pools(line, k as u64), p);
         ease_bends(line);
     }
     // Eased round their falls' pools, a river's stations may have moved:
@@ -1509,10 +1522,10 @@ pub(super) fn water(
     // slope of its water around each point, white where it breaks.
     let mut rivers = Vec::new();
     let mut length = 0.0f32;
-    for (river, line) in lines.iter().enumerate().filter(|(_, l)| l.len() >= 2) {
+    for line in lines.iter().filter(|l| l.len() >= 2) {
         let m = line.len();
         length += line[m - 1].along;
-        let mut points: Vec<RiverPoint> = (0..m)
+        let points: Vec<RiverPoint> = (0..m)
             .map(|j| {
                 let v = line[j];
                 let width = 2.0 * v.half;
@@ -1529,14 +1542,12 @@ pub(super) fn water(
                     depth: v.depth,
                     speed,
                     // Supercritical flow breaks white (a hydraulic jump
-                    // past Froude 1); steps add theirs below.
+                    // past Froude 1).
                     white: ((froude - 0.9) / 0.4).clamp(0.0, 1.0),
                     bank: v.bank,
                 }
             })
             .collect();
-        let along: Vec<f32> = line.iter().map(|v| v.along).collect();
-        steps(&mut points, &along, river as u64);
         rivers.push(points);
     }
 
