@@ -691,6 +691,10 @@ impl Renderer {
             || world_frame.terrain_casters
             || world_frame.grass_frame.casts()
             || world_frame.scatter_batches.casts();
+        // The sun's row of the contact pass: drawn this frame when the pass
+        // runs and the sun casts; the camera's surfaces then read its mask.
+        let sun_contact =
+            effects.contact && has_casters && light.cast_shadows && light.intensity > 0.0;
         // The local lights (lights_stage.rs).
         let lights_frame = self.prepare_lights(PrepareLightsInputs {
             scene,
@@ -698,10 +702,7 @@ impl Renderer {
             cam: &cam,
             view_frustum: &view_frustum,
             contact: effects.contact,
-            sun_contact: effects.contact
-                && has_casters
-                && light.cast_shadows
-                && light.intensity > 0.0,
+            sun_contact,
             reflections: &reflections,
         });
         if let Some(g) = &mut self.gi_probes {
@@ -889,6 +890,7 @@ impl Renderer {
             view_frustum: &view_frustum,
             prev_view_proj: world_frame.prev_view_proj,
             motion_read: effects.motion_read,
+            sun_contact,
             skinned_motion,
             skinned_section,
             ao_target: effects.ao_target,
