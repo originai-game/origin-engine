@@ -21,7 +21,7 @@ export default file.terrain({
         { x: -47, y: -52 }, { x: -66, y: -58 }, { x: -88, y: -53 }, { x: -110, y: -59 }, { x: -140, y: -54 },
       ] } }] },
       { kind: "shore", width: 1.5 },
-      { kind: "water", source: 3000, width: 1.2, maxWidth: 6, depth: 0.3, maxDepth: 1.2, bank: 2, minLength: 20, lakeArea: 200, lakeDepth: 0.5 },
+      { kind: "water", source: 3000, width: 1.2, maxWidth: 6, depth: 0.3, maxDepth: 1.2, bank: 2, minLength: 20, lakeArea: 200, lakeDepth: 0.5, rock: 2 },
       { kind: "roads", points: [{ x: -40, y: 36 }, { x: 50, y: -60 }, { x: -75, y: -30 }], cost: { grade: 0.12, bridge: 30 }, ford: 1000, deep: 3000, smooth: 12, section: { width: 3, shoulder: 0.5, reach: 6, cutSlope: 1.5 }, parts: [{ to: 2, layer: 1 }] },
       { kind: "cliffs", slope: 50, height: 4, bed: 1.2, joint: 2.5, layer: 2, apron: 3 },
       { kind: "materials", breakup: { wavelength: 24 }, rules: [
