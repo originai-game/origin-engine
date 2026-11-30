@@ -35,4 +35,4 @@ pub struct BuildingSatellite {
 }
 ```
 
-<sub>Module `procgen` line 3012</sub>
+<sub>Module `procgen` line 3014</sub>

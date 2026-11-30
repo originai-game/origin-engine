@@ -41,4 +41,4 @@ pub struct ThermalErosionDesc {
 }
 ```
 
-<sub>Module `procgen` line 993</sub>
+<sub>Module `procgen` line 995</sub>

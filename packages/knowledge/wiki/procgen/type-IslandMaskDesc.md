@@ -26,4 +26,4 @@ pub struct IslandMaskDesc {
 }
 ```
 
-<sub>Module `procgen` line 914</sub>
+<sub>Module `procgen` line 916</sub>

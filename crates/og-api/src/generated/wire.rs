@@ -7826,6 +7826,7 @@ pub mod procgen {
         pub min_scale: f32,
         pub max_scale: f32,
         pub scale_skew: f32,
+        pub scale_field: Option<u32>,
         pub scale_jitter: f32,
         pub tilt: f32,
         pub sink: f32,
@@ -7851,6 +7852,7 @@ pub mod procgen {
                 min_scale: 1.0_f32,
                 max_scale: 1.0_f32,
                 scale_skew: Default::default(),
+                scale_field: Default::default(),
                 scale_jitter: Default::default(),
                 tilt: Default::default(),
                 sink: Default::default(),
@@ -7883,6 +7885,7 @@ pub mod procgen {
                     "minScale" => out.min_scale = wire_field_over(r, "minScale", out.min_scale)?,
                     "maxScale" => out.max_scale = wire_field_over(r, "maxScale", out.max_scale)?,
                     "scaleSkew" => out.scale_skew = wire_field_over(r, "scaleSkew", out.scale_skew)?,
+                    "scaleField" => out.scale_field = wire_field_over(r, "scaleField", out.scale_field)?,
                     "scaleJitter" => out.scale_jitter = wire_field_over(r, "scaleJitter", out.scale_jitter)?,
                     "tilt" => out.tilt = wire_field_over(r, "tilt", out.tilt)?,
                     "sink" => out.sink = wire_field_over(r, "sink", out.sink)?,
@@ -7948,6 +7951,9 @@ pub mod procgen {
             w.write_key("scaleSkew");
             self.scale_skew.to_wire(w);
             n += 1;
+            w.write_key("scaleField");
+            self.scale_field.to_wire(w);
+            n += 1;
             w.write_key("scaleJitter");
             self.scale_jitter.to_wire(w);
             n += 1;
@@ -7989,6 +7995,7 @@ pub mod procgen {
             o.insert("minScale".into(), self.min_scale.to_json());
             o.insert("maxScale".into(), self.max_scale.to_json());
             o.insert("scaleSkew".into(), self.scale_skew.to_json());
+            o.insert("scaleField".into(), self.scale_field.to_json());
             o.insert("scaleJitter".into(), self.scale_jitter.to_json());
             o.insert("tilt".into(), self.tilt.to_json());
             o.insert("sink".into(), self.sink.to_json());
@@ -59723,10 +59730,10 @@ pub mod terrain {
                 roughness: 0.9_f32,
                 tile: 4.0_f32,
                 triplanar: Default::default(),
-                anti_tiling: Default::default(),
+                anti_tiling: 0.7_f32,
                 height_contrast: Default::default(),
                 cover: Default::default(),
-                macro_variation: Default::default(),
+                macro_variation: 0.35_f32,
                 macro_color: Color { r: 1.0_f32, g: 1.0_f32, b: 1.0_f32 },
                 far: Default::default(),
                 far_distance: Default::default(),

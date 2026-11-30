@@ -699,7 +699,8 @@ pub struct TerrainLayerDesc {
     pub tile: f32,
     /// Sample by three projections blended by the normal. Otherwise the layer takes the two projections facing the surface most (biplanar): from above alone up to about 35°, the side one fading in on steeper ground, so a steep face never streaks.
     pub triplanar: bool,
-    /// How far the texture's repeat is broken: each point blends three hexagonal tiles of it, each turned (by up to half a turn at 1) and moved by its own hash, so no period shows across a field. 0: the plain repeat.
+    /// How far the texture's repeat is broken: each point blends three hexagonal tiles of it, each turned (by up to half a turn at 1) and moved by its own hash, so no period shows across a field. 0: the plain repeat (one read, not three). On by default: a repeat shows on any ground across a slope.
+    #[og::default(0.7)]
     #[og::min(0)]
     #[og::max(1)]
     #[og::unit(ratio)]
@@ -714,7 +715,8 @@ pub struct TerrainLayerDesc {
     #[og::max(1)]
     #[og::unit(ratio)]
     pub cover: f32,
-    /// A slow drift over the ground, over 16 to 120 of its repeats, so a field of one layer does not read as one tint: its brightness moves by up to 30 % either way, and its patches lean towards `macroColor` by as much. 0: none.
+    /// A slow drift over the ground, over 16 to 120 of its repeats, so a field of one layer does not read as one tint: its brightness moves by up to 30 % either way, and its patches lean towards `macroColor` by as much. 0: none. On by default, for the same reason as antiTiling.
+    #[og::default(0.35)]
     #[og::min(0)]
     #[og::max(1)]
     #[og::unit(ratio)]

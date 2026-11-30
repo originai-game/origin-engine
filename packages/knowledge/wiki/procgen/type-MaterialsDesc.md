@@ -39,4 +39,4 @@ pub struct MaterialsDesc {
 }
 ```
 
-<sub>Module `procgen` line 1308</sub>
+<sub>Module `procgen` line 1310</sub>

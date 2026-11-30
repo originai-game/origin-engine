@@ -37,7 +37,7 @@ pub fn roomGraph(
 }
 ```
 
-<sub>Module `procgen` line 812</sub>
+<sub>Module `procgen` line 814</sub>
 #### Example: `content/tiles/rooms.ts`
 
 A worked example `og api gen` cooks: `base/tiles/rooms` (tilemap, 1 cooked output).

@@ -32,4 +32,4 @@ pub struct PlacedRoom {
 }
 ```
 
-<sub>Module `procgen` line 770</sub>
+<sub>Module `procgen` line 772</sub>

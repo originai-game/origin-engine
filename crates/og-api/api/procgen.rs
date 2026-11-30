@@ -333,6 +333,8 @@ pub struct PlaceLayer {
     #[og::min(-4)]
     #[og::max(4)]
     pub scaleSkew: f32,
+    /// The field (its index in PlaceDesc.fields, 0 to 1) grading their sizes from minScale (0) to maxScale (1): three quarters the field, a quarter each one's own draw. A minScale above maxScale grades the other way (scree's largest blocks at an apron's toe). None: the draw alone.
+    pub scaleField: Option<u32>,
     /// How far each axis's scale strays from the uniform one, as a share either way (0: uniform): flatter, longer and squatter stones.
     #[og::min(0)]
     #[og::max(1)]
@@ -459,7 +461,7 @@ pub struct PlaceResult {
     "place trees, scatter by rules, procedural placement, foliage placement, species, biome scatter, PCG, Houdini scatter, density map, exclusion zones, forest, erase trees, pin instance, hand placed, clearing"
 )]
 #[og::returns(
-    "Refused for a field or height array of the wrong size, a band, radiusField or mask naming no field, a radius not above 0 or a maxRadius below it, a polygon under three points or a path under two, a pin not finite or with a zero quaternion, or a radius needing over 16,777,216 candidate cells."
+    "Refused for a field or height array of the wrong size, a band, radius, scale or mask field naming none, a radius not above 0 or a maxRadius below it, a polygon under three points or a path under two, a pin not finite or with a zero quaternion, or a radius needing over 16,777,216 candidate cells."
 )]
 pub fn place(
     /// The rectangle, its fields and the layers.

@@ -96,4 +96,4 @@ pub struct TerrainWaterDesc {
 }
 ```
 
-<sub>Module `procgen` line 1015</sub>
+<sub>Module `procgen` line 1017</sub>

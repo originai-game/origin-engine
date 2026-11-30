@@ -30,4 +30,4 @@ pub struct RoadPart {
 }
 ```
 
-<sub>Module `procgen` line 1521</sub>
+<sub>Module `procgen` line 1523</sub>

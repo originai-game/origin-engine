@@ -38,4 +38,4 @@ pub struct MaterialBand {
 }
 ```
 
-<sub>Module `procgen` line 1144</sub>
+<sub>Module `procgen` line 1146</sub>

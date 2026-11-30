@@ -799,7 +799,7 @@ readonly "overhang": (number);
 readonly "parapet": (number);
 /** Gambrel and mansard: metres from the eaves up to the break. */
 readonly "rise": (number);
-/** Pitched: the roof's build-up. Soffits (`eave`) hang this far under the slopes, closing them onto the walls; fascia and barge boards (`fascia`) this deep run along every free edge (0: soffits only). */
+/** Pitched: the roof's build-up. Soffits (`eave`) hang this far under the slopes, closing them onto the walls; fascia and barge boards (`fascia`) this deep run along every free edge (0: soffits only); the top storey's ceiling hangs this far under the walls' top. */
 readonly "thickness": (number);
 /** Gambrel and mansard: degrees from level above the break. */
 readonly "upper": (number);
@@ -6198,6 +6198,9 @@ maxRadius. */
 readonly "radiusField"?: (((Input_scatterDefinitions["ScatterField"])) | ((null)));
 /** Poisson rounds: each fills the gaps the last left. 8 fills about as tight as og.procgen.poissonDisk. */
 readonly "rounds"?: (number);
+/** The field (0 to 1) that grades the instances' sizes from
+minScale (0) to maxScale (1). */
+readonly "scaleField"?: (((Input_scatterDefinitions["ScatterField"])) | ((null)));
 /** How far each axis's scale strays from the uniform one, as a share either way (0: uniform): flatter, longer and squatter stones. */
 readonly "scaleJitter"?: (number);
 /** How their scales lean between minScale and maxScale: 0 evenly; above 0 most stand small and a few large, the median at 0.5^(2^scaleSkew) of the way (at 1 a quarter: a wood's many young trees under few old ones); below 0 most stand large. */
@@ -6374,6 +6377,8 @@ readonly "radius"?: (number);
 readonly "radiusField"?: (((number)) | ((null)));
 /** Poisson rounds: each fills the gaps the last left. 8 fills about as tight as og.procgen.poissonDisk. */
 readonly "rounds"?: (number);
+/** The field (its index in PlaceDesc.fields, 0 to 1) grading their sizes from minScale (0) to maxScale (1): three quarters the field, a quarter each one's own draw. A minScale above maxScale grades the other way (scree's largest blocks at an apron's toe). None: the draw alone. */
+readonly "scaleField"?: (((number)) | ((null)));
 /** How far each axis's scale strays from the uniform one, as a share either way (0: uniform): flatter, longer and squatter stones. */
 readonly "scaleJitter"?: (number);
 /** How their scales lean between minScale and maxScale: 0 evenly; above 0 most stand small and a few large, the median at 0.5^(2^scaleSkew) of the way (at 1 a quarter: a wood's many young trees under few old ones); below 0 most stand large. */

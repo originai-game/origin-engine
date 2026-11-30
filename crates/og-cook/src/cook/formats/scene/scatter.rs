@@ -418,6 +418,11 @@ fn layers<'g>(
             .as_ref()
             .map(|f| index_of(f, &mut named))
             .transpose()?;
+        let scale_field = cook
+            .scale_field
+            .as_ref()
+            .map(|f| index_of(f, &mut named))
+            .transpose()?;
         out.push(Layer {
             kind,
             tags: l.tags,
@@ -432,6 +437,7 @@ fn layers<'g>(
                 },
             ],
             radius_field,
+            scale_field,
             rounds: l.rounds,
             priority: l.priority,
             footprint: l.footprint,

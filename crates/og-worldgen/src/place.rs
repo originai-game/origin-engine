@@ -144,6 +144,11 @@ pub struct Layer {
     pub scale: [f32; 2],
     /// How their scales lean in that range ([`skewed`]): 0 evenly.
     pub scale_skew: f32,
+    /// The field (0 to 1) that grades their sizes: where it is 0 they
+    /// stand at `scale[0]`'s end of the range, where it is 1 at
+    /// `scale[1]`'s, three quarters the field and a quarter each one's own
+    /// skewed draw; `None`: the draw alone.
+    pub scale_field: Option<usize>,
     /// How far each axis's scale strays from the uniform one, as a share
     /// either way (0: uniform): a flatter, longer or squatter stone.
     pub jitter: f32,
@@ -396,6 +401,7 @@ pub fn place(ground: &Ground, layers: &[Layer]) -> Result<Vec<Placed>, String> {
             || !(1..=64).contains(&l.rounds)
             || !field_ok(l.density)
             || !field_ok(l.radius_field)
+            || !field_ok(l.scale_field)
             || !masks_ok
             || !(l.footprint.is_finite() && l.footprint >= 0.0)
             || !l.scale.iter().all(|s| s.is_finite() && *s >= 0.0)
@@ -550,7 +556,10 @@ pub fn place(ground: &Ground, layers: &[Layer]) -> Result<Vec<Placed>, String> {
                 first[1] + (slot / size[0]) as i64,
             );
             let mut h = mix64(mix64(mix64(seed ^ GOLDEN64 ^ ci as u64) ^ cj as u64) ^ 0x5eed);
-            out.push(align(&lattice, height, l, x, z, &mut h));
+            let grade = l.scale_field.map(|f| {
+                sample(&ground.lattice, ground.fields[f], x, z).map_or(0.0, |s| s.0.clamp(0.0, 1.0))
+            });
+            out.push(align(&lattice, height, l, x, z, grade, &mut h));
         }
         grids.push((li, grid));
     }
@@ -840,6 +849,7 @@ fn align(
     l: &Layer,
     x: f64,
     z: f64,
+    grade: Option<f32>,
     h: &mut u64,
 ) -> Placed {
     let (y, dx, dz) = height
@@ -872,7 +882,9 @@ fn align(
     // up · turn, with the up rotation's y 0 and the turn (0, s, 0, c).
     let rotation = [qx * c - qz * s, qw * s, qz * c + qx * s, qw * c];
     let t = unit24_of64(splitmix64_next(h));
-    let uniform = l.scale[0] + (l.scale[1] - l.scale[0]) * skewed(t, l.scale_skew);
+    let draw = skewed(t, l.scale_skew);
+    let share = grade.map_or(draw, |g| 0.75 * g + 0.25 * draw);
+    let uniform = l.scale[0] + (l.scale[1] - l.scale[0]) * share;
     let mut scale = [uniform; 3];
     if l.jitter > 0.0 {
         for s in &mut scale {
@@ -1030,6 +1042,7 @@ impl Stage for Place {
             hash_f32(h, l.radius[0]);
             hash_f32(h, l.radius[1]);
             opt(h, l.radius_field);
+            opt(h, l.scale_field);
             h.write_u32(l.rounds);
             h.write_u32(l.priority);
             hash_f32(h, l.footprint);

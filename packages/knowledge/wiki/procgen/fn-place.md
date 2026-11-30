@@ -18,7 +18,7 @@ og.procgen.place(desc?: PlaceDesc): Result<PlaceResult>
 |---|---|---|---|
 | `desc` | `PlaceDesc` | yes | The rectangle, its fields and the layers. |
 
-**Returns** `Result<PlaceResult>`: Refused for a field or height array of the wrong size, a band, radiusField or mask naming no field, a radius not above 0 or a maxRadius below it, a polygon under three points or a path under two, a pin not finite or with a zero quaternion, or a radius needing over 16,777,216 candidate cells.
+**Returns** `Result<PlaceResult>`: Refused for a field or height array of the wrong size, a band, radius, scale or mask field naming none, a radius not above 0 or a maxRadius below it, a polygon under three points or a path under two, a pin not finite or with a zero quaternion, or a radius needing over 16,777,216 candidate cells.
 
 Binding symbol `og_procgen_place` · publish builds: kept
 
@@ -28,7 +28,7 @@ Binding symbol `og_procgen_place` · publish builds: kept
     "place trees, scatter by rules, procedural placement, foliage placement, species, biome scatter, PCG, Houdini scatter, density map, exclusion zones, forest, erase trees, pin instance, hand placed, clearing"
 )]
 #[og::returns(
-    "Refused for a field or height array of the wrong size, a band, radiusField or mask naming no field, a radius not above 0 or a maxRadius below it, a polygon under three points or a path under two, a pin not finite or with a zero quaternion, or a radius needing over 16,777,216 candidate cells."
+    "Refused for a field or height array of the wrong size, a band, radius, scale or mask field naming none, a radius not above 0 or a maxRadius below it, a polygon under three points or a path under two, a pin not finite or with a zero quaternion, or a radius needing over 16,777,216 candidate cells."
 )]
 pub fn place(
     /// The rectangle, its fields and the layers.
@@ -37,4 +37,4 @@ pub fn place(
 }
 ```
 
-<sub>Module `procgen` line 457</sub>
+<sub>Module `procgen` line 459</sub>

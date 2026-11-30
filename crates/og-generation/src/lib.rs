@@ -1625,6 +1625,7 @@ pub fn og_procgen_place(desc: Option<&[u8]>) -> Result<wire::PlaceResult, String
                 },
             ],
             radius_field: l.radius_field.map(named).transpose()?,
+            scale_field: l.scale_field.map(named).transpose()?,
             rounds: l.rounds,
             priority: l.priority,
             footprint: l.footprint,

@@ -47,4 +47,4 @@ pub struct BuildingLeaf {
 }
 ```
 
-<sub>Module `procgen` line 3177</sub>
+<sub>Module `procgen` line 3179</sub>

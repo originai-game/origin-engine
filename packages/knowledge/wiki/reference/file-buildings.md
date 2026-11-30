@@ -320,7 +320,7 @@ readonly "overhang": (number);
 readonly "parapet": (number);
 /** Gambrel and mansard: metres from the eaves up to the break. */
 readonly "rise": (number);
-/** Pitched: the roof's build-up. Soffits (`eave`) hang this far under the slopes, closing them onto the walls; fascia and barge boards (`fascia`) this deep run along every free edge (0: soffits only). */
+/** Pitched: the roof's build-up. Soffits (`eave`) hang this far under the slopes, closing them onto the walls; fascia and barge boards (`fascia`) this deep run along every free edge (0: soffits only); the top storey's ceiling hangs this far under the walls' top. */
 readonly "thickness": (number);
 /** Gambrel and mansard: degrees from level above the break. */
 readonly "upper": (number);

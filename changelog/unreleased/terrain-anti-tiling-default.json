@@ -1,0 +1,14 @@
+{
+  "breaking": [
+    {
+      "member": "og.TerrainLayerDesc.antiTiling",
+      "change": "Defaults to 0.7 instead of 0: every terrain layer hex-tiles its textures (three reads instead of one) so no repeat shows across a slope or a scree apron.",
+      "fix": "Set antiTiling: 0 on a layer that should keep its plain repeat."
+    },
+    {
+      "member": "og.TerrainLayerDesc.macroVariation",
+      "change": "Defaults to 0.35 instead of 0: every terrain layer drifts in brightness and towards macroColor over 16 to 120 of its repeats.",
+      "fix": "Set macroVariation: 0 on a layer that should keep one even tint."
+    }
+  ]
+}

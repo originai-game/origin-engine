@@ -26,4 +26,4 @@ pub struct RoomEdge {
 }
 ```
 
-<sub>Module `procgen` line 709</sub>
+<sub>Module `procgen` line 711</sub>

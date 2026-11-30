@@ -464,6 +464,9 @@ input! {
         /// The field (0 to 1) that moves the least distance from radius to
         /// maxRadius.
         radius_field: Option<ScatterField>,
+        /// The field (0 to 1) that grades the instances' sizes from
+        /// minScale (0) to maxScale (1).
+        scale_field: Option<ScatterField>,
         exclude: Option<Vec<Desc<wire::PlaceExclusion, ScatterExclusion>>>,
         /// Place near the camera on the GPU instead of cooking instances
         /// (grass, flowers, pebbles): a draw kind over `project`. The cook

@@ -4236,6 +4236,12 @@ export interface PlaceLayer {
    */
   readonly scaleSkew?: number;
   /**
+   * The field (its index in PlaceDesc.fields, 0 to 1) grading their sizes from minScale (0) to maxScale (1): three quarters the field, a quarter each one's own draw. A minScale above maxScale grades the other way (scree's largest blocks at an apron's toe). None: the draw alone.
+   *
+   * @default null
+   */
+  readonly scaleField?: number | null;
+  /**
    * How far each axis's scale strays from the uniform one, as a share either way (0: uniform): flatter, longer and squatter stones.
    *
    * @default 0
@@ -38343,9 +38349,9 @@ export interface TerrainLayerDesc {
    */
   readonly triplanar?: boolean;
   /**
-   * How far the texture's repeat is broken: each point blends three hexagonal tiles of it, each turned (by up to half a turn at 1) and moved by its own hash, so no period shows across a field. 0: the plain repeat.
+   * How far the texture's repeat is broken: each point blends three hexagonal tiles of it, each turned (by up to half a turn at 1) and moved by its own hash, so no period shows across a field. 0: the plain repeat (one read, not three). On by default: a repeat shows on any ground across a slope.
    *
-   * @default 0
+   * @default 0.7
    * @range 0..1
    * @unit ratio (a fraction between 0 and 1)
    */
@@ -38367,9 +38373,9 @@ export interface TerrainLayerDesc {
    */
   readonly cover?: number;
   /**
-   * A slow drift over the ground, over 16 to 120 of its repeats, so a field of one layer does not read as one tint: its brightness moves by up to 30 % either way, and its patches lean towards `macroColor` by as much. 0: none.
+   * A slow drift over the ground, over 16 to 120 of its repeats, so a field of one layer does not read as one tint: its brightness moves by up to 30 % either way, and its patches lean towards `macroColor` by as much. 0: none. On by default, for the same reason as antiTiling.
    *
-   * @default 0
+   * @default 0.35
    * @range 0..1
    * @unit ratio (a fraction between 0 and 1)
    */
@@ -45339,7 +45345,7 @@ export declare namespace og {
      * Instances placed by rules (density from fields, variable-radius Poisson, species by priority and footprint, clusters, exclusions, alignment to the ground), seamless across tiles with a halo.
      *
      * @param desc The rectangle, its fields and the layers.
-     * @returns Refused for a field or height array of the wrong size, a band, radiusField or mask naming no field, a radius not above 0 or a maxRadius below it, a polygon under three points or a path under two, a pin not finite or with a zero quaternion, or a radius needing over 16,777,216 candidate cells.
+     * @returns Refused for a field or height array of the wrong size, a band, radius, scale or mask field naming none, a radius not above 0 or a maxRadius below it, a polygon under three points or a path under two, a pin not finite or with a zero quaternion, or a radius needing over 16,777,216 candidate cells.
      */
     function place(desc?: PlaceDesc): Result<PlaceResult>;
     /**

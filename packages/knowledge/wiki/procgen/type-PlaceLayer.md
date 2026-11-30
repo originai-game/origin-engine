@@ -29,6 +29,7 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `minScale` | `number` | `1` | ≥ 0 | — | — | The smallest instance's uniform scale. |
 | `maxScale` | `number` | `1` | ≥ 0 | — | — | The largest instance's uniform scale. |
 | `scaleSkew` | `number` | `0` | -4 … 4 | — | — | How their scales lean between minScale and maxScale: 0 evenly; above 0 most stand small and a few large, the median at 0.5^(2^scaleSkew) of the way (at 1 a quarter: a wood's many young trees under few old ones); below 0 most stand large. |
+| `scaleField` | `number \| null` | `null` | — | — | — | The field (its index in PlaceDesc.fields, 0 to 1) grading their sizes from minScale (0) to maxScale (1): three quarters the field, a quarter each one's own draw. A minScale above maxScale grades the other way (scree's largest blocks at an apron's toe). None: the draw alone. |
 | `scaleJitter` | `number` | `0` | 0 … 1 | `ratio` | — | How far each axis's scale strays from the uniform one, as a share either way (0: uniform): flatter, longer and squatter stones. |
 | `tilt` | `number` | `0` | 0 … 90 | `deg` | — | The most each instance leans from the up it is aligned to, at a random bearing: a stone on its side, a tree's lean. |
 | `sink` | `number` | `0` | 0 … 1 | `ratio` | — | How deep each instance is set into the ground, as a share of its height scale times one plus the ground's gradient: a stone bedded in a slope shows no gap under its downhill side. |
@@ -97,6 +98,8 @@ pub struct PlaceLayer {
     #[og::min(-4)]
     #[og::max(4)]
     pub scaleSkew: f32,
+    /// The field (its index in PlaceDesc.fields, 0 to 1) grading their sizes from minScale (0) to maxScale (1): three quarters the field, a quarter each one's own draw. A minScale above maxScale grades the other way (scree's largest blocks at an apron's toe). None: the draw alone.
+    pub scaleField: Option<u32>,
     /// How far each axis's scale strays from the uniform one, as a share either way (0: uniform): flatter, longer and squatter stones.
     #[og::min(0)]
     #[og::max(1)]

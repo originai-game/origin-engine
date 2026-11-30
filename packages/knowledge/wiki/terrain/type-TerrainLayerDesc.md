@@ -16,10 +16,10 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `roughness` | `number` | `0.9` | 0.04 … 1 | — | — | Its roughness. |
 | `tile` | `number` | `4` | 0.01 … 1000 | `m` | — | Metres per repeat of its textures. |
 | `triplanar` | `boolean` | `false` | — | — | — | Sample by three projections blended by the normal. Otherwise the layer takes the two projections facing the surface most (biplanar): from above alone up to about 35°, the side one fading in on steeper ground, so a steep face never streaks. |
-| `antiTiling` | `number` | `0` | 0 … 1 | `ratio` | — | How far the texture's repeat is broken: each point blends three hexagonal tiles of it, each turned (by up to half a turn at 1) and moved by its own hash, so no period shows across a field. 0: the plain repeat. |
+| `antiTiling` | `number` | `0.7` | 0 … 1 | `ratio` | — | How far the texture's repeat is broken: each point blends three hexagonal tiles of it, each turned (by up to half a turn at 1) and moved by its own hash, so no period shows across a field. 0: the plain repeat (one read, not three). On by default: a repeat shows on any ground across a slope. |
 | `heightContrast` | `number` | `0` | 0 … 1 | `ratio` | — | How sharp the height blend (the terrain file's `heightBlend`) is at this layer's edges: 0 the default window, 1 ten times narrower (a crisp rim). |
 | `cover` | `number` | `0` | 0 … 1 | `ratio` | — | How far the layer (snow, sand, silt, water) settles into the hollows of the layers it blends with: in the height blend its height becomes theirs inverted, so partial cover fills their low points first and its edge thins out. 0: its own height map; 1: theirs inverted. |
-| `macroVariation` | `number` | `0` | 0 … 1 | `ratio` | — | A slow drift over the ground, over 16 to 120 of its repeats, so a field of one layer does not read as one tint: its brightness moves by up to 30 % either way, and its patches lean towards `macroColor` by as much. 0: none. |
+| `macroVariation` | `number` | `0.35` | 0 … 1 | `ratio` | — | A slow drift over the ground, over 16 to 120 of its repeats, so a field of one layer does not read as one tint: its brightness moves by up to 30 % either way, and its patches lean towards `macroColor` by as much. 0: none. On by default, for the same reason as antiTiling. |
 | `macroColor` | `Color` | `{ r: 1, g: 1, b: 1 }` | — | — | — | What the macro drift's patches multiply the layer's colour by (linear), at full drift: such as a drier, yellower grass among green. White: brightness alone. |
 | `far` | `number` | `0` | 0 … 64 | — | — | With distance its albedo is read again this many times coarser and half blended in (a distance blend), so a field of it far off keeps a pattern instead of its maps' mean colour. 0 or 1: none. |
 | `farDistance` | `number` | `0` | 0 … 100000 | `m` | — | Metres from the camera where the coarse read (`far`) has blended in, starting from half of that. 0: 40 of its repeats. |
@@ -56,7 +56,8 @@ pub struct TerrainLayerDesc {
     pub tile: f32,
     /// Sample by three projections blended by the normal. Otherwise the layer takes the two projections facing the surface most (biplanar): from above alone up to about 35°, the side one fading in on steeper ground, so a steep face never streaks.
     pub triplanar: bool,
-    /// How far the texture's repeat is broken: each point blends three hexagonal tiles of it, each turned (by up to half a turn at 1) and moved by its own hash, so no period shows across a field. 0: the plain repeat.
+    /// How far the texture's repeat is broken: each point blends three hexagonal tiles of it, each turned (by up to half a turn at 1) and moved by its own hash, so no period shows across a field. 0: the plain repeat (one read, not three). On by default: a repeat shows on any ground across a slope.
+    #[og::default(0.7)]
     #[og::min(0)]
     #[og::max(1)]
     #[og::unit(ratio)]
@@ -71,7 +72,8 @@ pub struct TerrainLayerDesc {
     #[og::max(1)]
     #[og::unit(ratio)]
     pub cover: f32,
-    /// A slow drift over the ground, over 16 to 120 of its repeats, so a field of one layer does not read as one tint: its brightness moves by up to 30 % either way, and its patches lean towards `macroColor` by as much. 0: none.
+    /// A slow drift over the ground, over 16 to 120 of its repeats, so a field of one layer does not read as one tint: its brightness moves by up to 30 % either way, and its patches lean towards `macroColor` by as much. 0: none. On by default, for the same reason as antiTiling.
+    #[og::default(0.35)]
     #[og::min(0)]
     #[og::max(1)]
     #[og::unit(ratio)]

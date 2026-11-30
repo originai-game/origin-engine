@@ -31,4 +31,4 @@ pub enum BuildingGroupSide {
 }
 ```
 
-<sub>Module `procgen` line 2992</sub>
+<sub>Module `procgen` line 2994</sub>

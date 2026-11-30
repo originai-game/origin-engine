@@ -35,4 +35,4 @@ pub struct RoomGraphResult {
 }
 ```
 
-<sub>Module `procgen` line 796</sub>
+<sub>Module `procgen` line 798</sub>

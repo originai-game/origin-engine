@@ -1,0 +1,9 @@
+{
+  "breaking": [
+    {
+      "member": "og.procgen.PlaceLayer.scaleField",
+      "change": "New: a field (0 to 1) that grades a layer's sizes, from minScale's end of the range where it is 0 to maxScale's where it is 1, three quarters the field and a quarter each instance's own skewed draw. A scatter file's layer names it like radiusField (`scaleField: \"layer3\"`). A minScale above maxScale grades the other way, as scree sorts with its largest blocks at an apron's toe.",
+      "fix": "Nothing to write; set scaleField where sizes should follow a field."
+    }
+  ]
+}

@@ -26,4 +26,4 @@ pub struct PlaceAreaEdit {
 }
 ```
 
-<sub>Module `procgen` line 372</sub>
+<sub>Module `procgen` line 374</sub>
