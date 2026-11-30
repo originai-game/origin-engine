@@ -479,41 +479,56 @@ pub(super) fn build(
                 centre(c),
             );
         }
-        if kerb > 0.0 {
-            let look = street_look("kerb")?;
-            let n = pave.len();
-            for i in 0..n {
-                let (p, q) = (block.pavement[i], block.pavement[(i + 1) % n]);
-                let e = (q - p).normalize();
-                let out = DVec3::new(e.y, 0.0, -e.x);
-                let len = p.distance(q);
-                // On relief, cut where the pavement's drape is cut, so the
-                // kerb's top meets it.
-                let mut cuts = vec![0.0, 1.0];
-                if let Some(r) = relief {
-                    let step = r.spacing();
-                    for k in 0..2 {
-                        let (a, b) = (p[k].min(q[k]), p[k].max(q[k]));
-                        let mut g = (a / step).ceil() * step;
-                        while g < b {
-                            cuts.push((g - p[k]) / (q[k] - p[k]));
-                            g += step;
+        // A face up each ring's edges from `bottom` to the pavement's top,
+        // facing `side` (1 out of the ring's left, -1 into it). On relief
+        // it is cut where the pavement's drape is cut, so its top meets it.
+        let mut edge =
+            |ring: &[DVec2], side: f64, bottom: &dyn Fn(DVec2) -> f64| -> Result<(), String> {
+                let look = street_look("kerb")?;
+                let n = ring.len();
+                for i in 0..n {
+                    let (p, q) = (ring[i], ring[(i + 1) % n]);
+                    let e = (q - p).normalize();
+                    let out = DVec3::new(e.y, 0.0, -e.x) * side;
+                    let len = p.distance(q);
+                    let mut cuts = vec![0.0, 1.0];
+                    if let Some(r) = relief {
+                        let step = r.spacing();
+                        for k in 0..2 {
+                            let (a, b) = (p[k].min(q[k]), p[k].max(q[k]));
+                            let mut g = (a / step).ceil() * step;
+                            while g < b {
+                                cuts.push((g - p[k]) / (q[k] - p[k]));
+                                g += step;
+                            }
                         }
+                        cuts.sort_by(f64::total_cmp);
+                        cuts.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
                     }
-                    cuts.sort_by(f64::total_cmp);
-                    cuts.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+                    for w in cuts.windows(2) {
+                        let (a, b) = (p + (q - p) * w[0], p + (q - p) * w[1]);
+                        let (ta, tb) = (surface(a) + kerb, surface(b) + kerb);
+                        let quad = [at(a, bottom(a)), at(b, bottom(b)), at(b, tb), at(a, ta)];
+                        let m = polygon(&quad, &[], out, &|x: DVec3| {
+                            let foot = DVec2::new(x.x, x.z);
+                            DVec2::new((foot - p).dot(e) % (len + 1.0), -(x.y - surface(foot)))
+                        });
+                        add_mesh(acc, &look, 0, &m, centre(c));
+                    }
                 }
-                for w in cuts.windows(2) {
-                    let (a, b) = (p + (q - p) * w[0], p + (q - p) * w[1]);
-                    let (ga, gb) = (surface(a), surface(b));
-                    let quad = [at(a, ga), at(b, gb), at(b, gb + kerb), at(a, ga + kerb)];
-                    let m = polygon(&quad, &[], out, &|x: DVec3| {
-                        let foot = DVec2::new(x.x, x.z);
-                        DVec2::new((foot - p).dot(e) % (len + 1.0), -(x.y - surface(foot)))
-                    });
-                    add_mesh(acc, &look, 0, &m, centre(c));
-                }
-            }
+                Ok(())
+            };
+        // The kerb: from the roadway up to the pavement.
+        if kerb > 0.0 {
+            edge(&block.pavement, 1.0, &surface)?;
+        }
+        // On relief the pavement stands its section's depth and the kerb
+        // over the yards, which are the terrain's own ground: an edging
+        // face down its back to that ground (sunk a little into it), facing
+        // the lots, so no step is left open at the lot line.
+        if relief.is_some() && block.pavement != block.poly.points && depth + kerb > 0.0 {
+            let inward = if block.poly.area() > 0.0 { -1.0 } else { 1.0 };
+            edge(&block.poly.points, inward, &|p| relief_at(p) - 0.05)?;
         }
     }
 

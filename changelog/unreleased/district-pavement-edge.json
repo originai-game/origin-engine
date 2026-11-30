@@ -1,0 +1,8 @@
+{
+  "fixed": [
+    {
+      "member": "file.district on a terrain",
+      "summary": "A block's pavement on relief stands the street section's depth and the kerb over the yards, which are the terrain's own ground; an edging face now runs down its back at the lot line to that ground, drawn with the kerb's look, so no open step is left behind the pavement on any slope."
+    }
+  ]
+}
