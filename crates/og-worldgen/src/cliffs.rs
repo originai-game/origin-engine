@@ -249,9 +249,14 @@ pub struct Built {
 }
 
 /// The beds the faces of one terrain cut: from a fixed origin, so every
-/// face's beds line up, each bed its own thickness (0.55 to 1.6 times
-/// [`Cliffs::bed`]), hard share and how far it stands out, as real
-/// sequences alternate thick and thin, resistant and weak (Selby 1993).
+/// face's beds line up, each bed its own thickness, hard share and how far
+/// it stands out, as real sequences alternate thick and thin, resistant and
+/// weak (Selby 1993). Bed thicknesses are log-normal, not uniform (Bokman
+/// 1957; Carlson & Grotzinger 2001: their spread spans an order of
+/// magnitude), and come in packages: runs of thin flaggy beds between
+/// massive ones, each package its own scale (0.45 to 1.8), each bed 0.3 to
+/// 2.6 times [`Cliffs::bed`] within it. An even spacing drew a cliff as a
+/// stack of pancakes.
 struct Strata {
     /// The bottom of each bed from the first, its thickness, hard share
     /// and stand.
@@ -271,7 +276,13 @@ impl Strata {
         let mut beds = Vec::new();
         let mut first = 0;
         while y < hi.max(Self::ORIGIN) {
-            let thick = p.bed * (0.55 + 1.05 * unit(k, 1));
+            // A package a few beds long: its own scale, the beds in it
+            // log-normal about it (`e^(0.6 z)`, z from the sum of two
+            // uniforms, so most beds near the scale, a few thin or massive).
+            let package = 0.45 + 1.35 * unit(k.div_euclid(5), 6);
+            let z = unit(k, 1) + unit(k, 7) - 1.0;
+            let thick =
+                (p.bed * package * og_core::math::exp(1.2 * z)).clamp(0.3 * p.bed, 2.6 * p.bed);
             if y + thick >= lo {
                 if beds.is_empty() {
                     first = k;
@@ -283,7 +294,9 @@ impl Strata {
                 } else {
                     (p.hard * (0.6 + 0.8 * unit(k, 3))).clamp(0.1, 0.9)
                 };
-                beds.push((y, thick, hard, 0.45 + 0.8 * unit(k, 4)));
+                // How far it stands: some beds barely, a few as overhangs.
+                let stand = 0.2 + 1.5 * unit(k, 4) * unit(k, 4).sqrt();
+                beds.push((y, thick, hard, stand));
             }
             y += thick;
             k += 1;
@@ -609,23 +622,77 @@ fn face(
     // draw, so a ledge's outline runs on instead of stepping.
     let wave_amp = 0.35 * p.bed;
     let groove_w = (0.6 * p.step / p.joint).clamp(0.06, 0.3);
+    // Small faults across the strike, some 12 to 40 m apart: the beds
+    // between two step up or down by up to a bed's thickness, sheared over
+    // a few decimetres, with crushed rock recessed along the fault.
+    let fault = |s: f32| {
+        let cell = |k: f32| 12.0 + 28.0 * hash(k as i64, -11);
+        // The faults' places: a walk from the face's start, each cell its
+        // own length (a fixed grid ruled the faults evenly).
+        let (mut at, mut k) = (-hash(0, -12) * cell(0.0), 0.0f32);
+        while at + cell(k) < s {
+            at += cell(k);
+            k += 1.0;
+        }
+        let throw = |k: f32| (hash(k as i64, -13) - 0.5) * 2.0 * p.bed;
+        let into = s - at;
+        let shear = smooth(0.0, 0.35, into);
+        let lift = throw(k - 1.0) + (throw(k) - throw(k - 1.0)) * shear;
+        let crushed = 1.0 - smooth(0.0, 0.6, into.min(cell(k) - into).abs());
+        (lift, crushed)
+    };
     let relief = |y: f32, s: f32| {
-        let yw = y + wave_amp
-            * (0.65 * value(s / 13.0, 0.5, salt ^ 21) + 0.35 * value(s / 4.7, 1.5, salt ^ 22));
+        let (lift, crushed) = fault(s);
+        let yw = y
+            + lift
+            + wave_amp
+                * (0.65 * value(s / 13.0, 0.5, salt ^ 21) + 0.35 * value(s / 4.7, 1.5, salt ^ 22));
         let (bed, f, thick, hard_share, stand_bed) = strata.at(yw);
-        // The hard upper share stands out with a rounded nose and a slight
-        // undercut; the soft rock under it is recessed.
-        let edge = (0.12 / thick).clamp(0.04, 0.2);
-        let hard = smooth(1.0 - hard_share - edge, 1.0 - hard_share + edge, f)
-            * (1.0 - 0.25 * smooth(1.0 - edge, 1.0, f));
+        // Each bed's own boundary wanders a little along the strike, so its
+        // underside is never one ruled line.
+        let f =
+            (f + 0.12 * value(s / 5.3, bed as f32 * 0.37, salt ^ 31) * (p.bed / thick).min(2.0))
+                .clamp(0.0, 1.0);
+        // A hard bed pinches out along the strike: over tens of metres its
+        // resistant share thins to nothing and its ledge dies into the face.
+        let pinch = smooth(
+            -0.35,
+            0.25,
+            value(
+                s / (18.0 + 30.0 * hash(bed, -5)),
+                bed as f32 * 0.61,
+                salt ^ 33,
+            ),
+        );
+        let hard_share = hard_share * pinch;
+        // The hard upper share stands out with a weathered, rounded nose
+        // (its corners worn back over some 0.3 m, more on thin beds) and a
+        // slight undercut; the soft rock under it is recessed.
+        let edge = (0.3 / thick).clamp(0.08, 0.35);
+        let lo_edge = 1.0 - hard_share;
+        let nose = smooth(lo_edge - edge, lo_edge + edge, f);
+        let round = {
+            // A quarter circle into the top: the bed's last `edge` of height
+            // rolls back rather than ending square.
+            let t = ((f - (1.0 - edge)) / edge).clamp(0.0, 1.0);
+            (1.0 - t * t).sqrt()
+        };
+        let hard = nose * (0.75 + 0.25 * round) * (1.0 - 0.25 * smooth(1.0 - edge, 1.0, f));
         let off = hash(bed, -7) * p.joint;
         let jb = (s + off) / p.joint;
         let block = jb.floor();
         let jf = jb - block;
-        let stand_of = |k: f32| 0.6 + 0.4 * hash(bed, k as i64);
+        let stand_of = |k: f32| 0.45 + 0.55 * hash(bed, k as i64);
         let stand =
             stand_of(block) + (stand_of(block + 1.0) - stand_of(block)) * smooth(0.8, 1.0, jf);
-        let groove = 1.0 - 0.35 * (1.0 - smooth(0.0, groove_w, jf.min(1.0 - jf)));
+        // A joint opens into a groove, deeper on a hard bed, and now and
+        // then a block has broken out of it.
+        let fallen = if hash(bed, block as i64 ^ 0x51) < 0.12 {
+            0.35
+        } else {
+            1.0
+        };
+        let groove = 1.0 - 0.45 * (1.0 - smooth(0.0, groove_w, jf.min(1.0 - jf)));
         // Buttresses and gullies metres wide, so the wall's line wanders.
         let broad =
             value(s / 7.0, y / 9.0, salt ^ 3) * 0.35 + value(s / 19.0, y / 23.0, salt ^ 5) * 0.25;
@@ -633,7 +700,9 @@ fn face(
         let fine = value(s * 1.7, y * 1.9, salt) * 0.08
             + value(s * 4.3, y * 3.7, salt ^ 9) * 0.04
             + value(s * 11.0, y * 9.0, salt ^ 13) * 0.015;
-        p.relief * (stand_bed * hard * stand * groove + 0.12 * (1.0 - hard) + broad)
+        // The soft beds recess as far as they are weak, each its own.
+        let soft = -0.15 * (1.0 - hard) * (0.5 + hash(bed, -9));
+        p.relief * (stand_bed * hard * stand * groove * fallen + soft + broad - 0.4 * crushed)
             + fine * p.relief.max(0.2)
     };
     // Where the ground as it was crosses height `y` on station `i`'s fall
