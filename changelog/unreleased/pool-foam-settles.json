@@ -1,0 +1,8 @@
+{
+  "fixed": [
+    {
+      "member": "og.Water falls",
+      "summary": "A fall's plunge-pool foam is settled on the first frame after the water's clock starts or jumps (a load, a stall, a hidden tab, a capture that replays its ticks and draws once) instead of restarting from clear water, so a pool no longer shows bare for seconds after any jump; on WebGPU captures the pools under falls and steps drew no foam at all."
+    }
+  ]
+}

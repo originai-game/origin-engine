@@ -86,9 +86,10 @@ fn advect(@builtin(global_invocation_id) id: vec3<u32>) {
   let core = 1.0 - smoothstep(edge * 0.6, edge * 1.1, r);
   let made = clamp(pool.jet.w / 6.0, 0.2, 1.2) * max(ring * 0.7, core);
   let keep = exp2(-dt / max(pool.flow.w, 1e-3));
-  // Made at a rate that, held still, settles at about the made share (a half-life h keeps 1/ln 2 · h of a unit
-  // rate): only the struck water closes white; the rest is the lace the current carries off.
-  let foam = min(s.x * keep + made * dt * 0.69 / max(pool.flow.w, 0.25), 1.5);
+  // Made so that, held still, it settles at the made share, integrated exactly over the step (decay and making
+  // together relax it toward `made` by 1 - keep), so a long settling step lands where many short ones do: only the
+  // struck water closes white; the rest is the lace the current carries off.
+  let foam = min(s.x * keep + made * (1.0 - keep), 1.5);
   let fresh = max(s.y * exp2(-dt / 0.35), min(made, 1.0));
   // Nothing is carried in from past the square's edge.
   let rim = smoothstep(0.0, 0.08, 0.5 - max(abs(g.x / f32(SIDE) - 0.5), abs(g.y / f32(SIDE) - 0.5)));

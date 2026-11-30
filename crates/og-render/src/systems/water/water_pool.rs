@@ -6,8 +6,14 @@
 //! back, and the tick never sees it.
 //!
 //! It steps at a fixed [`STEP`] for each step of the water's clock since
-//! the last frame (at most [`MAX_STEPS`]); a clock that went back or jumped
-//! further starts it from clear water, so the same run draws the same foam.
+//! the last frame (at most [`MAX_STEPS`]). A clock that started, went back
+//! or jumped further (a stall, a hidden tab, a replay that runs its ticks
+//! and draws one frame) starts it from clear water and settles it over
+//! [`WARM`] long steps first, so a pool stands as foamy on its first frame
+//! as after minutes; restarting from clear and only [`MAX_STEPS`] short
+//! steps, a pool's foam was gone after any jump (WebGPU captures, which
+//! replay their ticks, showed the falls' pools bare where Vulkan's were
+//! white).
 
 use crate::water_fall::Jet;
 use glam::{Mat4, Vec2, Vec3Swizzles};
@@ -20,6 +26,12 @@ pub(crate) const POOLS: usize = 8;
 /// The field's step (s), and the most steps one frame takes.
 const STEP: f32 = 1.0 / 60.0;
 const MAX_STEPS: u32 = 8;
+/// The settling after a jump: [`WARM`] steps of [`WARM_STEP`] (s), five
+/// half-lives of the foam ([`HALF_LIFE`]), to within 3 % of its settled
+/// state. The advection is semi-Lagrangian, stable at any step, and the
+/// foam's decay and making integrate exactly over a step.
+const WARM: u32 = 50;
+const WARM_STEP: f32 = 0.25;
 /// How long the pool's foam takes to thin to half (s). The bubbles a
 /// plunging jet carries down rise and burst within seconds; the foam
 /// mats they leave last a few seconds more on a pool's surface.
@@ -114,7 +126,10 @@ pub(crate) struct Pools {
     /// the same over a zeroed uniform, which writes clear water.
     groups: [wgpu::BindGroup; 2],
     clears: [wgpu::BindGroup; 2],
+    /// The same over the settling's uniform ([`WARM_STEP`]).
+    warms: [wgpu::BindGroup; 2],
     _calm: wgpu::Buffer,
+    warm: wgpu::Buffer,
     views: [wgpu::TextureView; 2],
     current: usize,
     uniform: wgpu::Buffer,
@@ -201,6 +216,15 @@ impl Pools {
                 mapped_at_creation: false,
             },
         );
+        let warm = crate::traffic::create_buffer(
+            device,
+            &wgpu::BufferDescriptor {
+                label: Some("water pools warm"),
+                size: std::mem::size_of::<Params>() as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            },
+        );
         let group = |from: usize, params: &wgpu::Buffer| {
             device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("water pools"),
@@ -226,7 +250,9 @@ impl Pools {
             records,
             groups: [group(0, &uniform), group(1, &uniform)],
             clears: [group(0, &calm), group(1, &calm)],
+            warms: [group(0, &warm), group(1, &warm)],
             _calm: calm,
+            warm,
             views,
             _state: state,
             current: 0,
@@ -249,24 +275,33 @@ impl Pools {
         let (steps, clear) = match self.at {
             Some(at) if now >= at && now - at <= i64::from(MAX_STEPS) => ((now - at) as u32, false),
             Some(at) if now == at => (0, false),
-            // Started, rewound or jumped: from clear water, settled over
-            // the most steps a frame takes.
-            _ => (MAX_STEPS, true),
+            // Started, rewound or jumped: from clear water, settled first.
+            _ => (1, true),
         };
         self.at = Some(now);
         self.pending = (steps, clear);
         if steps == 0 && !clear {
             return;
         }
-        let mut records = self.records;
-        for r in &mut records {
-            r[0][3] = if r[0][2] > 0.0 { STEP } else { 0.0 };
-        }
-        let params = Params {
-            pools: records,
-            clock: [(seconds % 4096.0) as f32, 0.0, 0.0, 0.0],
+        let params = |step: f32| {
+            let mut pools = self.records;
+            for r in &mut pools {
+                r[0][3] = if r[0][2] > 0.0 { step } else { 0.0 };
+            }
+            Params {
+                pools,
+                clock: [(seconds % 4096.0) as f32, 0.0, 0.0, 0.0],
+            }
         };
-        crate::traffic::write_buffer(queue, &self.uniform, 0, bytemuck::bytes_of(&params));
+        crate::traffic::write_buffer(queue, &self.uniform, 0, bytemuck::bytes_of(&params(STEP)));
+        if clear {
+            crate::traffic::write_buffer(
+                queue,
+                &self.warm,
+                0,
+                bytemuck::bytes_of(&params(WARM_STEP)),
+            );
+        }
     }
 
     /// Records the steps [`Pools::update`] planned.
@@ -285,6 +320,11 @@ impl Pools {
             // Both states set to clear water (a zero step writes none).
             for _ in 0..2 {
                 pass.set_bind_group(0, &self.clears[self.current], &[]);
+                pass.dispatch_workgroups(groups, groups, POOLS as u32);
+                self.current = 1 - self.current;
+            }
+            for _ in 0..WARM {
+                pass.set_bind_group(0, &self.warms[self.current], &[]);
                 pass.dispatch_workgroups(groups, groups, POOLS as u32);
                 self.current = 1 - self.current;
             }
