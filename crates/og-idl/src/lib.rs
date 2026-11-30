@@ -405,35 +405,52 @@ impl fmt::Display for Drift {
     }
 }
 
-/// The drift check: read `root`'s IDL, regenerate into a temporary directory
-/// and compare with the files under `root`, together with `also` (the UI's
-/// declarations, [`ui_declarations`]). An empty list means no drift.
+/// The drift check: read `root`'s IDL, regenerate in memory and compare with
+/// the files under `root`, together with `also` (the UI's declarations,
+/// [`ui_declarations`]). An empty list means no drift.
 pub fn check(root: &Path, also: &[Generated]) -> Result<Vec<Drift>, ReadError> {
+    check_filtered(root, also, true)
+}
+
+/// Core drift check without wiki pages (used by `og api check --no-examples`
+/// to validate all declarations, schemas, bindings and host glue without
+/// cooking worked examples).
+pub fn check_core(root: &Path, also: &[Generated]) -> Result<Vec<Drift>, ReadError> {
+    check_filtered(root, also, false)
+}
+
+fn check_filtered(
+    root: &Path,
+    also: &[Generated],
+    include_wiki: bool,
+) -> Result<Vec<Drift>, ReadError> {
     let api = read(&root.join(IDL_PATH))?;
     let mut files = generate(&api);
     extend(&mut files, also);
-    let scratch = scratch_dir();
-    let drift = write(&scratch, &files)
-        .map(|_| compare(&scratch, root, &files))
-        .map_err(|e| ReadError::Io(scratch.clone(), e));
-    let _ = std::fs::remove_dir_all(&scratch);
-    drift
+    if !include_wiki {
+        let wiki_prefix = format!("{WIKI_DIR}/");
+        files.retain(|f| !f.path.starts_with(&wiki_prefix) && f.path != WIKI_DIR);
+    }
+    Ok(compare(root, &files, include_wiki))
 }
 
-fn compare(fresh: &Path, root: &Path, files: &[Generated]) -> Vec<Drift> {
+fn compare(root: &Path, files: &[Generated], include_wiki: bool) -> Vec<Drift> {
     let mut drift = Vec::new();
     for file in files {
-        let want = std::fs::read(fresh.join(&file.path)).unwrap_or_default();
+        let want = file.contents.as_bytes();
         match std::fs::read(root.join(&file.path)) {
             Err(_) => drift.push(Drift::Missing(file.path.to_string())),
             Ok(have) if have != want => drift.push(Drift::Differs {
                 path: file.path.to_string(),
-                line: first_difference(&have, &want),
+                line: first_difference(&have, want),
             }),
             Ok(_) => {}
         }
     }
     for dir in OUTPUT_DIRS {
+        if !include_wiki && *dir == WIKI_DIR {
+            continue;
+        }
         let mut found = Vec::new();
         list_files(&root.join(dir), &mut found);
         for path in found {
