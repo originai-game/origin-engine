@@ -131,7 +131,7 @@ export function HudSlot(props: HudSlotProps) {
           </Show>
           <Show when={unaffordable() && (props.reason ?? "") !== "" && cooldown() <= 0}>
             <View class="absolute inset-0 flex-row items-center justify-center px-0.5">
-              <Text class="max-w-full max-h-21/25 py-0.5 text-center text-xs leading-none font-bold tracking-normal uppercase overflow-hidden rounded-control bg-well text-mana">{props.reason}</Text>
+              <Text class="max-w-full max-h-21/25 px-1 py-0.5 text-center text-xs leading-none font-bold tracking-normal uppercase overflow-hidden rounded-control bg-well text-info">{props.reason}</Text>
             </View>
           </Show>
           <Show when={ultimate() && charge() < 1}>

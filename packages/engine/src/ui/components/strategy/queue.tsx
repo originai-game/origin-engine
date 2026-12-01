@@ -1,3 +1,4 @@
+import { Badge } from "../../controls/badge";
 import { Button } from "../../controls/button";
 import { useDockedHudSlot } from "../../layout/hud-stage";
 import type { Texture } from "@origingame/engine";
@@ -32,30 +33,29 @@ export interface StrategyQueueProps {
 export function StrategyQueue(props: StrategyQueueProps) {
   const dock = useDockedHudSlot();
   return (
-    <View class={`group/dock-strategy-queue @container/strategy-queue flex-row flex-wrap items-center gap-x-2.5 gap-y-1 w-full @Layout.text text-fg data-compact:gap-x-1.5 ${props.class ?? ""}`} label={props.title !== "" ? props.title : t("strategy.queue.title")} data-full={props.full} data-compact={dock?.().compact}>
-      <Text class={`@Layout.text text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden text-fg-muted @max-reflow/strategy-queue:text-xs group-data-compact/dock-strategy-queue:text-xs @max-reflow/strategy-queue:tracking-normal group-data-compact/dock-strategy-queue:tracking-normal`}>
+    <View class={`group/dock-strategy-queue @container/strategy-queue flex-row flex-wrap items-center gap-x-2.5 gap-y-1.5 w-full @Layout.text text-fg data-compact:gap-x-1.5 ${packClass("Panel", "frame", "tight")} ${props.class ?? ""}`} label={props.title !== "" ? props.title : t("strategy.queue.title")} data-compact={dock?.().compact}>
+      <Text class={`@Layout.text text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden text-fg @max-reflow/strategy-queue:text-xs group-data-compact/dock-strategy-queue:text-xs @max-reflow/strategy-queue:tracking-normal group-data-compact/dock-strategy-queue:tracking-normal`}>
         {props.title !== "" ? props.title : t("strategy.queue.title")}
       </Text>
       <View class={`flex-row items-center gap-x-1.5 @Layout.text overflow-hidden @max-reflow/strategy-queue:gap-x-1 group-data-compact/dock-strategy-queue:gap-x-1`} role="group" label={t("strategy.queue.items")}>
         <For each={props.items ?? []} key={(q) => q.id}>
           {(q, i) => (
           <Button
-            class={`flex-row items-center justify-center gap-1 size-sm @max-reflow/strategy-queue:size-icon group-data-compact/dock-strategy-queue:size-icon p-0.5 data-state-blocked:bg-danger data-first:size-md @max-reflow/strategy-queue:data-first:size-md group-data-compact/dock-strategy-queue:data-first:size-md text-fg `}
+            class={`flex-row items-center justify-center gap-1 size-md @max-reflow/strategy-queue:size-sm group-data-compact/dock-strategy-queue:size-sm p-0.5 data-state-blocked:bg-danger data-first:size-lg @max-reflow/strategy-queue:data-first:size-lg group-data-compact/dock-strategy-queue:data-first:size-lg text-fg`}
             variant="neutral"
             label={t("strategy.queue.cancel", { name: q().name })}
             description={q().reason !== "" ? q().reason : q().timeText}
             data-first={i() === 0}
             data-state-blocked={q().state === "blocked"}
-            data-state-paused={q().state === "paused"}
             onPress={(e) => props.onCancel?.(e, q().id)}
           >
-            <View class="relative size-full overflow-hidden">
+            <View class="relative size-full overflow-hidden rounded-control">
               <Show when={q().picture} fallback={
                   <View class="absolute inset-0 flex-row items-center justify-center bg-linear-to-b from-plate-hi to-plate-lo">
                     <Icon class={`size-3/5`} name={q().icon} />
                   </View>
               }>
-                <Image class="absolute inset-0 size-full" src={q().picture} />
+                <Image class="absolute inset-0 size-full object-cover" src={q().picture} />
               </Show>
               <Show when={q().state === "blocked"}>
                 <View class="absolute inset-0 bg-shade-deep" />
@@ -68,14 +68,14 @@ export function StrategyQueue(props: StrategyQueueProps) {
                 />
               </Show>
               <Show when={q().state !== "waiting" && q().timeText !== ""}>
-                <View class="absolute inset-x-0 inset-y-0 flex-row items-center justify-center">
-                  <Text class={` text-title leading-none font-bold tabular-nums whitespace-nowrap ${packClass("Hud", "text")}`}>
+                <View class="absolute inset-0 flex-row items-center justify-center px-0.5">
+                  <Text class="scheme-dark px-1 py-0.5 rounded-control bg-stage/85 text-stage-fg text-2xs leading-none font-bold tabular-nums whitespace-nowrap">
                     {q().timeText}
                   </Text>
                 </View>
               </Show>
               <Show when={q().count > 1}>
-                <Text class={`absolute end-0 top-0 leading-tight text-xs font-bold whitespace-nowrap ${packClass("Chip", "frame", "tight")}`}>
+                <Text class={`absolute end-0 top-0 leading-tight text-2xs font-bold whitespace-nowrap ${packClass("Chip", "frame", "tight")}`}>
                   {t("strategy.queue.stack", { count: q().count })}
                 </Text>
               </Show>
@@ -86,28 +86,28 @@ export function StrategyQueue(props: StrategyQueueProps) {
         <Show when={props.limit > props.queued}>
           <For each={Array.from({ length: Math.min(12, props.limit - props.queued) }, (_, i) => i)} key={(i) => i}>
             {() => (
-              <View class={` size-sm @max-reflow/strategy-queue:size-icon group-data-compact/dock-strategy-queue:size-icon rounded-control bg-sheen`} />
+              <View class={`size-md @max-reflow/strategy-queue:size-sm group-data-compact/dock-strategy-queue:size-sm p-0 ${packClass("Well", "frame")}`} />
             )}
           </For>
         </Show>
       </View>
       <Show when={props.limit > 0} fallback={
           <Show when={props.full}>
-            <Text class={` leading-loose text-xs font-bold whitespace-nowrap text-gold ${packClass("Chip", "frame")}`} label={t("strategy.queue.capacityName", { count: props.queued, limit: props.limit })}>
+            <Badge tone="gold" variant="soft" label={t("strategy.queue.capacityName", { count: props.queued, limit: props.limit })}>
               {t("strategy.queue.full")}
-            </Text>
+            </Badge>
           </Show>
       }>
-        <Text class={` leading-loose text-xs font-bold tabular-nums whitespace-nowrap data-full:text-gold ${packClass("Chip", "frame")}`} label={t("strategy.queue.capacityName", { count: props.queued, limit: props.limit })} data-full={props.full}>
+        <Badge tone={props.full ? "gold" : "neutral"} variant="soft" class="tabular-nums" label={t("strategy.queue.capacityName", { count: props.queued, limit: props.limit })}>
           {props.full ? t("strategy.queue.fullCount", { count: props.queued, limit: props.limit }) : t("strategy.queue.capacity", { count: props.queued, limit: props.limit })}
-        </Text>
+        </Badge>
       </Show>
       <For each={props.items ?? []} key={(q) => q.id}>
         {(q) => (
         <Show when={q().state === "paused" || q().state === "blocked"}>
-          <Text class={` leading-loose text-xs font-bold whitespace-nowrap data-state-paused:text-gold data-state-blocked:text-danger ${packClass("Chip", "frame")}`} role="status" data-state-paused={q().state === "paused"} data-state-blocked={q().state === "blocked"}>
+          <Badge tone={q().state === "paused" ? "gold" : "danger"} variant="soft">
             {q().state === "paused" ? t("strategy.queue.paused") : t("strategy.queue.blocked")}
-          </Text>
+          </Badge>
           <Show when={q().reason !== ""}>
             <Text class={`@Layout.text text-caption font-semibold text-danger whitespace-nowrap overflow-hidden`}>
               {q().reason}

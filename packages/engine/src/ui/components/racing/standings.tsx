@@ -1,4 +1,5 @@
 import { For, Scroll, Show, Text, View, formatNumber, packClass, t } from "@origingame/engine/ui";
+import { Badge } from "../../controls/badge";
 import "./racing.en.strings.ts";
 import { useDockedHudSlot } from "../../layout/hud-stage";
 
@@ -40,48 +41,42 @@ export function RacingStandings(props: RacingStandingsProps) {
       class={`@container/standings-body @Layout.pane group/standings flex-col w-full max-w-pane-xs max-h-full text-fg ${props.class ?? ""}`}
       data-compact={slot?.().compact}
       label={name()}
-      data-near={props.room === "short" || props.room === "shorter"}
-      data-only={props.room === "shorter"}
-      data-fallback={!props.hasPlayer}
     >
       <Show when={rows().length} fallback={
-        <Text class={`py-1 px-2 text-xs font-semibold tracking-label uppercase whitespace-nowrap text-fg-muted bg-glass`} role="status">{t("racing.standings.empty")}</Text>
+        <Text class={`py-1 px-2 text-xs font-semibold tracking-label uppercase whitespace-nowrap text-fg-muted ${packClass("Plate", "frame", "tight")}`} role="status">{t("racing.standings.empty")}</Text>
       }>
-        <Scroll class="w-full">
+        <Scroll class="w-full mask-scroll-y">
           <View class="flex-col w-full gap-y-1 @max-reflow/standings-body:gap-y-0.5 group-data-compact/standings:gap-y-0.5" role="list" label={name()}>
             <For each={rows()} key={(r) => r.id}>
               {(r, i) => (
                 <View
-                  class={`group/srow flex-row flex-wrap items-center gap-x-2 w-full @Layout.text pe-md bg-glass rounded-card data-off:hidden data-player:bg-hud-accent @max-reflow/standings-body:gap-x-1.5`}
+                  class={`group/srow flex-row flex-wrap items-center gap-x-2 w-full @Layout.text pe-md rounded-card overflow-hidden data-off:hidden @max-reflow/standings-body:gap-x-1.5 ${r().player ? "bg-accent text-accent-fg" : packClass("Row", "frame")}`}
                   role="listitem"
                   label={r().name}
                   current={r().player}
-                  data-on={keep(i(), r())}
                   data-off={!keep(i(), r())}
-                  data-top={i() < 3}
                   data-player={r().player}
                   data-retired={r().state === "retired"}
                 >
-                  <Text class={`@Layout.content min-w-icon-lg leading-6.5 text-center text-reading font-bold tabular-nums whitespace-nowrap text-fg bg-surface group-data-player/srow:bg-plate-hi @max-reflow/standings-body:leading-5 @max-reflow/standings-body:text-caption`}>
+                  <Text class={`@Layout.content min-w-icon-lg py-0.5 leading-tight text-center text-reading font-bold tabular-nums whitespace-nowrap text-fg bg-surface group-data-player/srow:bg-surface-raised @max-reflow/standings-body:text-caption`}>
                     {formatNumber(r().position)}
                   </Text>
                   <View
                     class={`@Layout.content w-indicator h-icon bg-sheen @max-reflow/standings-body:h-icon-xs group-data-retired/srow:grayscale`}
                     style={{ backgroundColor: r().color || undefined }}
                   />
-                  <Text class={`@Layout.fill text-reading font-semibold whitespace-nowrap overflow-hidden text-fg group-data-retired/srow:text-fg-muted group-data-player/srow:text-hud-accent-fg @max-reflow/standings-body:text-caption`}>{r().name}</Text>
+                  <Text class={`@Layout.fill text-reading font-semibold whitespace-nowrap overflow-hidden text-fg group-data-retired/srow:text-fg-muted group-data-player/srow:text-accent-fg @max-reflow/standings-body:text-caption`}>{r().name}</Text>
                   <Show when={r().state !== "racing"}>
-                    <Text
-                      class={`@Layout.content text-xs font-bold tracking-label uppercase whitespace-nowrap data-pitting:text-gold data-retired:text-foe-ink ${packClass("Chip", "frame")}`}
+                    <Badge
+                      tone={r().state === "pitting" ? "gold" : r().state === "retired" ? "danger" : "success"}
+                      variant="soft"
                       label={r().state === "pitting" ? t("racing.standings.pittingName") : r().state === "retired" ? t("racing.standings.retiredName") : t("racing.standings.finishedName")}
-                      data-pitting={r().state === "pitting"}
-                      data-retired={r().state === "retired"}
                     >
                       {r().state === "pitting" ? t("racing.standings.pitting") : r().state === "retired" ? t("racing.standings.retired") : t("racing.standings.finished")}
-                    </Text>
+                    </Badge>
                   </Show>
                   <Show when={r().gap !== "" || (r().position === 1 && r().state !== "retired")}>
-                    <Text class={`@Layout.content text-reading font-bold tabular-nums whitespace-nowrap text-fg data-leader:text-fg-muted group-data-player/srow:text-hud-accent-fg group-data-player/srow:data-leader:text-hud-accent-fg @max-reflow/standings-body:text-caption`} data-leader={r().gap === ""}>
+                    <Text class={`@Layout.content text-reading font-bold tabular-nums whitespace-nowrap text-fg data-leader:text-fg-muted group-data-player/srow:text-accent-fg group-data-player/srow:data-leader:text-accent-fg @max-reflow/standings-body:text-caption`} data-leader={r().gap === ""}>
                       {r().gap !== "" ? r().gap : t("racing.standings.leader")}
                     </Text>
                   </Show>

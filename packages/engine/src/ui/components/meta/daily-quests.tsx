@@ -1,6 +1,8 @@
 import {For, Icon, Scroll, Show, Text, packClass, type UiEvent, View, t} from "@origingame/engine/ui";
+import { Badge } from "../../controls/badge";
 import { Button } from "../../controls/button";
 import { ProgressBar } from "../hud/progress-bar";
+import { EmptyState } from "../base/empty-state";
 import { Spinner } from "../base/spinner";
 import "./general.en.strings.ts";
 
@@ -37,56 +39,52 @@ export function DailyQuests(props: DailyQuestsProps) {
           {props.title !== '' ? props.title : t("general.quests.name")}
         </Text>
         <Show when={props.refresh}>
-          <View class={`flex-row items-center tracking-xs text-fg-muted max-w-full bg-glass rounded-card py-0.5 px-2 gap-1 `} role="timer" label={props.refresh}>
-            <Icon class="size-icon-sm" name="clock" />
-            <Text class="text-end text-fg ">{props.refresh}</Text>
+          <View role="timer" label={props.refresh} class="max-w-full">
+            <Badge tone="neutral" variant="soft" class="gap-1 max-w-full">
+              <Icon class="size-icon-xs" name="clock" />
+              <Text class="text-end">{props.refresh}</Text>
+            </Badge>
           </View>
         </Show>
       </View>
       <Show when={props.loading} fallback={
           <Show when={props.quests.length} fallback={
-              <View class="@Layout.fill justify-center items-center w-full gap-2" role="status">
-                <Icon class="size-icon-art" name="flag" />
-                <Text class="">{t("general.quests.empty")}</Text>
-              </View>
+              <EmptyState icon="flag" title={t("general.quests.empty")} />
           }>
-            <Scroll class="" contentClass="gap-2">
-              <View class={`w-full pt-0 pb-1 px-0 gap-1 ${packClass("List", "cascade")}`} label={props.title !== '' ? props.title : t("general.quests.name")}>
+            <Scroll class="mask-scroll-y" contentClass="gap-2">
+              <View class={`w-full pt-0 pb-1 px-0 gap-1.5 ${packClass("List", "cascade")}`} label={props.title !== '' ? props.title : t("general.quests.name")}>
                 <For each={props.quests}>
                   {(q) => (
-                  <View class={`group/row flex-row items-center rounded-card bg-layer-2 text-fg transition duration-control w-full pe-3 ps-2 py-2 gap-3 @max-reflow/daily-quests-body:gap-y-1 @max-reflow/daily-quests-body:flex-wrap @max-reflow/daily-quests-body:p-2 hover:bg-layer-3 data-state-done:bg-layer-1 ${packClass("List", "item")}`} label={q().name} data-state-claimed={(q().state) === 'claimed'} data-state-done={(q().state) === 'done'}>
-                    <View class={`group/well relative rounded-card bg-well shadow-sunk gap-2 size-xl @max-reflow/daily-quests-body:hidden group-data-state-claimed/row:opacity-muted`} data-state-claimed={(q().state) === 'claimed'} data-state-done={(q().state) === 'done'}>
-                      <View class="absolute inset-0 pointer-events-none rounded-card inset-ring-regular inset-ring-rim group-data-state-done/well:inset-ring-gold group-data-state-claimed/well:inset-ring-sheen" />
-                      <View class="absolute justify-center items-center text-fg inset-0 gap-2 group-data-state-done/well:text-gold">
-                        <Icon class="size-icon-lg" name={q().state === 'claimed' ? 'check' : q().icon} />
-                      </View>
+                  <View class={`group/row flex-row items-center text-fg transition duration-control w-full pe-3 ps-2 py-2 gap-3 @max-reflow/daily-quests-body:gap-y-1 @max-reflow/daily-quests-body:flex-wrap @max-reflow/daily-quests-body:p-2 hover:bg-surface-hover ${q().state === "done" ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} ${packClass("List", "item")}`} label={q().name} data-state-claimed={(q().state) === 'claimed'} data-state-done={(q().state) === 'done'}>
+                    <View class={`relative items-center justify-center size-xl @max-reflow/daily-quests-body:hidden group-data-state-claimed/row:opacity-muted ${packClass("Tile", "frame")} ${q().state === "done" ? packClass("Tile", "rarity", "legendary") : ""}`}>
+                      <Icon class={`size-icon-lg ${q().state === "done" ? "text-gold" : "text-fg"}`} name={q().state === 'claimed' ? 'check' : q().icon} />
                     </View>
                     <View class="@Layout.fill gap-1">
                       <Text class={`text-fg text-start font-semibold text-lg group-data-state-claimed/row:text-fg-subtle`}>
                         {q().name}
                       </Text>
-                      <View class="group/progress flex-row items-center w-full gap-1" data-state-claimed={(q().state) === 'claimed'} data-state-done={(q().state) === 'done'}>
-                        <ProgressBar class="bg-layer-3 group-data-state-claimed/row:opacity-muted" value={q().progress} valueText={q().progressText} tone={q().state === 'claimed' ? 'success' : ''} />
+                      <View class="group/progress flex-row items-center w-full gap-1.5" data-state-done={(q().state) === 'done'}>
+                        <ProgressBar class="group-data-state-claimed/row:opacity-muted" value={q().progress} valueText={q().progressText} tone={q().state === 'claimed' ? 'success' : ''} />
                         <Text class="@Layout.content whitespace-nowrap font-bold tabular-nums text-fg group-data-state-done/progress:text-gold group-data-state-claimed/row:text-fg-subtle">
                           {q().progressText}
                         </Text>
                       </View>
                     </View>
-                    <View class="flex-row items-center max-w-9/20 gap-1 @max-reflow/daily-quests-body:max-w-full @max-reflow/daily-quests-body:w-full @max-reflow/daily-quests-body:justify-between">
-                      <View class={`text-fg @Layout.content max-w-full min-h-control items-center justify-center bg-layer-3 rounded-card py-0.5 px-2 gap-0 @max-reflow/daily-quests-body:flex-row @max-reflow/daily-quests-body:gap-x-1 @max-reflow/daily-quests-body:@Layout.pane @max-reflow/daily-quests-body:py-0.5 @max-reflow/daily-quests-body:px-3 data-state-done:text-gold data-state-done:bg-transparent group-data-state-claimed/row:text-fg-subtle`} label={t("general.quests.reward", { reward: q().reward })} data-state-claimed={(q().state) === 'claimed'} data-state-done={(q().state) === 'done'}>
+                    <View class="flex-row items-center max-w-9/20 gap-1.5 @max-reflow/daily-quests-body:max-w-full @max-reflow/daily-quests-body:w-full @max-reflow/daily-quests-body:justify-between">
+                      <View class={`text-fg @Layout.content max-w-full min-h-control items-center justify-center py-0.5 px-2.5 gap-0 @max-reflow/daily-quests-body:flex-row @max-reflow/daily-quests-body:gap-x-1 @max-reflow/daily-quests-body:@Layout.pane @max-reflow/daily-quests-body:py-0.5 @max-reflow/daily-quests-body:px-3 ${packClass("Well", "frame")} ${q().state === "done" ? "text-gold" : ""} group-data-state-claimed/row:text-fg-subtle`} label={t("general.quests.reward", { reward: q().reward })}>
                         <Icon class="size-icon-lg" name={q().rewardIcon} />
                         <Text class="text-center text-xl font-bold tabular-nums">{q().reward}</Text>
                       </View>
                       <Show when={q().state === 'done'}>
-                        <Button variant="primary" class={`min-h-control animate-pop`} onPress={(e) => props.onClaim?.(e, q().id)}>
+                        <Button variant="primary" size="sm" class="animate-pop" onPress={(e) => props.onClaim?.(e, q().id)}>
                           <Text>{t("general.quests.claim")}</Text>
                         </Button>
                       </Show>
                       <Show when={q().state === 'claimed'}>
-                        <View class={`flex-row items-center font-bold tracking-label uppercase text-success gap-0.5 animate-stamp`}>
-                          <Icon class="size-icon-sm" name="check" />
-                          <Text class="whitespace-nowrap ">{t("general.quests.claimed")}</Text>
-                        </View>
+                        <Badge tone="success" variant="soft" class="gap-0.5 animate-stamp">
+                          <Icon class="size-icon-xs" name="check" />
+                          <Text class="whitespace-nowrap">{t("general.quests.claimed")}</Text>
+                        </Badge>
                       </Show>
                     </View>
                   </View>

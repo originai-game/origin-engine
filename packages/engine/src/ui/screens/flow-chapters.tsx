@@ -1,5 +1,6 @@
 import {Scroll, For, Icon, Show, Text, packClass, type UiEvent, View, t} from "@origingame/engine/ui";
 import type { Texture } from "@origingame/engine";
+import { EmptyState } from "../components/base/empty-state";
 import { Art } from "../controls/art";
 import { Button } from "../controls/button";
 import { ScreenHeader } from "../layout/screen-chrome";
@@ -40,30 +41,39 @@ export function FlowChaptersScreen(props: FlowChaptersScreenProps) {
         />
       )}
     >
-      <Scroll class="p-4 -m-4">
-        <View class="@Layout.grid grid-cols-fill-tile items-start gap-4 @max-reflow/flow-chapters-body:grid-cols-fill-tile @max-reflow/flow-chapters-body:gap-3" focusGroup="stop">
-          <For each={props.chapters} key={(c) => c.id}>
-            {(c) => (
-            <Button variant="ghost" class={`group/card flex-col items-stretch text-start transition duration-control gap-sm ${packClass("Plate", "frame", "tight")} data-selected:ring-regular data-selected:ring-accent`} onPress={(e) => props.onSelect?.(e, c().id)} disabled={c().locked} data-locked={c().locked} data-selected={c().id === props.selected}>
-              <View class="w-full aspect-16/9 rounded-card bg-layer-2 overflow-hidden">
-                <Show when={c().locked} fallback={
-                    <Art class="absolute object-cover inset-0 size-full" kind="saveThumb" src={c().thumb} />
-                }>
-                  <View class="absolute items-center justify-center bg-shade-deep inset-0 size-full">
-                    <Icon class="text-warn size-icon-lg " name="lock" />
-                  </View>
-                </Show>
-                <View class="absolute inset-shadow-lit inset-ring-hairline inset-ring-border inset-0 group-data-locked/card:inset-ring-hairline group-data-locked/card:inset-ring-border group-data-selected/card:inset-shadow-lit group-data-selected/card:inset-ring-regular group-data-selected/card:inset-ring-hud-accent"/>
-              </View>
-              <View class="flex-row items-baseline gap-x-2 px-0.5">
-                <Text class="@Layout.fill text-base leading-snug font-semibold group-data-locked/card:opacity-dim @max-reflow/flow-chapters-body:text-reading">
-                  {c().locked ? t("screen.flow-chapters.locked") : c().title}
-                </Text>
-              </View>
-            </Button>
-            )}
-          </For>
-        </View>
+      <Scroll class="p-4 -m-4 mask-scroll-y">
+        <Show when={props.chapters.length} fallback={<EmptyState icon="map" title={t("screen.flow-chapters.title")} />}>
+          <View class={`@Layout.grid grid-cols-fill-tile items-start gap-4 @max-reflow/flow-chapters-body:grid-cols-fill-tile @max-reflow/flow-chapters-body:gap-3 ${packClass("List", "cascade")}`} focusGroup="stop">
+            <For each={props.chapters} key={(c) => c.id}>
+              {(c) => (
+              <Button variant="ghost" class={`group/card flex-col items-stretch text-start transition duration-control gap-sm hover:-translate-y-xxs ${packClass("Plate", "frame", "tight")} ${packClass("List", "item")} data-selected:ring-regular data-selected:ring-accent`} onPress={(e) => props.onSelect?.(e, c().id)} disabled={c().locked} data-selected={c().id === props.selected}>
+                <View class={`relative w-full aspect-16/9 overflow-hidden ${packClass("Well", "frame")}`}>
+                  <Show when={c().locked} fallback={
+                      <Show when={c().thumb} fallback={
+                        <View class="absolute inset-0 items-center justify-center">
+                          <View class="absolute inset-0 bg-radial from-accent/20 to-transparent to-75% pointer-events-none" />
+                          <Icon class="relative size-icon-art text-fg-subtle opacity-dim" name="map" />
+                        </View>
+                      }>
+                        <Art class="absolute object-cover inset-0 size-full" kind="saveThumb" src={c().thumb} />
+                      </Show>
+                  }>
+                    <View class="absolute items-center justify-center bg-shade-deep inset-0 size-full">
+                      <Icon class="text-warn size-icon-lg" name="lock" />
+                    </View>
+                  </Show>
+                  <View class="absolute inset-shadow-lit inset-ring-hairline inset-ring-border inset-0 group-data-selected/card:inset-ring-regular group-data-selected/card:inset-ring-accent"/>
+                </View>
+                <View class="flex-row items-center gap-x-2 px-0.5">
+                  <Text class={`@Layout.fill text-base leading-snug font-semibold truncate @max-reflow/flow-chapters-body:text-reading ${c().locked ? "text-fg-muted" : "text-fg"}`}>
+                    {c().locked ? t("screen.flow-chapters.locked") : c().title}
+                  </Text>
+                </View>
+              </Button>
+              )}
+            </For>
+          </View>
+        </Show>
       </Scroll>
     </ScreenStage>
   );

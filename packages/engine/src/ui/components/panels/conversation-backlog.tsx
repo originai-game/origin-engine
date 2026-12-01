@@ -1,5 +1,6 @@
-import { For, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
+import { For, Scroll, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import { Button } from "../../controls/button";
+import { EmptyState } from "../base/empty-state";
 import { Spinner } from "../base/spinner";
 import "./dialogue.en.strings.ts";
 
@@ -37,29 +38,29 @@ export interface RpgConversationBacklogProps {
 export function RpgConversationBacklog(props: RpgConversationBacklogProps) {
   return (
     <View class={`@container/conversation-backlog-body @Layout.pane w-full gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title || t("rpg.talk.history")} busy={(props.loading ?? false)} onAction={{ back: (e) => props.onClose?.(e) }}>
-      <View class={`flex-row flex-wrap items-center gap-2`}>
+      <View class={`flex-row flex-wrap items-center gap-2 border-b border-border-muted pb-2`}>
         <Text class={`@Layout.viewport font-display text-base font-bold leading-tight text-fg`}>
           {props.title || t("rpg.talk.history")}
         </Text>
-        <Button class="gap-1 min-h-control px-4" onPress={(e) => props.onClose?.(e)}>
+        <Button size="sm" class="gap-1 px-4" onPress={(e) => props.onClose?.(e)}>
           <Text>{t("rpg.talk.close")}</Text>
         </Button>
       </View>
       <Show when={(props.loading ?? false)}>
-        <View class={`flex-row items-center text-caption text-fg-muted gap-2`} role="status">
+        <View class={`flex-row items-center text-caption text-fg-muted gap-2 p-2 ${packClass("Well", "frame")}`} role="status">
           <Spinner name={t("rpg.talk.historyLoading")} />
           <Text class="">{t("rpg.talk.historyLoading")}</Text>
         </View>
       </Show>
-      <View class={`@Layout.viewport gap-3 overflow-auto`} role="log" label={t("rpg.talk.history")}>
+      <Scroll class="@Layout.fill mask-scroll-y" contentClass={`gap-2 ${packClass("List", "cascade")}`} role="log" label={t("rpg.talk.history")}>
         <Show when={(props.hasOlder ?? false)}>
-          <Button class="gap-1 min-h-control self-center px-4" disabled={(props.loading ?? false)} onPress={(e) => props.onOlder?.(e)}>
+          <Button size="sm" variant="ghost" class="gap-1 self-center px-4" disabled={(props.loading ?? false)} onPress={(e) => props.onOlder?.(e)}>
             <Text>{t("rpg.talk.older")}</Text>
           </Button>
         </Show>
         <For each={(props.lines ?? [])} key={(entry) => entry.id}>
           {(entry) => (
-          <View class={`group/row relative text-fg transition duration-control py-2 px-3 gap-2 ${packClass("Row", "frame")} hover:bg-surface-hover data-playing:bg-surface-hover disabled:text-fg-subtle`} data-playing={entry().id === props.playing}>
+          <View class={`group/row relative text-fg transition duration-control py-2.5 px-3.5 gap-1.5 ${entry().id === props.playing ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} ${packClass("List", "item")} hover:bg-surface-hover disabled:text-fg-subtle`} data-playing={entry().id === props.playing}>
             <View class="absolute start-0 inset-y-0 w-indicator bg-gold hidden group-data-playing/row:block" />
             <Text class={`font-bold text-caption text-gold tracking-label uppercase data-narration:text-fg-muted data-narration:normal-case`} data-narration={!entry().speaker}>
               {entry().speaker || t("rpg.talk.narration")}
@@ -69,12 +70,12 @@ export function RpgConversationBacklog(props: RpgConversationBacklogProps) {
             </Text>
             <Show when={entry().id === props.playing} fallback={
                 <Show when={entry().canReplay}>
-                  <Button class="gap-1 min-h-control self-start px-4" disabled={(props.loading ?? false)} onPress={(e) => props.onReplay?.(e, entry().id)}>
+                  <Button size="sm" variant="ghost" class="gap-1 self-start" disabled={(props.loading ?? false)} onPress={(e) => props.onReplay?.(e, entry().id)}>
                     <Text>{t("rpg.talk.replay", { speaker: entry().speaker || t("rpg.talk.narration") })}</Text>
                   </Button>
                 </Show>
             }>
-              <Button class="gap-1 min-h-control self-start px-4" onPress={(e) => props.onStop?.(e, entry().id)}>
+              <Button size="sm" variant="primary" class="gap-1 self-start" onPress={(e) => props.onStop?.(e, entry().id)}>
                 <Text>{t("rpg.talk.stop")}</Text>
               </Button>
             </Show>
@@ -82,11 +83,9 @@ export function RpgConversationBacklog(props: RpgConversationBacklogProps) {
           )}
         </For>
         <Show when={!(props.lines ?? []).length && !(props.loading ?? false)}>
-          <Text class={`text-caption text-fg-muted text-center p-4`} role="status">
-            {t("rpg.talk.historyEmpty")}
-          </Text>
+          <EmptyState icon="star" title={t("rpg.talk.historyEmpty")} />
         </Show>
-      </View>
+      </Scroll>
     </View>
   );
 }

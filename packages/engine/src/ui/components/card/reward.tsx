@@ -1,6 +1,7 @@
 import type { Texture } from "@origingame/engine";
 import {For, Icon, Scroll, Show, Text, packClass, type UiEvent, View, t} from "@origingame/engine/ui";
 import { Button } from "../../controls/button";
+import { EmptyState } from "../base/empty-state";
 import { CardFace } from "./face";
 import "./card.en.strings.ts";
 
@@ -34,20 +35,20 @@ export interface CardRewardProps {
  */
 export function CardReward(props: CardRewardProps) {
   return (
-    <View class={`@container/reward-body @Layout.fill w-full max-w-full text-fg items-center justify-center p-0 gap-4 disabled:text-fg-subtle ${props.class ?? ""}`} label={props.title} onAction={{ back: (e) => props.onSkip?.(e) }}>
-      <View class={`min-h-header border-b border-border-muted w-full items-center py-1 px-4 gap-0.5`}>
+    <View class={`@container/reward-body @Layout.fill scheme-dark w-full max-w-full text-fg items-center justify-center p-4 gap-4 disabled:text-fg-subtle ${props.class ?? ""}`} label={props.title} onAction={{ back: (e) => props.onSkip?.(e) }}>
+      <View class={`items-center py-2 px-6 gap-0.5 ${packClass("Plate", "frame", "tight")}`}>
         <Show when={props.kicker}>
           <Text class={`text-center whitespace-nowrap text-ellipsis text-xs font-semibold tracking-kicker uppercase text-fg-muted overflow-hidden`}>
             {props.kicker}
           </Text>
         </Show>
-        <Text class={`font-display text-base font-bold leading-tight text-fg text-center`}>
+        <Text class={`font-display text-xl font-bold leading-tight text-fg text-center`}>
           {props.title}
         </Text>
       </View>
-      <Scroll class="w-full">
+      <Scroll class="w-full mask-scroll-x">
         <View class={`flex-row items-center w-full justify-center p-2 gap-3 @max-reflow/reward-body:w-auto @max-reflow/reward-body:justify-start @max-reflow/reward-body:pr-12 ${packClass("List", "cascade")}`} role="listbox" label={t("card.reward.choices")}>
-          <Show when={(props.choices)?.length ?? 0} fallback={<Text class="text-center" role="status">{t("card.reward.empty")}</Text>}><For each={props.choices}>
+          <Show when={(props.choices)?.length ?? 0} fallback={<EmptyState icon="crown" title={t("card.reward.empty")} />}><For each={props.choices}>
             {(c) => (
             <Show when={c().relic} fallback={
                 <View class={`flex-row items-stretch gap-1 w-4xl min-w-xxl aspect-7/10 justify-stretch p-0 @max-reflow/reward-body:@Layout.content ${packClass("Reward", "pop")}`} role="option" disabled={!c().enabled} selected={c().id === props.selected} label={c().name} description={c().text} onPress={(e) => props.onPick?.(e, c().id)}>

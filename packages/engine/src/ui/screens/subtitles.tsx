@@ -78,7 +78,7 @@ interface Entry {
 
 function renderEntries(entries: () => Entry[]) {
   return (
-    <View class={`items-center gap-sm max-w-pane-lg rounded-panel ${packClass("Plate", "frame")}`}>
+    <View class={`scheme-dark items-center gap-sm max-w-pane-lg rounded-panel ${packClass("Plate", "frame")}`}>
       <For each={entries()} key={(l) => l.id}>
         {(l) => (
           <View class="group/line items-center gap-0.5" data-past={l().past}>

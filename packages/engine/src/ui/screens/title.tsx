@@ -53,6 +53,7 @@ export function TitleScreen(props: TitleScreenProps) {
           </View>
           <View class="absolute inset-0 bg-linear-to-b from-material-thin via-transparent via-30% to-transparent" />
           <View class="absolute inset-0 bg-linear-to-t from-bg via-scrim via-25% to-transparent to-60%" />
+          <View class="absolute inset-0 bg-radial from-scrim via-scrim/40 via-40% to-transparent to-85% pointer-events-none" />
           <View class="absolute inset-0 pointer-events-none bg-bg opacity-0 transition-opacity duration-ping ease-out starting:opacity-100" />
         </>
       )}
@@ -69,7 +70,6 @@ export function TitleScreen(props: TitleScreenProps) {
       )}
     >
       <View class="row-[2] items-center max-w-full transition duration-pulse delay-spring ease-out starting:opacity-0 starting:translate-y-xl">
-        <View class="absolute -inset-x-3xl -inset-y-3xl bg-radial from-bg via-scrim via-30% to-transparent to-70% pointer-events-none @max-md/title-body:-inset-x-xl" />
         <Show
           when={props.logo === 0 && props.name !== ""}
           fallback={

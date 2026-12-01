@@ -33,7 +33,7 @@ export function Card(props: CardProps) {
         <Image class="w-full aspect-16/9 rounded-card object-cover" src={props.image} />
       </Show>
       <View class="flex-row flex-wrap items-start justify-between gap-y-1 gap-x-2">
-        <Text class="font-display text-base font-bold leading-tight @Layout.viewport w-action text-start whitespace-normal">
+        <Text class="font-display text-base font-bold leading-snug @Layout.viewport min-w-0 w-action text-start whitespace-normal">
           {props.title}
         </Text>
         <Show when={(props.badge ?? "") !== ""}>
@@ -54,7 +54,7 @@ export function Card(props: CardProps) {
         when={props.onOpen !== undefined}
         fallback={<View class="w-full p-3">{bodyContent()}</View>}
       >
-        <Button variant="ghost" class="w-full text-start p-3 rounded-panel" onPress={(e) => props.onOpen?.(e)} label={props.title}>
+        <Button variant="ghost" class="w-full text-start p-3 rounded-panel focus-visible:inset-ring-regular focus-visible:inset-ring-focus" onPress={(e) => props.onOpen?.(e)} label={props.title}>
           {bodyContent()}
         </Button>
       </Show>

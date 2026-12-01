@@ -25,7 +25,7 @@ export function Steps(props: StepsProps) {
     <View class={`@container/steps-body @Layout.fill h-auto gap-2 ${props.class ?? ""}`}>
       <View class={`group/steps text-fg p-0 gap-3 disabled:text-fg-subtle`} label={props.title || t("base.steps.title")} data-column={(props.column ?? false)}>
         <Show when={props.title}>
-          <Text class={`font-display text-base font-bold leading-tight text-fg`}>
+          <Text class={`font-display text-base font-bold leading-snug text-fg`}>
             {props.title}
           </Text>
         </Show>
@@ -45,10 +45,10 @@ export function Steps(props: StepsProps) {
                       </Show>
                     </View>
                     <View class={`flex-row bg-rim-soft @Layout.fill min-w-icon-xxs h-indicator -me-3 rounded-capsule overflow-hidden group-data-last/step:invisible group-data-column/steps:@Layout.text group-data-column/steps:h-auto group-data-column/steps:me-0 group-data-column/steps:flex-col group-data-column/steps:w-indicator group-data-column/steps:min-h-icon-xxs group-data-column/steps:-mb-3 @max-reflow/steps-body:@Layout.text @max-reflow/steps-body:h-auto @max-reflow/steps-body:me-0 @max-reflow/steps-body:flex-col @max-reflow/steps-body:w-indicator @max-reflow/steps-body:min-h-icon-xxs @max-reflow/steps-body:-mb-3`}>
-                      <View class={`bg-success text-success @Layout.fill group-data-state-done/step:@Layout.fill`} />
+                      <View class={`hidden bg-success text-success @Layout.fill group-data-state-done/step:flex`} />
                     </View>
                   </View>
-                  <View class="gap-0.5">
+                  <View class="min-w-0 gap-0.5">
                     <Text class={`text-caption text-fg-muted data-tone-success:text-success data-tone-danger:text-danger data-tone-primary:text-accent-ink`} data-tone-success={(step().state === 'done' ? 'success' : step().state === 'error' ? 'danger' : step().state === 'current' ? 'primary' : null) === "success"} data-tone-danger={(step().state === 'done' ? 'success' : step().state === 'error' ? 'danger' : step().state === 'current' ? 'primary' : null) === "danger"} data-tone-primary={(step().state === 'done' ? 'success' : step().state === 'error' ? 'danger' : step().state === 'current' ? 'primary' : null) === "primary"}>
                       {step().state === 'done' ? t("base.steps.done") : step().state === 'error' ? t("base.steps.error") : step().state === 'current' ? t("base.steps.current") : t("base.steps.upcoming")}
                     </Text>

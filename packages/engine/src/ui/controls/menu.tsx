@@ -81,7 +81,7 @@ export const MenuPrimitive = definePrimitive({
     item: slot<{ value?: string | undefined; checked?: boolean | undefined; radio?: boolean | undefined; danger?: boolean | undefined; closeOnSelect?: boolean | undefined; onSelect?: ((e: UiEvent) => void) | undefined }>({
       role: (_s, p) => (p.props.checked === undefined ? "menuitem" : p.props.radio ? "menuitemradio" : "menuitemcheckbox"),
       focus: "roving",
-      class: "transition duration-instant active:scale-nudge",
+      class: "py-xs focus-visible:inset-ring-regular focus-visible:inset-ring-focus transition duration-instant active:scale-nudge",
       variant: (_s, p) => (p.props.danger ? "danger" : undefined),
       variants: ["danger"],
       attrs: (_s, p) => ({ checked: p.props.checked }),

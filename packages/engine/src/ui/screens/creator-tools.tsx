@@ -50,7 +50,7 @@ export interface CreatorToolsScreenProps {
 export function CreatorToolsScreen(props: CreatorToolsScreenProps) {
   return (
     <ScreenStage screen="creator-tools" measure="full" arrangement="center" class={props.class} mainClass="@Layout.fill gap-md" header={() => (
-      <Toolbar class="flex-row flex-wrap gap-sm" label={t("screen.creator-tools.select")}>
+      <Toolbar class={`flex-row flex-wrap items-center gap-sm ${packClass("Panel", "frame", "tight")}`} label={t("screen.creator-tools.select")}>
         <SegmentedControlPrimitive.Root value={props.tool} class="flex flex-row flex-wrap" onValueChange={(value, details) => { if (details.event) props.onTool?.(details.event, value); }}>
           <For each={["select", "move", "rotate", "scale"]}>
             {(tool) => <SegmentedControlPrimitive.Item value={tool()}><Text>{t(`screen.creator-tools.${tool()}`)}</Text></SegmentedControlPrimitive.Item>}
@@ -79,7 +79,7 @@ export function CreatorToolsScreen(props: CreatorToolsScreenProps) {
           <Text class={`font-display text-base font-bold leading-tight text-fg line-clamp-1 text-ellipsis`}>
             {props.selected}
           </Text>
-          <Scroll class="">
+          <Scroll class="mask-scroll-y">
             <View class="pb-4">{props.scrollInspector?.()}</View>
           </Scroll>
         </View>

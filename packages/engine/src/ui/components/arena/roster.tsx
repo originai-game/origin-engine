@@ -1,5 +1,7 @@
 import { For, Icon, Image, Scroll, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import type { Texture } from "@origingame/engine";
+import { Badge } from "../../controls/badge";
+import { EmptyState } from "../base/empty-state";
 import "./arena.en.strings.ts";
 
 export interface RosterCharacter {
@@ -61,11 +63,6 @@ export interface ArenaRosterProps {
  * is an opacity, and the scroll fade at the grid's foot is dropped.
  */
 const CARD = `w-full max-h-full flex-col gap-y-3 ${packClass("Panel", "frame")}`;
-const MARK = "flex-row items-center gap-x-0.5 py-0 px-1 whitespace-nowrap text-xs leading-normal font-bold text-key-fg bg-linear-to-b from-key-hi to-key-lo shadow-key rounded-control data-ready:bg-none data-ready:bg-success data-ready:text-success-fg";
-/** A tag in a state's own colour (an accent or gold fill and its ink): the pack's neutral chip does not dress it. */
-const ACCENT_TAG = `@Layout.content max-w-full self-center text-xs leading-normal font-bold tracking-label uppercase text-center text-fg rounded-control bg-raised-pressed`;
-const TAG = `${ACCENT_TAG} ${packClass("Chip", "frame")}`;
-const CELL = "flex-col gap-y-0.5 pb-2 rounded-panel bg-glass-hi hover:bg-raised-hi data-selected:bg-surface-hover data-selected:inset-shadow-bar data-disabled:text-fg-muted data-disabled:bg-glass-hi";
 
 /**
  * A character select: the roster as a grid of tiles, the local player's
@@ -81,64 +78,66 @@ export function ArenaRoster(props: ArenaRosterProps) {
     <View class={`@container/roster-body @Layout.pane max-w-full group/roster ${CARD} ${props.class ?? ""}`} label={heading()} data-compact={props.compact === true}>
       <Text class="text-title @max-reflow/roster-body:text-base leading-tight font-bold uppercase tracking-sm text-fg">{heading()}</Text>
       <Show when={characters().length} fallback={
-        <Text class="p-4 text-center text-base text-fg-muted" role="status">{t("arena.roster.empty")}</Text>
+        <EmptyState icon="person" title={t("arena.roster.empty")} />
       }>
-        <Scroll class="">
-          <View class="@Layout.grid grid-cols-fill-card gap-1 p-0.5 pb-4 group-data-compact/roster:grid-cols-fill-card group-data-compact/roster:gap-1" role="listbox" label={t("arena.roster.characters")}>
+        <Scroll class="mask-scroll-y">
+          <View class={`@Layout.grid grid-cols-fill-card gap-1.5 p-0.5 pb-4 group-data-compact/roster:grid-cols-fill-card group-data-compact/roster:gap-1 ${packClass("List", "cascade")}`} role="listbox" label={t("arena.roster.characters")}>
             <For each={characters()} key={(c) => c.id}>
-              {(c) => (
+              {(c) => {
+                const isDisabled = () => Boolean(c().locked || (c().takenBy ?? "") != "");
+                return (
                 <View
-                  class={CELL}
+                  class={`flex-col gap-y-1 p-1.5 transition duration-control hover:bg-surface-hover ${c().id == props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} ${packClass("List", "item")} ${isDisabled() ? "text-fg-muted" : "text-fg"}`}
                   role="option"
                   label={c().name}
                   description={c().locked ? t("arena.roster.locked") : ((c().takenBy ?? "") != "" ? t("arena.roster.taken", { name: c().takenBy }) : (c().roleLabel ?? ""))}
                   selected={c().id == props.selected}
-                  disabled={c().locked || (c().takenBy ?? "") != ""}
-                  data-selected={c().id == props.selected}
-                  data-disabled={c().locked || (c().takenBy ?? "") != ""}
-                  data-locked={c().locked === true}
-                  data-taken={(c().takenBy ?? "") != ""}
+                  disabled={isDisabled()}
                   onPress={(e) => props.onChoose?.(e, c().id)}
                 >
                   <View class="relative w-full h-control-sm overflow-hidden group-data-compact/roster:h-sm">
                     <Show when={(c().portrait ?? 0) != 0} fallback={
                       <View class="size-full flex-row items-center justify-center">
-                        <Icon class={`size-icon-art text-fg data-disabled:text-fg-muted group-data-compact/roster:size-icon-xl`} name={c().icon ?? ""} data-disabled={c().locked || (c().takenBy ?? "") != ""} />
+                        <Icon class={`size-icon-art ${isDisabled() ? "text-fg-muted" : "text-fg"} group-data-compact/roster:size-icon-xl`} name={c().icon ?? ""} />
                       </View>
                     }>
-                      <Image class="size-full data-disabled:opacity-dim" src={c().portrait ?? 0} data-disabled={c().locked || (c().takenBy ?? "") != ""} />
+                      <Image class={`size-full object-cover ${isDisabled() ? "opacity-dim" : ""}`} src={c().portrait ?? 0} />
                     </Show>
                     <Show when={(players() ?? []).some((p) => p.at == c().id)}>
                       <View class="absolute start-xs end-xs top-xs flex-row flex-wrap gap-x-0.5 gap-y-0.5">
                         <For each={(players() ?? []).filter((p) => p.at == c().id)} key={(p) => p.id}>
                           {(p) => (
-                            <View
-                              class={MARK}
-                              data-ready={p().ready === true}
+                            <Badge
+                              tone={p().ready ? "success" : "neutral"}
+                              variant="solid"
+                              class="gap-x-0.5"
                               label={p().ready ? t("arena.roster.slotReady", { slot: p().slot ?? 0 }) : t("arena.roster.slotName", { slot: p().slot ?? 0 })}
                             >
                               <Text class="text-xs leading-normal font-bold">{t("arena.roster.slot", { slot: p().slot ?? 0 })}</Text>
                               <Show when={p().ready}>
-                                <Icon class="size-icon-sm" name="check" />
+                                <Icon class="size-icon-xs" name="check" />
                               </Show>
-                            </View>
+                            </Badge>
                           )}
                         </For>
                       </View>
                     </Show>
                   </View>
                   <Text class="px-1 text-center text-reading leading-tight font-bold text-inherit">{c().name}</Text>
-                  <Show when={c().locked || (c().takenBy ?? "") != ""}>
-                    <Text class={`${TAG} ${c().locked ? "text-fg-muted" : "text-fg-muted"}`}>{c().locked ? t("arena.roster.locked") : t("arena.roster.taken", { name: c().takenBy })}</Text>
+                  <Show when={isDisabled()}>
+                    <Badge tone="neutral" variant="soft" class="self-center max-w-full">
+                      {c().locked ? t("arena.roster.locked") : t("arena.roster.taken", { name: c().takenBy })}
+                    </Badge>
                   </Show>
                 </View>
-              )}
+                );
+              }}
             </For>
           </View>
         </Scroll>
         <Show when={(props.selected ?? "") != "" && chosen()}>
-          <View class="@Layout.content flex-row flex-wrap items-center gap-x-1 gap-y-0.5 py-2 px-3 rounded-card bg-layer-2 group-data-compact/roster:gap-y-1 group-data-compact/roster:py-1 px-2" role="status">
-            <Text class={`${ACCENT_TAG} bg-hud-accent text-hud-accent-fg shadow-none`}>{t("arena.roster.chosen")}</Text>
+          <View class={`@Layout.content flex-row flex-wrap items-center gap-x-2 gap-y-0.5 py-2 px-3 ${packClass("Well", "frame")} group-data-compact/roster:gap-y-1 group-data-compact/roster:py-1`} role="status">
+            <Badge tone="accent" variant="solid">{t("arena.roster.chosen")}</Badge>
             <Text class="@Layout.text text-3xl @max-reflow/roster-body:text-xl leading-tight font-bold uppercase text-fg group-data-compact/roster:text-xl">{chosen()?.name}</Text>
             <Text class="@Layout.text max-w-full text-xs leading-snug font-semibold tracking-label uppercase text-fg-muted">{chosen()?.roleLabel}</Text>
           </View>

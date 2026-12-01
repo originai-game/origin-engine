@@ -48,7 +48,7 @@ export function DailyRewards(props: DailyRewardsProps) {
         </Show>
       </View>
       <Scroll class="w-full @Layout.fill mask-scroll-y" contentClass="gap-2">
-        <View class={`@Layout.grid grid-cols-fill-card @max-reflow/daily-rewards-body:grid-cols-2 w-full pt-0.5 pb-1 px-0 gap-2 ${packClass("List", "cascade")}`}>
+        <View class={`@Layout.grid grid-cols-3 @max-xs/daily-rewards-body:grid-cols-2 w-full pt-0.5 pb-1 px-0 gap-2 ${packClass("List", "cascade")}`}>
           <For each={props.days}>
             {(d) => {
               const claimable = () => d().state === "today" && props.canClaim === true;
@@ -76,7 +76,7 @@ export function DailyRewards(props: DailyRewardsProps) {
               );
               return (
                 <View
-                  class={`group/cell relative flex-col w-full min-h-card overflow-hidden p-0 transition duration-control ${packClass("Plate", "frame", "flush")} ${packClass("List", "item")} data-milestone:inset-ring-regular data-milestone:inset-ring-epic @max-reflow/daily-rewards-body:data-milestone:col-span-2 data-state-today:inset-ring-regular data-state-today:inset-ring-gold data-claimable:hover:bg-surface-hover data-claimable:active:scale-press data-claimable:focus-visible:@Focus.ring`}
+                  class={`group/cell relative flex-col w-full min-h-xxl overflow-hidden p-0 transition duration-control ${packClass("Plate", "frame", "flush")} ${packClass("List", "item")} data-milestone:col-span-full data-milestone:inset-ring-regular data-milestone:inset-ring-epic data-state-today:inset-ring-regular data-state-today:inset-ring-gold data-claimable:hover:bg-surface-hover data-claimable:active:scale-press data-claimable:focus-visible:@Focus.ring`}
                   role={claimable() ? "button" : "group"}
                   tabIndex={claimable() ? 0 : undefined}
                   current={d().state === "today"}
@@ -98,9 +98,9 @@ export function DailyRewards(props: DailyRewardsProps) {
                       </Badge>
                     </Show>
                   </View>
-                  <View class="relative @Layout.fill min-h-slot w-full items-center justify-center py-2">
+                  <View class="relative @Layout.fill min-h-lg w-full items-center justify-center py-1.5">
                     <View class="items-center justify-center group-data-state-claimed/cell:opacity-dim group-data-state-missed/cell:opacity-dim">
-                      <Icon class="text-fg size-icon-art @max-reflow/daily-rewards-body:size-icon-xl group-data-milestone/cell:text-epic-hi group-data-state-today/cell:text-gold" name={d().icon} />
+                      <Icon class="text-fg size-icon-xxl @max-reflow/daily-rewards-body:size-icon-xl group-data-milestone/cell:text-epic-hi group-data-state-today/cell:text-gold" name={d().icon} />
                     </View>
                     <Show when={d().state === "claimed"}>
                       <View class="absolute m-auto justify-center items-center bg-success text-success-fg shadow-plate ring-thick ring-fill -rotate-8 inset-0 size-icon-xxl rounded-capsule @max-reflow/daily-rewards-body:size-control animate-stamp">

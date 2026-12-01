@@ -2,6 +2,9 @@ import {For, Icon, Scroll, Show, Text, packClass, type UiEvent, View, t} from "@
 import { Button } from "../../controls/button";
 import "./general.en.strings.ts";
 
+const RARITIES = new Set(["common", "uncommon", "rare", "epic", "legendary", "mythic"] as const);
+const rarityOf = (r: string | undefined) => (r && RARITIES.has(r as never) ? r : "common");
+
 export interface ShopConfirmProps {
   /** Caller classes, applied last to the root. */
   class?: string;
@@ -50,8 +53,9 @@ export interface ShopConfirmProps {
  * modality and focus.
  */
 export function ShopConfirm(props: ShopConfirmProps) {
+  const tier = () => rarityOf(props.rarity);
   return (
-    <View class={`@container/shop-confirm-body group/confirm @Layout.fill w-full max-w-pane-sm max-h-full gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title !== '' ? props.title : t("general.confirm.name")} busy={props.busy} onAction={{ back: (e) => props.onCancel?.(e) }} data-tier-common={(props.rarity ||'common') === "common"} data-tier-uncommon={props.rarity === "uncommon"} data-tier-rare={props.rarity === "rare"} data-tier-epic={props.rarity === "epic"} data-tier-legendary={props.rarity === "legendary"} data-tier-mythic={props.rarity === "mythic"}>
+    <View class={`@container/shop-confirm-body group/confirm @Layout.pane w-full max-w-pane-sm max-h-full gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title !== '' ? props.title : t("general.confirm.name")} busy={props.busy} onAction={{ back: (e) => props.onCancel?.(e) }}>
       <View class="absolute start-lg end-3/10 top-0 h-line bg-linear-to-r from-sheen to-transparent to-70% pointer-events-none" />
       <View class={`min-h-control border-b border-border-muted w-full items-start text-start py-1 px-4 gap-0.5`}>
         <Text class={`font-display text-xs font-semibold leading-tight tracking-kicker uppercase text-fg-subtle`}>
@@ -61,11 +65,10 @@ export function ShopConfirm(props: ShopConfirmProps) {
           {props.name}
         </Text>
       </View>
-      <Scroll class="w-full" contentClass="gap-3">
+      <Scroll class="w-full mask-scroll-y" contentClass="gap-3">
         <View class="flex-row items-center w-full gap-3">
-          <View class={`relative justify-center items-center gap-2 size-art @max-reflow/shop-confirm-body:size-xl overflow-hidden group-data-tier-uncommon/confirm:inset-ring-regular group-data-tier-uncommon/confirm:inset-ring-uncommon group-data-tier-rare/confirm:inset-ring-regular group-data-tier-rare/confirm:inset-ring-rare group-data-tier-epic/confirm:inset-ring-regular group-data-tier-epic/confirm:inset-ring-epic group-data-tier-legendary/confirm:inset-ring-regular group-data-tier-legendary/confirm:inset-ring-legendary group-data-tier-mythic/confirm:inset-ring-regular group-data-tier-mythic/confirm:inset-ring-mythic ${packClass("Slot", "frame")}`}>
-            <View class="absolute inset-0 opacity-faint bg-linear-to-b from-common to-transparent group-data-tier-uncommon/confirm:from-uncommon group-data-tier-rare/confirm:from-rare group-data-tier-epic/confirm:from-epic group-data-tier-legendary/confirm:from-legendary group-data-tier-mythic/confirm:from-mythic" />
-            <Icon class="relative size-37/50" name={props.icon} />
+          <View class={`relative justify-center items-center gap-2 size-art @max-reflow/shop-confirm-body:size-xl overflow-hidden ${packClass("Tile", "frame")} ${packClass("Tile", "rarity", tier())}`}>
+            <Icon class="relative size-37/50 text-fg" name={props.icon} />
           </View>
           <Show when={props.detail}>
             <Text class={`@Layout.fill text-fg-muted`}>
@@ -73,7 +76,7 @@ export function ShopConfirm(props: ShopConfirmProps) {
             </Text>
           </Show>
         </View>
-        <View class={`w-full bg-well rounded-card inset-ring-hairline inset-ring-border py-1 px-2`} label={t("general.confirm.cost")}>
+        <View class={`w-full py-1 px-2.5 ${packClass("Well", "frame")}`} label={t("general.confirm.cost")}>
           <For each={props.prices}>
             {(p, i) => (
             <View class="group/entry w-full py-1 gap-1 data-later:border-t data-later:border-material-control-hover" data-later={i() >= 1} data-short={p().short}>

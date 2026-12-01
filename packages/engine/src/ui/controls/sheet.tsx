@@ -97,7 +97,7 @@ export function Sheet(props: SheetProps): UiChild {
               <View class={`flex-row items-start justify-between gap-md @Layout.content ${packClass("Sheet", "header")}`}>
                 <View class="flex-col @Layout.viewport min-w-0 gap-xxs">
                   <Show when={props.title}>
-                    <Text class="font-display text-title font-bold leading-tight text-fg truncate" role="heading" level={2}>
+                    <Text class="font-display text-title font-bold leading-snug text-fg truncate" role="heading" level={2}>
                       {props.title}
                     </Text>
                   </Show>

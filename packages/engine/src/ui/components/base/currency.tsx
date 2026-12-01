@@ -39,7 +39,7 @@ export function Currency(props: CurrencyProps) {
           <Icon class={`size-icon-lg`} name={props.icon} />
         </View>
       </Show>
-      <View class=" gap-0">
+      <View class="min-w-0 @Layout.viewport gap-0">
         <View class={`text-caption text-fg-muted`}>
           <Text>{props.name || t("currency.name")}</Text>
         </View>

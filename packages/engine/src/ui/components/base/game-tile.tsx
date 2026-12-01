@@ -108,7 +108,7 @@ export function GameTile(props: GameTileProps): UiChild {
     return packClass("Tile", "rarity", key as GameTileRarity);
   };
   const frameClasses = () =>
-    `relative group/tile p-0 overflow-hidden transition duration-control hover:brightness-105 ${BOX_SIZE[size()]} ${packClass("Tile", "frame")} ${raritySlot()} data-selected:ring-regular data-selected:ring-accent data-active:ring-regular data-active:ring-accent data-empty:opacity-80 data-locked:opacity-75 disabled:opacity-60`;
+    `relative group/tile p-0 overflow-hidden transition duration-control hover:brightness-105 focus-visible:inset-ring-regular focus-visible:inset-ring-focus ${BOX_SIZE[size()]} ${packClass("Tile", "frame")} ${raritySlot()} data-selected:ring-regular data-selected:ring-accent data-active:ring-regular data-active:ring-accent data-empty:opacity-80 data-locked:opacity-75 disabled:opacity-60`;
 
   const innerContent = () => (
     <>
@@ -164,7 +164,7 @@ export function GameTile(props: GameTileProps): UiChild {
       <Show when={(props.hotkey || props.action) && !loading()}>
         <View class={`absolute top-xxs start-xxs pointer-events-none ${packClass("Tile", "badge")}`}>
           <Text
-            class="tabular-nums whitespace-nowrap"
+            class="tabular-nums leading-none whitespace-nowrap"
             glyph={props.hotkey ? undefined : props.action}
           >
             {props.hotkey ?? ""}
@@ -174,7 +174,7 @@ export function GameTile(props: GameTileProps): UiChild {
 
       <Show when={(props.maxCharges ?? 0) > 1 && !empty() && !locked() && !loading()}>
         <View class={`absolute top-xxs end-xxs pointer-events-none ${packClass("Tile", "badge")}`}>
-          <Text class="tabular-nums whitespace-nowrap">{formatNumber(props.charges ?? 0)}</Text>
+          <Text class="tabular-nums leading-none whitespace-nowrap">{formatNumber(props.charges ?? 0)}</Text>
         </View>
       </Show>
 
@@ -186,13 +186,13 @@ export function GameTile(props: GameTileProps): UiChild {
 
       <Show when={props.cost && !cooling() && !empty() && !locked() && !loading()}>
         <View class={`absolute bottom-xxs start-xxs pointer-events-none ${packClass("Tile", "badge")} ${props.unaffordable ? "text-danger" : ""}`}>
-          <Text class="tabular-nums whitespace-nowrap">{props.cost}</Text>
+          <Text class="tabular-nums leading-none whitespace-nowrap">{props.cost}</Text>
         </View>
       </Show>
 
       <Show when={(props.count ?? 0) > 1 && !empty() && !loading()}>
         <View class={`absolute bottom-xxs end-xxs pointer-events-none ${packClass("Tile", "badge")}`}>
-          <Text class="tabular-nums whitespace-nowrap">{formatNumber(props.count ?? 0)}</Text>
+          <Text class="tabular-nums leading-none whitespace-nowrap">{formatNumber(props.count ?? 0)}</Text>
         </View>
       </Show>
     </>

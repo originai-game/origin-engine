@@ -32,7 +32,7 @@ export const SwitchPrimitive = definePrimitive({
     root: slot({
       role: "switch",
       focus: "self",
-      class: "@Layout.content focus-visible:@Focus.ring group/switch flex-row items-center justify-between gap-3 min-h-control px-2 -mx-2 rounded-control transition duration-instant disabled:text-fg-subtle",
+      class: "@Layout.content focus-visible:@Focus.ring group/switch flex-row items-center justify-between gap-3 min-h-control py-xs px-2 -mx-2 rounded-control transition duration-instant disabled:text-fg-subtle",
       attrs: () => ({ haptic: "tick" }),
       use: (api) => [api.control],
     }),

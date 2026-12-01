@@ -5,9 +5,9 @@ export type ButtonVariant = "neutral" | "primary" | "danger" | "warning" | "outl
 
 /** Each size's padding, gap and type; the pack scales height with density. */
 const SIZE = {
-  sm: "min-h-control-sm px-md gap-xs text-sm",
-  md: "min-h-control px-lg gap-sm text-base",
-  lg: "min-h-control-lg px-xl gap-sm text-lg",
+  sm: "min-h-control-sm px-md py-xs gap-xs text-sm",
+  md: "min-h-control px-lg py-xs gap-sm text-base",
+  lg: "min-h-control-lg px-xl py-sm gap-sm text-lg",
 };
 
 const ICON_SIZE = {

@@ -1,6 +1,8 @@
-import { For, Icon, Scroll, Show, Text, View, createVirtualizer, packClass, t, type UiEvent } from "@origingame/engine/ui";
+import { For, Scroll, Show, Text, View, createVirtualizer, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import { Button, type ButtonProps } from "../../controls/button";
 import { ListWindow } from "../../controls/list";
+import { EmptyState } from "../base/empty-state";
+import { ErrorState } from "../base/error-state";
 import "./data-grid.en.strings.ts";
 
 export interface DataGridProps {
@@ -87,43 +89,29 @@ export function DataRows(props: DataRowsProps) {
       <Show when={props.loading} fallback={
           <Show when={props.error} fallback={
               <Show when={!props.rows.length} fallback={
-                  <Scroll class="w-full" contentClass="gap-0 w-full" onScroll={virtual.onScroll}>
+                  <Scroll class="w-full mask-scroll-y" contentClass="gap-0 w-full" onScroll={virtual.onScroll}>
                     <ListWindow each={props.rows} virtual={virtual} key={(r) => r.id}>
                       {(r, _index, measure) => (
                       <Row onLayout={measure} class={`group/row relative w-full @Layout.content text-start border-b border-border-muted ${packClass("DataRows", "item")} ${r().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")}`} role={kind() === "list" ? "listitem" : "row"} label={r().cells.map((c) => c.text).join(", ")} selected={r().id === props.selected} onPress={(e) => props.onChoose?.(e, r().id)} data-selected={r().id === props.selected}>
-                        <View class="absolute start-0 inset-y-0 w-indicator bg-hud-accent hidden group-data-selected/row:block" />
+                        <View class="absolute start-0 inset-y-0 w-indicator bg-accent hidden group-data-selected/row:block" />
                         {row(r().cells)}
                       </Row>
                       )}
                     </ListWindow>
                   </Scroll>
               }>
-                <View class={`w-full items-center p-6 gap-3`} role="status">
-                  <View class={`@Layout.fill bg-well inset-ring-hairline inset-ring-border justify-center items-center gap-3 size-xl rounded-capsule`}>
-                    <Icon class="size-icon-sm" name="bag" />
-                  </View>
-                  <Text class={`font-semibold text-lg text-fg text-center w-full`}>
-                    {props.empty || t("component.data-grid.empty")}
-                  </Text>
-                  <Show when={props.hint}>
-                    <Text class={`text-caption text-fg-muted text-center w-full`}>
-                      {props.hint}
-                    </Text>
-                  </Show>
-                </View>
+                <EmptyState
+                  icon="bag"
+                  title={props.empty || t("component.data-grid.empty")}
+                  {...(props.hint ? { body: props.hint } : {})}
+                />
               </Show>
           }>
-            <View class={`w-full items-center p-6 gap-3`} role="alert" sound="error" label={props.error}>
-              <View class={`@Layout.fill bg-danger text-danger-fg inset-ring-regular inset-ring-danger justify-center items-center gap-3 size-xl rounded-capsule`}>
-                <Icon class="size-icon-xl text-danger-fg" name="close" />
-              </View>
-              <Text class={`font-semibold text-lg text-fg text-center w-full`}>
-                {props.error}
-              </Text>
-              <Button variant="primary" onPress={(e) => props.onRetry?.(e)}>
-                <Text class="whitespace-normal">{t("component.data-grid.retry")}</Text>
-              </Button>
-            </View>
+            <ErrorState
+              body={props.error}
+              retryLabel={t("component.data-grid.retry")}
+              {...(props.onRetry ? { onRetry: props.onRetry } : {})}
+            />
           </Show>
       }>
         <View class="p-0 gap-0" role="status" label={props.busyText || t("component.data-grid.loading")}>

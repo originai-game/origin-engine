@@ -53,7 +53,7 @@ export const FieldPrimitive = definePrimitive({
       role: "group",
       attrs: (s, p) => ({ "data-invalid": p.api.invalid(), "data-disabled": s.disabled, disabled: s.disabled }),
     }),
-    label: slot({ render: "text" }),
+    label: slot({ render: "text", class: "leading-snug" }),
     control: slot({ render: "input", pack: "frame", class: "w-full", attrs: (s, p) => ({ value: s.value, invalid: p.api.invalid(), disabled: s.disabled, readOnly: s.readOnly, required: s.required }), on: { change: (e, c) => void c.api.set(e.value, { reason: "input", event: e }), key: (e, c) => { if (e.key === "Enter") c.api.submit(e); } } }),
     area: slot({ render: "input", pack: "area", class: "w-full", attrs: (s, p) => ({ value: s.value, invalid: p.api.invalid(), disabled: s.disabled, readOnly: s.readOnly, required: s.required, multiline: true }), on: { change: (e, c) => void c.api.set(e.value, { reason: "input", event: e }) } }),
     description: slot({ render: "text", pack: "hint", class: "@Layout.fill" }),
@@ -152,7 +152,7 @@ function FieldShell(props: ShellProps): UiChild {
         })}
       >
         <View
-          class={`flex-row items-center gap-sm w-full ${packClass("Field", "frame")} focus-within:inset-ring-regular focus-within:inset-ring-accent`}
+          class={`flex-row items-center gap-sm w-full transition duration-instant ${packClass("Field", "frame")} focus-within:inset-ring-regular focus-within:inset-ring-accent`}
           invalid={inst.api.invalid() || undefined}
           disabled={inst.state().disabled || undefined}
         >

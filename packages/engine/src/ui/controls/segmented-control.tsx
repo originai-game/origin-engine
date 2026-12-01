@@ -53,7 +53,7 @@ export const SegmentedControlPrimitive = definePrimitive({
       pack: "Toggle.item",
       role: "radio",
       focus: "roving",
-      class: "@Layout.pane focus-visible:@Focus.ring min-h-control transition duration-instant active:scale-press",
+      class: "@Layout.pane min-w-0 py-xs focus-visible:@Focus.ring min-h-control transition duration-instant active:scale-press",
       attrs: (s, p) => ({ haptic: "tick", disabled: s.disabled || p.props.disabled }),
       use: (api) => [api.group.item],
     }),

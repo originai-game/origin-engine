@@ -61,7 +61,7 @@ export const TabsPrimitive = definePrimitive({
       focus: "roving",
       variant: (s) => (s.variant === "underline" ? undefined : s.variant),
       variants: ["pills", "enclosed"],
-      class: "@Layout.content whitespace-nowrap focus-visible:@Focus.ring relative group/tab min-h-control transition duration-instant active:scale-press",
+      class: "@Layout.content whitespace-nowrap focus-visible:@Focus.ring relative group/tab min-h-control py-xs transition duration-instant active:scale-press",
       attrs: () => ({ haptic: "tick" }),
       use: (api) => [api.group.item],
     }),
@@ -103,7 +103,7 @@ export function Tabs(props: TabsProps): UiChild {
       when={isScrollable()}
       fallback={<TabsPrimitive.Root {...props} />}
     >
-      <Scroll scrollbar={false} class={`max-w-full mask-scroll-x ${props.class ?? ""}`} contentClass="flex-row items-stretch">
+      <Scroll scrollbar={false} class={`max-w-full mask-scroll-x ${props.class ?? ""}`} contentClass="flex-row items-stretch py-xxs">
         <TabsPrimitive.Root {...props} class="w-fit min-w-full" />
       </Scroll>
     </Show>

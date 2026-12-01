@@ -48,7 +48,7 @@ export function ListItem(props: ListItemProps) {
       >
         <View class="flex-row flex-wrap items-center w-full gap-3">
           <Show when={(props.image ?? 0) || props.icon}>
-            <View class={`justify-center items-center self-start gap-2 size-control rounded-control overflow-hidden ${packClass("Well", "frame")}`}>
+            <View class={`${packClass("Well", "frame")} p-0 justify-center items-center self-start gap-2 size-control rounded-control overflow-hidden`}>
               <Show
                 when={props.image ?? 0}
                 fallback={<Icon class="size-icon-lg" name={props.icon ?? ""} />}
@@ -57,12 +57,12 @@ export function ListItem(props: ListItemProps) {
               </Show>
             </View>
           </Show>
-          <View class="@Layout.viewport w-3xl min-w-3xl gap-0.5">
-            <Text class="font-semibold text-lg text-fg group-disabled/listitem:text-fg-subtle">
+          <View class="@Layout.viewport w-3xl min-w-3xl max-w-full gap-0.5">
+            <Text class="font-semibold text-lg leading-snug text-fg group-disabled/listitem:text-fg-subtle">
               {props.title}
             </Text>
             <Show when={props.subtitle}>
-              <Text class={`text-caption ${props.selected ? "" : "text-fg-muted"} group-disabled/listitem:text-fg-subtle`}>
+              <Text class={`text-caption leading-snug ${props.selected ? "" : "text-fg-muted"} group-disabled/listitem:text-fg-subtle`}>
                 {props.subtitle}
               </Text>
             </Show>

@@ -1,5 +1,6 @@
 import type { Texture } from "@origingame/engine";
 import {For, Image, Scroll, Show, Text, packClass, type UiEvent, View, t} from "@origingame/engine/ui";
+import { Badge } from "../../controls/badge";
 import { Button } from "../../controls/button";
 import { EmptyState } from "../base/empty-state";
 import { ErrorState } from "../base/error-state";
@@ -43,28 +44,28 @@ export function News(props: NewsProps) {
       <Show when={(props.loading ?? false)} fallback={
           <Show when={props.error} fallback={
               <Show when={!(props.entries ?? []).length} fallback={
-                  <Scroll class="" contentClass="gap-2">
-                    <View class={`w-full p-0 gap-3 ${packClass("List", "cascade")}`}>
+                  <Scroll class="mask-scroll-y" contentClass="gap-2">
+                    <View class={`w-full p-0 gap-2.5 ${packClass("List", "cascade")}`}>
                       <For each={(props.entries ?? [])}>
                         {(entry) => (
                         <View class={`${packClass("List", "item")}`}>
-                          <View class={`rounded-card bg-layer-2 transition duration-control items-start py-3 px-4 gap-2 data-selected:inset-ring-regular data-selected:inset-ring-accent`} data-selected={entry().id === props.selected} data-unread={entry().unread} data-pinned={entry().pinned}>
+                          <View class={`transition duration-control items-start py-3 px-4 gap-2 ${entry().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")}`}>
                             <View class="flex-row flex-wrap items-center w-full gap-2">
-                              <Text class={`font-bold text-caption text-info tracking-label uppercase bg-well py-0 px-1 rounded-capsule `}>
+                              <Badge tone="info" variant="soft">
                                 {entry().kind}
-                              </Text>
-                              <Text class={`text-caption text-fg-subtle `}>
+                              </Badge>
+                              <Text class={`text-caption text-fg-subtle`}>
                                 {entry().date}
                               </Text>
                               <Show when={entry().pinned}>
-                                <Text class={`font-bold text-caption tabular-nums rounded-control bg-gold text-gold-fg transition duration-control tracking-label uppercase py-0 px-1 `}>
+                                <Badge tone="gold" variant="solid">
                                   {t("meta.news.pinned")}
-                                </Text>
+                                </Badge>
                               </Show>
                               <Show when={entry().unread}>
-                                <Text class={`font-bold text-caption tabular-nums rounded-control bg-gold text-gold-fg transition duration-control tracking-label uppercase py-0 px-1 `}>
+                                <Badge tone="accent" variant="solid">
                                   {t("meta.news.unread")}
-                                </Text>
+                                </Badge>
                               </Show>
                             </View>
                             <View class={`tracking-xs text-fg-muted w-full`} role="heading" level={3}>
@@ -89,7 +90,7 @@ export function News(props: NewsProps) {
                                 </Text>
                               </Show>
                               <Show when={entry().actionLabel}>
-                                <Button variant="ghost" class="gap-1 max-w-full min-h-control" disabled={(props.disabled ?? false)} onPress={(e) => props.onOpen?.(e, entry().id)}>
+                                <Button variant="neutral" size="sm" class="gap-1 max-w-full" disabled={(props.disabled ?? false)} onPress={(e) => props.onOpen?.(e, entry().id)}>
                                   <Text class="whitespace-normal">{entry().actionLabel}</Text>
                                 </Button>
                               </Show>

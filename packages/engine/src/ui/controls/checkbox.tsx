@@ -47,7 +47,7 @@ export const CheckboxPrimitive = definePrimitive({
     root: slot({
       role: "checkbox",
       focus: "self",
-      class: "@Layout.content focus-visible:@Focus.ring group/checkbox flex-row items-center gap-3 min-h-control px-2 -mx-2 rounded-control transition duration-instant disabled:text-fg-subtle",
+      class: "@Layout.content focus-visible:@Focus.ring group/checkbox flex-row items-center gap-3 min-h-control py-xs px-2 -mx-2 rounded-control transition duration-instant disabled:text-fg-subtle",
       attrs: (s) => ({ haptic: "tick", invalid: s.invalid }),
       use: (api) => [api.control],
     }),

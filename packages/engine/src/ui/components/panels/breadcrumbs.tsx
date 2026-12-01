@@ -24,7 +24,7 @@ export function Breadcrumbs(props: BreadcrumbsProps) {
       <View class="flex-row flex-wrap items-center gap-y-0 gap-x-1 p-0" role="list">
         <For each={props.items} key={(crumb) => crumb.id}>
           {(crumb) => (
-          <View class={`flex-row items-center max-w-full min-h-control-sm gap-1 pointer-coarse:min-h-control`} role="listitem" data-current={crumb().current}>
+          <View class={`flex-row items-center max-w-full min-h-control-sm gap-1 pointer-coarse:min-h-control`} role="listitem">
             <Show when={crumb().icon}>
               <Icon class={`text-fg-muted size-icon-sm @Layout.content`} name={crumb().icon} />
             </Show>
@@ -36,7 +36,7 @@ export function Breadcrumbs(props: BreadcrumbsProps) {
                   <Line class={`text-fg-subtle w-dot-lg h-icon-xxs @Layout.content rtl:-scale-x-100`} points={[2, 1, 6, 6, 2, 11]} viewBox={[8, 12]} />
                 </>
             }>
-              <Text class={`text-fg pb-0.5 text-reading font-bold leading-snug tracking-normal normal-case border-b-regular border-hud-accent @Layout.text`} current={true}>
+              <Text class={`text-fg pb-0.5 text-reading font-bold leading-snug tracking-normal normal-case border-b-regular border-accent @Layout.text`} current={true}>
                 {crumb().label}
               </Text>
             </Show>

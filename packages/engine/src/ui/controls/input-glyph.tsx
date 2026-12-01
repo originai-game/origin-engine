@@ -18,11 +18,11 @@ export interface InputGlyphProps {
 }
 
 const CAP = {
-  sm: "min-w-glyph h-glyph px-1 text-2xs leading-4.5",
-  md: "min-w-glyph-lg h-glyph-lg px-1.25 text-sm leading-7",
-  lg: "min-w-md h-md px-1.5 text-base leading-9",
+  sm: "min-w-glyph min-h-glyph px-1.5 py-0.5 text-2xs leading-tight",
+  md: "min-w-glyph-lg min-h-glyph-lg px-2 py-0.5 text-xs leading-tight",
+  lg: "min-w-md min-h-md px-2.5 py-1 text-sm leading-tight",
 };
-const PAD = { sm: "w-glyph px-0", md: "w-glyph-lg px-0", lg: "w-md px-0" };
+const PAD = { sm: "min-w-glyph aspect-square px-0", md: "min-w-glyph-lg aspect-square px-0", lg: "min-w-md aspect-square px-0" };
 const GLYPH = { sm: "text-base", md: "text-xl", lg: "text-2xl" };
 
 /**
@@ -45,7 +45,7 @@ export function InputGlyph(props: InputGlyphProps) {
         when={props.action}
         fallback={
           <Text
-            class={`${CAP[size()]} ${packClass("InputGlyph", "key")} ${props.pad ? (widePad() ? "w-auto px-2 rounded-capsule" : `${PAD[size()]} rounded-capsule`) : ""} text-center font-bold whitespace-nowrap transition duration-instant group-data-pressed/glyph:translate-y-xxs group-data-pressed/glyph:bg-accent group-data-pressed/glyph:text-accent-fg group-data-pressed/glyph:shadow-glow group-data-disabled/glyph:grayscale group-data-disabled/glyph:brightness-75`}
+            class={`flex items-center justify-center ${CAP[size()]} ${packClass("InputGlyph", "key")} ${props.pad ? (widePad() ? "w-auto px-2.5 rounded-capsule" : `${PAD[size()]} rounded-capsule`) : ""} text-center font-bold whitespace-nowrap transition duration-instant group-data-pressed/glyph:translate-y-xxs group-data-pressed/glyph:bg-accent group-data-pressed/glyph:text-accent-fg group-data-pressed/glyph:shadow-glow group-data-disabled/glyph:grayscale group-data-disabled/glyph:brightness-75`}
           >
             {props.keyLabel ?? ""}
           </Text>

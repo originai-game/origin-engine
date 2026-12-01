@@ -315,7 +315,7 @@ export function HudEditorScreen(props: HudEditorScreenProps) {
           </Text>
         </View>
       </Show>
-      <View class="absolute w-max max-w-full bottom-hud-xl mx-auto inset-x-0 flex-col items-center gap-sm px-hud-gutter-hud @max-reflow/hud-editor-body:start-hud-gutter-hud @max-reflow/hud-editor-body:end-hud-gutter-hud @max-reflow/hud-editor-body:w-auto @max-reflow/hud-editor-body:mx-0 phone-landscape:start-hud-xl phone-landscape:end-hud-xl phone-landscape:w-auto phone-landscape:mx-0">
+      <View class="absolute w-max max-w-full bottom-xxl mx-auto inset-x-0 flex-col items-center gap-sm px-hud-gutter-hud @max-reflow/hud-editor-body:start-hud-gutter-hud @max-reflow/hud-editor-body:end-hud-gutter-hud @max-reflow/hud-editor-body:w-auto @max-reflow/hud-editor-body:mx-0 phone-landscape:start-hud-xl phone-landscape:end-hud-xl phone-landscape:w-auto phone-landscape:mx-0">
         <Show when={hasRegions()}>
           <View class={`@Layout.text max-w-full flex-row flex-wrap items-center justify-center gap-x-4 gap-y-2 phone-landscape:w-full phone-landscape:flex-col phone-landscape:flex-nowrap ${packClass("Panel", "frame")}`}>
             <Show
@@ -334,7 +334,7 @@ export function HudEditorScreen(props: HudEditorScreenProps) {
                   <View class="flex-row items-center gap-3">
                     <Text class="text-xs font-semibold text-fg-muted whitespace-nowrap">{t("screen.hud-editor.zone")}</Text>
                     <Select
-                      class="w-3xl @max-reflow/hud-editor-body:w-xxl @max-reflow/hud-editor-body:@Layout.fill"
+                      class="w-4xl min-w-4xl @max-reflow/hud-editor-body:w-xxl @max-reflow/hud-editor-body:min-w-0 @max-reflow/hud-editor-body:@Layout.fill"
                       label={t("screen.hud-editor.zone")}
                       value={selected().zone}
                       options={zoneOptions()}

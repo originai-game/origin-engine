@@ -10,9 +10,9 @@ export interface SelectOption {
 export type SelectSize = "sm" | "md" | "lg";
 
 const TRIGGER_SIZE: Record<SelectSize, string> = {
-  sm: "min-h-control-sm px-2.5 text-sm",
-  md: "min-h-control px-3 text-base",
-  lg: "min-h-control-lg px-3.5 text-lg",
+  sm: "min-h-control-sm px-2.5 py-xs text-sm",
+  md: "min-h-control px-3 py-xs text-base",
+  lg: "min-h-control-lg px-3.5 py-sm text-lg",
 };
 
 export interface SelectOptions {
@@ -98,7 +98,7 @@ export const SelectPrimitive = definePrimitive({
     option: slot<{ value: string; disabled?: boolean | undefined }>({
       role: "option",
       focus: "roving",
-      class: "focus:bg-hover focus-visible:bg-hover transition duration-instant active:scale-nudge",
+      class: "focus:bg-hover focus-visible:bg-hover focus-visible:inset-ring-regular focus-visible:inset-ring-focus py-xs transition duration-instant active:scale-nudge",
       attrs: (s, p) => ({ selected: s.value === p.key, autofocus: s.value === p.key, disabled: p.props.disabled }),
       press: (e, c) => {
         c.api.pick(c.key, { reason: "item-press", event: e });

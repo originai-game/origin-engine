@@ -49,10 +49,10 @@ export const CommandPrimitive = definePrimitive({
   },
   slots: (slot) => ({
     root: slot({ pack: "frame" }),
-    input: slot({ render: "input", pack: "Field.frame", class: "w-full", attrs: () => ({ type: "search" }), use: (api) => [api.input] }),
+    input: slot({ render: "input", pack: "Field.frame", class: "w-full focus-visible:@Focus.ring", attrs: () => ({ type: "search" }), use: (api) => [api.input] }),
     list: slot({ role: "listbox", class: "flex-col" }),
     group: slot({ render: "text", pack: "label" }),
-    item: slot<{ value: string; disabled?: boolean | undefined }>({ pack: "item", class: "transition duration-instant active:scale-nudge", use: (api) => [api.option] }),
+    item: slot<{ value: string; disabled?: boolean | undefined }>({ pack: "item", class: "py-xs data-highlighted:inset-ring-hairline data-highlighted:inset-ring-accent transition duration-instant active:scale-nudge", use: (api) => [api.option] }),
     empty: slot({ render: "text", pack: "empty", class: "transition-opacity duration-instant starting:opacity-0", present: (_s, p) => p.api.visible().length === 0 }),
   }),
   agent: { actions: ["setQuery", "select"], items: (api) => api.visible().map((i) => ({ value: i.value, label: i.label })) },

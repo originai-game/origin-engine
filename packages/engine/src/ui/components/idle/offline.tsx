@@ -1,6 +1,7 @@
 import {For, Icon, Scroll, Show, Text, packClass, type UiEvent, View, formatDuration, t} from "@origingame/engine/ui";
 import { Button } from "../../controls/button";
 import { Toolbar } from "../../controls/toolbar";
+import { EmptyState } from "../base/empty-state";
 import "./idle.en.strings.ts";
 
 export interface IdleOfflineProps {
@@ -53,17 +54,15 @@ export function IdleOffline(props: IdleOfflineProps) {
         </Text>
       </View>
       <Show when={(props.earned ?? []).length} fallback={
-          <Text class={`tracking-xs text-fg-muted text-center p-4`} role="status">
-            {t("idle.offline.empty")}
-          </Text>
+          <EmptyState icon="clock" title={t("idle.offline.empty")} />
       }>
-        <Scroll class="" contentClass="gap-0">
-          <View class="flex-row flex-wrap items-center w-full p-0 gap-1" label={t("idle.offline.earned")}>
+        <Scroll class="mask-scroll-y" contentClass="gap-0">
+          <View class={`flex-row flex-wrap items-center w-full p-0 gap-2 ${packClass("List", "cascade")}`} label={t("idle.offline.earned")}>
             <For each={props.earned}>
               {(e) => (
-              <View class={`w-full @Layout.fill items-center min-w-xxl max-w-4xl bg-tile rounded-card p-1 gap-0 @max-reflow/offline-body:min-w-xl`} label={t("idle.offline.row", { name: e().name, amount: e().amount })}>
-                <View class={`@Layout.fill justify-center items-center gap-2 size-icon-xxl`}>
-                  <Icon class="size-full" name={e().icon} />
+              <View class={`w-full @Layout.fill items-center min-w-xxl max-w-4xl p-2 gap-1 @max-reflow/offline-body:min-w-xl ${packClass("Plate", "frame", "tight")} ${packClass("List", "item")}`} label={t("idle.offline.row", { name: e().name, amount: e().amount })}>
+                <View class={`justify-center items-center size-icon-xxl ${packClass("Tile", "frame")}`}>
+                  <Icon class="size-icon-lg text-fg" name={e().icon} />
                 </View>
                 <Text class={`max-w-full whitespace-nowrap text-ellipsis text-lg font-bold tabular-nums text-fg overflow-hidden`}>
                   {e().amount}
@@ -79,7 +78,7 @@ export function IdleOffline(props: IdleOfflineProps) {
       </Show>
       <Toolbar class="@Layout.content flex-row flex-wrap items-center w-full justify-end gap-2" label={t("idle.offline.name")}>
         <Show when={props.canDouble}>
-          <Button class={`text-gold-fg bg-linear-to-b from-gold-hi to-gold min-w-action max-w-full gap-1 active:bg-linear-to-b active:from-gold-hi active:to-gold active:bg-transparent hover:bg-linear-to-b hover:from-gold-hi hover:to-gold hover:bg-transparent @max-reflow/offline-body:@Layout.action pointer-coarse:@Layout.action`} onPress={(e) => props.onDouble?.(e)}>
+          <Button variant="warning" class={`min-w-action max-w-full gap-1 @max-reflow/offline-body:@Layout.action pointer-coarse:@Layout.action`} onPress={(e) => props.onDouble?.(e)}>
             <View class="items-center max-w-full gap-0">
               <Text>{t("idle.offline.double")}</Text>
               <Show when={props.doubleText !== ''}>

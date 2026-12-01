@@ -1,6 +1,9 @@
 import { For, Icon, Scroll, Show, Text, View, formatNumber, packClass, t, type UiEvent } from "@origingame/engine/ui";
+import { Badge } from "../../controls/badge";
 import { Button } from "../../controls/button";
 import { Toolbar } from "../../controls/toolbar";
+import { EmptyState } from "../base/empty-state";
+import { Spinner } from "../base/spinner";
 import "./vote.en.strings.ts";
 
 export interface VoteOption {
@@ -75,35 +78,38 @@ export function ArenaVote(props: ArenaVoteProps) {
       </Show>
       <Show when={props.loading} fallback={
         <Show when={(props.options ?? []).length}>
-          <Scroll class="">
-            <Toolbar class="flex-col gap-y-1 pb-4" label={t("vote.options")}>
+          <Scroll class="mask-scroll-y">
+            <Toolbar class={`flex-col gap-y-1.5 pb-4 ${packClass("List", "cascade")}`} label={t("vote.options")}>
               <For each={props.options ?? []} key={(o) => o.id}>
                 {(o) => (
                   <Button variant="ghost"
-                    class={`group/vote flex-row flex-wrap items-center gap-x-2 gap-y-1 w-full min-h-control py-sm px-md text-start rounded-card bg-glass-hi hover:bg-raised-hi data-selected:bg-surface-hover data-selected:border-l-thick data-selected:border-hud-accent disabled:text-fg-muted transition duration-control`}
+                    class={`group/vote flex-row flex-wrap items-center gap-x-2 gap-y-1 w-full min-h-control py-sm px-md text-start hover:bg-surface-hover data-selected:border-s-thick data-selected:border-accent disabled:text-fg-muted transition duration-control ${props.selected == o().id ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} ${packClass("List", "item")}`}
                     label={o().name}
                     pressed={props.selected == o().id}
                     disabled={!(props.canVote ?? true) || props.closed || o().disabled}
                     onPress={(e) => props.onChoose?.(e, o().id)}
                     data-selected={props.selected == o().id}
-                    data-winner={props.closed && props.winner == o().id}
                   >
                     <Show when={(o().icon ?? "") != ""}>
                       <Icon class="@Layout.content size-icon-lg text-fg" name={o().icon} />
                     </Show>
-                    <View class="@Layout.fill flex-col items-start gap-y-0.25">
+                    <View class="@Layout.fill flex-col items-start gap-y-0.5">
                       <Text class="w-full text-lg leading-tight font-bold text-fg">{o().name}</Text>
                       <Show when={(o().detail ?? "") != ""}>
                         <Text class="text-caption text-fg-muted">{o().detail}</Text>
                       </Show>
-                      <Show when={props.selected == o().id}>
-                        <Text class="text-xs leading-normal font-bold tracking-label uppercase text-hud-accent-ink">{t("vote.selected")}</Text>
-                      </Show>
-                      <Show when={props.closed && props.winner == o().id}>
-                        <Text class="text-xs leading-normal font-bold tracking-label uppercase text-success">{t("vote.winner")}</Text>
-                      </Show>
-                      <Show when={o().disabled && (o().reason ?? "") != ""}>
-                        <Text class="text-xs leading-normal font-bold tracking-label uppercase text-fg-muted">{o().reason}</Text>
+                      <Show when={props.selected == o().id || (props.closed && props.winner == o().id) || (o().disabled && (o().reason ?? "") != "")}>
+                        <View class="flex-row flex-wrap items-center gap-1 pt-0.5">
+                          <Show when={props.selected == o().id}>
+                            <Badge tone="accent" variant="soft">{t("vote.selected")}</Badge>
+                          </Show>
+                          <Show when={props.closed && props.winner == o().id}>
+                            <Badge tone="success" variant="solid">{t("vote.winner")}</Badge>
+                          </Show>
+                          <Show when={o().disabled && (o().reason ?? "") != ""}>
+                            <Badge tone="neutral" variant="soft">{o().reason}</Badge>
+                          </Show>
+                        </View>
                       </Show>
                     </View>
                     <Text class="@Layout.pane text-base font-bold tabular-nums text-fg @max-reflow/vote-body:@Layout.break @max-reflow/vote-body:text-end">{t("vote.tally", { count: formatNumber(o().votes ?? 0) })}</Text>
@@ -114,10 +120,13 @@ export function ArenaVote(props: ArenaVoteProps) {
           </Scroll>
         </Show>
       }>
-        <Text class="text-caption font-semibold text-fg-muted" role="status">{t("vote.loading")}</Text>
+        <View class="flex-row items-center justify-center p-4 gap-2" role="status">
+          <Spinner name={t("vote.loading")} />
+          <Text class="text-caption font-semibold text-fg-muted">{t("vote.loading")}</Text>
+        </View>
       </Show>
       <Show when={!props.loading && (props.options ?? []).length == 0}>
-        <Text class="text-caption font-semibold text-fg-muted" role="status">{t("vote.empty")}</Text>
+        <EmptyState icon="map" title={t("vote.empty")} />
       </Show>
     </View>
   );

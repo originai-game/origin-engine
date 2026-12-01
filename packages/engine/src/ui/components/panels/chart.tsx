@@ -1,4 +1,5 @@
 import { For, Line, Show, Text, View, formatNumber, packClass, t } from "@origingame/engine/ui";
+import { EmptyState } from "../base/empty-state";
 import "./chart.en.strings.ts";
 
 export interface ChartProps {
@@ -31,10 +32,10 @@ export function Chart(props: ChartProps) {
   return (
     <View class={`@container/chart-body @Layout.pane w-pane-md max-w-full gap-1 ${packClass("Panel", "frame")} ${props.class ?? ""}`} role="group" label={props.title || t("component.chart.name")}>
       <Show when={props.subtitle}>
-        <Text class="text-caption font-bold tracking-label uppercase text-hud-accent-ink">{props.subtitle}</Text>
+        <Text class="text-caption font-bold tracking-label uppercase text-accent-ink">{props.subtitle}</Text>
       </Show>
       <Show when={props.title}>
-        <Text class="text-base font-bold text-fg">{props.title}</Text>
+        <Text class="font-display text-base font-bold text-fg">{props.title}</Text>
       </Show>
       <View class="flex-row h-4xl mt-2 gap-2">
         <View class="relative w-md @Layout.content">
@@ -47,7 +48,7 @@ export function Chart(props: ChartProps) {
         <View class="relative @Layout.viewport border-s border-border">
           <For each={props.ticks ?? []} key={(k) => k.id}>
             {(k) => (
-              <View class="absolute inset-x-0 h-line bg-rim" style={{ bottom: `${k().at * 100}%` }} />
+              <View class="absolute inset-x-0 h-line bg-border-muted" style={{ bottom: `${k().at * 100}%` }} />
             )}
           </For>
           <View class="absolute inset-0 flex-row items-end">
@@ -55,7 +56,7 @@ export function Chart(props: ChartProps) {
               {(b) => (
                 <View class="@Layout.fill h-full justify-end px-1" label={`${b().label} ${formatNumber(b().value)}`}>
                   <View
-                    class="w-full -skew-x-6 bg-linear-to-b from-hud-accent-hi to-hud-accent data-tone-danger:from-danger data-tone-danger:to-danger data-tone-success:from-success data-tone-success:to-success data-tone-warn:from-warn data-tone-warn:to-warn data-tone-info:from-info data-tone-info:to-info data-tone-gold:from-gold-hi data-tone-gold:to-gold"
+                    class="w-full -skew-x-6 bg-linear-to-b from-accent-hi to-accent-lo data-tone-danger:from-danger data-tone-danger:to-danger data-tone-success:from-success data-tone-success:to-success data-tone-warn:from-warn data-tone-warn:to-warn data-tone-info:from-info data-tone-info:to-info data-tone-gold:from-gold-hi data-tone-gold:to-gold"
                     style={{ height: `${Math.min(Math.max(b().value / max(), 0), 1) * 100}%` }}
                     data-tone-danger={b().tone === "danger"}
                     data-tone-success={b().tone === "success"}
@@ -71,14 +72,16 @@ export function Chart(props: ChartProps) {
             <Line class="absolute inset-0 size-full stroke-3 stroke-gold" points={linePoints()} viewBox={[n(), max()]} />
           </Show>
           <Show when={!props.bars.length && !(props.line?.length)}>
-            <Text class="absolute inset-0 p-4 text-fg-muted" role="status">{t("component.chart.empty")}</Text>
+            <View class="absolute inset-0 items-center justify-center">
+              <EmptyState icon="star" title={t("component.chart.empty")} />
+            </View>
           </Show>
         </View>
       </View>
       <View class="flex-row ps-10">
         <For each={props.bars} key={(b) => b.id}>
           {(b, i) => (
-            <Text class="@Layout.fill text-center whitespace-nowrap text-caption font-semibold text-fg-muted data-skip:opacity-0" data-skip={props.bars.length > 8 && i() % 2 === 1}>{b().label}</Text>
+            <Text class="@Layout.fill text-center whitespace-nowrap truncate overflow-hidden text-caption font-semibold text-fg-muted data-skip:opacity-0" data-skip={props.bars.length > 8 && i() % 2 === 1}>{b().label}</Text>
           )}
         </For>
       </View>

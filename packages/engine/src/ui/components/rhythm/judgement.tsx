@@ -1,4 +1,5 @@
 import { Show, Text, View, formatNumber, packClass, t } from "@origingame/engine/ui";
+import { Badge } from "../../controls/badge";
 import "./rhythm.en.strings.ts";
 import { useDockedHudSlot } from "../../layout/hud-stage";
 
@@ -39,16 +40,9 @@ export function RhythmJudgement(props: RhythmJudgementProps) {
       data-compact={slot?.().compact}
       role="group"
       label={t("rhythm.judge.name")}
-      data-judgement-perfect={judgement() === "perfect"}
-      data-judgement-great={judgement() === "great"}
-      data-judgement-good={judgement() === "good"}
-      data-judgement-bad={judgement() === "bad"}
-      data-judgement-miss={judgement() === "miss"}
-      data-mark-fullcombo={props.mark === "fullCombo"}
-      data-mark-allperfect={props.mark === "allPerfect"}
     >
       <Show when={props.combo > 0 || props.broken}>
-        <View class={`flex-col items-center max-w-full`} data-broken={props.broken}>
+        <View class="flex-col items-center max-w-full gap-1">
           <Show when={!props.broken}>
             <Show when={Math.max(props.hit, 1)} keyed>
               {() => (
@@ -58,38 +52,28 @@ export function RhythmJudgement(props: RhythmJudgementProps) {
               )}
             </Show>
           </Show>
-          <View class={`flex-col items-center gap-0.5 @max-reflow/judgement-body:flex-row @max-reflow/judgement-body:flex-wrap @max-reflow/judgement-body:items-baseline @max-reflow/judgement-body:gap-2`}>
-            <Text
-              class={`text-base font-semibold uppercase whitespace-nowrap text-hud-accent-ink tracking-kicker @max-reflow/judgement-body:tracking-label data-broken:text-fg-muted data-broken:tracking-label`}
-              data-broken={props.broken}
-            >
-              {props.broken ? t("rhythm.judge.broken") : t("rhythm.judge.combo")}
-            </Text>
-            <Show when={!props.broken && props.mark !== ""}>
+          <View class="flex-col items-center gap-1 @max-reflow/judgement-body:flex-row @max-reflow/judgement-body:flex-wrap @max-reflow/judgement-body:items-center @max-reflow/judgement-body:gap-2">
+            <View class="scheme-dark px-2.5 py-0.5 rounded-capsule bg-stage/85 shadow-plate">
               <Text
-                class={`mt-1 @max-reflow/judgement-body:mt-0 text-xs font-semibold tracking-label uppercase whitespace-nowrap text-gold ${packClass("Chip", "frame")}`}
-                data-mark-fullcombo={props.mark === "fullCombo"}
-                data-mark-allperfect={props.mark === "allPerfect"}
+                class="text-sm font-bold uppercase whitespace-nowrap text-stage-fg tracking-kicker @max-reflow/judgement-body:tracking-label data-broken:text-stage-muted data-broken:tracking-label"
+                data-broken={props.broken}
               >
-                {props.mark === "allPerfect" ? t("rhythm.judge.allPerfect") : t("rhythm.judge.fullCombo")}
+                {props.broken ? t("rhythm.judge.broken") : t("rhythm.judge.combo")}
               </Text>
+            </View>
+            <Show when={!props.broken && props.mark !== ""}>
+              <Badge tone="gold" variant="solid">
+                {props.mark === "allPerfect" ? t("rhythm.judge.allPerfect") : t("rhythm.judge.fullCombo")}
+              </Badge>
             </Show>
           </View>
         </View>
       </Show>
       <Show when={judgement() !== "none" ? Math.max(props.hit, 1) : 0} keyed>
         {() => (
-        <View
-          class={`flex-col items-center max-w-full mt-6 @max-reflow/judgement-body:mt-3 animate-stamp`}
-          data-judgement-perfect={judgement() === "perfect"}
-          data-judgement-great={judgement() === "great"}
-          data-judgement-good={judgement() === "good"}
-          data-judgement-bad={judgement() === "bad"}
-          data-judgement-miss={judgement() === "miss"}
-        >
+        <View class="flex-col items-center max-w-full mt-6 @max-reflow/judgement-body:mt-3 gap-1 animate-stamp">
           <Text
             class={`max-w-full @Layout.text text-8xl @max-reflow/judgement-body:text-title group-data-compact/judgement:text-title leading-flat font-bold italic tracking-wide uppercase text-center whitespace-nowrap text-ellipsis overflow-hidden text-gold ${packClass("Hud", "text")} data-judgement-great:text-hud-accent-ink data-judgement-good:text-boon-ink data-judgement-bad:text-warn data-judgement-miss:text-fg-muted`}
-            data-judgement-perfect={judgement() === "perfect"}
             data-judgement-great={judgement() === "great"}
             data-judgement-good={judgement() === "good"}
             data-judgement-bad={judgement() === "bad"}
@@ -98,10 +82,10 @@ export function RhythmJudgement(props: RhythmJudgementProps) {
             {props.label !== "" ? props.label : (judgement() === "perfect" ? t("rhythm.judge.perfect") : (judgement() === "great" ? t("rhythm.judge.great") : (judgement() === "good" ? t("rhythm.judge.good") : (judgement() === "bad" ? t("rhythm.judge.bad") : t("rhythm.judge.miss")))))}
           </Text>
           <Show when={props.timing !== "" || props.offset !== ""}>
-            <View class={`flex-row items-baseline justify-center gap-1`}>
+            <View class="scheme-dark flex-row items-baseline justify-center gap-1.5 px-2.5 py-0.5 rounded-capsule bg-stage/85 shadow-plate">
               <Show when={props.timing !== ""}>
                 <Text
-                  class={`text-xs font-semibold tracking-label uppercase whitespace-nowrap text-fg data-timing-early:text-hud-accent-ink data-timing-late:text-late-ink`}
+                  class="text-xs font-bold tracking-label uppercase whitespace-nowrap text-stage-fg data-timing-early:text-info data-timing-late:text-warn"
                   data-timing-early={props.timing === "early"}
                   data-timing-late={props.timing === "late"}
                 >
@@ -110,7 +94,7 @@ export function RhythmJudgement(props: RhythmJudgementProps) {
               </Show>
               <Show when={props.offset !== ""}>
                 <Text
-                  class={`text-base font-bold tabular-nums whitespace-nowrap text-gold data-timing-early:text-hud-accent-ink data-timing-late:text-late-ink`}
+                  class="text-sm font-bold tabular-nums whitespace-nowrap text-stage-fg data-timing-early:text-info data-timing-late:text-warn"
                   data-timing-early={props.timing === "early"}
                   data-timing-late={props.timing === "late"}
                 >

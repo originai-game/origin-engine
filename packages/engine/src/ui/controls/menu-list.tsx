@@ -107,7 +107,7 @@ export function MenuEntry(props: MenuEntryProps): UiChild {
       <View class="relative @Layout.viewport transition-transform duration-control ease-out group-data-current/entry:translate-x-sm rtl:group-data-current/entry:-translate-x-sm">
         <Text class={`${packClass("MenuList", "label")} ${props.size === "md" ? packClass("MenuList", "label", "md") : ""}`}>{props.label}</Text>
         <Show when={props.line}>
-          <Text class={packClass("MenuList", "line")}>{props.line}</Text>
+          <Text class={`${packClass("MenuList", "line")} truncate`}>{props.line}</Text>
         </Show>
       </View>
       <Show when={!props.minor}>

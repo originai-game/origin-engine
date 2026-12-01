@@ -66,14 +66,14 @@ export function ScreenHeader(props: ScreenHeaderProps): UiChild {
             </Text>
           </Show>
           <Text
-            class={`${packClass("Screen", "heading")} truncate`}
+            class={`${packClass("Screen", "heading")} leading-snug truncate`}
             role="heading"
             level={props.level ?? 1}
           >
             {props.title}
           </Text>
           <Show when={props.subtitle}>
-            <Text class="text-sm text-fg-muted truncate">{props.subtitle}</Text>
+            <Text class="text-sm leading-snug text-fg-muted truncate">{props.subtitle}</Text>
           </Show>
         </View>
         <Show when={props.actions !== undefined}>

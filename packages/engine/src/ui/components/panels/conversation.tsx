@@ -1,5 +1,6 @@
 import { For, Image, Show, Text, View, createEffect, createMemo, packClass, t, untrack, useClock, useWorld, type UiEvent } from "@origingame/engine/ui";
 import type { Texture } from "@origingame/engine";
+import { Badge } from "../../controls/badge";
 import { Button } from "../../controls/button";
 import { Toolbar } from "../../controls/toolbar";
 import "./conversation.en.strings.ts";
@@ -100,9 +101,9 @@ export function RpgConversation(props: RpgConversationProps) {
       </Show>
       <View class="w-21/50 py-3 px-0 gap-2 @max-reflow/conversation-body:w-full @max-reflow/conversation-body:@Layout.fill @max-reflow/conversation-body:p-0">
         <Show when={props.speaker}>
-          <Text class={`font-bold text-lg text-gold-fg self-start max-w-full pe-4 ps-2 tracking-label bg-gold rounded-control py-0.5`}>
+          <Badge tone="gold" variant="solid" class="self-start text-sm px-3 py-0.5 max-w-full">
             {props.speaker}
-          </Text>
+          </Badge>
         </Show>
         <Text class={`text-2xl font-bold @max-reflow/conversation-body:text-lg`} label={props.line}>
           {shown()}
@@ -129,16 +130,16 @@ export function RpgConversation(props: RpgConversationProps) {
             </Button>
           </View>
       }>
-        <View class="@Layout.fill justify-center py-3 px-0 gap-0.5 @max-reflow/conversation-body:@Layout.break @max-reflow/conversation-body:p-0" role="listbox" label={t("rpg.talk.replies")}>
+        <View class={`@Layout.fill justify-center py-3 px-0 gap-1 @max-reflow/conversation-body:@Layout.break @max-reflow/conversation-body:p-0 ${packClass("List", "cascade")}`} role="listbox" label={t("rpg.talk.replies")}>
           <For each={props.replies} key={(r) => r.id}>
             {(r) => (
-            <View class="w-full">
-              <View class={`flex-row items-center justify-start gap-1 group/row relative text-fg transition duration-control w-full min-h-control-sm pointer-coarse:min-h-control py-1 px-3 ${r().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} hover:bg-surface-hover disabled:text-fg-subtle data-used:text-fg-subtle`} role="option" selected={r().id === props.selected} onPress={(e) => props.onReply?.(e, r().id)} data-used={r().used} data-selected={r().id === props.selected}>
-                <View class="absolute start-0 inset-y-0 w-indicator bg-hud-accent hidden group-data-selected/row:block" />
+            <View class={`w-full ${packClass("List", "item")}`}>
+              <View class={`flex-row items-center justify-start gap-1 group/row relative text-fg transition duration-control w-full min-h-control-sm pointer-coarse:min-h-control py-1.5 px-3 ${r().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} hover:bg-surface-hover disabled:text-fg-subtle data-used:text-fg-subtle`} role="option" selected={r().id === props.selected} onPress={(e) => props.onReply?.(e, r().id)} data-used={r().used} data-selected={r().id === props.selected}>
+                <View class="absolute start-0 inset-y-0 w-indicator bg-accent hidden group-data-selected/row:block" />
                 <View class="flex-row items-center w-full gap-3">
-                  <Text class={`tabular-nums min-w-icon-lg text-center font-bold ${r().id === props.selected ? packClass("Chip", "frame", "gold") : `${packClass("Chip", "frame")} text-gold group-data-used/row:text-fg-subtle`}`}>
+                  <Badge tone={r().id === props.selected ? "gold" : "neutral"} variant={r().id === props.selected ? "solid" : "soft"} class="min-w-icon-lg justify-center tabular-nums">
                     {t("rpg.talk.number", { number: r().number })}
-                  </Text>
+                  </Badge>
                   <Text class="@Layout.fill text-start">{r().text}</Text>
                   <View class="rotate-45 bg-gold shadow-glow shadow-gold ring-thick ring-glow size-dot-lg @Layout.content invisible group-data-selected/row:visible" />
                 </View>

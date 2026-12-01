@@ -1,4 +1,6 @@
 import { For, Icon, Scroll, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
+import { Badge } from "../../controls/badge";
+import { EmptyState } from "../base/empty-state";
 import "./rhythm.en.strings.ts";
 
 export interface RhythmDifficultyProps {
@@ -30,58 +32,50 @@ export function RhythmDifficulty(props: RhythmDifficultyProps) {
         </Text>
       </View>
       <Show when={(props.levels ?? []).length} fallback={
-        <View role="status" class={`self-start py-2 px-3 bg-well`}>
-          <Text class={`text-base text-fg`}>{t("rhythm.difficulty.empty")}</Text>
-        </View>
+        <EmptyState icon="music" title={t("rhythm.difficulty.empty")} />
       }>
-        <Scroll class={``}>
-          <View role="listbox" label={t("rhythm.difficulty.list")} class={`flex flex-row flex-wrap gap-2 py-0.5 px-0.5 pt-2 w-full`}>
+        <Scroll class="mask-scroll-y">
+          <View role="listbox" label={t("rhythm.difficulty.list")} class={`flex flex-row flex-wrap gap-2 py-0.5 px-0.5 pt-2 w-full ${packClass("List", "cascade")}`}>
             <For each={props.levels ?? []} key={(l) => l.id}>
               {(l) => (
                 <View
-                  class={`group/difficulty relative @Layout.viewport w-tile max-w-full min-h-xl flex-col items-stretch justify-start pt-3.25 @max-reflow/difficulty-body:pt-1.75 px-4.5 @max-reflow/difficulty-body:px-2.5 pb-sm transition duration-control bg-tile hover:bg-glass shadow-none rounded-none data-selected:bg-surface-hover data-selected:inset-shadow-bar data-selected:inset-shadow-hud-accent data-selected:-translate-y-xs @max-reflow/difficulty-body:data-selected:translate-y-0 disabled:opacity-dim disabled:bg-tile disabled:shadow-none`}
+                  class={`group/difficulty relative overflow-hidden @Layout.viewport w-tile max-w-full min-h-xl flex-col items-stretch justify-start pt-3.25 @max-reflow/difficulty-body:pt-1.75 px-4.5 @max-reflow/difficulty-body:px-2.5 pb-sm transition duration-control hover:bg-surface-hover data-selected:-translate-y-xs @max-reflow/difficulty-body:data-selected:translate-y-0 ${l().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} ${packClass("List", "item")}`}
                   role="option"
                   label={t("rhythm.difficulty.ratingName", { label: l().label, rating: l().rating })}
                   selected={l().id === props.selected}
                   disabled={l().locked}
                   onPress={(e) => props.onChoose?.(e, l().id)}
-                  data-locked={l().locked}
                   data-tier-easy={l().tier === "easy"}
-                  data-tier-normal={l().tier === "normal"}
                   data-tier-hard={l().tier === "hard"}
                   data-tier-expert={l().tier === "expert"}
                   data-tier-master={l().tier === "master"}
                   data-tier-special={l().tier === "special"}
                   data-selected={l().id === props.selected}
                 >
-                  <View class={`absolute left-0 right-0 top-0 h-meter-thin bg-chart-normal group-data-tier-easy/difficulty:bg-chart-easy group-data-tier-hard/difficulty:bg-chart-hard group-data-tier-expert/difficulty:bg-chart-expert group-data-tier-master/difficulty:bg-chart-master group-data-tier-special/difficulty:bg-fever`} />
+                  <View class={`absolute left-0 right-0 top-0 h-meter-thin bg-info group-data-tier-easy/difficulty:bg-success group-data-tier-hard/difficulty:bg-warn group-data-tier-expert/difficulty:bg-danger group-data-tier-master/difficulty:bg-epic group-data-tier-special/difficulty:bg-gold`} />
                   <View class={`flex-col items-start @Layout.viewport gap-0.5 @max-reflow/difficulty-body:flex-row @max-reflow/difficulty-body:flex-wrap @max-reflow/difficulty-body:items-center @max-reflow/difficulty-body:gap-x-1`}>
                     <View class={`flex-row items-center flex-wrap gap-y-0.5 gap-x-1 max-w-full @Layout.text @max-reflow/difficulty-body:@Layout.fill @max-reflow/difficulty-body:@Layout.break`}>
-                      <Text class={`text-xs font-bold tracking-label uppercase @Layout.text max-w-full whitespace-nowrap text-ellipsis overflow-hidden text-chart-normal group-data-tier-easy/difficulty:text-chart-easy group-data-tier-hard/difficulty:text-chart-hard group-data-tier-expert/difficulty:text-chart-expert group-data-tier-master/difficulty:text-chart-master group-data-tier-special/difficulty:text-fever-ink group-data-selected/difficulty:text-fg`}>
+                      <Text class={`text-xs font-bold tracking-label uppercase @Layout.text max-w-full whitespace-nowrap text-ellipsis overflow-hidden ${l().locked ? "text-fg-muted" : "text-info group-data-tier-easy/difficulty:text-success group-data-tier-hard/difficulty:text-warn group-data-tier-expert/difficulty:text-danger group-data-tier-master/difficulty:text-epic group-data-tier-special/difficulty:text-gold group-data-selected/difficulty:text-fg"}`}>
                         {l().label}
                       </Text>
                       <Show when={l().locked}>
-                        <View class={`flex-row items-center gap-1  ${packClass("Chip", "frame")}`} data-tag-locked={true}>
-                          <Icon class={`size-icon-sm opacity-quiet`} name="lock" />
-                          <Text class={`text-xs font-bold tracking-label uppercase whitespace-nowrap opacity-quiet`}>{t("rhythm.difficulty.locked")}</Text>
-                        </View>
+                        <Badge tone="neutral" variant="soft" class="gap-0.5">
+                          <Icon class="size-icon-xs" name="lock" />
+                          <Text class="whitespace-nowrap">{t("rhythm.difficulty.locked")}</Text>
+                        </Badge>
                       </Show>
                       <Show when={l().id === props.selected}>
-                        <View class={`flex-row items-center  ${packClass("Chip", "frame")}`} data-tag-selected={true}>
-                          <Text class={`text-xs font-bold tracking-label uppercase whitespace-nowrap`}>{t("rhythm.difficulty.selected")}</Text>
-                        </View>
+                        <Badge tone="accent" variant="soft">{t("rhythm.difficulty.selected")}</Badge>
                       </Show>
                     </View>
                     <View class={`self-start @max-reflow/difficulty-body:self-center`}>
-                      <Text class={`text-7xl @max-reflow/difficulty-body:text-3xl leading-none font-bold tabular-nums whitespace-nowrap text-fg disabled:text-fg-muted`}>
+                      <Text class={`text-7xl @max-reflow/difficulty-body:text-3xl leading-none font-bold tabular-nums whitespace-nowrap ${l().locked ? "text-fg-muted" : "text-fg"}`}>
                         {t("rhythm.difficulty.rating", { rating: l().rating })}
                       </Text>
                     </View>
-                    <View class={`flex-row items-center max-w-full @Layout.text @max-reflow/difficulty-body:@Layout.content`}>
+                    <View class={`flex-row items-center gap-1.5 max-w-full @Layout.text @max-reflow/difficulty-body:@Layout.content`}>
                       <Show when={l().grade !== ""}>
-                        <View class={`flex-row items-center  text-gold ${packClass("Chip", "frame")}`} data-tag-grade={true}>
-                          <Text class={`text-xs font-bold tracking-label uppercase whitespace-nowrap`}>{l().grade}</Text>
-                        </View>
+                        <Badge tone="gold" variant="solid">{l().grade}</Badge>
                       </Show>
                       <Text class={`@Layout.text text-base font-bold tabular-nums whitespace-nowrap text-ellipsis overflow-hidden text-fg-muted`}>
                         {l().score !== "" ? l().score : t("rhythm.difficulty.unplayed")}

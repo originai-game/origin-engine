@@ -1,9 +1,10 @@
 import { For, Icon, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
+import { Badge } from "../../controls/badge";
 import "./menu.en.strings.ts";
 
 /** One entry row: dim type on the pack's row, lit by the hover ground and its leading edge under the pointer, the keys or the focus; a disabled row faint and shadowless. */
 const row =
-  `group/row transition duration-control w-full h-auto min-h-control-sm p-0 pointer-coarse:min-h-control text-fg-muted hover:bg-surface-hover hover:text-fg hover:inset-shadow-bar hover:inset-shadow-hud-accent focus-visible:bg-surface-hover focus-visible:text-fg focus-visible:inset-shadow-bar focus-visible:inset-shadow-hud-accent active:bg-surface-hover active:text-fg active:inset-shadow-bar active:inset-shadow-hud-accent disabled:bg-transparent disabled:bg-none disabled:shadow-none disabled:text-fg-subtle data-danger:text-danger data-danger:hover:text-danger data-danger:focus-visible:text-danger disabled:data-danger:text-fg-subtle ${packClass("Row", "frame")}`;
+  `group/row transition duration-control w-full h-auto min-h-control-sm p-0 pointer-coarse:min-h-control text-fg-muted hover:bg-surface-hover hover:text-fg hover:inset-shadow-bar hover:inset-shadow-accent focus-visible:bg-surface-hover focus-visible:text-fg focus-visible:inset-shadow-bar focus-visible:inset-shadow-accent active:bg-surface-hover active:text-fg active:inset-shadow-bar active:inset-shadow-accent disabled:bg-transparent disabled:shadow-none disabled:text-fg-subtle data-danger:text-danger data-danger:hover:text-danger data-danger:focus-visible:text-danger disabled:data-danger:text-fg-subtle ${packClass("Row", "frame")}`;
 
 export interface MenuProps {
   /** Caller classes, applied last to the root. */
@@ -34,7 +35,7 @@ export interface MenuProps {
  */
 export function Menu(props: MenuProps) {
   return (
-    <View class={`@container/menu-body @Layout.pane w-pane-xs max-w-full from-raised-pressed shadow-overlay inset-shadow-lit inset-ring-hairline inset-ring-border gap-0 ${packClass("Panel", "frame", "flush")} ${props.class ?? ""}`} role="menu" label={props.label || t("component.menu.name")}>
+    <View class={`@container/menu-body @Layout.pane w-pane-xs max-w-full shadow-overlay gap-0 ${packClass("Panel", "frame", "flush")} ${props.class ?? ""}`} role="menu" label={props.label || t("component.menu.name")}>
       <Show when={props.submenu !== ""}>
         <View class={row} role="menuitem" label={t("component.menu.back")} onPress={(e) => props.onBack?.(e)}>
           <View class="flex-row items-center w-full gap-2">
@@ -44,7 +45,7 @@ export function Menu(props: MenuProps) {
             </Text>
           </View>
         </View>
-        <View class="w-auto self-stretch h-line bg-rim my-1 mx-4" role="separator" />
+        <View class="w-auto self-stretch h-line bg-border-muted my-1 mx-4" role="separator" />
       </Show>
       <For each={props.entries}>
         {(e) => (
@@ -66,19 +67,19 @@ export function Menu(props: MenuProps) {
                         <Icon class="size-full" name={e().icon} />
                       </Show>
                       <Show when={e().kind === "check" && e().checked}>
-                        <Icon name="check" class="text-hud-accent-ink size-3/4" />
+                        <Icon name="check" class="text-accent-ink size-3/4" />
                       </Show>
                       <Show when={e().kind === "radio" && e().checked}>
-                        <View class="bg-hud-accent rotate-45 size-9/20" />
+                        <View class="bg-accent rotate-45 size-9/20" />
                       </Show>
                     </View>
                     <Text class="@Layout.viewport text-start text-base leading-snug font-semibold break-words">
                       {e().label}
                     </Text>
                     <Show when={e().shortcut}>
-                      <Text class={`font-bold text-xs leading-snug text-fg-muted tracking-sm whitespace-nowrap group-disabled/row:text-fg-subtle ${packClass("Chip", "frame")}`}>
+                      <Badge tone="neutral" variant="soft" class="tabular-nums">
                         {e().shortcut}
-                      </Text>
+                      </Badge>
                     </Show>
                     <Show when={e().more}>
                       <Icon class="size-icon-sm rtl:-scale-x-100 rtl:scale-y-100" name="chevronRight" />
@@ -91,7 +92,7 @@ export function Menu(props: MenuProps) {
                 </Text>
               </Show>
             }>
-              <View class="w-auto self-stretch h-line bg-rim my-1 mx-4" role="separator" />
+              <View class="w-auto self-stretch h-line bg-border-muted my-1 mx-4" role="separator" />
             </Show>
           </Show>
         )}

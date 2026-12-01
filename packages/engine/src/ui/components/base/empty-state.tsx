@@ -32,7 +32,7 @@ export function EmptyState(props: EmptyStateProps) {
       label={props.title || t("base.empty.title")}
     >
       <Show when={props.icon ?? "bag"}>
-        <View class={`justify-center items-center gap-4 size-xl rounded-capsule ${packClass("Well", "frame")}`}>
+        <View class={`${packClass("Well", "frame")} p-0 justify-center items-center gap-4 size-xl rounded-capsule`}>
           <Icon class="text-fg-muted size-icon-xl" name={props.icon ?? "bag"} />
         </View>
       </Show>

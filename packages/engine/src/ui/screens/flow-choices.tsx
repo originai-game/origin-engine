@@ -1,5 +1,6 @@
 import { For, Show, Text, View, createMemo, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import type { CheckView, FlowView, QteView, TextSpan } from "@origingame/engine";
+import { Badge } from "../controls/badge";
 import { Progress } from "../controls/progress";
 import { Button } from "../controls/button";
 import "./flow-choices.en.strings.ts";
@@ -145,6 +146,7 @@ export function FlowChoices(props: FlowChoicesProps) {
             <For each={now().spots} key={(s) => s.key}>
               {(s) => (
                 <Button
+                  variant="ghost"
                   class={`flex-row items-center justify-center gap-1 absolute min-w-control min-h-control pointer-events-auto ${
                     s().shape === "circle" ? "rounded-full" : "rounded-control"
                   } ${packClass("Flow", "hotspot")} ${
@@ -153,7 +155,6 @@ export function FlowChoices(props: FlowChoicesProps) {
                       : ""
                   }`}
                   label={s().label}
-                  data-inspected={s().inspected}
                   disabled={s().kind === "choice" && now().locked}
                   style={{
                     left: `${s().left * 100}%`,
@@ -190,18 +191,15 @@ export function FlowChoices(props: FlowChoicesProps) {
                   <For each={now().choices} key={(c) => c.index}>
                     {(c) => (
                       <Button
-                        class={`@Layout.viewport flex-col w-action min-h-control-lg items-center justify-center gap-1 py-2 px-3 pointer-events-auto transition-transform duration-control active:scale-press disabled:opacity-dim @max-md/flow-choices:@Layout.pane ${packClass("Button", "plate")} ${
-                          c().chosen ? packClass("Button", "plate", "primary") : ""
-                        } ${c().isDefault ? "ring-regular ring-gold" : ""}`}
+                        variant={c().chosen ? "primary" : "neutral"}
+                        class={`@Layout.viewport flex-col w-action min-h-control-lg items-center justify-center gap-1 py-2 px-3 pointer-events-auto transition-transform duration-control active:scale-press @max-md/flow-choices:@Layout.pane ${c().isDefault ? "ring-regular ring-gold" : ""}`}
                         current={c().chosen}
-                        data-chosen={c().chosen}
-                        data-visited={c().visited}
                         disabled={!c().enabled || now().locked}
                         onPress={(e) => {
                           if (c().enabled && !now().locked) props.onChoose?.(e, c().index);
                         }}
                       >
-                        <View class="flex-row items-center justify-center gap-2">
+                        <View class="flex-row flex-wrap items-center justify-center gap-2">
                           <Show when={c().qte && c().qte!.action}>
                             <View class={`${packClass("Qte", "key")} ${packClass("Qte", "key", qteKeyVariant(c(), now().locked))}`}>
                               <Show when={c().enabled && !now().locked && !now().held && !c().qte!.done && c().qte!.grade === ""}>
@@ -218,18 +216,18 @@ export function FlowChoices(props: FlowChoicesProps) {
                           </Show>
                           <Text class="text-lg font-semibold leading-snug text-center">{c().text}</Text>
                           <Show when={c().check}>
-                            <Text class={`text-xs font-bold uppercase ${packClass("Chip", "frame")}`}>
+                            <Badge tone="accent" variant="soft">
                               {`${c().check!.stat} ${Math.round(c().check!.chance * 100)}%`}
-                            </Text>
+                            </Badge>
                           </Show>
                           <Show when={c().visited}>
-                            <Text class={`text-xs font-semibold uppercase tracking-wide ${packClass("Chip", "frame")}`}>
+                            <Badge tone="neutral" variant="soft">
                               {t("screen.flow-choices.visited")}
-                            </Text>
+                            </Badge>
                           </Show>
                         </View>
                         <Show when={!c().enabled && c().reason}>
-                          <Text class="text-xs leading-snug text-center opacity-dim">{c().reason}</Text>
+                          <Text class="text-xs leading-snug text-center text-fg-muted">{c().reason}</Text>
                         </Show>
                         <Show when={c().qte !== null}>
                           <Show

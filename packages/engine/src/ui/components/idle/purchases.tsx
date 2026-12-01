@@ -1,6 +1,8 @@
 import {For, Icon, Scroll, Show, Text, packClass, type UiEvent, View, formatNumber, t} from "@origingame/engine/ui";
+import { Badge } from "../../controls/badge";
 import { Button } from "../../controls/button";
 import { SegmentedControlPrimitive } from "../../controls/segmented-control";
+import { EmptyState } from "../base/empty-state";
 import "./idle.en.strings.ts";
 
 export interface IdlePurchasesProps {
@@ -54,80 +56,75 @@ export function IdlePurchases(props: IdlePurchasesProps) {
         </Show>
       </View>
       <Show when={(props.upgrades ?? []).length} fallback={
-          <Text class={`text-caption text-fg-muted @Layout.fill text-center p-4`} role="status">
-            {t("idle.purchases.empty")}
-          </Text>
+          <EmptyState icon="gear" title={t("idle.purchases.empty")} />
       }>
-        <View class="@Layout.fill gap-0">
-          <Scroll class="" contentClass="gap-0">
-            <View class="w-full pt-0 pb-4 px-0 gap-1" label={props.title !== '' ? props.title : t("idle.purchases.name")}>
-              <For each={props.upgrades}>
-                {(u) => (
-                <View class={`group/row relative flex-row items-center bg-layer-2 text-fg transition duration-control py-1 px-2 gap-3 @max-reflow/purchases-body:flex-wrap ${packClass("Row", "frame")}`} label={u().name} data-maxed={u().maxed} data-not-affordable={!(u().affordable)} data-locked={u().locked}>
-                  <View class="absolute start-0 inset-y-xs w-indicator bg-hud-accent" />
-                  <View class={`justify-center items-center gap-2 size-lg group-data-locked/row:opacity-dim @max-reflow/purchases-body:size-md ${packClass("Slot", "frame")}`}>
-                    <Icon class="size-16/25" name={u().locked ? 'lock' : u().icon} />
-                  </View>
-                  <View class="@Layout.fill gap-0.5 @max-reflow/purchases-body:@Layout.fill">
-                    <View class="flex-row items-center w-full gap-2">
-                      <Text class={`text-fg  text-start whitespace-nowrap text-ellipsis text-base font-semibold overflow-hidden group-data-locked/row:text-fg-subtle`}>
-                        {u().name}
-                      </Text>
-                      <Show when={u().level > 0}>
-                        <Text class={`font-bold text-xs leading-4.5 tabular-nums text-fg-muted transition duration-control whitespace-nowrap ${packClass("Chip", "frame")} rounded-capsule`} data-tag-level={true}>
-                          {t("idle.purchases.level", { level: formatNumber(u().level) })}
+        <Scroll class="@Layout.fill mask-scroll-y" contentClass={`w-full pt-0 pb-2 px-0 gap-1.5 ${packClass("List", "cascade")}`} label={props.title !== '' ? props.title : t("idle.purchases.name")}>
+          <For each={props.upgrades}>
+            {(u) => (
+            <View class={`group/row relative flex-row items-center text-fg transition duration-control py-1.5 px-2.5 gap-3 @max-reflow/purchases-body:flex-wrap ${packClass("Row", "frame")} ${packClass("List", "item")}`} label={u().name} data-locked={u().locked}>
+              <Show when={u().affordable && !u().maxed && !u().locked}>
+                <View class="absolute start-0 inset-y-xs w-indicator bg-accent" />
+              </Show>
+              <View class={`justify-center items-center size-lg group-data-locked/row:opacity-dim @max-reflow/purchases-body:size-md ${packClass("Tile", "frame")}`}>
+                <Icon class="size-16/25 text-fg" name={u().locked ? 'lock' : u().icon} />
+              </View>
+              <View class="@Layout.fill gap-0.5 @max-reflow/purchases-body:@Layout.fill">
+                <View class="flex-row items-center w-full gap-2">
+                  <Text class={`text-fg text-start whitespace-nowrap text-ellipsis text-base font-semibold overflow-hidden group-data-locked/row:text-fg-subtle`}>
+                    {u().name}
+                  </Text>
+                  <Show when={u().level > 0}>
+                    <Badge tone="neutral" variant="soft" class="tabular-nums">
+                      {t("idle.purchases.level", { level: formatNumber(u().level) })}
+                    </Badge>
+                  </Show>
+                </View>
+                <Text class={`text-caption text-fg-muted text-start group-data-locked/row:text-fg-subtle`}>
+                  {u().effect}
+                </Text>
+              </View>
+              <View class="items-end max-w-1/2 gap-1 @max-reflow/purchases-body:flex-row @max-reflow/purchases-body:@Layout.content @max-reflow/purchases-body:@Layout.break @max-reflow/purchases-body:items-center @max-reflow/purchases-body:max-w-full @max-reflow/purchases-body:justify-end">
+                <Show when={u().maxed}>
+                  <Badge tone="success" variant="soft">
+                    {t("idle.purchases.maxed")}
+                  </Badge>
+                </Show>
+                <Show when={!u().maxed && u().locked}>
+                  <Badge tone="neutral" variant="soft">
+                    {t("idle.purchases.locked")}
+                  </Badge>
+                </Show>
+                <Show when={!u().maxed && !u().locked && !u().affordable}>
+                  <Badge tone="danger" variant="soft">
+                    {t("idle.purchases.short")}
+                  </Badge>
+                </Show>
+                <Show when={!u().maxed}>
+                  <Button variant="primary" size="sm" class="min-w-action max-w-full py-1 px-2.5" disabled={!u().affordable || u().maxed || u().locked} label={u().cost ? t("idle.purchases.buyFor", { name: u().name, cost: u().cost }) : t("idle.purchases.buyNamed", { name: u().name })} onPress={(e) => props.onBuy?.(e, u().id)}>
+                    <View class="items-center max-w-full gap-0">
+                      <Show when={u().count}>
+                        <Text class="tabular-nums text-current whitespace-nowrap text-xs font-bold">
+                          {u().count}
                         </Text>
                       </Show>
-                    </View>
-                    <Text class={`text-caption text-fg-muted text-start group-data-locked/row:text-fg-subtle`}>
-                      {u().effect}
-                    </Text>
-                  </View>
-                  <View class="items-end max-w-1/2 gap-1 @max-reflow/purchases-body:flex-row @max-reflow/purchases-body:@Layout.content @max-reflow/purchases-body:@Layout.break @max-reflow/purchases-body:items-center @max-reflow/purchases-body:max-w-full @max-reflow/purchases-body:justify-end">
-                    <Show when={u().maxed}>
-                      <Text class={`font-bold text-xs leading-4.5 tabular-nums text-fg-muted transition duration-control whitespace-nowrap tracking-label uppercase ${packClass("Chip", "frame")}`}>
-                        {t("idle.purchases.maxed")}
-                      </Text>
-                    </Show>
-                    <Show when={!u().maxed && u().locked}>
-                      <Text class={`font-bold text-xs leading-4.5 tabular-nums text-fg-muted transition duration-control whitespace-nowrap tracking-label uppercase ${packClass("Chip", "frame")}`}>
-                        {t("idle.purchases.locked")}
-                      </Text>
-                    </Show>
-                    <Show when={!u().maxed && !u().locked && !u().affordable}>
-                      <Text class={`font-bold text-xs leading-4.5 tabular-nums transition duration-control whitespace-nowrap tracking-label uppercase ${packClass("Chip", "frame", "danger")}`}>
-                        {t("idle.purchases.short")}
-                      </Text>
-                    </Show>
-                    <Show when={!u().maxed}>
-                      <Button variant="primary" class={`min-h-control min-w-action max-w-full py-0.5 px-2 data-not-affordable:text-danger`} disabled={!u().affordable || u().maxed || u().locked} label={u().cost ? t("idle.purchases.buyFor", { name: u().name, cost: u().cost }) : t("idle.purchases.buyNamed", { name: u().name })} onPress={(e) => props.onBuy?.(e, u().id)} data-not-affordable={!(u().affordable)}>
-                        <View class="items-center max-w-full gap-0">
-                          <Show when={u().count}>
-                            <Text class={`tabular-nums text-current whitespace-nowrap text-xs font-bold opacity-quiet`}>
-                              {u().count}
-                            </Text>
-                          </Show>
-                          <Show when={u().cost} fallback={
-                              <Text>{t("idle.purchases.buy")}</Text>
-                          }>
-                            <View class={`flex-row items-center text-current max-w-full font-bold gap-0.5`}>
-                              <Icon class="size-icon-sm" name={u().costIcon} />
-                              <Text class="whitespace-nowrap text-ellipsis tabular-nums overflow-hidden ">
-                                {u().cost}
-                              </Text>
-                            </View>
-                          </Show>
+                      <Show when={u().cost} fallback={
+                          <Text>{t("idle.purchases.buy")}</Text>
+                      }>
+                        <View class="flex-row items-center text-current max-w-full font-bold gap-0.5">
+                          <Icon class="size-icon-sm" name={u().costIcon} />
+                          <Text class="whitespace-nowrap text-ellipsis tabular-nums overflow-hidden">
+                            {u().cost}
+                          </Text>
                         </View>
-                      </Button>
-                    </Show>
-                  </View>
-                </View>
-                )}
-              </For>
+                      </Show>
+                    </View>
+                  </Button>
+                </Show>
+              </View>
             </View>
-          </Scroll>
-          <View class={`absolute bottom-0 h-xs pointer-events-none bg-linear-to-b from-transparent to-surface inset-x-0`} />
-        </View>
+            )}
+          </For>
+        </Scroll>
       </Show>
     </View>
   );

@@ -1,7 +1,19 @@
 import type { Texture } from "@origingame/engine";
 import { For, Icon, Image, Show, Text, View, packClass, t } from "@origingame/engine/ui";
+import { Badge, type BadgeTone } from "../../controls/badge";
 import "./rhythm.en.strings.ts";
 import { useDockedHudSlot } from "../../layout/hud-stage";
+
+function tierTone(tier: string): BadgeTone {
+  switch (tier) {
+    case "easy": return "success";
+    case "hard": return "warn";
+    case "expert": return "danger";
+    case "master":
+    case "special": return "accent";
+    default: return "info";
+  }
+}
 
 export interface RhythmSongPlateProps {
   class?: string;
@@ -37,13 +49,13 @@ export function RhythmSongPlate(props: RhythmSongPlateProps) {
       role="group"
       label={t("rhythm.plate.name", { title: props.title })}
     >
-      <View class={`@Layout.content size-art max-w-full @max-reflow/song-plate-body:size-lg group-data-compact/song-plate:size-lg rounded-panel bg-linear-to-b from-rim-strong via-rim to-rim-soft p-0.5`}>
+      <View class={`@Layout.content size-art max-w-full @max-reflow/song-plate-body:size-lg group-data-compact/song-plate:size-lg overflow-hidden ${packClass("Tile", "frame")}`}>
         <Show when={props.jacket} fallback={
-          <View class={`size-full rounded-panel bg-plate-hi flex-row items-center justify-center`}>
-            <Icon class={`size-11/25 text-hud-accent-ink`} name="music" />
+          <View class="size-full flex-row items-center justify-center">
+            <Icon class="size-11/25 text-accent-ink" name="music" />
           </View>
         }>
-          <Image class={`size-full rounded-panel object-cover`} src={props.jacket} />
+          <Image class="size-full object-cover" src={props.jacket} />
         </Show>
       </View>
       <View class={`flex-col gap-0.5 @Layout.viewport`}>
@@ -56,24 +68,17 @@ export function RhythmSongPlate(props: RhythmSongPlateProps) {
           </Text>
         </Show>
         <Show when={props.chart !== "" || (props.modifiers ?? []).length}>
-          <View class={`flex flex-row flex-wrap gap-1 mt-0.5`}>
+          <View class="flex flex-row flex-wrap gap-1 mt-0.5">
             <Show when={props.chart !== ""}>
-              <Text
-                class={`max-w-full py-0 px-1 text-xs font-bold tracking-label uppercase whitespace-nowrap text-ellipsis overflow-hidden text-fg bg-chart-normal rounded-control data-tier-easy:bg-chart-easy data-tier-hard:bg-chart-hard data-tier-expert:bg-fever data-tier-master:bg-chart-master data-tier-special:bg-chart-master`}
-                data-tier-easy={props.tier === "easy"}
-                data-tier-hard={props.tier === "hard"}
-                data-tier-expert={props.tier === "expert"}
-                data-tier-master={props.tier === "master"}
-                data-tier-special={props.tier === "special"}
-              >
+              <Badge tone={tierTone(props.tier)} variant="solid" class="max-w-full">
                 {props.rating > 0 ? t("rhythm.plate.chart", { chart: props.chart, rating: props.rating }) : props.chart}
-              </Text>
+              </Badge>
             </Show>
             <For each={props.modifiers ?? []} key={(m) => m.id}>
               {(m) => (
-                <Text class={`max-w-full text-xs font-bold tracking-label uppercase whitespace-nowrap text-ellipsis overflow-hidden ${packClass("Chip", "frame")}`}>
+                <Badge tone="neutral" variant="soft" class="max-w-full">
                   {m().label}
-                </Text>
+                </Badge>
               )}
             </For>
           </View>

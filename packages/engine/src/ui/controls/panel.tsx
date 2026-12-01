@@ -60,12 +60,12 @@ export function Panel(props: PanelProps): UiChild {
             </Show>
             <View class="flex-col @Layout.viewport min-w-0 gap-xxs">
               <Show when={props.title}>
-                <Text class={`${packClass("Panel", "title")} truncate`} role="heading" level={2}>
+                <Text class={`${packClass("Panel", "title")} leading-snug truncate`} role="heading" level={2}>
                   {props.title}
                 </Text>
               </Show>
               <Show when={props.subtitle}>
-                <Text class="text-sm text-fg-muted truncate">{props.subtitle}</Text>
+                <Text class="text-sm text-fg-muted leading-snug truncate">{props.subtitle}</Text>
               </Show>
             </View>
           </View>
