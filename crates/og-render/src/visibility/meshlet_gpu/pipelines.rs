@@ -53,8 +53,8 @@ impl MeshletGpu {
         let camera = || self.frame.iter().filter(|d| d.lit);
         let missing = camera().any(|d| {
             let b = &batches[d.batch as usize];
-            !self.lit.contains_key(&(b.faces, b.effects))
-                || (prepass && !self.prepass.contains_key(&b.faces))
+            !self.lit.contains_key(&(b.faces, b.effects, b.dissolve))
+                || (prepass && !self.prepass.contains_key(&(b.faces, b.dissolve)))
         });
         if !missing {
             return;
@@ -71,14 +71,22 @@ impl MeshletGpu {
         });
         for d in self.frame.iter().filter(|d| d.lit) {
             let b = &batches[d.batch as usize];
-            self.lit.entry((b.faces, b.effects)).or_insert_with(|| {
+            let lit_key = (b.faces, b.effects, b.dissolve);
+            self.lit.entry(lit_key).or_insert_with(|| {
                 crate::hdr_pipeline_facing(
                     device,
-                    &[("EFFECTS", b.effects as u32 as f64)],
+                    &[
+                        ("EFFECTS", b.effects as u32 as f64),
+                        ("DISCARD", b.dissolve as u32 as f64),
+                    ],
                     b.faces.front(),
                     crate::HdrPipeline {
-                        alpha_to_coverage: true,
-                        label: "pbr meshlet",
+                        alpha_to_coverage: b.dissolve,
+                        label: if b.dissolve {
+                            "pbr meshlet cutout"
+                        } else {
+                            "pbr meshlet opaque"
+                        },
                         layout: &layout,
                         module,
                         vs: "vs_meshlet",
@@ -93,19 +101,21 @@ impl MeshletGpu {
                 )
             });
             if prepass {
-                self.prepass.entry(b.faces).or_insert_with(|| {
-                    crate::prepass_pipeline(
-                        device,
-                        (&layout, &layout),
-                        module,
-                        b.faces,
-                        false,
-                        true,
-                        None,
-                        Some(("vs_prepass_meshlet", "fs_prepass", false)),
-                        &[],
-                    )
-                });
+                self.prepass
+                    .entry((b.faces, b.dissolve))
+                    .or_insert_with(|| {
+                        crate::prepass_pipeline(
+                            device,
+                            (&layout, &layout),
+                            module,
+                            b.faces,
+                            false,
+                            b.dissolve,
+                            None,
+                            Some(("vs_prepass_meshlet", "fs_prepass", false)),
+                            &[],
+                        )
+                    });
             }
         }
     }

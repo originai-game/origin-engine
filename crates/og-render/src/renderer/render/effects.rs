@@ -199,9 +199,15 @@ impl Renderer {
             .as_ref()
             .is_some_and(|o| o.ui.needs_depth());
         // Walked once, every instance: a still town's 94,784 compared twice
-        // a frame was a tenth of its render call.
-        let instances_moved =
-            (taa_on || motion_blur.is_some()) && (objects_moved || crate::debris::moving(scene));
+        // a frame was a tenth of its render call. Open to SSR/SSGI too so
+        // moving objects carry valid motion vectors even without TAA.
+        let instances_moved = (taa_on || motion_blur.is_some() || ssr.is_some() || gi.is_some())
+            && (objects_moved || crate::debris::moving(scene));
+        let wind_animated = scene.atmosphere.wind.is_some_and(|w| w.strength > 0.0)
+            && (!scene.world.grass.is_empty()
+                || !scene.world.scatters.is_empty()
+                || batches.iter().any(|b| b.foliage));
+        let custom_displaced = batches.iter().any(|b| b.shader.is_some());
         let prepass = !custom_posts.is_empty()
             || ao_target
             || contact
@@ -243,7 +249,13 @@ impl Renderer {
             // culling and the meshlet path carry the previous transforms
             // too: cull_gpu.rs `previous`).
             || (taa_on
-                && (skinned_motion == Some(true) || batches.iter().any(|b| b.simulated) || !skinned.garments.is_empty() || skinned.baked_moved || instances_moved));
+                && (skinned_motion == Some(true)
+                    || batches.iter().any(|b| b.simulated)
+                    || !skinned.garments.is_empty()
+                    || skinned.baked_moved
+                    || instances_moved
+                    || wind_animated
+                    || custom_displaced));
         if self.has_opaque_plate_over(scene) {
             return FrameEffects {
                 ao: None,

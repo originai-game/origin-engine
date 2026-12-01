@@ -1,5 +1,6 @@
-//! Per-engine texture preparation. One worker, not one thread per texture;
-//! dropping the engine closes its queue and discards unfinished answers.
+//! Per-engine texture preparation. A bounded multi-worker pool (sized to
+//! `og_lanes::threads()`, clamped to 1..=4); dropping the engine closes its
+//! queue and discards unfinished answers.
 
 use crate::{Hooks, TextureWork};
 use og_bundle::runtime::CookedTexture;
@@ -7,7 +8,7 @@ use og_render::{TextureFormats, TextureSource};
 use std::collections::HashMap;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::{
-    Arc,
+    Arc, Mutex,
     atomic::{AtomicBool, Ordering},
 };
 use std::time::Instant;
@@ -207,15 +208,34 @@ impl Textures {
             };
             if self.worker.is_none() {
                 let (send, receive) = mpsc::channel::<Job>();
-                match std::thread::Builder::new()
-                    .name("og-textures".into())
-                    .spawn(move || {
-                        while let Ok(job) = receive.recv() {
-                            job();
-                        }
-                    }) {
-                    Ok(_) => self.worker = Some(send),
-                    Err(e) => return Started::Failed(format!("texture worker: {e}")),
+                let shared = Arc::new(Mutex::new(receive));
+                let workers = (og_lanes::threads() as usize).clamp(1, 4);
+                let mut spawned = 0usize;
+                for idx in 0..workers {
+                    let rx = shared.clone();
+                    if std::thread::Builder::new()
+                        .name(format!("og-textures-{idx}"))
+                        .spawn(move || {
+                            loop {
+                                let job = {
+                                    let Ok(guard) = rx.lock() else { break };
+                                    match guard.recv() {
+                                        Ok(job) => job,
+                                        Err(_) => break,
+                                    }
+                                };
+                                job();
+                            }
+                        })
+                        .is_ok()
+                    {
+                        spawned += 1;
+                    }
+                }
+                if spawned > 0 {
+                    self.worker = Some(send);
+                } else {
+                    return Started::Failed("texture worker: failed to spawn pool".into());
                 }
             }
             let (send, receiver) = mpsc::channel();

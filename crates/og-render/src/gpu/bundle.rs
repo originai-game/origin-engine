@@ -361,7 +361,16 @@ impl Bundles {
             *scratch = draws;
             return (out, Played::Empty);
         }
-        if let Some(p) = parts.get_mut(&part)
+        // Never record a RenderBundle when the part uses hardware
+        // MultiDrawIndexedIndirect (`count > 1`): WebGPU RenderBundleEncoder
+        // lacks MDI and would split batched native Vulkan draws back into
+        // individual draws.
+        let has_mdi = draws
+            .commands
+            .iter()
+            .any(|c| matches!(c, Command::MultiDrawIndexedIndirect(_, _, n) if *n > 1));
+        if !has_mdi
+            && let Some(p) = parts.get_mut(&part)
             && p.target == *target
             && p.draws.commands.len() == draws.commands.len()
             && p.draws.offsets.len() == draws.offsets.len()

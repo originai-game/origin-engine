@@ -154,17 +154,17 @@ impl ScatterRenderer {
         self.placed_chunks.clear();
         let mut batches = Vec::new();
         let wind = scene.atmosphere.wind.filter(|w| w.strength > 0.0);
-        let previous = self.last_tick.unwrap_or(scene.frame.tick);
-        self.last_tick = Some(scene.frame.tick);
+        let now_s = scene.frame.render_time_s();
+        let previous = self.last_time.unwrap_or(now_s);
+        self.last_time = Some(now_s);
         crate::traffic::write_buffer(
             queue,
             &self.wind_uniform,
             0,
-            bytemuck::bytes_of(&crate::wind::field_gpu(
+            bytemuck::bytes_of(&crate::wind::field_gpu_at(
                 wind,
-                scene.frame.tick,
+                now_s,
                 previous,
-                scene.frame.tick_rate,
                 scene.frame.origin,
                 wind_grid,
             )),

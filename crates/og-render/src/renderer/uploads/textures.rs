@@ -60,11 +60,21 @@ impl Renderer {
         encoder: &mut crate::Encoder,
     ) -> Result<GpuTexture, RenderError> {
         if scene.texture_live(index) {
-            return Ok(self.upload_source(scene.texture_source(index)?, encoder));
+            let previous = self
+                .cache
+                .textures
+                .get(index)
+                .map(|g| (g.format, g.view.texture().clone()));
+            return Ok(self.upload_source(
+                scene.texture_source(index)?,
+                previous.as_ref(),
+                encoder,
+            ));
         }
         Ok(GpuTexture {
             view: self.default_white.clone(),
             format: TextureFormat::Rgba8,
+            normal_ra: false,
             bytes: 0,
             target: false,
             alpha_bounds: FULL_UV,
@@ -73,23 +83,24 @@ impl Renderer {
 
     /// Fork s63: a deferred texture's 1x1 stand-in until a later frame
     /// uploads it: mid grey and transparent for colour, a flat normal for a
-    /// two-channel map, white occlusion and roughness for another linear one.
+    /// two-channel or dual-plane normal map, white occlusion and roughness for
+    /// another linear one.
     pub(crate) fn stand_in(
         &mut self,
         source: &TextureSource,
         encoder: &mut crate::Encoder,
     ) -> GpuTexture {
-        let (srgb, two_channel) = match source {
+        let (srgb, is_normal) = match source {
             TextureSource::Rgba(t) => (t.color_space == ColorSpace::Srgb, false),
             TextureSource::Encoded(u) => (
                 u.desc.color_space == ColorSpace::Srgb,
-                u.desc.format.two_channel(),
+                u.desc.format.two_channel() || u.desc.normal_ra,
             ),
             TextureSource::Target(_) => (false, false),
         };
         let rgba = if srgb {
             vec![128, 128, 128, 0]
-        } else if two_channel {
+        } else if is_normal {
             vec![128, 128, 255, 255]
         } else {
             vec![255, 255, 0, 255]
@@ -108,6 +119,7 @@ impl Renderer {
         GpuTexture {
             view: self.upload_texture(&data, encoder),
             format: TextureFormat::Rgba8,
+            normal_ra: false,
             bytes: 4,
             target: false,
             alpha_bounds: FULL_UV,
@@ -117,20 +129,23 @@ impl Renderer {
     pub(crate) fn upload_source(
         &mut self,
         source: &TextureSource,
+        previous: Option<&(TextureFormat, wgpu::Texture)>,
         encoder: &mut crate::Encoder,
     ) -> GpuTexture {
         match source {
             TextureSource::Rgba(texture) => GpuTexture {
                 view: self.upload_texture(texture, encoder),
                 format: TextureFormat::Rgba8,
+                normal_ra: false,
                 bytes: rgba_texture_bytes(texture),
                 target: false,
                 alpha_bounds: rgba_alpha_bounds(texture),
             },
-            TextureSource::Encoded(upload) => self.upload_encoded(upload),
+            TextureSource::Encoded(upload) => self.upload_encoded(upload, previous, encoder),
             TextureSource::Target(t) => GpuTexture {
                 view: targets::create(&self.device, *t).create_view(&Default::default()),
                 format: TextureFormat::Rgba8,
+                normal_ra: false,
                 bytes: t.bytes(),
                 target: true,
                 alpha_bounds: FULL_UV,
@@ -151,7 +166,9 @@ impl Renderer {
             Mips::Generate => mips::mip_count(texture.width, texture.height),
             Mips::None => 1,
         };
-        let mut usage = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST;
+        let mut usage = wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_DST
+            | wgpu::TextureUsages::COPY_SRC;
         if mip_level_count > 1 {
             usage |= wgpu::TextureUsages::RENDER_ATTACHMENT;
         }
@@ -193,11 +210,117 @@ impl Renderer {
         tex.create_view(&Default::default())
     }
 
-    /// A texture whose levels arrive encoded (no mip generation).
-    fn upload_encoded(&self, upload: &TextureUpload) -> GpuTexture {
+    /// A texture whose levels arrive encoded (no mip generation). When
+    /// `desc.total_mip_levels > desc.mip_levels` (delta `#mips` streaming) and
+    /// `previous` holds the resident GPU tail of matching format and size,
+    /// uploads only top levels `0..desc.mip_levels` and splices the remaining
+    /// tail levels on the GPU via `copy_texture_to_texture`.
+    fn upload_encoded(
+        &self,
+        upload: &TextureUpload,
+        previous: Option<&(TextureFormat, wgpu::Texture)>,
+        encoder: &mut crate::Encoder,
+    ) -> GpuTexture {
         use crate::texture::TextureFormatGpu;
         let desc = &upload.desc;
         let format = desc.format.wgpu(desc.color_space).expect("checked");
+        let total_mips = desc.total_mip_levels.max(desc.mip_levels);
+        if total_mips > desc.mip_levels
+            && let Some((prev_fmt, prev_tex)) = previous
+        {
+            let tail_mips = total_mips - desc.mip_levels;
+            let tail_w = (desc.width >> desc.mip_levels).max(1);
+            let tail_h = (desc.height >> desc.mip_levels).max(1);
+            if *prev_fmt == desc.format
+                && prev_tex.format() == format
+                && prev_tex.width() == tail_w
+                && prev_tex.height() == tail_h
+                && prev_tex.mip_level_count() >= tail_mips
+                && prev_tex.usage().contains(wgpu::TextureUsages::COPY_SRC)
+            {
+                let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+                    label: Some("texture (encoded, spliced)"),
+                    size: wgpu::Extent3d {
+                        width: desc.width,
+                        height: desc.height,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: total_mips,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING
+                        | wgpu::TextureUsages::COPY_DST
+                        | wgpu::TextureUsages::COPY_SRC,
+                    view_formats: &[],
+                    texture_binding_view_dimension: None,
+                });
+                let (bw, bh) = format.block_dimensions();
+                let block_bytes = desc.format.block_bytes();
+                for (level, data) in upload.levels.iter().enumerate() {
+                    let lw = (desc.width >> level).max(1);
+                    let lh = (desc.height >> level).max(1);
+                    let blocks_w = lw.div_ceil(bw);
+                    let blocks_h = lh.div_ceil(bh);
+                    crate::traffic::write_texture(
+                        &self.queue,
+                        wgpu::TexelCopyTextureInfo {
+                            texture: &texture,
+                            mip_level: level as u32,
+                            origin: wgpu::Origin3d::ZERO,
+                            aspect: wgpu::TextureAspect::All,
+                        },
+                        data,
+                        wgpu::TexelCopyBufferLayout {
+                            offset: 0,
+                            bytes_per_row: Some(blocks_w * block_bytes),
+                            rows_per_image: Some(blocks_h),
+                        },
+                        wgpu::Extent3d {
+                            width: blocks_w * bw,
+                            height: blocks_h * bh,
+                            depth_or_array_layers: 1,
+                        },
+                    );
+                }
+                for l in 0..tail_mips {
+                    let lw = (tail_w >> l).max(1);
+                    let lh = (tail_h >> l).max(1);
+                    let cw = lw.div_ceil(bw) * bw;
+                    let ch = lh.div_ceil(bh) * bh;
+                    encoder.copy_texture_to_texture(
+                        wgpu::TexelCopyTextureInfo {
+                            texture: prev_tex,
+                            mip_level: l,
+                            origin: wgpu::Origin3d::ZERO,
+                            aspect: wgpu::TextureAspect::All,
+                        },
+                        wgpu::TexelCopyTextureInfo {
+                            texture: &texture,
+                            mip_level: desc.mip_levels + l,
+                            origin: wgpu::Origin3d::ZERO,
+                            aspect: wgpu::TextureAspect::All,
+                        },
+                        wgpu::Extent3d {
+                            width: cw,
+                            height: ch,
+                            depth_or_array_layers: 1,
+                        },
+                    );
+                }
+                let bytes = (0..total_mips)
+                    .map(|l| desc.format.level_bytes(desc.width, desc.height, l) as u64)
+                    .sum();
+                return GpuTexture {
+                    view: texture.create_view(&Default::default()),
+                    format: desc.format,
+                    normal_ra: desc.normal_ra,
+                    bytes,
+                    target: false,
+                    alpha_bounds: FULL_UV,
+                };
+            }
+        }
         let texture = self.device.create_texture_with_data(
             &self.queue,
             &wgpu::TextureDescriptor {
@@ -211,7 +334,9 @@ impl Renderer {
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
                 format,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING
+                    | wgpu::TextureUsages::COPY_DST
+                    | wgpu::TextureUsages::COPY_SRC,
                 view_formats: &[],
                 texture_binding_view_dimension: None,
             },
@@ -221,6 +346,7 @@ impl Renderer {
         GpuTexture {
             view: texture.create_view(&Default::default()),
             format: desc.format,
+            normal_ra: desc.normal_ra,
             bytes: upload.levels.iter().map(|l| l.len() as u64).sum(),
             target: false,
             alpha_bounds: FULL_UV,

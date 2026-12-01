@@ -95,12 +95,18 @@ fn cascade_distance(p: vec3<f32>) -> f32 {
 }
 
 // The first cascade that shades the point (the finest one); CASCADES
-// beyond the last one.
+// beyond the last one. Checks projection bounds so forward-fitted frustum
+// cascades cleanly fall through for points behind the camera (probes/mirrors).
 fn cascade_index(p: vec3<f32>) -> u32 {
   let count = u32(frame.light_dir.w);
   let far = cascade_distance(p);
   for (var c = 0u; c < count; c++) {
-    if (far <= frame.cascade_bias[c].z) { return c; }
+    if (far <= frame.cascade_bias[c].z) {
+      let sp = frame.cascade_view_proj[c] * vec4<f32>(p, 1.0);
+      if (sp.z >= 0.0 && sp.z <= 1.0 && abs(sp.x) <= 0.985 && abs(sp.y) <= 0.985) {
+        return c;
+      }
+    }
   }
   return CASCADES;
 }

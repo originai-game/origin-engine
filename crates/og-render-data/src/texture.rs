@@ -157,9 +157,17 @@ pub struct TextureDesc {
     /// Mip levels supplied, from level 0 (1 = no mips). A full chain is
     /// `32 - max(width, height).leading_zeros()`.
     pub mip_levels: u32,
+    /// Total mip levels of the resulting GPU texture (`0` or `== mip_levels`
+    /// for a self-contained upload; `> mip_levels` for a delta `#mips` upload
+    /// whose tail `mip_levels..total_mip_levels` is copied on the GPU from the
+    /// currently resident tail texture via `copy_texture_to_texture`).
+    pub total_mip_levels: u32,
     /// sRGB (decoded when sampled) or linear data. Single- and two-channel
     /// formats are linear only.
     pub color_space: ColorSpace,
+    /// Dual-plane RRRG normal map packed into a 4-channel block format
+    /// (ASTC 4x4, BC7, ETC2): X in red, Y in alpha, Z reconstructed in shader.
+    pub normal_ra: bool,
 }
 
 impl TextureDesc {
@@ -183,9 +191,10 @@ impl TextureDesc {
             ));
         }
         let max = Self::full_chain(self.width, self.height);
-        if self.mip_levels == 0 || self.mip_levels > max {
+        let total = self.total_mip_levels.max(self.mip_levels);
+        if self.mip_levels == 0 || total > max {
             return Err(format!(
-                "{} mip levels for {}x{} (1..={max})",
+                "{} (total {total}) mip levels for {}x{} (1..={max})",
                 self.mip_levels, self.width, self.height
             ));
         }
@@ -220,8 +229,11 @@ impl TextureDesc {
 /// A texture whose mip levels arrive already encoded (cooked mips,
 /// transcoded to [`crate::RenderInfo::texture_formats`]). Levels are tightly
 /// packed rows of blocks (texels for RGBA8), level 0 first.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct TextureUpload {
     pub desc: TextureDesc,
     pub levels: Vec<Vec<u8>>,
+    /// Pre-baked linear mean RGB from cook metadata (used by real-time GI even
+    /// after compressed textures omit CPU RGBA pixels).
+    pub mean_linear_rgb: Option<[f32; 3]>,
 }

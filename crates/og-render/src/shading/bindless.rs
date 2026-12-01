@@ -219,7 +219,7 @@ pub(crate) fn bindless_lit_source(standard: &str) -> String {
     for (from, to, what) in [
         (
             "    toon_aa = clamp(fwidthFine(n_dot_l), 1e-4, 0.25) * px;",
-            "    toon_aa = 0.01 * px;",
+            "    let l_dir = normalize(frame.light_dir.xyz);\n    let dndl = abs(dot(analytic_dnx, l_dir)) + abs(dot(analytic_dny, l_dir));\n    toon_aa = clamp(dndl, 1e-4, 0.25) * px;",
             "toon_edges fallback",
         ),
         (
@@ -271,6 +271,11 @@ pub(crate) fn bindless_lit_source(standard: &str) -> String {
             "s.roughness = specular_aa(n, s.roughness, dpdxFine(n), dpdyFine(n));",
             "s.roughness = s.roughness;",
             "specular_aa fallback",
+        ),
+        (
+            "s.coat_roughness = specular_aa(s.coat_normal, clamp(material.coat.y, 0.04, 1.0), dpdxFine(s.coat_normal), dpdyFine(s.coat_normal));",
+            "s.coat_roughness = clamp(material.coat.y, 0.04, 1.0);",
+            "coat specular_aa fallback",
         ),
     ] {
         s = replace_once(&s, from, to, what);

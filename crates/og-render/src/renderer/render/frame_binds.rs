@@ -27,6 +27,7 @@ pub(super) struct BindFrameOutputs<'a> {
     pub face_groups: Vec<wgpu::BindGroup>,
     pub oit_frame_group: Option<wgpu::BindGroup>,
     pub fx_group: &'a wgpu::BindGroup,
+    pub prepass_fx_group: &'a wgpu::BindGroup,
     pub sprite_fx_group: &'a wgpu::BindGroup,
     pub glow_fx_group: &'a wgpu::BindGroup,
     pub physical_fx_group: Option<wgpu::BindGroup>,
@@ -150,7 +151,8 @@ impl Renderer {
             (probe_groups, face_groups, oit_frame_group, oit_probe_groups)
         };
         let groups = self.lights.fx_groups.as_ref().expect("made above");
-        let (fx_group, sprite_fx_group, glow_fx_group) = (&groups.fx, &groups.sprite, &groups.glow);
+        let (fx_group, prepass_fx_group, sprite_fx_group, glow_fx_group) =
+            (&groups.fx, &groups.prepass_fx, &groups.sprite, &groups.glow);
         // The physical pipelines' effect group: the same plus the scene copy
         // (a placeholder in a frame without transmission).
         let physical_group = |exits: Option<&wgpu::TextureView>| {
@@ -249,6 +251,7 @@ impl Renderer {
             face_groups,
             oit_frame_group,
             fx_group,
+            prepass_fx_group,
             sprite_fx_group,
             glow_fx_group,
             physical_fx_group,

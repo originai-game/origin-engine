@@ -236,7 +236,8 @@ fn frame_here(
     // Drawn between the last two ticks by the accumulator's fraction
     // (RenderSettings.interpolate), or at the tick on a tick boundary.
     let after = eng.state.borrow().accumulator_ms;
-    let alpha = super::interpolate::frame_alpha(before, after, tick_ms, ticks < due);
+    let prev_interp = eng.render.borrow().interp.drawn.is_some();
+    let alpha = super::interpolate::frame_alpha(before, after, tick_ms, ticks < due, prev_interp);
     let capture_only = eng.render.borrow().display.capture_only;
     let rendered = match if capture_only {
         Ok(false)
@@ -567,6 +568,7 @@ fn render(
         extract_frame(eng, eng.world()?, alpha, true)?;
         let mut rs = eng.render.borrow_mut();
         let rs = &mut *rs;
+        rs.scene.frame.frame_dt_s = interval_ms.map_or(0.0, |ms| (ms / 1000.0) as f32);
         #[cfg(not(feature = "publish"))]
         let mut cull_asked = None;
         if let Some(b) = rs.backend.as_mut() {

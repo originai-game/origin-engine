@@ -385,5 +385,5 @@ pub(crate) struct GrassRenderer {
     indices: wgpu::Buffer,
     fields: Vec<FieldGpu>,
     /// The tick the last frame drew (the motion vectors' wind).
-    last_tick: Option<u64>,
+    last_time: Option<f64>,
 }

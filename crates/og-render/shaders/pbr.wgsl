@@ -183,9 +183,12 @@ struct PrepassOut {
   @location(6) prev_clip: vec4<f32>,
   // Which object this is (`object_id`), for the outline pass; bit 8 set
   // on a skinned instance (vs_prepass_skinned).
+  // Note: @location(7) is reserved for `array_lit_source` (`layer: u32`).
   @location(8) @interpolate(flat, either) object: u32,
   // VertexOut's: the prepass cuts with the lit pass's uv.
   @location(9) affine: vec3<f32>,
+  // Tangent frame for normal-mapped G-buffer normals in fs_prepass.
+  @location(10) tangent: vec4<f32>,
 };
 
 // An object's id in the prepass's outline target, 1 to 255, from its
@@ -309,6 +312,7 @@ fn prepass_vertex_from(model: mat4x4<f32>, prev: mat4x4<f32>, v: VertexIn, befor
   p.color = o.color;
   p.local_pos = o.local_pos;
   p.affine = o.affine;
+  p.tangent = o.tangent;
   p.cur_clip = fx.view_proj_unjittered * vec4<f32>(o.world_pos, 1.0);
   var previous = prev * vec4<f32>(before, 1.0);
   // Where a material shader's vertex_offset put it the frame before, only
@@ -388,6 +392,9 @@ fn vs_prepass_skinned(@builtin(vertex_index) vi: u32, v: VertexIn, i: SkinnedIns
     } else if (section > 0.5) {
       if (dot(s.weights, vec4<f32>(1.0)) >= 1e-6) {
         prev = skin_matrix(s.joints, s.weights, vec4<f32>(i.palette.x + section, i.palette.yzw));
+      } else {
+        // Unweighted rigid vertices on a skinned mesh follow the previous root palette matrix.
+        prev = joint_matrix(u32(i.palette.x + section));
       }
       if (i.morph0.x > 0.5 || i.morph0.y > 0.5) {
         let weights = select(0.0, i.morph0.x + section, i.morph0.x > 0.5);

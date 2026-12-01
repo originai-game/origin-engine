@@ -46,7 +46,8 @@ struct Vol {
   local: vec4<f32>,    // x: how many of `volumes` are set, y: far-air sky coverage, zw: distance fog start/end
   own: vec4<f32>,      // rgb: global fog's isotropic scattering albedo, w: maximum opacity
   prev_view_proj: mat4x4<f32>, // previous frame unjittered view-projection (relative to current frame origin)
-  temporal: vec4<f32>, // x: history EMA weight (0 when invalid), y: prev distance, z: >0.5 when spots present
+  temporal: vec4<f32>, // x: history EMA weight (0 when invalid), y: prev distance, z: active spot light count
+  spot_indices: array<vec4<u32>, 16>, // compact active spot light indices (4 x u8 per u32)
   volumes: array<FogVolume, FOG_VOLUMES>,
 };
 

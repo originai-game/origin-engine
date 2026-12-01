@@ -155,6 +155,17 @@ impl Renderer {
         for mesh in full {
             self.ensure_full(scene, mesh);
         }
+        // Non-compact meshes drawn in standard batches (including pooled
+        // meshlet meshes falling back to a non-meshlet shadow/occluder pass)
+        // need the lean 12 B/vertex `positions` buffer on demand.
+        let pos_needed: Vec<usize> = batches
+            .iter()
+            .filter(|b| !b.compact)
+            .map(|b| b.mesh)
+            .collect();
+        for mesh in pos_needed {
+            self.ensure_positions(scene, mesh);
+        }
         // Water drawn over a mesh reads its f32 vertices.
         for m in scene.world.water.iter().filter_map(|w| w.mesh) {
             self.ensure_full(scene, m.index());

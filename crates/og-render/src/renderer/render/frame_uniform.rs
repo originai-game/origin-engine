@@ -127,6 +127,7 @@ impl Renderer {
                 scene.atmosphere.surface_weather.as_ref(),
                 scene.frame.tick,
                 scene.frame.tick_rate,
+                scene.frame.render_time_s(),
                 {
                     let eye = (scene.frame.origin + scene.frame.camera.position).as_dvec3();
                     glam::DVec2::new(eye.x, eye.z)

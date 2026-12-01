@@ -558,6 +558,9 @@ pub(crate) struct FsrFrame<'a> {
     /// never the wall clock, so captures repeat.
     pub tick: u64,
     pub tick_rate: f32,
+    /// Real wall-clock seconds since the previous rendered frame (`0.0` in
+    /// tick-stepped captures, which fall back to tick delta).
+    pub frame_dt_s: f32,
     pub color: &'a wgpu::TextureView,
     pub depth: &'a wgpu::TextureView,
     /// The prepass's gbuffer and view depth, when it drew.
@@ -748,10 +751,14 @@ impl FsrPasses {
         if reset {
             self.frame_index = 0;
         }
-        let ticks = self
-            .last_tick
-            .map_or(1, |t| f.tick.saturating_sub(t).max(1));
-        let dt = (ticks as f32 / f.tick_rate.max(1e-3)).clamp(0.0, 1.0);
+        let dt = if f.frame_dt_s > 0.0 {
+            f.frame_dt_s.clamp(1e-4, 1.0)
+        } else {
+            let ticks = self
+                .last_tick
+                .map_or(1, |t| f.tick.saturating_sub(t).max(1));
+            (ticks as f32 / f.tick_rate.max(1e-3)).clamp(0.0, 1.0)
+        };
         self.last_tick = Some(f.tick);
         let (prev_jitter, prev_render, prev_upscale) =
             self.previous.unwrap_or((f.jitter, f.render, f.upscale));

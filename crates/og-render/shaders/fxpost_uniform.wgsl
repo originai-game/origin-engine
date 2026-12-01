@@ -39,4 +39,7 @@ struct FxPost {
   // Bend's x surface thickness, y bilinear threshold, z shadow contrast, w
   // sample count.
   contact: array<vec4<f32>, 5>,
+  // Previous frame's unjittered view-projection applied to current view space
+  // (`prev_view_proj * inv_view`) for camera-pan motion vectors on sky/water.
+  prev_from_view: mat4x4<f32>,
 };

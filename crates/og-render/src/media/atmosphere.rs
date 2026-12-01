@@ -261,6 +261,7 @@ impl AtmosphereGpu {
         weather: Option<&crate::SurfaceWeather>,
         tick: u64,
         rate: f32,
+        render_time_s: f64,
         eye: glam::DVec2,
     ) -> AtmosphereGpu {
         let mut a: AtmosphereGpu = bytemuck::Zeroable::zeroed();
@@ -295,7 +296,7 @@ impl AtmosphereGpu {
             .and_then(|(look, ..)| look.physical)
             .map_or(6_360_000.0, |p| p.planet_radius.clamp(10.0, 1.0e5) * 1000.0);
         if let Some((c, live)) = clouds {
-            a.clouds = c.gpu(tick as f64 / f64::from(rate), radius, eye);
+            a.clouds = c.gpu(render_time_s, radius, eye);
             // Cloud heights and noise remain world-relative. The shell's
             // reference radius is world y 0, not sea level; carry that
             // offset too for sunlight and the true ground intersection.
@@ -335,7 +336,7 @@ impl AtmosphereGpu {
         // Seconds wrap every 3600 s (exact integer period matching
         // WIND_TIME_PERIOD) in f64 so f32 keeps sub-millisecond precision
         // without fractional phase jumps on periodic effects.
-        let seconds = (tick as f64 / f64::from(rate)).rem_euclid(3600.0) as f32;
+        let seconds = render_time_s.rem_euclid(3600.0) as f32;
         a.time = [seconds, tick as f32, rate, 0.0];
         a
     }

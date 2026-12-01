@@ -143,6 +143,7 @@ impl Renderer {
                 camera.exposure,
                 scene.frame.tick,
                 scene.frame.tick_rate,
+                scene.frame.frame_dt_s,
                 (self.frame_index % 2) as usize,
             );
         } else {

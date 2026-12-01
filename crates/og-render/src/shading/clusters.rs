@@ -173,10 +173,8 @@ impl ClusterBuilder {
             if self.skip_rects && matches!(l.kind, LightKind::Rect { .. }) {
                 continue;
             }
-            if view
-                .frustum
-                .intersects_sphere(l.position, l.range.max(1e-3))
-            {
+            let (center, radius) = light_bounding_sphere(l);
+            if view.frustum.intersects_sphere(center, radius.max(1e-3)) {
                 self.kept.push(i);
             } else {
                 self.stats.culled += 1;
@@ -229,8 +227,8 @@ impl ClusterBuilder {
         // Each kept light's cluster box.
         self.boxes.clear();
         for &i in &self.kept {
-            let l = &lights[i];
-            let b = sphere_box(l.position, l.range, view, near, scale, bias);
+            let (center, radius) = light_bounding_sphere(&lights[i]);
+            let b = sphere_box(center, radius, view, near, scale, bias);
             self.boxes.push(b);
         }
 
@@ -381,6 +379,32 @@ fn for_each_cluster(b: &[u32; 6], mut f: impl FnMut(usize)) {
             }
         }
     }
+}
+
+/// Tight bounding sphere for a light's illuminated volume. For spot lights
+/// this encloses the spherical cone sector (apex + outer cone + spherical cap)
+/// tightly instead of the full omni-directional range sphere.
+fn light_bounding_sphere(l: &LightDesc) -> (Vec3, f32) {
+    let range = l.range.max(1e-3);
+    if let LightKind::Spot {
+        direction,
+        angle_degrees,
+        ..
+    } = l.kind
+    {
+        let dir = direction.normalize_or_zero();
+        let angle = angle_degrees.to_radians();
+        if dir.length_squared() > 0.5 && angle < std::f32::consts::FRAC_PI_2 {
+            let angle = angle.max(0.0);
+            let (sin_a, cos_a) = angle.sin_cos();
+            if angle <= std::f32::consts::FRAC_PI_4 {
+                let r = range / (2.0 * cos_a);
+                return (l.position + dir * r, r);
+            }
+            return (l.position + dir * (range * cos_a), range * sin_a);
+        }
+    }
+    (l.position, range)
 }
 
 /// The clusters a sphere (a light's range, a decal's box) can touch.

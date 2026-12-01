@@ -27,11 +27,10 @@ use glam::{Mat4, Vec3};
 /// uniform, 1 = logarithmic).
 const SPLIT_LAMBDA: f32 = 0.8;
 
-/// The cells across a cascade's map that its centre snaps to. The map is
-/// half a cell and [`EDGE`] wider each side than the radius it shades (its
-/// texels a fifteenth coarser), and its view changes once per eighth of
-/// that radius the camera travels.
-const GRID: u32 = 16;
+/// The cells across a cascade's map that its centre snaps to. Snapping at
+/// 1/32 of the map keeps spare margin tight (~3% vs ~6% at 16) while still
+/// keeping static cascades valid across small camera steps.
+const GRID: u32 = 32;
 
 /// The texels a cascade's map keeps past what it shades on each side, for
 /// the receiver's normal offset and the filter's taps.
@@ -199,23 +198,25 @@ pub(crate) fn fit_cascades(
     let near_depth = cam.near.max(0.0);
     // The anchor, the nearest and farthest distance shaded from it, and
     // how the splits between them are spread.
-    let (anchor, near, far, lambda) = match cam.projection {
+    let (anchor, near, far, lambda, persp_k2) = match cam.projection {
         Projection::Perspective { fov_y_degrees }
         | Projection::PerspectiveShifted { fov_y_degrees, .. } => {
-            // A far corner's distance from the camera over its view depth.
+            // A far corner's transverse slope squared (tan_x^2 + tan_y^2).
             let t = (fov_y_degrees.to_radians() * 0.5).tan();
-            let corner = match cam.projection {
+            let k2 = match cam.projection {
                 Projection::PerspectiveShifted { shift, .. } => {
                     let shift = shift.abs() * 2.0;
                     let x = t * aspect * (1.0 + shift.x);
                     let y = t * (1.0 + shift.y);
-                    (1.0 + x * x + y * y).sqrt()
+                    x * x + y * y
                 }
-                _ => (1.0 + t * t * (1.0 + aspect * aspect)).sqrt(),
+                _ => t * t * (1.0 + aspect * aspect),
             };
-            let scene = (bounds.0 - cam.position).length() + bounds.1;
-            let far = round_up(scene.min(cam.far * corner)).min(max_distance);
-            (cam.position, near_depth, far, SPLIT_LAMBDA)
+            let corner = (1.0 + k2).sqrt();
+            // Fixed solely by camera frustum and max_distance (never `bounds.0`
+            // distance) so walking does not resize cascades or jump texels.
+            let far = (cam.far * corner).min(max_distance);
+            (cam.position, near_depth, far, SPLIT_LAMBDA, Some(k2))
         }
         Projection::Orthographic { height } => {
             // The view's box up to the far side of the scene: its centre,
@@ -233,6 +234,7 @@ pub(crate) fn fit_cascades(
                 0.0,
                 if hd > 5e-5 { round_up(radius) } else { 0.0 },
                 0.0,
+                None,
             )
         }
     };
@@ -264,13 +266,34 @@ pub(crate) fn fit_cascades(
     let mut cascades = Vec::with_capacity(count);
     for i in 0..count {
         let shaded = splits[i + 1];
-        // Half a cell wider than what it shades (the anchor is that far
-        // from the snapped centre at most), and the edge.
+        // Fit each perspective cascade to the tight bounding sphere of its
+        // frustum slice `[z_start, z_end]` (including the previous cascade's
+        // blend band so transitions never clip), yielding ~1.7x higher linear
+        // shadow texel density (~3x texels/m^2) than camera-centered spheres.
+        let (slice_center_ls, fit_radius) = if let Some(k2) = persp_k2
+            && count > 1
+        {
+            let z0 = if i == 0 {
+                near
+            } else {
+                splits[i] - (splits[i] - splits[i - 1]) * blend
+            };
+            let z1 = shaded;
+            let d = (0.5 * (z0 + z1) * (1.0 + k2)).min(z1);
+            let r0 = ((d - z0) * (d - z0) + z0 * z0 * k2).sqrt();
+            let r1 = ((z1 - d) * (z1 - d) + z1 * z1 * k2).sqrt();
+            let center = anchor + forward * d;
+            (rotation.transform_point3(center), r0.max(r1).min(shaded))
+        } else {
+            (anchor_ls, shaded)
+        };
+        // Half a cell wider than what it shades (the snapped centre is at most
+        // half a cell from the slice centre), plus the filter edge margin.
         let spare = (cell_texels + 2 * EDGE).min(map_size / 2);
-        let radius = shaded / (1.0 - spare as f32 / map_size as f32);
+        let radius = fit_radius / (1.0 - spare as f32 / map_size as f32);
         let texel = 2.0 * radius / map_size as f32;
         let cell = cell_texels as f32 * texel;
-        let c_ls = snap_cell(anchor_ls, cell, rotation, origin);
+        let c_ls = snap_cell(slice_center_ls, cell, rotation, origin);
         let above = (bounds_top - c_ls.z).max(radius);
         let top = c_ls.z + (above / cell).ceil() * cell + texel;
         let bottom = c_ls.z - radius;

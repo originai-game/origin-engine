@@ -323,8 +323,11 @@ pub(crate) struct MeshletGpu {
     cull: crate::deferred::Deferred<[wgpu::ComputePipeline; 3]>,
     compact: compact::Compact,
     pub(crate) draw_layout: wgpu::BindGroupLayout,
-    lit: HashMap<(Faces, bool), wgpu::RenderPipeline>,
-    prepass: HashMap<Faces, wgpu::RenderPipeline>,
+    /// `(faces, effects, dissolve)`: opaque batches (`dissolve == false`) omit
+    /// `DISCARD` and `alpha_to_coverage` to preserve hardware Early-Z / HSR.
+    lit: HashMap<(Faces, bool, bool), wgpu::RenderPipeline>,
+    /// `(faces, dissolve)`: opaque prepass omits `DISCARD` for Early-Z.
+    prepass: HashMap<(Faces, bool), wgpu::RenderPipeline>,
     /// The lit module ([`lit_source`]) and its planar slot.
     lit_module: Option<(bool, wgpu::ShaderModule)>,
     /// The shadow casters' pipelines by (side, the whole vertex for an

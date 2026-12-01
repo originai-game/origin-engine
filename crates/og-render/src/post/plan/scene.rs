@@ -53,18 +53,9 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
             if front_depth {
                 writes.push("front-depth");
             }
-            g.pass(name, &[], &writes);
-            // It sets `fx_group`, which holds the main pass's AO (or
-            // contact) target and planar reflection: neither may alias
-            // a target the prepass draws into.
-            let mut bound = Vec::new();
-            if has(FramePass::AoBlur) || contact {
-                bound.push("ao");
-            }
-            if has(FramePass::Reflection(0)) {
-                bound.push(reflection_target(0, ""));
-            }
-            g.binds(&bound)
+            // Prepass binds `prepass_fx` (placeholder white AO/reflection views)
+            // so `ao` and `reflection` are free to alias with prepass-only scratch.
+            g.pass(name, &[], &writes)
         }
         FramePass::Particles if prepass => g.pass(name, &["lindepth", "gbuffer"], &["particles"]),
         FramePass::Particles => g.pass(name, &[], &["particles"]),

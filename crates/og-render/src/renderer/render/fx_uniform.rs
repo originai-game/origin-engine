@@ -193,10 +193,12 @@ impl Renderer {
                     key,
                     if !normal {
                         Copy::Color
-                    } else if scene.texture_color_space(handle) == Some(ColorSpace::Srgb) {
-                        Copy::NormalSrgb
                     } else if gpu.format.two_channel() {
                         Copy::NormalRg
+                    } else if gpu.normal_ra {
+                        Copy::NormalRa
+                    } else if scene.texture_color_space(handle) == Some(ColorSpace::Srgb) {
+                        Copy::NormalSrgb
                     } else {
                         Copy::Normal
                     },

@@ -74,14 +74,33 @@ impl MeshletView {
         }
     }
 
-    /// A shadow pass's view of `taken` within `planes`, its levels the
-    /// camera's (`camera` the camera's view).
-    pub fn shadow(camera: &MeshletView, planes: &[Vec4], taken: Vec<u32>) -> Self {
+    /// A shadow pass's view of `taken` within `planes`: selects cluster LOD by
+    /// the shadow map's own texel density (`shadow_view_proj`, `shadow_size`),
+    /// capped by the main camera's density so shadows never oversubdivide.
+    pub fn shadow(
+        camera: &MeshletView,
+        planes: &[Vec4],
+        taken: Vec<u32>,
+        shadow_view_proj: Mat4,
+        shadow_size: u32,
+    ) -> Self {
+        let shadow_per_unit =
+            0.5 * shadow_size.max(1) as f32 * shadow_view_proj.row(1).truncate().length();
+        let perspective = shadow_view_proj.row(3).truncate().length() > 1e-6;
+        let per_unit = if perspective {
+            shadow_per_unit.min(camera.per_unit)
+        } else {
+            // Orthographic cascade / map: shadow_per_unit is texels per world
+            // metre across the whole slice (capped at camera.per_unit).
+            shadow_per_unit.max(1e-3).min(camera.per_unit)
+        };
         MeshletView {
             planes: planes.to_vec(),
             taken,
+            eye: camera.eye,
+            per_unit,
+            perspective,
             lit: false,
-            ..camera.clone()
         }
     }
 }

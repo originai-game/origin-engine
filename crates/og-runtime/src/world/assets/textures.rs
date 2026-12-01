@@ -378,14 +378,32 @@ impl Decoded {
         #[cfg(not(target_arch = "wasm32"))]
         self.native.forget_sources(closed, kept, formats);
         #[cfg(target_arch = "wasm32")]
-        let _ = (closed, kept, formats);
+        {
+            let mut removed: std::collections::HashSet<(String, u64)> = closed
+                .iter()
+                .map(|t| (t.id.clone(), t.prepared_key(formats)))
+                .collect();
+            for texture in kept {
+                removed.remove(&(texture.id.clone(), texture.prepared_key(formats)));
+            }
+            if !removed.is_empty() {
+                let keys: Vec<(String, u64)> = removed.into_iter().collect();
+                if let Some(h) = crate::engine::hooks() {
+                    h.forget_texture_keys(&keys);
+                }
+            }
+        }
     }
 
     pub(crate) fn forget_prepared(&mut self, ids: &[String]) {
         #[cfg(not(target_arch = "wasm32"))]
         self.native.forget(ids);
         #[cfg(target_arch = "wasm32")]
-        let _ = ids;
+        if !ids.is_empty() {
+            if let Some(h) = crate::engine::hooks() {
+                h.forget_textures(ids);
+            }
+        }
     }
 }
 

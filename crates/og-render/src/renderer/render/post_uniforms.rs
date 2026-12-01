@@ -276,6 +276,14 @@ impl Renderer {
                 rows
             },
             contact,
+            prev_from_view: {
+                let prev_vp = if scene.frame.camera_cut {
+                    cam.view_proj
+                } else {
+                    self.history.prev_view_proj.unwrap_or(cam.view_proj)
+                };
+                (prev_vp * cam.view.inverse()).to_cols_array_2d()
+            },
         };
         crate::traffic::write_buffer(
             &self.queue,

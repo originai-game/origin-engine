@@ -498,6 +498,12 @@ pub struct SceneFrame {
     /// The sea's clock runs at it, so waves move at the display's rate and
     /// stay in step with the floaters drawn on them.
     pub interpolation: Option<f32>,
+    /// Elapsed wall-clock seconds since the previous rendered frame (`0.0`
+    /// when unknown or in headless tick-stepped captures). Temporal passes
+    /// (auto-exposure, FSR 3.1) use this instead of integer tick deltas so
+    /// 120–240 Hz display frames advance smoothly without stalling or
+    /// over-decaying history.
+    pub frame_dt_s: f32,
     pub camera: Camera,
     /// The camera cut into this frame (a teleport or a cut between shots):
     /// motion blur takes no camera motion from the frame before, and TAA
@@ -553,4 +559,22 @@ pub struct SceneFrame {
     /// gpu/deferred.rs), where any other frame waits for every pipeline it
     /// meets. False by default; a capture always waits.
     pub display: bool,
+}
+
+impl SceneFrame {
+    /// Continuous render clock in seconds: interpolates smoothly between
+    /// `tick - 1` and `tick` when `interpolation` is `Some(alpha)`, so wind,
+    /// clouds, aurora, water, and shader animations run at display refresh.
+    pub fn render_time_s(&self) -> f64 {
+        let rate = if self.tick_rate > 0.0 {
+            f64::from(self.tick_rate)
+        } else {
+            60.0
+        };
+        let ticks = match self.interpolation {
+            Some(a) if self.tick > 0 => self.tick as f64 - 1.0 + f64::from(a.clamp(0.0, 1.0)),
+            _ => self.tick as f64,
+        };
+        ticks / rate
+    }
 }

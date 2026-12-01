@@ -126,6 +126,7 @@ impl RenderScene {
                 tick: 0,
                 tick_rate: 60.0,
                 interpolation: None,
+                frame_dt_s: 0.0,
                 camera: Camera::default(),
                 camera_cut: false,
                 motion_camera: None,
@@ -418,6 +419,12 @@ impl RenderScene {
     /// (a render target's are linear); `None` for a foreign handle.
     pub fn texture_color_space(&self, handle: TextureHandle) -> Option<ColorSpace> {
         Some(self.textures.get(handle.index())?.color_space)
+    }
+
+    /// Linear mean RGB of a texture (populated from cooked metadata for
+    /// compressed textures or sampled from RGBA texels; survives CPU release).
+    pub fn texture_mean(&self, handle: TextureHandle) -> Option<Vec3> {
+        self.textures.get(handle.index())?.mean_rgb
     }
 
     /// A pre-encoded texture (`None` for an RGBA8 one or a foreign handle).

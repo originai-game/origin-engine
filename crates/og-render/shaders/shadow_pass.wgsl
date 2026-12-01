@@ -123,7 +123,8 @@ fn shadow_depth_cut(world: vec3<f32>, frag: vec4<f32>, dx: vec3<f32>, dy: vec3<f
   if (shadow_pass.light.w > 0.0) {
     return local_value(world, frag, dx, dy);
   }
-  return vec4<f32>(frag.z, 0.0, 0.0, 1.0);
+  // Clamp unclipped near-plane fragments onto z = 0 (hardware near-plane pancaking).
+  return vec4<f32>(clamp(frag.z, 0.0, 1.0), 0.0, 0.0, 1.0);
 }
 
 fn shadow_depth(world: vec3<f32>, frag: vec4<f32>, dx: vec3<f32>, dy: vec3<f32>, front: bool) -> vec4<f32> {

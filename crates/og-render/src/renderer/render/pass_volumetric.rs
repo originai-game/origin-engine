@@ -38,12 +38,20 @@ impl Pass for VolumetricPass {
         let Some(medium) = medium else {
             return false;
         };
-        let has_spots = r
+        let spot_list: Vec<u8> = r
             .lights
             .clusters
             .kept
             .iter()
-            .any(|&i| matches!(scene.lighting.lights[i].kind, LightKind::Spot { .. }));
+            .enumerate()
+            .filter_map(|(gpu_idx, &scene_idx)| {
+                matches!(
+                    scene.lighting.lights[scene_idx].kind,
+                    LightKind::Spot { .. }
+                )
+                .then_some(gpu_idx as u8)
+            })
+            .collect();
         r.volumetric.prepare(
             &r.device,
             &r.queue,
@@ -57,7 +65,7 @@ impl Pass for VolumetricPass {
             &scene.frame.quality,
             prev_view_proj,
             perspective && !scene.frame.camera_cut,
-            has_spots,
+            &spot_list,
         );
         r.volumetric.method == VolumetricMethod::Froxel
     }

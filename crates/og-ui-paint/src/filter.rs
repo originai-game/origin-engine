@@ -18,8 +18,8 @@
 //! its axes are the turned Gaussian exactly); lighting computes its
 //! surface and its lights in it.
 
-use og_draw::ui::UiBlend;
 use og_draw::TextureHandle;
+use og_draw::ui::UiBlend;
 pub use og_draw::ui::filter::*;
 
 /// `struct FilterParams` in ui_filter.wgsl.
@@ -767,6 +767,17 @@ pub struct FilterRunner {
     uniforms: Vec<wgpu::Buffer>,
     next_uniform: usize,
     lattices: Vec<(u32, wgpu::TextureView)>,
+    /// Cached filter pass bind groups keyed by `(in1, in2, aux, uniform_slot)`
+    /// so steady-state UI filters avoid recreating 20+ BindGroups every frame.
+    groups: std::collections::HashMap<
+        (
+            wgpu::TextureView,
+            wgpu::TextureView,
+            wgpu::TextureView,
+            usize,
+        ),
+        wgpu::BindGroup,
+    >,
 }
 
 const FILTER_WGSL: &str = wgsl_library!("ui_filter.wgsl");
@@ -867,7 +878,40 @@ impl FilterRunner {
             uniforms: Vec::new(),
             next_uniform: 0,
             lattices: Vec::new(),
+            groups: Default::default(),
         }
+    }
+
+    fn cached_group(
+        &mut self,
+        device: &wgpu::Device,
+        label: &str,
+        in1: &wgpu::TextureView,
+        in2: &wgpu::TextureView,
+        aux: &wgpu::TextureView,
+        u: usize,
+    ) -> wgpu::BindGroup {
+        let key = (in1.clone(), in2.clone(), aux.clone(), u);
+        if let Some(g) = self.groups.get(&key) {
+            return g.clone();
+        }
+        if self.groups.len() >= 256 {
+            self.groups.clear();
+        }
+        let g = og_gpu::bind_group(
+            device,
+            label,
+            &self.layout,
+            &[
+                wgpu::BindingResource::TextureView(in1),
+                wgpu::BindingResource::TextureView(in2),
+                wgpu::BindingResource::TextureView(aux),
+                self.uniforms[u].as_entire_binding(),
+                wgpu::BindingResource::Sampler(&self.sampler),
+            ],
+        );
+        self.groups.insert(key, g.clone());
+        g
     }
 
     /// Makes its pipeline now, before a frame needs it.
@@ -1050,17 +1094,13 @@ impl FilterRunner {
                 };
                 let out = self.take(device, shrink(size, cap));
                 let u = self.uniform(device, queue, &params);
-                let group = og_gpu::bind_group(
+                let group = self.cached_group(
                     device,
                     "ui filter capture",
-                    &self.layout,
-                    &[
-                        wgpu::BindingResource::TextureView(c.view),
-                        wgpu::BindingResource::TextureView(inputs.white),
-                        wgpu::BindingResource::TextureView(inputs.white),
-                        self.uniforms[u].as_entire_binding(),
-                        wgpu::BindingResource::Sampler(&self.sampler),
-                    ],
+                    c.view,
+                    inputs.white,
+                    inputs.white,
+                    u,
                 );
                 passes.push(Pass { group, target: out });
                 self.pool[out].view.clone()
@@ -1144,18 +1184,7 @@ impl FilterRunner {
                 from = to;
                 out = self.take(device, shrink(size, to));
                 let u = self.uniform(device, queue, &params);
-                let group = og_gpu::bind_group(
-                    device,
-                    "ui filter",
-                    &self.layout,
-                    &[
-                        wgpu::BindingResource::TextureView(&in1),
-                        wgpu::BindingResource::TextureView(&in2),
-                        wgpu::BindingResource::TextureView(&aux),
-                        self.uniforms[u].as_entire_binding(),
-                        wgpu::BindingResource::Sampler(&self.sampler),
-                    ],
-                );
+                let group = self.cached_group(device, "ui filter", &in1, &in2, &aux, u);
                 passes.push(Pass { group, target: out });
                 if n < last {
                     in1 = self.pool[out].view.clone();
@@ -1178,17 +1207,13 @@ impl FilterRunner {
                     ..Default::default()
                 };
                 let u = self.uniform(device, queue, &params);
-                let group = og_gpu::bind_group(
+                let group = self.cached_group(
                     device,
                     "ui filter",
-                    &self.layout,
-                    &[
-                        wgpu::BindingResource::TextureView(inputs.white),
-                        wgpu::BindingResource::TextureView(inputs.white),
-                        wgpu::BindingResource::TextureView(inputs.white),
-                        self.uniforms[u].as_entire_binding(),
-                        wgpu::BindingResource::Sampler(&self.sampler),
-                    ],
+                    inputs.white,
+                    inputs.white,
+                    inputs.white,
+                    u,
                 );
                 passes.push(Pass { group, target: out });
                 out

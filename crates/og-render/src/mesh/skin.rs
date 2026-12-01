@@ -522,17 +522,22 @@ impl Vec4Array {
         true
     }
 
+    /// Writes `data` at texel offset `first`.
+    fn upload_at(&self, queue: &wgpu::Queue, first: u32, data: &[[f32; 4]]) {
+        if !data.is_empty() {
+            self.texture
+                .as_ref()
+                .expect("made")
+                .write(queue, first, bytemuck::cast_slice(data));
+        }
+    }
+
     /// Writes `data` from the start, then `after` right after it.
     fn upload(&self, queue: &wgpu::Queue, data: &[[f32; 4]], after: &[[f32; 4]]) {
-        let texture = self.texture.as_ref().expect("made");
-        if after.is_empty() {
-            if !data.is_empty() {
-                texture.write(queue, 0, bytemuck::cast_slice(data));
-            }
-            return;
+        self.upload_at(queue, 0, data);
+        if !after.is_empty() {
+            self.upload_at(queue, data.len() as u32, after);
         }
-        let all = [data, after].concat();
-        texture.write(queue, 0, bytemuck::cast_slice(&all));
     }
 
     fn resource(&self) -> wgpu::BindingResource<'_> {
@@ -652,28 +657,42 @@ impl GpuPalette {
         self.bakes.len
     }
 
-    /// Uploads the joint matrices (four columns each), `matrices` one run
-    /// after the other (the frame's slots, then the crowd members'
-    /// previous transforms from their own table), and, when
+    /// Uploads only the CPU-populated joint/weight slots (skipping GPU-only
+    /// garment and pre-skin output slots, eliminating 128 B/vtx zero uploads),
+    /// reserving `total_slots` 4x4 slots in the palette texture, and, when
     /// `morphs_changed` (or their storage was recreated), the scene's morph
     /// deltas; rebinds when a resource was recreated.
+    #[allow(clippy::too_many_arguments)]
     pub fn write(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         layout: &wgpu::BindGroupLayout,
-        matrices: [&[[[f32; 4]; 4]]; 2],
+        total_slots: usize,
+        cur_matrices: &[[[f32; 4]; 4]],
+        prev_matrices: Option<(u32, &[[[f32; 4]; 4]])>,
+        crowd_previous: Option<(u32, &[[[f32; 4]; 4]])>,
         morphs: &[[f32; 4]],
         morphs_changed: bool,
     ) {
-        let [slots, after] = matrices.map(bytemuck::cast_slice::<_, [f32; 4]>);
-        let mut rebind = self.palette.reserve(device, slots.len() + after.len());
-        self.palette.upload(queue, slots, after);
-        let morphs_grew = self.morphs.reserve(device, morphs.len());
-        if morphs_changed || morphs_grew {
-            self.morphs.upload(queue, morphs, &[]);
+        let mut rebind = self.palette.reserve(device, total_slots * 4);
+        self.palette
+            .upload_at(queue, 0, bytemuck::cast_slice(cur_matrices));
+        if let Some((slot, prev)) = prev_matrices {
+            self.palette
+                .upload_at(queue, slot * 4, bytemuck::cast_slice(prev));
         }
-        rebind |= morphs_grew;
+        if let Some((slot, crowd)) = crowd_previous {
+            self.palette
+                .upload_at(queue, slot * 4, bytemuck::cast_slice(crowd));
+        }
+        if morphs_changed {
+            let morphs_grew = self.morphs.reserve(device, morphs.len());
+            self.morphs.upload(queue, morphs, &[]);
+            rebind |= morphs_grew;
+        } else if self.bind_group.is_none() {
+            rebind |= self.morphs.reserve(device, 0);
+        }
         if rebind || self.bind_group.is_none() {
             self.bind_group = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("joint palette"),
@@ -697,52 +716,56 @@ impl GpuPalette {
     }
 }
 
-/// How many slots [`append_previous`] appends after a current section of
-/// `slots` slots (`previous_slots` of them weights and vertices): as many
-/// again, or 0 when it appends none (no previous palettes, or no room).
+/// How many logical slots the previous section occupies after a current
+/// section of `total_slots` slots (`cpu_slots` of them CPU-filled,
+/// `previous_slots` of those weights/CPU-deformed vertices): `total_slots`, or
+/// 0 when no previous palettes exist or there is no room.
 pub(crate) fn previous_section_len(
     palettes: &[JointPalette],
     previous: &[JointPalette],
-    slots: usize,
+    cpu_slots: usize,
     previous_slots: usize,
+    total_slots: usize,
 ) -> usize {
     let joints: usize = palettes.iter().map(|p| p.matrices.len()).sum();
     let ok = !previous.is_empty()
         && previous.len() == palettes.len()
-        && slots * 2 <= MAX_JOINTS
-        && slots == joints + previous_slots;
-    if ok { slots } else { 0 }
+        && total_slots * 2 <= MAX_JOINTS
+        && cpu_slots == joints + previous_slots;
+    if ok { total_slots } else { 0 }
 }
 
-/// The previous section of the palette buffer for TAA's motion vectors
-/// (the module's layout), appended after the current section `slots`
-/// (at `slots.len()` before the call, which the prepass reads through
-/// `Fx::decal_info.w`): each palette's
-/// [`crate::RenderScene::previous_joint_palettes`] entry, in the world,
-/// or, where it has none of the same length, its joints this frame times
-/// the transform its first instance is drawn at (motion with the camera
-/// only); then `previous_slots`, the previous frame's weight and deformed vertex slots in
-/// the current section's order. `None` without previous palettes or room
-/// for a second section; else whether any joint or weight moved since the
-/// previous frame.
-pub(crate) fn append_previous(
+/// Builds the compact CPU portion of the previous palette section for TAA
+/// motion vectors (without zero-padding GPU-written garment or pre-skin output
+/// slots). Returns `(prev_cpu_matrices, any_moved)`, or `None` when motion is
+/// unavailable.
+pub(crate) fn build_previous(
     palettes: &[JointPalette],
     previous: &[JointPalette],
     instances: &[SkinnedInstance],
+    cur_cpu: &[[[f32; 4]; 4]],
     previous_slots: &[[[f32; 4]; 4]],
-    slots: &mut Vec<[[f32; 4]; 4]>,
-) -> Option<bool> {
-    if previous_section_len(palettes, previous, slots.len(), previous_slots.len()) == 0 {
+    total_slots: usize,
+) -> Option<(Vec<[[f32; 4]; 4]>, bool)> {
+    if previous_section_len(
+        palettes,
+        previous,
+        cur_cpu.len(),
+        previous_slots.len(),
+        total_slots,
+    ) == 0
+    {
         return None;
     }
     let joints: usize = palettes.iter().map(|p| p.matrices.len()).sum();
-    let weights_moved = slots[joints..] != *previous_slots;
+    let weights_moved = cur_cpu[joints..] != *previous_slots;
     let mut at = vec![None; palettes.len()];
     for s in instances {
         if let Some(t) = at.get_mut(s.palette as usize) {
             t.get_or_insert(s.transform);
         }
     }
+    let mut out = Vec::with_capacity(cur_cpu.len());
     let mut moved = false;
     for ((p, q), t) in palettes.iter().zip(previous).zip(at) {
         let t = t.unwrap_or(Mat4::IDENTITY);
@@ -752,11 +775,11 @@ pub(crate) fn append_previous(
                 .iter()
                 .zip(&q.matrices)
                 .any(|(m, w)| !(t * *m).abs_diff_eq(*w, 1e-6));
-            slots.extend(q.matrices.iter().map(Mat4::to_cols_array_2d));
+            out.extend(q.matrices.iter().map(Mat4::to_cols_array_2d));
         } else {
-            slots.extend(p.matrices.iter().map(|m| (t * *m).to_cols_array_2d()));
+            out.extend(p.matrices.iter().map(|m| (t * *m).to_cols_array_2d()));
         }
     }
-    slots.extend_from_slice(previous_slots);
-    Some(moved || weights_moved)
+    out.extend_from_slice(previous_slots);
+    Some((out, moved || weights_moved))
 }

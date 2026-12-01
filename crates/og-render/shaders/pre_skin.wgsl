@@ -10,9 +10,11 @@
 struct PreSkinParams {
   // x: vertex_count, y: palette_first, z: palette_count, w: out_slot (current)
   head: vec4<u32>,
-  // x: morph_first, y: morph_targets, z: weights_slot (0 = none), w: section (0 = no prev)
+  // x: morph_first, y: morph_targets, z: weights_slot (0 = none), w: out_section (0 = no prev)
   morph: vec4<u32>,
-  // Instance model matrix (used for previous world-space fallback of unweighted vertices).
+  // x: prev_read_section in compact `joints_buf` (decoupled from palette output slots).
+  prev: vec4<u32>,
+  // Instance model matrix (used when palette_count == 0).
   model0: vec4<f32>,
   model1: vec4<f32>,
   model2: vec4<f32>,
@@ -131,7 +133,9 @@ fn cs_pre_skin(@builtin(global_invocation_id) id: vec3<u32>) {
   var posed_tan_w = 0.0;
   if (tan_len2 > 1e-20 && tan.w != 0.0) {
     let pt = (m * vec4<f32>(tan.xyz, 0.0)).xyz;
-    posed_tan = safe_normalize(pt, vec3<f32>(1.0, 0.0, 0.0));
+    // Gram-Schmidt re-orthonormalize against the morphed/skinned normal.
+    let pt_ortho = pt - posed_norm * dot(posed_norm, pt);
+    posed_tan = safe_normalize(pt_ortho, safe_normalize(pt, vec3<f32>(1.0, 0.0, 0.0)));
     let hand = select(-1.0, 1.0, determinant(m3) >= 0.0);
     posed_tan_w = tan.w * hand;
   }
@@ -144,21 +148,25 @@ fn cs_pre_skin(@builtin(global_invocation_id) id: vec3<u32>) {
   textureStore(palette_out, vec2<i32>(data_at(tex_base)), vec4<f32>(posed_pos, packed_tan));
   textureStore(palette_out, vec2<i32>(data_at(tex_base + 1u)), vec4<f32>(posed_norm, posed_tan_w));
 
-  // Previous world-space pose for TAA / motion vectors when `section > 0`.
-  let section = params.morph.w;
-  if (section > 0u) {
-    let prev_w_slot = select(0u, params.morph.z + section, params.morph.z > 0u);
+  // Previous world-space pose for TAA / motion vectors when `out_section > 0`.
+  let out_section = params.morph.w;
+  if (out_section > 0u) {
+    let read_section = params.prev.x;
+    let prev_w_slot = select(0u, params.morph.z + read_section, params.morph.z > 0u);
     let prev_mn = eval_morph(pos, norm, vi, prev_w_slot);
     let weighted = (weights.x + weights.y + weights.z + weights.w) >= 1e-6;
     var prev_world: vec3<f32>;
     if (weighted) {
-      let pm = eval_skin(joints, weights, params.head.y + section, params.head.z);
+      let pm = eval_skin(joints, weights, params.head.y + read_section, params.head.z);
+      prev_world = (pm * vec4<f32>(prev_mn[0], 1.0)).xyz;
+    } else if (params.head.z > 0u) {
+      let pm = read_mat(params.head.y + read_section);
       prev_world = (pm * vec4<f32>(prev_mn[0], 1.0)).xyz;
     } else {
       let inst = mat4x4<f32>(params.model0, params.model1, params.model2, params.model3);
       prev_world = (inst * vec4<f32>(prev_mn[0], 1.0)).xyz;
     }
-    let prev_base = (params.head.w + section + vi / 2u) * 4u + (vi % 2u) * 2u;
+    let prev_base = (params.head.w + out_section + vi / 2u) * 4u + (vi % 2u) * 2u;
     textureStore(palette_out, vec2<i32>(data_at(prev_base)), vec4<f32>(prev_world, 0.0));
   }
 }

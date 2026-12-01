@@ -16,56 +16,73 @@ fn froxel_noise(id: vec3<u32>) -> f32 {
   return ign(p);
 }
 
+var<workgroup> inject_tile: array<vec4<f32>, 64>;
+
 @compute @workgroup_size(8, 8, 1)
-fn inject(@builtin(global_invocation_id) id: vec3<u32>) {
+fn inject(
+  @builtin(global_invocation_id) id: vec3<u32>,
+  @builtin(local_invocation_id) lid: vec3<u32>,
+) {
   let grid = vec3<u32>(vol.grid.xyz);
-  if (id.x >= grid.x || id.y >= grid.y || id.z >= grid.z) { return; }
-  let uv = (vec2<f32>(id.xy) + 0.5) / vol.grid.xy;
-  let dir = view_ray(uv);
-  let stretch = 1.0 / max(dot(dir, frame.view_forward.xyz), 1e-3);
-  let jitter = froxel_noise(id);
-  // Lateral froxel width for caustic focus filtering (never clamped by ray-axis
-  // slice thickness `deep`, which previously blurred underwater light shafts away).
-  let across = length(view_ray(uv + vec2<f32>(1.0 / vol.grid.x, 0.0)) - dir);
-  let deep = (slice_depth(f32(id.z + 1u) / vol.grid.z) - slice_depth(f32(id.z) / vol.grid.z)) * stretch / f32(INJECT_TAPS);
-  var sigma_sum = 0.0;
-  var light_sum = vec3<f32>(0.0);
-  var own_sum = vec3<f32>(0.0);
-  // The fog volumes' share of what the slice scatters, for the environment's light: that changes slowly, so the
-  // froxel takes it once, at its middle.
-  var local_sum = vec3<f32>(0.0);
-  for (var t = 0u; t < INJECT_TAPS; t++) {
-    let f = (f32(id.z) + (f32(t) + jitter) / f32(INJECT_TAPS)) / vol.grid.z;
-    let along = slice_depth(f) * stretch;
-    let p = frame.view_pos.xyz + dir * along;
-    let edges = (vec2<f32>(f32(id.z)) + vec2<f32>(f32(t), f32(t + 1u)) / f32(INJECT_TAPS)) / vol.grid.z;
-    let span = vec2<f32>(slice_depth(edges.x), slice_depth(edges.y)) * stretch;
-    let m = vol_medium(p, dir, vec3<f32>(span, deep));
-    sigma_sum += m.sigma;
-    if (m.sigma > 0.0) {
-      local_sum += m.local;
-      own_sum += m.own;
-      light_sum += medium_in(p, dir, uv * vol.extent.zw, 0xffffffffu, along * across, m, vec3<f32>(0.0), false);
+  let inside = id.x < grid.x && id.y < grid.y && id.z < grid.z;
+  let tid = lid.y * 8u + lid.x;
+  var sample = vec4<f32>(0.0);
+  var middle = vec3<f32>(0.0);
+  if (inside) {
+    let uv = (vec2<f32>(id.xy) + 0.5) / vol.grid.xy;
+    let dir = view_ray(uv);
+    let stretch = 1.0 / max(dot(dir, frame.view_forward.xyz), 1e-3);
+    let jitter = froxel_noise(id);
+    // Lateral froxel width for caustic focus filtering (never clamped by ray-axis
+    // slice thickness `deep`, which previously blurred underwater light shafts away).
+    let across = length(view_ray(uv + vec2<f32>(1.0 / vol.grid.x, 0.0)) - dir);
+    let deep = (slice_depth(f32(id.z + 1u) / vol.grid.z) - slice_depth(f32(id.z) / vol.grid.z)) * stretch / f32(INJECT_TAPS);
+    var sigma_sum = 0.0;
+    var light_sum = vec3<f32>(0.0);
+    var own_sum = vec3<f32>(0.0);
+    // The fog volumes' share of what the slice scatters, for the environment's light: that changes slowly, so the
+    // froxel takes it once, at its middle.
+    var local_sum = vec3<f32>(0.0);
+    for (var t = 0u; t < INJECT_TAPS; t++) {
+      let f = (f32(id.z) + (f32(t) + jitter) / f32(INJECT_TAPS)) / vol.grid.z;
+      let along = slice_depth(f) * stretch;
+      let p = frame.view_pos.xyz + dir * along;
+      let edges = (vec2<f32>(f32(id.z)) + vec2<f32>(f32(t), f32(t + 1u)) / f32(INJECT_TAPS)) / vol.grid.z;
+      let span = vec2<f32>(slice_depth(edges.x), slice_depth(edges.y)) * stretch;
+      let m = vol_medium(p, dir, vec3<f32>(span, deep));
+      sigma_sum += m.sigma;
+      if (m.sigma > 0.0) {
+        local_sum += m.local;
+        own_sum += m.own;
+        light_sum += medium_in(p, dir, uv * vol.extent.zw, 0xffffffffu, along * across, m, vec3<f32>(0.0), false);
+      }
+    }
+    let mid_depth = slice_depth((f32(id.z) + 0.5) / vol.grid.z);
+    middle = frame.view_pos.xyz + dir * (mid_depth * stretch);
+    // Both global and local media scatter actual environment/probe light.
+    // Fog colour is albedo, never an independent source of white radiance.
+    if (own_sum.x + own_sum.y + own_sum.z > 0.0) {
+      light_sum += own_sum * ambient_in(middle, env_in(middle));
+    }
+    if (local_sum.x + local_sum.y + local_sum.z > 0.0) {
+      light_sum += local_sum * ambient_in(middle, env_in(middle));
+    }
+    let n = f32(INJECT_TAPS);
+    sample = vec4<f32>(light_sum / n, sigma_sum / n);
+    if (vol.local.w > vol.local.z) {
+      // A finite-distance clear ramp has unbounded extinction at its end.
+      // Store the finite column, not extinction per metre, in the half-float grid.
+      sample *= deep * n;
     }
   }
-  let mid_depth = slice_depth((f32(id.z) + 0.5) / vol.grid.z);
-  let middle = frame.view_pos.xyz + dir * (mid_depth * stretch);
-  // Both global and local media scatter actual environment/probe light.
-  // Fog colour is albedo, never an independent source of white radiance.
-  if (own_sum.x + own_sum.y + own_sum.z > 0.0) {
-    light_sum += own_sum * ambient_in(middle, env_in(middle));
-  }
-  if (local_sum.x + local_sum.y + local_sum.z > 0.0) {
-    light_sum += local_sum * ambient_in(middle, env_in(middle));
-  }
-  let n = f32(INJECT_TAPS);
-  var sample = vec4<f32>(light_sum / n, sigma_sum / n);
-  if (vol.local.w > vol.local.z) {
-    // A finite-distance clear ramp has unbounded extinction at its end.
-    // Store the finite column, not extinction per metre, in the half-float grid.
-    sample *= deep * n;
-  }
-  // Temporal reprojection EMA against previous frame's froxel scatter volume.
+  // Share current-frame samples across the 8x8 tile so temporal history can be
+  // variance-clamped against the local 3x3 neighborhood (eliminates 10-20 frame
+  // shadow/light ghosting trails without an extra pass).
+  inject_tile[tid] = sample;
+  workgroupBarrier();
+  if (!inside) { return; }
+
+  // Temporal reprojection EMA with neighborhood variance-box clamping.
   if (vol.temporal.x > 0.0) {
     let prev_clip = vol.prev_view_proj * vec4<f32>(middle, 1.0);
     if (prev_clip.w > 1e-4) {
@@ -73,7 +90,40 @@ fn inject(@builtin(global_invocation_id) id: vec3<u32>) {
       let prev_uv = vec2<f32>(0.5 + 0.5 * prev_ndc.x, 0.5 - 0.5 * prev_ndc.y);
       let prev_z = sqrt(clamp(prev_clip.w / max(vol.temporal.y, 1e-3), 0.0, 1.0));
       if (all(prev_uv >= vec2<f32>(0.0)) && all(prev_uv <= vec2<f32>(1.0)) && prev_z > 0.0 && prev_z < 1.0) {
-        let hist = textureSampleLevel(froxel_history, froxel_hist_sampler, vec3<f32>(prev_uv, prev_z), 0.0);
+        var m1 = vec4<f32>(0.0);
+        var m2 = vec4<f32>(0.0);
+        var nb_min = sample;
+        var nb_max = sample;
+        var count = 0.0;
+        let lx = i32(lid.x);
+        let ly = i32(lid.y);
+        for (var dy = -1; dy <= 1; dy++) {
+          let ny = clamp(ly + dy, 0, 7);
+          let gy = i32(id.y) + (ny - ly);
+          if (gy < 0 || gy >= i32(grid.y)) { continue; }
+          for (var dx = -1; dx <= 1; dx++) {
+            let nx = clamp(lx + dx, 0, 7);
+            let gx = i32(id.x) + (nx - lx);
+            if (gx < 0 || gx >= i32(grid.x)) { continue; }
+            let s_nb = inject_tile[u32(ny) * 8u + u32(nx)];
+            m1 += s_nb;
+            m2 += s_nb * s_nb;
+            nb_min = min(nb_min, s_nb);
+            nb_max = max(nb_max, s_nb);
+            count += 1.0;
+          }
+        }
+        let inv_c = 1.0 / max(count, 1.0);
+        let mean = m1 * inv_c;
+        let sigma = sqrt(max(m2 * inv_c - mean * mean, vec4<f32>(0.0)));
+        let pad = vec4<f32>(0.015) + sigma * 1.75;
+        let lo = max(vec4<f32>(0.0), min(nb_min, mean - pad));
+        let hi = max(nb_max, mean + pad);
+        let hist = clamp(
+          textureSampleLevel(froxel_history, froxel_hist_sampler, vec3<f32>(prev_uv, prev_z), 0.0),
+          lo,
+          hi,
+        );
         sample = mix(sample, hist, vol.temporal.x);
       }
     }
@@ -138,13 +188,21 @@ const SPOT_TAPS: u32 = 8u;
 // samples where the light is near do what many evenly spread ones did. The
 // shadow, cone, cookie and medium vary along the ray; the samples are
 // stratified in angle, jittered per pixel and per frame.
+fn spot_light_index(k: u32) -> u32 {
+  let word_idx = k >> 2u;
+  let word = vol.spot_indices[word_idx >> 2u][word_idx & 3u];
+  return (word >> ((k & 3u) * 8u)) & 0xffu;
+}
+
 fn spots_in(uv: vec2<f32>, d: f32) -> vec3<f32> {
   var sum = vec3<f32>(0.0);
-  if (VOL_WATER || frame.params.z < 0.5 || vol.temporal.z < 0.5) { return sum; }
+  let spot_count = u32(vol.temporal.z + 0.5);
+  if (VOL_WATER || frame.params.z < 0.5 || spot_count == 0u) { return sum; }
   let dir = view_ray(uv);
   let forward = max(dot(dir, frame.view_forward.xyz), 1e-3);
   let jitter = ign(uv * vol.extent.zw + vec2<f32>(47.0, 17.0) * vol.grid.w);
-  for (var i = 0u; i < u32(frame.params.z); i++) {
+  for (var si = 0u; si < spot_count; si++) {
+    let i = spot_light_index(si);
     let light = light_at(i);
     if (light.color_kind.w < 0.5) { continue; }
     let span = spot_span(light, frame.view_pos.xyz, dir, vec2<f32>(0.0, d / forward));

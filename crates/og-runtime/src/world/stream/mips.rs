@@ -242,7 +242,8 @@ fn register(a: &super::assets::Assets, m: &mut Mips, rs: &mut extract::RenderSta
 }
 
 /// Each streamed texture's footprint this frame: the most pixels across
-/// any instance drawing it covers, in a view `view_height` pixels tall.
+/// any instance, skinned mesh, scatter, terrain layer, decal, or sprite
+/// drawing it covers, in a view `view_height` pixels tall.
 fn measure(m: &mut Mips, scene: &og_render::RenderScene, view_height: f32) {
     for e in &mut m.entries {
         e.footprint = 0.0;
@@ -254,6 +255,39 @@ fn measure(m: &mut Mips, scene: &og_render::RenderScene, view_height: f32) {
         .map(|(i, e)| (e.handle, i))
         .collect();
     let mut by_material: HashMap<og_render::MaterialHandle, Vec<usize>> = HashMap::new();
+    let record_tex = |entries: &mut [Entry], handle: TextureHandle, covered: f32| {
+        if let Some(&i) = index.get(&handle) {
+            entries[i].footprint = entries[i].footprint.max(covered);
+        }
+    };
+    let mesh_sphere = |spheres: &mut HashMap<og_render::MeshHandle, (glam::Vec3, f32)>,
+                       mesh: og_render::MeshHandle| {
+        match spheres.get(&mesh) {
+            Some(s) => Some(*s),
+            None => scene.mesh(mesh).and_then(|d| d.bounds()).map(|(lo, hi)| {
+                let s = ((lo + hi) * 0.5, (hi - lo).length() * 0.5);
+                spheres.insert(mesh, s);
+                s
+            }),
+        }
+    };
+    let cover_material = |by_material: &mut HashMap<og_render::MaterialHandle, Vec<usize>>,
+                          entries: &mut [Entry],
+                          mat: og_render::MaterialHandle,
+                          covered: f32| {
+        let streamed = by_material.entry(mat).or_insert_with(|| {
+            scene
+                .material_textures(mat)
+                .into_iter()
+                .filter_map(|t| index.get(&t).copied())
+                .collect()
+        });
+        for &i in streamed.iter() {
+            entries[i].footprint = entries[i].footprint.max(covered);
+        }
+    };
+    let cam = &scene.frame.camera;
+    // 1. Static / rigid instances.
     for inst in &scene.objects.instances {
         let streamed = by_material.entry(inst.material).or_insert_with(|| {
             scene
@@ -265,18 +299,7 @@ fn measure(m: &mut Mips, scene: &og_render::RenderScene, view_height: f32) {
         if streamed.is_empty() {
             continue;
         }
-        let sphere = match m.spheres.get(&inst.mesh) {
-            Some(s) => Some(*s),
-            None => scene
-                .mesh(inst.mesh)
-                .and_then(|d| d.bounds())
-                .map(|(lo, hi)| {
-                    let s = ((lo + hi) * 0.5, (hi - lo).length() * 0.5);
-                    m.spheres.insert(inst.mesh, s);
-                    s
-                }),
-        };
-        let Some((center, radius)) = sphere else {
+        let Some((center, radius)) = mesh_sphere(&mut m.spheres, inst.mesh) else {
             continue;
         };
         let scale = inst
@@ -286,23 +309,123 @@ fn measure(m: &mut Mips, scene: &og_render::RenderScene, view_height: f32) {
             .abs()
             .max_element();
         let r = radius * scale;
-        let per_unit = lod::pixels_per_unit(
-            &scene.frame.camera,
-            inst.transform.transform_point3(center),
-            r,
-            view_height,
-        );
+        let per_unit =
+            lod::pixels_per_unit(cam, inst.transform.transform_point3(center), r, view_height);
         let covered = (2.0 * r * per_unit).min(1.0e9);
         for &i in streamed.iter() {
-            let e = &mut m.entries[i];
-            e.footprint = e.footprint.max(covered);
+            m.entries[i].footprint = m.entries[i].footprint.max(covered);
         }
+    }
+    // 2. Skinned instances (characters, creatures, articulated props).
+    for inst in &scene.objects.skinned_instances {
+        let streamed = by_material.entry(inst.material).or_insert_with(|| {
+            scene
+                .material_textures(inst.material)
+                .into_iter()
+                .filter_map(|t| index.get(&t).copied())
+                .collect()
+        });
+        if streamed.is_empty() {
+            continue;
+        }
+        let Some((center, radius)) = mesh_sphere(&mut m.spheres, inst.mesh) else {
+            continue;
+        };
+        let scale = inst
+            .transform
+            .to_scale_rotation_translation()
+            .0
+            .abs()
+            .max_element();
+        let r = radius * scale * inst.bounds_scale.max(1.0);
+        let per_unit =
+            lod::pixels_per_unit(cam, inst.transform.transform_point3(center), r, view_height);
+        let covered = (2.0 * r * per_unit).min(1.0e9);
+        for &i in streamed.iter() {
+            m.entries[i].footprint = m.entries[i].footprint.max(covered);
+        }
+    }
+    // 3. Terrain scatters (vegetation, rocks, props) and their LOD materials.
+    for sc in &scene.world.scatters {
+        let Some((_, radius)) = mesh_sphere(&mut m.spheres, sc.mesh) else {
+            continue;
+        };
+        let r = (radius * sc.scatter.scale[1].max(sc.scatter.scale[0]).max(0.1)).max(0.25);
+        // Nearest copy could stand right at camera height within scatter distance;
+        // measure at close range (2r) capped by scatter distance.
+        let near =
+            cam.position + (cam.target - cam.position).normalize_or(glam::Vec3::NEG_Z) * (r * 2.0);
+        let per_unit = lod::pixels_per_unit(cam, near, r, view_height);
+        let covered = (2.0 * r * per_unit).min(1.0e9);
+        cover_material(&mut by_material, &mut m.entries, sc.material, covered);
+        for mat in sc.lod_materials.into_iter().flatten() {
+            cover_material(&mut by_material, &mut m.entries, mat, covered);
+        }
+    }
+    // 4. Visible terrain layers (albedo + normal maps).
+    for t in &scene.world.terrains {
+        if !t.visible {
+            continue;
+        }
+        for l in &t.layers {
+            let tile = l.tile.max(0.25);
+            // A terrain tile right beneath the camera spans `tile` world units.
+            let near =
+                cam.position + (cam.target - cam.position).normalize_or(glam::Vec3::NEG_Z) * tile;
+            let per_unit = lod::pixels_per_unit(cam, near, tile * 0.5, view_height);
+            let covered = (tile * per_unit).min(1.0e9);
+            if let Some(h) = l.albedo {
+                record_tex(&mut m.entries, h, covered);
+            }
+            if let Some(h) = l.normal {
+                record_tex(&mut m.entries, h, covered);
+            }
+        }
+    }
+    // 5. Projected decals (albedo + normal maps).
+    for d in &scene.effects.decals {
+        if d.texture.is_none() && d.normal_map.is_none() {
+            continue;
+        }
+        let (scale, _, pos) = d.transform.to_scale_rotation_translation();
+        let r = scale.abs().max_element() * 0.5;
+        let per_unit = lod::pixels_per_unit(cam, pos, r, view_height);
+        let covered = (2.0 * r * per_unit).min(1.0e9);
+        if let Some(h) = d.texture {
+            record_tex(&mut m.entries, h, covered);
+        }
+        if let Some(h) = d.normal_map {
+            record_tex(&mut m.entries, h, covered);
+        }
+    }
+    // 6. World sprites.
+    for sp in &scene.sprite.sprites {
+        let Some(h) = sp.texture else { continue };
+        let r = sp.size.abs().max_element() * 0.5;
+        let per_unit = lod::pixels_per_unit(cam, sp.position, r, view_height);
+        let covered = (2.0 * r * per_unit).min(1.0e9);
+        record_tex(&mut m.entries, h, covered);
     }
 }
 
-/// Swaps `e`'s whole chain in.
-fn show_whole(m: &mut Mips, i: usize, rs: &mut extract::RenderState, source: TextureSource) {
+/// Swaps `e`'s whole chain in (splicing cached tail levels on CPU only if the
+/// GPU does not yet hold the resident tail, e.g. cold `mip_stream:resident`).
+fn show_whole(m: &mut Mips, i: usize, rs: &mut extract::RenderState, mut source: TextureSource) {
     let e = &mut m.entries[i];
+    let tail_on_gpu = rs
+        .backend
+        .as_ref()
+        .is_some_and(|b| b.texture_uploaded(&rs.scene, e.handle));
+    if !tail_on_gpu
+        && let TextureSource::Encoded(ref mut head) = source
+        && head.desc.total_mip_levels > head.desc.mip_levels
+        && let Some(TextureSource::Encoded(ref tail)) = e.tail_source
+        && tail.desc.format == head.desc.format
+        && head.desc.mip_levels + tail.desc.mip_levels == head.desc.total_mip_levels
+    {
+        head.levels.extend(tail.levels.iter().cloned());
+        head.desc.mip_levels = head.desc.total_mip_levels;
+    }
     super::replace_texture(&mut rs.scene, e.handle, source);
     e.state = State::Whole;
     e.pending = None;

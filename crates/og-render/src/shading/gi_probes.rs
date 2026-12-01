@@ -257,8 +257,10 @@ fn placed(scene: &crate::RenderScene, gi: &mut GiScene, eye: Vec3) -> Vec<Placed
     let mut out = Vec::with_capacity(scene.objects.instances.len() + scene.world.terrains.len());
     let mean = |gi: &mut GiScene, slot: u32| {
         crate::TextureHandle::from_slot(slot).map_or(Vec3::ONE, |t| {
-            gi.texture_mean(t.index(), scene.texture_revision(t.index()), || {
-                scene.texture(t)
+            scene.texture_mean(t).unwrap_or_else(|| {
+                gi.texture_mean(t.index(), scene.texture_revision(t.index()), || {
+                    scene.texture(t)
+                })
             })
         })
     };
@@ -275,7 +277,7 @@ fn placed(scene: &crate::RenderScene, gi: &mut GiScene, eye: Vec3) -> Vec<Placed
         if scene.mesh(inst.mesh).is_none_or(|d| d.indices.is_empty()) {
             continue;
         }
-        let albedo = m.color * mean(gi, m.map);
+        let albedo = m.color * mean(gi, m.map) * (1.0 - m.metalness.clamp(0.0, 1.0));
         let emissive = m.emissive * m.emissiveIntensity.max(0.0) * mean(gi, m.emissiveMap);
         out.push(Placed {
             source: Source::Mesh(inst.mesh.index(), scene.mesh_revision(inst.mesh.index())),
@@ -288,16 +290,57 @@ fn placed(scene: &crate::RenderScene, gi: &mut GiScene, eye: Vec3) -> Vec<Placed
     let layer_albedo = |gi: &mut GiScene, l: &crate::TerrainLayer| {
         l.color
             * l.albedo.map_or(Vec3::ONE, |h| {
-                gi.texture_mean(h.index(), scene.texture_revision(h.index()), || {
-                    scene.texture(h)
+                scene.texture_mean(h).unwrap_or_else(|| {
+                    gi.texture_mean(h.index(), scene.texture_revision(h.index()), || {
+                        scene.texture(h)
+                    })
                 })
             })
     };
     let terrain_albedo = |gi: &mut GiScene, t: &crate::Terrain| {
-        t.layers
-            .first()
-            .map_or(Vec3::splat(0.5), |l| layer_albedo(gi, l))
-            .clamp(Vec3::ZERO, Vec3::ONE)
+        if t.layers.is_empty() {
+            return Vec3::splat(0.5);
+        }
+        if t.layers.len() > 1
+            && let Some(data) = scene.terrain(t.terrain)
+            && let Some(ctrl) = &data.control
+        {
+            let pages = ctrl.pages() as usize;
+            let texels = (ctrl.width as usize).saturating_mul(ctrl.height as usize);
+            let page_bytes = texels.saturating_mul(4);
+            if texels > 0 && page_bytes > 0 {
+                let layer_count = t.layers.len().min(pages * 4);
+                let step = (texels / 4096).max(1);
+                let mut sums = [0.0f64; crate::MAX_TERRAIN_LAYERS];
+                for p in 0..pages {
+                    let base = p * page_bytes;
+                    if base + page_bytes > ctrl.rgba.len() {
+                        break;
+                    }
+                    let slice = &ctrl.rgba[base..base + page_bytes];
+                    for i in (0..texels).step_by(step) {
+                        let o = i * 4;
+                        for c in 0..4 {
+                            let idx = p * 4 + c;
+                            if idx < layer_count {
+                                sums[idx] += f64::from(slice[o + c]);
+                            }
+                        }
+                    }
+                }
+                let total: f64 = sums[..layer_count].iter().sum();
+                if total > 0.0 {
+                    let mut weighted = Vec3::ZERO;
+                    for (idx, layer) in t.layers[..layer_count].iter().enumerate() {
+                        if sums[idx] > 0.0 {
+                            weighted += layer_albedo(gi, layer) * (sums[idx] / total) as f32;
+                        }
+                    }
+                    return weighted.clamp(Vec3::ZERO, Vec3::ONE);
+                }
+            }
+        }
+        layer_albedo(gi, &t.layers[0]).clamp(Vec3::ZERO, Vec3::ONE)
     };
     for t in &scene.world.terrains {
         if !t.visible || scene.terrain(t.terrain).is_none() {
@@ -753,7 +796,7 @@ impl GiProbes {
                 ],
                 slice: [s.period, s.phase, s.probes, rays],
                 trace: [
-                    self.scene.root as f32,
+                    f32::from_bits(self.scene.root as u32),
                     self.scene.instances as f32,
                     desc.intensity.max(0.0),
                     // Far enough to leave the coarsest cascade.

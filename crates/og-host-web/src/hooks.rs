@@ -56,6 +56,7 @@ impl Hooks for WebHooks {
             || is_video_stream(path)
             || is_model(path)
             || path.ends_with("/motion/model.ogb")
+            || (path.contains("#mips.") && path.ends_with(".ogb"))
         {
             FILES.with(|f| f.borrow_mut().remove(path))
         } else {
@@ -135,6 +136,14 @@ impl Hooks for WebHooks {
         } else {
             drop_textures(textures);
         }
+    }
+
+    fn forget_textures(&self, ids: &[String]) {
+        drop_textures(ids);
+    }
+
+    fn forget_texture_keys(&self, keys: &[(String, u64)]) {
+        crate::assets::drop_texture_keys(keys);
     }
 
     fn prefetch_modules(&self, modules: &[String]) {

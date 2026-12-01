@@ -127,8 +127,32 @@ pub(crate) fn styled(m: &StandardMaterial, style: &crate::MaterialStyle) -> Stan
     s
 }
 
-/// The uniform for `m`; `two_channel_normal` when its normal map is BC5/EAC.
-pub(crate) fn uniform(m: &StandardMaterial, two_channel_normal: bool) -> MaterialUniform {
+/// How a material's normal map encodes tangent-space normals.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum NormalEncoding {
+    /// Standard RGB tangent-space XYZ.
+    Xyz,
+    /// Two-channel BC5 / EAC RG11 (X in R, Y in G, rebuild Z).
+    Rg,
+    /// Dual-plane ASTC 4x4 / BC7 / ETC2 RGBA8 (X in R, Y in A, rebuild Z).
+    Ra,
+}
+
+impl NormalEncoding {
+    pub(crate) fn flag(self, has_normal: bool) -> f32 {
+        if !has_normal {
+            return 0.0;
+        }
+        match self {
+            Self::Xyz => 1.0,
+            Self::Rg => 2.0,
+            Self::Ra => 3.0,
+        }
+    }
+}
+
+/// The uniform for `m`.
+pub(crate) fn uniform(m: &StandardMaterial, normal_encoding: NormalEncoding) -> MaterialUniform {
     let has_normal = m.normalMap != 0;
     let cutoff = if m.alphaTest > 0.0 { m.alphaTest } else { -1.0 };
     let has_base = m.map != 0 || m.draws_array_maps();
@@ -156,11 +180,7 @@ pub(crate) fn uniform(m: &StandardMaterial, two_channel_normal: bool) -> Materia
             cutoff,
         ],
         flags: [
-            match (has_normal, two_channel_normal) {
-                (false, _) => 0.0,
-                (true, false) => 1.0,
-                (true, true) => 2.0,
-            },
+            normal_encoding.flag(has_normal),
             if m.aoMap != 0 { m.aoMapIntensity } else { -1.0 },
             m.envMapIntensity,
             mode as f32,
@@ -436,16 +456,16 @@ pub(crate) fn array_shadow_source(standard: &str) -> String {
 /// The uniform `u` of an array-map material `m`: its normal map is the
 /// array's (`two_channel`: a BC5/EAC array), and `uv[1].zw` hold `mapLayer`
 /// and `normalMapLayer` (`array_layers` in pbr_array.wgsl).
-pub(crate) fn array_uniform(u: &mut MaterialUniform, m: &StandardMaterial, two_channel: bool) {
+pub(crate) fn array_uniform(
+    u: &mut MaterialUniform,
+    m: &StandardMaterial,
+    normal_encoding: NormalEncoding,
+) {
     let has_normal = m.normalMapArray != 0;
     let scale = if has_normal { m.normalScale } else { Vec2::ONE };
     u.mr[2] = scale.x;
     u.mr[3] = scale.y;
-    u.flags[0] = match (has_normal, two_channel) {
-        (false, _) => 0.0,
-        (true, false) => 1.0,
-        (true, true) => 2.0,
-    };
+    u.flags[0] = normal_encoding.flag(has_normal);
     // Exact as f32 up to 2^24 layers.
     u.uv[1][2] = m.mapLayer.min(1 << 24) as f32;
     u.uv[1][3] = m.normalMapLayer.min(1 << 24) as f32;

@@ -21,6 +21,10 @@ pub(crate) struct FeelRender {
     /// Textures an og.Sprite.sway drew whole for want of parts, each
     /// warned of once.
     sway_warned: BTreeSet<og_render::TextureHandle>,
+    /// Previous and current tick camera-feel values `(tick, kick, punch,
+    /// zone_scroll)` for smooth high-refresh render interpolation.
+    camera_prev: Option<(u64, Vec3, f32, f32)>,
+    camera_curr: Option<(u64, Vec3, f32, f32)>,
 }
 
 fn blob_texture(scene: &mut og_render::RenderScene) -> og_render::TextureHandle {
@@ -829,21 +833,42 @@ pub(crate) fn camera_frame(world: &World, rs: &mut RenderState, aspect: f32) {
     let Ok(cam) = r.camera.1.read::<record::Camera>(&bytes) else {
         return;
     };
+    let tick = rs.scene.frame.tick;
+    let curr = (tick, cam.kick, cam.punch, cam.zone_scroll);
+    match rs.feel.camera_curr {
+        Some(c) if c.0 == tick => {
+            rs.feel.camera_curr = Some(curr);
+        }
+        Some(c) if c.0 + 1 == tick => {
+            rs.feel.camera_prev = Some(c);
+            rs.feel.camera_curr = Some(curr);
+        }
+        _ => {
+            rs.feel.camera_prev = None;
+            rs.feel.camera_curr = Some(curr);
+        }
+    }
+    let (kick, punch, zone_scroll) = match (rs.interp.active, rs.feel.camera_prev) {
+        (Some((alpha, _, started)), Some(p)) if started == tick && p.0 + 1 == tick => (
+            p.1.lerp(cam.kick, alpha),
+            p.2 + (cam.punch - p.2) * alpha,
+            p.3 + (cam.zone_scroll - p.3) * alpha,
+        ),
+        _ => (cam.kick, cam.punch, cam.zone_scroll),
+    };
     let scene = &mut rs.scene;
     let trauma = cam.trauma;
     let held = scene.frame.shake != og_render::CameraShake::default();
     if trauma > 0.0 && !held {
-        scene.frame.shake = og_render::CameraShake::trauma(
+        scene.frame.shake = og_render::CameraShake::trauma_at(
             trauma,
-            scene.frame.tick,
-            scene.frame.tick_rate,
+            scene.frame.render_time_s(),
             0,
             cam.shake_offset,
             cam.shake_roll,
             cam.shake_frequency,
         );
     }
-    let punch = cam.punch;
     if punch != 0.0 {
         let k = (1.0 + punch).max(0.1);
         scene.frame.camera.projection = match scene.frame.camera.projection {
@@ -868,7 +893,7 @@ pub(crate) fn camera_frame(world: &World, rs: &mut RenderState, aspect: f32) {
             }
         };
     }
-    let mut shift = cam.kick;
+    let mut shift = kick;
     // The zone og.camera picked (and the one a room transition leaves).
     if let og_render::Projection::Orthographic { height } = scene.frame.camera.projection
         && cam.zone_active
@@ -892,7 +917,7 @@ pub(crate) fn camera_frame(world: &World, rs: &mut RenderState, aspect: f32) {
         // would make `clamp` panic.
         let finite = |v: Vec2| Vec2::select(v.is_finite_mask(), v, Vec2::ZERO);
         let mut n = inside(finite(cam.zone_min), finite(cam.zone_max));
-        let k = cam.zone_scroll.clamp(0.0, 1.0);
+        let k = zone_scroll.clamp(0.0, 1.0);
         if k < 1.0 && cam.zone_from_active {
             let from = inside(finite(cam.zone_from_min), finite(cam.zone_from_max));
             // Eased in and out over the scroll.

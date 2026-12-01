@@ -11,7 +11,10 @@ pub(super) struct UploadFrameInputs<'a> {
     pub target: &'a RenderTarget<'a>,
     pub crowd_gpu: bool,
     pub skinned_data: &'a [crate::skin::SkinnedInstanceGpu],
+    pub palette_slots: usize,
     pub joint_matrices: &'a [[[f32; 4]; 4]],
+    pub prev_joint_matrices: Option<(u32, &'a [[[f32; 4]; 4]])>,
+    pub crowd_previous_slot: Option<u32>,
     pub crowd_frame: &'a crate::crowd::CrowdFrame,
     pub scatter_batches: &'a mut scatter::ScatterBatches,
     pub ribbon_frame: &'a crate::ribbons::RibbonFrame,
@@ -37,7 +40,10 @@ impl Renderer {
             target,
             crowd_gpu,
             skinned_data,
+            palette_slots,
             joint_matrices,
+            prev_joint_matrices,
+            crowd_previous_slot,
             crowd_frame,
             scatter_batches,
             ribbon_frame,
@@ -56,12 +62,27 @@ impl Renderer {
                 bytemuck::cast_slice(skinned_data),
             );
             let morphs_changed = std::mem::take(&mut self.cache.morphs_dirty);
+            let packed_morphs: Vec<[f32; 4]> = if morphs_changed {
+                let mut out = Vec::with_capacity(self.cache.morph_data_len as usize);
+                for (i, morph) in scene.morphs().iter().enumerate() {
+                    if let Some(m) = morph {
+                        let n = scene.meshes()[i].vertices.len();
+                        crate::renderer::assets::pack_morphs(m, n, &mut out);
+                    }
+                }
+                out
+            } else {
+                Vec::new()
+            };
             self.instances.palette.write(
                 &self.device,
                 &self.queue,
                 &self.palette_layout,
-                [joint_matrices, &crowd_frame.previous],
-                &self.cache.morph_data,
+                palette_slots,
+                joint_matrices,
+                prev_joint_matrices,
+                crowd_previous_slot.map(|at| (at, crowd_frame.previous.as_slice())),
+                &packed_morphs,
                 morphs_changed,
             );
         }

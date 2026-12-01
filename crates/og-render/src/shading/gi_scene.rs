@@ -226,8 +226,8 @@ fn pack_nodes(bvh: &Bvh, at: usize, items: usize, stride: usize, out: &mut Vec<[
         } else {
             items + stride * n.link as usize
         };
-        out.push(n.bounds.min.extend(link as f32).to_array());
-        out.push(n.bounds.max.extend(n.count as f32).to_array());
+        out.push(n.bounds.min.extend(f32::from_bits(link as u32)).to_array());
+        out.push(n.bounds.max.extend(f32::from_bits(n.count)).to_array());
     }
 }
 
@@ -453,9 +453,14 @@ impl GiScene {
         let records = at + 2 * top.nodes.len();
         if keep.is_empty() {
             // An empty leaf (a box nothing enters).
+            self.words.push(
+                Aabb::EMPTY
+                    .min
+                    .extend(f32::from_bits(records as u32))
+                    .to_array(),
+            );
             self.words
-                .push(Aabb::EMPTY.min.extend(records as f32).to_array());
-            self.words.push(Aabb::EMPTY.max.extend(0.0).to_array());
+                .push(Aabb::EMPTY.max.extend(f32::from_bits(0u32)).to_array());
         } else {
             pack_nodes(&top, at, records, INSTANCE_STRIDE, &mut self.words);
         }
@@ -466,8 +471,12 @@ impl GiScene {
             for r in rows {
                 self.words.push(r.to_array());
             }
-            self.words
-                .push([roots[&p.source] as f32, p.two_sided as u32 as f32, 0.0, 0.0]);
+            self.words.push([
+                f32::from_bits(roots[&p.source] as u32),
+                p.two_sided as u32 as f32,
+                0.0,
+                0.0,
+            ]);
             self.words.push(p.albedo.extend(0.0).to_array());
             self.words.push(p.emissive.extend(0.0).to_array());
         }

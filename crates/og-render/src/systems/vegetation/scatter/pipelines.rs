@@ -244,6 +244,9 @@ impl ScatterRenderer {
                 },
                 primitive: wgpu::PrimitiveState {
                     cull_mode: crate::ShadowTarget::cull(side),
+                    unclipped_depth: device
+                        .features()
+                        .contains(wgpu::Features::DEPTH_CLIP_CONTROL),
                     ..Default::default()
                 },
                 depth_stencil: Some(crate::ShadowTarget::depth()),
@@ -297,7 +300,12 @@ fn card_shadow(
                 compilation_options: Default::default(),
                 buffers,
             },
-            primitive: Default::default(),
+            primitive: wgpu::PrimitiveState {
+                unclipped_depth: device
+                    .features()
+                    .contains(wgpu::Features::DEPTH_CLIP_CONTROL),
+                ..Default::default()
+            },
             depth_stencil: Some(crate::ShadowTarget::depth()),
             multisample: Default::default(),
             fragment: Some(wgpu::FragmentState {

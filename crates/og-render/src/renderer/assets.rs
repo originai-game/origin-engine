@@ -269,8 +269,8 @@ impl Renderer {
             self.cache.meshes.push(gpu);
             let mut range = (0u32, 0u32);
             if let Some(m) = morph {
-                range = (self.cache.morph_data.len() as u32, m.positions.len() as u32);
-                pack_morphs(m, n, &mut self.cache.morph_data);
+                range = (self.cache.morph_data_len, m.positions.len() as u32);
+                self.cache.morph_data_len += packed_morph_len(m, n) as u32;
                 self.cache.morphs_dirty = true;
             }
             self.cache.morph_ranges.push(range);
@@ -975,6 +975,21 @@ impl Renderer {
         }
         self.queue.submit(Some(encoder.finish()));
     }
+}
+
+/// Number of `vec4` entries [`pack_morphs`] appends for `m`.
+pub(crate) fn packed_morph_len(m: &MorphTargets, vertices: usize) -> usize {
+    let mut len = vertices;
+    for v in 0..vertices {
+        for (t, positions) in m.positions.iter().enumerate() {
+            let dp = positions[v];
+            let dn = m.normals.as_ref().map_or(Vec3::ZERO, |ns| ns[t][v]);
+            if dp != Vec3::ZERO || dn != Vec3::ZERO {
+                len += 2;
+            }
+        }
+    }
+    len
 }
 
 /// Appends a mesh's morph targets to the morph deltas in their sparse form

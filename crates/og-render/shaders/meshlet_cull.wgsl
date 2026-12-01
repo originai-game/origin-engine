@@ -257,13 +257,17 @@ fn cull_clusters(@builtin(workgroup_id) wid: vec3<u32>,
     // Drawn by the camera, here or in the visibility buffer: counted once.
     atomicAdd(&draws[params.soft.w], clusters[ci * 3u].y);
   }
-  // meshlet.rs `soft`: a small cluster past the near plane goes to the
-  // visibility buffer. Compaction assigns its capacity by stable rank.
+  // meshlet.rs `soft`: a small cluster safely past the near plane goes to the
+  // visibility buffer. Leave extra near-plane and FOV-edge margin (especially
+  // for wind-swaying foliage) so meshlet_raster never drops >RASTER_MAX or
+  // near-clipped triangles.
   var soft = 0u;
   if (soft_eligible) {
     let depth = (params.view_proj * vec4<f32>(wc, 1.0)).w;
-    let d = depth - wr;
-    if (d > params.lod.w && 2.0 * wr * seen.w <= SOFT_PIXELS * d) {
+    let d = depth - wr * 1.25;
+    let near_safe = max(params.lod.w * 2.0, 0.05);
+    let max_px = select(SOFT_PIXELS * 0.75, SOFT_PIXELS * 0.5, clusters[ci * 3u].w != 0u);
+    if (d > near_safe && 2.0 * wr * seen.w <= max_px * d) {
       soft = 1u;
     }
   }

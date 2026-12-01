@@ -125,6 +125,9 @@ fn decode(
             color_space,
             has_alpha: info.has_alpha as u32,
             supercompression: info.supercompression,
+            mean_r: 1.0,
+            mean_g: 1.0,
+            mean_b: 1.0,
         },
         ktx2: bytes.to_vec(),
         mips: None,
@@ -214,6 +217,9 @@ pub fn cook(
         )
         && wants_srgb == (color_space == 0);
     if pass {
+        let mean = decode(bytes, &info, codec, color_space)
+            .map(|rgba| super::texture::mean_linear_rgb(&rgba, color_space == 0))
+            .unwrap_or([1.0, 1.0, 1.0]);
         let meta = TextureMeta {
             width: info.width,
             height: info.height,
@@ -223,6 +229,9 @@ pub fn cook(
             color_space,
             has_alpha: info.has_alpha as u32,
             supercompression: info.supercompression,
+            mean_r: mean[0],
+            mean_g: mean[1],
+            mean_b: mean[2],
         };
         let mut w = BlobWriter::new(format::Texture::type_hash(), stamp);
         w.table("meta", &[meta], row_hash::<TextureMeta>())

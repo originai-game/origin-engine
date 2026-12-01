@@ -309,7 +309,18 @@ impl FrameGraph {
             self.pool.retain(|(_, last, _)| *last >= cutoff);
             return Ok(());
         }
-        let plan = build_graph(&passes, cfg).compile()?;
+        let plan = build_graph(&passes, cfg).compile_culled(&[
+            "output",
+            "history-write",
+            "history-depth-write",
+            "gi-write",
+            "smaa-write",
+            "exposure",
+            "views",
+            "cascades",
+            "local-shadows",
+            "ssr",
+        ])?;
         self.order = plan.order().iter().map(|&i| passes[i]).collect();
         // Physical slots to pool textures: prefer exact match, else reuse any
         // compatible pooled texture whose usage bits cover `desc.usage`.

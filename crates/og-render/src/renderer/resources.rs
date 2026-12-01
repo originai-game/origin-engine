@@ -120,6 +120,10 @@ pub(crate) struct GpuMesh {
     /// Whether `vertices` holds the mesh: false for a compact mesh no
     /// pipeline that reads [`Vertex`] has drawn yet ([`Renderer::ensure_full`]).
     pub(crate) full: bool,
+    /// Whether `positions` holds the tightly-packed 12 B/vertex stream (false
+    /// for compact or meshlet-pooled meshes until a non-meshlet `pos_only`
+    /// pass requests it via [`Renderer::ensure_positions`]).
+    pub(crate) has_positions: bool,
     /// The compact vertices ([`VertexEncoding::Compact`], `compact.rs`)
     /// and how to undo their positions' quantisation.
     pub(crate) compact: Option<(wgpu::Buffer, compact::Dequant)>,
@@ -250,6 +254,9 @@ pub(crate) struct GpuMaterial {
 pub(crate) struct GpuTexture {
     pub(crate) view: wgpu::TextureView,
     pub(crate) format: TextureFormat,
+    /// Dual-plane normal map storing tangent X in R and Y in A (`RRRG`,
+    /// e.g. ASTC 4x4 / BC7 / ETC2 RGBA8). Shaders decode `.ra` and rebuild Z.
+    pub(crate) normal_ra: bool,
     /// Bytes allocated, every level.
     pub(crate) bytes: u64,
     /// A render target's ([`TextureSource::Target`]): counted with the
@@ -337,11 +344,12 @@ pub(crate) struct SceneCache {
     /// Each skinned mesh's joint boxes (`skin::joint_boxes`): its posed
     /// bounds, which pick its instances' reflection probes. By mesh.
     pub(crate) joint_boxes: Vec<Vec<skin::JointBox>>,
-    /// Per mesh: (first delta, targets) in `morph_data`.
+    /// Per mesh: (first delta, targets) in the GPU morph storage.
     pub(crate) morph_ranges: Vec<(u32, u32)>,
-    /// Every mesh's morph deltas: per vertex, per target, position then normal.
-    pub(crate) morph_data: Vec<[f32; 4]>,
-    /// Whether `morph_data` changed since it was uploaded.
+    /// Total vec4 slots across all morphed meshes (packed on demand from
+    /// `scene.morphs()` on upload so Renderer holds no permanent duplicate).
+    pub(crate) morph_data_len: u32,
+    /// Whether morph targets changed since they were uploaded.
     pub(crate) morphs_dirty: bool,
     /// Colour LUTs as 3D textures with the bytes each allocates (`None`:
     /// removed), and the scene's revision of each when it was uploaded.
@@ -460,6 +468,9 @@ pub(crate) struct Batch {
 pub(crate) struct FxGroups {
     pub(crate) key: (u64, u64, Option<u32>, u32, bool, bool, bool),
     pub(crate) fx: wgpu::BindGroup,
+    /// `fx` for the prepass: binds placeholder white AO/reflection views so
+    /// the RenderGraph can alias `ao` and `reflection` without false hazards.
+    pub(crate) prepass_fx: wgpu::BindGroup,
     /// `fx` for the lightmapped pipelines (`Renderer::fx_lean_group`).
     pub(crate) fx_lean: Option<wgpu::BindGroup>,
     pub(crate) sprite: wgpu::BindGroup,
@@ -483,11 +494,14 @@ pub(crate) struct SkinnedFrame {
     /// index in [`crate::RenderScene::skinned_instances`]; `u32::MAX` for
     /// a crowd member drawn on the CPU.
     pub(crate) origins: Vec<u32>,
-    /// The palette buffer's current section: the joints, then the weight
-    /// and deformed vertex slots (`skin.rs`, its layout).
+    /// Compact CPU-uploaded joint, weight and CPU-deformed vertex slots
+    /// (excludes GPU-written garment and pre-skin output slots).
     pub(crate) matrices: Vec<[[f32; 4]; 4]>,
-    /// The previous frame's weight and deformed vertex slots, in the
-    /// current section's order.
+    /// Logical slot count of the current palette section (`matrices.len()` +
+    /// GPU-written garment/pre-skin output slots).
+    pub(crate) total_slots: usize,
+    /// The previous frame's CPU-uploaded weight and deformed vertex slots, in
+    /// the current section's order.
     pub(crate) previous_slots: Vec<[[f32; 4]; 4]>,
     /// Whether a baked instance moved or played on since the frame before
     /// (TAA's motion vectors then need the prepass).

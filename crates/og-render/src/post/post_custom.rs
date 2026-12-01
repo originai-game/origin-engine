@@ -308,7 +308,7 @@ impl CustomPosts {
             screen: [
                 size.0 as f32,
                 size.1 as f32,
-                scene.frame.tick as f32 / scene.frame.tick_rate.max(1e-6),
+                scene.frame.render_time_s().rem_euclid(3600.0) as f32,
                 0.0,
             ],
             inv_view_proj,

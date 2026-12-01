@@ -58,8 +58,12 @@ impl Renderer {
         let ao_view = view(ao, &self.default_white)?;
         let gradient_view = view(gradient, &self.default_white)?;
         let dissolve_view = view(dissolve, &self.default_white)?;
-        let two_channel = normal_gpu.is_some_and(|g| g.format.two_channel());
-        let mut uniform: MaterialUniform = material::uniform(m, two_channel);
+        let normal_encoding = match normal_gpu {
+            Some(g) if g.format.two_channel() => material::NormalEncoding::Rg,
+            Some(g) if g.normal_ra => material::NormalEncoding::Ra,
+            _ => material::NormalEncoding::Xyz,
+        };
+        let mut uniform: MaterialUniform = material::uniform(m, normal_encoding);
         let stochastic = self
             .cache
             .stochastic
@@ -155,7 +159,11 @@ impl Renderer {
                 material::array_uniform(
                     &mut uniform,
                     m,
-                    normal_array.is_some_and(|g| g.info.format.two_channel()),
+                    if normal_array.is_some_and(|g| g.info.format.two_channel()) {
+                        material::NormalEncoding::Rg
+                    } else {
+                        material::NormalEncoding::Xyz
+                    },
                 );
                 Some((
                     a,
@@ -236,10 +244,10 @@ impl Renderer {
                 ))
             })
         };
-        let (key, layers_of, layers) = physical::pack_plan(m, |h| {
-            textures
-                .get(h.index())
-                .is_some_and(|g| g.format.two_channel())
+        let (key, layers_of, layers) = physical::pack_plan(m, |h| match textures.get(h.index()) {
+            Some(g) if g.format.two_channel() => material::NormalEncoding::Rg,
+            Some(g) if g.normal_ra => material::NormalEncoding::Ra,
+            _ => material::NormalEncoding::Xyz,
         });
         let physical = self.lit.physical.as_ref().expect("made above");
         let pack = match self.cache.packs.get(&key) {

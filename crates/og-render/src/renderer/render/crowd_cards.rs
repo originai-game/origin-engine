@@ -144,7 +144,8 @@ impl Renderer {
             let mut bits: Vec<u32> = custom.iter().flatten().map(|f| f.to_bits()).collect();
             bits.push(part_count.to_bits());
             let group = atlas.groups.entry(bits).or_insert_with(|| {
-                let mut uniform = material::uniform(&StandardMaterial::default(), false);
+                let mut uniform =
+                    material::uniform(&StandardMaterial::default(), material::NormalEncoding::Xyz);
                 uniform.custom = custom;
                 uniform.previous_custom = custom;
                 uniform.flags[3] = part_count;

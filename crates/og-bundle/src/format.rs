@@ -852,7 +852,7 @@ impl BlobKind for Model {
 
 /// [`TextureMeta::kind`] values.
 pub mod kind {
-    /// Colour (base colour, emissive, UI): ETC1S, sRGB.
+    /// Colour (base colour, emissive, UI): UASTC, sRGB.
     pub const COLOR: u32 = 0;
     /// Tangent-space normals: UASTC, linear.
     pub const NORMAL: u32 = 1;
@@ -888,6 +888,10 @@ row!(
         has_alpha: u32,
         /// The KTX2 supercompression scheme (1 BasisLZ, 2 Zstandard, 3 zlib).
         supercompression: u32,
+        /// Pre-baked linear mean RGB of the source image for real-time GI.
+        mean_r: f32,
+        mean_g: f32,
+        mean_b: f32,
     }
 );
 

@@ -504,11 +504,31 @@ impl CameraShake {
         max_roll_degrees: f32,
         frequency: f32,
     ) -> CameraShake {
+        Self::trauma_at(
+            trauma,
+            tick as f64 / f64::from(tick_rate.max(1e-3)),
+            seed,
+            max_offset,
+            max_roll_degrees,
+            frequency,
+        )
+    }
+
+    /// Continuous-time variant of [`Self::trauma`] evaluated at `time_s`
+    /// seconds so camera shake stays smooth at high display refresh rates.
+    pub fn trauma_at(
+        trauma: f32,
+        time_s: f64,
+        seed: u64,
+        max_offset: f32,
+        max_roll_degrees: f32,
+        frequency: f32,
+    ) -> CameraShake {
         let amount = trauma.clamp(0.0, 1.0).powi(2);
         if amount == 0.0 {
             return CameraShake::default();
         }
-        let t = tick as f32 / tick_rate.max(1e-3) * frequency.max(0.0);
+        let t = (time_s * f64::from(frequency.max(0.0))) as f32;
         let s = crate::particles::hash_seed(seed);
         let n = |stream: u32| crate::particles::noise1(t, s ^ stream.wrapping_mul(0x9e37_79b9));
         CameraShake {

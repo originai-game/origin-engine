@@ -29,7 +29,10 @@ const SIDES: [u32; 3] = [1024, 2048, 4096];
 /// The longest side a texture keeps in the atlas (a larger one is scaled
 /// down to it).
 const MAX_IMAGE: u32 = 2048;
-const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
+/// Linear RGBA8: normals store full 8-bit uniform precision across [-1, +1]
+/// (eliminating the asymmetric 68-step sRGB quantization), while color decals
+/// are sRGB-encoded on blit and decoded on sample in `decals.wgsl`.
+const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 /// A texture in the atlas: the scene's texture slot, as a colour or as a
 /// normal map (a texture used as both is held twice).
@@ -46,6 +49,7 @@ pub(crate) enum Copy {
     Normal,
     NormalSrgb,
     NormalRg,
+    NormalRa,
 }
 
 /// What a frame's decal names: its key, its texture's size on the GPU, the
@@ -140,6 +144,7 @@ pub(crate) struct DecalCopies {
     normal: wgpu::RenderPipeline,
     normal_srgb: wgpu::RenderPipeline,
     normal_rg: wgpu::RenderPipeline,
+    normal_ra: wgpu::RenderPipeline,
 }
 
 /// decal_atlas.wgsl (`crate::shaders` validates it).
@@ -225,6 +230,7 @@ impl DecalCopies {
             normal: pipeline("fs_normal"),
             normal_srgb: pipeline("fs_normal_srgb"),
             normal_rg: pipeline("fs_normal_rg"),
+            normal_ra: pipeline("fs_normal_ra"),
             layout,
             sampler,
         }
@@ -476,6 +482,7 @@ impl DecalAtlas {
                     Copy::Normal => &copies.normal,
                     Copy::NormalSrgb => &copies.normal_srgb,
                     Copy::NormalRg => &copies.normal_rg,
+                    Copy::NormalRa => &copies.normal_ra,
                 });
                 pass.set_bind_group(0, group, &[]);
                 pass.set_viewport(x as f32, y as f32, w as f32, h as f32, 0.0, 1.0);

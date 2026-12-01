@@ -35,7 +35,7 @@ impl Pass for CloudsPass {
     const DESC: PassDesc = PassDesc {
         pass: FramePass::Clouds,
         name: "clouds",
-        needs: Caps::NONE,
+        needs: Caps::MRT,
     };
     type State = crate::clouds::CloudsLow;
     type Frame = ();

@@ -23,9 +23,9 @@ impl MeshletGpu {
         for d in self.frame.iter().filter(|d| d.view == view && d.lit) {
             let b = &batches[d.batch as usize];
             let pipeline = if prepass {
-                self.prepass.get(&b.faces)
+                self.prepass.get(&(b.faces, b.dissolve))
             } else {
-                self.lit.get(&(b.faces, b.effects))
+                self.lit.get(&(b.faces, b.effects, b.dissolve))
             };
             let (Some(pipeline), Some((_, group))) = (pipeline, self.mesh_groups.get(&b.mesh))
             else {

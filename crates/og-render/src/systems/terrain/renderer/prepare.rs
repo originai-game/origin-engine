@@ -19,7 +19,7 @@ impl TerrainRenderer {
         target_height: u32,
         view_proj: Mat4,
         prev_view_proj: Mat4,
-        textures: impl Fn(TextureHandle) -> Option<(&'t wgpu::TextureView, u64)>,
+        textures: impl Fn(TextureHandle) -> Option<(&'t wgpu::TextureView, u64, bool)>,
         far_cover: &dyn Fn(usize) -> FarGpu,
     ) -> Result<Vec<TerrainDraw>, crate::RenderError> {
         self.forget_undrawn(scene);
@@ -130,7 +130,7 @@ impl TerrainRenderer {
             for (i, l) in t.layers.iter().take(MAX_TERRAIN_LAYERS).enumerate() {
                 for (k, h) in [(i, l.albedo), (MAX_TERRAIN_LAYERS + i, l.normal)] {
                     if let Some(h) = h {
-                        let Some((_, revision)) = textures(h) else {
+                        let Some((_, revision, _)) = textures(h) else {
                             return Err(crate::RenderError::InvalidHandle(format!(
                                 "terrain layer {i} texture {}",
                                 h.index()
@@ -142,10 +142,9 @@ impl TerrainRenderer {
             }
             let slot = &mut self.slots[ti];
             if slot.maps.as_ref().is_none_or(|m| m.key != maps) {
-                slot.maps = Some(
-                    self.packer
-                        .pack(device, queue, maps, |h| textures(h).map(|(v, _)| v)),
-                );
+                slot.maps = Some(self.packer.pack(device, queue, maps, |h| {
+                    textures(h).map(|(v, _, ra)| (v, ra))
+                }));
             }
             let packed = slot.maps.as_ref().expect("packed above");
             let mut layers = [LayerGpu::default(); MAX_TERRAIN_LAYERS];
@@ -156,7 +155,8 @@ impl TerrainRenderer {
                     slices.albedo.is_some(),
                     slices.normal.is_some(),
                     slices.two_channel,
-                ) | (u32::from(l.surface_only) << 3);
+                ) | (u32::from(l.surface_only) << 3)
+                    | (u32::from(slices.normal.is_some() && slices.normal_ra) << 4);
                 let at = |slice: Option<u32>| slice.unwrap_or(0) as f32;
                 layers[i] = LayerGpu {
                     color: l.color.extend(l.roughness.clamp(0.04, 1.0)).to_array(),

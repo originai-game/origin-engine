@@ -125,5 +125,6 @@ fn fs_prepass_lean(in: LeanPrepassOut, @builtin(front_facing) front: bool) -> Pr
   full.cur_clip = in.cur_clip;
   full.prev_clip = in.prev_clip;
   full.object = in.object;
+  full.tangent = vec4<f32>(0.0);
   return prepass_targets(full);
 }

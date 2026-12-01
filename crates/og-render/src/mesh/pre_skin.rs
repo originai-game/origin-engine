@@ -30,6 +30,7 @@ pub(crate) struct PreSkinJob {
 struct PreSkinParams {
     head: [u32; 4],
     morph: [u32; 4],
+    prev: [u32; 4],
     model: [[f32; 4]; 4],
 }
 
@@ -162,8 +163,9 @@ impl PreSkinPipelines {
         }
     }
 
-    /// Uploads the frame's joint matrices and per-job uniforms, then dispatches
-    /// single-pass compute pre-skinning for all active jobs into `palette_out`.
+    /// Uploads the frame's compact CPU joint/weight matrices (zero GPU output
+    /// padding) and per-job uniforms, then dispatches single-pass compute
+    /// pre-skinning for all active jobs into `palette_out`.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn encode<'a>(
         &mut self,
@@ -171,30 +173,40 @@ impl PreSkinPipelines {
         queue: &wgpu::Queue,
         encoder: &mut crate::Encoder,
         jobs: &[PreSkinJob],
-        joint_matrices: &[[[f32; 4]; 4]],
+        cur_joints: &[[[f32; 4]; 4]],
+        prev_joints: &[[[f32; 4]; 4]],
         mesh_vertex: impl Fn(usize) -> (&'a wgpu::Buffer, Option<(u64, u64)>),
         skins: &[Option<wgpu::Buffer>],
         morphs_view: &wgpu::TextureView,
         palette_out: &wgpu::TextureView,
-        section: Option<u32>,
+        out_section: Option<u32>,
     ) {
-        if jobs.is_empty() || joint_matrices.is_empty() {
+        if jobs.is_empty() || cur_joints.is_empty() {
             return;
         }
-        let joints_bytes = bytemuck::cast_slice::<[[f32; 4]; 4], u8>(joint_matrices);
-        if joints_bytes.len() as u64 > self.joints.size() {
+        let cur_bytes = bytemuck::cast_slice::<[[f32; 4]; 4], u8>(cur_joints);
+        let prev_bytes = if out_section.is_some() {
+            bytemuck::cast_slice::<[[f32; 4]; 4], u8>(prev_joints)
+        } else {
+            &[]
+        };
+        let total_bytes = (cur_bytes.len() + prev_bytes.len()) as u64;
+        if total_bytes > self.joints.size() {
             self.joints = crate::traffic::create_buffer(
                 device,
                 &wgpu::BufferDescriptor {
                     label: Some("pre-skin joints"),
-                    size: (joints_bytes.len() as u64).next_power_of_two(),
+                    size: total_bytes.next_power_of_two(),
                     usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
                     mapped_at_creation: false,
                 },
             );
             self.groups.borrow_mut().clear();
         }
-        crate::traffic::write_buffer(queue, &self.joints, 0, joints_bytes);
+        crate::traffic::write_buffer(queue, &self.joints, 0, cur_bytes);
+        if !prev_bytes.is_empty() {
+            crate::traffic::write_buffer(queue, &self.joints, cur_bytes.len() as u64, prev_bytes);
+        }
 
         let params_bytes_len = jobs.len() as u64 * PARAM_STRIDE;
         if params_bytes_len > self.params.size() {
@@ -210,7 +222,12 @@ impl PreSkinPipelines {
             self.groups.borrow_mut().clear();
         }
         let mut param_buf = vec![0u8; params_bytes_len as usize];
-        let sec = section.unwrap_or(0);
+        let sec = out_section.unwrap_or(0);
+        let prev_read_sec = if prev_bytes.is_empty() {
+            0
+        } else {
+            cur_joints.len() as u32
+        };
         for (idx, job) in jobs.iter().enumerate() {
             let p = PreSkinParams {
                 head: [
@@ -220,6 +237,7 @@ impl PreSkinPipelines {
                     job.out_slot,
                 ],
                 morph: [job.morph_first, job.morph_targets, job.weights_slot, sec],
+                prev: [prev_read_sec, 0, 0, 0],
                 model: job.transform.to_cols_array_2d(),
             };
             let off = idx * PARAM_STRIDE as usize;

@@ -15,6 +15,10 @@ pub(crate) struct Persistent {
     pub offscreen_encoded: Option<wgpu::TextureView>,
     /// TAA history ping-pong: frame `n` writes `history[n % 2]`.
     pub history: Option<[wgpu::TextureView; 2]>,
+    /// Whether `history` was created with `STORAGE_BINDING` (needed only when
+    /// FSR 3.1 compute resolves into it; omitted on standard TAA to keep
+    /// hardware DCC and read-only texture layouts).
+    history_storage: bool,
     /// The previous resolved frame's scene depth, copied after the
     /// resolve has finished reading it. Sized to the scene, not output.
     pub taa_depth: Option<((u32, u32), wgpu::TextureView)>,
@@ -65,30 +69,14 @@ impl Persistent {
         // an sRGB one.
         let offscreen_linear = twin_format.filter(|f| f.is_srgb()).map(view_as);
         let offscreen_encoded = twin_format.filter(|f| !f.is_srgb()).map(view_as);
-        let history = (antialias == Antialias::Taa).then(|| {
-            [0, 1].map(|_| {
-                target_texture(
-                    device,
-                    "taa history",
-                    width,
-                    height,
-                    HDR_FORMAT,
-                    // FSR 3.1 writes it from compute (fsr.rs); copied for a
-                    // presentation checkpoint (renderer/history.rs).
-                    attach_bind
-                        | wgpu::TextureUsages::STORAGE_BINDING
-                        | wgpu::TextureUsages::COPY_SRC
-                        | wgpu::TextureUsages::COPY_DST,
-                )
-                .create_view(&Default::default())
-            })
-        });
+        let history = make_taa_history(device, width, height, antialias, false);
         Persistent {
             offscreen,
             offscreen_view,
             offscreen_linear,
             offscreen_encoded,
             history,
+            history_storage: false,
             taa_depth: None,
             smaa_history: smaa_history(device, width, height, chain_format, antialias),
             gi: None,
@@ -154,28 +142,51 @@ impl Persistent {
         antialias: Antialias,
         chain_format: wgpu::TextureFormat,
     ) {
-        let attach_bind =
-            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
-        self.history = (antialias == Antialias::Taa).then(|| {
-            [0, 1].map(|_| {
-                target_texture(
-                    device,
-                    "taa history",
-                    width,
-                    height,
-                    HDR_FORMAT,
-                    // FSR 3.1 writes it from compute (fsr.rs); copied for a
-                    // presentation checkpoint (renderer/history.rs).
-                    attach_bind
-                        | wgpu::TextureUsages::STORAGE_BINDING
-                        | wgpu::TextureUsages::COPY_SRC
-                        | wgpu::TextureUsages::COPY_DST,
-                )
-                .create_view(&Default::default())
-            })
-        });
+        self.history = make_taa_history(device, width, height, antialias, self.history_storage);
         self.smaa_history = smaa_history(device, width, height, chain_format, antialias);
     }
+
+    /// Ensures TAA history textures carry `STORAGE_BINDING` if and only if
+    /// `need_storage` (FSR 3.1 compute resolve) requires it; returns `true`
+    /// when the history textures were recreated.
+    pub fn ensure_history_storage(
+        &mut self,
+        device: &wgpu::Device,
+        (width, height): (u32, u32),
+        antialias: Antialias,
+        need_storage: bool,
+    ) -> bool {
+        if antialias != Antialias::Taa || self.history_storage == need_storage {
+            return false;
+        }
+        self.history_storage = need_storage;
+        self.history = make_taa_history(device, width, height, antialias, need_storage);
+        true
+    }
+}
+
+fn make_taa_history(
+    device: &wgpu::Device,
+    width: u32,
+    height: u32,
+    antialias: Antialias,
+    storage: bool,
+) -> Option<[wgpu::TextureView; 2]> {
+    (antialias == Antialias::Taa).then(|| {
+        let mut usage = wgpu::TextureUsages::RENDER_ATTACHMENT
+            | wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_SRC
+            | wgpu::TextureUsages::COPY_DST;
+        if storage {
+            // Only needed when FSR 3.1 writes from compute (fsr.rs); omitting
+            // it on fragment TAA preserves hardware DCC compression.
+            usage |= wgpu::TextureUsages::STORAGE_BINDING;
+        }
+        [0, 1].map(|_| {
+            target_texture(device, "taa history", width, height, HDR_FORMAT, usage)
+                .create_view(&Default::default())
+        })
+    })
 }
 
 fn smaa_history(

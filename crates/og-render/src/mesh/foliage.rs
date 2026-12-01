@@ -21,26 +21,20 @@ pub const WIND_LEAN_WGSL: &str = wgsl!("wind_lean.wgsl");
 /// Both drawn states, shared by meshlets and conventional instancing.
 pub(crate) fn foliage_winds(
     scene: &crate::RenderScene,
-    previous: Option<(Wind, u64, f32)>,
+    previous: Option<(Wind, f64)>,
     grid: crate::wind_field::WindGrid,
 ) -> ([Wind; 2], [FoliageWind; 2]) {
     let current = scene.atmosphere.wind.unwrap_or(Wind {
         strength: 0.0,
         ..Wind::default()
     });
-    let (old, tick, rate) = previous.unwrap_or((current, scene.frame.tick, scene.frame.tick_rate));
+    let now_s = scene.frame.render_time_s();
+    let (old, prev_s) = previous.unwrap_or((current, now_s));
     (
         [current, old],
         [
-            FoliageWind::new(
-                current,
-                scene.frame.tick,
-                scene.frame.tick_rate,
-                0.0,
-                scene.frame.origin,
-                grid,
-            ),
-            FoliageWind::new(old, tick, rate, 0.0, scene.frame.origin, grid),
+            FoliageWind::at_time(current, now_s, 0.0, scene.frame.origin, grid),
+            FoliageWind::at_time(old, prev_s, 0.0, scene.frame.origin, grid),
         ],
     )
 }
@@ -61,6 +55,28 @@ pub struct FoliageWind {
 }
 
 impl FoliageWind {
+    /// og.Wind at continuous render time `time_s`, read with the simulated
+    /// field of grid `grid` (`wind_field.rs`; [`crate::wind_field::NO_GRID`]:
+    /// analytic alone).
+    pub fn at_time(
+        wind: Wind,
+        time_s: f64,
+        top: f32,
+        origin: Vec3,
+        grid: crate::wind_field::WindGrid,
+    ) -> Self {
+        let phase = crate::wind::wind_phases_at(&wind, time_s);
+        let direction = Vec3::new(wind.direction.x, 0.0, wind.direction.z).normalize_or(Vec3::X);
+        Self {
+            dir_strength: direction.extend(wind.strength.max(0.0)).to_array(),
+            gust_top: [wind.gust.clamp(0.0, 1.0), top, phase[0], phase[1]],
+            origin: origin
+                .extend(std::f32::consts::TAU / WIND_WAVELENGTH)
+                .to_array(),
+            field: crate::wind::field_gpu_at(Some(wind), time_s, time_s, origin, grid),
+        }
+    }
+
     /// og.Wind at `tick`, read with the simulated field of grid `grid`
     /// (`wind_field.rs`; [`crate::wind_field::NO_GRID`]: analytic alone).
     pub fn new(
@@ -71,15 +87,12 @@ impl FoliageWind {
         origin: Vec3,
         grid: crate::wind_field::WindGrid,
     ) -> Self {
-        let phase = crate::wind_phases(&wind, tick, tick_rate);
-        let direction = Vec3::new(wind.direction.x, 0.0, wind.direction.z).normalize_or(Vec3::X);
-        Self {
-            dir_strength: direction.extend(wind.strength.max(0.0)).to_array(),
-            gust_top: [wind.gust.clamp(0.0, 1.0), top, phase[0], phase[1]],
-            origin: origin
-                .extend(std::f32::consts::TAU / WIND_WAVELENGTH)
-                .to_array(),
-            field: crate::wind::field_gpu(Some(wind), tick, tick, tick_rate, origin, grid),
-        }
+        Self::at_time(
+            wind,
+            tick as f64 / f64::from(tick_rate.max(1e-3)),
+            top,
+            origin,
+            grid,
+        )
     }
 }

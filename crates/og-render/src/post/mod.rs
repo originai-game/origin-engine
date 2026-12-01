@@ -199,6 +199,9 @@ pub(crate) struct FxPostUniform {
     /// (a point far along its direction), row 4 Bend's surface thickness,
     /// bilinear threshold, shadow contrast and sample count.
     pub contact: [[f32; 4]; 5],
+    /// Maps current camera view-space points to previous-frame unjittered clip
+    /// space (`prev_view_proj * inv_view`) for sky and water camera-pan blur.
+    pub prev_from_view: [[f32; 4]; 4],
 }
 
 /// `struct Stylise` in stylise.wgsl: the post-tonemap stylisation passes'

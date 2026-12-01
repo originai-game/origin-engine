@@ -210,7 +210,7 @@ pub fn tail(whole: &[u8], stamp: u64) -> Result<(Vec<u8>, String), CookError> {
         )
     } else {
         format!(
-            "streamed: the tail is levels {from} to {} ({}x{}), #mips the whole chain ({}x{}, {levels} levels)",
+            "streamed: the tail is levels {from} to {} ({}x{}), #mips delta levels 0..{from} ({}x{}, {levels} total levels)",
             levels - 1,
             tail_meta.width,
             tail_meta.height,
@@ -219,6 +219,47 @@ pub fn tail(whole: &[u8], stamp: u64) -> Result<(Vec<u8>, String), CookError> {
         )
     };
     Ok((w.finish(), note))
+}
+
+/// Delta `#mips` blob for a streamed texture: carries ONLY top mip levels
+/// `0..from` (above the resident tail) plus the whole chain's [`MipChain`] in
+/// the raw section `mips`, so the GPU splices the resident tail via
+/// `copy_texture_to_texture` without re-transmitting or re-transcoding it.
+pub fn head(whole: &[u8], stamp: u64) -> Result<Vec<u8>, CookError> {
+    let bad = |e: String| CookError(format!("the whole chain's blob: {e}"));
+    let blob = og_blob::Blob::parse(whole, "texture").map_err(|e| bad(e.to_string()))?;
+    let meta = blob
+        .table::<TextureMeta>("meta", row_hash::<TextureMeta>())
+        .map_err(|e| bad(e.to_string()))?
+        .first()
+        .copied()
+        .ok_or_else(|| bad("no meta row".into()))?;
+    let ktx = blob.raw("ktx2").map_err(|e| bad(e.to_string()))?;
+    let levels = ktx2::parse(ktx).map_err(bad)?.levels.len() as u32;
+    let side = |l: u32| (meta.width >> l).max(1).max((meta.height >> l).max(1));
+    let from = (0..levels)
+        .find(|&l| side(l) <= crate::runtime::MIP_TAIL)
+        .unwrap_or(levels.saturating_sub(1));
+    if from == 0 {
+        return Ok(whole.to_vec());
+    }
+    let head_meta = TextureMeta {
+        levels: from,
+        ..meta
+    };
+    let chain = crate::runtime::MipChain {
+        width: meta.width,
+        height: meta.height,
+        levels,
+    };
+    let mut w = BlobWriter::new(format::Texture::type_hash(), stamp);
+    w.table("meta", &[head_meta], row_hash::<TextureMeta>())
+        .raw("ktx2", ktx2::head(ktx, from as usize).map_err(bad)?, 16)
+        .raw("mips", chain.to_bytes(), 4);
+    if let Some(o) = blob.raw_opt("orientation") {
+        w.raw("orientation", o, 4);
+    }
+    Ok(w.finish())
 }
 
 /// Which encoder cooks textures, for the stamp and the report.
@@ -433,6 +474,132 @@ fn cutout_mips(img: &Image, srgb: bool) -> Vec<Image> {
     out
 }
 
+/// Renormalized tangent-space normal mip levels (levels 1..N) from an `RRRG`
+/// (`[X, X, X, Y]`) level-0 image. Each level averages unit 3D normals over the
+/// parent filter footprint, renormalizes to unit length, and re-packs `[X, X, X, Y]`
+/// so UASTC/ASTC4x4 dual-plane and BC5/EAC_RG11 stay unit-length across mips.
+#[cfg_attr(not(feature = "basis"), allow(dead_code))]
+fn normal_mips_rrrg(img: &Image) -> Vec<Image> {
+    let spans = |from: usize, to: usize| -> Vec<Vec<(usize, f32)>> {
+        (0..to)
+            .map(|o| {
+                let lo = (o * from) as f32 / to as f32;
+                let hi = ((o + 1) * from) as f32 / to as f32;
+                let inv = 1.0 / (hi - lo);
+                (lo.floor() as usize..(hi.ceil() as usize).min(from))
+                    .map(|i| {
+                        let a = (i as f32).max(lo);
+                        let b = ((i + 1) as f32).min(hi);
+                        (i, (b - a) * inv)
+                    })
+                    .collect()
+            })
+            .collect()
+    };
+    let mut out = Vec::new();
+    let (mut w, mut h) = (img.width as usize, img.height as usize);
+    let mut px: Vec<[f32; 3]> = img
+        .rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|p| {
+            let x = f32::from(p[0]) / 127.5 - 1.0;
+            let y = f32::from(p[3]) / 127.5 - 1.0;
+            let z = (1.0 - x * x - y * y).max(0.0).sqrt();
+            [x, y, z]
+        })
+        .collect();
+    while w > 1 || h > 1 {
+        let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
+        let (sx, sy) = (spans(w, nw), spans(h, nh));
+        let mut next = vec![[0.0f32; 3]; nw * nh];
+        for (y, ry) in sy.iter().enumerate() {
+            for (x, rx) in sx.iter().enumerate() {
+                let mut acc = [0.0f32; 3];
+                for &(j, wy) in ry {
+                    for &(i, wx) in rx {
+                        let p = px[j * w + i];
+                        let weight = wx * wy;
+                        acc[0] += p[0] * weight;
+                        acc[1] += p[1] * weight;
+                        acc[2] += p[2] * weight;
+                    }
+                }
+                let len = (acc[0] * acc[0] + acc[1] * acc[1] + acc[2] * acc[2]).sqrt();
+                next[y * nw + x] = if len > 1e-6 {
+                    [acc[0] / len, acc[1] / len, (acc[2] / len).max(0.0)]
+                } else {
+                    [0.0, 0.0, 1.0]
+                };
+            }
+        }
+        let rgba = next
+            .iter()
+            .flat_map(|n| {
+                let xb = ((n[0] * 0.5 + 0.5).clamp(0.0, 1.0) * 255.0).round() as u8;
+                let yb = ((n[1] * 0.5 + 0.5).clamp(0.0, 1.0) * 255.0).round() as u8;
+                [xb, xb, xb, yb]
+            })
+            .collect();
+        out.push(Image {
+            width: nw as u32,
+            height: nh as u32,
+            rgba,
+        });
+        (w, h, px) = (nw, nh, next);
+    }
+    out
+}
+
+/// Offline linear mean RGB of an RGBA8 image (weighted over visible alpha
+/// texels when any exist, falling back to unweighted mean otherwise), baked
+/// into `TextureMeta` so real-time GI reads accurate albedo on compressed maps.
+pub(super) fn mean_linear_rgb(rgba: &[u8], srgb: bool) -> [f32; 3] {
+    let mut sum = [0.0f64; 3];
+    let mut weight = 0.0f64;
+    let mut all_sum = [0.0f64; 3];
+    let mut count = 0.0f64;
+    for p in rgba.as_chunks::<4>().0 {
+        let decode = |b: u8| {
+            if srgb {
+                f64::from(og_core::color::srgb8_to_linear(b))
+            } else {
+                f64::from(b) / 255.0
+            }
+        };
+        let r = decode(p[0]);
+        let g = decode(p[1]);
+        let b = decode(p[2]);
+        let a = f64::from(p[3]) / 255.0;
+        all_sum[0] += r;
+        all_sum[1] += g;
+        all_sum[2] += b;
+        count += 1.0;
+        if a > 0.0 {
+            sum[0] += r * a;
+            sum[1] += g * a;
+            sum[2] += b * a;
+            weight += a;
+        }
+    }
+    if weight > 0.0 {
+        [
+            (sum[0] / weight) as f32,
+            (sum[1] / weight) as f32,
+            (sum[2] / weight) as f32,
+        ]
+    } else if count > 0.0 {
+        [
+            (all_sum[0] / count) as f32,
+            (all_sum[1] / count) as f32,
+            (all_sum[2] / count) as f32,
+        ]
+    } else {
+        [1.0, 1.0, 1.0]
+    }
+}
+
 /// Raises the alpha of each cut-out level that keeps fewer texels at or above the cut-off `cut` (the least alpha
 /// byte the material keeps) than the first level does, in share (alpha-to-coverage mips: Castaño 2010, NVTT's
 /// `scaleAlphaToCoverage`, here upwards only): the texel that brings the level to that share, rounded up to a
@@ -524,7 +691,15 @@ fn encode_basisu(img: &Image, k: u32, opts: &TextureOptions) -> Result<Vec<u8>, 
         .source_image_mut(0)
         .init(&img.rgba, img.width, img.height, 4);
     let clear = clear_border(img);
-    if opts.mipmaps && (opts.cutout.is_some() || clear) {
+    if opts.mipmaps && k == kind::NORMAL {
+        params.set_generate_mipmaps(false);
+        let levels = normal_mips_rrrg(img);
+        for (i, l) in levels.iter().enumerate() {
+            params
+                .source_mipmap_image_mut(0, i as u32)
+                .init(&l.rgba, l.width, l.height, 4);
+        }
+    } else if opts.mipmaps && (opts.cutout.is_some() || clear) {
         // Our own levels, handed to basisu whole: a cut-out's keep their
         // coverage; an image with a clear border (a UI plate, a sprite)
         // keeps its clear texels clear, where basisu's Kaiser filter spreads
@@ -654,6 +829,7 @@ pub fn cook_oriented(
         return Err(CookError("image has no pixels".into()));
     }
     let alpha = has_alpha(img);
+    let mean = mean_linear_rgb(&img.rgba, k == kind::COLOR || k == kind::PIXEL);
     if k == kind::PIXEL {
         // Pixel art: lossless RGBA8, sRGB, one level (the runtime samples
         // it nearest; mips would blur sprite sheets across frames).
@@ -674,6 +850,9 @@ pub fn cook_oriented(
             color_space: 0,
             has_alpha: alpha as u32,
             supercompression: 0,
+            mean_r: mean[0],
+            mean_g: mean[1],
+            mean_b: mean[2],
         };
         let mut w = BlobWriter::new(format::Texture::type_hash(), stamp);
         w.table("meta", &[meta], row_hash::<TextureMeta>())
@@ -684,19 +863,20 @@ pub fn cook_oriented(
         return Ok(w.finish());
     }
     let srgb = k == kind::COLOR;
-    // A normal map keeps x, y, z in RGB (RGBA8, BC7, ASTC and ETC2 read
-    // them) and y again in alpha, where Basis transcoders take a
-    // two-channel format's second channel from (BC5 and EAC RG11 are R and
-    // A): `has_alpha` then says the map carries y there.
+    // Every Basis normal map uses dual-plane RRRG ([X, X, X, Y]): UASTC and
+    // ASTC 4x4 assign independent weight grids to RGB (X) and A (Y), while
+    // BC5 and EAC RG11 transcode R -> R and A -> G. Shaders reconstruct unit Z
+    // on every backend.
     let normal;
     let (img, alpha) = if k == kind::NORMAL {
         let mut rgba = img.rgba.clone();
         for p in rgba.as_chunks_mut::<4>().0 {
-            p[3] = p[1];
-            if opts.data_etc1s {
-                p[1] = p[0];
-                p[2] = p[0];
-            }
+            let x = p[0];
+            let y = p[1];
+            p[0] = x;
+            p[1] = x;
+            p[2] = x;
+            p[3] = y;
         }
         normal = Image {
             width: img.width,
@@ -745,6 +925,9 @@ pub fn cook_oriented(
         color_space: if srgb { 0 } else { 1 },
         has_alpha: alpha as u32,
         supercompression: info.supercompression,
+        mean_r: mean[0],
+        mean_g: mean[1],
+        mean_b: mean[2],
     };
     let mut w = BlobWriter::new(format::Texture::type_hash(), stamp);
     w.table("meta", &[meta], row_hash::<TextureMeta>())
@@ -1069,9 +1252,10 @@ pub(crate) fn split_texture(
             notes.extend(why.iter().map(|w| format!("{}: {w}", p.id)));
             (b, notes)
         }),
-        Split::Mips => s
-            .whole_texture(image, p.stamp, || cook(p.stamp))
-            .map(|(b, _)| (b, Vec::new())),
+        Split::Mips => {
+            let (whole, _) = s.whole_texture(image, p.stamp, || cook(p.stamp))?;
+            Ok((head(&whole, p.stamp)?, Vec::new()))
+        }
         Split::Tail(mips) => {
             let (whole, mut notes) = s.whole_texture(image, *mips, || cook(*mips))?;
             let (tail, note) = tail(&whole, p.stamp)?;

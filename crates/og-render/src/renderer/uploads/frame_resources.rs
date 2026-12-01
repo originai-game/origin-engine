@@ -213,11 +213,7 @@ impl Renderer {
         // with one makes its map, and the frame groups again. Baked by
         // compute: without it the clouds cast none.
         {
-            let rate = if scene.frame.tick_rate > 0.0 {
-                scene.frame.tick_rate
-            } else {
-                60.0
-            };
+            let render_s = scene.frame.render_time_s();
             let procedural = matches!(
                 scene.lighting.environment.background,
                 Background::Procedural { .. }
@@ -229,14 +225,7 @@ impl Renderer {
                 .clouds
                 .as_ref()
                 .filter(|_| self.info.caps.contains(crate::Caps::COMPUTE))
-                .map(|c| {
-                    (
-                        c,
-                        scene.frame.tick as f64 / f64::from(rate),
-                        c.key_direction(scene),
-                        procedural,
-                    )
-                });
+                .map(|c| (c, render_s, c.key_direction(scene), procedural));
             let made = self.sky.cloud_shadow.made();
             self.sky.cloud_shadow.update(
                 &self.device,
@@ -257,11 +246,6 @@ impl Renderer {
         {
             let made = self.sky.aurora_map.made();
             let viewer = scene.frame.camera.position + scene.frame.origin;
-            let rate = if scene.frame.tick_rate > 0.0 {
-                scene.frame.tick_rate
-            } else {
-                60.0
-            };
             // The planet the frame's aurora block stands on (AtmosphereGpu::new).
             let radius_km = scene
                 .lighting
@@ -275,7 +259,7 @@ impl Renderer {
                 &self.device,
                 &self.queue,
                 a,
-                scene.frame.tick as f64 / f64::from(rate),
+                scene.frame.render_time_s(),
                 viewer,
                 radius_km,
             );

@@ -82,7 +82,7 @@ fn a_device_with_other_encodings_draws_textures_transcoded_again_for_it() {
     let old = renderer.info().texture_formats.clone();
     let source = texture.to_texture_source(Some(&old)).expect("transcode");
     assert!(
-        matches!(source, TextureSource::Encoded(_)),
+        matches!(&source, TextureSource::Encoded(u) if u.desc.format != TextureFormat::Rgba8),
         "this device takes no compressed encoding ({old:?}): nothing to check"
     );
     let t = scene.add_texture_source(source);
@@ -111,10 +111,21 @@ fn a_device_with_other_encodings_draws_textures_transcoded_again_for_it() {
     }
 
     let source = texture.to_texture_source(Some(&new)).expect("transcode");
-    let TextureSource::Rgba(data) = source else {
-        panic!("transcoded again to an encoding the new device does not take");
-    };
-    scene.set_texture(t, data);
+    match source {
+        TextureSource::Rgba(data) => {
+            scene.set_texture(t, data);
+        }
+        TextureSource::Encoded(upload) if upload.desc.format == TextureFormat::Rgba8 => {
+            scene.set_texture_upload(t, upload);
+        }
+        other => panic!(
+            "transcoded again to an encoding the new device does not take: {:?}",
+            match other {
+                TextureSource::Encoded(u) => Some(u.desc.format),
+                _ => None,
+            }
+        ),
+    }
     let after = draw(&mut again, &scene);
 
     let desc = RenderDesc {

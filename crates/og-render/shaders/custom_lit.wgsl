@@ -106,6 +106,7 @@ fn custom_fragment(in: CustomOut, front: bool) -> vec4<f32> {
   let weathered = weather_surface_at(s, n, n_geo, in.world, 0.5, material.uv[3].w, select(WEATHER_STANDS, WEATHER_MOVES, in.moves != 0u));
   s = weathered.s;
   n = weathered.n;
+  s.roughness = specular_aa(n, s.roughness, dpdxFine(n), dpdyFine(n));
   s.coat_normal = n;
   let l = normalize(frame.light_dir.xyz);
   let n_dot_l = max(dot(n, l), 0.0);
@@ -195,6 +196,8 @@ fn vs_prepass_skinned(@builtin(vertex_index) vi: u32, v: CustomVertexIn, i: Cust
     } else if (section > 0.5) {
       if (dot(s.weights, vec4<f32>(1.0)) >= 1e-6) {
         prev_model = skin_matrix(s.joints, s.weights, vec4<f32>(i.palette.x + section, i.palette.yzw));
+      } else {
+        prev_model = joint_matrix(u32(i.palette.x + section));
       }
       if (i.morph0.x > 0.5 || i.morph0.y > 0.5) {
         let weights = select(0.0, i.morph0.x + section, i.morph0.x > 0.5);
@@ -240,7 +243,8 @@ fn fs_prepass(in: CustomPrepassOut, @builtin(front_facing) front: bool) -> Custo
     let wet = wet_decal_gloss(in.clip.xy, in.world, n, n_geo, clamp(out.roughness, 0.04, 1.0));
     let g = weather_gloss(wet.w, clamp(out.metallic, 0.0, 1.0), wet.xyz, n_geo, in.world, 0.5, material.uv[3].w, select(WEATHER_STANDS, WEATHER_MOVES, in.moves != 0u));
     n = g.n;
-    reflectivity = reflectivity_bits(g.s.roughness, g.s.metallic);
+    let rough = specular_aa(n, g.s.roughness, dpdxFine(n), dpdyFine(n));
+    reflectivity = reflectivity_bits(rough, g.s.metallic);
   }
   let cur = in.cur_clip.xy / max(in.cur_clip.w, 1e-4);
   let prev = in.prev_clip.xy / max(in.prev_clip.w, 1e-4);

@@ -742,7 +742,10 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
     let normal_uv = material_uv(UV_NORMAL, uv);
     let normal_sample = normal_texel(normal_uv, dpdxFine(normal_uv), dpdyFine(normal_uv));
     var map = normal_sample.xyz * 2.0 - 1.0;
-    if (material.flags.x > 1.5) {
+    if (material.flags.x > 2.5) {
+      let xy = normal_sample.xw * 2.0 - 1.0;
+      map = vec3<f32>(xy, sqrt(max(1.0 - dot(xy, xy), 0.0)));
+    } else if (material.flags.x > 1.5) {
       map.z = sqrt(max(1.0 - dot(map.xy, map.xy), 0.0));
     }
     map = vec3<f32>(map.xy * material.mr.zw, map.z);
@@ -765,6 +768,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
     map = vec3<f32>(map.xy * physical.coat.xy, map.z);
     s.coat_normal = normalize(tbn * map) * face;
   }
+  s.coat_roughness = specular_aa(s.coat_normal, s.coat_roughness, dpdxFine(s.coat_normal), dpdyFine(s.coat_normal));
   let n_dot_v = clamp(dot(n, v), 1e-4, 1.0);
 
   var k: Lobes;

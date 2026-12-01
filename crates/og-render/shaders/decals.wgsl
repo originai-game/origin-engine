@@ -136,8 +136,10 @@ fn apply_decals(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, albedo: vec3<f32>, 
     let gx = (inv * vec4<f32>(dpx, 0.0)).xy * vec2<f32>(1.0, -1.0);
     let gy = (inv * vec4<f32>(dpy, 0.0)).xy * vec2<f32>(1.0, -1.0);
     // A record without an image has a region below 0.
+    // The atlas is linear Rgba8Unorm with sRGB-encoded colour cells.
     if (fx.decal_info.y > 0.5 && uv_rect.x >= 0.0) {
-      texel = decal_sample(uv_rect, t, gx, gy);
+      let s = decal_sample(uv_rect, t, gx, gy);
+      texel = vec4<f32>(srgb_decode(s.rgb), s.a);
     }
     let c = color * texel;
     let a = clamp(c.a * fade, 0.0, 1.0);

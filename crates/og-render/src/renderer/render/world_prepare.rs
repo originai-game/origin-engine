@@ -62,8 +62,8 @@ impl Renderer {
                 cam.view_proj,
                 prev_view_proj,
                 |h| {
-                    let view = &textures.get(h.index())?.view;
-                    Some((view, *revisions.get(h.index())?))
+                    let gpu = textures.get(h.index())?;
+                    Some((&gpu.view, *revisions.get(h.index())?, gpu.normal_ra))
                 },
                 // The far colour of what grows on each (the grass).
                 &|terrain| crate::grass::far_gpu(scene, terrain),

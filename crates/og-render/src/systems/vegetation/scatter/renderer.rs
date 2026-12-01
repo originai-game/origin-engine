@@ -163,7 +163,7 @@ impl ScatterRenderer {
             stood: Vec::new(),
             frame: 0,
             built: 0,
-            last_tick: None,
+            last_time: None,
             wind_uniform,
             wind_field: p.wind_field,
             trample: p.trample,

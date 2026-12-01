@@ -177,8 +177,11 @@ impl Renderer {
         let mut clip_boxes: std::collections::HashMap<(usize, u32), Option<(Vec3, Vec3)>> =
             Default::default();
         let mut pre_skin: Vec<crate::mesh::pre_skin::PreSkinJob> = Vec::new();
-        let mut pre_skin_cache: std::collections::HashMap<(usize, u32, u32, [u32; 16]), u32> =
+        let mut pre_skin_cache: std::collections::HashMap<(usize, u32, u32, [u32; 16]), usize> =
             Default::default();
+        let mut pending_garments: Vec<(usize, u32, usize)> = Vec::new();
+        let mut pending_pre_skin_refs: Vec<(usize, usize)> = Vec::new();
+        let mut reserved_gpu_slots: usize = 0;
         let mut previous_slots = Vec::new();
         let mut baked_moved = false;
         let taa = self.info.antialias.temporal() || scene.look.post.motion_blur.is_some();
@@ -324,7 +327,7 @@ impl Renderer {
             }
             // Its own vertices (a garment), after its weights.
             let mut deformed_at = 0.0;
-            let mut preskinned_at = 0.0;
+            let preskinned_at = 0.0;
             if let Some(d) = s.deformed {
                 let Some(now) = scene.objects.deformed_vertices.get(d as usize) else {
                     return Err(RenderError::InvalidData(format!(
@@ -353,9 +356,10 @@ impl Renderer {
                     })
                     .unwrap_or(now);
                 if self.world.garments.is_some() && now.garment.is_some() {
-                    garments.push((d, matrices.len() as u32));
-                    matrices.resize(matrices.len() + n.div_ceil(2), [[0.; 4]; 4]);
-                    previous_slots.resize(previous_slots.len() + n.div_ceil(2), [[0.; 4]; 4]);
+                    let slots_needed = n.div_ceil(2);
+                    pending_garments.push((data.len(), d, slots_needed));
+                    reserved_gpu_slots += slots_needed;
+                    deformed_at = 0.0;
                 } else {
                     matrices.extend(skin::deformed_slots(now));
                     previous_slots.extend(skin::deformed_slots(before));
@@ -373,13 +377,14 @@ impl Renderer {
                         weights_at as u32,
                         s.transform.to_cols_array().map(f32::to_bits),
                     );
-                    if let Some(&slot) = pre_skin_cache.get(&key) {
-                        preskinned_at = (slot + 1) as f32;
-                    } else if (matrices.len() + slots_needed) * 2 <= MAX_JOINTS
-                        && matrices.len() + slots_needed + baked_joints <= MAX_JOINTS
+                    if let Some(&job_idx) = pre_skin_cache.get(&key) {
+                        pending_pre_skin_refs.push((data.len(), job_idx));
+                    } else if (matrices.len() + reserved_gpu_slots + slots_needed) * 2 <= MAX_JOINTS
+                        && matrices.len() + reserved_gpu_slots + slots_needed + baked_joints
+                            <= MAX_JOINTS
                     {
-                        let out_slot = matrices.len() as u32;
-                        pre_skin_cache.insert(key, out_slot);
+                        let job_idx = pre_skin.len();
+                        pre_skin_cache.insert(key, job_idx);
                         pre_skin.push(crate::mesh::pre_skin::PreSkinJob {
                             mesh,
                             vertex_count: n as u32,
@@ -388,12 +393,11 @@ impl Renderer {
                             morph_first,
                             morph_targets: targets,
                             weights_slot: weights_at as u32,
-                            out_slot,
+                            out_slot: 0,
                             transform: s.transform,
                         });
-                        matrices.resize(matrices.len() + slots_needed, [[0.0; 4]; 4]);
-                        previous_slots.resize(previous_slots.len() + slots_needed, [[0.0; 4]; 4]);
-                        preskinned_at = (out_slot + 1) as f32;
+                        reserved_gpu_slots += slots_needed;
+                        pending_pre_skin_refs.push((data.len(), job_idx));
                     }
                 }
             }
@@ -423,10 +427,29 @@ impl Renderer {
                 },
             });
         }
-        if matrices.len() + baked_joints > MAX_JOINTS {
+        // Assign GPU-only garment and pre-skin output slots after all CPU
+        // matrices/weights so zero bytes are never uploaded from CPU to GPU.
+        let mut total_slots = matrices.len();
+        for (data_idx, d, slots_needed) in pending_garments {
+            let out_slot = total_slots as u32;
+            garments.push((d, out_slot));
+            data[data_idx].morph0[1] = (out_slot + 1) as f32;
+            total_slots += slots_needed;
+        }
+        let mut pre_skin_slots = vec![0u32; pre_skin.len()];
+        for (job_idx, job) in pre_skin.iter_mut().enumerate() {
+            let out_slot = total_slots as u32;
+            job.out_slot = out_slot;
+            pre_skin_slots[job_idx] = out_slot;
+            total_slots += (job.vertex_count as usize).div_ceil(2);
+        }
+        for (data_idx, job_idx) in pending_pre_skin_refs {
+            data[data_idx].morph0[2] = (pre_skin_slots[job_idx] + 1) as f32;
+        }
+        if total_slots + baked_joints > MAX_JOINTS {
             return Err(RenderError::InvalidData(format!(
                 "{} joints, blendshape weight and deformed vertex slots in the frame's palette (at most {MAX_JOINTS})",
-                matrices.len() + baked_joints
+                total_slots + baked_joints
             )));
         }
         Ok(SkinnedFrame {
@@ -437,6 +460,7 @@ impl Renderer {
             boxes,
             origins,
             matrices,
+            total_slots,
             previous_slots,
             baked_moved,
         })

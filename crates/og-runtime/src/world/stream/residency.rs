@@ -28,15 +28,40 @@ pub(crate) fn replace_texture(
     };
 }
 
-/// What a slot's upgrade reads from its group's pack, before any prepared
-/// texture is taken for it.
-enum Plan {
-    Model(
-        Box<og_bundle::runtime::CookedModel>,
-        Vec<og_bundle::runtime::CookedTexture>,
-    ),
-    Texture(og_bundle::runtime::CookedTexture),
-    Sound(Box<CookedSound>),
+/// Cached upgrade plan for one un-upgraded slot in a streaming group.
+/// Models are decoded once (off the main thread natively) and held here while
+/// their textures finish transcoding so `upgrade()` never re-decodes them.
+pub(super) enum PendingSlot {
+    #[cfg(not(target_arch = "wasm32"))]
+    DecodingModel {
+        slot_index: usize,
+        rx: std::sync::mpsc::Receiver<Result<Box<og_bundle::runtime::CookedModel>, String>>,
+    },
+    Model {
+        slot_index: usize,
+        model: Box<og_bundle::runtime::CookedModel>,
+        textures: Vec<og_bundle::runtime::CookedTexture>,
+    },
+    Texture {
+        slot_index: usize,
+        texture: og_bundle::runtime::CookedTexture,
+    },
+    Sound {
+        slot_index: usize,
+        sound: Box<CookedSound>,
+    },
+}
+
+impl PendingSlot {
+    fn slot_index(&self) -> usize {
+        match self {
+            #[cfg(not(target_arch = "wasm32"))]
+            PendingSlot::DecodingModel { slot_index, .. } => *slot_index,
+            PendingSlot::Model { slot_index, .. }
+            | PendingSlot::Texture { slot_index, .. }
+            | PendingSlot::Sound { slot_index, .. } => *slot_index,
+        }
+    }
 }
 
 /// `group`'s cooked texture `id` out of its pack.
@@ -85,100 +110,215 @@ fn take_textures(
 pub(super) fn upgrade(eng: &Engine, group: &str) -> Result<bool, String> {
     let formats = super::assets::texture_formats(eng);
     let (fulls, mut uses, waiting) = {
-        let a = eng.assets.borrow();
+        let mut a = eng.assets.borrow_mut();
+        let a = &mut *a;
         let Some(i) = a.stream.find(group).map(|i| a.stream.groups[i].bundle) else {
             return Ok(true);
         };
         let super::assets::Payload::Bundle { bundle, .. } = &a.entries[i].payload else {
             return Ok(true);
         };
-        let s = &a.stream;
-        // Queue every map, including those of models not instantiated yet.
-        // No group reports presentation-ready merely because its scene has
-        // not made render slots yet. Scene/physics readiness depends only on
-        // the pack, never on completion of these presentation jobs.
+        let s = &mut a.stream;
+        // Queue every texture transcode upfront (including models not yet
+        // instantiated) so textures transcode in parallel with model decoding.
         let mut pending = false;
-        for output in bundle.manifest().outputs().filter(|o| {
-            o.group.as_deref() == Some(group)
-                && o.ty == "og.Texture"
-                && !o.id.ends_with("#mips")
-                && s.find(group).is_some_and(|i| !s.groups[i].ready)
-        }) {
-            let texture = cooked_texture(bundle, s, group, &output.id)?;
-            pending |= super::assets::texture_pending(eng, &texture, formats.as_ref());
-        }
-        if pending {
-            return Ok(false);
-        }
-        // What each slot reads from the pack, and how many slots want
-        // each texture: a prepared source is moved into its last user.
-        let mut plans = Vec::new();
-        let mut uses: BTreeMap<String, usize> = BTreeMap::new();
-        for (k, (slot, up)) in s.slots.get(group).into_iter().flatten().enumerate() {
-            if *up {
-                continue;
+        let group_ready = s.find(group).is_some_and(|idx| s.groups[idx].ready);
+        if !group_ready {
+            for output in bundle.manifest().outputs().filter(|o| {
+                o.group.as_deref() == Some(group)
+                    && o.ty == "og.Texture"
+                    && !o.id.ends_with("#mips")
+            }) {
+                let texture = cooked_texture(bundle, s, group, &output.id)?;
+                pending |= super::assets::texture_pending(eng, &texture, formats.as_ref());
             }
-            let id = slot.id();
-            let plan = match slot {
-                Slot::Texture { .. } => Plan::Texture(cooked_texture(bundle, s, group, id)?),
-                Slot::Model { .. } | Slot::Sound { .. } => {
-                    let out_file = &bundle.output(id).map_err(|e| e.to_string())?.file;
-                    let bytes = super::assets::aligned(s.file(group, out_file)?);
-                    if matches!(slot, Slot::Sound { .. }) {
+        }
+        // Populate pending upgrade plans ONCE per un-upgraded slot. Models
+        // decode in the background natively and are cached here across ticks
+        // while waiting for textures, eliminating per-tick re-decode loops.
+        let mut cached = s.pending_upgrades.remove(group).unwrap_or_default();
+        if let Some(slot_list) = s.slots.get(group) {
+            for (k, (slot, up)) in slot_list.iter().enumerate() {
+                if *up || cached.iter().any(|p| p.slot_index() == k) {
+                    continue;
+                }
+                let id = slot.id();
+                let plan = match slot {
+                    Slot::Texture { .. } => PendingSlot::Texture {
+                        slot_index: k,
+                        texture: cooked_texture(bundle, s, group, id)?,
+                    },
+                    Slot::Sound { .. } => {
+                        let out_file = &bundle.output(id).map_err(|e| e.to_string())?.file;
+                        let bytes = super::assets::aligned(s.file(group, out_file)?);
                         let sound = bundle.sound(id, bytes.bytes()).map_err(|e| e.to_string())?;
-                        Plan::Sound(Box::new(sound))
-                    } else {
-                        let model = bundle.model(id, bytes.bytes()).map_err(|e| e.to_string())?;
-                        let mut textures = Vec::with_capacity(model.textures.len());
-                        for t in &model.textures {
-                            textures.push(cooked_texture(bundle, s, group, &t.id)?);
+                        PendingSlot::Sound {
+                            slot_index: k,
+                            sound: Box::new(sound),
                         }
-                        Plan::Model(Box::new(model), textures)
+                    }
+                    Slot::Model { .. } => {
+                        let out_file = &bundle.output(id).map_err(|e| e.to_string())?.file;
+                        let raw = s.file(group, out_file)?;
+                        #[cfg(not(target_arch = "wasm32"))]
+                        {
+                            let owned_bytes = raw.to_vec();
+                            let owned_id = og_bundle::runtime::asset_id(id).to_string();
+                            let (tx, rx) = std::sync::mpsc::channel();
+                            let spawned = std::thread::Builder::new()
+                                .name("og-model-decode".into())
+                                .spawn(move || {
+                                    let aligned = super::assets::aligned(&owned_bytes);
+                                    let res = og_bundle::runtime::Bundle::decode_model(
+                                        &owned_id,
+                                        aligned.bytes(),
+                                    )
+                                    .map(Box::new)
+                                    .map_err(|e| e.to_string());
+                                    let _ = tx.send(res);
+                                });
+                            match spawned {
+                                Ok(_) => PendingSlot::DecodingModel { slot_index: k, rx },
+                                Err(_) => {
+                                    let bytes = super::assets::aligned(raw);
+                                    let model = bundle
+                                        .model(id, bytes.bytes())
+                                        .map_err(|e| e.to_string())?;
+                                    let mut textures = Vec::with_capacity(model.textures.len());
+                                    for t in &model.textures {
+                                        textures.push(cooked_texture(bundle, s, group, &t.id)?);
+                                    }
+                                    PendingSlot::Model {
+                                        slot_index: k,
+                                        model: Box::new(model),
+                                        textures,
+                                    }
+                                }
+                            }
+                        }
+                        #[cfg(target_arch = "wasm32")]
+                        {
+                            let bytes = super::assets::aligned(raw);
+                            let model =
+                                bundle.model(id, bytes.bytes()).map_err(|e| e.to_string())?;
+                            let mut textures = Vec::with_capacity(model.textures.len());
+                            for t in &model.textures {
+                                textures.push(cooked_texture(bundle, s, group, &t.id)?);
+                            }
+                            PendingSlot::Model {
+                                slot_index: k,
+                                model: Box::new(model),
+                                textures,
+                            }
+                        }
+                    }
+                };
+                cached.push(plan);
+            }
+        }
+        // Poll background model decodes (non-blocking) and resolve their
+        // cooked texture headers once ready.
+        #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
+        let mut decoding_any = false;
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            for item in &mut cached {
+                if let PendingSlot::DecodingModel { slot_index, rx } = item {
+                    match rx.try_recv() {
+                        Ok(Ok(model)) => {
+                            let mut textures = Vec::with_capacity(model.textures.len());
+                            for t in &model.textures {
+                                textures.push(cooked_texture(bundle, s, group, &t.id)?);
+                            }
+                            *item = PendingSlot::Model {
+                                slot_index: *slot_index,
+                                model,
+                                textures,
+                            };
+                        }
+                        Ok(Err(e)) => return Err(e),
+                        Err(std::sync::mpsc::TryRecvError::Empty) => {
+                            decoding_any = true;
+                        }
+                        Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                            return Err("model decode worker stopped".into());
+                        }
                     }
                 }
-            };
-            let wanted: &[og_bundle::runtime::CookedTexture] = match &plan {
-                Plan::Model(_, textures) => textures,
-                Plan::Texture(texture) => std::slice::from_ref(texture),
-                Plan::Sound(_) => &[],
+            }
+        }
+        if pending || decoding_any {
+            if !cached.is_empty() {
+                s.pending_upgrades.insert(group.to_string(), cached);
+            }
+            return Ok(false);
+        }
+        let mut uses: BTreeMap<String, usize> = BTreeMap::new();
+        for plan in &cached {
+            let wanted: &[og_bundle::runtime::CookedTexture] = match plan {
+                PendingSlot::Model { textures, .. } => textures,
+                PendingSlot::Texture { texture, .. } => std::slice::from_ref(texture),
+                PendingSlot::Sound { .. } => &[],
+                #[cfg(not(target_arch = "wasm32"))]
+                PendingSlot::DecodingModel { .. } => &[],
             };
             for t in wanted {
                 *uses.entry(t.id.clone()).or_default() += 1;
             }
-            plans.push((k, plan));
         }
         let mut out = Vec::new();
+        let mut still_pending = Vec::new();
         let mut waiting = false;
-        for (k, plan) in plans {
-            let full = match plan {
-                Plan::Model(model, textures) => {
-                    match take_textures(eng, &textures, &mut uses, formats.as_ref())? {
-                        Some(textures) => Full::Model {
+        for plan in cached {
+            let k = plan.slot_index();
+            match plan {
+                PendingSlot::Model {
+                    model, textures, ..
+                } => match take_textures(eng, &textures, &mut uses, formats.as_ref())? {
+                    Some(tex_sources) => out.push((
+                        k,
+                        Full::Model {
                             meshes: model.primitives.iter().map(|p| p.mesh(0)).collect(),
                             model,
-                            textures,
+                            textures: tex_sources,
                         },
-                        None => {
-                            waiting = true;
-                            continue;
-                        }
+                    )),
+                    None => {
+                        waiting = true;
+                        still_pending.push(PendingSlot::Model {
+                            slot_index: k,
+                            model,
+                            textures,
+                        });
                     }
-                }
-                Plan::Texture(texture) => {
+                },
+                PendingSlot::Texture { texture, .. } => {
                     let pixel = texture.is_pixel_art();
                     let orientation = og_render::UiOrientation::from_exif(texture.orientation);
                     let one = std::slice::from_ref(&texture);
                     match take_textures(eng, one, &mut uses, formats.as_ref())? {
-                        Some(mut d) => Full::Texture(d.remove(0), pixel, orientation),
+                        Some(mut d) => {
+                            out.push((k, Full::Texture(d.remove(0), pixel, orientation)))
+                        }
                         None => {
                             waiting = true;
-                            continue;
+                            still_pending.push(PendingSlot::Texture {
+                                slot_index: k,
+                                texture,
+                            });
                         }
                     }
                 }
-                Plan::Sound(sound) => Full::Sound(sound),
-            };
-            out.push((k, full));
+                PendingSlot::Sound { sound, .. } => out.push((k, Full::Sound(sound))),
+                #[cfg(not(target_arch = "wasm32"))]
+                PendingSlot::DecodingModel { rx, .. } => {
+                    waiting = true;
+                    still_pending.push(PendingSlot::DecodingModel { slot_index: k, rx });
+                }
+            }
+        }
+        if !still_pending.is_empty() {
+            s.pending_upgrades.insert(group.to_string(), still_pending);
         }
         (out, uses, waiting)
     };
@@ -380,6 +520,7 @@ fn put_stand_ins_back(eng: &Engine, group: &str) {
     release(eng, group);
     let link = og_audio::link(eng.id);
     let mut a = eng.assets.borrow_mut();
+    a.stream.pending_upgrades.remove(group);
     if let Some(i) = a.stream.find(group) {
         a.stream.groups[i].files.clear();
         a.stream.groups[i].ready = false;

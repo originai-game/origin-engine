@@ -328,8 +328,11 @@ struct VolUniform {
     /// Previous frame unjittered view-projection relative to current origin.
     prev_view_proj: [[f32; 4]; 4],
     /// x: temporal EMA weight (0 when invalid), y: previous max distance,
-    /// z: >0.5 when at least one spot light is active, w: unused.
+    /// z: active spot light count (`spot_indices`), w: unused.
     temporal: [f32; 4],
+    /// Compact list of active spot light indices (4 x u8 packed per u32, up to
+    /// 256 indices), eliminating per-pixel scans over non-spot lights.
+    spot_indices: [[u32; 4]; 16],
     volumes: [[[f32; 4]; 4]; FOG_VOLUMES],
 }
 
@@ -912,7 +915,7 @@ impl Volumetric {
         quality: &crate::RenderQuality,
         prev_view_proj: glam::Mat4,
         temporal_ok: bool,
-        has_spots: bool,
+        spot_list: &[u8],
     ) {
         self.water = matches!(medium, Medium::Water { .. });
         self.ensure(device, frame_layout, self.water, samples);
@@ -974,6 +977,13 @@ impl Volumetric {
             Medium::Fog(fog) => (fog.start.max(0.0), fog.end.max(0.0)),
             Medium::Water { .. } => (0.0, 0.0),
         };
+        let mut spot_indices = [[0u32; 4]; 16];
+        let spot_count = spot_list.len().min(256);
+        for (k, &idx) in spot_list[..spot_count].iter().enumerate() {
+            let word = k / 4;
+            let shift = (k % 4) * 8;
+            spot_indices[word / 4][word % 4] |= u32::from(idx) << shift;
+        }
         let u = VolUniform {
             scatter,
             medium: fog,
@@ -992,12 +1002,8 @@ impl Volumetric {
             local: [near.len() as f32, sky.clamp(0.0, 1.0), start, end],
             own,
             prev_view_proj: prev_view_proj.to_cols_array_2d(),
-            temporal: [
-                temporal_blend,
-                prev_distance,
-                if has_spots { 1.0 } else { 0.0 },
-                0.0,
-            ],
+            temporal: [temporal_blend, prev_distance, spot_count as f32, 0.0],
+            spot_indices,
             volumes,
         };
         crate::traffic::write_buffer(queue, &self.uniform, 0, bytemuck::bytes_of(&u));

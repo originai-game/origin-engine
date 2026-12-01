@@ -186,9 +186,10 @@ pub struct TextureOptions {
     pub mipmaps: bool,
     /// Encode with `toktx` even when the basis-universal crate is built in.
     pub force_toktx: bool,
-    /// Encode colour textures as UASTC too (about 4x the size of ETC1S, without its 4x4 block colour loss on foliage,
-    /// bark and stone detail). Off by default; project.ts's `cook { color_textures uastc }` turns it on and
-    /// `publish { color_textures etc1s }` off again for the web export (og-cli's `cook::texture_options`).
+    /// Encode colour textures as UASTC (without ETC1S 4x4 block colour loss on
+    /// foliage, bark and stone detail). On by default; project.ts's
+    /// `cook { color_textures etc1s }` or `publish { color_textures etc1s }` can
+    /// opt into ETC1S explicitly (og-cli's `cook::texture_options`).
     pub color_uastc: bool,
     /// ETC1S for derived material and normal maps. Source maps stay UASTC.
     /// Normal maps use RGB = X, alpha = Y.
@@ -206,14 +207,14 @@ impl Default for TextureOptions {
     fn default() -> Self {
         TextureOptions {
             etc1s_quality: 128,
-            // Level 1 without RDO: a 2048² normal map in 8.9 s instead of 129 s
-            // (level 3, RDO 1.0) at 39.1 dB against 38.5, about 10 % larger.
+            // Level 1 with RDO 1.0: preserves crisp UASTC quality while
+            // conditioning blocks so Zstd supercompression shrinks web payloads.
             uastc_level: 1,
-            uastc_rdo: None,
+            uastc_rdo: Some(1.0),
             zstd: true,
             mipmaps: true,
             force_toktx: false,
-            color_uastc: false,
+            color_uastc: true,
             data_etc1s: false,
             cutout: None,
         }

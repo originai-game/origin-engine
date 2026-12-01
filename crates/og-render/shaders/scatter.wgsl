@@ -299,7 +299,8 @@ fn fs_prepass(in: ScatterOut, @builtin(front_facing) front: bool) -> ScatterPrep
   var n = normalize(in.normal);
   let face = select(-1.0, 1.0, front);
   if ((u32(material.flags.w) & 1u) != 0u) { n = -flat_n * face; }
-  n *= material_face(face);
+  let geo_n = n * material_face(face);
+  n = surface_normal(h, params, geo_n);
   let cur = in.cur_clip.xy / in.cur_clip.w;
   let prev = in.prev_clip.xy / max(in.prev_clip.w, 1e-6);
   var o: ScatterPrepass;
@@ -313,9 +314,9 @@ fn fs_prepass(in: ScatterOut, @builtin(front_facing) front: bool) -> ScatterPrep
   // (weather_surface.wgsl weather_gloss), so reflections see them.
   let unlit = (u32(material.flags.w) & 2u) != 0u;
   if (!unlit) {
-    let wet = wet_decal_gloss(in.clip.xy, in.world, n, n, roughness);
-    let g = weather_gloss(wet.w, metalness, wet.xyz, n, in.world, scatter_cavity(in.uv), material.uv[3].w, WEATHER_STANDS);
-    roughness = g.s.roughness;
+    let wet = wet_decal_gloss(in.clip.xy, in.world, n, geo_n, roughness);
+    let g = weather_gloss(wet.w, metalness, wet.xyz, geo_n, in.world, scatter_cavity(in.uv), material.uv[3].w, WEATHER_STANDS);
+    roughness = specular_aa(g.n, g.s.roughness, dpdxFine(g.n), dpdyFine(g.n));
     metalness = g.s.metallic;
     o.gbuffer = vec4<f32>(oct_encode(g.n), (cur - prev) * vec2<f32>(0.5, -0.5));
   }

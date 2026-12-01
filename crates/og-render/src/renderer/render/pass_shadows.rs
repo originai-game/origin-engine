@@ -129,8 +129,9 @@ impl<'a> Casters<'a> {
     }
 
     /// Whether the layer at shadow slot `slot` draws dynamic casters over
-    /// its cached static ones: those intersecting `f`, what the frame culls
-    /// its own casters to.
+    /// its cached static ones: static meshlets and terrain now live in the
+    /// static cache, so only genuinely dynamic casters (skinned, scatter,
+    /// swaying meshlets, grass, moving instances) trigger a dynamic overlay.
     fn overlay_in(&self, slot: usize, f: &Frustum) -> bool {
         self.unbounded_overlay
             || self
@@ -143,7 +144,7 @@ impl<'a> Casters<'a> {
                 .any(|&(c, r)| f.intersects_sphere(c, r))
             || self.meshlet_casters.iter().any(|&bi| {
                 let b = &self.seen.batches[bi as usize];
-                if b.count == 0 {
+                if b.count == 0 || !self.is_dynamic(b) {
                     return false;
                 }
                 b.reach.is_none_or(|(lo, hi)| {
@@ -155,14 +156,35 @@ impl<'a> Casters<'a> {
                 })
             })
             || (slot < grass::SHADOW_CASCADES && self.grass_casts)
-            || (self.terrain_casters
-                && self
-                    .terrain_draws
-                    .iter()
-                    .filter(|d| d.cast_shadows)
-                    .flat_map(|d| &d.levels)
-                    .any(|l| f.intersects_sphere(l.center, l.radius)))
             || crate::shadow_cache::ShadowCache::moving_in(self.shadow_split, f)
+    }
+
+    /// Estimated static triangle count of cached terrain and static clustered
+    /// meshlets intersecting `f`, so `ShadowCache::worth_keeping` activates
+    /// caching even when static geometry consists mainly of terrain/meshlets.
+    fn static_rest_triangles(&self, r: &Renderer, f: &Frustum) -> u64 {
+        let mut tris = 0u64;
+        for &bi in self.meshlet_casters {
+            let b = &self.seen.batches[bi as usize];
+            if b.count == 0 || self.is_dynamic(b) {
+                continue;
+            }
+            if b.reach.is_none_or(|(lo, hi)| f.intersects_box(lo, hi)) {
+                let per = u64::from(r.cache.meshes[b.mesh].index_count / 3);
+                tris = tris.saturating_add(per.saturating_mul(u64::from(b.count)));
+            }
+        }
+        if self.terrain_casters {
+            for d in self.terrain_draws.iter().filter(|d| d.cast_shadows) {
+                for l in &d.levels {
+                    if f.intersects_sphere(l.center, l.radius) {
+                        // Each clipmap level contributes ~4k-16k triangles.
+                        tris = tris.saturating_add(8192);
+                    }
+                }
+            }
+        }
+        tris
     }
 
     /// A layer's two lists: its static casters (every caster when it is
@@ -199,6 +221,8 @@ impl<'a> Casters<'a> {
         r: &Renderer,
         cull: &mut FrameCulling,
         frustum: &Frustum,
+        view_proj: Mat4,
+        shadow_size: u32,
         plan: &crate::shadow_cache::Plan,
     ) -> ([DrawList; 2], u32) {
         if !plan.draw_static && !plan.overlay {
@@ -213,9 +237,15 @@ impl<'a> Casters<'a> {
                 self.counted(plan),
                 None,
             );
-            let view = if plan.overlay {
-                cull.vis
-                    .shadow_view(meshlet_gpu, batches, self.meshlet_casters, frustum)
+            let view = if plan.draw_static {
+                cull.vis.shadow_view(
+                    meshlet_gpu,
+                    batches,
+                    self.meshlet_casters,
+                    frustum,
+                    view_proj,
+                    shadow_size,
+                )
             } else {
                 0
             };
@@ -352,8 +382,8 @@ impl Pass for CascadePass {
             let bounds = match light.shadow_bounds {
                 ShadowBounds::Sphere { center, radius } => (center, radius.max(1e-3)),
                 ShadowBounds::Auto => {
-                    // The instances' box (kept while they stand still), then
-                    // the skinned instances and the terrains.
+                    // The instances' box, plus skinned, scatter (trees/rocks),
+                    // and terrain bounds so tall canopies never clip the near plane.
                     let skinned = scene.objects.skinned_instances.iter().map(|s| {
                         let r = r.cache.meshes[s.mesh.index()]
                             .bounds
@@ -361,6 +391,7 @@ impl Pass for CascadePass {
                         (s.transform.w_axis.truncate(), r)
                     });
                     let all = instances::fold_box(sphere_box, skinned);
+                    let all = instances::fold_box(all, casters.scatter_spheres.iter().copied());
                     Renderer::instance_bounds(instances::fold_box(
                         all,
                         r.world
@@ -415,12 +446,14 @@ impl Pass for CascadePass {
                     scene.frame.origin,
                     shadow_size,
                 );
+                let extra_static = casters.static_rest_triangles(r, &c.frustum);
                 r.shadows.shadow_cache.plan(
                     i,
                     key,
                     &c.frustum,
                     casters.overlay_in(i, &c.seen),
                     u64::from(shadow_size).pow(2),
+                    extra_static,
                 )
             })
             .collect();
@@ -433,7 +466,8 @@ impl Pass for CascadePass {
                 // frame's own casters are culled to what the camera sees.
                 let kept = plan.draw_static && !plan.single() && casters.shadow_split.any_static;
                 let f = if kept { &c.frustum } else { &c.seen };
-                let (lists, view) = casters.layer_lists(r, cull, f, plan);
+                let (lists, view) =
+                    casters.layer_lists(r, cull, f, c.view_proj, r.info.shadow_map_size, plan);
                 views.push(view);
                 lists
             })
@@ -599,9 +633,14 @@ fn map_casters(
             let g = cull
                 .vis
                 .gpu_pass(cull_gpu::PassKind::Shadow, &s.1, None, None);
-            view = cull
-                .vis
-                .shadow_view(meshlet_gpu, batches, casters.meshlet_casters, &s.1);
+            view = cull.vis.shadow_view(
+                meshlet_gpu,
+                batches,
+                casters.meshlet_casters,
+                &s.1,
+                s.0,
+                r.info.shadow_map_size,
+            );
             casters.caster_list(g, &s.1, view, &|_| true)
         } else {
             r.cull(
@@ -746,19 +785,32 @@ impl Pass for LocalFacePass {
                     scene.frame.origin,
                     r.shadows.local_shadow_size,
                 );
+                let slot = CASCADES + layer;
+                if let Some(prev_slot) =
+                    r.shadows.shadow_cache.adopt_local_slot(slot, CASCADES, key)
+                    && prev_slot < r.shadows.shadow_cache_maps.len()
+                {
+                    if r.shadows.shadow_cache_maps.len() <= slot {
+                        r.shadows.shadow_cache_maps.resize_with(slot + 1, || None);
+                    }
+                    r.shadows.shadow_cache_maps.swap(slot, prev_slot);
+                }
+                let extra_static = casters.static_rest_triangles(r, f);
                 let plan = r
                     .shadows
                     .shadow_cache
                     .plan(
-                        CASCADES + layer,
+                        slot,
                         key,
                         f,
-                        casters.overlay_in(CASCADES + layer, f),
+                        casters.overlay_in(slot, f),
                         u64::from(r.shadows.local_shadow_size).pow(2),
+                        extra_static,
                     )
                     .with_own_depth();
                 frame.plans[layer] = plan;
-                let (lists, view) = casters.layer_lists(r, cull, f, &plan);
+                let (lists, view) =
+                    casters.layer_lists(r, cull, f, *vp, r.shadows.local_shadow_size, &plan);
                 frame.views[layer] = view;
                 frame.lists[layer] = Some(lists);
             }

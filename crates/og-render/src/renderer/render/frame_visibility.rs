@@ -92,18 +92,22 @@ impl FrameVisibility {
     }
 
     /// A shadow pass's meshlet view: `casters`, the shadow casters the
-    /// path takes, through `f`.
+    /// path takes, through `f`, selecting LOD by shadow-map texel density.
     pub(super) fn shadow_view(
         &mut self,
         gpu: Option<&meshlet_gpu::MeshletGpu>,
         batches: &[Batch],
         casters: &[u32],
         f: &Frustum,
+        shadow_view_proj: Mat4,
+        shadow_size: u32,
     ) -> u32 {
         let v = meshlet_gpu::MeshletView::shadow(
             self.camera_seen.as_ref().expect("the camera's view first"),
             f.planes(),
             casters.to_vec(),
+            shadow_view_proj,
+            shadow_size,
         );
         self.meshlet_view(gpu, batches, v)
     }

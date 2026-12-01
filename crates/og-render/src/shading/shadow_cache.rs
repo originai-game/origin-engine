@@ -472,13 +472,18 @@ impl ShadowCache {
             for k in slots {
                 let t = &mut self.instances[submission[k] as usize];
                 t.triangles = b.triangles;
+                let inst_dynamic = b.always_dynamic || t.quiet < QUIET_FRAMES;
                 let now = (b.cast && !dynamic).then_some(spheres[k]);
                 if !same_sphere(now, t.cached) {
                     self.dirty.extend(t.cached);
                     self.dirty.extend(now);
                     t.cached = now;
                 }
-                if b.cast && dynamic {
+                // Only truly moving instances enter `split.moving`, so one
+                // moving rigid body in a 500-instance batch does not overflow
+                // `MAX_TESTED_DYNAMIC` or force dynamic overlays in unrelated
+                // cascades and local lights.
+                if b.cast && inst_dynamic {
                     match &mut split.moving {
                         Some(m) if m.len() < MAX_TESTED_DYNAMIC => m.push(spheres[k]),
                         _ => split.moving = None,
@@ -527,9 +532,42 @@ impl ShadowCache {
         }
     }
 
+    /// If a local shadow light shifted its layer index (because another light
+    /// turned on/off or reordered), finds the previous slot `>= min_slot` that
+    /// already cached `key`, swaps its metadata into `slot`, and returns the
+    /// old slot index so the caller can swap the matching `KeptLayer` GPU
+    /// texture in O(1) without re-rasterizing static casters.
+    pub(crate) fn adopt_local_slot(
+        &mut self,
+        slot: usize,
+        min_slot: usize,
+        key: u64,
+    ) -> Option<usize> {
+        if self.layers.len() <= slot {
+            self.layers.resize(slot + 1, Layer::default());
+        }
+        if self.layers[slot].key == Some(key) {
+            return None;
+        }
+        let frame = self.frame;
+        let other = (min_slot..self.layers.len()).find(|&i| {
+            i != slot
+                && self.layers[i].key == Some(key)
+                && self.layers[i].frame + 1 == frame
+                && self.layers[i].cached
+        })?;
+        self.layers.swap(slot, other);
+        // Live array layer `slot` previously held another light's pixels, so
+        // force restore from the swapped `KeptLayer` rather than skipping draw.
+        self.layers[slot].live_pure = false;
+        Some(other)
+    }
+
     /// What shadow `slot` does this frame: drawn from view `key` over
     /// `frustum` into `texels` texels, with dynamic casters to draw over
-    /// it (`overlay`) or not. Call [`ShadowCache::split`] first.
+    /// it (`overlay`) or not. `extra_static_triangles` accounts for static
+    /// terrain and clustered meshlet casters cached alongside static batches.
+    /// Call [`ShadowCache::split`] first.
     pub(crate) fn plan(
         &mut self,
         slot: usize,
@@ -537,6 +575,7 @@ impl ShadowCache {
         frustum: &Frustum,
         overlay: bool,
         texels: u64,
+        extra_static_triangles: u64,
     ) -> Plan {
         if self.layers.len() <= slot {
             self.layers.resize(slot + 1, Layer::default());
@@ -572,11 +611,12 @@ impl ShadowCache {
         // A view that moves on every frame has nothing to keep yet; one
         // that holds keeps what costs more to draw than to put back.
         let instances = &self.instances;
-        let worth = self.any_static
+        let has_static = self.any_static || extra_static_triangles > 0;
+        let worth = has_static
             && holds
-            && *s
-                .worth
-                .get_or_insert_with(|| worth_keeping(instances, frustum, texels));
+            && *s.worth.get_or_insert_with(|| {
+                worth_keeping(instances, frustum, texels, extra_static_triangles)
+            });
         if !worth {
             s.cached = false;
             s.live_pure = false;
@@ -598,9 +638,17 @@ impl ShadowCache {
 
 /// Whether the static casters that reach `frustum` cost more to draw than
 /// a layer of `texels` costs to put back.
-fn worth_keeping(instances: &[Tracked], frustum: &Frustum, texels: u64) -> bool {
+fn worth_keeping(
+    instances: &[Tracked],
+    frustum: &Frustum,
+    texels: u64,
+    extra_static_triangles: u64,
+) -> bool {
     let need = (texels / KEEP_TEXELS_PER_TRIANGLE).max(1);
-    let mut triangles = 0;
+    let mut triangles = extra_static_triangles;
+    if triangles >= need {
+        return true;
+    }
     instances.iter().any(|t| {
         if let Some((c, r)) = t.cached
             && frustum.intersects_sphere(c, r)

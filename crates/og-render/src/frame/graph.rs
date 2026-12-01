@@ -369,7 +369,9 @@ impl RenderGraph {
             return Err(GraphError::Cycle(self.find_cycle(&edges, &indegree)));
         }
 
-        // Optional dead-pass culling backwards from root target outputs.
+        // Optional dead-pass culling backwards from root target outputs and
+        // side-effect passes (passes with empty `writes` that update external
+        // buffers or persistent GPU state outside the graph).
         if let Some(roots) = roots {
             let mut reverse: Vec<Vec<usize>> = vec![Vec::new(); n];
             for (from, tos) in edges.iter().enumerate() {
@@ -379,6 +381,12 @@ impl RenderGraph {
             }
             let mut live = vec![false; n];
             let mut stack = Vec::new();
+            for p in 0..n {
+                if writes[p].is_empty() && !live[p] {
+                    live[p] = true;
+                    stack.push(p);
+                }
+            }
             for root_name in roots {
                 if let Some(t) = self.targets.iter().position(|t| t.name == *root_name) {
                     for &w in &writers[t] {

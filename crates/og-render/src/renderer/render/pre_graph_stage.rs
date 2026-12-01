@@ -21,6 +21,7 @@ pub(super) struct PreGraphInputs<'a> {
     pub skinned_motion: Option<bool>,
     pub skinned_section: u32,
     pub joint_matrices: &'a [[[f32; 4]; 4]],
+    pub prev_joint_matrices: &'a [[[f32; 4]; 4]],
     pub terrain_draws: &'a [terrain::TerrainDraw],
     pub grass_frame: &'a grass::GrassFrame,
 }
@@ -65,6 +66,7 @@ impl Renderer {
             skinned_motion,
             skinned_section,
             joint_matrices,
+            prev_joint_matrices,
             terrain_draws,
             grass_frame,
         }: &PreGraphInputs<'_>,
@@ -183,6 +185,7 @@ impl Renderer {
                         encoder,
                         &skinned.pre_skin,
                         joint_matrices,
+                        prev_joint_matrices,
                         |m| (&meshes[m].vertices, meshes[m].pooled),
                         &self.cache.skins,
                         self.instances.palette.morphs_view(),

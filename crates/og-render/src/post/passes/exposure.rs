@@ -38,6 +38,7 @@ impl PostPasses {
         exposure: Exposure,
         tick: u64,
         tick_rate: f32,
+        frame_dt_s: f32,
         slot: usize,
     ) {
         let Exposure::Auto {
@@ -62,7 +63,12 @@ impl PostPasses {
         let (dt, snap) = match self.exposure.last {
             _ if tick == 0 => (0.0, true),
             Some((t, written, both)) if tick >= t && (written != slot || both) => {
-                ((tick - t) as f32 / tick_rate.max(1e-3), false)
+                let dt = if frame_dt_s > 0.0 {
+                    frame_dt_s.clamp(1e-4, 1.0)
+                } else {
+                    (tick - t) as f32 / tick_rate.max(1e-3)
+                };
+                (dt, false)
             }
             _ => (0.0, true),
         };

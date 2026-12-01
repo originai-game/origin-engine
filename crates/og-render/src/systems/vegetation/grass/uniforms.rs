@@ -72,11 +72,11 @@ pub(crate) fn far_gpu(scene: &crate::RenderScene, terrain: usize) -> FarGpu {
     gpu.dry = g.dry_color.extend(0.0).to_array();
     // The far tint brightens in og.Wind's analytic gusts (the terrain
     // does not read the simulated field).
-    gpu.wind = crate::wind::field_gpu(
+    let now_s = scene.frame.render_time_s();
+    gpu.wind = crate::wind::field_gpu_at(
         scene.atmosphere.wind,
-        scene.frame.tick,
-        scene.frame.tick,
-        scene.frame.tick_rate,
+        now_s,
+        now_s,
         scene.frame.origin,
         crate::wind_field::NO_GRID,
     );

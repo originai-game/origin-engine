@@ -938,7 +938,7 @@ pub(crate) struct ScatterRenderer {
     /// Chunks built for the last frame.
     pub built: u32,
     /// The tick the last frame drew (the analytic wind's previous phases).
-    last_tick: Option<u64>,
+    last_time: Option<f64>,
     /// The frame's og.Wind (`WindField`, group 2 binding 2).
     wind_uniform: wgpu::Buffer,
     /// The wind field's lean (`wind_field.rs`) and the trample map.

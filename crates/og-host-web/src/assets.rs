@@ -98,7 +98,20 @@ pub(crate) fn texture(
     if let Some(e) = UNTRANSCODED.with(|u| u.borrow().get(&key).cloned()) {
         return Fetch::Failed(e);
     }
-    if let Some(t) = TEXTURES.with(|t| t.borrow().get(&key).cloned()) {
+    if let Some(mut t) = TEXTURES.with(|t| t.borrow().get(&key).cloned()) {
+        if let og_render::TextureSource::Encoded(ref mut u) = t {
+            u.mean_linear_rgb = Some([
+                texture.meta.mean_r,
+                texture.meta.mean_g,
+                texture.meta.mean_b,
+            ]);
+            if let Some(chain) = texture.mips
+                && chain.width == texture.meta.width
+                && chain.height == texture.meta.height
+            {
+                u.desc.total_mip_levels = chain.levels.max(u.desc.mip_levels);
+            }
+        }
         return Fetch::Ready(t);
     }
     TRANSCODER.with(|f| {
@@ -155,6 +168,14 @@ pub(crate) fn drop_textures(ids: &[String]) {
     TEXTURES.with(|t| t.borrow_mut().retain(|(id, _), _| !ids.contains(id)));
     TRANSCODING.with(|t| t.borrow_mut().retain(|(id, _)| !ids.contains(id)));
     UNTRANSCODED.with(|t| t.borrow_mut().retain(|(id, _), _| !ids.contains(id)));
+}
+
+/// Drops specific `(id, prepared_key)` entries from the host transcoder cache.
+pub(crate) fn drop_texture_keys(keys: &[(String, u64)]) {
+    NORMAL_XYRA.with(|t| t.borrow_mut().retain(|k| !keys.contains(k)));
+    TEXTURES.with(|t| t.borrow_mut().retain(|k, _| !keys.contains(k)));
+    TRANSCODING.with(|t| t.borrow_mut().retain(|k| !keys.contains(k)));
+    UNTRANSCODED.with(|t| t.borrow_mut().retain(|k, _| !keys.contains(k)));
 }
 
 /// A fetch landed: kept for the engine with the SRI integrity pin it was
@@ -292,8 +313,8 @@ pub fn og_web_put_texture_encoded(
         at = end;
         level += 1;
     }
-    if format == og_render::TextureFormat::Rgba8 && NORMAL_XYRA.with(|t| t.borrow().contains(&key))
-    {
+    let is_xyra = NORMAL_XYRA.with(|t| t.borrow().contains(&key));
+    if format == og_render::TextureFormat::Rgba8 && is_xyra {
         for mip in &mut split {
             og_bundle::runtime::decode_normal_xyra(mip);
         }
@@ -303,15 +324,21 @@ pub fn og_web_put_texture_encoded(
     } else {
         og_render::ColorSpace::Linear
     };
+    let mip_levels = split.len() as u32;
     let upload = og_render::TextureUpload {
         desc: og_render::TextureDesc {
             width,
             height,
             format,
-            mip_levels: split.len() as u32,
+            mip_levels,
+            total_mip_levels: mip_levels,
             color_space,
+            normal_ra: is_xyra
+                && format != og_render::TextureFormat::Rgba8
+                && !format.two_channel(),
         },
         levels: split,
+        mean_linear_rgb: None,
     };
     if let Err(e) = upload.desc.validate(&upload.levels) {
         let reason = format!("{id}: {e}");

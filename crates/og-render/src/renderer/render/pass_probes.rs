@@ -553,8 +553,14 @@ impl Pass for ProbesPass {
         }: ProbesBindIn<'f>,
     ) -> Option<ProbesPlan<'f>> {
         // Each due probe face's particle and line groups over its own
-        // camera's uniforms (probes.rs); soft particles fade against the
-        // face's own depth prepass.
+        // camera's uniforms (probes.rs), updating cached buffers in place;
+        // soft particles fade against the face's own depth prepass.
+        let mut cache = r
+            .probes
+            .face_cameras
+            .lock()
+            .expect("probe face camera cache");
+        let has_particles = particle_frame.has_draws();
         (frame.particle_groups, frame.line_groups) = probe_faces
             .iter()
             .enumerate()
@@ -569,32 +575,69 @@ impl Pass for ProbesPass {
                 };
                 cams.iter().map(move |f| (f, position, size, depth))
             })
-            .map(|(f, position, size, depth)| {
+            .enumerate()
+            .map(|(k, (f, position, size, depth))| {
                 let (particles, lines) =
                     views::camera_gpu(f, position, (size, size), scene.frame.css_height);
-                let buffer = |label, contents: &[u8]| {
-                    crate::buffer_init(
+                if k >= cache.len() {
+                    let particle_buf = crate::traffic::create_buffer(
                         &r.device,
-                        &r.queue,
-                        &wgpu::util::BufferInitDescriptor {
-                            label: Some(label),
-                            contents,
-                            usage: wgpu::BufferUsages::UNIFORM,
+                        &wgpu::BufferDescriptor {
+                            label: Some("probe face particles"),
+                            size: std::mem::size_of_val(&particles) as u64,
+                            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                            mapped_at_creation: false,
                         },
-                    )
-                };
-                let pb = buffer("probe face particles", bytemuck::bytes_of(&particles));
-                let lb = buffer("probe face lines", bytemuck::bytes_of(&lines));
-                (
-                    particle_frame.has_draws().then(|| {
-                        r.particles
-                            .gpu
-                            .draw_group_of(&r.device, &pb, depth, &r.post.white)
-                    }),
-                    r.lines.view_group(&r.device, &lb),
-                )
+                    );
+                    let line_buf = crate::traffic::create_buffer(
+                        &r.device,
+                        &wgpu::BufferDescriptor {
+                            label: Some("probe face lines"),
+                            size: std::mem::size_of_val(&lines) as u64,
+                            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                            mapped_at_creation: false,
+                        },
+                    );
+                    let line_group = r.lines.view_group(&r.device, &line_buf);
+                    cache.push(probes::FaceCameraCache {
+                        particle_buf,
+                        line_buf,
+                        line_group,
+                        particle_group: None,
+                    });
+                }
+                let entry = &mut cache[k];
+                crate::traffic::write_buffer(
+                    &r.queue,
+                    &entry.particle_buf,
+                    0,
+                    bytemuck::bytes_of(&particles),
+                );
+                crate::traffic::write_buffer(
+                    &r.queue,
+                    &entry.line_buf,
+                    0,
+                    bytemuck::bytes_of(&lines),
+                );
+                let pg = has_particles.then(|| {
+                    if let Some((cached_depth, bg)) = &entry.particle_group
+                        && cached_depth == depth
+                    {
+                        return bg.clone();
+                    }
+                    let bg = r.particles.gpu.draw_group_of(
+                        &r.device,
+                        &entry.particle_buf,
+                        depth,
+                        &r.post.white,
+                    );
+                    entry.particle_group = Some((depth.clone(), bg.clone()));
+                    bg
+                });
+                (pg, entry.line_group.clone())
             })
             .unzip();
+        drop(cache);
         let frame = &*frame;
         (!probe_frame.due.is_empty()).then(|| ProbesPlan {
             meshlet_views: &frame.views,

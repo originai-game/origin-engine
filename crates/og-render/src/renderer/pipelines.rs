@@ -677,7 +677,12 @@ pub(crate) fn shadow_pipeline(
                 compilation_options: Default::default(),
                 buffers: if skinned { &skin } else { &plain },
             },
-            primitive: faces.primitive(ShadowTarget::cull(faces.side)),
+            primitive: wgpu::PrimitiveState {
+                unclipped_depth: device
+                    .features()
+                    .contains(wgpu::Features::DEPTH_CLIP_CONTROL),
+                ..faces.primitive(ShadowTarget::cull(faces.side))
+            },
             depth_stencil: Some(ShadowTarget::depth()),
             multisample: Default::default(),
             fragment: Some(wgpu::FragmentState {
@@ -723,7 +728,12 @@ pub(crate) fn meshlet_shadow_pipeline(
                 compilation_options: Default::default(),
                 buffers: &[],
             },
-            primitive: faces.primitive(ShadowTarget::cull(faces.side)),
+            primitive: wgpu::PrimitiveState {
+                unclipped_depth: device
+                    .features()
+                    .contains(wgpu::Features::DEPTH_CLIP_CONTROL),
+                ..faces.primitive(ShadowTarget::cull(faces.side))
+            },
             depth_stencil: Some(ShadowTarget::depth()),
             multisample: Default::default(),
             fragment: Some(wgpu::FragmentState {

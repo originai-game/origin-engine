@@ -148,13 +148,13 @@ impl GrassRenderer {
         textures: &dyn Fn(crate::TextureHandle) -> Option<&'t wgpu::TextureView>,
     ) -> GrassFrame {
         let mut frame = GrassFrame::default();
-        let previous = self.last_tick.unwrap_or(scene.frame.tick);
-        self.last_tick = (!scene.world.grass.is_empty()).then_some(scene.frame.tick);
-        let wind = crate::wind::field_gpu(
+        let now_s = scene.frame.render_time_s();
+        let previous = self.last_time.unwrap_or(now_s);
+        self.last_time = (!scene.world.grass.is_empty()).then_some(now_s);
+        let wind = crate::wind::field_gpu_at(
             scene.atmosphere.wind,
-            scene.frame.tick,
+            now_s,
             previous,
-            scene.frame.tick_rate,
             scene.frame.origin,
             view.wind_grid,
         );

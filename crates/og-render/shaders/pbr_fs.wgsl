@@ -317,7 +317,11 @@ fn lit_fragment(in: VertexOut) -> vec4<f32> {
       normal_sample = normal_texel(normal_uv, dpdxFine(normal_uv), dpdyFine(normal_uv));
     }
     var map = normal_sample.xyz * 2.0 - 1.0;
-    if (material.flags.x > 1.5) {
+    if (material.flags.x > 2.5) {
+      // Dual-plane (ASTC 4x4, BC7, ETC2 RGBA8): X in R, Y in A, z rebuilt.
+      let xy = normal_sample.xw * 2.0 - 1.0;
+      map = vec3<f32>(xy, sqrt(max(1.0 - dot(xy, xy), 0.0)));
+    } else if (material.flags.x > 1.5) {
       // Two-channel (BC5, EAC RG11): z from x and y.
       map.z = sqrt(max(1.0 - dot(map.xy, map.xy), 0.0));
     }
@@ -425,8 +429,12 @@ fn lit_fragment(in: VertexOut) -> vec4<f32> {
     s.roughness = specular_aa(n, s.roughness, dpdxFine(n), dpdyFine(n));
   }
   s.coat = material.coat.x;
-  s.coat_roughness = clamp(material.coat.y, 0.04, 1.0);
   s.coat_normal = geo_n;
+  if (ANALYTIC) {
+    s.coat_roughness = specular_aa(s.coat_normal, clamp(material.coat.y, 0.04, 1.0), analytic_dnx, analytic_dny);
+  } else {
+    s.coat_roughness = specular_aa(s.coat_normal, clamp(material.coat.y, 0.04, 1.0), dpdxFine(s.coat_normal), dpdyFine(s.coat_normal));
+  }
   s.translucency = material.coat.z;
 
   // The directional light.

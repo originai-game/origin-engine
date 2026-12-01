@@ -8,12 +8,14 @@ pub(crate) fn release_uploaded_textures(
 ) {
     let Some(backend) = &rs.backend else { return };
     let formats = backend.texture_formats();
+    let mut uploaded_ids: Vec<String> = Vec::new();
     for (&texture, id) in &rs.decoded.ids {
         if rs.decoded.pending.iter().any(|(h, _)| *h == texture)
             || !backend.texture_uploaded(&rs.scene, texture)
         {
             continue;
         }
+        uploaded_ids.push(id.clone());
         let owner = rs.decoded.bundles.get(&texture).copied();
         let id = {
             let a = eng.assets.borrow();
@@ -51,5 +53,8 @@ pub(crate) fn release_uploaded_textures(
                 None => Err("no host is installed to recover textures".into()),
             }
         });
+    }
+    if !uploaded_ids.is_empty() {
+        rs.decoded.forget_prepared(&uploaded_ids);
     }
 }

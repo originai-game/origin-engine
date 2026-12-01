@@ -170,10 +170,10 @@ impl MipChain {
 }
 
 impl CookedTexture {
-    /// ETC1S normal-mode texels store X in RGB and Y in alpha.
+    /// Basis normal-mode texels store X in RGB and Y in alpha (`RRRG` dual-plane).
     pub fn normal_xyra(&self) -> bool {
         self.meta.kind == crate::format::kind::NORMAL
-            && self.meta.codec == codec::ETC1S
+            && self.meta.codec != codec::RGBA8
             && self.meta.has_alpha != 0
     }
 
@@ -259,12 +259,21 @@ impl CookedTexture {
             return TextureFormat::Rgba8;
         }
         if self.normal_xyra() {
-            // BC5/EAC move alpha to green; their sampler rebuilds Z. A
-            // device without either needs decoded XYZ, not xxx/y in ASTC.
-            return [f.normal, TextureFormat::EacRg11, TextureFormat::Bc5]
-                .into_iter()
-                .find(|t| t.two_channel() && f.supported.contains(t))
-                .unwrap_or(TextureFormat::Rgba8);
+            // Prefer dedicated 2-channel normal formats (BC5, EAC RG11), where
+            // Basis places X in R and Y in G. Otherwise keep dual-plane RRRG in
+            // a 4-channel compressed format (ASTC 4x4, BC7, ETC2 RGBA8) so the
+            // GPU still gets full compression and shaders decode `.ra`.
+            return [
+                f.normal,
+                TextureFormat::EacRg11,
+                TextureFormat::Bc5,
+                TextureFormat::Astc4x4,
+                TextureFormat::Bc7,
+                TextureFormat::Etc2Rgba8,
+            ]
+            .into_iter()
+            .find(|t| f.supported.contains(t))
+            .unwrap_or(TextureFormat::Rgba8);
         }
         match self.meta.kind {
             // A two-channel format takes y from alpha: cooks before phase 2
@@ -296,13 +305,53 @@ impl CookedTexture {
         formats: Option<&TextureFormats>,
     ) -> Result<TextureSource, LoadError> {
         let target = self.target_format(formats);
-        if target == TextureFormat::Rgba8 {
-            return self.to_texture_data().map(TextureSource::Rgba);
-        }
+        let mean_linear_rgb = Some([self.meta.mean_r, self.meta.mean_g, self.meta.mean_b]);
         let bad = |reason: String| LoadError::Invalid {
             path: self.id.clone(),
             reason,
         };
+        let total_mip_levels = |supplied: u32| {
+            self.mips
+                .filter(|c| c.width == self.meta.width && c.height == self.meta.height)
+                .map_or(supplied, |c| c.levels.max(supplied))
+        };
+        if target == TextureFormat::Rgba8 {
+            // Preserve all cooked mip levels when a Basis texture falls back to
+            // RGBA8 (e.g. non-multiple-of-4 dimensions or ASTC/BC-less fallback)
+            // so normal renormalization and alpha-cutout mips are not destroyed.
+            if self.meta.codec != codec::RGBA8
+                && (self.meta.levels > 1 || total_mip_levels(self.meta.levels) > self.meta.levels)
+            {
+                let mut levels = self.transcode_levels(TextureFormat::Rgba8).map_err(bad)?;
+                if self.normal_xyra() {
+                    for mip in &mut levels {
+                        decode_normal_xyra(mip);
+                    }
+                }
+                let color_space = if self.meta.color_space == 0 {
+                    ColorSpace::Srgb
+                } else {
+                    ColorSpace::Linear
+                };
+                let mip_levels = levels.len() as u32;
+                let upload = TextureUpload {
+                    desc: TextureDesc {
+                        width: self.meta.width,
+                        height: self.meta.height,
+                        format: TextureFormat::Rgba8,
+                        mip_levels,
+                        total_mip_levels: total_mip_levels(mip_levels),
+                        color_space,
+                        normal_ra: false,
+                    },
+                    levels,
+                    mean_linear_rgb,
+                };
+                upload.desc.validate(&upload.levels).map_err(bad)?;
+                return Ok(TextureSource::Encoded(upload));
+            }
+            return self.to_texture_data().map(TextureSource::Rgba);
+        }
         let levels = self.transcode_levels(target).map_err(bad)?;
         let color_space =
             if self.meta.color_space == 0 && !target.two_channel() && !target.single_channel() {
@@ -310,15 +359,19 @@ impl CookedTexture {
             } else {
                 ColorSpace::Linear
             };
+        let mip_levels = levels.len() as u32;
         let upload = TextureUpload {
             desc: TextureDesc {
                 width: self.meta.width,
                 height: self.meta.height,
                 format: target,
-                mip_levels: levels.len() as u32,
+                mip_levels,
+                total_mip_levels: total_mip_levels(mip_levels),
                 color_space,
+                normal_ra: self.normal_xyra() && !target.two_channel(),
             },
             levels,
+            mean_linear_rgb,
         };
         upload.desc.validate(&upload.levels).map_err(bad)?;
         Ok(TextureSource::Encoded(upload))

@@ -222,27 +222,36 @@ impl Renderer {
             skinned_visible.extend(crowd_batches.iter().map(|b| Batch { ..*b }));
         }
         let skinned_data = std::mem::take(&mut skinned.data);
-        let mut joint_matrices = std::mem::take(&mut skinned.matrices);
-        let skinned_section = joint_matrices.len() as u32;
+        let joint_matrices = std::mem::take(&mut skinned.matrices);
+        let skinned_section = skinned.total_slots as u32;
         let joints_drawn = skinned_section + self.instances.palette.baked_len() as u32;
-        // TAA's skinned motion vectors: the previous frame's joints and
-        // blendshape weights in a second section of the palette (skin.rs,
-        // its layout), read by the skinned prepass at `Fx::decal_info.w`.
+        // TAA's skinned motion vectors: compact CPU previous joints/weights
+        // written at `skinned_section` (skipping zero-padded GPU output slots).
         let taa_on = temporal;
-        let skinned_motion = if taa_on || scene.look.post.motion_blur.is_some() {
-            skin::append_previous(
-                &scene.objects.joint_palettes,
-                &scene.objects.previous_joint_palettes,
-                &scene.objects.skinned_instances,
-                &skinned.previous_slots,
-                &mut joint_matrices,
-            )
+        let (prev_joint_matrices, skinned_motion) =
+            if taa_on || scene.look.post.motion_blur.is_some() {
+                match skin::build_previous(
+                    &scene.objects.joint_palettes,
+                    &scene.objects.previous_joint_palettes,
+                    &scene.objects.skinned_instances,
+                    &joint_matrices,
+                    &skinned.previous_slots,
+                    skinned.total_slots,
+                ) {
+                    Some((prev, moved)) => (prev, Some(moved)),
+                    None => (Vec::new(), None),
+                }
+            } else {
+                (Vec::new(), None)
+            };
+        let palette_slots = if skinned_motion.is_some() {
+            skinned.total_slots * 2
         } else {
-            None
+            skinned.total_slots
         };
         // The crowd members' previous transforms follow every other slot:
         // uploaded from their table (`upload_frame`), not copied here.
-        debug_assert!(crowd_previous.is_none_or(|at| at as usize == joint_matrices.len()));
+        debug_assert!(crowd_previous.is_none_or(|at| at as usize == palette_slots));
 
         stages.end("camera, crowd plan, skinned culling");
         // Effects this frame.
@@ -814,7 +823,11 @@ impl Renderer {
             target,
             crowd_gpu,
             skinned_data: &skinned_data,
+            palette_slots: palette_slots + crowd_frame.previous.len(),
             joint_matrices: &joint_matrices,
+            prev_joint_matrices: skinned_motion
+                .map(|_| (skinned_section, prev_joint_matrices.as_slice())),
+            crowd_previous_slot: crowd_previous.filter(|_| !crowd_frame.previous.is_empty()),
             crowd_frame: &crowd_frame,
             scatter_batches: &mut world_frame.scatter_batches,
             ribbon_frame: &arenas.ribbon_frame,
@@ -947,12 +960,7 @@ impl Renderer {
             && let Some(clouds) = &scene.atmosphere.clouds
         {
             let phase = self.phase();
-            let rate = if scene.frame.tick_rate > 0.0 {
-                scene.frame.tick_rate
-            } else {
-                60.0
-            };
-            let seconds = scene.frame.tick as f64 / f64::from(rate);
+            let seconds = scene.frame.render_time_s();
             let sun_dir = clouds.key_direction(scene);
             self.sky.clouds_low.temporal.prepare(
                 &self.device,
@@ -1047,6 +1055,17 @@ impl Renderer {
         // The colour adjustments' table and the transmission's scene copy
         // (post_resources.rs).
         let adjusted = self.prepare_colour_lut(scene);
+        // Match TAA history `STORAGE_BINDING` usage to FSR 3.1 activation so
+        // standard fragment TAA keeps hardware DCC compression.
+        if self.persistent.ensure_history_storage(
+            &self.device,
+            self.history_size(),
+            self.info.antialias,
+            self.will_use_fsr(scene, taa),
+        ) {
+            self.graph.invalidate();
+            self.history.taa_history = None;
+        }
         // The render graph for the frame's passes (graph_prepare.rs).
         self.prepare_graph(PrepareGraphInputs {
             scene,
@@ -1176,6 +1195,7 @@ impl Renderer {
             skinned_motion,
             skinned_section,
             joint_matrices: &joint_matrices,
+            prev_joint_matrices: &prev_joint_matrices,
             terrain_draws: &world_frame.terrain_draws,
             grass_frame: &world_frame.grass_frame,
         };
@@ -1461,7 +1481,7 @@ impl Renderer {
                 water_draws: &water_fluids.water_draws,
                 object_space,
                 frame_bind_group: binds.frame_bind_group,
-                fx_group: binds.fx_group,
+                fx_group: binds.prepass_fx_group,
                 main_list: &camera_lists.main_list,
                 culled_gpu,
                 object_motion: cull.object_motion,

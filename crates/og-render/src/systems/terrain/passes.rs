@@ -201,6 +201,9 @@ pub(super) fn terrain_passes(
                     },
                     primitive: wgpu::PrimitiveState {
                         cull_mode: crate::ShadowTarget::cull(crate::Side::Double),
+                        unclipped_depth: device
+                            .features()
+                            .contains(wgpu::Features::DEPTH_CLIP_CONTROL),
                         ..Default::default()
                     },
                     depth_stencil: Some(crate::ShadowTarget::depth()),

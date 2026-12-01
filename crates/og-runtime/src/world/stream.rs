@@ -234,6 +234,7 @@ pub(crate) fn forget_bundle(eng: &Engine, bundle: usize) {
         .collect();
     for name in &names {
         s.slots.remove(name);
+        s.pending_upgrades.remove(name);
         s.scenes.remove(name);
     }
     s.groups.retain(|g| g.bundle != bundle);
@@ -336,6 +337,10 @@ pub(crate) struct Streams {
     groups: Vec<Group>,
     /// Per group name, its loaded assets and whether each is upgraded.
     slots: BTreeMap<String, Vec<(Slot, bool)>>,
+    /// Per group name, decoded (or background-decoding) upgrade plans cached
+    /// across ticks while textures finish transcoding, so models are never
+    /// decoded more than once per load.
+    pending_upgrades: BTreeMap<String, Vec<residency::PendingSlot>>,
     /// Assets of unloaded groups the frame still used when their group
     /// unloaded, let go once unused.
     retained: Vec<Retained>,

@@ -22,13 +22,14 @@ pub(in super::super) const MAX_PACKED_SIZE: u32 = 2048;
 /// each layer's normal map, as (texture, its revision).
 pub(in super::super) type MapsKey = [Option<(TextureHandle, u64)>; 2 * MAX_TERRAIN_LAYERS];
 
-/// The slices a layer's maps are in, and whether its normal map holds x
-/// and y alone (BC5, EAC RG11).
+/// The slices a layer's maps are in, and how its normal map encodes tangent XY
+/// (`two_channel`: BC5/EAC RG11 in `.rg`; `normal_ra`: dual-plane ASTC/BC7/ETC2 in `.ra`).
 #[derive(Clone, Copy, Debug, Default)]
 pub(in super::super) struct LayerSlices {
     pub albedo: Option<u32>,
     pub normal: Option<u32>,
     pub two_channel: bool,
+    pub normal_ra: bool,
 }
 
 /// A terrain's packed layer maps.
@@ -177,7 +178,7 @@ impl LayerPacker {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         key: MapsKey,
-        textures: impl Fn(TextureHandle) -> Option<&'t wgpu::TextureView>,
+        textures: impl Fn(TextureHandle) -> Option<(&'t wgpu::TextureView, bool)>,
     ) -> LayerMaps {
         let mut layers = [LayerSlices::default(); MAX_TERRAIN_LAYERS];
         let (albedos, normals) = key.split_at(MAX_TERRAIN_LAYERS);
@@ -187,7 +188,9 @@ impl LayerPacker {
             let mut slices: Vec<TextureHandle> = Vec::new();
             for (i, map) in maps.iter().enumerate() {
                 let Some((h, _)) = map else { continue };
-                let Some(view) = textures(*h) else { continue };
+                let Some((view, normal_ra)) = textures(*h) else {
+                    continue;
+                };
                 let at = slices.iter().position(|s| s == h).unwrap_or_else(|| {
                     slices.push(*h);
                     sources[kind].push(view);
@@ -198,6 +201,7 @@ impl LayerPacker {
                 } else {
                     layers[i].normal = Some(at);
                     layers[i].two_channel = two_channel(view.texture().format());
+                    layers[i].normal_ra = normal_ra;
                 }
             }
         }
@@ -228,6 +232,78 @@ impl LayerPacker {
         sources: &[&wgpu::TextureView],
         format: wgpu::TextureFormat,
     ) -> Option<wgpu::TextureView> {
+        // Fast path: when all sources share the exact same compressed format,
+        // dimensions, and mip chain, copy blocks directly into a compressed
+        // D2Array without decompressing to RGBA8 or capping at MAX_PACKED_SIZE.
+        if let Some(first) = sources.first() {
+            let t0 = first.texture();
+            let fmt = t0.format();
+            let (w, h, mips) = (t0.width(), t0.height(), t0.mip_level_count());
+            let direct_copy = fmt.is_compressed()
+                && sources.iter().all(|v| {
+                    let t = v.texture();
+                    t.format() == fmt
+                        && t.width() == w
+                        && t.height() == h
+                        && t.mip_level_count() == mips
+                        && t.usage().contains(wgpu::TextureUsages::COPY_SRC)
+                });
+            if direct_copy {
+                let texture = device.create_texture(&wgpu::TextureDescriptor {
+                    label: Some("terrain layers (compressed)"),
+                    size: wgpu::Extent3d {
+                        width: w,
+                        height: h,
+                        depth_or_array_layers: sources.len() as u32,
+                    },
+                    mip_level_count: mips,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: fmt,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                    view_formats: &[],
+                    texture_binding_view_dimension: Some(wgpu::TextureViewDimension::D2Array),
+                });
+                let (bw, bh) = fmt.block_dimensions();
+                for (slice, source) in sources.iter().enumerate() {
+                    let src = source.texture();
+                    for level in 0..mips {
+                        let lw = (w >> level).max(1);
+                        let lh = (h >> level).max(1);
+                        let cw = lw.div_ceil(bw) * bw;
+                        let ch = lh.div_ceil(bh) * bh;
+                        encoder.copy_texture_to_texture(
+                            wgpu::TexelCopyTextureInfo {
+                                texture: src,
+                                mip_level: level,
+                                origin: wgpu::Origin3d::ZERO,
+                                aspect: wgpu::TextureAspect::All,
+                            },
+                            wgpu::TexelCopyTextureInfo {
+                                texture: &texture,
+                                mip_level: level,
+                                origin: wgpu::Origin3d {
+                                    x: 0,
+                                    y: 0,
+                                    z: slice as u32,
+                                },
+                                aspect: wgpu::TextureAspect::All,
+                            },
+                            wgpu::Extent3d {
+                                width: cw,
+                                height: ch,
+                                depth_or_array_layers: 1,
+                            },
+                        );
+                    }
+                }
+                return Some(texture.create_view(&wgpu::TextureViewDescriptor {
+                    label: Some("terrain layers (compressed)"),
+                    dimension: Some(wgpu::TextureViewDimension::D2Array),
+                    ..Default::default()
+                }));
+            }
+        }
         let largest = sources
             .iter()
             .map(|v| {

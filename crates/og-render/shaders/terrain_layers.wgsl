@@ -30,8 +30,15 @@ fn layer_normal_map(i: u32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec4
 // and, hex-tiled, a slope twenty times too steep (taps_normal divides by
 // z, held at 0.05).
 fn layer_normal_texel(i: u32, t: vec4<f32>) -> vec4<f32> {
+  let bits = u32(terrain.layers[i].mapping.w);
   var n = t.xyz * 2.0 - 1.0;
-  if ((u32(terrain.layers[i].mapping.w) & 4u) != 0u) {
+  if ((bits & 16u) != 0u) {
+    // Dual-plane normal map (ASTC 4x4, BC7, ETC2 RGBA8): X in R, Y in A.
+    let xy = t.xw * 2.0 - 1.0;
+    n = vec3<f32>(xy, sqrt(max(1.0 - dot(xy, xy), 0.0)));
+    return vec4<f32>(n, 1.0);
+  }
+  if ((bits & 4u) != 0u) {
     n.z = sqrt(max(1.0 - dot(n.xy, n.xy), 0.0));
   }
   return vec4<f32>(n, t.w);

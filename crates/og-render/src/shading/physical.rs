@@ -174,11 +174,11 @@ fn groups(m: &StandardMaterial) -> [Group; 5] {
 pub(crate) type PackKey = [u32; 20];
 
 /// The material's pack: its key, the layer of each group (-1: none) and
-/// the layers to make. `two_channel` tells whether a texture is a
-/// two-channel (BC5, EAC RG11) one.
+/// the layers to make. `normal_encoding` tells how a normal texture stores
+/// its tangent-space channels (`Xyz`, `Rg`, or dual-plane `Ra`).
 pub(crate) fn pack_plan(
     m: &StandardMaterial,
-    two_channel: impl Fn(TextureHandle) -> bool,
+    normal_encoding: impl Fn(TextureHandle) -> crate::material::NormalEncoding,
 ) -> (PackKey, [f32; 5], Vec<PackLayer>) {
     let mut key = [0; 20];
     let mut indices = [-1.0; 5];
@@ -196,6 +196,13 @@ pub(crate) fn pack_plan(
         if channels.iter().all(|(slot, _)| *slot == 0) {
             continue;
         }
+        let enc = if normal {
+            TextureHandle::from_slot(channels[0].0)
+                .map(&normal_encoding)
+                .unwrap_or(crate::material::NormalEncoding::Xyz)
+        } else {
+            crate::material::NormalEncoding::Xyz
+        };
         let mut sources: Vec<TextureHandle> = Vec::new();
         let mut pick = [DEFAULT; 4];
         for (c, &(slot, channel)) in channels.iter().enumerate() {
@@ -206,9 +213,15 @@ pub(crate) fn pack_plan(
                 sources.push(h);
                 sources.len() - 1
             });
-            pick[c] = at as u32 * 4 + channel;
+            // Dual-plane RRRG normal maps store Y in alpha (channel 3).
+            let src_channel = if normal && c == 1 && enc == crate::material::NormalEncoding::Ra {
+                3
+            } else {
+                channel
+            };
+            pick[c] = at as u32 * 4 + src_channel;
         }
-        let rebuild = normal && TextureHandle::from_slot(channels[0].0).is_some_and(&two_channel);
+        let rebuild = normal && enc != crate::material::NormalEncoding::Xyz;
         indices[g] = layers.len() as f32;
         layers.push(PackLayer {
             sources,

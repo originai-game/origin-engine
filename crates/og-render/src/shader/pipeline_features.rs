@@ -387,7 +387,7 @@ type MakeCell<C> = std::rc::Rc<dyn Fn(Features) -> C>;
 
 /// Maximum distinct specialized lean variants kept per pipeline before
 /// falling back to the full uber-variant.
-const MAX_LEAN_VARIANTS: usize = 4;
+const MAX_LEAN_VARIANTS: usize = 16;
 
 /// A lit pipeline as specialized lean variants for active feature masks plus
 /// the deterministic full uber-variant (see the module's documentation).

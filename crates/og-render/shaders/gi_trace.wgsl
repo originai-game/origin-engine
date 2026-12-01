@@ -93,7 +93,7 @@ fn gi_trace(o: vec3<f32>, d: vec3<f32>, t_max: f32, any_hit: bool) -> GiHit {
   let inv = gi_safe_inverse(d);
   var stack: array<u32, GI_STACK>;
   var stack_t: array<f32, GI_STACK>;
-  let root = u32(gp.trace.x);
+  let root = bitcast<u32>(gp.trace.x);
   let t_root = gi_box(root, o, inv, best.t);
   var sp = 0u;
   if (t_root <= best.t) {
@@ -106,8 +106,8 @@ fn gi_trace(o: vec3<f32>, d: vec3<f32>, t_max: f32, any_hit: bool) -> GiHit {
     sp -= 1u;
     if (stack_t[sp] > best.t) { continue; }
     let n = stack[sp];
-    let link = u32(gi_bvh[n].w);
-    let count = u32(gi_bvh[n + 1u].w);
+    let link = bitcast<u32>(gi_bvh[n].w);
+    let count = bitcast<u32>(gi_bvh[n + 1u].w);
     if (count == 0u) {
       // Push only intersecting children, nearer last so it is popped first.
       let tl = gi_box(link, o, inv, best.t);
@@ -148,7 +148,7 @@ fn gi_trace(o: vec3<f32>, d: vec3<f32>, t_max: f32, any_hit: bool) -> GiHit {
       let lo = vec3<f32>(dot(r0, vec4<f32>(o, 1.0)), dot(r1, vec4<f32>(o, 1.0)), dot(r2, vec4<f32>(o, 1.0)));
       let ld = vec3<f32>(dot(r0.xyz, d), dot(r1.xyz, d), dot(r2.xyz, d));
       let linv = gi_safe_inverse(ld);
-      let blas_root = u32(gi_bvh[rec + 3u].x);
+      let blas_root = bitcast<u32>(gi_bvh[rec + 3u].x);
       let t_blas = gi_box(blas_root, lo, linv, best.t);
       var ip = sp;
       if (t_blas <= best.t && ip < GI_STACK) {
@@ -161,8 +161,8 @@ fn gi_trace(o: vec3<f32>, d: vec3<f32>, t_max: f32, any_hit: bool) -> GiHit {
         ip -= 1u;
         if (stack_t[ip] > best.t) { continue; }
         let m = stack[ip];
-        let l2 = u32(gi_bvh[m].w);
-        let c2 = u32(gi_bvh[m + 1u].w);
+        let l2 = bitcast<u32>(gi_bvh[m].w);
+        let c2 = bitcast<u32>(gi_bvh[m + 1u].w);
         if (c2 == 0u) {
           let tl = gi_box(l2, lo, linv, best.t);
           let tr = gi_box(l2 + 2u, lo, linv, best.t);
@@ -260,34 +260,60 @@ fn gi_shade(p: vec3<f32>, n: vec3<f32>, d: vec3<f32>, record: u32, seed: u32) ->
       direct += frame.light_color.rgb * n_dot_l;
     }
   }
-  // One local light at random, scaled by light count: handles point, spot,
-  // and rect area lights accurately.
+  // Resampled Importance Sampling (RIS) over up to 8 candidate local lights
+  // weighted by unshadowed contribution, tracing at most one shadow ray for
+  // the winning reservoir light (dramatically reduces multi-light probe noise).
   let lights = gp.misc.w;
   if (lights > 0u) {
-    let light = light_at(pcg(seed) % lights);
-    let to_light = light.position_range.xyz - q;
-    let d2 = max(dot(to_light, to_light), 1e-4);
-    let lv = to_light * inverseSqrt(d2);
-    var atten = local_falloff(light, d2);
-    if (light.color_kind.w < -0.5) {
-      // Rect area light: direction_slot.xyz = hw, cone.xyz = hh; emits along -(hw x hh).
-      let hw = light.direction_slot.xyz;
-      let hh = light.cone.xyz;
-      let area_n = cross(hw, hh);
-      let area_len = length(area_n);
-      let emit_dir = -area_n / max(area_len, 1e-6);
-      let facing = dot(-lv, emit_dir);
-      let two_sided = light.color_kind.w < -1.5;
-      let cos_light = select(max(facing, 0.0), abs(facing), two_sided);
-      atten *= 4.0 * area_len * cos_light;
-    } else if (light.color_kind.w > 0.5) {
-      atten *= spot_cone(light, lv);
-    }
-    let ndl = dot(n, lv);
-    if (atten > 0.0 && ndl > 0.0) {
-      if (gi_trace(q, lv, sqrt(d2), true).record == 0u) {
-        direct += light.color_kind.rgb * atten * ndl * f32(lights);
+    let candidates = min(lights, 8u);
+    var rng = seed;
+    var w_sum = 0.0;
+    var chosen_w = 0.0;
+    var chosen_contrib = vec3<f32>(0.0);
+    var chosen_lv = vec3<f32>(0.0);
+    var chosen_dist = 0.0;
+    let exact_scan = lights <= 8u;
+    for (var ci = 0u; ci < candidates; ci++) {
+      rng = pcg(rng);
+      let idx = select(rng % lights, ci, exact_scan);
+      let light = light_at(idx);
+      let to_light = light.position_range.xyz - q;
+      let d2 = max(dot(to_light, to_light), 1e-4);
+      let lv = to_light * inverseSqrt(d2);
+      let ndl = dot(n, lv);
+      if (ndl <= 0.0) { continue; }
+      var atten = local_falloff(light, d2);
+      if (atten <= 0.0) { continue; }
+      if (light.color_kind.w < -0.5) {
+        let hw = light.direction_slot.xyz;
+        let hh = light.cone.xyz;
+        let area_n = cross(hw, hh);
+        let area_len = length(area_n);
+        let emit_dir = -area_n / max(area_len, 1e-6);
+        let facing = dot(-lv, emit_dir);
+        let two_sided = light.color_kind.w < -1.5;
+        let cos_light = select(max(facing, 0.0), abs(facing), two_sided);
+        atten *= 4.0 * area_len * cos_light;
+      } else if (light.color_kind.w > 0.5) {
+        atten *= spot_cone(light, lv);
       }
+      if (atten <= 0.0) { continue; }
+      let contrib = light.color_kind.rgb * (atten * ndl);
+      let target_w = max(dot(contrib, vec3<f32>(0.2126, 0.7152, 0.0722)), 0.0);
+      if (target_w <= 0.0) { continue; }
+      w_sum += target_w;
+      rng = pcg(rng);
+      let u = f32(rng & 0xffffffu) * (1.0 / 16777216.0);
+      if (u * w_sum <= target_w) {
+        chosen_w = target_w;
+        chosen_contrib = contrib;
+        chosen_lv = lv;
+        chosen_dist = sqrt(d2);
+      }
+    }
+    if (chosen_w > 0.0 && gi_trace(q, chosen_lv, chosen_dist, true).record == 0u) {
+      let scale = (w_sum / chosen_w) * (f32(lights) / f32(candidates));
+      direct += chosen_contrib * scale;
     }
   }
   // The bounces before: the probes' light where the hit is, slightly less

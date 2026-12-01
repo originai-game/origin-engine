@@ -50,10 +50,10 @@ impl DrawCtx<'_> {
         } = self;
         stats.shadow_passes += 1;
         stats.shadow_cached += plan.cached() as u32;
-        // What every pass of every caster draws besides the instances.
-        let draw_rest = |pass: &mut crate::gpu::bundle::Draws, stats: &mut FrameStats| {
-            // The clustered casters (meshlet_gpu.rs), each one draw of
-            // the clusters the pass's view kept.
+        // Static geometry cached in `KeptLayer`: clustered meshlets and
+        // terrain levels (drawn during `plan.draw_static` and NOT redrawn in
+        // dynamic overlay passes).
+        let draw_static_rest = |pass: &mut crate::gpu::bundle::Draws, stats: &mut FrameStats| {
             if view > 0
                 && let Some(m) = r.visibility.meshlet.as_ref()
             {
@@ -61,7 +61,6 @@ impl DrawCtx<'_> {
                     &r.cache.materials[b.material].bind_group
                 });
             }
-            // Terrain levels that reach into the pass's volume.
             if let Some(indices) = terrain_indices
                 && terrain_casters
             {
@@ -76,11 +75,14 @@ impl DrawCtx<'_> {
                 stats.draw_calls += n;
                 stats.terrain_shadow_draws += n;
             }
+        };
+        // Dynamic casters drawn over `KeptLayer` (or alongside static in a
+        // single uncached pass): skinned characters, scattered foliage/props,
+        // and grass blades.
+        let draw_dynamic_rest = |pass: &mut crate::gpu::bundle::Draws, stats: &mut FrameStats| {
             if !all_casters {
                 return;
             }
-            // Skinned casters: those GPU culling's pass for the layer
-            // kept (its counts hold them), unculled on the CPU path.
             let g = lists[0].indirect.or(lists[1].indirect);
             let n = self.draw_skinned(
                 pass,
@@ -117,7 +119,7 @@ impl DrawCtx<'_> {
                     self.card_source(g),
                 )
             });
-            stats.draw_calls += n; // Grass casts into the first cascades only (grass.rs).
+            stats.draw_calls += n;
             if slot < grass::SHADOW_CASCADES {
                 stats.draw_calls += r.world.grass.get().map_or(Default::default(), |x| {
                     x.draw(pass, grass::GrassPass::Shadow, grass_frame, None, reach)
@@ -133,25 +135,26 @@ impl DrawCtx<'_> {
                 .expect("made for its plan")
         };
         // One pass into the cleared layer: the kept static casters put
-        // back first (`over_kept`), then `list` and with `rest` the other
-        // casters.
+        // back first (`over_kept`), then `list`, static rest (`draw_static_rest`)
+        // and/or dynamic rest (`draw_dynamic_rest`).
         let draw = |encoder: &mut crate::Encoder,
                     list: Option<&DrawList>,
-                    rest: bool,
+                    static_rest: bool,
+                    dynamic_rest: bool,
                     over_kept: bool,
                     keep_depth: bool,
                     stats: &mut FrameStats| {
             let mut pass = shadow_target(encoder, color, depth, keep_depth);
-            // The layer's casters stand still more often than not: the
-            // pass plays from its render bundle while they do
-            // (gpu/bundle.rs), one per layer and pass of it.
             let part = (
                 if all_casters {
                     "shadow"
                 } else {
                     "shadow (shelter)"
                 },
-                (slot as u32) << 2 | (over_kept as u32) << 1 | rest as u32,
+                (slot as u32) << 3
+                    | (over_kept as u32) << 2
+                    | (static_rest as u32) << 1
+                    | dynamic_rest as u32,
             );
             let target = Target::of(&[Some(color)], Some((depth, false)));
             let (_, played) =
@@ -162,8 +165,6 @@ impl DrawCtx<'_> {
                             keep.put_back(d, layer, shadow_kind);
                         }
                         let Some(list) = list else { return };
-                        // No pipeline first: the draw list sets each batch's own, as
-                        // do the meshlet, skinned, terrain and scatter casters.
                         d.set_bind_group(
                             0,
                             &r.shadows.shadow_bind_group,
@@ -183,20 +184,24 @@ impl DrawCtx<'_> {
                             oit: None,
                         });
                         stats.draw_calls += list.ranges.len() as u32;
-                        if rest {
-                            draw_rest(d, stats);
+                        if static_rest {
+                            draw_static_rest(d, stats);
+                        }
+                        if dynamic_rest {
+                            draw_dynamic_rest(d, stats);
                         }
                         stats.shadow_casters += list.instances;
                     });
             played.count(stats);
         };
         if plan.draw_static {
-            // Every caster when it is one pass; a local layer's depth kept
-            // for the copy when it is saved.
+            // Static pass: includes static instances, static meshlets, and
+            // terrain (plus dynamic casters when uncached `plan.single()`).
             let keep_depth = plan.save && kept().1.keeps_depth();
             draw(
                 encoder,
                 Some(&lists[0]),
+                true,
                 plan.single(),
                 false,
                 keep_depth,
@@ -206,12 +211,12 @@ impl DrawCtx<'_> {
         if plan.save {
             kept().1.save(encoder, target);
         }
-        // The kept casters come back in the pass that draws over them,
-        // or alone into a layer that last held dynamic casters too.
+        // Dynamic overlay pass: restores kept static shadow (which already
+        // contains static meshlets & terrain) and draws ONLY dynamic casters.
         if plan.over_kept() {
-            draw(encoder, Some(&lists[1]), true, true, false, stats);
+            draw(encoder, Some(&lists[1]), false, true, true, false, stats);
         } else if plan.restore {
-            draw(encoder, None, false, true, false, stats);
+            draw(encoder, None, false, false, true, false, stats);
         }
     }
 }

@@ -86,7 +86,7 @@ impl Renderer {
         } else {
             self.upload_vertices(&MeshData::default())
         };
-        let positions = if compact.is_none() {
+        let positions = if full {
             self.upload_positions(mesh)
         } else {
             self.upload_positions(&MeshData::default())
@@ -112,6 +112,7 @@ impl Renderer {
             positions,
             pooled: None,
             full,
+            has_positions: full,
             compact,
             indices,
             index_count: if mesh.vertices.is_empty() {
@@ -171,6 +172,7 @@ impl Renderer {
             indices,
             index_count: count as u32,
             full: true,
+            has_positions: false,
             compact: None,
             bounds: surface::bounds(mesh),
             revision: 0,
@@ -457,6 +459,25 @@ impl Renderer {
         gpu.vertices = vertices;
         gpu.positions = positions;
         gpu.full = true;
+        gpu.has_positions = true;
+    }
+
+    /// Uploads the tightly-packed 12 B/vertex `positions` stream on demand for
+    /// a meshlet-pooled mesh that is drawn through a non-meshlet `pos_only`
+    /// path (e.g. legacy shadow / occluder fallback).
+    pub(crate) fn ensure_positions(&mut self, scene: &RenderScene, mesh: usize) {
+        if self
+            .cache
+            .meshes
+            .get(mesh)
+            .is_none_or(|m| m.has_positions || m.surface.is_some())
+        {
+            return;
+        }
+        let positions = self.upload_positions(&scene.meshes()[mesh]);
+        let gpu = &mut self.cache.meshes[mesh];
+        gpu.positions = positions;
+        gpu.has_positions = true;
     }
 
     /// Whether mesh `i`'s f32 vertices live in the meshlet vertex pool

@@ -87,6 +87,19 @@ impl Renderer {
                     ][..if self.planar_slot() { 5 } else { 4 }],
                     &self.lights.decal_buffers,
                 ),
+                prepass_fx: fx::fx_group(
+                    &self.device,
+                    "prepass fx",
+                    &self.fx_layout,
+                    &[
+                        self.lights.fx_buffer.as_entire_binding(),
+                        wgpu::BindingResource::TextureView(&self.post.white_ao),
+                        wgpu::BindingResource::TextureView(atlas_view),
+                        wgpu::BindingResource::Sampler(&self.trilinear_sampler),
+                        wgpu::BindingResource::TextureView(&self.post.white),
+                    ][..if self.planar_slot() { 5 } else { 4 }],
+                    &self.lights.decal_buffers,
+                ),
                 fx_lean: self.fx_lean_group(&self.lights.fx_buffer, ao_view, atlas_view),
                 sprite: sprite_group(lightmap_view, lightdir_view, "sprite fx"),
                 // The glow pass draws into a target that may alias the light

@@ -232,10 +232,15 @@ fn gradient_at(gi: u32, p: vec2<f32>, half: vec2<f32>) -> vec4<f32> {
       t = o0 + fract((t - o0) / span) * span;
     }
   }
+  // Binary search the sorted gradient stops in O(log count).
   var lo = 0u;
-  for (var k = 1u; k < count; k++) {
-    if (stops[2u * (first + k) + 1u].x <= t) {
-      lo = k;
+  var right = count - 1u;
+  while (lo < right) {
+    let mid = (lo + right + 1u) >> 1u;
+    if (stops[2u * (first + mid) + 1u].x <= t) {
+      lo = mid;
+    } else {
+      right = mid - 1u;
     }
   }
   let hi = min(lo + 1u, count - 1u);

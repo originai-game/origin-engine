@@ -201,6 +201,17 @@ pub trait Hooks {
     fn release_stream(&self, pack: &str, textures: &[String]) {
         let _ = (pack, textures);
     }
+    /// Drops cached transcoded textures by asset id from the host cache once
+    /// they have been uploaded to the GPU or evicted.
+    fn forget_textures(&self, ids: &[String]) {
+        let _ = ids;
+    }
+    /// Drops specific `(asset_id, prepared_key)` transcoded entries from the
+    /// host cache (used when closing a runtime bundle without evicting keys
+    /// still owned by other open bundles).
+    fn forget_texture_keys(&self, keys: &[(String, u64)]) {
+        let _ = keys;
+    }
     /// Content needing the engine wasm modules `modules` is being prepared
     /// (`world::needs`): a host whose engine is split fetches and puts
     /// them in place now, if they are not, so no call waits on one later.

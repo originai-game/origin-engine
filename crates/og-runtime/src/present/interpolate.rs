@@ -46,7 +46,7 @@ pub(crate) struct InterpState {
     camera_snap: Option<u64>,
     /// The blend of the frame being extracted: alpha, the squared snap
     /// distance and the tick the blend starts from.
-    active: Option<(f32, f32, u64)>,
+    pub(crate) active: Option<(f32, f32, u64)>,
     /// The alpha the last display frame was drawn at, `None` at its tick
     /// (dump_render's `interpolation`).
     pub drawn: Option<f32>,
@@ -348,6 +348,7 @@ pub(crate) fn begin(
         snap_sq,
         held,
         snapped,
+        drawn_cache: IdMap::new(),
     });
     rs.interp.active = Some((alpha, snap_sq, started));
     rs.interp.drawn = Some(alpha);
@@ -386,13 +387,21 @@ pub(crate) fn camera(s: &InterpState, position: Vec3, rot: Quat) -> (Vec3, Quat,
     (p0.lerp(position, alpha), r, false)
 }
 
-/// The alpha of a display frame: `None` (the tick) on a tick boundary,
-/// the accumulator empty before (`before`) and after (`after`) it, and
-/// when the probe took fewer ticks than were due (a lockstep gate or a
-/// screenshot held them: going on blending would draw the same two ticks
-/// again from 0); otherwise `after` over `tick_ms`.
-pub(crate) fn frame_alpha(before: f64, after: f64, tick_ms: f64, held: bool) -> Option<f32> {
-    if held || (before == 0.0 && after == 0.0) || tick_ms <= 0.0 {
+/// The alpha of a display frame: `None` (the tick) on a synchronous tick
+/// boundary when we were not already interpolating, and when the probe took
+/// fewer ticks than were due (a lockstep gate or a screenshot held them:
+/// going on blending would draw the same two ticks again from 0); otherwise
+/// `after` over `tick_ms`. Keeping `Some(0.0)` when `prev_interp` was true
+/// prevents a 2-tick forward jump when a 120 Hz stream briefly lands on an
+/// exact tick boundary (`before > 0 -> after == 0`) followed by a `0 -> 0` frame.
+pub(crate) fn frame_alpha(
+    before: f64,
+    after: f64,
+    tick_ms: f64,
+    held: bool,
+    prev_interp: bool,
+) -> Option<f32> {
+    if held || (!prev_interp && before == 0.0 && after == 0.0) || tick_ms <= 0.0 {
         return None;
     }
     Some((after / tick_ms).clamp(0.0, 1.0) as f32)

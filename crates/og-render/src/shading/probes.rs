@@ -353,6 +353,15 @@ impl ProbeFrame {
     }
 }
 
+/// Cached per-face particle/line uniform buffers and bind groups so probe
+/// refreshes update uniform buffers in place instead of reallocating per face.
+pub(crate) struct FaceCameraCache {
+    pub particle_buf: wgpu::Buffer,
+    pub line_buf: wgpu::Buffer,
+    pub line_group: wgpu::BindGroup,
+    pub particle_group: Option<(wgpu::TextureView, wgpu::BindGroup)>,
+}
+
 /// The renderer's probes: a slot per probe that draws its own capture.
 #[derive(Default)]
 pub(crate) struct Probes {
@@ -361,6 +370,8 @@ pub(crate) struct Probes {
     pub uniforms: Option<(wgpu::Buffer, u64)>,
     /// The due faces' depth and copy, by face size (`face_target_sizes`).
     pub targets: Vec<FaceTargets>,
+    /// Reusable particle and line camera buffers/bind groups for due faces.
+    pub face_cameras: std::sync::Mutex<Vec<FaceCameraCache>>,
 }
 
 impl Probes {

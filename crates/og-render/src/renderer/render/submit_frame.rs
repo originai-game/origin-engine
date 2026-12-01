@@ -177,7 +177,7 @@ impl Renderer {
                 .extend(scene.objects.instances.iter().map(|i| i.sway));
         }
         self.instances.sway_serial = Some(serial);
-        self.history.previous_wind = Some((wind, scene.frame.tick, scene.frame.tick_rate));
+        self.history.previous_wind = Some((wind, scene.frame.render_time_s()));
         self.frame_index += 1;
         // The first frame made the scene's pipelines: keep them now, not
         // only when the renderer is dropped (a killed process never is).

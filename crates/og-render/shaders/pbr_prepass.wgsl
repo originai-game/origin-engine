@@ -57,11 +57,38 @@ fn prepass_targets(in: PrepassOut) -> PrepassTargets {
       discard;
     }
   }
-  var n = normalize(in.normal);
+  let face = material_face(hook_front);
+  let n_vertex = normalize(in.normal);
+  let geo_n = normalize(n_vertex * face);
+  var n = geo_n;
   if ((mode & 1u) != 0u) {
-    n = -normalize(cross(world_dx(in.world_pos), world_dy(in.world_pos))) * hook_front;
+    n = -normalize(cross(world_dx(in.world_pos), world_dy(in.world_pos))) * hook_front * face;
+  } else if (material.flags.x > 0.5) {
+    let normal_uv = material_uv(UV_NORMAL, uv);
+    var normal_sample: vec4<f32>;
+    if (ANALYTIC) {
+      let gx = analytic_grad(UV_NORMAL, uv, analytic_uv.xy);
+      let gy = analytic_grad(UV_NORMAL, uv, analytic_uv.zw);
+      normal_sample = normal_texel(normal_uv, gx, gy);
+    } else {
+      normal_sample = normal_texel(normal_uv, dpdxFine(normal_uv), dpdyFine(normal_uv));
+    }
+    var map = normal_sample.xyz * 2.0 - 1.0;
+    if (material.flags.x > 2.5) {
+      let xy = normal_sample.xw * 2.0 - 1.0;
+      map = vec3<f32>(xy, sqrt(max(1.0 - dot(xy, xy), 0.0)));
+    } else if (material.flags.x > 1.5) {
+      map.z = sqrt(max(1.0 - dot(map.xy, map.xy), 0.0));
+    }
+    map = vec3<f32>(map.xy * material.mr.zw, map.z);
+    var t = in.tangent.xyz - n_vertex * dot(n_vertex, in.tangent.xyz);
+    if (dot(t, t) > 1e-12) {
+      t = normalize(t);
+      let b = cross(n_vertex, t) * select(1.0, -1.0, in.tangent.w < 0.0);
+      n = normalize(mat3x3<f32>(t, b, n_vertex) * map) * face;
+    }
   }
-  n *= material_face(hook_front);
+  n = surface_normal(hook, params, n);
   let cur = in.cur_clip.xy / max(in.cur_clip.w, 1e-4);
   let prev = in.prev_clip.xy / max(in.prev_clip.w, 1e-4);
   let valid_vel = in.cur_clip.w > 1e-4 && in.prev_clip.w > 1e-4;
@@ -94,21 +121,38 @@ fn prepass_targets(in: PrepassOut) -> PrepassTargets {
     let dpx = world_dx(in.world_pos);
     let dpy = world_dy(in.world_pos);
     let footprint = length(dpx) + length(dpy);
-    let aged = material_wear(surface, in.uv, n, in.world_pos, footprint);
+    let aged = material_wear(surface, in.uv, geo_n, in.world_pos, footprint);
     metalness = aged.metallic;
     roughness = aged.roughness;
-    let wet = wet_decal_gloss_grad(in.clip.xy, in.world_pos, n, n, clamp(roughness, 0.04, 1.0), dpx, dpy);
+    let wet = wet_decal_gloss_grad(in.clip.xy, in.world_pos, n, geo_n, clamp(roughness, 0.04, 1.0), dpx, dpy);
     var g: Weathered;
     if (ANALYTIC) {
       let standing = select(WEATHER_STANDS, WEATHER_MOVES, (in.object & 256u) != 0u);
       let grad = analytic_weather_grad(dpx, dpy, standing);
-      g = weather_gloss_grad(wet.w, metalness, wet.xyz, n, in.world_pos, weather_cavity(uv), material.uv[3].w, standing, grad.x, grad.y);
+      g = weather_gloss_grad(wet.w, metalness, wet.xyz, geo_n, in.world_pos, weather_cavity(uv), material.uv[3].w, standing, grad.x, grad.y);
     } else {
-      g = weather_gloss(wet.w, metalness, wet.xyz, n, in.world_pos, weather_cavity(uv), material.uv[3].w, select(WEATHER_STANDS, WEATHER_MOVES, (in.object & 256u) != 0u));
+      g = weather_gloss(wet.w, metalness, wet.xyz, geo_n, in.world_pos, weather_cavity(uv), material.uv[3].w, select(WEATHER_STANDS, WEATHER_MOVES, (in.object & 256u) != 0u));
     }
-    roughness = g.s.roughness;
+    var out_n = g.n;
+    if (ANALYTIC) {
+      roughness = specular_aa(out_n, g.s.roughness, analytic_dnx, analytic_dny);
+    } else {
+      roughness = specular_aa(out_n, g.s.roughness, dpdxFine(out_n), dpdyFine(out_n));
+    }
     metalness = g.s.metallic;
-    o.gbuffer = vec4<f32>(oct_encode(g.n), velocity);
+    // Clearcoat top layer: expose smooth coat normal and roughness to SSR.
+    if (material.coat.x > 0.0) {
+      var coat_rough = clamp(material.coat.y, 0.04, 1.0);
+      if (ANALYTIC) {
+        coat_rough = specular_aa(geo_n, coat_rough, analytic_dnx, analytic_dny);
+      } else {
+        coat_rough = specular_aa(geo_n, coat_rough, dpdxFine(geo_n), dpdyFine(geo_n));
+      }
+      let coat_w = clamp(material.coat.x, 0.0, 1.0);
+      out_n = normalize(mix(out_n, geo_n, coat_w));
+      roughness = mix(roughness, min(roughness, coat_rough), coat_w);
+    }
+    o.gbuffer = vec4<f32>(oct_encode(out_n), velocity);
     reflectivity = reflectivity_bits(roughness, metalness);
   }
   // Above the reflectivity's 16 bits, the painterly filter's detail byte

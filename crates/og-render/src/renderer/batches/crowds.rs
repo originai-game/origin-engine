@@ -163,12 +163,13 @@ impl Renderer {
         // palette's previous section, skin.rs).
         let crowd_batches = self.crowd_batches(scene, &crowd_frame);
         let crowd_previous = crowd_motion.then(|| {
-            (skinned.matrices.len()
+            (skinned.total_slots
                 + skin::previous_section_len(
                     &scene.objects.joint_palettes,
                     &scene.objects.previous_joint_palettes,
                     skinned.matrices.len(),
                     skinned.previous_slots.len(),
+                    skinned.total_slots,
                 )) as u32
         });
         if crowd_previous.is_some_and(|at| at as usize + crowd_frame.previous.len() > MAX_JOINTS) {
