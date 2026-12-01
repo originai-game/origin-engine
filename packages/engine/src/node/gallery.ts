@@ -409,7 +409,12 @@ export function fixtureBox(dump: { elements?: Array<{ id?: string; parent?: stri
   if (x1 < x0) return undefined;
   const pad = 12;
   const [ix0, iy0, ix1, iy1] = inside.map((v) => v * scale) as [number, number, number, number];
-  return [Math.max(0, Math.ceil(ix0), Math.floor(x0 * scale) - pad), Math.max(0, Math.ceil(iy0), Math.floor(y0 * scale) - pad), Math.min(Math.round(W * scale) - 1, Math.floor(ix1), Math.ceil(x1 * scale) + pad), Math.min(Math.round(H * scale) - 1, Math.floor(iy1), Math.ceil(y1 * scale) + pad)];
+  const rx0 = Math.max(0, Math.ceil(ix0), Math.floor(x0 * scale) - pad);
+  const ry0 = Math.max(0, Math.ceil(iy0), Math.floor(y0 * scale) - pad);
+  const rx1 = Math.min(Math.round(W * scale) - 1, Math.floor(ix1), Math.ceil(x1 * scale) + pad);
+  const ry1 = Math.min(Math.round(H * scale) - 1, Math.floor(iy1), Math.ceil(y1 * scale) + pad);
+  if (rx1 < rx0 || ry1 < ry0) return undefined;
+  return [rx0, ry0, rx1, ry1];
 }
 
 /**
