@@ -152,6 +152,10 @@ impl Tree {
         // The groups open while their subtrees paint, innermost last, and
         // the layers the paint may still draw.
         let mut open: Vec<Open> = Vec::new();
+        // Zero-alloc stack of active `bg-clip-text` owners `(el_idx, grad_idx_plus_1, avg_rgb)`
+        // so child `#text` nodes (`Kind::Label`) inherit their parent `<Text>`'s clipped gradient.
+        let mut text_grads: [(u32, u32, [f32; 3]); 8] = [(0, 0, [0.0; 3]); 8];
+        let mut text_grad_len: usize = 0;
         // The boxes of what the last filter group listed holds, each a
         // group it merged (`close_group`).
         let mut members: Vec<[f32; 4]> = Vec::new();
@@ -174,6 +178,11 @@ impl Tree {
                     screen,
                     (!self.stacking.reorders()).then_some(&mut members),
                 );
+            }
+            while text_grad_len > 0
+                && !descends(&self.els, e as u32, text_grads[text_grad_len - 1].0)
+            {
+                text_grad_len -= 1;
             }
             let el = &self.els[e];
             // What motion shows: the box a layout transition slides, the
@@ -804,17 +813,42 @@ impl Tree {
                     )
                 });
             }
-            // `bg-clip-text`: clip background gradient to text glyphs instead of painting a box.
+            // `bg-clip-text`: clip background gradient to text glyphs (including child `#text` nodes)
+            // instead of painting a box.
             let has_bg_grad = s.gradient.is_some() || !r.extra_gradients.is_empty();
-            let text_grad = if r.bg_clip_text && has_bg_grad {
+            let own_text_grad = if r.bg_clip_text && has_bg_grad {
                 s.gradient.as_ref().or(r.extra_gradients.first()).map(|g| {
                     let mut pg = paint_gradient(g, rect);
                     pg.xf = xf;
-                    p.shaped_gradient(pg, g.stops_in(own_ink)) + 1
+                    let mut avg = [0.0f32; 3];
+                    let mut n = 0.0f32;
+                    for (_, col) in g.stops_in(own_ink) {
+                        avg[0] += col[0];
+                        avg[1] += col[1];
+                        avg[2] += col[2];
+                        n += 1.0;
+                    }
+                    if n > 0.0 {
+                        avg = avg.map(|v| v / n);
+                    }
+                    let gi = p.shaped_gradient(pg, g.stops_in(own_ink)) + 1;
+                    if text_grad_len < text_grads.len() {
+                        text_grads[text_grad_len] = (e as u32, gi, avg);
+                        text_grad_len += 1;
+                    }
+                    (gi, avg)
                 })
             } else {
                 None
             };
+            let text_grad = own_text_grad.or_else(|| {
+                (text_grad_len > 0).then(|| {
+                    (
+                        text_grads[text_grad_len - 1].1,
+                        text_grads[text_grad_len - 1].2,
+                    )
+                })
+            });
             // A fill-tinted image takes the fill's colour in its place.
             let fill_tints = image.is_some() && im.tint == crate::record::Tint::Fill;
             if let Some(([hx, hy, hw, hh], hr)) = hole.filter(|_| fill_color[3] > 0.0) {
@@ -842,7 +876,7 @@ impl Tree {
                         0,
                     )
                 });
-            } else if text_grad.is_none() && fill_color[3] > 0.0 && !fill_tints {
+            } else if own_text_grad.is_none() && fill_color[3] > 0.0 && !fill_tints {
                 p.quads.push(PaintQuad {
                     blend: if has_bg_grad {
                         corner_only
@@ -861,7 +895,7 @@ impl Tree {
                     )
                 });
             }
-            if text_grad.is_none() {
+            if own_text_grad.is_none() {
                 // Stacked background gradients: extra layers bottom-to-top, then `s.gradient` on top.
                 for (idx, g) in r.extra_gradients.iter().enumerate().rev() {
                     let gi = p.shaped_gradient(paint_gradient(g, rect), g.stops_in(own_ink));
@@ -1467,11 +1501,10 @@ impl Tree {
                         .iter()
                         .zip(g.fill_ink.iter().copied().chain(std::iter::repeat(0)))
                         .map(|(q, i)| {
-                            let mut c = ink_of(i);
+                            let c = ink_of(i);
                             let mut out = placed(q, 0.0, 0.0, c);
-                            if let Some(tg) = text_grad {
-                                c[3] = alpha;
-                                out.color = c;
+                            if let Some((tg, avg_rgb)) = text_grad {
+                                out.color = [avg_rgb[0], avg_rgb[1], avg_rgb[2], alpha];
                                 out.wipe[0] = tg as f32;
                             }
                             out

@@ -2892,15 +2892,16 @@ static PREFIXES: &[(&str, Handler)] = &[
     }),
     // `mask-[<gradient>]` (Tailwind's arbitrary `mask-image`): the
     // gradient's alpha decides how much of the element is drawn.
-    ("mask", |_, v, _| {
+    ("mask", |t, v, _| {
         let value = arbitrary(v)?;
         let a = arbitrary_hinted(&value, "image").unwrap_or(&value);
         if !a.contains("gradient(") {
             return None;
         }
+        let resolved = resolve_theme_vars(t, a)?;
         one(Decl::Style(StyleDecl::Set(
             K::MaskImage,
-            K::MaskImage.parse_value(StyleValue::Str(a)).ok()?,
+            K::MaskImage.parse_value(StyleValue::Str(&resolved)).ok()?,
         )))
     }),
     ("bg", |t, v, _| {
@@ -2913,15 +2914,18 @@ static PREFIXES: &[(&str, Handler)] = &[
         if let Some(a) = image
             && a.contains("gradient(")
         {
-            if css::gradients(&css::with_current_color(a, Color::BLACK)).is_none() {
+            let resolved = resolve_theme_vars(t, a)?;
+            if css::gradients(&css::with_current_color(&resolved, Color::BLACK)).is_none() {
                 // Reported here: the class is also unknown, but that does
                 // not say the gradient is what was rejected.
-                log::warn!("invalid gradient in class `bg-{v}`: {a}");
+                log::warn!("invalid gradient in class `bg-{v}`: {resolved}");
                 return None;
             }
             return one(Decl::Style(StyleDecl::Set(
                 K::BackgroundImage,
-                K::BackgroundImage.parse_value(StyleValue::Str(a)).ok()?,
+                K::BackgroundImage
+                    .parse_value(StyleValue::Str(&resolved))
+                    .ok()?,
             )));
         }
         if let Some(a) = current(v) {
@@ -2995,13 +2999,14 @@ static PREFIXES: &[(&str, Handler)] = &[
         radius(t, v, &[K::BorderTopEndRadius, K::BorderBottomEndRadius])
     }),
     ("rounded", |t, v, _| radius(t, v, &[K::BorderRadius])),
-    ("border-gradient", |_, v, _| {
+    ("border-gradient", |t, v, _| {
         let value = arbitrary(v)?;
         let a = arbitrary_hinted(&value, "image").unwrap_or(&value);
         if !a.contains("gradient(") {
             return None;
         }
-        let g = css::gradient(&css::with_current_color(a, Color::BLACK))?;
+        let resolved = resolve_theme_vars(t, a)?;
+        let g = css::gradient(&css::with_current_color(&resolved, Color::BLACK))?;
         one(Decl::Prop(PropDecl::BorderGradient(Some(g))))
     }),
     ("border-x", |t, v, _| {
@@ -3725,6 +3730,66 @@ fn line_height(theme: &Theme, v: &str) -> Option<Decl> {
         l @ Length::Definite(DefiniteLength::Absolute(_)) => Some(set(K::LineHeight, l)),
         _ => None,
     }
+}
+
+/// Substitutes `var(--color-name)` / `var(--name)` (with optional `/alpha`
+/// inside or right after `)`, or `,fallback`) using `theme.colors`. Returns
+/// `None` when a `var(--...)` names a colour not present in `theme.colors` and
+/// has no fallback, letting `themed()` retry against adaptive `ClassTokens`.
+fn resolve_theme_vars(theme: &Theme, input: &str) -> Option<String> {
+    use std::fmt::Write as _;
+    if !input.contains("var(--") {
+        return Some(input.to_owned());
+    }
+    let mut out = String::with_capacity(input.len() + 16);
+    let mut rest = input;
+    while let Some(pos) = rest.find("var(--") {
+        out.push_str(&rest[..pos]);
+        let after = &rest[pos + 6..];
+        let close = after.find(')')?;
+        let raw = &after[..close];
+        let mut tail = &after[close + 1..];
+        let (var_part, fallback) = raw
+            .split_once(',')
+            .map_or((raw, None), |(v, f)| (v.trim(), Some(f.trim())));
+        let (name_raw, mut alpha_str) = var_part
+            .split_once('/')
+            .map_or((var_part, None), |(n, a)| (n, Some(a)));
+        if alpha_str.is_none()
+            && let Some(after_slash) = tail.strip_prefix('/')
+        {
+            let len = after_slash
+                .bytes()
+                .take_while(|b| b.is_ascii_digit() || *b == b'.')
+                .count();
+            if len > 0 {
+                alpha_str = Some(&after_slash[..len]);
+                tail = &after_slash[len..];
+            }
+        }
+        let name = name_raw.strip_prefix("color-").unwrap_or(name_raw);
+        if let Some(&base) = theme
+            .colors
+            .get(name)
+            .or_else(|| theme.colors.get(name_raw))
+        {
+            let mut col = base;
+            if let Some(a) = alpha_str.and_then(|s| s.parse::<f32>().ok()) {
+                let mult = (a / 100.0).clamp(0.0, 1.0);
+                let orig_a = (col.0 & 0xff) as f32;
+                let new_a = (orig_a * mult).round().clamp(0.0, 255.0) as u32;
+                col = Color((col.0 & 0xffff_ff00) | new_a);
+            }
+            let _ = write!(out, "#{:08x}", col.0);
+        } else if let Some(fb) = fallback {
+            out.push_str(fb);
+        } else {
+            return None;
+        }
+        rest = tail;
+    }
+    out.push_str(rest);
+    Some(out)
 }
 
 /// Tailwind's timing of `animate-*`.

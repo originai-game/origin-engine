@@ -539,12 +539,18 @@ fn apply_surface(
     c *= 1.0 - 0.075 * scan;
   }
   if ((flags & 128u) != 0u) {
-    // Subtle comic halftone dot pattern toward lower half.
+    // Classic 45°-rotated Ben-Day comic halftone dot screen toward lower surface,
+    // adaptive across light (warm ink dots) and dark (screen-print highlight dots) modes.
     let t = clamp((local.y / max(half.y, 1.0)) * 0.5 + 0.5, 0.0, 1.0);
-    let cell = fract((local + half) / 5.0) - vec2<f32>(0.5);
-    let dot_r = 0.16 + 0.20 * t;
-    let mask = 1.0 - smoothstep(dot_r - 0.08, dot_r + 0.08, length(cell));
-    c *= 1.0 - 0.065 * mask * smoothstep(0.25, 0.95, t);
+    let p_rot = vec2<f32>(local.x + local.y, local.y - local.x) * 0.70710678;
+    let cell = fract(p_rot / 6.0) - vec2<f32>(0.5);
+    let dot_r = 0.14 + 0.24 * t;
+    let mask = (1.0 - smoothstep(dot_r - 0.07, dot_r + 0.07, length(cell))) * smoothstep(0.22, 0.92, t);
+    if (luma > 0.45) {
+      c *= 1.0 - 0.11 * mask;
+    } else {
+      c = mix(c, min(c + vec3<f32>(0.22), vec3<f32>(1.0)), 0.18 * mask);
+    }
   }
   return clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
 }
@@ -709,7 +715,15 @@ fn fs_paint(in: PaintOut) -> @location(0) vec4<f32> {
         }
         let ihalf = b_half - 0.5 * vec2<f32>(w.w + w.y, w.x + w.z);
         let ic = 0.5 * vec2<f32>(w.w - w.y, w.x - w.z);
-        let ir = max(q.r - vec4<f32>(max(w.x, w.w), max(w.x, w.y), max(w.z, w.y), max(w.z, w.w)), vec4<f32>(0.0));
+        let cshape = corner_byte & 0xfu;
+        // Non-convex & stepped shapes (Notch=3, Scoop=4, PixelStepped=5) preserve
+        // their cutout radius on the inner contour so corner borders stay uniform
+        // and gap-free at every thickness (even 1-2px on small pixel chips).
+        let ir = select(
+          max(q.r - vec4<f32>(max(w.x, w.w), max(w.x, w.y), max(w.z, w.y), max(w.z, w.w)), vec4<f32>(0.0)),
+          q.r,
+          cshape >= 3u && cshape <= 5u,
+        );
         var inner = 0.0;
         if (ihalf.x > 0.0 && ihalf.y > 0.0) {
           inner = edge(sd_shaped_box(b_local - ic, ihalf, ir, corner_byte), scale);

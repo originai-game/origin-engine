@@ -150,6 +150,62 @@ impl ClassTokens {
         if let Some(family) = self.fonts.get(utility) {
             return Some(format!("font-[family-name:{}]", family.replace(' ', "_")));
         }
+        // Arbitrary CSS `var(--color-name)` / `var(--name)` (with optional `/alpha`
+        // inside or right after `)`, or `,fallback`), e.g.
+        // `border-gradient-[linear-gradient(135deg,var(--color-gold),var(--color-accent)/60)]`.
+        if utility.contains("var(--") {
+            let mut out = String::with_capacity(utility.len() + 16);
+            let mut rest = utility;
+            let mut replaced = false;
+            while let Some(pos) = rest.find("var(--") {
+                out.push_str(&rest[..pos]);
+                let after = &rest[pos + 6..];
+                let close = after.find(')')?;
+                let raw = &after[..close];
+                let mut tail = &after[close + 1..];
+                let (var_part, fallback) = raw
+                    .split_once(',')
+                    .map_or((raw, None), |(v, f)| (v.trim(), Some(f.trim())));
+                let (name_raw, mut alpha_str) = var_part
+                    .split_once('/')
+                    .map_or((var_part, None), |(n, a)| (n, Some(a)));
+                if alpha_str.is_none()
+                    && let Some(after_slash) = tail.strip_prefix('/')
+                {
+                    let len = after_slash
+                        .bytes()
+                        .take_while(|b| b.is_ascii_digit() || *b == b'.')
+                        .count();
+                    if len > 0 {
+                        alpha_str = Some(&after_slash[..len]);
+                        tail = &after_slash[len..];
+                    }
+                }
+                let name = name_raw.strip_prefix("color-").unwrap_or(name_raw);
+                if let Some(c) = self.colors.get(name).or_else(|| self.colors.get(name_raw)) {
+                    let mut col = Color::from(if dark { c.dark } else { c.light });
+                    if let Some(a) = alpha_str.and_then(|s| s.parse::<f32>().ok()) {
+                        let mult = (a / 100.0).clamp(0.0, 1.0);
+                        let orig_a = (col.0 & 0xff) as f32;
+                        let new_a = (orig_a * mult).round().clamp(0.0, 255.0) as u32;
+                        col = Color((col.0 & 0xffff_ff00) | new_a);
+                    }
+                    let _ = write!(out, "#{:08x}", col.0);
+                    replaced = true;
+                } else if let Some(&n) = self.numbers.get(name_raw) {
+                    let _ = write!(out, "{n}px");
+                    replaced = true;
+                } else if let Some(fb) = fallback {
+                    out.push_str(fb);
+                    replaced = true;
+                } else {
+                    return None;
+                }
+                rest = tail;
+            }
+            out.push_str(rest);
+            return replaced.then_some(out);
+        }
         if utility.contains('(') {
             // `(--name)` and `(hint:--name)`, Tailwind 4's shorthand of
             // `[var(--name)]`.

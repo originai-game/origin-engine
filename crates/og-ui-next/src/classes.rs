@@ -796,5 +796,21 @@ mod tests {
         assert_eq!(multi.skin.shadow_count, 4);
         assert_eq!(multi.extra_shadows.len(), 1);
         assert!(multi.border_gradient.is_some());
+
+        // Theme-token `var(--color-*)` substitution inside arbitrary border/bg gradients
+        // resolves both pack `Theme::from_json` colours and built-in palette colours cleanly.
+        let (mut themed, _) = Classes::new(Some(
+            r##"{"colors":{"gold":"#f5c542","accent":"#38e8ff"}}"##,
+        ))
+        .unwrap();
+        let themed_cls = "border-gradient-[linear-gradient(135deg,var(--color-gold),var(--color-accent)/60)] bg-[linear-gradient(180deg,var(--color-gold),var(--color-amber-200))]";
+        assert!(
+            themed.unknown(themed_cls).is_empty(),
+            "unknown: {:?}",
+            themed.unknown(themed_cls)
+        );
+        let tr = themed.record(themed_cls, &env);
+        assert!(tr.border_gradient.is_some());
+        assert!(tr.skin.gradient.is_some());
     }
 }
