@@ -44,8 +44,8 @@ export interface PublishSettings {
    */
   readonly pipelines: "auto" | "sync" | "async" | "prewarm";
   /**
-   * Who draws the loading screen (og.loading, docs/web-export.md §Loading
-   * events): `engine` (the default) the splash until the first frame;
+   * Who draws the loading screen (og.loading, docs/web-export.md §The
+   * shell): `engine` (the default) the splash until the first frame;
    * `game` the splash while the engine boots, then the game's own frames
    * until og.loading.done; `page` the hosting page, the canvas hidden
    * until og.loading.done.

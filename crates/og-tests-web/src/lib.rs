@@ -1,4 +1,4 @@
-//! og-tests' gfx scenes in a browser (docs/ci.md §Browser reference tiers).
+//! og-tests' gfx scenes in a browser.
 //!
 //! One scene at a time: [`og_gfx_open`] builds it and a renderer on WebGPU,
 //! [`og_gfx_render`] draws frames to the renderer's offscreen target exactly

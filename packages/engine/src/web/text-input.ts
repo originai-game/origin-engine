@@ -16,7 +16,7 @@
 // Worker forwards as `{ type: "text", target }` and `{ type: "copy", text }`.
 //
 // A one-line field takes an <input> instead, carrying the field's HTML
-// `type`, `inputmode` and `autocomplete` (docs/ui.md §2.3): so a phone
+// `type`, `inputmode` and `autocomplete` (docs/ui.md §2.1): so a phone
 // shows the keyboard the field asks for (a number's decimal pad, an email's
 // @ key, a password's secure keyboard without suggestions) and the page's
 // autofill and password manager meet a real password box. A number field is

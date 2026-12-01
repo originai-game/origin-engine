@@ -93,7 +93,7 @@ impl Viewport {
         }
     }
 
-    /// This surface in og-ui units of `unit` CSS px (docs/ui.md §6.1):
+    /// This surface in og-ui units of `unit` CSS px (docs/ui.md §2.2):
     /// its size, safe area and covered region over `unit`, and `unit`
     /// times as many device pixels to each, so what is laid out on it and
     /// drawn `unit` times larger lands on the same device pixels.
@@ -293,7 +293,7 @@ impl Breakpoint {
     }
 }
 
-/// The og-ui unit of a play surface (docs/ui.md §6.1): on a mouse or
+/// The og-ui unit of a play surface (docs/ui.md §2.2): on a mouse or
 /// pad surface its 1080p-equivalent height (the shorter of the height
 /// and the width's 16:9 height, as `og inspect ui` reads its text sizes)
 /// over 720, 1 to 2, so the smallest step that is 12 px at 720p is

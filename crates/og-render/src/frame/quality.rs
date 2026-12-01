@@ -111,7 +111,7 @@ pub struct RenderQuality {
     /// The temporal resolve under TAA ([`crate::Upscaler`]): FSR 3.1 below
     /// render scale 1 and TAAU at it (`Auto`: the default and medium), TAAU
     /// alone (low) or FSR 3.1 alone (high), which is sharper and steadier
-    /// in motion at more GPU time (docs/design.md §11).
+    /// in motion at more GPU time.
     pub upscaler: crate::Upscaler,
 }
 

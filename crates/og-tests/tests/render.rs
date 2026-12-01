@@ -71,7 +71,7 @@ fn the_material_schema_matches_the_idl() {
                 "normalScale",
                 "aoMapIntensity",
                 "unlit",
-                // The effects (crates/og-render/README.md §From TypeScript).
+                // The effects.
                 "toon",
                 "gradientMap",
                 "rimColor",

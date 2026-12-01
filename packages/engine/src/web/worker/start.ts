@@ -104,7 +104,7 @@ export async function start(game: GameToken, data: Start, run: Run, gate: Gate, 
     // create_*_pipeline_async, og-render gpu/deferred.rs)
     // as the build asks, or for auto (absent) on every GPU but Apple's, picked at the adapter: a cold
     // driver compiles a large scene's for seconds each, and synchronous ones past Chrome's GPU
-    // watchdog lose the device (docs/web-export.md §Pipelines).
+    // watchdog lose the device (docs/web-export.md §The shell).
     {
       const asked = data.pipelines;
       const g = glue;

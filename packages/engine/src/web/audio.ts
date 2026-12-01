@@ -1,5 +1,5 @@
-// Audio on the web (docs/design.md §2.2, §4; crates/og-audio/README.md §Host
-// contract). Two halves, like input:
+// Audio on the web (docs/design.md §2.2, §4; crates/og-audio/README.md).
+// Two halves, like input:
 //
 // - Main thread (`AudioShell`): owns the AudioContext. It is created and
 //   resumed once, on the page's first gesture (the one audio unlock), loads

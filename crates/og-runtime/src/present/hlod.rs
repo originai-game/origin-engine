@@ -1,4 +1,4 @@
-//! HLOD at run time (docs/design.md §10.6): a scene's distant static
+//! HLOD at run time: a scene's distant static
 //! models drawn as the proxies its cook merged them into.
 //!
 //! A scene with an `hlod { }` block cooks to a tree of proxies beside it

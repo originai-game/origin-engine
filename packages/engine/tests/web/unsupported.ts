@@ -1,4 +1,4 @@
-// A browser without WebGPU (docs/design.md §8: the web is WebGPU only, with
+// A browser without WebGPU (the web is WebGPU only, with
 // no WebGL2 tier): Chrome started with WebGPU turned off, so the page has no
 // `navigator.gpu`, and Chrome with no GPU at all (no adapter comes back),
 // each opening the runner's publish build framed by a stand-in Player at the

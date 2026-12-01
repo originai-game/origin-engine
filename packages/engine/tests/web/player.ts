@@ -13,7 +13,7 @@
 // (its `state()` facts).
 //
 // Then the same build as a top-level page on its play origin (the HTTP
-// transport, origingame/docs/player-protocol.md §The top-level engine page):
+// transport, docs/web-export.md §Top-level HTTP):
 // served at /play/<game>/<release>/ with the platform's `window.__OG_GAME`
 // added to its entry and a stand-in play origin at /__player/v2/…, opened
 // with a Portal hand-off code in the fragment. Asserts: the code leaves the

@@ -210,8 +210,8 @@ pub enum Upscaler {
     Taau,
     /// FSR 3.1 while the scene is drawn smaller than the output (a render
     /// scale below 1, automatic quality's included), where it keeps thin
-    /// geometry and moving detail that TAAU's one sample a pixel loses
-    /// (docs/design.md §11); TAAU at the output's size, where both only
+    /// geometry and moving detail that TAAU's one sample a pixel loses;
+    /// TAAU at the output's size, where both only
     /// antialias and TAAU converges faster for less. A device without
     /// FSR ([`Caps::COMPUTE`]) draws TAAU.
     #[default]

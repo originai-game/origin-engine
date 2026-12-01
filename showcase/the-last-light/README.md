@@ -87,7 +87,7 @@ The cook report lists changed vertices and any remaining stretch; the
 source checksum is the original, unsmoothed cloaked file's.
 
 The sources as generated are kept as private objects in the asset store
-by `tools/archive.ts` (docs/ci.md §Generated sources): `model.glb`, the
+by `tools/archive.ts` (docs/ci.md §The asset store): `model.glb`, the
 reference images and a `task.json` receipt (prompt, ids, sizes,
 checksums), whose sha256 `tools/assets.json` records on each task as
 `archive`. Those archived before 2026-11-19 keep their old key,

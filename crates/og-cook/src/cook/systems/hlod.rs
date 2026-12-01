@@ -1,4 +1,4 @@
-//! HLOD (docs/design.md §10.6): a scene's distant static models merged
+//! HLOD: a scene's distant static models merged
 //! into proxies, each one ordinary cooked model drawn in place of the
 //! models it stands in for.
 //!

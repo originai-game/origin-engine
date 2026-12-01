@@ -578,8 +578,8 @@ step_showcase() {
   fi
 }
 
-# The browser tiers in headless Chrome on WebGPU (docs/ci.md §Browser
-# reference tiers; `make web-reference`): the former test sample, og-tests'
+# The browser tiers in headless Chrome on WebGPU (docs/ci.md §Lanes;
+# `make web-reference`): the former test sample, og-tests'
 # gfx scenes (crates/og-tests-web), Ember Vale, the
 # vehicle-terrain fixture, the lanes' panic and the accessibility mirror. Run explicitly on any host with Chrome.
 #
@@ -614,14 +614,14 @@ web_vehicle_terrain() {
   bun tests/web/reference.ts --project tests/fixtures/vehicle-terrain --playtest tests/drive.og.ts --out dist/test-reference/vehicle-terrain
 }
 # A panic inside a lane reaches the page as a crash within 5 s, not a hang
-# (docs/web-export.md §Errors), and the same fault single-threaded.
+# (docs/web-export.md §The shell), and the same fault single-threaded.
 web_lane_panic() { bun tests/web/lane-panic.ts; }
 # Keyed footage (`alpha true`): the video fixture's packed-alpha stream
 # through copyExternalImageToTexture and the fold, its ramp against the
 # host's own blend and the native frame's.
 web_video() { bun tests/web/video-alpha.ts; }
 
-# Safari on this Mac over WebDriver (docs/ci.md §Safari): the browser tests'
+# Safari on this Mac over WebDriver (docs/ci.md §Lanes): the browser tests'
 # lanes with --safari, then `og run --device safari` on a publish build of a
 # 3D showcase and a 2D game. Safari admits one
 # WebDriver session at a time, so the runs are serial; each one's output is

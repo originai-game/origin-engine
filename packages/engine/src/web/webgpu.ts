@@ -1,4 +1,4 @@
-// Whether this browser can run the engine at all: WebGPU (docs/design.md §8).
+// Whether this browser can run the engine at all: WebGPU.
 //
 // The page asks only `webGpuAbsent`; the engine Worker's renderer asks for
 // the adapter where boot first needs the device, after the wasm and the
@@ -15,7 +15,7 @@ export function webGpuAbsent(): string | null {
 
 /**
  * Why this browser cannot run the engine, or null when it can. The engine
- * draws on WebGPU only, with no fallback (docs/design.md §8): a page with
+ * draws on WebGPU only, with no fallback: a page with
  * no `navigator.gpu` (an older browser, or an insecure context: WebGPU
  * needs https or localhost) or no adapter is not supported, and the player
  * shell says so instead of starting the engine. A device the adapter then
@@ -28,7 +28,7 @@ export function webGpuAbsent(): string | null {
  * core adapter wherever it has one. Chrome on a Linux host with an NVIDIA GPU
  * answers a request without a power preference null and one with it the GPU.
  * It asks once, so call it where the page needs the answer, not as it loads
- * (docs/ci.md §The final L4 pass), and off the page's main thread.
+ * (docs/ci.md §The GPU host), and off the page's main thread.
  */
 export async function webGpuMissing(lowPower: boolean): Promise<string | null> {
   const absent = webGpuAbsent();

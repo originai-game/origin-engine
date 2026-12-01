@@ -14,13 +14,9 @@ What was ported:
   traversal, its topology split events, start faces and boundaries),
   and the binary ANS coder's writing side (core/ans.h,
   compression/bit_coders/rans_bit_encoder.cc), into
-  crates/shape-tools/src/draco_edge.rs (2026-11-13,
-  docs/research.md §67).
+  crates/shape-tools/src/draco_edge.rs (2026-11-13).
 
 What was read:
   The Draco bitstream specification (https://google.github.io/draco/spec/,
   version 2.2). crates/shape-tools/src/draco.rs is written from it and
-  keeps its names in comments. Draco's C++ source was not copied; where
-  the specification leaves something out (the bit order of a bit run,
-  whole numbers stored uncompressed, a boundary vertex in a traversal),
-  what Draco's format does is stated in docs/research.md §44.
+  keeps its names in comments. Draco's C++ source was not copied.

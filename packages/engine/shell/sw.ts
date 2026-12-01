@@ -120,7 +120,7 @@ const INDEX = new URL("og-sw-index.json", base).href;
  * Copies into `cache` every file of `wanted` whose content one of this
  * scope's older caches already holds (by its index, whatever name it had
  * there), and answers the URLs still to fetch. A new build downloads only
- * what changed (docs/web-export.md §Incremental update).
+ * what changed.
  */
 async function carryOver(cache: Cache, wanted: readonly string[]): Promise<string[]> {
   const byHash = new Map<string, { cache: Cache; href: string }>();

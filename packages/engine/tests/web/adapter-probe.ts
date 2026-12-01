@@ -1,5 +1,5 @@
 // What a cold Chrome's first requestAdapter answers, for the final pass's
-// web-compat section (docs/ci.md §The final L4 pass): each run launches Chrome
+// web-compat section (docs/ci.md §The GPU host): each run launches Chrome
 // fresh and asks a worker for a high-performance compatibility adapter twice.
 // A first `ok:false` then `ok:true` is the cold-launch null the engine's
 // adapter retry covers; two `ok:false` are a host with no adapter, which no

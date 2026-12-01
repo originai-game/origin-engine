@@ -1,6 +1,6 @@
-// The web host's decoder Worker (crates/og-audio/README.md §Decoding beside
-// the tick): the sounds' QOA frames are decoded off the engine Worker, so a
-// decode never lengthens a frame. After each audio pump the engine Worker
+// The web host's decoder Worker (crates/og-audio/README.md): the sounds'
+// QOA frames are decoded off the engine Worker, so a decode never
+// lengthens a frame. After each audio pump the engine Worker
 // takes the bank's decode jobs (og_web_audio_decode_jobs: the frames the
 // tick's decode-ahead planned from the playheads, and the frames of sounds
 // just loaded), posts them here, and answers the bank with the samples

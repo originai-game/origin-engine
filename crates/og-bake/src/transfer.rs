@@ -1,6 +1,5 @@
 //! Surface transfer: what a detailed surface shows, drawn into the texture
-//! pages of a simpler mesh that stands in for it (og-cook's HLOD proxies,
-//! docs/design.md §10.6).
+//! pages of a simpler mesh that stands in for it (og-cook's HLOD proxies).
 //!
 //! The simpler mesh (the [`Target`]) is charted already: every vertex has
 //! its place on one page, in texels. Each texel its triangles cover is

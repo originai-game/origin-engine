@@ -827,7 +827,7 @@ struct LitProxies {
     models: Vec<BakedModel>,
 }
 
-/// Scene `id`'s HLOD proxies (docs/design.md §10.6) lit by its static
+/// Scene `id`'s HLOD proxies lit by its static
 /// models' bake: per level of the tree its proxies are charted at
 /// [`PROXY_TEXEL_ERRORS`] of the level's error a texel, and each texel
 /// takes the irradiance the models' lightmap holds where the proxy stands

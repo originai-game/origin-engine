@@ -1,4 +1,4 @@
-// The reference scene of docs/design.md §7, the one the frame-time budget
+// The reference scene, the one the frame-time budget
 // names: 500 instanced objects (two meshes in four PBR materials, every one
 // casting and receiving shadows, each turning at its own rate), two shadowed
 // lights (the sun's cascades and a spot light), 20 skinned characters (the

@@ -224,7 +224,7 @@ if [ -f "$gate_wasm/bindgen/og_host_web/origin-engine_bg.wasm" ] \
       sh "$here/scripts/rayon-worker.sh" "$here/dist/$2"
       use_split "og_host_web-$1" "$2"
     elif [ -n "$lanes_expected" ]; then
-      echo "build.sh: $gate_modules/og_host_web-$1.wasm is missing; prepare all lanes variants again (docs/ci.md §The lanes wasm)" >&2
+      echo "build.sh: $gate_modules/og_host_web-$1.wasm is missing; prepare all lanes variants again (docs/ci.md §Toolchain)" >&2
       [ "${OG_WASM_STALE:-0}" = 1 ] || exit 1
     fi
   done

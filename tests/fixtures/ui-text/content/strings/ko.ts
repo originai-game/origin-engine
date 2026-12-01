@@ -1,4 +1,4 @@
-// The UI kit's ko strings (og.i18n; templates/ui-kit/README.md §Locales).
+// The UI kit's ko strings (og.i18n).
 // og.ui's templates' own words (SettingsDesc, ShopDesc, InventoryDesc, LeaderboardDesc, TutorialDesc, CutsceneDesc).
 // The HUDs' words (PlatformerHudDesc, ShooterHudDesc, PuzzleHudDesc, IdleHudDesc, RacingHudDesc) and their screens' names.
 // The rate lines stay English here: the kit's Korean subset (tools/make-locale-fonts.py) does not hold their words yet.

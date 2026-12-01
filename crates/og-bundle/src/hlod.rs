@@ -1,4 +1,4 @@
-//! A scene's HLOD tree (docs/design.md §10.6): the proxies the cook merges
+//! A scene's HLOD tree: the proxies the cook merges
 //! its distant models into, and the models each stands in for.
 //!
 //! A scene with an `hlod { }` block cooks to its scene blob and, beside
@@ -52,7 +52,7 @@ pub struct HlodMember {
     pub matrix: Mat4,
 }
 
-/// A cell a node over cells stands in for (docs/design.md §10.6): the
+/// A cell a node over cells stands in for: the
 /// cell entity (its index in the scene's entities) and the root node of
 /// its sub-scene's own tree, drawn at the cell.
 #[derive(Clone, Copy, Debug, PartialEq)]

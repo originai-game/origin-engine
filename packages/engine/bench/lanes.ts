@@ -1,5 +1,5 @@
-// Frame times of the reference scene (docs/design.md §7,
-// crates/og-tests/reference-scene) with lanes off and on (phase 3, lanes).
+// Frame times of the reference scene
+// (crates/og-tests/reference-scene) with lanes off and on (phase 3, lanes).
 //
 //   bun bench/lanes.ts --native [--frames 600] [--size 1280x720]
 //       natively (Metal on macOS): each mode in its own process, lanes set by

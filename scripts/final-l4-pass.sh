@@ -1,6 +1,6 @@
 #!/bin/bash
 # The final L4 pass: one Colab L4 session over one main SHA that judges every
-# look deferred to it (docs/ci.md §The final L4 pass).
+# look deferred to it (docs/ci.md §The GPU host).
 #
 #   scripts/final-l4-pass.sh bundle [DIR]      on the orb: build og, the addon, og-gfx, the GPU
 #                                              test binaries and the web build of this checkout,
@@ -328,7 +328,7 @@ sec_web() {
 #   tier       reference.ts --tier compat on the core adapter, 2D and 3D, against the references:
 #              its stations' RMSE, and 0 "[og] WebGPU error:" lines in Chrome's log
 # Each run is a cold launch of the engine, which asks for its adapter only once boot needs the
-# device (docs/ci.md §The final L4 pass), so a launch without one fails its run as unsupported.
+# device (docs/ci.md §The GPU host), so a launch without one fails its run as unsupported.
 sec_web_compat() {
   local e="$root/packages/engine" w="$OUT/web-compat" rc
   if [ ! -f "$e/tests/web/compat-readback.ts" ]; then

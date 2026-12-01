@@ -179,8 +179,8 @@ export function fileOf(location: string): string {
 
 /**
  * A file name without the content hash a publish build names it by
- * (`game.3f2a9c1e04b7.js` → `game.js`; docs/web-export.md §Content-hashed
- * names); any other name as it is.
+ * (`game.3f2a9c1e04b7.js` → `game.js`; docs/web-export.md §Output
+ * layout); any other name as it is.
  */
 export function unhashed(file: string): string {
   return file.replace(/\.[0-9a-f]{12}(\.[A-Za-z0-9]+)$/, "$1");

@@ -11,7 +11,7 @@ import { pagePreferences, pixelSize, storedLowPower } from "./viewport.ts";
 
 /**
  * Why the engine stopped, as the Worker or the shell's frame deadline
- * reported it (docs/web-export.md §Errors): `panic`, a Rust panic on the
+ * reported it (docs/web-export.md §The shell): `panic`, a Rust panic on the
  * engine's thread or inside a lane (`lane` names the lanes site; the wasm
  * recorded it before it trapped); `error`, a failing system, a trap without
  * a panic or an uncaught error; `hang`, a playing engine Worker that sent

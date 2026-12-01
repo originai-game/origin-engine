@@ -1,4 +1,4 @@
-// The UI kit's en strings (og.i18n; templates/ui-kit/README.md §Locales).
+// The UI kit's en strings (og.i18n).
 // og.ui's templates' own words (SettingsDesc, ShopDesc, InventoryDesc, LeaderboardDesc, TutorialDesc, CutsceneDesc).
 // The HUDs' words (PlatformerHudDesc, ShooterHudDesc, PuzzleHudDesc, IdleHudDesc, RacingHudDesc) and their screens' names.
 // The genre patterns' previews (src/patterns.ts): every word a pattern screen shows. Banner and character names stay proper nouns.

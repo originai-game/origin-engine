@@ -5,7 +5,7 @@ import type { Style } from "./create.ts";
 import { listKits } from "./kits.ts";
 
 /**
- * The creation document (packages/create/README.md §Creation document): every
+ * The creation document: every
  * option a home page offers, with its labels, preview slot, compat rules and
  * defaults. A release publishes it as `<version>/creation.json` with every
  * preview slot filled; `og api show creation` reads it.

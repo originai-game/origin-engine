@@ -134,7 +134,7 @@ function publishAssets(project: string, cookedManifestBytes: Uint8Array): Publis
   return { ...(value as Omit<PublishAssets, "manifestBytes">), manifestBytes };
 }
 
-/** og-build.json (docs/web-export.md §The manifest). */
+/** og-build.json (docs/web-export.md §Output layout). */
 export interface BuildManifest {
   readonly engine: { readonly name: "origin-engine"; readonly version: string; readonly pinned: string };
   readonly build: "publish" | "dev";
@@ -215,7 +215,7 @@ export interface BuildManifest {
    * `files` or `version`, nor precached, and a host must not serve them.
    */
   readonly sourcemaps: { readonly build: string; readonly served: boolean; readonly maps: ReadonlyArray<{ readonly bundle: string; readonly file: string; readonly map: string; readonly sha256: string }> };
-  /** The Player protocol the shell speaks and over which transports (origingame docs/player-protocol.md §The top-level engine page). */
+  /** The Player protocol the shell speaks and over which transports (docs/web-export.md §Top-level HTTP). */
   readonly player: { readonly protocol: 2; readonly transports: readonly ("frame" | "page")[] };
   /** sha256 over the files' paths and hashes: the build's identity (the service worker's cache name). */
   readonly version: string;

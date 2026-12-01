@@ -1,5 +1,5 @@
 // Keeps this project's generated sources as private objects in the
-// platform's engine asset store (docs/ci.md §Generated sources): for each
+// platform's engine asset store (docs/ci.md §The asset store): for each
 // Meshy task of tools/assets.json, its model.glb, the reference images it
 // was made from and a task.json receipt (prompt, ids, sizes and checksums).
 // The receipt's sha256 is recorded on the task as `archive` in

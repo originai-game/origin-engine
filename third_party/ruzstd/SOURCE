@@ -25,5 +25,4 @@ What was read:
   follows that layout and RFC 8878; its matcher (hash chains, a look
   one byte ahead, repeated offsets), its code lengths and
   probabilities from counts, and its choice between a described, a
-  predefined and a one-symbol table are this project's own
-  (docs/research.md §77).
+  predefined and a one-symbol table are this project's own.

@@ -812,7 +812,7 @@ interface Finding {
   fix: string;
 }
 
-/** The design's first-frame budgets (docs/design.md §7): mid-range Android on 4G 2.0 s, iPhone 13 1.5 s; a desktop browser, Android's. */
+/** The first-frame budgets: mid-range Android on 4G 2.0 s, iPhone 13 1.5 s; a desktop browser, Android's. */
 const BUDGET_MS: Record<string, number> = { chrome: 2000, safari: 2000, android: 2000, iphone: 1500 };
 
 function findingsOf(kind: string, m: Measured, served: Served): Finding[] {

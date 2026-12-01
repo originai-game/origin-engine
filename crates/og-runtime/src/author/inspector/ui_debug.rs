@@ -1,4 +1,4 @@
-//! The inspector's UI view (docs/ui.md §6.4): the visual debugger of the
+//! The inspector's UI view (docs/ui.md §6): the visual debugger of the
 //! game's UI in a development build. Pick picks the element under the
 //! pointer, the topmost the TSX tree laid out there; the panel shows its
 //! path, kind and box, and the frame draws its box over the game. Layout

@@ -324,7 +324,7 @@ fn perf_showcase() {
     perf("showcase");
 }
 
-/// The capture budget (docs/design.md §7: 30 ms per 1280×720 capture
+/// The capture budget (30 ms per 1280×720 capture
 /// natively): the showcase drawn, read back and encoded as a PNG each
 /// frame, as the probe's `capture` and `screenshot` do. Level-6 zlib took
 /// about 90 ms of a 103 ms capture of Meridian Loop on the M4 Pro

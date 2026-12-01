@@ -85,7 +85,7 @@ export interface ShellConfig {
   /** Fork s61: the progress caption per boot stage (`fetch`, `transcode`, `prime`, `present`); absent: "Loading". */
   readonly stageLabels?: Readonly<Record<string, string>>;
   /**
-   * Who draws the loading screen (project.ts `publish { loading }`, docs/web-export.md §Loading events):
+   * Who draws the loading screen (project.ts `publish { loading }`, docs/web-export.md §The shell):
    * absent or "engine", the splash until the first frame; "game", the splash while the engine boots, then
    * the game's own frames, the clock running, until og.loading.done (then the gate, with `gate tap`);
    * "page" (fork s61), no splash and the canvas hidden, the clock running, until og.loading.done (then
@@ -222,7 +222,7 @@ export function probeParams(member: string, args: unknown[]): Record<string, unk
 
 /** The window events a page hosting the game hears while it loads, also posted to a framing page. */
 export const LOADING_EVENTS: ReadonlySet<string> = new Set(["og:progress", "og:stage", "og:first-frame", "og:loaded", "og:ready", "og:failed"]);
-/** `source` of the messages a framing page receives (docs/web-export.md §Loading events). */
+/** `source` of the messages a framing page receives (docs/web-export.md §The shell). */
 export const LOADING_SOURCE = "origin-engine";
 
 const zh = /^zh\b/i.test(globalThis.navigator?.language ?? "");
@@ -433,7 +433,7 @@ export async function play(options: PlayOptions = {}): Promise<PlayHandle> {
   // The game draws its loading screen once the engine has booted (bootScreen "game").
   const gameBoot = config.bootScreen === "game";
   // Every page hears the loading as window events, and a page that frames this one (any site, with or
-  // without a Player) as messages: docs/web-export.md §Loading events.
+  // without a Player) as messages: docs/web-export.md §The shell.
   const framing = (() => {
     try {
       return window.parent && window.parent !== window ? window.parent : null;
@@ -646,7 +646,7 @@ export async function play(options: PlayOptions = {}): Promise<PlayHandle> {
   const autoplayParam = query.get("autoplay");
   // `autoplay=0`: a harness drives the clock through the probe (no gate, no play).
   const harness = autoplayParam === "0";
-  // WebGPU only (docs/design.md §8): without it the page says so and the engine never starts.
+  // WebGPU only: without it the page says so and the engine never starts.
   // The page checks only that navigator.gpu is there; the engine Worker asks for the adapter
   // (webgpu.ts: Chrome's first requestAdapter blocks its thread) and answers `unsupported`.
   const unsupported = async (noWebGpu: string): Promise<never> => {
