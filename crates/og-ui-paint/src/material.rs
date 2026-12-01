@@ -16,6 +16,9 @@ struct Target {
     size: (u32, u32),
     view: wgpu::TextureView,
     uniform: wgpu::Buffer,
+    /// Cached bind group keyed by `(shader_key, source_view)` so unchanged
+    /// frames do not recreate a `BindGroup` per draw.
+    bind: Option<(usize, wgpu::TextureView, wgpu::BindGroup)>,
 }
 
 impl Materials {
@@ -118,6 +121,11 @@ impl Materials {
                 },
             );
             self.pipelines.insert(key, (shader.clone(), pipeline));
+            for t in self.targets.iter_mut().flatten() {
+                if t.bind.as_ref().is_some_and(|(k, _, _)| *k == key) {
+                    t.bind = None;
+                }
+            }
         }
         if self.targets.len() <= index {
             self.targets.resize_with(index + 1, || None);
@@ -151,9 +159,10 @@ impl Materials {
                         mapped_at_creation: false,
                     },
                 ),
+                bind: None,
             });
         }
-        let target = self.targets[index].as_ref()?;
+        let target = self.targets[index].as_mut()?;
         let params = LayerParams {
             rect: [0.0, 0.0, css_size[0], css_size[1]],
             params: binding.params,
@@ -163,24 +172,32 @@ impl Materials {
         };
         og_gpu::traffic::write_buffer(cx.queue, &target.uniform, 0, bytemuck::bytes_of(&params));
         let pipeline = &self.pipelines[&key].1;
-        let group = cx.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("retained UI material"),
-            layout: &pipeline.get_bind_group_layout(1),
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(source),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(cx.sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: target.uniform.as_entire_binding(),
-                },
-            ],
-        });
+        if target
+            .bind
+            .as_ref()
+            .is_none_or(|(k, v, _)| *k != key || *v != *source)
+        {
+            let group = cx.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("retained UI material"),
+                layout: &pipeline.get_bind_group_layout(1),
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(source),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::Sampler(cx.sampler),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: target.uniform.as_entire_binding(),
+                    },
+                ],
+            });
+            target.bind = Some((key, source.clone(), group));
+        }
+        let group = &target.bind.as_ref()?.2;
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("retained UI material"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -198,7 +215,7 @@ impl Materials {
             multiview_mask: None,
         });
         pass.set_pipeline(pipeline);
-        pass.set_bind_group(1, &group, &[]);
+        pass.set_bind_group(1, group, &[]);
         pass.draw(0..3, 0..1);
         Some(target.view.clone())
     }

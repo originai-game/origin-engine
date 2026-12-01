@@ -282,47 +282,56 @@ impl Tree {
                 NONE => ALL,
                 p => self.cuts[p as usize],
             };
-            // What overflows a box that does not show it is cut to it.
+            // What overflows a box that does not show it is cut to it per axis:
+            // `overflow-x-hidden` clips only X and leaves Y unclipped, and vice versa.
             let o = taffy::CoreStyle::overflow(&r.layout);
-            let scroller = self.scroll_axes(e as u32) != [false; 2];
+            let s_axes = self.scroll_axes(e as u32);
+            let cut_x = s_axes[0] || o.x != taffy::Overflow::Visible;
+            let cut_y = s_axes[1] || o.y != taffy::Overflow::Visible;
+            let cuts = cut_x || cut_y;
             // CSS clips overflow at the padding box: what scrolls or runs
             // over never covers the box's own border.
             let [bt, br, bb, bl] = s.border;
-            let cuts =
-                scroller || o.x != taffy::Overflow::Visible || o.y != taffy::Overflow::Visible;
             let cut_to = |c: [f32; 4], [x0, y0, x1, y1]: [f32; 4]| {
                 [c[0].max(x0), c[1].max(y0), c[2].min(x1), c[3].min(y1)]
             };
             let padding = [x + bl, y + bt, x + b.w - br, y + b.h - bb];
-            let inner = if cuts { cut_to(clip, padding) } else { clip };
+            let axis_box = [
+                if cut_x { padding[0] } else { f32::MIN },
+                if cut_y { padding[1] } else { f32::MIN },
+                if cut_x { padding[2] } else { f32::MAX },
+                if cut_y { padding[3] } else { f32::MAX },
+            ];
+            let inner = if cuts { cut_to(clip, axis_box) } else { clip };
             self.abs[e] = (x, y, visible, inner);
-            self.cuts[e] = if cuts { cut_to(pcut, padding) } else { pcut };
-            // The rounded clip it is drawn in, and the one it sets: CSS
-            // clips overflow to the padding box with the inner radii.
-            let pround = match el.arena_parent {
-                _ if el.anchor.is_some() => 0,
-                NONE => 0,
-                p => self.rounds[p as usize],
+            self.cuts[e] = if cuts { cut_to(pcut, axis_box) } else { pcut };
+            // Portaled (`arena_parent == NONE`) and anchored overlays reset all
+            // inherited clip/transform/mask/filter/blend state cleanly.
+            let detached = el.arena_parent == NONE || el.anchor.is_some();
+            let pround = if detached {
+                0
+            } else {
+                self.rounds[el.arena_parent as usize]
             };
-            let pxf = if el.arena_parent == NONE {
+            let pxf = if detached {
                 0
             } else {
                 self.xfs[el.arena_parent as usize]
             };
             self.xfs[e] = pxf;
-            self.masks[e] = if el.arena_parent == NONE {
+            self.masks[e] = if detached {
                 0
             } else {
                 self.masks[el.arena_parent as usize]
             };
-            self.filters[e] = if el.arena_parent == NONE {
+            self.filters[e] = if detached {
                 0
             } else {
                 self.filters[el.arena_parent as usize]
             };
             self.blends[e] = if s.blend != 0 {
                 s.blend
-            } else if el.arena_parent == NONE {
+            } else if detached {
                 0
             } else {
                 self.blends[el.arena_parent as usize]
@@ -344,13 +353,36 @@ impl Tree {
                 t.scale = [t.scale[0] * ds, t.scale[1] * ds];
             }
             let hole = self.hole(e as u32);
-            // Its `blur-*` and `drop-shadow-*` draw it and its subtree
-            // through a layer of their own, while the paint has room for
-            // one; past it, unfiltered, said once.
+            // Its `blur-*`, `drop-shadow-*`, custom material, programmable blend
+            // (`overlay`/`soft-light`/`color-dodge`), or multi-child opacity draw
+            // through an offscreen layer. Simple leaf nodes with `opacity < 1.0`
+            // fold alpha directly onto their quads to avoid exhausting the
+            // offscreen layer budget (`GROUP_LAYERS` / `GROUP_SCREENS`).
             let material = el.material.as_ref().map(|b| b.1).or(r.material);
-            let needs_group = r.effect_count > 0 || material.is_some() || s.opacity < 1.0;
-            let group = needs_group && room.take(reached([x, y, b.w, b.h], r.effects(), screen));
-            if needs_group && !group && !self.warned_layers.contains(&el.node) {
+            let prog_blend = og_draw::paint::PaintBlend::is_programmable(s.blend);
+            let has_visible_children = el.children.iter().any(|&c| {
+                let ch = &self.els[c as usize];
+                !ch.dead
+                    && ch.hidden == 0
+                    && !ch.record.hidden
+                    && ch.record.layout.display() != taffy::Display::None
+                    && !(ch.inline != NONE && ch.kind == Kind::Label)
+            });
+            let hard_group = r.effect_count > 0 || material.is_some() || prog_blend;
+            let opacity_group = !hard_group && s.opacity < 1.0 && has_visible_children;
+            let group_area = reached([x, y, b.w, b.h], r.effects(), screen);
+            let group = if hard_group {
+                room.take(group_area)
+            } else if opacity_group {
+                // Keep half the layer budget reserved for real filters/materials/backdrops;
+                // opacity-only containers gracefully fold alpha when budget is tight.
+                room.layers < og_draw::paint::GROUP_LAYERS / 2
+                    && room.area + group_area <= room.limit * 0.5
+                    && room.take(group_area)
+            } else {
+                false
+            };
+            if hard_group && !group && !self.warned_layers.contains(&el.node) {
                 self.warned_layers.push(el.node);
                 let name = &self.input.per[e].name;
                 self.warnings.push(format!(
@@ -387,13 +419,92 @@ impl Tree {
                     })
                     .collect()
             });
+            // Compute dynamic scroll-fade mask parameters before mutably borrowing `self.drawn`.
+            let scroll_fade = if r.mask.is_none() && r.mask_scroll != 0 {
+                let ext = self.extent(e as u32);
+                let off = self.scroll_of(e as u32);
+                if (r.mask_scroll & 1) != 0 {
+                    let (fs, fe) = if s_axes[1] {
+                        if ext[1] > 1.0 {
+                            (off[1] > 1.0, off[1] < ext[1] - 1.0)
+                        } else {
+                            (false, false)
+                        }
+                    } else {
+                        (true, true)
+                    };
+                    (fs || fe).then_some((
+                        std::f32::consts::PI,
+                        (28.0 / b.h.max(1.0)).clamp(0.0, 0.22),
+                        fs,
+                        fe,
+                    ))
+                } else {
+                    let (fs, fe) = if s_axes[0] {
+                        if ext[0] > 1.0 {
+                            (off[0].abs() > 1.0, off[0].abs() < ext[0] - 1.0)
+                        } else {
+                            (false, false)
+                        }
+                    } else {
+                        (true, true)
+                    };
+                    (fs || fe).then_some((
+                        std::f32::consts::FRAC_PI_2,
+                        (28.0 / b.w.max(1.0)).clamp(0.0, 0.22),
+                        fs,
+                        fe,
+                    ))
+                }
+            } else {
+                None
+            };
             let p = &mut self.drawn;
             let start = p.quads.len();
-            // Its own mask replaces an ancestor's over its subtree.
+            // Its own mask (or dynamic `mask-scroll-y/x`) replaces an ancestor's over its subtree.
+            let mut own_mask = false;
             if let Some(g) = &r.mask {
                 let area = [x, y, b.w, b.h];
                 let gi = p.shaped_gradient(paint_gradient(g, area), g.stops_in(own_ink));
                 self.masks[e] = gi + 1;
+                own_mask = true;
+            } else if let Some((angle, band, fade_start, fade_end)) = scroll_fade {
+                let area = [x, y, b.w, b.h];
+                let mut stops = [(0.0f32, [1.0f32; 4]); 4];
+                let mut n = 0usize;
+                if fade_start {
+                    stops[n] = (0.0, [1.0, 1.0, 1.0, 0.0]);
+                    n += 1;
+                    stops[n] = (band, [1.0, 1.0, 1.0, 1.0]);
+                    n += 1;
+                } else {
+                    stops[n] = (0.0, [1.0, 1.0, 1.0, 1.0]);
+                    n += 1;
+                }
+                if fade_end {
+                    stops[n] = (1.0 - band, [1.0, 1.0, 1.0, 1.0]);
+                    n += 1;
+                    stops[n] = (1.0, [1.0, 1.0, 1.0, 0.0]);
+                    n += 1;
+                } else {
+                    stops[n] = (1.0, [1.0, 1.0, 1.0, 1.0]);
+                    n += 1;
+                }
+                let gi = p.shaped_gradient(
+                    og_draw::paint::PaintGradient {
+                        angle,
+                        first: 0,
+                        count: 0,
+                        shape: og_draw::paint::GRADIENT_LINEAR,
+                        center: [0.0; 2],
+                        radii: [0.0; 2],
+                        area,
+                        xf: 0,
+                    },
+                    stops[..n].iter().copied(),
+                );
+                self.masks[e] = gi + 1;
+                own_mask = true;
             }
             let (outer_mask, outer_filter, outer_blend) =
                 (self.masks[e], self.filters[e], self.blends[e]);
@@ -412,9 +523,11 @@ impl Tree {
             }
             let xf = transformed(p, pxf, &t, [x, y, b.w, b.h]);
             self.xfs[e] = xf;
-            if r.mask.is_some() {
+            if own_mask {
                 p.gradients[outer_mask as usize - 1].xf = xf;
             }
+            let corner = s.corner_shape;
+            let surface = s.surface;
             self.rounds[e] = pround;
             if cuts {
                 let outer = radii(s.radius, b.w, b.h);
@@ -425,41 +538,74 @@ impl Tree {
                     outer[3] - bb.max(bl),
                 ]
                 .map(|k| k.max(0.0));
-                if inner.iter().any(|&k| k > 0.0) {
+                let has_radius = cut_x && cut_y && inner.iter().any(|&k| k > 0.0);
+                let rotated = xf != 0 && {
+                    let [_, mb, mc, ..] = p.transforms[xf as usize];
+                    mb.abs() > 1e-5 || mc.abs() > 1e-5
+                };
+                if has_radius || rotated {
+                    let big = 1.0e5;
+                    let clip_rect = [
+                        if cut_x { padding[0] } else { x - big },
+                        if cut_y { padding[1] } else { y - big },
+                        if cut_x { padding[2] } else { x + b.w + big },
+                        if cut_y { padding[3] } else { y + b.h + big },
+                    ];
                     p.rounds.push(og_draw::paint::PaintRound {
-                        rect: padding,
-                        radius: inner,
+                        rect: clip_rect,
+                        radius: if has_radius { inner } else { [0.0; 4] },
                         xf,
                         invert: 0,
                         parent: pround,
-                        _pad: 0,
+                        corner: if has_radius { u32::from(corner) } else { 0 },
                     });
                     self.rounds[e] = p.rounds.len() as u32;
                 }
             }
             // The clip it sets for what it holds is drawn through its
-            // transform (an ancestor's or its own): the box that bounds its
-            // padding box there, against the clip it is drawn in.
+            // transform (an ancestor's or its own): per-axis aware so
+            // single-axis overflow never clips the orthogonal axis.
             if xf != 0 && cuts {
                 let [ma, mb, mc, md, me, mf, _, _] = p.transforms[xf as usize];
-                let [x0, y0, x1, y1] = padding;
-                let mut bound = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
-                for [cx, cy] in [[x0, y0], [x1, y0], [x0, y1], [x1, y1]] {
-                    let (sx, sy) = (ma * cx + mc * cy + me, mb * cx + md * cy + mf);
-                    bound = [
-                        bound[0].min(sx),
-                        bound[1].min(sy),
-                        bound[2].max(sx),
-                        bound[3].max(sy),
+                let rotated = mb.abs() > 1e-5 || mc.abs() > 1e-5;
+                if cut_x && cut_y {
+                    let [x0, y0, x1, y1] = padding;
+                    let mut bound = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+                    for [cx, cy] in [[x0, y0], [x1, y0], [x0, y1], [x1, y1]] {
+                        let (sx, sy) = (ma * cx + mc * cy + me, mb * cx + md * cy + mf);
+                        bound = [
+                            bound[0].min(sx),
+                            bound[1].min(sy),
+                            bound[2].max(sx),
+                            bound[3].max(sy),
+                        ];
+                    }
+                    self.abs[e].3 = cut_to(clip, bound);
+                    self.cuts[e] = cut_to(pcut, bound);
+                } else if !rotated {
+                    let [x0, y0, x1, y1] = padding;
+                    let sx0 = (ma * x0 + me).min(ma * x1 + me);
+                    let sx1 = (ma * x0 + me).max(ma * x1 + me);
+                    let sy0 = (md * y0 + mf).min(md * y1 + mf);
+                    let sy1 = (md * y0 + mf).max(md * y1 + mf);
+                    let bound = [
+                        if cut_x { sx0 } else { f32::MIN },
+                        if cut_y { sy0 } else { f32::MIN },
+                        if cut_x { sx1 } else { f32::MAX },
+                        if cut_y { sy1 } else { f32::MAX },
                     ];
+                    self.abs[e].3 = cut_to(clip, bound);
+                    self.cuts[e] = cut_to(pcut, bound);
+                } else {
+                    // Single-axis rotated clip is enforced exactly by the oriented `PaintRound`.
+                    self.abs[e].3 = clip;
+                    self.cuts[e] = pcut;
                 }
-                self.abs[e].3 = cut_to(clip, bound);
-                self.cuts[e] = cut_to(pcut, bound);
             }
             let rect = [x, y, b.w, b.h];
             let radius = radii(s.radius, b.w, b.h);
             // Its backdrop filter: a filtered copy of what is under it,
-            // drawn under its box, rounded as it is. Respects the frame's
+            // drawn under its box, shaped as it is. Respects the frame's
             // offscreen layer budget (`room`).
             let mut backdrop = None;
             if (s.backdrop_blur > 0.0 || r.backdrop_filter.is_some()) && room.take(b.w * b.h) {
@@ -482,16 +628,19 @@ impl Tree {
                     backdrop: true,
                     material: None,
                 });
-                p.quads.push(quad(
-                    PaintKind::Group,
-                    rect,
-                    clip,
-                    [1.0, 1.0, 1.0, outer_alpha],
-                    radius,
-                    [0.0; 4],
-                    p.groups.len() as u32 - 1,
-                    og_draw::paint::GROUP_SHAPED,
-                ));
+                p.quads.push(PaintQuad {
+                    blend: og_draw::paint::pack_quad_flags(0, corner, 0),
+                    ..quad(
+                        PaintKind::Group,
+                        rect,
+                        clip,
+                        [1.0, 1.0, 1.0, outer_alpha],
+                        radius,
+                        [0.0; 4],
+                        p.groups.len() as u32 - 1,
+                        og_draw::paint::GROUP_SHAPED,
+                    )
+                });
                 backdrop = Some(at as usize);
             }
             if group {
@@ -564,8 +713,29 @@ impl Tree {
             let image = og_draw::TextureHandle::from_slot(im.texture);
             // CSS `border-image`: a nine-sliced frame is the box's edge.
             let framed = image.is_some() && im.slice != [0.0; 4];
-            // Outer shadows under the box, the last listed lowest.
+            // Outer shadows under the box, the last listed lowest (unlimited capacity:
+            // `extra_shadows` first in reverse, then the 4 motion-animated `s.shadows` in reverse).
+            let corner_only = og_draw::paint::pack_quad_flags(0, corner, 0);
+            let corner_surf = og_draw::paint::pack_quad_flags(0, corner, surface);
             let shadows = &s.shadows[..usize::from(s.shadow_count)];
+            for &(sh, is_cur) in r.extra_shadows.iter().rev() {
+                if sh.inset || !sh.shows() {
+                    continue;
+                }
+                let col = if is_cur {
+                    [own_ink[0], own_ink[1], own_ink[2], own_ink[3] * sh.color[3]]
+                } else {
+                    sh.color
+                };
+                if col[3] <= 0.0 {
+                    continue;
+                }
+                let p4 = [sh.offset[0], sh.offset[1], sh.blur, sh.spread];
+                p.quads.push(PaintQuad {
+                    blend: corner_only,
+                    ..quad(PaintKind::Shadow, rect, clip, faded(col), radius, p4, 0, 0)
+                });
+            }
             for (k, sh) in shadows.iter().enumerate().rev() {
                 if sh.inset || !sh.shows() {
                     continue;
@@ -576,16 +746,10 @@ impl Tree {
                     continue;
                 }
                 let p4 = [sh.offset[0], sh.offset[1], sh.blur, sh.spread];
-                p.quads.push(quad(
-                    PaintKind::Shadow,
-                    rect,
-                    clip,
-                    faded(col),
-                    radius,
-                    p4,
-                    0,
-                    0,
-                ));
+                p.quads.push(PaintQuad {
+                    blend: corner_only,
+                    ..quad(PaintKind::Shadow, rect, clip, faded(col), radius, p4, 0, 0)
+                });
             }
             // A framed box's outline follows its frame, as a browser's
             // follows `border-radius`: the frame's silhouette in the
@@ -618,6 +782,17 @@ impl Tree {
                     )
                 });
             }
+            // `bg-clip-text`: clip background gradient to text glyphs instead of painting a box.
+            let has_bg_grad = s.gradient.is_some() || !r.extra_gradients.is_empty();
+            let text_grad = if r.bg_clip_text && has_bg_grad {
+                s.gradient.as_ref().or(r.extra_gradients.first()).map(|g| {
+                    let mut pg = paint_gradient(g, rect);
+                    pg.xf = xf;
+                    p.shaped_gradient(pg, g.stops_in(own_ink)) + 1
+                })
+            } else {
+                None
+            };
             // A fill-tinted image takes the fill's colour in its place.
             let fill_tints = image.is_some() && im.tint == crate::record::Tint::Fill;
             if let Some(([hx, hy, hw, hh], hr)) = hole.filter(|_| fill_color[3] > 0.0) {
@@ -630,7 +805,7 @@ impl Tree {
                     xf: 0,
                     invert: 1,
                     parent: pround,
-                    _pad: 0,
+                    corner: 0,
                 });
                 p.quads.push(PaintQuad {
                     round: p.rounds.len() as u32,
@@ -645,31 +820,60 @@ impl Tree {
                         0,
                     )
                 });
-            } else if fill_color[3] > 0.0 && !fill_tints {
-                p.quads.push(quad(
-                    PaintKind::Solid,
-                    rect,
-                    clip,
-                    faded(fill_color),
-                    radius,
-                    [0.0; 4],
-                    0,
-                    0,
-                ));
+            } else if text_grad.is_none() && fill_color[3] > 0.0 && !fill_tints {
+                p.quads.push(PaintQuad {
+                    blend: if has_bg_grad {
+                        corner_only
+                    } else {
+                        corner_surf
+                    },
+                    ..quad(
+                        PaintKind::Solid,
+                        rect,
+                        clip,
+                        faded(fill_color),
+                        radius,
+                        [0.0; 4],
+                        0,
+                        0,
+                    )
+                });
             }
-            if let Some(g) = &s.gradient {
-                let gi =
-                    p.shaped_gradient(paint_gradient(g, [x, y, b.w, b.h]), g.stops_in(own_ink));
-                p.quads.push(quad(
-                    PaintKind::Gradient,
-                    rect,
-                    clip,
-                    [1.0, 1.0, 1.0, alpha],
-                    radius,
-                    [0.0; 4],
-                    gi,
-                    0,
-                ));
+            if text_grad.is_none() {
+                // Stacked background gradients: extra layers bottom-to-top, then `s.gradient` on top.
+                for (idx, g) in r.extra_gradients.iter().enumerate().rev() {
+                    let gi = p.shaped_gradient(paint_gradient(g, rect), g.stops_in(own_ink));
+                    let is_top = s.gradient.is_none() && idx == 0;
+                    p.quads.push(PaintQuad {
+                        blend: if is_top { corner_surf } else { corner_only },
+                        ..quad(
+                            PaintKind::Gradient,
+                            rect,
+                            clip,
+                            [1.0, 1.0, 1.0, alpha],
+                            radius,
+                            [0.0; 4],
+                            gi,
+                            0,
+                        )
+                    });
+                }
+                if let Some(g) = &s.gradient {
+                    let gi = p.shaped_gradient(paint_gradient(g, rect), g.stops_in(own_ink));
+                    p.quads.push(PaintQuad {
+                        blend: corner_surf,
+                        ..quad(
+                            PaintKind::Gradient,
+                            rect,
+                            clip,
+                            [1.0, 1.0, 1.0, alpha],
+                            radius,
+                            [0.0; 4],
+                            gi,
+                            0,
+                        )
+                    });
+                }
             }
             // Its image over the fill, nine-sliced, radially wiped.
             if let Some(t) = image {
@@ -691,7 +895,12 @@ impl Tree {
                     crate::record::Tint::Fill => faded(fill_color),
                 };
                 let flags = (u32::from(im.fill) * og_draw::paint::IMAGE_FILL)
-                    | (u32::from(im.tile) * og_draw::paint::IMAGE_TILE);
+                    | (u32::from(im.tile) * og_draw::paint::IMAGE_TILE)
+                    | if surface & og_draw::paint::SURFACE_PIXELATED != 0 {
+                        og_draw::paint::IMAGE_PIXELATED
+                    } else {
+                        0
+                    };
                 let cut = if im.wipe < 1.0 { 1.0 - im.wipe } else { 0.0 };
                 // `object-*`: the source at its size in the box, placed
                 // and cropped to it.
@@ -700,7 +909,7 @@ impl Tree {
                     _ => (rect, im.uv),
                 };
                 // An image with `rounded-*` (not a nine-slice frame) clips
-                // directly to its own rounded border box.
+                // directly to its own shaped border box.
                 let img_round = if !framed && radius.iter().any(|&k| k > 0.0) {
                     p.rounds.push(og_draw::paint::PaintRound {
                         rect: [x, y, x + b.w, y + b.h],
@@ -708,7 +917,7 @@ impl Tree {
                         xf,
                         invert: 0,
                         parent: self.rounds[e],
-                        _pad: 0,
+                        corner: u32::from(corner),
                     });
                     p.rounds.len() as u32
                 } else {
@@ -732,6 +941,33 @@ impl Tree {
                     )
                 });
             }
+            for &(sh, is_cur) in r.extra_shadows.iter().rev() {
+                if !sh.inset || !sh.shows() {
+                    continue;
+                }
+                let col = if is_cur {
+                    [own_ink[0], own_ink[1], own_ink[2], own_ink[3] * sh.color[3]]
+                } else {
+                    sh.color
+                };
+                if col[3] <= 0.0 {
+                    continue;
+                }
+                let p4 = [sh.offset[0], sh.offset[1], sh.blur, sh.spread];
+                p.quads.push(PaintQuad {
+                    blend: corner_only,
+                    ..quad(
+                        PaintKind::InsetShadow,
+                        rect,
+                        clip,
+                        faded(col),
+                        radius,
+                        p4,
+                        0,
+                        0,
+                    )
+                });
+            }
             for (k, sh) in shadows.iter().enumerate().rev() {
                 if !sh.inset || !sh.shows() {
                     continue;
@@ -742,56 +978,138 @@ impl Tree {
                     continue;
                 }
                 let p4 = [sh.offset[0], sh.offset[1], sh.blur, sh.spread];
-                p.quads.push(quad(
-                    PaintKind::InsetShadow,
-                    rect,
-                    clip,
-                    faded(col),
-                    radius,
-                    p4,
-                    0,
-                    0,
-                ));
-            }
-            let sides = if border_side[3] > 0.0 {
-                s.border_sides
-            } else {
-                0
-            };
-            // The frame takes the border's place: the border keeps only
-            // its room in the layout.
-            if !framed && (border_color[3] > 0.0 || sides != 0) && s.border.iter().any(|&w| w > 0.0)
-            {
                 p.quads.push(PaintQuad {
-                    uv: faded(border_side),
+                    blend: corner_only,
                     ..quad(
-                        PaintKind::Border,
+                        PaintKind::InsetShadow,
                         rect,
                         clip,
-                        faded(border_color),
+                        faded(col),
                         radius,
-                        s.border,
+                        p4,
                         0,
-                        u32::from(sides),
+                        0,
                     )
                 });
             }
+            // The frame takes the border's place: the border keeps only
+            // its room in the layout.
+            if !framed && s.border.iter().any(|&w| w > 0.0) {
+                if let Some(bg) = &r.border_gradient {
+                    let gi = p.shaped_gradient(paint_gradient(bg, rect), bg.stops_in(own_ink));
+                    p.quads.push(PaintQuad {
+                        blend: corner_only,
+                        ..quad(
+                            PaintKind::Border,
+                            rect,
+                            clip,
+                            [1.0, 1.0, 1.0, alpha],
+                            radius,
+                            s.border,
+                            gi,
+                            og_draw::paint::BORDER_GRADIENT,
+                        )
+                    });
+                } else if s.border_distinct {
+                    // Resolve all 4 independent side colours; use 4-colour stop table
+                    // when 3+ distinct colours exist, else 2-colour fast path.
+                    let resolved: [Rgba; 4] = std::array::from_fn(|k| {
+                        let c = s.border_colors[k];
+                        let c = if s.border_current & (1 << k) != 0 {
+                            [own_ink[0], own_ink[1], own_ink[2], own_ink[3] * c[3]]
+                        } else {
+                            c
+                        };
+                        faded(c)
+                    });
+                    if resolved.iter().any(|c| c[3] > 0.0) {
+                        let mut uniq: [Rgba; 4] = [[0.0; 4]; 4];
+                        let mut ucount = 0usize;
+                        for &c in &resolved {
+                            if !uniq[..ucount].contains(&c) {
+                                uniq[ucount] = c;
+                                ucount += 1;
+                            }
+                        }
+                        if ucount > 2 {
+                            let first = p.stops.len() as u32;
+                            for c in resolved {
+                                p.stops.push(og_draw::paint::PaintStop {
+                                    color: c,
+                                    offset: 0.0,
+                                    _pad: [0.0; 3],
+                                });
+                            }
+                            p.quads.push(PaintQuad {
+                                blend: corner_only,
+                                ..quad(
+                                    PaintKind::Border,
+                                    rect,
+                                    clip,
+                                    resolved[0],
+                                    radius,
+                                    s.border,
+                                    first,
+                                    og_draw::paint::BORDER_FOUR_COLORS,
+                                )
+                            });
+                        } else {
+                            let sides = if border_side[3] > 0.0 {
+                                s.border_sides
+                            } else {
+                                0
+                            };
+                            p.quads.push(PaintQuad {
+                                uv: faded(border_side),
+                                blend: corner_only,
+                                ..quad(
+                                    PaintKind::Border,
+                                    rect,
+                                    clip,
+                                    faded(border_color),
+                                    radius,
+                                    s.border,
+                                    0,
+                                    u32::from(sides),
+                                )
+                            });
+                        }
+                    }
+                } else if border_color[3] > 0.0 {
+                    p.quads.push(PaintQuad {
+                        blend: corner_only,
+                        ..quad(
+                            PaintKind::Border,
+                            rect,
+                            clip,
+                            faded(border_color),
+                            radius,
+                            s.border,
+                            0,
+                            0,
+                        )
+                    });
+                }
+            }
             if !framed && o.width > 0.0 && outline_color[3] > 0.0 {
                 // The ring of the box grown by the offset and the width; its
-                // corners follow the box's, as browsers draw them.
+                // corners follow the box's shape, as browsers draw them.
                 let out = o.offset + o.width;
                 let grown = [x - out, y - out, b.w + 2.0 * out, b.h + 2.0 * out];
                 let rr = radius.map(|k| if k > 0.0 { (k + out).max(0.0) } else { 0.0 });
-                p.quads.push(quad(
-                    PaintKind::Border,
-                    grown,
-                    clip,
-                    faded(outline_color),
-                    rr,
-                    [o.width; 4],
-                    0,
-                    0,
-                ));
+                p.quads.push(PaintQuad {
+                    blend: corner_only,
+                    ..quad(
+                        PaintKind::Border,
+                        grown,
+                        clip,
+                        faded(outline_color),
+                        rr,
+                        [o.width; 4],
+                        0,
+                        0,
+                    )
+                });
             }
             let mut ink = own_ink;
             ink[3] *= alpha;
@@ -1114,7 +1432,7 @@ impl Tree {
                     p.quads
                         .extend(g.stroke.iter().map(|q| placed(q, 0.0, 0.0, c)));
                 }
-                // Each glyph in its span's ink; a text of one run, all in its own.
+                // Each glyph in its span's ink (or clipped background gradient when `bg-clip-text`).
                 let ink_of = |i: u16| match i {
                     0 => text_ink,
                     i => span_looks.get(usize::from(i) - 1).map_or(text_ink, |l| l.0),
@@ -1123,7 +1441,16 @@ impl Tree {
                     g.fill
                         .iter()
                         .zip(g.fill_ink.iter().copied().chain(std::iter::repeat(0)))
-                        .map(|(q, i)| placed(q, 0.0, 0.0, ink_of(i))),
+                        .map(|(q, i)| {
+                            let mut c = ink_of(i);
+                            let mut out = placed(q, 0.0, 0.0, c);
+                            if let Some(tg) = text_grad {
+                                c[3] = alpha;
+                                out.color = c;
+                                out.wipe[0] = tg as f32;
+                            }
+                            out
+                        }),
                 );
                 // A paragraph's lines are decorated span by span, each as
                 // its run's style says, along the stretches its ink drew.
@@ -1256,8 +1583,8 @@ impl Tree {
             let blend = self.blends[e];
             if blend != 0 {
                 for (i, q) in self.drawn.quads[start..].iter_mut().enumerate() {
-                    if Some(start + i) != backdrop && q.blend == 0 {
-                        q.blend = u32::from(blend);
+                    if Some(start + i) != backdrop && og_draw::paint::unpack_blend(q.blend) == 0 {
+                        q.blend |= u32::from(blend) & og_draw::paint::BLEND_MASK;
                     }
                 }
             }

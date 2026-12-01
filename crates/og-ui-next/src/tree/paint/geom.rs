@@ -102,12 +102,8 @@ pub(super) fn close_group(
                 q.p[0].abs().max(q.p[1].abs()) + q.p[3].max(0.0) + 1.5 * q.p[2] + 1.0
             }
             k if k == PaintKind::Line as u32 => q.p[0] + 1.0,
-            k if k == PaintKind::Group as u32
-                || k == PaintKind::Image as u32
-                || k == PaintKind::Raster as u32 =>
-            {
-                0.0
-            }
+            k if k == PaintKind::Raster as u32 => q.p[3].max(0.0),
+            k if k == PaintKind::Group as u32 || k == PaintKind::Image as u32 => 0.0,
             _ => 1.0,
         };
         let [ma, mb, mc, md, me, mf, _, _] = match q.xf {

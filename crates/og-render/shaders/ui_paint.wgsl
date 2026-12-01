@@ -1,10 +1,13 @@
 // The UI's paint pass (src/ui/paint.rs): og-ui's paint arena drawn with one
 // pipeline per target format, every variant a branch on the instance's kind,
 // so nothing is compiled after boot. Each instance is a box in CSS pixels
-// (origin top left, y down) with its clip: a box rounded per corner in a
-// colour or a gradient, a border ring, an outer or inset Gaussian box
-// shadow, an MSDF glyph of the bound font page, a glyph's raster in the
-// bound page of the glyph atlas, or a built-in icon's stroked segments.
+// (origin top left, y down) with its clip: a box shaped per corner in a
+// colour or an OKLab gamut-mapped gradient (with optional procedural surface
+// shading), a crisp border ring (solid, 4-side-colour, or gradient), an exact
+// 2D Evan Wallace outer or inset Gaussian box shadow, an MSDF/coverage glyph
+// (with optional bg-clip-text gradient fill), a nine-sliced or pixelated
+// image, a polyline, a built-in icon, or a group/backdrop composite.
+//
 // Colours are linear and straight until the end, which encodes them: the
 // target stores what is returned, so the pass blends sRGB-encoded values, as
 // CSS does. Where the output is no such target, the pass draws a layer that
@@ -33,27 +36,25 @@ struct PaintGpu {
   // x0, y0, x1, y1, CSS px.
   clip: vec4<f32>,
   color: vec4<f32>,
-  // A glyph's atlas region, u0 v0 u1 v1.
+  // A glyph's atlas region, u0 v0 u1 v1; or border secondary side colour.
   uv: vec4<f32>,
   // A box's corner radii, top left, top right, bottom right, bottom left.
   r: vec4<f32>,
   // A glyph's weight in x; a border's widths, top right bottom left; a
   // shadow's offset (xy), blur (z) and spread (w); CSS px.
   p: vec4<f32>,
-  // x: the kind (0 solid, 1 gradient, 2 glyph, 3 icon, 4 border, 5 shadow,
-  // 6 inset shadow, 7 image, 8 a polyline's segment: ends in uv, its
-  // neighbours' far ends in r, width and flags in p, 9 a glyph's raster,
-  // 10 a group's composite: its result's top left and size on the output
-  // in uv, device px), y and z its gradient, or its first segment and their
-  // count, or an image's flags (1 fill, 2 tile, 4 mask), or a raster's tier (0
-  // coverage, 1 colour, 2 distance field), or a group's flags (z: 1 cut to
-  // its rounded box), w its transform (0 none).
+  // x: the kind (0 solid, 1 gradient, 3 icon, 4 border, 5 shadow,
+  // 6 inset shadow, 7 image, 8 polyline segment, 9 glyph raster,
+  // 10 group composite, 11 iris, 12 dissolve), y and z kind-specific args,
+  // w transform index (0 none).
   k: vec4<u32>,
-  // An image's radial wipe: the fraction hidden, the start angle, 1 for
-  // counter-clockwise; w its mask, a gradient's index + 1 (0 none).
+  // Image radial wipe (xyz) or Raster bg-clip-text gradient index + 1 (x);
+  // w: mask gradient index + 1 (0 none).
   w: vec4<f32>,
-  // x: its colour matrix's first row in `gradients` + 1, y: its rounded
-  // clip's (0 none).
+  // x: colour matrix first row in `gradients` + 1;
+  // y: rounded clip first row in `gradients` + 1;
+  // z: blend mode (0 normal, 1 add, 2 screen, 3 multiply);
+  // w: packed corner shape (bits 0..3), corner mask (bits 4..7), surface flags (bits 8..19).
   f: vec4<u32>,
 };
 // A data texture (data_texture.rs), a quad nine texels in a row
@@ -65,11 +66,11 @@ struct PaintGpu {
 // its first stop, z its stops, w its shape (0 linear, 1 radial, 2 conic);
 // then its centre (xy, CSS px from the box's centre) and a radial one's radii
 // (zw); then a mask's box (x y w h, CSS px before transforms), its inverse
-// linear transform and translation. After the
-// gradients, five rows a colour matrix: its rows r, g, b, a, then offsets;
-// then four a rounded clip: its box (x0 y0 x1 y1), its radii, and the inverse
-// of its transform, the linear part (a b c d) then the translation (xy) and
-// z 1 when it is inverted (drawn only outside), w the enclosing clip + 1.
+// linear transform and translation. After the gradients, five rows a colour
+// matrix: its rows r, g, b, a, then offsets; then four a rounded clip: its
+// box (x0 y0 x1 y1), its radii, and the inverse of its transform, the linear
+// part (a b c d) then the translation (xy), z packing invert (bit 0) and
+// corner shape/mask (bits 1..8), w the enclosing clip + 1.
 @group(0) @binding(2) var<storage, read> gradients: array<vec4<f32>>;
 // Two entries a stop: its colour (linear, straight), then its offset in x.
 @group(0) @binding(3) var<storage, read> stops: array<vec4<f32>>;
@@ -111,9 +112,6 @@ fn vs_paint(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) ->
   let uv = bitcast<vec4<f32>>(textureLoad(quads, data_at(base + 3u), 0));
   let k = textureLoad(quads, data_at(base + 6u), 0);
   let c = corners[vi];
-  // What the quad covers around the box's centre: a box and a device pixel
-  // for its antialiased edge; a glyph's quad, which holds its field's reach;
-  // a shadow's moved, grown box and its blur's reach (three deviations).
   var m = vec4<f32>(1.0, 0.0, 0.0, 1.0);
   var t = vec2<f32>(0.0);
   if (k.w != 0u) {
@@ -125,9 +123,14 @@ fn vs_paint(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) ->
   let half = 0.5 * rect.zw;
   var lo = -half - vec2<f32>(px);
   var hi = half + vec2<f32>(px);
-  if (k.x == 7u || k.x == 9u || (k.x == 10u && (k.z & 1u) == 0u)) {
+  if (k.x == 7u || (k.x == 9u && k.y != 2u) || (k.x == 10u && (k.z & 1u) == 0u)) {
     lo = -half;
     hi = half;
+  } else if (k.x == 9u && k.y == 2u) {
+    let p = bitcast<vec4<f32>>(textureLoad(quads, data_at(base + 5u), 0));
+    let pad = max(p.w, 0.0);
+    lo = -half - vec2<f32>(pad);
+    hi = half + vec2<f32>(pad);
   } else if (k.x == 5u) {
     let p = bitcast<vec4<f32>>(textureLoad(quads, data_at(base + 5u), 0));
     let reach = max(half + vec2<f32>(p.w + 1.5 * p.z + px), vec2<f32>(0.0));
@@ -136,18 +139,19 @@ fn vs_paint(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) ->
   }
   let local = mix(lo, hi, c);
   let at = rect.xy + half + local;
-  // The transform moves the quad; the box's distances stay its own.
   let css = vec2<f32>(m.x * at.x + m.z * at.y, m.y * at.x + m.w * at.y) + t;
-  // On the output, then on the target, which may be a layer of it.
   let screen = css * frame.output.z;
   let device = screen - frame.extra.zw;
   var o: PaintOut;
   o.position = vec4<f32>(device.x / frame.output.x * 2.0 - 1.0, 1.0 - device.y / frame.output.y * 2.0, 0.0, 1.0);
   o.local = local;
-  o.uv = vec2<f32>(mix(uv.x, uv.z, c.x), mix(uv.y, uv.w, c.y));
+  if (k.x == 9u && k.y == 2u) {
+    let t_uv = (local + half) / max(rect.zw, vec2<f32>(1e-4));
+    o.uv = vec2<f32>(mix(uv.x, uv.z, t_uv.x), mix(uv.y, uv.w, t_uv.y));
+  } else {
+    o.uv = vec2<f32>(mix(uv.x, uv.z, c.x), mix(uv.y, uv.w, c.y));
+  }
   if (k.x == 10u) {
-    // A group's result where this corner lands on the output: a pixel's
-    // centre reads its texel's centre.
     o.uv = (screen - uv.xy) / uv.zw;
   }
   o.index = ii;
@@ -156,18 +160,99 @@ fn vs_paint(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) ->
   return o;
 }
 
-// srgb_encode and srgb_decode are color.wgsl's (the library, prepended).
+// srgb_encode, srgb_decode, oklab_encode, oklab_decode, gamut_map are color.wgsl's.
 
-// A box of half size `half` with corner radii `r` (top left, top right,
-// bottom right, bottom left; y down): its signed distance at `p`.
-fn sd_round_box(p: vec2<f32>, half: vec2<f32>, r: vec4<f32>) -> f32 {
-  var k = select(r.x, r.y, p.x > 0.0);
-  if (p.y > 0.0) {
-    k = select(r.w, r.z, p.x > 0.0);
+fn sd_box_2d(p: vec2<f32>, b: vec2<f32>) -> f32 {
+  let q = abs(p) - b;
+  return length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0);
+}
+
+// Corner radius for `p`'s quadrant, respecting `mask` (0 = all 4 corners;
+// otherwise TL=1, TR=2, BR=4, BL=8 — unmasked corners stay sharp 0-radius).
+fn corner_radius_masked(p: vec2<f32>, half: vec2<f32>, r: vec4<f32>, mask: u32) -> f32 {
+  let idx = select(select(2u, 3u, p.x <= 0.0), select(1u, 0u, p.x <= 0.0), p.y <= 0.0);
+  if (mask != 0u && (mask & (1u << idx)) == 0u) {
+    return 0.0;
   }
-  let rad = clamp(k, 0.0, max(min(half.x, half.y), 0.0));
-  let q = abs(p) - half + vec2<f32>(rad);
-  return length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - rad;
+  var k = r.x;
+  if (idx == 1u) {
+    k = r.y;
+  } else if (idx == 2u) {
+    k = r.z;
+  } else if (idx == 3u) {
+    k = r.w;
+  }
+  return clamp(k, 0.0, max(min(half.x, half.y), 0.0));
+}
+
+// Signed distance to a box of half size `half` with per-corner radii `r` and
+// packed `corner_byte` (bits 0..3 shape: 0 Round, 1 Squircle, 2 Bevel,
+// 3 Notch, 4 Scoop, 5 PixelStepped; bits 4..7 per-corner mask).
+fn sd_shaped_box(p: vec2<f32>, half: vec2<f32>, r: vec4<f32>, corner_byte: u32) -> f32 {
+  let shape = corner_byte & 0xfu;
+  let mask = (corner_byte >> 4u) & 0xfu;
+  let rad = corner_radius_masked(p, half, r, mask);
+  if (rad <= 1e-4) {
+    return sd_box_2d(p, half);
+  }
+  let a = abs(p);
+  switch shape {
+    case 1u: {
+      // Squircle: continuous superellipse |x|^4 + |y|^4 = r^4, gradient-normalized.
+      let q = a - half + vec2<f32>(rad);
+      if (q.x > 0.0 && q.y > 0.0) {
+        let u = q / rad;
+        let u2 = u * u;
+        let u3 = u2 * u;
+        let s = pow(u2.x * u2.x + u2.y * u2.y, 0.25);
+        let g = u3 / max(s * s * s, 1e-6);
+        return (s - 1.0) * rad / max(length(g), 1e-4);
+      }
+      return max(q.x, q.y) - rad;
+    }
+    case 2u: {
+      // Bevel: exact Euclidean distance to 45° chamfer and adjoining sides.
+      let start = half - vec2<f32>(rad, 0.0);
+      let edge_v = vec2<f32>(rad, -rad);
+      let q = a - start;
+      let t = clamp(dot(q, edge_v) / max(dot(edge_v, edge_v), 1e-6), 0.0, 1.0);
+      let cut = length(q - t * edge_v);
+      let top = length(vec2<f32>(max(q.x, 0.0), a.y - half.y));
+      let side = length(vec2<f32>(a.x - half.x, max(a.y - half.y + rad, 0.0)));
+      let dist = min(cut, min(top, side));
+      let box_d = max(a.x - half.x, a.y - half.y);
+      let inside = box_d <= 0.0 && (q.x + q.y) <= 0.0;
+      return select(dist, -dist, inside);
+    }
+    case 3u: {
+      // Notch: inward 90° rectangular corner cutout.
+      let b = sd_box_2d(p, half);
+      let u = half - a;
+      return max(b, min(rad - u.x, rad - u.y));
+    }
+    case 4u: {
+      // Scoop: inward quarter-circle concave cutout.
+      let b = sd_box_2d(p, half);
+      let c = rad - length(a - half);
+      return max(b, c);
+    }
+    case 5u: {
+      // PixelStepped: crisp 1-step (r <= 2.5) or 2-step pixel-art staircase.
+      let bh = sd_box_2d(a, vec2<f32>(half.x, max(half.y - rad, 0.0)));
+      let bv = sd_box_2d(a, vec2<f32>(max(half.x - rad, 0.0), half.y));
+      var d = min(bh, bv);
+      if (rad > 2.5) {
+        let step = floor(rad * 0.5 + 0.25);
+        let bm = sd_box_2d(a, max(half - vec2<f32>(step), vec2<f32>(0.0)));
+        d = min(d, bm);
+      }
+      return d;
+    }
+    default: {
+      let q = a - half + vec2<f32>(rad);
+      return length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - rad;
+    }
+  }
 }
 
 // A distance's coverage over a device pixel (`scale` of them a CSS px).
@@ -175,22 +260,86 @@ fn edge(d: f32, scale: f32) -> f32 {
   return clamp(0.5 - d * scale, 0.0, 1.0);
 }
 
-// erf, to 5e-4 (Abramowitz and Stegun's 7.1.26 family, Winitzki's form).
-fn erf_approx(x: f32) -> f32 {
-  let x2 = x * x;
-  let a = 0.147;
-  let v = sqrt(1.0 - exp(-x2 * (1.2732395 + a * x2) / (1.0 + a * x2)));
-  return select(-v, v, x >= 0.0);
+// Abramowitz & Stegun 7.1.27 erf approximation (paired vec2 for Evan Wallace shadows).
+fn erf2(x: vec2<f32>) -> vec2<f32> {
+  let s = sign(x);
+  let a = abs(x);
+  var y = 1.0 + (0.278393 + (0.230389 + 0.078108 * (a * a)) * a) * a;
+  y *= y;
+  return s - s / (y * y);
 }
 
-// A distance's coverage blurred by CSS's blur radius `blur` (a Gaussian of
-// deviation blur / 2, as CSS draws a shadow); sharp under half a pixel.
-fn blurred(d: f32, blur: f32, scale: f32) -> f32 {
+fn erf_approx(x: f32) -> f32 {
+  return erf2(vec2<f32>(x, 0.0)).x;
+}
+
+fn gaussian(x: f32, sigma: f32) -> f32 {
+  return exp(-(x * x) / (2.0 * sigma * sigma)) / (2.50662827 * sigma);
+}
+
+// Horizontal closed-form Gaussian integral across a shaped box slice at `y`.
+fn box_shadow_x(x: f32, y: f32, sigma: f32, corner: f32, half: vec2<f32>, shape: u32) -> f32 {
+  let delta = min(half.y - corner - abs(y), 0.0);
+  var curved = half.x;
+  if (corner > 1e-4 && delta < 0.0) {
+    let d = -delta;
+    switch shape {
+      case 1u: {
+        let u = min(d / corner, 1.0);
+        let u2 = u * u;
+        curved = half.x - corner + corner * pow(max(0.0, 1.0 - u2 * u2), 0.25);
+      }
+      case 2u: {
+        curved = half.x - d;
+      }
+      case 3u: {
+        curved = half.x - corner;
+      }
+      case 4u: {
+        let t = corner - d;
+        curved = half.x - sqrt(max(0.0, corner * corner - t * t));
+      }
+      case 5u: {
+        curved = select(half.x - corner, half.x - 0.5 * corner, corner > 2.5 && d < 0.5 * corner);
+      }
+      default: {
+        curved = half.x - corner + sqrt(max(0.0, corner * corner - d * d));
+      }
+    }
+  }
+  let integral = 0.5 + 0.5 * erf2((x + vec2<f32>(-curved, curved)) * (0.70710678 / sigma));
+  return integral.y - integral.x;
+}
+
+// Exact separable 2D rounded-box shadow integral (Evan Wallace): analytical
+// across x, 4-tap Gaussian quadrature across y; sharp SDF edge below 0.5px sigma.
+fn box_shadow_cov(p: vec2<f32>, half: vec2<f32>, r: vec4<f32>, corner_byte: u32, blur: f32, scale: f32) -> f32 {
+  if (half.x <= 0.0 || half.y <= 0.0) {
+    return 0.0;
+  }
   let sigma = 0.5 * blur;
   if (sigma * scale < 0.5) {
-    return edge(d, scale);
+    return edge(sd_shaped_box(p, half, r, corner_byte), scale);
   }
-  return 0.5 - 0.5 * erf_approx(d / (sigma * 1.4142135));
+  let shape = corner_byte & 0xfu;
+  let mask = (corner_byte >> 4u) & 0xfu;
+  let low = p.y - half.y;
+  let high = p.y + half.y;
+  let start = clamp(-3.0 * sigma, low, high);
+  let end = clamp(3.0 * sigma, low, high);
+  let step = (end - start) / 4.0;
+  if (step <= 1e-6) {
+    return 0.0;
+  }
+  var y = start + step * 0.5;
+  var value = 0.0;
+  for (var i = 0; i < 4; i++) {
+    let py = p.y - y;
+    let c = corner_radius_masked(vec2<f32>(p.x, py), half, r, mask);
+    value += box_shadow_x(p.x, py, sigma, c, half, shape) * gaussian(y, sigma) * step;
+    y += step;
+  }
+  return clamp(value, 0.0, 1.0);
 }
 
 // Radii `r` grown by `by` for a shadow's spread; a square corner stays
@@ -199,40 +348,46 @@ fn grown(r: vec4<f32>, by: f32) -> vec4<f32> {
   return select(vec4<f32>(0.0), max(r + vec4<f32>(by), vec4<f32>(0.0)), r > vec4<f32>(0.0));
 }
 
-// Gradient `gi` at `p` in a box of half size `half`: CSS's linear, radial
-// or conic gradient, mixed in premultiplied sRGB as CSS mixes it by default.
-fn gradient_at(gi: u32, p: vec2<f32>, half: vec2<f32>) -> vec4<f32> {
+// Gradient parameter `t` in 0..1 (with repeat wrapped) for gradient `gi`.
+fn gradient_t(gi: u32, p: vec2<f32>, half: vec2<f32>) -> vec3<f32> {
   let g = gradients[5u * gi];
   let shape = gradients[5u * gi + 1u];
   var t: f32;
-  // A repeating gradient's shape carries GRADIENT_REPEAT (4) over its kind.
   let repeat = g.w > 3.5;
   let kind = select(g.w, g.w - 4.0, repeat);
   if (kind > 1.5) {
-    // Around the centre, in turns from the start angle (0 up, clockwise).
     let d = p - shape.xy;
     let a = atan2(d.x, -d.y) - g.x;
     t = fract(a / 6.2831853);
   } else if (kind > 0.5) {
-    // Out from the centre: 1 on the ending ellipse.
     t = length((p - shape.xy) / max(shape.zw, vec2<f32>(1e-4)));
   } else {
     let dir = vec2<f32>(sin(g.x), -cos(g.x));
     let len = abs(2.0 * half.x * dir.x) + abs(2.0 * half.y * dir.y);
     t = dot(p, dir) / max(len, 1e-4) + 0.5;
   }
-  let first = u32(g.y);
-  let count = max(u32(g.z), 1u);
+  let first = g.y;
+  let count = max(g.z, 1.0);
   if (repeat) {
-    // CSS's repeating gradients: the stops' run from the first offset to
-    // the last tiles the line, the ring or the turn.
-    let o0 = stops[2u * first + 1u].x;
-    let span = stops[2u * (first + count - 1u) + 1u].x - o0;
+    let f0 = u32(first);
+    let c0 = u32(count);
+    let o0 = stops[2u * f0 + 1u].x;
+    let span = stops[2u * (f0 + c0 - 1u) + 1u].x - o0;
     if (span > 1e-6) {
       t = o0 + fract((t - o0) / span) * span;
     }
   }
-  // Binary search the sorted gradient stops in O(log count).
+  return vec3<f32>(t, first, count);
+}
+
+// Gradient `gi` at `p` in a box of half size `half`: mixed in premultiplied
+// OKLab and gamut-mapped into sRGB (CSS Color 4 §13.2), returned sRGB-encoded
+// straight RGBA.
+fn gradient_at(gi: u32, p: vec2<f32>, half: vec2<f32>) -> vec4<f32> {
+  let info = gradient_t(gi, p, half);
+  let t = info.x;
+  let first = u32(info.y);
+  let count = u32(info.z);
   var lo = 0u;
   var right = count - 1u;
   while (lo < right) {
@@ -249,22 +404,129 @@ fn gradient_at(gi: u32, p: vec2<f32>, half: vec2<f32>) -> vec4<f32> {
   let oa = stops[2u * (first + lo) + 1u].x;
   let ob = stops[2u * (first + hi) + 1u].x;
   let f = select(clamp((t - oa) / max(ob - oa, 1e-6), 0.0, 1.0), 0.0, hi == lo);
-  let pa = vec4<f32>(srgb_encode(a.rgb) * a.a, a.a);
-  let pb = vec4<f32>(srgb_encode(b.rgb) * b.a, b.a);
+  let la = oklab_encode(a.rgb);
+  let lb = oklab_encode(b.rgb);
+  let pa = vec4<f32>(la * a.a, a.a);
+  let pb = vec4<f32>(lb * b.a, b.a);
   let m = mix(pa, pb, f);
-  if (m.a <= 0.0) {
+  if (m.a <= 1e-6) {
     return vec4<f32>(0.0);
   }
-  return vec4<f32>(m.rgb / m.a, m.a);
+  let lin = gamut_map(m.rgb / m.a, false);
+  return vec4<f32>(srgb_encode(lin), m.a);
 }
 
-// One axis of a nine-slice: `x` CSS px into a box `w` wide whose start and
-// end slices are `a` and `b` CSS px wide on screen and `sa` and `sb` texture
-// pixels in a region `n` pixels long. The texture pixel it samples, kept
-// half a texel inside its own slice so filtering never bleeds a neighbour
-// in; 1 in the centre; and the texture pixels per CSS px of that slice,
-// which the mip level is chosen by (the region's scale across the whole box
-// is not any slice's: a wide art squeezed into a chip would blur its edges).
+// Fast alpha-only gradient evaluation for masks (skips OKLab + gamut map).
+fn gradient_alpha(gi: u32, p: vec2<f32>, half: vec2<f32>) -> f32 {
+  let info = gradient_t(gi, p, half);
+  let t = info.x;
+  let first = u32(info.y);
+  let count = u32(info.z);
+  var lo = 0u;
+  var right = count - 1u;
+  while (lo < right) {
+    let mid = (lo + right + 1u) >> 1u;
+    if (stops[2u * (first + mid) + 1u].x <= t) {
+      lo = mid;
+    } else {
+      right = mid - 1u;
+    }
+  }
+  let hi = min(lo + 1u, count - 1u);
+  let aa = stops[2u * (first + lo)].a;
+  let ba = stops[2u * (first + hi)].a;
+  let oa = stops[2u * (first + lo) + 1u].x;
+  let ob = stops[2u * (first + hi) + 1u].x;
+  let f = select(clamp((t - oa) / max(ob - oa, 1e-6), 0.0, 1.0), 0.0, hi == lo);
+  return mix(aa, ba, f);
+}
+
+// Procedural GPU surface shading applied in perceptual sRGB-encoded space.
+// `flags`: bit 0 rim, 1 bevel, 2 lip, 3 grain, 4 brushed, 5 wood, 6 scanlines, 7 halftone.
+fn apply_surface(
+  base_srgb: vec3<f32>,
+  local: vec2<f32>,
+  half: vec2<f32>,
+  r: vec4<f32>,
+  corner_byte: u32,
+  d: f32,
+  scale: f32,
+  pixel: vec2<f32>,
+  flags: u32,
+) -> vec3<f32> {
+  var c = base_srgb;
+  // Analytic SDF normal only when rim or bevel needs it.
+  if ((flags & 3u) != 0u) {
+    let eps = max(0.5 / max(scale, 1e-3), 0.25);
+    let gx = sd_shaped_box(local + vec2<f32>(eps, 0.0), half, r, corner_byte) - d;
+    let gy = sd_shaped_box(local + vec2<f32>(0.0, eps), half, r, corner_byte) - d;
+    let nrm = normalize(vec2<f32>(gx, gy) + vec2<f32>(1e-6));
+    if ((flags & 1u) != 0u) {
+      // Top-edge specular rim highlight following exact corner SDF.
+      let rim_w = max(1.35, 1.25 / max(scale, 1e-3));
+      let band = smoothstep(-rim_w - 0.5 / max(scale, 1e-3), -0.2 / max(scale, 1e-3), d);
+      let top_lit = clamp(-nrm.y * 0.88 - nrm.x * 0.22, 0.0, 1.0);
+      c = mix(c, vec3<f32>(1.0), 0.28 * band * top_lit);
+    }
+    if ((flags & 2u) != 0u) {
+      // Analytic SDF inner bevel: top-left lit, bottom-right shaded.
+      let bw = clamp(min(half.x, half.y) * 0.16, 2.0, 5.0);
+      let band = smoothstep(-bw, -0.4, d);
+      let lit = dot(nrm, vec2<f32>(-0.35, -0.937));
+      if (lit > 0.0) {
+        c = mix(c, vec3<f32>(1.0), 0.22 * band * lit);
+      } else {
+        c *= 1.0 - 0.30 * band * (-lit);
+      }
+    }
+  }
+  if ((flags & 4u) != 0u) {
+    // 3D tactile plastic/game button lip: shaded bottom shelf + glossy top catchlight.
+    let dist_bottom = half.y - local.y;
+    let lip_h = clamp(half.y * 0.18, 2.5, 4.5);
+    let bottom_lip = 1.0 - smoothstep(lip_h - 0.75, lip_h + 0.5, dist_bottom);
+    let dist_top = half.y + local.y;
+    let top_glint = 1.0 - smoothstep(0.8, 2.4, dist_top);
+    c = c * (1.0 - 0.30 * bottom_lip);
+    c = mix(c, vec3<f32>(1.0), 0.26 * top_glint);
+  }
+  if ((flags & 8u) != 0u) {
+    // Subtle film/paper micro-grain.
+    let g = (ign(pixel) - 0.5) * 0.036;
+    c += vec3<f32>(g);
+  }
+  if ((flags & 16u) != 0u) {
+    // Horizontal brushed-metal micro-streaks + subtle anisotropic sheen.
+    let row = u32(max(floor(local.y * 1.5 + 4096.0), 0.0));
+    let col = u32(max(floor(local.x * 0.06 + 4096.0), 0.0));
+    let streak = (hash_unit((row * 73856093u) ^ (col * 19349663u)) - 0.5) * 0.045;
+    let sheen = 0.055 * exp(-pow((local.y / max(half.y, 1.0) + 0.25) * 2.2, 2.0));
+    c += vec3<f32>(streak + sheen);
+  }
+  if ((flags & 32u) != 0u) {
+    // Subtle warm procedural woodgrain bands.
+    let warp = sin(local.x * 0.022 + sin(local.y * 0.09) * 1.4) * 2.2;
+    let grain = sin((local.y + warp) * 0.42) * 0.5 + 0.5;
+    let fine = sin((local.y * 1.7 + local.x * 0.04)) * 0.5 + 0.5;
+    c *= 0.96 + 0.07 * (grain * 0.7 + fine * 0.3);
+  }
+  if ((flags & 64u) != 0u) {
+    // Crisp subtle horizontal scanlines.
+    let scan = sin(pixel.y * 3.14159265) * 0.5 + 0.5;
+    c *= 1.0 - 0.08 * scan;
+  }
+  if ((flags & 128u) != 0u) {
+    // Subtle comic halftone dot pattern toward lower half.
+    let t = clamp((local.y / max(half.y, 1.0)) * 0.5 + 0.5, 0.0, 1.0);
+    let cell = fract((local + half) / 5.0) - vec2<f32>(0.5);
+    let dot_r = 0.16 + 0.20 * t;
+    let mask = 1.0 - smoothstep(dot_r - 0.08, dot_r + 0.08, length(cell));
+    c *= 1.0 - 0.065 * mask * smoothstep(0.25, 0.95, t);
+  }
+  return clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
+}
+
+// One axis of a nine-slice.
 fn slice_axis(x: f32, w: f32, a: f32, b: f32, sa: f32, sb: f32, n: f32, tile: bool) -> vec3<f32> {
   if (x < a) {
     return vec3<f32>(inside(x / max(a, 1e-4) * sa, 0.0, sa), 0.0, sa / max(a, 1e-4));
@@ -277,7 +539,6 @@ fn slice_axis(x: f32, w: f32, a: f32, b: f32, sa: f32, sb: f32, n: f32, tile: bo
   var t = (x - a) / span;
   var k = centre / span;
   if (tile) {
-    // Whole tiles, the source's scale along the slices (CSS's round).
     let s = select(1.0, a / sa, sa > 0.0 && a > 0.0);
     let tiles = max(round(span / (centre * s)), 1.0);
     t = fract(t * tiles);
@@ -286,12 +547,10 @@ fn slice_axis(x: f32, w: f32, a: f32, b: f32, sa: f32, sb: f32, n: f32, tile: bo
   return vec3<f32>(inside(sa + t * centre, sa, n - sb), 1.0, k);
 }
 
-// `v` kept half a texel inside `lo..hi` (the middle of a slice too thin).
 fn inside(v: f32, lo: f32, hi: f32) -> f32 {
   return clamp(v, min(lo + 0.5, 0.5 * (lo + hi)), max(hi - 0.5, 0.5 * (lo + hi)));
 }
 
-// The distance from `p` to the segment `a` `b`.
 fn segment_distance(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>) -> f32 {
   let ab = b - a;
   let h = clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-8), 0.0, 1.0);
@@ -302,8 +561,6 @@ fn median(r: f32, g: f32, b: f32) -> f32 {
   return max(min(r, g), min(max(r, g), b));
 }
 
-// A built-in icon at `p` (its 24-unit space): the distance to its nearest
-// segment less half the 2-unit stroke (round caps and joins).
 fn icon_distance(p: vec2<f32>, first: u32, count: u32) -> f32 {
   var best = 1e9;
   for (var k = 0u; k < count; k++) {
@@ -315,8 +572,6 @@ fn icon_distance(p: vec2<f32>, first: u32, count: u32) -> f32 {
   return best - 1.0;
 }
 
-// Skia's preblend of a glyph's coverage `c` for its precomputed luminance
-// row `row` (0..7, computed on the CPU in paint.rs `preblend_row`).
 fn preblend(c: f32, row: u32) -> f32 {
   let i = (row & 7u) * 256u + u32(round(clamp(c, 0.0, 1.0) * 255.0));
   let word = frame.preblend[i / 16u][(i / 4u) % 4u];
@@ -337,6 +592,8 @@ fn fs_paint(in: PaintOut) -> @location(0) vec4<f32> {
   var a = q.color.a;
   var dither = false;
   var encoded = false;
+  let corner_byte = q.f.w & 0xffu;
+  let surface_flags = (q.f.w >> 8u) & 0xfffu;
   if (!cut) {
     let scale = in.aa;
     let half = 0.5 * q.rect.zw;
@@ -347,35 +604,54 @@ fn fs_paint(in: PaintOut) -> @location(0) vec4<f32> {
         a *= g.a;
         dither = true;
         encoded = true;
-        a *= edge(sd_round_box(in.local, half, q.r), scale);
+        let d = sd_shaped_box(in.local, half, q.r, corner_byte);
+        if ((surface_flags & 0xffu) != 0u) {
+          rgb = apply_surface(rgb, in.local, half, q.r, corner_byte, d, scale, in.position.xy, surface_flags);
+        }
+        a *= edge(d, scale);
       }
       case 9u: {
-        let m = textureSampleGrad(page, page_sampler, in.uv, uv_dx, uv_dy);
+        let size = vec2<f32>(textureDimensions(page));
+        var sample_uv = in.uv;
+        if (q.k.y == 2u && q.p.w > 0.0) {
+          let half_tex = vec2<f32>(0.5) / size;
+          let uv_lo = min(q.uv.xy + half_tex, q.uv.zw);
+          let uv_hi = max(q.uv.zw - half_tex, q.uv.xy);
+          sample_uv = clamp(in.uv, uv_lo, uv_hi);
+        }
+        let m = textureSampleGrad(page, page_sampler, sample_uv, uv_dx, uv_dy);
         if (q.k.y == 0u) {
-          // Coverage through Skia's preblend, then blended in encoded
-          // values, as Chrome's text is.
           a *= preblend(m.r, q.k.z);
         } else if (q.k.y == 1u) {
-          // A colour glyph: premultiplied, sRGB-encoded.
           rgb = m.rgb / max(m.a, 1e-4);
           a *= m.a;
           encoded = true;
         } else {
-          // A distance field, `p.z` atlas pixels across: grown by `p.x`, and
-          // blurred by `p.y` (CSS's radius, a deviation of half). Sharp fills
-          // use the multi-channel median for crisp corners; strokes and glows
-          // use the true-SDF alpha channel (`m.a`) to avoid corner spikes.
-          let size = vec2<f32>(textureDimensions(page));
           let screen_tex = vec2<f32>(1.0) / max(abs(uv_dx) + abs(uv_dy), vec2<f32>(1e-6));
           let px_range = max(0.5 * dot(vec2<f32>(q.p.z) / size, screen_tex), 1.0);
           let grow = min(q.p.x * scale, max(0.5 * px_range - 0.75, 0.0));
           let sd = select(median(m.r, m.g, m.b), m.a, q.p.x > 0.0 || q.p.y > 0.0);
-          let d = px_range * (sd - 0.5) + grow;
+          let outside = length(max(abs(in.local) - half, vec2<f32>(0.0))) * scale;
+          let d = px_range * (sd - 0.5) + grow - outside;
           if (q.p.y * scale > 1.0) {
             a *= 0.5 + 0.5 * erf_approx(d / (0.5 * q.p.y * scale * 1.4142135));
           } else {
             a *= clamp(d + 0.5, 0.0, 1.0);
           }
+        }
+        // `bg-clip-text`: fill non-colour glyph with element's background gradient.
+        if (q.k.y != 1u && q.w.x > 0.5) {
+          let gi = u32(q.w.x) - 1u;
+          let box = gradients[5u * gi + 2u];
+          let inv = gradients[5u * gi + 3u];
+          let origin = gradients[5u * gi + 4u].xy;
+          let at = mat2x2<f32>(inv.xy, inv.zw) * css + origin;
+          let mh = 0.5 * box.zw;
+          let g = gradient_at(gi, at - box.xy - mh, mh);
+          rgb = g.rgb;
+          a *= g.a;
+          dither = true;
+          encoded = true;
         }
       }
       case 3u: {
@@ -385,68 +661,112 @@ fn fs_paint(in: PaintOut) -> @location(0) vec4<f32> {
         a *= clamp(0.5 - d * scale, 0.0, 1.0);
       }
       case 4u: {
-        // The ring between the box and its inner edge, each side in by its
-        // width, each corner's radius less its wider side's.
-        let w = q.p;
-        let ihalf = half - 0.5 * vec2<f32>(w.w + w.y, w.x + w.z);
+        // Crisp border ring: snap axis-aligned hairline widths (<= 2px) and
+        // box edges to whole device pixels, and use analytic coverage difference
+        // clamp(edge(outer) - edge(inner), 0, 1).
+        var w = q.p;
+        var b_local = in.local;
+        var b_half = half;
+        if (q.k.w == 0u) {
+          let max_w = max(max(w.x, w.y), max(w.z, w.w));
+          if (max_w > 0.0 && max_w <= 2.0) {
+            let p0 = round(q.rect.xy * scale) / scale;
+            let p1 = round((q.rect.xy + q.rect.zw) * scale) / scale;
+            let s_half = max(0.5 * (p1 - p0), vec2<f32>(0.5 / scale));
+            let s_center = 0.5 * (p0 + p1);
+            b_local = (q.rect.xy + half + in.local) - s_center;
+            b_half = s_half;
+            w = vec4<f32>(
+              select(0.0, max(round(w.x * scale), 1.0) / scale, w.x > 0.0),
+              select(0.0, max(round(w.y * scale), 1.0) / scale, w.y > 0.0),
+              select(0.0, max(round(w.z * scale), 1.0) / scale, w.z > 0.0),
+              select(0.0, max(round(w.w * scale), 1.0) / scale, w.w > 0.0),
+            );
+          }
+        }
+        let ihalf = b_half - 0.5 * vec2<f32>(w.w + w.y, w.x + w.z);
         let ic = 0.5 * vec2<f32>(w.w - w.y, w.x - w.z);
         let ir = max(q.r - vec4<f32>(max(w.x, w.w), max(w.x, w.y), max(w.z, w.y), max(w.z, w.w)), vec4<f32>(0.0));
         var inner = 0.0;
         if (ihalf.x > 0.0 && ihalf.y > 0.0) {
-          inner = edge(sd_round_box(in.local - ic, ihalf, ir), scale);
+          inner = edge(sd_shaped_box(b_local - ic, ihalf, ir, corner_byte), scale);
         }
-        let ring = edge(sd_round_box(in.local, half, q.r), scale) * (1.0 - inner);
-        a *= ring;
-        if (q.k.z != 0u) {
-          // The side a pixel is on: the nearest edge in units of its width,
-          // so two sides meet on the line from the outer to the inner corner.
-          let e = vec4<f32>(in.local.y + half.y, half.x - in.local.x, half.y - in.local.y, in.local.x + half.x)
+        let outer = edge(sd_shaped_box(b_local, b_half, q.r, corner_byte), scale);
+        let ring = clamp(outer - inner, 0.0, 1.0);
+        if ((q.k.z & 32u) != 0u) {
+          // Gradient border (`BORDER_GRADIENT`).
+          let g = gradient_at(q.k.y, b_local, b_half);
+          rgb = g.rgb;
+          a = q.color.a * g.a * ring;
+          dither = true;
+          encoded = true;
+        } else if ((q.k.z & 16u) != 0u) {
+          // Four independent side colours (`BORDER_FOUR_COLORS`) in `stops[2*(a + side)]`.
+          let e = vec4<f32>(b_local.y + b_half.y, b_half.x - b_local.x, b_half.y - b_local.y, b_local.x + b_half.x)
             / max(w, vec4<f32>(1e-4));
           var side = 0u;
           var best = e.x;
           if (e.y < best) { best = e.y; side = 1u; }
           if (e.z < best) { best = e.z; side = 2u; }
           if (e.w < best) { side = 3u; }
-          if ((q.k.z & (1u << side)) != 0u) {
-            rgb = q.uv.rgb;
-            a = q.uv.a * ring;
+          let sc = stops[2u * (q.k.y + side)];
+          rgb = sc.rgb;
+          a = sc.a * ring;
+        } else {
+          a *= ring;
+          if ((q.k.z & 15u) != 0u) {
+            let e = vec4<f32>(b_local.y + b_half.y, b_half.x - b_local.x, b_half.y - b_local.y, b_local.x + b_half.x)
+              / max(w, vec4<f32>(1e-4));
+            var side = 0u;
+            var best = e.x;
+            if (e.y < best) { best = e.y; side = 1u; }
+            if (e.z < best) { best = e.z; side = 2u; }
+            if (e.w < best) { side = 3u; }
+            if ((q.k.z & (1u << side)) != 0u) {
+              rgb = q.uv.rgb;
+              a = q.uv.a * ring;
+            }
           }
         }
       }
       case 5u: {
-        let s = sd_round_box(in.local - q.p.xy, half + vec2<f32>(q.p.w), grown(q.r, q.p.w));
-        let body = edge(sd_round_box(in.local, half, q.r), scale);
-        a *= blurred(s, q.p.z, scale) * (1.0 - body);
+        // Outer shadow: Evan Wallace separable 2D rounded-box shadow integral.
+        let body = edge(sd_shaped_box(in.local, half, q.r, corner_byte), scale);
+        let cov = box_shadow_cov(in.local - q.p.xy, half + vec2<f32>(q.p.w), grown(q.r, q.p.w), corner_byte, q.p.z, scale);
+        a *= cov * (1.0 - body);
       }
       case 6u: {
+        // Inset shadow: Evan Wallace separable 2D integral inside shaped box.
         let hole_half = half - vec2<f32>(q.p.w);
         var hole = 0.0;
         if (hole_half.x > 0.0 && hole_half.y > 0.0) {
-          hole = blurred(sd_round_box(in.local - q.p.xy, hole_half, grown(q.r, -q.p.w)), q.p.z, scale);
+          hole = box_shadow_cov(in.local - q.p.xy, hole_half, grown(q.r, -q.p.w), corner_byte, q.p.z, scale);
         }
-        a *= edge(sd_round_box(in.local, half, q.r), scale) * (1.0 - hole);
+        a *= edge(sd_shaped_box(in.local, half, q.r, corner_byte), scale) * (1.0 - hole);
       }
       case 7u: {
-        // A texture's region, nine-sliced: its colour times the quad's (the
-        // ink tints a mask; a picture's is white), or with flag 4 its alpha
-        // alone, so its shape draws in the quad's colour.
         let size = vec2<f32>(textureDimensions(page));
         let region = (q.uv.zw - q.uv.xy) * size;
         let tile = (q.k.z & 2u) != 0u;
         let fill = (q.k.z & 1u) != 0u;
+        let pix = (q.k.z & 8u) != 0u;
         let at = in.local + half;
         let x = slice_axis(at.x, 2.0 * half.x, q.r.w, q.r.y, q.p.w, q.p.y, region.x, tile);
         let y = slice_axis(at.y, 2.0 * half.y, q.r.x, q.r.z, q.p.x, q.p.z, region.y, tile);
-        // Each axis's slice scale over the fragment's step in the box. A
-        // stretched middle is uniform along its stretch (the art is made so),
-        // so it filters by the other axis's scale: a squeezed strip would
-        // otherwise take a mip that smears the thin edge across it.
         var kx = x.z;
         var ky = y.z;
         if (!tile && x.y > 0.5) { kx = min(kx, ky); }
         if (!tile && y.y > 0.5) { ky = min(ky, x.z); }
         let k = vec2<f32>(kx, ky) / size;
-        let s = textureSampleGrad(page, page_sampler, q.uv.xy + vec2<f32>(x.x, y.x) / size, local_dx * k, local_dy * k);
+        var sample_uv = q.uv.xy + vec2<f32>(x.x, y.x) / size;
+        var dx = local_dx * k;
+        var dy = local_dy * k;
+        if (pix) {
+          sample_uv = (floor(sample_uv * size) + vec2<f32>(0.5)) / size;
+          dx = vec2<f32>(0.0);
+          dy = vec2<f32>(0.0);
+        }
+        let s = textureSampleGrad(page, page_sampler, sample_uv, dx, dy);
         if ((q.k.z & 4u) == 0u) {
           rgb *= s.rgb;
         }
@@ -455,8 +775,6 @@ fn fs_paint(in: PaintOut) -> @location(0) vec4<f32> {
           a = 0.0;
         }
         if (q.w.x > 0.0) {
-          // The radial wipe: shown from the start angle round to the amount
-          // left, its two edges antialiased by their distance in pixels.
           let turn = 6.2831853;
           var t = (atan2(in.local.x, -in.local.y) - q.w.y) / turn;
           t = select(t, -t, q.w.z > 0.5);
@@ -467,9 +785,6 @@ fn fs_paint(in: PaintOut) -> @location(0) vec4<f32> {
         }
       }
       case 10u: {
-        // A group's filtered layer, or a backdrop's filtered capture
-        // (premultiplied, sRGB-encoded), at its opacity; a backdrop cut to
-        // its element's rounded box.
         let m = textureSampleGrad(page, page_sampler, in.uv, uv_dx, uv_dy);
         if (m.a <= 0.0) {
           cut = true;
@@ -478,14 +793,11 @@ fn fs_paint(in: PaintOut) -> @location(0) vec4<f32> {
           a *= m.a;
           encoded = true;
           if ((q.k.z & 1u) != 0u) {
-            a *= edge(sd_round_box(in.local, half, q.r), scale);
+            a *= edge(sd_shaped_box(in.local, half, q.r, corner_byte), scale);
           }
         }
       }
       case 8u: {
-        // A polyline's segment, round capped: painted only where it is the
-        // nearest of itself and its neighbours (a tie to the lower one), so
-        // a join draws once.
         let at = q.rect.xy + half + in.local;
         let flags = u32(q.p.y);
         let d = segment_distance(at, q.uv.xy, q.uv.zw);
@@ -516,11 +828,15 @@ fn fs_paint(in: PaintOut) -> @location(0) vec4<f32> {
         a *= clamp((q.p.x * 1.25 - scatter) * 6.0, 0.0, 1.0);
       }
       default: {
-        a *= edge(sd_round_box(in.local, half, q.r), scale);
+        let d = sd_shaped_box(in.local, half, q.r, corner_byte);
+        if ((surface_flags & 0xffu) != 0u) {
+          rgb = apply_surface(srgb_encode(rgb), in.local, half, q.r, corner_byte, d, scale, in.position.xy, surface_flags);
+          encoded = true;
+        }
+        a *= edge(d, scale);
       }
     }
-    // Its mask's alpha where it falls in the mask's box (CSS's mask-image:
-    // drawn where the mask is opaque, not where it is transparent).
+    // Its mask's alpha where it falls in the mask's box (CSS's mask-image).
     if (!cut && q.w.w > 0.5) {
       let mi = u32(q.w.w) - 1u;
       let box = gradients[5u * mi + 2u];
@@ -528,12 +844,9 @@ fn fs_paint(in: PaintOut) -> @location(0) vec4<f32> {
       let origin = gradients[5u * mi + 4u].xy;
       let at = mat2x2<f32>(inv.xy, inv.zw) * css + origin;
       let mh = 0.5 * box.zw;
-      a *= gradient_at(mi, at - box.xy - mh, mh).a;
+      a *= gradient_alpha(mi, at - box.xy - mh, mh);
     }
-    // Its rounded clip, at the fragment's place in the clip's own space
-    // (through the inverse of its transform), whatever the quad's kind or
-    // transform: so an image or a glyph crossing a rounded corner is cut
-    // round, antialiased, and a spotlight's shade spares its round hole.
+    // Its rounded/shaped/oriented clip chain, in each clip's own space.
     if (!cut && q.f.y != 0u) {
       var next_round = q.f.y;
       loop {
@@ -543,8 +856,10 @@ fn fs_paint(in: PaintOut) -> @location(0) vec4<f32> {
         let t = gradients[ri + 3u];
         let p = mat2x2<f32>(inv.xy, inv.zw) * css + t.xy;
         let k = frame.output.z / sqrt(max(abs(inv.x * inv.w - inv.y * inv.z), 1e-12));
-        var c = edge(sd_round_box(p - 0.5 * (box.xy + box.zw), 0.5 * (box.zw - box.xy), gradients[ri + 1u]), k);
-        if (t.z > 0.5) {
+        let rflags = u32(t.z + 0.5);
+        let rc = (rflags >> 1u) & 0xffu;
+        var c = edge(sd_shaped_box(p - 0.5 * (box.xy + box.zw), 0.5 * (box.zw - box.xy), gradients[ri + 1u], rc), k);
+        if ((rflags & 1u) != 0u) {
           c = 1.0 - c;
         }
         a *= c;
@@ -559,8 +874,6 @@ fn fs_paint(in: PaintOut) -> @location(0) vec4<f32> {
       if (!encoded) {
         rgb = srgb_encode(rgb);
       }
-      // Its colour filters (CSS's brightness(), grayscale() and the rest, on
-      // the encoded, unpremultiplied colour), composed into one matrix.
       if (q.f.x != 0u) {
         let fi = q.f.x - 1u;
         let c = vec4<f32>(rgb, a);
@@ -586,10 +899,10 @@ fn fs_paint(in: PaintOut) -> @location(0) vec4<f32> {
     discard;
   }
   if (dither) {
-    // A pixel's worth of noise before the target's code values: a shallow
-    // ramp shows no bands.
-    let n = ign(in.position.xy);
-    rgb += vec3<f32>((n - 0.5) * frame.extra.x);
+    // Triangular-distribution IGN dither (Gjøl, "Banding in Games", 2016).
+    let u = ign(in.position.xy) * 2.0 - 1.0;
+    let n = sign(u) * (1.0 - sqrt(1.0 - abs(u))) * frame.extra.x;
+    rgb = clamp(rgb + vec3<f32>(n), vec3<f32>(0.0), vec3<f32>(1.0));
   }
   // Blend mode adaptation (`q.f.z`: 0 normal, 1 add, 2 screen, 3 multiply).
   if (q.f.z == 2u) {
@@ -601,12 +914,6 @@ fn fs_paint(in: PaintOut) -> @location(0) vec4<f32> {
   return vec4<f32>(rgb, a);
 }
 
-// The pass's layer (bound as the page: premultiplied, sRGB-encoded) over an
-// output the pass cannot blend in, an sRGB one with no plain view or a float
-// one: a pixel the pass blended keeps its colour. fs_layer_over meets what
-// is behind it (a copy, group 2) in encoded values, as an sRGB output's
-// blend does; fs_layer, for a target the renderer cannot copy, in the
-// output's light.
 @vertex
 fn vs_layer(@builtin(vertex_index) vi: u32) -> @builtin(position) vec4<f32> {
   return fullscreen_clip(vi);
@@ -623,9 +930,6 @@ fn fs_layer(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
 
 @group(2) @binding(0) var behind: texture_2d<f32>;
 
-// srgb_encode and srgb_decode extend past 0 and 1 and invert each other
-// there, so a wide colour (a negative channel) or a highlight behind the UI
-// comes back as it was.
 @fragment
 fn fs_layer_over(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
   let p = vec2<i32>(at.xy);

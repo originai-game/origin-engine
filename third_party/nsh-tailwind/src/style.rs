@@ -1516,6 +1516,11 @@ impl EnvVar {
 }
 
 impl Style {
+    /// Origin Engine: fixed positioning places the node against the viewport root.
+    pub fn is_fixed(&self) -> bool {
+        self.pending.fixed_position
+    }
+
     /// Origin Engine: sticky is in-flow layout with paint-time scroll constraints.
     pub fn is_sticky(&self) -> bool {
         self.pending.sticky_position

@@ -126,11 +126,16 @@ pub enum PaintBind {
 }
 
 /// What a draw list does in order: runs (of [`PaintRenderer::runs`]),
-/// and a backdrop's capture of what the list drew so far.
+/// batched backdrop captures at a depth boundary, or a programmable blend
+/// (`Overlay`, `SoftLight`, `ColorDodge`) over what was drawn so far.
 #[derive(Clone, Debug, PartialEq)]
 enum Step {
     Runs(Range<usize>),
-    Backdrop(usize),
+    /// Non-overlapping backdrop captures hoisted to one depth boundary: each
+    /// inner `Vec<usize>` shares a single union half-res blur pyramid capture.
+    Backdrops(Vec<Vec<usize>>),
+    /// Programmable blend of filter group `usize` over the current target.
+    Blend(usize),
 }
 
 /// A group this upload ([`og_draw::paint::PaintGroup`]): its rectangle
@@ -139,7 +144,14 @@ enum Step {
 struct GroupLayer {
     backdrop: bool,
     material: Option<og_draw::paint::PaintMaterial>,
+    /// Programmable blend mode (`Overlay`, `SoftLight`, `ColorDodge`) when
+    /// this filter group composites over the target using a shader blend pass.
+    prog_blend: Option<og_draw::ui::UiBlend>,
+    /// The GPU instance index of this group's composite quad in `self.gpu`.
+    quad_inst: u32,
     rect: [i32; 4],
+    /// Alignment unit (power of two device px) required by the blur pyramid.
+    unit: i32,
     /// The level a filter group's layer is drawn at: its rect halved that
     /// many times ([`filter::source_level`]).
     level: u32,
@@ -158,11 +170,13 @@ struct LayerTarget {
 
 /// The work of a frame's groups: the filter passes, each group's
 /// filtered result as group 1 of its composite (`None` while it could
-/// not draw), and what binds a result (by its view).
+/// not draw), its result texture view (for programmable blend passes),
+/// and what binds a result (by its view).
 struct Fx {
     filters: FilterRunner,
     materials: material::Materials,
     results: Vec<Option<wgpu::BindGroup>>,
+    views: Vec<Option<wgpu::TextureView>>,
     binds: Vec<(wgpu::TextureView, wgpu::BindGroup)>,
 }
 
@@ -789,6 +803,7 @@ impl PaintRenderer {
                 filters: FilterRunner::new(device),
                 materials: material::Materials::default(),
                 results: Vec::new(),
+                views: Vec::new(),
                 binds: Vec::new(),
             }),
         }
@@ -898,6 +913,7 @@ impl PaintRenderer {
         for r in &paint.rounds {
             // A transform with no inverse leaves nothing of what it clips.
             let [ia, ib, ic, id, ie, iff] = inverse(r.xf);
+            let flags = (r.invert & 1) | ((r.corner & 0xff) << 1);
             self.gradient_rows.extend([
                 r.rect,
                 r.radius,
@@ -905,7 +921,7 @@ impl PaintRenderer {
                 [
                     ie,
                     iff,
-                    r.invert as f32,
+                    flags as f32,
                     if r.parent == 0 {
                         0.0
                     } else {
@@ -1169,7 +1185,13 @@ impl PaintRenderer {
         self.missing = 0;
         for (i, q) in paint.quads.iter().enumerate() {
             self.at.push(self.gpu.len() as u32);
-            let blend = q.blend.min(3) as u8;
+            let blend_raw = og_draw::paint::unpack_blend(q.blend);
+            let fx_flags = og_draw::paint::unpack_fx(q.blend);
+            let blend = if og_draw::paint::PaintBlend::is_programmable(blend_raw) {
+                0
+            } else {
+                blend_raw.min(3)
+            };
             self.used_blends[blend as usize] = true;
             let mut g = PaintGpu {
                 // A border's other sides' colour (an image sets its own).
@@ -1184,9 +1206,10 @@ impl PaintRenderer {
                 r: q.radius,
                 p: q.p,
                 k: [q.kind, q.a, q.b, q.xf],
-                // The mask in w, which only an image's wipe shares (xyz).
+                // The mask in w, which only an image's wipe (xyz) or raster's bg-clip-text (x) shares.
                 w: [0.0, 0.0, 0.0, q.mask as f32],
-                // Its colour matrix's five rows follow the gradients'; z carries blend mode.
+                // Its colour matrix's five rows follow the gradients'; z carries hardware blend mode;
+                // w carries packed corner shape, corner mask, and surface shading flags.
                 f: [
                     match q.filter {
                         0 => 0,
@@ -1202,7 +1225,7 @@ impl PaintRenderer {
                         }
                     },
                     u32::from(blend),
-                    0,
+                    fx_flags,
                 ],
             };
             if q.kind == PaintKind::Line as u32 {
@@ -1239,6 +1262,8 @@ impl PaintRenderer {
                 }
                 let s = side as f32;
                 g.uv = [q.uv[0] / s, q.uv[1] / s, q.uv[2] / s, q.uv[3] / s];
+                // Carry `bg-clip-text` gradient index + 1 in `w[0]`.
+                g.w[0] = q.wipe[0];
                 if q.a == 0 {
                     // Precompute Skia's 3-bit preblend luminance row on the CPU
                     // (g.k[2] is unread by raster glyph shaders).
@@ -1297,30 +1322,39 @@ impl PaintRenderer {
                         UiFilterInput::Result(1),
                     )
                 });
-                // A group a wide blur filters first draws at that blur's
-                // level (one holding another group's composite at the
-                // layer's size: that composite reads its result by the
-                // output's px). A wide blur's result stays below the
-                // layer's size, which its composite reads bilinearly. The
-                // layer is a whole number of either level's texels, so they
-                // cover it exactly.
+                let prog_blend = if group.backdrop {
+                    None
+                } else {
+                    match blend_raw {
+                        4 => Some(og_draw::ui::UiBlend::Overlay),
+                        5 => Some(og_draw::ui::UiBlend::SoftLight),
+                        6 => Some(og_draw::ui::UiBlend::ColorDodge),
+                        _ => None,
+                    }
+                };
                 let nested = paint.quads[i + 1..(group.end as usize).min(paint.quads.len())]
                     .iter()
                     .any(|q| q.kind == PaintKind::Group as u32);
-                let level = if group.backdrop || nested || group.material.is_some() {
-                    0
-                } else {
-                    filter::source_level(&filter, scale)
-                };
+                let level =
+                    if group.backdrop || nested || group.material.is_some() || prog_blend.is_some()
+                    {
+                        0
+                    } else {
+                        filter::source_level(&filter, scale)
+                    };
                 let unit = 1i32 << filter::result_level(&filter, scale).max(level);
                 let mut rect = rect;
                 for side in &mut rect[2..] {
                     *side = (*side + unit - 1) / unit * unit;
                 }
+                let quad_inst = self.gpu.len() as u32;
                 self.layers.push(GroupLayer {
                     backdrop: group.backdrop,
                     material: group.material,
+                    prog_blend,
+                    quad_inst,
                     rect,
+                    unit,
                     level,
                     steps: Vec::new(),
                     filter,
@@ -1341,13 +1375,52 @@ impl PaintRenderer {
 
     /// The draw list of quads `span`: each run of instances that one
     /// group 1 and one blend mode draw; a filter group's composite, its quads
-    /// drawn into its layer's own list; a backdrop's capture, then its composite.
+    /// drawn into its layer's own list; non-overlapping backdrops hoisted into
+    /// a shared half-resolution depth-boundary batch (`Step::Backdrops`); and
+    /// programmable blend composites (`Step::Blend`).
     fn steps(&mut self, paint: &Paint, span: Range<usize>) -> Vec<Step> {
+        fn rects_overlap(a: [i32; 4], b: [i32; 4]) -> bool {
+            a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3]
+        }
+        fn quad_dev_rect(paint: &Paint, q: &og_draw::paint::PaintQuad, scale: f32) -> [i32; 4] {
+            let [x, y, w, h] = q.rect;
+            let reach = if q.kind == PaintKind::Shadow as u32 {
+                q.p[0].abs().max(q.p[1].abs()) + q.p[3].max(0.0) + 1.5 * q.p[2] + 1.0
+            } else {
+                1.0
+            };
+            let [a, b, c, d, e, f, _, _] = paint
+                .transforms
+                .get(q.xf as usize)
+                .copied()
+                .unwrap_or(og_draw::paint::IDENTITY);
+            let mut bound = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+            for [cx, cy] in [
+                [x - reach, y - reach],
+                [x + w + reach, y - reach],
+                [x - reach, y + h + reach],
+                [x + w + reach, y + h + reach],
+            ] {
+                let (sx, sy) = (a * cx + c * cy + e, b * cx + d * cy + f);
+                bound = [
+                    bound[0].min(sx),
+                    bound[1].min(sy),
+                    bound[2].max(sx),
+                    bound[3].max(sy),
+                ];
+            }
+            let x0 = (bound[0].max(q.clip[0]) * scale).floor() as i32;
+            let y0 = (bound[1].max(q.clip[1]) * scale).floor() as i32;
+            let x1 = (bound[2].min(q.clip[2]) * scale).ceil() as i32;
+            let y1 = (bound[3].min(q.clip[3]) * scale).ceil() as i32;
+            [x0, y0, (x1 - x0).max(0), (y1 - y0).max(0)]
+        }
+
         let mut steps = Vec::new();
-        // This list's runs not yet in `runs` (a nested group's list lands
-        // there first), and the run being made.
         let mut list: Vec<PaintRun> = Vec::new();
         let mut run: Option<(Option<PaintBind>, u8, u32, u32)> = None;
+        let mut last_bd: Option<usize> = None;
+        let mut dirty: Vec<[i32; 4]> = Vec::new();
         let close = |list: &mut Vec<PaintRun>,
                      run: &mut Option<(Option<PaintBind>, u8, u32, u32)>| {
             if let Some((bind, blend, first, count)) = run.take() {
@@ -1371,27 +1444,101 @@ impl PaintRenderer {
                     .map_or(i + 1, |g| (g.end as usize).clamp(i + 1, span.end));
                 if let Some(k) = self.layer_of.get(gi).copied().flatten() {
                     close(&mut list, &mut run);
+                    let blend_raw = og_draw::paint::unpack_blend(q.blend);
+                    let hw_blend = if og_draw::paint::PaintBlend::is_programmable(blend_raw) {
+                        0
+                    } else {
+                        blend_raw.min(3)
+                    };
                     if self.layers[k].backdrop {
-                        let from = self.runs.len();
-                        self.runs.append(&mut list);
-                        steps.push(Step::Runs(from..self.runs.len()));
-                        steps.push(Step::Backdrop(k));
+                        let krect = self.layers[k].rect;
+                        let hoisted = if let Some(bi) = last_bd
+                            && !dirty.iter().any(|&d| rects_overlap(d, krect))
+                            && let Some(Step::Backdrops(groups)) = steps.get_mut(bi)
+                        {
+                            // Merge into a shared half-res pyramid capture when filters
+                            // match and the union stays area-efficient.
+                            let mut merged = false;
+                            for batch in groups.iter_mut() {
+                                let lead = batch[0];
+                                if self.layers[lead].filter == self.layers[k].filter {
+                                    let r0 = self.layers[lead].rect;
+                                    let ux0 = r0[0].min(krect[0]);
+                                    let uy0 = r0[1].min(krect[1]);
+                                    let ux1 = (r0[0] + r0[2]).max(krect[0] + krect[2]);
+                                    let uy1 = (r0[1] + r0[3]).max(krect[1] + krect[3]);
+                                    let unit = self.layers[lead].unit.max(self.layers[k].unit);
+                                    let uw = (ux1 - ux0 + unit - 1) / unit * unit;
+                                    let uh = (uy1 - uy0 + unit - 1) / unit * unit;
+                                    let a0 = i64::from(r0[2]) * i64::from(r0[3]);
+                                    let ak = i64::from(krect[2]) * i64::from(krect[3]);
+                                    let au = i64::from(uw) * i64::from(uh);
+                                    if uw <= LAYER_SIDE && uh <= LAYER_SIDE && au <= 2 * (a0 + ak) {
+                                        let union = [ux0, uy0, uw, uh];
+                                        self.layers[lead].rect = union;
+                                        self.layers[lead].unit = unit;
+                                        batch.push(k);
+                                        let uv = union.map(|v| v as f32);
+                                        for &m in batch.iter() {
+                                            self.gpu[self.layers[m].quad_inst as usize].uv = uv;
+                                        }
+                                        merged = true;
+                                        break;
+                                    }
+                                }
+                            }
+                            if !merged {
+                                groups.push(vec![k]);
+                            }
+                            true
+                        } else {
+                            false
+                        };
+                        if !hoisted {
+                            if !list.is_empty() || steps.is_empty() {
+                                let from = self.runs.len();
+                                self.runs.append(&mut list);
+                                steps.push(Step::Runs(from..self.runs.len()));
+                            }
+                            steps.push(Step::Backdrops(vec![vec![k]]));
+                            last_bd = Some(steps.len() - 1);
+                            dirty.clear();
+                        }
+                        dirty.push(krect);
                     } else {
                         let inner = self.steps(paint, i + 1..end);
                         self.layers[k].steps = inner;
                         self.order.push(k);
+                        if self.layers[k].prog_blend.is_some() {
+                            if !list.is_empty() || steps.is_empty() {
+                                let from = self.runs.len();
+                                self.runs.append(&mut list);
+                                steps.push(Step::Runs(from..self.runs.len()));
+                            }
+                            steps.push(Step::Blend(k));
+                            last_bd = None;
+                            dirty.clear();
+                        } else if last_bd.is_some() {
+                            dirty.push(self.layers[k].rect);
+                        }
                     }
                     // Its composite in a run of its own: its result may
                     // not draw this frame.
                     list.push(PaintRun {
                         bind: PaintBind::Group(k as u16),
-                        blend: q.blend.min(3) as u8,
+                        blend: hw_blend,
                         first: a,
                         count: b - a,
                     });
                 }
                 i = end;
                 continue;
+            }
+            if last_bd.is_some() {
+                let dr = quad_dev_rect(paint, q, self.scale);
+                if dr[2] > 0 && dr[3] > 0 {
+                    dirty.push(dr);
+                }
             }
             for inst in a..b {
                 let want = self.binds[inst as usize];
@@ -1414,9 +1561,11 @@ impl PaintRenderer {
             i += 1;
         }
         close(&mut list, &mut run);
-        let from = self.runs.len();
-        self.runs.append(&mut list);
-        steps.push(Step::Runs(from..self.runs.len()));
+        if !list.is_empty() || steps.is_empty() {
+            let from = self.runs.len();
+            self.runs.append(&mut list);
+            steps.push(Step::Runs(from..self.runs.len()));
+        }
         steps
     }
 
@@ -1530,19 +1679,27 @@ impl PaintRenderer {
         self.layer.as_ref().map(|l| &l.view)
     }
 
-    /// Whether the main draw ends its pass at a backdrop: it is drawn by
-    /// [`Self::record_main`], in passes of its own.
+    /// Whether the main draw ends its pass at a backdrop or programmable blend:
+    /// it is drawn by [`Self::record_main`], in passes of its own.
     pub fn splits(&self) -> bool {
-        self.main.iter().any(|s| matches!(s, Step::Backdrop(_)))
+        self.main
+            .iter()
+            .any(|s| matches!(s, Step::Backdrops(_) | Step::Blend(_)))
     }
 
-    /// Whether `paint` has a backdrop outside every filter group (one in
-    /// a group reads that group's layer): the frame goes through a target
-    /// its backdrops can read.
+    /// Whether `paint` has a backdrop or programmable blend outside every filter
+    /// group (one in a group reads that group's layer): the frame goes through a
+    /// target it can read.
     pub fn reads_target(paint: &Paint) -> bool {
         let g = &paint.groups;
         g.iter().any(|b| {
-            b.backdrop
+            let needs_read = b.backdrop
+                || paint.quads.get(b.quad as usize).is_some_and(|q| {
+                    og_draw::paint::PaintBlend::is_programmable(og_draw::paint::unpack_blend(
+                        q.blend,
+                    ))
+                });
+            needs_read
                 && !g
                     .iter()
                     .any(|f| !f.backdrop && f.quad < b.quad && b.quad < f.end)
@@ -1629,9 +1786,15 @@ impl PaintRenderer {
             binds,
             ..
         } = &mut *fx;
-        binds.retain(|(v, _)| filters.holds(v) || materials.holds(v));
+        binds.retain(|(v, _)| {
+            filters.holds(v)
+                || materials.holds(v)
+                || self.targets.iter().flatten().any(|t| t.view == *v)
+        });
         fx.results.clear();
         fx.results.resize(self.layers.len(), None);
+        fx.views.clear();
+        fx.views.resize(self.layers.len(), None);
         let mut draws = 0;
         let Some(normal) = self.layer_pipelines[0].get() else {
             return 0;
@@ -1742,9 +1905,167 @@ impl PaintRenderer {
                     pass.set_bind_group(0, group0, &[]);
                     draws += self.draw_runs(&mut pass, fx, pipelines, runs.clone(), cx.group1);
                 }
-                &Step::Backdrop(k) => draws += self.capture(fx, encoder, cx, k, under, origin),
+                Step::Backdrops(groups) => {
+                    for batch in groups {
+                        if let Some(&lead) = batch.first() {
+                            draws += self.capture(fx, encoder, cx, lead, under, origin);
+                            if let Some(shared) = fx.results[lead].clone() {
+                                for &m in &batch[1..] {
+                                    fx.results[m] = Some(shared.clone());
+                                }
+                            }
+                        }
+                    }
+                }
+                &Step::Blend(k) => draws += self.blend_over(fx, encoder, cx, k, under, origin),
             }
         }
+        draws
+    }
+
+    /// Programmable blend (`Overlay`, `SoftLight`, `ColorDodge`) of filter
+    /// group `k`'s rendered subtree over what `under` currently holds.
+    fn blend_over(
+        &self,
+        fx: &mut Fx,
+        encoder: &mut dyn Passes,
+        cx: &GroupCx<'_>,
+        k: usize,
+        under: &Under<'_>,
+        origin: [f32; 2],
+    ) -> u32 {
+        let l = &self.layers[k];
+        let (Some(mode), Some(src_view)) = (l.prog_blend, fx.views.get(k).and_then(|v| v.clone()))
+        else {
+            return 0;
+        };
+        let scale = self.scale;
+        let size = (l.rect[2] as u32, l.rect[3] as u32);
+        let layer_origin = [l.rect[0] as f32 / scale, l.rect[1] as f32 / scale];
+        let (source, over_layer) = match (under, &self.layer) {
+            (Under::Target(view, cap_size), _) => (
+                Source::Capture(Capture {
+                    view,
+                    origin,
+                    scale,
+                    decode: false,
+                    encode: false,
+                    size: *cap_size,
+                }),
+                false,
+            ),
+            (Under::Layer(true), Some(layer)) => (
+                Source::Capture(Capture {
+                    view: &layer.behind_view,
+                    origin: [0.0; 2],
+                    scale,
+                    decode: false,
+                    encode: true,
+                    size: layer.size,
+                }),
+                true,
+            ),
+            (Under::Layer(false), Some(layer)) => (
+                Source::Capture(Capture {
+                    view: &layer.view,
+                    origin: [0.0; 2],
+                    scale,
+                    decode: false,
+                    encode: false,
+                    size: layer.size,
+                }),
+                false,
+            ),
+            _ => return 0,
+        };
+        let everywhere = [-1.0e9, -1.0e9, 2.0e9, 2.0e9];
+        let prim = |op, inputs| UiFilterPrimitive {
+            op,
+            inputs,
+            subregion: everywhere,
+            srgb: false,
+        };
+        let primitives = if over_layer {
+            vec![
+                prim(UiFilterOp::Layer { layer: 0 }, [UiFilterInput::Source; 2]),
+                prim(
+                    UiFilterOp::Composite {
+                        op: UiFilterComposite::Over,
+                        k: [0.0; 4],
+                    },
+                    [UiFilterInput::Result(0), UiFilterInput::Source],
+                ),
+                prim(UiFilterOp::Layer { layer: 1 }, [UiFilterInput::Source; 2]),
+                prim(
+                    UiFilterOp::Blend(mode),
+                    [UiFilterInput::Result(2), UiFilterInput::Result(1)],
+                ),
+            ]
+        } else {
+            vec![
+                prim(UiFilterOp::Layer { layer: 1 }, [UiFilterInput::Source; 2]),
+                prim(
+                    UiFilterOp::Blend(mode),
+                    [UiFilterInput::Result(0), UiFilterInput::Source],
+                ),
+            ]
+        };
+        let filter = UiFilter {
+            primitives,
+            space: UiFilter::CSS,
+        };
+        let paint_layer = self.layer.as_ref().map(|pl| (pl.view.clone(), pl.size));
+        let layer_input = move |idx: u32| match idx {
+            0 => paint_layer.clone().map(|(view, sz)| LayerInput {
+                view,
+                origin: [0.0; 2],
+                scale,
+                size: sz,
+            }),
+            1 => Some(LayerInput {
+                view: src_view.clone(),
+                origin: layer_origin,
+                scale,
+                size,
+            }),
+            _ => None,
+        };
+        let inputs = Inputs {
+            white: &self.blank,
+            texture_view: &|_| None,
+            layer: &layer_input,
+        };
+        let Some(prepared) = fx.filters.prepare(
+            cx.device,
+            cx.queue,
+            Some(&filter),
+            source,
+            size,
+            layer_origin,
+            scale,
+            &inputs,
+            false,
+        ) else {
+            return 0;
+        };
+        let draws = fx.filters.record(encoder, &prepared);
+        fx.filters.done(&prepared);
+        if draws < prepared.passes() {
+            return draws;
+        }
+        let result = prepared.result;
+        let bind = match fx.binds.iter().find(|(v, _)| *v == result) {
+            Some((_, b)) => b.clone(),
+            None => {
+                let b = og_gpu::sprite_bind_group(
+                    cx.device, cx.queue, cx.layout, &result, cx.sampler, [0.0; 4],
+                );
+                fx.binds.push((result.clone(), b.clone()));
+                b
+            }
+        };
+        fx.views[k] = Some(result.clone());
+        fx.results[k] = Some(bind);
         draws
     }
 
@@ -1884,6 +2205,7 @@ impl PaintRenderer {
                 b
             }
         };
+        fx.views[k] = Some(result.clone());
         fx.results[k] = Some(bind);
         draws
     }

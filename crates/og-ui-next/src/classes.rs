@@ -757,4 +757,44 @@ mod tests {
         let first = own.skin.gradient.unwrap().stops_in(ink).next().unwrap().1;
         assert_eq!(first, [1.0, 0.0, 0.0, 1.0]);
     }
+
+    #[test]
+    fn gpu_paint_and_layout_utilities_parse_cleanly() {
+        let (mut c, _) = Classes::new(None).unwrap();
+        let env = Env::default();
+        let classes = "fixed corner-cut surface-rim surface-grain pixelated bg-clip-text mask-scroll-y mix-blend-overlay break-all whitespace-pre-wrap border-t-[#ff0000] border-r-[#00ff00] border-b-[#0000ff] border-l-[#ffff00]";
+        assert!(
+            c.unknown(classes).is_empty(),
+            "unknown: {:?}",
+            c.unknown(classes)
+        );
+        let r = c.record(classes, &env);
+        assert!(r.fixed);
+        assert_eq!(
+            r.skin.corner_shape,
+            og_draw::paint::corner_pack(og_draw::paint::CornerShape::Bevel, 0b0101)
+        );
+        assert_eq!(
+            r.skin.surface,
+            og_draw::paint::SURFACE_RIM
+                | og_draw::paint::SURFACE_GRAIN
+                | og_draw::paint::SURFACE_PIXELATED
+        );
+        assert!(r.bg_clip_text);
+        assert_eq!(r.mask_scroll, 1);
+        assert_eq!(r.skin.blend, og_draw::paint::PaintBlend::Overlay as u8);
+        assert_eq!(r.text.word_break, 1);
+        assert_eq!(r.text.whitespace, 3);
+        assert!(r.skin.border_distinct);
+
+        let multi = c.record(
+            "bg-[linear-gradient(180deg,#ffffff,#000000),linear-gradient(90deg,#ff0000,#0000ff)] shadow-[0_1px_1px_#000,0_2px_2px_#000,0_3px_3px_#000,0_4px_4px_#000,0_5px_5px_#000] border-gradient-[linear-gradient(90deg,#ff0000,#00ff00)]",
+            &env,
+        );
+        assert!(multi.skin.gradient.is_some());
+        assert_eq!(multi.extra_gradients.len(), 1);
+        assert_eq!(multi.skin.shadow_count, 4);
+        assert_eq!(multi.extra_shadows.len(), 1);
+        assert!(multi.border_gradient.is_some());
+    }
 }

@@ -80,6 +80,68 @@ pub enum PaintKind {
 /// [`PaintKind::Group`]'s flags: cut to the quad's rounded box.
 pub const GROUP_SHAPED: u32 = 1;
 
+/// [`PaintKind::Border`]'s flag in `b`: read 4 independent side colours
+/// (top, right, bottom, left) from [`Paint::stops`] starting at `a`.
+pub const BORDER_FOUR_COLORS: u32 = 16;
+/// [`PaintKind::Border`]'s flag in `b`: fill the border ring with gradient `a`
+/// of [`Paint::gradients`] instead of `color`.
+pub const BORDER_GRADIENT: u32 = 32;
+
+/// How a box's corners are shaped when its corner radii are non-zero.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u8)]
+pub enum CornerShape {
+    /// Circular arc (CSS `border-radius` default).
+    #[default]
+    Round = 0,
+    /// Continuous superellipse (`n = 4`).
+    Squircle = 1,
+    /// 45° straight chamfer cut (`corner-bevel` / `corner-cut4` / `corner-cut`).
+    Bevel = 2,
+    /// Inward 90° rectangular notch cut out of the corner.
+    Notch = 3,
+    /// Inward quarter-circle concave scoop cut out of the corner.
+    Scoop = 4,
+    /// Pixel-art staircase corner (`corner-pixel`).
+    PixelStepped = 5,
+}
+
+/// Packs a [`CornerShape`] and 4-bit corner mask (`0` = all 4 corners;
+/// otherwise bit 0 TL, 1 TR, 2 BR, 3 BL — unmasked corners stay sharp) into one byte.
+pub const fn corner_pack(shape: CornerShape, mask: u8) -> u8 {
+    (shape as u8 & 0x0f) | ((mask & 0x0f) << 4)
+}
+
+/// Procedural GPU surface shading flags carried in [`PaintQuad::blend`]'s upper bits.
+pub const SURFACE_RIM: u16 = 1 << 0;
+pub const SURFACE_BEVEL: u16 = 1 << 1;
+pub const SURFACE_LIP: u16 = 1 << 2;
+pub const SURFACE_GRAIN: u16 = 1 << 3;
+pub const SURFACE_BRUSHED: u16 = 1 << 4;
+pub const SURFACE_WOOD: u16 = 1 << 5;
+pub const SURFACE_SCANLINES: u16 = 1 << 6;
+pub const SURFACE_HALFTONE: u16 = 1 << 7;
+pub const SURFACE_PIXELATED: u16 = 1 << 8;
+
+/// Bitmask for the [`PaintBlend`] value in [`PaintQuad::blend`].
+pub const BLEND_MASK: u32 = 0x0f;
+
+/// Packs blend mode (bits 0..=3), packed corner shape/mask (bits 4..=11), and
+/// surface flags (bits 12..=23) into [`PaintQuad::blend`].
+pub const fn pack_quad_flags(blend: u8, corner: u8, surface: u16) -> u32 {
+    (blend as u32 & BLEND_MASK) | ((corner as u32) << 4) | (((surface as u32) & 0x0fff) << 12)
+}
+
+/// Extracts the [`PaintBlend`] mode from [`PaintQuad::blend`].
+pub const fn unpack_blend(packed: u32) -> u8 {
+    (packed & BLEND_MASK) as u8
+}
+
+/// Extracts the corner + surface flags (`PaintGpu::f[3]`) from [`PaintQuad::blend`].
+pub const fn unpack_fx(packed: u32) -> u32 {
+    packed >> 4
+}
+
 /// How a [`PaintQuad`] blends into what is behind it (in the pass's encoded
 /// values): CSS's `mix-blend-mode` and `<Particles>`'s emitter `blend`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -93,6 +155,20 @@ pub enum PaintBlend {
     Screen = 2,
     /// Multiply (`mix-blend-multiply`, multiply particles): `dst * mix(1, src, a)`.
     Multiply = 3,
+    /// Overlay (`mix-blend-overlay`): programmable composite over captured backdrop.
+    Overlay = 4,
+    /// Soft light (`mix-blend-soft-light`): programmable composite over captured backdrop.
+    SoftLight = 5,
+    /// Color dodge (`mix-blend-color-dodge`): programmable composite over captured backdrop.
+    ColorDodge = 6,
+}
+
+impl PaintBlend {
+    /// Whether this blend mode requires reading destination pixels via a
+    /// programmable blend pass (`Overlay`, `SoftLight`, `ColorDodge`).
+    pub const fn is_programmable(mode: u8) -> bool {
+        mode >= 4 && mode <= 6
+    }
 }
 
 /// One quad of the arena (`struct PaintIn` in ui_paint.wgsl's terms
@@ -151,7 +227,8 @@ pub struct PaintRound {
     pub invert: u32,
     /// The enclosing rounded clip, one-based in `Paint::rounds`; zero ends the chain.
     pub parent: u32,
-    pub _pad: u32,
+    /// Packed [`CornerShape`] and corner mask ([`corner_pack`]); 0 = round all corners.
+    pub corner: u32,
 }
 
 /// The signed distance at `p` (from the box's centre, y down) to a box
@@ -258,6 +335,8 @@ pub const IMAGE_FILL: u32 = 1;
 pub const IMAGE_TILE: u32 = 2;
 /// Draw the texture's shape in the quad's colour: its alpha, not its colours.
 pub const IMAGE_MASK: u32 = 4;
+/// Sample with crisp nearest-neighbor texel snapping (`pixelated` / `image-pixelated`).
+pub const IMAGE_PIXELATED: u32 = 8;
 
 /// A gradient: `stops` of [`Paint::stops`] from `first`. A
 /// [`GRADIENT_LINEAR`] one runs along the CSS angle `angle` (radians, 0 up,

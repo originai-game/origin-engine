@@ -143,8 +143,26 @@ pub(crate) enum PropDecl {
     NoWrap(bool),
     /// Origin Engine: `overflow-wrap` (`ClassProps::overflow_wrap`).
     OverflowWrap(u8),
+    /// Origin Engine: `word-break` (`ClassProps::word_break`).
+    WordBreak(u8),
+    /// Origin Engine: `white-space` (`ClassProps::white_space`).
+    WhiteSpace(u8),
     /// Origin Engine: `writing-mode` (`ClassProps::vertical`).
     Vertical(bool),
+    /// Origin Engine: packed corner shape + mask (`ClassProps::corner_shape`).
+    CornerShape(u8),
+    /// Origin Engine: set surface flags bits (`ClassProps::surface_flags`).
+    SurfaceSet(u16),
+    /// Origin Engine: clear surface flags bits (`ClassProps::surface_flags`).
+    SurfaceClear(u16),
+    /// Origin Engine: `bg-clip-text` (`ClassProps::bg_clip_text`).
+    BgClipText(bool),
+    /// Origin Engine: `mask-scroll-y` / `mask-scroll-x` (`ClassProps::mask_scroll`).
+    MaskScrollSet(u8),
+    /// Origin Engine: `mask-scroll-none` (`ClassProps::mask_scroll`).
+    MaskScrollClear,
+    /// Origin Engine: `border-gradient-[...]` / `border-gradient-none`.
+    BorderGradient(Option<crate::effects::Gradient>),
     Caret(Color),
     /// `space-x-*` (`false`) / `space-y-*` (`true`).
     Space(bool, PropertyValue),
@@ -232,7 +250,18 @@ impl Decl {
             Decl::Prop(p) => match p {
                 PropDecl::NoWrap(b) => props.no_wrap = Some(*b),
                 PropDecl::OverflowWrap(w) => props.overflow_wrap = Some(*w),
+                PropDecl::WordBreak(w) => props.word_break = Some(*w),
+                PropDecl::WhiteSpace(w) => props.white_space = Some(*w),
                 PropDecl::Vertical(v) => props.vertical = Some(*v),
+                PropDecl::CornerShape(c) => props.corner_shape = Some(*c),
+                PropDecl::SurfaceSet(bits) => props.surface_flags |= *bits,
+                PropDecl::SurfaceClear(bits) => props.surface_flags &= !*bits,
+                PropDecl::BgClipText(b) => props.bg_clip_text = Some(*b),
+                PropDecl::MaskScrollSet(bits) => {
+                    props.mask_scroll = Some(props.mask_scroll.unwrap_or(0) | *bits);
+                }
+                PropDecl::MaskScrollClear => props.mask_scroll = Some(0),
+                PropDecl::BorderGradient(g) => props.border_gradient = Some(g.clone()),
                 PropDecl::Caret(c) => props.caret_color = Some(*c),
                 PropDecl::Space(y, v) => {
                     let space = props.space.get_or_insert_default();
@@ -1608,8 +1637,18 @@ fn keyword(u: &str) -> Option<Vec<Decl>> {
         "overflow-y-auto" => sets(K::OverflowY, "auto"),
         "overflow-y-scroll" => sets(K::OverflowY, "scroll"),
         // Corner shapes: the names of `corner-shape`'s keywords.
-        "corner-squircle" => sets(K::BorderCurve, "continuous"),
-        "corner-round" => sets(K::BorderCurve, "circular"),
+        "corner-squircle" => {
+            return Some(vec![
+                sets(K::BorderCurve, "continuous"),
+                Decl::Prop(PropDecl::CornerShape(1)),
+            ]);
+        }
+        "corner-round" => {
+            return Some(vec![
+                sets(K::BorderCurve, "circular"),
+                Decl::Prop(PropDecl::CornerShape(0)),
+            ]);
+        }
         // Flexbox.
         "flex-row" => sets(K::FlexDirection, "row"),
         "flex-row-reverse" => sets(K::FlexDirection, "row-reverse"),
@@ -1851,16 +1890,77 @@ fn keyword(u: &str) -> Option<Vec<Decl>> {
                 sets(K::Overflow, "hidden"),
             ]);
         }
-        "whitespace-nowrap" | "text-nowrap" => Decl::Prop(PropDecl::NoWrap(true)),
-        // Origin Engine: CSS `overflow-wrap`, as Tailwind names it.
-        "break-normal" | "wrap-normal" => Decl::Prop(PropDecl::OverflowWrap(0)),
+        "whitespace-nowrap" | "text-nowrap" => {
+            return Some(vec![
+                Decl::Prop(PropDecl::NoWrap(true)),
+                Decl::Prop(PropDecl::WhiteSpace(1)),
+            ]);
+        }
+        "whitespace-pre" => {
+            return Some(vec![
+                Decl::Prop(PropDecl::NoWrap(true)),
+                Decl::Prop(PropDecl::WhiteSpace(2)),
+            ]);
+        }
+        "whitespace-pre-wrap" => {
+            return Some(vec![
+                Decl::Prop(PropDecl::NoWrap(false)),
+                Decl::Prop(PropDecl::WhiteSpace(3)),
+            ]);
+        }
+        "whitespace-pre-line" => {
+            return Some(vec![
+                Decl::Prop(PropDecl::NoWrap(false)),
+                Decl::Prop(PropDecl::WhiteSpace(4)),
+            ]);
+        }
+        // Origin Engine: CSS `overflow-wrap` and `word-break`, as Tailwind names them.
+        "break-normal" => {
+            return Some(vec![
+                Decl::Prop(PropDecl::OverflowWrap(0)),
+                Decl::Prop(PropDecl::WordBreak(0)),
+            ]);
+        }
+        "wrap-normal" => Decl::Prop(PropDecl::OverflowWrap(0)),
         "break-words" | "wrap-break-word" => Decl::Prop(PropDecl::OverflowWrap(1)),
         "wrap-anywhere" => Decl::Prop(PropDecl::OverflowWrap(2)),
+        "break-all" => Decl::Prop(PropDecl::WordBreak(1)),
+        "break-keep" => Decl::Prop(PropDecl::WordBreak(2)),
         "writing-vertical-rl" => Decl::Prop(PropDecl::Vertical(true)),
         "writing-horizontal-tb" => Decl::Prop(PropDecl::Vertical(false)),
-        "whitespace-normal" | "text-wrap" | "text-balance" | "text-pretty" => {
-            Decl::Prop(PropDecl::NoWrap(false))
+        "whitespace-normal" => {
+            return Some(vec![
+                Decl::Prop(PropDecl::NoWrap(false)),
+                Decl::Prop(PropDecl::WhiteSpace(0)),
+            ]);
         }
+        "text-wrap" | "text-balance" | "text-pretty" => Decl::Prop(PropDecl::NoWrap(false)),
+        // Origin Engine: native GPU corner shapes, procedural surface shading, scroll masks, bg-clip-text.
+        "corner-bevel" | "corner-cut4" => Decl::Prop(PropDecl::CornerShape(2)),
+        "corner-cut" => Decl::Prop(PropDecl::CornerShape(2 | (0b0101 << 4))),
+        "corner-cut-alt" | "corner-cut-tr" => Decl::Prop(PropDecl::CornerShape(2 | (0b1010 << 4))),
+        "corner-notch" => Decl::Prop(PropDecl::CornerShape(3)),
+        "corner-scoop" => Decl::Prop(PropDecl::CornerShape(4)),
+        "corner-pixel" => Decl::Prop(PropDecl::CornerShape(5)),
+        "surface-none" => Decl::Prop(PropDecl::SurfaceClear(0xffff)),
+        "surface-rim" => Decl::Prop(PropDecl::SurfaceSet(1 << 0)),
+        "surface-bevel" => Decl::Prop(PropDecl::SurfaceSet(1 << 1)),
+        "surface-lip" => Decl::Prop(PropDecl::SurfaceSet(1 << 2)),
+        "surface-grain" => Decl::Prop(PropDecl::SurfaceSet(1 << 3)),
+        "surface-brushed" => Decl::Prop(PropDecl::SurfaceSet(1 << 4)),
+        "surface-wood" => Decl::Prop(PropDecl::SurfaceSet(1 << 5)),
+        "surface-scanlines" => Decl::Prop(PropDecl::SurfaceSet(1 << 6)),
+        "surface-halftone" => Decl::Prop(PropDecl::SurfaceSet(1 << 7)),
+        "pixelated" | "image-pixelated" => Decl::Prop(PropDecl::SurfaceSet(1 << 8)),
+        "image-auto" => Decl::Prop(PropDecl::SurfaceClear(1 << 8)),
+        "bg-clip-text" => Decl::Prop(PropDecl::BgClipText(true)),
+        "bg-clip-border" | "bg-clip-padding" | "bg-clip-content" => {
+            Decl::Prop(PropDecl::BgClipText(false))
+        }
+        "mask-scroll-y" => Decl::Prop(PropDecl::MaskScrollSet(1)),
+        "mask-scroll-x" => Decl::Prop(PropDecl::MaskScrollSet(2)),
+        "mask-scroll-none" => Decl::Prop(PropDecl::MaskScrollClear),
+        "border-gradient-none" => Decl::Prop(PropDecl::BorderGradient(None)),
         "line-clamp-none" => clamp(0),
         // `font-variant-numeric: normal`: the number forms only.
         "normal-nums" => Decl::Part(Part::FontVariant {
@@ -2813,7 +2913,7 @@ static PREFIXES: &[(&str, Handler)] = &[
         if let Some(a) = image
             && a.contains("gradient(")
         {
-            if css::gradient(&css::with_current_color(a, Color::BLACK)).is_none() {
+            if css::gradients(&css::with_current_color(a, Color::BLACK)).is_none() {
                 // Reported here: the class is also unknown, but that does
                 // not say the gradient is what was rejected.
                 log::warn!("invalid gradient in class `bg-{v}`: {a}");
@@ -2895,6 +2995,15 @@ static PREFIXES: &[(&str, Handler)] = &[
         radius(t, v, &[K::BorderTopEndRadius, K::BorderBottomEndRadius])
     }),
     ("rounded", |t, v, _| radius(t, v, &[K::BorderRadius])),
+    ("border-gradient", |_, v, _| {
+        let value = arbitrary(v)?;
+        let a = arbitrary_hinted(&value, "image").unwrap_or(&value);
+        if !a.contains("gradient(") {
+            return None;
+        }
+        let g = css::gradient(&css::with_current_color(a, Color::BLACK))?;
+        one(Decl::Prop(PropDecl::BorderGradient(Some(g))))
+    }),
     ("border-x", |t, v, _| {
         border(
             t,

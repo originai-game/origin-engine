@@ -200,6 +200,7 @@ pub(super) fn record_of(style: &Style, props: &ClassProps, theme: &Theme) -> Rec
     }
     r.cursor = style.view.cursor;
     r.z_index = style.z_index;
+    r.fixed = style.is_fixed();
     r.sticky = style.is_sticky();
     r.hidden = style.view.hidden;
     r.object = style
@@ -208,6 +209,12 @@ pub(super) fn record_of(style: &Style, props: &ClassProps, theme: &Theme) -> Rec
     r.touch = props
         .pointer_events
         .map(|p| p == nsh_tailwind::props::PointerEvents::Auto);
+    r.bg_clip_text = props.bg_clip_text.unwrap_or(false);
+    r.mask_scroll = props.mask_scroll.unwrap_or(0);
+    r.border_gradient = props
+        .border_gradient
+        .as_ref()
+        .and_then(|g| g.as_ref().map(gradient_of));
     let (view, text, skin) = (&style.view, &style.text, &mut r.skin);
     let mut take_color = |c: Color, bit: u16| -> Rgba {
         if is_current(c) {
@@ -221,17 +228,22 @@ pub(super) fn record_of(style: &Style, props: &ClassProps, theme: &Theme) -> Rec
         nsh_tailwind::effects::BlendMode::PlusLighter => 1,
         nsh_tailwind::effects::BlendMode::Screen => 2,
         nsh_tailwind::effects::BlendMode::Multiply => 3,
+        nsh_tailwind::effects::BlendMode::Overlay => 4,
+        nsh_tailwind::effects::BlendMode::SoftLight => 5,
+        nsh_tailwind::effects::BlendMode::ColorDodge => 6,
         _ => 0,
     };
+    skin.corner_shape = props.corner_shape.unwrap_or(0);
+    skin.surface = props.surface_flags;
     let c = &view.corner_radius;
     let all = view.border_radius.0;
     skin.radius =
         [c.top_left, c.top_right, c.bottom_right, c.bottom_left].map(|v| v.map_or(all, |p| p.0));
     let w = &view.borders.widths;
     skin.border = [w.top.0, w.right.0, w.bottom.0, w.left.0];
-    // The commonest side colour is the border's; the sides of the first
-    // other one take it (a third colour draws as the second); a tie goes to
-    // top's.
+    // The commonest side colour is the border's (animated by motion); all four
+    // independent side colours are kept in `border_colors` so 3- or 4-colour
+    // borders paint accurately without dropping any side.
     let cs = view.borders.colors;
     let base = *cs
         .iter()
@@ -243,6 +255,14 @@ pub(super) fn record_of(style: &Style, props: &ClassProps, theme: &Theme) -> Rec
     if let Some(&side) = cs.iter().find(|&&c| c != base) {
         skin.border_side = take_color(side, crate::record::Skin::CURRENT_BORDER_SIDE);
         skin.border_sides = (0..4).filter(|&k| cs[k] != base).fold(0, |m, k| m | 1 << k);
+    }
+    skin.border_distinct = cs.iter().any(|&c| c != cs[0]);
+    skin.border_current = 0;
+    for (k, &col) in cs.iter().enumerate() {
+        if is_current(col) {
+            skin.border_current |= 1 << k;
+        }
+        skin.border_colors[k] = held(col).unwrap_or_else(|| linear(col));
     }
     r.layout.set_border(skin.border);
     skin.outline.width = view.outline.width.0;
@@ -282,7 +302,36 @@ pub(super) fn record_of(style: &Style, props: &ClassProps, theme: &Theme) -> Rec
             };
             skin.shadow_count = k as u8 + 1;
         }
+        if fx.box_shadows.len() > SHADOWS {
+            r.extra_shadows = fx
+                .box_shadows
+                .iter()
+                .skip(SHADOWS)
+                .map(|s| {
+                    let cur = is_current(s.color);
+                    let color = held(s.color).unwrap_or_else(|| linear(s.color));
+                    (
+                        Shadow {
+                            offset: [s.offset_x.0, s.offset_y.0],
+                            blur: s.blur.0,
+                            spread: s.spread.0,
+                            color,
+                            inset: s.inset,
+                        },
+                        cur,
+                    )
+                })
+                .collect();
+        }
         skin.gradient = fx.background_images.first().map(gradient_of);
+        if fx.background_images.len() > 1 {
+            r.extra_gradients = fx
+                .background_images
+                .iter()
+                .skip(1)
+                .map(gradient_of)
+                .collect();
+        }
         r.mask = fx.mask_images.first().map(gradient_of);
         r.filter = fx
             .filters
@@ -469,6 +518,14 @@ pub(super) fn record_of(style: &Style, props: &ClassProps, theme: &Theme) -> Rec
     if let Some(w) = props.overflow_wrap {
         t.wrap = w;
         t.set |= Text::WRAP;
+    }
+    if let Some(wb) = props.word_break {
+        t.word_break = wb;
+        t.set |= Text::WORD_BREAK;
+    }
+    if let Some(ws) = props.white_space {
+        t.whitespace = ws;
+        t.set |= Text::WHITESPACE;
     }
     if let Some(v) = props.vertical {
         t.vertical = v;

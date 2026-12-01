@@ -708,9 +708,23 @@ pub struct ClassProps {
     /// Origin Engine: `overflow-wrap` (`break-normal` 0, `break-words` 1,
     /// `wrap-anywhere` 2). Inherited, as in CSS.
     pub overflow_wrap: Option<u8>,
+    /// Origin Engine: `word-break` (`break-normal` 0, `break-all` 1, `break-keep` 2).
+    pub word_break: Option<u8>,
+    /// Origin Engine: `white-space` (0 normal, 1 nowrap, 2 pre, 3 pre-wrap, 4 pre-line).
+    pub white_space: Option<u8>,
     /// Origin Engine: `writing-mode` (`writing-vertical-rl` true,
     /// `writing-horizontal-tb` false). Inherited, as in CSS.
     pub vertical: Option<bool>,
+    /// Origin Engine: packed corner shape + 4-bit corner mask (`corner-*`).
+    pub corner_shape: Option<u8>,
+    /// Origin Engine: procedural GPU surface shading flags (`surface-*`, `pixelated`).
+    pub surface_flags: u16,
+    /// Origin Engine: `bg-clip-text` (true) vs box clip (false).
+    pub bg_clip_text: Option<bool>,
+    /// Origin Engine: `mask-scroll-y` (1), `mask-scroll-x` (2), both (3), none (0).
+    pub mask_scroll: Option<u8>,
+    /// Origin Engine: `border-gradient-[<gradient>]` or `border-gradient-none`.
+    pub border_gradient: Option<Option<crate::effects::Gradient>>,
     /// `pointerEvents` (`pointer-events-none` / `-auto`).
     pub pointer_events: Option<PointerEvents>,
     /// `userSelect` (`select-none` / `select-text`; `auto`: none). A

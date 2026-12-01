@@ -50,32 +50,38 @@ pub struct Text {
     pub variant: u8,
     /// `overflow-wrap`: 0 normal, 1 break-word, 2 anywhere.
     pub wrap: u8,
+    /// `word-break`: 0 normal, 1 break-all, 2 keep-all.
+    pub word_break: u8,
+    /// `white-space`: 0 normal, 1 nowrap, 2 pre, 3 pre-wrap, 4 pre-line.
+    pub whitespace: u8,
     /// `select-text`: it can be selected and copied, read only.
     pub select: bool,
     /// `writing-vertical-rl`: its lines are columns, right to left.
     pub vertical: bool,
     /// Which fields its own rules set: bit k for [`Text::WEIGHT`] and on.
-    pub set: u16,
+    pub set: u32,
     /// Its font size was set by its own rules.
     pub sized: bool,
 }
 
 impl Text {
-    pub const WEIGHT: u16 = 1;
-    pub const TRACKING: u16 = 2;
-    pub const LINE: u16 = 4;
-    pub const NOWRAP: u16 = 8;
-    pub const ALIGN: u16 = 16;
-    pub const OVERFLOW: u16 = 32;
-    pub const TRANSFORM: u16 = 64;
-    pub const HYPHENS: u16 = 128;
-    pub const CLAMP: u16 = 256;
-    pub const FAMILY: u16 = 512;
-    pub const ITALIC: u16 = 1024;
-    pub const VARIANT: u16 = 2048;
-    pub const WRAP: u16 = 4096;
-    pub const SELECT: u16 = 8192;
-    pub const VERTICAL: u16 = 16384;
+    pub const WEIGHT: u32 = 1;
+    pub const TRACKING: u32 = 2;
+    pub const LINE: u32 = 4;
+    pub const NOWRAP: u32 = 8;
+    pub const ALIGN: u32 = 16;
+    pub const OVERFLOW: u32 = 32;
+    pub const TRANSFORM: u32 = 64;
+    pub const HYPHENS: u32 = 128;
+    pub const CLAMP: u32 = 256;
+    pub const FAMILY: u32 = 512;
+    pub const ITALIC: u32 = 1024;
+    pub const VARIANT: u32 = 2048;
+    pub const WRAP: u32 = 4096;
+    pub const SELECT: u32 = 8192;
+    pub const VERTICAL: u32 = 16384;
+    pub const WORD_BREAK: u32 = 32768;
+    pub const WHITESPACE: u32 = 65536;
 
     /// Its letter spacing at `size`, CSS px.
     pub fn tracking(&self, size: f32) -> f32 {
@@ -136,6 +142,12 @@ impl Text {
         if own(Text::WRAP) {
             t.wrap = self.wrap;
         }
+        if own(Text::WORD_BREAK) {
+            t.word_break = self.word_break;
+        }
+        if own(Text::WHITESPACE) {
+            t.whitespace = self.whitespace;
+        }
         if own(Text::SELECT) {
             t.select = self.select;
         }
@@ -168,6 +180,8 @@ impl Default for Text {
             italic: false,
             variant: 0,
             wrap: 0,
+            word_break: 0,
+            whitespace: 0,
             select: false,
             vertical: false,
             set: 0,
@@ -453,6 +467,10 @@ pub struct Skin {
     pub ink: Rgba,
     /// Corner radii: top left, top right, bottom right, bottom left.
     pub radius: [f32; 4],
+    /// Packed [`og_draw::paint::CornerShape`] + 4-bit corner mask (`corner-*`).
+    pub corner_shape: u8,
+    /// Procedural GPU surface shading flags (`og_draw::paint::SURFACE_*`).
+    pub surface: u16,
     /// Border widths, top, right, bottom, left (also in the layout).
     pub border: [f32; 4],
     /// The border's colour, and `border_side`'s on the sides in
@@ -461,6 +479,12 @@ pub struct Skin {
     pub border_color: Rgba,
     pub border_side: Rgba,
     pub border_sides: u8,
+    /// Full 4 independent side colours (top, right, bottom, left), with
+    /// `border_current` marking sides that inherit `currentColor` and
+    /// `border_distinct` set when sides differ.
+    pub border_colors: [Rgba; 4],
+    pub border_current: u8,
+    pub border_distinct: bool,
     /// Box shadows, `shadow_count` of them, first on top.
     pub shadows: [Shadow; SHADOWS],
     pub shadow_count: u8,
@@ -475,7 +499,8 @@ pub struct Skin {
     pub selection: Option<Rgba>,
     pub text_stroke: TextStroke,
     pub opacity: f32,
-    /// `mix-blend-*`: 0 normal, 1 add (`plus-lighter`), 2 `screen`, 3 `multiply`.
+    /// `mix-blend-*`: 0 normal, 1 add (`plus-lighter`), 2 `screen`, 3 `multiply`,
+    /// 4 `overlay`, 5 `soft-light`, 6 `color-dodge`.
     pub blend: u8,
     /// An SVG shape's fill and stroke paint, and its stroke's width.
     pub paint: Rgba,
@@ -516,10 +541,15 @@ impl Default for Skin {
             gradient: None,
             ink: [0.0, 0.0, 0.0, 1.0],
             radius: [0.0; 4],
+            corner_shape: 0,
+            surface: 0,
             border: [0.0; 4],
             border_color: [0.0; 4],
             border_side: [0.0; 4],
             border_sides: 0,
+            border_colors: [[0.0; 4]; 4],
+            border_current: 0,
+            border_distinct: false,
             shadows: [Shadow::default(); SHADOWS],
             shadow_count: 0,
             outline: Outline::default(),
@@ -643,6 +673,18 @@ pub struct Record {
     /// `backdrop-saturate-*` and the rest), composed into one matrix over
     /// the blurred backdrop ([`Skin::backdrop_blur`]); `None` none.
     pub backdrop_filter: Option<og_draw::paint::ColorMatrix>,
+    /// Additional box shadows beyond the 4 motion-animated slots in [`Skin::shadows`],
+    /// paired with whether each reads `currentColor`.
+    pub extra_shadows: Vec<(Shadow, bool)>,
+    /// Additional stacked background gradients below [`Skin::gradient`] (CSS order:
+    /// index 0 right beneath `skin.gradient`, last entry lowest).
+    pub extra_gradients: Vec<Gradient>,
+    /// Optional gradient border (`border-gradient-[...]`).
+    pub border_gradient: Option<Gradient>,
+    /// `bg-clip-text`: clip background gradient to text glyphs instead of the box.
+    pub bg_clip_text: bool,
+    /// `mask-scroll-y` (1), `mask-scroll-x` (2), or both (3): soft edge-fade mask.
+    pub mask_scroll: u8,
 }
 
 impl Record {
@@ -764,6 +806,11 @@ impl Default for Record {
             effects: [og_draw::paint::PaintEffect::Blur(0.0); EFFECTS],
             effect_count: 0,
             backdrop_filter: None,
+            extra_shadows: Vec::new(),
+            extra_gradients: Vec::new(),
+            border_gradient: None,
+            bg_clip_text: false,
+            mask_scroll: 0,
             scheme: None,
             stagger: None,
             count: false,
