@@ -112,6 +112,8 @@ opt-level = 3
 opt-level = 3
 [profile.wasm.package.og-ecs]
 opt-level = 3
+[profile.wasm.package.og-runtime]
+opt-level = 3
 [profile.wasm.package.og-render]
 opt-level = 3
 # The device layer and the UI's paint pass (og-render's before the split):

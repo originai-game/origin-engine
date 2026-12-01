@@ -1183,13 +1183,20 @@ fn run(
         return Err(err);
     }
 
+    // Index skeletons by entity bits once so every constraint loop below resolves
+    // its target skeleton in O(1) instead of O(C * S) linear scans.
+    let mut work_index: IdMap<u64, usize> = IdMap::new();
+    for (idx, w) in work.iter().enumerate() {
+        work_index.insert(w.entity.to_bits(), idx);
+    }
+
     // Joint limits, by (skeleton entity, node); a later one for the same
     // joint replaces an earlier one.
     let mut limits: Limits = BTreeMap::new();
     for &l in &joint_limits {
         let limit: JointLimit = ctx.get(l)?;
-        if let Some(w) = work.iter().find(|w| w.entity.to_bits() == limit.skeleton) {
-            let node = joint(w, limit.joint, "og.JointLimit.joint")?;
+        if let Some(&wi) = work_index.get(&limit.skeleton) {
+            let node = joint(&work[wi], limit.joint, "og.JointLimit.joint")?;
             limits.insert((limit.skeleton, node), limit);
         }
     }
@@ -1202,11 +1209,8 @@ fn run(
     for &h in &hangs {
         let mut hang: Hang = ctx.get(h)?;
         hang.held = false;
-        if let Some(w) = work
-            .iter_mut()
-            .find(|w| w.entity.to_bits() == hang.skeleton)
-        {
-            hold(w, &mut hang, &mut reaches)?;
+        if let Some(&wi) = work_index.get(&hang.skeleton) {
+            hold(&mut work[wi], &mut hang, &mut reaches)?;
         }
         hung.push((h, hang));
     }
@@ -1220,7 +1224,8 @@ fn run(
         let mut fl: FootLock = ctx.get(f)?;
         fl.planted = false;
         fl.locked = false;
-        if let Some(w) = work.iter_mut().find(|w| w.entity.to_bits() == fl.skeleton) {
+        if let Some(&wi) = work_index.get(&fl.skeleton) {
+            let w = &mut work[wi];
             let prev = sh
                 .locks
                 .get(&f.to_bits())
@@ -1250,11 +1255,8 @@ fn run(
         }
         chain.reached = false;
         chain.error = 0.0;
-        if let Some(w) = work
-            .iter_mut()
-            .find(|w| w.entity.to_bits() == chain.skeleton)
-        {
-            solve(w, &mut chain, &limits)?;
+        if let Some(&wi) = work_index.get(&chain.skeleton) {
+            solve(&mut work[wi], &mut chain, &limits)?;
         }
         solved.push((c, chain));
     }
@@ -1263,11 +1265,8 @@ fn run(
     for &l in &looks {
         let mut look: LookAt = ctx.get(l)?;
         look.clamped = false;
-        if let Some(w) = work
-            .iter_mut()
-            .find(|w| w.entity.to_bits() == look.skeleton)
-        {
-            aim(w, &mut look, &limits)?;
+        if let Some(&wi) = work_index.get(&look.skeleton) {
+            aim(&mut work[wi], &mut look, &limits)?;
         }
         aimed.push((l, look));
     }
@@ -1279,8 +1278,8 @@ fn run(
     let mut colliders: Vec<(u32, SpringCollider)> = Vec::with_capacity(spring_colliders.len());
     for &c in &spring_colliders {
         let col: SpringCollider = ctx.get(c)?;
-        if let Some(w) = work.iter().find(|w| w.entity.to_bits() == col.skeleton) {
-            colliders.push((joint(w, col.joint, "og.SpringCollider.joint")?, col));
+        if let Some(&wi) = work_index.get(&col.skeleton) {
+            colliders.push((joint(&work[wi], col.joint, "og.SpringCollider.joint")?, col));
         }
     }
     // Spring bones, last (they follow the final pose of their parents), in
@@ -1290,7 +1289,8 @@ fn run(
     for &s in &spring_bones {
         let mut sb: SpringBone = ctx.get(s)?;
         sb.lag = 0.0;
-        if let Some(w) = work.iter_mut().find(|w| w.entity.to_bits() == sb.skeleton) {
+        if let Some(&wi) = work_index.get(&sb.skeleton) {
+            let w = &mut work[wi];
             let prev = sh
                 .springs
                 .get(&s.to_bits())

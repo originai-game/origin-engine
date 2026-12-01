@@ -103,8 +103,12 @@ export class UiReactor {
 
   changed(): void { this.dirty = true; }
 
+  /** Whether any reactive UI store has been written since the last checkpoint flush. */
+  get isDirty(): boolean { return this.dirty; }
+
   /** Checkpoint exchanges occur at host boundaries, not in store reads, writes or derivations. */
   flush(): void {
+    if (this.scopes.size === 0 && !this.dirty) return;
     const reply = decodeUiPatchReply(this.transport(encodeUiPatch({ ops: [], checkpoint: null, stores: true })));
     if (reply.refusal) throw new Error(reply.refusal);
     if (reply.checkpoint) this.restore(decodeUiStoreCheckpoint(reply.checkpoint));

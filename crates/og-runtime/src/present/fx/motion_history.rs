@@ -87,9 +87,14 @@ pub(crate) fn motion(
     let taa = taa(rs);
     let mut cut = IdMap::new();
     if rs.interp.drawn.is_some() && (rs.scene.look.post.motion_blur.is_some() || taa) {
+        let mut cut_seen = IdMap::new();
         for &(e, _) in keys {
-            if !cut.contains_key(&e) && h.cut(e) {
-                cut.insert(e, ());
+            if !cut_seen.contains_key(&e) {
+                let is_cut = h.cut(e);
+                cut_seen.insert(e, is_cut);
+                if is_cut {
+                    cut.insert(e, ());
+                }
             }
         }
     }
@@ -207,12 +212,10 @@ pub(crate) fn motion(
         if same {
             std::mem::swap(&mut fx.drawn, &mut scene.objects.previous_transforms);
         } else {
-            let last: BTreeMap<(u64, u32), Mat4> = fx
-                .drawn_keys
-                .iter()
-                .copied()
-                .zip(fx.drawn.iter().copied())
-                .collect();
+            let mut last = std::collections::HashMap::with_capacity(fx.drawn_keys.len());
+            for (&k, &m) in fx.drawn_keys.iter().zip(fx.drawn.iter()) {
+                last.insert(k, m);
+            }
             scene.objects.previous_transforms = keys
                 .iter()
                 .zip(&scene.objects.instances)

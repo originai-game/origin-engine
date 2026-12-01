@@ -22,6 +22,13 @@ pub struct Hierarchy {
     data: Vec<SlotData>,
     /// Parents by child bits (only entities with `og.Parent`).
     parent: IdMap<u64, u64>,
+    /// Reverse adjacency list (parent bits -> direct children), rebuilt only
+    /// when `read_parents` observes a parent change, enabling O(dirty_subtree)
+    /// invalidation instead of scanning all parented entities.
+    children: IdMap<u64, Vec<u64>>,
+    /// Reusable ancestor-chain buffer for `tick_world_of` (avoids per-entity
+    /// `vec![e]` heap allocation).
+    chain_buf: Vec<u64>,
     /// Posed model frames inserted before an attached entity's local TRS.
     frames: IdMap<u64, Mat4>,
     /// World matrices of chain members without `og.Transform` (no slot).
@@ -71,6 +78,10 @@ pub(crate) struct Blend {
     /// Those of `held` snapped in the last tick (og.render.snap, the
     /// probe's teleport): teleported, so drawn without motion.
     pub snapped: IdMap<u64, ()>,
+    /// Per-frame cache of already-interpolated world matrices by entity bits,
+    /// avoiding repeated `Mat4` decompositions and slerps for multi-part models
+    /// and shared parent lookups.
+    pub(crate) drawn_cache: IdMap<u64, Mat4>,
 }
 
 /// Whether `e` or an ancestor (`parent`: og.Parent links) is in `set`.
@@ -171,18 +182,28 @@ struct SlotData {
 }
 
 impl SlotData {
+    /// Decodes `(scale, rotation, translation)` directly from the raw 40-byte
+    /// column layout without constructing or decomposing a `Mat4`.
+    #[inline]
+    fn trs_parts(&self) -> (Vec3, Quat, Vec3) {
+        let t = &self.trs;
+        let x = |i: usize| f32::from_le_bytes([t[i * 4], t[i * 4 + 1], t[i * 4 + 2], t[i * 4 + 3]]);
+        (
+            Vec3::new(x(7), x(8), x(9)),
+            Quat::from_xyzw(x(3), x(4), x(5), x(6)),
+            Vec3::new(x(0), x(1), x(2)),
+        )
+    }
+
     /// The local matrix of `trs`, made once per change.
     fn local(&mut self) -> Mat4 {
-        *self.local.get_or_insert_with(|| {
-            let t = &self.trs;
-            let x =
-                |i: usize| f32::from_le_bytes([t[i * 4], t[i * 4 + 1], t[i * 4 + 2], t[i * 4 + 3]]);
-            Mat4::from_scale_rotation_translation(
-                Vec3::new(x(7), x(8), x(9)),
-                Quat::from_xyzw(x(3), x(4), x(5), x(6)),
-                Vec3::new(x(0), x(1), x(2)),
-            )
-        })
+        if let Some(m) = self.local {
+            return m;
+        }
+        let (s, r, p) = self.trs_parts();
+        let m = Mat4::from_scale_rotation_translation(s, r, p);
+        self.local = Some(m);
+        m
     }
 }
 
@@ -391,38 +412,57 @@ impl Hierarchy {
             for s in &mut self.slots {
                 s.world_set = false;
             }
-        } else if moved {
-            // A kept child under an ancestor whose slot changed (moved, new,
-            // gone) is composed again; an ancestor without og.Transform is
-            // the identity, so the walk goes on through it.
-            for &child in self.parent.keys() {
-                let index = Entity::from_bits(child).index() as usize;
-                if !self
-                    .slots
-                    .get(index)
-                    .is_some_and(|s| s.world_set && s.bits == child)
-                {
-                    continue;
-                }
-                let mut cur = child;
-                let mut depth = 0;
-                let mut stale = false;
-                while let Some(&p) = self.parent.get(&cur) {
-                    depth += 1;
-                    let changed = self
-                        .slots
-                        .get(Entity::from_bits(p).index() as usize)
-                        .is_some_and(|s| s.changed);
-                    if changed || frames.contains_key(&p) || depth > 256 || p == child {
-                        stale = true;
-                        break;
-                    }
-                    cur = p;
-                }
-                if stale {
-                    self.slots[index].world_set = false;
+        } else if moved && !self.children.is_empty() {
+            // Downward BFS through reverse child adjacency: only touch actual
+            // descendants of changed slots and dirty frames in O(dirty_subtree).
+            let mut stack = std::mem::take(&mut self.chain_buf);
+            stack.clear();
+            for s in &self.slots {
+                if s.changed && s.bits != 0 && self.children.contains_key(&s.bits) {
+                    stack.push(s.bits);
                 }
             }
+            for &e in frames.keys() {
+                if self.children.contains_key(&e) {
+                    stack.push(e);
+                }
+            }
+            let mut visited = 0usize;
+            let cap = self.parent.len().saturating_add(1);
+            while let Some(p) = stack.pop() {
+                visited += 1;
+                if visited > cap {
+                    // Cycle guard: fall back to full invalidation.
+                    for s in &mut self.slots {
+                        s.world_set = false;
+                    }
+                    break;
+                }
+                if let Some(kids) = self.children.get(&p) {
+                    for &child in kids {
+                        let index = Entity::from_bits(child).index() as usize;
+                        let push_kids = match self.slots.get_mut(index) {
+                            Some(s) if s.bits == child => {
+                                if s.world_set {
+                                    s.world_set = false;
+                                    true
+                                } else {
+                                    // Still traverse through already-invalidated or
+                                    // changed children only if they have descendants.
+                                    !s.changed
+                                }
+                            }
+                            // An ancestor without og.Transform still passes dirty down.
+                            _ => true,
+                        };
+                        if push_kids && self.children.contains_key(&child) {
+                            stack.push(child);
+                        }
+                    }
+                }
+            }
+            stack.clear();
+            self.chain_buf = stack;
         }
     }
 
@@ -465,6 +505,12 @@ impl Hierarchy {
         }
         let changed = parent != self.parent;
         self.parent = parent;
+        if changed {
+            self.children.clear();
+            for (&child, &p) in &self.parent {
+                self.children.entry(p).or_default().push(child);
+            }
+        }
         changed
     }
 
@@ -562,6 +608,11 @@ impl Hierarchy {
     }
 
     fn drawn_world_of(&mut self, e: u64, depth: usize) -> Mat4 {
+        if let Some(b) = self.blend.as_ref()
+            && let Some(&cached) = b.drawn_cache.get(&e)
+        {
+            return cached;
+        }
         let m = self.tick_world_of(e);
         if self.blend.is_none() || depth > 256 {
             return m;
@@ -573,7 +624,7 @@ impl Hierarchy {
                     .copied()
                     .map(Entity::from_bits)
             });
-        if affected && let Some(mut b) = self.blend.take() {
+        let result = if affected && let Some(mut b) = self.blend.take() {
             let drawn = if b.holds(&self.parent, e) || !b.prev.knows(e) {
                 m
             } else {
@@ -601,12 +652,57 @@ impl Hierarchy {
                 parent * frame * local
             };
             self.blend = Some(b);
-            return drawn;
+            drawn
+        } else if !self.parent.contains_key(&e) && !self.frames.contains_key(&e) {
+            // Fast path for root entities: blend raw TRS bytes directly without
+            // two `Mat4::to_scale_rotation_translation` decompositions.
+            let cur_trs = self.slot(e).map(|(_, d)| d.trs_parts());
+            match (self.blend.as_mut(), cur_trs) {
+                (Some(b), Some((s1, r1, t1))) => {
+                    if b.holds(&self.parent, e) || !b.prev.knows(e) {
+                        m
+                    } else if !b.prev.parent.contains_key(&e)
+                        && !b.prev.frames.contains_key(&e)
+                        && let Some((_, prev_d)) = b.prev.slot(e)
+                    {
+                        let (s0, r0, t0) = prev_d.trs_parts();
+                        let alpha = b.alpha;
+                        if (s0 == s1 && r0 == r1 && t0 == t1)
+                            || alpha >= 1.0
+                            || t0.distance_squared(t1) > b.snap_sq
+                        {
+                            m
+                        } else if alpha <= 0.0 {
+                            b.prev.world_of(e)
+                        } else {
+                            let r = if r0 == r1 {
+                                r1
+                            } else {
+                                og_core::math::quat_slerp(r0, r1, alpha).normalize()
+                            };
+                            Mat4::from_scale_rotation_translation(
+                                s0.lerp(s1, alpha),
+                                r,
+                                t0.lerp(t1, alpha),
+                            )
+                        }
+                    } else {
+                        b.of(&self.parent, e, m)
+                    }
+                }
+                (Some(b), None) => b.of(&self.parent, e, m),
+                (None, _) => m,
+            }
+        } else {
+            match self.blend.as_mut() {
+                Some(b) => b.of(&self.parent, e, m),
+                None => m,
+            }
+        };
+        if let Some(b) = self.blend.as_mut() {
+            b.drawn_cache.insert(e, result);
         }
-        match self.blend.as_mut() {
-            Some(b) => b.of(&self.parent, e, m),
-            None => m,
-        }
+        result
     }
 
     /// The world matrix of an entity at the tick: its local transform after its parents'.
@@ -635,7 +731,9 @@ impl Hierarchy {
             }
             return m;
         }
-        let mut chain = vec![e];
+        let mut chain = std::mem::take(&mut self.chain_buf);
+        chain.clear();
+        chain.push(e);
         let mut cur = e;
         while let Some(&p) = self.parent.get(&cur) {
             if chain.contains(&p) || chain.len() > 256 {
@@ -666,6 +764,8 @@ impl Hierarchy {
                 }
             }
         }
+        chain.clear();
+        self.chain_buf = chain;
         m
     }
 }

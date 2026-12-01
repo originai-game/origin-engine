@@ -121,6 +121,10 @@ pub(crate) struct Ticks {
     pub added: Vec<u64>,
     pub changed: Vec<u64>,
     pub shadow: Vec<Vec<u8>>,
+    /// Per field column: the `Column::written` clock observed at the last
+    /// `diff()`. Untouched columns (`col.written() == last_written[k]`) skip
+    /// the full-column `memcmp` in O(1).
+    pub last_written: Vec<u64>,
 }
 
 /// A column's field size, whether or not it is borrowed (the size never
@@ -179,10 +183,15 @@ impl Archetype {
             .columns_of(position)
             .map(|c| self.columns[c].get_mut().bytes().to_vec())
             .collect();
+        let last_written = self
+            .columns_of(position)
+            .map(|c| self.columns[c].get_mut().written())
+            .collect();
         self.ticks[position] = Some(Ticks {
             added: vec![0; rows],
             changed: vec![0; rows],
             shadow,
+            last_written,
         });
     }
 
@@ -245,6 +254,13 @@ impl Archetype {
             let size = col.size;
             if size == 0 {
                 continue;
+            }
+            let written = col.written();
+            if t.last_written.get(k) == Some(&written) {
+                continue;
+            }
+            if let Some(lw) = t.last_written.get_mut(k) {
+                *lw = written;
             }
             let now = col.bytes();
             let shadow = &mut t.shadow[k];

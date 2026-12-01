@@ -38,6 +38,7 @@ og-ui-paint = { path = "../og-ui-paint" }
 wgpu = { workspace = true }
 glam = { workspace = true }
 bytemuck = { workspace = true }
+wide = "1.7"
 log = { workspace = true }
 # The capture's PNG (capture.rs `png`): image-rs's deflate for filtered
 # image rows.

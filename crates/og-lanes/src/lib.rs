@@ -641,6 +641,31 @@ where
     }
 }
 
+/// `f` on every contiguous chunk of `items` in place with its starting index.
+/// Ideal for 4-wide SIMD kernels (each lane task processes its contiguous
+/// slice in SIMD chunks without per-element lane dispatch overhead).
+pub fn for_each_chunk_indexed<T, F>(site: Site, items: &mut [T], grain: usize, f: F)
+where
+    T: Send,
+    F: Fn(usize, &mut [T]) + Sync + Send,
+{
+    if items.is_empty() {
+        return;
+    }
+    if parallel(site, items.len(), Least::Grains(grain, 2)) {
+        let base = Shared(items.as_mut_ptr());
+        imp::ranges(items.len(), grain, &|a, b| {
+            fault(site);
+            // SAFETY: `imp::ranges` partitions `0..items.len()` into disjoint ranges.
+            let slice = unsafe { std::slice::from_raw_parts_mut(base.at(a), b - a) };
+            f(a, slice);
+        })
+    } else {
+        fault(site);
+        f(0, items);
+    }
+}
+
 /// A pointer into a slice whose items the ranges of [`imp::ranges`] reach
 /// from several threads, each item from one: what `par_map` writes and
 /// `for_each_mut` lends.

@@ -23,14 +23,24 @@ const sites = new Map<string, string | null>();
 /** V8's and JavaScriptCore's frame cap (not in the ES lib). */
 const errors = Error as ErrorConstructor & { stackTraceLimit: number };
 
+/** Explicit opt-in for stack-capture on every world.spawn (avoids `new Error().stack` per spawn in hot loops). */
+let spawnSitesEnabled =
+  (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.OG_SPAWN_SITES === "1";
+
+/** Enable or disable stack-based spawn-site capture for diagnostics. */
+export function setSpawnSites(enabled: boolean): void {
+  spawnSitesEnabled = enabled;
+}
+
 /** Map `bundle`'s frames (its URL or path, as a stack prints it) to their sources with `map`. */
 export function useSourceMap(bundle: string, map: SourceMap): void {
   maps.set(bundle, map);
   sites.clear();
 }
 
-/** The game's own line in the calling stack, or null when no frame is (the engine spawning, no map on the web). */
+/** The game's own line in the calling stack, or null when disabled or no frame matches. */
 export function spawnSite(root: string | undefined): string | null {
+  if (!spawnSitesEnabled) return null;
   const limit = errors.stackTraceLimit;
   errors.stackTraceLimit = FRAMES;
   const stack = new Error().stack ?? "";

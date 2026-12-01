@@ -160,7 +160,8 @@ function dispatchCall(kind: number, engine: number, id: number, query: number, t
       }
     }
     try {
-      uiReactors.get(engine)?.flush();
+      const reactor = uiReactors.get(engine);
+      if (reactor?.isDirty) reactor.flush();
     } finally {
       rt.inGame--;
       rt.running = outer;

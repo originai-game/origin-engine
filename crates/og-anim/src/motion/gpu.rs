@@ -860,31 +860,52 @@ impl Gpu {
     }
 
     /// The student: pass 1 picks the count on the GPU, pass 2 gives the root
-    /// path and the token logits, whose argmax is taken on readback.
+    /// path and the token logits, whose argmax is taken on readback. Plans are
+    /// cached by power-of-two batch bucket (`1, 2, 4, 8, ...`) so varying
+    /// agent counts never thrash GPU scratch allocations.
     pub async fn student(&mut self, inputs: &StudentInputs) -> Result<StudentOutput, GpuError> {
         let n = inputs.n;
-        let plan = match self.students.remove(&n) {
+        let bucket = n.max(1).next_power_of_two();
+        let plan = match self.students.remove(&bucket) {
             Some(plan) => plan,
-            None => self.student_plan(n),
+            None => self.student_plan(bucket),
+        };
+        let (slots_pad, allowed_pad);
+        let (slots_slice, allowed_slice) = if bucket == n {
+            (inputs.slots.as_slice(), inputs.allowed.as_slice())
+        } else {
+            let slot_stride = inputs.slots.len() / n.max(1);
+            slots_pad = {
+                let mut v = vec![0.0f32; bucket * slot_stride];
+                v[..inputs.slots.len()].copy_from_slice(&inputs.slots);
+                v
+            };
+            let allow_stride = inputs.allowed.len() / n.max(1);
+            allowed_pad = {
+                let mut v = vec![0.0f32; bucket * allow_stride];
+                v[..inputs.allowed.len()].copy_from_slice(&inputs.allowed);
+                v
+            };
+            (slots_pad.as_slice(), allowed_pad.as_slice())
         };
         let read = self
             .run(
                 &plan,
                 &[
-                    bytemuck::cast_slice(&inputs.slots),
-                    bytemuck::cast_slice(&inputs.allowed),
+                    bytemuck::cast_slice(slots_slice),
+                    bytemuck::cast_slice(allowed_slice),
                 ],
             )
             .await;
         if self.students.len() >= PLANS {
             self.students.clear();
         }
-        self.students.insert(n, plan);
+        self.students.insert(bucket, plan);
         let read = read?;
         let root_all: &[f32] = bytemuck::cast_slice(&read[1]);
         let pose_all: &[f32] = bytemuck::cast_slice(&read[2]);
         let mut out = StudentOutput {
-            counts: read[0].iter().map(|c| c + 6).collect(),
+            counts: read[0].iter().take(n).map(|c| c + 6).collect(),
             root: vec![0.0; n * FRAMES * 5],
             tokens: vec![0; n * MAX_TOKENS * HEADS],
         };
@@ -1074,30 +1095,63 @@ impl Gpu {
         r.plan(vec![slots, allowed], vec![count, root, pose])
     }
 
-    /// The decoder: `[n,64,365]` normalised local motion features.
+    /// The decoder: `[n,64,365]` normalised local motion features. Plans are
+    /// cached by power-of-two batch bucket (`1, 2, 4, 8, ...`).
     pub async fn decoder(&mut self, inputs: &DecoderInputs) -> Result<Vec<f32>, GpuError> {
         let n = inputs.n;
-        let plan = match self.decoders.remove(&n) {
+        let bucket = n.max(1).next_power_of_two();
+        let plan = match self.decoders.remove(&bucket) {
             Some(plan) => plan,
-            None => self.decoder_plan(n),
+            None => self.decoder_plan(bucket),
+        };
+        let (codes_p, mask_p, ext_p, tgt_p, has_p);
+        let pad_f32 = |src: &[f32]| {
+            let stride = src.len() / n.max(1);
+            let mut v = vec![0.0f32; bucket * stride];
+            v[..src.len()].copy_from_slice(src);
+            v
+        };
+        let (codes, mask, external, target, has_target) = if bucket == n {
+            (
+                inputs.codes.as_slice(),
+                inputs.token_mask.as_slice(),
+                inputs.external.as_slice(),
+                inputs.target.as_slice(),
+                inputs.has_target.as_slice(),
+            )
+        } else {
+            codes_p = pad_f32(&inputs.codes);
+            mask_p = pad_f32(&inputs.token_mask);
+            ext_p = pad_f32(&inputs.external);
+            tgt_p = pad_f32(&inputs.target);
+            has_p = pad_f32(&inputs.has_target);
+            (
+                codes_p.as_slice(),
+                mask_p.as_slice(),
+                ext_p.as_slice(),
+                tgt_p.as_slice(),
+                has_p.as_slice(),
+            )
         };
         let read = self
             .run(
                 &plan,
                 &[
-                    bytemuck::cast_slice(&inputs.codes),
-                    bytemuck::cast_slice(&inputs.token_mask),
-                    bytemuck::cast_slice(&inputs.external),
-                    bytemuck::cast_slice(&inputs.target),
-                    bytemuck::cast_slice(&inputs.has_target),
+                    bytemuck::cast_slice(codes),
+                    bytemuck::cast_slice(mask),
+                    bytemuck::cast_slice(external),
+                    bytemuck::cast_slice(target),
+                    bytemuck::cast_slice(has_target),
                 ],
             )
             .await;
         if self.decoders.len() >= PLANS {
             self.decoders.clear();
         }
-        self.decoders.insert(n, plan);
-        Ok(bytemuck::cast_slice(&read?[0]).to_vec())
+        self.decoders.insert(bucket, plan);
+        let read = read?;
+        let all: &[f32] = bytemuck::cast_slice(&read[0]);
+        Ok(all[..n * FRAMES * LOCAL_FEATURES].to_vec())
     }
 
     fn decoder_plan(&self, n: usize) -> Plan {

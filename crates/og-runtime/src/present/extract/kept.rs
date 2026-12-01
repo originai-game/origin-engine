@@ -193,9 +193,13 @@ pub(crate) struct Build {
     /// Whether camera position and projection also match (rotation-only
     /// camera movement keeps this true for 100% cache hit without LOD math).
     camera_same: bool,
-    /// Per row of this frame, whether its inputs are the last frame's
-    /// (copied only when `static_reusable`).
-    same: Vec<bool>,
+    /// Per row of this frame, the matching index in `self.kept.last` whose
+    /// inputs match bit for bit (keyed by `entity` when row indices shift due
+    /// to spawns/despawns).
+    same_from: Vec<Option<usize>>,
+    /// True only when every row matched at the exact same positional index
+    /// (required for whole-list zero-copy `repeats`).
+    positional_all: bool,
     copied: usize,
     fresh: usize,
     hlod_copied: bool,
@@ -243,11 +247,32 @@ impl KeptModels {
                 .last
                 .view
                 .is_some_and(|v| v.camera_lod == view.camera_lod);
-        let same = rows
-            .iter()
-            .enumerate()
-            .map(|(i, r)| self.last.rows.get(i).is_some_and(|l| l.same(r)))
-            .collect();
+        let mut positional_all = rows.len() == self.last.rows.len();
+        let mut same_from: Vec<Option<usize>> = Vec::with_capacity(rows.len());
+        let mut any_miss = false;
+        for (i, r) in rows.iter().enumerate() {
+            if self.last.rows.get(i).is_some_and(|l| l.same(r)) {
+                same_from.push(Some(i));
+            } else {
+                same_from.push(None);
+                positional_all = false;
+                any_miss = true;
+            }
+        }
+        if any_miss && !self.last.rows.is_empty() {
+            let mut last_by_entity: og_core::IdMap<u64, usize> = og_core::IdMap::new();
+            for (j, l) in self.last.rows.iter().enumerate() {
+                last_by_entity.insert(l.entity, j);
+            }
+            for (i, r) in rows.iter().enumerate() {
+                if same_from[i].is_none()
+                    && let Some(&j) = last_by_entity.get(&r.entity)
+                    && self.last.rows[j].same(r)
+                {
+                    same_from[i] = Some(j);
+                }
+            }
+        }
         let next = &mut self.next;
         next.rows = rows;
         next.drew.clear();
@@ -262,7 +287,8 @@ impl KeptModels {
             view,
             static_reusable,
             camera_same,
-            same,
+            same_from,
+            positional_all,
             copied: 0,
             fresh: 0,
             hlod_copied: false,
@@ -288,8 +314,7 @@ impl Build {
         let last = &self.kept.last;
         let copy = self.camera_same
             && settled
-            && self.same.len() == last.rows.len()
-            && self.same.iter().all(|&s| s)
+            && self.positional_all
             && last.hlod.as_ref().is_some_and(|h| h.0 == inputs);
         if let (true, Some((_, from, to))) = (copy, &last.hlod) {
             append(last, scene, keys, *from, *to);
@@ -336,14 +361,15 @@ impl Build {
         keys: &mut Vec<(u64, u32)>,
     ) -> Option<Option<u8>> {
         let last = &self.kept.last;
-        if !self.static_reusable || !self.same[i] {
+        if !self.static_reusable {
             return None;
         }
-        let d = last.drew[i];
+        let j = self.same_from[i]?;
+        let d = last.drew[j];
         if d.replaced != replaced || !d.copyable || (!self.camera_same && d.has_lod && !replaced) {
             return None;
         }
-        append(last, scene, keys, last.at[i], last.at[i + 1]);
+        append(last, scene, keys, last.at[j], last.at[j + 1]);
         self.kept.next.drew.push(d);
         self.copied += 1;
         Some((!replaced).then_some(d.level))
@@ -359,14 +385,17 @@ impl Build {
         keys: &mut Vec<(u64, u32)>,
     ) -> bool {
         let last = &self.kept.last;
-        if !self.static_reusable || !self.same[i] {
+        if !self.static_reusable {
             return false;
         }
-        let d = last.drew[i];
+        let Some(j) = self.same_from[i] else {
+            return false;
+        };
+        let d = last.drew[j];
         if d.replaced || !d.copyable || d.level != level {
             return false;
         }
-        append(last, scene, keys, last.at[i], last.at[i + 1]);
+        append(last, scene, keys, last.at[j], last.at[j + 1]);
         self.kept.next.drew.push(d);
         self.copied += 1;
         true
@@ -399,7 +428,8 @@ impl Build {
             view,
             static_reusable,
             camera_same: _,
-            same,
+            same_from,
+            positional_all,
             copied,
             fresh,
             hlod_copied,
@@ -414,11 +444,7 @@ impl Build {
             impostors: scene.objects.impostors.len(),
         });
         let hlod_same = hlod_copied || (kept.last.hlod.is_none() && next.hlod.is_none());
-        let whole = static_reusable
-            && fresh == 0
-            && !fractured
-            && hlod_same
-            && same.len() == kept.last.rows.len();
+        let whole = static_reusable && fresh == 0 && !fractured && hlod_same && positional_all;
         // Every model copied, from the start of both lists: the models'
         // instances are the last list's.
         kept.repeats = (whole && next.start == 0 && kept.last.start == 0)
@@ -426,13 +452,13 @@ impl Build {
         if whole {
             return kept;
         }
-        let matched = same.iter().filter(|&&s| s).count();
+        let matched = same_from.iter().filter(|s| s.is_some()).count();
         let static_still = kept
             .last
             .view
             .is_some_and(|v| v.static_view == view.static_view);
         next.view = Some(view);
-        next.stored = static_still && 2 * matched >= same.len();
+        next.stored = static_still && 2 * matched >= same_from.len();
         if next.stored {
             let objects = &scene.objects;
             next.instances.extend_from_slice(&objects.instances);

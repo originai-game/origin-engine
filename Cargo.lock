@@ -3361,6 +3361,7 @@ dependencies = [
  "serde",
  "serde_json",
  "wgpu",
+ "wide 1.7.1",
 ]
 
 [[package]]
@@ -3856,6 +3857,7 @@ dependencies = [
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "wgpu",
+ "wide 1.7.1",
  "windows",
 ]
 

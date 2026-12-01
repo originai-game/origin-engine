@@ -285,22 +285,84 @@ impl Frustum {
     /// The CPU cull's tests: every marked `inside[k]` becomes whether
     /// `spheres[k]` touches the volume; an unmarked one stays false and
     /// its sphere is not read. Each flag is its own sphere's, so the
-    /// result is the same on any number of threads. On the lanes
-    /// (og-lanes' `cull` site, [`CULL_GRAIN`] bounds a task) from
-    /// [`CULL_LANES_FROM`] bounds, serially below.
+    /// result is the same on any number of threads. Uses 4-wide SoA SIMD
+    /// (`wide::f32x4`) per chunk on SSE2 / NEON / WASM-SIMD128, split across
+    /// lanes (og-lanes' `cull` site, [`CULL_GRAIN`] bounds a task) from
+    /// [`CULL_LANES_FROM`] bounds.
     pub fn test_spheres(&self, inside: &mut [bool], spheres: &[(Vec3, f32)]) {
-        let grain = if inside.len() >= CULL_LANES_FROM {
-            CULL_GRAIN
-        } else {
-            // One grain of everything: og-lanes runs it on this thread.
-            inside.len()
-        };
-        og_lanes::for_each_indexed(og_lanes::Site::Cull, inside, grain, |k, v| {
-            if *v {
-                let (c, r) = spheres[k];
-                *v = self.intersects_sphere(c, r);
+        use wide::f32x4;
+        let planes = &self.0;
+        let test_chunk = |base: usize, chunk: &mut [bool]| {
+            let mut i = 0;
+            let n = chunk.len();
+            while i + 4 <= n {
+                let any = chunk[i] | chunk[i + 1] | chunk[i + 2] | chunk[i + 3];
+                if !any {
+                    i += 4;
+                    continue;
+                }
+                let s0 = spheres[base + i];
+                let s1 = spheres[base + i + 1];
+                let s2 = spheres[base + i + 2];
+                let s3 = spheres[base + i + 3];
+                let cx = f32x4::new([s0.0.x, s1.0.x, s2.0.x, s3.0.x]);
+                let cy = f32x4::new([s0.0.y, s1.0.y, s2.0.y, s3.0.y]);
+                let cz = f32x4::new([s0.0.z, s1.0.z, s2.0.z, s3.0.z]);
+                let neg_r = f32x4::new([-s0.1, -s1.1, -s2.1, -s3.1]);
+                let mut mask = f32x4::from([
+                    if chunk[i] {
+                        f32::from_bits(u32::MAX)
+                    } else {
+                        0.0
+                    },
+                    if chunk[i + 1] {
+                        f32::from_bits(u32::MAX)
+                    } else {
+                        0.0
+                    },
+                    if chunk[i + 2] {
+                        f32::from_bits(u32::MAX)
+                    } else {
+                        0.0
+                    },
+                    if chunk[i + 3] {
+                        f32::from_bits(u32::MAX)
+                    } else {
+                        0.0
+                    },
+                ]);
+                for p in planes {
+                    let dist = f32x4::splat(p.x) * cx
+                        + f32x4::splat(p.y) * cy
+                        + f32x4::splat(p.z) * cz
+                        + f32x4::splat(p.w);
+                    mask &= dist.simd_ge(neg_r);
+                    if mask.to_bitmask() == 0 {
+                        break;
+                    }
+                }
+                let bits = mask.to_bitmask();
+                chunk[i] = (bits & 1) != 0;
+                chunk[i + 1] = (bits & 2) != 0;
+                chunk[i + 2] = (bits & 4) != 0;
+                chunk[i + 3] = (bits & 8) != 0;
+                i += 4;
             }
-        });
+            while i < n {
+                if chunk[i] {
+                    let (c, r) = spheres[base + i];
+                    chunk[i] = self.intersects_sphere(c, r);
+                }
+                i += 1;
+            }
+        };
+        if inside.len() >= CULL_LANES_FROM {
+            // Split into `CULL_GRAIN`-sized tasks across lanes; each task
+            // runs the 4-wide SIMD kernel over its contiguous slice.
+            og_lanes::for_each_chunk_indexed(og_lanes::Site::Cull, inside, CULL_GRAIN, test_chunk);
+        } else {
+            test_chunk(0, inside);
+        }
     }
 }
 

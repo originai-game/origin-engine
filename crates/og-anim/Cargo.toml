@@ -16,6 +16,7 @@ og-lanes = { path = "../og-lanes" }
 og-blob = { path = "../og-blob" }
 og-bundle = { path = "../og-bundle" }
 glam = { workspace = true }
+wide = "1.7"
 # og.motion (feature `motion`): the weights are a bundle (one safetensors
 # file, the og-motion-train repository's export), parsed here; the model
 # runs in Rust on the CPU (the engine's path, the same bits on every host)

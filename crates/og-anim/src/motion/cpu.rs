@@ -235,19 +235,66 @@ pub(crate) fn linear(x: &[f32], rows: usize, w: &[f32], b: &[f32]) -> Vec<f32> {
 }
 
 fn layer_norm(x: &mut [f32], width: usize, w: &[f32], b: &[f32]) {
+    use wide::f32x4;
     for row in x.chunks_exact_mut(width) {
-        let mean = row.iter().sum::<f32>() / width as f32;
-        let var = row.iter().map(|v| (v - mean) * (v - mean)).sum::<f32>() / width as f32;
-        let inv = 1.0 / (var + 1e-5).sqrt();
-        for (i, v) in row.iter_mut().enumerate() {
-            *v = (*v - mean) * inv * w[i] + b[i];
+        let mut sum_v = f32x4::ZERO;
+        let mut i = 0;
+        while i + 4 <= width {
+            sum_v += f32x4::new([row[i], row[i + 1], row[i + 2], row[i + 3]]);
+            i += 4;
+        }
+        let mut sum = sum_v.reduce_add();
+        while i < width {
+            sum += row[i];
+            i += 1;
+        }
+        let mean = sum / width as f32;
+        let mean_v = f32x4::splat(mean);
+        let mut var_v = f32x4::ZERO;
+        i = 0;
+        while i + 4 <= width {
+            let d = f32x4::new([row[i], row[i + 1], row[i + 2], row[i + 3]]) - mean_v;
+            var_v += d * d;
+            i += 4;
+        }
+        let mut var = var_v.reduce_add();
+        while i < width {
+            let d = row[i] - mean;
+            var += d * d;
+            i += 1;
+        }
+        let inv = 1.0 / (var / width as f32 + 1e-5).sqrt();
+        let inv_v = f32x4::splat(inv);
+        i = 0;
+        while i + 4 <= width {
+            let v = f32x4::new([row[i], row[i + 1], row[i + 2], row[i + 3]]);
+            let wv = f32x4::new([w[i], w[i + 1], w[i + 2], w[i + 3]]);
+            let bv = f32x4::new([b[i], b[i + 1], b[i + 2], b[i + 3]]);
+            let out: [f32; 4] = ((v - mean_v) * inv_v * wv + bv).into();
+            row[i..i + 4].copy_from_slice(&out);
+            i += 4;
+        }
+        while i < width {
+            row[i] = (row[i] - mean) * inv * w[i] + b[i];
+            i += 1;
         }
     }
 }
 
 fn relu(x: &mut [f32]) {
-    for v in x {
-        *v = v.max(0.0);
+    use wide::f32x4;
+    let zero = f32x4::ZERO;
+    let mut i = 0;
+    let n = x.len();
+    while i + 4 <= n {
+        let v = f32x4::new([x[i], x[i + 1], x[i + 2], x[i + 3]]).max(zero);
+        let out: [f32; 4] = v.into();
+        x[i..i + 4].copy_from_slice(&out);
+        i += 4;
+    }
+    while i < n {
+        x[i] = x[i].max(0.0);
+        i += 1;
     }
 }
 

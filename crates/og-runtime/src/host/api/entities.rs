@@ -189,8 +189,10 @@ pub fn og_world_spawn(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
 }
 
 /// `e` and every entity whose og.Parent chain reaches it, children first.
+/// Uses a reverse parent->children adjacency map for O(P + subtree) traversal
+/// instead of O(K^2 + K * P) repeated scans.
 pub(crate) fn with_descendants(world: &World, root: Entity) -> Result<Vec<Entity>, String> {
-    let mut parents: Vec<(Entity, Entity)> = Vec::new();
+    let mut children: og_core::IdMap<u64, Vec<Entity>> = og_core::IdMap::new();
     if let Ok(id) = world.id_by_name("og.Parent") {
         let field = world.field_by_id(id, "entity").map_err(err)?;
         let q = QueryDesc {
@@ -199,18 +201,25 @@ pub(crate) fn with_descendants(world: &World, root: Entity) -> Result<Vec<Entity
         };
         for a in world.query(&q).map_err(err)? {
             let p = a.read::<u64>(field).map_err(err)?;
-            for (child, parent) in a.entities().iter().zip(p.iter()) {
-                parents.push((*child, Entity::from_bits(*parent)));
+            for (&child, &parent_bits) in a.entities().iter().zip(p.iter()) {
+                children.entry(parent_bits).or_default().push(child);
             }
         }
     }
+    if children.is_empty() {
+        return Ok(vec![root]);
+    }
     let mut out = vec![root];
+    let mut seen: og_core::IdMap<u64, ()> = og_core::IdMap::new();
+    seen.insert(root.to_bits(), ());
     let mut i = 0;
     while i < out.len() {
-        let cur = out[i];
-        for (child, parent) in &parents {
-            if *parent == cur && !out.contains(child) {
-                out.push(*child);
+        let cur = out[i].to_bits();
+        if let Some(kids) = children.get(&cur) {
+            for &child in kids {
+                if seen.insert(child.to_bits(), ()).is_none() {
+                    out.push(child);
+                }
             }
         }
         i += 1;

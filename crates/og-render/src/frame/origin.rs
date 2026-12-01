@@ -117,22 +117,100 @@ impl RenderScene {
                 }
             }
         }
-        for i in &mut self.objects.instances {
-            if self
-                .mesh_visual
-                .get(i.mesh.index())
-                .is_none_or(Option::is_none)
-            {
-                moved(&mut i.transform, d);
+        let has_visual = self.mesh_visual.iter().any(Option::is_some);
+        if !has_visual {
+            use wide::f32x4;
+            let dx = f32x4::splat(d.x);
+            let dy = f32x4::splat(d.y);
+            let dz = f32x4::splat(d.z);
+            let insts = &mut self.objects.instances;
+            let mut k = 0;
+            while k + 4 <= insts.len() {
+                let wx: [f32; 4] = (f32x4::new([
+                    insts[k].transform.w_axis.x,
+                    insts[k + 1].transform.w_axis.x,
+                    insts[k + 2].transform.w_axis.x,
+                    insts[k + 3].transform.w_axis.x,
+                ]) + dx)
+                    .into();
+                let wy: [f32; 4] = (f32x4::new([
+                    insts[k].transform.w_axis.y,
+                    insts[k + 1].transform.w_axis.y,
+                    insts[k + 2].transform.w_axis.y,
+                    insts[k + 3].transform.w_axis.y,
+                ]) + dy)
+                    .into();
+                let wz: [f32; 4] = (f32x4::new([
+                    insts[k].transform.w_axis.z,
+                    insts[k + 1].transform.w_axis.z,
+                    insts[k + 2].transform.w_axis.z,
+                    insts[k + 3].transform.w_axis.z,
+                ]) + dz)
+                    .into();
+                for j in 0..4 {
+                    insts[k + j].transform.w_axis.x = wx[j];
+                    insts[k + j].transform.w_axis.y = wy[j];
+                    insts[k + j].transform.w_axis.z = wz[j];
+                }
+                k += 4;
             }
-        }
-        for (index, m) in self.objects.previous_transforms.iter_mut().enumerate() {
-            if self.objects.instances.get(index).is_none_or(|i| {
-                self.mesh_visual
+            while k < insts.len() {
+                moved(&mut insts[k].transform, d);
+                k += 1;
+            }
+            let prevs = &mut self.objects.previous_transforms;
+            k = 0;
+            while k + 4 <= prevs.len() {
+                let wx: [f32; 4] = (f32x4::new([
+                    prevs[k].w_axis.x,
+                    prevs[k + 1].w_axis.x,
+                    prevs[k + 2].w_axis.x,
+                    prevs[k + 3].w_axis.x,
+                ]) + dx)
+                    .into();
+                let wy: [f32; 4] = (f32x4::new([
+                    prevs[k].w_axis.y,
+                    prevs[k + 1].w_axis.y,
+                    prevs[k + 2].w_axis.y,
+                    prevs[k + 3].w_axis.y,
+                ]) + dy)
+                    .into();
+                let wz: [f32; 4] = (f32x4::new([
+                    prevs[k].w_axis.z,
+                    prevs[k + 1].w_axis.z,
+                    prevs[k + 2].w_axis.z,
+                    prevs[k + 3].w_axis.z,
+                ]) + dz)
+                    .into();
+                for j in 0..4 {
+                    prevs[k + j].w_axis.x = wx[j];
+                    prevs[k + j].w_axis.y = wy[j];
+                    prevs[k + j].w_axis.z = wz[j];
+                }
+                k += 4;
+            }
+            while k < prevs.len() {
+                moved(&mut prevs[k], d);
+                k += 1;
+            }
+        } else {
+            for i in &mut self.objects.instances {
+                if self
+                    .mesh_visual
                     .get(i.mesh.index())
                     .is_none_or(Option::is_none)
-            }) {
-                moved(m, d);
+                {
+                    moved(&mut i.transform, d);
+                }
+            }
+            for (index, m) in self.objects.previous_transforms.iter_mut().enumerate() {
+                if self.objects.instances.get(index).is_none_or(|i| {
+                    self.mesh_visual
+                        .get(i.mesh.index())
+                        .is_none_or(Option::is_none)
+                }) {
+                    moved(m, d);
+                }
             }
         }
         for m in self
