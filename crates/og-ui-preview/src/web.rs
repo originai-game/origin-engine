@@ -1,20 +1,31 @@
 //! The preview as a wasm-bindgen module (`packages/engine/src/ui/preview.ts`
 //! loads it): one [`Preview`] a module instance, its frames drawn on an
-//! OffscreenCanvas by og-render's renderer, whose scene holds only the
-//! UI's paint. Values cross as the engine's: OGWire `UiPatch`,
+//! OffscreenCanvas by og-ui-paint's paint pass on a WebGPU device of its
+//! own, with no renderer. Values cross as the engine's: OGWire `UiPatch`,
 //! `UiPatchReply`, `Viewport`, `UiLayout`, and `Result` for what can refuse.
 
 use crate::{Preview, Settings};
 use og_api::wire;
-use og_render::{Backend, RenderDesc, RenderScene, RenderTarget, Renderer};
+use og_ui_paint::{GroupCx, PaintBind, PaintRenderer, Under};
 use std::cell::RefCell;
 use wasm_bindgen::prelude::*;
 
+/// The canvas's device, its surface and the paint pass drawing on it.
+struct Canvas {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    surface: wgpu::Surface<'static>,
+    config: wgpu::SurfaceConfiguration,
+    paint: PaintRenderer,
+    sprite_layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
+    /// What a run that samples nothing binds as group 1.
+    white: wgpu::BindGroup,
+}
+
 struct State {
     preview: Preview,
-    /// The canvas's renderer once attached, and the scene it draws.
-    renderer: Option<Renderer>,
-    scene: RenderScene,
+    canvas: Option<Canvas>,
 }
 
 thread_local! {
@@ -23,15 +34,9 @@ thread_local! {
 
 fn with<T>(f: impl FnOnce(&mut State) -> T) -> T {
     STATE.with(|s| {
-        f(s.borrow_mut().get_or_insert_with(|| {
-            let preview = Preview::new();
-            let mut scene = RenderScene::new();
-            scene.ui.glyphs = preview.atlas();
-            State {
-                preview,
-                renderer: None,
-                scene,
-            }
+        f(s.borrow_mut().get_or_insert_with(|| State {
+            preview: Preview::new(),
+            canvas: None,
         }))
     })
 }
@@ -48,29 +53,96 @@ async fn attach(canvas: web_sys::OffscreenCanvas) -> Result<(), String> {
     if !wgpu::util::is_browser_webgpu_supported().await {
         return Err("no WebGPU adapter: this page offers no WebGPU (navigator.gpu)".into());
     }
-    let desc = RenderDesc {
-        width: canvas.width().max(1),
-        height: canvas.height().max(1),
-        backend: Backend::WebGpu,
-        ..RenderDesc::default()
-    };
-    let instance = desc.backend.instance();
-    // Selected before the canvas is bound: its context type cannot change.
-    let adapter = og_render::request_adapter(&instance, &desc, None)
+    let (width, height) = (canvas.width().max(1), canvas.height().max(1));
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+        backends: wgpu::Backends::BROWSER_WEBGPU,
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
+    });
+    let surface = instance
+        .create_surface(wgpu::SurfaceTarget::OffscreenCanvas(canvas))
+        .map_err(|e| format!("surface: {e}"))?;
+    let adapter = instance
+        .request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            compatible_surface: Some(&surface),
+            force_fallback_adapter: false,
+            // The paint pass's needs, as the renderer's (og-render's init.rs).
+            feature_level: wgpu::FeatureLevel::Compatibility,
+            ..Default::default()
+        })
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| format!("no WebGPU adapter: {e}"))?;
     if adapter.get_info().device_type == wgpu::DeviceType::Cpu {
         return Err(
             "the WebGPU adapter is a software one, whose frames a canvas cannot present".into(),
         );
     }
-    let surface = instance
-        .create_surface(wgpu::SurfaceTarget::OffscreenCanvas(canvas))
-        .map_err(|e| format!("surface: {e}"))?;
-    let renderer = Renderer::on_adapter(&desc, adapter, Some(surface))
+    let (device, queue) = adapter
+        .request_device(&wgpu::DeviceDescriptor {
+            label: Some("og-ui-preview"),
+            ..Default::default()
+        })
         .await
-        .map_err(|e| e.to_string())?;
-    with(|s| s.renderer = Some(renderer));
+        .map_err(|e| format!("no WebGPU device: {e}"))?;
+    // The canvas's plain format: the paint pass blends encoded values in
+    // it as CSS does, with no layer of its own.
+    let caps = surface.get_capabilities(&adapter);
+    let format = caps
+        .formats
+        .iter()
+        .copied()
+        .find(|f| matches!(f, wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Rgba8Unorm))
+        .ok_or("the canvas offers no 8-bit format")?;
+    // Premultiplied: the page shows through what the UI leaves clear.
+    let alpha_mode = if caps.alpha_modes.contains(&wgpu::CompositeAlphaMode::PreMultiplied) {
+        wgpu::CompositeAlphaMode::PreMultiplied
+    } else {
+        wgpu::CompositeAlphaMode::Opaque
+    };
+    let config = wgpu::SurfaceConfiguration {
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        format,
+        width,
+        height,
+        present_mode: wgpu::PresentMode::Fifo,
+        alpha_mode,
+        color_space: wgpu::SurfaceColorSpace::Srgb,
+        view_formats: Vec::new(),
+        desired_maximum_frame_latency: 2,
+    };
+    surface.configure(&device, &config);
+    let sprite_layout = og_gpu::sprite_layout(&device);
+    let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+        label: Some("ui preview"),
+        address_mode_u: wgpu::AddressMode::ClampToEdge,
+        address_mode_v: wgpu::AddressMode::ClampToEdge,
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        ..Default::default()
+    });
+    let white = og_gpu::target_texture(
+        &device,
+        "ui preview white",
+        1,
+        1,
+        wgpu::TextureFormat::Rgba8Unorm,
+        wgpu::TextureUsages::TEXTURE_BINDING,
+    )
+    .create_view(&Default::default());
+    let white = og_gpu::sprite_bind_group(&device, &queue, &sprite_layout, &white, &sampler, [0.0; 4]);
+    let paint = PaintRenderer::new(&device, format, &sprite_layout);
+    with(|s| {
+        s.canvas = Some(Canvas {
+            device,
+            queue,
+            surface,
+            config,
+            paint,
+            sprite_layout,
+            sampler,
+            white,
+        })
+    });
     Ok(())
 }
 
@@ -98,11 +170,10 @@ pub fn og_ui_preview_surface(
             bottom: safe_bottom,
         };
         s.preview.set_viewport(v);
-        if let Some(r) = &mut s.renderer {
-            r.resize(
-                (v.width * v.dpr).round() as u32,
-                (v.height * v.dpr).round() as u32,
-            );
+        if let Some(c) = &mut s.canvas {
+            c.config.width = ((v.width * v.dpr).round() as u32).max(1);
+            c.config.height = ((v.height * v.dpr).round() as u32).max(1);
+            c.surface.configure(&c.device, &c.config);
         }
     });
 }
@@ -201,20 +272,78 @@ pub fn og_ui_preview_locale() -> Vec<u8> {
 #[wasm_bindgen]
 pub fn og_ui_preview_frame(seconds: f64) -> Vec<u8> {
     wire::encode_result(with(|s| {
-        if s.preview.frame(seconds) {
-            // The scene's arena is the older one: the tree reuses its capacity.
-            std::mem::swap(s.preview.paint_mut(), &mut s.scene.ui.paint);
+        s.preview.frame(seconds);
+        s.preview.paint_mut().time = seconds as f32;
+        match &mut s.canvas {
+            Some(c) => draw(c, &s.preview),
+            None => Ok(()),
         }
-        s.scene.ui.paint.time = seconds as f32;
-        if let Some(r) = &mut s.renderer {
-            match r.render(&s.scene, &RenderTarget::Surface) {
-                // Neither submitted a frame: the page draws the next one.
-                Ok(_)
-                | Err(og_render::RenderError::DeviceLost(_))
-                | Err(og_render::RenderError::SurfaceOccluded) => {}
-                Err(e) => return Err(e.to_string()),
-            }
-        }
-        Ok(())
     }))
+}
+
+/// The last paint drawn on the canvas: its upload, its groups' layers, then
+/// the main list over a clear frame.
+fn draw(c: &mut Canvas, preview: &Preview) -> Result<(), String> {
+    let frame = match c.surface.get_current_texture() {
+        wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
+        // No frame to draw this time: the page draws the next one.
+        wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => return Ok(()),
+        other => {
+            c.surface.configure(&c.device, &c.config);
+            return Err(format!("the canvas gave no frame: {other:?}"));
+        }
+    };
+    let paint = preview.paint();
+    {
+        let atlas = preview.atlas();
+        let glyphs = atlas.lock().unwrap_or_else(|e| e.into_inner());
+        // No textures: an image waits (the page has none to give yet).
+        c.paint.upload(
+            &c.device,
+            &c.queue,
+            paint,
+            &glyphs,
+            |_| false,
+            0,
+            (c.config.width, c.config.height),
+        );
+    }
+    let view = frame.texture.create_view(&Default::default());
+    let mut encoder = c
+        .device
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("ui preview") });
+    let white = &c.white;
+    let group1 = |_: PaintBind| white;
+    let cx = GroupCx {
+        device: &c.device,
+        queue: &c.queue,
+        group1: &group1,
+        layout: &c.sprite_layout,
+        sampler: &c.sampler,
+        materials: &[],
+        time: paint.time,
+    };
+    let clear = wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT);
+    if c.paint.drawn() && !paint.is_empty() {
+        c.paint.record_groups(&mut encoder, &cx);
+        // A canvas frame is not readable: a backdrop outside a group reads nothing.
+        c.paint.record_main(&mut encoder, &cx, &view, clear, Under::None);
+    } else {
+        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("ui preview clear"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations { load: clear, store: wgpu::StoreOp::Store },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+    }
+    c.queue.submit(Some(encoder.finish()));
+    c.queue.present(frame);
+    Ok(())
 }

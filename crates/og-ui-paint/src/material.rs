@@ -2,7 +2,7 @@
 //! source and uniform ABI. Targets and pipelines survive unchanged frames.
 
 use super::*;
-use crate::ui::{UiMaterialShader, pass::LayerParams, ui_material_module_source};
+use og_render_data::ui::{LayerParams, UiMaterialShader, ui_material_module_source};
 use og_draw::paint::PaintMaterial;
 use std::collections::HashMap;
 
@@ -26,7 +26,7 @@ impl Materials {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn record(
         &mut self,
-        encoder: &mut crate::Encoder,
+        encoder: &mut dyn crate::Passes,
         cx: &GroupCx<'_>,
         index: usize,
         binding: PaintMaterial,
@@ -41,7 +41,7 @@ impl Materials {
             .get(&key)
             .is_none_or(|(old, _)| old != shader)
         {
-            let module = crate::gpu::shader_module(
+            let module = og_gpu::shader_module(
                 cx.device,
                 wgpu::ShaderModuleDescriptor {
                     label: Some("retained UI material"),
@@ -89,7 +89,7 @@ impl Materials {
                     bind_group_layouts: &[None, Some(&group1)],
                     immediate_size: 0,
                 });
-            let pipeline = crate::traffic::create_render_pipeline(
+            let pipeline = og_gpu::traffic::create_render_pipeline(
                 cx.device,
                 &wgpu::RenderPipelineDescriptor {
                     label: Some("retained UI material"),
@@ -108,13 +108,13 @@ impl Materials {
                         entry_point: Some("fs_paint_material"),
                         compilation_options: Default::default(),
                         targets: &[Some(wgpu::ColorTargetState {
-                            format: super::super::pass::LAYER_FORMAT,
+                            format: LAYER_FORMAT,
                             blend: None,
                             write_mask: wgpu::ColorWrites::ALL,
                         })],
                     }),
                     multiview_mask: None,
-                    cache: crate::pipeline_cache::of(cx.device).as_ref(),
+                    cache: og_gpu::pipeline_cache::of(cx.device).as_ref(),
                 },
             );
             self.pipelines.insert(key, (shader.clone(), pipeline));
@@ -133,7 +133,7 @@ impl Materials {
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
-                format: super::super::pass::LAYER_FORMAT,
+                format: LAYER_FORMAT,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                     | wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
@@ -142,7 +142,7 @@ impl Materials {
             self.targets[index] = Some(Target {
                 size,
                 view: texture.create_view(&Default::default()),
-                uniform: crate::traffic::create_buffer(
+                uniform: og_gpu::traffic::create_buffer(
                     cx.device,
                     &wgpu::BufferDescriptor {
                         label: Some("retained UI material parameters"),
@@ -161,7 +161,7 @@ impl Materials {
             sample_uv: [1.0, 1.0, 0.5 / size.0 as f32, 0.5 / size.1 as f32],
             ..Default::default()
         };
-        crate::traffic::write_buffer(cx.queue, &target.uniform, 0, bytemuck::bytes_of(&params));
+        og_gpu::traffic::write_buffer(cx.queue, &target.uniform, 0, bytemuck::bytes_of(&params));
         let pipeline = &self.pipelines[&key].1;
         let group = cx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("retained UI material"),

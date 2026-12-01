@@ -30,10 +30,10 @@
 //! glass does (src/glass.rs).
 
 pub(crate) mod build;
-pub mod filter;
+pub use og_ui_paint::filter;
 pub mod mass;
 pub(crate) mod overlay;
-pub(crate) mod paint;
+pub(crate) use og_ui_paint as paint;
 pub(crate) mod pass;
 
 pub use og_draw::ui::*;

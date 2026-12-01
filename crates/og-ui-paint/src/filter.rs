@@ -1,7 +1,7 @@
 //! SVG filter graphs over UI layers (Filter Effects 1 §9-15): a
-//! [`UiFilter`] on a [`super::UiLayer`] runs its primitives over what the
+//! [`UiFilter`] on a [`og_draw::ui::UiLayer`] runs its primitives over what the
 //! layer drew (SourceGraphic) once it is drawn, or over what lies under it
-//! for a backdrop layer ([`super::UiLayer::backdrop`]), each a full-target
+//! for a backdrop layer ([`og_draw::ui::UiLayer::backdrop`]), each a full-target
 //! pass into a result of the layer's size (`shaders/ui_filter.wgsl`; a
 //! wide blur's inner passes run on its input halved), and
 //! the layer composites the last result instead of what it drew. The
@@ -18,8 +18,8 @@
 //! its axes are the turned Gaussian exactly); lighting computes its
 //! surface and its lights in it.
 
-use super::UiBlend;
-use crate::TextureHandle;
+use og_draw::ui::UiBlend;
+use og_draw::TextureHandle;
 pub use og_draw::ui::filter::*;
 
 /// `struct FilterParams` in ui_filter.wgsl.
@@ -170,7 +170,7 @@ fn blur_levels(frame: &Frame, std_dev: [f32; 2], most: f32) -> u32 {
 /// halvings, when a wide blur is the one primitive that reads it; drawn
 /// with its edges' coverage there, or captured as each texel's box, it is
 /// what those halvings would make. 0 otherwise.
-pub(crate) fn source_level(filter: &super::UiFilter, scale: f32) -> u32 {
+pub fn source_level(filter: &UiFilter, scale: f32) -> u32 {
     let p = &filter.primitives;
     let frame = Frame {
         origin: [0.0; 2],
@@ -239,7 +239,7 @@ fn kept(primitives: &[UiFilterPrimitive], i: usize) -> bool {
 /// px when its reader takes one below the layer's size
 /// ([`FilterRunner::prepare`] with `low`): the layer's size halved that
 /// many times.
-pub(crate) fn result_level(filter: &super::UiFilter, scale: f32) -> u32 {
+pub fn result_level(filter: &UiFilter, scale: f32) -> u32 {
     let frame = Frame {
         origin: [0.0; 2],
         scale,
@@ -698,7 +698,7 @@ struct Pass {
 
 /// A layer's filter this frame: its passes in order and the view of its
 /// result.
-pub(crate) struct Prepared {
+pub struct Prepared {
     passes: Vec<Pass>,
     /// The pooled target its result is in.
     target: usize,
@@ -708,13 +708,13 @@ pub(crate) struct Prepared {
 impl Prepared {
     /// Its passes, which [`FilterRunner::record`] returns when it records
     /// them all.
-    pub(crate) fn passes(&self) -> u32 {
+    pub fn passes(&self) -> u32 {
         self.passes.len() as u32
     }
 }
 
 /// What a layer's filter reads as its source.
-pub(crate) enum Source<'a> {
+pub enum Source<'a> {
     /// What the layer drew, at a level ([`source_level`]: the layer's
     /// size halved that many times).
     Drawn(&'a wgpu::TextureView, u32),
@@ -727,7 +727,7 @@ pub(crate) enum Source<'a> {
 /// it holds sRGB-encoded values (a non-sRGB output, which the tonemap
 /// encodes) the filter decodes, or linear ones it encodes (the paint
 /// pass's filters work on encoded values).
-pub(crate) struct Capture<'a> {
+pub struct Capture<'a> {
     pub view: &'a wgpu::TextureView,
     pub origin: [f32; 2],
     pub scale: f32,
@@ -737,7 +737,7 @@ pub(crate) struct Capture<'a> {
 }
 
 /// A layer read by a filter: its used pixel rectangle in a pooled target.
-pub(crate) struct LayerInput {
+pub struct LayerInput {
     pub view: wgpu::TextureView,
     pub origin: [f32; 2],
     pub scale: f32,
@@ -748,7 +748,7 @@ pub(crate) struct LayerInput {
 /// texture a pass does not read, an image's texture by handle, and a
 /// layer drawn this frame by index (its target's view, top left in CSS
 /// px, and device px per CSS px).
-pub(crate) struct Inputs<'a> {
+pub struct Inputs<'a> {
     pub white: &'a wgpu::TextureView,
     pub texture_view: &'a dyn Fn(TextureHandle) -> Option<wgpu::TextureView>,
     pub layer: &'a dyn Fn(u32) -> Option<LayerInput>,
@@ -756,11 +756,11 @@ pub(crate) struct Inputs<'a> {
 
 /// The filter pipeline, its result targets and parameters, and the
 /// turbulence lattices by seed.
-pub(crate) struct FilterRunner {
+pub struct FilterRunner {
     /// Made the first time a layer's filter runs (deferred.rs): most UIs
     /// have none, and the module with every primitive took 0.4 s of a cold
     /// first frame on Metal.
-    pipeline: crate::deferred::Deferred<wgpu::RenderPipeline>,
+    pipeline: og_gpu::deferred::Deferred<wgpu::RenderPipeline>,
     layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     pool: Pool<Pooled>,
@@ -772,7 +772,7 @@ pub(crate) struct FilterRunner {
 const FILTER_WGSL: &str = wgsl_library!("ui_filter.wgsl");
 
 impl FilterRunner {
-    pub(crate) fn new(device: &wgpu::Device) -> FilterRunner {
+    pub fn new(device: &wgpu::Device) -> FilterRunner {
         let tex = |binding, filterable| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::FRAGMENT,
@@ -821,7 +821,7 @@ impl FilterRunner {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let module = crate::gpu::shader_module(
+        let module = og_gpu::shader_module(
             device,
             wgpu::ShaderModuleDescriptor {
                 label: Some("ui filter"),
@@ -829,8 +829,8 @@ impl FilterRunner {
             },
         );
         let device = device.clone();
-        let pipeline = crate::deferred::Deferred::new(move || {
-            crate::traffic::create_render_pipeline(
+        let pipeline = og_gpu::deferred::Deferred::new(move || {
+            og_gpu::traffic::create_render_pipeline(
                 &device,
                 &wgpu::RenderPipelineDescriptor {
                     label: Some("ui filter"),
@@ -849,13 +849,13 @@ impl FilterRunner {
                         entry_point: Some("fs_filter"),
                         compilation_options: Default::default(),
                         targets: &[Some(wgpu::ColorTargetState {
-                            format: super::pass::LAYER_FORMAT,
+                            format: crate::LAYER_FORMAT,
                             blend: None,
                             write_mask: wgpu::ColorWrites::ALL,
                         })],
                     }),
                     multiview_mask: None,
-                    cache: crate::pipeline_cache::of(&device).as_ref(),
+                    cache: og_gpu::pipeline_cache::of(&device).as_ref(),
                 },
             )
         });
@@ -871,25 +871,25 @@ impl FilterRunner {
     }
 
     /// Makes its pipeline now, before a frame needs it.
-    pub(crate) fn warm(&self) {
-        crate::deferred::Start::start(&self.pipeline);
+    pub fn warm(&self) {
+        og_gpu::deferred::Start::start(&self.pipeline);
     }
 
     /// Frees every target and parameter buffer for a new frame; the
     /// targets stay made for it (let go only when they stood idle).
-    pub(crate) fn begin(&mut self) {
+    pub fn begin(&mut self) {
         self.pool.begin();
         self.next_uniform = 0;
     }
 
     /// Whether `view` is one of its targets, still made.
-    pub(crate) fn holds(&self, view: &wgpu::TextureView) -> bool {
+    pub fn holds(&self, view: &wgpu::TextureView) -> bool {
         self.pool.items().any(|p| p.view == *view)
     }
 
     /// Gives back the targets `prepared` drew in but its result, once its
     /// passes are recorded: a filter prepared after it draws in them.
-    pub(crate) fn done(&mut self, prepared: &Prepared) {
+    pub fn done(&mut self, prepared: &Prepared) {
         for pass in &prepared.passes {
             if pass.target != prepared.target {
                 self.pool.give(pass.target);
@@ -912,7 +912,7 @@ impl FilterRunner {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: super::pass::LAYER_FORMAT,
+            format: crate::LAYER_FORMAT,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
             texture_binding_view_dimension: None,
@@ -969,7 +969,7 @@ impl FilterRunner {
         params: &FilterParams,
     ) -> usize {
         if self.next_uniform == self.uniforms.len() {
-            self.uniforms.push(crate::traffic::create_buffer(
+            self.uniforms.push(og_gpu::traffic::create_buffer(
                 device,
                 &wgpu::BufferDescriptor {
                     label: Some("ui filter"),
@@ -980,7 +980,7 @@ impl FilterRunner {
             ));
         }
         self.next_uniform += 1;
-        crate::traffic::write_buffer(
+        og_gpu::traffic::write_buffer(
             queue,
             &self.uniforms[self.next_uniform - 1],
             0,
@@ -994,11 +994,11 @@ impl FilterRunner {
     /// what the layer drew, for a layer of `size` device px at `origin`
     /// (CSS px) and `scale`. `None` when there is nothing to run.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn prepare(
+    pub fn prepare(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        filter: Option<&super::UiFilter>,
+        filter: Option<&UiFilter>,
         source: Source<'_>,
         size: (u32, u32),
         origin: [f32; 2],
@@ -1012,7 +1012,7 @@ impl FilterRunner {
         let frame = Frame {
             origin,
             scale,
-            space: filter.map_or(super::UiFilter::CSS, |f| f.space),
+            space: filter.map_or(UiFilter::CSS, |f| f.space),
         };
         // A capture only a wide blur reads is taken at that blur's level
         // (each texel the box under it, `source_level`); what a layer drew
@@ -1050,7 +1050,7 @@ impl FilterRunner {
                 };
                 let out = self.take(device, shrink(size, cap));
                 let u = self.uniform(device, queue, &params);
-                let group = crate::bind_group(
+                let group = og_gpu::bind_group(
                     device,
                     "ui filter capture",
                     &self.layout,
@@ -1144,7 +1144,7 @@ impl FilterRunner {
                 from = to;
                 out = self.take(device, shrink(size, to));
                 let u = self.uniform(device, queue, &params);
-                let group = crate::bind_group(
+                let group = og_gpu::bind_group(
                     device,
                     "ui filter",
                     &self.layout,
@@ -1178,7 +1178,7 @@ impl FilterRunner {
                     ..Default::default()
                 };
                 let u = self.uniform(device, queue, &params);
-                let group = crate::bind_group(
+                let group = og_gpu::bind_group(
                     device,
                     "ui filter",
                     &self.layout,
@@ -1203,7 +1203,7 @@ impl FilterRunner {
     }
 
     /// Records a prepared filter's passes.
-    pub(crate) fn record(&self, encoder: &mut crate::Encoder, prepared: &Prepared) -> u32 {
+    pub fn record(&self, encoder: &mut dyn crate::Passes, prepared: &Prepared) -> u32 {
         for pass in &prepared.passes {
             let mut rp = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("ui filter"),
@@ -1233,6 +1233,6 @@ impl FilterRunner {
 }
 
 /// The filter module: the blend modes, then the passes.
-pub(crate) fn source() -> String {
-    format!("{}{}", super::UI_BLEND_MODES_WGSL, FILTER_WGSL)
+pub fn source() -> String {
+    format!("{}{}", og_render_data::ui::UI_BLEND_MODES_WGSL, FILTER_WGSL)
 }

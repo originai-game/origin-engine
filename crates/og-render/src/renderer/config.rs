@@ -3,7 +3,7 @@
 use super::*;
 
 /// The linear HDR colour target every lit pass draws into.
-pub const HDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+pub use og_gpu::HDR_FORMAT;
 pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// The default side of each directional light cascade, in texels
 /// ([`RenderDesc::shadow_map_size`]).

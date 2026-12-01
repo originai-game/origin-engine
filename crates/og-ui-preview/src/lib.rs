@@ -1,7 +1,7 @@
 //! The UI without the game runtime: og-ui-next's retained tree behind the
 //! TSX renderer's op transport (`UiPatch` in, `UiPatchReply` out, the
 //! engine's wire), laid out with og-text and painted into og-draw's arena,
-//! which og-render's paint pass draws on a canvas ([`web`]).
+//! which og-ui-paint's paint pass draws on a canvas ([`web`]).
 //!
 //! [`Preview`] is the host: it answers the surface, the resolved layout and
 //! the locale as the engine does (`og_ui_viewport`, `og_ui_layout`,
@@ -403,6 +403,11 @@ impl Preview {
             self.paint.generation = self.generation;
         }
         painted
+    }
+
+    /// What the last frame painted.
+    pub fn paint(&self) -> &Paint {
+        &self.paint
     }
 
     /// What the last frame painted, for whoever draws it.

@@ -48,7 +48,7 @@ mod native {
         *DIR.lock().unwrap_or_else(|e| e.into_inner()) = CacheDir::Explicit(dir);
     }
 
-    pub(crate) fn dir() -> Option<PathBuf> {
+    pub fn dir() -> Option<PathBuf> {
         match &*DIR.lock().unwrap_or_else(|e| e.into_inner()) {
             CacheDir::Default => default_dir(),
             CacheDir::Explicit(d) => d.clone(),
@@ -64,7 +64,7 @@ mod native {
     }
 
     /// The pipeline cache of `device`, if its renderer keeps one.
-    pub(crate) fn of(device: &wgpu::Device) -> Option<wgpu::PipelineCache> {
+    pub fn of(device: &wgpu::Device) -> Option<wgpu::PipelineCache> {
         caches()
             .iter()
             .find(|(d, _)| d == device)
@@ -72,7 +72,7 @@ mod native {
     }
 
     /// A renderer's cache and the file it lives in.
-    pub(crate) struct DiskCache {
+    pub struct DiskCache {
         device: wgpu::Device,
         cache: wgpu::PipelineCache,
         path: PathBuf,
@@ -165,15 +165,15 @@ mod web {
     /// Ignored in the browser.
     pub fn set_pipeline_cache_dir(_dir: Option<PathBuf>) {}
 
-    pub(crate) fn dir() -> Option<PathBuf> {
+    pub fn dir() -> Option<PathBuf> {
         None
     }
 
-    pub(crate) fn of(_device: &wgpu::Device) -> Option<wgpu::PipelineCache> {
+    pub fn of(_device: &wgpu::Device) -> Option<wgpu::PipelineCache> {
         None
     }
 
-    pub(crate) struct DiskCache;
+    pub struct DiskCache;
 
     impl DiskCache {
         pub fn open(

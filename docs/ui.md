@@ -307,7 +307,8 @@ the engine's wasm and never part of it. `@origingame/engine/jsx`
 the addon's OGWire reply, for a browser, a Worker or a bundler plugin.
 `@origingame/engine/ui/preview` (`crates/og-ui-preview`,
 `scripts/build-ui-preview.sh`) is the retained tree, the text stack and the
-renderer's paint pass with no world: it binds as the UI's host, so `mount`
+paint pass (`crates/og-ui-paint`, which og-render draws in a frame) with no
+renderer and no world: it binds as the UI's host, so `mount`
 and compiled components run unchanged, answers `og_engine_ui_patch`,
 `og_ui_viewport`, `og_ui_layout` and `og_i18n_locale`, and refuses every
 other host call by name (translations, world reads, loaded art). Its page

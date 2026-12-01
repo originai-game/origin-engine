@@ -1110,15 +1110,4 @@ pub(crate) fn overlay_source() -> String {
 
 const OVERLAY_WGSL: &str = wgsl!("overlay.wgsl");
 
-/// One code value of the output `format`, encoded: what a gradient's dither
-/// spreads its pixels across so a shallow ramp shows no steps where the
-/// output stores it. A float output is dithered for the 8 bits a display
-/// or a capture reads it back at.
-pub(crate) fn dither_step(format: wgpu::TextureFormat) -> f32 {
-    use wgpu::TextureFormat as F;
-    match format {
-        F::Rgb10a2Unorm => 1.0 / 1023.0,
-        F::Rgba16Unorm => 1.0 / 65535.0,
-        _ => 1.0 / 255.0,
-    }
-}
+pub(crate) use og_gpu::dither_step;

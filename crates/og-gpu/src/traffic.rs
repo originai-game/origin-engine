@@ -227,7 +227,7 @@ fn count_named(at: &'static Location<'static>, kind: Kind, bytes: u64, ms: f64, 
 /// `create_buffer_init`, which makes and fills it in one call), counted as
 /// the buffer made and the bytes uploaded at its caller.
 #[track_caller]
-pub(crate) fn made_with_contents(size: u64, bytes: u64) {
+pub fn made_with_contents(size: u64, bytes: u64) {
     if ON.load(Ordering::Relaxed) {
         let at = Location::caller();
         count(at, Kind::Buffer, size, 0.0);

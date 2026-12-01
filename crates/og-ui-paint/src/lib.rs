@@ -11,7 +11,7 @@
 //! a glyph quad is resolved against its font's pages then (its first page
 //! with the glyph), and the quads draw in runs of one page each, in the
 //! arena's order, where the UI's layer lies among the overlay's runs
-//! ([`crate::overlay::OverlayFrame::ui_at`]).
+//! (og-render's `OverlayFrame::ui_at`).
 //!
 //! A raster quad ([`PaintKind::Raster`]) reads the glyph atlas
 //! ([`og_draw::glyphs::Atlas`]), whose pages are textures here: one made
@@ -29,24 +29,70 @@
 //! filter pass is in the encoded values the paint blends in, as CSS
 //! filters them.
 
-use super::filter::{
+/// A file of og-render's `shaders/` as the pass compiles it: the copy
+/// og-render-data's build.rs wrote with its `//` comments removed.
+macro_rules! wgsl {
+    ($file:literal) => {
+        include_str!(concat!(env!("OG_RENDER_SHADERS"), "/", $file))
+    };
+}
+
+/// The files of a module that has no frame group, after the library every
+/// shader may call (og-render-data's `LIBRARY_WGSL`), as one `const` text.
+macro_rules! wgsl_library {
+    ($($file:literal),+) => {
+        concat!(wgsl!("hash.wgsl"), wgsl!("common.wgsl"), wgsl!("color.wgsl"), wgsl!("noise.wgsl"), $(wgsl!($file)),+)
+    };
+}
+
+pub mod filter;
+mod material;
+
+use filter::{
     Capture, FilterRunner, Inputs, LayerInput, Source, UiFilter, UiFilterComposite, UiFilterInput,
     UiFilterOp, UiFilterPrimitive,
 };
-use crate::TextureHandle;
-use crate::gpu::data_texture::{DataTexture, data_entry};
+use og_draw::TextureHandle;
+use og_gpu::data_texture::{DataTexture, data_entry};
 use bytemuck::{Pod, Zeroable};
 use og_draw::glyphs::{Atlas, GlyphTier, PLOT};
 use og_draw::paint::{Paint, PaintEffect, PaintKind};
 use std::cell::RefCell;
 use std::ops::Range;
 
-mod material;
+
+/// The format of a group's layer and of every filter pass: linear, half
+/// float, premultiplied.
+pub const LAYER_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+
+/// The command encoder the pass records in: wgpu's, or a renderer's around
+/// it (og-render's writes a frame's timestamps around each pass it begins).
+pub trait Passes {
+    /// `wgpu::CommandEncoder::begin_render_pass`.
+    fn begin_render_pass<'e>(
+        &'e mut self,
+        desc: &wgpu::RenderPassDescriptor<'_>,
+    ) -> wgpu::RenderPass<'e>;
+    /// The encoder itself, for what is no pass (a copy).
+    fn raw(&mut self) -> &mut wgpu::CommandEncoder;
+}
+
+impl Passes for wgpu::CommandEncoder {
+    fn begin_render_pass<'e>(
+        &'e mut self,
+        desc: &wgpu::RenderPassDescriptor<'_>,
+    ) -> wgpu::RenderPass<'e> {
+        wgpu::CommandEncoder::begin_render_pass(self, desc)
+    }
+    fn raw(&mut self) -> &mut wgpu::CommandEncoder {
+        self
+    }
+}
 
 /// `struct PaintGpu` in ui_paint.wgsl.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
-pub(crate) struct PaintGpu {
+pub struct PaintGpu {
     rect: [f32; 4],
     clip: [f32; 4],
     color: [f32; 4],
@@ -71,7 +117,7 @@ const _: () = assert!(std::mem::size_of::<PaintGpu>() == 9 * 16);
 /// font page, a texture's sprite group, or a page of a tier of the glyph
 /// atlas (the paint pass's own).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum PaintBind {
+pub enum PaintBind {
     White,
     Texture(TextureHandle),
     Glyphs(u8, u16),
@@ -96,7 +142,7 @@ struct GroupLayer {
     material: Option<og_draw::paint::PaintMaterial>,
     rect: [i32; 4],
     /// The level a filter group's layer is drawn at: its rect halved that
-    /// many times ([`super::filter::source_level`]).
+    /// many times ([`filter::source_level`]).
     level: u32,
     steps: Vec<Step>,
     /// Its filter over what it filters; a backdrop's also over the pass's
@@ -125,7 +171,7 @@ struct Fx {
 /// readable as a texture, of `size` device px), or the pass's own layer
 /// drawn over its copy of the output when it made one ([`Under::Layer`]
 /// with `true`), or nothing (a backdrop draws nothing).
-pub(crate) enum Under<'a> {
+pub enum Under<'a> {
     Target(&'a wgpu::TextureView, (u32, u32)),
     Layer(bool),
     None,
@@ -134,13 +180,13 @@ pub(crate) enum Under<'a> {
 /// What a group's draw reads from the renderer: a run's group 1 (a font
 /// page or texture), and the sprites' layout and sampler that bind a
 /// result to a composite.
-pub(crate) struct GroupCx<'a> {
+pub struct GroupCx<'a> {
     pub device: &'a wgpu::Device,
     pub queue: &'a wgpu::Queue,
     pub group1: &'a dyn Fn(PaintBind) -> &'a wgpu::BindGroup,
     pub layout: &'a wgpu::BindGroupLayout,
     pub sampler: &'a wgpu::Sampler,
-    pub materials: &'a [crate::UiMaterialShader],
+    pub materials: &'a [og_render_data::ui::UiMaterialShader],
     pub time: f32,
 }
 
@@ -158,7 +204,7 @@ struct GlyphPage {
 
 /// Consecutive instances drawn with one group 1 and one blend mode bound.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct PaintRun {
+pub struct PaintRun {
     pub bind: PaintBind,
     pub blend: u8,
     pub first: u32,
@@ -192,8 +238,8 @@ struct Layer {
 /// The format the paint pass draws in for an output in `output`: one whose
 /// stored value is the encoded one the shader returns. An sRGB output's
 /// plain format, and eight bits for a float output.
-pub(crate) fn encoded_format(output: wgpu::TextureFormat) -> wgpu::TextureFormat {
-    if output == crate::HDR_FORMAT {
+pub fn encoded_format(output: wgpu::TextureFormat) -> wgpu::TextureFormat {
+    if output == og_gpu::HDR_FORMAT {
         wgpu::TextureFormat::Rgba8Unorm
     } else {
         output.remove_srgb_suffix()
@@ -242,17 +288,17 @@ fn blend_state(mode: u8) -> wgpu::BlendState {
     }
 }
 
-pub(crate) struct PaintRenderer {
+pub struct PaintRenderer {
     format: wgpu::TextureFormat,
     output_format: wgpu::TextureFormat,
     /// One pipeline per [`og_draw::paint::PaintBlend`] mode (`[0]` started at
     /// boot; `[1..=3]` started on first use).
-    pipelines: [crate::deferred::Deferred<wgpu::RenderPipeline>; 4],
+    pipelines: [og_gpu::deferred::Deferred<wgpu::RenderPipeline>; 4],
     /// Draws the layer over an output that is not in `format`: blended by
     /// the output, and over a copy of what is behind it, in encoded values.
     composite: Option<(
-        crate::deferred::Deferred<wgpu::RenderPipeline>,
-        crate::deferred::Deferred<wgpu::RenderPipeline>,
+        og_gpu::deferred::Deferred<wgpu::RenderPipeline>,
+        og_gpu::deferred::Deferred<wgpu::RenderPipeline>,
     )>,
     layer: Option<Layer>,
     layout: wgpu::BindGroupLayout,
@@ -288,7 +334,7 @@ pub(crate) struct PaintRenderer {
     pub missing: u32,
     /// The pass in a group's layer (in the filter passes' format), per blend
     /// mode, asked for when a paint first has a group using that mode.
-    layer_pipelines: [crate::deferred::Deferred<wgpu::RenderPipeline>; 4],
+    layer_pipelines: [og_gpu::deferred::Deferred<wgpu::RenderPipeline>; 4],
     /// This upload's groups, each group's (by its index in the paint),
     /// the main list, the filter groups' layers in the order they draw
     /// (innermost first), each quad's first instance and each instance's
@@ -361,12 +407,12 @@ fn preblend_row(rgb: [f32; 3]) -> u32 {
 }
 
 /// Its module: the library every shader may call, then ui_paint.wgsl.
-pub(crate) fn source() -> String {
-    format!("{}{}", crate::LIBRARY_WGSL, wgsl!("ui_paint.wgsl"))
+pub fn source() -> String {
+    format!("{}{}", og_render_data::LIBRARY_WGSL, wgsl!("ui_paint.wgsl"))
 }
 
 fn buffer(device: &wgpu::Device, label: &str, size: u64) -> wgpu::Buffer {
-    crate::traffic::create_buffer(
+    og_gpu::traffic::create_buffer(
         device,
         &wgpu::BufferDescriptor {
             label: Some(label),
@@ -530,7 +576,7 @@ fn write<T: Pod>(
         *buffer = self::buffer(device, label, (bytes.len() as u64).next_power_of_two());
     }
     if !bytes.is_empty() {
-        crate::traffic::write_buffer(queue, buffer, 0, bytes);
+        og_gpu::traffic::write_buffer(queue, buffer, 0, bytes);
     }
     grew
 }
@@ -574,7 +620,7 @@ impl PaintRenderer {
             bind_group_layouts: &[Some(&layout), Some(sprite_layout)],
             immediate_size: 0,
         });
-        let module = crate::gpu::shader_module(
+        let module = og_gpu::shader_module(
             device,
             wgpu::ShaderModuleDescriptor {
                 label: Some("ui paint"),
@@ -588,9 +634,9 @@ impl PaintRenderer {
                         vertex: &'static str,
                         fragment: &'static str| {
             let (device, pl, module) = (device.clone(), pl.clone(), module.clone());
-            crate::deferred::Deferred::anywhere(move || {
+            og_gpu::deferred::Deferred::anywhere(move || {
                 let device = &device;
-                crate::traffic::create_render_pipeline(
+                og_gpu::traffic::create_render_pipeline(
                     device,
                     &wgpu::RenderPipelineDescriptor {
                         label: Some("ui paint"),
@@ -615,7 +661,7 @@ impl PaintRenderer {
                             })],
                         }),
                         multiview_mask: None,
-                        cache: crate::pipeline_cache::of(device).as_ref(),
+                        cache: og_gpu::pipeline_cache::of(device).as_ref(),
                     },
                 )
             })
@@ -638,28 +684,28 @@ impl PaintRenderer {
                 "fs_paint",
             )
         });
-        crate::deferred::Start::start(&pipelines[0]);
+        og_gpu::deferred::Start::start(&pipelines[0]);
         let composite = (format != output_format).then(|| {
             let (blended, behind) = (
                 pipeline(output_format, &pl, blend, "vs_layer", "fs_layer"),
                 pipeline(output_format, &over_pl, None, "vs_layer", "fs_layer_over"),
             );
-            crate::deferred::Start::start(&blended);
-            crate::deferred::Start::start(&behind);
+            og_gpu::deferred::Start::start(&blended);
+            og_gpu::deferred::Start::start(&behind);
             (blended, behind)
         });
         // A layer stores premultiplied values: what it draws over is
         // transparent, so blending as alpha leaves them so.
         let layer_pipelines = std::array::from_fn(|m| {
             pipeline(
-                super::pass::LAYER_FORMAT,
+                LAYER_FORMAT,
                 &pl,
                 Some(blend_state(m as u8)),
                 "vs_paint",
                 "fs_paint",
             )
         });
-        let blank = crate::target_texture(
+        let blank = og_gpu::target_texture(
             device,
             "ui paint blank",
             1,
@@ -675,7 +721,7 @@ impl PaintRenderer {
             composite,
             layer: None,
             layout,
-            uniform: crate::traffic::create_buffer(
+            uniform: og_gpu::traffic::create_buffer(
                 device,
                 &wgpu::BufferDescriptor {
                     label: Some("ui paint frame"),
@@ -773,16 +819,16 @@ impl PaintRenderer {
             height as f32,
             scale,
             0.0,
-            crate::overlay::dither_step(self.format),
+            og_gpu::dither_step(self.format),
             0.0,
             0.0,
             0.0,
         ];
-        crate::traffic::write_buffer(queue, &self.uniform, 0, bytemuck::cast_slice(&u));
+        og_gpu::traffic::write_buffer(queue, &self.uniform, 0, bytemuck::cast_slice(&u));
         self.scale = scale;
         if !self.preblend {
             self.preblend = true;
-            crate::traffic::write_buffer(queue, &self.uniform, 32, &preblend_table());
+            og_gpu::traffic::write_buffer(queue, &self.uniform, 32, &preblend_table());
         }
         self.upload_glyphs(device, queue, glyphs);
         let now = Uploaded {
@@ -799,7 +845,7 @@ impl PaintRenderer {
         self.resolve(paint, texture, scale);
         for m in 1..4 {
             if self.used_blends[m] {
-                crate::deferred::Start::start(&self.pipelines[m]);
+                og_gpu::deferred::Start::start(&self.pipelines[m]);
             }
         }
         let mut grew = self.group.is_none();
@@ -915,7 +961,7 @@ impl PaintRenderer {
 
     /// Group 0 of a pass whose frame uniform is `uniform`.
     fn group0(&self, device: &wgpu::Device, uniform: &wgpu::Buffer) -> wgpu::BindGroup {
-        crate::bind_group(
+        og_gpu::bind_group(
             device,
             "ui paint",
             &self.layout,
@@ -940,7 +986,7 @@ impl PaintRenderer {
         }
         for m in 0..4 {
             if self.used_blends[m] {
-                crate::deferred::Start::start(&self.layer_pipelines[m]);
+                og_gpu::deferred::Start::start(&self.layer_pipelines[m]);
             }
         }
         self.fx.borrow().filters.warm();
@@ -959,19 +1005,19 @@ impl PaintRenderer {
             let [x, y, w, h] = l.rect;
             let size = (w as u32 >> l.level, h as u32 >> l.level);
             if self.targets[k].as_ref().is_none_or(|t| t.size != size) {
-                let view = crate::target_texture(
+                let view = og_gpu::target_texture(
                     device,
                     "ui paint group",
                     size.0,
                     size.1,
-                    super::pass::LAYER_FORMAT,
+                    LAYER_FORMAT,
                     wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
                 )
                 .create_view(&Default::default());
                 self.targets[k] = Some(LayerTarget { size, view });
             }
             while self.frames.len() <= k {
-                let b = crate::traffic::create_buffer(
+                let b = og_gpu::traffic::create_buffer(
                     device,
                     &wgpu::BufferDescriptor {
                         label: Some("ui paint group frame"),
@@ -980,7 +1026,7 @@ impl PaintRenderer {
                         mapped_at_creation: false,
                     },
                 );
-                crate::traffic::write_buffer(queue, &b, 32, &preblend_table());
+                og_gpu::traffic::write_buffer(queue, &b, 32, &preblend_table());
                 self.frames.push(b);
             }
             let u: [f32; 8] = [
@@ -988,12 +1034,12 @@ impl PaintRenderer {
                 size.1 as f32,
                 scale / half,
                 0.0,
-                crate::overlay::dither_step(self.format),
+                og_gpu::dither_step(self.format),
                 0.0,
                 x as f32 / half,
                 y as f32 / half,
             ];
-            crate::traffic::write_buffer(queue, &self.frames[k], 0, bytemuck::cast_slice(&u));
+            og_gpu::traffic::write_buffer(queue, &self.frames[k], 0, bytemuck::cast_slice(&u));
             self.layer_groups
                 .push(Some(self.group0(device, &self.frames[k])));
         }
@@ -1001,7 +1047,7 @@ impl PaintRenderer {
 
     /// Makes a texture for each page `atlas` has and this has not, and
     /// writes the plots whose pixels changed since they were last written.
-    pub(crate) fn upload_glyphs(
+    pub fn upload_glyphs(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -1044,7 +1090,7 @@ impl PaintRenderer {
                         texture_binding_view_dimension: None,
                     });
                     let view = texture.create_view(&Default::default());
-                    let group = crate::sprite_bind_group(
+                    let group = og_gpu::sprite_bind_group(
                         device,
                         queue,
                         &self.glyph_layout,
@@ -1060,7 +1106,7 @@ impl PaintRenderer {
                         }
                     };
                     let drawn = params.map(|p| {
-                        crate::sprite_bind_group(
+                        og_gpu::sprite_bind_group(
                             device,
                             queue,
                             &self.glyph_layout,
@@ -1087,7 +1133,7 @@ impl PaintRenderer {
                     // The plot's rows where they lie in the page's.
                     let first = ((y * side + x) * bytes) as usize;
                     let last = first + (((PLOT - 1) * side + PLOT) * bytes) as usize;
-                    crate::traffic::write_texture(
+                    og_gpu::traffic::write_texture(
                         queue,
                         wgpu::TexelCopyTextureInfo {
                             texture: &gpu.texture,
@@ -1270,9 +1316,9 @@ impl PaintRenderer {
                 let level = if group.backdrop || nested || group.material.is_some() {
                     0
                 } else {
-                    super::filter::source_level(&filter, scale)
+                    filter::source_level(&filter, scale)
                 };
-                let unit = 1i32 << super::filter::result_level(&filter, scale).max(level);
+                let unit = 1i32 << filter::result_level(&filter, scale).max(level);
                 let mut rect = rect;
                 for side in &mut rect[2..] {
                     *side = (*side + unit - 1) / unit * unit;
@@ -1445,7 +1491,7 @@ impl PaintRenderer {
         if self.layer.as_ref().is_some_and(|l| l.size == size) {
             return;
         }
-        let view = crate::target_texture(
+        let view = og_gpu::target_texture(
             device,
             "ui paint layer",
             size.0,
@@ -1454,8 +1500,8 @@ impl PaintRenderer {
             wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
         )
         .create_view(&Default::default());
-        let group = crate::sprite_bind_group(device, queue, layout, &view, sampler, [0.0; 4]);
-        let behind = crate::target_texture(
+        let group = og_gpu::sprite_bind_group(device, queue, layout, &view, sampler, [0.0; 4]);
+        let behind = og_gpu::target_texture(
             device,
             "ui paint behind",
             size.0,
@@ -1465,7 +1511,7 @@ impl PaintRenderer {
         );
         let behind_view = behind.create_view(&Default::default());
         let behind_group =
-            crate::sprite_bind_group(device, queue, layout, &behind_view, sampler, [0.0; 4]);
+            og_gpu::sprite_bind_group(device, queue, layout, &behind_view, sampler, [0.0; 4]);
         self.layer = Some(Layer {
             size,
             view,
@@ -1478,7 +1524,7 @@ impl PaintRenderer {
 
     /// What binds glyph atlas page `page` of `tier` for world and overlay
     /// text ([`og_draw::TextGlyph`]); `None` before it is uploaded.
-    pub(crate) fn glyph_group(&self, tier: GlyphTier, page: u16) -> Option<&wgpu::BindGroup> {
+    pub fn glyph_group(&self, tier: GlyphTier, page: u16) -> Option<&wgpu::BindGroup> {
         self.glyph_pages[tier as usize]
             .get(page as usize)?
             .drawn
@@ -1579,7 +1625,7 @@ impl PaintRenderer {
     /// group reads that group's layer as drawn so far. Runs every frame
     /// before the main draw (it frees the last frame's filter targets).
     /// Returns the draws.
-    pub(crate) fn record_groups(&self, encoder: &mut crate::Encoder, cx: &GroupCx<'_>) -> u32 {
+    pub fn record_groups(&self, encoder: &mut dyn Passes, cx: &GroupCx<'_>) -> u32 {
         let mut fx = self.fx.borrow_mut();
         fx.filters.begin();
         // A result's binding lives as long as its target.
@@ -1635,9 +1681,9 @@ impl PaintRenderer {
     /// Draws the main list into `view` (in the pass's format, loaded with
     /// `load`), ending its pass at each backdrop to capture what `under`
     /// says is under it. Returns the draws.
-    pub(crate) fn record_main(
+    pub fn record_main(
         &self,
-        encoder: &mut crate::Encoder,
+        encoder: &mut dyn Passes,
         cx: &GroupCx<'_>,
         view: &wgpu::TextureView,
         load: wgpu::LoadOp<wgpu::Color>,
@@ -1671,7 +1717,7 @@ impl PaintRenderer {
     fn record_list(
         &self,
         fx: &mut Fx,
-        encoder: &mut crate::Encoder,
+        encoder: &mut dyn Passes,
         cx: &GroupCx<'_>,
         (view, mut load): (&wgpu::TextureView, wgpu::LoadOp<wgpu::Color>),
         (pipelines, group0): (&[&wgpu::RenderPipeline; 4], &wgpu::BindGroup),
@@ -1712,7 +1758,7 @@ impl PaintRenderer {
     fn capture(
         &self,
         fx: &mut Fx,
-        encoder: &mut crate::Encoder,
+        encoder: &mut dyn Passes,
         cx: &GroupCx<'_>,
         k: usize,
         under: &Under<'_>,
@@ -1766,7 +1812,7 @@ impl PaintRenderer {
     fn run_filter(
         &self,
         fx: &mut Fx,
-        encoder: &mut crate::Encoder,
+        encoder: &mut dyn Passes,
         cx: &GroupCx<'_>,
         k: usize,
         filter: &UiFilter,
@@ -1837,7 +1883,7 @@ impl PaintRenderer {
         let bind = match fx.binds.iter().find(|(v, _)| *v == result) {
             Some((_, b)) => b.clone(),
             None => {
-                let b = crate::sprite_bind_group(
+                let b = og_gpu::sprite_bind_group(
                     cx.device, cx.queue, cx.layout, &result, cx.sampler, [0.0; 4],
                 );
                 fx.binds.push((result.clone(), b.clone()));
@@ -1850,11 +1896,11 @@ impl PaintRenderer {
 
     /// Copies `target`, the texture the layer is about to be drawn over,
     /// into the layer's copy of what is behind it. Returns the copies.
-    pub fn copy_behind(&self, encoder: &mut crate::Encoder, target: &wgpu::Texture) -> u32 {
+    pub fn copy_behind(&self, encoder: &mut dyn Passes, target: &wgpu::Texture) -> u32 {
         let Some(layer) = &self.layer else {
             return 0;
         };
-        encoder.copy_texture_to_texture(
+        encoder.raw().copy_texture_to_texture(
             target.as_image_copy(),
             layer.behind.as_image_copy(),
             wgpu::Extent3d {

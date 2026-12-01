@@ -31,6 +31,10 @@ og-draw = { path = "../og-draw" }
 # What the renderer draws as data, and the WGSL it compiles (its build.rs).
 og-render-data = { path = "../og-render-data" }
 og-lanes = { path = "../og-lanes" }
+# The device layer: the pipeline cache, the counted traffic, data textures.
+og-gpu = { path = "../og-gpu" }
+# The UI's paint pass, its filters and materials.
+og-ui-paint = { path = "../og-ui-paint" }
 wgpu = { workspace = true }
 glam = { workspace = true }
 bytemuck = { workspace = true }
@@ -89,7 +93,7 @@ wgpu = { workspace = true, features = ["webgpu"] }
 # navigator.userAgent: WebKit's indirect draws (RenderInfo::indirect_per_draw).
 js-sys = "=0.3.106"
 wasm-bindgen = "=0.2.129"
-# The browser's asynchronous pipeline calls (gpu/deferred.rs).
+# The adapter request's timeout (renderer/init.rs).
 wasm-bindgen-futures = "=0.4.79"
 
 [[test]]

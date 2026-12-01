@@ -14,7 +14,7 @@ target="${CARGO_TARGET_DIR:-$root/target}"
 case "$target" in /*|[A-Za-z]:[/\\]*) ;; *) target="$root/$target" ;; esac
 build_env="$(bun "$root/scripts/build-env.ts" wasm 1 release)"
 eval "$build_env"
-# The shipping profile: its crates' own levels (og-ui-next and og-render at 3).
+# The shipping profile: its crates' own levels (og-ui-next and og-ui-paint at 3).
 cargo build --locked --profile wasm -q --target wasm32-unknown-unknown -p og-ui-preview --lib
 mkdir -p "$here/dist/ui-preview"
 wasm-bindgen --target web --out-dir "$here/dist/ui-preview" --out-name og-ui-preview \

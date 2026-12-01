@@ -48,35 +48,36 @@
 //! ([`Pending`]): the driver cannot stop a compile.
 
 use std::cell::{Cell, OnceCell};
-use std::ops::Deref;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::Mutex;
+#[cfg(not(target_arch = "wasm32"))]
+use std::sync::{Arc, OnceLock};
 
 /// A closure that makes a value off the renderer's thread (natively; on
 /// the web, where nothing is made off it, any closure).
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) type MakeAnywhere<T> = Box<dyn FnOnce() -> T + Send>;
+pub type MakeAnywhere<T> = Box<dyn FnOnce() -> T + Send>;
 #[cfg(target_arch = "wasm32")]
-pub(crate) type MakeAnywhere<T> = Box<dyn FnOnce() -> T>;
+pub type MakeAnywhere<T> = Box<dyn FnOnce() -> T>;
 
 /// What a closure or module needs to be made off the renderer's thread:
 /// `Send + Sync` natively, nothing on the web.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) trait Anywhere: Send + Sync {}
+pub trait Anywhere: Send + Sync {}
 #[cfg(not(target_arch = "wasm32"))]
 impl<T: Send + Sync> Anywhere for T {}
 #[cfg(target_arch = "wasm32")]
-pub(crate) trait Anywhere {}
+pub trait Anywhere {}
 #[cfg(target_arch = "wasm32")]
 impl<T> Anywhere for T {}
 
 /// What a closure run once needs to be run off the renderer's thread:
 /// `Send` natively, nothing on the web.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) trait AnywhereOnce: Send {}
+pub trait AnywhereOnce: Send {}
 #[cfg(not(target_arch = "wasm32"))]
 impl<T: Send> AnywhereOnce for T {}
 #[cfg(target_arch = "wasm32")]
-pub(crate) trait AnywhereOnce {}
+pub trait AnywhereOnce {}
 #[cfg(target_arch = "wasm32")]
 impl<T> AnywhereOnce for T {}
 
@@ -137,10 +138,10 @@ fn frame<R>(f: impl FnOnce(&mut Frame) -> R) -> R {
 /// frame's, for a frame drawn inside another): whether it waits for every
 /// pipeline it meets, or draws without one that is not ready (a display
 /// frame). Outside a frame, every use waits.
-pub(crate) struct FramePolicy(bool);
+pub struct FramePolicy(bool);
 
 impl FramePolicy {
-    pub(crate) fn open(waits: bool) -> FramePolicy {
+    pub fn open(waits: bool) -> FramePolicy {
         frame(|f| {
             f.depth += 1;
             if f.depth == 1 {
@@ -167,10 +168,10 @@ impl Drop for FramePolicy {
 /// frame, a draw in it whose pipeline is not ready is skipped
 /// ([`Deferred::get`]). Not the passes whose output later frames keep
 /// (`FramePass::redrawn`).
-pub(crate) struct Skipping(());
+pub struct Skipping(());
 
 impl Skipping {
-    pub(crate) fn open() -> Skipping {
+    pub fn open() -> Skipping {
         frame(|f| f.skipping += 1);
         Skipping(())
     }
@@ -183,7 +184,7 @@ impl Drop for Skipping {
 }
 
 /// Whether a use now waits for its pipeline.
-pub(crate) fn waits() -> bool {
+pub fn waits() -> bool {
     frame(|f| f.waits)
 }
 
@@ -197,7 +198,7 @@ fn skipped() {
 }
 
 /// What the frame drawing now has left so far ([`frame_skipped`]).
-pub(crate) fn skipped_now() -> u32 {
+pub fn skipped_now() -> u32 {
     frame(|f| f.skipped)
 }
 
@@ -255,12 +256,12 @@ pub use web::{
     set_pipeline_mode, warming,
 };
 #[cfg(target_arch = "wasm32")]
-pub(crate) use web::{compute_pipeline, render_pipeline};
+pub use web::{compute_pipeline, render_pipeline};
 
 /// A shader module made by `make`: on the web, one an entry's first run
 /// made is handed to the run that makes the entry ([`web::probe`]), so
 /// its WGSL is parsed once.
-pub(crate) fn recorded_module(
+pub fn recorded_module(
     label: Option<&str>,
     make: impl FnOnce() -> wgpu::ShaderModule,
 ) -> wgpu::ShaderModule {
@@ -565,7 +566,7 @@ mod web {
 
     /// The pipeline `desc` makes for the entry being made; `None`: the
     /// caller makes it at once with the synchronous call.
-    pub(crate) fn render_pipeline(
+    pub fn render_pipeline(
         device: &wgpu::Device,
         desc: &wgpu::RenderPipelineDescriptor<'_>,
     ) -> Option<wgpu::RenderPipeline> {
@@ -600,7 +601,7 @@ mod web {
     }
 
     /// [`render_pipeline`] for a compute pipeline.
-    pub(crate) fn compute_pipeline(
+    pub fn compute_pipeline(
         device: &wgpu::Device,
         desc: &wgpu::ComputePipelineDescriptor<'_>,
     ) -> Option<wgpu::ComputePipeline> {
@@ -913,7 +914,7 @@ mod web {
 /// An entry on the web asked for: held until the second frame (or until a
 /// use asks for it), or its pipelines compiling.
 #[cfg(target_arch = "wasm32")]
-pub(crate) struct Pending<T>(std::rc::Rc<web::Entry<T>>);
+pub struct Pending<T>(std::rc::Rc<web::Entry<T>>);
 
 /// A value being made on a compile worker ([`spawn`]).
 ///
@@ -931,7 +932,7 @@ pub(crate) struct Pending<T>(std::rc::Rc<web::Entry<T>>);
 /// variants compile in the background waits for them; they start only
 /// from its second frame, so one dropped after its first has none.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) struct Pending<T> {
+pub struct Pending<T> {
     answer: std::sync::mpsc::Receiver<std::thread::Result<T>>,
     /// Its job's id in [`Queues`].
     id: u64,
@@ -1055,7 +1056,7 @@ pub fn take_compile_times() -> Vec<CompileTime> {
 
 /// Names what the making running on this thread makes, when makings are
 /// timed: a pipeline builder's label, entry points and constants.
-pub(crate) fn note(name: impl FnOnce() -> String) {
+pub fn note(name: impl FnOnce() -> String) {
     if LOGGING.load(std::sync::atomic::Ordering::Relaxed) {
         NOTE.with(|n| *n.borrow_mut() = Some(name()));
     }
@@ -1110,7 +1111,7 @@ static WAITED_US: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::n
 
 /// The time the renderer's thread spent on compiles since the last call
 /// (`FrameStats::compile_wait_us`; 0 on the web, which waits for none).
-pub(crate) fn take_waited_us() -> u64 {
+pub fn take_waited_us() -> u64 {
     #[cfg(not(target_arch = "wasm32"))]
     return WAITED_US.swap(0, std::sync::atomic::Ordering::Relaxed);
     #[cfg(target_arch = "wasm32")]
@@ -1119,7 +1120,7 @@ pub(crate) fn take_waited_us() -> u64 {
 
 /// When an entry asked for compiles.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Priority {
+pub enum Priority {
     /// For a frame that is waiting or will wait for it: before any
     /// background work.
     Frame,
@@ -1231,7 +1232,7 @@ fn pool() -> &'static Pool {
 
 /// Lets the background compiles asked for so far start (a renderer's
 /// second frame has been submitted: [`Priority::Background`]).
-pub(crate) fn release_background() {
+pub fn release_background() {
     #[cfg(not(target_arch = "wasm32"))]
     {
         let pool = pool();
@@ -1356,7 +1357,7 @@ fn promote(id: u64, waited: bool) {
 
 /// One entry of the pipeline cache: a value (a pipeline, or a set of them)
 /// made by its closure when first asked for, at most once.
-pub(crate) struct Deferred<T> {
+pub struct Deferred<T> {
     value: OnceCell<T>,
     make: Cell<Option<Make<T>>>,
 }
@@ -1371,20 +1372,20 @@ impl<T> Deferred<T> {
 
     /// One made on the renderer's thread when asked for (on the web, by the
     /// host's compiler like every entry).
-    pub(crate) fn new<F: Fn() -> T + 'static>(make: F) -> Deferred<T> {
+    pub fn new<F: Fn() -> T + 'static>(make: F) -> Deferred<T> {
         let asker = std::any::type_name::<F>();
         Deferred::with(Make::Here(Box::new(move || logged(asker, &make))))
     }
 
     /// One the host's compiler makes when asked for: natively on the
     /// compile workers.
-    pub(crate) fn anywhere<F: Fn() -> T + AnywhereOnce + 'static>(make: F) -> Deferred<T> {
+    pub fn anywhere<F: Fn() -> T + AnywhereOnce + 'static>(make: F) -> Deferred<T> {
         let asker = std::any::type_name::<F>();
         Deferred::with(Make::Anywhere(Box::new(move || logged(asker, &make))))
     }
 
     /// Whether it has been asked for (or made).
-    pub(crate) fn asked(&self) -> bool {
+    pub fn asked(&self) -> bool {
         if self.value.get().is_some() {
             return true;
         }
@@ -1398,7 +1399,7 @@ impl<T> Deferred<T> {
 impl<T: AnywhereOnce + 'static> Deferred<T> {
     /// Asks for it at `priority`, if it is not asked for yet; a background
     /// entry asked for at [`Priority::Frame`] is moved ahead.
-    pub(crate) fn start_at(&self, priority: Priority) {
+    pub fn start_at(&self, priority: Priority) {
         if self.value.get().is_some() {
             return;
         }
@@ -1433,7 +1434,7 @@ impl<T: AnywhereOnce + 'static> Deferred<T> {
     }
 
     /// The value once it is ready, without waiting or asking for it.
-    pub(crate) fn poll(&self) -> Option<&T> {
+    pub fn poll(&self) -> Option<&T> {
         if self.value.get().is_none() {
             match self.make.take() {
                 #[cfg(not(target_arch = "wasm32"))]
@@ -1464,7 +1465,7 @@ impl<T: AnywhereOnce + 'static> Deferred<T> {
 
     /// The value, waited for: made now if it was not asked for, its worker
     /// waited for natively, made at once on the web if it still compiles.
-    pub(crate) fn wait(&self) -> &T {
+    pub fn wait(&self) -> &T {
         self.value.get_or_init(|| {
             match self.make.take().expect("an entry not made has its maker") {
                 #[cfg(not(target_arch = "wasm32"))]
@@ -1485,7 +1486,7 @@ impl<T: AnywhereOnce + 'static> Deferred<T> {
     /// pass of a display frame that may skip ([`Skipping`]), asked for and
     /// `None` until it is ready (the draw is skipped and counted); anywhere
     /// else waited for.
-    pub(crate) fn get(&self) -> Option<&T> {
+    pub fn get(&self) -> Option<&T> {
         if !skips() {
             return Some(self.wait());
         }
@@ -1501,7 +1502,7 @@ impl<T: AnywhereOnce + 'static> Deferred<T> {
     /// itself for a later frame while it is `None` (counted): asked for and
     /// `None` until it is ready in a display frame, waited for in a frame
     /// that waits.
-    pub(crate) fn ready(&self) -> Option<&T> {
+    pub fn ready(&self) -> Option<&T> {
         if waits() {
             return Some(self.wait());
         }
@@ -1529,7 +1530,7 @@ impl<T: 'static> Pending<T> {
 }
 
 /// Something a frame can ask for ahead of the pass that uses it.
-pub(crate) trait Start {
+pub trait Start {
     /// Asks for it ([`Priority::Frame`]) if it is not asked for yet.
     fn start(&self);
 }
@@ -1541,7 +1542,7 @@ impl<T: AnywhereOnce + 'static> Start for Deferred<T> {
 }
 
 /// Asks for every one of `items` (see [`Start`]).
-pub(crate) fn start_all(items: &[&dyn Start]) {
+pub fn start_all(items: &[&dyn Start]) {
     for item in items {
         item.start();
     }
@@ -1552,7 +1553,7 @@ pub(crate) fn start_all(items: &[&dyn Start]) {
 /// and again at the first use after [`Sampled::set_samples`] changed it
 /// (`RenderQuality::msaa_samples`). One is kept per count (one sample,
 /// [`crate::MSAA_SAMPLES`]), so going back costs nothing.
-pub(crate) struct Sampled<T> {
+pub struct Sampled<T> {
     samples: Cell<u32>,
     cells: [OnceCell<Deferred<T>>; 2],
     make: SampledMake<T>,
@@ -1565,7 +1566,7 @@ enum SampledMake<T> {
 }
 
 impl<T: AnywhereOnce + 'static> Sampled<T> {
-    pub(crate) fn new<F: Fn(u32) -> T + 'static>(samples: u32, make: F) -> Sampled<T> {
+    pub fn new<F: Fn(u32) -> T + 'static>(samples: u32, make: F) -> Sampled<T> {
         let asker = std::any::type_name::<F>();
         Sampled::with(samples, SampledMake::Here(std::rc::Rc::new(make), asker))
     }
@@ -1573,7 +1574,7 @@ impl<T: AnywhereOnce + 'static> Sampled<T> {
     /// One whose entries the host's compiler makes (natively on the compile
     /// workers).
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn anywhere<F: Fn(u32) -> T + Anywhere + 'static>(
+    pub fn anywhere<F: Fn(u32) -> T + Anywhere + 'static>(
         samples: u32,
         make: F,
     ) -> Sampled<T> {
@@ -1583,7 +1584,7 @@ impl<T: AnywhereOnce + 'static> Sampled<T> {
 
     /// One whose entries the host's compiler makes.
     #[cfg(target_arch = "wasm32")]
-    pub(crate) fn anywhere(samples: u32, make: impl Fn(u32) -> T + 'static) -> Sampled<T> {
+    pub fn anywhere(samples: u32, make: impl Fn(u32) -> T + 'static) -> Sampled<T> {
         Sampled::new(samples, make)
     }
 
@@ -1596,7 +1597,7 @@ impl<T: AnywhereOnce + 'static> Sampled<T> {
     }
 
     /// The entry at the current count.
-    pub(crate) fn cell(&self) -> &Deferred<T> {
+    pub fn cell(&self) -> &Deferred<T> {
         let samples = self.samples.get();
         self.cells[(samples > 1) as usize].get_or_init(|| match &self.make {
             SampledMake::Here(make, asker) => {
@@ -1615,25 +1616,25 @@ impl<T: AnywhereOnce + 'static> Sampled<T> {
         })
     }
 
-    pub(crate) fn start_at(&self, priority: Priority) {
+    pub fn start_at(&self, priority: Priority) {
         self.cell().start_at(priority);
     }
 
-    pub(crate) fn poll(&self) -> Option<&T> {
+    pub fn poll(&self) -> Option<&T> {
         self.cell().poll()
     }
 
-    pub(crate) fn get(&self) -> Option<&T> {
+    pub fn get(&self) -> Option<&T> {
         self.cell().get()
     }
 
     /// Draw at `samples` per pixel from now on.
-    pub(crate) fn set_samples(&self, samples: u32) {
+    pub fn set_samples(&self, samples: u32) {
         self.samples.set(samples);
     }
 
     /// The samples per pixel it draws at.
-    pub(crate) fn samples(&self) -> u32 {
+    pub fn samples(&self) -> u32 {
         self.samples.get()
     }
 }
@@ -1642,114 +1643,4 @@ impl<T: AnywhereOnce + 'static> Start for Sampled<T> {
     fn start(&self) {
         self.start_at(Priority::Frame);
     }
-}
-
-impl<T: AnywhereOnce + 'static> Warm for Sampled<T> {
-    fn warm(&self) -> bool {
-        self.cell().warm()
-    }
-}
-
-/// A shader module parsed when the first pipeline that uses it is made,
-/// on whichever thread that is ([`Deferred::anywhere`]).
-pub(crate) struct ModuleCell {
-    /// The optional features whose overrides its source declares.
-    pub(crate) declared: crate::pipeline_features::Features,
-    value: OnceLock<wgpu::ShaderModule>,
-    make: Mutex<Option<MakeAnywhere<wgpu::ShaderModule>>>,
-}
-
-impl ModuleCell {
-    /// The module, parsed now if it was not yet.
-    pub(crate) fn get(&self) -> &wgpu::ShaderModule {
-        self.value.get_or_init(|| {
-            let make = self
-                .make
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .take()
-                .expect("a module is parsed once, by its first use");
-            make()
-        })
-    }
-}
-
-impl Deref for ModuleCell {
-    type Target = wgpu::ShaderModule;
-    fn deref(&self) -> &wgpu::ShaderModule {
-        self.get()
-    }
-}
-
-/// A shader module parsed when the first pipeline that uses it is made.
-pub(crate) type Module = Arc<ModuleCell>;
-
-/// A WGSL module made on first use ([`Module`]).
-pub(crate) fn module(device: &wgpu::Device, label: &'static str, source: String) -> Module {
-    module_with(device, label, source, crate::shader)
-}
-
-/// [`module`] for a module in [`crate::UNBOUNDED_MODULES`].
-pub(crate) fn unbounded_module(
-    device: &wgpu::Device,
-    label: &'static str,
-    source: String,
-) -> Module {
-    module_with(device, label, source, crate::unbounded_shader)
-}
-
-// The web's wgpu objects are neither Send nor Sync; nothing there leaves
-// the renderer's thread.
-#[cfg_attr(target_arch = "wasm32", allow(clippy::arc_with_non_send_sync))]
-fn module_with(
-    device: &wgpu::Device,
-    label: &'static str,
-    source: String,
-    make: fn(&wgpu::Device, &str, String) -> wgpu::ShaderModule,
-) -> Module {
-    let device = device.clone();
-    Arc::new(ModuleCell {
-        declared: crate::pipeline_features::Features::declared(&source),
-        value: OnceLock::new(),
-        make: Mutex::new(Some(Box::new(move || make(&device, label, source)))),
-    })
-}
-
-/// A shader module a deferred pipeline is made from: one already made, or a [`Module`].
-pub(crate) trait AsModule {
-    fn module(&self) -> &wgpu::ShaderModule;
-}
-
-impl AsModule for wgpu::ShaderModule {
-    fn module(&self) -> &wgpu::ShaderModule {
-        self
-    }
-}
-
-impl AsModule for Module {
-    fn module(&self) -> &wgpu::ShaderModule {
-        self.get()
-    }
-}
-
-/// Something [`Renderer::warm`](crate::Renderer::warm) can ask for ahead
-/// of use.
-pub(crate) trait Warm {
-    /// Asks for it if it is not asked for yet; true when this call did.
-    fn warm(&self) -> bool;
-}
-
-impl<T: AnywhereOnce + 'static> Warm for Deferred<T> {
-    fn warm(&self) -> bool {
-        if self.asked() {
-            return false;
-        }
-        self.start();
-        true
-    }
-}
-
-/// Asks for the first of `items` not asked for yet; false when all are.
-pub(crate) fn warm_one(items: &[&dyn Warm]) -> bool {
-    items.iter().any(|w| w.warm())
 }

@@ -154,30 +154,7 @@ impl TextureFormatsChoice for TextureFormats {
     }
 }
 
-pub(crate) fn target_texture(
-    device: &wgpu::Device,
-    label: &str,
-    width: u32,
-    height: u32,
-    format: wgpu::TextureFormat,
-    usage: wgpu::TextureUsages,
-) -> wgpu::Texture {
-    device.create_texture(&wgpu::TextureDescriptor {
-        label: Some(label),
-        size: wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format,
-        usage,
-        view_formats: &[],
-        texture_binding_view_dimension: None,
-    })
-}
+pub(crate) use og_gpu::target_texture;
 
 pub(crate) fn solid_texture(
     device: &wgpu::Device,

@@ -70,6 +70,23 @@ impl UiMaterialShader {
     }
 }
 
+/// `struct LayerParams` in ui_material.wgsl.
+#[repr(C)]
+#[derive(Clone, Copy, Default, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct LayerParams {
+    pub rect: [f32; 4],
+    pub params: [[f32; 4]; UI_MATERIAL_PARAMS],
+    pub info: [f32; 4],
+    pub mask_uv: [f32; 4],
+    /// Used UV extent (xy) and half a target texel (zw).
+    pub sample_uv: [f32; 4],
+    /// A projected layer's drape (`info.w` 1, 2 on its plane only,
+    /// [`og_draw::ui::UiDrape`]): its
+    /// rows `a` with the scale's x and y and the reach in w, then its
+    /// rows `b`.
+    pub drape: [[f32; 4]; 6],
+}
+
 pub const UI_MATERIAL_WGSL: &str = wgsl!("ui_material.wgsl");
 pub const UI_BLEND_WGSL: &str = wgsl!("ui_blend.wgsl");
 pub const UI_BLEND_MODES_WGSL: &str = wgsl!("ui_blend_modes.wgsl");

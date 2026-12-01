@@ -155,14 +155,7 @@ impl Renderer {
             ],
         });
         let palette_layout = skin::palette_layout(device);
-        let sprite_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("sprite"),
-            entries: &[
-                tex2d(0),
-                sampler_entry(1, wgpu::SamplerBindingType::Filtering),
-                uniform_entry(2, wgpu::ShaderStages::FRAGMENT),
-            ],
-        });
+        let sprite_layout = og_gpu::sprite_layout(device);
         let shadow_bind_layout =
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("shadow"),

@@ -6,10 +6,10 @@
 //! `textureStore` in compute (made with `STORAGE_BINDING`).
 
 /// Texels a row (`common.wgsl` `DATA_WIDTH`).
-pub(crate) const DATA_WIDTH: u32 = 1024;
+pub const DATA_WIDTH: u32 = 1024;
 const ROW_BYTES: u64 = DATA_WIDTH as u64 * 16;
 
-pub(crate) struct DataTexture {
+pub struct DataTexture {
     pub texture: wgpu::Texture,
     pub view: wgpu::TextureView,
     /// The texels it holds: whole rows.
@@ -151,7 +151,7 @@ impl DataTexture {
 
 /// A data texture's layout entry at `binding`, read in `visibility`:
 /// `uint` for `texture_2d<u32>`, else `texture_2d<f32>` (unfilterable).
-pub(crate) fn data_entry(
+pub fn data_entry(
     binding: u32,
     visibility: wgpu::ShaderStages,
     uint: bool,

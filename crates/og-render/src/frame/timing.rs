@@ -428,6 +428,18 @@ impl Encoder {
     }
 }
 
+impl og_ui_paint::Passes for Encoder {
+    fn begin_render_pass<'e>(
+        &'e mut self,
+        desc: &wgpu::RenderPassDescriptor<'_>,
+    ) -> wgpu::RenderPass<'e> {
+        Encoder::begin_render_pass(self, desc)
+    }
+    fn raw(&mut self) -> &mut wgpu::CommandEncoder {
+        &mut self.raw
+    }
+}
+
 /// The timed queries `range` of graph pass `name`, named: a pair whose
 /// render pass was labelled as a part of it (`"{name}: scatter"`,
 /// [`Encoder::parts`]) under that label, every other under `name`, each

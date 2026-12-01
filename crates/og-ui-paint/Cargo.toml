@@ -1,0 +1,21 @@
+[package]
+name = "og-ui-paint"
+version = "0.9.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Origin Engine's UI paint pass: og-draw's paint arena drawn on a wgpu device with one uber shader, its groups' layers, filters and materials. og-render draws it in a frame; a page draws it alone (og-ui-preview)."
+publish = false
+
+[dependencies]
+# sRGB encoding: a drop shadow's flood and the text preblend's row.
+og-core = { path = "../og-core" }
+# The paint arena, the glyph atlas and a filter's primitives.
+og-draw = { path = "../og-draw" }
+# The device layer: the pipeline cache, the counted traffic, data textures.
+og-gpu = { path = "../og-gpu" }
+# The WGSL it compiles (its build.rs), a custom UI material's source and
+# its uniform.
+og-render-data = { path = "../og-render-data" }
+wgpu = { workspace = true }
+bytemuck = { workspace = true }

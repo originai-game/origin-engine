@@ -29,55 +29,7 @@ pub(crate) fn shaken_camera(camera: &Camera, shake: CameraShake) -> Camera {
     }
 }
 
-pub(crate) fn bind_group(
-    device: &wgpu::Device,
-    label: &str,
-    layout: &wgpu::BindGroupLayout,
-    resources: &[wgpu::BindingResource],
-) -> wgpu::BindGroup {
-    let entries: Vec<_> = resources
-        .iter()
-        .enumerate()
-        .map(|(i, r)| wgpu::BindGroupEntry {
-            binding: i as u32,
-            resource: r.clone(),
-        })
-        .collect();
-    device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some(label),
-        layout,
-        entries: &entries,
-    })
-}
-
-pub(crate) fn sprite_bind_group(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    layout: &wgpu::BindGroupLayout,
-    view: &wgpu::TextureView,
-    sampler: &wgpu::Sampler,
-    params: [f32; 4],
-) -> wgpu::BindGroup {
-    let buffer = crate::buffer_init(
-        device,
-        queue,
-        &wgpu::util::BufferInitDescriptor {
-            label: Some("sprite params"),
-            contents: bytemuck::bytes_of(&params),
-            usage: wgpu::BufferUsages::UNIFORM,
-        },
-    );
-    bind_group(
-        device,
-        "sprite",
-        layout,
-        &[
-            wgpu::BindingResource::TextureView(view),
-            wgpu::BindingResource::Sampler(sampler),
-            buffer.as_entire_binding(),
-        ],
-    )
-}
+pub(crate) use og_gpu::{bind_group, sprite_bind_group};
 
 /// The sprite-mode particles' instances: written in compute, read as
 /// vertices (`size` bytes).

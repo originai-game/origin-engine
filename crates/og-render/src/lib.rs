@@ -103,6 +103,7 @@ pub use deferred::{
     set_pipeline_mode, warming,
 };
 use gpu::deferred;
+pub(crate) use og_gpu::buffer_init;
 pub use mesh::foliage;
 use particles::effect;
 use scene::effects;
@@ -443,58 +444,6 @@ use shadows::LOCAL_SHADOW_LAYERS;
 use sprites::{RunSource, SPRITE_LAYOUT, SPRITE_STRIDE};
 use std::collections::HashMap;
 use wgpu::util::DeviceExt;
-
-/// A buffer holding `desc.contents`, as `create_buffer_init` makes it.
-///
-/// On the web (fork s71) it is created unmapped and written with
-/// `queue.writeBuffer` straight from wasm memory: `mappedAtCreation` copies
-/// the bytes into a JS ArrayBuffer first, and Chrome's mapped-at-creation
-/// path was most of the long GPU-process tasks of a large boot. The write
-/// lands before the next submission, so every use of the buffer sees it.
-/// A buffer that maps again (`MAP_READ` or `MAP_WRITE`) and natively, it is
-/// `create_buffer_init`. Every buffer with initial contents in og-render is
-/// made here (clippy.toml refuses `create_buffer_init`).
-#[track_caller]
-pub(crate) fn buffer_init(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    desc: &wgpu::util::BufferInitDescriptor,
-) -> wgpu::Buffer {
-    #[cfg(target_arch = "wasm32")]
-    if !desc.contents.is_empty()
-        && !desc
-            .usage
-            .intersects(wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::MAP_WRITE)
-    {
-        // The size create_buffer_init gives it: the contents rounded up to
-        // COPY_BUFFER_ALIGNMENT, the padding zero.
-        let align = wgpu::COPY_BUFFER_ALIGNMENT as usize;
-        let whole = desc.contents.len() / align * align;
-        let buffer = crate::traffic::create_buffer(
-            device,
-            &wgpu::BufferDescriptor {
-                label: desc.label,
-                size: desc.contents.len().div_ceil(align) as u64 * wgpu::COPY_BUFFER_ALIGNMENT,
-                usage: desc.usage | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            },
-        );
-        if whole > 0 {
-            crate::traffic::write_buffer(queue, &buffer, 0, &desc.contents[..whole]);
-        }
-        if whole < desc.contents.len() {
-            let mut tail = [0u8; wgpu::COPY_BUFFER_ALIGNMENT as usize];
-            tail[..desc.contents.len() - whole].copy_from_slice(&desc.contents[whole..]);
-            crate::traffic::write_buffer(queue, &buffer, whole as u64, &tail);
-        }
-        return buffer;
-    }
-    let _ = queue;
-    let len = desc.contents.len() as u64;
-    crate::traffic::made_with_contents(len.next_multiple_of(wgpu::COPY_BUFFER_ALIGNMENT), len);
-    #[allow(clippy::disallowed_methods)]
-    device.create_buffer_init(desc)
-}
 
 /// The renderer. Create it once per output, call [`Renderer::render`] per frame.
 pub struct Renderer {

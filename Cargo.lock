@@ -3626,6 +3626,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "og-gpu"
+version = "0.9.0"
+dependencies = [
+ "bytemuck",
+ "js-sys",
+ "log",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "wgpu",
+]
+
+[[package]]
 name = "og-host-c"
 version = "0.9.0"
 dependencies = [
@@ -3832,8 +3844,10 @@ dependencies = [
  "og-core",
  "og-draw",
  "og-env",
+ "og-gpu",
  "og-lanes",
  "og-render-data",
+ "og-ui-paint",
  "og-worldgen",
  "pollster",
  "serde",
@@ -4125,17 +4139,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "og-ui-paint"
+version = "0.9.0"
+dependencies = [
+ "bytemuck",
+ "og-core",
+ "og-draw",
+ "og-gpu",
+ "og-render-data",
+ "wgpu",
+]
+
+[[package]]
 name = "og-ui-preview"
 version = "0.9.0"
 dependencies = [
  "log",
  "og-api",
  "og-draw",
+ "og-gpu",
  "og-i18n",
- "og-render",
  "og-text",
  "og-ui-model",
  "og-ui-next",
+ "og-ui-paint",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",

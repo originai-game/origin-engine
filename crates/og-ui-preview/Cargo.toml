@@ -4,7 +4,7 @@ version = "0.9.0"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-description = "Origin Engine's UI without the game runtime: og-ui-next's retained tree, og-text and og-render's paint pass behind the UI's op transport, as a wasm-bindgen module a page draws on a canvas (packages/engine/src/ui/preview.ts)."
+description = "Origin Engine's UI without the game runtime: og-ui-next's retained tree, og-text and og-ui-paint's paint pass behind the UI's op transport, as a wasm-bindgen module a page draws on a canvas (packages/engine/src/ui/preview.ts)."
 publish = false
 
 # Built by packages/engine/scripts/build-ui-preview.sh into dist/ui-preview
@@ -23,9 +23,11 @@ og-ui-model = { path = "../og-ui-model" }
 og-ui-next = { path = "../og-ui-next" }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-# The canvas's draw: the engine's renderer, its scene holding only the UI's paint.
-og-render = { path = "../og-render" }
-wgpu = { workspace = true }
+# The canvas's draw: the UI's paint pass on a WebGPU device of its own,
+# with no renderer.
+og-gpu = { path = "../og-gpu" }
+og-ui-paint = { path = "../og-ui-paint" }
+wgpu = { workspace = true, features = ["webgpu"] }
 wasm-bindgen = "=0.2.129"
 wasm-bindgen-futures = "=0.4.79"
 web-sys = { version = "=0.3.106", features = ["OffscreenCanvas"] }
