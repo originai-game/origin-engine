@@ -1,1 +1,8 @@
-{ "name": "roguelike-card", "forms": ["2d"], "summary": "A deterministic push-your-luck card duel: draw to approach 21, or stand and let the dealer play.", "controls": "E draws a card; Space stands. Busting loses. New game deals again." }
+{
+  "name": "roguelike-card",
+  "forms": ["2d", "2.5d", "3d"],
+  "views": ["top-down-2d", "isometric-2.5d", "third-person-3d"],
+  "schemas": ["src/schema/cards.ts"],
+  "summary": "Multi-form tabletop roguelike deckbuilder across 2D, isometric 2.5D and third-person 3D with a data-driven card table, deterministic seeded shuffle (og.Rng), energy-based turn combat (og.combat.damage/heal), Poison/Weak/Fury og.Status effects (og.StatusTicked), telegraphed enemy intents, 3-encounter gauntlet with post-battle 3-choice card reward drafts, lunge/hit-flash/camera-punch feedback and outcome screens.",
+  "controls": "Click a card or press 1-5 to play from hand; E/Space or End Turn button resolves the enemy intent; during reward draft click a card or press 1-3 to add it to your deck (E/Space skips). Defeat all three guardians to clear the spire."
+}
