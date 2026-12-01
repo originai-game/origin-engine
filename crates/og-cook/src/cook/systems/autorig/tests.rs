@@ -11,13 +11,13 @@ use super::*;
 #[test]
 fn rig_parts_match_the_templates() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../packages/knowledge/scripts/brief.ts");
+        .join("../../packages/knowledge/scripts/brief-rig.ts");
     let text = std::fs::read_to_string(&path).unwrap();
     let block = text
         .split("// rig-parts: begin")
         .nth(1)
         .and_then(|t| t.split("// rig-parts: end").next())
-        .expect("brief.ts has its rig-parts markers");
+        .expect("brief-rig.ts has its rig-parts markers");
     let json = &block[block.find("= {").expect("const RIG_PARTS = {") + 2..];
     let json = json
         .trim()
