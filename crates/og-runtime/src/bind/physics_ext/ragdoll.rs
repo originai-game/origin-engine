@@ -1,0 +1,463 @@
+use super::*;
+
+/// A rig as the engine keeps it: what physics simulates, and the skeleton
+/// joints its bones stand for (drawing).
+#[derive(Clone, Debug)]
+pub(crate) struct KeptRig {
+    pub rig: RagdollRig,
+    pub skeleton: u64,
+    pub joints: Vec<i32>,
+    stretch: Option<Mat4>,
+}
+
+impl KeptRig {
+    pub(crate) fn physics_rig(&self) -> RagdollRig {
+        let mut rig = self.rig.clone();
+        if let Some(stretch) = self.stretch {
+            for b in &mut rig.bones {
+                let direction = stretch.transform_vector3(b.rest.1 * b.axis * b.length);
+                let hinge = stretch.transform_vector3(b.rest.1 * b.hinge_axis);
+                let (_, rotation, position) = (stretch
+                    * Mat4::from_rotation_translation(b.rest.1, b.rest.0))
+                .to_scale_rotation_translation();
+                b.rest = (position, unit(rotation));
+                b.length = direction.length();
+                b.axis = b.rest.1.conjugate() * direction.normalize_or(Vec3::Y);
+                if b.joint_kind == 1 {
+                    b.hinge_axis = b.rest.1.conjugate() * hinge.normalize();
+                }
+            }
+        }
+        rig
+    }
+}
+
+/// A rotation as a rig keeps it: a zero quaternion is the identity.
+fn unit(q: Quat) -> Quat {
+    if q.length_squared() < 1e-12 {
+        Quat::IDENTITY
+    } else {
+        q.normalize()
+    }
+}
+
+/// A RagdollRigDesc into a kept rig.
+fn rig_of(d: RagdollRigDesc) -> Result<KeptRig, String> {
+    let bones = d.bones;
+    if bones.is_empty() {
+        return Err("a ragdoll rig needs at least one bone".into());
+    }
+    let mut rig = RagdollRig::default();
+    let mut joints = Vec::with_capacity(bones.len());
+    for (i, b) in bones.iter().enumerate() {
+        let parent = b.parent;
+        if i64::from(parent) >= i as i64 {
+            return Err(format!(
+                "bone {i}: its parent ({parent}) must come before it"
+            ));
+        }
+        rig.bones.push(RagdollBone {
+            parent: (parent >= 0).then_some(parent as u32),
+            rest: (b.position, unit(b.quaternion)),
+            length: b.length,
+            axis: b.axis,
+            mass: b.mass,
+            shape: b.shape as u32,
+            joint_kind: b.joint_kind as u32,
+            hinge_axis: b.hinge_axis,
+            swing: b.swing,
+            twist_min: b.twist_min,
+            twist_max: b.twist_max,
+        });
+        joints.push(b.joint);
+    }
+    Ok(KeptRig {
+        rig,
+        skeleton: d.skeleton,
+        joints,
+        stretch: None,
+    })
+}
+
+pub fn og_physics_set_ragdoll_rig(world: u32, e: f64, desc: Option<&[u8]>) -> Result<(), String> {
+    let r = (|| -> Result<(), String> {
+        let eng = engine(world)?;
+        let p = physics(&eng)?;
+        let e = entity(e)?;
+        let kept = rig_of(wire::decode(desc, "desc")?)?;
+        p.set_ragdoll_rig(e, kept.rig.clone())
+            .map_err(|err| err.reason().to_string())?;
+        eng.render.borrow_mut().atmo.rigs.insert(e.to_bits(), kept);
+        Ok(())
+    })();
+    match r {
+        Ok(()) => Ok(()),
+        Err(e) => Err(e),
+    }
+}
+
+/// A rig from a skeleton's first skin: a bone per joint, parents first,
+/// each from its joint's rest pose in model space to its first child joint
+/// (a leaf gets 60% of its parent's length, pointing on).
+pub(crate) fn rig_from_skeleton(
+    s: &og_anim::SkeletonAsset,
+    selected: &[u32],
+) -> Result<RagdollRigDesc, String> {
+    let skin = s.skins.first().ok_or("the skeleton has no skin")?;
+    if selected.is_empty() || selected.iter().any(|&j| j as usize >= skin.joints.len()) {
+        return Err("bones must explicitly select valid skin joints".into());
+    }
+    let model = s.model_matrices(&s.rest_pose());
+    let joint_of = |node: u32| skin.joints.iter().position(|&n| n == node);
+    // The nearest ancestor that is a joint.
+    let parent_joint = |node: u32| {
+        let mut n = s.nodes[node as usize].parent;
+        while n != og_anim::NONE {
+            if let Some(j) = joint_of(n).filter(|j| selected.contains(&(*j as u32))) {
+                return Some(j);
+            }
+            n = s.nodes[n as usize].parent;
+        }
+        None
+    };
+    // Parents first: by depth, then joint order.
+    let depth = |mut j: usize| {
+        let mut d = 0;
+        while let Some(p) = parent_joint(skin.joints[j]) {
+            j = p;
+            d += 1;
+            if d > 512 {
+                break;
+            }
+        }
+        d
+    };
+    let mut order: Vec<usize> = selected.iter().map(|&j| j as usize).collect();
+    og_core::sort::sort_by_key(&mut order, |&j| (depth(j), j));
+    order.dedup();
+    let bone_of = |j: usize| order.iter().position(|&o| o == j);
+    let mut bones: Vec<RagdollBoneDesc> = Vec::with_capacity(order.len());
+    let mut lengths: Vec<f32> = Vec::with_capacity(order.len());
+    for &j in &order {
+        let node = skin.joints[j];
+        let (_, rotation, position) = model[node as usize].to_scale_rotation_translation();
+        let rotation = unit(rotation);
+        let child = order
+            .iter()
+            .copied()
+            .find(|&c| parent_joint(skin.joints[c]) == Some(j));
+        let parent = parent_joint(node).and_then(bone_of);
+        let (length, axis) = match child {
+            Some(c) => {
+                let d = model[skin.joints[c] as usize].w_axis.truncate() - position;
+                (d.length(), rotation.conjugate() * d)
+            }
+            None => {
+                let pl = parent.map_or(0.2, |p| lengths[p] * 0.6);
+                let dir = parent_joint(node)
+                    .map(|p| position - model[skin.joints[p] as usize].w_axis.truncate())
+                    .unwrap_or(Vec3::Y);
+                (pl, rotation.conjugate() * dir)
+            }
+        };
+        let length = length.max(0.02);
+        lengths.push(length);
+        let axis = axis.normalize_or(Vec3::Y);
+        bones.push(RagdollBoneDesc {
+            parent: parent.map_or(-1, |p| p as i32),
+            position,
+            quaternion: rotation,
+            length,
+            axis,
+            joint: j as i32,
+            mass: 0.0,
+            shape: Default::default(),
+            joint_kind: Default::default(),
+            hinge_axis: Vec3::ZERO,
+            swing: 0.0,
+            twist_min: 0.0,
+            twist_max: 0.0,
+        });
+    }
+    Ok(RagdollRigDesc { bones, skeleton: 0 })
+}
+
+/// The system that hands each og.Ragdoll the animation's pose of this
+/// tick (after og.anim, before og.physics): every bone of a rig made from a
+/// skeleton (`ragdollRigFromSkeleton`) follows its joint, in world space, so
+/// a ragdoll at weight 0 tracks the animation and goes limp from it. A bone
+/// with no joint, or an entity with no pose yet, keeps the rig's rest pose.
+pub(crate) fn schedule_ragdoll_targets(
+    world: &mut og_ecs::World,
+    engine_id: u32,
+    physics: &og_physics::PhysicsSystem,
+) -> Result<(), String> {
+    use og_physics::{Parent, Ragdoll, Transform};
+    let physics = physics.clone();
+    world
+        .register::<Transform>()
+        .and_then(|_| world.register::<Ragdoll>())
+        .and_then(|_| world.register::<Parent>())
+        .map_err(|e| e.reason().to_string())?;
+    world
+        .add_system(
+            og_ecs::SystemDesc::new(RAGDOLL_TARGETS)
+                .read::<Ragdoll>()
+                .read::<Transform>()
+                .read::<Parent>()
+                .query(
+                    og_ecs::QueryDesc::new()
+                        .read::<Ragdoll>()
+                        .read::<Transform>(),
+                ),
+            move |ctx| {
+                let Ok(eng) = engine(engine_id) else {
+                    return Ok(());
+                };
+                let anim = eng.state.try_borrow().ok().and_then(|s| s.anim.clone());
+                let Ok(mut render) = eng.render.try_borrow_mut() else {
+                    return Ok(());
+                };
+                let rigs = &mut render.atmo.rigs;
+                rigs.retain(|&e, _| ctx.is_alive(Entity::from_bits(e)));
+                if rigs.is_empty() {
+                    return Ok(());
+                }
+                let frames = ctx.parent_frames()?;
+                for a in ctx.query(0)? {
+                    for &e in a.entities() {
+                        let Some(kept) = rigs.get_mut(&e.to_bits()) else {
+                            continue;
+                        };
+                        let skeleton = anim.as_ref().and_then(|a| a.skeleton(kept.skeleton));
+                        let model = skeleton.as_ref().and_then(|s| {
+                            anim.as_ref()?.pose(e).map(|pose| s.model_matrices(&pose))
+                        });
+                        let skin = skeleton.as_ref().and_then(|s| s.skins.first());
+                        let matrix = og_ecs::transform::world_matrix(
+                            e,
+                            &frames,
+                            |p| {
+                                ctx.get::<Parent>(p)
+                                    .ok()
+                                    .filter(|p| p.entity != 0)
+                                    .map(|p| Entity::from_bits(p.entity))
+                            },
+                            |p| ctx.get::<Transform>(p).ok(),
+                        );
+                        // Scale the rest geometry exactly once. Targets use the same
+                        // complete world matrix, including all entity ancestors.
+                        let (_, local_rotation, _) = matrix.to_scale_rotation_translation();
+                        let stretch = Mat4::from_quat(local_rotation.conjugate())
+                            * Mat4::from_cols(
+                                matrix.x_axis,
+                                matrix.y_axis,
+                                matrix.z_axis,
+                                glam::Vec4::W,
+                            );
+                        if kept.stretch.is_none_or(|s| !s.abs_diff_eq(stretch, 1e-5)) {
+                            kept.stretch = Some(stretch);
+                            physics.set_ragdoll_rig(e, kept.physics_rig())?;
+                        }
+                        let targets = kept
+                            .rig
+                            .bones
+                            .iter()
+                            .zip(&kept.joints)
+                            .map(|(b, &j)| {
+                                let local = usize::try_from(j)
+                                    .ok()
+                                    .and_then(|j| skin?.joints.get(j))
+                                    .and_then(|&n| model.as_ref()?.get(n as usize))
+                                    .copied()
+                                    .unwrap_or_else(|| {
+                                        Mat4::from_rotation_translation(b.rest.1, b.rest.0)
+                                    });
+                                let (_, q, p) = (matrix * local).to_scale_rotation_translation();
+                                (p, unit(q))
+                            })
+                            .collect();
+                        physics.set_ragdoll_targets(e, targets);
+                    }
+                }
+                Ok(())
+            },
+        )
+        .map(|_| ())
+        .map_err(|e| e.reason().to_string())
+}
+
+/// The name of the ragdoll target system.
+pub(crate) const RAGDOLL_TARGETS: &str = "og.ragdollTargets";
+
+pub fn og_physics_ragdoll_rig_from_skeleton(
+    world: u32,
+    skeleton: f64,
+    bones: &[u8],
+) -> Result<RagdollRigDesc, String> {
+    (|| {
+        let eng = engine(world)?;
+        let anim = eng
+            .state
+            .borrow()
+            .anim
+            .clone()
+            .ok_or("this engine has no animation")?;
+        if skeleton.fract() != 0.0 || !(0.0..9_007_199_254_740_992.0).contains(&skeleton) {
+            return Err(format!("{skeleton} is not a skeleton handle"));
+        }
+        let s = anim
+            .skeleton(skeleton as u64)
+            .ok_or_else(|| format!("{skeleton} is not a loaded skeleton (og.load.animation)"))?;
+        let selected: Vec<u32> = wire::decode(Some(bones), "bones")?;
+        let mut rig = rig_from_skeleton(&s, &selected)?;
+        rig.skeleton = skeleton as u64;
+        Ok(rig)
+    })()
+}
+
+pub fn og_physics_apply_ragdoll_impulse(
+    world: u32,
+    e: f64,
+    bone_index: u32,
+    impulse: &[u8],
+    point: &[u8],
+) -> Result<(), String> {
+    let eng = engine(world)?;
+    physics(&eng)?
+        .apply_ragdoll_impulse(
+            entity(e)?,
+            bone_index,
+            wire::decode(Some(impulse), "impulse")?,
+            wire::decode(Some(point), "point")?,
+        )
+        .map_err(|e| e.reason().to_string())
+}
+
+/// The ragdolls' drawing: each posed model (palette `palettes[e]`) whose
+/// entity has a rig from its skeleton gets its joints blended towards the
+/// bones' bodies by og.Ragdoll.blend, interpolated between the previous
+/// tick's bone poses and the current tick's during display frames.
+// Rendering only: the drawn ragdoll's skin palette.
+#[allow(clippy::disallowed_methods)]
+pub(crate) fn draw_ragdolls(
+    world: &World,
+    rs: &mut RenderState,
+    world_and_alpha: &mut dyn FnMut(u64) -> (Mat4, Option<f32>),
+) {
+    let RenderState {
+        scene,
+        fx,
+        draw,
+        atmo,
+        interp,
+        ..
+    } = rs;
+    let (Some(physics), Some(anim)) = (draw.atmo.physics.as_ref(), fx.anim.as_ref()) else {
+        return;
+    };
+    let snap_sq = interp.snap_sq();
+    let layout = draw.atmo.ragdoll.as_ref();
+    for (e, v) in Reader::World(world)
+        .typed_rows::<record::Ragdoll>(layout)
+        .unwrap_or_default()
+    {
+        let blend = v.blend.clamp(0.0, 1.0);
+        let (Some(kept), Some(&palette)) = (atmo.rigs.get(&e), atmo.palettes.get(&e)) else {
+            continue;
+        };
+        if blend <= 0.0 {
+            continue;
+        }
+        let (Some(skeleton), Some(bodies)) = (
+            anim.skeleton(kept.skeleton),
+            physics.ragdoll_pose(Entity::from_bits(e)),
+        ) else {
+            continue;
+        };
+        let Some(skin) = skeleton.skins.first() else {
+            continue;
+        };
+        let Some(matrices) = scene
+            .objects
+            .joint_palettes
+            .get_mut(palette as usize)
+            .map(|p| &mut p.matrices)
+        else {
+            continue;
+        };
+        let (world_mat, alpha) = world_and_alpha(e);
+        let prev = alpha
+            .and_then(|_| interp.ragdoll_prev(e))
+            .filter(|prev| prev.len() == bodies.len());
+        let to_model = world_mat.inverse();
+        let Some(animated_pose) = anim.pose(Entity::from_bits(e)) else {
+            continue;
+        };
+        let mut animated = skeleton.model_matrices(&animated_pose);
+        // Use the renderer's interpolated animation, including non-joint ancestors.
+        for (j, &node) in skin.joints.iter().enumerate() {
+            if let (Some(m), Some(ib)) = (matrices.get(j), skin.inverse_bind.get(j)) {
+                animated[node as usize] = *m * ib.inverse();
+            }
+        }
+        let mut simulated = vec![None; skeleton.nodes.len()];
+        for (bone, &(p, q)) in bodies.iter().enumerate() {
+            let Some(j) = kept.joints.get(bone).and_then(|&j| usize::try_from(j).ok()) else {
+                continue;
+            };
+            let Some(&node) = skin.joints.get(j) else {
+                continue;
+            };
+            let (p, q) = match (alpha, prev) {
+                (Some(a), Some(prev)) if prev[bone].0.distance_squared(p) <= snap_sq => {
+                    let (p0, q0) = prev[bone];
+                    let q1 = if q0.dot(q) < 0.0 { -q } else { q };
+                    (p0.lerp(p, a), q0.slerp(q1, a))
+                }
+                _ => (p, q),
+            };
+            if v.bone_mask.contains(&(bone as u32)) {
+                simulated[node as usize] = Some(to_model * Mat4::from_rotation_translation(q, p));
+            }
+        }
+        let mut physical = vec![Mat4::IDENTITY; skeleton.nodes.len()];
+        let mut blended = physical.clone();
+        for (n, node) in skeleton.nodes.iter().enumerate() {
+            let (ap, pp, bp) = if node.parent == og_anim::NONE {
+                (Mat4::IDENTITY, Mat4::IDENTITY, Mat4::IDENTITY)
+            } else {
+                let p = node.parent as usize;
+                (animated[p], physical[p], blended[p])
+            };
+            let local = ap.inverse() * animated[n];
+            physical[n] = simulated[n].unwrap_or(pp * local);
+            let (scale, rotation, translation) = local.to_scale_rotation_translation();
+            let (_, target_rotation, target_translation) =
+                (pp.inverse() * physical[n]).to_scale_rotation_translation();
+            // Local translation stays animated for child bones: blending
+            // their world positions shortens limbs. Only rig roots translate.
+            let root = kept.joints.iter().enumerate().any(|(b, &j)| {
+                kept.rig.bones[b].parent.is_none()
+                    && j >= 0
+                    && skin.joints.get(j as usize) == Some(&(n as u32))
+            });
+            let position = if root {
+                translation.lerp(target_translation, blend)
+            } else {
+                translation
+            };
+            blended[n] = bp
+                * Mat4::from_scale_rotation_translation(
+                    scale,
+                    rotation.slerp(target_rotation, blend),
+                    position,
+                );
+        }
+        for (j, &node) in skin.joints.iter().enumerate() {
+            if let (Some(m), Some(ib)) = (matrices.get_mut(j), skin.inverse_bind.get(j)) {
+                *m = blended[node as usize] * *ib;
+            }
+        }
+    }
+}

@@ -1,0 +1,605 @@
+use super::*;
+
+/// What og.physics.waterHeight and the bodies in water read of the world: the
+/// world itself (between ticks, and as a tick starts), or, inside a system
+/// (a boat a game floats in its own tick), its context, through the
+/// system's declared reads: og.Water and og.Transform (og.Parent for a
+/// water under a parent; og.WorldOrigin when the world has one).
+pub(crate) enum Reader<'a> {
+    World(&'a World),
+    System(&'a og_ecs::SystemContext<'a>),
+}
+
+impl<'a> Reader<'a> {
+    pub(crate) fn of(eng: &'a Engine, world: u32) -> Result<Reader<'a>, String> {
+        Ok(match running(world) {
+            // SAFETY: the frame is published while its system runs.
+            Some(f) => Reader::System(unsafe { f.ctx() }),
+            None => Reader::World(eng.world()?),
+        })
+    }
+
+    fn get<T: og_core::reflect::Reflect>(&self, e: Entity) -> Option<T> {
+        match self {
+            Reader::World(w) => w.get::<T>(e).ok(),
+            Reader::System(c) => c.get::<T>(e).ok(),
+        }
+    }
+
+    /// Every row of a component as packed bytes, in entity order (zero JSON
+    /// decoding); in a system, an error when the component is undeclared.
+    pub(crate) fn raw_rows(
+        &self,
+        layout: Option<&crate::host::codec::Layout>,
+    ) -> Result<Vec<(u64, Vec<u8>)>, String> {
+        let Some(layout) = layout else {
+            return Ok(Vec::new());
+        };
+        let q = og_ecs::QueryDesc {
+            read: vec![layout.schema.clone()],
+            ..og_ecs::QueryDesc::default()
+        };
+        match self {
+            Reader::World(w) => {
+                let Ok(id) = w.id_by_name(&layout.schema) else {
+                    return Ok(Vec::new());
+                };
+                let all = w.query(&q).map_err(|e| e.to_string())?;
+                let mut entities: Vec<Entity> = all.flat_map(|a| a.entities().to_vec()).collect();
+                og_core::sort::sort_by_key(&mut entities, |e| e.index());
+                Ok(entities
+                    .into_iter()
+                    .filter_map(|e| Some((e.to_bits(), w.get_bytes(e, id).ok()?)))
+                    .collect())
+            }
+            Reader::System(c) => {
+                let Ok(id) = c.id_by_name(&layout.schema) else {
+                    return Ok(Vec::new());
+                };
+                let all = c.query_with(&q).map_err(|e| e.to_string())?;
+                let mut entities: Vec<Entity> = all.flat_map(|a| a.entities().to_vec()).collect();
+                og_core::sort::sort_by_key(&mut entities, |e| e.index());
+                Ok(entities
+                    .into_iter()
+                    .filter_map(|e| Some((e.to_bits(), c.get_bytes(e, id).ok()?)))
+                    .collect())
+            }
+        }
+    }
+
+    /// Packed bytes of one entity's component, in O(1) without JSON decoding.
+    pub(crate) fn row_bytes(
+        &self,
+        layout: Option<&crate::host::codec::Layout>,
+        e: Entity,
+    ) -> Option<Vec<u8>> {
+        let layout = layout?;
+        match self {
+            Reader::World(w) => {
+                let id = w.id_by_name(&layout.schema).ok()?;
+                w.get_bytes(e, id).ok()
+            }
+            Reader::System(c) => {
+                let id = c.id_by_name(&layout.schema).ok()?;
+                c.get_bytes(e, id).ok()
+            }
+        }
+    }
+
+    /// Every row of a component in entity order; undeclared system reads fail.
+    pub(crate) fn typed_rows<T: wire::FromWire + Default>(
+        &self,
+        layout: Option<&crate::host::codec::Layout>,
+    ) -> Result<Vec<(u64, T)>, String> {
+        let Some(layout) = layout else {
+            return Ok(Vec::new());
+        };
+        Ok(self
+            .raw_rows(Some(layout))?
+            .into_iter()
+            .filter_map(|(e, bytes)| Some((e, layout.read(&bytes).ok()?)))
+            .collect())
+    }
+
+    /// Where og.WorldOrigin puts the world's zero (zero without one).
+    fn zero(&self, layout: Option<&crate::host::codec::Layout>) -> Result<glam::DVec3, String> {
+        use crate::host::codec::{Rec, Row};
+        let Some(layout) = layout else {
+            return Ok(glam::DVec3::ZERO);
+        };
+        let bytes = match self {
+            Reader::World(w) => {
+                let Ok(id) = w.id_by_name(crate::world::origin::RESOURCE) else {
+                    return Ok(glam::DVec3::ZERO);
+                };
+                if !w.has_resource_id(id) {
+                    return Ok(glam::DVec3::ZERO);
+                }
+                w.resource_bytes(id).map_err(|e| e.to_string())?
+            }
+            Reader::System(c) => {
+                let Ok(id) = c.id_by_name(crate::world::origin::RESOURCE) else {
+                    return Ok(glam::DVec3::ZERO);
+                };
+                if !c.has_resource_id(id).unwrap_or(false) {
+                    return Ok(glam::DVec3::ZERO);
+                }
+                c.resource_bytes(id).map_err(|e| e.to_string())?
+            }
+        };
+        let row = Row::new(layout, &bytes);
+        Ok(glam::DVec3::new(
+            row.num("x").unwrap_or(0.0),
+            row.num("y").unwrap_or(0.0),
+            row.num("z").unwrap_or(0.0),
+        ))
+    }
+
+    /// A packed resource read directly into its generated record.
+    pub(crate) fn typed_resource<T: wire::FromWire + Default>(
+        &self,
+        layout: Option<&crate::host::codec::Layout>,
+    ) -> Option<T> {
+        let l = layout?;
+        let bytes = match self {
+            Reader::World(w) => {
+                let id = w.id_by_name(&l.schema).ok()?;
+                w.resource_bytes(id).ok()?
+            }
+            Reader::System(c) => {
+                let id = c.id_by_name(&l.schema).ok()?;
+                if !c.has_resource_id(id).unwrap_or(false) {
+                    return None;
+                }
+                c.resource_bytes(id).ok()?
+            }
+        };
+        l.read(&bytes).ok()
+    }
+
+    fn time(&self) -> og_core::Time {
+        match self {
+            Reader::World(w) => w.time(),
+            Reader::System(c) => c.time(),
+        }
+    }
+
+    /// An entity's world position: its og.Transform after its parents'
+    /// (including parent scale, matching `Hierarchy::world_of`).
+    fn position(&self, e: Entity) -> Option<Vec3> {
+        self.pose(e).map(|(at, _, _)| at)
+    }
+
+    /// The og.Volume on `e` (as [`crate::world::region::volume_of`]).
+    pub(crate) fn volume(
+        &self,
+        layout: Option<&crate::host::codec::Layout>,
+        e: Entity,
+    ) -> Option<og_env::volume::Volume> {
+        let c = match self {
+            Reader::World(w) => return crate::world::region::volume_of(w, layout, e),
+            Reader::System(c) => c,
+        };
+        let l = layout?;
+        let id = c.id_by_name(&l.schema).ok()?;
+        let v: record::Volume = l.read(&c.get_bytes(e, id).ok()?).ok()?;
+        Some(og_env::volume::Volume {
+            size: v.size,
+            radius: v.radius,
+            fade: v.fade,
+        })
+    }
+
+    /// An entity's world position, rotation and accumulated scale (matching
+    /// `Hierarchy::world_of` so physics and rendering agree under scaled parents).
+    pub(crate) fn pose(&self, e: Entity) -> Option<(Vec3, Quat, Vec3)> {
+        use og_physics::{Parent, Transform};
+        let t = self.get::<Transform>(e)?;
+        Some(og_core::math::world_pose(
+            e,
+            (t.position, t.quaternion, t.scale),
+            |c| {
+                self.get::<Parent>(c)
+                    .filter(|p| p.entity != 0)
+                    .map(|p| Entity::from_bits(p.entity))
+            },
+            |p| {
+                self.get::<Transform>(p)
+                    .map(|t| (t.position, t.quaternion, t.scale))
+            },
+        ))
+    }
+}
+
+/// The world's og.Water bodies in entity order, cached by a fingerprint over
+/// the packed `og.Water` bytes, world poses, `og.WorldOrigin`, referenced
+/// `og.Terrain` poses/generations and `og.Water.geometry` mesh revisions.
+/// Avoids rebuilding `Ocean` spectra, `WaterMesh` grids or `Vec<WaterBody>`
+/// across repeated `og.physics.water` / `og.physics.waterHeight` calls.
+pub(crate) fn waters_cached(
+    eng: &Engine,
+    r: &Reader<'_>,
+) -> Result<std::sync::Arc<Vec<og_physics::WaterBody>>, String> {
+    use crate::host::codec::{Rec, Row};
+    let (layout, origin, terrain) = {
+        let st = eng.state.borrow();
+        (
+            st.layouts.get("og.Water").cloned(),
+            st.layouts.get(crate::world::origin::RESOURCE).cloned(),
+            st.layouts.get("og.Terrain").cloned(),
+        )
+    };
+    let Some(water_layout) = layout.as_ref() else {
+        return Ok(std::sync::Arc::new(Vec::new()));
+    };
+    let rows = r.raw_rows(Some(water_layout))?;
+    if rows.is_empty() {
+        return Ok(std::sync::Arc::new(Vec::new()));
+    }
+    let zero = r.zero(origin.as_ref())?;
+    let rs = eng.render.borrow();
+    let terrains = &rs.terrain;
+
+    // Fast fingerprint over all inputs that determine the resulting WaterBody list.
+    let mut hash = og_core::hash::StableHasher::new();
+    for c in [zero.x, zero.y, zero.z] {
+        hash.write_u64(c.to_bits());
+    }
+    let hash_pose = |hash: &mut og_core::hash::StableHasher, pose: Option<(Vec3, Quat, Vec3)>| {
+        if let Some((at, q, scale)) = pose {
+            hash.write(&[1]);
+            for f in at
+                .to_array()
+                .into_iter()
+                .chain(q.to_array())
+                .chain(scale.to_array())
+            {
+                hash.write_u32(f.to_bits());
+            }
+        } else {
+            hash.write(&[0]);
+        }
+    };
+    let mut parsed = Vec::with_capacity(rows.len());
+    for (id, bytes) in &rows {
+        let e = Entity::from_bits(*id);
+        let pose = r.pose(e);
+        let w = crate::present::atmosphere::read_water(&Row::new(water_layout, bytes));
+        hash.write_u64(*id);
+        hash.write_u64(bytes.len() as u64);
+        hash.write(bytes);
+        hash_pose(&mut hash, pose);
+        for target in [w.terrain, w.seabed] {
+            if target != 0 {
+                let te = Entity::from_bits(target);
+                hash.write_u64(target);
+                hash_pose(&mut hash, r.pose(te));
+                if let (Some(tl), Some(tb)) = (terrain.as_ref(), r.row_bytes(terrain.as_ref(), te))
+                {
+                    hash.write(&tb);
+                    if let Some(idx) = Row::new(tl, &tb)
+                        .uint("data")
+                        .and_then(|d| crate::world::assets::index_of(d as f64))
+                        && let Some(loaded) = terrains.loaded.get(idx)
+                    {
+                        hash.write_u64(loaded.generation);
+                    }
+                }
+            }
+        }
+        if w.geometry != 0
+            && let Some(&handle) = rs.geometries.get((w.geometry & 0xffff_ffff) as usize)
+        {
+            hash.write_u64(rs.scene.mesh_revision(handle.index()));
+        }
+        parsed.push((*id, pose, w));
+    }
+    let fingerprint = hash.finish();
+    if let Some(cached) = eng.modules.atmosphere.cached_bodies(fingerprint) {
+        return Ok(cached);
+    }
+
+    let mut out = Vec::new();
+    for (id, pose, w) in parsed {
+        let Some((position, q, scale)) = pose else {
+            continue;
+        };
+        if w.terrain != 0 {
+            // A generated terrain's lakes, rivers and optional sea, each with a
+            // stable sub_id under this water entity.
+            let Some(t) =
+                crate::bind::terrain_water::waters_of(terrains, terrain.as_ref(), r, w.terrain)
+            else {
+                continue;
+            };
+            let mut sub_id = 0u32;
+            for (_, mesh, depth) in &t.lakes {
+                out.push(og_physics::WaterBody {
+                    entity: id,
+                    sub_id,
+                    position,
+                    depth: *depth + 1.0,
+                    shape: og_physics::WaterShape::Mesh(mesh.clone()),
+                });
+                sub_id += 1;
+            }
+            for (river, depth) in &t.rivers {
+                out.push(og_physics::WaterBody {
+                    entity: id,
+                    sub_id,
+                    position,
+                    depth: *depth + 1.0,
+                    shape: og_physics::WaterShape::River(river.clone()),
+                });
+                sub_id += 1;
+            }
+            if let Some(sea_y) = t.sea_level {
+                let sea_pos = Vec3::new(t.centre.x, sea_y, t.centre.z);
+                let extent = (!w.endless).then_some((t.size, t.rotation));
+                let shore = crate::bind::seabed::shore_of(
+                    terrains,
+                    terrain.as_ref(),
+                    r,
+                    w.terrain,
+                    sea_pos,
+                    t.size,
+                    w.endless,
+                );
+                let shape = match crate::present::atmosphere::ocean_of(
+                    eng.id,
+                    w.wind,
+                    w.swell,
+                    w.choppiness,
+                ) {
+                    Some(ocean) => {
+                        let trains = og_env::ocean::ShoreTrains::new(
+                            ocean.significant_height(),
+                            w.shore,
+                            w.shore_wave_length,
+                        );
+                        og_physics::WaterShape::Sea {
+                            extent,
+                            ocean,
+                            zero,
+                            shore: shore.map(|s| (s, trains)),
+                        }
+                    }
+                    None => og_physics::WaterShape::Plane { extent, shore },
+                };
+                out.push(og_physics::WaterBody {
+                    entity: id,
+                    sub_id,
+                    position: sea_pos,
+                    depth: w.depth,
+                    shape,
+                });
+            }
+            continue;
+        }
+        if w.geometry != 0 {
+            let world = glam::Mat4::from_scale_rotation_translation(scale, q, position);
+            if let Some(mesh) =
+                crate::present::atmosphere::water_mesh_from(eng, &rs, w.geometry, world)
+            {
+                out.push(og_physics::WaterBody {
+                    entity: id,
+                    sub_id: 0,
+                    position,
+                    depth: w.depth,
+                    shape: og_physics::WaterShape::Mesh(mesh),
+                });
+            }
+            continue;
+        }
+        if let Some(river) = crate::present::atmosphere::river_of(eng.id, &w) {
+            out.push(og_physics::WaterBody {
+                entity: id,
+                sub_id: 0,
+                position,
+                depth: w.depth,
+                shape: og_physics::WaterShape::River(river),
+            });
+            continue;
+        }
+        let extent = (!w.endless).then_some((w.size, q));
+        let shore = crate::bind::seabed::shore_of(
+            terrains,
+            terrain.as_ref(),
+            r,
+            w.seabed,
+            position,
+            w.size,
+            w.endless,
+        );
+        let shape =
+            match crate::present::atmosphere::ocean_of(eng.id, w.wind, w.swell, w.choppiness) {
+                Some(ocean) => {
+                    let trains = og_env::ocean::ShoreTrains::new(
+                        ocean.significant_height(),
+                        w.shore,
+                        w.shore_wave_length,
+                    );
+                    og_physics::WaterShape::Sea {
+                        extent,
+                        ocean,
+                        zero,
+                        shore: shore.map(|s| (s, trains)),
+                    }
+                }
+                None => og_physics::WaterShape::Plane { extent, shore },
+            };
+        out.push(og_physics::WaterBody {
+            entity: id,
+            sub_id: 0,
+            position,
+            depth: w.depth,
+            shape,
+        });
+    }
+    let arc = std::sync::Arc::new(out);
+    eng.modules
+        .atmosphere
+        .store_bodies(fingerprint, arc.clone());
+    Ok(arc)
+}
+
+/// Owned clone of [`waters_cached`], used by `ENV_SYSTEM` to feed `PhysicsSystem::set_waters`.
+pub(crate) fn waters(eng: &Engine, r: &Reader<'_>) -> Result<Vec<og_physics::WaterBody>, String> {
+    Ok((*waters_cached(eng, r)?).clone())
+}
+
+/// The name of the pre-physics environment sync system (og.Water, og.Wind,
+/// og.WindMotor and og.ForceField), running after game systems and scene/cell
+/// loads so physics and particles see same-tick environment state with zero lag.
+pub(crate) const ENV_SYSTEM: &str = "og.physics.env";
+
+const ENV_LAZY: &[&str] = &[
+    "og.Water",
+    "og.Terrain",
+    "og.Wind",
+    "og.WindMotor",
+    "og.ForceField",
+    "og.Volume",
+    crate::world::origin::RESOURCE,
+];
+
+/// Grants a lazily registered environment record to [`ENV_SYSTEM`].
+pub(crate) fn enable_env(world: &mut World, name: &str) -> og_core::Result<()> {
+    match world.grant(ENV_SYSTEM, &[name]) {
+        Err(e) if e.kind() == og_core::ErrorKind::NotFound && !e.reason().contains("type") => {
+            Ok(())
+        }
+        r => r,
+    }
+}
+
+/// Schedules [`ENV_SYSTEM`] right before `og.physics`: gathers og.Water,
+/// og.Wind, og.WindMotor and og.ForceField from the world's current state
+/// after game systems, scenes, timelines and streamed cells have run.
+pub(crate) fn schedule_env(
+    world: &mut World,
+    engine_id: u32,
+    physics: &PhysicsSystem,
+) -> Result<(), String> {
+    let mut desc = og_ecs::SystemDesc::new(ENV_SYSTEM);
+    desc.reads.push("og.Transform".into());
+    desc.reads.push("og.Parent".into());
+    for &name in ENV_LAZY {
+        if world.id_by_name(name).is_ok() {
+            desc.reads.push(name.into());
+        }
+    }
+    let physics = physics.clone();
+    world
+        .add_system(desc, move |ctx| {
+            let Ok(eng) = engine(engine_id) else {
+                return Ok(());
+            };
+            let r = Reader::System(ctx);
+            if ctx.id_by_name("og.Water").is_ok() {
+                physics.set_waters(waters(&eng, &r).unwrap_or_default());
+            }
+            crate::bind::wind::sync_env(&eng, Some(&physics), &r);
+            crate::bind::forces::sync_env(&eng, Some(&physics), &r);
+            Ok(())
+        })
+        .map(|_| ())
+        .map_err(|e| e.reason().to_string())
+}
+
+/// An og.Water's surface world y (the highest matching sub-body over world
+/// `(x, z)` this tick, or `default_y` outside all of the entity's sub-bodies);
+/// `None` for an entity without an og.Water.
+fn body_height(
+    eng: &Engine,
+    r: &Reader<'_>,
+    e: Entity,
+    default_y: f32,
+    x: f64,
+    z: f64,
+) -> Result<Option<f32>, String> {
+    let all = waters_cached(eng, r)?;
+    let bits = e.to_bits();
+    let mut found = false;
+    let mut best: Option<f32> = None;
+    let seconds = r.time().elapsed();
+    for b in all.iter().filter(|b| b.entity == bits) {
+        found = true;
+        if let Some(h) = b.height(x, z, seconds) {
+            let y = b.position.y + h;
+            if best.is_none_or(|prev| y > prev) {
+                best = Some(y);
+            }
+        }
+    }
+    if !found {
+        return Ok(None);
+    }
+    Ok(Some(best.unwrap_or(default_y)))
+}
+
+/// `og.physics.waterHeight`: the entity's og.Water surface world y (or rest
+/// level outside it) plus the waves bodies raised on its og.WaterSurface or
+/// og.WaterLine, each from the one function the simulation floats bodies on.
+pub fn og_physics_water_height(world: u32, e: f64, x: f64, z: f64) -> Result<f32, String> {
+    (|| {
+        let eng = engine(world)?;
+        let e = entity(e)?;
+        let r = Reader::of(&eng, world)?;
+        let at = r.position(e).ok_or_else(|| {
+            format!(
+                "entity {} has no og.Transform (or the running system does not read it)",
+                e.to_bits()
+            )
+        })?;
+        let body = body_height(&eng, &r, e, at.y, x, z)?;
+        let ripple = match (physics(&eng), body) {
+            (Ok(p), _) => p.water_ripple(e, at, x as f32, z as f32),
+            (Err(_), Some(_)) => None,
+            (Err(why), None) => return Err(why),
+        };
+        if body.is_none() && ripple.is_none() {
+            return Err(format!(
+                "entity {} has no og.Water, og.WaterSurface or og.WaterLine (or its waves have not stepped yet)",
+                e.to_bits()
+            ));
+        }
+        Ok(body.unwrap_or(at.y) + ripple.unwrap_or(0.0))
+    })()
+}
+
+/// `og.physics.water`: the water whose surface stands highest over the
+/// point, as [`og_physics::PhysicsSystem::water_at`] answers: every
+/// og.Water as [`waters_cached`] reads it and every og.WaterSurface and
+/// og.WaterLine that has stepped, each at its entity's world position, at
+/// the tick over its rate. A world without physics has no water to ask.
+pub fn og_physics_water(
+    world: u32,
+    point: &[u8],
+) -> Result<Option<crate::wire::WaterPoint>, String> {
+    (|| {
+        let eng = engine(world)?;
+        let p = physics(&eng)?;
+        let point: Vec3 = wire::decode(Some(point), "point")?;
+        if !point.is_finite() {
+            return Err("point is not finite".to_string());
+        }
+        let r = Reader::of(&eng, world)?;
+        let bodies = waters_cached(&eng, &r)?;
+        let places: Vec<(u64, Vec3)> = p
+            .water_fields()
+            .into_iter()
+            .filter_map(|e| Some((e, r.position(Entity::from_bits(e))?)))
+            .collect();
+        let seconds = r.time().elapsed();
+        Ok(p.water_at(&bodies, &places, point, seconds)
+            .map(|w| crate::wire::WaterPoint {
+                water: w.water,
+                height: w.height,
+                depth: w.depth,
+                velocity: w.velocity,
+                acceleration: w.acceleration,
+                normal: w.normal,
+            }))
+    })()
+}
