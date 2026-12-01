@@ -152,7 +152,9 @@ pub(crate) fn refresh(eng: &Engine) -> Result<(), String> {
 }
 
 fn info(engine: u32) -> LocaleInfo {
-    with(engine, |s| og_ui_next::wire::locale_info(&s.l, s.fonts.clone()))
+    with(engine, |s| {
+        og_ui_next::wire::locale_info(&s.l, s.fonts.clone())
+    })
 }
 
 /// The full formatting locale for documents ([`Localization::language`]).
@@ -183,12 +185,11 @@ pub(crate) fn request(eng: &Engine, locale: &str) {
 pub(crate) fn apply(eng: &Engine) -> Result<(), String> {
     let locale = language(eng.id);
     let (mut paths, _) = with(eng.id, |s| {
-        let mut paths: Vec<String> = s
-            .l
-            .catalog
-            .active()
-            .map(|t| t.fonts.clone())
-            .unwrap_or_default();
+        let mut paths: Vec<String> =
+            s.l.catalog
+                .active()
+                .map(|t| t.fonts.clone())
+                .unwrap_or_default();
         // The locale's own font pack after the table's own fonts, then the
         // packs a frame needed; no game code names them.
         let packs = s.packs.as_deref().unwrap_or_default();
@@ -600,25 +601,37 @@ pub fn og_i18n_has(world: u32, key: String) -> bool {
 }
 
 pub fn og_i18n_format_number(world: u32, value: f64, format: Option<&[u8]>) -> String {
-    with(world, |s| og_ui_next::wire::format_number(&s.l, value, format))
+    with(world, |s| {
+        og_ui_next::wire::format_number(&s.l, value, format)
+    })
 }
 
 pub fn og_i18n_format_compact(world: u32, value: f64, decimals: Option<u32>) -> String {
-    with(world, |s| og_ui_next::wire::format_compact(&s.l, value, decimals))
+    with(world, |s| {
+        og_ui_next::wire::format_compact(&s.l, value, decimals)
+    })
 }
 
 pub fn og_i18n_format_currency(world: u32, amount: f64, currency: String) -> String {
-    with(world, |s| og_ui_next::wire::format_currency(&s.l, amount, &currency))
+    with(world, |s| {
+        og_ui_next::wire::format_currency(&s.l, amount, &currency)
+    })
 }
 
 pub fn og_i18n_format_date(world: u32, time_ms: f64, format: Option<&[u8]>) -> String {
-    with(world, |s| og_ui_next::wire::format_date(&s.l, time_ms, format))
+    with(world, |s| {
+        og_ui_next::wire::format_date(&s.l, time_ms, format)
+    })
 }
 
 pub fn og_i18n_format_time(world: u32, time_ms: f64, format: Option<&[u8]>) -> String {
-    with(world, |s| og_ui_next::wire::format_time(&s.l, time_ms, format))
+    with(world, |s| {
+        og_ui_next::wire::format_time(&s.l, time_ms, format)
+    })
 }
 
 pub fn og_i18n_format_duration(world: u32, seconds: f64, style: Option<String>) -> String {
-    with(world, |s| og_ui_next::wire::format_duration(&s.l, seconds, style.as_deref()))
+    with(world, |s| {
+        og_ui_next::wire::format_duration(&s.l, seconds, style.as_deref())
+    })
 }

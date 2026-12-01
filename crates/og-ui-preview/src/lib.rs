@@ -13,9 +13,9 @@
 
 use og_api::wire::{self, UiPatch, UiPatchReply};
 use og_bundle::runtime::Bundle;
-use og_i18n::{BundleStrings, Localization};
 use og_draw::glyphs::SharedAtlas;
 use og_draw::paint::Paint;
+use og_i18n::{BundleStrings, Localization};
 use og_text::fonts::{Collection, FaceId, GenericFamily};
 use og_ui_model::Viewport;
 use og_ui_next::icons::IconAtlas;

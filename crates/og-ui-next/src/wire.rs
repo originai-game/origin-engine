@@ -203,14 +203,24 @@ pub fn format_currency(l: &og_i18n::Localization, amount: f64, currency: &str) -
 pub fn format_date(l: &og_i18n::Localization, time_ms: f64, format: Option<&[u8]>) -> String {
     let f: wire::DateFormat = wire::decode(format, "format").unwrap_or_default();
     let style = og_i18n::DateStyle::named(f.style.as_str()).unwrap_or(og_i18n::DateStyle::Medium);
-    og_i18n::format_date(time_ms, f.offset_minutes.clamp(-1440, 1440), style, &l.tag())
+    og_i18n::format_date(
+        time_ms,
+        f.offset_minutes.clamp(-1440, 1440),
+        style,
+        &l.tag(),
+    )
 }
 
 /// `og_i18n_format_time`: OGWire `TimeFormat`.
 pub fn format_time(l: &og_i18n::Localization, time_ms: f64, format: Option<&[u8]>) -> String {
     let f: wire::TimeFormat = wire::decode(format, "format").unwrap_or_default();
     let style = og_i18n::TimeStyle::named(f.style.as_str()).unwrap_or(og_i18n::TimeStyle::Short);
-    og_i18n::format_time(time_ms, f.offset_minutes.clamp(-1440, 1440), style, &l.tag())
+    og_i18n::format_time(
+        time_ms,
+        f.offset_minutes.clamp(-1440, 1440),
+        style,
+        &l.tag(),
+    )
 }
 
 pub fn format_duration(l: &og_i18n::Localization, seconds: f64, style: Option<&str>) -> String {

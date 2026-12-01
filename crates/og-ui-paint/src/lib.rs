@@ -48,18 +48,17 @@ macro_rules! wgsl_library {
 pub mod filter;
 mod material;
 
+use bytemuck::{Pod, Zeroable};
 use filter::{
     Capture, FilterRunner, Inputs, LayerInput, Source, UiFilter, UiFilterComposite, UiFilterInput,
     UiFilterOp, UiFilterPrimitive,
 };
 use og_draw::TextureHandle;
-use og_gpu::data_texture::{DataTexture, data_entry};
-use bytemuck::{Pod, Zeroable};
 use og_draw::glyphs::{Atlas, GlyphTier, PLOT};
 use og_draw::paint::{Paint, PaintEffect, PaintKind};
+use og_gpu::data_texture::{DataTexture, data_entry};
 use std::cell::RefCell;
 use std::ops::Range;
-
 
 /// The format of a group's layer and of every filter pass: linear, half
 /// float, premultiplied.
@@ -1047,12 +1046,7 @@ impl PaintRenderer {
 
     /// Makes a texture for each page `atlas` has and this has not, and
     /// writes the plots whose pixels changed since they were last written.
-    pub fn upload_glyphs(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        atlas: &Atlas,
-    ) {
+    pub fn upload_glyphs(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, atlas: &Atlas) {
         let now = (atlas.id(), atlas.revision());
         if self.glyphs_of == Some(now) {
             return;

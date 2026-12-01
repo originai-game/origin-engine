@@ -2,8 +2,8 @@
 //! source and uniform ABI. Targets and pipelines survive unchanged frames.
 
 use super::*;
-use og_render_data::ui::{LayerParams, UiMaterialShader, ui_material_module_source};
 use og_draw::paint::PaintMaterial;
+use og_render_data::ui::{LayerParams, UiMaterialShader, ui_material_module_source};
 use std::collections::HashMap;
 
 #[derive(Default)]

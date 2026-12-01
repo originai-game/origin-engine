@@ -99,7 +99,11 @@ impl Localization {
     /// pseudo tags must survive.
     pub fn language(&self) -> String {
         let locale = self.tag();
-        if locale.is_empty() { "en".into() } else { locale }
+        if locale.is_empty() {
+            "en".into()
+        } else {
+            locale
+        }
     }
 
     /// `text` as shown: the pseudo-locale lengthens it, as a document's

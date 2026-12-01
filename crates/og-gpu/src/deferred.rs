@@ -1574,10 +1574,7 @@ impl<T: AnywhereOnce + 'static> Sampled<T> {
     /// One whose entries the host's compiler makes (natively on the compile
     /// workers).
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn anywhere<F: Fn(u32) -> T + Anywhere + 'static>(
-        samples: u32,
-        make: F,
-    ) -> Sampled<T> {
+    pub fn anywhere<F: Fn(u32) -> T + Anywhere + 'static>(samples: u32, make: F) -> Sampled<T> {
         let asker = std::any::type_name::<F>();
         Sampled::with(samples, SampledMake::Anywhere(Arc::new(make), asker))
     }

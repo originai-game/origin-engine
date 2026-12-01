@@ -91,10 +91,18 @@ async fn attach(canvas: web_sys::OffscreenCanvas) -> Result<(), String> {
         .formats
         .iter()
         .copied()
-        .find(|f| matches!(f, wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Rgba8Unorm))
+        .find(|f| {
+            matches!(
+                f,
+                wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Rgba8Unorm
+            )
+        })
         .ok_or("the canvas offers no 8-bit format")?;
     // Premultiplied: the page shows through what the UI leaves clear.
-    let alpha_mode = if caps.alpha_modes.contains(&wgpu::CompositeAlphaMode::PreMultiplied) {
+    let alpha_mode = if caps
+        .alpha_modes
+        .contains(&wgpu::CompositeAlphaMode::PreMultiplied)
+    {
         wgpu::CompositeAlphaMode::PreMultiplied
     } else {
         wgpu::CompositeAlphaMode::Opaque
@@ -129,7 +137,8 @@ async fn attach(canvas: web_sys::OffscreenCanvas) -> Result<(), String> {
         wgpu::TextureUsages::TEXTURE_BINDING,
     )
     .create_view(&Default::default());
-    let white = og_gpu::sprite_bind_group(&device, &queue, &sprite_layout, &white, &sampler, [0.0; 4]);
+    let white =
+        og_gpu::sprite_bind_group(&device, &queue, &sprite_layout, &white, &sampler, [0.0; 4]);
     let paint = PaintRenderer::new(&device, format, &sprite_layout);
     with(|s| {
         s.canvas = Some(Canvas {
@@ -339,7 +348,9 @@ fn draw(c: &mut Canvas, preview: &Preview) -> Result<(), String> {
     let frame = match c.surface.get_current_texture() {
         wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
         // No frame to draw this time: the page draws the next one.
-        wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => return Ok(()),
+        wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => {
+            return Ok(());
+        }
         other => {
             c.surface.configure(&c.device, &c.config);
             return Err(format!("the canvas gave no frame: {other:?}"));
@@ -363,7 +374,9 @@ fn draw(c: &mut Canvas, preview: &Preview) -> Result<(), String> {
     let view = frame.texture.create_view(&Default::default());
     let mut encoder = c
         .device
-        .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("ui preview") });
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("ui preview"),
+        });
     let white = &c.white;
     let group1 = |_: PaintBind| white;
     let cx = GroupCx {
@@ -379,7 +392,8 @@ fn draw(c: &mut Canvas, preview: &Preview) -> Result<(), String> {
     if c.paint.drawn() && !paint.is_empty() {
         c.paint.record_groups(&mut encoder, &cx);
         // A canvas frame is not readable: a backdrop outside a group reads nothing.
-        c.paint.record_main(&mut encoder, &cx, &view, clear, Under::None);
+        c.paint
+            .record_main(&mut encoder, &cx, &view, clear, Under::None);
     } else {
         encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("ui preview clear"),
@@ -387,7 +401,10 @@ fn draw(c: &mut Canvas, preview: &Preview) -> Result<(), String> {
                 view: &view,
                 depth_slice: None,
                 resolve_target: None,
-                ops: wgpu::Operations { load: clear, store: wgpu::StoreOp::Store },
+                ops: wgpu::Operations {
+                    load: clear,
+                    store: wgpu::StoreOp::Store,
+                },
             })],
             depth_stencil_attachment: None,
             timestamp_writes: None,

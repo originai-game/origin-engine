@@ -103,8 +103,8 @@ pub use deferred::{
     set_pipeline_mode, warming,
 };
 use gpu::deferred;
-pub(crate) use og_gpu::buffer_init;
 pub use mesh::foliage;
+pub(crate) use og_gpu::buffer_init;
 use particles::effect;
 use scene::effects;
 use shading::environment;
