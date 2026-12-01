@@ -1,0 +1,461 @@
+use crate::edit::edit_layer;
+use crate::noise::noise_kind;
+use crate::spline::{corridor_section, corridor_wire};
+use og_api::wire;
+use og_core::glam::{Vec2, Vec3};
+use og_core::noise::Fbm;
+
+/// A TerrainDesc as og-worldgen's recipe, with the sample arrays given
+/// beside it: `heights` is the source when the desc has no noise, and
+/// `preserve` the preserve stages' weights. `og cook` builds `file.terrain`
+/// through this too, so both hosts run one shape. The recipe is checked.
+pub fn terrain_recipe(
+    d: &wire::TerrainDesc,
+    heights: Option<Vec<f32>>,
+    preserve: Option<Vec<f32>>,
+) -> Result<og_worldgen::terrain::Recipe, String> {
+    use og_worldgen::terrain::{Channel, Mask, NoiseSource, Recipe, Source, Step, Water};
+    let source = match (&d.noise, heights) {
+        (Some(n), None) => Source::Noise(NoiseSource {
+            height: [n.min_height, n.max_height],
+            octaves: n.octaves,
+            frequency: n.frequency,
+            lacunarity: n.lacunarity,
+            gain: n.gain,
+            warp: n.warp,
+            mask: match &n.mask {
+                None => Mask::None,
+                Some(wire::TerrainMask::Island(m)) => Mask::Island(m.falloff),
+                Some(wire::TerrainMask::Ridge(m)) => Mask::Ridge(m.strength),
+            },
+        }),
+        (None, Some(h)) => Source::Heights(h.into()),
+        (Some(_), Some(_)) => {
+            return Err("desc.noise and heights are both sources; give one".into());
+        }
+        (None, None) => return Err("give desc.noise or the heights it starts from".into()),
+    };
+    let weights: std::sync::Arc<[f32]> = preserve.unwrap_or_default().into();
+    if !weights.is_empty()
+        && !d
+            .stages
+            .iter()
+            .any(|s| matches!(s, wire::TerrainStage::Preserve(_)))
+    {
+        return Err("preserve weights are given but no stage is a preserve stage".into());
+    }
+    let steps = d
+        .stages
+        .iter()
+        .map(|s| match s {
+            wire::TerrainStage::Erosion(e) => Step::Erosion(fluvial(e)),
+            wire::TerrainStage::Thermal(t) => Step::Thermal(thermal(t)),
+            wire::TerrainStage::Terraces(t) => Step::Terraces {
+                base: t.base,
+                step: t.step,
+                blend: t.blend,
+                run: t.run,
+            },
+            wire::TerrainStage::Shore(s) => Step::Shore { width: s.width },
+            wire::TerrainStage::Water(w) => Step::Water(Water {
+                source: w.source,
+                width: w.width,
+                max_width: w.max_width,
+                depth: w.depth,
+                max_depth: w.max_depth,
+                bank: w.bank,
+                freeboard: w.freeboard,
+                roughness: w.roughness,
+                min_length: w.min_length,
+                lake_depth: w.lake_depth,
+                lake_area: w.lake_area,
+            }),
+            wire::TerrainStage::Clamp(c) => Step::Clamp([c.min_height, c.max_height]),
+            wire::TerrainStage::Cliffs(c) => Step::Cliffs(og_worldgen::cliffs::Cliffs {
+                slope: c.slope,
+                height: c.height,
+                step: c.step,
+                relief: c.relief,
+                bed: c.bed,
+                hard: c.hard,
+                joint: c.joint,
+                batter: c.batter,
+                talus: c.talus,
+                layer: c.layer,
+                apron: c.apron,
+                seed: d.seed,
+            }),
+            wire::TerrainStage::Channels(c) => Step::Channels(
+                c.lines
+                    .iter()
+                    .map(|l| Channel {
+                        points: l.points.iter().map(|p| [p.x, p.y, p.z]).collect(),
+                        width: l.width,
+                        depth: l.depth,
+                        river: l.river,
+                    })
+                    .collect(),
+            ),
+            wire::TerrainStage::Preserve(p) => Step::Preserve {
+                weights: weights.clone(),
+                border: p.border,
+            },
+            wire::TerrainStage::Roads(r) => Step::Roads(og_worldgen::road::Roads {
+                sites: r.sites.as_ref().map(|t| {
+                    let band = |b: &wire::SiteBand| og_worldgen::place::Band {
+                        min: b.min,
+                        max: b.max,
+                        fade: b.fade,
+                    };
+                    og_worldgen::settle::Sites {
+                        count: t.count,
+                        spacing: t.spacing,
+                        least: t.least,
+                        slope: band(&t.slope),
+                        flatness: t.flatness,
+                        height: band(&t.height),
+                        water: band(&t.water),
+                    }
+                }),
+                points: r
+                    .points
+                    .iter()
+                    .map(|p| [f64::from(p.x), f64::from(p.y)])
+                    .collect(),
+                paths: r
+                    .paths
+                    .iter()
+                    .map(|p| p.iter().map(|q| [f64::from(q.x), f64::from(q.y)]).collect())
+                    .collect(),
+                network: og_worldgen::road::Network {
+                    cost: og_worldgen::road::Cost {
+                        step: r.cost.step,
+                        reach: r.cost.reach,
+                        grade: r.cost.grade,
+                        slope: r.cost.climb_cost,
+                        turn: r.cost.turn_cost,
+                        hairpin: r.cost.hairpin_cost,
+                        reuse: r.cost.reuse,
+                        ford: r.cost.ford_cost,
+                        bridge: r.cost.bridge,
+                        bridge_cost: r.cost.bridge_cost,
+                    },
+                    loops: r.loops,
+                    simplify: r.simplify,
+                },
+                ford_at: r.ford,
+                deep_at: r.deep,
+                // The recipe's sea level.
+                sea: None,
+                section: corridor_section(&r.section),
+                smooth: r.smooth,
+                camber: r.camber,
+            }),
+            wire::TerrainStage::Plots(p) => Step::Plots {
+                plots: og_worldgen::settle::Plots {
+                    seed: p.seed,
+                    radius: p.radius,
+                    width: [p.min_width, p.max_width],
+                    depth: [p.min_depth, p.max_depth],
+                    setback: p.setback,
+                    gap: p.gap,
+                    slope: p.slope,
+                    level: p.level,
+                    bank: p.bank,
+                },
+                layer: p.layer,
+            },
+            wire::TerrainStage::Edit(e) => Step::Edit(edit_layer(e)),
+            wire::TerrainStage::Materials(m) => Step::Materials(materials(m)),
+        })
+        .collect();
+    let recipe = Recipe {
+        columns: d.columns,
+        rows: d.rows,
+        size: [d.size.x, d.size.y],
+        seed: d.seed,
+        sea: d.sea,
+        source,
+        control: None,
+        holes: None,
+        steps,
+    };
+    recipe.check()?;
+    Ok(recipe)
+}
+
+fn fluvial(e: &wire::FluvialErosionDesc) -> og_worldgen::simulate::Fluvial {
+    og_worldgen::simulate::Fluvial {
+        steps: e.steps,
+        erosion: e.erosion,
+        deposition: e.deposition,
+        uplift: e.uplift,
+        diffusion: e.diffusion,
+        // The recipe's sea level.
+        sea: None,
+    }
+}
+
+fn thermal(t: &wire::ThermalErosionDesc) -> og_worldgen::simulate::Thermal {
+    og_worldgen::simulate::Thermal {
+        talus: t.talus,
+        iterations: t.iterations,
+        rate: t.rate,
+        strata: og_worldgen::simulate::Strata {
+            thickness: t.strata.thickness,
+            hard: t.strata.hard,
+            dip: t.strata.dip,
+            azimuth: t.strata.azimuth,
+            cliff: t.strata.cliff,
+        },
+    }
+}
+
+fn materials(m: &wire::MaterialsDesc) -> og_worldgen::terrain::Materials {
+    use og_worldgen::terrain::{Band, Breakup, Input, MaterialRule, Materials, Moisture};
+    Materials {
+        moisture: Moisture {
+            flow: m.moisture.flow,
+            scale: m.moisture.scale,
+            noise: m.moisture.noise,
+            frequency: m.moisture.frequency,
+            lacunarity: m.moisture.lacunarity,
+            gain: m.moisture.gain,
+        },
+        convexity: m.convexity,
+        exposure: [m.exposure.x, m.exposure.y, m.exposure.z],
+        breakup: Breakup {
+            wavelength: m.breakup.wavelength,
+            octaves: m.breakup.octaves,
+        },
+        rules: m
+            .rules
+            .iter()
+            .map(|r| MaterialRule {
+                layer: r.layer,
+                weight: r.weight,
+                bands: r
+                    .bands
+                    .iter()
+                    .map(|b| Band {
+                        input: match b.input {
+                            wire::MaterialInput::Height => Input::Height,
+                            wire::MaterialInput::Slope => Input::Slope,
+                            wire::MaterialInput::Convexity => Input::Convexity,
+                            wire::MaterialInput::Wetness => Input::Wetness,
+                            wire::MaterialInput::Moisture => Input::Moisture,
+                            wire::MaterialInput::Flow => Input::Flow,
+                            wire::MaterialInput::Exposure => Input::Exposure,
+                            wire::MaterialInput::Noise => Input::Noise,
+                            wire::MaterialInput::Water => Input::Water,
+                            wire::MaterialInput::Talus => Input::Talus,
+                        },
+                        range: [b.min, b.max],
+                        fade: b.fade,
+                        breakup: b.breakup,
+                    })
+                    .collect(),
+            })
+            .collect(),
+    }
+}
+
+/// The tiled world of a desc with `detail`, over its macro level
+/// (`terrain_recipe`'s); `None` without detail.
+pub fn terrain_tiled(
+    d: &wire::TerrainDesc,
+    macro_level: og_worldgen::terrain::Recipe,
+) -> Result<Option<og_worldgen::terrain::Tiled>, String> {
+    use og_worldgen::terrain::{Detail, DetailBreakup, DetailNoise, DetailStep, Tiled};
+    let Some(t) = &d.detail else {
+        return Ok(None);
+    };
+    let noise = t.noise.as_ref().map(|n| DetailNoise {
+        fbm: Fbm {
+            // Its own stream of the terrain's seed.
+            seed: d.seed ^ 0x6465_7461,
+            kind: noise_kind(n.kind),
+            octaves: n.octaves,
+            frequency: 1.0 / n.wavelength.max(1e-6),
+            lacunarity: n.lacunarity,
+            gain: n.gain,
+        },
+        amplitude: n.amplitude,
+        warp: n.warp,
+        altitude: [n.fade_bottom, n.fade_top],
+        floor: n.floor,
+    });
+    let steps = t
+        .stages
+        .iter()
+        .map(|s| match s {
+            wire::TerrainDetailStage::Erosion(e) => DetailStep::Erosion(fluvial(e)),
+            wire::TerrainDetailStage::Thermal(t) => DetailStep::Thermal(thermal(t)),
+            wire::TerrainDetailStage::Terraces(t) => DetailStep::Terraces {
+                base: t.base,
+                step: t.step,
+                blend: t.blend,
+                run: t.run,
+            },
+            wire::TerrainDetailStage::Shore(s) => DetailStep::Shore { width: s.width },
+            wire::TerrainDetailStage::Clamp(c) => DetailStep::Clamp([c.min_height, c.max_height]),
+            wire::TerrainDetailStage::Materials(m) => DetailStep::Materials(materials(m)),
+        })
+        .collect();
+    let tiled = Tiled {
+        macro_level,
+        detail: Detail {
+            tiles: [t.tiles_x, t.tiles_z],
+            samples: t.samples,
+            noise,
+            steps,
+            breakup: t.breakup.as_ref().map(|b| DetailBreakup {
+                fbm: Fbm {
+                    // Its own stream of the terrain's seed.
+                    seed: d.seed ^ 0x6272_6b75,
+                    kind: noise_kind(b.kind),
+                    octaves: b.octaves,
+                    frequency: 1.0 / b.wavelength.max(1e-6),
+                    lacunarity: b.lacunarity,
+                    gain: b.gain,
+                },
+                amplitude: b.amplitude,
+                soil: b.soil,
+                slope: [b.slope_min, b.slope_max],
+                scour: b.scour,
+            }),
+        },
+    };
+    tiled.check()?;
+    Ok(Some(tiled))
+}
+
+fn heightmap_result(
+    d: &wire::TerrainDesc,
+    columns: u32,
+    rows: u32,
+    out: og_worldgen::terrain::Generated,
+) -> Result<wire::HeightmapResult, String> {
+    let (mut lo, mut hi) = (f32::INFINITY, f32::NEG_INFINITY);
+    for &h in &out.heights {
+        if !h.is_finite() {
+            return Err("terrain processing produced non-finite heights; reduce the input magnitude or stage parameters".into());
+        }
+        lo = lo.min(h);
+        hi = hi.max(h);
+    }
+    let settlement = settlement(d, &out);
+    Ok(wire::HeightmapResult {
+        columns,
+        rows,
+        min_height: lo,
+        max_height: hi,
+        river_length: out.river_length,
+        heights: out.heights,
+        control: out.control,
+        settlement,
+        holes: out.holes,
+    })
+}
+
+pub fn og_procgen_terrain_tile(
+    desc: &[u8],
+    x: u32,
+    z: u32,
+    heights: Option<&[u8]>,
+    preserve: Option<&[u8]>,
+) -> Result<wire::HeightmapResult, String> {
+    use og_worldgen::graph::NoStore;
+    let d: wire::TerrainDesc = wire::decode(Some(desc), "desc")?;
+    let heights: Option<Vec<f32>> = wire::decode(heights, "heights")?;
+    let preserve: Option<Vec<f32>> = wire::decode(preserve, "preserve")?;
+    let recipe = terrain_recipe(&d, heights, preserve)?;
+    let tiled = terrain_tiled(&d, recipe)?
+        .ok_or("desc.detail: og.procgen.terrainTile makes a tile of a tiled terrain")?;
+    let m = tiled.run_macro(&mut NoStore)?;
+    let t = tiled.tile(&m, [x, z], &mut NoStore)?;
+    let side = t.region.size[0];
+    let (sites, plots) = tiled.owned(&m, [x, z]);
+    let out = og_worldgen::terrain::Generated {
+        heights: t.heights,
+        control: t.control,
+        river_length: m.river_length,
+        water: m.water,
+        roads: m.roads,
+        sites,
+        plots,
+        cliffs: Vec::new(),
+        holes: None,
+        shore: None,
+        scree: None,
+        aprons: None,
+    };
+    heightmap_result(&d, side, side, out)
+}
+
+pub fn og_procgen_heightmap(
+    desc: Option<&[u8]>,
+    heights: Option<&[u8]>,
+    preserve: Option<&[u8]>,
+) -> Result<wire::HeightmapResult, String> {
+    let d: wire::TerrainDesc = wire::decode(desc, "desc")?;
+    let heights: Option<Vec<f32>> = wire::decode(heights, "heights")?;
+    let preserve: Option<Vec<f32>> = wire::decode(preserve, "preserve")?;
+    let recipe = terrain_recipe(&d, heights, preserve)?;
+    let store = &mut og_worldgen::graph::NoStore;
+    let (out, columns, rows) = match terrain_tiled(&d, recipe.clone())? {
+        Some(t) => (t.run(store, &mut |_, _| {})?, t.columns(), t.rows()),
+        None => (recipe.run(store, &mut |_, _| {})?, d.columns, d.rows),
+    };
+    heightmap_result(&d, columns, rows, out)
+}
+
+/// A laid road on the wire.
+fn terrain_road(r: &og_worldgen::terrain::Road) -> wire::TerrainRoad {
+    let range = |v: &[[f32; 2]]| v.iter().map(|&[a, b]| Vec2::new(a, b)).collect();
+    wire::TerrainRoad {
+        stations: r
+            .stations
+            .iter()
+            .map(|s| Vec3::new(s[0], s[1], s[2]))
+            .collect(),
+        distances: r.stations.iter().map(|s| s[3]).collect(),
+        bridges: range(&r.bridges),
+        fords: range(&r.fords),
+        section: corridor_wire(&r.section),
+    }
+}
+
+/// A laid plot on the wire.
+fn terrain_plot(p: &og_worldgen::terrain::Plot) -> wire::TerrainPlot {
+    wire::TerrainPlot {
+        footprint: p.footprint.iter().map(|q| Vec2::new(q[0], q[1])).collect(),
+        height: p.height,
+        min_height: p.low,
+        max_height: p.high,
+        slope: p.slope,
+        site: p.site,
+        road: p.road,
+    }
+}
+
+/// What a generated terrain's roads and plots stages laid, in its frame.
+pub fn settlement(
+    d: &wire::TerrainDesc,
+    out: &og_worldgen::terrain::Generated,
+) -> wire::TerrainSettlement {
+    wire::TerrainSettlement {
+        size: d.size,
+        sea: d.sea,
+        sites: out
+            .sites
+            .iter()
+            .map(|s| wire::TerrainSite {
+                position: Vec2::new(s[0], s[1]),
+                score: s[2],
+            })
+            .collect(),
+        plots: out.plots.iter().map(terrain_plot).collect(),
+        roads: out.roads.iter().map(terrain_road).collect(),
+    }
+}
