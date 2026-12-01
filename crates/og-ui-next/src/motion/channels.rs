@@ -20,7 +20,7 @@ impl Animatable for L {
 }
 
 /// A skin's animated values, one track each.
-pub(super) const CHANNELS: usize = 15 + TEXT_SHADOWS - 1;
+pub(super) const CHANNELS: usize = 18 + TEXT_SHADOWS - 1;
 pub(super) const OPACITY_CH: usize = 0;
 pub(super) const RADIUS_CH: usize = 5;
 pub(super) const TRANSFORM_CH: usize = 6;
@@ -31,7 +31,10 @@ pub(super) const TEXT_SHADOW_CH: usize = SHADOW_CH + SHADOWS;
 pub(super) const BLUR_CH: usize = TEXT_SHADOW_CH + TEXT_SHADOWS;
 pub(super) const SKEW_CH: usize = BLUR_CH + 1;
 pub(super) const WIPE_CH: usize = SKEW_CH + 1;
-const _: () = assert!(WIPE_CH + 1 == CHANNELS);
+pub(super) const BORDER_SIDE_CH: usize = WIPE_CH + 1;
+pub(super) const BORDER_WIDTH_CH: usize = BORDER_SIDE_CH + 1;
+pub(super) const OUTLINE_GEOM_CH: usize = BORDER_WIDTH_CH + 1;
+const _: () = assert!(OUTLINE_GEOM_CH + 1 == CHANNELS);
 const _: () = assert!(
     CHANNELS < 32,
     "tracks is a u32 with FRAME_BIT above the channels"
@@ -58,9 +61,12 @@ pub(super) const GROUPS: [(u8, PropClass); CHANNELS] = [
     (SHADOW, PropClass::Color),
     (SHADOW, PropClass::Color),
     (SHADOW, PropClass::Color),
-    (SHADOW, PropClass::Blur),          // backdrop blur
-    (TRANSFORM, PropClass::Scale),      // skew (x, y)
-    (LAYOUT | SHAPE, PropClass::Shape), // radial image wipe
+    (SHADOW | OPACITY, PropClass::Blur),         // backdrop blur
+    (TRANSFORM, PropClass::Scale),               // skew (x, y)
+    (LAYOUT | SHAPE, PropClass::Shape),          // radial image wipe
+    (COLORS, PropClass::Color),                  // directional border side colour
+    (SHAPE, PropClass::Shape),                   // border widths (t, r, b, l)
+    (COLORS | SHADOW | SHAPE, PropClass::Shape), // outline width & offset
 ];
 
 pub(super) const PROPS: [Prop<L>; CHANNELS] = {
@@ -137,6 +143,12 @@ pub(super) fn read(ch: usize, s: &Skin) -> L {
             v[1] = s.transform.skew[1];
         }
         WIPE_CH => v[0] = s.image.wipe,
+        BORDER_SIDE_CH => v[..4].copy_from_slice(&lab(s.border_side)),
+        BORDER_WIDTH_CH => v[..4].copy_from_slice(&s.border),
+        OUTLINE_GEOM_CH => {
+            v[0] = s.outline.width;
+            v[1] = s.outline.offset;
+        }
         TEXT_SHADOW_CH.. => v = shadow_lanes(&s.text_shadows.layers[ch - TEXT_SHADOW_CH]),
         _ => v = shadow_lanes(&s.shadows[ch - SHADOW_CH]),
     }
@@ -159,6 +171,12 @@ pub(super) fn write(ch: usize, s: &mut Skin, L(v): &L) {
         BLUR_CH => s.backdrop_blur = v[0].max(0.0),
         SKEW_CH => s.transform.skew = [v[0], v[1]],
         WIPE_CH => s.image.wipe = v[0].clamp(0.0, 1.0),
+        BORDER_SIDE_CH => s.border_side = unlab(v),
+        BORDER_WIDTH_CH => s.border = [v[0], v[1], v[2], v[3]].map(|w| w.max(0.0)),
+        OUTLINE_GEOM_CH => {
+            s.outline.width = v[0].max(0.0);
+            s.outline.offset = v[1];
+        }
         TEXT_SHADOW_CH.. => {
             let (k, t) = (ch - TEXT_SHADOW_CH, &mut s.text_shadows);
             put_shadow(&mut t.layers[k], v);

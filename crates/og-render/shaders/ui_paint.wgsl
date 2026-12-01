@@ -312,7 +312,7 @@ fn box_shadow_x(x: f32, y: f32, sigma: f32, corner: f32, half: vec2<f32>, shape:
 }
 
 // Exact separable 2D rounded-box shadow integral (Evan Wallace): analytical
-// across x, 4-tap Gaussian quadrature across y; sharp SDF edge below 0.5px sigma.
+// across x, 6-tap Gaussian quadrature across y; sharp SDF edge below 0.5px sigma.
 fn box_shadow_cov(p: vec2<f32>, half: vec2<f32>, r: vec4<f32>, corner_byte: u32, blur: f32, scale: f32) -> f32 {
   if (half.x <= 0.0 || half.y <= 0.0) {
     return 0.0;
@@ -327,13 +327,13 @@ fn box_shadow_cov(p: vec2<f32>, half: vec2<f32>, r: vec4<f32>, corner_byte: u32,
   let high = p.y + half.y;
   let start = clamp(-3.0 * sigma, low, high);
   let end = clamp(3.0 * sigma, low, high);
-  let step = (end - start) / 4.0;
+  let step = (end - start) / 6.0;
   if (step <= 1e-6) {
     return 0.0;
   }
   var y = start + step * 0.5;
   var value = 0.0;
-  for (var i = 0; i < 4; i++) {
+  for (var i = 0; i < 6; i++) {
     let py = p.y - y;
     let c = corner_radius_masked(vec2<f32>(p.x, py), half, r, mask);
     value += box_shadow_x(p.x, py, sigma, c, half, shape) * gaussian(y, sigma) * step;
@@ -455,65 +455,88 @@ fn apply_surface(
   flags: u32,
 ) -> vec3<f32> {
   var c = base_srgb;
-  // Analytic SDF normal only when rim or bevel needs it.
+  let luma = dot(base_srgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+  // Central-difference analytic SDF normal when rim or bevel needs it.
   if ((flags & 3u) != 0u) {
-    let eps = max(0.5 / max(scale, 1e-3), 0.25);
-    let gx = sd_shaped_box(local + vec2<f32>(eps, 0.0), half, r, corner_byte) - d;
-    let gy = sd_shaped_box(local + vec2<f32>(0.0, eps), half, r, corner_byte) - d;
+    let eps = max(0.45 / max(scale, 1e-3), 0.25);
+    let gx = sd_shaped_box(local + vec2<f32>(eps, 0.0), half, r, corner_byte)
+      - sd_shaped_box(local - vec2<f32>(eps, 0.0), half, r, corner_byte);
+    let gy = sd_shaped_box(local + vec2<f32>(0.0, eps), half, r, corner_byte)
+      - sd_shaped_box(local - vec2<f32>(0.0, eps), half, r, corner_byte);
     let nrm = normalize(vec2<f32>(gx, gy) + vec2<f32>(1e-6));
     if ((flags & 1u) != 0u) {
-      // Top-edge specular rim highlight following exact corner SDF.
-      let rim_w = max(1.35, 1.25 / max(scale, 1e-3));
-      let band = smoothstep(-rim_w - 0.5 / max(scale, 1e-3), -0.2 / max(scale, 1e-3), d);
-      let top_lit = clamp(-nrm.y * 0.88 - nrm.x * 0.22, 0.0, 1.0);
-      c = mix(c, vec3<f32>(1.0), 0.28 * band * top_lit);
+      // Adaptive glass specular rim following the exact shaped corner SDF:
+      // crisp top-left catchlight + subtle bottom edge grounding.
+      let inv_s = 1.0 / max(scale, 1e-3);
+      let rim_w = max(1.35, 1.25 * inv_s);
+      let band = smoothstep(-rim_w - 0.5 * inv_s, -0.15 * inv_s, d);
+      let top_lit = pow(clamp(-nrm.y * 0.90 - nrm.x * 0.22, 0.0, 1.0), 1.25);
+      let rim_strength = mix(0.32, 0.42, smoothstep(0.55, 0.92, luma));
+      c = mix(c, vec3<f32>(1.0), rim_strength * band * top_lit);
+      let bot_lit = clamp(nrm.y * 0.85 + nrm.x * 0.15, 0.0, 1.0);
+      let bot_shade = mix(0.04, 0.08, smoothstep(0.45, 0.88, luma));
+      c *= 1.0 - bot_shade * band * bot_lit;
     }
     if ((flags & 2u) != 0u) {
-      // Analytic SDF inner bevel: top-left lit, bottom-right shaded.
-      let bw = clamp(min(half.x, half.y) * 0.16, 2.0, 5.0);
-      let band = smoothstep(-bw, -0.4, d);
+      // Sculpted inner bevel: smooth top-left highlight + ridge crest + chroma-preserving shadow.
+      let bw = clamp(min(half.x, half.y) * 0.16, 2.0, 5.5);
+      let band = smoothstep(-bw, -0.35, d);
+      let crest = exp(-pow((d + bw * 0.42) / max(bw * 0.34, 0.5), 2.0));
       let lit = dot(nrm, vec2<f32>(-0.35, -0.937));
       if (lit > 0.0) {
-        c = mix(c, vec3<f32>(1.0), 0.22 * band * lit);
+        c = mix(c, vec3<f32>(1.0), (0.20 * band + 0.09 * crest) * lit);
       } else {
-        c *= 1.0 - 0.30 * band * (-lit);
+        let shade = (0.28 * band + 0.06 * crest) * (-lit);
+        c = c * (1.0 - shade) + (c * c) * (0.14 * shade);
       }
     }
   }
   if ((flags & 4u) != 0u) {
-    // 3D tactile plastic/game button lip: shaded bottom shelf + glossy top catchlight.
-    let dist_bottom = half.y - local.y;
+    // Corner-hugging 3D tactile button lip: shifted SDF shelf hugs rounded & squircle curves.
     let lip_h = clamp(half.y * 0.18, 2.5, 4.5);
-    let bottom_lip = 1.0 - smoothstep(lip_h - 0.75, lip_h + 0.5, dist_bottom);
-    let dist_top = half.y + local.y;
-    let top_glint = 1.0 - smoothstep(0.8, 2.4, dist_top);
-    c = c * (1.0 - 0.30 * bottom_lip);
+    let d_bot = sd_shaped_box(local + vec2<f32>(0.0, lip_h), half, r, corner_byte);
+    let bottom_lip = smoothstep(-0.75, 0.75, d_bot) * smoothstep(-half.y * 0.2, half.y * 0.35, local.y);
+    let glint_h = clamp(half.y * 0.10, 1.5, 2.8);
+    let d_top = sd_shaped_box(local - vec2<f32>(0.0, glint_h), half, r, corner_byte);
+    let top_glint = smoothstep(-0.6, 0.85, d_top) * smoothstep(half.y * 0.2, -half.y * 0.35, local.y);
+    let lip_shade = 0.28 * bottom_lip;
+    c = c * (1.0 - lip_shade) + (c * c) * (0.12 * lip_shade);
     c = mix(c, vec3<f32>(1.0), 0.26 * top_glint);
   }
   if ((flags & 8u) != 0u) {
-    // Subtle film/paper micro-grain.
-    let g = (ign(pixel) - 0.5) * 0.036;
-    c += vec3<f32>(g);
+    // Subtle organic 2-octave film/paper micro-grain.
+    let fine = ign(pixel) - 0.5;
+    let coarse = ign(floor(pixel * 0.5)) - 0.5;
+    c += vec3<f32>((fine * 0.72 + coarse * 0.28) * 0.036);
   }
   if ((flags & 16u) != 0u) {
-    // Horizontal brushed-metal micro-streaks + subtle anisotropic sheen.
+    // Seamless anisotropic brushed-metal streaks (interpolated horizontally) + dual-lobe sheen.
     let row = u32(max(floor(local.y * 1.5 + 4096.0), 0.0));
-    let col = u32(max(floor(local.x * 0.06 + 4096.0), 0.0));
-    let streak = (hash_unit((row * 73856093u) ^ (col * 19349663u)) - 0.5) * 0.045;
-    let sheen = 0.055 * exp(-pow((local.y / max(half.y, 1.0) + 0.25) * 2.2, 2.0));
+    let x_scaled = max(local.x * 0.055 + 4096.0, 0.0);
+    let col0 = u32(floor(x_scaled));
+    let fx = smoothstep(0.0, 1.0, fract(x_scaled));
+    let s0 = hash_unit((row * 73856093u) ^ (col0 * 19349663u));
+    let s1 = hash_unit((row * 73856093u) ^ ((col0 + 1u) * 19349663u));
+    let streak = (mix(s0, s1, fx) - 0.5) * 0.044;
+    let yn = local.y / max(half.y, 1.0);
+    let sheen = 0.055 * exp(-pow((yn + 0.28) * 2.1, 2.0)) - 0.025 * exp(-pow((yn - 0.55) * 2.2, 2.0));
     c += vec3<f32>(streak + sheen);
   }
   if ((flags & 32u) != 0u) {
-    // Subtle warm procedural woodgrain bands.
-    let warp = sin(local.x * 0.022 + sin(local.y * 0.09) * 1.4) * 2.2;
-    let grain = sin((local.y + warp) * 0.42) * 0.5 + 0.5;
-    let fine = sin((local.y * 1.7 + local.x * 0.04)) * 0.5 + 0.5;
-    c *= 0.96 + 0.07 * (grain * 0.7 + fine * 0.3);
+    // Multi-octave domain-warped organic woodgrain.
+    let warp1 = sin(local.x * 0.018 + sin(local.y * 0.085) * 1.35) * 2.4;
+    let warp2 = sin(local.x * 0.052 - local.y * 0.031) * 0.85;
+    let yw = local.y + warp1 + warp2;
+    let rings = sin(yw * 0.38) * 0.5 + 0.5;
+    let fine = sin(yw * 1.65 + local.x * 0.035) * 0.5 + 0.5;
+    let fiber = rings * 0.68 + fine * 0.32;
+    c *= 0.955 + 0.08 * fiber;
   }
   if ((flags & 64u) != 0u) {
-    // Crisp subtle horizontal scanlines.
-    let scan = sin(pixel.y * 3.14159265) * 0.5 + 0.5;
-    c *= 1.0 - 0.08 * scan;
+    // DPR-independent crisp horizontal CRT scanlines (2 CSS px pitch, zero Retina moiré).
+    let css_y = pixel.y / max(frame.output.z, 1.0);
+    let scan = sin(css_y * 3.14159265) * 0.5 + 0.5;
+    c *= 1.0 - 0.075 * scan;
   }
   if ((flags & 128u) != 0u) {
     // Subtle comic halftone dot pattern toward lower half.
@@ -734,6 +757,7 @@ fn fs_paint(in: PaintOut) -> @location(0) vec4<f32> {
         let body = edge(sd_shaped_box(in.local, half, q.r, corner_byte), scale);
         let cov = box_shadow_cov(in.local - q.p.xy, half + vec2<f32>(q.p.w), grown(q.r, q.p.w), corner_byte, q.p.z, scale);
         a *= cov * (1.0 - body);
+        dither = true;
       }
       case 6u: {
         // Inset shadow: Evan Wallace separable 2D integral inside shaped box.
@@ -743,6 +767,7 @@ fn fs_paint(in: PaintOut) -> @location(0) vec4<f32> {
           hole = box_shadow_cov(in.local - q.p.xy, hole_half, grown(q.r, -q.p.w), corner_byte, q.p.z, scale);
         }
         a *= edge(sd_shaped_box(in.local, half, q.r, corner_byte), scale) * (1.0 - hole);
+        dither = true;
       }
       case 7u: {
         let size = vec2<f32>(textureDimensions(page));
@@ -832,6 +857,7 @@ fn fs_paint(in: PaintOut) -> @location(0) vec4<f32> {
         if ((surface_flags & 0xffu) != 0u) {
           rgb = apply_surface(srgb_encode(rgb), in.local, half, q.r, corner_byte, d, scale, in.position.xy, surface_flags);
           encoded = true;
+          dither = true;
         }
         a *= edge(d, scale);
       }
@@ -903,6 +929,9 @@ fn fs_paint(in: PaintOut) -> @location(0) vec4<f32> {
     let u = ign(in.position.xy) * 2.0 - 1.0;
     let n = sign(u) * (1.0 - sqrt(1.0 - abs(u))) * frame.extra.x;
     rgb = clamp(rgb + vec3<f32>(n), vec3<f32>(0.0), vec3<f32>(1.0));
+    if ((q.k.x == 5u || q.k.x == 6u) && a > 0.002 && a < 0.998) {
+      a = clamp(a + n, 0.0, 1.0);
+    }
   }
   // Blend mode adaptation (`q.f.z`: 0 normal, 1 add, 2 screen, 3 multiply).
   if (q.f.z == 2u) {

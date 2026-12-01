@@ -369,7 +369,29 @@ impl Tree {
                     && !(ch.inline != NONE && ch.kind == Kind::Label)
             });
             let hard_group = r.effect_count > 0 || material.is_some() || prog_blend;
-            let opacity_group = !hard_group && s.opacity < 1.0 && has_visible_children;
+            fn has_backdrop_descendant(els: &[El], root: usize) -> bool {
+                for &c in &els[root].children {
+                    let ch = &els[c as usize];
+                    if ch.dead
+                        || ch.hidden != 0
+                        || ch.record.hidden
+                        || ch.record.layout.display() == taffy::Display::None
+                    {
+                        continue;
+                    }
+                    if ch.record.skin.backdrop_blur > 0.0
+                        || ch.record.backdrop_filter.is_some()
+                        || has_backdrop_descendant(els, c as usize)
+                    {
+                        return true;
+                    }
+                }
+                false
+            }
+            let opacity_group = !hard_group
+                && s.opacity < 1.0
+                && has_visible_children
+                && !has_backdrop_descendant(&self.els, e);
             let group_area = reached([x, y, b.w, b.h], r.effects(), screen);
             let group = if hard_group {
                 room.take(group_area)
@@ -1022,7 +1044,10 @@ impl Tree {
                         };
                         faded(c)
                     });
-                    if resolved.iter().any(|c| c[3] > 0.0) {
+                    if resolved.iter().any(|c| c[3] > 0.0)
+                        || border_color[3] > 0.0
+                        || border_side[3] > 0.0
+                    {
                         let mut uniq: [Rgba; 4] = [[0.0; 4]; 4];
                         let mut ucount = 0usize;
                         for &c in &resolved {

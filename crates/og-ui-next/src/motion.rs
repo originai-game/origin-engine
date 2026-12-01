@@ -110,13 +110,14 @@ impl Spec {
     /// The animation channel group `group` runs on, or none when it jumps.
     fn anim_of(&self, group: u8) -> Option<Anim> {
         match self.transform {
-            Some((ease, duration)) if group == TRANSFORM => Self::curve(ease, duration, 0.0),
+            Some((ease, duration)) if group == TRANSFORM => Self::curve(ease, duration, self.delay),
             _ if self.props & group != 0 => self.anim(),
             _ => None,
         }
     }
 
     fn curve(ease: Ease, duration: f32, delay: f32) -> Option<Anim> {
+        let delay = delay.max(0.0);
         let curve = match ease {
             Ease::Spring {
                 stiffness,
@@ -127,9 +128,15 @@ impl Spec {
                 duration,
                 easing: Easing::cubic(a, b, c, d),
             },
+            // A zero-duration transition with a delay (e.g. stepped pixel trail or
+            // stagger) holds its initial state for `delay`, then snaps cleanly.
+            Ease::Bezier(_) if delay > 0.0 => Curve::Tween {
+                duration: 1e-4,
+                easing: Easing::cubic(0.0, 0.0, 1.0, 1.0),
+            },
             Ease::Bezier(_) => return None,
         };
-        Some(Anim::new(curve).delay(delay.max(0.0)))
+        Some(Anim::new(curve).delay(delay))
     }
 }
 
@@ -260,7 +267,7 @@ impl Motion {
             let playing = self.present(i);
             let l = &self.live[i];
             moving |= was || l.tracks != 0 || playing;
-            if l.exiting && l.tracks == 0 {
+            if l.exiting && l.tracks == 0 && !playing {
                 self.exited.push(l.id);
                 self.drop_live(i);
             } else if l.tracks == 0 && !l.posed && l.spec.props & LAYOUT == 0 && !playing {
@@ -328,18 +335,24 @@ impl Motion {
             self.forget(id);
             return false;
         };
-        self.go(id, &to.motion, &from.skin, &to.skin, false);
+        let mut spec = to.motion;
+        // An infinite exit loops once: a removed node must eventually
+        // leave the retained tree even when its class is a loop.
+        if let Some(a) = spec.animate.as_mut()
+            && a.iterations.is_none()
+        {
+            a.iterations = Some(1);
+        }
+        let replay = spec.animate.is_some();
+        self.go(id, &spec, &from.skin, &to.skin, replay);
         match self.find(id) {
-            Some(i) if self.live[i].tracks & !FRAME_BIT != 0 || to.motion.animate.is_some() => {
-                let m = &to.motion;
-                let end = [m.anim(), m.anim_of(TRANSFORM)]
+            Some(i) if self.live[i].tracks & !FRAME_BIT != 0 || spec.animate.is_some() => {
+                let end = [spec.anim(), spec.anim_of(TRANSFORM)]
                     .into_iter()
                     .flatten()
                     .map(|a| a.delay + a.curve.logical_duration())
                     .fold(0.0f32, f32::max);
-                // An infinite exit loops once: a removed node must eventually
-                // leave the retained tree even when its class is a loop.
-                let end = m.animate.map_or(end, |a| {
+                let end = spec.animate.map_or(end, |a| {
                     end.max(a.delay + a.duration * a.iterations.unwrap_or(1) as f32)
                 });
                 let l = &mut self.live[i];
@@ -521,9 +534,29 @@ impl Motion {
         for ch in 0..CHANNELS {
             let bit = 1u32 << ch;
             let tracked = at.is_some_and(|i| self.live[i].tracks & bit != 0);
-            let (a, b) = (read(ch, from), read(ch, to));
+            let (mut a, mut b) = (read(ch, from), read(ch, to));
             if !tracked && a == b {
                 continue;
+            }
+            // When a soft blurred shadow/glow fades in from or out to transparent,
+            // seed the invisible end's offset & blur from the visible side so it
+            // blooms/dissolves smoothly instead of flashing a 0px-blur hard box.
+            if (SHADOW_CH..TEXT_SHADOW_CH + TEXT_SHADOWS).contains(&ch) {
+                if !tracked && a.0[7] <= 1e-6 && b.0[7] > 1e-6 && b.0[2] > 0.0 {
+                    a.0[0] = b.0[0];
+                    a.0[1] = b.0[1];
+                    a.0[2] = b.0[2] * 0.65;
+                } else if b.0[7] <= 1e-6 && a.0[7] > 1e-6 && a.0[2] > 0.0 {
+                    b.0[0] = a.0[0];
+                    b.0[1] = a.0[1];
+                    b.0[2] = a.0[2];
+                }
+            } else if ch == OUTLINE_GEOM_CH {
+                if !tracked && a.0[0] <= 1e-6 && b.0[0] > 0.0 {
+                    a.0[1] = (b.0[1] - 1.0).max(0.0);
+                } else if b.0[0] <= 1e-6 && a.0[0] > 0.0 {
+                    b.0[1] = a.0[1];
+                }
             }
             match spec.anim_of(GROUPS[ch].0) {
                 Some(anim) => {
@@ -559,6 +592,11 @@ impl Motion {
         }
         l.spec = *spec;
         l.base = *to;
+        // Preserve directional border-side mask while a side colour fades out.
+        if to.border_side[3] == 0.0 && from.border_side[3] > 0.0 {
+            l.base.border_sides = from.border_sides;
+            l.base.border_distinct |= from.border_distinct;
+        }
         // Preserve inset/ink flags on shadows fading out to transparent so
         // an inset ring/shadow never pops to an outer shadow mid-transition.
         for k in 0..SHADOWS {
