@@ -36,7 +36,7 @@ export function RhythmJudgement(props: RhythmJudgementProps) {
   const judgement = () => props.judgement ?? "none";
   return (
     <View
-      class={`@container/judgement-body @Layout.content group/judgement flex-col items-center w-full max-w-full ${props.class ?? ""}`}
+      class={`@container/judgement-body @Layout.content group/judgement scheme-dark flex-col items-center w-full max-w-full ${props.class ?? ""}`}
       data-compact={slot?.().compact}
       role="group"
       label={t("rhythm.judge.name")}
