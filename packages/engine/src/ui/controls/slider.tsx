@@ -1,4 +1,4 @@
-import { createChange, createDetails, createRange, definePrimitive, type ChangeDetails, type ChangeOptions, type ChangeReason, type UiChild } from "@origingame/engine/ui";
+import { For, Show, Text, View, createChange, createDetails, createRange, definePrimitive, formatNumber, packClass, type ChangeDetails, type ChangeOptions, type ChangeReason, type UiChild } from "@origingame/engine/ui";
 
 export interface SliderOptions {
   /** The value, from `min` to `max`. Given, the game owns it: a press, a drag or a key reports the next one with `onValueChange`. Left out, the slider keeps its own, from `defaultValue`. */
@@ -20,10 +20,9 @@ const finite = (v: number | undefined, or: number) => (v !== undefined && Number
 
 /**
  * The slider's primitive (ui-sdk's `sliderPrimitive`): `Root` (role
- * slider, the press and drag target: a press or drag sets the value from
- * the pointer along the track, the arrows step it, Page Up and Down by a
- * tenth, Home and End to the ends, the d-pad too), `Track`, `Range` (the
- * filled part) and `Thumb`, built on `createRange`.
+ * slider, full width by default, with `focus-visible:@Focus.ring` and `px-2.5`
+ * track inset so the thumb never clips at 0%/100%), `Track`, `Range` and
+ * `Thumb` using RTL logical `start:` positioning.
  */
 export const SliderPrimitive = definePrimitive({
   name: "Slider",
@@ -38,21 +37,29 @@ export const SliderPrimitive = definePrimitive({
       const s = ctx.options().step ?? 1;
       return Number.isFinite(s) && s > 0 ? s : 1;
     };
-    return createRange({
-      value: () => ctx.store().value,
+    return {
       min,
       max,
       step,
-      disabled: () => ctx.store().disabled,
-      setValue: (v, why) => change("value", v, why),
-      onCommit: (v, why) => ctx.options().onValueCommit?.(v, createDetails((why.reason ?? "step") as ChangeReason, why as ChangeOptions)),
-    });
+      ...createRange({
+        value: () => ctx.store().value,
+        min,
+        max,
+        step,
+        disabled: () => ctx.store().disabled,
+        setValue: (v, why) => change("value", v, why),
+        onCommit: (v, why) => ctx.options().onValueCommit?.(v, createDetails((why.reason ?? "step") as ChangeReason, why as ChangeOptions)),
+      }),
+    };
   },
   slots: (slot) => ({
-    root: slot({ class: "group/slider flex-row items-center min-h-control rounded-control", use: (api) => [api.track] }),
+    root: slot({ class: "w-full px-2.5 group/slider flex-row items-center min-h-control rounded-control focus-visible:@Focus.ring", use: (api) => [api.track] }),
     track: slot({ attrs: (s) => ({ disabled: s.disabled }) }),
-    range: slot({ attrs: (_s, p) => ({ style: { width: `${p.api.share() * 100}%` } }) }),
-    thumb: slot({ attrs: (s, p) => ({ disabled: s.disabled, style: { left: `${p.api.share() * 100}%` } }) }),
+    range: slot({ class: "start-0", attrs: (_s, p) => ({ style: { width: `${p.api.share() * 100}%` } }) }),
+    thumb: slot({
+      class: "rtl:translate-x-1/2 group-focus-visible/slider:scale-110 group-focus-visible/slider:ring-regular group-focus-visible/slider:ring-focus",
+      attrs: (s, p) => ({ disabled: s.disabled, style: { start: `${p.api.share() * 100}%` } }),
+    }),
   }),
   agent: { actions: ["set", "increment", "decrement"], args: { set: "number" } },
 });
@@ -64,25 +71,77 @@ export interface SliderProps extends SliderOptions {
   label?: string | undefined;
   /** The value as words for screen readers ("80%"). */
   valueText?: string | undefined;
+  /** Optional tick marks along the track: `true` for step ticks (capped), a count of evenly spaced ticks, or explicit values. */
+  ticks?: boolean | number | readonly number[] | undefined;
+  /** Show a floating value bubble above the thumb (`"drag"` on drag/focus, or `"always"` / `true`). */
+  showValue?: boolean | "drag" | "always" | undefined;
+  /** Format the value shown inside the floating readout bubble. */
+  formatValue?: ((value: number) => string) | undefined;
   /** Classes of the document that uses it, after its own. */
   class?: string | undefined;
 }
 
+function tickFractions(ticks: SliderProps["ticks"], min: number, max: number, step: number): number[] {
+  if (!ticks || max <= min) return [];
+  if (Array.isArray(ticks)) {
+    return ticks
+      .filter((v) => Number.isFinite(v) && v >= min && v <= max)
+      .map((v) => (v - min) / (max - min));
+  }
+  if (typeof ticks === "number") {
+    const n = Math.min(21, Math.max(2, Math.floor(ticks)));
+    return Array.from({ length: n }, (_, i) => i / (n - 1));
+  }
+  const steps = Math.round((max - min) / Math.max(step, 1e-6));
+  if (steps <= 0 || steps > 20) return [0, 0.25, 0.5, 0.75, 1];
+  return Array.from({ length: steps + 1 }, (_, i) => i / steps);
+}
+
 /**
- * A value picked along a track (NSH base's `Slider`: a volume, a
- * sensitivity), the `SliderPrimitive` dressed by the pack: its track
- * (`Slider.track`), the filled range (`Slider.range`) and the thumb
- * (`Slider.thumb`).
+ * A value picked along a track (`Slider`): full width by default, inset track
+ * so the thumb never clips at 0%/100%, focus-visible ring & thumb highlight,
+ * RTL logical `start:` positioning, optional tick marks and value readout bubble.
  */
 export function Slider(props: SliderProps): UiChild {
-  return (
-    <SliderPrimitive.Root {...props}>
-      <SliderPrimitive.Track>
-        <SliderPrimitive.Range />
-        <SliderPrimitive.Thumb />
-      </SliderPrimitive.Track>
-    </SliderPrimitive.Root>
-  );
+  const inst = SliderPrimitive.use(() => props);
+  const marks = () => tickFractions(props.ticks, inst.api.min(), inst.api.max(), inst.api.step());
+  const bubbleMode = () => props.showValue;
+  const formatted = () => {
+    const v = inst.state().value;
+    return props.formatValue ? props.formatValue(v) : formatNumber(v);
+  };
+  return inst.part("root", {
+    id: props.id,
+    label: props.label,
+    valueText: props.valueText,
+    class: props.class,
+    children: inst.part("track", {
+      children: [
+        inst.part("range"),
+        <Show when={marks().length > 0}>
+          <For each={marks()} key={(f) => f}>
+            {(f) => (
+              <View
+                class="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 rtl:translate-x-1/2 size-dot-xs rounded-capsule bg-fg-subtle/50 pointer-events-none"
+                style={{ start: `${f() * 100}%` }}
+              />
+            )}
+          </For>
+        </Show>,
+        inst.part("thumb", {
+          children: (
+            <Show when={Boolean(bubbleMode())}>
+              <View
+                class={`absolute bottom-full start-1/2 -translate-x-1/2 mb-2 pointer-events-none ${packClass("Slider", "bubble")} ${bubbleMode() === "drag" ? "hidden group-data-dragging/slider:flex group-focus-visible/slider:flex" : "flex"}`}
+              >
+                <Text class="tabular-nums whitespace-nowrap">{formatted()}</Text>
+              </View>
+            </Show>
+          ),
+        }),
+      ],
+    }),
+  });
 }
 
 const change = () => {};
@@ -91,9 +150,9 @@ const change = () => {};
 export const ground = "panel";
 
 export const fixtures: Record<string, Partial<SliderProps>> = {
-  // At a settings row's width: a slider has no width of its own (every fixture takes the default's class).
   default: { value: 70, label: "Music volume", onValueChange: change, class: "w-6xl" },
-  empty: { value: 0, label: "Shake", onValueChange: change },
-  full: { value: 100, label: "Brightness", onValueChange: change },
-  disabled: { value: 40, label: "Voice volume", disabled: true, onValueChange: change },
+  ticks: { value: 50, min: 0, max: 100, step: 25, ticks: true, showValue: "always", label: "Difficulty scale", onValueChange: change, class: "w-6xl" },
+  empty: { value: 0, label: "Shake", onValueChange: change, class: "w-6xl" },
+  full: { value: 100, label: "Brightness", onValueChange: change, class: "w-6xl" },
+  disabled: { value: 40, label: "Voice volume", disabled: true, onValueChange: change, class: "w-6xl" },
 };

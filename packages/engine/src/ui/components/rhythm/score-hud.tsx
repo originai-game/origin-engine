@@ -28,7 +28,7 @@ export function RhythmScoreHud(props: RhythmScoreHudProps) {
       <Text class={`text-xs font-semibold tracking-label uppercase whitespace-nowrap ${packClass("Plate", "frame", "tag")} text-fg-muted`}>
         {t("rhythm.hud.score")}
       </Text>
-      <Text class={`text-8xl @max-reflow/score-hud-body:text-5xl group-data-compact/score-hud:text-5xl leading-flat font-bold tabular-nums whitespace-nowrap text-fg text-stroke-3 text-stroke-bg ${packClass("Count", "roll")}`}>
+      <Text class={`text-8xl @max-reflow/score-hud-body:text-5xl group-data-compact/score-hud:text-5xl leading-flat font-bold tabular-nums whitespace-nowrap text-fg ${packClass("Hud", "text")} ${packClass("Count", "roll")}`}>
         {formatNumber(props.score)}
       </Text>
       <Show when={props.accuracy !== "" || props.grade !== ""}>

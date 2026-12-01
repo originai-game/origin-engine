@@ -26,7 +26,7 @@ export function RpgTurnOrder(props: RpgTurnOrderProps) {
         <View class={`@Layout.viewport @Layout.grid grid-flow-col auto-cols-fr py-1 px-0`} role="list">
           <For each={props.turns ?? []} key={(u) => u.id}>
             {(u) => (
-              <View class={`flex-col items-center p-1 @Layout.text`} role="listitem" label={u().name} data-acting={u().acting} data-down={u().down} current={u().acting}>
+              <View class={`flex-col items-center p-1 @Layout.text data-down:opacity-dim data-down:grayscale`} role="listitem" label={u().name} data-acting={u().acting} data-down={u().down} current={u().acting}>
                 <View class={`relative w-full max-w-art aspect-square overflow-hidden p-0.5 rounded-full bg-linear-to-b from-rim-strong via-rim via-45% to-rim-soft shadow-plate`}>
                   <Show when={u().portrait !== 0}>
                     <Image class={`size-full rounded-full bg-plate-hi`} src={u().portrait} />
@@ -41,7 +41,7 @@ export function RpgTurnOrder(props: RpgTurnOrderProps) {
       <View class="flex-row items-center w-full gap-2">
         <View class={`@Layout.viewport h-line bg-rim`} role="separator" />
         <View class={` text-lg font-bold tabular-nums whitespace-nowrap text-gold ${packClass("Chip", "frame")}`}>
-          <Text class={`text-stroke-3 text-stroke-bg`}>{t("rpg.turns.round", { round: props.round })}</Text>
+          <Text>{t("rpg.turns.round", { round: props.round })}</Text>
         </View>
         <View class={`@Layout.viewport h-line bg-rim`} role="separator" />
       </View>

@@ -3,7 +3,7 @@ import "./menu.en.strings.ts";
 
 /** One entry row: dim type on the pack's row, lit by the hover ground and its leading edge under the pointer, the keys or the focus; a disabled row faint and shadowless. */
 const row =
-  `group/row transition duration-control w-full h-auto min-h-control-sm p-0 pointer-coarse:min-h-control text-fg-muted hover:bg-surface-hover hover:text-fg hover:inset-shadow-bar hover:inset-shadow-hud-accent focus-visible:bg-surface-hover focus-visible:text-fg focus-visible:inset-shadow-bar focus-visible:inset-shadow-hud-accent active:bg-surface-hover active:text-fg active:inset-shadow-bar active:inset-shadow-hud-accent disabled:bg-transparent disabled:bg-none disabled:shadow-none disabled:text-fg-subtle data-danger:text-danger data-danger:hover:text-danger data-danger:focus-visible:text-danger disabled:data-danger:text-fg-subtle data-down:opacity-dim ${packClass("Row", "frame")}`;
+  `group/row transition duration-control w-full h-auto min-h-control-sm p-0 pointer-coarse:min-h-control text-fg-muted hover:bg-surface-hover hover:text-fg hover:inset-shadow-bar hover:inset-shadow-hud-accent focus-visible:bg-surface-hover focus-visible:text-fg focus-visible:inset-shadow-bar focus-visible:inset-shadow-hud-accent active:bg-surface-hover active:text-fg active:inset-shadow-bar active:inset-shadow-hud-accent disabled:bg-transparent disabled:bg-none disabled:shadow-none disabled:text-fg-subtle data-danger:text-danger data-danger:hover:text-danger data-danger:focus-visible:text-danger disabled:data-danger:text-fg-subtle ${packClass("Row", "frame")}`;
 
 export interface MenuProps {
   /** Caller classes, applied last to the root. */

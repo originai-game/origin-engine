@@ -1,4 +1,4 @@
-import { Text, definePrimitive, type HostProps, type UiChild, type UiEvent } from "@origingame/engine/ui";
+import { Icon, Show, Text, definePrimitive, type HostProps, type UiChild, type UiEvent } from "@origingame/engine/ui";
 
 /** rune-kit's button variants. */
 export type ButtonVariant = "neutral" | "primary" | "danger" | "warning" | "outline" | "contrast" | "ghost" | "ghost-muted" | "ghost-faint" | "menu" | "menu-danger";
@@ -8,6 +8,12 @@ const SIZE = {
   sm: "min-h-control-sm px-md gap-xs text-sm",
   md: "min-h-control px-lg gap-sm text-base",
   lg: "min-h-control-lg px-xl gap-sm text-lg",
+};
+
+const ICON_SIZE = {
+  sm: "size-icon-sm",
+  md: "size-icon",
+  lg: "size-icon-lg",
 };
 
 /** The pack variant of a look: `neutral` is the plate's base. */
@@ -21,16 +27,17 @@ export interface ButtonOptions {
    * main action), `danger`, `warning`, `contrast` (the inverse of the
    * page), `outline` (a rim, no fill) and the ghosts `ghost`,
    * `ghost-muted` and `ghost-faint` (no plate until hovered).
-   * `menu` is a front-end menu entry (a main or pause
-   * menu's row: type until it is the one, then filled in the accent) and
-   * `menu-danger` one that ends something (Quit game). The pack dresses
-   * each through `Button.plate.<variant>`.
+   * `menu` is a front-end menu entry and `menu-danger` one that ends something.
    */
   variant?: ButtonVariant | undefined;
   /** Its padding and type: `sm`, `md` (the default) or `lg`. The pack's control sizes follow density; touch density keeps at least 44 px. */
   size?: "sm" | "md" | "lg" | undefined;
-  /** Its action is running: screen readers say so, it shows the pack's spinner (`Button.spinner`) and `aria-busy:` styles apply. Presses still count; set `disabled` as well to refuse them. */
+  /** Its action is running: screen readers say so, it shows a single pack spinner (`Button.spinner`), `aria-busy:` styles apply, and `onPress` is blocked by default. */
   busy?: boolean | undefined;
+  /** Optional leading atlas icon (replaced by spinner while `busy`). */
+  leadingIcon?: string | undefined;
+  /** Optional trailing atlas icon. */
+  trailingIcon?: string | undefined;
   /** Seconds a press or confirm must be held before it presses (hold-to-confirm); `onHold` hears the progress. */
   hold?: number | undefined;
   onPress?: ((e: UiEvent) => void) | undefined;
@@ -41,13 +48,11 @@ export interface ButtonOptions {
 /**
  * The button's primitive (ui-sdk's `buttonPrimitive`): `Root` (the plate,
  * role button, its size's padding and type) and `Spinner` (shown while
- * `busy`). A press, Enter, Space, `confirm`, a screen reader and the
- * probe's `activate` press it; with `hold`, og-ui-next presses it only
- * once held that long and reports the progress to `onHold`.
+ * `busy`).
  */
 export const ButtonPrimitive = definePrimitive({
   name: "Button",
-  options: { variant: "string", size: "string", busy: "boolean" },
+  options: { variant: "string", size: "string", busy: "boolean", leadingIcon: "string", trailingIcon: "string" },
   state: (o: ButtonOptions) => ({ busy: o.busy === true }),
   sync: (o) => ({ busy: o.busy === true }),
   api: () => ({}),
@@ -56,7 +61,7 @@ export const ButtonPrimitive = definePrimitive({
       pack: "plate",
       role: "button",
       focus: "self",
-      class: (_s, p) => `@Layout.content focus-visible:@Focus.ring flex-row items-center justify-center font-semibold transition-transform duration-control active:scale-press ${SIZE[p.props.size ?? "md"]}`,
+      class: (_s, p) => `@Layout.content min-w-0 focus-visible:@Focus.ring flex-row items-center justify-center font-semibold transition-transform duration-control active:scale-press ${SIZE[p.props.size ?? "md"]}`,
       variant: (_s, p) => buttonVariant(p.props.variant),
       attrs: (s) => ({ busy: s.busy || undefined }),
       variants: ["primary", "danger", "warning", "outline", "contrast", "ghost", "ghost-muted", "ghost-faint", "menu", "menu-danger"],
@@ -98,13 +103,33 @@ export interface ButtonProps extends ButtonOptions, HostProps {
 /**
  * A press target (NSH base's `Button`), the `ButtonPrimitive` dressed by
  * the pack: `Button.plate` and `Button.plate.<variant>` dress it, every
- * state included. Its content is a row, centred.
+ * state included. Blocks `onPress` while `busy`, supports structured
+ * `leadingIcon`/`trailingIcon` slots, and protects string labels with `truncate`.
  */
 export function Button(props: ButtonProps): UiChild {
+  const iconClass = () => `${ICON_SIZE[props.size ?? "md"]} @Layout.content`;
+  const handlePress = (e: UiEvent) => {
+    if (props.busy) return;
+    props.onPress?.(e);
+  };
   return (
-    <ButtonPrimitive.Root {...props} data-pressed={props.pressed}>
+    <ButtonPrimitive.Root
+      {...props}
+      onPress={props.onPress ? handlePress : undefined}
+      data-pressed={props.pressed}
+    >
       <ButtonPrimitive.Spinner />
-      {props.children}
+      <Show when={props.leadingIcon && !props.busy}>
+        <Icon name={props.leadingIcon!} class={iconClass()} />
+      </Show>
+      {typeof props.children === "string" || typeof props.children === "number" ? (
+        <Text class="truncate">{String(props.children)}</Text>
+      ) : (
+        props.children
+      )}
+      <Show when={props.trailingIcon}>
+        <Icon name={props.trailingIcon!} class={iconClass()} />
+      </Show>
     </ButtonPrimitive.Root>
   );
 }
@@ -124,7 +149,7 @@ export const fixtures: Record<string, Partial<ButtonProps>> = {
   ghost: { variant: "ghost", onPress: press, children: () => <Text>Details</Text> },
   "ghost-muted": { variant: "ghost-muted", size: "sm", onPress: press, children: () => <Text>Later</Text> },
   "ghost-faint": { variant: "ghost-faint", size: "sm", onPress: press, children: () => <Text>Skip</Text> },
-  large: { variant: "primary", size: "lg", onPress: press, children: () => <Text>Play</Text> },
+  large: { variant: "primary", size: "lg", leadingIcon: "play", onPress: press, children: () => <Text>Play</Text> },
   pressed: { pressed: true, onPress: press, children: () => <Text>Auto</Text> },
   busy: { variant: "primary", busy: true, onPress: press, children: () => <Text>Saving</Text> },
   disabled: { disabled: true, onPress: press, children: () => <Text>Locked</Text> },

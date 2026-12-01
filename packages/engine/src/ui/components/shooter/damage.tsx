@@ -49,7 +49,7 @@ export function ShooterDamage(props: ShooterDamageProps) {
               </Text>
             </Show>
             <Text
-              class={`text-display-lg leading-none font-bold tabular-nums whitespace-nowrap text-fg text-shadow-tag text-stroke-3 text-stroke-bg data-headshot:text-gold data-kill:text-gold data-shield:text-ally-ink @max-reflow/shooter-damage:text-2xl group-data-compact/dock-shooter-damage:text-2xl`}
+              class={`text-display-lg leading-none font-bold tabular-nums whitespace-nowrap text-fg ${packClass("Hud", "text")} data-headshot:text-gold data-kill:text-gold data-shield:text-ally-ink @max-reflow/shooter-damage:text-2xl group-data-compact/dock-shooter-damage:text-2xl`}
               data-headshot={h().kind == "headshot"}
               data-kill={h().kind == "kill"}
               data-shield={h().kind == "shield"}

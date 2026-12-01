@@ -50,7 +50,7 @@ export function PuzzleBoosters(props: PuzzleBoostersProps) {
                     <View class={`@Layout.fill justify-center items-center absolute shadow-plate inset-ring-regular inset-ring-border inset-0 gap-2 rounded-full group-data-armed/booster:shadow-glow-lg group-data-armed/booster:inset-ring-thick group-data-armed/booster:inset-ring-hud-accent group-data-armed/booster:translate-x-0 group-data-armed/booster:-translate-y-xs`}>
                       <Icon class="text-shadow-tag size-7/10" name={b().icon} />
                     </View>
-                    <Text class={`absolute -end-xs -bottom-xxs min-w-xs text-center whitespace-nowrap text-xs font-bold text-shadow-tag data-out:nine-none data-out:text-gold-fg data-out:bg-none data-out:bg-gold ${packClass("Chip", "frame")}`} data-out={b().count === 0}>
+                    <Text class={`absolute -end-xs -bottom-xxs min-w-xs text-center whitespace-nowrap text-xs font-bold ${b().count === 0 ? packClass("Chip", "frame", "gold") : packClass("Chip", "frame")}`}>
                       {b().count === 0 ? '+' : t("puzzle.boosters.times", { count: formatNumber(b().count) })}
                     </Text>
                   </View>

@@ -33,7 +33,7 @@ export function RpgCompanions(props: RpgCompanionsProps) {
   const dock = useDockedHudSlot();
   return (
     <View
-      class={`group/dock-rpg-companions @container/companions @Layout.content flex-col w-pane-xs max-w-full text-stroke-3 text-stroke-bg gap-y-2.25 data-compact:flex-row data-compact:flex-wrap data-compact:w-full data-compact:gap-x-3 data-compact:gap-y-2 ${packClass("Plate", "frame")} ${props.class ?? ""}`}
+      class={`group/dock-rpg-companions @container/companions @Layout.content flex-col w-pane-xs max-w-full gap-y-2.25 data-compact:flex-row data-compact:flex-wrap data-compact:w-full data-compact:gap-x-3 data-compact:gap-y-2 ${packClass("Plate", "frame")} ${props.class ?? ""}`}
       role="group"
       label={t("rpg.party.name")} data-compact={dock?.().compact}
     >

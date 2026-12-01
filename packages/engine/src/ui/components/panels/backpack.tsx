@@ -1,7 +1,10 @@
 import type { Texture } from "@origingame/engine";
-import { For, Icon, Image, Scroll, Show, Text, View, createVirtualizer, formatCompact, formatNumber, packClass, t, type UiEvent } from "@origingame/engine/ui";
+import { For, Icon, Scroll, Show, Text, View, createVirtualizer, formatNumber, packClass, t, type UiEvent } from "@origingame/engine/ui";
+import { Badge } from "../../controls/badge";
 import { ListWindow } from "../../controls/list";
 import { Tab, Tabs } from "../../controls/tabs";
+import { EmptyState } from "../base/empty-state";
+import { GameTile } from "../base/game-tile";
 import "./backpack.en.strings.ts";
 
 /** A binding's key cap: hidden on touch, where no key is pressed. */
@@ -43,147 +46,157 @@ export interface RpgBackpackProps {
 }
 
 /**
- * A bag of items: a band with a kicker, the title and the purse, category
- * tabs between the action's key caps, how full the bag is, a grid of item
- * tiles and a footer with the carried weight. The game owns what a
- * category holds, the order and every number; the bag reports choose (an
- * item's key), choosetab (a category's key), tabNext and tabPrev. A tile
- * drags onto another (a locked one stays put) and the bag reports move
- * with { dragged, target }, the two items' keys. A tile
- * shows its rarity as its bar along the foot and its tags; its stack,
- * Equipped, New, Locked and Broken sit in its corners, each named in
- * words for a screen reader, Broken also on the tile. The selected tile
- * wears corner brackets. The grid fills the height it is given and
- * scrolls inside it.
+ * A bag of items: header with kicker, title and purse, category tabs,
+ * virtualized GameTile grid padded with subtle empty slots so the grid
+ * feels structured without empty wood voids, and a weight meter footer.
  */
 export function RpgBackpack(props: RpgBackpackProps) {
-  // Only the cells near the view are made; the grid's classes size them, so they are measured.
-  const virtual = createVirtualizer({ count: () => props.items.length, size: 64, overscan: 2 });
+  const virtual = createVirtualizer({
+    count: () => props.items.length,
+    size: 64,
+    overscan: 2,
+    datasetKey: () => props.tab,
+  });
+  const emptyPadCount = () => {
+    const n = props.items.length;
+    if (n === 0 || n >= 24) return 0;
+    const target = Math.min(24, Math.max(18, Math.ceil(n / 6) * 6));
+    return Math.max(0, target - n);
+  };
   return (
-    <View class={`@container/backpack-body @Layout.fill gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title}>
-      <View class="absolute start-lg end-3/10 top-0 h-line bg-linear-to-r from-slot-selected-edge to-transparent to-70% pointer-events-none" />
-      <View class={`flex-row flex-wrap items-end min-h-control border-b border-border-muted w-full py-1 px-4 gap-3 @max-reflow/backpack-body:py-1`}>
+    <View
+      class={`@container/backpack-body @Layout.fill gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`}
+      label={props.title}
+    >
+      <View class="flex-row flex-wrap items-end min-h-control border-b border-border-muted w-full py-1 px-4 gap-3 @max-reflow/backpack-body:py-1">
         <View class="@Layout.viewport w-action gap-0.5">
           <Show when={props.kicker}>
-            <Text class={`text-xs font-semibold tracking-kicker uppercase text-fg-muted whitespace-nowrap text-ellipsis overflow-hidden`}>
+            <Text class="text-xs font-semibold tracking-kicker uppercase text-fg-muted whitespace-nowrap text-ellipsis overflow-hidden">
               {props.kicker}
             </Text>
           </Show>
-          <Text class={`font-display text-base font-bold leading-tight text-fg line-clamp-2 overflow-hidden`} label={props.title}>
+          <Text class="font-display text-base font-bold leading-tight text-fg line-clamp-2 overflow-hidden" label={props.title}>
             {props.title}
           </Text>
         </View>
         <Show when={props.gold}>
           <View class={`flex-row items-center gap-1 ${packClass("Chip", "frame")}`} label={t("rpg.backpack.gold", { gold: props.gold })}>
-            <Icon class="size-icon text-gold" name="coin" />
-            <Text class={`tabular-nums whitespace-nowrap font-bold `}>
-              {props.gold}
-            </Text>
+            <Icon class="size-icon-sm text-gold" name="coin" />
+            <Text class="tabular-nums whitespace-nowrap font-bold">{props.gold}</Text>
           </View>
         </Show>
       </View>
       <Show when={props.tabs.length}>
         <View class="flex-row items-center w-full gap-1" onAction={{ tabNext: (e) => props.onTabNext?.(e), tabPrev: (e) => props.onTabPrev?.(e) }}>
-          <Text glyph={"tabPrev"} class={keyCap} />
-          <Scroll class="" scrollbar={false}>
-            <Tabs label={t("rpg.backpack.tabs")} value={props.tab} onValueChange={(v, d) => props.onChoosetab?.(d.event!, v)}>
+          <Text glyph="tabPrev" class={keyCap} />
+          <View class="@Layout.fill">
+            <Tabs scrollable label={t("rpg.backpack.tabs")} value={props.tab} onValueChange={(v, d) => props.onChoosetab?.(d.event!, v)}>
               <For each={props.tabs} key={(c) => c.id}>
                 {(c) => (
-                <Tab class="@Layout.content px-1.5 gap-1" value={c().id}>
-                  <Text class="whitespace-nowrap">{c().label}</Text>
-                  <Show when={c().count > 0}>
-                    <Text class={packClass("Tab", "count")}>{formatNumber(c().count)}</Text>
-                  </Show>
-                </Tab>
+                  <Tab class="@Layout.content px-1.5 gap-1" value={c().id}>
+                    <Text class="whitespace-nowrap">{c().label}</Text>
+                    <Show when={c().count > 0}>
+                      <Text class={packClass("Tab", "count")}>{formatNumber(c().count)}</Text>
+                    </Show>
+                  </Tab>
                 )}
               </For>
             </Tabs>
-          </Scroll>
-          <Text glyph={"tabNext"} class={keyCap} />
+          </View>
+          <Text glyph="tabNext" class={keyCap} />
         </View>
       </Show>
       <Show when={props.capacity}>
-        <Text class={`text-caption text-fg-muted px-1`}>
-          {props.capacity}
-        </Text>
+        <Text class="text-caption text-fg-muted px-1">{props.capacity}</Text>
       </Show>
-      <Show when={props.items.length} fallback={
-          <View class="@Layout.fill justify-center items-center w-full gap-2" role="status">
-            <Icon class="size-icon-art" name="bag" />
-            <Text class={`text-caption text-fg-muted`}>
-              {t("rpg.backpack.empty")}
-            </Text>
+      <Show
+        when={props.items.length}
+        fallback={
+          <View class="@Layout.fill justify-center items-center w-full" role="status">
+            <EmptyState icon="bag" title={t("rpg.backpack.empty")} />
           </View>
-      }>
-        <View class="@Layout.fill gap-2 overflow-auto" onScroll={virtual.onScroll}>
-          <View class="@Layout.grid grid-cols-fill-slot w-full p-1 gap-0.5" role="grid" focusGroup="stop" label={props.title} onLayout={virtual.offset("list")}>
+        }
+      >
+        <Scroll class="@Layout.fill w-full mask-scroll-y" onScroll={virtual.onScroll}>
+          <View
+            class="@Layout.grid grid-cols-fill-slot w-full p-1 gap-1.5"
+            role="grid"
+            focusGroup="stop"
+            label={props.title}
+            onLayout={virtual.offset("list")}
+          >
             <ListWindow each={props.items} virtual={virtual} key={(i) => i.id}>
               {(i, _index, measure) => (
-              <View onLayout={measure} class={`group/cell text-fg transition duration-control w-full aspect-square min-w-control p-0.5 data-down:opacity-dim`} role="gridcell" selected={i().id === props.selected} label={i().name} onPress={(e) => props.onChoose?.(e, i().id)} draggable={i().locked ? undefined : i().id} dropTarget={i().id} onDrop={(e) => { if (e.key !== i().id) props.onMove?.(e, { dragged: e.key, target: i().id }); }} data-selected={i().id === props.selected} data-broken={i().broken} data-tier-uncommon={(i().rarity || 'common') === "uncommon"} data-tier-rare={(i().rarity || 'common') === "rare"} data-tier-epic={(i().rarity || 'common') === "epic"} data-tier-legendary={(i().rarity || 'common') === "legendary"} data-tier-mythic={(i().rarity || 'common') === "mythic"}>
-                <View class={`relative @Layout.fill justify-center items-center w-full gap-0 overflow-hidden hover:inset-ring-border-strong group-data-tier-uncommon/cell:inset-ring-regular group-data-tier-uncommon/cell:inset-ring-uncommon group-data-tier-rare/cell:inset-ring-regular group-data-tier-rare/cell:inset-ring-rare group-data-tier-epic/cell:inset-ring-regular group-data-tier-epic/cell:inset-ring-epic group-data-tier-legendary/cell:inset-ring-regular group-data-tier-legendary/cell:inset-ring-legendary group-data-tier-mythic/cell:inset-ring-regular group-data-tier-mythic/cell:inset-ring-mythic group-data-selected/cell:inset-ring-regular group-data-selected/cell:inset-ring-hud-accent ${packClass("Slot", "frame")}`}>
-                  <Show when={i().texture} fallback={<Icon class="size-17/25" name={i().icon} />}>
-                    <Image class="size-17/25 object-contain" src={i().texture!} />
-                  </Show>
-                  <View class="absolute bottom-0 h-indicator bg-current inset-x-sm text-common group-data-tier-uncommon/cell:text-uncommon group-data-tier-rare/cell:text-rare group-data-tier-epic/cell:text-epic group-data-tier-legendary/cell:text-legendary group-data-tier-mythic/cell:text-mythic" />
-                  <Show when={i().broken}>
-                    <Text class={`absolute bottom-xs text-center text-xs font-bold text-danger whitespace-nowrap inset-x-0`}>
-                      {t("rpg.backpack.broken")}
-                    </Text>
-                  </Show>
+                <View
+                  onLayout={measure}
+                  class="relative w-full aspect-square min-w-control"
+                  role="gridcell"
+                  draggable={i().locked ? undefined : i().id}
+                  dropTarget={i().id}
+                  onDrop={(e) => { if (e.key !== i().id) props.onMove?.(e, { dragged: e.key, target: i().id }); }}
+                >
+                  <GameTile
+                    size="fit"
+                    icon={i().icon}
+                    image={i().texture}
+                    label={i().name}
+                    rarity={i().rarity || "common"}
+                    count={i().count > 1 ? i().count : undefined}
+                    selected={i().id === props.selected}
+                    equipped={i().equipped}
+                    locked={i().locked}
+                    onPress={(e) => props.onChoose?.(e, i().id)}
+                  >
+                    <Show when={i().broken}>
+                      <Badge tone="danger" variant="solid" class="absolute bottom-xxs inset-x-xxs justify-center pointer-events-none">
+                        <Text class="truncate">{t("rpg.backpack.broken")}</Text>
+                      </Badge>
+                    </Show>
+                    <Show when={i().fresh}>
+                      <View
+                        class={`bg-hud-accent absolute end-xs top-xs shadow-glow-sm ring-regular ring-shade-deep size-dot-xs rounded-capsule pointer-events-none ${i().locked ? "end-lg" : ""}`}
+                        label={t("rpg.backpack.new")}
+                      />
+                    </Show>
+                  </GameTile>
                 </View>
-                <Show when={i().count > 1}>
-                  <Text class={`font-bold text-xs leading-snug tabular-nums transition duration-control absolute whitespace-nowrap end-xs bottom-sm group-data-broken/cell:bottom-xl ${packClass("Chip", "frame")}`} label={formatNumber(i().count)}>
-                    {formatCompact(i().count)}
-                  </Text>
-                </Show>
-                <Show when={i().equipped}>
-                  <Text class={`absolute text-xs font-bold leading-snug text-success-fg bg-success whitespace-nowrap start-xs top-xs py-0 px-1 rounded-control`} label={t("rpg.backpack.equipped")}>
-                    {t("rpg.backpack.equippedMark")}
-                  </Text>
-                </Show>
-                <Show when={i().locked}>
-                  <View class={`absolute items-center justify-center end-xs top-xs size-icon ${packClass("Chip", "frame")}`} label={t("rpg.backpack.locked")}>
-                    <Icon class="size-16/25" name="lock" />
-                  </View>
-                </Show>
-                <Show when={i().fresh}>
-                  <View class={`bg-hud-accent absolute end-sm top-sm shadow-glow-sm ring-regular ring-shade-deep size-dot-xs rounded-capsule data-locked:end-xxl`} label={t("rpg.backpack.new")} data-locked={i().locked} />
-                </Show>
-                <Show when={i().id === props.selected}>
-                  <View class="absolute pointer-events-none inset-0">
-                    <View class="absolute start-0 top-0 w-icon-xxs h-line-thick bg-fg" />
-                    <View class="absolute start-0 top-0 w-line-thick h-icon-xxs bg-fg" />
-                    <View class="absolute end-0 top-0 w-icon-xxs h-line-thick bg-fg" />
-                    <View class="absolute end-0 top-0 w-line-thick h-icon-xxs bg-fg" />
-                    <View class="absolute start-0 bottom-0 w-icon-xxs h-line-thick bg-fg" />
-                    <View class="absolute start-0 bottom-0 w-line-thick h-icon-xxs bg-fg" />
-                    <View class="absolute end-0 bottom-0 w-icon-xxs h-line-thick bg-fg" />
-                    <View class="absolute end-0 bottom-0 w-line-thick h-icon-xxs bg-fg" />
-                  </View>
-                </Show>
-              </View>
               )}
             </ListWindow>
+            <For each={Array.from({ length: emptyPadCount() }, (_, idx) => idx)} key={(idx) => idx}>
+              {() => (
+                <View class="relative w-full aspect-square min-w-control opacity-muted pointer-events-none">
+                  <GameTile size="fit" empty />
+                </View>
+              )}
+            </For>
           </View>
-        </View>
+        </Scroll>
       </Show>
       <Show when={props.weight}>
         <View class="w-full pt-sm pb-0 border-t border-border-muted px-1 gap-1">
           <View class="flex-row items-baseline gap-2">
-            <Text class={`@Layout.fill text-caption text-fg-muted tracking-kicker uppercase`}>
+            <Text class="@Layout.fill text-caption text-fg-muted tracking-kicker uppercase">
               {t("rpg.backpack.weight")}
             </Text>
-            <Text class={`tabular-nums text-fg whitespace-nowrap font-bold data-over:text-warn `} data-over={props.load > 1}>
+            <Text class="tabular-nums text-fg whitespace-nowrap font-bold data-over:text-warn" data-over={props.load > 1}>
               {props.weight}
             </Text>
           </View>
-          <View class={`bg-track shadow-sunk h-meter mx-1 rounded-capsule data-over:shadow-glow-lg data-over:shadow-warn data-over:ring data-over:ring-warn`} role="meter" label={t("rpg.backpack.weight")} valueText={props.weight} data-over={props.load > 1}>
-            <View class={`bg-hud-accent absolute start-0 inset-y-0 data-over:bg-none data-over:bg-warn`} data-over={props.load > 1} style={{ width: `${(100 * (props.load > 1 ? 1 : props.load))}%` }} />
+          <View
+            class="bg-track shadow-sunk h-meter mx-1 rounded-capsule overflow-hidden data-over:shadow-glow-lg data-over:shadow-warn data-over:ring data-over:ring-warn"
+            role="meter"
+            label={t("rpg.backpack.weight")}
+            valueText={props.weight}
+            data-over={props.load > 1}
+          >
+            <View
+              class="bg-hud-accent absolute start-0 inset-y-0 rounded-capsule data-over:bg-warn"
+              data-over={props.load > 1}
+              style={{ width: `${100 * (props.load > 1 ? 1 : Math.max(0, props.load))}%` }}
+            />
           </View>
           <Show when={props.load > 1}>
-            <Text class={`text-caption text-warn`}>
-              {t("rpg.backpack.over")}
-            </Text>
+            <Text class="text-caption text-warn">{t("rpg.backpack.over")}</Text>
           </Show>
         </View>
       </Show>

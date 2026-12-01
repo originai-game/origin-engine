@@ -1,3 +1,4 @@
+import { Badge } from "../../controls/badge";
 import { useDockedHudSlot } from "../../layout/hud-stage";
 import type { Texture } from "@origingame/engine";
 import { For, Icon, Image, packClass, Show, t, Text, View } from "@origingame/engine/ui";
@@ -32,7 +33,7 @@ export function StrategyResources(props: StrategyResourcesProps) {
           </Show>
           <View class="flex-col @Layout.text">
             <View class="flex-row items-baseline gap-x-0.75 @Layout.text">
-              <Text class={`@Layout.text text-lg leading-tight font-bold tabular-nums whitespace-nowrap overflow-hidden text-stroke-3 text-stroke-bg group-data-warn/res:text-gold @max-reflow/strategy-resources:text-reading group-data-compact/dock-strategy-resources:text-reading`}>
+              <Text class="@Layout.text text-lg leading-tight font-bold tabular-nums whitespace-nowrap truncate text-fg group-data-warn/res:text-gold @max-reflow/strategy-resources:text-reading group-data-compact/dock-strategy-resources:text-reading">
                 {r().amount}
               </Text>
               <Show when={r().cap}>
@@ -57,9 +58,9 @@ export function StrategyResources(props: StrategyResourcesProps) {
         )}
       </For>
       <Show when={props.tier !== ""}>
-        <Text class={` py-0.5 px-2 text-xs font-bold tracking-label uppercase whitespace-nowrap overflow-hidden text-hud-accent-fg rounded-control bg-hud-accent`}>
+        <Badge tone="accent" variant="solid" class="max-w-full truncate">
           {props.tier}
-        </Text>
+        </Badge>
       </Show>
       <Show when={!(props.resources ?? []).length && props.tier === ""}>
         <View class={`text-xs font-semibold tracking-label uppercase whitespace-nowrap text-fg-muted`} role="status">

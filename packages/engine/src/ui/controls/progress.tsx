@@ -1,10 +1,20 @@
 import { View, packClass } from "@origingame/engine/ui";
 
+export type ProgressSize = "sm" | "md" | "lg";
+
+const TRACK_SIZE: Record<ProgressSize, string> = {
+  sm: "h-meter-thin",
+  md: "h-meter",
+  lg: "h-meter-lg",
+};
+
 export interface ProgressProps {
   /** How far the work is, as a percentage from 0 to 100 (clamped): NSH base's and gpui-base's range. */
   value: number;
-  /** The extent is unknown (connecting, preparing): screen readers hear no value, and the indicator is the pack's `Progress.indeterminate`. */
+  /** The extent is unknown (connecting, preparing): screen readers hear no value, and an animated sliding bar sweeps across the track. */
   indeterminate?: boolean | undefined;
+  /** Track height step: `"sm"`, `"md"` (default), or `"lg"`. */
+  size?: ProgressSize | undefined;
   /** Classes of the document that uses it, after its own. */
   class?: string | undefined;
   /** What screen readers say is in progress. */
@@ -12,12 +22,11 @@ export interface ProgressProps {
 }
 
 /**
- * A linear progress bar (NSH base's `Progress`): it owns its role, its
- * range 0 to 100 and the indicator's width by the value; the pack draws its
- * track (`Progress.track`) and its indicator (`Bar.fill`, which eases as the
- * value moves).
+ * A linear progress bar (`Progress`): supports `sm`/`md`/`lg` thickness and a
+ * smooth sliding shimmer sweep while `indeterminate`.
  */
 export function Progress(props: ProgressProps) {
+  const size = () => props.size ?? "md";
   const percent = () => (Number.isFinite(props.value) ? Math.min(Math.max(props.value, 0), 100) : 0);
   return (
     <View
@@ -27,10 +36,10 @@ export function Progress(props: ProgressProps) {
       valueMax={props.indeterminate ? undefined : 100}
       valueNow={props.indeterminate ? undefined : percent()}
       busy={props.indeterminate}
-      class={`${packClass("Progress", "track")} ${props.class ?? ""}`}
+      class={`${packClass("Progress", "track", size())} ${TRACK_SIZE[size()]} ${props.class ?? ""}`}
     >
       <View
-        class={`h-full min-w-dot-lg ${packClass("Progress", "fill")} ${packClass("Bar", "fill")} data-empty:hidden ${props.indeterminate ? packClass("Progress", "indeterminate") : ""}`}
+        class={`h-full min-w-dot-lg ${packClass("Progress", "fill")} ${packClass("Bar", "fill")} data-empty:hidden ${props.indeterminate ? `w-1/3 animate-shimmer ${packClass("Progress", "indeterminate")}` : ""}`}
         data-empty={!props.indeterminate && percent() <= 0}
         style={props.indeterminate ? undefined : { width: `${percent()}%` }}
       />
@@ -45,5 +54,6 @@ export const fixtures: Record<string, Partial<ProgressProps>> = {
   empty: { value: 0 },
   third: { value: 33 },
   full: { value: 100 },
+  large: { value: 68, size: "lg" },
   indeterminate: { value: 0, indeterminate: true, label: "Connecting" },
 };

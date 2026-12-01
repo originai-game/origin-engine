@@ -1,10 +1,26 @@
 import { Show, Text, View, formatNumber, packClass } from "@origingame/engine/ui";
 
-export type BadgeTone = "neutral" | "accent" | "success" | "warn" | "danger" | "info" | "gold";
+export type BadgeTone =
+  | "neutral"
+  | "accent"
+  | "success"
+  | "warn"
+  | "danger"
+  | "info"
+  | "gold"
+  | "silver"
+  | "bronze"
+  | "epic"
+  | "legendary"
+  | "mythic";
+
+export type BadgeVariant = "solid" | "soft" | "outline";
 
 export interface BadgeProps {
-  /** Its colour: `neutral` (the default), `accent`, `success`, `warn`, `danger`, `info` or `gold`. */
+  /** Semantic tone: `neutral` (default), `accent`, `success`, `warn`, `danger`, `info`, `gold`, `silver`, `bronze`, `epic`, `legendary`, or `mythic`. */
   tone?: BadgeTone | undefined;
+  /** Visual emphasis: `solid` (default), `soft`, or `outline`. */
+  variant?: BadgeVariant | undefined;
   /** A count to show (unread mail, new items); 0 hides the badge unless `showZero`. */
   count?: number | undefined;
   /** Counts above this read `max+` (99+). Default 99. */
@@ -22,12 +38,18 @@ export interface BadgeProps {
 }
 
 /**
- * A small status tag: words, a count capped at `max+`, or a lone dot, in
- * one of seven tones. The pack dresses it through `Badge.frame` and
- * `Badge.frame.<tone>` (`Badge.dot` for the dot). Read only.
+ * A status or rarity tag: words, a count capped at `max+`, or a lone dot,
+ * supporting full semantic & medal/rarity tones plus `solid` / `soft` / `outline`
+ * variants dressed through `Badge.frame.<tone>` and `Badge.dot.<tone>`.
  */
 export function Badge(props: BadgeProps) {
   const tone = () => (props.tone && props.tone !== "neutral" ? props.tone : undefined);
+  const variantSlot = () =>
+    props.variant === "soft"
+      ? packClass("Badge", "frame", "soft")
+      : props.variant === "outline"
+        ? packClass("Badge", "frame", "outline")
+        : "";
   const max = () => props.max ?? 99;
   const hasCount = () => props.count !== undefined;
   const hidden = () => hasCount() && (props.count ?? 0) <= 0 && !props.showZero && !props.children;
@@ -38,9 +60,24 @@ export function Badge(props: BadgeProps) {
         when={!props.dot}
         fallback={<View class={`${packClass("Badge", "dot", tone())} ${props.class ?? ""}`} role="status" label={props.label} />}
       >
-        <View class={`flex-row items-center justify-center ${packClass("Badge", "frame", tone())} ${props.class ?? ""}`} role="status" label={props.label}>
-          <Show when={hasCount()} fallback={props.children}>
-            <Text class="tabular-nums">{text()}</Text>
+        <View
+          class={`flex-row items-center justify-center ${packClass("Badge", "frame", tone())} ${variantSlot()} ${props.class ?? ""}`}
+          role="status"
+          label={props.label}
+          data-tone={props.tone ?? "neutral"}
+          data-variant={props.variant ?? "solid"}
+        >
+          <Show
+            when={hasCount()}
+            fallback={
+              typeof props.children === "string" || typeof props.children === "number" ? (
+                <Text class="whitespace-nowrap">{String(props.children)}</Text>
+              ) : (
+                props.children
+              )
+            }
+          >
+            <Text class="tabular-nums whitespace-nowrap">{text()}</Text>
           </Show>
         </View>
       </Show>
@@ -53,8 +90,13 @@ export const ground = "panel";
 export const fixtures: Record<string, Partial<BadgeProps>> = {
   words: { children: () => <Text>New</Text> },
   accent: { tone: "accent", children: () => <Text>Beta</Text> },
+  soft: { tone: "success", variant: "soft", children: () => <Text>Online</Text> },
+  outline: { tone: "epic", variant: "outline", children: () => <Text>Epic</Text> },
+  gold: { tone: "gold", children: () => <Text>BEST</Text> },
+  silver: { tone: "silver", children: () => <Text>#2</Text> },
+  bronze: { tone: "bronze", children: () => <Text>#3</Text> },
+  legendary: { tone: "legendary", children: () => <Text>Legendary</Text> },
   count: { tone: "danger", count: 3, label: "3 unread" },
   capped: { tone: "danger", count: 240 },
-  gold: { tone: "gold", children: () => <Text>-20%</Text> },
   dot: { tone: "accent", dot: true, label: "New" },
 };

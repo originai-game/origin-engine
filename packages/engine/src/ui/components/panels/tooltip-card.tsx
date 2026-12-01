@@ -7,7 +7,7 @@ const keyCap = `@Layout.content pointer-coarse:hidden size-glyph-lg leading-none
 
 /** One stat row of either card: its words left, its figure right, a hairline rule under all but the last. */
 const statRow =
-  "group/row flex-row flex-wrap items-baseline gap-y-0.5 gap-x-2 text-fg transition duration-control w-full justify-end border-b border-border-muted py-1 px-0 data-last:border-b-0 data-change-removed:text-fg-subtle data-down:opacity-dim";
+  "group/row flex-row flex-wrap items-baseline gap-y-0.5 gap-x-2 text-fg transition duration-control w-full justify-end border-b border-border-muted py-1 px-0 data-last:border-b-0 data-change-removed:text-fg-subtle";
 
 export interface TooltipCardProps {
   /** Caller classes, applied last to the root. */

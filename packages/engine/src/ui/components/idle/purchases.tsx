@@ -63,7 +63,7 @@ export function IdlePurchases(props: IdlePurchasesProps) {
             <View class="w-full pt-0 pb-4 px-0 gap-1" label={props.title !== '' ? props.title : t("idle.purchases.name")}>
               <For each={props.upgrades}>
                 {(u) => (
-                <View class={`group/row relative flex-row items-center bg-layer-2 text-fg transition duration-control py-1 px-2 gap-3 data-selected:text-fg disabled:text-fg-subtle data-done:text-fg-subtle data-down:opacity-dim @max-reflow/purchases-body:flex-wrap ${packClass("Row", "frame")}`} label={u().name} data-maxed={u().maxed} data-not-affordable={!(u().affordable)} data-locked={u().locked}>
+                <View class={`group/row relative flex-row items-center bg-layer-2 text-fg transition duration-control py-1 px-2 gap-3 @max-reflow/purchases-body:flex-wrap ${packClass("Row", "frame")}`} label={u().name} data-maxed={u().maxed} data-not-affordable={!(u().affordable)} data-locked={u().locked}>
                   <View class="absolute start-0 inset-y-xs w-indicator bg-hud-accent" />
                   <View class={`justify-center items-center gap-2 size-lg group-data-locked/row:opacity-dim @max-reflow/purchases-body:size-md ${packClass("Slot", "frame")}`}>
                     <Icon class="size-16/25" name={u().locked ? 'lock' : u().icon} />
@@ -95,7 +95,7 @@ export function IdlePurchases(props: IdlePurchasesProps) {
                       </Text>
                     </Show>
                     <Show when={!u().maxed && !u().locked && !u().affordable}>
-                      <Text class={`font-bold text-xs leading-4.5 tabular-nums text-fg-muted transition duration-control whitespace-nowrap tracking-label uppercase data-tag-short:bg-none data-tag-short:bg-danger data-tag-short:nine-none data-tag-short:text-danger-fg ${packClass("Chip", "frame")}`} data-tag-short={true}>
+                      <Text class={`font-bold text-xs leading-4.5 tabular-nums transition duration-control whitespace-nowrap tracking-label uppercase ${packClass("Chip", "frame", "danger")}`}>
                         {t("idle.purchases.short")}
                       </Text>
                     </Show>

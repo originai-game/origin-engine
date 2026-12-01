@@ -29,7 +29,7 @@ export function RpgExperience(props: RpgExperienceProps) {
       valueNow={props.value <= 0 ? 0 : props.value >= 1 ? 100 : props.value * 100} data-compact={dock?.().compact}
     >
       <Text
-        class={`self-start max-w-full px-6 text-xs font-semibold tracking-label uppercase text-fg-muted whitespace-nowrap overflow-hidden text-stroke-3 text-stroke-bg @max-reflow/experience:px-3 group-data-compact/dock-rpg-experience:px-3 @max-reflow/experience:tracking-normal group-data-compact/dock-rpg-experience:tracking-normal`}
+        class={`self-start max-w-full px-6 text-xs font-semibold tracking-label uppercase text-fg-muted whitespace-nowrap overflow-hidden @max-reflow/experience:px-3 group-data-compact/dock-rpg-experience:px-3 @max-reflow/experience:tracking-normal group-data-compact/dock-rpg-experience:tracking-normal`}
       >
         {props.level > 0
           ? t("rpg.xp.caption", { level: props.level, share: share(props.value <= 0 ? 0 : props.value >= 1 ? 1 : props.value) })

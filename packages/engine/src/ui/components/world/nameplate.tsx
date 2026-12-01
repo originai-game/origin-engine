@@ -1,5 +1,7 @@
-import { For, Icon, Show, Text, View, formatNumber, packClass, t } from "@origingame/engine/ui";
+import { Icon, Show, Text, View, formatNumber, packClass, t } from "@origingame/engine/ui";
 import type { Entity } from "@origingame/engine";
+import { Badge } from "../../controls/badge";
+import { HudBar } from "../hud/bar";
 import "./world.en.strings.ts";
 
 export interface NameplateProps {
@@ -85,6 +87,15 @@ export function Nameplate(props: NameplateProps) {
   const low = () => health() >= 0 && health() <= 0.25 && !props.dead;
   const elite = () => (props.elite || props.boss) === true;
   const castFill = () => (castState() === "interrupted" ? 1 : Math.min(Math.max(props.castProgress ?? 0, 0), 1));
+  const healthKind = () => (reaction() === "player" ? "mana" : "health");
+  const healthTone = () =>
+    reaction() === "hostile"
+      ? props.boss
+        ? "boss"
+        : "low"
+      : reaction() === "neutral"
+        ? "warn"
+        : undefined;
   return (
     <View
       anchor={props.entity ? (props.entity as Entity) : parsePoint(props.at)}
@@ -111,14 +122,19 @@ export function Nameplate(props: NameplateProps) {
         <View class="flex-row items-center justify-center gap-x-1 max-w-full @Layout.text">
           <Show when={level() !== ""} fallback={
             <Show when={props.boss}>
-              <View class="@Layout.content flex-row items-center justify-center h-icon-xs w-icon-sm rounded-control bg-raised-pressed" label={t("world.nameplate.boss")}>
-                <Icon class="size-icon-xxs text-fg" name="skull" />
-              </View>
+              <Badge tone="gold" variant="solid" class="px-1 py-0" label={t("world.nameplate.boss")}>
+                <Icon class="size-icon-xxs" name="skull" />
+              </Badge>
             </Show>
           }>
-            <View class="@Layout.content flex-row items-center justify-center h-icon-xs min-w-icon-sm px-1 rounded-control bg-raised-pressed group-data-elite:bg-gold group-data-elite:text-gold-fg group-data-dead:grayscale" label={t("world.nameplate.level", { level: level() })}>
-              <Text class="text-2xs leading-none font-bold tabular-nums">{level()}</Text>
-            </View>
+            <Badge
+              tone={elite() ? "gold" : "neutral"}
+              variant={elite() ? "solid" : "soft"}
+              class="px-1 py-0 text-2xs tabular-nums group-data-dead:grayscale"
+              label={t("world.nameplate.level", { level: level() })}
+            >
+              {level()}
+            </Badge>
           </Show>
           <Show when={icon() !== ""}>
             <Icon class="@Layout.content size-icon-sm" name={icon()} />
@@ -134,27 +150,22 @@ export function Nameplate(props: NameplateProps) {
       </Show>
       <Show when={health() >= 0 && !props.dead}>
         <View class="relative flex-row items-center gap-x-1.25">
-          <View
-            class={`relative h-meter w-xxl rounded-capsule bg-track group-data-boss:h-dot-lg group-data-boss:w-5xl group-data-compact:h-meter-thin group-data-compact:w-lg ${props.targeted ? (elite() ? "ring-regular ring-knob" : "shadow-glow shadow-sheen ring-regular ring-knob") : elite() ? "shadow-plate ring ring-gold" : "shadow-plate ring ring-rim"}`}
-            role="meter"
-            label={t("world.nameplate.health")}
-            valueMin={0}
-            valueMax={1}
-            valueNow={hp()}
-            valueText={`${formatNumber(hp() * 100, { decimals: 0 })}%`}
-          >
-            <View class="absolute inset-0 rounded-capsule overflow-hidden">
-              <View class="absolute left-0 top-0 bottom-0 bg-gold-hi transition-layout duration-control delay-slow ease-out" style={{ width: `${hp() * 100}%` }} />
-              <View class="absolute left-0 top-0 bottom-0 bg-linear-to-b from-sheen to-transparent to-50% bg-gold group-data-reaction-hostile:bg-danger group-data-reaction-friendly:bg-success group-data-reaction-player:bg-hud-accent" style={{ width: `${hp() * 100}%` }} />
-              <Show when={(props.shield ?? 0) > 0}>
-                <View class="absolute top-0 bottom-0 bg-linear-to-b from-sheen to-transparent to-42% bg-info" style={{ left: `${Math.min(hp(), 1 - Math.min(props.shield ?? 0, 1)) * 100}%`, width: `${Math.min(props.shield ?? 0, 1) * 100}%` }} />
-              </Show>
-              <For each={[1, 2, 3]} key={(i) => i}>
-                {(i) => <View class="absolute top-0 bottom-0 w-line bg-fg-muted" style={{ left: `${i() * 25}%` }} />}
-              </For>
-            </View>
+          <View class="relative">
+            <HudBar
+              value={hp()}
+              max={1}
+              kind={healthKind()}
+              tone={healthTone()}
+              segment={0.25}
+              low={low()}
+              shield={props.shield}
+              shieldMax={(props.shield ?? 0) > 0 ? 1 : 0}
+              name={t("world.nameplate.health")}
+              valueText={`${formatNumber(hp() * 100, { decimals: 0 })}%`}
+              class={`w-xxl h-meter group-data-boss:h-dot-lg group-data-boss:w-5xl group-data-compact:h-meter-thin group-data-compact:w-lg ${props.targeted ? (elite() ? "ring-regular ring-knob" : "shadow-glow shadow-sheen ring-regular ring-knob") : elite() ? "shadow-plate ring ring-gold" : ""}`}
+            />
             <Show when={low()}>
-              <View class="absolute inset-0 rounded-capsule shadow-glow shadow-foe ring ring-foe animate-pulse" />
+              <View class="absolute inset-0 rounded-capsule shadow-glow shadow-foe ring ring-foe animate-pulse pointer-events-none" />
             </Show>
           </View>
           <Show when={(props.boss || low()) && !props.compact}>

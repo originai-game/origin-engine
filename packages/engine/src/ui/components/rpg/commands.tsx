@@ -29,7 +29,7 @@ export function RpgCommands(props: RpgCommandsProps) {
         <Text
           role="heading"
           level={3}
-          class={`text-sm font-bold text-fg whitespace-nowrap text-stroke-3 text-stroke-bg`}
+          class={`text-sm font-bold text-fg whitespace-nowrap`}
         >
           {t("rpg.commands.name")}
         </Text>
@@ -49,7 +49,7 @@ export function RpgCommands(props: RpgCommandsProps) {
             <View class={`flex-col justify-center items-center gap-1 w-full h-full`}>
               <Icon class={`size-icon-art text-fg group-disabled/cmd:text-fg-subtle`} name={c().icon} />
               <Text
-                class={`max-w-full px-1 text-caption font-semibold whitespace-nowrap overflow-hidden text-ellipsis text-stroke-3 text-stroke-bg`}
+                class={`max-w-full px-1 text-caption font-semibold whitespace-nowrap overflow-hidden text-ellipsis`}
               >
                 {c().label}
               </Text>

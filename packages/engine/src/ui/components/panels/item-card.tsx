@@ -117,7 +117,7 @@ export function RpgItemCard(props: RpgItemCardProps) {
                     {s().value}
                   </Text>
                   <Show when={s().delta}>
-                    <View class={`${deltaChip} data-trend-up:nine-none data-trend-down:nine-none`} data-trend-down={(s().trend) === "down"} data-trend-up={(s().trend) === "up"}>
+                    <View class={deltaChip} data-trend-down={(s().trend) === "down"} data-trend-up={(s().trend) === "up"}>
                       <Icon name="play" class="hidden size-dot-lg group-data-trend-up/delta:flex -rotate-90 group-data-trend-down/delta:flex group-data-trend-down/delta:rotate-90" />
                       <Text class="whitespace-nowrap ">{s().delta}</Text>
                     </View>

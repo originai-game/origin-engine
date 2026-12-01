@@ -48,7 +48,7 @@ export function News(props: NewsProps) {
                       <For each={(props.entries ?? [])}>
                         {(entry) => (
                         <View class={`${packClass("List", "item")}`}>
-                          <View class={`rounded-card bg-layer-2 transition duration-control items-start py-3 px-4 gap-2 data-selected:inset-ring-regular data-selected:inset-ring-accent data-down:opacity-dim`} data-unread={entry().unread} data-pinned={entry().pinned}>
+                          <View class={`rounded-card bg-layer-2 transition duration-control items-start py-3 px-4 gap-2 data-selected:inset-ring-regular data-selected:inset-ring-accent`} data-selected={entry().id === props.selected} data-unread={entry().unread} data-pinned={entry().pinned}>
                             <View class="flex-row flex-wrap items-center w-full gap-2">
                               <Text class={`font-bold text-caption text-info tracking-label uppercase bg-well py-0 px-1 rounded-capsule `}>
                                 {entry().kind}

@@ -39,7 +39,7 @@ export function RacingBonus(props: RacingBonusProps) {
         <Show when={props.at + 1} keyed>
           {() => (
             <View class={`flex-col items-center gap-y-0.5 max-w-full @Layout.text @max-reflow/bonus-body:items-start animate-stamp`} role="status">
-              <Text class={`ps-1 pe-2 text-display-md leading-none italic font-bold tabular-nums whitespace-nowrap text-fg text-stroke-3 text-stroke-bg @max-reflow/bonus-body:ps-0 @max-reflow/bonus-body:pe-1.5 @max-reflow/bonus-body:text-base group-data-compact/bonus:text-base`}>{props.points}</Text>
+              <Text class={`ps-1 pe-2 text-display-md leading-none italic font-bold tabular-nums whitespace-nowrap text-fg ${packClass("Hud", "text")} @max-reflow/bonus-body:ps-0 @max-reflow/bonus-body:pe-1.5 @max-reflow/bonus-body:text-base group-data-compact/bonus:text-base`}>{props.points}</Text>
               <Show when={props.detail !== ""}>
                 <Text class={`max-w-full @Layout.text text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden @max-reflow/bonus-body:tracking-normal ${packClass("Plate", "frame", "tag")} text-gold`}>{props.detail}</Text>
               </Show>

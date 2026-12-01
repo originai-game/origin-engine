@@ -40,7 +40,7 @@ export function RacingBanner(props: RacingBannerProps) {
   const plateInner = () => (
     <>
       <View class="flex-row items-baseline justify-center gap-x-2 max-w-full @Layout.text">
-        <Text class={`@Layout.text text-title leading-tight font-bold tabular-nums tracking-kicker uppercase whitespace-nowrap overflow-hidden text-fg text-stroke-3 text-stroke-bg @max-reflow/banner-body:text-base group-data-compact/banner:text-base group-data-kind-countdown/plate:text-display-md group-data-kind-countdown/plate:tracking-normal`}>
+        <Text class={`@Layout.text text-title leading-tight font-bold tabular-nums tracking-kicker uppercase whitespace-nowrap overflow-hidden text-fg @max-reflow/banner-body:text-base group-data-compact/banner:text-base group-data-kind-countdown/plate:text-display-md group-data-kind-countdown/plate:tracking-normal`}>
           {kind() === "countdown" ? formatNumber(props.figure) : kind() === "go" ? t("racing.banner.go") : kind() === "finalLap" ? t("racing.banner.finalLap") : kind() === "finish" ? t("racing.banner.finish") : props.text}
         </Text>
         <Show when={kind() === "finish" && props.place > 0}>
@@ -48,7 +48,7 @@ export function RacingBanner(props: RacingBannerProps) {
         </Show>
       </View>
       <Show when={props.detail !== ""}>
-        <Text class={`max-w-full @Layout.text text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden text-fg-muted text-stroke-3 text-stroke-bg @max-reflow/banner-body:tracking-normal`}>{props.detail}</Text>
+        <Text class={`max-w-full @Layout.text text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden text-fg-muted @max-reflow/banner-body:tracking-normal`}>{props.detail}</Text>
       </Show>
     </>
   );

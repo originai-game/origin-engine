@@ -84,7 +84,7 @@ export function IdlePrestige(props: IdlePrestigeProps) {
             <View class="w-full p-0 gap-0.5" label={t("idle.prestige.bonus")}>
               <For each={props.rows}>
                 {(r) => (
-                <View class={`flex-row items-center text-fg transition duration-control w-full min-h-control-sm py-0.5 px-sm gap-1 data-selected:text-fg disabled:text-fg-subtle data-done:text-fg-subtle data-down:opacity-dim @max-reflow/prestige-body:flex-wrap @max-reflow/prestige-body:py-0.5 ${packClass("Row", "frame")}`} label={t("idle.prestige.rowName", { label: r().label, now: r().now, after: r().after })}>
+                <View class={`flex-row items-center text-fg transition duration-control w-full min-h-control-sm py-0.5 px-sm gap-1 @max-reflow/prestige-body:flex-wrap @max-reflow/prestige-body:py-0.5 ${packClass("Row", "frame")}`} label={t("idle.prestige.rowName", { label: r().label, now: r().now, after: r().after })}>
                   <Icon class="size-icon-lg" name={r().icon} />
                   <Text class={`@Layout.fill text-fg text-start font-semibold`}>
                     {r().label}
@@ -107,9 +107,9 @@ export function IdlePrestige(props: IdlePrestigeProps) {
             <View class={`bg-tile inset-ring-hairline inset-ring-border p-2 gap-1`} data-met={props.met === true}>
               <View class="flex-row items-center w-full gap-1">
                 <Text class="@Layout.fill text-start text-fg">{props.requirement}</Text>
-                <View class={`flex-row items-center text-xs font-semibold tracking-label uppercase text-fg-muted gap-0.5 data-met:bg-success data-met:bg-none data-met:nine-none data-met:text-success-fg ${packClass("Chip", "frame")}`} data-met={props.met === true}>
-                  <Icon class="text-shadow-tag size-icon-xxs" name={props.met ? 'check' : 'lock'} />
-                  <Text class="whitespace-nowrap text-shadow-tag ">
+                <View class={`flex-row items-center text-xs font-semibold tracking-label uppercase gap-0.5 ${props.met ? packClass("Chip", "frame", "success") : packClass("Chip", "frame")}`} data-met={props.met === true}>
+                  <Icon class="size-icon-xxs" name={props.met ? 'check' : 'lock'} />
+                  <Text class="whitespace-nowrap">
                     {props.met ? t("idle.prestige.met") : t("idle.prestige.notMet")}
                   </Text>
                 </View>

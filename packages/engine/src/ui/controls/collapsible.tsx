@@ -9,9 +9,8 @@ export interface CollapsibleOptions {
 }
 
 /**
- * The collapsible's primitive (ui-sdk's `collapsiblePrimitive`): `Root`
- * (says whether it is expanded), `Trigger` (the header, a button that
- * toggles it), `Chevron` and `Panel` (role region, present while open),
+ * The collapsible's primitive (ui-sdk's `collapsiblePrimitive`): `Root`,
+ * `Trigger` (with `focus-visible:@Focus.ring`), `Chevron` and `Panel`,
  * on `createDisclosure`.
  */
 export const CollapsiblePrimitive = definePrimitive({
@@ -30,7 +29,7 @@ export const CollapsiblePrimitive = definePrimitive({
   },
   slots: (slot) => ({
     root: slot({ class: "group/collapsible flex-col", attrs: (s) => ({ expanded: s.open }) }),
-    trigger: slot({ role: "button", focus: "self", use: (api) => [api.trigger] }),
+    trigger: slot({ role: "button", focus: "self", class: "focus-visible:@Focus.ring", use: (api) => [api.trigger] }),
     chevron: slot({ render: "icon", attrs: () => ({ name: "chevronDown" }) }),
     panel: slot({ present: (s) => s.open, use: (api) => [api.panel] }),
   }),
@@ -48,11 +47,7 @@ export interface CollapsibleProps extends CollapsibleOptions {
 }
 
 /**
- * A section whose content is shown or left out (NSH base's
- * `Collapsible`), the `CollapsiblePrimitive` dressed by the pack: the
- * header (`Collapsible.trigger`), the chevron that turns
- * (`Collapsible.chevron`) and the content, which enters and leaves by
- * `Collapsible.panel`.
+ * A section whose content is shown or left out (NSH base's `Collapsible`).
  */
 export function Collapsible(props: CollapsibleProps): UiChild {
   return (
@@ -85,10 +80,8 @@ export interface AccordionOptions {
 }
 
 /**
- * The accordion's primitive (ui-sdk's `accordionPrimitive`): `Root`, one
- * roving group whose arrows, Home and End move between the headers, and
- * `Item` (one section, keyed by `value`), whose `Trigger`, `Chevron` and
- * `Panel` are a collapsible's.
+ * The accordion's primitive (ui-sdk's `accordionPrimitive`): `Root`, `Item`,
+ * `Trigger` (with `focus-visible:@Focus.ring`), and `Panel`.
  */
 export const AccordionPrimitive = definePrimitive({
   name: "Accordion",
@@ -119,6 +112,7 @@ export const AccordionPrimitive = definePrimitive({
     trigger: slot<{ value: string; disabled?: boolean | undefined }>({
       role: "button",
       focus: "roving",
+      class: "focus-visible:@Focus.ring",
       attrs: (s, p) => ({ expanded: s.value.includes(p.key), disabled: p.props.disabled }),
       use: (api) => [api.roving.item],
       press: (e, c) => {
@@ -138,10 +132,7 @@ export interface AccordionProps extends AccordionOptions {
 }
 
 /**
- * Stacked sections that expand and collapse (NSH base's `Accordion`), one
- * at a time unless `multiple`, the `AccordionPrimitive` dressed as
- * collapsibles in the pack's `Accordion.item`; the arrows move between
- * their headers.
+ * Stacked sections that expand and collapse (NSH base's `Accordion`).
  */
 export function Accordion(props: AccordionProps): UiChild {
   return (

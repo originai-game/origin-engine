@@ -1,30 +1,99 @@
+import { Badge } from "../../controls/badge";
+import { InputGlyph } from "../../controls/input-glyph";
+import { Panel } from "../../controls/panel";
 import { Toolbar } from "../../controls/toolbar";
-import { Button } from "../../controls/button";
+import { Tooltip } from "../../controls/tooltip";
+import { GameTile } from "../base/game-tile";
 import { useDockedHudSlot } from "../../layout/hud-stage";
 import type { Texture } from "@origingame/engine";
-import { For, Icon, Image, packClass, Show, t, Text, View, type UiEvent } from "@origingame/engine/ui";
+import { For, Image, packClass, Show, t, Text, View, type UiEvent } from "@origingame/engine/ui";
 import "./strategy.en.strings.ts";
+
+export interface StrategyCommandItem {
+  id: string;
+  name: string;
+  icon: Texture | 0;
+  glyph: string;
+  key: string;
+  action: string;
+  enabled: boolean;
+  affordable: boolean;
+  cost: string;
+  costIcon: Texture | 0;
+  cooldown: number;
+  time: string;
+  active: boolean;
+  detail: string;
+  cooldownText: string;
+  readyText: string;
+  reason: string;
+}
 
 export interface StrategyCommandsProps {
   class?: string;
   /** The command card in grid order, four to a row, keyed rows of { id, name, icon, glyph, key, action, enabled, affordable, cost, costIcon, cooldown, time, active, detail, cooldownText, readyText, reason }: name for a reader and the info card's title, empty draws an empty cell; icon the command's picture (og.load.texture), 0 draws glyph (an icon of the atlas); key the hotkey as the game names it (A), or action the input action whose bound glyph the cap shows (og.input.defineAction), both empty hide it, hidden under a touch screen; enabled false greys it and it sends nothing; affordable false greys it and shows cost on a red tag; cost and costIcon the price as the game words it (200) and the resource's picture; cooldown 0 to 1 still to run, a dark sweep over the art, with time its figure (18); active a toggle that is on or the order in hand, its edge lit; detail, cooldownText and readyText the info card's words (Cooldown 45 s, Ready in 18 s); reason why it cannot be used now (Need a Blacksmith), on the info card. */
-  commands?: ReadonlyArray<{ id: string; name: string; icon: Texture | 0; glyph: string; key: string; action: string; enabled: boolean; affordable: boolean; cost: string; costIcon: Texture | 0; cooldown: number; time: string; active: boolean; detail: string; cooldownText: string; readyText: string; reason: string }>;
+  commands?: ReadonlyArray<StrategyCommandItem>;
   /** The command whose info card stands over the grid (the one under the pointer, as the game decides); empty shows none. A phone shows none. */
   focused: string;
   /** Command. */
   onCommand?: (e: UiEvent, id: string) => void;
 }
 
+function CommandDetails(props: { command: StrategyCommandItem }) {
+  const c = () => props.command;
+  return (
+    <View class="flex-col gap-y-1 max-w-pane-xs">
+      <View class="flex-row items-center justify-between gap-x-2 @Layout.text">
+        <Text class="@Layout.text text-reading font-bold whitespace-nowrap truncate">
+          {c().name}
+        </Text>
+        <Show when={c().key || c().action}>
+          <InputGlyph
+            class="pointer-coarse:hidden @Layout.content"
+            size="sm"
+            keyLabel={c().key || undefined}
+            action={c().key ? undefined : c().action}
+          />
+        </Show>
+      </View>
+      <Show when={c().detail}>
+        <Text class="text-caption leading-snug text-fg-muted whitespace-normal">
+          {c().detail}
+        </Text>
+      </Show>
+      <Show when={c().cost || c().cooldownText || c().readyText}>
+        <View class="flex-row flex-wrap items-center gap-x-2 gap-y-1 @Layout.text">
+          <Show when={c().cost}>
+            <View class="flex-row items-center gap-x-1">
+              <Show when={c().costIcon}>
+                <Image class="size-icon-xs" src={c().costIcon} />
+              </Show>
+              <Text class={`text-base font-bold tabular-nums whitespace-nowrap ${c().affordable ? "text-fg" : "text-danger"}`}>
+                {c().cost}
+              </Text>
+            </View>
+          </Show>
+          <Show when={c().cooldownText}>
+            <Badge tone="neutral" variant="soft">{c().cooldownText}</Badge>
+          </Show>
+          <Show when={c().readyText}>
+            <Badge tone="gold" variant="soft">{c().readyText}</Badge>
+          </Show>
+        </View>
+      </Show>
+      <Show when={c().reason}>
+        <Text class="text-caption leading-snug font-semibold text-danger whitespace-normal" role="status">
+          {c().reason}
+        </Text>
+      </Show>
+    </View>
+  );
+}
+
 /**
  * The command card at the bottom right: abilities, orders and buildings
- * as square tiles four to a row, each its picture with a lit edge, the
- * hotkey in its corner, a cooldown as a dark sweep with the seconds left,
- * a command that cannot be paid for greyed with its price on a red tag, a
- * disabled one greyed, the order in hand lit; the info card of the
- * command in focus over the grid (its name and key, what it does, its
- * price, cooldown and when it is ready, or why it cannot be used).
- * Reports command (the tile's key; a disabled or unaffordable tile sends
- * nothing); the game owns every cost, cooldown and rule.
+ * as unified GameTile cells four to a row, with Tooltip inspection and an
+ * optional pinned focused info card.
  */
 export function StrategyCommands(props: StrategyCommandsProps) {
   const dock = useDockedHudSlot();
@@ -32,98 +101,58 @@ export function StrategyCommands(props: StrategyCommandsProps) {
     <View class={`group/dock-strategy-commands @container/strategy-commands w-fit max-w-full @Layout.text flex-col items-stretch text-fg gap-y-2 ${props.class ?? ""}`} data-compact={dock?.().compact}>
       <For each={props.commands ?? []} key={(c) => c.id}>
         {(c) => (
-        <Show when={c().id === props.focused && c().name}>
-          <View class={`flex-col gap-y-1 w-5xl max-w-full @Layout.text @max-reflow/strategy-commands:hidden group-data-compact/dock-strategy-commands:hidden ${packClass("Panel", "frame", "tight")}`} role="tooltip">
-            <View class="flex-row items-center justify-between gap-x-2 @Layout.text">
-              <Text class={`@Layout.text text-reading font-bold whitespace-nowrap overflow-hidden`}>
-                {c().name}
-              </Text>
-              <Show when={c().key}>
-                <Text class={` min-w-icon-sm max-w-2/5 py-0 px-1.25 leading-normal text-xs font-bold text-center text-key-fg bg-linear-to-b from-key-hi to-key-lo rounded-control shadow-key whitespace-nowrap overflow-hidden pointer-coarse:hidden`}>
-                  {c().key}
-                </Text>
-              </Show>
-            </View>
-            <Show when={c().detail}>
-              <Text class={`text-caption leading-snug text-fg-muted whitespace-normal`}>
-                {c().detail}
-              </Text>
-            </Show>
-            <Show when={c().cost || c().cooldownText || c().readyText}>
-              <View class="flex-row flex-wrap items-center gap-x-2 gap-y-1 @Layout.text">
-                <Show when={c().cost}>
-                  <View class={`flex-row items-center gap-x-1 data-short:text-danger`} data-short={!c().affordable}>
-                    <Show when={c().costIcon}>
-                      <Image class={` size-icon-xs`} src={c().costIcon} />
-                    </Show>
-                    <Text class={`text-base font-bold tabular-nums whitespace-nowrap data-short:text-danger`} data-short={!c().affordable}>
-                      {c().cost}
-                    </Text>
-                  </View>
-                </Show>
-                <Show when={c().cooldownText}>
-                  <Text class={`@Layout.text leading-normal text-xs font-bold whitespace-nowrap overflow-hidden ${packClass("Chip", "frame")}`}>
-                    {c().cooldownText}
-                  </Text>
-                </Show>
-                <Show when={c().readyText}>
-                  <Text class={`@Layout.text leading-normal text-xs font-bold whitespace-nowrap overflow-hidden text-gold ${packClass("Chip", "frame")}`}>
-                    {c().readyText}
-                  </Text>
-                </Show>
-              </View>
-            </Show>
-            <Show when={c().reason}>
-              <View class={`text-caption leading-snug font-semibold text-danger whitespace-normal`} role="status">
-                <Text>{c().reason}</Text>
-              </View>
-            </Show>
-          </View>
-        </Show>
+          <Show when={c().id === props.focused && c().name}>
+            <Panel
+              variant="tight"
+              class="w-5xl max-w-full @Layout.text @max-reflow/strategy-commands:hidden group-data-compact/dock-strategy-commands:hidden"
+            >
+              <CommandDetails command={c()} />
+            </Panel>
+          </Show>
         )}
       </For>
-      <Toolbar class={`group/grid @Layout.grid grid-cols-4 gap-1 justify-start self-end @reflow/strategy-commands:grid-cols-8 group-data-compact/dock-strategy-commands:grid-cols-4 @max-reflow/strategy-commands:self-stretch group-data-compact/dock-strategy-commands:self-stretch ${packClass("Panel", "frame", "tight")}`} label={t("strategy.commands.name")}>
+      <Toolbar
+        class={`group/grid @Layout.grid grid-cols-4 gap-1.5 justify-start self-end @reflow/strategy-commands:grid-cols-8 group-data-compact/dock-strategy-commands:grid-cols-4 @max-reflow/strategy-commands:self-stretch group-data-compact/dock-strategy-commands:self-stretch ${packClass("Panel", "frame", "tight")}`}
+        label={t("strategy.commands.name")}
+      >
         <For each={props.commands ?? []} key={(c) => c.id}>
           {(c) => (
-          <Show when={c().name} fallback={
-              <View class={`h-touch rounded-card bg-sheen`} />
-          }>
-            <Button class={`h-touch flex-row items-center justify-center gap-1 group/cmd flex p-0.5 data-active:bg-hud-accent disabled:opacity-dim text-fg `} variant="neutral" label={c().name} description={c().reason ? c().reason : c().readyText ? c().readyText : c().detail} pressed={c().active} disabled={!c().enabled || !c().affordable} data-cooling={c().cooldown > 0} data-active={c().active} onPress={(e) => props.onCommand?.(e, c().id)}>
-              <View class="relative size-full overflow-hidden">
-                <Show when={c().icon} fallback={
-                    <View class="absolute inset-0 flex-row items-center justify-center bg-linear-to-b from-plate-hi to-plate-lo">
-                      <Icon class={`size-11/20`} name={c().glyph} />
+            <Show when={c().name} fallback={<GameTile size="sm" empty />}>
+              <Tooltip
+                placement="top"
+                content={() => <CommandDetails command={c()} />}
+              >
+                <GameTile
+                  size="sm"
+                  name={c().name}
+                  image={c().icon}
+                  icon={c().glyph}
+                  hotkey={c().key || undefined}
+                  action={c().key ? undefined : c().action || undefined}
+                  cost={!c().affordable && c().cost ? c().cost : undefined}
+                  unaffordable={!c().affordable}
+                  active={c().active}
+                  disabled={!c().enabled || !c().affordable}
+                  valueText={c().reason || c().readyText || c().detail || undefined}
+                  onPress={(e) => props.onCommand?.(e, c().id)}
+                >
+                  <Show when={c().cooldown > 0}>
+                    <View
+                      class={`absolute inset-0 pointer-events-none ${packClass("Tile", "cooldown")} ${packClass("Ability", "sweep")}`}
+                      wipe={Math.min(Math.max(c().cooldown, 0), 1)}
+                      wipeCcw
+                    />
+                  </Show>
+                  <Show when={c().cooldown > 0 && c().time}>
+                    <View class="absolute inset-0 flex items-center justify-center pointer-events-none">
+                      <Text class={`tabular-nums whitespace-nowrap ${packClass("Tile", "count")}`}>
+                        {c().time}
+                      </Text>
                     </View>
-                }>
-                  <Image class={`absolute inset-0 size-full group-disabled/cmd:opacity-dim`} src={c().icon} />
-                </Show>
-                <Show when={c().cooldown > 0}>
-                  <View
-                    class="absolute inset-0 nine-tile bg-shade-deep"
-                    wipe={Math.min(1, c().cooldown)}
-                    wipeStart={(1 - Math.min(1, c().cooldown)) * 2 * Math.PI}
-                  />
-                </Show>
-                <Show when={c().cooldown > 0 && c().time}>
-                  <View class="absolute inset-x-0 top-1/2 -translate-y-1/2 flex-row justify-center">
-                    <Text class={`text-title leading-flat font-bold tabular-nums whitespace-nowrap text-stroke-3 text-stroke-bg`}>
-                      {c().time}
-                    </Text>
-                  </View>
-                </Show>
-                <Show when={c().action || c().key}>
-                  <Text class={`absolute start-xs top-xxs max-w-47/50 py-0 px-0 leading-tight text-xs font-bold whitespace-nowrap overflow-hidden text-stroke-3 text-stroke-bg pointer-coarse:hidden`} glyph={c().key ? undefined : c().action}>
-                    {c().key}
-                  </Text>
-                </Show>
-                <Show when={!c().affordable && c().cost}>
-                  <Text class={`absolute end-xxs bottom-xxs max-w-97/100 leading-snug text-xs font-bold tabular-nums whitespace-nowrap overflow-hidden text-danger ${packClass("Chip", "frame", "tight")}`}>
-                    {c().cost}
-                  </Text>
-                </Show>
-              </View>
-            </Button>
-          </Show>
+                  </Show>
+                </GameTile>
+              </Tooltip>
+            </Show>
           )}
         </For>
       </Toolbar>

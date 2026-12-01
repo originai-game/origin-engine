@@ -2,6 +2,7 @@ import {Scroll, For, Icon, Show, Text, packClass, type UiEvent, View, t} from "@
 import type { Texture } from "@origingame/engine";
 import { Art } from "../controls/art";
 import { Button } from "../controls/button";
+import { ScreenHeader } from "../layout/screen-chrome";
 import { ScreenStage } from "../layout/screen-stage";
 import "./flow-chapters.en.strings.ts";
 
@@ -25,31 +26,25 @@ export interface FlowChaptersScreenProps {
  */
 export function FlowChaptersScreen(props: FlowChaptersScreenProps) {
   return (
-    <ScreenStage stageClass="@container/flow-chapters-body"
+    <ScreenStage stageClass="@container/flow-chapters-stage"
       screen="flow-chapters"
       glass
       class={props.class}
       mainClass="@container/flow-chapters-body @Layout.fill"
       onAction={{ back: (e) => props.onBack?.(e) }}
       header={() => (
-        <View class="flex-row items-baseline gap-x-4 p-0 @max-reflow/flow-chapters-body:flex-wrap @max-reflow/flow-chapters-body:gap-y-1">
-          <Button class="@max-reflow/flow-chapters-body:-ms-2" onPress={(e) => props.onBack?.(e)}>
-            <View class="flex-row items-center gap-x-1">
-              <Icon class="size-icon-sm rtl:-scale-x-100 rtl:scale-y-100 " name="chevronLeft" />
-              <Text class="">{t("screen.common.back")}</Text>
-            </View>
-          </Button>
-          <Text class={`@Layout.viewport ${packClass("Screen", "heading")} @max-reflow/flow-chapters-body:text-3xl @max-reflow/flow-chapters-body:@Layout.content @max-reflow/flow-chapters-body:@Layout.break`}>
-            {t("screen.flow-chapters.title")}
-          </Text>
-        </View>
+        <ScreenHeader
+          title={t("screen.flow-chapters.title")}
+          onBack={props.onBack}
+          backLabel={t("screen.common.back")}
+        />
       )}
     >
       <Scroll class="p-4 -m-4">
         <View class="@Layout.grid grid-cols-fill-tile items-start gap-4 @max-reflow/flow-chapters-body:grid-cols-fill-tile @max-reflow/flow-chapters-body:gap-3" focusGroup="stop">
           <For each={props.chapters} key={(c) => c.id}>
             {(c) => (
-            <Button variant="ghost" class={`group/card flex-col items-stretch text-start transition duration-control gap-sm ${packClass("Plate", "frame", "tight")} data-selected:ring-regular data-selected:ring-accent data-down:opacity-dim`} onPress={(e) => props.onSelect?.(e, c().id)} disabled={c().locked} data-locked={c().locked} data-selected={c().id === props.selected}>
+            <Button variant="ghost" class={`group/card flex-col items-stretch text-start transition duration-control gap-sm ${packClass("Plate", "frame", "tight")} data-selected:ring-regular data-selected:ring-accent`} onPress={(e) => props.onSelect?.(e, c().id)} disabled={c().locked} data-locked={c().locked} data-selected={c().id === props.selected}>
               <View class="w-full aspect-16/9 rounded-card bg-layer-2 overflow-hidden">
                 <Show when={c().locked} fallback={
                     <Art class="absolute object-cover inset-0 size-full" kind="saveThumb" src={c().thumb} />

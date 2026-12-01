@@ -1,8 +1,10 @@
 import type { Texture } from "@origingame/engine";
-import { For, Icon, Scroll, Show, Text, packClass, type UiEvent, View, formatDuration, t } from "@origingame/engine/ui";
+import { For, Scroll, Show, Text, packClass, type UiEvent, View, formatDuration, t } from "@origingame/engine/ui";
 import { Art } from "../controls/art";
+import { Badge } from "../controls/badge";
 import { Button } from "../controls/button";
 import { AdaptiveSplit } from "../layout/adaptive-split";
+import { ScreenHeader } from "../layout/screen-chrome";
 import { ScreenStage } from "../layout/screen-stage";
 import "./save-load.en.strings.ts";
 
@@ -40,62 +42,49 @@ export interface SaveLoadScreenProps {
 export function SaveLoadScreen(props: SaveLoadScreenProps) {
   const selectedFull = () => props.slots.some((s) => s.id === props.selected && !s.empty);
   return (
-    <ScreenStage stageClass="@container/save-load-body"
+    <ScreenStage
+      stageClass="@container/save-load-stage"
       screen="save-load"
+      glass
       class={props.class}
-      background={() => <View class="absolute bg-glass backdrop-blur-regular inset-0" />}
       mainClass="@container/save-load-body @Layout.fill"
       onAction={{ back: (e) => props.onBack?.(e) }}
       header={() => (
-        <View class="flex-row min-h-row items-center gap-x-4 py-1 px-4 @max-reflow/save-load-body:flex-wrap @max-reflow/save-load-body:gap-y-1">
-          <Show when={props.onBack}>
-            <Button class="@max-reflow/save-load-body:-ms-2" autofocus onPress={(e) => props.onBack?.(e)}>
-              <View class="flex-row items-center gap-x-1">
-                <Icon class="size-icon-sm rtl:-scale-x-100 rtl:scale-y-100 " name="chevronLeft" />
-                <Text class="">{t("screen.common.back")}</Text>
-              </View>
-            </Button>
-          </Show>
-          <Show
-            when={props.mode === "save"}
-            fallback={
-              <Text class="font-display text-display-lg font-bold leading-tight tracking-xs text-fg text-shadow-lift text-shadow-bg @max-reflow/save-load-body:text-3xl @max-reflow/save-load-body:@Layout.content @max-reflow/save-load-body:@Layout.break">
-                {t("screen.save-load.loadTitle")}
-              </Text>
-            }
-          >
-            <Text class="font-display text-display-lg font-bold leading-tight tracking-xs text-fg text-shadow-lift text-shadow-bg @max-reflow/save-load-body:text-3xl @max-reflow/save-load-body:@Layout.content @max-reflow/save-load-body:@Layout.break">
-              {t("screen.save-load.saveTitle")}
-            </Text>
-          </Show>
-        </View>
+        <ScreenHeader
+          title={props.mode === "save" ? t("screen.save-load.saveTitle") : t("screen.save-load.loadTitle")}
+          onBack={props.onBack}
+          backLabel={t("screen.common.back")}
+          divider
+        />
       )}
     >
       <AdaptiveSplit
         at="md"
         proportion="wide-start"
-        gridClass="gap-x-12 @max-md:gap-y-3"
+        stackedRows="start-fill"
+        gridClass="gap-x-8 @max-md:gap-y-3"
         start={() => (
-          <Scroll class="p-1 -m-1">
-            <View class={`gap-y-2 ${packClass("List", "cascade")}`} focusGroup="stop">
+          <Scroll class="p-1 -m-1 mask-scroll-y">
+            <View class={`gap-y-2 ${packClass("List", "cascade")}`} focusGroup="stop" role="listbox">
               <For each={props.slots}>
                 {(s) => (
                   <View
-                    class={`flex-row group/slot text-fg transition duration-control items-center gap-x-4 p-2 hover:bg-surface-hover data-empty-slot:justify-center data-empty-slot:min-h-xxl data-selected:text-fg disabled:text-fg-subtle data-done:text-fg-subtle data-down:opacity-dim ${s().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} ${packClass("List", "item")}`}
+                    role="option"
+                    selected={s().id === props.selected}
+                    class={`relative flex-row group/slot text-fg transition duration-control items-center gap-x-4 p-2 hover:bg-surface-hover focus-visible:@Focus.ring data-empty-slot:justify-center data-empty-slot:min-h-xxl data-selected:inset-ring-regular data-selected:inset-ring-accent ${s().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} ${packClass("List", "item")}`}
                     onPress={(e) => props.onSelect?.(e, s().id)}
                     tabIndex={0}
-                    data-selection-off={s().id !== props.selected}
-                    data-selection-on={s().id === props.selected}
+                    data-selected={s().id === props.selected}
                     data-empty-slot={s().empty}
                   >
-                    <Art class="w-3xl aspect-89/50 h-auto object-cover @max-reflow/save-load-body:w-xxl group-data-empty-slot/slot:hidden" kind="saveThumb" src={s().thumb} />
+                    <Art class="w-3xl aspect-89/50 h-auto object-cover rounded-control @max-reflow/save-load-body:w-xxl group-data-empty-slot/slot:hidden" kind="saveThumb" src={s().thumb} />
                     <View class="@Layout.fill gap-y-0.5 pe-12 group-data-empty-slot/slot:pe-0 @max-reflow/save-load-body:pe-0">
                       <Show
                         when={s().empty}
                         fallback={
                           <>
-                            <Text class="text-xl leading-tight font-bold line-clamp-1 text-ellipsis @max-reflow/save-load-body:text-base">{s().title}</Text>
-                            <Text class="line-clamp-1 text-ellipsis text-base text-fg-muted">{s().place}</Text>
+                            <Text class="text-lg leading-tight font-bold line-clamp-1 text-ellipsis @max-reflow/save-load-body:text-base">{s().title}</Text>
+                            <Text class="line-clamp-1 text-ellipsis text-caption text-fg-muted">{s().place}</Text>
                             <View class="flex-row flex-wrap gap-x-3">
                               <Text class="text-caption tabular-nums text-fg-muted @max-reflow/save-load-body:whitespace-nowrap">
                                 {t("screen.save-load.Played", { s_played: formatDuration(s().played) })}
@@ -109,9 +98,13 @@ export function SaveLoadScreen(props: SaveLoadScreenProps) {
                       </Show>
                     </View>
                     <Show when={s().auto}>
-                      <Text class="text-shadow-tag bg-tile absolute top-sm end-md text-xs font-bold tracking-label uppercase inset-shadow-lit py-0.5 px-2 rounded-control @max-reflow/save-load-body:end-auto @max-reflow/save-load-body:start-sm">
+                      <Badge
+                        tone="accent"
+                        variant="soft"
+                        class="absolute top-sm end-md @max-reflow/save-load-body:end-auto @max-reflow/save-load-body:start-sm"
+                      >
                         {t("screen.save-load.auto")}
-                      </Text>
+                      </Badge>
                     </Show>
                   </View>
                 )}
@@ -121,7 +114,8 @@ export function SaveLoadScreen(props: SaveLoadScreenProps) {
         )}
         end={() => (
           <Scroll
-            class={`${packClass("Panel", "frame", "preview")}`} contentClass="gap-sm"
+            class={`${packClass("Panel", "frame", "preview")}`}
+            contentClass="gap-sm"
             data-blank={props.selected === ""}
           >
             <For each={props.slots}>
@@ -135,20 +129,22 @@ export function SaveLoadScreen(props: SaveLoadScreenProps) {
                         <Text class="text-title leading-tight font-bold line-clamp-2 @max-md:hidden">{s().title}</Text>
                         <View class="flex-row flex-wrap gap-x-3 gap-y-0.5 @max-md:hidden">
                           <Text class="text-base tabular-nums text-fg-muted @Layout.viewport @Layout.break line-clamp-2">{s().place}</Text>
-                          <Text class="text-base tabular-nums text-fg-muted">
+                          <Text class="text-caption tabular-nums text-fg-muted">
                             {t("screen.save-load.Played", { s_played: formatDuration(s().played) })}
                           </Text>
-                          <Text class="text-base tabular-nums text-fg-muted">{s().date}</Text>
+                          <Text class="text-caption tabular-nums text-fg-muted">{s().date}</Text>
                         </View>
                       </>
                     }
                   >
-                    <Text class="text-lg text-fg-muted @max-md:hidden">{t("screen.save-load.empty")}</Text>
+                    <Text class="text-base text-fg-muted @max-md:hidden">{t("screen.save-load.empty")}</Text>
                   </Show>
                 </Show>
               )}
             </For>
-            <View class=" @max-md:hidden">{props.preview?.()}</View>
+            <Show when={props.preview}>
+              <View class="@max-md:hidden">{props.preview?.()}</View>
+            </Show>
             <View class="flex-row flex-wrap justify-end mt-auto pt-3 gap-2 @max-md:pt-0">
               <Show when={props.onDelete}>
                 <Button variant="danger" class="@Layout.action.intrinsic w-action" disabled={!selectedFull()} onPress={(e) => { if (selectedFull()) props.onDelete?.(e); }} onAction={{ details: (e) => { if (selectedFull()) props.onDelete?.(e); } }}>
@@ -158,12 +154,10 @@ export function SaveLoadScreen(props: SaveLoadScreenProps) {
               <Show
                 when={props.mode === "save"}
                 fallback={
-                  <Show when={props.slots.length > 0}>
-                    <Show when={props.onLoad}>
-                      <Button variant="primary" class="@Layout.action.intrinsic w-action" disabled={!selectedFull()} onPress={(e) => { if (selectedFull()) props.onLoad?.(e); }}>
-                        <Text>{t("screen.save-load.load")}</Text>
-                      </Button>
-                    </Show>
+                  <Show when={props.slots.length > 0 && props.onLoad}>
+                    <Button variant="primary" class="@Layout.action.intrinsic w-action" disabled={!selectedFull()} onPress={(e) => { if (selectedFull()) props.onLoad?.(e); }}>
+                      <Text>{t("screen.save-load.load")}</Text>
+                    </Button>
                   </Show>
                 }
               >

@@ -45,10 +45,10 @@ export function IdleGenerators(props: IdleGeneratorsProps) {
             <View class="pt-0.5 pb-4 px-0.5 gap-1" role="listbox" label={props.title !== '' ? props.title : t("idle.generators.name")}>
               <For each={props.generators}>
                 {(g) => (
-                <View class={`flex-row items-center justify-center gap-1 text-fg transition duration-control w-full min-h-control py-1 px-2 data-locked:text-fg data-down:opacity-dim @max-reflow/generators-body:p-1 ${g().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")}`} role="option" selected={g().id === props.selected} label={g().locked ? t("idle.generators.lockedName", { name: g().name, what: g().rate }) : g().level > 0 ? t("idle.generators.levelName", { name: g().name, level: formatNumber(g().level) }) : g().name} disabled={g().locked} data-auto={g().auto} data-boosted={!!g().boost} onPress={(e) => props.onChoose?.(e, g().id)} data-selected={g().id === props.selected} data-locked={g().locked}>
-                  <View class="group/face flex-row items-center w-full gap-3 @max-reflow/generators-body:gap-1">
-                    <View class="size-lg group-data-locked/face:opacity-dim @max-reflow/generators-body:size-md">
-                      <View class={`group/socket @Layout.fill justify-center items-center absolute inset-0 gap-2 ${packClass("Slot", "frame")}`}>
+                <View class={`group/row flex-row items-center justify-center gap-1 text-fg transition duration-control w-full min-h-control py-1 px-2 data-locked:text-fg @max-reflow/generators-body:p-1 ${g().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")}`} role="option" selected={g().id === props.selected} label={g().locked ? t("idle.generators.lockedName", { name: g().name, what: g().rate }) : g().level > 0 ? t("idle.generators.levelName", { name: g().name, level: formatNumber(g().level) }) : g().name} disabled={g().locked} data-auto={g().auto} data-boosted={!!g().boost} onPress={(e) => props.onChoose?.(e, g().id)} data-selected={g().id === props.selected} data-locked={g().locked}>
+                  <View class="flex-row items-center w-full gap-3 @max-reflow/generators-body:gap-1">
+                    <View class="size-lg group-data-locked/row:opacity-dim @max-reflow/generators-body:size-md">
+                      <View class={`@Layout.fill justify-center items-center absolute inset-0 gap-2 ${packClass("Slot", "frame")}`}>
                         <Icon class="size-19/25" name={g().icon} />
                       </View>
                       <Show when={!g().locked && g().level > 0}>
@@ -58,8 +58,8 @@ export function IdleGenerators(props: IdleGeneratorsProps) {
                       </Show>
                     </View>
                     <View class="@Layout.fill gap-0.5">
-                      <View class="group/line flex-row items-center w-full gap-1">
-                        <Text class={`text-fg  text-start whitespace-nowrap text-ellipsis text-lg font-semibold overflow-hidden group-data-locked/line:opacity-dim`}>
+                      <View class="flex-row items-center w-full gap-1">
+                        <Text class={`text-fg text-start whitespace-nowrap text-ellipsis text-lg font-semibold overflow-hidden group-data-locked/row:opacity-dim`}>
                           {g().name}
                         </Text>
                         <Show when={!g().locked && g().owned > 0}>
@@ -86,12 +86,12 @@ export function IdleGenerators(props: IdleGeneratorsProps) {
                           </Text>
                         </Show>
                         <Show when={!g().locked && g().boost}>
-                          <Text class={`text-shadow-tag whitespace-nowrap text-xs font-semibold tracking-label uppercase text-fg-muted data-tag-boost:bg-gold data-tag-boost:bg-none data-tag-boost:nine-none data-tag-boost:text-gold-fg ${packClass("Chip", "frame")}`} data-tag-boost={true}>
+                          <Text class={`whitespace-nowrap text-xs font-semibold tracking-label uppercase ${packClass("Chip", "frame", "gold")}`}>
                             {g().boost}
                           </Text>
                         </Show>
                         <Show when={!g().locked && g().auto}>
-                          <Text class={`text-shadow-tag whitespace-nowrap text-xs font-semibold tracking-label uppercase text-fg-muted data-tag-auto:bg-success data-tag-auto:bg-none data-tag-auto:nine-none data-tag-auto:text-success-fg ${packClass("Chip", "frame")}`} data-tag-auto={true}>
+                          <Text class={`whitespace-nowrap text-xs font-semibold tracking-label uppercase ${packClass("Chip", "frame", "success")}`}>
                             {t("idle.generators.auto")}
                           </Text>
                         </Show>

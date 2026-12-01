@@ -1,4 +1,6 @@
-import { For, Icon, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
+import { For, Icon, Scroll, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
+import { Badge } from "../../controls/badge";
+import { EmptyState } from "../base/empty-state";
 import "./quest-log.en.strings.ts";
 
 export interface RpgQuestLogProps {
@@ -20,75 +22,88 @@ export interface RpgQuestLogProps {
 
 /**
  * The quest list, grouped as the game groups it (main, side, finished):
- * each group a gold label in small capitals behind a short gold rule (a
- * finished group's quiet), each quest a row with its mark. The mark is a
- * diamond: hollow, lit gold on the quest the HUD tracks, filled in the
- * success colour once the quest is done. The selected row (the one in
- * detail) is washed gold from its leading edge with a gold bar on it and a
- * chevron toward the detail; a fresh update carries a New tag. Finished
- * quests are struck and quiet. Reports choose (a quest's key) and track (X
- * or pad Y on the focused quest, its key). It fills its height and scrolls
- * inside it.
- * Dropped against the .svelte: the chosen quest's name scrolling in place
- * when it does not fit (it ends in an ellipsis like the others), and the
- * compact touch/narrow row height tweak (one row height everywhere).
+ * pack-slotted rows, diamond tracking markers, gold New badges, scroll-fade
+ * mask, and compact empty state.
  */
 export function RpgQuestLog(props: RpgQuestLogProps) {
   return (
-    <View class={`@container/quest-log-body relative @Layout.fill w-full gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title}>
-      <View class={`flex-row items-center min-h-control border-b border-border-muted w-full py-1 px-4 gap-2`}>
-        <Text class={`@Layout.fill font-display text-base font-bold leading-tight text-fg`}>
+    <View
+      class={`@container/quest-log-body relative @Layout.pane w-full max-h-full gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`}
+      label={props.title}
+    >
+      <View class="flex-row items-center min-h-control border-b border-border-muted w-full py-1 px-4 gap-2">
+        <Text class="@Layout.fill font-display text-base font-bold leading-tight text-fg">
           {props.title}
         </Text>
       </View>
-      <Show when={props.quests.length} fallback={
-          <View class="@Layout.fill justify-center items-center w-full gap-2" role="status">
-            <Icon class="size-icon-art" name="flag" />
-            <Text class="">{t("rpg.quests.empty")}</Text>
+      <Show
+        when={props.quests.length}
+        fallback={
+          <View class="justify-center items-center w-full py-6" role="status">
+            <EmptyState icon="flag" title={t("rpg.quests.empty")} />
           </View>
-      }>
-        <View class="@Layout.fill py-1 gap-3 overflow-auto">
+        }
+      >
+        <Scroll class="@Layout.fill w-full mask-scroll-y" contentClass="py-1 gap-3">
           <For each={props.groups}>
-            {(g) => (
-            <View class="w-full gap-0.5" label={g().label} data-done={g().done}>
-              <View class={`group/heading flex-row items-center tracking-xs text-fg-muted pt-1 pb-0.5 px-2 gap-1`} role="heading" data-done={g().done}>
-                <View class="w-dot-lg h-indicator bg-gold data-done:bg-none data-done:bg-fg-subtle" data-done={g().done} />
-                <Text class={`font-semibold text-caption text-gold tracking-label uppercase whitespace-nowrap text-ellipsis overflow-hidden group-data-done/heading:text-fg-subtle `}>
-                  {g().label}
-                </Text>
-              </View>
-              <View class="w-full gap-0" role="listbox" label={g().label}>
-                <For each={props.quests}>
-                  {(q) => (
-                  <Show when={q().group === g().id}>
-                    <View class={`flex-row items-center justify-start gap-1 group/row text-fg transition duration-control w-full min-h-control pe-2 ps-3 py-0 rounded-control hover:bg-surface-hover active:bg-surface-hover ${q().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} data-selected:text-fg data-selected:inset-shadow-bar data-selected:inset-shadow-hud-accent disabled:bg-transparent disabled:bg-none disabled:text-fg-subtle data-done:text-fg-subtle data-down:opacity-dim`} role="option" data-fresh={q().fresh} selected={q().id === props.selected} label={q().name} onPress={(e) => props.onChoose?.(e, q().id)} onAction={{ details: (e) => props.onTrack?.(e, q().id) }} data-tracked={q().tracked} data-done={g().done} data-selected={q().id === props.selected}
-                      current={q().tracked}
-                      agentActions={props.onTrack ? "track" : undefined}
-                      onAgent={(e) => { if (e.key === "track") props.onTrack?.(e, q().id); }}
-                    >
-                      <View class="flex-row items-center w-full gap-3">
-                        <View class={`text-fg rotate-45 inset-ring-regular inset-ring-fg-subtle mx-0.5 size-dot-lg data-tracked:bg-gold data-tracked:bg-none data-tracked:shadow-glow data-tracked:shadow-gold data-tracked:ring-thick data-tracked:ring-glow data-done:bg-success data-done:bg-none data-done:shadow-none`} data-tracked={q().tracked} data-done={g().done} />
-                        <Text class="@Layout.fill text-start font-semibold whitespace-nowrap text-ellipsis overflow-hidden group-data-done/row:text-fg-subtle group-data-done/row:line-through">
-                          {q().name}
-                        </Text>
-                        <Show when={q().fresh && !g().done}>
-                          <Text class={`font-bold text-caption tracking-label uppercase whitespace-nowrap text-gold-fg bg-gold rounded-control py-0 px-1 animate-pop`}>
-                            {t("rpg.quests.fresh")}
-                          </Text>
-                        </Show>
-                        <Show when={q().id === props.selected}>
-                          <Icon class="text-gold size-icon-sm rtl:-scale-x-100 rtl:scale-y-100" name="chevronRight" />
-                        </Show>
-                      </View>
+            {(g) => {
+              const groupQuests = () => props.quests.filter((q) => q.group === g().id);
+              return (
+                <Show when={groupQuests().length > 0}>
+                  <View class="w-full gap-1" label={g().label} data-done={g().done}>
+                    <View class="group/heading flex-row items-center tracking-xs text-fg-muted pt-1 pb-0.5 px-2 gap-1.5" role="heading" data-done={g().done}>
+                      <View class="w-dot-lg h-indicator bg-gold data-done:bg-fg-subtle" data-done={g().done} />
+                      <Text class="font-semibold text-caption text-gold tracking-label uppercase whitespace-nowrap text-ellipsis overflow-hidden group-data-done/heading:text-fg-subtle">
+                        {g().label}
+                      </Text>
                     </View>
-                  </Show>
-                  )}
-                </For>
-              </View>
-            </View>
-            )}
+                    <View class="w-full gap-1" role="listbox" label={g().label}>
+                      <For each={groupQuests()} key={(q) => q.id}>
+                        {(q) => (
+                          <View
+                            class={`flex-row items-center justify-start gap-1 group/row text-fg transition duration-control w-full min-h-control pe-2 ps-3 py-1 rounded-control hover:bg-surface-hover active:bg-surface-hover focus-visible:@Focus.ring ${q().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} data-selected:text-fg data-selected:inset-shadow-bar data-selected:inset-shadow-hud-accent data-done:text-fg-subtle`}
+                            role="option"
+                            tabIndex={0}
+                            data-fresh={q().fresh}
+                            selected={q().id === props.selected}
+                            label={q().name}
+                            onPress={(e) => props.onChoose?.(e, q().id)}
+                            onAction={{ details: (e) => props.onTrack?.(e, q().id) }}
+                            data-tracked={q().tracked}
+                            data-done={g().done}
+                            data-selected={q().id === props.selected}
+                            current={q().tracked}
+                            agentActions={props.onTrack ? "track" : undefined}
+                            onAgent={(e) => { if (e.key === "track") props.onTrack?.(e, q().id); }}
+                          >
+                            <View class="flex-row items-center w-full gap-3">
+                              <View
+                                class="text-fg rotate-45 inset-ring-regular inset-ring-fg-subtle mx-0.5 size-dot-lg data-tracked:bg-gold data-tracked:shadow-glow data-tracked:shadow-gold data-tracked:ring-thick data-tracked:ring-glow data-done:bg-success data-done:shadow-none"
+                                data-tracked={q().tracked}
+                                data-done={g().done}
+                              />
+                              <Text class="@Layout.fill text-start font-semibold whitespace-nowrap text-ellipsis overflow-hidden group-data-done/row:text-fg-subtle group-data-done/row:line-through">
+                                {q().name}
+                              </Text>
+                              <Show when={q().fresh && !g().done}>
+                                <Badge tone="gold" variant="solid" class="animate-pop">
+                                  {t("rpg.quests.fresh")}
+                                </Badge>
+                              </Show>
+                              <Show when={q().id === props.selected}>
+                                <Icon class="text-gold size-icon-sm rtl:-scale-x-100 rtl:scale-y-100" name="chevronRight" />
+                              </Show>
+                            </View>
+                          </View>
+                        )}
+                      </For>
+                    </View>
+                  </View>
+                </Show>
+              );
+            }}
           </For>
-        </View>
+        </Scroll>
       </Show>
     </View>
   );

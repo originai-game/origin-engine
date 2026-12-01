@@ -1,4 +1,4 @@
-import { Portal, Scroll, Text, createChange, createPopup, definePrimitive, type ChangeDetails, type UiChild } from "@origingame/engine/ui";
+import { Portal, Scroll, Show, Text, createChange, createPopup, definePrimitive, type ChangeDetails, type Placement, type UiChild } from "@origingame/engine/ui";
 import { Button } from "./button";
 import { popupBounds } from "./popup-bounds";
 
@@ -6,17 +6,15 @@ export interface PopoverOptions {
   /** Shown or not. Given, the game owns it: a press on the trigger reports `onOpenChange` with the next value, a press outside and `back` with false. Left out, the popover keeps its own. */
   open?: boolean | undefined;
   defaultOpen?: boolean | undefined;
-  /** Where it stands by its trigger: `bottom` (the default) or `top`. */
-  placement?: "bottom" | "top" | undefined;
+  /** Where it stands by its trigger (default `"bottom-start"`). */
+  placement?: Placement | undefined;
   onOpenChange?: ((open: boolean, details: ChangeDetails) => void) | undefined;
 }
 
 /**
- * The popover's primitive (ui-sdk's `popoverPrimitive`): `Root` (the box
- * its trigger sits in), `Trigger` (a press toggles it; it says whether it
- * is expanded), `Outside` (a press outside closes it) and `Content` (role
- * dialog, modal, anchored to the trigger wherever it moves and kept inside
- * the screen; `back` closes it), on `createPopup`.
+ * The popover's primitive (ui-sdk's `popoverPrimitive`): `Root`, `Trigger`,
+ * `Outside` and `Content` (mounted in a conditional popover `<Portal>` only
+ * while open, auto-flipping via `createPopup`).
  */
 export const PopoverPrimitive = definePrimitive({
   name: "Popover",
@@ -25,30 +23,29 @@ export const PopoverPrimitive = definePrimitive({
   sync: (o) => (o.open === undefined ? {} : { open: o.open }),
   api: (ctx) => {
     const change = createChange(ctx);
-    const top = () => ctx.options().placement === "top";
     return {
       ...createPopup({
         id: ctx.id,
         open: () => ctx.store().open,
         setOpen: (open, why) => change("open", open, why),
-        placement: () => (top() ? "top" : "bottom"),
+        placement: () => ctx.options().placement ?? "bottom-start",
+        offset: () => 8,
+        flip: () => true,
+        shift: () => true,
       }),
-      top,
       bounds: popupBounds(),
     };
   },
   slots: (slot) => ({
     root: slot({ class: "relative self-start" }),
     trigger: slot({ class: "rounded-button", use: (api) => [api.trigger] }),
-    outside: slot({ present: (s) => s.open, use: (api) => [api.outside] }),
+    outside: slot({ class: "pointer-events-auto", present: (s) => s.open, use: (api) => [api.outside] }),
     content: slot({
       pack: "frame",
       role: "dialog",
-      class: "@Layout.pane z-40 overflow-hidden",
+      class: "@Layout.pane z-40 overflow-hidden pointer-events-auto",
       present: (s) => s.open,
       use: (api) => [api.content, api.bounds],
-      // A popover stands a little further off its trigger than a menu.
-      attrs: (_s, p) => ({ class: p.api.top() ? "-translate-y-full -mt-2" : "mt-2" }),
     }),
   }),
   agent: { actions: ["open", "close", "toggle"] },
@@ -67,22 +64,37 @@ export interface PopoverProps extends PopoverOptions {
 }
 
 /**
- * Content by its trigger (NSH base's `Popover`: a filter, a quick
- * detail), the `PopoverPrimitive` dressed by the pack: the panel
- * (`Popover.frame`), which pops in by its own `starting:`.
+ * Content by its trigger (NSH base's `Popover`: a filter, a quick detail),
+ * mounted into a conditional popover `<Portal>` only while open.
  */
 export function Popover(props: PopoverProps): UiChild {
-  return (
-    <PopoverPrimitive.Root open={props.open} defaultOpen={props.defaultOpen} placement={props.placement} onOpenChange={props.onOpenChange} id={props.id} class={props.class}>
-      <PopoverPrimitive.Trigger>{props.trigger}</PopoverPrimitive.Trigger>
-      <Portal layer="popover">
-      <PopoverPrimitive.Outside />
-      <PopoverPrimitive.Content label={props.label}>
-        <Scroll contentClass="gap-2">{props.children}</Scroll>
-      </PopoverPrimitive.Content>
-      </Portal>
-    </PopoverPrimitive.Root>
-  );
+  const inst = PopoverPrimitive.use(() => props);
+  return inst.part("root", {
+    id: props.id,
+    class: props.class,
+    get children() {
+      return [
+        inst.part("trigger", {
+          get children() {
+            return props.trigger;
+          },
+        }),
+        <Show when={inst.state().open}>
+          <Portal layer="popover">
+            {() => [
+              inst.part("outside"),
+              inst.part("content", {
+                label: props.label,
+                get children() {
+                  return <Scroll contentClass="gap-2">{props.children}</Scroll>;
+                },
+              }),
+            ]}
+          </Portal>
+        </Show>,
+      ];
+    },
+  });
 }
 
 const change = () => {};

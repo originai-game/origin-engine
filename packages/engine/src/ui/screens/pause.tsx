@@ -1,6 +1,6 @@
 import { For, Show, Text, packClass, type UiEvent, View, formatDuration, t } from "@origingame/engine/ui";
-import { HintBar } from "../controls/hint-bar";
 import { MenuEntry, MenuList } from "../controls/menu-list";
+import { ScreenFooter } from "../layout/screen-chrome";
 import { ScreenStage } from "../layout/screen-stage";
 import "./pause.en.strings.ts";
 
@@ -93,6 +93,7 @@ function pauseRows(props: PauseScreenProps): Entry[] {
 export function PauseScreen(props: PauseScreenProps) {
   return (
     <ScreenStage
+      stageClass="@container/pause-stage"
       screen="pause"
       scheme="dark"
       veil="full"
@@ -102,33 +103,40 @@ export function PauseScreen(props: PauseScreenProps) {
       asideClass="items-center justify-center p-4"
       aside={props.side}
       footer={() => (
-        <View class="flex-row pointer-events-none">
-          <HintBar hints={[{ action: "confirm", label: t("screen.common.select") }, { action: "back", label: t("screen.pause.resume") }]} />
-        </View>
+        <ScreenFooter
+          hints={[
+            { action: "confirm", label: t("screen.common.select") },
+            { action: "back", label: t("screen.pause.resume") },
+          ]}
+        />
       )}
     >
-      <Text class={`${packClass("Screen", "heading")} @max-md/pause-body:self-center @max-md/pause-body:text-center @max-md/pause-body:text-display-xl`}>
+      <Text class={`${packClass("Screen", "heading")} @max-md/pause-body:self-center @max-md/pause-body:text-center @max-md/pause-body:text-display-xl phone-landscape:text-display-md`}>
         {t("screen.pause.title")}
       </Text>
-      <View class={`flex-col gap-y-1 w-full phone-landscape:hidden ${packClass("Plate", "frame")}`}>
-        <Show when={props.objective !== ""}>
-          <Text class="text-sm font-bold tracking-kicker uppercase text-fg-muted">
-            {t("screen.pause.objectiveLabel")}
-          </Text>
-          <Text class="text-xl leading-snug font-semibold line-clamp-2 @max-md/pause-body:text-lg">
-            {props.objective}
-          </Text>
-        </Show>
-        <Text class="text-base tabular-nums text-fg-muted">
-          {t("screen.pause.Played", { played: formatDuration(props.played) })}
-        </Text>
-      </View>
-      <MenuList wrap label={t("screen.pause.title")} class="w-full phone-landscape:@Layout.grid phone-landscape:grid-cols-2 phone-landscape:gap-x-3">
+      <Show when={props.objective !== "" || props.played > 0}>
+        <View class={`flex-col gap-y-1 w-full phone-landscape:hidden ${packClass("Plate", "frame")}`}>
+          <Show when={props.objective !== ""}>
+            <Text class="text-xs font-bold tracking-kicker uppercase text-fg-muted">
+              {t("screen.pause.objectiveLabel")}
+            </Text>
+            <Text class="text-lg leading-snug font-semibold line-clamp-2 @max-md/pause-body:text-base">
+              {props.objective}
+            </Text>
+          </Show>
+          <Show when={props.played > 0}>
+            <Text class="text-caption tabular-nums text-fg-muted">
+              {t("screen.pause.Played", { played: formatDuration(props.played) })}
+            </Text>
+          </Show>
+        </View>
+      </Show>
+      <MenuList wrap label={t("screen.pause.title")} class="w-full phone-landscape:@Layout.grid phone-landscape:grid-cols-2 phone-landscape:gap-x-3 phone-landscape:gap-y-1">
         <For each={pauseRows(props)} key={(r) => r.key}>
           {(r) => (
             <>
               <Show when={r().apart}>
-                <View class="mt-4 phone-landscape:mt-1" />
+                <View class="col-span-full h-line bg-border-muted my-3 phone-landscape:my-1" role="separator" />
               </Show>
               <MenuEntry id={r().name} size="md" label={r().label} minor={r().minor} danger={r().danger} autofocus={r().key === "resume"} disabled={r().disabled === true} onPress={(e) => r().press(e)} />
             </>

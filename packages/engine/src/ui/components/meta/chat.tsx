@@ -96,7 +96,7 @@ export function Chat(props: ChatProps) {
                       </Text>
                     </View>
                   </Show>
-                  <Text class={`text-start text-fg group-data-kind-own/message:text-end group-data-kind-own/message:bg-none group-data-kind-own/message:bg-surface-hover group-data-kind-system/message:text-fg-muted group-data-kind-system/message:max-w-full group-data-kind-system/message:p-0 data-bubble:max-w-22/25 data-bubble:bg-layer-2 data-bubble:rounded-card data-bubble:nine-none data-bubble:py-1 data-bubble:px-2`} data-bubble={m().kind !== 'system'} data-kind-own={(m().kind) === 'own'} data-kind-system={(m().kind) === 'system'}>
+                  <Text class={`text-start text-fg group-data-kind-own/message:text-end group-data-kind-own/message:bg-surface-hover group-data-kind-system/message:text-fg-muted group-data-kind-system/message:max-w-full group-data-kind-system/message:p-0 data-bubble:max-w-22/25 data-bubble:bg-layer-2 data-bubble:rounded-card data-bubble:py-1 data-bubble:px-2`} data-bubble={m().kind !== 'system'} data-kind-own={(m().kind) === 'own'} data-kind-system={(m().kind) === 'system'}>
                     {m().text}
                   </Text>
                 </View>

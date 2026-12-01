@@ -1,5 +1,5 @@
 import { useDockedHudSlot } from "../../layout/hud-stage";
-import { Show, Text, View, formatNumber, t } from "@origingame/engine/ui";
+import { Show, Text, View, formatNumber, packClass, t } from "@origingame/engine/ui";
 import "./rpg.en.strings.ts";
 
 export interface RpgComboProps {
@@ -23,7 +23,7 @@ export function RpgCombo(props: RpgComboProps) {
   const dock = useDockedHudSlot();
   return (
     <View
-      class={`group/dock-rpg-combo @container/combo @Layout.content flex-col items-end max-w-full text-fg text-stroke-3 text-stroke-bg ${props.class ?? ""}`}
+      class={`group/dock-rpg-combo @container/combo @Layout.content flex-col items-end max-w-full text-fg ${packClass("Hud", "text")} ${props.class ?? ""}`}
       role="status"
       label={t("rpg.combo.hits", { count: props.count })} data-compact={dock?.().compact}
     >

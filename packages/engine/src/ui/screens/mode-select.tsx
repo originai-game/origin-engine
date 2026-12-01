@@ -1,7 +1,9 @@
 import type { Texture } from "@origingame/engine";
-import {Scroll, For, Icon, Show, Text, packClass, type UiEvent, View, t} from "@origingame/engine/ui";
+import { Scroll, For, Icon, Show, Text, type UiEvent, View, t } from "@origingame/engine/ui";
 import { Art } from "../controls/art";
+import { Badge } from "../controls/badge";
 import { Button } from "../controls/button";
+import { ScreenFooter, ScreenHeader } from "../layout/screen-chrome";
 import { ScreenStage } from "../layout/screen-stage";
 import "./mode-select.en.strings.ts";
 
@@ -24,14 +26,19 @@ export interface ModeSelectScreenProps {
   onSelect?: (e: UiEvent, key?: string) => void;
 }
 
+const FALLBACK_ICONS = ["map", "sword", "trophy", "star", "flag"] as const;
+
 /**
  * A mode select: the modes as cards with their line, tag and picture, a
  * locked mode's reason, the selected one's detail, and Play. It reports
  * onSelect and onPlay; the game decides what is locked.
  */
 export function ModeSelectScreen(props: ModeSelectScreenProps) {
+  const selectedMode = () => props.modes.find((m) => m.id === props.selected);
+  const canPlay = () => props.modes.length > 0 && !selectedMode()?.locked;
   return (
-    <ScreenStage stageClass="@container/mode-select-body"
+    <ScreenStage
+      stageClass="@container/mode-select-stage"
       screen="mode-select"
       class={props.class}
       keyArt={props.keyArt !== 0 ? props.keyArt : undefined}
@@ -39,59 +46,102 @@ export function ModeSelectScreen(props: ModeSelectScreenProps) {
       mainClass="@container/mode-select-body @Layout.fill gap-y-4"
       onAction={{ back: (e) => props.onBack?.(e) }}
       header={() => (
-        <View class="flex-row min-h-row border-b border-border-muted items-center gap-x-4 py-1 px-4 @max-reflow/mode-select-body:flex-wrap @max-reflow/mode-select-body:gap-y-1">
-          <Show when={props.onBack}>
-            <Button class="@max-reflow/mode-select-body:-ms-2" onPress={(e) => props.onBack?.(e)}>
-              <View class="flex-row items-center gap-x-1">
-                <Icon class="size-icon-sm rtl:-scale-x-100 rtl:scale-y-100 " name="chevronLeft" />
-                <Text class="">{t("screen.common.back")}</Text>
-              </View>
-            </Button>
-          </Show>
-          <Text class="font-display text-display-lg font-bold leading-tight tracking-xs text-fg text-shadow-lift text-shadow-bg @max-reflow/mode-select-body:text-3xl @max-reflow/mode-select-body:@Layout.content @max-reflow/mode-select-body:@Layout.break">
-            {t("screen.mode-select.title")}
-          </Text>
-          <View class="@Layout.fill h-line bg-linear-to-r from-sheen to-transparent to-80% @max-reflow/mode-select-body:hidden" />
-        </View>
+        <ScreenHeader
+          title={t("screen.mode-select.title")}
+          onBack={props.onBack}
+          backLabel={t("screen.common.back")}
+          divider
+        />
       )}
-      footer={props.onPlay ? () => (
-        <View class="flex-row justify-end">
-          <Button variant="primary" class="min-w-5xl h-control-sm @max-reflow/mode-select-body:@Layout.action" disabled={props.modes.length === 0} onPress={(e) => props.onPlay?.(e)} onAction={{ confirm: (e) => props.onPlay?.(e) }}>
-            <Text>{t("screen.mode-select.play")}</Text>
-          </Button>
-        </View>
-      ) : undefined}
+      footer={
+        props.onPlay
+          ? () => (
+              <ScreenFooter
+                hints={[
+                  { action: "confirm", label: t("screen.mode-select.play") },
+                  { action: "back", label: t("screen.common.back") },
+                ]}
+                actions={() => (
+                  <Button
+                    variant="primary"
+                    size="md"
+                    class="min-w-5xl @max-reflow/mode-select-stage:@Layout.action"
+                    disabled={!canPlay()}
+                    onPress={(e) => { if (canPlay()) props.onPlay?.(e); }}
+                    onAction={{ confirm: (e) => { if (canPlay()) props.onPlay?.(e); } }}
+                  >
+                    <Text>{t("screen.mode-select.play")}</Text>
+                  </Button>
+                )}
+              />
+            )
+          : undefined
+      }
     >
-      <Scroll class="p-4 -m-4 @max-reflow/mode-select-body:pb-6">
-        <View class="@Layout.grid grid-cols-3 auto-rows-[1fr] h-full gap-6 @max-reflow/mode-select-body:grid-cols-1 @max-reflow/mode-select-body:auto-rows-auto @max-reflow/mode-select-body:h-auto @max-reflow/mode-select-body:gap-3" focusGroup="stop">
+      <Scroll class="p-2 -m-2 mask-scroll-y @max-reflow/mode-select-body:pb-6">
+        <View
+          class="@Layout.grid grid-cols-3 auto-rows-[1fr] h-full gap-5 @max-reflow/mode-select-body:grid-cols-1 @max-reflow/mode-select-body:auto-rows-auto @max-reflow/mode-select-body:h-auto @max-reflow/mode-select-body:gap-3"
+          focusGroup="stop"
+        >
           <For each={props.modes}>
-            {(mode) => (
-            <Button variant="ghost" class="group/mode flex-col items-stretch p-0 min-h-pane-xs @max-reflow/mode-select-body:min-h-tile text-start text-fg transition duration-control data-selected:inset-ring-regular data-selected:inset-ring-accent data-done:inset-ring-regular data-done:inset-ring-success active:inset-ring-regular active:inset-ring-accent disabled:text-fg-subtle disabled:scale-100 active:scale-press active:translate-x-0 active:translate-y-0 data-locked:scale-100 hover:translate-x-0 hover:-translate-y-xxs" onPress={(e) => props.onSelect?.(e, mode().id)} data-selection-off={mode().id !== props.selected} data-selection-on={mode().id === props.selected} data-lock-open={!mode().locked} data-lock-locked={mode().locked}>
-              <View class="@Layout.viewport justify-end rounded-panel overflow-hidden">
-                <Art class="absolute object-cover inset-0 size-full" kind="levelThumb" src={mode().texture} />
-                <View class="absolute bg-linear-to-b from-transparent from-35% via-scrim via-60% to-shade-deep inset-0" />
-                <Show when={mode().tag}>
-                  <Text class={`text-shadow-tag absolute top-md end-md text-xs font-bold tracking-label uppercase whitespace-nowrap text-ellipsis overflow-hidden data-fresh:bg-hud-accent data-fresh:bg-none data-fresh:nine-none data-fresh:text-hud-accent-fg @max-reflow/mode-select-body:top-sm @max-reflow/mode-select-body:end-sm ${packClass("Chip", "frame")}`} data-fresh={!mode().locked}>
-                    {mode().tag}
-                  </Text>
-                </Show>
-                <View class="gap-y-1 p-6 @max-reflow/mode-select-body:gap-y-0.5 @max-reflow/mode-select-body:p-3">
-                  <Text class="tracking-xs text-shadow-lift text-shadow-bg text-6xl leading-tight font-bold @max-reflow/mode-select-body:text-display-sm">
-                    {mode().name}
-                  </Text>
-                  <Text class="text-base leading-snug text-fg-muted line-clamp-2 @max-reflow/mode-select-body:text-base">
-                    {mode().line}
-                  </Text>
-                  <Show when={mode().locked}>
-                    <View class="flex-row items-center gap-x-1 text-base font-semibold text-warn">
-                      <Icon class="size-icon-sm" name="lock" />
-                      <Text class="">{mode().reason}</Text>
+            {(mode, idx) => (
+              <View
+                role="option"
+                tabIndex={0}
+                selected={mode().id === props.selected}
+                label={mode().name}
+                description={mode().locked ? mode().reason : mode().line}
+                class="group/mode scheme-dark relative flex-col items-stretch p-0 min-h-pane-xs @max-reflow/mode-select-body:min-h-tile rounded-panel overflow-hidden text-start text-fg bg-stage transition duration-control focus-visible:@Focus.ring hover:-translate-y-xxs active:scale-press data-locked:hover:translate-y-0"
+                onPress={(e) => props.onSelect?.(e, mode().id)}
+                data-selected={mode().id === props.selected}
+                data-locked={mode().locked}
+              >
+                <View class="@Layout.viewport relative justify-end size-full rounded-panel overflow-hidden bg-linear-to-b from-stage-raised via-stage-surface to-stage">
+                  <Show
+                    when={mode().texture !== 0}
+                    fallback={
+                      <View class="absolute inset-0 items-center justify-center bg-radial from-hud-accent/20 via-transparent to-transparent group-data-locked/mode:from-border-muted/15 group-data-locked/mode:opacity-dim">
+                        <Icon
+                          class="size-art text-hud-accent-ink opacity-faint group-data-selected/mode:opacity-dim group-data-locked/mode:text-fg-subtle"
+                          name={mode().locked ? "lock" : FALLBACK_ICONS[idx() % FALLBACK_ICONS.length]!}
+                        />
+                      </View>
+                    }
+                  >
+                    <Art class="absolute object-cover inset-0 size-full group-data-locked/mode:opacity-dim group-data-locked/mode:grayscale" kind="levelThumb" src={mode().texture} />
+                  </Show>
+                  <View class="absolute inset-0 bg-linear-to-b from-transparent from-15% via-stage/80 via-55% to-stage pointer-events-none" />
+                  <Show when={mode().tag !== "" || mode().locked}>
+                    <View class="absolute top-md end-md flex-row items-center gap-xs @max-reflow/mode-select-body:top-sm @max-reflow/mode-select-body:end-sm">
+                      <Show when={mode().tag !== ""}>
+                        <Badge tone={mode().locked ? "neutral" : "accent"} variant="solid">
+                          {mode().tag}
+                        </Badge>
+                      </Show>
+                      <Show when={mode().locked}>
+                        <Badge tone="warn" variant="solid">
+                          <Icon class="size-icon-xxs" name="lock" />
+                        </Badge>
+                      </Show>
                     </View>
                   </Show>
+                  <View class="relative gap-y-1 p-5 @max-reflow/mode-select-body:gap-y-0.5 @max-reflow/mode-select-body:p-3">
+                    <Text class="font-display tracking-xs text-shadow-lift text-display-md leading-tight font-bold text-stage-fg @max-reflow/mode-select-body:text-title">
+                      {mode().name}
+                    </Text>
+                    <Text class="text-caption leading-snug text-stage-muted line-clamp-2">
+                      {mode().line}
+                    </Text>
+                    <Show when={mode().locked && mode().reason !== ""}>
+                      <Badge tone="warn" variant="solid" class="self-start mt-1 max-w-full">
+                        <Icon class="size-icon-xxs shrink-0" name="lock" />
+                        <Text class="truncate">{mode().reason}</Text>
+                      </Badge>
+                    </Show>
+                  </View>
+                  <View class="absolute inset-0 rounded-panel pointer-events-none inset-shadow-lit inset-ring-hairline inset-ring-stage-border group-data-selected/mode:inset-ring-regular group-data-selected/mode:inset-ring-hud-accent group-data-selected/mode:shadow-glow-sm" />
                 </View>
-                <View class="absolute inset-shadow-lit inset-ring-hairline inset-ring-border inset-0 group-data-selection-on/mode:inset-shadow-lit group-data-selection-on/mode:inset-ring-regular group-data-selection-on/mode:inset-ring-hud-accent"/>
               </View>
-            </Button>
             )}
           </For>
         </View>

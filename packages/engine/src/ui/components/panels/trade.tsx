@@ -14,7 +14,7 @@ const socket =
 /** One good's row: its rarity on the leading edge, lit by the hover ground and the pack's selected row when chosen. */
 const goodRow =
   (selected: boolean) =>
-  `group/row w-full min-h-control pe-2 ps-3 py-1 bg-layer-2 inset-shadow-bar inset-shadow-transparent transition duration-control hover:bg-surface-hover focus-visible:inset-shadow-hud-accent ${selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} group-data-tier-uncommon/row:inset-shadow-uncommon group-data-tier-rare/row:inset-shadow-rare group-data-tier-epic/row:inset-shadow-epic group-data-tier-legendary/row:inset-shadow-legendary group-data-tier-mythic/row:inset-shadow-mythic disabled:shadow-none disabled:text-fg-subtle data-down:opacity-dim`;
+  `group/row w-full min-h-control pe-2 ps-3 py-1 bg-layer-2 inset-shadow-bar inset-shadow-transparent transition duration-control hover:bg-surface-hover focus-visible:inset-shadow-hud-accent ${selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} group-data-tier-uncommon/row:inset-shadow-uncommon group-data-tier-rare/row:inset-shadow-rare group-data-tier-epic/row:inset-shadow-epic group-data-tier-legendary/row:inset-shadow-legendary group-data-tier-mythic/row:inset-shadow-mythic disabled:shadow-none disabled:text-fg-subtle`;
 
 export interface RpgTradeProps {
   /** Caller classes, applied last to the root. */

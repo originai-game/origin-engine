@@ -1,6 +1,7 @@
-import { Icon, Text, type UiEvent, type ViewportValue, View, packClass, t } from "@origingame/engine/ui";
+import { Text, type UiEvent, type ViewportValue, View, packClass, t } from "@origingame/engine/ui";
 import { NodeGraph } from "../components/panels/node-graph";
 import { Button } from "../controls/button";
+import { ScreenHeader } from "../layout/screen-chrome";
 import { ScreenStage } from "../layout/screen-stage";
 import "./flow-chart.en.strings.ts";
 
@@ -49,24 +50,18 @@ export interface FlowChartScreenProps {
  */
 export function FlowChartScreen(props: FlowChartScreenProps) {
   return (
-    <ScreenStage stageClass="@container/flow-chart-body"
+    <ScreenStage stageClass="@container/flow-chart-stage"
       screen="flow-chart"
       glass
       class={props.class}
       mainClass="@container/flow-chart-body @Layout.fill"
       onAction={{ back: (e) => props.onBack?.(e) }}
       header={() => (
-        <View class="flex-row items-baseline gap-x-4 p-0 @max-reflow/flow-chart-body:flex-wrap @max-reflow/flow-chart-body:gap-y-1">
-          <Button class="@max-reflow/flow-chart-body:-ms-2" onPress={(e) => props.onBack?.(e)}>
-            <View class="flex-row items-center gap-x-1">
-              <Icon class="size-icon-sm rtl:-scale-x-100 rtl:scale-y-100 " name="chevronLeft" />
-              <Text class="">{t("screen.common.back")}</Text>
-            </View>
-          </Button>
-          <Text class={`font-display text-display-lg font-bold leading-tight tracking-xs @Layout.viewport @max-reflow/flow-chart-body:text-3xl @max-reflow/flow-chart-body:@Layout.break ${packClass("FlowChart", "heading")}`}>
-            {t("screen.flow-chart.title")}
-          </Text>
-        </View>
+        <ScreenHeader
+          title={t("screen.flow-chart.title")}
+          onBack={props.onBack}
+          backLabel={t("screen.common.back")}
+        />
       )}
       footer={props.detail !== "" ? () => (
         <View class={`flex-row flex-wrap items-center gap-x-lg gap-y-sm @Layout.content ${packClass("Plate", "frame")}`}>

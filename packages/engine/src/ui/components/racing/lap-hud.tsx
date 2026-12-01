@@ -58,10 +58,10 @@ export function RacingLapHud(props: RacingLapHudProps) {
             role="group"
             label={props.position > 0 ? t("racing.lap.positionValue", { position: props.position, racers: props.racers }) : t("racing.lap.position")}
           >
-            <Text class={`text-8xl leading-flat italic font-bold tabular-nums whitespace-nowrap text-fg text-stroke-3 text-stroke-bg @max-reflow/lap-hud-body:text-6xl group-data-compact/lap-hud:text-6xl`}>
+            <Text class={`text-8xl leading-flat italic font-bold tabular-nums whitespace-nowrap text-fg ${packClass("Hud", "text")} @max-reflow/lap-hud-body:text-6xl group-data-compact/lap-hud:text-6xl`}>
               {props.position > 0 ? formatNumber(props.position) : t("racing.lap.pending")}
             </Text>
-            <Text class={`text-4xl leading-flat italic font-bold whitespace-nowrap text-fg-muted text-stroke-3 text-stroke-bg @max-reflow/lap-hud-body:text-title`}>{t("racing.lap.of", { total: props.racers })}</Text>
+            <Text class={`text-4xl leading-flat italic font-bold whitespace-nowrap text-fg-muted ${packClass("Hud", "text")} @max-reflow/lap-hud-body:text-title`}>{t("racing.lap.of", { total: props.racers })}</Text>
           </View>
         </Show>
         <View class="flex @Layout.text flex-col items-start gap-y-sm pb-1">
@@ -128,9 +128,8 @@ export function RacingLapHud(props: RacingLapHudProps) {
             data-behind={(props.splitState ?? "even") === "behind"}
           >
             <Text class={`@Layout.text text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden text-fg-muted @max-reflow/lap-hud-body:tracking-normal`}>{props.sector !== "" ? props.sector : t("racing.lap.split")}</Text>
-            {/* A tag in the split's own colour ahead and behind (boon and foe fills with their inks); the pack's neutral chip dresses only the even state. */}
             <Text
-              class={`@Layout.content text-reading font-bold tabular-nums whitespace-nowrap text-fg bg-well rounded-control data-ahead:bg-boon data-ahead:nine-none data-ahead:text-boon-fg data-behind:bg-foe data-behind:nine-none data-behind:text-foe-fg ${(props.splitState ?? "even") === "even" ? packClass("Chip", "frame") :""}`}
+              class={`@Layout.content text-reading font-bold tabular-nums whitespace-nowrap ${(props.splitState ?? "even") === "ahead" ? packClass("Chip", "frame", "success") : (props.splitState ?? "even") === "behind" ? packClass("Chip", "frame", "danger") : packClass("Chip", "frame")}`}
               data-ahead={(props.splitState ?? "even") === "ahead"}
               data-behind={(props.splitState ?? "even") === "behind"}
             >

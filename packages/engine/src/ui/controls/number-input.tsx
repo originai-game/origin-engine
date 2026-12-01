@@ -1,10 +1,10 @@
-import { Text, createChange, createEffect, createRepeat, definePrimitive, stepKey, untrack, useClock, type ChangeDetails, type UiChild } from "@origingame/engine/ui";
+import { Text, createChange, createEffect, createRepeat, createSignal, definePrimitive, stepKey, untrack, useClock, type ChangeDetails, type UiChild, type UiEvent } from "@origingame/engine/ui";
 
 export interface NumberInputOptions {
-  /** The number. Given, the game owns it: a step or a key reports the next one with `onValueChange`. Left out, the input keeps its own, from `defaultValue`. */
+  /** The number. Given, the game owns it: a step, key, or typed commit reports the next one with `onValueChange`. Left out, the input keeps its own, from `defaultValue`. */
   value?: number | undefined;
   defaultValue?: number | undefined;
-  /** The bounds a step holds it to; none by default. */
+  /** The bounds a step or commit holds it to; none by default. */
   min?: number | undefined;
   max?: number | undefined;
   /** What one step moves it by; default 1. */
@@ -15,10 +15,9 @@ export interface NumberInputOptions {
 
 /**
  * The number input's primitive (ui-sdk's `numberInputPrimitive`): `Root`
- * (the frame), `Decrement` and `Increment` (buttons that step it once on
- * press and repeat while held, `createRepeat`) and `Field` (role
- * spinbutton: the arrows step it, Page Up and Down by ten steps, Home and
- * End to the bounds).
+ * (the frame), `Decrement` and `Increment` (repeating stepper buttons), and
+ * `Field` (a real editable `<Input inputMode="decimal">` supporting direct
+ * typing, Enter/blur commit, and Up/Down/PageUp/PageDown/Home/End stepping).
  */
 export const NumberInputPrimitive = definePrimitive({
   name: "NumberInput",
@@ -29,19 +28,33 @@ export const NumberInputPrimitive = definePrimitive({
     const change = createChange(ctx);
     const clock = useClock();
     const now = () => clock().tick * clock().dt;
+    const draft = createSignal<string | null>(null);
     const step = () => {
       const s = ctx.options().step ?? 1;
       return Number.isFinite(s) && s > 0 ? s : 1;
     };
     const lo = () => ctx.options().min ?? -Infinity;
     const hi = () => ctx.options().max ?? Infinity;
-    const set = (v: number, why = {}) => !ctx.store.peek().disabled && change("value", Math.min(hi(), Math.max(lo(), v)), why);
+    const set = (v: number, why = {}) => {
+      draft.set(null);
+      return !ctx.store.peek().disabled && change("value", Math.min(hi(), Math.max(lo(), v)), why);
+    };
+    const commitDraft = (e?: UiEvent) => {
+      const text = draft();
+      if (text === null) return;
+      const trimmed = text.trim();
+      draft.set(null);
+      if (trimmed === "") return;
+      const parsed = Number(trimmed);
+      if (Number.isFinite(parsed)) {
+        set(parsed, { reason: "input", event: e });
+      }
+    };
     const by = (n: number) => (why = {}) => set(ctx.store.peek().value + n * step(), why);
     const increment = by(1);
     const decrement = by(-1);
     const up = createRepeat({ now, run: (why) => increment(why), disabled: () => ctx.store().disabled || ctx.store().value >= hi() });
     const down = createRepeat({ now, run: (why) => decrement(why), disabled: () => ctx.store().disabled || ctx.store().value <= lo() });
-    // A held button repeats by the world's clock, at each tick boundary.
     createEffect(() => {
       clock();
       untrack(() => {
@@ -49,7 +62,7 @@ export const NumberInputPrimitive = definePrimitive({
         down.tick();
       });
     });
-    return { set, increment, decrement, up, down, step, lo, hi };
+    return { set, increment, decrement, up, down, step, lo, hi, draft, commitDraft };
   },
   slots: (slot) => ({
     root: slot({ pack: "frame", attrs: (s) => ({ disabled: s.disabled }) }),
@@ -61,22 +74,43 @@ export const NumberInputPrimitive = definePrimitive({
       use: (api) => [api.down.button],
     }),
     field: slot({
+      render: "input",
       role: "spinbutton",
       focus: "self",
-      keys: ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"],
-      class: "flex-row items-center justify-center self-stretch",
+      keys: ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", "Enter"],
+      class: "self-stretch text-center",
       attrs: (s, p) => ({
+        inputMode: "decimal",
+        value: p.api.draft() ?? String(s.value),
         disabled: s.disabled,
         valueNow: s.value,
         valueMin: Number.isFinite(p.api.lo()) ? p.api.lo() : undefined,
         valueMax: Number.isFinite(p.api.hi()) ? p.api.hi() : undefined,
       }),
       on: {
+        change: (e, c) => {
+          if (c.state.disabled) return;
+          c.api.draft.set(e.value);
+        },
+        blur: (e, c) => {
+          c.api.commitDraft(e);
+        },
         key: (e, c) => {
+          if (e.key === "Enter") {
+            c.api.commitDraft(e);
+            return false;
+          }
           const s = c.api.step();
           const v = c.state.value;
           const big: Record<string, number> = { PageUp: v + s * 10, PageDown: v - s * 10 };
-          const next = e.key in big ? big[e.key] : e.key === "Home" ? c.api.lo() : e.key === "End" ? c.api.hi() : stepKey(e.key === "ArrowUp" ? "ArrowRight" : e.key === "ArrowDown" ? "ArrowLeft" : e.key, v, -Infinity, Infinity, s);
+          const next =
+            e.key in big
+              ? big[e.key]
+              : e.key === "Home"
+                ? c.api.lo()
+                : e.key === "End"
+                  ? c.api.hi()
+                  : stepKey(e.key === "ArrowUp" ? "ArrowRight" : e.key === "ArrowDown" ? "ArrowLeft" : e.key, v, -Infinity, Infinity, s);
           if (next === undefined || !Number.isFinite(next)) return;
           c.api.set(next, { reason: "step", event: e });
           return false;
@@ -104,18 +138,17 @@ export interface NumberInputProps extends NumberInputOptions {
 }
 
 /**
- * A number stepped up and down (NSH base's `NumberInput`: a quantity to
- * buy, a count to send), the `NumberInputPrimitive` dressed by the pack:
- * its box (`NumberInput.frame`), its figure (`NumberInput.field`) and its
- * buttons (`NumberInput.step`), which repeat while held.
+ * A number stepped up and down or typed directly via `<Input inputMode="decimal">`
+ * with Enter/blur clamping and repeating stepper buttons.
  */
 export function NumberInput(props: NumberInputProps): UiChild {
   const inst = NumberInputPrimitive.use(() => props);
   return inst.part("root", {
+    id: props.id,
     class: props.class,
     children: [
       inst.part("decrement", { children: <Text>−</Text> }),
-      inst.part("field", { label: props.label, children: <Text>{() => String(inst.state().value)}</Text> }),
+      inst.part("field", { label: props.label }),
       inst.part("increment", { children: <Text>+</Text> }),
     ],
   });

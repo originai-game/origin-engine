@@ -1,25 +1,37 @@
-import { Text, createChange, createSpatialNav, createValueGroup, definePrimitive, packClass, type ChangeDetails, type HostProps, type UiChild } from "@origingame/engine/ui";
+import { Scroll, Show, Text, createChange, createSpatialNav, createValueGroup, definePrimitive, packClass, type ChangeDetails, type HostProps, type UiChild } from "@origingame/engine/ui";
+
+export type TabsVariant = "underline" | "pills" | "enclosed";
+export type TabsOrientation = "horizontal" | "vertical";
 
 export interface TabsOptions {
   /** The selected tab's value. Given, the game owns it: a press, or the arrows reaching a tab, reports it with `onValueChange`. Left out, the tabs keep their own, from `defaultValue`. */
   value?: string | undefined;
   defaultValue?: string | undefined;
+  /** Visual treatment: `"underline"` (default), `"pills"`, or `"enclosed"`. */
+  variant?: TabsVariant | undefined;
+  /** Strip direction: `"horizontal"` (default) or `"vertical"`. */
+  orientation?: TabsOrientation | undefined;
   onValueChange?: ((value: string, details: ChangeDetails) => void) | undefined;
 }
 
 /**
- * The tab list's primitive (ui-sdk's `tabsPrimitive`): `Root` (the list,
- * one stop of Tab at the selected tab), `Item` (one tab, keyed by
- * `value`), `Mark` (the line under the selected tab, given its tab's
- * `value`) and `Panel` (the selected tab's content, given its `value`).
- * The arrows select each tab they reach (WAI-ARIA's automatic activation),
- * by `createValueGroup` with `followFocus` in a one-stop spatial region.
+ * The tab list's primitive (ui-sdk's `tabsPrimitive`): `Root` (single-row
+ * without `flex-wrap`, supporting horizontal scroll strip or vertical stack,
+ * plus `underline` / `pills` / `enclosed` variants), `Item`, `Mark`, and `Panel`.
  */
 export const TabsPrimitive = definePrimitive({
   name: "Tab",
-  options: { value: "string", defaultValue: "string", onValueChange: "callback" },
-  state: (o: TabsOptions) => ({ value: o.value ?? o.defaultValue ?? null }),
-  sync: (o) => (o.value === undefined ? {} : { value: o.value }),
+  options: { value: "string", defaultValue: "string", variant: "string", orientation: "string", onValueChange: "callback" },
+  state: (o: TabsOptions) => ({
+    value: o.value ?? o.defaultValue ?? null,
+    variant: (o.variant ?? "underline") as TabsVariant,
+    orientation: (o.orientation ?? "horizontal") as TabsOrientation,
+  }),
+  sync: (o) => ({
+    variant: (o.variant ?? "underline") as TabsVariant,
+    orientation: (o.orientation ?? "horizontal") as TabsOrientation,
+    ...(o.value === undefined ? {} : { value: o.value }),
+  }),
   api: (ctx) => {
     const change = createChange(ctx);
     return {
@@ -34,17 +46,31 @@ export const TabsPrimitive = definePrimitive({
     };
   },
   slots: (slot) => ({
-    root: slot({ pack: "list", role: "tablist", class: "flex-wrap @Layout.text", use: (api) => [api.nav.region] }),
+    root: slot({
+      pack: "list",
+      role: "tablist",
+      variant: (s) => (s.variant === "underline" ? undefined : s.variant),
+      variants: ["pills", "enclosed"],
+      class: (s) =>
+        `${s.orientation === "vertical" ? "flex-col items-stretch" : "flex-row flex-nowrap items-stretch"} @Layout.text`,
+      attrs: (s) => ({ "data-orientation": s.orientation, "data-variant": s.variant }),
+      use: (api) => [api.nav.region],
+    }),
     item: slot<{ value: string }>({
       role: "tab",
       focus: "roving",
-      class: "@Layout.content focus-visible:@Focus.ring relative group/tab min-h-control",
+      variant: (s) => (s.variant === "underline" ? undefined : s.variant),
+      variants: ["pills", "enclosed"],
+      class: "@Layout.content whitespace-nowrap focus-visible:@Focus.ring relative group/tab min-h-control",
       attrs: () => ({ haptic: "tick" }),
       use: (api) => [api.group.item],
     }),
     mark: slot<{ value: string }>({
-      class: "absolute pointer-events-none",
-      present: (s, p) => s.value === p.key,
+      class: (s) =>
+        s.orientation === "vertical"
+          ? "absolute pointer-events-none inset-y-sm start-0 inset-x-auto bottom-auto w-indicator h-auto"
+          : "absolute pointer-events-none",
+      present: (s, p) => s.variant === "underline" && s.value === p.key,
       attrs: () => ({ class: packClass("Tab", "indicator") }),
     }),
     panel: slot<{ value: string }>({ role: "tabpanel", present: (s, p) => s.value === p.key }),
@@ -57,6 +83,8 @@ export interface TabsProps extends TabsOptions, HostProps {
   id?: string | undefined;
   /** What screen readers call the list ("Sections"). */
   label?: string | undefined;
+  /** Wrap horizontal tabs in a smooth single-row `<Scroll>` strip (default true for horizontal). */
+  scrollable?: boolean | undefined;
   /** Classes of the document that uses it, after its own. */
   class?: string | undefined;
   /** Its `Tab`s; a game shows the selected tab's content beside it, or in `TabsPrimitive.Panel`s. */
@@ -64,12 +92,22 @@ export interface TabsProps extends TabsOptions, HostProps {
 }
 
 /**
- * The tab list around `Tab`s (NSH base's `Tabs`), the `TabsPrimitive`
- * dressed by the pack (`Tab.list`): one stop of Tab, at the selected tab;
- * the arrows move among its tabs and select each one they reach.
+ * The tab list around `Tab`s (`Tabs`): single-row scrollable strip on horizontal
+ * (never wraps into broken 2-row floating underlines!), plus `pills`, `enclosed`,
+ * and `vertical` support.
  */
 export function Tabs(props: TabsProps): UiChild {
-  return <TabsPrimitive.Root {...props} />;
+  const isScrollable = () => (props.orientation ?? "horizontal") === "horizontal" && props.scrollable !== false;
+  return (
+    <Show
+      when={isScrollable()}
+      fallback={<TabsPrimitive.Root {...props} />}
+    >
+      <Scroll scrollbar={false} class={`max-w-full ${props.class ?? ""}`} contentClass="flex-row items-stretch">
+        <TabsPrimitive.Root {...props} class="w-fit min-w-full" />
+      </Scroll>
+    </Show>
+  );
 }
 
 export interface TabProps extends HostProps {
@@ -85,10 +123,9 @@ export interface TabProps extends HostProps {
 }
 
 /**
- * One tab of a `Tabs` list: the pack dresses it (`Tab.item`) and the mark
- * under the selected one (`Tab.mark`), which slides from the tab it
- * replaces (`Tab.indicator`). A count beside its label is a `Text` of
- * `packClass("Tab", "count")`, lit while selected.
+ * One tab of a `Tabs` list: the pack dresses it (`Tab.item` / `Tab.item.pills` /
+ * `Tab.item.enclosed`) and the sliding mark (`Tab.mark`, `Tab.indicator`) under
+ * the selected tab when `variant="underline"`.
  */
 export function Tab(props: TabProps): UiChild {
   return (
@@ -111,6 +148,26 @@ export const fixtures: Record<string, Partial<TabsProps>> = {
       <Tab value="gear"><Text>Gear</Text><Text class={packClass("Tab", "count")}>12</Text></Tab>,
       <Tab value="skills"><Text>Skills</Text></Tab>,
       <Tab value="pets" disabled><Text>Pets</Text></Tab>,
+    ],
+  },
+  pills: {
+    label: "Sections",
+    variant: "pills",
+    defaultValue: "heroes",
+    children: () => [
+      <Tab value="heroes"><Text>Heroes</Text></Tab>,
+      <Tab value="gear"><Text>Gear</Text></Tab>,
+      <Tab value="skills"><Text>Skills</Text></Tab>,
+    ],
+  },
+  enclosed: {
+    label: "Sections",
+    variant: "enclosed",
+    defaultValue: "gear",
+    children: () => [
+      <Tab value="heroes"><Text>Heroes</Text></Tab>,
+      <Tab value="gear"><Text>Gear</Text></Tab>,
+      <Tab value="skills"><Text>Skills</Text></Tab>,
     ],
   },
 };

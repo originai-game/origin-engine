@@ -45,7 +45,7 @@ export function RhythmSongSelect(props: RhythmSongSelectProps) {
       data-status-error={props.status === "error"}
     >
       <View class={`flex-row @Layout.pane w-full`}>
-        <Text class={`text-display-lg @max-reflow/song-select-body:text-title leading-tight font-bold tracking-label uppercase @Layout.text whitespace-nowrap text-ellipsis overflow-hidden text-fg text-stroke-3 text-stroke-bg`}>
+        <Text class={`text-display-lg @max-reflow/song-select-body:text-title leading-tight font-bold tracking-label uppercase @Layout.text whitespace-nowrap text-ellipsis overflow-hidden text-fg`}>
           {props.title !== "" ? props.title : t("rhythm.songs.title")}
         </Text>
       </View>
@@ -183,7 +183,7 @@ export function RhythmSongSelect(props: RhythmSongSelectProps) {
                               </Show>
                             </View>
                           </Show>
-                          <Text class={`w-full text-start text-display-xl @max-reflow/song-select-body:text-title leading-tight font-bold line-clamp-2 text-fg text-stroke-3 text-stroke-bg`}>
+                          <Text class={`w-full text-start text-display-xl @max-reflow/song-select-body:text-title leading-tight font-bold line-clamp-2 text-fg`}>
                             {s().title}
                           </Text>
                           <Text class={`w-full text-start text-base @max-reflow/song-select-body:text-caption whitespace-nowrap text-ellipsis overflow-hidden text-fg-muted`}>

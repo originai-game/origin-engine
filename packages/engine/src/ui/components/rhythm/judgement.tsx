@@ -52,7 +52,7 @@ export function RhythmJudgement(props: RhythmJudgementProps) {
           <Show when={!props.broken}>
             <Show when={Math.max(props.hit, 1)} keyed>
               {() => (
-              <Text class={`text-8xl @max-reflow/judgement-body:text-7xl group-data-compact/judgement:text-7xl leading-flat font-bold tabular-nums italic whitespace-nowrap text-fg text-stroke-3 text-stroke-bg animate-beat`}>
+              <Text class={`text-8xl @max-reflow/judgement-body:text-7xl group-data-compact/judgement:text-7xl leading-flat font-bold tabular-nums italic whitespace-nowrap text-fg ${packClass("Hud", "text")} animate-beat`}>
                 {formatNumber(props.combo)}
               </Text>
               )}
@@ -88,7 +88,7 @@ export function RhythmJudgement(props: RhythmJudgementProps) {
           data-judgement-miss={judgement() === "miss"}
         >
           <Text
-            class={`max-w-full @Layout.text text-8xl @max-reflow/judgement-body:text-title group-data-compact/judgement:text-title leading-flat font-bold italic tracking-wide uppercase text-center whitespace-nowrap text-ellipsis overflow-hidden text-gold text-stroke-2 text-stroke-bg text-shadow-tag data-judgement-great:text-hud-accent-ink data-judgement-good:text-boon-ink data-judgement-bad:text-warn data-judgement-miss:text-fg-muted`}
+            class={`max-w-full @Layout.text text-8xl @max-reflow/judgement-body:text-title group-data-compact/judgement:text-title leading-flat font-bold italic tracking-wide uppercase text-center whitespace-nowrap text-ellipsis overflow-hidden text-gold ${packClass("Hud", "text")} data-judgement-great:text-hud-accent-ink data-judgement-good:text-boon-ink data-judgement-bad:text-warn data-judgement-miss:text-fg-muted`}
             data-judgement-perfect={judgement() === "perfect"}
             data-judgement-great={judgement() === "great"}
             data-judgement-good={judgement() === "good"}

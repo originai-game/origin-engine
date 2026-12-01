@@ -47,7 +47,7 @@ export const CheckboxPrimitive = definePrimitive({
     root: slot({
       role: "checkbox",
       focus: "self",
-      class: "@Layout.content focus-visible:@Focus.ring group/checkbox flex-row items-center gap-3 min-h-control px-2 -mx-2 rounded-control",
+      class: "@Layout.content focus-visible:@Focus.ring group/checkbox flex-row items-center gap-3 min-h-control px-2 -mx-2 rounded-control disabled:text-fg-subtle",
       attrs: (s) => ({ haptic: "tick", invalid: s.invalid }),
       use: (api) => [api.control],
     }),
@@ -72,9 +72,8 @@ export interface CheckboxProps extends CheckboxOptions, Omit<HostProps, keyof Ch
 
 /**
  * A control that is checked, unchecked or indeterminate (NSH base's
- * `Checkbox`), the `CheckboxPrimitive` dressed by the pack: its box
- * (`Checkbox.indicator`, whose `checked:` and `indeterminate:` follow it)
- * and the marks inside (`Checkbox.mark`, `Checkbox.dash`).
+ * `Checkbox`), aligned cleanly with `Switch` and `Radio` (`px-2 -mx-2`),
+ * dimming its label on `disabled`.
  */
 export function Checkbox(props: CheckboxProps): UiChild {
   return (

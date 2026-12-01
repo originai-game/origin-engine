@@ -65,10 +65,10 @@ export function AmmoCounter(props: AmmoCounterProps) {
         </View>
       </Show>
       <View class="flex-row items-baseline gap-2 max-w-full">
-        <Text class="@Layout.text text-8xl leading-flat font-bold tabular-nums whitespace-nowrap text-fg text-shadow-tag text-stroke-3 text-stroke-bg data-low:text-warn data-empty:text-foe-ink @max-xs/ammo:text-5xl group-data-compact/ammo:text-5xl" data-low={low()} data-empty={empty()}>
+        <Text class={`@Layout.text text-8xl leading-flat font-bold tabular-nums whitespace-nowrap text-fg ${packClass("Hud", "text")} data-low:text-warn data-empty:text-foe-ink @max-xs/ammo:text-5xl group-data-compact/ammo:text-5xl`} data-low={low()} data-empty={empty()}>
           {formatNumber(props.magazine)}
         </Text>
-        <Text class="@Layout.content text-display-sm leading-none font-bold tabular-nums whitespace-nowrap text-fg-muted text-shadow-tag text-stroke-3 text-stroke-bg @max-xs/ammo:text-base group-data-compact/ammo:text-base">{formatNumber(props.reserve)}</Text>
+        <Text class={`@Layout.content text-display-sm leading-none font-bold tabular-nums whitespace-nowrap text-fg-muted ${packClass("Hud", "text")} @max-xs/ammo:text-base group-data-compact/ammo:text-base`}>{formatNumber(props.reserve)}</Text>
       </View>
       <Show when={props.capacity > 0}>
         <Show

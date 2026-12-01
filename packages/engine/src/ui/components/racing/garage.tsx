@@ -82,7 +82,7 @@ export function RacingGarage(props: RacingGarageProps) {
                     <View class={`w-full aspect-[3.2] bg-tile rounded-panel`} />
                   </Show>
                   <Text class={`w-full text-start text-xs leading-snug font-semibold tracking-label uppercase ${packClass("Plate", "frame", "tag")} text-hud-accent-ink`}>{v().body}</Text>
-                  <Text class={`w-full text-start text-8xl @max-reflow/garage-body:text-title leading-none font-bold italic uppercase text-fg text-stroke-3 text-stroke-bg line-clamp-3 overflow-hidden`}>{v().title}</Text>
+                  <Text class={`w-full text-start text-8xl @max-reflow/garage-body:text-title leading-none font-bold italic uppercase text-fg text-shadow-lift line-clamp-3 overflow-hidden`}>{v().title}</Text>
                 </View>
               )}
             </Show>
@@ -90,7 +90,7 @@ export function RacingGarage(props: RacingGarageProps) {
               <Button class={stepButton} label={t("racing.garage.prev")} onPress={(e) => props.onTabPrev?.(e)}>
                 <Icon name="back" class="size-icon-lg text-fg" />
               </Button>
-              <Text class={`min-w-xl text-center whitespace-nowrap text-lg font-bold tabular-nums text-fg text-stroke-3 text-stroke-bg`}>
+              <Text class={`min-w-xl text-center whitespace-nowrap text-lg font-bold tabular-nums text-fg text-shadow-lift`}>
                 {t("racing.garage.count", { n: props.index + 1, total: vehicles().length })}
               </Text>
               <Button class={stepButton} label={t("racing.garage.next")} onPress={(e) => props.onTabNext?.(e)}>

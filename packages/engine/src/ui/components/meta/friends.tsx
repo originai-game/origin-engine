@@ -55,7 +55,7 @@ export function Friends(props: FriendsProps) {
             <View class="w-full p-0 gap-0.5">
               <For each={props.requests}>
                 {(r) => (
-                <View class={`flex-row flex-wrap items-center text-fg transition duration-control w-full py-1 px-2 gap-2 data-selected:text-fg disabled:text-fg-subtle data-done:text-fg-subtle data-down:opacity-dim ${packClass("Row", "frame")}`} label={r().name}>
+                <View class={`flex-row flex-wrap items-center text-fg transition duration-control w-full py-1 px-2 gap-2 ${packClass("Row", "frame")}`} label={r().name}>
                   <View class={`flex-row items-center inset-ring-hairline inset-ring-gold justify-center text-gold gap-0 size-icon-xxl rounded-capsule`}>
                     <Icon class="size-icon-lg " name={r().avatar} />
                   </View>
@@ -101,7 +101,7 @@ export function Friends(props: FriendsProps) {
               <For each={props.friends}>
                 {(f) => (
                 <View class="flex-row items-center w-full gap-2">
-                  <Button variant="ghost" class={`justify-start gap-1 @Layout.action text-fg transition duration-control py-1 px-2 hover:bg-transparent data-selected:text-fg disabled:text-fg-subtle data-done:text-fg-subtle data-down:opacity-dim ${f().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")}`} current={f().id === props.selected} label={f().name} onPress={(e) => props.onChoose?.(e, f().id)} data-status-away={(f().status) === 'away'} data-status-ingame={(f().status) === 'ingame'} data-status-offline={(f().status) === 'offline'} data-status-online={(f().status) === 'online'} data-selected={f().id === props.selected}>
+                  <Button variant="ghost" class={`justify-start gap-1 @Layout.action text-fg transition duration-control py-1 px-2 hover:bg-transparent data-selected:text-fg ${f().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")}`} current={f().id === props.selected} label={f().name} onPress={(e) => props.onChoose?.(e, f().id)} data-status-away={(f().status) === 'away'} data-status-ingame={(f().status) === 'ingame'} data-status-offline={(f().status) === 'offline'} data-status-online={(f().status) === 'online'} data-selected={f().id === props.selected}>
                     <View class="flex-row items-center w-full gap-2">
                       <View class="group/avatar-wrap" data-status-away={(f().status) === 'away'} data-status-ingame={(f().status) === 'ingame'} data-status-offline={(f().status) === 'offline'} data-status-online={(f().status) === 'online'}>
                         <View class={`flex-row items-center inset-shadow-lit inset-ring-hairline inset-ring-border justify-center text-fg gap-0 size-icon-xxl rounded-capsule group-data-status-away/avatar-wrap:opacity-dim`} data-status-away={(f().status) === 'away'} data-status-ingame={(f().status) === 'ingame'} data-status-offline={(f().status) === 'offline'} data-status-online={(f().status) === 'online'}>

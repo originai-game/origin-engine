@@ -91,7 +91,9 @@ export function ActionButton(props: ActionButtonProps) {
         </Show>
       </View>
       <Show when={(props.maxCharges ?? 0) > 1}>
-        <Text class={`absolute -top-xs -right-xs whitespace-nowrap ${packClass("Touch", "charges")}`}>{formatNumber(props.charges ?? 0)}</Text>
+        <Text class={`absolute -top-xs -end-xs min-w-icon-sm text-center whitespace-nowrap ${packClass("Touch", "charges")} bg-surface-raised text-fg inset-ring-hairline inset-ring-border-strong shadow-plate rounded-capsule`}>
+          {formatNumber(props.charges ?? 0)}
+        </Text>
       </Show>
     </TouchPrimitive.Root>
   );

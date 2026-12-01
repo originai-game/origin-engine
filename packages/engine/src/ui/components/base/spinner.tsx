@@ -1,27 +1,44 @@
-import { View, t } from "@origingame/engine/ui";
+import { View, packClass, t } from "@origingame/engine/ui";
 import "./spinner.en.strings.ts";
 
+export type SpinnerSize = "xs" | "sm" | "md" | "lg";
+
+const SIZE: Record<SpinnerSize, string> = {
+  xs: "size-icon-sm",
+  sm: "size-icon",
+  md: "size-md",
+  lg: "size-lg",
+};
+
 export interface SpinnerProps {
-  class?: string;
-  /** Its width and height, CSS px. Default the theme's `md` size. */
-  size?: number;
-  /** What a screen reader calls it; empty is Loading. */
-  name: string;
+  /** Named density-scaled size: `xs`, `sm`, `md` (default) or `lg`. */
+  size?: SpinnerSize | undefined;
+  /** What a screen reader calls it; empty defaults to Loading. */
+  name?: string | undefined;
+  class?: string | undefined;
 }
 
 /**
- * A ring that is always there and an arc that runs round it. `size` is
- * its width. A portrait or slot may override the default size through
- * `class`; an explicit `size` is a style and wins over classes.
+ * A spinning progress ring sized by theme tokens and styled by the active pack
+ * (`Spinner.ring` and `Spinner.ring.<size>`).
  */
 export function Spinner(props: SpinnerProps) {
+  const size = () => props.size ?? "md";
   return (
-    <View class={`@Layout.content ${props.size === undefined ? "size-md" : ""} ${props.class ?? ""}`} style={props.size === undefined ? undefined : { width: `${props.size}px`, height: `${props.size}px` }} role="progressbar" busy={true} label={props.name || t("component.spinner.name")}>
-      <View class="size-full rounded-full border-heavy border-border border-t-accent animate-spin"/>
+    <View
+      class={`@Layout.content flex items-center justify-center ${SIZE[size()]} ${props.class ?? ""}`}
+      role="progressbar"
+      busy={true}
+      label={props.name || t("component.spinner.name")}
+    >
+      <View class={`size-full rounded-capsule border-regular border-border border-t-accent animate-spin ${packClass("Spinner", "ring", size())}`} />
     </View>
   );
 }
 
 export const fixtures: Record<string, Partial<SpinnerProps>> = {
-  default: {"size":28,"name":""},
+  default: { size: "md", name: "" },
+  xs: { size: "xs", name: "" },
+  sm: { size: "sm", name: "" },
+  lg: { size: "lg", name: "" },
 };

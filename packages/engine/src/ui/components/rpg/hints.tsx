@@ -33,7 +33,7 @@ export function RpgHints(props: RpgHintsProps) {
             </Text>
           </Show>
           <Text
-            class={`@Layout.text text-xs font-semibold tracking-label uppercase opacity-quiet whitespace-nowrap overflow-hidden text-ellipsis text-stroke-3 text-stroke-bg`}
+            class={`@Layout.text text-xs font-semibold tracking-label uppercase opacity-quiet whitespace-nowrap overflow-hidden text-ellipsis`}
           >
             {h().label}
           </Text>

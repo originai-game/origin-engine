@@ -9,7 +9,7 @@ export interface IconButtonOptions {
   variant?: ButtonVariant | undefined;
   /** `sm`, `md` (default) or `lg`: theme control and icon roles. Touch density keeps targets at least 44 px. */
   size?: "sm" | "md" | "lg" | undefined;
-  /** Its action is running: the pack's spinner replaces the icon. */
+  /** Its action is running: the pack's spinner replaces the icon and blocks `onPress` by default. */
   busy?: boolean | undefined;
 }
 
@@ -31,7 +31,7 @@ export const IconButtonPrimitive = definePrimitive({
       role: "button",
       focus: "self",
       attrs: (s) => ({ busy: s.busy || undefined }),
-      class: (_s, p) => `focus-visible:@Focus.ring flex-row items-center justify-center p-0 @Layout.content ${BOX[p.props.size ?? "md"]} ${packClass("Button", "plate", buttonVariant(p.props.variant ?? "ghost"))}`,
+      class: (_s, p) => `focus-visible:@Focus.ring flex-row items-center justify-center p-0 @Layout.content transition-transform duration-control active:scale-press ${BOX[p.props.size ?? "md"]} ${packClass("Button", "plate", buttonVariant(p.props.variant ?? "ghost"))}`,
     }),
     icon: slot<{ size?: "sm" | "md" | "lg" | undefined }>({
       render: "icon",
@@ -59,15 +59,20 @@ export interface IconButtonProps extends IconButtonOptions, HostProps {
 }
 
 /**
- * A square press target with only an icon (close, settings, mute): always
- * density-sized and named for screen readers. The
- * pack dresses it as a Button (`Button.plate.<variant>`), every state
- * included; `IconButton.frame` adds what is its own (the square, the
- * radius).
+ * A square press target with only an icon (close, settings, mute): shares
+ * press squash (`active:scale-press`) and `busy` press-guarding with `Button`.
  */
 export function IconButton(props: IconButtonProps): UiChild {
+  const handlePress = (e: UiEvent) => {
+    if (props.busy) return;
+    props.onPress?.(e);
+  };
   return (
-    <IconButtonPrimitive.Root {...props} data-pressed={props.pressed}>
+    <IconButtonPrimitive.Root
+      {...props}
+      onPress={props.onPress ? handlePress : undefined}
+      data-pressed={props.pressed}
+    >
       <IconButtonPrimitive.Icon name={props.icon} size={props.size} />
       <Show when={props.busy}>
         <View class={packClass("Button", "spinner")} />
@@ -82,8 +87,9 @@ export const ground = "panel";
 
 export const fixtures: Record<string, Partial<IconButtonProps>> = {
   ghost: { label: "Close", icon: "close", onPress: press },
-  neutral: { label: "Settings", icon: "settings", variant: "neutral", onPress: press },
+  neutral: { label: "Settings", icon: "gear", variant: "neutral", onPress: press },
   primary: { label: "Play", icon: "play", variant: "primary", size: "lg", onPress: press },
-  pressed: { label: "Mute", icon: "soundOff", pressed: true, onPress: press },
+  pressed: { label: "Mute", icon: "music", pressed: true, onPress: press },
+  busy: { label: "Syncing", icon: "swap", variant: "neutral", busy: true, onPress: press },
   disabled: { label: "Locked", icon: "lock", disabled: true, onPress: press },
 };

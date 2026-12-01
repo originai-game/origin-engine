@@ -58,7 +58,8 @@ export function ResultsScreen(props: ResultsScreenProps) {
       screen="results"
       measure="xl"
       glass
-      class={`bg-linear-to-r from-glass via-glass via-55% to-glass ${props.class ?? ""}`}
+      mood={props.won ? "victory" : "defeat"}
+      class={props.class}
       sound={props.won ? "reward" : "error"}
       mainClass="@Layout.fill max-h-full w-full items-center justify-center"
     >
@@ -73,7 +74,7 @@ export function ResultsScreen(props: ResultsScreenProps) {
           id: stat.id, label: stat.name,
           value: t("screen.results.StatValue", { format: stat.format, value: stat.format === "percent" ? stat.value * 100 : stat.value }),
           attrs: { "data-best": stat.best },
-          badge: stat.best ? { text: t("screen.results.best"), attrs: { class: "text-gold-fg bg-gold-hi" } } : undefined,
+          badge: stat.best ? { text: t("screen.results.best"), tone: "gold" as const } : undefined,
           count: stat.count ? { value: stat.value, format: stat.format === "percent" ? "percent" : "grouped", decimals: stat.decimals } : undefined,
         }))}
         rewards={props.rewards} rewardsLabel={t("screen.results.rewards")} rewardAmount={(amount) => t("screen.results.Amount", { r_amount: amount })}

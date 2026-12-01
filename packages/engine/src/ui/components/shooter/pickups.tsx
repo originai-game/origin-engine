@@ -58,9 +58,9 @@ export function ShooterPickups(props: ShooterPickupsProps) {
                 <Image class="size-full" src={p().icon} />
               </Show>
             </View>
-            <Text class="@Layout.text text-sm font-semibold whitespace-nowrap truncate text-shadow-tag text-stroke-3 text-stroke-bg @max-reflow/shooter-pickups:text-caption group-data-compact/dock-shooter-pickups:text-caption">{p().name}</Text>
+            <Text class="@Layout.text text-sm font-semibold whitespace-nowrap truncate @max-reflow/shooter-pickups:text-caption group-data-compact/dock-shooter-pickups:text-caption">{p().name}</Text>
             <Text
-              class={`@Layout.content text-sm font-bold tabular-nums whitespace-nowrap text-fg-muted text-shadow-tag text-stroke-3 text-stroke-bg @max-reflow/shooter-pickups:text-caption group-data-compact/dock-shooter-pickups:text-caption group-data-rarity-rare/pickup:text-rare group-data-rarity-epic/pickup:text-epic group-data-rarity-legendary/pickup:text-gold`}
+              class={`@Layout.content text-sm font-bold tabular-nums whitespace-nowrap text-fg-muted @max-reflow/shooter-pickups:text-caption group-data-compact/dock-shooter-pickups:text-caption group-data-rarity-rare/pickup:text-rare group-data-rarity-epic/pickup:text-epic group-data-rarity-legendary/pickup:text-gold`}
             >
               {t("shooter.pickups.count", { quantity: formatNumber(p().quantity ?? 0) })}
             </Text>

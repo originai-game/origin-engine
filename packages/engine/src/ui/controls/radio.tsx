@@ -11,10 +11,9 @@ export interface RadioGroupOptions {
 /**
  * The radio group's primitive (ui-sdk's `radioGroupPrimitive`): `Root`
  * (role radiogroup, one stop of Tab at the checked radio), `Item` (one
- * radio, keyed by `value`), `Indicator` (its circle, given its `value`)
- * and `Dot`. The arrows move the focus among the radios without trapping
- * the d-pad at the group's edge; a press or `confirm` checks the focused
- * one (`createValueGroup`).
+ * radio, keyed by `value`, with `haptic: "tick"` and disabled dimming),
+ * `Indicator` (propagates group `disabled` as well as item `disabled`)
+ * and `Dot`.
  */
 export const RadioPrimitive = definePrimitive({
   name: "Radio",
@@ -34,14 +33,16 @@ export const RadioPrimitive = definePrimitive({
   },
   slots: (slot) => ({
     root: slot({ role: "radiogroup", class: "flex-col gap-1", use: (api) => [api.nav.region] }),
-    item: slot<{ value: string }>({
+    item: slot<{ value: string; disabled?: boolean | undefined }>({
       role: "radio",
       focus: "roving",
-      class: "@Layout.content focus-visible:@Focus.ring group/radio flex-row items-center gap-3 min-h-control px-2 -mx-2 rounded-control",
-      attrs: (s) => (s.disabled ? { disabled: true } : {}),
+      class: "@Layout.content focus-visible:@Focus.ring group/radio flex-row items-center gap-3 min-h-control px-2 -mx-2 rounded-control disabled:text-fg-subtle",
+      attrs: (s, p) => ({ haptic: "tick", disabled: s.disabled || p.props.disabled || undefined }),
       use: (api) => [api.group.item],
     }),
-    indicator: slot<{ value: string }>({ attrs: (s, p) => ({ checked: s.value === p.key, hidden: true }) }),
+    indicator: slot<{ value: string; disabled?: boolean | undefined }>({
+      attrs: (s, p) => ({ checked: s.value === p.key, disabled: s.disabled || p.props.disabled || undefined, hidden: true }),
+    }),
     dot: slot({}),
   }),
   agent: { actions: ["check"] },

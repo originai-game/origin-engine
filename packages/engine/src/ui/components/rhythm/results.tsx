@@ -47,17 +47,19 @@ export function RhythmResults(props: RhythmResultsProps) {
       attrs={{ "data-mark-fullcombo": props.mark === "fullCombo", "data-mark-allperfect": props.mark === "allPerfect", "data-cleared": props.cleared, "data-not-cleared": !props.cleared }}
       badges={[
         { text: props.cleared ? t("rhythm.results.cleared") : t("rhythm.results.failed"),
-          attrs: { "data-tag-cleared": props.cleared, "data-tag-failed": !props.cleared, class: "text-hud-accent-fg bg-hud-accent data-tag-failed:text-critical-fg data-tag-failed:bg-critical" } },
+          tone: props.cleared ? "accent" : "danger",
+          attrs: { "data-tag-cleared": props.cleared, "data-tag-failed": !props.cleared } },
         ...(props.mark !== "" ? [{ text: props.mark === "allPerfect" ? t("rhythm.results.allPerfect") : t("rhythm.results.fullCombo"),
-          attrs: { "data-tag-fullcombo": props.mark === "fullCombo", "data-tag-allperfect": props.mark === "allPerfect", class: "text-gold-fg bg-gold" } }] : []),
+          tone: "gold" as const,
+          attrs: { "data-tag-fullcombo": props.mark === "fullCombo", "data-tag-allperfect": props.mark === "allPerfect" } }] : []),
       ]}
       metrics={[
         { id: "score", label: t("rhythm.results.score"), value: formatNumber(props.score),
           note: props.previous > 0 ? t("rhythm.results.previous", { score: props.previous }) : "",
-          badge: props.newBest ? { text: t("rhythm.results.newBest"), attrs: { "data-tag-newbest": true, class: "text-gold-fg bg-gold" } } : undefined },
+          badge: props.newBest ? { text: t("rhythm.results.newBest"), tone: "gold" as const, attrs: { "data-tag-newbest": true } } : undefined },
         { id: "combo", label: t("rhythm.results.maxCombo"), value: formatNumber(props.maxCombo) },
         ...(props.accuracy !== "" ? [{ id: "accuracy", label: t("rhythm.results.accuracy"), value: props.accuracy }] : []),
-      ]}
+      ].filter((m) => m !== undefined)}
       board={{
         label: t("rhythm.results.counts"), empty: t("rhythm.results.empty"),
         columns: [{ id: "judgement", label: t("rhythm.results.counts"), primary: true }, { id: "count", label: t("rhythm.results.counts") }],

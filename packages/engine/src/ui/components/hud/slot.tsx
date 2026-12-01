@@ -126,7 +126,7 @@ export function HudSlot(props: HudSlotProps) {
           </Show>
           <Show when={cooling() && (props.time ?? "") !== ""}>
             <View class="absolute inset-0 flex-row items-center justify-center">
-              <Text class={`${timeSize()} leading-none font-bold tabular-nums whitespace-nowrap text-fg text-stroke-3 text-stroke-bg text-shadow-tag`}>{props.time}</Text>
+              <Text class={`${timeSize()} leading-none font-bold tabular-nums whitespace-nowrap text-fg ${packClass("Hud", "text")}`}>{props.time}</Text>
             </View>
           </Show>
           <Show when={unaffordable() && (props.reason ?? "") !== "" && cooldown() <= 0}>
@@ -136,7 +136,7 @@ export function HudSlot(props: HudSlotProps) {
           </Show>
           <Show when={ultimate() && charge() < 1}>
             <View class="absolute inset-0 flex-row items-center justify-center">
-              <Text class="text-base leading-none font-bold tabular-nums whitespace-nowrap text-fg text-stroke-3 text-stroke-bg text-shadow-tag">{`${formatNumber(charge() * 100, { decimals: 0 })}%`}</Text>
+              <Text class={`text-base leading-none font-bold tabular-nums whitespace-nowrap text-fg ${packClass("Hud", "text")}`}>{`${formatNumber(charge() * 100, { decimals: 0 })}%`}</Text>
             </View>
           </Show>
         </View>

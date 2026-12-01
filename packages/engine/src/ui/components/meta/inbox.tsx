@@ -59,7 +59,7 @@ export function Inbox(props: InboxProps) {
                       <For each={(props.messages ?? [])}>
                         {(message) => (
                         <View>
-                          <Button variant="ghost" class="gap-1 group/row rounded-card bg-layer-2 text-fg transition duration-control w-full text-start py-2 px-3 hover:bg-surface-hover data-selected:bg-layer-4 data-selected:text-fg disabled:text-fg-subtle data-done:text-fg-subtle data-down:opacity-dim" pressed={message().id === props.selected} disabled={(props.busy ?? false)} onPress={(e) => props.onChoose?.(e, message().id)} data-not-unread={!(message().unread)} data-unread={message().unread} data-selected={message().id === props.selected}>
+                          <Button variant="ghost" class="gap-1 group/row rounded-card bg-layer-2 text-fg transition duration-control w-full text-start py-2 px-3 hover:bg-surface-hover data-selected:bg-layer-4 data-selected:text-fg disabled:text-fg-subtle" pressed={message().id === props.selected} disabled={(props.busy ?? false)} onPress={(e) => props.onChoose?.(e, message().id)} data-not-unread={!(message().unread)} data-unread={message().unread} data-selected={message().id === props.selected}>
                             <View class="items-start w-full gap-2">
                               <Text class={`text-caption text-fg-muted`}>
                                 {message().sender}

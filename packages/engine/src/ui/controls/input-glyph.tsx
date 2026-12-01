@@ -1,11 +1,11 @@
-import { Show, Text, View } from "@origingame/engine/ui";
+import { Show, Text, View, packClass } from "@origingame/engine/ui";
 
 export interface InputGlyphProps {
   /** The input action whose binding it shows (interact, jump): the pack's icon for it on the device used last. Wins over `keyLabel`. */
   action?: string | undefined;
   /** A fixed key cap's words (E, Space, LMB) when there is no action to look up. */
   keyLabel?: string | undefined;
-  /** `sm` (20 px), `md` (26 px, the default) or `lg` (32 px). */
+  /** `sm`, `md` (default) or `lg`. */
   size?: "sm" | "md" | "lg" | undefined;
   /** A gamepad face button: a round cap. */
   pad?: boolean | undefined;
@@ -26,12 +26,9 @@ const PAD = { sm: "w-glyph px-0", md: "w-glyph-lg px-0", lg: "w-md px-0" };
 const GLYPH = { sm: "text-base", md: "text-xl", lg: "text-2xl" };
 
 /**
- * One input binding, drawn the same everywhere a prompt names a key: given
- * an action, the binding's own glyph on the device used last (the engine
- * resolves it; it draws unboxed, since the glyph is its own cap); given only
- * words, a key cap on the key gradient in the key ink. Pressed sinks and
- * lights the cap; disabled greys and darkens it, opaque still, so the key
- * reads over the scene. Purely presentational: it takes no presses.
+ * One input binding drawn consistently via `InputGlyph.key` so every theme
+ * (Fantasy, Pixel, Cartoon, Neon, Anime, Candy, Default) styles keycaps
+ * cohesively. Purely presentational: it takes no presses.
  */
 export function InputGlyph(props: InputGlyphProps) {
   const size = () => props.size ?? "md";
@@ -47,14 +44,14 @@ export function InputGlyph(props: InputGlyphProps) {
         when={props.action}
         fallback={
           <Text
-            class={`${CAP[size()]} ${props.pad ? `${PAD[size()]} rounded-full` : "rounded-control"} text-center font-bold whitespace-nowrap text-key-fg bg-linear-to-b from-key-hi to-key-lo shadow-key transition duration-instant group-data-pressed/glyph:translate-y-xxs group-data-pressed/glyph:from-hud-accent-hi group-data-pressed/glyph:to-hud-accent group-data-pressed/glyph:text-hud-accent-fg group-data-pressed/glyph:shadow-glow group-data-disabled/glyph:grayscale group-data-disabled/glyph:brightness-75`}
+            class={`${CAP[size()]} ${packClass("InputGlyph", "key")} ${props.pad ? `${PAD[size()]} rounded-capsule` : ""} text-center font-bold whitespace-nowrap transition duration-instant group-data-pressed/glyph:translate-y-xxs group-data-pressed/glyph:bg-accent group-data-pressed/glyph:text-accent-fg group-data-pressed/glyph:shadow-glow group-data-disabled/glyph:grayscale group-data-disabled/glyph:brightness-75`}
           >
             {props.keyLabel ?? ""}
           </Text>
         }
       >
         <Text
-          class={`${GLYPH[size()]} leading-none text-fg text-shadow-tag transition duration-instant group-data-pressed/glyph:translate-y-xxs group-data-pressed/glyph:text-hud-accent-ink group-data-disabled/glyph:grayscale group-data-disabled/glyph:brightness-75`}
+          class={`${GLYPH[size()]} leading-none text-fg transition duration-instant group-data-pressed/glyph:translate-y-xxs group-data-pressed/glyph:text-accent-ink group-data-disabled/glyph:grayscale group-data-disabled/glyph:brightness-75`}
           glyph={props.action}
         />
       </Show>

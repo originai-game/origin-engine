@@ -47,11 +47,11 @@ export function RhythmSongPlate(props: RhythmSongPlateProps) {
         </Show>
       </View>
       <View class={`flex-col gap-0.5 @Layout.viewport`}>
-        <Text class={`text-title @max-reflow/song-plate-body:text-base leading-tight font-bold whitespace-nowrap text-ellipsis overflow-hidden text-fg text-stroke-3 text-stroke-bg`}>
+        <Text class={`text-title @max-reflow/song-plate-body:text-base leading-tight font-bold whitespace-nowrap text-ellipsis overflow-hidden text-fg ${packClass("Hud", "text")}`}>
           {props.title}
         </Text>
         <Show when={props.artist !== "" || props.bpm !== ""}>
-          <Text class={`text-base @max-reflow/song-plate-body:text-caption font-semibold whitespace-nowrap text-ellipsis overflow-hidden text-fg-muted text-stroke-3 text-stroke-bg`}>
+          <Text class={`text-base @max-reflow/song-plate-body:text-caption font-semibold whitespace-nowrap text-ellipsis overflow-hidden text-fg-muted ${packClass("Hud", "text")}`}>
             {props.artist !== "" && props.bpm !== "" ? t("rhythm.plate.byline", { artist: props.artist, bpm: props.bpm }) : (props.artist !== "" ? props.artist : t("rhythm.songs.bpm", { bpm: props.bpm }))}
           </Text>
         </Show>

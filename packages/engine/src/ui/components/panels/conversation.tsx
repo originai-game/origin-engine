@@ -133,10 +133,10 @@ export function RpgConversation(props: RpgConversationProps) {
           <For each={props.replies} key={(r) => r.id}>
             {(r) => (
             <View class="w-full">
-              <View class={`flex-row items-center justify-start gap-1 group/row relative text-fg transition duration-control w-full min-h-control-sm pointer-coarse:min-h-control py-1 px-3 ${r().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} hover:bg-surface-hover disabled:text-fg-subtle data-used:text-fg-subtle data-down:opacity-dim`} role="option" selected={r().id === props.selected} onPress={(e) => props.onReply?.(e, r().id)} data-used={r().used} data-selected={r().id === props.selected}>
+              <View class={`flex-row items-center justify-start gap-1 group/row relative text-fg transition duration-control w-full min-h-control-sm pointer-coarse:min-h-control py-1 px-3 ${r().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} hover:bg-surface-hover disabled:text-fg-subtle data-used:text-fg-subtle`} role="option" selected={r().id === props.selected} onPress={(e) => props.onReply?.(e, r().id)} data-used={r().used} data-selected={r().id === props.selected}>
                 <View class="absolute start-0 inset-y-0 w-indicator bg-hud-accent hidden group-data-selected/row:block" />
                 <View class="flex-row items-center w-full gap-3">
-                  <Text class={`tabular-nums min-w-icon-lg text-center font-bold ${r().id === props.selected ? "rounded-control bg-gold text-gold-fg shadow-none":`${packClass("Chip", "frame")} text-gold group-data-used/row:text-fg-subtle`}`}>
+                  <Text class={`tabular-nums min-w-icon-lg text-center font-bold ${r().id === props.selected ? packClass("Chip", "frame", "gold") : `${packClass("Chip", "frame")} text-gold group-data-used/row:text-fg-subtle`}`}>
                     {t("rpg.talk.number", { number: r().number })}
                   </Text>
                   <Text class="@Layout.fill text-start">{r().text}</Text>

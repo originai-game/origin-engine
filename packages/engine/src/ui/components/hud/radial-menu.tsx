@@ -1,4 +1,4 @@
-import { For, Icon, Show, Text, View, type UiEvent, t } from "@origingame/engine/ui";
+import { For, Icon, Show, Text, View, packClass, type UiEvent, t } from "@origingame/engine/ui";
 import { math } from "@origingame/engine";
 import "./radial-menu.en.strings.ts";
 import { Button } from "../../controls/button";
@@ -56,52 +56,54 @@ export function RadialMenu(props: RadialMenuProps) {
   const span = () => (props.span && props.span > 0 ? props.span : items().length > 0 ? 1 / items().length : 0);
   const chosen = () => props.chosen ?? "";
   return (
-    <View class={`@container/radial-menu relative w-pane-xs min-w-0 max-w-full aspect-square pointer-events-auto ${props.class ?? ""}`} role="menu" label={t("component.radial-menu.name")} onPointerMove={(e) => props.onAim?.(e)}>
-      <View class="absolute inset-0 rounded-full bg-hud backdrop-blur-regular inset-ring-hairline inset-ring-border shadow-panel" />
+    <View class={`@container/radial-menu relative w-pane-xs min-w-0 max-w-full aspect-square rounded-full pointer-events-auto ${props.class ?? ""}`} role="menu" label={t("component.radial-menu.name")} onPointerMove={(e) => props.onAim?.(e)}>
+      <View class={`absolute inset-0 rounded-full ${packClass("Radial", "disc")}`} />
       <For each={items()} key={(item) => item.id}>
-        {(item) => (
-          <View class="group/radialmenu absolute inset-0" data-chosen={item().id === chosen()}>
-            <View
-              class="absolute inset-1/16 nine-disc bg-rim-soft group-data-chosen/radialmenu:bg-accent pointer-events-none"
-              wipe={Math.min(Math.max(span() - 0.008, 0), 1)}
-              wipeStart={(item().at - span() / 2 + 0.004) * TAU}
-            />
-            <View
-              class="absolute size-1/4 -translate-x-1/2 -translate-y-1/2"
-              style={{ left: `${50 + RADIUS * 100 * math.sin(item().at * TAU)}%`, top: `${50 - RADIUS * 100 * math.cos(item().at * TAU)}%` }}
-            >
+        {(item) => {
+          const isChosen = () => item().id === chosen();
+          return (
+            <View class="absolute inset-0 rounded-full">
               <View
-                class="size-full flex-col items-center justify-center gap-y-0.5"
+                class={`absolute inset-1/16 nine-disc pointer-events-none transition duration-instant ${isChosen() ? `${packClass("Radial", "slice", "active")} scale-lift` : packClass("Radial", "slice")} rounded-full`}
+                wipe={Math.min(Math.max(span() - 0.008, 0), 1)}
+                wipeStart={(item().at - span() / 2 + 0.004) * TAU}
+              />
+              <View
+                class="absolute size-1/4 -translate-x-1/2 -translate-y-1/2"
+                style={{ left: `${50 + RADIUS * 100 * math.sin(item().at * TAU)}%`, top: `${50 - RADIUS * 100 * math.cos(item().at * TAU)}%` }}
               >
-                <Button
-                  variant="ghost"
-                  class="group/radialitem flex-col items-center justify-center size-full min-w-0 min-h-0 p-0 gap-0.5 @max-xs/radial-menu:gap-0"
-                  role="menuitem"
-                  label={item().label}
-                  current={item().id === chosen()}
-                  disabled={item().disabled}
-                  onFocus={(e) => props.onHover?.(e, item().id)}
-                  onPress={(e) => props.onChoose?.(e, item().id)}
-                  data-chosen={item().id === chosen()}
-                  data-disabled={item().disabled === true}
-                >
-                  <Show when={(item().icon ?? "") !== ""}>
-                    <Icon class="size-1/3 text-fg group-data-chosen/radialitem:text-accent-fg group-data-chosen/radialitem:scale-lift group-data-disabled/radialitem:opacity-dim" name={item().icon} />
-                  </Show>
-                  <Text class="max-w-full text-caption @max-xs/radial-menu:text-xs leading-none whitespace-nowrap truncate text-fg text-shadow-lift group-data-chosen/radialitem:text-accent-fg group-data-disabled/radialitem:opacity-dim">{item().label}</Text>
-                  <Show when={(item().cost ?? "") !== ""}>
-                    <View class="flex-row items-center gap-x-0.5">
-                      <Icon class="size-icon-xs text-fg" name="coin" />
-                      <Text class={`${item().unaffordable ? "text-danger" : "text-warn"} text-xs leading-none font-bold tabular-nums whitespace-nowrap text-shadow-lift`}>{item().cost}</Text>
-                    </View>
-                  </Show>
-                </Button>
+                <View class="size-full flex-col items-center justify-center gap-y-0.5">
+                  <Button
+                    variant="ghost"
+                    class="group/radialitem flex-col items-center justify-center size-full min-w-0 min-h-0 p-0 gap-0.5 rounded-full transition duration-instant data-chosen:scale-lift @max-xs/radial-menu:gap-0"
+                    role="menuitem"
+                    label={item().label}
+                    current={isChosen()}
+                    disabled={item().disabled}
+                    onPointerEnter={(e) => props.onHover?.(e, item().id)}
+                    onFocus={(e) => props.onHover?.(e, item().id)}
+                    onPress={(e) => props.onChoose?.(e, item().id)}
+                    data-chosen={isChosen()}
+                    data-disabled={item().disabled === true}
+                  >
+                    <Show when={(item().icon ?? "") !== ""}>
+                      <Icon class="size-1/3 text-fg group-data-chosen/radialitem:text-accent-fg group-data-disabled/radialitem:opacity-dim" name={item().icon} />
+                    </Show>
+                    <Text class="max-w-full text-caption @max-xs/radial-menu:text-xs leading-none whitespace-nowrap truncate text-fg text-shadow-lift group-data-chosen/radialitem:text-accent-fg group-data-chosen/radialitem:font-bold group-data-disabled/radialitem:opacity-dim">{item().label}</Text>
+                    <Show when={(item().cost ?? "") !== ""}>
+                      <View class="flex-row items-center gap-x-0.5">
+                        <Icon class="size-icon-xs text-fg group-data-chosen/radialitem:text-accent-fg" name="coin" />
+                        <Text class={`${item().unaffordable ? "text-danger" : "text-warn group-data-chosen/radialitem:text-accent-fg"} text-xs leading-none font-bold tabular-nums whitespace-nowrap text-shadow-lift`}>{item().cost}</Text>
+                      </View>
+                    </Show>
+                  </Button>
+                </View>
               </View>
             </View>
-          </View>
-        )}
+          );
+        }}
       </For>
-      <View class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 size-1/3 rounded-full bg-glass backdrop-blur-thin inset-ring-hairline inset-ring-border shadow-plate flex-col items-center justify-center p-xs pointer-events-none">
+      <View class={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 size-1/3 rounded-full flex-col items-center justify-center p-xs pointer-events-none ${packClass("Radial", "center")}`}>
         <Show when={(props.detail ?? "") !== ""} fallback={
           <For each={items().filter((item) => item.id === chosen())} key={(item) => item.id}>
             {(item) => <Text class="text-center text-caption @max-xs/radial-menu:text-xs font-semibold text-fg text-shadow-lift line-clamp-2">{item().label}</Text>}

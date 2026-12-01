@@ -2,6 +2,7 @@ import {Scroll, For, Icon, Show, Text, packClass, type UiEvent, View, t} from "@
 import type { Texture } from "@origingame/engine";
 import { Art } from "../controls/art";
 import { Button } from "../controls/button";
+import { ScreenHeader } from "../layout/screen-chrome";
 import { ScreenStage } from "../layout/screen-stage";
 import "./flow-gallery.en.strings.ts";
 
@@ -25,31 +26,25 @@ export interface FlowGalleryScreenProps {
  */
 export function FlowGalleryScreen(props: FlowGalleryScreenProps) {
   return (
-    <ScreenStage stageClass="@container/flow-gallery-body"
+    <ScreenStage stageClass="@container/flow-gallery-stage"
       screen="flow-gallery"
       glass
       class={props.class}
       mainClass="@container/flow-gallery-body @Layout.fill"
       onAction={{ back: (e) => props.onBack?.(e) }}
       header={() => (
-        <View class="flex-row items-baseline gap-x-4 p-0 @max-reflow/flow-gallery-body:flex-wrap @max-reflow/flow-gallery-body:gap-y-1">
-          <Button class="@max-reflow/flow-gallery-body:-ms-2" onPress={(e) => props.onBack?.(e)}>
-            <View class="flex-row items-center gap-x-1">
-              <Icon class="size-icon-sm rtl:-scale-x-100 rtl:scale-y-100 " name="chevronLeft" />
-              <Text class="">{t("screen.common.back")}</Text>
-            </View>
-          </Button>
-          <Text class={`@Layout.viewport ${packClass("Screen", "heading")} @max-reflow/flow-gallery-body:text-3xl @max-reflow/flow-gallery-body:@Layout.content @max-reflow/flow-gallery-body:@Layout.break`}>
-            {t("screen.flow-gallery.title")}
-          </Text>
-        </View>
+        <ScreenHeader
+          title={t("screen.flow-gallery.title")}
+          onBack={props.onBack}
+          backLabel={t("screen.common.back")}
+        />
       )}
     >
       <Scroll class="p-4 -m-4">
         <View class="@Layout.grid grid-cols-fill-tile items-start gap-4 @max-reflow/flow-gallery-body:grid-cols-fill-tile @max-reflow/flow-gallery-body:gap-3" focusGroup="stop">
           <For each={props.endings} key={(c) => c.id}>
             {(c) => (
-            <Button variant="ghost" class={`group/card flex-col items-stretch text-start transition duration-control gap-sm ${packClass("Plate", "frame", "tight")} data-selected:ring-regular data-selected:ring-accent data-down:opacity-dim`} onPress={(e) => props.onSelect?.(e, c().id)} disabled={c().locked} data-locked={c().locked} data-selected={c().id === props.selected}>
+            <Button variant="ghost" class={`group/card flex-col items-stretch text-start transition duration-control gap-sm ${packClass("Plate", "frame", "tight")} data-selected:ring-regular data-selected:ring-accent`} onPress={(e) => props.onSelect?.(e, c().id)} disabled={c().locked} data-locked={c().locked} data-selected={c().id === props.selected}>
               <View class="w-full aspect-16/9 rounded-card bg-layer-2 overflow-hidden">
                 <Show when={c().locked} fallback={
                     <Art class="absolute object-cover inset-0 size-full" kind="keyArt" src={c().thumb} />

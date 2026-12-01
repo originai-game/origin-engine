@@ -71,12 +71,12 @@ export function StrategyWave(props: StrategyWaveProps) {
             </Show>
           </View>
           <Show when={props.phase === "countdown" && next() >= 0} fallback={
-              <Text class={`@Layout.text text-base leading-tight font-bold whitespace-nowrap overflow-hidden text-stroke-3 text-stroke-bg group-data-done/wave:text-success`} role="status">
+              <Text class={`@Layout.text text-base leading-tight font-bold whitespace-nowrap overflow-hidden group-data-done/wave:text-success`} role="status">
                 {props.phase === "done" ? t("strategy.wave.done") : props.phase === "active" ? t("strategy.wave.active") : t("strategy.wave.countdown")}
               </Text>
           }>
             <View class={`flex-row items-center gap-x-2 @Layout.text`} role="timer" label={t("strategy.wave.next")} valueText={formatDuration(next())}>
-              <Text class={` text-lg leading-tight font-bold tabular-nums whitespace-nowrap text-stroke-3 text-stroke-bg group-data-near/wave:text-danger @max-reflow/strategy-wave:text-reading group-data-compact/dock-strategy-wave:text-reading`}>
+              <Text class={` text-lg leading-tight font-bold tabular-nums whitespace-nowrap group-data-near/wave:text-danger @max-reflow/strategy-wave:text-reading group-data-compact/dock-strategy-wave:text-reading`}>
                 {formatDuration(next())}
               </Text>
               <Show when={props.nextTotal > 0}>

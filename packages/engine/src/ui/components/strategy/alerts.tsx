@@ -24,7 +24,7 @@ export function StrategyAlerts(props: StrategyAlertsProps) {
         <View class={`group/alert flex-row items-center gap-x-2 max-w-full @Layout.text pt-1 pe-md pb-1 ps-0 @max-reflow/strategy-alerts:gap-x-1.5 group-data-compact/dock-strategy-alerts:gap-x-1.5 @max-reflow/strategy-alerts:pt-0.75 group-data-compact/dock-strategy-alerts:pt-0.75 @max-reflow/strategy-alerts:pb-0.75 group-data-compact/dock-strategy-alerts:pb-0.75 bg-well`} label={a().kind === "danger" ? t("strategy.alerts.danger", { text: a().text }) : a().kind === "done" ? t("strategy.alerts.done", { text: a().text }) : a().text} data-danger={a().kind === "danger"} data-done={a().kind === "done"} data-info={a().kind === "info"} data-faded={a().faded}>
           <View class={` self-stretch w-indicator me-1 bg-sheen group-data-danger/alert:bg-danger group-data-done/alert:bg-success group-data-info/alert:bg-hud-accent`} />
           <View class={` rotate-45 size-dot-lg bg-sheen ring-regular ring-shade-deep group-data-danger/alert:bg-danger group-data-done/alert:bg-success group-data-info/alert:bg-hud-accent`} />
-          <Text class={`@Layout.text text-sm font-semibold whitespace-nowrap overflow-hidden text-stroke-3 text-stroke-bg group-data-faded/alert:text-fg-muted @max-reflow/strategy-alerts:text-caption group-data-compact/dock-strategy-alerts:text-caption`}>
+          <Text class={`@Layout.text text-sm font-semibold whitespace-nowrap overflow-hidden group-data-faded/alert:text-fg-muted @max-reflow/strategy-alerts:text-caption group-data-compact/dock-strategy-alerts:text-caption`}>
             {a().text}
           </Text>
           <Show when={a().key}>

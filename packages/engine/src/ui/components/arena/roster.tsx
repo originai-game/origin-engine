@@ -94,6 +94,8 @@ export function ArenaRoster(props: ArenaRosterProps) {
                   description={c().locked ? t("arena.roster.locked") : ((c().takenBy ?? "") != "" ? t("arena.roster.taken", { name: c().takenBy }) : (c().roleLabel ?? ""))}
                   selected={c().id == props.selected}
                   disabled={c().locked || (c().takenBy ?? "") != ""}
+                  data-selected={c().id == props.selected}
+                  data-disabled={c().locked || (c().takenBy ?? "") != ""}
                   data-locked={c().locked === true}
                   data-taken={(c().takenBy ?? "") != ""}
                   onPress={(e) => props.onChoose?.(e, c().id)}

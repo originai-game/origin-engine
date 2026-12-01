@@ -1,59 +1,98 @@
-import { Icon, Text, definePrimitive, type UiChild } from "@origingame/engine/ui";
+import { Icon, Portal, Show, Text, View, createChange, createEffect, createPopup, definePrimitive, packClass, untrack, useClock, type ChangeDetails, type Placement, type UiChild } from "@origingame/engine/ui";
+import { popupBounds } from "./popup-bounds";
 
 export interface TooltipOptions {
-  /** Where it stands: over its trigger (`top`, the default) or under it (`bottom`). */
-  placement?: "top" | "bottom" | undefined;
-  /** Shown whatever the pointer does (a tutorial's hint); otherwise it shows while the trigger is hovered or keyboard-focused. */
+  /** Preferred placement relative to its trigger (`"top"` default; auto-flips to stay on screen). */
+  placement?: Placement | undefined;
+  /** Shown whatever the pointer does (a tutorial hint); otherwise follows hover & keyboard focus. */
   open?: boolean | undefined;
+  defaultOpen?: boolean | undefined;
+  /** Hover open delay in seconds (default 0.4). */
+  delay?: number | undefined;
+  /** Hover close delay in seconds (default 0.1). */
+  closeDelay?: number | undefined;
+  /** Render a directional arrow/beak via `Tooltip.arrow` (default true). */
+  arrow?: boolean | undefined;
+  onOpenChange?: ((open: boolean, details: ChangeDetails) => void) | undefined;
 }
 
 /**
- * The tooltip's primitive (ui-sdk's `tooltipPrimitive`, its hover and
- * focus rule): `Root` (the trigger's box; its text describes the trigger
- * for screen readers) and `Bubble` (role tooltip, anchored over or under
- * the trigger and kept inside the screen). It shows while the pointer is
- * over the trigger or the keyboard's focus is in it (WAI-ARIA's tooltip),
- * and Escape dismisses it until the focus leaves.
+ * The tooltip's primitive on `<Portal layer="tooltip">` + `createPopup`:
+ * supports hover delay/closeDelay on the deterministic world clock, auto-flip
+ * across placements, Escape dismissal, rich TSX content, and an arrow slot.
  */
 export const TooltipPrimitive = definePrimitive({
   name: "Tooltip",
-  options: { placement: "string", open: "boolean" },
-  state: (o: TooltipOptions) => ({ dismissed: false, open: o.open === true }),
-  sync: (o) => ({ open: o.open === true }),
-  api: (ctx) => ({ dismiss: () => ctx.store.set({ dismissed: true }), name: `${ctx.id}-trigger` }),
+  options: { placement: "string", open: "boolean", defaultOpen: "boolean", delay: "number", closeDelay: "number", arrow: "boolean", onOpenChange: "callback" },
+  state: (o: TooltipOptions) => ({ open: o.open ?? o.defaultOpen ?? false }),
+  sync: (o) => (o.open === undefined ? {} : { open: o.open === true }),
+  api: (ctx) => {
+    const change = createChange(ctx);
+    const clock = useClock();
+    const now = () => clock().tick * clock().dt;
+    const popup = createPopup({
+      id: ctx.id,
+      open: () => ctx.store().open,
+      setOpen: (open, why) => change("open", open, why),
+      modal: () => false,
+      placement: () => ctx.options().placement ?? "top",
+      offset: () => 10,
+      flip: () => true,
+      shift: () => true,
+      dismissOutside: () => false,
+      dismissBack: () => true,
+      hover: {
+        delay: ctx.options().delay ?? 0.4,
+        closeDelay: ctx.options().closeDelay ?? 0.1,
+      },
+      now,
+    });
+    createEffect(() => {
+      clock();
+      untrack(() => popup.tick());
+    });
+    return {
+      popup,
+      bounds: popupBounds(),
+      dismiss: () => popup.close({ reason: "imperative" }),
+    };
+  },
   slots: (slot) => ({
     root: slot({
-      class: "group/tip relative self-start",
+      class: "relative self-start",
       keys: ["Escape"],
-      attrs: (_s, p) => ({ name: p.api.name }),
+      use: (api) => [api.popup.trigger],
       on: {
         key: (e, c) => {
-          if (e.key === "Escape") c.store.set({ dismissed: true });
+          if (e.key === "Escape") c.api.popup.close({ reason: "escape", event: e });
         },
-        blur: (_e, c) => c.store.set({ dismissed: false }),
       },
     }),
-    bubble: slot<TooltipOptions>({
+    bubble: slot({
       role: "tooltip",
       pack: "frame",
-      class: "hidden z-50 pointer-events-none -translate-x-1/2 group-hover/tip:flex group-focus-within/tip:flex data-open:flex data-dismissed:hidden",
-      attrs: (_s, p) => ({
-        hidden: true,
-        anchor: p.api.name,
-        lift: [0.5, p.props.placement === "bottom" ? 1 : 0, 0],
-        clamp: "edge",
-        clampMargin: 8,
-        class: p.props.placement === "bottom" ? "mt-1.5" : "-translate-y-full -mt-1.5",
-      }),
-      state: (s) => ({ open: s.open, dismissed: s.dismissed && !s.open }),
+      class: "group/tooltip relative z-50 overflow-visible transition duration-instant ease-out starting:opacity-0 starting:scale-95 exit:opacity-0",
+      present: (s) => s.open,
+      use: (api) => [api.popup.content, api.bounds],
+    }),
+    arrow: slot({
+      pack: "arrow",
+      class:
+        "absolute pointer-events-none hidden " +
+        "group-data-side-top/tooltip:flex group-data-side-top/tooltip:top-full group-data-side-top/tooltip:left-1/2 group-data-side-top/tooltip:-translate-x-1/2 group-data-side-top/tooltip:-translate-y-1/2 " +
+        "group-data-side-bottom/tooltip:flex group-data-side-bottom/tooltip:bottom-full group-data-side-bottom/tooltip:left-1/2 group-data-side-bottom/tooltip:-translate-x-1/2 group-data-side-bottom/tooltip:translate-y-1/2 " +
+        "group-data-side-left/tooltip:flex group-data-side-left/tooltip:left-full group-data-side-left/tooltip:top-1/2 group-data-side-left/tooltip:-translate-x-1/2 group-data-side-left/tooltip:-translate-y-1/2 " +
+        "group-data-side-right/tooltip:flex group-data-side-right/tooltip:right-full group-data-side-right/tooltip:top-1/2 group-data-side-right/tooltip:translate-x-1/2 group-data-side-right/tooltip:-translate-y-1/2",
     }),
   }),
   agent: { actions: ["dismiss"] },
 });
 
 export interface TooltipProps extends TooltipOptions {
-  /** What it says. */
-  text: string;
+  /** Plain text tooltip content (also used for accessible description). */
+  text?: string | undefined;
+  /** Rich TSX tooltip content (takes precedence over `text` when provided). */
+  content?: UiChild | (() => UiChild) | undefined;
   /** A stable id: the probe's `#id`. */
   id?: string | undefined;
   /** Classes after the trigger wrapper's own, on its root. Restyle the bubble through Tooltip.frame. */
@@ -63,19 +102,45 @@ export interface TooltipProps extends TooltipOptions {
 }
 
 /**
- * A hint over its trigger (NSH base's `Tooltip`), the `TooltipPrimitive`
- * dressed by the pack: the bubble (`Tooltip.frame`) stands centred over
- * the trigger's box wherever it moves.
+ * A floating hint rendered on the `tooltip` portal layer via `createPopup`,
+ * supporting hover delays, auto-flip placements, entrance motion, rich TSX
+ * content, and a pack-styled arrow (`Tooltip.arrow`).
  */
 export function Tooltip(props: TooltipProps): UiChild {
-  return (
-    <TooltipPrimitive.Root open={props.open} placement={props.placement} id={props.id} description={props.text} class={props.class}>
-      {props.children}
-      <TooltipPrimitive.Bubble placement={props.placement}>
-        <Text>{props.text}</Text>
-      </TooltipPrimitive.Bubble>
-    </TooltipPrimitive.Root>
-  );
+  const inst = TooltipPrimitive.use(() => props);
+  const renderContent = () => {
+    if (props.content !== undefined) {
+      return typeof props.content === "function" ? props.content() : props.content;
+    }
+    return <Text>{props.text ?? ""}</Text>;
+  };
+  return inst.part("root", {
+    id: props.id,
+    description: props.text,
+    class: props.class,
+    get children() {
+      return [
+        props.children,
+        <Show when={inst.state().open}>
+          <Portal layer="tooltip">
+            {() =>
+              inst.part("bubble", {
+                class: "pointer-events-none",
+                get children() {
+                  return [
+                    <Show when={props.arrow !== false}>
+                      {inst.part("arrow")}
+                    </Show>,
+                    renderContent(),
+                  ];
+                },
+              })
+            }
+          </Portal>
+        </Show>,
+      ];
+    },
+  });
 }
 
 /** The gallery mounts it inside a panel, where a game puts it. */
@@ -87,5 +152,16 @@ export const fixtures: Record<string, Partial<TooltipProps>> = {
     open: true,
     placement: "bottom",
     children: () => <Icon name="star" class="size-icon-xl" />,
+  },
+  rich: {
+    open: true,
+    placement: "top",
+    content: () => (
+      <View class="flex-col gap-xxs">
+        <Text class="font-bold">Ember Strike</Text>
+        <Text class="text-xs opacity-muted">Deals 6 damage and applies 1 Burn.</Text>
+      </View>
+    ),
+    children: () => <Icon name="fire" class={`size-icon-xl ${packClass("Tile", "face")}`} />,
   },
 };

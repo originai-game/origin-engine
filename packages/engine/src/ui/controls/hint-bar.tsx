@@ -9,15 +9,13 @@ export interface HintBarProps {
 }
 
 /**
- * The footer of input hints a full-screen built-in shows (A Select ·
- * B Back): each action's glyph on the device used last, then its words, in
- * the pack's hint type on its well (Hint.bar, Hint.item), so they read over
- * any picture. Hidden on touch, where no button is pressed. Purely
- * presentational.
+ * The footer of input hints a full-screen built-in shows (A Select · B Back):
+ * consumes `HintBar.frame` and `Hint.item` so every theme (Fantasy, Pixel,
+ * Cartoon, Neon, Anime, Candy, Default) styles it cohesively. Hidden on touch.
  */
 export function HintBar(props: HintBarProps) {
   return (
-    <View class={`pointer-events-none pointer-coarse:hidden ${packClass("Hint", "bar")} ${props.class ?? ""}`}>
+    <View class={`pointer-events-none pointer-coarse:hidden ${packClass("Hint", "bar")} ${packClass("HintBar", "frame")} ${props.class ?? ""}`}>
       <For each={props.hints}>
         {(h) => (
           <View class={packClass("Hint", "item")}>

@@ -194,7 +194,7 @@ export function BossBar(props: BossBarProps) {
         </>
       }>
         <View class={`flex-row items-center gap-x-1`}>
-          <Spinner size={18} name={t("hud.boss-bar.loading")} />
+          <Spinner size="sm" name={t("hud.boss-bar.loading")} />
           <Text class={`text-xs font-semibold tracking-label uppercase whitespace-nowrap text-fg-muted`} role="status">
             {t("hud.boss-bar.loading")}
           </Text>

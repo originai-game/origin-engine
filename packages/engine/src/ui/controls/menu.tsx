@@ -1,4 +1,4 @@
-import { Icon, Scroll, Show, Text, View, createChange, createPopup, definePrimitive, packClass, type ChangeDetails, type HostProps, type UiChild, type UiEvent } from "@origingame/engine/ui";
+import { Icon, Portal, Scroll, Show, Text, View, createChange, createPopup, definePrimitive, packClass, type ChangeDetails, type HostProps, type Placement, type UiChild, type UiEvent } from "@origingame/engine/ui";
 import { Button } from "./button";
 import { popupBounds } from "./popup-bounds";
 
@@ -6,8 +6,8 @@ export interface MenuOptions {
   /** Shown or not. Given, the game owns it: a press on the trigger reports `onOpenChange` with the next value; choosing an item, a press outside and `back` report false. Left out, the menu keeps its own. */
   open?: boolean | undefined;
   defaultOpen?: boolean | undefined;
-  /** Where it opens by its trigger: `bottom` (the default) or `top`. */
-  placement?: "bottom" | "top" | undefined;
+  /** Where it opens by its trigger (default `"bottom-start"`). */
+  placement?: Placement | undefined;
   /** Opened by the secondary button (a right click), a finger held, Shift+F10 or the Menu key on its trigger, at the pointer (a context menu); the trigger's own presses keep working. */
   context?: boolean | undefined;
   onOpenChange?: ((open: boolean, details: ChangeDetails) => void) | undefined;
@@ -18,10 +18,9 @@ export interface MenuOptions {
  * `Root` (the box its trigger sits in), `Trigger` (says it is expanded; a
  * press toggles it, or with `context` a right click, a held finger, Shift
  * +F10 or the Menu key opens it at the pointer), `Outside` (a press
- * outside closes it), `Point` (where a context menu anchors), `Content`
- * (role menu, modal while open: the arrows go round its items, `back`
- * closes it and the focus returns to the trigger) and `Item` (a press, Enter or Space chooses it
- * and closes the menu unless `closeOnSelect` is false).
+ * outside closes it), `Point` (where a context menu anchors with real
+ * `position: fixed`), `Content` (role menu, modal while open, mounted in a
+ * conditional popover `<Portal>`) and `Item`.
  */
 export const MenuPrimitive = definePrimitive({
   name: "Menu",
@@ -37,7 +36,10 @@ export const MenuPrimitive = definePrimitive({
         if (!open) ctx.store.set({ point: null });
         return change("open", open, why);
       },
-      placement: () => (ctx.store().point ? "bottom" : (ctx.options().placement ?? "bottom")),
+      placement: () => (ctx.store().point ? "bottom-start" : (ctx.options().placement ?? "bottom-start")),
+      offset: () => 4,
+      flip: () => true,
+      shift: () => true,
     });
     const openAt = (e: UiEvent) => {
       ctx.store.set({ point: e.value === "key" ? null : [e.x, e.y] });
@@ -62,7 +64,7 @@ export const MenuPrimitive = definePrimitive({
         },
       },
     }),
-    outside: slot({ present: (s) => s.open, use: (api) => [api.popup.outside] }),
+    outside: slot({ pack: "backdrop", class: "pointer-events-auto", present: (s) => s.open, use: (api) => [api.popup.outside] }),
     point: slot({
       present: (s) => s.point !== null,
       class: "fixed size-0 pointer-events-none",
@@ -71,10 +73,10 @@ export const MenuPrimitive = definePrimitive({
     content: slot({
       pack: "frame",
       role: "menu",
-      class: "@Layout.pane z-40 overflow-hidden",
+      class: "@Layout.pane z-40 overflow-hidden pointer-events-auto",
       present: (s) => s.open,
       use: (api) => [api.popup.content, api.bounds],
-      attrs: (s, p) => (s.point ? { anchor: `${p.api.popup.names.content}-point`, lift: [0, 0, 0], class: "" } : {}),
+      attrs: (s, p) => (s.point ? { anchor: `${p.api.popup.names.content}-point`, lift: [0, 0, 0] } : {}),
     }),
     item: slot<{ value?: string | undefined; checked?: boolean | undefined; radio?: boolean | undefined; danger?: boolean | undefined; closeOnSelect?: boolean | undefined; onSelect?: ((e: UiEvent) => void) | undefined }>({
       role: (_s, p) => (p.props.checked === undefined ? "menuitem" : p.props.radio ? "menuitemradio" : "menuitemcheckbox"),
@@ -106,21 +108,38 @@ export interface MenuProps extends MenuOptions {
 
 /**
  * A list of actions its trigger opens (NSH base's `Menu`; a dropdown menu
- * on a button), the `MenuPrimitive` dressed by the pack: the popup
- * (`Menu.frame`), which pops in by its own `starting:`, follows the
- * trigger's box, shifted inside the screen.
+ * on a button), mounted into a conditional popover `<Portal>` only while open.
  */
 export function Menu(props: MenuProps): UiChild {
-  return (
-    <MenuPrimitive.Root open={props.open} defaultOpen={props.defaultOpen} placement={props.placement} context={props.context} onOpenChange={props.onOpenChange} id={props.id} class={props.class}>
-      <MenuPrimitive.Trigger context={props.context}>{props.trigger}</MenuPrimitive.Trigger>
-      <MenuPrimitive.Outside />
-      <MenuPrimitive.Point />
-      <MenuPrimitive.Content label={props.label}>
-        <Scroll>{props.children}</Scroll>
-      </MenuPrimitive.Content>
-    </MenuPrimitive.Root>
-  );
+  const inst = MenuPrimitive.use(() => props);
+  return inst.part("root", {
+    id: props.id,
+    class: props.class,
+    get children() {
+      return [
+        inst.part("trigger", {
+          context: props.context,
+          get children() {
+            return props.trigger;
+          },
+        }),
+        <Show when={inst.state().open}>
+          <Portal layer="popover">
+            {() => [
+              inst.part("outside"),
+              inst.part("point"),
+              inst.part("content", {
+                label: props.label,
+                get children() {
+                  return <Scroll>{props.children}</Scroll>;
+                },
+              }),
+            ]}
+          </Portal>
+        </Show>,
+      ];
+    },
+  });
 }
 
 /** The same menu opened at the pointer by a right click, a held finger, Shift+F10 or the Menu key: `Menu` with `context`. */

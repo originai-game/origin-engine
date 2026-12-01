@@ -32,7 +32,7 @@ export const SwitchPrimitive = definePrimitive({
     root: slot({
       role: "switch",
       focus: "self",
-      class: "@Layout.content focus-visible:@Focus.ring group/switch flex-row items-center justify-between gap-3 min-h-control px-3 rounded-control",
+      class: "@Layout.content focus-visible:@Focus.ring group/switch flex-row items-center justify-between gap-3 min-h-control px-2 -mx-2 rounded-control disabled:text-fg-subtle",
       attrs: () => ({ haptic: "tick" }),
       use: (api) => [api.control],
     }),
@@ -57,9 +57,8 @@ export interface SwitchProps extends SwitchOptions, Omit<HostProps, keyof Switch
 
 /**
  * A setting that is on or off and takes effect at once (NSH base's
- * `Switch`), the `SwitchPrimitive` dressed by the pack: its track
- * (`Switch.track`), checked fill (`Switch.range`) and the thumb that moves
- * along it (`Switch.thumb`). The track keeps its edge in both states.
+ * `Switch`), aligned cleanly with `Checkbox` and `Radio` (`px-2 -mx-2`),
+ * dimming its label on `disabled`.
  */
 export function Switch(props: SwitchProps): UiChild {
   return (

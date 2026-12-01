@@ -1,4 +1,4 @@
-import { Show, Text, View, formatNumber, t } from "@origingame/engine/ui";
+import { Show, Text, View, formatNumber, packClass, t } from "@origingame/engine/ui";
 import "./rhythm.en.strings.ts";
 import { useDockedHudSlot } from "../../layout/hud-stage";
 
@@ -38,9 +38,9 @@ export function RhythmSongProgress(props: RhythmSongProgressProps) {
         <Show when={full() < 0.9} fallback={
           <View class={`flex-row w-full px-3 mt-1 justify-end`}>
             <View class={`@Layout.text max-w-full flex-row items-baseline gap-0.5 @max-reflow/song-progress-body:flex-wrap @max-reflow/song-progress-body:justify-end`}>
-              <Text class={`text-caption font-bold tabular-nums whitespace-nowrap text-fg text-stroke-3 text-stroke-bg`}>{props.elapsed}</Text>
+              <Text class={`text-caption font-bold tabular-nums whitespace-nowrap text-fg ${packClass("Hud", "text")}`}>{props.elapsed}</Text>
               <Show when={props.length !== ""}>
-                <Text class={`text-caption font-bold tabular-nums whitespace-nowrap text-fg-muted text-stroke-3 text-stroke-bg`}>
+                <Text class={`text-caption font-bold tabular-nums whitespace-nowrap text-fg-muted ${packClass("Hud", "text")}`}>
                   {t("rhythm.progress.length", { length: props.length })}
                 </Text>
               </Show>
@@ -49,9 +49,9 @@ export function RhythmSongProgress(props: RhythmSongProgressProps) {
         }>
           <View class={`flex-row w-full px-3 mt-1`}>
             <View class={`@Layout.text max-w-full flex-row items-baseline gap-0.5 @max-reflow/song-progress-body:flex-wrap`} style={{ marginLeft: `${full() * 100}%` }}>
-              <Text class={`text-caption font-bold tabular-nums whitespace-nowrap text-fg text-stroke-3 text-stroke-bg`}>{props.elapsed}</Text>
+              <Text class={`text-caption font-bold tabular-nums whitespace-nowrap text-fg ${packClass("Hud", "text")}`}>{props.elapsed}</Text>
               <Show when={props.length !== ""}>
-                <Text class={`text-caption font-bold tabular-nums whitespace-nowrap text-fg-muted text-stroke-3 text-stroke-bg`}>
+                <Text class={`text-caption font-bold tabular-nums whitespace-nowrap text-fg-muted ${packClass("Hud", "text")}`}>
                   {t("rhythm.progress.length", { length: props.length })}
                 </Text>
               </Show>

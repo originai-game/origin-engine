@@ -1,5 +1,5 @@
 import type { Texture } from "@origingame/engine";
-import {Show, Text, packClass, type UiEvent, View, formatNumber, t} from "@origingame/engine/ui";
+import { Show, Text, packClass, type UiEvent, View, formatNumber, t } from "@origingame/engine/ui";
 import { Spinner } from "../components/base/spinner";
 import { Button } from "../controls/button";
 import { InputGlyph } from "../controls/input-glyph";
@@ -35,47 +35,51 @@ export interface LoadingScreenProps {
 /**
  * The key art fills the screen. At its foot, over a shade that grows with
  * the words: where the player is going (an eyebrow and the place), the tip
- * on a cut smoked-glass plate, and the progress as the HUD's leaning bar
- * with a spinner and the figure; once ready, Continue (or nothing, when the
- * game does not wait). A press anywhere asks for the next tip. It sits over
- * a picture, so it resolves in the dark scheme in both schemes.
+ * on a plate, and the progress bar with a spinner and the figure; once
+ * ready, Continue (or nothing, when the game does not wait). Pressing the
+ * tip area or Next tip asks for the next tip once. It sits over a picture,
+ * so it resolves in the dark scheme in both schemes.
  */
 export function LoadingScreen(props: LoadingScreenProps) {
   const percent = () => (props.progress <= 0 ? 0 : props.progress >= 1 ? 1 : props.progress) * 100;
   return (
-    <ScreenStage stageClass="@container/loading-body"
+    <ScreenStage
+      stageClass="@container/loading-stage"
       screen="loading"
       scheme="dark"
       keyArt={props.keyArt}
       veil="foot"
       class={props.class}
       mainClass="@container/loading-body gap-xl"
-      onPress={(e) => props.onNextTip?.(e)}
     >
       <View class="flex-row items-end gap-10 @max-reflow/loading-body:flex-col @max-reflow/loading-body:items-stretch @max-reflow/loading-body:gap-4">
         <View class="flex-col gap-1 @Layout.fill transition duration-base ease-out starting:opacity-0 starting:translate-y-sm @max-reflow/loading-body:@Layout.pane">
-          <Text class={`${packClass("Screen", "note")} text-base uppercase tracking-kicker font-bold`}>{t("screen.loading.entering")}</Text>
+          <Text class={`${packClass("Screen", "note")} text-xs uppercase tracking-kicker font-bold text-fg-muted`}>{t("screen.loading.entering")}</Text>
           <Text class={`${packClass("Screen", "heading")} @max-reflow/loading-body:text-display-md`}>{props.place}</Text>
         </View>
-        <View class="flex-col gap-2 w-pane-lg max-w-full transition duration-base ease-out starting:opacity-0 starting:translate-y-sm @max-reflow/loading-body:w-full">
+        <View class={`flex-col gap-2 w-pane-lg max-w-full transition duration-base ease-out starting:opacity-0 starting:translate-y-sm @max-reflow/loading-body:w-full ${packClass("Plate", "frame")}`}>
           <View class="flex-row items-center gap-3">
-            <Text class={`@Layout.viewport ${packClass("Screen", "note")} text-base font-bold tracking-kicker uppercase`}>{t("screen.loading.tip")}</Text>
-            <Button variant="ghost" class={`${packClass("Screen", "note")} text-base font-semibold`} onPress={(e) => props.onNextTip?.(e)}>
-              <InputGlyph class="pointer-coarse:hidden" keyLabel={t("screen.loading.nextKey")} size="md" />
-              <Text>{t("screen.loading.next")}</Text>
-            </Button>
+            <Text class={`@Layout.viewport ${packClass("Screen", "note")} text-xs font-bold tracking-kicker uppercase text-hud-accent-ink`}>{t("screen.loading.tip")}</Text>
+            <Show when={props.onNextTip}>
+              <Button variant="ghost" size="sm" class="text-caption font-semibold" onPress={(e) => props.onNextTip?.(e)}>
+                <InputGlyph class="pointer-coarse:hidden" keyLabel={t("screen.loading.nextKey")} size="sm" />
+                <Text>{t("screen.loading.next")}</Text>
+              </Button>
+            </Show>
           </View>
-          <Text class={`${packClass("Screen", "note")} text-xl leading-snug font-semibold normal-case tracking-normal`}>{props.tip}</Text>
-          <View class="text-base text-fg-muted phone-landscape:hidden">{props.lore?.()}</View>
+          <Text class="text-lg leading-snug font-semibold text-fg">{props.tip}</Text>
+          <Show when={props.lore}>
+            <View class="text-caption text-fg-muted phone-landscape:hidden">{props.lore?.()}</View>
+          </Show>
         </View>
       </View>
       <View class="flex-row items-center gap-panel">
         <Show when={!props.ready}>
-          <Spinner size={24} name={t("screen.loading.busy")} />
+          <Spinner size="md" name={t("screen.loading.busy")} />
         </Show>
         <Progress class="@Layout.viewport" value={percent()} label={props.place} />
         <Show when={!props.ready && props.status}>
-          <Text class={`${packClass("Screen", "note")} text-base uppercase tracking-label font-semibold`}>{props.status}</Text>
+          <Text class={`${packClass("Screen", "note")} text-caption uppercase tracking-label font-semibold`}>{props.status}</Text>
         </Show>
         <Show when={!(props.ready && props.waits)}>
           <Text class={`min-w-xl text-end tabular-nums whitespace-nowrap ${packClass("Screen", "heading")} text-display-sm @max-reflow/loading-body:text-title`}>

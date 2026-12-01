@@ -69,7 +69,7 @@ export function StrategyQueue(props: StrategyQueueProps) {
               </Show>
               <Show when={q().state !== "waiting" && q().timeText !== ""}>
                 <View class="absolute inset-x-0 inset-y-0 flex-row items-center justify-center">
-                  <Text class={` text-title leading-none font-bold tabular-nums whitespace-nowrap text-stroke-3 text-stroke-bg`}>
+                  <Text class={` text-title leading-none font-bold tabular-nums whitespace-nowrap ${packClass("Hud", "text")}`}>
                     {q().timeText}
                   </Text>
                 </View>

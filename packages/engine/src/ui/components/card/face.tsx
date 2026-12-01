@@ -1,5 +1,7 @@
 import type { Texture } from "@origingame/engine";
 import { Icon, Image, Show, Text, packClass, View, t } from "@origingame/engine/ui";
+import { Badge } from "../../controls/badge";
+import { RichText, type RichSpan } from "../../controls/rich-text";
 import "./card.en.strings.ts";
 
 export interface CardFaceProps {
@@ -20,50 +22,107 @@ export interface CardFaceProps {
   rarity: string;
   /** The rules text as the game words it, every number already computed; it wraps, up to four lines and then an ellipsis, and the art window gives it the room. */
   text: string;
-  /** Dims the art and the frame (a card that cannot be played or is not owned); the words keep their ink. */
+  /** Optional rich rules spans (takes precedence over plain text when provided). */
+  spans?: ReadonlyArray<RichSpan> | undefined;
+  /** Dims the art region while keeping the card plate and text opaque and legible. */
   dim?: boolean;
+  /** Optional lock/unplayable reason banner displayed across the bottom of the art box. */
+  lockReason?: string | undefined;
   /** How short its place is: empty is full height; medium, small and tiny clamp the rules text to 3, 2 and 1 lines (tiny also drops the type line). */
   size?: string;
 }
 
+const RARITIES = new Set(["common", "uncommon", "rare", "epic", "legendary", "mythic"]);
+
+function parseRulesSpans(text: string): RichSpan[] {
+  const tokens = text.split(/(\s+)/).filter((part) => part.length > 0 && !/^\s+$/.test(part));
+  return tokens.map((word) => {
+    if (/^[+-]?\d+(?:\.\d+)?%?\.?$/.test(word)) {
+      return { text: word, bold: true, tone: "accent" };
+    }
+    return { text: word };
+  });
+}
+
 /**
  * One card's face: the cost gem, the art window over its rarity's glow,
- * the name on its plate, the type line and the rules text. It draws what
- * the game words and reports nothing; the hand, the collection and the
- * reward wrap it in their buttons. It fills the box it is given (give the
- * box the card's aspect ratio). The frame wears its type's colour; the
- * name takes two lines and the rules text four, each ending in an
- * ellipsis at a whole line, and the art window yields its height to them.
+ * the name on its header plate, the type line and the rules text rendered
+ * via RichText. Uses the pack's Card.* slots so every theme (including
+ * Pixel and Fantasy) frames card titles cleanly without border overlap.
  */
 export function CardFace(props: CardFaceProps) {
+  const rarity = () => (RARITIES.has(props.rarity) ? props.rarity : "common");
+  const isTiny = () => props.size === "tiny";
+  const isSmall = () => props.size === "small" || isTiny();
+  const isMedium = () => props.size === "medium" || isSmall();
+  const rulesSpans = () => props.spans ?? (props.text ? parseRulesSpans(props.text) : []);
   return (
-    <View class={`@container/card-face-body group/cardface rounded-card bg-layer-2 text-rim-strong @Layout.viewport size-full p-1 gap-0.5 overflow-hidden data-type-attack:text-danger data-type-skill:text-info data-type-power:text-epic data-type-curse:text-fg-muted data-type-status:text-fg-muted data-type-relic:text-gold data-dim:text-rim ${props.class ?? ""}`} data-framed={props.rarity === "rare" || props.rarity === "epic" || props.rarity === "legendary" || props.rarity === "mythic"} data-type-attack={(props.type) === 'attack'} data-type-curse={(props.type) === 'curse'} data-type-power={(props.type) === 'power'} data-type-relic={(props.type) === 'relic'} data-type-skill={(props.type) === 'skill'} data-type-status={(props.type) === 'status'} data-dim={props.dim === true} data-medium={props.size === 'medium'|| props.size === 'small'|| props.size === 'tiny'} data-small={props.size === 'small'|| props.size === 'tiny'} data-tiny={props.size === 'tiny'}>
-      <View class="absolute bg-linear-to-b from-current to-transparent to-32% opacity-faint inset-0" />
-      <View class={`flex-row items-center @Layout.fill min-h-9/50 justify-center rounded-card bg-tile-pressed text-border-strong gap-0 overflow-hidden`}>
-        <View class="absolute opacity-dim inset-0" />
-        <Show when={props.art} fallback={
-            <Icon class="w-14/25 h-19/25 text-fg " name={props.icon} />
-        }>
-          <Image class="absolute object-cover inset-0 size-full" src={props.art} />
+    <View
+      class={`@container/card-face-body group/cardface relative flex-col size-full overflow-hidden @Layout.viewport p-1.5 gap-1 text-fg ${packClass("Card", "frame")} ${packClass("Card", "rarity", rarity())} data-type-attack:text-danger data-type-skill:text-info data-type-power:text-epic data-type-curse:text-fg-muted data-type-status:text-fg-muted data-type-relic:text-gold ${props.class ?? ""}`}
+      data-framed={props.rarity === "rare" || props.rarity === "epic" || props.rarity === "legendary" || props.rarity === "mythic"}
+      data-type-attack={props.type === "attack"}
+      data-type-curse={props.type === "curse"}
+      data-type-power={props.type === "power"}
+      data-type-relic={props.type === "relic"}
+      data-type-skill={props.type === "skill"}
+      data-type-status={props.type === "status"}
+      data-dim={props.dim === true}
+      data-medium={isMedium()}
+      data-small={isSmall()}
+      data-tiny={isTiny()}
+    >
+      <View class="absolute inset-0 bg-linear-to-b from-current to-transparent to-32% opacity-faint pointer-events-none" />
+      <View class={`relative flex-row items-center @Layout.fill min-h-9/50 justify-center overflow-hidden ${packClass("Card", "art")}`}>
+        <Show
+          when={props.art}
+          fallback={<Icon class="w-14/25 h-19/25 text-fg group-data-dim/cardface:opacity-dim group-data-dim/cardface:grayscale" name={props.icon} />}
+        >
+          <Image class="absolute object-cover inset-0 size-full group-data-dim/cardface:opacity-dim group-data-dim/cardface:grayscale" src={props.art} />
+        </Show>
+        <Show when={(props.lockReason ?? "") !== ""}>
+          <Badge
+            tone="danger"
+            variant="solid"
+            class="absolute inset-x-xs bottom-xs justify-center pointer-events-none"
+          >
+            <Icon class="size-icon-xxs shrink-0" name="lock" />
+            <Text class="whitespace-nowrap truncate">{props.lockReason}</Text>
+          </Badge>
         </Show>
       </View>
-      <Text class={`text-center line-clamp-2 text-base @max-xs/card-face-body:text-caption font-bold leading-tight ${packClass("Plate", "frame", "tag")} overflow-hidden group-data-medium/cardface:line-clamp-1`}>
-        {props.name}
-      </Text>
-      <Show when={props.typeLabel}>
-        <Text class={`text-center whitespace-nowrap text-ellipsis text-2xs font-bold tracking-label uppercase text-fg-muted overflow-hidden group-data-type-attack/cardface:text-danger group-data-type-skill/cardface:text-info group-data-type-power/cardface:text-epic group-data-type-curse/cardface:text-fg-muted group-data-tiny/cardface:hidden`}>
+      <View class={`@Layout.content w-full px-1.5 py-0.5 ${packClass("Card", "header")}`}>
+        <Text class="text-center line-clamp-2 text-caption @max-xs/card-face-body:text-xs font-bold leading-tight text-fg overflow-hidden group-data-medium/cardface:line-clamp-1">
+          {props.name}
+        </Text>
+      </View>
+      <Show when={props.typeLabel && !isTiny()}>
+        <Text class="text-center whitespace-nowrap text-ellipsis text-2xs leading-snug py-0.5 font-bold tracking-label uppercase text-fg-muted overflow-hidden group-data-type-attack/cardface:text-danger group-data-type-skill/cardface:text-info group-data-type-power/cardface:text-epic group-data-type-curse/cardface:text-fg-muted">
           {props.typeLabel}
         </Text>
       </Show>
-      <Show when={props.text}>
-        <Text class={`text-center line-clamp-4 text-caption leading-snug text-fg bg-tile-pressed rounded-control py-0.5 px-1 overflow-hidden group-data-medium/cardface:line-clamp-3 group-data-small/cardface:line-clamp-2 group-data-tiny/cardface:line-clamp-1`}>
-          {props.text}
-        </Text>
+      <Show when={rulesSpans().length > 0}>
+        <View class={`@Layout.content w-full overflow-hidden px-1.5 py-1 ${packClass("Card", "rules")}`}>
+          <Show
+            when={props.spans || (!isSmall() && props.text.length <= 120)}
+            fallback={
+              <Text class="text-center line-clamp-4 text-xs leading-snug text-fg overflow-hidden group-data-medium/cardface:line-clamp-3 group-data-small/cardface:line-clamp-2 group-data-tiny/cardface:line-clamp-1">
+                {props.text}
+              </Text>
+            }
+          >
+            <RichText
+              spans={rulesSpans()}
+              class="justify-center text-center text-xs leading-snug text-fg"
+            />
+          </Show>
+        </View>
       </Show>
-      <View class="absolute inset-0 pointer-events-none hidden group-data-framed/cardface:flex nine-card-frame" />
       <Show when={props.cost}>
-        <View class={`flex-row items-center absolute start-xs top-xs size-sm justify-center rounded-capsule bg-linear-to-b from-hud-accent-hi to-hud-accent text-hud-accent-fg shadow-plate inset-ring-hairline inset-ring-sheen text-base font-bold gap-0`} label={t("card.face.cost", { cost: props.cost })}>
-          <Text class="whitespace-nowrap ">{props.cost}</Text>
+        <View
+          class={`flex-row items-center justify-center absolute start-xs top-xs size-sm gap-0 text-base font-bold ${packClass("Card", "cost")}`}
+          label={t("card.face.cost", { cost: props.cost })}
+        >
+          <Text class="whitespace-nowrap tabular-nums">{props.cost}</Text>
         </View>
       </Show>
     </View>

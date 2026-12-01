@@ -1,22 +1,34 @@
 import { View, packClass } from "@origingame/engine/ui";
 
+export type MeterRegion = "optimum" | "suboptimum" | "poor";
+export type MeterSize = "sm" | "md" | "lg";
+
+const TRACK_SIZE: Record<MeterSize, string> = {
+  sm: "h-meter-thin",
+  md: "h-meter",
+  lg: "h-meter-lg",
+};
+
 export interface MeterProps {
   value: number;
   /** The range; default 0 to 1. */
   min?: number | undefined;
   max?: number | undefined;
-  /** Where the value lies against the meter's optimum, as the game judges it: the fill wears its colour. */
-  region?: "optimum" | "suboptimum" | "poor" | undefined;
+  /** Where the value lies against the meter's optimum: dressed via `Meter.fill.<region>`. */
+  region?: MeterRegion | undefined;
+  /** Track height step: `"sm"`, `"md"` (default), or `"lg"`. */
+  size?: MeterSize | undefined;
   class?: string | undefined;
   label?: string | undefined;
 }
 
 /**
- * A track whose fill wears its value's region: good, middling or poor. The
- * pack draws its track (`Progress.track`); the fill is the region's colour,
- * not the pack's drawn range, whose art has one colour of its own.
+ * A track whose fill wears its region's pack slot (`Meter.track` and
+ * `Meter.fill.{optimum,suboptimum,poor}`).
  */
 export function Meter(props: MeterProps) {
+  const size = () => props.size ?? "md";
+  const region = () => props.region ?? "optimum";
   const min = () => (Number.isFinite(props.min) ? props.min! : 0);
   const max = () => (Number.isFinite(props.max) ? props.max! : 1);
   const value = () => (Number.isFinite(props.value) ? props.value : min());
@@ -28,12 +40,11 @@ export function Meter(props: MeterProps) {
       valueMin={min()}
       valueMax={max()}
       valueNow={value()}
-      class={`group/meter ${packClass("Progress", "track")} ${props.class ?? ""}`}
-      data-suboptimum={props.region === "suboptimum"}
-      data-poor={props.region === "poor"}
+      class={`${packClass("Meter", "track")} ${TRACK_SIZE[size()]} ${props.class ?? ""}`}
+      data-region={region()}
     >
       <View
-        class={`h-full min-w-dot-lg rounded-capsule bg-success inset-shadow-lit ${packClass("Bar", "fill")} data-empty:hidden group-data-suboptimum/meter:bg-warn group-data-poor/meter:bg-danger`}
+        class={`h-full min-w-dot-lg ${packClass("Meter", "fill", region())} ${packClass("Bar", "fill")} data-empty:hidden`}
         data-empty={fraction() <= 0}
         style={{ width: `${fraction() * 100}%` }}
       />

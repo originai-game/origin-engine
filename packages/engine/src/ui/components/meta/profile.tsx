@@ -90,7 +90,7 @@ export function Profile(props: ProfileProps) {
                             <View class={`@Layout.grid grid-cols-fill-tile @max-reflow/profile-body:grid-cols-1`} role="list" label={t("profile.stats")}>
                               <For each={props.stats}>
                                 {(s) => (
-                                <View class={`transition duration-control gap-1 data-selected:inset-ring-regular data-selected:inset-ring-accent data-done:inset-ring-regular data-done:inset-ring-success active:inset-ring-regular active:inset-ring-accent data-locked:scale-100 data-down:opacity-dim ${packClass("Plate", "frame")}`} role="listitem">
+                                <View class={`transition duration-control gap-1 ${packClass("Plate", "frame")}`} role="listitem">
                                   <View class={`font-semibold text-xs leading-snug text-fg-muted tracking-label uppercase`}>
                                     <Text>{s().label}</Text>
                                   </View>

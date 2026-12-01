@@ -2,6 +2,7 @@ import { For, Icon, Scroll, Show, Text, View, packClass, t, type UiEvent } from 
 import { Button } from "../controls/button";
 import { TextField } from "../controls/field";
 import { InputGlyph } from "../controls/input-glyph";
+import { ScreenHeader } from "../layout/screen-chrome";
 import { ScreenStage } from "../layout/screen-stage";
 import "./controls.en.strings.ts";
 
@@ -96,32 +97,24 @@ export function ControlsScreen(props: ControlsScreenProps) {
     );
   };
   return (
-    <ScreenStage stageClass="@container/controls-body"
+    <ScreenStage stageClass="@container/controls-stage"
       screen="controls"
       glass
       class={props.class}
       mainClass="@container/controls-body @Layout.fill gap-y-4"
       onAction={{ back: (e) => props.onBack?.(e), details: (e) => props.onReset?.(e) }}
       header={() => (
-      <View class="flex-row min-h-row items-center gap-x-4 py-1 px-4 @max-reflow/controls-body:flex-wrap @max-reflow/controls-body:gap-y-1">
-        <Show when={props.onBack}>
-          <Button size="sm" class="@max-reflow/controls-body:-ms-2" onPress={(e) => props.onBack?.(e)}>
-            <View class="flex-row items-center gap-x-1">
-              <Icon class="size-icon-sm rtl:-scale-x-100 " name="back" />
-              <Text class="">{t("screen.common.back")}</Text>
-            </View>
-          </Button>
-        </Show>
-        <Text class="font-display text-display-lg font-bold leading-tight tracking-xs text-fg text-shadow-lift text-shadow-bg @max-reflow/controls-body:text-3xl">
-          {t("screen.controls.title")}
-        </Text>
-        <View class="@Layout.fill" />
-        <Show when={props.onReset}>
-          <Button size="sm" variant="ghost" onPress={(e) => props.onReset?.(e)}>
-            <Text>{t("screen.controls.reset")}</Text>
-          </Button>
-        </Show>
-      </View>
+        <ScreenHeader
+          title={t("screen.controls.title")}
+          onBack={props.onBack}
+          backLabel={t("screen.common.back")}
+          divider
+          actions={props.onReset ? () => (
+            <Button size="sm" variant="ghost" onPress={(e) => props.onReset?.(e)}>
+              <Text>{t("screen.controls.reset")}</Text>
+            </Button>
+          ) : undefined}
+        />
       )}
     >
       <View class="@Layout.content flex-row flex-wrap items-end gap-x-4 gap-y-2">

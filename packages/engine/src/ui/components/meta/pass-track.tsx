@@ -137,7 +137,7 @@ export function PassTrack(props: PassTrackProps) {
                                     </Button>
                                   </Show>
                               }>
-                                <View class={`flex-row items-center mt-auto text-xs font-bold tracking-label uppercase text-fg-muted gap-0.5 data-kind-claimed:bg-none data-kind-claimed:bg-success data-kind-claimed:nine-none data-kind-claimed:text-success-fg ${packClass("Chip", "frame")}`} data-kind-claimed={true}>
+                                <View class={`flex-row items-center mt-auto text-xs font-bold tracking-label uppercase gap-0.5 ${packClass("Chip", "frame", "success")}`}>
                                   <Icon class="size-icon-xxs" name="check" />
                                   <Text class="whitespace-nowrap">{t("meta.claimed")}</Text>
                                 </View>
@@ -183,7 +183,7 @@ export function PassTrack(props: PassTrackProps) {
                                     </Button>
                                   </Show>
                               }>
-                                <View class={`flex-row items-center mt-auto text-xs font-bold tracking-label uppercase text-fg-muted gap-0.5 data-kind-claimed:bg-none data-kind-claimed:bg-success data-kind-claimed:nine-none data-kind-claimed:text-success-fg ${packClass("Chip", "frame")}`} data-kind-claimed={true}>
+                                <View class={`flex-row items-center mt-auto text-xs font-bold tracking-label uppercase gap-0.5 ${packClass("Chip", "frame", "success")}`}>
                                   <Icon class="size-icon-xxs" name="check" />
                                   <Text class="whitespace-nowrap">{t("meta.claimed")}</Text>
                                 </View>

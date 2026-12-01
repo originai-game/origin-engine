@@ -1,4 +1,5 @@
-import { Show, Text, View, apiEvent, createChange, definePrimitive, formatNumber, type ChangeDetails, type UiChild, type UiEvent } from "@origingame/engine/ui";
+import { Icon, Show, Text, View, apiEvent, createChange, createSignal, definePrimitive, formatNumber, packClass, type ChangeDetails, type UiChild, type UiEvent } from "@origingame/engine/ui";
+import { IconButton } from "./icon-button";
 
 export interface FieldOptions {
   /** The value. Given, the game owns it and writes back each `onValueChange`. Left out, the field keeps its own, from `defaultValue`. */
@@ -21,11 +22,7 @@ export interface FieldOptions {
 
 /**
  * A labelled text field's primitive (ui-sdk's `fieldPrimitive` and its
- * text field): `Root` (the group, `data-invalid` and `data-disabled`),
- * `Label`, `Control` and `Area` (the single- and multi-line text `Input`: typing reports the value, cut to
- * `maxLength`; Enter submits a single-line one; it says it is invalid and
- * is described by the error or the description), `Description`, `Error`
- * (role alert) and `Count` (the characters typed of `maxLength`).
+ * text field): `Root`, `Label`, `Control`, `Area`, `Description`, `Error`, and `Count`.
  */
 export const FieldPrimitive = definePrimitive({
   name: "Field",
@@ -78,6 +75,18 @@ export interface TextFieldProps extends FieldOptions {
   /** A line under the field explaining it; replaced by `error` while there is one. */
   description?: string | undefined;
   type?: "text" | "password" | "number" | "email" | "url" | "tel" | "search" | undefined;
+  /** Optional leading atlas icon inside the field frame. */
+  leadingIcon?: string | undefined;
+  /** Optional trailing atlas icon inside the field frame. */
+  trailingIcon?: string | undefined;
+  /** Optional leading text prefix (e.g. `"@"`, `"https://"`). */
+  prefix?: string | undefined;
+  /** Optional trailing text suffix (e.g. `"ms"`, `"gold"`). */
+  suffix?: string | undefined;
+  /** Show a clear button when the field has text and is editable. */
+  clearable?: boolean | undefined;
+  /** For `type="password"`, show an eye toggle to reveal/hide the password (default true when `type="password"`). */
+  revealPassword?: boolean | undefined;
   autofocus?: boolean | undefined;
   /** A stable id: the probe's `#id`, and with no `value` its own text is checkpointed. */
   id?: string | undefined;
@@ -85,15 +94,42 @@ export interface TextFieldProps extends FieldOptions {
   class?: string | undefined;
 }
 
-export interface TextAreaProps extends Omit<TextFieldProps, "type" | "onSubmit"> {
+export interface TextAreaProps extends Omit<TextFieldProps, "type" | "onSubmit" | "leadingIcon" | "trailingIcon" | "prefix" | "suffix" | "clearable" | "revealPassword"> {
   /** Lines tall at least (default 3). */
   rows?: number | undefined;
 }
 
-function FieldShell(props: TextAreaProps & { type?: TextFieldProps["type"]; multiline?: boolean | undefined; onSubmit?: ((e: UiEvent) => void) | undefined }): UiChild {
+type ShellProps = TextAreaProps & {
+  type?: TextFieldProps["type"];
+  leadingIcon?: string | undefined;
+  trailingIcon?: string | undefined;
+  prefix?: string | undefined;
+  suffix?: string | undefined;
+  clearable?: boolean | undefined;
+  revealPassword?: boolean | undefined;
+  multiline?: boolean | undefined;
+  onSubmit?: ((e: UiEvent) => void) | undefined;
+};
+
+function FieldShell(props: ShellProps): UiChild {
   const inst = FieldPrimitive.use(() => props);
+  const revealed = createSignal(false);
   const hasError = () => (props.error ?? "") !== "";
+  const hasDescription = () => (props.description ?? "") !== "";
+  const showFooter = () => hasError() || hasDescription() || Boolean(props.maxLength);
+  const showReveal = () => !props.multiline && props.type === "password" && props.revealPassword !== false;
+  const hasAffordances = () =>
+    !props.multiline &&
+    Boolean(props.leadingIcon || props.trailingIcon || props.prefix || props.suffix || props.clearable || showReveal());
+  const effectiveType = () => (props.type === "password" && revealed() ? "text" : props.type);
+  const canClear = () =>
+    Boolean(props.clearable) &&
+    inst.state().value.length > 0 &&
+    !inst.state().disabled &&
+    !inst.state().readOnly;
+
   return inst.part("root", {
+    id: props.id,
     class: props.class,
     label: props.label,
     children: [
@@ -103,22 +139,83 @@ function FieldShell(props: TextAreaProps & { type?: TextFieldProps["type"]; mult
           <Text class="text-danger font-bold" hidden>*</Text>
         </Show>
       </View>,
-      inst.part(props.multiline ? "area" : "control", {
-        rows: props.multiline ? (props.rows ?? 3) : undefined,
-        label: props.label,
-        description: props.error || props.description,
-        placeholder: props.placeholder,
-        type: props.type,
-        maxLength: props.maxLength,
-        autofocus: props.autofocus,
-      }),
-      <Show when={inst.api.invalid() || props.description || props.maxLength}>
+      <Show
+        when={hasAffordances()}
+        fallback={inst.part(props.multiline ? "area" : "control", {
+          rows: props.multiline ? (props.rows ?? 3) : undefined,
+          label: props.label,
+          description: props.error || props.description,
+          placeholder: props.placeholder,
+          type: effectiveType(),
+          maxLength: props.maxLength,
+          autofocus: props.autofocus,
+        })}
+      >
+        <View
+          class={`flex-row items-center gap-sm w-full ${packClass("Field", "frame")} focus-within:inset-ring-regular focus-within:inset-ring-accent`}
+          invalid={inst.api.invalid() || undefined}
+          disabled={inst.state().disabled || undefined}
+        >
+          <Show when={props.leadingIcon}>
+            <Icon name={props.leadingIcon!} class="size-icon-sm text-fg-muted @Layout.content" />
+          </Show>
+          <Show when={props.prefix}>
+            <Text class="text-sm text-fg-muted whitespace-nowrap @Layout.content">{props.prefix}</Text>
+          </Show>
+          {inst.part("control", {
+            class: "@Layout.viewport min-w-0 bg-transparent bg-none nine-none shadow-none inset-shadow-none inset-ring-0 border-0 p-0 min-h-0 focus-visible:outline-0 focus-visible:inset-ring-0",
+            label: props.label,
+            description: props.error || props.description,
+            placeholder: props.placeholder,
+            type: effectiveType(),
+            secret: props.type === "password" ? !revealed() : undefined,
+            maxLength: props.maxLength,
+            autofocus: props.autofocus,
+          })}
+          <Show when={props.suffix}>
+            <Text class="text-sm text-fg-muted whitespace-nowrap @Layout.content">{props.suffix}</Text>
+          </Show>
+          <Show when={canClear()}>
+            <IconButton
+              variant="ghost-muted"
+              size="sm"
+              icon="close"
+              label="Clear"
+              onPress={(e) => void inst.api.set("", { reason: "clear", event: e })}
+            />
+          </Show>
+          <Show when={showReveal()}>
+            <IconButton
+              variant="ghost-muted"
+              size="sm"
+              icon={revealed() ? "eyeOff" : "eye"}
+              label={revealed() ? "Hide password" : "Show password"}
+              pressed={revealed()}
+              onPress={() => revealed.set(!revealed())}
+            />
+          </Show>
+          <Show when={props.trailingIcon}>
+            <Icon name={props.trailingIcon!} class="size-icon-sm text-fg-muted @Layout.content" />
+          </Show>
+        </View>
+      </Show>,
+      <Show when={showFooter()}>
         <View class="flex-row items-start gap-2">
-          <Show when={hasError()} fallback={inst.part("description", { children: props.description ?? "" })}>
+          <Show
+            when={hasError()}
+            fallback={
+              <Show when={hasDescription()}>
+                {inst.part("description", { children: props.description })}
+              </Show>
+            }
+          >
             {inst.part("error", { children: props.error })}
           </Show>
           <Show when={props.maxLength}>
-            {inst.part("count", { max: props.maxLength ?? 0, children: () => `${formatNumber(inst.state().value.length)} / ${formatNumber(props.maxLength ?? 0)}` })}
+            {inst.part("count", {
+              max: props.maxLength ?? 0,
+              children: () => `${formatNumber(inst.state().value.length)} / ${formatNumber(props.maxLength ?? 0)}`,
+            })}
           </Show>
         </View>
       </Show>,
@@ -127,11 +224,8 @@ function FieldShell(props: TextAreaProps & { type?: TextFieldProps["type"]; mult
 }
 
 /**
- * A labelled single-line text field, the `FieldPrimitive` dressed by the
- * pack: the label (`Field.label`, with a required mark), the field box
- * (`Field.frame`, every state), and under it the description
- * (`Field.hint`), or the error while there is one (`Field.error`), and a
- * character count when it has a `maxLength`.
+ * A labelled single-line text field supporting leading/trailing icons,
+ * prefix/suffix labels, clearable button, and password reveal toggle.
  */
 export function TextField(props: TextFieldProps): UiChild {
   return <FieldShell {...props} />;
@@ -148,7 +242,8 @@ export const ground = "panel";
 
 export const fixtures: Record<string, Partial<TextFieldProps>> = {
   default: { label: "Display name", placeholder: "Your name", value: "", onValueChange: change },
-  described: { label: "Clan tag", description: "2 to 5 letters.", value: "NYX", maxLength: 5, required: true, onValueChange: change },
+  described: { label: "Clan tag", description: "2 to 5 letters.", prefix: "[", suffix: "]", value: "NYX", maxLength: 5, required: true, clearable: true, onValueChange: change },
+  password: { label: "Password", type: "password", value: "hunter2", leadingIcon: "lock", onValueChange: change },
   error: { label: "Email", value: "nyx@", error: "Enter a full address.", type: "email", onValueChange: change },
   disabled: { label: "Server", value: "eu-west", disabled: true },
   readonly: { label: "Account", value: "0037", readOnly: true },

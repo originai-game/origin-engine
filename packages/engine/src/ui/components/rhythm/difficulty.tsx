@@ -25,7 +25,7 @@ export function RhythmDifficulty(props: RhythmDifficultyProps) {
   return (
     <View class={`@container/difficulty-body @Layout.content max-w-full flex-col gap-1 w-full text-fg ${props.class ?? ""}`} label={props.title !== "" ? props.title : t("rhythm.difficulty.title")}>
       <View class={`flex-row @Layout.pane w-full`}>
-        <Text class={`text-xs font-semibold tracking-label uppercase @Layout.text whitespace-nowrap text-fg text-stroke-3 text-stroke-bg overflow-hidden`}>
+        <Text class={`text-xs font-semibold tracking-label uppercase @Layout.text whitespace-nowrap text-fg ${packClass("Hud", "text")} overflow-hidden`}>
           {props.title !== "" ? props.title : t("rhythm.difficulty.title")}
         </Text>
       </View>

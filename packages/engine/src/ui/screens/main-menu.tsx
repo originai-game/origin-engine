@@ -1,9 +1,8 @@
 import type { Texture } from "@origingame/engine";
 import { Icon, Show, Text, packClass, type UiEvent, View, t } from "@origingame/engine/ui";
 import { Art } from "../controls/art";
-import { Button } from "../controls/button";
-import { HintBar } from "../controls/hint-bar";
 import { MenuEntry, MenuList } from "../controls/menu-list";
+import { ScreenFooter } from "../layout/screen-chrome";
 import { ScreenStage } from "../layout/screen-stage";
 import "./main-menu.en.strings.ts";
 
@@ -60,37 +59,47 @@ export function MainMenuScreen(props: MainMenuScreenProps) {
       background={props.background}
       veil="side"
       class={props.class}
+      stageClass="@container/main-menu-stage"
       mainClass="@container/main-menu-body justify-center gap-xxl transition duration-pulse ease-out starting:opacity-0 starting:-translate-x-xl phone-portrait:starting:translate-x-0 phone-portrait:starting:translate-y-xl phone-landscape:gap-3"
       aside={
         props.news !== ""
           ? () => (
-              <Button variant="ghost"
-                class={`flex-row items-center justify-start text-start gap-md w-pane-xs max-w-full ${packClass("Plate", "frame")}`}
-                onPress={(e) => props.onNews?.(e)}
+              <View
+                role={props.onNews ? "button" : "region"}
                 tabIndex={props.onNews ? 0 : -1}
+                label={t("screen.main-menu.newsEyebrow")}
+                description={props.news}
+                class={`flex-row items-center justify-between text-start gap-md w-pane-sm max-w-full transition duration-control ${packClass("Plate", "frame")} ${props.onNews ? "hover:bg-surface-hover active:scale-press focus-visible:@Focus.ring" : ""}`}
+                onPress={props.onNews ? (e) => props.onNews?.(e) : undefined}
               >
-                <View class="gap-y-0.5 @Layout.viewport">
-                  <Text class="text-sm font-bold tracking-kicker uppercase text-fg-muted">
+                <View class="gap-y-1 @Layout.viewport">
+                  <Text class="text-xs font-bold tracking-kicker uppercase text-hud-accent-ink">
                     {t("screen.main-menu.newsEyebrow")}
                   </Text>
-                  <Text class="text-lg leading-snug font-semibold line-clamp-2">
+                  <Text class="text-base leading-snug font-semibold text-fg line-clamp-2">
                     {props.news}
                   </Text>
                 </View>
                 <Show when={props.onNews}>
-                  <Icon class="size-icon @Layout.content rtl:-scale-x-100 rtl:scale-y-100" name="chevronRight" />
+                  <Icon class="size-icon text-fg-muted @Layout.content rtl:-scale-x-100 rtl:scale-y-100" name="chevronRight" />
                 </Show>
-              </Button>
+              </View>
             )
           : undefined
       }
       footer={() => (
-        <View class="flex-row items-center justify-between gap-x-6 w-full">
-          <HintBar hints={[{ action: "confirm", label: t("screen.common.select") }]} />
-          <Text class={`tabular-nums ${packClass("Screen", "note")}`}>
-            {props.version}
-          </Text>
-        </View>
+        <ScreenFooter
+          hints={[{ action: "confirm", label: t("screen.common.select") }]}
+          meta={
+            props.version !== ""
+              ? () => (
+                  <Text class={`tabular-nums text-caption font-semibold ${packClass("Plate", "frame", "tag")}`}>
+                    {props.version}
+                  </Text>
+                )
+              : undefined
+          }
+        />
       )}
     >
       <Show
@@ -131,7 +140,9 @@ export function MainMenuScreen(props: MainMenuScreenProps) {
         <Show when={props.onQuit}>
           <MenuEntry id="quit" label={t("screen.main-menu.quit")} onPress={(e) => props.onQuit?.(e)} minor danger />
         </Show>
-        <View>{props.extra?.()}</View>
+        <Show when={props.extra}>
+          <View>{props.extra?.()}</View>
+        </Show>
       </MenuList>
     </ScreenStage>
   );

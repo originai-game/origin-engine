@@ -1,5 +1,5 @@
 import type { Texture } from "@origingame/engine";
-import {For, Icon, Show, Text, packClass, type UiEvent, View, t} from "@origingame/engine/ui";
+import { For, Scroll, Show, Text, packClass, type UiEvent, View, t } from "@origingame/engine/ui";
 import { Button } from "../../controls/button";
 import { useDockedHudSlot } from "../../layout/hud-stage";
 import { CardFace } from "./face";
@@ -22,59 +22,83 @@ export interface CardHandProps {
 }
 
 /**
- * The player's hand: cards side by side, overlapping as the hand grows so
- * every card keeps a visible edge, turned along a fan when the game asks
- * for one. The selected card rises; when the game says it is playable a
- * Play plate sits on it. A card the game says cannot be played is not
- * disabled (it can still be picked up and read) but carries the
- * unplayable mark and data-playable=false, and never reports play.
- * Reports select (a card's key: tap, Enter, pad A) and play (the Play
- * plate, or X / pad Y on a focused playable card, its key). The game
- * decides legality, cost and targets.
+ * The player's hand: cards fanned on desktop with lifted hover z-index and
+ * clamped Play action, collapsing cleanly into a horizontal scrollable row
+ * on narrow/phone-portrait viewports so no card is ever buried or clipped.
  */
 export function CardHand(props: CardHandProps) {
   const slot = useDockedHudSlot();
   return (
-    <View class={`@container/hand-body group/hand @Layout.fill w-full max-w-full text-fg justify-center p-0 gap-0 disabled:text-fg-subtle ${props.class ?? ""}`} label={props.label || t("card.hand.name")} data-compact={slot?.().compact}>
-      <Show when={props.cards.length} fallback={
+    <View
+      class={`@container/hand-body group/hand @Layout.fill w-full max-w-full text-fg justify-center p-0 gap-0 disabled:text-fg-subtle ${props.class ?? ""}`}
+      label={props.label || t("card.hand.name")}
+      data-compact={slot?.().compact}
+    >
+      <Show
+        when={props.cards.length}
+        fallback={
           <View class="@Layout.fill justify-center items-center w-full gap-2" role="status">
             <Text class={`${packClass("Plate", "frame")}`}>{t("card.hand.empty")}</Text>
           </View>
-      }>
-        <View class="flex-row items-end @Layout.fill w-full justify-center pt-14 pb-14 px-8 gap-0" role="listbox" label={props.label || t("card.hand.name")}>
+        }
+      >
+        <Scroll
+          class="w-full @Layout.fill mask-scroll-x"
+          contentClass="flex-row items-end min-w-full justify-center @max-reflow/hand-body:justify-start pt-14 pb-16 px-8 @max-reflow/hand-body:pt-10 @max-reflow/hand-body:pb-16 @max-reflow/hand-body:px-3 @max-reflow/hand-body:gap-2 gap-0"
+          role="listbox"
+          label={props.label || t("card.hand.name")}
+        >
           <For each={props.cards}>
             {(c) => (
-            <View class={`group/card relative @Layout.text w-card aspect-32/45 origin-[50%_100%] data-tail:@Layout.content data-selected:translate-x-0 data-selected:-translate-y-section data-selected:z-1 hover:translate-x-0 hover:-translate-y-sm transition-transform duration-fast ease-out`} data-playable={c().playable} data-tail={c().at === 1 || props.cards.length === 1} data-selected={c().id === props.selected} style={{ rotate: c().id === props.selected ? "0deg" : `${((c().at) * (props.fan))}deg` }}>
-              <View class="absolute left-0 inset-y-0 w-card">
-                <Show when={c().playable} fallback={
-                    <View class={`flex-row items-stretch gap-1 bg-surface-raised inset-shadow-lit transition duration-control size-full justify-stretch p-0 rounded-card inset-ring-hairline inset-ring-border group-data-selected/card:inset-ring-regular group-data-selected/card:inset-ring-accent data-down:opacity-dim`} role="option" data-playable={c().playable} selected={c().id === props.selected} label={c().name} description={c().reason || t("card.hand.unplayable")} onPress={(e) => props.onSelect?.(e, c().id)}>
-                      <View class="size-full">
-                        <CardFace name={c().name} cost={c().cost} icon={c().icon} art={c().art} type={c().type} typeLabel={c().typeLabel} rarity={c().rarity} text={c().text} dim={true} />
-                      </View>
-                      <View class={`flex-row items-center absolute start-xxl end-xs top-sm rounded-control bg-foe-fg text-danger text-2xs font-bold tracking-xs py-0.5 px-1 gap-0.5 data-not-cost:start-xs`} data-not-cost={!(!!c().cost)}>
-                        <Icon class="size-icon-xxs" name="lock" />
-                        <Text class="text-start line-clamp-2 leading-tight overflow-hidden">
-                          {c().reason || t("card.hand.unplayable")}
-                        </Text>
-                      </View>
-                    </View>
-                }>
-                  <View class={`flex-row items-stretch gap-1 bg-surface-raised inset-shadow-lit transition duration-control size-full justify-stretch p-0 rounded-card inset-ring-hairline inset-ring-border group-data-selected/card:inset-ring-regular group-data-selected/card:inset-ring-accent data-down:opacity-dim`} role="option" data-playable={c().playable} selected={c().id === props.selected} label={c().name} description={c().text} onPress={(e) => props.onSelect?.(e, c().id)} onAction={{ details: (e) => props.onPlay?.(e, c().id) }}>
+              <View
+                class="group/card relative @Layout.text w-card aspect-32/45 origin-[50%_100%] @max-reflow/hand-body:@Layout.content data-tail:@Layout.content hover:z-20 hover:-translate-y-md hover:scale-lift data-selected:-translate-y-section data-selected:z-30 transition-transform duration-fast ease-out"
+                data-playable={c().playable}
+                data-tail={c().at === 1 || props.cards.length === 1}
+                data-selected={c().id === props.selected}
+                style={{ rotate: c().id === props.selected ? "0deg" : `${c().at * props.fan}deg` }}
+              >
+                <View class="absolute left-0 inset-y-0 w-card @max-reflow/hand-body:relative @max-reflow/hand-body:size-full">
+                  <View
+                    class="relative flex-row items-stretch size-full justify-stretch p-0 rounded-card transition duration-control focus-visible:@Focus.ring group-data-selected/card:ring-regular group-data-selected/card:ring-accent group-data-selected/card:shadow-glow-sm"
+                    role="option"
+                    tabIndex={0}
+                    data-playable={c().playable}
+                    selected={c().id === props.selected}
+                    label={c().name}
+                    description={c().playable ? c().text : (c().reason || t("card.hand.unplayable"))}
+                    onPress={(e) => props.onSelect?.(e, c().id)}
+                    onAction={c().playable ? { details: (e) => props.onPlay?.(e, c().id) } : undefined}
+                  >
                     <View class="size-full">
-                      <CardFace name={c().name} cost={c().cost} icon={c().icon} art={c().art} type={c().type} typeLabel={c().typeLabel} rarity={c().rarity} text={c().text} dim={false} />
+                      <CardFace
+                        name={c().name}
+                        cost={c().cost}
+                        icon={c().icon}
+                        art={c().art}
+                        type={c().type}
+                        typeLabel={c().typeLabel}
+                        rarity={c().rarity}
+                        text={c().text}
+                        dim={!c().playable}
+                        lockReason={!c().playable ? (c().reason || t("card.hand.unplayable")) : undefined}
+                      />
                     </View>
                   </View>
-                </Show>
-                <Show when={c().id === props.selected && c().playable}>
-                  <Button variant="primary" class={`absolute left-1/10 top-full mt-0.5 w-4/5 min-h-control`} onPress={(e) => props.onPlay?.(e, c().id)}>
-                    <Text>{t("card.hand.play")}</Text>
-                  </Button>
-                </Show>
+                  <Show when={c().id === props.selected && c().playable}>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      class="absolute left-1/10 top-full mt-1.5 w-4/5 min-h-control-sm shadow-overlay"
+                      onPress={(e) => props.onPlay?.(e, c().id)}
+                    >
+                      <Text>{t("card.hand.play")}</Text>
+                    </Button>
+                  </Show>
+                </View>
               </View>
-            </View>
             )}
           </For>
-        </View>
+        </Scroll>
       </Show>
     </View>
   );

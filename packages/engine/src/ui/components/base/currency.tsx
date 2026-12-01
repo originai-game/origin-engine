@@ -73,7 +73,7 @@ export function Currency(props: CurrencyProps) {
         }>
           <View class="flex-row items-center gap-1">
             <View class={``}>
-              <Spinner size={18} name={t("currency.loading")} />
+              <Spinner size="sm" name={t("currency.loading")} />
             </View>
             <View class={`font-semibold text-lg text-fg-muted `} role="status">
               <Text>{t("currency.loading")}</Text>

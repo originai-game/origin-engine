@@ -1,4 +1,4 @@
-import { For, Icon, Scroll, Show, Text, apiEvent, createListbox, definePrimitive, packClass, type ListItem, type UiChild, type UiEvent } from "@origingame/engine/ui";
+import { For, Icon, Scroll, Show, Text, apiEvent, createListbox, definePrimitive, type ListItem, type UiChild, type UiEvent } from "@origingame/engine/ui";
 
 export interface CommandItem extends ListItem {
   /** An icon name before its label. */
@@ -18,14 +18,10 @@ export interface CommandOptions {
 }
 
 /**
- * The command palette's primitive (ui-sdk's `commandPrimitive`): `Root`
- * (the frame), `Input` (the search field: it keeps the focus while Up and
- * Down, the d-pad, Page Up and Down, Home and End move the highlight, Enter
- * or `confirm` chooses it), `List` (role listbox), `Group` (a heading over
- * the items of one `group`) and `Item` (keyed by `value`: the pointer over
- * it highlights it, a press chooses it), on `createListbox`. The search
- * ranks items fuzzily by label and keywords. A searchable item list, a
- * cheat console, a recipe finder.
+ * The command palette's primitive (ui-sdk's `commandPrimitive`): wires
+ * `Command.frame`, `Field.frame`, `Command.label`, `Command.item`, and
+ * `Command.empty` directly on its slots, and shows the empty state whenever
+ * zero items are visible (including `items={[]}` with an empty query).
  */
 export const CommandPrimitive = definePrimitive({
   name: "Command",
@@ -52,12 +48,12 @@ export const CommandPrimitive = definePrimitive({
     return { ...box, groups, select: (value: string) => { box.highlight(value); box.pick(); } };
   },
   slots: (slot) => ({
-    root: slot({}),
-    input: slot({ render: "input", class: "w-full", attrs: () => ({ type: "search" }), use: (api) => [api.input] }),
+    root: slot({ pack: "frame" }),
+    input: slot({ render: "input", pack: "Field.frame", class: "w-full", attrs: () => ({ type: "search" }), use: (api) => [api.input] }),
     list: slot({ role: "listbox", class: "flex-col" }),
-    group: slot({ render: "text" }),
-    item: slot<{ value: string; disabled?: boolean | undefined }>({ use: (api) => [api.option] }),
-    empty: slot({ render: "text", present: (s, p) => p.api.visible().length === 0 && s.query !== "" }),
+    group: slot({ render: "text", pack: "label" }),
+    item: slot<{ value: string; disabled?: boolean | undefined }>({ pack: "item", use: (api) => [api.option] }),
+    empty: slot({ render: "text", pack: "empty", present: (_s, p) => p.api.visible().length === 0 }),
   }),
   agent: { actions: ["setQuery", "select"], items: (api) => api.visible().map((i) => ({ value: i.value, label: i.label })) },
 });
@@ -68,7 +64,7 @@ export interface CommandProps extends CommandOptions {
   /** What screen readers call the search ("Search items"). */
   label?: string | undefined;
   placeholder?: string | undefined;
-  /** What it says when nothing matches. */
+  /** What it says when nothing matches or the list is empty. */
   empty?: string | undefined;
   autofocus?: boolean | undefined;
   /** Classes of the document that uses it, on its frame. */
@@ -76,33 +72,30 @@ export interface CommandProps extends CommandOptions {
 }
 
 /**
- * A searchable list of actions or items (ui-sdk's `Command`), the
- * `CommandPrimitive` dressed by the pack: its frame (`Command.frame`), the
- * search field (`Field.frame`), the group headings (`Command.label`), each
- * item (`Command.item`, `data-highlighted:` on the one Enter chooses) and
- * the line for no match (`Command.empty`).
+ * A searchable list of actions or items (ui-sdk's `Command`), dressed by
+ * `Command.frame`, `Field.frame`, `Command.label`, `Command.item`, and
+ * `Command.empty`.
  */
 export function Command(props: CommandProps): UiChild {
   const inst = CommandPrimitive.use(() => props);
   return inst.part("root", {
     id: props.id,
-    class: `${packClass("Command", "frame")} ${props.class ?? ""}`,
+    class: props.class,
     children: [
-      inst.part("input", { label: props.label, placeholder: props.placeholder, autofocus: props.autofocus, class: packClass("Field", "frame") }),
+      inst.part("input", { label: props.label, placeholder: props.placeholder, autofocus: props.autofocus }),
       <Scroll>
         {inst.part("list", {
           label: props.label,
           children: (
             <For each={inst.api.groups()} key={(g) => g.group}>
               {(g) => [
-                <Show when={g().group}>{inst.part("group", { class: packClass("Command", "label"), children: g().group })}</Show>,
+                <Show when={g().group}>{inst.part("group", { children: g().group })}</Show>,
                 <For each={g().items} key={(i) => i.value}>
                   {(i) =>
                     inst.part("item", {
                       value: i().value,
                       disabled: i().disabled,
                       label: i().label,
-                      class: packClass("Command", "item"),
                       children: [
                         <Show when={i().icon}>
                           <Icon name={i().icon!} class="size-icon @Layout.content" />
@@ -119,7 +112,7 @@ export function Command(props: CommandProps): UiChild {
             </For>
           ),
         })}
-        {inst.part("empty", { class: packClass("Command", "empty"), children: props.empty ?? "" })}
+        {inst.part("empty", { children: props.empty ?? "No items" })}
       </Scroll>,
     ],
   });
@@ -143,4 +136,5 @@ export const fixtures: Record<string, Partial<CommandProps>> = {
   default: { label: "Search items", placeholder: "Search items", items: ITEMS, onSelect: select },
   filtered: { label: "Search items", placeholder: "Search items", items: ITEMS, defaultQuery: "bo", onSelect: select },
   "no match": { label: "Search items", placeholder: "Search items", items: ITEMS, defaultQuery: "zzz", empty: "Nothing matches", onSelect: select },
+  empty: { label: "Search items", placeholder: "Search items", items: [], empty: "No commands available", onSelect: select },
 };

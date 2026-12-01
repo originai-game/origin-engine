@@ -1,6 +1,6 @@
 import { useDockedHudSlot } from "../../layout/hud-stage";
 import type { Texture } from "@origingame/engine";
-import { Show, Text, View, formatNumber, t } from "@origingame/engine/ui";
+import { packClass, Show, Text, View, formatNumber, t } from "@origingame/engine/ui";
 import { HudBar } from "../hud/bar";
 import { HudPortrait } from "../hud/portrait";
 import "./rpg.en.strings.ts";
@@ -45,7 +45,7 @@ export function RpgLeader(props: RpgLeaderProps) {
   const dock = useDockedHudSlot();
   const low = () => props.healthMax > 0 && props.health <= props.healthMax * (props.low ?? 0.25);
   return (
-    <View class={`group/dock-rpg-leader @container/leader-body @Layout.content flex-row items-center gap-x-md w-pane-xs max-w-full text-fg text-stroke-3 text-stroke-bg ${props.class ?? ""}`} role="group" label={props.name !== "" ? props.name : t("rpg.party.health")} data-compact={dock?.().compact}>
+    <View class={`group/dock-rpg-leader @container/leader-body @Layout.content flex-row items-center gap-x-md w-pane-xs max-w-full text-fg ${packClass("Hud", "text")} ${props.class ?? ""}`} role="group" label={props.name !== "" ? props.name : t("rpg.party.health")} data-compact={dock?.().compact}>
       {/* Portrait: the HUD's portrait block. */}
       <View class="@Layout.content">
         <HudPortrait portrait={props.portrait} dimmed={false} />

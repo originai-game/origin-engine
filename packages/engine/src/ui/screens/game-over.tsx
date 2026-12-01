@@ -1,6 +1,7 @@
-import { Show, Text, packClass, type UiEvent, View, formatDuration, t } from "@origingame/engine/ui";
+import { Show, Text, packClass, type UiEvent, View, t } from "@origingame/engine/ui";
+import { ProgressRing } from "../components/hud/progress-ring";
 import { Button } from "../controls/button";
-import { HintBar } from "../controls/hint-bar";
+import { ScreenFooter } from "../layout/screen-chrome";
 import { ScreenStage } from "../layout/screen-stage";
 import "./game-over.en.strings.ts";
 
@@ -45,35 +46,42 @@ export interface GameOverScreenProps {
  * scheme in both schemes.
  */
 export function GameOverScreen(props: GameOverScreenProps) {
+  const secondsLeft = () => Math.max(0, Math.ceil(props.left));
+  const ringShare = () => Math.min(1, Math.max(0, props.left / 10));
   return (
-    <ScreenStage stageClass="@container/game-over-body"
+    <ScreenStage
+      stageClass="@container/game-over-stage"
       screen="game-over"
       scheme="dark"
       veil="full"
+      mood="defeat"
       class={props.class}
       mainClass="@container/game-over-body items-center justify-center gap-xl phone-landscape:flex-row phone-landscape:gap-xxl"
       footer={() => (
-        <View class="flex-row justify-center pointer-events-none">
-          <HintBar hints={[{ action: "confirm", label: t("screen.common.select") }]} />
-        </View>
+        <ScreenFooter
+          class="justify-center"
+          hints={[{ action: "confirm", label: t("screen.common.select") }]}
+        />
       )}
     >
       <View class="flex-col items-center gap-4 max-w-full transition duration-pulse ease-out starting:opacity-0 starting:scale-lift phone-landscape:@Layout.fill">
         <Text sound="error" class={`max-w-full text-center ${packClass("Screen", "heading")} text-display-3xl tracking-display-3xl @max-reflow/game-over-body:text-display-xl phone-landscape:text-display-lg`}>
           {props.title}
         </Text>
-        <View class="flex-col items-center gap-1">
-          <Text class={`${packClass("Screen", "note")} text-base font-bold uppercase tracking-kicker`}>
+        <View class={`flex-col items-center gap-1 px-6 py-4 ${packClass("Plate", "frame")}`}>
+          <Text class={`${packClass("Screen", "note")} text-xs font-bold uppercase tracking-kicker text-fg-muted`}>
             {t("screen.game-over.score")}
           </Text>
           <Text class={`${packClass("Screen", "figure")} ${packClass("Count", "roll")} @max-reflow/game-over-body:text-display-xl`}>
             {t("screen.game-over.Value", { value: props.score })}
           </Text>
-          <Text class={`${packClass("Screen", "note")} text-lg font-bold tabular-nums`}>
+          <Text class={`${packClass("Screen", "note")} text-base font-bold tabular-nums text-gold`}>
             {t("screen.game-over.Best", { best: props.best })}
           </Text>
         </View>
-        <View class="self-stretch">{props.stats?.()}</View>
+        <Show when={props.stats}>
+          <View class="self-stretch">{props.stats?.()}</View>
+        </Show>
       </View>
       <View class="flex-col items-stretch gap-3 w-pane-sm max-w-full @max-reflow/game-over-body:w-4/5 transition duration-pulse delay-spring ease-out starting:opacity-0 starting:translate-y-lg">
         <Show
@@ -81,39 +89,44 @@ export function GameOverScreen(props: GameOverScreenProps) {
           fallback={
             <>
               <Show when={props.onRetry}>
-                <Button variant="primary" size="lg" class="text-xl" onPress={(e) => props.onRetry?.(e)} autofocus>
+                <Button variant="primary" size="lg" onPress={(e) => props.onRetry?.(e)} autofocus>
                   <Text>{t("screen.game-over.retry")}</Text>
                 </Button>
               </Show>
               <Show when={props.checkpoint && props.onCheckpoint}>
-                <Button class="text-lg" onPress={(e) => props.onCheckpoint?.(e)}>
+                <Button size="md" onPress={(e) => props.onCheckpoint?.(e)}>
                   <Text>{t("screen.game-over.checkpoint")}</Text>
                 </Button>
               </Show>
               <Show when={props.onQuit}>
-                <Button variant="ghost-muted" class="text-lg" onPress={(e) => props.onQuit?.(e)}>
+                <Button variant="ghost-muted" size="md" onPress={(e) => props.onQuit?.(e)}>
                   <Text>{t("screen.game-over.quit")}</Text>
                 </Button>
               </Show>
             </>
           }
         >
-          <View class="flex-row items-center justify-center gap-4">
-            <Text class="text-center text-display-sm font-bold tabular-nums size-control-lg @Layout.content items-center justify-center rounded-full inset-ring-marker inset-ring-accent text-fg">
-              {t("screen.game-over.Left", { value: formatDuration(props.left) })}
-            </Text>
-            <Text class={`${packClass("Screen", "note")} text-xl font-bold whitespace-nowrap @max-reflow/game-over-body:whitespace-normal`}>
+          <View class={`flex-row items-center justify-center gap-4 px-4 py-3 ${packClass("Plate", "frame", "tight")}`}>
+            <ProgressRing
+              class="@Layout.content"
+              value={ringShare()}
+              label={t("screen.game-over.Left", { value: `${secondsLeft()}s` })}
+              tone="danger"
+            />
+            <Text class={`${packClass("Screen", "note")} text-lg font-bold text-fg whitespace-normal`}>
               {t("screen.game-over.revive")}
             </Text>
           </View>
-          <View class="self-stretch">{props.offerArt?.()}</View>
+          <Show when={props.offerArt}>
+            <View class="self-stretch">{props.offerArt?.()}</View>
+          </Show>
           <Show when={props.onRevive}>
-            <Button variant="primary" size="lg" class="text-xl" onPress={(e) => props.onRevive?.(e)} autofocus>
+            <Button variant="primary" size="lg" onPress={(e) => props.onRevive?.(e)} autofocus>
               <Text>{t("screen.game-over.Revive", { price: props.price })}</Text>
             </Button>
           </Show>
           <Show when={props.onDecline}>
-            <Button variant="ghost-muted" class="text-lg" onPress={(e) => props.onDecline?.(e)}>
+            <Button variant="ghost-muted" size="md" onPress={(e) => props.onDecline?.(e)}>
               <Text>{t("screen.game-over.decline")}</Text>
             </Button>
           </Show>

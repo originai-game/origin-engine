@@ -1,6 +1,5 @@
-import { Button } from "../../controls/button";
-import { Icon, Show, Text, View, formatDuration, formatNumber, packClass, t, type UiEvent } from "@origingame/engine/ui";
-import { Spinner } from "./spinner";
+import { formatDuration, formatNumber, t, type UiEvent } from "@origingame/engine/ui";
+import { GameTile } from "./game-tile";
 import "./item-slot.en.strings.ts";
 
 export interface ItemSlotProps {
@@ -11,7 +10,7 @@ export interface ItemSlotProps {
   icon?: string;
   /** The quantity; a badge appears above 1. Default 1. */
   count?: number;
-  /** The item's rarity: common, uncommon, rare, epic, legendary or mythic; a pack selects data-rarity. Default "common". */
+  /** The item's rarity: common, uncommon, rare, epic, legendary or mythic. Default "common". */
   rarity?: string;
   /** Seconds remaining, supplied by the game. A cooling item can still be selected for inspection. Default 0. */
   cooldown?: number;
@@ -36,55 +35,58 @@ export interface ItemSlotProps {
 }
 
 /**
- * Reports choose. In a keyed collection the intent keeps its enclosing
- * row key; otherwise the game's stable component instance identifies it.
+ * Inventory/equipment slot composing `<GameTile>` with localized accessible
+ * state labels, native radial cooldown wipe, and theme-coherent rarity framing.
  */
 export function ItemSlot(props: ItemSlotProps) {
+  const empty = () => props.empty ?? false;
+  const loading = () => props.loading ?? false;
+  const locked = () => props.locked ?? false;
+  const disabled = () => props.disabled ?? false;
+  const cooldown = () => props.cooldown ?? 0;
+  const count = () => props.count ?? 1;
+
+  const accessibleLabel = () =>
+    t("base.item-slot.label", {
+      name: props.name || t("base.item-slot.empty"),
+      state: loading()
+        ? t("base.item-slot.loading")
+        : locked()
+          ? t("base.item-slot.locked")
+          : disabled()
+            ? t("base.item-slot.disabled")
+            : cooldown() > 0
+              ? t("base.item-slot.cooldown", { time: formatDuration(cooldown()) })
+              : empty()
+                ? t("base.item-slot.empty")
+                : t("base.item-slot.count", { count: count() }),
+    });
+
+  const caption = () =>
+    props.showName
+      ? props.name || (loading() ? t("base.item-slot.loading") : t("base.item-slot.empty"))
+      : undefined;
+
   return (
-    <View class={`@Layout.content text-fg w-art max-w-full p-0 gap-1 disabled:text-fg-subtle ${props.class ?? ""}`}>
-      <Button class={`relative flex-row items-center justify-center gap-1 group/slot transition duration-control w-full h-art min-h-control p-2 overflow-hidden data-selected:inset-ring-regular data-selected:inset-ring-accent data-done:inset-ring-regular data-done:inset-ring-success active:inset-ring-regular active:inset-ring-accent active:shadow-glow active:shadow-accent active:bg-none active:bg-tile-pressed hover:shadow-plate hover:inset-ring-hairline hover:inset-ring-well-rim data-empty:shadow-sunk data-locked:shadow-sunk data-locked:scale-100 disabled:shadow-sunk disabled:text-fg-subtle data-down:opacity-dim ${packClass("Slot", "frame")}`} variant="ghost" data-rarity-uncommon={props.rarity === "uncommon"} data-rarity-rare={props.rarity === "rare"} data-rarity-epic={props.rarity === "epic"} data-rarity-legendary={props.rarity === "legendary"} data-rarity-mythic={props.rarity === "mythic"} data-empty={(props.empty ?? false)} data-selected={(props.selected ?? false)} data-locked={(props.locked ?? false)} label={t("base.item-slot.label", { name: props.name || t("base.item-slot.empty"), state: (props.loading ?? false) ? t("base.item-slot.loading") : (props.locked ?? false) ? t("base.item-slot.locked") : (props.disabled ?? false) ? t("base.item-slot.disabled") : (props.cooldown ?? 0) > 0 ? t("base.item-slot.cooldown", { time: formatDuration((props.cooldown ?? 0)) }) : (props.empty ?? false) ? t("base.item-slot.empty") : t("base.item-slot.count", { count: (props.count ?? 1) }) })} pressed={(props.selected ?? false)} busy={(props.loading ?? false)} disabled={(props.disabled ?? false) || (props.locked ?? false) || (props.loading ?? false)} onPress={(e) => props.onChoose?.(e)} data-cooling={(props.cooldown ?? 0) > 0 && !(props.empty ?? false) && !(props.loading ?? false)}>
-        <Show when={!(props.empty ?? false)}>
-          <View class="absolute inset-0 pointer-events-none rounded-card inset-ring-regular inset-ring-common group-data-rarity-uncommon/slot:inset-ring-uncommon group-data-rarity-rare/slot:inset-ring-rare group-data-rarity-epic/slot:inset-ring-epic group-data-rarity-legendary/slot:inset-ring-legendary group-data-rarity-mythic/slot:inset-ring-mythic group-data-selected/slot:inset-ring-accent" />
-        </Show>
-        <Show when={props.icon && !(props.empty ?? false) && !(props.loading ?? false)}>
-          <Icon class={`size-16/25 group-data-cooling/slot:opacity-veil`} name={props.icon ?? ""} />
-        </Show>
-        <Show when={((props.empty ?? false) || !props.icon) && !(props.loading ?? false)}>
-          <Icon class={`text-fg-muted size-9/25`} name="plus" />
-        </Show>
-        <Show when={(props.loading ?? false)}>
-          <View class={`@Layout.fill justify-center items-center absolute inset-0 gap-2`}>
-            <Spinner name={t("base.item-slot.loading")} />
-          </View>
-        </Show>
-        <Show when={(props.cooldown ?? 0) > 0 && !(props.empty ?? false) && !(props.loading ?? false)}>
-          <View class={`bg-shade-deep absolute bottom-0 pointer-events-none inset-x-0`} style={{ height: `${Math.min(Math.max((props.cooldownMax ?? 1) > 0 ? (props.cooldown ?? 0) / (props.cooldownMax ?? 1) : 0, 0), 1) * 100}%` }} />
-          <View class={`items-center justify-center absolute text-lg font-bold text-fg mx-auto inset-0 gap-2`}>
-            <Text class="tabular-nums">{formatDuration((props.cooldown ?? 0))}</Text>
-          </View>
-        </Show>
-        <Show when={(props.count ?? 1) > 1 && !(props.empty ?? false) && !(props.loading ?? false)}>
-          <View class={`text-caption bg-raised-lo inset-ring-hairline inset-ring-border text-fg transition duration-control absolute end-xxs bottom-xxs py-0 px-1 rounded-capsule`}>
-            <Text class="tabular-nums">{formatNumber((props.count ?? 1))}</Text>
-          </View>
-        </Show>
-        <Show when={props.keyLabel}>
-          <View class={`text-caption bg-raised-lo inset-ring-hairline inset-ring-border text-fg transition duration-control absolute start-xxs top-xxs py-0 px-1 rounded-capsule`}>
-            <Text class="tabular-nums">{props.keyLabel}</Text>
-          </View>
-        </Show>
-        <Show when={((props.locked ?? false) || (props.disabled ?? false)) && !(props.loading ?? false)}>
-          <View class={`text-caption bg-raised-lo inset-ring-hairline inset-ring-border text-fg transition duration-control absolute bottom-xxs text-center p-0.5 inset-x-xxs rounded-capsule overflow-hidden`}>
-            <Text class="tabular-nums whitespace-nowrap text-ellipsis">{(props.locked ?? false) ? t("base.item-slot.locked") : t("base.item-slot.disabled")}</Text>
-          </View>
-        </Show>
-      </Button>
-      <Show when={(props.showName ?? false)}>
-        <Text class={`text-caption text-fg-muted text-center`}>
-          {props.name || ((props.loading ?? false) ? t("base.item-slot.loading") : t("base.item-slot.empty"))}
-        </Text>
-      </Show>
-    </View>
+    <GameTile
+      size="lg"
+      class={props.class}
+      icon={props.icon}
+      name={props.name}
+      label={accessibleLabel()}
+      caption={caption()}
+      rarity={props.rarity ?? "common"}
+      cooldown={cooldown()}
+      cooldownMax={props.cooldownMax ?? 1}
+      hotkey={props.keyLabel}
+      count={count()}
+      selected={props.selected}
+      disabled={disabled()}
+      locked={locked()}
+      loading={loading()}
+      empty={empty()}
+      onPress={(e) => props.onChoose?.(e)}
+    />
   );
 }
 
@@ -92,10 +94,10 @@ export function ItemSlot(props: ItemSlotProps) {
 export const ground = "panel" as const;
 
 export const fixtures: Record<string, Partial<ItemSlotProps>> = {
-  default: {"name":"Healing draught","icon":"potion","count":12,"rarity":"rare","cooldown":0,"cooldownMax":8,"keyLabel":"Q","selected":false,"disabled":false,"locked":false,"loading":false,"empty":false,"showName":true},
-  selected: {"name":"Storm crystal","icon":"gem","count":3,"rarity":"epic","cooldown":3,"cooldownMax":8,"keyLabel":"2","selected":true,"disabled":false,"locked":false,"loading":false,"empty":false,"showName":true},
-  locked: {"name":"Sealed relic","icon":"key","rarity":"legendary","locked":true,"showName":true},
-  disabled: {"name":"Spent potion","icon":"potion","disabled":true,"showName":true},
-  loading: {"loading":true,"showName":true},
-  empty: {"empty":true,"showName":true},
+  default: { name: "Healing draught", icon: "potion", count: 12, rarity: "rare", cooldown: 0, cooldownMax: 8, keyLabel: "Q", selected: false, disabled: false, locked: false, loading: false, empty: false, showName: true },
+  selected: { name: "Storm crystal", icon: "gem", count: 3, rarity: "epic", cooldown: 3, cooldownMax: 8, keyLabel: "2", selected: true, disabled: false, locked: false, loading: false, empty: false, showName: true },
+  locked: { name: "Sealed relic", icon: "key", rarity: "legendary", locked: true, showName: true },
+  disabled: { name: "Spent potion", icon: "potion", disabled: true, showName: true },
+  loading: { loading: true, showName: true },
+  empty: { empty: true, showName: true },
 };

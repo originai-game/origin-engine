@@ -35,7 +35,8 @@ export interface TitleScreenProps {
  */
 export function TitleScreen(props: TitleScreenProps) {
   return (
-    <ScreenStage stageClass="@container/title-body"
+    <ScreenStage
+      stageClass="@container/title-stage"
       screen="title"
       scheme="dark"
       class={props.class}
@@ -46,18 +47,24 @@ export function TitleScreen(props: TitleScreenProps) {
         <>
           <View class="absolute inset-0 transition-transform duration-orbit ease-out starting:scale-lift">
             <Backdrop art={props.keyArt} />
-            <View class="absolute inset-0">{props.background?.()}</View>
+            <Show when={props.background}>
+              <View class="absolute inset-0">{props.background?.()}</View>
+            </Show>
           </View>
           <View class="absolute inset-0 bg-linear-to-b from-material-thin via-transparent via-30% to-transparent" />
           <View class="absolute inset-0 bg-linear-to-t from-bg via-scrim via-25% to-transparent to-60%" />
           <View class="absolute inset-0 pointer-events-none bg-bg opacity-0 transition-opacity duration-ping ease-out starting:opacity-100" />
         </>
       )}
-      mainClass="@Layout.fill @Layout.grid grid-cols-1 grid-rows-[1fr_auto_1fr_auto] justify-items-center w-full"
+      mainClass="@container/title-body @Layout.fill @Layout.grid grid-cols-1 grid-rows-[1fr_auto_1fr_auto] justify-items-center w-full"
       footer={() => (
-        <View class="flex-row justify-between items-end self-stretch gap-x-6 transition-opacity duration-bounce delay-breathe ease-out starting:opacity-0 @max-md/title-body:flex-col @max-md/title-body:items-center @max-md/title-body:gap-y-1">
-          <Text class={`@max-md/title-body:text-center ${packClass("Screen", "note")}`}>{props.legal}</Text>
-          <Text class={`tabular-nums ${packClass("Screen", "note")}`}>{props.version}</Text>
+        <View class="flex-row justify-between items-end self-stretch gap-x-6 transition-opacity duration-bounce delay-breathe ease-out starting:opacity-0 @max-md/title-stage:flex-col @max-md/title-stage:items-center @max-md/title-stage:gap-y-1">
+          <Show when={props.legal !== ""}>
+            <Text class={`@max-md/title-stage:text-center text-shadow-lift ${packClass("Screen", "note")}`}>{props.legal}</Text>
+          </Show>
+          <Show when={props.version !== ""}>
+            <Text class={`tabular-nums text-caption font-semibold ${packClass("Plate", "frame", "tag")}`}>{props.version}</Text>
+          </Show>
         </View>
       )}
     >
@@ -65,9 +72,15 @@ export function TitleScreen(props: TitleScreenProps) {
         <View class="absolute -inset-x-3xl -inset-y-3xl bg-radial from-bg via-scrim via-30% to-transparent to-70% pointer-events-none @max-md/title-body:-inset-x-xl" />
         <Show
           when={props.logo === 0 && props.name !== ""}
-          fallback={<Art class={`aspect-12/5 h-auto object-contain @max-md/title-body:w-43/50`} kind="logo" src={props.logo} />}
+          fallback={
+            <Art
+              class="w-pane-lg max-w-full aspect-12/5 h-auto object-contain @max-md/title-body:w-4/5 phone-landscape:w-pane-sm"
+              kind="logo"
+              src={props.logo}
+            />
+          }
         >
-          <Text class={`max-w-full text-center ${packClass("Title", "wordmark")} text-display-4xl @max-md/title-body:text-display-xl`}>
+          <Text class={`max-w-full text-center ${packClass("Title", "wordmark")} text-display-4xl @max-md/title-body:text-display-xl phone-landscape:text-display-lg`}>
             {props.name}
           </Text>
         </Show>

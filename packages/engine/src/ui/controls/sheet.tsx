@@ -1,57 +1,130 @@
 import { Portal, Scroll, Show, Text, View, packClass, type UiChild, type UiEvent } from "@origingame/engine/ui";
 import { Button } from "./button";
 import { ModalPrimitive } from "./dialog";
+import { IconButton } from "./icon-button";
+
+export type SheetSide = "bottom" | "start" | "end";
 
 export interface SheetProps {
-  /** Shown or not. The game owns it: Escape, `back`, a press on the scrim or a swipe down reports `onClose`. */
+  /** Shown or not. The game owns it: Escape, `back`, a press on the scrim or an edge swipe reports `onClose`. */
   open: boolean;
   /** A stable id: the probe's `#id`. */
   id?: string | undefined;
-  /** What screen readers call it. */
+  /** What screen readers call it (falls back to `title`). */
   label?: string | undefined;
-  /** The handle at its top (default true). */
+  /** Optional pinned sheet heading. */
+  title?: string | undefined;
+  /** Optional pinned description under the heading. */
+  description?: string | undefined;
+  /** Optional trailing controls in the pinned header. */
+  headerActions?: UiChild | (() => UiChild) | undefined;
+  /** Edge the sheet slides from: `"bottom"` (default) or side drawers `"start"` / `"end"`. */
+  side?: SheetSide | undefined;
+  /** The grab handle at the top of a bottom sheet (default true for `side="bottom"`). */
   grabber?: boolean | undefined;
-  /** A press on the scrim, `back`, or a swipe down closes it (default true). */
+  /** Show close IconButton in header (defaults true when `dismissible !== false` and a header or side drawer is shown). */
+  showClose?: boolean | undefined;
+  /** A press on the scrim, `back`, or swipe closes it (default true). */
   dismissible?: boolean | undefined;
-  /** Classes after the modal layer's own, on its root. Restyle the panel through Sheet.frame. */
+  /** Classes after the modal layer's own, on its root. */
   class?: string | undefined;
+  /** Extra classes applied directly to the sheet panel. */
+  panelClass?: string | undefined;
   onClose?: ((e: UiEvent) => void) | undefined;
-  /** What sits at its foot, under its content (the main action). */
+  /** What sits pinned at its foot, under its scrollable content. */
   footer?: any;
   children?: any;
 }
 
+const ROOT_ALIGN: Record<SheetSide, string> = {
+  bottom: "pt-safe",
+  start: "items-start justify-stretch",
+  end: "items-end justify-stretch",
+};
+
+const SWIPE_DISMISS: Record<SheetSide, string> = {
+  bottom: "down",
+  start: "left",
+  end: "right",
+};
+
 /**
- * A panel that rises from the bottom of the screen over a scrim (NSH
- * base's `Sheet`, the phone's form of a menu or a picker), the
- * `ModalPrimitive`'s modal layer with a swipe down that closes it. The
- * pack draws its panel (`Sheet.frame`, which slides in and out) and its
- * handle (`Sheet.grabber`). It fills its parent, so a game puts it on the
- * `modal` layer.
+ * A bottom sheet or side drawer over a scrim, mounted in a conditional `modal`
+ * `<Portal>` only while open. Supports `side="bottom" | "start" | "end"`,
+ * pinned header & footer, translucent grabber, and edge-swipe dismissal.
  */
 export function Sheet(props: SheetProps): UiChild {
+  const side = () => props.side ?? "bottom";
+  const showGrabber = () => side() === "bottom" && props.grabber !== false;
+  const canClose = () =>
+    props.dismissible !== false &&
+    (props.showClose ?? (Boolean(props.title) || side() !== "bottom"));
+  const hasHeader = () => Boolean(props.title || props.description || props.headerActions !== undefined || canClose());
+  const frameClass = () => {
+    const s = side();
+    if (s === "start") return packClass("Sheet", "frame", "start");
+    if (s === "end") return packClass("Sheet", "frame", "end");
+    return packClass("Sheet", "frame");
+  };
   return (
-    <Portal layer="modal">
-    <ModalPrimitive.Root open={props.open} dismissible={props.dismissible} onClose={props.onClose} id={props.id} class={`pt-safe ${props.class ?? ""}`}>
-      <ModalPrimitive.Scrim />
-      <ModalPrimitive.Panel
-        role="dialog"
-        label={props.label}
-        class={`${packClass("Sheet", "frame")} @Layout.pane max-h-full overflow-hidden`}
-        onSwipe={(e: UiEvent) => {
-          if (e.key === "down" && props.dismissible !== false) props.onClose?.(e);
-        }}
-      >
-        <Show when={props.grabber !== false}>
-          <View class={`${packClass("Sheet", "grabber")} @Layout.content`} />
-        </Show>
-        <Scroll contentClass="gap-md">{props.children}</Scroll>
-        <Show when={props.footer}>
-          <View class="@Layout.content">{props.footer}</View>
-        </Show>
-      </ModalPrimitive.Panel>
-    </ModalPrimitive.Root>
-    </Portal>
+    <Show when={props.open}>
+      <Portal layer="modal">
+        <ModalPrimitive.Root
+          open={props.open}
+          dismissible={props.dismissible}
+          onClose={props.onClose}
+          id={props.id}
+          class={`${ROOT_ALIGN[side()]} ${props.class ?? ""}`}
+        >
+          <ModalPrimitive.Scrim />
+          <ModalPrimitive.Panel
+            role="dialog"
+            label={props.label ?? props.title}
+            description={props.description}
+            class={`${frameClass()} @Layout.pane max-h-full overflow-hidden ${props.panelClass ?? ""}`}
+            onSwipe={(e: UiEvent) => {
+              if (e.key === SWIPE_DISMISS[side()] && props.dismissible !== false) props.onClose?.(e);
+            }}
+          >
+            <Show when={showGrabber()}>
+              <View class={`${packClass("Sheet", "grabber")} opacity-40 @Layout.content`} />
+            </Show>
+            <Show when={hasHeader()}>
+              <View class={`flex-row items-start justify-between gap-md @Layout.content ${packClass("Sheet", "header")}`}>
+                <View class="flex-col @Layout.viewport min-w-0 gap-xxs">
+                  <Show when={props.title}>
+                    <Text class="font-display text-title font-bold leading-tight text-fg truncate" role="heading" level={2}>
+                      {props.title}
+                    </Text>
+                  </Show>
+                  <Show when={props.description}>
+                    <Text class="text-sm text-fg-muted">{props.description}</Text>
+                  </Show>
+                </View>
+                <View class="flex-row items-center gap-sm @Layout.content">
+                  <Show when={props.headerActions !== undefined}>
+                    {typeof props.headerActions === "function" ? props.headerActions() : props.headerActions}
+                  </Show>
+                  <Show when={canClose()}>
+                    <IconButton
+                      variant="ghost-muted"
+                      size="sm"
+                      icon="close"
+                      label="Close"
+                      onPress={(e) => props.onClose?.(e)}
+                    />
+                  </Show>
+                </View>
+              </View>
+            </Show>
+            <Scroll class="@Layout.fill min-h-0" contentClass="gap-md">{props.children}</Scroll>
+            <Show when={props.footer !== undefined}>
+              <View class="@Layout.content">{props.footer}</View>
+            </Show>
+          </ModalPrimitive.Panel>
+        </ModalPrimitive.Root>
+      </Portal>
+    </Show>
   );
 }
 
@@ -60,14 +133,25 @@ const press = () => {};
 export const fixtures: Record<string, Partial<SheetProps>> = {
   default: {
     open: true,
-    label: "Sort by",
+    title: "Sort by",
+    description: "Choose how items are ordered in your backpack.",
     onClose: press,
     children: () => [
-      <Text class="text-lg font-bold">Sort by</Text>,
       <Button variant="ghost" class="justify-start" onPress={press}><Text>Rarity</Text></Button>,
       <Button variant="ghost" class="justify-start" onPress={press}><Text>Power</Text></Button>,
       <Button variant="ghost" class="justify-start" onPress={press}><Text>Newest</Text></Button>,
     ],
     footer: () => <Button variant="primary" onPress={press}><Text>Done</Text></Button>,
+  },
+  drawer: {
+    open: true,
+    side: "end",
+    title: "Filters",
+    onClose: press,
+    children: () => [
+      <Button variant="ghost" class="justify-start" onPress={press}><Text>Weapons</Text></Button>,
+      <Button variant="ghost" class="justify-start" onPress={press}><Text>Armor</Text></Button>,
+      <Button variant="ghost" class="justify-start" onPress={press}><Text>Consumables</Text></Button>,
+    ],
   },
 };

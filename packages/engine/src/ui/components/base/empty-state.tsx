@@ -1,4 +1,4 @@
-import { Icon, Show, Text, View, t, type UiEvent } from "@origingame/engine/ui";
+import { Icon, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import { Button } from "../../controls/button";
 import "./states.en.strings.ts";
 
@@ -21,32 +21,36 @@ export interface EmptyStateProps {
 }
 
 /**
- * Where content would be, there is a recess: a mark on a disc, why the
- * area is empty, and the one thing to do about it.
+ * Where content would be, dressed via `EmptyState.frame`: a mark on a disc,
+ * why the area is empty, and the one thing to do about it.
  */
 export function EmptyState(props: EmptyStateProps) {
   return (
-    <View class={`@Layout.content bg-tile shadow-sunk text-fg items-center text-center p-6 gap-4 rounded-block disabled:text-fg-subtle transition duration-base ease-out starting:opacity-0 starting:translate-y-sm ${props.class ?? ""}`} role="status" label={props.title || t("base.empty.title")}>
-      <Show when={(props.icon ?? "bag")}>
-        <View class={`bg-card border-border text-fg justify-center items-center gap-4 size-xl rounded-capsule border`}>
-          <Icon class={`text-fg-muted size-icon-xl`} name={(props.icon ?? "bag")} />
+    <View
+      class={`@Layout.content text-fg items-center text-center p-6 gap-4 disabled:text-fg-subtle transition duration-base ease-out starting:opacity-0 starting:translate-y-sm ${packClass("EmptyState", "frame")} ${props.class ?? ""}`}
+      role="status"
+      label={props.title || t("base.empty.title")}
+    >
+      <Show when={props.icon ?? "bag"}>
+        <View class={`justify-center items-center gap-4 size-xl rounded-capsule ${packClass("Well", "frame")}`}>
+          <Icon class="text-fg-muted size-icon-xl" name={props.icon ?? "bag"} />
         </View>
       </Show>
       <View class="items-center max-w-md gap-1">
-        <Text class={`font-semibold text-lg text-fg`}>
+        <Text class="font-semibold text-lg text-fg">
           {props.title || t("base.empty.title")}
         </Text>
         <Show when={props.body}>
-          <Text class={`text-fg-muted text-center`}>{props.body}</Text>
+          <Text class="text-fg-muted text-center">{props.body}</Text>
         </Show>
         <Show when={props.hint}>
-          <Text class={`text-caption text-fg-muted text-center`}>
+          <Text class="text-caption text-fg-muted text-center">
             {props.hint}
           </Text>
         </Show>
       </View>
       <Show when={props.actionLabel}>
-        <Button variant="primary" class="max-w-full" disabled={(props.disabled ?? false)} onPress={(e) => props.onActivate?.(e)}>
+        <Button variant="primary" class="max-w-full" disabled={props.disabled ?? false} onPress={(e) => props.onActivate?.(e)}>
           <Text class="whitespace-normal">{props.actionLabel}</Text>
         </Button>
       </Show>
@@ -55,11 +59,11 @@ export function EmptyState(props: EmptyStateProps) {
 }
 
 export const fixtures: Record<string, Partial<EmptyStateProps>> = {
-  default: {"title":"No saved builds","body":"Save your equipment to switch builds between matches.","hint":"Your current equipment will not change.","icon":"bag","actionLabel":"Save this build","disabled":false},
+  default: { title: "No saved builds", body: "Save your equipment to switch builds between matches.", hint: "Your current equipment will not change.", icon: "bag", actionLabel: "Save this build", disabled: false },
   minimal: {},
-  disabled: {"title":"No saved builds","body":"Finish the tutorial before saving a build.","actionLabel":"Save build","disabled":true},
-  overflow: {"title":"No discoveries in the northern reaches of the Sunken Kingdom","body":"Explore the coast and investigate the old watchtowers to add discoveries to this collection.","hint":"Progress is shared across every character on your account.","actionLabel":"Return to the world map and choose a destination"},
+  disabled: { title: "No saved builds", body: "Finish the tutorial before saving a build.", actionLabel: "Save build", disabled: true },
+  overflow: { title: "No discoveries in the northern reaches of the Sunken Kingdom", body: "Explore the coast and investigate the old watchtowers to add discoveries to this collection.", hint: "Progress is shared across every character on your account.", actionLabel: "Return to the world map and choose a destination" },
 };
 
 /** The input actions it answers, with the label a hint shows for each. */
-export const actions = {"activate":"Take the suggested action"} as const;
+export const actions = { activate: "Take the suggested action" } as const;

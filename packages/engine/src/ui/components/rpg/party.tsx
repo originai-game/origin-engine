@@ -1,5 +1,6 @@
 import type { Texture } from "@origingame/engine";
 import { For, Icon, Image, Show, Text, View, formatNumber, t, type UiEvent, packClass } from "@origingame/engine/ui";
+import { Badge } from "../../controls/badge";
 import { HudBar } from "../hud/bar";
 import "./rpg.en.strings.ts";
 
@@ -16,47 +17,74 @@ export interface RpgPartyProps {
 }
 
 /**
- * The party as a row of portrait cards: a level seal, the portrait, the
- * name, and a health and a mana HudBar with their figures, filled in the
- * page's health and mana colours. Reports choose (a member's key). The
- * cards share the width evenly.
+ * The party as a row of framed portrait cards: a level seal, constrained
+ * portrait with hero silhouette fallback, the name, and health/mana HudBars
+ * on a cohesive Plate surface so text stays crisp over any scene. Reports
+ * choose (a member's key).
  */
-
 export function RpgParty(props: RpgPartyProps) {
   return (
-    <View class={`@container/party-body @Layout.content group/party flex-col w-full text-fg text-stroke-3 text-stroke-bg ${props.class ?? ""}`} role="group" label={t("rpg.party.name")} data-dense={props.dense}>
-      <Show when={(props.members ?? []).length} fallback={
-          <View class="text-fg-muted" role="status">
+    <View
+      class={`@container/party-body @Layout.content group/party flex-col w-full text-fg ${props.class ?? ""}`}
+      role="group"
+      label={t("rpg.party.name")}
+      data-dense={props.dense}
+    >
+      <Show
+        when={(props.members ?? []).length}
+        fallback={
+          <View class={`text-fg-muted self-start ${packClass("Plate", "frame", "tight")}`} role="status">
             <Text>{t("rpg.party.empty")}</Text>
           </View>
-      }>
-        <View class="flex-row w-full" role="listbox" label={t("rpg.party.name")}>
+        }
+      >
+        <View class="flex-row flex-wrap items-stretch gap-2 w-full" role="listbox" label={t("rpg.party.name")}>
           <For each={props.members ?? []} key={(m) => m.id}>
             {(m) => (
-            <View class="relative @Layout.fill flex-col gap-y-px p-1" role="option" label={m().name} selected={m().id === props.selected} data-selected={m().id === props.selected} data-down={m().down} onPress={(e) => props.onChoose?.(e, m().id)}>
-              <View class="relative w-full aspect-[1.5] @max-reflow/party-body:aspect-[1.15] group-data-dense/party:aspect-[2] overflow-hidden bg-tile">
-                <Show when={m().portrait}>
-                  <Image class="absolute inset-0 size-full" src={m().portrait} />
-                </Show>
+              <View
+                class={`group/member relative @Layout.fill max-w-pane-xs min-w-tile flex-col gap-y-1.5 transition duration-control focus-visible:@Focus.ring ${packClass("Plate", "frame", "tight")} data-selected:inset-ring-regular data-selected:inset-ring-hud-accent data-selected:shadow-glow-sm data-down:inset-ring-border-muted`}
+                role="option"
+                tabIndex={0}
+                label={m().name}
+                selected={m().id === props.selected}
+                data-selected={m().id === props.selected}
+                data-down={m().down}
+                onPress={(e) => props.onChoose?.(e, m().id)}
+              >
+                <View class="relative w-full h-art group-data-dense/party:h-xl @max-reflow/party-body:h-xl rounded-card overflow-hidden bg-linear-to-b from-well to-surface flex-row items-center justify-center inset-ring-hairline inset-ring-border">
+                  <Show
+                    when={m().portrait !== 0}
+                    fallback={
+                      <View class="size-full items-center justify-center bg-radial from-hud-accent/15 via-transparent to-transparent group-data-down/member:from-border-muted/15 group-data-down/member:opacity-dim group-data-down/member:grayscale">
+                        <Icon class="size-icon-art text-fg-muted group-data-down/member:text-danger" name={m().down ? "skull" : "person"} />
+                      </View>
+                    }
+                  >
+                    <Image class="absolute inset-0 size-full object-cover group-data-down/member:opacity-dim group-data-down/member:grayscale" src={m().portrait} />
+                  </Show>
+                  <Badge
+                    tone={m().down ? "danger" : "accent"}
+                    variant="solid"
+                    class="absolute start-xs top-xs"
+                    label={m().down ? t("rpg.party.down") : t("rpg.party.level", { level: m().level })}
+                  >
+                    <Show
+                      when={!m().down}
+                      fallback={<Icon class="size-icon-xs" name="skull" />}
+                    >
+                      <Text class="text-2xs font-bold">{t("rpg.party.lv")}</Text>
+                      <Text class="text-2xs font-bold tabular-nums">{formatNumber(m().level)}</Text>
+                    </Show>
+                  </Badge>
+                </View>
+                <Text class="px-1 text-center text-base font-bold whitespace-nowrap truncate text-fg group-data-down/member:text-fg-muted">
+                  {m().name}
+                </Text>
+                <View class="flex-col gap-y-1">
+                  <HudBar value={m().health} max={m().healthMax} showValue />
+                  <HudBar value={m().mana} max={m().manaMax} kind="mana" showValue />
+                </View>
               </View>
-              <View class={`absolute start-xs top-xs w-control-sm min-h-control-sm flex-col items-center justify-center ${packClass("Chip", "frame")} rounded-capsule`} label={m().down ? t("rpg.party.down") : t("rpg.party.level", { level: m().level })}>
-                <Show when={!m().down} fallback={
-                    <Icon class="size-icon-sm" name="skull" />
-                }>
-                  <Text class="text-xs font-bold">{t("rpg.party.lv")}</Text>
-                  <Text class="text-xs font-bold tabular-nums">{formatNumber(m().level)}</Text>
-                </Show>
-              </View>
-              <Text class="py-0.5 px-1 text-center whitespace-nowrap text-ellipsis overflow-hidden text-fg">
-                {m().name}
-              </Text>
-              <View class="mx-1">
-                <HudBar value={m().health} max={m().healthMax} showValue />
-              </View>
-              <View class="mx-1">
-                <HudBar value={m().mana} max={m().manaMax} kind="mana" showValue />
-              </View>
-            </View>
             )}
           </For>
         </View>

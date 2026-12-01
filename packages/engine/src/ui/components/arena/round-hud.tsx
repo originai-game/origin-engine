@@ -113,7 +113,7 @@ export function ArenaRoundHud(props: ArenaRoundHudProps) {
         <Show when={ended() ? `${props.outcome}:${props.at ?? 0}` : false} keyed>
           <View class={`flex-col items-center gap-y-1 max-w-full animate-stamp ${packClass("Panel", "frame")}`}>
             <Text
-              class={`max-w-full text-center text-8xl leading-none font-bold uppercase tracking-xs text-gold text-stroke-2 text-stroke-bg text-shadow-tag data-lost:text-danger`}
+              class={`max-w-full text-center text-8xl leading-none font-bold uppercase tracking-xs text-gold text-shadow-tag data-lost:text-danger`}
               data-lost={props.outcome == "lost"}
             >
               {props.outcome == "won" ? t("arena.round.won") : props.outcome == "lost" ? t("arena.round.lost") : t("arena.round.draw")}

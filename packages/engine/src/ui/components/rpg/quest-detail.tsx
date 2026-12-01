@@ -56,7 +56,7 @@ export function RpgQuestDetail(props: RpgQuestDetailProps) {
           <Show when={props.label}>
             <Text class={`text-caption font-semibold tracking-label uppercase whitespace-nowrap text-gold`}>{props.label}</Text>
           </Show>
-          <Text class={`@Layout.text text-display-md leading-tight text-fg text-stroke-3 text-stroke-bg @max-reflow/quest-detail-body:text-title`} role="heading" level={2}>
+          <Text class={`@Layout.text text-display-md leading-tight text-fg @max-reflow/quest-detail-body:text-title`} role="heading" level={2}>
             {props.name}
           </Text>
         </View>

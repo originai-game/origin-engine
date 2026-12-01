@@ -34,7 +34,7 @@ export function StrategyClock(props: StrategyClockProps) {
           {props.label}
         </Text>
       </Show>
-      <Text class={` text-lg leading-tight font-bold tabular-nums whitespace-nowrap text-stroke-3 text-stroke-bg @max-reflow/strategy-clock:text-reading group-data-compact/dock-strategy-clock:text-reading`}>
+      <Text class={` text-lg leading-tight font-bold tabular-nums whitespace-nowrap @max-reflow/strategy-clock:text-reading group-data-compact/dock-strategy-clock:text-reading`}>
         {props.time}
       </Text>
       <Show when={props.paused} fallback={

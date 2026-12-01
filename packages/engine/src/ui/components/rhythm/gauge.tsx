@@ -62,17 +62,17 @@ export function RhythmGauge(props: RhythmGaugeProps) {
       </Text>
       <Show when={props.failed} fallback={
         <Show when={props.danger}>
-          <Text role="status" class={`text-xs font-bold tracking-label uppercase whitespace-nowrap text-danger text-stroke-3 text-stroke-bg`}>
+          <Text role="status" class={`text-xs font-bold tracking-label uppercase whitespace-nowrap text-danger ${packClass("Hud", "text")}`}>
             {t("rhythm.gauge.danger")}
           </Text>
         </Show>
       }>
-        <Text role="status" class={`text-xs font-bold tracking-label uppercase whitespace-nowrap text-danger text-stroke-3 text-stroke-bg`}>
+        <Text role="status" class={`text-xs font-bold tracking-label uppercase whitespace-nowrap text-danger ${packClass("Hud", "text")}`}>
           {t("rhythm.gauge.failed")}
         </Text>
       </Show>
       <Show when={props.ready}>
-        <Text role="status" class={`text-xs font-bold tracking-label uppercase whitespace-nowrap text-fever-ink text-stroke-3 text-stroke-bg`}>
+        <Text role="status" class={`text-xs font-bold tracking-label uppercase whitespace-nowrap text-fever-ink ${packClass("Hud", "text")}`}>
           {t("rhythm.gauge.ready")}
         </Text>
       </Show>
