@@ -1,6 +1,35 @@
 import { file } from "@origingame/engine/author";
 
-export default file.strings({ locale: "en", entries: {
-  "opening.stay": "Stay",
-  "opening.leave": "Leave",
-} });
+export default file.strings({
+  locale: "en",
+  entries: {
+    "film.react": "React (QTE)",
+    "film.chapter.opening": "Act I · The Archive Gate",
+    "film.chapter.gatehouse": "Act II · The Gatehouse Signal",
+    "film.chapter.courtyard": "Act II · The Lantern Courtyard",
+    "film.node.opening": "Archive Gate",
+    "film.node.gatehouse": "Gatehouse Signal",
+    "film.node.courtyard": "Lantern Courtyard",
+    "film.node.ending_vigil": "The Quiet Vigil",
+    "film.node.ending_escape": "Beyond the Fog",
+    "film.node.ending_truth": "The Unsealed Truth",
+    "film.ending.vigil": "Ending I · The Quiet Vigil",
+    "film.ending.escape": "Ending II · Beyond the Fog",
+    "film.ending.truth": "Ending III · The Unsealed Truth",
+    "film.choice.opening.stay": "Hold at the archway",
+    "film.choice.opening.leave": "Step into the courtyard",
+    "film.choice.gatehouse.hesitate": "Lower the lantern",
+    "film.choice.gatehouse.signal": "Raise the signal",
+    "film.choice.courtyard.retreat": "Slip into the fog",
+    "film.choice.courtyard.intercept": "Seize the lantern",
+    "film.choice.courtyard.confront": "Present the wax seal",
+    "film.choice.confront.reason": "Inspect the wax seal clue first",
+    "film.hud.trust": "Trust {value}",
+    "film.hud.clue.found": "Wax Seal Clue",
+    "film.hud.clue.missing": "No Clue",
+    "film.hud.qte.perfect": "QTE Perfect",
+    "film.hud.qte.good": "QTE Good",
+    "film.hud.qte.miss": "QTE Missed",
+    "film.hud.chart": "Branches",
+  },
+});
