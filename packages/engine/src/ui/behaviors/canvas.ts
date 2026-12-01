@@ -8,6 +8,7 @@ import type { World } from "@origingame/engine";
 import type { UiEvent } from "../types.ts";
 import { apiEvent, type ChangeOptions } from "./change.ts";
 import { definePrimitive, type SlotPiece } from "./primitive.ts";
+import { createSignal } from "../signals.ts";
 
 type Why = ChangeOptions<string>;
 
@@ -36,7 +37,7 @@ export function createViewport(options: {
   origin?: (() => readonly [number, number]) | undefined;
 }) {
   const clampZoom = (z: number) => Math.min(options.maxZoom?.() ?? 4, Math.max(options.minZoom?.() ?? 0.25, z));
-  let from: { x: number; y: number; at: ViewportValue } | null = null;
+  const from = createSignal<{ x: number; y: number; at: ViewportValue } | null>(null);
   let pinchStart: { x: number; y: number; at: ViewportValue } | null = null;
   const zoomAt = (z: number, px: number, py: number, why: Why) => {
     const v = options.value();
@@ -45,16 +46,17 @@ export function createViewport(options: {
     return options.setValue({ zoom, x: px - (px - v.x) * k, y: py - (py - v.y) * k }, why);
   };
   const frame: SlotPiece<object, unknown, unknown> = {
-    host: () => ({ tabIndex: 0, keys: "ArrowLeft ArrowRight ArrowUp ArrowDown Equal Minus NumpadAdd NumpadSubtract", "data-panning": from !== null || undefined, class: "overflow-hidden" }),
+    host: () => ({ tabIndex: 0, keys: "ArrowLeft ArrowRight ArrowUp ArrowDown Equal Minus NumpadAdd NumpadSubtract", "data-panning": from() !== null || undefined, class: "overflow-hidden" }),
     on: {
       pointerDown: (e) => {
-        from = { x: e.x, y: e.y, at: options.value() };
+        from.set({ x: e.x, y: e.y, at: options.value() });
       },
       pointerMove: (e) => {
-        if (from) options.setValue({ ...from.at, x: from.at.x + e.x - from.x, y: from.at.y + e.y - from.y }, { reason: "drag", event: e });
+        const start = from();
+        if (start) options.setValue({ ...start.at, x: start.at.x + e.x - start.x, y: start.at.y + e.y - start.y }, { reason: "drag", event: e });
       },
       pointerUp: () => {
-        from = null;
+        from.set(null);
       },
       wheel: (e) => {
         const v = options.value();
@@ -64,7 +66,7 @@ export function createViewport(options: {
       pinch: (e) => {
         const [x, y] = options.origin?.() ?? [0, 0];
         if (e.key === "start") {
-          from = null;
+          from.set(null);
           pinchStart = { at: options.value(), x: e.x - x, y: e.y - y };
         }
         else if (e.key === "move" && pinchStart) {
@@ -75,7 +77,7 @@ export function createViewport(options: {
         else pinchStart = null;
         return false;
       },
-      blur: () => { from = null; pinchStart = null; },
+      blur: () => { from.set(null); pinchStart = null; },
       key: (e) => {
         const s = options.step?.() ?? 48;
         const v = options.value();
@@ -213,8 +215,8 @@ export function createConnect(options: { edges: () => readonly Edge[]; center: (
  * `measure(i)` for each.
  */
 export function createVirtualizer(options: { count: () => number; size: number | ((index: number) => number); overscan?: number | undefined }) {
-  let offset = 0;
-  let viewport = 0;
+  const offset = createSignal(0);
+  const viewport = createSignal(0);
   const sizeOf = (i: number) => (typeof options.size === "number" ? options.size : options.size(i));
   const startOf = (i: number) => {
     if (typeof options.size === "number") return i * options.size;
@@ -228,27 +230,26 @@ export function createVirtualizer(options: { count: () => number; size: number |
     const over = options.overscan ?? 3;
     let start = 0;
     let at = 0;
-    while (start < n && at + sizeOf(start) <= offset) at += sizeOf(start++);
+    while (start < n && at + sizeOf(start) <= offset()) at += sizeOf(start++);
     let end = start;
     let y = at;
-    while (end < n && y < offset + viewport) y += sizeOf(end++);
+    while (end < n && y < offset() + viewport()) y += sizeOf(end++);
     const s = Math.max(0, start - over);
     const e = Math.min(n, end + over);
     return { start: s, end: e, padStart: startOf(s), padEnd: total() - startOf(e) };
   };
   const listeners = new Set<() => void>();
+  const onScroll = (e: UiEvent) => {
+    offset.set(e.y);
+    viewport.set(e.scroll?.height ?? viewport());
+    listeners.forEach((l) => l());
+  };
   const scroller: SlotPiece<object, unknown, unknown> = {
-    on: {
-      scroll: (e) => {
-        const [, vh] = e.value.split(" ").map(Number);
-        offset = e.y;
-        viewport = vh ?? viewport;
-        listeners.forEach((l) => l());
-      },
-    },
+    on: { scroll: onScroll },
   };
   return {
     scroller,
+    onScroll,
     range,
     total,
     startOf,
@@ -271,17 +272,17 @@ export type Virtualizer = ReturnType<typeof createVirtualizer>;
  * `toBottom`).
  */
 export function createStickToBottom() {
-  let away = false;
+  const away = createSignal(false);
   const scroller: SlotPiece<object, unknown, unknown> = {
-    host: () => ({ "data-stuck": !away || undefined, class: away ? "" : "scroll-end" }),
+    host: () => ({ "data-stuck": !away() || undefined, class: away() ? "" : "scroll-end" }),
     on: {
       scroll: (e) => {
-        const [, vh = 0, , ch = 0] = e.value.split(" ").map(Number);
-        away = e.y + vh < ch - 4;
+        const { height: vh = 0, contentHeight: ch = 0 } = e.scroll ?? {};
+        away.set(e.y + vh < ch - 4);
       },
     },
   };
-  return { scroller, away: () => away, toBottom: () => (away = false) };
+  return { scroller, away, toBottom: () => away.set(false) };
 }
 
 /**

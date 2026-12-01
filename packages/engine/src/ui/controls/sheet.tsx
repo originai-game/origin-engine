@@ -1,4 +1,4 @@
-import { Scroll, Show, Text, View, packClass, type UiChild, type UiEvent } from "@origingame/engine/ui";
+import { Portal, Scroll, Show, Text, View, packClass, type UiChild, type UiEvent } from "@origingame/engine/ui";
 import { Button } from "./button";
 import { ModalPrimitive } from "./dialog";
 
@@ -31,6 +31,7 @@ export interface SheetProps {
  */
 export function Sheet(props: SheetProps): UiChild {
   return (
+    <Portal layer="modal">
     <ModalPrimitive.Root open={props.open} dismissible={props.dismissible} onClose={props.onClose} id={props.id} class={`pt-safe ${props.class ?? ""}`}>
       <ModalPrimitive.Scrim />
       <ModalPrimitive.Panel
@@ -50,6 +51,7 @@ export function Sheet(props: SheetProps): UiChild {
         </Show>
       </ModalPrimitive.Panel>
     </ModalPrimitive.Root>
+    </Portal>
   );
 }
 

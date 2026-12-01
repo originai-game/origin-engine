@@ -608,7 +608,9 @@ pub fn find_by_id<'a>(elements: &'a [UiElement], path: &str) -> Option<&'a UiEle
 /// container that draws nothing (a HUD's full-screen root) lets the point
 /// through to what is under it, and to the scene.
 pub fn pick_ui(elements: &[UiElement], x: f32, y: f32) -> Option<&UiElement> {
-    const LAYOUT: [&str; 6] = ["layer", "root", "row", "column", "scroll", "stack"];
+    const LAYOUT: [&str; 8] = [
+        "", "view", "layer", "root", "row", "column", "scroll", "stack",
+    ];
     elements.iter().rev().find(|e| {
         e.kind != "part"
             && x >= e.x

@@ -63,7 +63,7 @@ export function StrategyMinimap(props: StrategyMinimapProps) {
   const slot = dock ?? fallback;
   let dragging = false;
   const coords = (e: UiEvent) => {
-    const [bx = 0, by = 0, bw = 0, bh = 0] = e.value.split(" ").map(Number);
+    const { x: bx = 0, y: by = 0, width: bw = 0, height: bh = 0 } = e.bounds ?? {};
     return {
       x: clamp01((e.x - bx) / (bw || 1)),
       y: clamp01((e.y - by) / (bh || 1)),

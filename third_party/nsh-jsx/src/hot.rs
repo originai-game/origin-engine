@@ -42,7 +42,7 @@ const HOT: &str = "__nsh_hot";
 
 /// Calls whose top-level `const` results keep their state across runs of
 /// their module (`__nsh_hot.keep`).
-const KEPT: &[&str] = &["signal", "createNavStack"];
+const KEPT: &[&str] = &["signal", "createSignal", "createNavStack"];
 
 /// Whether a node contains JSX.
 #[derive(Default)]
@@ -145,7 +145,7 @@ fn variable_targets(index: usize, v: &VariableDeclaration<'_>, out: &mut Vec<Tar
                     span: decl.span,
                 });
             }
-            _ if callee(init) == Some("context") => {
+            _ if matches!(callee(init), Some("context" | "createContext")) => {
                 out.push(Target::Context {
                     index,
                     declarator: d,

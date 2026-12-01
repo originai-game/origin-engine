@@ -19,7 +19,7 @@ const IMPORT: &str = "@origingame/engine/ui/components";
 
 /// One prop or field: its name, whether it may be left out, its type as
 /// written and its doc comment.
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize)]
 struct Field {
     name: String,
     optional: bool,
@@ -28,6 +28,7 @@ struct Field {
 }
 
 /// One exported component, read from its file.
+#[derive(serde::Serialize)]
 struct Component {
     name: String,
     /// Its file, from the repository root.
@@ -41,6 +42,9 @@ struct Component {
     slots: BTreeSet<String>,
     panel: bool,
     fixtures: Vec<String>,
+    mocks: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mock_file: Option<String>,
     actions: Vec<(String, String)>,
     /// The functions its file exports beside it (`serializeHudLayout`):
     /// each name, its signature after the name and its doc comment.
@@ -195,8 +199,17 @@ fn helper(root: &Path, local: &str, rel: &str) -> Result<Option<(String, String)
 fn read(root: &Path, name: &str, local: &str, rel: &str) -> Result<Option<Component>, String> {
     let file = file_of(rel);
     let src = std::fs::read_to_string(root.join(&file)).map_err(|e| format!("{file}: {e}"))?;
+    parse_component(name, local, file, &src)
+}
+
+fn parse_component(
+    name: &str,
+    local: &str,
+    file: String,
+    src: &str,
+) -> Result<Option<Component>, String> {
     let alloc = Allocator::default();
-    let parsed = Parser::new(&alloc, &src, SourceType::tsx()).parse();
+    let parsed = Parser::new(&alloc, src, SourceType::tsx()).parse();
     if parsed.diagnostics.has_errors() {
         return Err(format!("{file}: does not parse"));
     }
@@ -216,22 +229,61 @@ fn read(root: &Path, name: &str, local: &str, rel: &str) -> Result<Option<Compon
                 if f.id.as_ref().is_some_and(|i| i.name == local) =>
             {
                 found_fn = true;
-                doc = doc_at(comments, &src, at);
+                doc = doc_at(comments, src, at);
                 if let Some(t) = f
                     .params
                     .items
                     .first()
                     .and_then(|p| p.type_annotation.as_ref())
                 {
-                    props_type = squash(t.type_annotation.span().source_text(&src));
+                    props_type = squash(t.type_annotation.span().source_text(src));
+                    if let TSType::TSTypeLiteral(l) = &t.type_annotation {
+                        types.push((props_type.clone(), fields(&l.members, comments, src)));
+                    } else {
+                        props_type = props_type
+                            .split('<')
+                            .next()
+                            .unwrap_or(&props_type)
+                            .to_string();
+                    }
                 }
             }
             Declaration::TSInterfaceDeclaration(i) => {
-                types.push((i.id.name.to_string(), fields(&i.body.body, comments, &src)));
+                types.push((i.id.name.to_string(), fields(&i.body.body, comments, src)));
+            }
+            Declaration::VariableDeclaration(v) => {
+                for d in &v.declarations {
+                    if d.id
+                        .get_binding_identifier()
+                        .is_some_and(|id| id.name == local)
+                        && let Some(Expression::ArrowFunctionExpression(f)) =
+                            d.init.as_ref().map(Expression::get_inner_expression)
+                    {
+                        found_fn = true;
+                        doc = doc_at(comments, src, at);
+                        if let Some(t) = f
+                            .params
+                            .items
+                            .first()
+                            .and_then(|p| p.type_annotation.as_ref())
+                        {
+                            props_type = squash(t.type_annotation.span().source_text(src));
+                            if let TSType::TSTypeLiteral(l) = &t.type_annotation {
+                                types.push((props_type.clone(), fields(&l.members, comments, src)));
+                            } else {
+                                props_type = props_type
+                                    .split('<')
+                                    .next()
+                                    .unwrap_or(&props_type)
+                                    .to_string();
+                            }
+                        }
+                    }
+                }
             }
             Declaration::TSTypeAliasDeclaration(t) => {
                 if let TSType::TSTypeLiteral(l) = &t.type_annotation {
-                    types.push((t.id.name.to_string(), fields(&l.members, comments, &src)));
+                    types.push((t.id.name.to_string(), fields(&l.members, comments, src)));
                 }
             }
             _ => {}
@@ -245,13 +297,13 @@ fn read(root: &Path, name: &str, local: &str, rel: &str) -> Result<Option<Compon
         if let Statement::TSInterfaceDeclaration(i) = s
             && !types.iter().any(|(n, _)| n.as_str() == i.id.name.as_str())
         {
-            types.push((i.id.name.to_string(), fields(&i.body.body, comments, &src)));
+            types.push((i.id.name.to_string(), fields(&i.body.body, comments, src)));
         }
         if let Statement::TSTypeAliasDeclaration(t) = s
             && let TSType::TSTypeLiteral(l) = &t.type_annotation
             && !types.iter().any(|(n, _)| n.as_str() == t.id.name.as_str())
         {
-            types.push((t.id.name.to_string(), fields(&l.members, comments, &src)));
+            types.push((t.id.name.to_string(), fields(&l.members, comments, src)));
         }
     }
     let props = types
@@ -303,9 +355,98 @@ fn read(root: &Path, name: &str, local: &str, rel: &str) -> Result<Option<Compon
         slots: slots.0,
         panel,
         fixtures: keys("fixtures").into_iter().map(|(k, _)| k).collect(),
+        mocks: keys("mocks").into_iter().map(|(k, _)| k).collect(),
+        mock_file: None,
         actions: keys("actions"),
         helpers: Vec::new(),
     }))
+}
+
+/// Project and optional built-in fixtures, inspected without importing game code.
+pub fn workbench(root: &Path, builtins: Option<&Path>) -> Result<serde_json::Value, String> {
+    let mut files = og_cook::cook::source_project::files(root).map_err(|e| e.to_string())?;
+    if let Some(ui) = builtins {
+        files.extend(og_cook::cook::source_project::files(ui).map_err(|e| e.to_string())?);
+    }
+    files.sort();
+    let mut out = Vec::new();
+    for file in files
+        .into_iter()
+        .filter(|p| p.extension().is_some_and(|e| e == "tsx"))
+    {
+        let src = std::fs::read_to_string(&file).map_err(|e| e.to_string())?;
+        let mock = file.with_extension("ui-mock.ts");
+        let sidecar = mock
+            .is_file()
+            .then(|| std::fs::read_to_string(&mock))
+            .transpose()
+            .map_err(|e| e.to_string())?;
+        let alloc = Allocator::default();
+        let parsed = Parser::new(&alloc, &src, SourceType::tsx()).parse();
+        if parsed.diagnostics.has_errors() {
+            return Err(format!("{}: does not parse", file.display()));
+        }
+        let mock_alloc = Allocator::default();
+        let mock_parsed = sidecar
+            .as_ref()
+            .map(|src| Parser::new(&mock_alloc, src, SourceType::ts()).parse());
+        if mock_parsed
+            .as_ref()
+            .is_some_and(|p| p.diagnostics.has_errors())
+        {
+            return Err(format!("{}: does not parse", mock.display()));
+        }
+        for statement in &parsed.program.body {
+            let Statement::ExportDeclaration(export) = statement else {
+                continue;
+            };
+            let names: Vec<&str> = match &export.declaration {
+                Declaration::FunctionDeclaration(f) => {
+                    f.id.iter().map(|id| id.name.as_str()).collect()
+                }
+                Declaration::VariableDeclaration(v) => v
+                    .declarations
+                    .iter()
+                    .filter_map(|d| d.id.get_binding_identifier().map(|id| id.name.as_str()))
+                    .collect(),
+                _ => Vec::new(),
+            };
+            for name in names
+                .into_iter()
+                .filter(|n| n.starts_with(char::is_uppercase))
+            {
+                let path = file.to_string_lossy().replace('\\', "/");
+                if let Some(mut component) = parse_component(name, name, path, &src)? {
+                    component.mock_file = mock
+                        .is_file()
+                        .then(|| mock.to_string_lossy().replace('\\', "/"));
+                    if let Some(parsed) = &mock_parsed {
+                        for (name, keys) in [
+                            ("fixtures", &mut component.fixtures),
+                            ("mocks", &mut component.mocks),
+                        ] {
+                            if let Some(Expression::ObjectExpression(object)) =
+                                exported_const(&parsed.program, name)
+                            {
+                                *keys = object
+                                    .properties
+                                    .iter()
+                                    .filter_map(|p| match p {
+                                        ObjectPropertyKind::ObjectProperty(p) => {
+                                            p.key.static_name()?.as_str().map(str::to_owned)
+                                        }
+                                        _ => None,
+                                    })
+                                    .collect();
+                            }
+                        }
+                    }
+                    out.push(component);
+                }
+            }
+        }
+    }
+    serde_json::to_value(out).map_err(|e| e.to_string())
 }
 
 /// The value exports of `index.tsx`, as (exported name, local name, path from

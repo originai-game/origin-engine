@@ -48,15 +48,6 @@ fn smooth(c: f32) -> f32 {
     c * c * (3.0 - 2.0 * c)
 }
 
-/// A fixed scatter in 0–1 for cell `(x, y)` (an integer hash).
-fn scatter(x: u32, y: u32) -> f32 {
-    let mut h = x.wrapping_mul(0x9e37_79b9) ^ y.wrapping_mul(0x85eb_ca6b);
-    h ^= h >> 15;
-    h = h.wrapping_mul(0x2c1b_3c6d);
-    h ^= h >> 12;
-    (h & 0xffff) as f32 / 65536.0
-}
-
 impl Cover {
     /// Its quads over a `w` by `h` CSS px surface; reduced motion fades.
     pub fn paint(&self, w: f32, h: f32, reduced_motion: bool, out: &mut Vec<PaintQuad>) {
@@ -65,7 +56,7 @@ impl Cover {
         } else {
             self.amount.clamp(0.0, 1.0)
         };
-        if amount <= 0.0 {
+        if amount <= 0.0 || w <= 0.0 || h <= 0.0 {
             return;
         }
         let e = smooth(amount);
@@ -130,31 +121,21 @@ impl Cover {
                 );
             }
             Wipe::Iris => {
-                let (cx, cy) = (w / 2.0, h / 2.0);
-                let big = (cx * cx + cy * cy).sqrt() + 2.0;
-                let r = big * (1.0 - e);
-                let band = 2.0;
-                let mut y = 0.0;
-                while y < h {
-                    let dy = (y + band / 2.0 - cy).abs();
-                    if dy >= r {
-                        piece([0.0, y, w, band], 1.0);
+                piece(screen, 1.0);
+                if let Some(q) = out.last_mut() {
+                    q.kind = if amount >= 1.0 {
+                        PaintKind::Solid
                     } else {
-                        let half = (r * r - dy * dy).sqrt();
-                        piece([0.0, y, cx - half, band], 1.0);
-                        piece([cx + half, y, w - cx - half, band], 1.0);
-                    }
-                    y += band;
+                        PaintKind::Iris
+                    } as u32;
+                    q.p[0] = ((w * w + h * h).sqrt() * 0.5 + 2.0) * (1.0 - e);
                 }
             }
             Wipe::Dissolve => {
-                let cell = 24.0;
-                let (cols, rows) = ((w / cell).ceil() as u32, (h / cell).ceil() as u32);
-                for y in 0..rows {
-                    for x in 0..cols {
-                        let a = ((e * 1.25 - scatter(x, y)) * 6.0).clamp(0.0, 1.0);
-                        piece([x as f32 * cell, y as f32 * cell, cell, cell], a);
-                    }
+                piece(screen, 1.0);
+                if let Some(q) = out.last_mut() {
+                    q.kind = PaintKind::Dissolve as u32;
+                    q.p = [e, 24.0, 0.0, 0.0];
                 }
             }
         }

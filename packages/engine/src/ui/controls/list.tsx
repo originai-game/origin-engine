@@ -1,4 +1,4 @@
-import { For, Scroll, Text, View, createMemo, createSignal, formatNumber, packClass } from "@origingame/engine/ui";
+import { For, Scroll, Text, View, createMemo, createVirtualizer, formatNumber, packClass } from "@origingame/engine/ui";
 
 export interface ListProps<T> {
   /** The items, in order: thousands cost what the rows in view cost. */
@@ -28,17 +28,11 @@ interface Placed<T> { item: T; at: number }
  * into view as anywhere.
  */
 export function List<T>(props: ListProps<T>) {
-  const [top, view] = [createSignal(0), createSignal(0)];
-  const over = () => Math.max(0, props.overscan ?? 4);
+  const virtual = createVirtualizer({ count: () => props.each.length, get size() { return Math.max(1, props.itemSize); }, get overscan() { return Math.max(0, props.overscan ?? 4); } });
   const rows = createMemo<Placed<T>[]>(() => {
-    const size = Math.max(1, props.itemSize);
-    const count = props.each.length;
-    // Before the first report, as many rows as a tall phone shows.
-    const span = view() > 0 ? view() : 900;
-    const first = Math.max(0, Math.floor(top() / size) - over());
-    const last = Math.min(count, Math.ceil((top() + span) / size) + over());
+    const { start, end } = virtual.range();
     const out: Placed<T>[] = [];
-    for (let at = first; at < last; at++) out.push({ item: props.each[at]!, at });
+    for (let at = start; at < end; at++) out.push({ item: props.each[at]!, at });
     return out;
   });
   const key = (p: Placed<T>) => (props.key ? props.key(p.item) : itemKey(p.item, p.at));
@@ -47,15 +41,12 @@ export function List<T>(props: ListProps<T>) {
       role="list"
       label={props.label}
       class={`${props.class ?? ""}`}
-      onScroll={(e) => {
-        top.set(e.y);
-        view.set(Number(e.value.split(" ")[1]) || 0);
-      }}
+      onScroll={virtual.onScroll}
     >
-      <View class="relative w-full @Layout.content" style={{ height: `${props.each.length * props.itemSize}px` }}>
+      <View class="relative w-full @Layout.content" style={{ height: `${virtual.total()}px` }}>
         <For each={rows()} key={key}>
           {(p) => (
-            <View role="listitem" class="absolute inset-x-0" style={{ top: `${p().at * props.itemSize}px`, height: `${props.itemSize}px` }}>
+            <View role="listitem" class="absolute inset-x-0" style={{ top: `${virtual.startOf(p().at)}px`, height: `${Math.max(1, props.itemSize)}px` }}>
               {props.children(() => p().item, () => p().at)}
             </View>
           )}

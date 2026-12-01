@@ -98,6 +98,7 @@ import { Trace, unixMs, type TraceDocument } from "../trace.ts";
 import { iteratedSystems } from "../runtime/declare.ts";
 import { decodeWire, encodeWire } from "../runtime/wire.ts";
 import { beginBundle, boundHost, createEngine, fixedClock, type Engine, type GameToken, type Result } from "../runtime.ts";
+import { hot } from "../ui/hot.ts";
 import type { EnginePerfReport, NativeRenderFrame, NativeRestartDiff } from "../../types/index.d.ts";
 
 const hostProcess = process;
@@ -713,7 +714,7 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
       } while (left > 0);
       sink.pump();
     } else {
-      let pendingReload: { mtimeMs: number; importMs: number } | null = null;
+      let pendingReload: { mtimeMs: number; importMs: number; uiOnly: boolean } | null = null;
       let pendingRefresh: { mtimeMs: number } | null = null;
       // Imports in flight: a reload swaps only once the last one has declared
       // everything (a second write of the bundle starts another import, whose
@@ -738,8 +739,11 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
               const started = performance.now();
               beginBundle();
               await importGame(watchFile!);
-              pendingReload = { mtimeMs, importMs: performance.now() - started };
+              const classification = `${watchFile}.ui-only`;
+              const uiOnly = existsSync(classification) && readFileSync(classification, "utf8") === "true";
+              pendingReload = { mtimeMs, importMs: performance.now() - started, uiOnly };
             } catch (e) {
+              hot.abort();
               process.stderr.write(`WARN reload: the bundle failed to import (${e instanceof Error ? e.message : String(e)}); the old one keeps running\n`);
             } finally {
               importing--;
@@ -843,10 +847,11 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
           drain();
         }
         if (pendingReload && importing === 0) {
-          const { mtimeMs, importMs } = pendingReload as { mtimeMs: number; importMs: number };
+          const { mtimeMs, importMs, uiOnly } = pendingReload;
           pendingReload = null;
           const restoring = performance.now();
-          const report = engine.probe.reload() as { ms: number; tick: number } | null;
+          const components = hot.commit();
+          const report = components && uiOnly ? { components } : engine.probe.reload();
           const restored = performance.now();
           const first = engine.frame(0);
           const submitted = performance.now();

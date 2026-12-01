@@ -31,10 +31,15 @@ pub struct Module {
 /// Compiles `source`, the module at `path` (its extension picks TypeScript
 /// and JSX). An error is rendered with a code frame.
 pub fn compile(path: &str, source: &str) -> Result<Module, String> {
+    compile_with_hot(path, source, None)
+}
+
+/// Development compilation with stable component identities for hot replacement.
+pub fn compile_with_hot(path: &str, source: &str, hot_key: Option<&str>) -> Result<Module, String> {
     let p = std::path::Path::new(path);
     let source_type = oxc::span::SourceType::from_path(p).map_err(|e| format!("{path}: {e}"))?;
     let modules = compile::NativeModules::default();
-    let out = compile::compile_native(p, source_type, source, None, None, None, &modules)
+    let out = compile::compile_native(p, source_type, source, None, hot_key, None, &modules)
         .map_err(|e| compile::strip_ansi(&e))?;
     Ok(Module {
         code: out.code,

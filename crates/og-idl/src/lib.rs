@@ -389,7 +389,7 @@ pub fn ui_declarations(root: &Path, tsrs: &Path) -> Result<Vec<Generated>, Strin
     std::fs::create_dir_all(&scratch).map_err(|e| format!("{}: {e}", scratch.display()))?;
     let path = |p: &Path| p.to_string_lossy().replace('\\', "/");
     let config = format!(
-        r#"{{"compilerOptions": {{"target": "ES2022", "module": "ESNext", "moduleResolution": "Bundler", "lib": ["ES2022", "DOM"], "types": [], "strict": true, "exactOptionalPropertyTypes": true, "isolatedModules": true, "verbatimModuleSyntax": true, "allowImportingTsExtensions": true, "declaration": true, "emitDeclarationOnly": true, "stripInternal": true, "skipLibCheck": true, "rootDir": "{e}", "outDir": "{o}", "paths": {{"@origingame/engine": ["{e}/types/index.d.ts"]}}}}, "files": ["{e}/src/ui/index.ts"]}}"#,
+        r#"{{"compilerOptions": {{"target": "ES2022", "module": "ESNext", "moduleResolution": "Bundler", "lib": ["ES2022", "DOM"], "types": [], "strict": true, "exactOptionalPropertyTypes": true, "isolatedModules": true, "verbatimModuleSyntax": true, "allowImportingTsExtensions": true, "declaration": true, "emitDeclarationOnly": true, "stripInternal": true, "skipLibCheck": true, "rootDir": "{e}", "outDir": "{o}", "paths": {{"@origingame/engine": ["{e}/types/index.d.ts"]}}}}, "files": ["{e}/src/ui/index.ts", "{e}/src/ui/workbench.ts"]}}"#,
         e = path(&engine),
         o = path(&out),
     );
@@ -411,8 +411,8 @@ pub fn ui_declarations(root: &Path, tsrs: &Path) -> Result<Vec<Generated>, Strin
             ));
         }
         let ui = out.join("src/ui");
-        // index's imports, transitively: each a module of src/ui.
-        let mut todo = vec!["index".to_string()];
+        // Public UI entrypoints' imports, transitively: each a module of src/ui.
+        let mut todo = vec!["index".to_string(), "workbench".to_string()];
         let mut seen = Vec::new();
         let mut files = Vec::new();
         while let Some(name) = todo.pop() {

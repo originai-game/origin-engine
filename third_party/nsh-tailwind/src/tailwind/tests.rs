@@ -1420,13 +1420,14 @@ fn data_variants() {
     assert!(list.deps() & deps::DATA != 0 && list.deps() & deps::GROUP != 0);
     // Not a state: nothing for the platform to report.
     assert_eq!(list.tracked_states(), 0);
-    // Only the boolean form: a value (`data-[state=open]:`), an empty or an
-    // upper case name are unknown.
+    // Equality selectors are accepted; malformed or upper-case names are not.
     let unknown = parse(
         &theme,
-        "data-[state=open]:bg-black data-:bg-black data-Open:bg-black group-data-[x]:p-1",
+        "data-[state=]:bg-black data-:bg-black data-Open:bg-black group-data-[x]:p-1",
     );
     assert_eq!(unknown.unknown().len(), 4, "{:?}", unknown.unknown());
+    let equality = styled_data("bg-white data-[state=open]:bg-black", &["[state=open]"], &[], 0);
+    assert_eq!(equality.view.background_color, Color(0x0000_00ff));
     // A view's own.
     let s = styled_data(
         "bg-white data-range-start:bg-black",

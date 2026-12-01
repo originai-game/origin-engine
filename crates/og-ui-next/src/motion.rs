@@ -330,13 +330,18 @@ impl Motion {
         };
         self.go(id, &to.motion, &from.skin, &to.skin, false);
         match self.find(id) {
-            Some(i) if self.live[i].tracks & !FRAME_BIT != 0 => {
+            Some(i) if self.live[i].tracks & !FRAME_BIT != 0 || to.motion.animate.is_some() => {
                 let m = &to.motion;
                 let end = [m.anim(), m.anim_of(TRANSFORM)]
                     .into_iter()
                     .flatten()
                     .map(|a| a.delay + a.curve.logical_duration())
                     .fold(0.0f32, f32::max);
+                // An infinite exit loops once: a removed node must eventually
+                // leave the retained tree even when its class is a loop.
+                let end = m.animate.map_or(end, |a| {
+                    end.max(a.delay + a.duration * a.iterations.unwrap_or(1) as f32)
+                });
                 let l = &mut self.live[i];
                 l.exiting = true;
                 l.ends = self.store.now() + end as f64;

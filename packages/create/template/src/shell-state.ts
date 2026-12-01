@@ -4,7 +4,7 @@ import { og, defineEvent, defineSystem, str, type World, type Result, type WireV
 import { shellConfig } from "./shell-config.ts";
 import screenRoutes from "./shell-routes.tsx";
 
-export const ShellAction = defineEvent("ShellAction", { action: str(32), value: str(256) });
+export const ShellAction = defineEvent("ShellAction", { action: str(32), value: str(4096) });
 const builtinViews = ["title", "menu", "loading", "playing", "paused", "settings", "controls", "save", "load", "credits", "flowchart", "chapters", "gallery"];
 export const shellStates = [{ name: "session", values: [...builtinViews, ...Object.keys(screenRoutes)], initial: "title" }];
 const defaults = () => ({ volume: 1, textScale: 1, reducedMotion: false, language: shellConfig.lang[0]!, bindings: null as SavedInputBindings | null });
@@ -26,7 +26,7 @@ export function shellStores(world: World) {
   return {
     scope,
     view: scope.writable("view", "title"),
-    back: scope.writable("back", "menu"),
+    back: scope.writable("back", [] as string[]),
     saved: scope.writable("saved", false),
     settings: scope.writable("settings", defaults()),
     notice: scope.writable("notice", ""),
@@ -88,6 +88,15 @@ function shellArt(world: World) {
 }
 
 export function sendShell(world: World, action: string, value = "") {
+  // Fixed-capacity event strings must never truncate JSON into invalid data.
+  for (const [text, capacity] of [[action, 32], [value, 4096]] as const) {
+    let bytes = 0;
+    for (const char of text) {
+      const point = char.codePointAt(0)!;
+      bytes += point < 0x80 ? 1 : point < 0x800 ? 2 : point < 0x10000 ? 3 : 4;
+    }
+    if (bytes > capacity) throw new Error("shell action exceeds its event string capacity");
+  }
   must(og.input.intent(world, ShellAction, { action, value }));
 }
 
@@ -240,7 +249,7 @@ export const Shell = defineSystem("Shell", {
   }
   const flowState = syncFlow(world, s);
   if (flowState?.justEnded && view() === "playing") {
-    must(s.back.set("menu"));
+    must(s.back.set(["menu"]));
     navigate(world, flowState.meta.hasEndings ? "gallery" : "menu");
   }
   const preferences = get(s.preferences);
@@ -303,7 +312,7 @@ export const Shell = defineSystem("Shell", {
     if (get(s.pending).request) continue;
     must(s.notice.set(""));
     if (action === "show") {
-      must(s.back.set(view()));
+      must(s.back.update(stack => [...stack, view()]));
       navigate(world, value);
     }
     else if (action === "menu") navigate(world, "menu");
@@ -323,15 +332,15 @@ export const Shell = defineSystem("Shell", {
     }
     else if (action === "credits") {
       must(s.credits.set(0));
-      must(s.back.set(view()));
+      must(s.back.update(stack => [...stack, view()]));
       navigate(world, "credits");
     }
     else if (action === "controls") {
-      must(s.back.set(view()));
+      must(s.back.update(stack => [...stack, view()]));
       navigate(world, "controls");
     }
     else if (action === "flowchart" || action === "chapters" || action === "gallery") {
-      must(s.back.set(view()));
+      must(s.back.update(stack => [...stack, view()]));
       const meta = get(s.flow);
       if (action === "flowchart") must(s.flow.set({ ...meta, selectedNode: meta.current || meta.selectedNode }));
       navigate(world, action);
@@ -384,10 +393,12 @@ export const Shell = defineSystem("Shell", {
         continue;
       }
       if (view() === "settings" || view() === "controls") request("settings", og.platform.saveSettings(world, get(s.settings) as unknown as WireValue));
-      navigate(world, get(s.back));
+      const stack = get(s.back);
+      navigate(world, stack.at(-1) ?? "menu");
+      must(s.back.set(stack.slice(0, -1)));
     }
     else if (action === "settings" || action === "save-menu" || action === "load-menu") {
-      must(s.back.set(view()));
+      must(s.back.update(stack => [...stack, view()]));
       navigate(world, action === "settings" ? "settings" : action === "save-menu" ? "save" : "load");
     } else if (action === "save") {
       const snapshot = world.snapshot();

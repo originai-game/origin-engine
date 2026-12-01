@@ -211,8 +211,7 @@ impl Tree {
     }
 
     /// `scroll` on each scroller that moved since the events were last
-    /// taken and listens, once: its offset in `x`, `y`, and `value`
-    /// `"viewportWidth viewportHeight contentWidth contentHeight"`.
+    /// taken and listens, once: its offset in `x`, `y`, and typed extents.
     pub(super) fn fire_scrolled(&mut self) {
         for e in std::mem::take(&mut self.input.scrolled) {
             let el = &self.els[e as usize];
@@ -223,7 +222,12 @@ impl Tree {
             let [vw, vh] = self.viewport(e);
             let [ex, ey] = self.extent(e);
             let mut f = Fired::at(el.js, OpEvent::Scroll, sx, sy);
-            f.value = format!("{vw} {vh} {} {}", vw + ex, vh + ey).into();
+            f.scroll = Some(og_api::wire::UiScrollExtents {
+                width: vw,
+                height: vh,
+                content_width: vw + ex,
+                content_height: vh + ey,
+            });
             self.events.push(f);
         }
     }

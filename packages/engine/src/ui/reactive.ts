@@ -6,12 +6,14 @@ import { batch, createMemo, createRenderEffect, createRoot, createSignal, untrac
 type Kind = "writable" | "readable" | "derived" | "collection";
 type Registration = Map<Scope, Set<string>>;
 const ok = (): Result<void> => ({ ok: true, value: undefined });
+const copies = new WeakSet<object>();
 
 /** Copy serializable source data, never a callback, getter or mutable author object. */
 function valueCopy(value: unknown, ancestors = new Set<object>()): WireValue {
   if (value === null || typeof value === "string" || typeof value === "boolean") return value;
   if (typeof value === "number" && Number.isFinite(value)) return value;
   if (typeof value !== "object" || value === null) throw new Error("store values must be serializable data");
+  if (copies.has(value)) return value as WireValue;
   if (ancestors.has(value)) throw new Error("cyclic store value");
   if (!Array.isArray(value) && Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null) {
     throw new Error("store values must be plain objects or arrays");
@@ -25,11 +27,14 @@ function valueCopy(value: unknown, ancestors = new Set<object>()): WireValue {
       if (!("value" in field)) throw new Error("accessors are not store values");
       Object.defineProperty(copy, key, { value: valueCopy(field.value, ancestors), enumerable: true });
     }
+    copies.add(copy);
     return Object.freeze(copy);
   } finally { ancestors.delete(value); }
 }
 
 function valueType(value: unknown): string { return value === null ? "null" : Array.isArray(value) ? "array" : typeof value; }
+
+function sameType(a: unknown, b: unknown): boolean { return a === null || b === null || valueType(a) === valueType(b); }
 
 /** Named stores and TSX share signals.ts. Rust retains only an opaque checkpoint. */
 export class UiReactor {
@@ -258,7 +263,7 @@ class Store {
     this.reactor = reactor; this.source = source; this.kind = kind; this.initial = initial;
     this.value = createSignal(reactor.initial(source, initial), { equals: (a, b) => typeof b !== "object" && Object.is(a, b) });
     this.reader = this.value;
-    this.validate = value => { if (valueType(value) !== valueType(initial)) throw new Error("value has a different store type"); };
+    this.validate = value => { if (!sameType(value, initial)) throw new Error("value has a different store type"); };
     this.last = initial;
   }
   setReader(read: Accessor<unknown>): void { this.reader = read; this.revision.update(n => n + 1); }
@@ -383,8 +388,16 @@ class Scope implements UiScope {
       return at;
     };
     const edit = (run: (values: T[]) => void): Result<void> => {
-      try { const values = [...rows()]; run(values); validate(values); return this.reactor.write(store, values); }
+      try { const values = [...rows()]; run(values); return this.reactor.write(store, values); }
       catch (error) { return this.reactor.error(store.source, String(error)); }
+    };
+    const patchRow = (row: T, key: string, fields: Partial<T>): T => {
+      const next = { ...row, ...fields };
+      if (keyOf(next) !== key) throw new Error("a patch cannot change a collection key");
+      for (const [name, value] of Object.entries(fields as object)) {
+        if (name in (row as object) && !sameType((row as Record<string, unknown>)[name], value)) throw new Error(`field '${name}' has a different type`);
+      }
+      return next;
     };
     const handle: UiCollection<T> = {
       ...this.reactor.readable<readonly T[]>(store),
@@ -399,18 +412,15 @@ class Scope implements UiScope {
       }),
       patch: (key, fields) => edit(values => {
         const at = index(values, key);
-        const row = values[at]!;
-        const next = { ...row, ...fields };
-        if (keyOf(next) !== key) throw new Error("a patch cannot change a collection key");
-        for (const [name, value] of Object.entries(fields as object)) {
-          if (name in (row as object) && valueType((row as Record<string, unknown>)[name]) !== valueType(value)) throw new Error(`field '${name}' has a different type`);
-        }
-        values[at] = next;
+        values[at] = patchRow(values[at]!, key, fields);
       }),
-      patchAll: patches => batch(() => {
-        let answer = ok();
-        for (const { key, fields } of patches) { const result = handle.patch(key, fields); if (!result.ok && answer.ok) answer = result; }
-        return answer;
+      patchAll: patches => edit(values => {
+        const positions = new Map(values.map((row, at) => [keyOf(row), at]));
+        for (const { key, fields } of patches) {
+          const at = positions.get(key);
+          if (at === undefined) throw new Error(`unknown collection key '${key}'`);
+          values[at] = patchRow(values[at]!, key, fields);
+        }
       }),
     };
     this.reactor.handles.set(handle, store);

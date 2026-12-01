@@ -702,14 +702,19 @@ impl Tree {
         }
         // A fling coasts (Rune's exact exponential decay) until it stops
         // or meets its scroller's end.
-        if let Some((e, h, v, last)) = self.input.fling {
+        if let Some((e, v, last)) = self.input.fling {
             let dt = (now - last) as f32;
             if dt > 0.0 {
                 let decay = og_core::math::exp(-SCROLL_DECAY * dt);
-                let by = v * (1.0 - decay) / SCROLL_DECAY;
-                let moved = self.scroller(e) && self.scroll_to(e, h, self.scroll_at(e, h) + by);
-                let v = v * decay;
-                self.input.fling = (moved && v.abs() > 1.0).then_some((e, h, v, now));
+                let mut next = [0.0; 2];
+                for k in 0..2 {
+                    let h = k == 0;
+                    let by = v[k] * (1.0 - decay) / SCROLL_DECAY;
+                    if self.scroller(e) && self.scroll_to(e, h, self.scroll_at(e, h) + by) {
+                        next[k] = v[k] * decay;
+                    }
+                }
+                self.input.fling = next.iter().any(|v| v.abs() > 1.0).then_some((e, next, now));
             }
         }
     }

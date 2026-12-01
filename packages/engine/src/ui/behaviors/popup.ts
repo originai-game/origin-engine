@@ -76,7 +76,7 @@ export function createPopup(options: PopupOptions) {
         if (options.hover) return;
         options.setOpen(!options.open(), { reason: "trigger-press", event: e });
       },
-      pointerMove: () => {
+      pointerEnter: () => {
         if (!options.hover) return;
         hoverAt ??= now();
         leaveAt = null;
@@ -87,8 +87,8 @@ export function createPopup(options: PopupOptions) {
       blur: (e) => {
         if (options.hover) close("focus-out", e);
       },
-      pointerUp: () => {
-        if (options.hover) leaveAt = now();
+      pointerLeave: () => {
+        if (options.hover) { hoverAt = null; leaveAt = now(); }
       },
     },
   };
@@ -110,6 +110,8 @@ export function createPopup(options: PopupOptions) {
       };
     },
     on: {
+      pointerEnter: () => { if (options.hover) leaveAt = null; },
+      pointerLeave: () => { if (options.hover) { hoverAt = null; leaveAt = now(); } },
       action: {
         back: (e) => {
           if (options.dismissBack?.() === false) return;

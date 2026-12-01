@@ -87,7 +87,7 @@ export function NodeGraph(props: NodeGraphProps) {
         >
           <For each={props.links} key={(l) => l.id}>
             {(l) => (
-              <Line class="absolute inset-0 size-full stroke-2 stroke-rim data-active:stroke-hud-accent data-active:stroke-3" points={l().points.map((p, i) => i % 2 ? fit().y.project(p) : fit().x.project(p))} viewBox={`0 0 ${fit().x.extent} ${fit().y.extent}`} data-active={l().active} />
+              <Line class="absolute inset-0 size-full stroke-2 stroke-rim data-active:stroke-hud-accent data-active:stroke-3" points={l().points.map((p, i) => i % 2 ? fit().y.project(p) : fit().x.project(p))} viewBox={[fit().x.extent, fit().y.extent]} data-active={l().active} />
             )}
           </For>
           <For each={props.nodes} key={(n) => n.id}>

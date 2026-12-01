@@ -286,6 +286,32 @@ impl App {
             self.input.push(
                 json!({ "kind": "key", "key": key, "action": if down { "down" } else { "up" } }),
             );
+            // macOS may swallow a shortcut's key-up while Command is down.
+            if !down && matches!(key.as_str(), "MetaLeft" | "MetaRight") {
+                let release: Vec<_> = self
+                    .held
+                    .iter()
+                    .filter(|k| {
+                        !matches!(
+                            k.as_str(),
+                            "MetaLeft"
+                                | "MetaRight"
+                                | "ShiftLeft"
+                                | "ShiftRight"
+                                | "AltLeft"
+                                | "AltRight"
+                                | "ControlLeft"
+                                | "ControlRight"
+                        )
+                    })
+                    .cloned()
+                    .collect();
+                for key in release {
+                    self.held.remove(&key);
+                    self.input
+                        .push(json!({ "kind": "key", "key": key, "action": "up" }));
+                }
+            }
         }
         // The paste shortcut into a focused text field: the clipboard's
         // text, as the page's paste event gives it.
@@ -302,6 +328,10 @@ impl App {
         // and an input method's keys are its composition's.
         if down
             && !self.composing
+            && !["MetaLeft", "MetaRight"].iter().any(|key| self.held.contains(*key))
+            // AltGr is commonly reported as Control+Alt; it still types text.
+            && (!["ControlLeft", "ControlRight"].iter().any(|key| self.held.contains(*key))
+                || ["AltLeft", "AltRight"].iter().any(|key| self.held.contains(*key)))
             && let Some(text) = event
                 .text
                 .as_ref()

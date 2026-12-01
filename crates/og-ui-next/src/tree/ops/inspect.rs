@@ -9,6 +9,17 @@ pub struct OpNode<'a> {
     pub id: u32,
     pub parent: u32,
     pub node: Id,
+    /// Retained host kind, author classes and inline declarations.
+    pub kind: &'static str,
+    pub class: &'a str,
+    pub style: &'a str,
+    /// Root mount layer rank, inherited through logical parents.
+    pub layer: u8,
+    /// Padding and border widths, top/right/bottom/left, in layout units.
+    pub padding: [f32; 4],
+    pub border: [f32; 4],
+    /// Declared margins resolved against the containing width; `None` denotes `auto`.
+    pub margin: [Option<f32>; 4],
     pub rect: [f32; 4],
     /// The laid-out box on screen (x0, y0, x1, y1), through its transform,
     /// before ancestor cuts.
@@ -167,10 +178,40 @@ impl Tree {
                     NONE => 0,
                     p => self.els[p as usize].js,
                 };
+                let (class, style) = self.classes.declarations(el.class);
+                let mut root = e;
+                while self.els[root].parent != NONE {
+                    root = self.els[root].parent as usize;
+                }
+                let border = el.record.skin.border;
+                let [l, t, r, bo] = b.inset;
+                let margin = taffy::CoreStyle::margin(&el.record.layout);
+                let basis = self
+                    .arena
+                    .parent(el.node)
+                    .map_or(self.size.0, |p| self.arena.box_of(p).w);
                 Some(OpNode {
                     id: el.js,
                     parent,
                     node: el.node,
+                    kind: match self.sem.get(el.node).kind {
+                        a11y::Kind::View => "view",
+                        a11y::Kind::Text => "text",
+                        a11y::Kind::Image => "image",
+                        a11y::Kind::Icon => "icon",
+                        a11y::Kind::Scroll => "scroll",
+                        a11y::Kind::Input => "input",
+                        a11y::Kind::Line => "line",
+                        a11y::Kind::Particles => "particles",
+                        a11y::Kind::Placeholder => "placeholder",
+                    },
+                    class,
+                    style,
+                    layer: self.els[root].layer,
+                    padding: std::array::from_fn(|k| ([t, r, bo, l][k] - border[k]).max(0.0)),
+                    border,
+                    margin: [margin.top, margin.right, margin.bottom, margin.left]
+                        .map(|v| v.resolve_to_option(basis, rune_taffy::calc::resolve)),
                     rect: [x, y, b.w, b.h],
                     bounds: own,
                     visible,

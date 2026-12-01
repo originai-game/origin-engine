@@ -11,6 +11,9 @@ import { adapterName } from "../webgpu.ts";
 import { pumpRoom } from "./platform.ts";
 import { pumpShared } from "./shared.ts";
 import type { Run } from "./run.ts";
+import { hot } from "../../ui/hot.ts";
+import { workbenchCall } from "../../ui/workbench.ts";
+import { readNativeUiFrame } from "../../node/ui-frame.ts";
 
 export type Calls = Record<string, (e: Engine, args: unknown[]) => unknown>;
 
@@ -163,18 +166,26 @@ export function callsOf(run: Run): Calls {
      * restore: the world kept). Answers `{ importMs, reloadMs, report }`, timed in the Worker;
      * a failed import throws and the old code keeps running.
      */
-    devCode: async (e, [url]) => {
+    devCode: async (e, [url, uiOnly]) => {
       const t0 = performance.now();
       beginBundle();
-      await import(/* @vite-ignore */ String(url));
+      try { await import(/* @vite-ignore */ String(url)); }
+      catch (error) { hot.abort(); throw error; }
       const t1 = performance.now();
-      const report = e.probe.reload();
+      const replaced = hot.commit();
+      const report = replaced && uiOnly === true ? { components: replaced } : e.probe.reload();
       const t2 = performance.now();
       const round = (ms: number) => Math.round(ms * 10) / 10;
       return { importMs: round(t1 - t0), reloadMs: round(t2 - t1), report };
     },
     /** `og dev --web`'s Stage channel: opens or closes the inspector (the `inspect` command). */
     inspector: (e, [open]) => e.command("inspect", [open ? "on" : "off"]),
+    workbench: (e, [method, args]) => {
+      if (method !== "frame") return workbenchCall(String(method), args as Record<string, unknown>);
+      const answer = readNativeUiFrame(boundHost()!.abi.og_ui_inspect_frame(e.id));
+      if (!answer.ok) throw new Error(answer.reason);
+      return answer.value;
+    },
     probe: (e, [member, ...rest]) => {
       const f = (e.probe as unknown as Record<string, unknown>)[String(member)];
       if (typeof f !== "function") throw new TypeError(`probe has no member '${String(member)}'`);

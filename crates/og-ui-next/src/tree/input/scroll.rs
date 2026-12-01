@@ -4,11 +4,68 @@
 use super::*;
 
 impl Tree {
+    /// Sticky offsets do not change layout or scroll extents. The parent
+    /// limits travel, even inside nested non-scrolling containers.
+    pub(in crate::tree) fn sticky_at(&self, e: u32, at: [f32; 2], size: [f32; 2]) -> [f32; 2] {
+        let el = &self.els[e as usize];
+        if !el.record.sticky || el.arena_parent == NONE {
+            return at;
+        }
+        let parent = el.arena_parent;
+        let mut scroll = parent;
+        while scroll != NONE && !self.scroller(scroll) {
+            scroll = self.els[scroll as usize].arena_parent;
+        }
+        if scroll == NONE {
+            return at;
+        }
+        let sb = self.arena.box_of(self.els[scroll as usize].node);
+        let pb = self.arena.box_of(self.els[parent as usize].node);
+        let (sx, sy, ..) = self.abs[scroll as usize];
+        let (px, py, ..) = self.abs[parent as usize];
+        let inset = taffy::Style::from(&el.record.layout).inset;
+        let starts = [inset.left, inset.top];
+        let ends = [inset.right, inset.bottom];
+        let mut out = at;
+        for k in 0..2 {
+            let span = [sb.w, sb.h][k];
+            let view = [sx, sy][k];
+            let from = [px, py][k] + pb.inset[k];
+            let to = [px + pb.w, py + pb.h][k] - pb.inset[k + 2]
+                + if parent == scroll {
+                    self.extent(scroll)[k]
+                } else {
+                    0.0
+                };
+            if let Some(end) = ends[k].resolve_to_option(span, rune_taffy::calc::resolve) {
+                out[k] = out[k]
+                    .min(view + span - sb.inset[k + 2] - end - size[k])
+                    .max(from);
+            }
+            if let Some(start) = starts[k].resolve_to_option(span, rune_taffy::calc::resolve) {
+                out[k] = out[k]
+                    .max(view + sb.inset[k] + start)
+                    .min((to - size[k]).max(from));
+            }
+        }
+        out
+    }
+
     /// How far a scroller's children may move it: what runs past its box,
     /// right and down.
     pub(in crate::tree) fn extent(&self, e: u32) -> [f32; 2] {
         let node = self.els[e as usize].node;
         let b = self.arena.box_of(node);
+        if self.input.per(e).is_some_and(|p| p.input && p.multiline) {
+            let height = self.els[e as usize]
+                .leaf
+                .and_then(|l| self.texts.leaf(l))
+                .map_or(0.0, |l| l.height());
+            return [
+                0.0,
+                (height - (b.h - b.inset[1] - b.inset[3]).max(0.0)).max(0.0),
+            ];
+        }
         let (mut right, mut bottom) = (0.0f32, 0.0f32);
         for &c in self.arena.children(node) {
             // What stays put (a built-in scroll bar) runs over nothing.
@@ -16,8 +73,11 @@ impl Tree {
                 continue;
             }
             let k = self.arena.box_of(c);
-            right = right.max(k.x + k.w);
-            bottom = bottom.max(k.y + k.h);
+            let m = self
+                .arena
+                .margin_of(c, (b.w - b.inset[0] - b.inset[2]).max(0.0));
+            right = right.max(k.x + k.w + m[2]);
+            bottom = bottom.max(k.y + k.h + m[3]);
         }
         let [x, y] = self.scroll_axes(e);
         [
@@ -46,6 +106,9 @@ impl Tree {
         if p.scroller {
             return [true; 2];
         }
+        if p.input && p.multiline {
+            return [false, true];
+        }
         let o = taffy::CoreStyle::overflow(&self.els[e as usize].record.layout);
         [o.x, o.y].map(|o| o == taffy::Overflow::Scroll)
     }
@@ -58,7 +121,13 @@ impl Tree {
     pub(in crate::tree) fn scroll_of(&self, e: u32) -> [f32; 2] {
         match e {
             NONE => [0.0; 2],
-            e => self.input.per(e).map_or([0.0; 2], |p| p.scroll),
+            e => self.input.per(e).map_or([0.0; 2], |p| {
+                if p.input && p.multiline {
+                    [0.0, p.scroll_y]
+                } else {
+                    p.scroll
+                }
+            }),
         }
     }
 
@@ -87,6 +156,15 @@ impl Tree {
         let k = usize::from(!horizontal);
         let to = to.clamp(0.0, self.extent(e)[k]);
         let p = &mut self.input.per[e as usize];
+        if p.input && p.multiline {
+            if k == 0 || p.scroll_y == to {
+                return false;
+            }
+            p.scroll_y = to;
+            p.scroll_caret = Some((p.caret, p.anchor, p.caret_at));
+            self.paint = true;
+            return true;
+        }
         if p.scroll[k] == to {
             return false;
         }
@@ -175,8 +253,13 @@ impl Tree {
         };
         self.input.chain = chain;
         if let Some(e) = target {
-            let h = scroll_axis(self, e) == Some(true);
-            self.scroll_to(e, h, self.scroll_at(e, h) + delta(h));
+            if self.extent(e).iter().all(|&n| n > 0.0) {
+                self.scroll_to(e, true, self.scroll_at(e, true) + dx);
+                self.scroll_to(e, false, self.scroll_at(e, false) + dy);
+            } else {
+                let h = scroll_axis(self, e) == Some(true);
+                self.scroll_to(e, h, self.scroll_at(e, h) + delta(h));
+            }
             self.input.fling = None;
             self.input.latch = Some((e, horizontal, now));
         }

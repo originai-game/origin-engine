@@ -133,6 +133,11 @@ pub struct Tree {
     /// The surface's size in CSS px ([`Tree::resize`]).
     size: (f32, f32),
     els: Vec<El>,
+    /// Development refresh only; retained state and stable structural node keys.
+    refresh: Option<(
+        checkpoint::TreeCheckpoint,
+        std::collections::BTreeMap<u32, String>,
+    )>,
     /// Freed element indices in [`Tree::els`] awaiting reuse by [`Tree::create`].
     free_els: Vec<u32>,
     arena: Arena,
@@ -235,6 +240,7 @@ pub struct Tree {
     /// is the host's to take, and the probe reads where a text was drawn
     /// after it has.
     painted_transforms: Vec<[f32; 8]>,
+    painted_rounds: Vec<og_draw::paint::PaintRound>,
     /// The host's: an image's source (a texture handle) as the slot it
     /// draws, read as the tree paints, so a replaced texture follows.
     textures: Option<Textures>,
@@ -308,6 +314,9 @@ struct Shown {
     ink: Rgba,
     text_shadows: TextShadows,
     text_stroke: TextStroke,
+    /// Press-scaled controls use fields even at rest, so pressing never
+    /// switches their descendants between hinted coverage and outlines.
+    field: bool,
     out: bool,
     /// A press, a hover and the cursor reach it (`pointer-events-*`).
     touch: bool,
@@ -409,6 +418,7 @@ impl Tree {
                 decoration: Decoration::default(),
             },
             els: Vec::new(),
+            refresh: None,
             free_els: Vec::new(),
             arena: Arena::new(),
             paint: true,
@@ -437,6 +447,7 @@ impl Tree {
             filters: Vec::new(),
             blends: Vec::new(),
             painted_transforms: Vec::new(),
+            painted_rounds: Vec::new(),
             textures: None,
             materials: None,
             order: Vec::new(),
@@ -688,10 +699,13 @@ impl Tree {
         let mut laid_out = self.arena.layout(w, h, &mut |id, t, run, avail| {
             texts.measure(fonts, id, t, run, avail)
         });
-        // Bounded 2nd pass for `@container` queries: when any container's
-        // measured width crosses a breakpoint threshold, restyle its subtree
-        // and lay out once more before first paint.
-        if laid_out && !self.containers.is_empty() && self.sync_containers() {
+        // A parent query can resize a nested query container. Settle all
+        // levels before paint, bounded by the number of query containers;
+        // cyclic author rules cannot spin forever.
+        for _ in 0..self.containers.len() {
+            if !laid_out || !self.sync_containers() {
+                break;
+            }
             self.data_dirty = true;
             self.refresh_data();
             self.compose_paras();

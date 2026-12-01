@@ -198,6 +198,20 @@ impl Strikes {
             let slot = atlas.insert(color, (at.left, at.top), (at.width, at.height), &self.mask)?;
             return Some((GlyphTier::Color, slot));
         }
+        if form == Form::Fill
+            && let Some(at) = crate::embedded::paint(
+                fonts.file(strike.face),
+                strike.key.index,
+                id,
+                strike.size,
+                x_offset,
+                ink,
+                &mut self.mask,
+            )
+        {
+            let slot = atlas.insert(color, (at.left, at.top), (at.width, at.height), &self.mask)?;
+            return Some((GlyphTier::Color, slot));
+        }
         let hinting = if strike.key.hinted {
             let k = (
                 strike.face.0,
@@ -289,12 +303,13 @@ impl Strikes {
         atlas.insert(key, (f.left, f.top), (f.width, f.height), &self.mask)
     }
 
-    /// Whether glyph `id` of `strike`'s face is a colour glyph (COLRv0/v1),
+    /// Whether glyph `id` of `strike`'s face is a colour or embedded image glyph,
     /// which must be rasterized to the colour tier rather than an outline SDF.
     pub fn is_color(&self, fonts: &Collection, strike: &Strike, id: u32) -> bool {
         FontRef::from_index(fonts.file(strike.face), strike.key.index)
             .ok()
             .is_some_and(|f| f.color_glyphs().get(GlyphId::new(id)).is_some())
+            || crate::embedded::contains(fonts.file(strike.face), strike.key.index, id, strike.size)
     }
 }
 
@@ -327,14 +342,11 @@ pub fn text_glyphs(
     let mut whole = true;
     let fonts = &*fonts;
     layout.runs(fonts, |run| {
-        let font = FontRef::from_index(fonts.file(run.face), run.index).ok();
         let strike = strikes.strike(atlas, &run, 1.0, false);
         for g in run.glyphs.iter().filter(|g| g.id != 0) {
             // The pen in em, y up from the first baseline.
             let (x, y) = ((g.x + dx) / em, (first - g.y) / em);
-            let colour = font
-                .as_ref()
-                .is_some_and(|f| f.color_glyphs().get(GlyphId::new(g.id)).is_some());
+            let colour = strikes.is_color(fonts, &strike, g.id);
             let found = if colour {
                 strikes
                     .glyph(fonts, atlas, &strike, run.coords, g.id, 0, Form::Fill, ink)

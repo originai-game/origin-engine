@@ -683,6 +683,39 @@ fn authored(
     laps: &mut Laps,
 ) -> Result<Authored, CookError> {
     let mut project = Project::read(root)?;
+    if options.ui_only {
+        let index = source_index::Index::open(root, &project.source)
+            .map_err(|e| CookError(e.to_string()))?;
+        let roots: Vec<String> = index
+            .entries
+            .values()
+            .filter(|e| {
+                matches!(
+                    e.kind.as_str(),
+                    "texture"
+                        | "atlas"
+                        | "sprite"
+                        | "font"
+                        | "strings"
+                        | "theme"
+                        | "pack"
+                        | "layout"
+                        | "program"
+                        | "material"
+                        | "sfx"
+                        | "particles"
+                )
+            })
+            .map(|e| e.id.clone())
+            .collect();
+        project.source.selection = Some(
+            source_content::Content::selection(root, &project.source, &roots, options.progress)
+                .map_err(|e| CookError(e.to_string()))?,
+        );
+        project.boot = None;
+        project.flow = None;
+        project.source.input.look = None;
+    }
     if let Some(roots) = &options.roots {
         project.source.selection = Some(
             source_content::Content::selection(root, &project.source, roots, options.progress)

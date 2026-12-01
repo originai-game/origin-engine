@@ -12,6 +12,10 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Default)]
 pub(crate) struct State {
     catalog: Catalog,
+    tables: BTreeSet<String>,
+    components: BTreeSet<String>,
+    generation: u32,
+    base: BTreeMap<String, BTreeMap<String, String>>,
     /// Font paths of the active chain, as last applied to the UI.
     fonts: Vec<String>,
     warned: BTreeSet<String>,
@@ -55,6 +59,12 @@ pub(crate) fn base_strings(
     locale: &str,
     strings: &BTreeMap<String, String>,
 ) -> Result<(), String> {
+    with(eng.id, |s| {
+        s.base
+            .entry(locale.to_string())
+            .or_default()
+            .extend(strings.clone());
+    });
     authored(eng, locale, strings, Authored::Base)
 }
 
@@ -131,10 +141,53 @@ fn add_base(eng: &Engine, id: &str, table: StringTable) -> Result<(), String> {
 /// warning, as a missing key is.
 pub(crate) fn component_tables(eng: &Engine, ids: Vec<String>) {
     for id in ids {
+        with(eng.id, |s| {
+            s.components.insert(id.clone());
+        });
         if let Err(e) = read_table(eng, &id).and_then(|t| add_base(eng, &id, t)) {
             note(eng.id, format!("og.ui: the string table {id}: {e}"));
         }
     }
+}
+
+/// Rebuild from current table blobs, rather than extending stale keys forever.
+pub(crate) fn refresh(eng: &Engine) -> Result<(), String> {
+    let (tables, components, requested, base) = with(eng.id, |s| {
+        (
+            s.tables.clone(),
+            s.components.clone(),
+            s.catalog.requested().map(str::to_owned),
+            s.base.clone(),
+        )
+    });
+    let loaded = tables
+        .iter()
+        .map(|id| read_table(eng, id))
+        .collect::<Result<Vec<_>, _>>()?;
+    let authored = components
+        .iter()
+        .map(|id| Ok((id.clone(), read_table(eng, id)?)))
+        .collect::<Result<Vec<_>, String>>()?;
+    let mut catalog = Catalog::default();
+    for table in loaded {
+        catalog.insert(table);
+    }
+    for (locale, strings) in &base {
+        catalog.extend_base(locale, strings)?;
+    }
+    if let Some(requested) = requested {
+        catalog.request(&[&requested]);
+    }
+    with(eng.id, |s| {
+        s.catalog = catalog;
+        s.packs = None;
+        s.warned.clear();
+        s.generation = s.generation.wrapping_add(1);
+    });
+    for (id, table) in authored {
+        add_base(eng, &id, table)?;
+    }
+    apply(eng)
 }
 
 fn info(engine: u32) -> LocaleInfo {
@@ -146,6 +199,7 @@ fn info(engine: u32) -> LocaleInfo {
             direction: s.catalog.direction().as_str().to_string(),
             locales: s.catalog.locales(),
             fonts: s.fonts.clone(),
+            generation: s.generation,
         }
     })
 }
@@ -556,7 +610,10 @@ pub fn og_i18n_load(world: u32, path: String) -> Result<crate::host::wire::Local
                 .strings(&id, bytes.bytes())
                 .map_err(|e| e.to_string())?
         };
-        with(world, |s| s.catalog.insert(table));
+        with(world, |s| {
+            s.tables.insert(id);
+            s.catalog.insert(table);
+        });
         apply(&eng)?;
         Ok(info(world))
     })()

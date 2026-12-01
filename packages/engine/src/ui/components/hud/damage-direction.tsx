@@ -56,7 +56,7 @@ export function DamageDirection(props: DamageDirectionProps) {
             >
               <View class={`relative ${packClass("Hit", "ring")}`}>
                 <Line
-                  viewBox="0 0 100 100"
+                  viewBox={[0, 0, 100, 100]}
                   points={arcPoints(h().angle, strength())}
                   class={`w-full h-full ${packClass("Hit", "arc")} ${h().kind === "shield" || h().kind === "critical" ? packClass("Hit", "arc", h().kind) : ""}`}
                 />

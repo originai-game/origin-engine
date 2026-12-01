@@ -880,7 +880,13 @@ export async function play(options: PlayOptions = {}): Promise<PlayHandle> {
   if (config.build === "dev") probe["devFiles"] = (files: Array<[string, Uint8Array]>) => shell.call("devFiles", files);
   // `devCode`: `og dev --web`'s code edit, the game's code bundle at an absolute URL imported and
   // swapped in by the probe's reload (worker/calls.ts).
-  if (config.build === "dev") probe["devCode"] = (url: string) => shell.call("devCode", url);
+  if (config.build === "dev") probe["devCode"] = (url: string, uiOnly = false) => shell.call("devCode", url, uiOnly);
+  if (config.build === "dev") probe["workbench"] = (method: string, args?: Record<string, unknown>) => shell.call("workbench", method, args);
+  if (config.build === "dev") probe["devProbe"] = (method: string, params: Record<string, unknown>) => shell.probe(method, params);
+  if (config.build === "dev") probe["devViewport"] = (safeArea: { top: number; left: number; right: number; bottom: number }) => {
+    const bounds = document.documentElement.getBoundingClientRect();
+    shell.resize(bounds.width, bounds.height, safeArea, backCover());
+  };
   // `devInspector`: opens or closes the inspector (`og dev --web`'s Stage channel).
   if (config.build === "dev") probe["devInspector"] = (open: boolean) => shell.call("inspector", open);
   // Source-change notifications share the probe wire, not the simulation's

@@ -1,4 +1,5 @@
-import { For, Icon, Scroll, Show, Text, View, formatCompact, formatNumber, packClass, t, type UiEvent } from "@origingame/engine/ui";
+import type { Texture } from "@origingame/engine";
+import { For, Icon, Image, Scroll, Show, Text, View, formatCompact, formatNumber, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import { Tab, Tabs } from "../../controls/tabs";
 import "./backpack.en.strings.ts";
 
@@ -17,7 +18,7 @@ export interface RpgBackpackProps {
   /** The id of the category shown. */
   tab: string;
   /** The items shown, in the game's order: each { id, name, icon, count, rarity, equipped, fresh, locked, broken }. rarity is common, uncommon, rare, epic, legendary or mythic; count above 1 is shown; fresh marks an unseen item, locked one the game will not let go, broken one it will not equip. */
-  items: ReadonlyArray<{ id: string; name: string; icon: string; count: number; rarity: string; equipped: boolean; fresh: boolean; locked: boolean; broken: boolean }>;
+  items: ReadonlyArray<{ id: string; name: string; icon: string; texture?: Texture | 0; count: number; rarity: string; equipped: boolean; fresh: boolean; locked: boolean; broken: boolean }>;
   /** The selected item's id; empty is none. */
   selected: string;
   /** How full the bag is, as the game words it (30 / 36 slots); empty hides it. */
@@ -112,12 +113,14 @@ export function RpgBackpack(props: RpgBackpackProps) {
           </View>
       }>
         <View class="@Layout.fill gap-2 overflow-auto">
-          <View class="@Layout.grid grid-cols-fill-slot w-full p-1 gap-0.5" role="grid" label={props.title}>
+          <View class="@Layout.grid grid-cols-fill-slot w-full p-1 gap-0.5" role="grid" focusGroup="stop" label={props.title}>
             <For each={props.items} key={(i) => i.id}>
               {(i) => (
               <View class={`group/cell text-fg transition duration-control w-full aspect-square min-w-control p-0.5 data-down:opacity-dim`} role="gridcell" selected={i().id === props.selected} label={i().name} onPress={(e) => props.onChoose?.(e, i().id)} draggable={i().locked ? undefined : i().id} dropTarget={i().id} onDrop={(e) => { if (e.key !== i().id) props.onMove?.(e, { dragged: e.key, target: i().id }); }} data-selected={i().id === props.selected} data-broken={i().broken} data-tier-uncommon={(i().rarity || 'common') === "uncommon"} data-tier-rare={(i().rarity || 'common') === "rare"} data-tier-epic={(i().rarity || 'common') === "epic"} data-tier-legendary={(i().rarity || 'common') === "legendary"} data-tier-mythic={(i().rarity || 'common') === "mythic"}>
                 <View class={`relative @Layout.fill justify-center items-center w-full gap-0 overflow-hidden hover:inset-ring-border-strong group-data-tier-uncommon/cell:inset-ring-regular group-data-tier-uncommon/cell:inset-ring-uncommon group-data-tier-rare/cell:inset-ring-regular group-data-tier-rare/cell:inset-ring-rare group-data-tier-epic/cell:inset-ring-regular group-data-tier-epic/cell:inset-ring-epic group-data-tier-legendary/cell:inset-ring-regular group-data-tier-legendary/cell:inset-ring-legendary group-data-tier-mythic/cell:inset-ring-regular group-data-tier-mythic/cell:inset-ring-mythic group-data-selected/cell:inset-ring-regular group-data-selected/cell:inset-ring-hud-accent ${packClass("Slot", "frame")}`}>
-                  <Icon class="size-17/25" name={i().icon} />
+                  <Show when={i().texture} fallback={<Icon class="size-17/25" name={i().icon} />}>
+                    <Image class="size-17/25 object-contain" src={i().texture!} />
+                  </Show>
                   <View class="absolute bottom-0 h-indicator bg-current inset-x-sm text-common group-data-tier-uncommon/cell:text-uncommon group-data-tier-rare/cell:text-rare group-data-tier-epic/cell:text-epic group-data-tier-legendary/cell:text-legendary group-data-tier-mythic/cell:text-mythic" />
                   <Show when={i().broken}>
                     <Text class={`absolute bottom-xs text-center text-xs font-bold text-danger whitespace-nowrap inset-x-0`}>

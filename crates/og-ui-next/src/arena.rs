@@ -24,18 +24,18 @@ struct Node {
     orbit: Option<[f32; 3]>,
     /// A text leaf's text and how it runs.
     text: Option<(String, Run)>,
-    /// A text leaf's last two measures, by the width given
+    /// A text leaf's last three measures (min, max and constrained), by the width given
     /// ([`Avail::key`]; `EMPTY`: unused): layout asks the same sizes many
     /// times, and a measure breaks lines. Cleared when its text or run
     /// changes.
-    memo: std::cell::Cell<[(u32, f32, f32); 2]>,
+    memo: std::cell::Cell<[(u32, f32, f32); 3]>,
     slot: SlotId,
     /// Released back to [`Arena::free`], awaiting reuse.
     dead: bool,
 }
 
 const EMPTY: u32 = u32::MAX - 1;
-const NO_MEMO: [(u32, f32, f32); 2] = [(EMPTY, 0.0, 0.0); 2];
+const NO_MEMO: [(u32, f32, f32); 3] = [(EMPTY, 0.0, 0.0); 3];
 
 /// How a text leaf's text runs: what its layout is made from, resolved
 /// from its element's record ([`crate::record::Text`]).
@@ -570,7 +570,7 @@ impl Arena {
                             Some(&(_, w, h)) => (w, h),
                             None => {
                                 let (w, h) = measure(i as Id, text, run, avail);
-                                memo = [(key, w, h), memo[0]];
+                                memo = [(key, w, h), memo[0], memo[1]];
                                 n.memo.set(memo);
                                 (w, h)
                             }
@@ -611,6 +611,15 @@ impl Arena {
             .end_commit(&mut self.root_slot, |idx, s| nodes[idx as usize].slot = s);
         self.structure = false;
         self.touched.clear();
+    }
+
+    /// Resolved physical margins, left/top/right/bottom, for overflow extents.
+    pub fn margin_of(&self, id: Id, width: f32) -> [f32; 4] {
+        let m = taffy::CoreStyle::margin(&self.nodes[id as usize].style);
+        [m.left, m.top, m.right, m.bottom].map(|v| {
+            v.resolve_to_option(width, rune_taffy::calc::resolve)
+                .unwrap_or(0.0)
+        })
     }
 
     /// An element's box, relative to its parent's.

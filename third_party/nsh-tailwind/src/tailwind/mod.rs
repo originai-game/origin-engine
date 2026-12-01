@@ -1508,10 +1508,14 @@ fn themed(
     ))
 }
 
-/// Whether `name` names a boolean `data-*` attribute (`data-<name>:`):
-/// lower case letters, digits and `-`. Tailwind's `data-[state=open]:`,
-/// an attribute's value, is not supported.
+/// Boolean `data-open:` and equality `data-[state=open]:` selectors.
 fn data_name(name: &str) -> bool {
+    if let Some(pair) = name.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+        return pair.split_once('=').is_some_and(|(key, value)| {
+            data_name(key) && !key.starts_with('[') && !value.is_empty()
+                && !value.chars().any(|c| c.is_whitespace() || matches!(c, '[' | ']' | '='))
+        });
+    }
     !name.is_empty()
         && name
             .bytes()

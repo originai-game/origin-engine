@@ -147,11 +147,58 @@ pub(in crate::tree) fn caret_bar(
 }
 
 impl Tree {
+    /// Repeat editing/navigation keys on the UI clock on every host. Holds
+    /// never become fresh gameplay presses, and a focus change starts anew.
+    pub fn repeat_text_keys(
+        &mut self,
+        frame: &og_input::frame::InputFrame,
+        delay: f64,
+        interval: f64,
+    ) {
+        let focus = self.editing().unwrap_or(NONE);
+        if self.input.repeat_focus != focus {
+            self.input.repeats.clear();
+            self.input.repeat_focus = focus;
+        }
+        if focus == NONE {
+            return;
+        }
+        self.input
+            .repeats
+            .retain(|key, _| frame.keys_held.contains(key));
+        for &key in &frame.keys_held {
+            if !matches!(
+                key,
+                "Backspace"
+                    | "Delete"
+                    | "ArrowLeft"
+                    | "ArrowRight"
+                    | "ArrowUp"
+                    | "ArrowDown"
+                    | "Home"
+                    | "End"
+            ) {
+                continue;
+            }
+            let next = self.input.repeats.entry(key).or_insert(self.time + delay);
+            if frame.keys_pressed.contains(&key) {
+                *next = self.time + delay;
+            } else if self.time >= *next {
+                *next = self.time + interval;
+                self.key(key, frame.shift, frame.ctrl, frame.alt, frame.meta);
+            }
+        }
+    }
+
     /// Shows an `Input`'s text (masked when `secret`, with active IME
     /// `composing` text spliced at the selection), or its placeholder while
     /// both are empty, and paints its caret again.
     pub(in crate::tree) fn show_value(&mut self, e: u32) {
+        self.input.per[e as usize].scroll_caret = None;
         let p = &self.input.per[e as usize];
+        let node = self.els[e as usize].node;
+        self.sem
+            .prop(node, "value", if p.secret { "" } else { &p.value });
         let shown = if p.value.is_empty() && p.composing.is_empty() {
             p.placeholder.to_string()
         } else if p.composing.is_empty() {
@@ -448,6 +495,9 @@ impl Tree {
             return;
         };
         let p = &self.input.per[e as usize];
+        if p.multiline && p.scroll_caret == Some((p.caret, p.anchor, p.caret_at)) {
+            return;
+        }
         let Some(caret) = caret_bar(el, p, &self.texts, &self.arena, self.scale, self.text_scale)
         else {
             return;

@@ -441,6 +441,28 @@ impl Tree {
                 self.sem.place(el.node, shown.then_some(at));
                 self.paint = true;
             }
+            // An obstacle may push a clamped label past its target. Its
+            // arrow follows the final placement, not the pre-avoidance edge.
+            if a.edge.is_some()
+                && let Some(s) = a.seen
+            {
+                let dx = s.at[0] - (at[0] + ox + bw * 0.5);
+                let dy = s.at[1] - (at[1] + oy + bh * 0.5);
+                let edge = if dx.abs() > dy.abs() {
+                    if dx > 0.0 { 1 } else { 3 }
+                } else if dy > 0.0 {
+                    2
+                } else {
+                    0
+                };
+                a.edge = Some(edge);
+                for (side, name) in ["edge-top", "edge-right", "edge-bottom", "edge-left"]
+                    .into_iter()
+                    .enumerate()
+                {
+                    self.mark(e, name, side == edge as usize);
+                }
+            }
         }
         self.anchor_order = order;
         self.anchor_placed = placed;
@@ -567,9 +589,9 @@ fn overlaps(a: &[f32; 4], b: &[f32; 4], gap: f32) -> bool {
 }
 
 /// Nearest collision-free rectangle inside the safe bounds. A closest
-/// point is either the original coordinate or on an obstacle's edge;
-/// test their Cartesian product so corners and a flip below the target
-/// work as well as a single upward shift. Stable iteration breaks ties.
+/// point is either the original coordinate or on an obstacle's edge.
+/// At each x, merge the forbidden y intervals instead of retesting every
+/// Cartesian candidate against every obstacle: O(K² log K), not O(K³).
 fn nearest_free(r: [f32; 4], bounds: [f32; 4], occupied: &[[f32; 4]]) -> Option<[f32; 4]> {
     let [x, y, w, h] = r;
     let [left, top, right, bottom] = bounds;
@@ -581,30 +603,44 @@ fn nearest_free(r: [f32; 4], bounds: [f32; 4], occupied: &[[f32; 4]]) -> Option<
             .iter()
             .flat_map(|p| [p[0] - w - DECLUTTER_GAP, p[0] + p[2] + DECLUTTER_GAP]),
     );
-    let ys = || {
-        std::iter::once(y).chain(
-            occupied
-                .iter()
-                .flat_map(|p| [p[1] - h - DECLUTTER_GAP, p[1] + p[3] + DECLUTTER_GAP]),
-        )
-    };
     let mut best = None;
     let mut distance = f32::INFINITY;
+    let mut blocked = Vec::with_capacity(occupied.len());
     for xx in xs {
-        for yy in ys() {
-            let candidate = [xx.clamp(left, right - w), yy.clamp(top, bottom - h), w, h];
-            let dx = candidate[0] - x;
-            let dy = candidate[1] - y;
+        let xx = xx.clamp(left, right - w);
+        blocked.clear();
+        blocked.extend(
+            occupied
+                .iter()
+                .filter(|p| xx < p[0] + p[2] + DECLUTTER_GAP && p[0] < xx + w + DECLUTTER_GAP)
+                .map(|p| (p[1] - h - DECLUTTER_GAP, p[1] + p[3] + DECLUTTER_GAP)),
+        );
+        blocked.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+        let mut consider = |low: f32, high: f32| {
+            if low > high {
+                return;
+            }
+            let yy = y.clamp(low, high);
+            let dx = xx - x;
+            let dy = yy - y;
             let d = dx * dx + dy * dy;
-            if d < distance
-                && occupied
-                    .iter()
-                    .all(|p| !overlaps(p, &candidate, DECLUTTER_GAP))
-            {
-                best = Some(candidate);
+            if d < distance {
+                best = Some([xx, yy, w, h]);
                 distance = d;
             }
+        };
+        let mut low = top;
+        for &(start, end) in &blocked {
+            if end <= low {
+                continue;
+            }
+            consider(low, start.min(bottom - h));
+            low = low.max(end);
+            if low > bottom - h {
+                break;
+            }
         }
+        consider(low, bottom - h);
     }
     best
 }

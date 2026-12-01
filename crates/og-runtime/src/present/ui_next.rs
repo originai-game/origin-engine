@@ -205,6 +205,7 @@ fn allocations() -> usize {
 impl Next {
     pub(crate) fn invalidate_resolver(&mut self) {
         self.resolved = None;
+        self.images_for = None;
     }
 
     pub(crate) fn new() -> Next {
@@ -686,6 +687,7 @@ impl Next {
             let d = durations();
             let ms = |name: &str, or: f32| d.get(name).copied().unwrap_or(or);
             let (fast, slow) = (ms("fast", 180.0), ms("slow", 400.0));
+            tree.repeat_text_keys(input, f64::from(slow) / 1000.0, f64::from(fast) / 1000.0);
             self.stick = match (dir, self.stick) {
                 (None, _) => None,
                 (Some(dir), Some((held, next))) if held == dir => {

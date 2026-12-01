@@ -17,6 +17,7 @@ import { mount, renderers } from "../src/ui/index.ts";
 import { Renderer } from "../src/ui/rt.ts";
 import { createSignal } from "../src/ui/signals.ts";
 import { UiReactor } from "../src/ui/reactive.ts";
+import { hot } from "../src/ui/hot.ts";
 
 const SOURCE = `import { View, Text, Show, Switch, Match, packClass } from "@origingame/engine/ui";
 export function Hud(props: { hp: number; on: boolean; press: (e: unknown) => void; root?: { description: string } }) {
@@ -32,7 +33,7 @@ export function Hud(props: { hp: number; on: boolean; press: (e: unknown) => voi
 }`;
 
 function reply(events: [id: number, event: UiEventKind][]): Uint8Array {
-  return encodeUiPatchReply({ events: events.map(([id, event]) => ({ id, event, x: 12, y: 34, key: "", value: "", bounds: null })), refusal: "", checkpoint: null });
+  return encodeUiPatchReply({ events: events.map(([id, event]) => ({ id, event, x: 12, y: 34, key: "", value: "", bounds: null, scroll: null })), refusal: "", checkpoint: null });
 }
 
 test("named presentation stores settle a diamond, reload callbacks and stop shared sources", () => {
@@ -69,6 +70,13 @@ test("named presentation stores settle a diamond, reload callbacks and stop shar
   expect(rows.patchAll([{ key: "b", fields: { n: 8 } }, { key: "a", fields: { n: 9 } }]).ok).toBe(true);
   expect(orders).toEqual([["b:3", "a:7"], ["b:8", "a:9"]]);
   expect(rows.patch("a", { id: "c" }).ok).toBe(false);
+  expect(rows.patchAll([{ key: "b", fields: { n: 12 } }, { key: "missing", fields: { n: 13 } }]).ok).toBe(false);
+  expect(scope.get(rows).map(row => row.n)).toEqual([8, 9]);
+  const active = scope.writable<{ hp: number } | null>("active", null);
+  expect(active.set({ hp: 17 }).ok).toBe(true);
+  expect(scope.get(active)).toEqual({ hp: 17 });
+  expect(active.set(null).ok).toBe(true);
+  expect(scope.get(active)).toBe(null);
   expect(rows.move("a", "b").ok).toBe(true);
   expect(rows.keys()).toEqual(["a", "b"]);
   unsubscribe();
@@ -130,7 +138,7 @@ test("a TSX component's ops, its updates and its events", async () => {
     const made = (text: string) => second.filter(op => op.op === "createText").find(op => op.text === text)!;
     const holder = (text: string) => second.filter(op => op.op === "insert").find(op => op.child === made(text).id)!.parent;
     expect(second).toContainEqual({ op: "insert", parent: 2, child: holder("high"), before: 0xffffffff });
-    expect(second).toContainEqual({ op: "insert", parent: 2, child: holder("on"), before: 0xffffffff });
+    expect(second).toContainEqual({ op: "insert", parent: 2, child: holder("on"), before: holder("high") });
     expect(second.filter(op => op.op === "remove" && op.parent === 2)).toHaveLength(1);
     expect(second.filter(op => op.op === "release")).toHaveLength(1);
     expect(second.some(op => op.op === "create" && op.tag === "view")).toBe(false);
@@ -141,12 +149,61 @@ test("a TSX component's ops, its updates and its events", async () => {
     expect(pressed).toEqual([expect.objectContaining({ world, type: "press", x: 12, y: 34, bounds: null })]);
     // Layout keeps its typed, asymmetric box through the generated wire.
     const bounds = { x: 11, y: 17, width: 123, height: 47 };
-    next = encodeUiPatchReply({ events: [{ id: 2, event: "layout", x: 0, y: 0, key: "", value: "", bounds }], refusal: "", checkpoint: null });
+    next = encodeUiPatchReply({ events: [{ id: 2, event: "layout", x: 0, y: 0, key: "", value: "", bounds, scroll: null }], refusal: "", checkpoint: null });
     renderers.get(worldId)!.flush();
-    expect(pressed.at(-1)).toEqual({ world, type: "layout", x: 0, y: 0, key: "", value: "", bounds });
+    expect(pressed.at(-1)).toEqual({ world, type: "layout", x: 0, y: 0, key: "", value: "", bounds, scroll: null });
   } finally {
     rmSync(dir, { recursive: true, force: true });
     renderers.delete(worldId);
     engine.destroy();
+  }
+});
+
+test("development TSX replacement keeps component signals and applies new code", async () => {
+  const host = loadNativeHost();
+  const made = createEngine(og.game({}) as unknown as GameToken);
+  if (!made.ok) throw new Error(made.reason);
+  const engine = made.value;
+  const dir = mkdtempSync(join(tmpdir(), "og-ui-hot-"));
+  const batches: (readonly UiOp[])[] = [];
+  const world = engine.world as unknown as World;
+  const id = (world as unknown as { id: number }).id;
+  const renderer = new Renderer(bytes => { batches.push(decodeUiPatch(bytes).ops); return host.abi.og_engine_ui_patch(id, bytes); }, world);
+  renderers.set(id, renderer);
+  let increment: (() => void) | undefined;
+  const load = async (label: string) => {
+    const result = compileJsx("HotCounter.tsx", `import {View,Text,Input,Scroll,For,createSignal} from '@origingame/engine/ui';
+export function Counter(props) { const n = createSignal(7); props.ready(() => n.update(v => v + 3)); return <View><Text>${label} {n()}</Text><Input label="Draft" value="editable draft"/><Scroll><For each={[1,2,3]}>{row => <Text>{row()}</Text>}</For></Scroll></View>; }`, true);
+    if (!result.ok) throw new Error(result.reason);
+    const code = result.value.code.replaceAll('"@origingame/engine/ui/rt"', JSON.stringify(fileURLToPath(new URL("../src/ui/rt.ts", import.meta.url))))
+      .replaceAll('"@origingame/engine/ui"', JSON.stringify(fileURLToPath(new URL("../src/ui/index.ts", import.meta.url))));
+    const path = join(dir, `${label}.js`);
+    writeFileSync(path, code);
+    return await import(path);
+  };
+  try {
+    const initial = await load("Before");
+    mount(world, initial.Counter, { ready: (fn: () => void) => { increment = fn; } });
+    increment!();
+    renderer.flush();
+    batches.length = 0;
+    await load("After");
+    expect(hot.commit()).toBeGreaterThan(0);
+    renderer.flush();
+    const text = batches.flat().filter(op => op.op === "createText" || op.op === "setText").map(op => op.text);
+    expect(text).toContain("After ");
+    expect(text).toContain("10");
+    expect(text).not.toContain("7");
+    batches.length = 0;
+    increment!();
+    renderer.flush();
+    expect(batches.flat()).toContainEqual({ op: "setText", id: expect.any(Number), text: "13" });
+    expect(renderer.errors).toEqual([]);
+  } finally {
+    hot.abort();
+    renderer.disposeAll();
+    renderers.delete(id);
+    engine.destroy();
+    rmSync(dir, { recursive: true, force: true });
   }
 });

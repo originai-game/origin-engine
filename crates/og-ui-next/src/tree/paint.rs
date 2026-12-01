@@ -115,7 +115,7 @@ impl Tree {
         self.plots.clear();
         let scale = self.scale;
         self.order();
-        self.stacking.begin(&self.els, &self.order);
+        self.stacking.begin(&self.els, &self.order, &self.motion);
         self.abs.clear();
         self.abs.resize(self.els.len(), (0.0, 0.0, false, [0.0; 4]));
         const ALL: [f32; 4] = [f32::MIN, f32::MIN, f32::MAX, f32::MAX];
@@ -129,6 +129,7 @@ impl Tree {
             ink: self.root.ink,
             text_shadows: self.root.text_shadows,
             text_stroke: self.root.text_stroke,
+            field: false,
             out: false,
             touch: true,
             fill: None,
@@ -207,6 +208,7 @@ impl Tree {
                         ink: eff.ink,
                         text_shadows: eff.text_shadows,
                         text_stroke: eff.text_stroke,
+                        field: self.els[p as usize].squash,
                         out: false,
                         touch: true,
                         fill: None,
@@ -243,6 +245,7 @@ impl Tree {
                 ink: own_ink,
                 text_shadows,
                 text_stroke,
+                field: from.field || el.squash,
                 out: from.out
                     || self.motion.exiting(el.node)
                     || self.leaving.iter().any(|l| l.0 == e as u32),
@@ -272,6 +275,7 @@ impl Tree {
                 Some([ix, iy]) => (ix, iy),
                 None => (px + b.x, py + b.y),
             };
+            let [x, y] = self.sticky_at(e as u32, [x, y], [b.w, b.h]);
             let clip = pclip;
             let pcut = match el.arena_parent {
                 _ if el.anchor.is_some() => ALL,
@@ -344,7 +348,7 @@ impl Tree {
             // through a layer of their own, while the paint has room for
             // one; past it, unfiltered, said once.
             let material = el.material.as_ref().map(|b| b.1).or(r.material);
-            let needs_group = r.effect_count > 0 || material.is_some();
+            let needs_group = r.effect_count > 0 || material.is_some() || s.opacity < 1.0;
             let group = needs_group && room.take(reached([x, y, b.w, b.h], r.effects(), screen));
             if needs_group && !group && !self.warned_layers.contains(&el.node) {
                 self.warned_layers.push(el.node);
@@ -408,6 +412,9 @@ impl Tree {
             }
             let xf = transformed(p, pxf, &t, [x, y, b.w, b.h]);
             self.xfs[e] = xf;
+            if r.mask.is_some() {
+                p.gradients[outer_mask as usize - 1].xf = xf;
+            }
             self.rounds[e] = pround;
             if cuts {
                 let outer = radii(s.radius, b.w, b.h);
@@ -424,7 +431,8 @@ impl Tree {
                         radius: inner,
                         xf,
                         invert: 0,
-                        _pad: [0; 2],
+                        parent: pround,
+                        _pad: 0,
                     });
                     self.rounds[e] = p.rounds.len() as u32;
                 }
@@ -621,7 +629,8 @@ impl Tree {
                     radius: hr,
                     xf: 0,
                     invert: 1,
-                    _pad: [0; 2],
+                    parent: pround,
+                    _pad: 0,
                 });
                 p.quads.push(PaintQuad {
                     round: p.rounds.len() as u32,
@@ -698,11 +707,12 @@ impl Tree {
                         radius,
                         xf,
                         invert: 0,
-                        _pad: [0; 2],
+                        parent: self.rounds[e],
+                        _pad: 0,
                     });
                     p.rounds.len() as u32
                 } else {
-                    0
+                    self.rounds[e]
                 };
                 p.quads.push(PaintQuad {
                     uv,
@@ -961,7 +971,7 @@ impl Tree {
                     0 => og_draw::paint::IDENTITY,
                     xf => p.transforms[xf as usize],
                 };
-                let sdf = [ma, mb, mc, md] != [1.0, 0.0, 0.0, 1.0];
+                let sdf = self.shown[e].field || [ma, mb, mc, md] != [1.0, 0.0, 0.0, 1.0];
                 let snap = |v: f32, t: f32| match sdf {
                     true => v,
                     false => ((v + t) * scale).round() / scale - t,
@@ -1274,6 +1284,7 @@ impl Tree {
             self.sound(e, &cue);
         }
         self.painted_transforms.clone_from(&self.drawn.transforms);
+        self.painted_rounds.clone_from(&self.drawn.rounds);
         let mut quads = std::mem::take(&mut self.drawn.quads);
         self.paint_virtual_cursor(&mut quads);
         self.drawn.quads = quads;

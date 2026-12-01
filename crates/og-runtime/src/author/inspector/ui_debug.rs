@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 /// What the view read of the game's UI this frame, in CSS px.
 #[derive(Clone, Debug, Default)]
 pub(super) struct View {
+    pub nodes: Vec<UiElement>,
     pub element: Option<UiElement>,
     pub hover: Option<UiElement>,
     /// Every element drawn, while Layout bounds is on.
@@ -58,6 +59,15 @@ pub(super) fn read(ins: &mut Inspector, elements: &[UiElement]) -> View {
         Vec::new()
     };
     View {
+        nodes: elements
+            .iter()
+            .filter(|e| {
+                ins.filter.is_empty()
+                    || e.path.contains(&ins.filter)
+                    || e.kind.contains(&ins.filter)
+            })
+            .cloned()
+            .collect(),
         element,
         hover,
         bounds,
@@ -67,7 +77,7 @@ pub(super) fn read(ins: &mut Inspector, elements: &[UiElement]) -> View {
 /// The panel's lines about the picked element (none when none is).
 pub(super) fn lines(view: &View) -> Option<Vec<Value>> {
     let e = view.element.as_ref()?;
-    let out = [
+    let mut out = vec![
         ("line", e.path.clone()),
         ("muted", format!("<{}>", e.kind)),
         ("head", "Box".into()),
@@ -82,6 +92,19 @@ pub(super) fn lines(view: &View) -> Option<Vec<Value>> {
             ),
         ),
     ];
+    for key in ["layer", "class", "style", "margin", "padding", "border"] {
+        if let Some(value) = e.detail.get(key) {
+            out.push((
+                "muted",
+                format!(
+                    "{key}: {}",
+                    value
+                        .as_str()
+                        .map_or_else(|| value.to_string(), str::to_owned)
+                ),
+            ));
+        }
+    }
     Some(
         out.into_iter()
             .enumerate()
@@ -95,19 +118,53 @@ pub(super) fn lines(view: &View) -> Option<Vec<Value>> {
 /// picked.
 pub(super) fn boxes(view: &View) -> Vec<Value> {
     let mut out = Vec::new();
-    let mut push = |kind: &str, [x, y, w, h]: [f32; 4], ring: f32| {
+    let mut push = |kind: &str, [x, y, w, h]: [f32; 4], [t, r, b, l]: [f32; 4]| {
         out.push(json!({
             "id": out.len().to_string(),
             "kind": kind,
             "x": x, "y": y, "w": w, "h": h,
-            "t": ring, "r": ring, "b": ring, "l": ring,
+            "t": t, "r": r, "b": b, "l": l,
         }));
     };
     for r in &view.bounds {
-        push("bound", *r, 1.0);
+        push("bound", *r, [1.0; 4]);
     }
     for e in [&view.hover, &view.element].into_iter().flatten() {
-        push("content", [e.x, e.y, e.width, e.height], 0.0);
+        let widths = |key: &str| {
+            std::array::from_fn(|i| {
+                e.detail
+                    .get(key)
+                    .and_then(|v| v.get(i))
+                    .and_then(Value::as_f64)
+                    .unwrap_or(0.0) as f32
+            })
+        };
+        let [mt, mr, mb, ml] = widths("margin");
+        let border = widths("border");
+        let padding = widths("padding");
+        let [bt, br, bb, bl] = border;
+        let [pt, pr, pb, pl] = padding;
+        push(
+            "margin",
+            [e.x - ml, e.y - mt, e.width + ml + mr, e.height + mt + mb],
+            [mt, mr, mb, ml],
+        );
+        push("border", [e.x, e.y, e.width, e.height], border);
+        push(
+            "padding",
+            [e.x + bl, e.y + bt, e.width - bl - br, e.height - bt - bb],
+            padding,
+        );
+        push(
+            "content",
+            [
+                e.x + bl + pl,
+                e.y + bt + pt,
+                (e.width - bl - br - pl - pr).max(0.0),
+                (e.height - bt - bb - pt - pb).max(0.0),
+            ],
+            [0.0; 4],
+        );
     }
     out
 }

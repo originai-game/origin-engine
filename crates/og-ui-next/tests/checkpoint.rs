@@ -264,6 +264,40 @@ fn scroll_documents_keep_auto_panes_and_clipped_grid_cards_intrinsic() {
         assert_eq!(tree.focused_id(), Some(id));
     }
     assert!(tree.checkpoint().scrolls.contains(&(40, [400.0, 0.0])));
+
+    // A sticky header remains in flow, but clamps to its scroll viewport
+    // after scrolling, including through an intervening content wrapper.
+    let mut b = Batch::default();
+    for (id, tag, style) in [
+        (
+            60,
+            UiHostTag::Scroll,
+            "position:absolute;left:500px;top:300px;width:200px;height:100px",
+        ),
+        (
+            61,
+            UiHostTag::View,
+            "width:200px;height:300px;flex-shrink:0",
+        ),
+        (
+            62,
+            UiHostTag::View,
+            "position:sticky;top:10px;width:50px;height:20px;flex-shrink:0",
+        ),
+    ] {
+        b.create(id, tag);
+        b.style(id, style);
+    }
+    b.insert(61, 62);
+    b.insert(60, 61);
+    b.insert(0, 60);
+    tree.apply(b.ops()).unwrap();
+    tree.present(&mut fonts, &mut Atlas::default(), &IconAtlas::default());
+    assert_eq!(tree.op_box(62).unwrap()[1], 310.0);
+    tree.wheel(520.0, 340.0, 0.0, 80.0);
+    tree.present(&mut fonts, &mut Atlas::default(), &IconAtlas::default());
+    assert_eq!(tree.op_box(61).unwrap()[1], 220.0);
+    assert_eq!(tree.op_box(62).unwrap()[1], 310.0);
 }
 
 #[test]
@@ -703,6 +737,64 @@ fn tree_checkpoint_restores_focus_scroll_input_sound_rng_and_vcursor() {
     assert!(tree.key("Enter", false, false, false, false));
     let replayed_sounds = tree.take_sounds();
     assert_eq!(replayed_sounds, expected_sounds);
+
+    // Development replacement changes renderer ids, not the compatible
+    // controls' text/caret, focus or scroll position.
+    tree.restore(&cp);
+    let mut replacement = Batch::default();
+    replacement
+        .0
+        .push(og_api::wire::UiOp::Refresh(og_api::wire::UiRefreshOp {
+            begin: true,
+        }));
+    replacement.remove(0, 1);
+    replacement.release(1);
+    for (id, tag, class) in [
+        (101, UiHostTag::View, "flex-col size-full"),
+        (102, UiHostTag::View, "w-32 h-12 bg-surface"),
+        (103, UiHostTag::Input, "w-48 h-12"),
+        (104, UiHostTag::Scroll, "flex-col w-64 h-32 overflow-y-auto"),
+        (105, UiHostTag::View, "shrink-0 w-64 h-96 bg-tile"),
+    ] {
+        replacement.create(id, tag);
+        replacement.class(id, class);
+    }
+    replacement.listen(102, UiEventKind::Press);
+    replacement.listen(103, UiEventKind::Change);
+    for (parent, child) in [(101, 102), (101, 103), (104, 105), (101, 104), (0, 101)] {
+        replacement.insert(parent, child);
+    }
+    replacement
+        .0
+        .push(og_api::wire::UiOp::Refresh(og_api::wire::UiRefreshOp {
+            begin: false,
+        }));
+    tree.apply(replacement.ops()).unwrap();
+    tree.present(&mut fonts, &mut atlas, &icons);
+    let restored = tree.checkpoint();
+    assert_eq!(restored.focus, Some(103));
+    assert_eq!(restored.scrolls, vec![(104, [0.0, 64.0])]);
+    let mut field = cp.inputs[0].clone();
+    field.js = 103;
+    assert_eq!(restored.inputs, vec![field]);
+
+    // Switching a populated editor to password must redact every semantic
+    // consumer, including after an uncontrolled edit and checkpoint restore.
+    let mut secret = Batch::default();
+    secret.prop(103, "secret", "true");
+    tree.apply(secret.ops()).unwrap();
+    assert!(tree.type_text("-private"));
+    tree.present(&mut fonts, &mut atlas, &icons);
+    let (facts, _) = tree.a11y_snapshot();
+    assert!(
+        facts
+            .values()
+            .all(|f| !f.value.contains("hero") && !f.value.contains("private"))
+    );
+    assert!(
+        tree.checkpoint().inputs[0].value.contains("private"),
+        "the editor still owns the real value"
+    );
 }
 
 #[test]

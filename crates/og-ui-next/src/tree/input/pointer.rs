@@ -185,12 +185,14 @@ impl Tree {
         let (left, came) = nsh::hover_changes(&hover, &next);
         for &e in left {
             self.set_state(e, HOVERED, false);
+            self.fire(e, OpEvent::PointerLeave, x, y);
         }
         // The innermost control the pointer came over (they come from the
         // outside in) sounds `hover`; a finger has no hover.
         let mut control = NONE;
         for &e in came {
             self.set_state(e, HOVERED, true);
+            self.fire(e, OpEvent::PointerEnter, x, y);
             if self.els[e as usize].clickable && !self.disabled(e) {
                 control = e;
             }
@@ -364,9 +366,9 @@ impl Tree {
                 self.input.fling = None;
                 self.input.finger = Some(Finger {
                     origin: (x, y),
-                    last: 0.0,
+                    last: [0.0; 2],
                     at: self.time,
-                    velocity: 0.0,
+                    velocity: [0.0; 2],
                     mode: Touch::Pending,
                     due: self.time + LONG_PRESS,
                 });
@@ -407,11 +409,11 @@ impl Tree {
                 }
             }
             if let Some(f) = self.input.finger.take()
-                && let Touch::Pan { e, horizontal, .. } = f.mode
+                && let Touch::Pan { e, .. } = f.mode
                 && self.time - f.at < FLING_HOLD
-                && f.velocity.abs() > 1.0
+                && f.velocity.iter().any(|v| v.abs() > 1.0)
             {
-                self.input.fling = Some((e, horizontal, f.velocity, self.time));
+                self.input.fling = Some((e, f.velocity, self.time));
             }
             if let Some(h) = self.input.held.take() {
                 took = true;
@@ -574,8 +576,7 @@ impl Tree {
                 match e {
                     Some(e) => Touch::Pan {
                         e,
-                        horizontal,
-                        from: self.scroll_at(e, horizontal),
+                        from: self.scroll_of(e),
                     },
                     None => Touch::Drag,
                 }
@@ -591,19 +592,14 @@ impl Tree {
         let Some(f) = &mut self.input.finger else {
             return;
         };
-        if let Touch::Pan {
-            e,
-            horizontal,
-            from,
-        } = f.mode
-        {
-            let along = if horizontal { dx } else { dy };
+        if let Touch::Pan { e, from } = f.mode {
             let dt = (now - f.at) as f32;
             if dt > 0.0 {
-                f.velocity = -(along - f.last) / dt;
+                f.velocity = [-(dx - f.last[0]) / dt, -(dy - f.last[1]) / dt];
             }
-            (f.last, f.at) = (along, now);
-            self.scroll_to(e, horizontal, from - along);
+            (f.last, f.at) = ([dx, dy], now);
+            self.scroll_to(e, true, from[0] - dx);
+            self.scroll_to(e, false, from[1] - dy);
         }
     }
 }

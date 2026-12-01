@@ -227,7 +227,9 @@ impl Next {
                         n.parent.to_string()
                     },
                     path: p,
+                    kind: n.kind.into(),
                     text: n.text.into(),
+                    value: f.map_or(String::new(), |f| f.value.clone()),
                     role: f.filter(|_| control).map_or("", |f| f.role).into(),
                     name: f
                         .filter(|f| control && f.name != n.text)
@@ -250,6 +252,21 @@ impl Next {
                     height,
                     detail: {
                         let mut d = serde_json::Map::new();
+                        let layer = [
+                            "hud", "menu", "modal", "popover", "toast", "tooltip", "system",
+                        ]
+                        .get(n.layer as usize)
+                        .copied()
+                        .unwrap_or("hud");
+                        d.insert("layer".into(), json!(layer));
+                        d.insert("class".into(), json!(n.class));
+                        d.insert("style".into(), json!(n.style));
+                        d.insert("padding".into(), json!(n.padding.map(|v| v * unit)));
+                        d.insert("border".into(), json!(n.border.map(|v| v * unit)));
+                        d.insert(
+                            "margin".into(),
+                            json!(n.margin.map(|v| v.map(|v| v * unit))),
+                        );
                         // A word its lines cut where UAX #14 has no break.
                         if !n.broken.is_empty() {
                             d.insert("brokenWords".into(), json!(n.broken));

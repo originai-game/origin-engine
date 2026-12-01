@@ -61,6 +61,11 @@
       "types": "./src/ui/rt.ts",
       "default": "./src/ui/rt.ts"
     },
+    "./ui/hot": "./src/ui/hot.ts",
+    "./ui/workbench": {
+      "types": "./types/ui/workbench.d.ts",
+      "default": "./src/ui/workbench.ts"
+    },
     "./bindings.json": "./types/bindings.json",
     "./schema.json": "./schema/api.schema.json",
     "./playtest": "./src/playtest.ts",

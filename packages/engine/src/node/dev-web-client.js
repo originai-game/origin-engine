@@ -114,7 +114,7 @@ async function applyCode(w) {
   let r = null;
   let error;
   try {
-    r = await probe().devCode(new URL(w.code.url, base).href);
+    r = await probe().devCode(new URL(w.code.url, base).href, w.code.uiOnly === true);
   } catch (e) {
     error = e instanceof Error ? e.message : String(e);
   }
@@ -148,6 +148,16 @@ function connect() {
   };
   socket.onmessage = (ev) => {
     const m = JSON.parse(ev.data);
+    if (m.type === "probe") {
+      void (async () => {
+        let response;
+        try {
+          await until(() => probe()?.devProbe);
+          response = { result: await probe().devProbe(m.method, m.params) };
+        } catch (error) { response = { error: { code: -32000, message: String(error) } }; }
+        if (socket?.readyState === 1) socket.send(JSON.stringify({ type: "probeResult", id: m.id, response }));
+      })();
+    }
     if (m.type === "hello" && m.error) say(m.error, true);
     // A cold restart (or a reconnect to a server that made one since): the new build.
     if (m.type === "reload" && m.build && m.build !== build) location.reload();

@@ -294,6 +294,8 @@ pub struct CookOptions {
     /// A run or entry build cooks its reference closure; catalogue tooling
     /// (`og cook`) still prepares all content for inspection and authoring.
     pub entry_only: bool,
+    /// The isolated UI workbench: select presentation declarations before raw asset import.
+    pub ui_only: bool,
     /// What the game's code reaches, as its bundle resolved it
     /// ([`CodeGraph`]): the built-in UI and string tables the cook adds.
     /// Default: code that reaches none of them.

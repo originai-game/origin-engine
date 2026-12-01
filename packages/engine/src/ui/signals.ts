@@ -20,6 +20,7 @@ interface Owner {
   cleanups: (() => void)[] | null;
   context: Map<symbol, unknown> | null;
   depth: number;
+  onError?: (error: unknown) => void;
 }
 
 interface Source {
@@ -72,26 +73,33 @@ function pend(memo: Computation): void {
 }
 
 function clean(c: Owner): void {
+  const errors: unknown[] = [];
   if (c.owned) {
-    for (const child of c.owned) dispose(child);
+    const children = c.owned;
     c.owned = null;
+    for (const child of children) {
+      try { dispose(child); } catch (error) { errors.push(error); }
+    }
   }
   if (c.cleanups) {
     const cleanups = c.cleanups;
     c.cleanups = null;
-    for (const fn of cleanups) fn();
+    for (const fn of cleanups) {
+      try { fn(); } catch (error) { errors.push(error); }
+    }
   }
   if ("sources" in c) {
     const comp = c as Computation;
     for (const s of comp.sources) s.observers.delete(comp);
     comp.sources.clear();
   }
+  if (errors.length) throw new AggregateError(errors, "og.ui: cleanup failed");
 }
 
 function dispose(c: Computation): void {
-  clean(c);
   c.state = DISPOSED;
   queue.delete(c);
+  clean(c);
 }
 
 function run(c: Computation): void {
@@ -106,19 +114,25 @@ function run(c: Computation): void {
     if ((c.state as number) === PENDING) { c.state = CLEAN; queue.delete(c); return; }
   }
   queue.delete(c);
-  clean(c);
+  c.state = CLEAN;
   const [prevOwner, prevListener] = [owner, listener];
   owner = c;
   listener = c;
   let value: unknown;
   try {
+    clean(c);
     value = c.fn(c.value);
+  } catch (error) {
+    let boundary = c.owner;
+    while (boundary && !boundary.onError) boundary = boundary.owner;
+    if (!boundary?.onError) throw error;
+    untrack(() => boundary.onError!(error));
+    return;
   } finally {
     owner = prevOwner;
     listener = prevListener;
   }
-  if (c.state === DISPOSED) return;
-  c.state = CLEAN;
+  if ((c.state as number) === DISPOSED) return;
   const same = c.kind === "memo" && c.equals !== false && c.equals(c.value, value);
   c.value = value;
   if (c.kind === "memo" && !same) {
@@ -153,12 +167,13 @@ function flush(): void {
         if (c.kind === "effect") effects.push(c);
         else run(c);
       }
-      const due = effects.splice(0);
-      for (const c of due) run(c);
+      const effect = effects.shift();
+      if (effect) run(effect);
     }
     ok = true;
   } finally {
     if (!ok) {
+      for (const c of [...queue, ...effects]) if (c.state !== DISPOSED) c.state = CLEAN;
       queue.clear();
       effects.length = 0;
     }
@@ -174,8 +189,30 @@ function computation(fn: (prev: unknown) => unknown, value: unknown, kind: Compu
   return c;
 }
 
+/** Development component state; nested components get their own slot sequence. */
+export interface HotState { slots: { kind: string; value: unknown }[] }
+let hotState: { state: HotState; index: number } | null = null;
+export function hotSlot<T>(kind: string, make: () => T): T {
+  if (!hotState) return make();
+  const { state } = hotState;
+  const index = hotState.index++;
+  if (state.slots[index]?.kind !== kind) state.slots.splice(index);
+  const slot = state.slots[index] ?? (state.slots[index] = { kind, value: make() });
+  return slot.value as T;
+}
+export function withHotState<T>(state: HotState, fn: () => T): T {
+  const previous = hotState;
+  hotState = { state, index: 0 };
+  try { return fn(); }
+  finally { state.slots.length = hotState.index; hotState = previous; }
+}
+
 /** A value that is written: `count()` reads it, `count.set(n)` writes it. */
 export function createSignal<T>(value: T, options?: { equals?: false | ((a: T, b: T) => boolean) }): Signal<T> {
+  return hotSlot(`signal:${typeof value}`, () => signal(value, options));
+}
+
+function signal<T>(value: T, options?: { equals?: false | ((a: T, b: T) => boolean) }): Signal<T> {
   const source: Source = { observers: new Set() };
   const equals = options?.equals === undefined ? Object.is : options.equals;
   const read = (() => { track(source); return value; }) as Signal<T>;
@@ -265,9 +302,21 @@ export function useContext<T>(context: Context<T>): T {
 
 /** Runs `fn` with `context` set to `value` for everything made under it. */
 export function provide<T, R>(context: Context<T>, value: T, fn: () => R): R {
+  if (!owner) throw new Error("og.ui: provide requires an owner");
   const o: Owner = { owner, owned: null, cleanups: null, context: new Map([[context.id, value]]), depth: owner ? owner.depth + 1 : 0 };
   if (owner) (owner.cleanups ??= []).push(() => clean(o));
   const prev = owner;
   owner = o;
   try { return fn(); } finally { owner = prev; }
+}
+
+/** Owns the subtree's computations and catches errors on later updates too. */
+export function catchError<T>(fn: () => T, onError: (error: unknown) => void): T | undefined {
+  const scope = computation(() => undefined, undefined, "render");
+  scope.state = CLEAN;
+  scope.onError = onError;
+  return runWithOwner(scope, () => {
+    try { return fn(); }
+    catch (error) { clean(scope); onError(error); return undefined; }
+  });
 }

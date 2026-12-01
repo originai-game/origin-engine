@@ -177,9 +177,16 @@ pub fn commands() -> Vec<CommandSpec> {
             video::inspect
         ),
         c!(
+            "ui",
+            "input?",
+            "list builtin port=integer host=string",
+            "Develop isolated UI fixtures and mocks in a live workbench",
+            ui::live
+        ),
+        c!(
             "preview ui",
             "",
-            "screen=string... show=string styles=string layouts=string style-cmd=string breakpoints=string locales=string scales=string high-contrast settle=number film=string at=string out=string require-checked",
+            "screen=string... show=string styles=string layouts=string style-cmd=string breakpoints=string locales=string scales=string high-contrast settle=number film=string at=string out=string require-checked live builtin port=integer host=string",
             "Render UI contact sheets or a timed filmstrip",
             ui::preview
         ),
@@ -354,7 +361,7 @@ pub fn commands() -> Vec<CommandSpec> {
         c!(
             "cook",
             "input?",
-            "threads=integer report=string watch exit-after=integer",
+            "threads=integer report=string watch exit-after=integer ui-only",
             "Incrementally prepare project content",
             cook::run
         ),

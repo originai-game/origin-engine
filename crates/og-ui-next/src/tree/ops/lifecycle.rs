@@ -397,7 +397,7 @@ impl Tree {
             }
         }
         self.forget_el(e, self.els[e as usize].node);
-        self.set_parent(e, NONE);
+        self.set_parent(e, NONE, None);
         let el = &mut self.els[e as usize];
         el.dead = true;
         let (node, leaf, js, class) = (el.node, el.leaf.take(), el.js, el.class);
@@ -467,7 +467,7 @@ impl Tree {
                 self.free(e);
             } else {
                 self.arena.detach(node);
-                self.set_parent(e, NONE);
+                self.set_parent(e, NONE, None);
                 self.els[e as usize].arena_parent = NONE;
             }
             self.ordered = false;
@@ -491,7 +491,7 @@ impl Tree {
             } else {
                 self.leaving.swap_remove(k);
                 self.arena.detach(node);
-                self.set_parent(e, NONE);
+                self.set_parent(e, NONE, None);
                 self.els[e as usize].arena_parent = NONE;
                 self.ordered = false;
                 self.paint = true;

@@ -61,14 +61,15 @@ struct PaintGpu {
 // compatibility mode. The fragment stage reads the same array directly
 // through `quads_fs` (binding 6), avoiding 9 textureLoads per fragment.
 @group(0) @binding(1) var quads: texture_2d<u32>;
-// Three entries a gradient: x the angle (radians, CSS: 0 up, clockwise), y
+// Five entries a gradient: x the angle (radians, CSS: 0 up, clockwise), y
 // its first stop, z its stops, w its shape (0 linear, 1 radial, 2 conic);
 // then its centre (xy, CSS px from the box's centre) and a radial one's radii
-// (zw); then a mask's box (x y w h, CSS px before transforms). After the
+// (zw); then a mask's box (x y w h, CSS px before transforms), its inverse
+// linear transform and translation. After the
 // gradients, five rows a colour matrix: its rows r, g, b, a, then offsets;
 // then four a rounded clip: its box (x0 y0 x1 y1), its radii, and the inverse
 // of its transform, the linear part (a b c d) then the translation (xy) and
-// z 1 when it is inverted (drawn only outside).
+// z 1 when it is inverted (drawn only outside), w the enclosing clip + 1.
 @group(0) @binding(2) var<storage, read> gradients: array<vec4<f32>>;
 // Two entries a stop: its colour (linear, straight), then its offset in x.
 @group(0) @binding(3) var<storage, read> stops: array<vec4<f32>>;
@@ -201,8 +202,8 @@ fn grown(r: vec4<f32>, by: f32) -> vec4<f32> {
 // Gradient `gi` at `p` in a box of half size `half`: CSS's linear, radial
 // or conic gradient, mixed in premultiplied sRGB as CSS mixes it by default.
 fn gradient_at(gi: u32, p: vec2<f32>, half: vec2<f32>) -> vec4<f32> {
-  let g = gradients[3u * gi];
-  let shape = gradients[3u * gi + 1u];
+  let g = gradients[5u * gi];
+  let shape = gradients[5u * gi + 1u];
   var t: f32;
   // A repeating gradient's shape carries GRADIENT_REPEAT (4) over its kind.
   let repeat = g.w > 3.5;
@@ -497,6 +498,18 @@ fn fs_paint(in: PaintOut) -> @location(0) vec4<f32> {
         }
         a *= edge(d - 0.5 * q.p.x, scale);
       }
+      case 11u: {
+        a *= 1.0 - edge(length(in.local) - q.p.x, scale);
+      }
+      case 12u: {
+        let cell = vec2<u32>(floor((in.local + half) / q.p.y));
+        var h = cell.x * 0x9e3779b9u ^ cell.y * 0x85ebca6bu;
+        h ^= h >> 15u;
+        h *= 0x2c1b3c6du;
+        h ^= h >> 12u;
+        let scatter = f32(h & 0xffffu) / 65536.0;
+        a *= clamp((q.p.x * 1.25 - scatter) * 6.0, 0.0, 1.0);
+      }
       default: {
         a *= edge(sd_round_box(in.local, half, q.r), scale);
       }
@@ -505,26 +518,34 @@ fn fs_paint(in: PaintOut) -> @location(0) vec4<f32> {
     // drawn where the mask is opaque, not where it is transparent).
     if (!cut && q.w.w > 0.5) {
       let mi = u32(q.w.w) - 1u;
-      let box = gradients[3u * mi + 2u];
+      let box = gradients[5u * mi + 2u];
+      let inv = gradients[5u * mi + 3u];
+      let origin = gradients[5u * mi + 4u].xy;
+      let at = mat2x2<f32>(inv.xy, inv.zw) * css + origin;
       let mh = 0.5 * box.zw;
-      a *= gradient_at(mi, in.at - box.xy - mh, mh).a;
+      a *= gradient_at(mi, at - box.xy - mh, mh).a;
     }
     // Its rounded clip, at the fragment's place in the clip's own space
     // (through the inverse of its transform), whatever the quad's kind or
     // transform: so an image or a glyph crossing a rounded corner is cut
     // round, antialiased, and a spotlight's shade spares its round hole.
     if (!cut && q.f.y != 0u) {
-      let ri = q.f.y - 1u;
-      let box = gradients[ri];
-      let inv = gradients[ri + 2u];
-      let t = gradients[ri + 3u];
-      let p = mat2x2<f32>(inv.xy, inv.zw) * css + t.xy;
-      let k = frame.output.z / sqrt(max(abs(inv.x * inv.w - inv.y * inv.z), 1e-12));
-      var c = edge(sd_round_box(p - 0.5 * (box.xy + box.zw), 0.5 * (box.zw - box.xy), gradients[ri + 1u]), k);
-      if (t.z > 0.5) {
-        c = 1.0 - c;
+      var next_round = q.f.y;
+      loop {
+        let ri = next_round - 1u;
+        let box = gradients[ri];
+        let inv = gradients[ri + 2u];
+        let t = gradients[ri + 3u];
+        let p = mat2x2<f32>(inv.xy, inv.zw) * css + t.xy;
+        let k = frame.output.z / sqrt(max(abs(inv.x * inv.w - inv.y * inv.z), 1e-12));
+        var c = edge(sd_round_box(p - 0.5 * (box.xy + box.zw), 0.5 * (box.zw - box.xy), gradients[ri + 1u]), k);
+        if (t.z > 0.5) {
+          c = 1.0 - c;
+        }
+        a *= c;
+        next_round = u32(t.w);
+        if (next_round == 0u || a <= 0.0) { break; }
       }
-      a *= c;
     }
     if (a <= 0.0) {
       cut = true;

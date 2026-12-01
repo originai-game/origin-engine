@@ -817,13 +817,29 @@ impl PaintRenderer {
             &self.gpu,
         );
         self.gradient_rows.clear();
-        // Three rows a gradient: its angle, stops and shape, its centre
-        // and radii, and a mask's box (ui_paint.wgsl `gradients`).
+        let inverse = |xf: u32| {
+            let [a, b, c, d, e, f, _, _] = paint
+                .transforms
+                .get(xf as usize)
+                .copied()
+                .unwrap_or(og_draw::paint::IDENTITY);
+            let det = a * d - b * c;
+            if det.abs() > 1e-12 {
+                let (ia, ib, ic, id) = (d / det, -b / det, -c / det, a / det);
+                [ia, ib, ic, id, -(ia * e + ic * f), -(ib * e + id * f)]
+            } else {
+                [0.0, 0.0, 0.0, 0.0, f32::MAX, f32::MAX]
+            }
+        };
+        // Five rows a gradient: shape, centre, box and the mask owner's inverse transform.
         for g in &paint.gradients {
+            let [ia, ib, ic, id, ie, iff] = inverse(g.xf);
             self.gradient_rows.extend([
                 [g.angle, g.first as f32, g.count as f32, g.shape as f32],
                 [g.center[0], g.center[1], g.radii[0], g.radii[1]],
                 g.area,
+                [ia, ib, ic, id],
+                [ie, iff, 0.0, 0.0],
             ]);
         }
         // Then five rows a colour matrix (`PaintGpu::f`), then four a
@@ -833,25 +849,24 @@ impl PaintRenderer {
         for m in &paint.filters {
             self.gradient_rows.extend(m);
         }
+        let round_base = self.gradient_rows.len() as u32;
         for r in &paint.rounds {
-            let [a, b, c, d, e, f, _, _] = paint
-                .transforms
-                .get(r.xf as usize)
-                .copied()
-                .unwrap_or(og_draw::paint::IDENTITY);
-            let det = a * d - b * c;
             // A transform with no inverse leaves nothing of what it clips.
-            let [ia, ib, ic, id, ie, iff] = if det.abs() > 1e-12 {
-                let (ia, ib, ic, id) = (d / det, -b / det, -c / det, a / det);
-                [ia, ib, ic, id, -(ia * e + ic * f), -(ib * e + id * f)]
-            } else {
-                [0.0, 0.0, 0.0, 0.0, f32::MAX, f32::MAX]
-            };
+            let [ia, ib, ic, id, ie, iff] = inverse(r.xf);
             self.gradient_rows.extend([
                 r.rect,
                 r.radius,
                 [ia, ib, ic, id],
-                [ie, iff, r.invert as f32, 0.0],
+                [
+                    ie,
+                    iff,
+                    r.invert as f32,
+                    if r.parent == 0 {
+                        0.0
+                    } else {
+                        (round_base + (r.parent - 1) * 4 + 1) as f32
+                    },
+                ],
             ]);
         }
         grew |= write(
@@ -1135,12 +1150,12 @@ impl PaintRenderer {
                 f: [
                     match q.filter {
                         0 => 0,
-                        k => 3 * paint.gradients.len() as u32 + 5 * (k - 1) + 1,
+                        k => 5 * paint.gradients.len() as u32 + 5 * (k - 1) + 1,
                     },
                     match q.round {
                         0 => 0,
                         k => {
-                            3 * paint.gradients.len() as u32
+                            5 * paint.gradients.len() as u32
                                 + 5 * paint.filters.len() as u32
                                 + 4 * (k - 1)
                                 + 1

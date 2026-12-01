@@ -111,5 +111,10 @@ the changes after it are only these:
   `FadeOut` exits without moving and holds transparent. `effects.rs` and
   `style.rs` expose these alongside the engine's other native keyframes.
 
+- `tailwind/mod.rs` accepts equality data selectors (`data-[state=open]:`
+  and named group equivalents), alongside boolean data attributes.
+- `Style::is_sticky` exposes the resolved position flag to the retained
+  painter; sticky insets never offset its in-flow layout box.
+
 Its own tests (`tailwind/tests.rs`, `geometry/tests.rs`, `style.rs`) run
 unchanged otherwise.

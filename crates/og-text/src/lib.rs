@@ -8,6 +8,7 @@
 
 pub mod baselines;
 pub mod colr;
+mod embedded;
 pub mod fonts;
 pub mod glyphs;
 pub mod ink;

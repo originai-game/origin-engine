@@ -12,6 +12,7 @@ import {
   useContext,
   useHudSlot,
   useLayout,
+  untrack,
   useViewport,
   type Accessor,
   type UiChild,
@@ -133,6 +134,9 @@ export function HudDock(props: HudDockProps): UiChild {
     );
   }
   const id = nextDockId++;
+  // The dock owns its content, not the desktop zone or phone sheet that
+  // happens to contain it. Moving the same nodes keeps widget-local state.
+  const content = untrack(render);
   onCleanup(
     stage.register({
       id,
@@ -141,7 +145,7 @@ export function HudDock(props: HudDockProps): UiChild {
       class: () => props.class,
       label: () => props.label,
       onClose: () => props.onClose,
-      render,
+      render: () => content,
     }),
   );
   return null;

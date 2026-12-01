@@ -542,7 +542,12 @@ impl Texts {
     /// paint laid it out: x from the leaf's left, its top and its height.
     pub fn caret(&self, id: Id, at: usize) -> Option<[f32; 3]> {
         let leaf = self.leaf(id)?;
-        let laid = leaf.layout.laid(&leaf.text);
+        let drawn = if leaf.shaped_text.is_empty() {
+            &leaf.text
+        } else {
+            &leaf.shaped_text
+        };
+        let laid = leaf.layout.laid(drawn);
         let mut at = at.min(laid.len());
         while !laid.is_char_boundary(at) {
             at -= 1;
@@ -631,6 +636,7 @@ impl Texts {
         let Leaf {
             layout,
             text: shaped,
+            shaped_text,
             fill,
             fill_ink,
             stroke,
@@ -642,7 +648,12 @@ impl Texts {
             line_text,
             ..
         } = leaf;
-        let laid = layout.laid(shaped);
+        let drawn = if shaped_text.is_empty() {
+            shaped.as_str()
+        } else {
+            shaped_text.as_str()
+        };
+        let laid = layout.laid(drawn);
         layout.lines(|at, range| {
             lines.push(at);
             line_text.push_str(laid[range].trim_end_matches(['\n', '\r']));

@@ -38,24 +38,31 @@ pub(super) fn part_key(target: &str, part: usize) -> String {
 /// The panel's values this frame.
 pub(super) fn of(ins: &Inspector, cx: &Ctx) -> (Value, Shown) {
     let mut out = Out::default();
-    let hint = match ins.tab {
-        0 => {
-            entities(ins, cx, &mut out);
-            "Filter entities by name"
-        }
-        ui_debug::TAB => {
-            match ui_debug::lines(&ins.ui_view) {
-                Some(lines) => out.lines = lines,
-                None => out.note = "Pick an element of the game's UI".into(),
+    let hint =
+        match ins.tab {
+            0 => {
+                entities(ins, cx, &mut out);
+                "Filter entities by name"
             }
-            out.boxes = ui_debug::boxes(&ins.ui_view);
-            "Pick an element of the game's UI"
-        }
-        _ => {
-            resources(ins, cx, &mut out);
-            "Filter resources by name"
-        }
-    };
+            ui_debug::TAB => {
+                out.tree = ins.ui_view.nodes.iter().map(|node| json!({
+                "id": node.path, "label": format!("<{}> {}", node.kind, node.id),
+                "depth": node.path.matches('/').count().saturating_sub(1),
+                "fold": "leaf", "selected": ins.ui_selected.as_ref() == Some(&node.path),
+                "named": true, "children": 0,
+            })).collect();
+                match ui_debug::lines(&ins.ui_view) {
+                    Some(lines) => out.lines = lines,
+                    None => out.note = "Pick an element of the game's UI".into(),
+                }
+                out.boxes = ui_debug::boxes(&ins.ui_view);
+                "Pick an element of the game's UI"
+            }
+            _ => {
+                resources(ins, cx, &mut out);
+                "Filter resources by name"
+            }
+        };
     let key = ins.key_label();
     let key_tip = if ins.needs_ctrl {
         format!(

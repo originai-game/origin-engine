@@ -2,7 +2,7 @@
 // and props of the host elements (docs/ui.md §7).
 // og api gen emits types/ui.d.ts from src/ui/index.ts, which re-exports these.
 
-import type { Entity, Texture, UiMaterialBinding, UiRect, World } from "@origingame/engine";
+import type { Entity, Texture, UiMaterialBinding, UiRect, UiScrollExtents, World } from "@origingame/engine";
 export type { UiMaterialBinding } from "@origingame/engine";
 
 declare global {
@@ -30,14 +30,14 @@ export interface UiEvent {
   readonly key: string;
   /**
    * A control's new value (`onChange`); a hold's progress, 0 to 1, "0" when
-   * let go early (`onHold`); the box of the node that hears a pointer event
-   * on the surface, `"x y width height"` (`onPointerDown`/`Move`/`Up`,
-   * `onLongPress`), so a slider maps `(x - box.x) / box.width`; `"2"` on a
+   * let go early (`onHold`); `"2"` on a
    * double press's second `onPress`.
    */
   readonly value: string;
-  /** Parent-relative border box before transforms for a layout event; null otherwise. */
+  /** Parent-relative layout box, or surface-space pointer/drag box. */
   readonly bounds: UiRect | null;
+  /** Viewport and content extents for scroll events. */
+  readonly scroll: UiScrollExtents | null;
 }
 
 type Handler = ((e: UiEvent) => void) | undefined;
@@ -54,6 +54,8 @@ export interface HostProps {
   onTap?: Handler;
   onPointerDown?: Handler;
   onPointerMove?: Handler;
+  onPointerEnter?: Handler;
+  onPointerLeave?: Handler;
   onPointerUp?: Handler;
   onWheel?: Handler;
   onFocus?: Handler;

@@ -35,11 +35,12 @@ import { bundleGame } from "./build.ts";
 import { readProject } from "./project.ts";
 import { readProjectMetadata } from "./project-metadata.ts";
 import { settingsOf, webBuild } from "./web-build.ts";
+import { checkFrame, measureFrame, type UiCell, type UiFrameSnapshot } from "./ui-check.ts";
 
 interface Socket {
   send(data: string | Uint8Array): void;
   close(code?: number, reason?: string): void;
-  data: { kind: "dev"; seq: number } | { kind: "server"; search: string; upstream: WebSocket | null; queue: Array<string | Uint8Array> };
+  data: { kind: "dev"; seq: number } | { kind: "probe" } | { kind: "server"; search: string; upstream: WebSocket | null; queue: Array<string | Uint8Array> };
 }
 declare const Bun: {
   spawn(cmd: string[], o: { cwd: string; stdout: "pipe"; stderr: "pipe"; env: Record<string, string | undefined> }): { exited: Promise<number>; kill(): void; stdout: ReadableStream<Uint8Array>; stderr: ReadableStream<Uint8Array> };
@@ -65,6 +66,7 @@ const host = arg("--host") ?? "127.0.0.1";
 const og = arg("--og") ?? "og";
 const resetDb = process.argv.includes("--reset-db");
 const allowDataLoss = process.argv.includes("--allow-data-loss");
+const workbench = process.argv.includes("--workbench");
 const out = join(project, "og-out", "dev-web");
 const codeDir = join(out, "_dev");
 const cookedDir = join(project, "cooked");
@@ -114,8 +116,17 @@ let seq = 0;
 /** Each cooked file's last change (its number and hash). */
 const fileSeq = new Map<string, { seq: number; hash: string }>();
 /** The latest code bundle. */
-let code: { seq: number; url: string; hash: string } | null = null;
+let code: { seq: number; url: string; hash: string; uiOnly: boolean } | null = null;
 const sockets = new Set<Socket>();
+const probeRequests = new Map<number, { client: Socket; page: Socket; id: unknown; timeout: ReturnType<typeof setTimeout> }>();
+let probeSequence = 0;
+function finishProbe(id: number, response: Record<string, unknown>): void {
+  const pending = probeRequests.get(id);
+  if (!pending) return;
+  clearTimeout(pending.timeout);
+  probeRequests.delete(id);
+  send(pending.client, { ...response, jsonrpc: "2.0", id: pending.id });
+}
 function send(ws: Socket, message: unknown): void {
   ws.send(JSON.stringify(message));
 }
@@ -230,7 +241,7 @@ async function coldBuild(): Promise<void> {
   // Snapshot BEFORE the build: an edit during an await must trigger another
   // pass, not be swallowed by a post-build snapshot of unchecked inputs.
   seenProject = projectInputs();
-  seenSrc = stamps(join(project, "src"));
+  seenSrc = codeInputs();
   const t0 = performance.now();
   ready = false;
   stopCooker();
@@ -238,8 +249,8 @@ async function coldBuild(): Promise<void> {
     const settings = settingsOf(project);
     const checkedProject = readProject(project)!;
     entry = resolve(project, checkedProject.input.entry);
-    await ensureDevServer(checkedProject.input.server?.entry);
-    const cooked = await runOg(["cook", project]);
+    await ensureDevServer(workbench ? undefined : checkedProject.input.server?.entry);
+    const cooked = await runOg(["cook", project, ...(workbench ? ["--ui-only"] : [])]);
     if (!cooked.ok) {
       errors.build = `og cook: ${cooked.out}`;
       console.error(errors.build);
@@ -263,6 +274,10 @@ async function coldBuild(): Promise<void> {
     const index = join(out, "index.html");
     writeFileSync(index, readFileSync(index, "utf8").replace(/"gate":"tap"/, '"gate":"none"').replace("</body>", `<meta name="og-dev-build" content="${build}">\n<script type="module" src="./_dev/client.js"></script>\n</body>`));
     writeFileSync(join(codeDir, "client.js"), readFileSync(join(here, "dev-web-client.js"), "utf8"));
+    if (workbench) {
+      writeFileSync(join(out, "canvas.html"), readFileSync(index, "utf8"));
+      writeFileSync(index, readFileSync(join(here, "ui-workbench.html"), "utf8"));
+    }
     seq = 0;
     fileSeq.clear();
     code = null;
@@ -291,7 +306,7 @@ function stopCooker(): void {
 }
 function startCooker(): void {
   stopCooker();
-  const proc = Bun.spawn([og, "cook", project, "--watch", "--json"], { cwd: project, stdout: "pipe", stderr: "pipe", env: process.env });
+  const proc = Bun.spawn([og, "cook", project, "--watch", "--json", ...(workbench ? ["--ui-only"] : [])], { cwd: project, stdout: "pipe", stderr: "pipe", env: process.env });
   const me = { proc, cooked: stamps(cookedDir) };
   cooker = me;
   void (async () => {
@@ -448,9 +463,13 @@ async function check(edits: string[]): Promise<void> {
 }
 
 let seenSrc = new Map<string, string>();
+function codeInputs(): Map<string, string> {
+  return new Map([...stamps(project, new Map(), project, true)].filter(([p]) =>
+    /\.[jt]sx?$/.test(p) && p !== "project.ts" && !p.startsWith("src/schema/") && !p.startsWith("server/") && !/(?:^|\/)(?:content)\//.test(p) && !p.endsWith(".strings.ts")));
+}
 function projectInputs(): Map<string, string> {
   return new Map([...stamps(project, new Map(), project, true)].filter(([p]) =>
-    !p.startsWith("assets/") && !p.startsWith("server/") && !/(?:^|\/)content\//.test(p) && (!p.startsWith("src/") || p.startsWith("src/schema/"))));
+    !p.startsWith("assets/") && !p.startsWith("server/") && !/(?:^|\/)content\//.test(p) && (p === "project.ts" || p.startsWith("src/schema/") || !/\.[jt]sx?$/.test(p))));
 }
 let seenProject = projectInputs();
 let bundling = false;
@@ -481,7 +500,7 @@ async function bundleCode(edits: string[]): Promise<void> {
       if (hadError) tellError(edits);
       seq++;
       const hash = hashOf(new Uint8Array(readFileSync(file)));
-      code = { seq, url: `_dev/code-${n}.js`, hash };
+      code = { seq, url: `_dev/code-${n}.js`, hash, uiOnly: edits.length > 0 && edits.every(p => /\.[jt]sx$/.test(p) && resolve(project, p) !== entry) };
       const steps = { saveToBundledMs: saved ? Math.max(0, Date.now() - saved) : null, bundleMs: round(r.ms), bytes: r.bytes, writtenAt: Date.now() };
       tell({ type: "code", ...code, edits, steps });
       console.log(`${edits.join(", ")}: bundled the game's code (${r.bytes} B) in ${steps.bundleMs} ms`);
@@ -500,12 +519,12 @@ setInterval(() => {
     void coldBuild();
     return;
   }
-  const now = stamps(join(project, "src"));
+  const now = codeInputs();
   const edits = [...changed(seenSrc, now), ...[...seenSrc.keys()].filter((k) => !now.has(k))];
   if (!edits.length) return;
   seenSrc = now;
   if (!ready) { void coldBuild(); return; }
-  const shown = edits.map((p) => `src/${p}`);
+  const shown = edits;
   void bundleCode(shown);
   void check(shown);
 }, 30);
@@ -539,6 +558,20 @@ const server = Bun.serve({
     const url = new URL(req.url);
     // Served under any prefix: the route is the path's tail after the last `_dev/` or `_server/` or the page's own files.
     const path = decodeURIComponent(url.pathname);
+    if (workbench && /(?:^|\/)_dev\/ui-check$/.test(path) && req.method === "POST") {
+      const origin = req.headers.get("origin");
+      if (origin && new URL(origin).host !== req.headers.get("host")) return new Response("same-origin required", { status: 403 });
+      try {
+        const { frame, cell } = await req.json() as { frame: UiFrameSnapshot; cell: UiCell };
+        return Response.json({ findings: checkFrame(frame, cell), measures: measureFrame(frame, cell) }, { headers: NO_STORE });
+      } catch (error) { return Response.json({ error: String(error) }, { status: 400, headers: NO_STORE }); }
+    }
+    if (/(?:^|\/)probe$/.test(path)) {
+      const origin = req.headers.get("origin");
+      if (origin && new URL(origin).host !== req.headers.get("host")) return new Response("same-origin probe required", { status: 403 });
+      if (srv.upgrade(req, { data: { kind: "probe" } })) return undefined;
+      return new Response("expected a WebSocket", { status: 426 });
+    }
     const serverMatch = path.match(/(?:^|\/)_server(\/.*)?$/);
     if (serverMatch) {
       if (!serverUrl) {
@@ -612,6 +645,7 @@ const server = Bun.serve({
   },
   websocket: {
     open(ws) {
+      if (ws.data.kind === "probe") return;
       if (ws.data.kind === "server") {
         if (!serverUrl) {
           ws.close(1011, "game server is not running");
@@ -646,6 +680,18 @@ const server = Bun.serve({
       send(ws, { type: "hello", build, seq, ready, error: errorText() });
     },
     message(ws, text) {
+      if (ws.data.kind === "probe") {
+        let request: Record<string, unknown>;
+        try { request = JSON.parse(String(text)); } catch { send(ws, { jsonrpc: "2.0", id: null, error: { code: -32700, message: "invalid JSON" } }); return; }
+        if (!request || typeof request.method !== "string") { send(ws, { jsonrpc: "2.0", id: request?.id ?? null, error: { code: -32600, message: "invalid request" } }); return; }
+        const page = [...sockets].at(-1);
+        if (!page) { send(ws, { jsonrpc: "2.0", id: request.id ?? null, error: { code: -32000, message: "open the development page first" } }); return; }
+        const id = ++probeSequence;
+        const timeout = setTimeout(() => finishProbe(id, { error: { code: -32000, message: "development page did not answer" } }), 30_000);
+        probeRequests.set(id, { client: ws, page, id: request.id ?? null, timeout });
+        send(page, { type: "probe", id, method: request.method, params: request.params ?? {} });
+        return;
+      }
       if (ws.data.kind === "server") {
         const payload = typeof text === "string" ? text : new Uint8Array(text);
         if (ws.data.upstream && ws.data.upstream.readyState === WebSocket.OPEN) {
@@ -662,6 +708,12 @@ const server = Bun.serve({
         return;
       }
       if (!m || typeof m !== "object" || Array.isArray(m)) return;
+      if (m.type === "probeResult") {
+        const result = m as Record<string, unknown>;
+        const id = Number(result.id);
+        if (probeRequests.get(id)?.page === ws) finishProbe(id, result.response as Record<string, unknown>);
+        return;
+      }
       if (m.type === "edit") sourceEdit(ws, m as Record<string, unknown>);
       if (m.type === "hello") resync(ws, String(m.build ?? ""), Number(m.seq ?? 0));
       if (m.type === "applied" && (m.kind === "files" || m.kind === "code")) {
@@ -670,6 +722,11 @@ const server = Bun.serve({
       }
     },
     close(ws) {
+      for (const [id, pending] of probeRequests) {
+        if (pending.client === ws) { clearTimeout(pending.timeout); probeRequests.delete(id); }
+        else if (pending.page === ws) finishProbe(id, { error: { code: -32000, message: "development page disconnected" } });
+      }
+      if (ws.data.kind === "probe") return;
       if (ws.data.kind === "server") {
         try { ws.data.upstream?.close(); } catch { /* ignore */ }
         ws.data.upstream = null;

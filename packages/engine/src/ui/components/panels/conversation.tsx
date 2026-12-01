@@ -89,7 +89,7 @@ export function RpgConversation(props: RpgConversationProps) {
     const line = props.line;
     if ((props.rate ?? 0) > 0 && shown() === line && told !== line) {
       told = line;
-      untrack(() => props.onRevealed?.({ world, type: "revealed", x: 0, y: 0, key: "", value: "", bounds: null }));
+      untrack(() => props.onRevealed?.({ world, type: "revealed", x: 0, y: 0, key: "", value: "", bounds: null, scroll: null }));
     }
   });
   return (

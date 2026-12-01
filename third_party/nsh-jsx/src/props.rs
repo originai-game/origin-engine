@@ -37,8 +37,8 @@ impl DestructuredProps {
             .map_or("props.name".to_owned(), |n| format!("props.{n}"));
         format!(
             "{} takes its props apart (`{pattern}`): each is read once, when {} runs, and does not \
-             follow changes; take `props` and read `{example}` where it is used (`split(props, [...])` \
-             to pass the rest on)",
+             follow changes; take `props` and read `{example}` where it is used; forward reactive \
+             props with a JSX spread",
             self.component, self.component
         )
     }

@@ -171,8 +171,8 @@ export function Inspector(props: InspectorProps) {
           value={v().filter}
           onChange={(e) => changed("input", e.value)}
         />
-        <Show when={v().tab === "entities"}>
-          <Scroll role="tree" label="Entities" class="max-h-art @Layout.pane" contentClass="flex-col">
+        <Show when={v().tab === "entities" || v().tab === "ui"}>
+          <Scroll role="tree" label={v().tab === "ui" ? "UI nodes" : "Entities"} class="max-h-art @Layout.pane" contentClass="flex-col">
             <For each={v().tree} key={(r) => r.id}>
               {(r) => (
                 <View class="flex-row items-center gap-xs @Layout.content" style={{ paddingStart: `${r().depth}em` }}>

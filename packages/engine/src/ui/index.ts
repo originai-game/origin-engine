@@ -7,10 +7,11 @@
 import type { ParticleEmitter, Texture, UiHudSlot, UiLayout, Viewport, World } from "@origingame/engine";
 import { abi } from "../runtime/host.ts";
 import { decodeWire, encodeWireOpt } from "../runtime/wire.ts";
-import { type Renderer, Renderer as UiRenderer, RendererContext, type UiNode as RtUiNode, component, element, insert, spread } from "./rt.ts";
-import { type Accessor, batch, createContext, createMemo, createRoot, createSignal, onCleanup, provide, untrack, useContext } from "./signals.ts";
+import { type Renderer, Renderer as UiRenderer, RendererContext, type UiNode as RtUiNode, component, cond, each, element, insert, spread } from "./rt.ts";
+import { type Accessor, batch, catchError, createContext, createMemo, createRoot, createSignal, onCleanup, provide, untrack, useContext } from "./signals.ts";
 
 export { batch, createContext, createEffect, createMemo, createRenderEffect, createRoot, createSignal, onCleanup, provide, untrack, useContext } from "./signals.ts";
+export { merge } from "./rt.ts";
 export type { Accessor, Context, Signal } from "./signals.ts";
 import type { HostProps, UiChild, UiNode } from "./types.ts";
 export type { HostProps, UiChild, UiEvent, UiMaterialBinding, UiNode } from "./types.ts";
@@ -48,12 +49,12 @@ export const Scroll = host<HostProps & { contentClass?: string | undefined }>("s
  * A polyline in its box: `points` are x, y pairs in CSS px from the box's
  * top left, stroked by `stroke-*` classes (colour and width; the ink and 1
  * px without), round joins and caps, `closed` back to the first point. With
- * `viewBox` (`[w, h]`, or SVG's `"x y w h"`) the points are in that space,
+ * `viewBox` (`[w, h]` or `[x, y, w, h]`) the points are in that space,
  * mapped onto the laid-out box as it paints: stretched to fill it, or with
  * `fit="contain"` scaled uniformly and centred; the stroke stays in px. No
  * fill, curves or dashes: what can be an image is an `Image`.
  */
-export const Line = host<HostProps & { points: readonly number[]; closed?: boolean | undefined; viewBox?: readonly [number, number] | string | undefined; fit?: "fill" | "contain" | undefined }>("line");
+export const Line = host<HostProps & { points: readonly number[]; closed?: boolean | undefined; viewBox?: readonly [number, number] | readonly [number, number, number, number] | undefined; fit?: "fill" | "contain" | undefined }>("line");
 /**
  * An engine particle emitter drawn in the UI: `emitter` is an
  * `og.load.emitter` handle (0 none), the same `type particles` asset
@@ -82,9 +83,16 @@ export const Input = host<HostProps & {
 }>("input");
 
 /** `<Show when={c} fallback={…} keyed>`: compiled to the renderer's `cond`. */
-export declare function Show<T>(props: { when: T | undefined | null | false; fallback?: UiChild; keyed?: boolean; children: UiChild | ((value: () => NonNullable<T>) => UiChild) }): UiChild;
+export function Show<T>(props: { when: T | undefined | null | false; fallback?: UiChild; keyed?: boolean; children: UiChild | ((value: () => NonNullable<T>) => UiChild) }): UiChild {
+  return cond(() => props.when, () => {
+    const child = props.children;
+    return typeof child === "function" && child.length > 0 ? child(() => props.when as NonNullable<T>) : child;
+  }, () => props.fallback, props.keyed) as UiChild;
+}
 /** `<For each={items} key={(i) => i.slot}>{(item, index) => …}</For>`: compiled to the renderer's `each`. A row is kept while its key is; without `key`, an object item's `id` is its key (a keyed collection keeps its rows, its entrances and its state, when the view model makes the array afresh), and any other item is its own. */
-export declare function For<T>(props: { each: readonly T[] | undefined | null; key?: (item: T) => unknown; children: (item: () => T, index: () => number) => UiChild }): UiChild;
+export function For<T>(props: { each: readonly T[] | undefined | null; key?: (item: T) => unknown; children: (item: () => T, index: () => number) => UiChild }): UiChild {
+  return each(() => props.each, (item, index) => props.children(item, index), props.key) as UiChild;
+}
 
 const MATCH = Symbol("Match");
 type MatchProps<T> = { when: T | undefined | null | false; children: UiChild | ((value: () => NonNullable<T>) => UiChild) };
@@ -104,6 +112,7 @@ export function Switch(props: { fallback?: UiChild; children: UiChild }): UiChil
     const out: MatchProps<unknown>[] = [];
     const walk = (c: unknown): void => {
       if (Array.isArray(c)) c.forEach(walk);
+      else if (typeof c === "function") walk(c());
       else if (c && typeof c === "object" && MATCH in c) out.push((c as { [MATCH]: MatchProps<unknown> })[MATCH]);
     };
     walk(props.children);
@@ -112,7 +121,7 @@ export function Switch(props: { fallback?: UiChild; children: UiChild }): UiChil
   const index = createMemo(() => cases().findIndex((c) => Boolean(c.when)));
   return createMemo(() => {
     const i = index();
-    if (i < 0) return props.fallback;
+    if (i < 0) return untrack(() => props.fallback);
     const c = cases()[i]!;
     return untrack(() => {
       const content = c.children;
@@ -122,28 +131,25 @@ export function Switch(props: { fallback?: UiChild; children: UiChild }): UiChil
 }
 
 /**
- * Catches synchronous errors thrown while rendering its subtree and renders
+ * Catches errors while rendering and updating its subtree and renders
  * `fallback` instead, passing the thrown error and a `reset` callback that
  * retries rendering `children`.
  */
 export function ErrorBoundary(props: { fallback: UiChild | ((error: unknown, reset: () => void) => UiChild); children: UiChild }): UiChild {
   const err = createSignal<{ caught: unknown } | null>(null, { equals: false });
   const reset = () => err.set(null);
-  return createMemo(() => {
+  return batch(() => createMemo(() => {
     const caught = err();
     if (caught !== null) {
       const fb = props.fallback;
       return untrack(() => (typeof fb === "function" ? (fb as (e: unknown, r: () => void) => UiChild)(caught.caught, reset) : fb));
     }
-    try {
+    const content = catchError(() => {
       const content = props.children;
       return typeof content === "function" ? (content as () => UiChild)() : content;
-    } catch (e) {
-      err.set({ caught: e });
-      const fb = props.fallback;
-      return untrack(() => (typeof fb === "function" ? (fb as (err: unknown, r: () => void) => UiChild)(e, reset) : fb));
-    }
-  }) as unknown as UiChild;
+    }, e => err.set({ caught: e }));
+    return content;
+  })) as unknown as UiChild;
 }
 
 /**
@@ -289,8 +295,8 @@ export function disposeRenderer(worldId: number): void {
 
 /** @internal Sets `ui.locale` to the world's locale and its loaded locales; read at each tick boundary. */
 export function readLocale(ui: Renderer, world: number): void {
-  const locale = decodeWire<{ active: string; locales: string[] }>(abi().og_i18n_locale(world));
-  ui.locale.set(`${locale.active}|${locale.locales.join(",")}`);
+  const locale = decodeWire<{ active: string; locales: string[]; generation: number }>(abi().og_i18n_locale(world));
+  ui.locale.set(`${locale.active}|${locale.locales.join(",")}|${locale.generation}`);
 }
 
 /** @internal Syncs locale, viewport, and resolved layout into `ui`'s reactive signals in one batch. */
@@ -305,6 +311,19 @@ export function readUiState(ui: Renderer, world: number): void {
 
 /** The UI layers a mount may be on. */
 export type UiLayer = "hud" | "menu" | "modal" | "popover" | "toast" | "tooltip" | "system";
+
+/** Mounts children at the surface layer, retaining their reactive context and lifetime. */
+export function Portal(props: { layer: UiLayer; children: UiChild }): UiChild {
+  const ui = useContext(RendererContext);
+  if (!ui) throw new Error("og.ui: Portal is used inside a mount");
+  const root = ui.element("view");
+  ui.setClass(root, "absolute inset-0 grid grid-cols-1 grid-rows-1");
+  spread(root, { get layer() { return props.layer; } });
+  insert(root, () => props.children);
+  ui.insert(0, root, null);
+  onCleanup(() => ui.remove(0, root));
+  return null;
+}
 
 /**
  * Puts `Component(props)` on `world`'s UI, on `layer` (`hud` without one), and

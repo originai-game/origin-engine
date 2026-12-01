@@ -182,9 +182,27 @@ pub fn cook_with(
     checked_cook(root, &options)
 }
 
-fn selected_cook(root: &Path, threads: usize, pack: Option<&str>) -> Result<Report, String> {
+fn selected_cook(
+    root: &Path,
+    threads: usize,
+    pack: Option<&str>,
+    ui_only: bool,
+) -> Result<Report, String> {
     let mut options = options(root, threads, false, code_graph(root)?)?;
     options.pack = pack.map(str::to_owned);
+    options.ui_only = ui_only;
+    if ui_only {
+        options.code.ids.extend(
+            og_cook::cook::ui_themes::builtin_slugs()
+                .into_iter()
+                .map(|s| format!("@themes/{s}")),
+        );
+        options.code.ids.extend(
+            og_cook::cook::ui_layouts::builtin_slugs()
+                .into_iter()
+                .map(|s| format!("@layouts/{s}")),
+        );
+    }
     checked_cook(root, &options)
 }
 
@@ -336,6 +354,7 @@ fn watch(
     root: &Path,
     threads: usize,
     pack: Option<&str>,
+    ui_only: bool,
     json: bool,
     exit_after: Option<usize>,
 ) -> ExitCode {
@@ -406,7 +425,7 @@ fn watch(
             .collect();
         // Refresh bootstrap, generated types and the runtime import graph on
         // every edit; keeping the first graph loses newly imported assets.
-        match selected_cook(root, threads, pack) {
+        match selected_cook(root, threads, pack, ui_only) {
             Ok(r) if json => {
                 let cooked: Vec<serde_json::Value> = r
                     .cooked_assets()
@@ -477,6 +496,7 @@ pub fn run(args: &[&str]) -> ExitCode {
     let mut slowest = false;
     let mut json = false;
     let mut watching = false;
+    let mut ui_only = false;
     let mut exit_after = None;
     let mut i = 0;
     while i < args.len() {
@@ -510,6 +530,7 @@ pub fn run(args: &[&str]) -> ExitCode {
             }
             "--json" => json = true,
             "--watch" => watching = true,
+            "--ui-only" => ui_only = true,
             "--exit-after" => {
                 let Some(n) = args.get(i + 1).and_then(|v| v.parse().ok()) else {
                     eprintln!("og cook: --exit-after takes a number. {USAGE}");
@@ -537,7 +558,7 @@ pub fn run(args: &[&str]) -> ExitCode {
         eprintln!("og cook: {} has no assets/ to cook", p.root.display());
         return ExitCode::FAILURE;
     }
-    match selected_cook(&p.root, threads, pack) {
+    match selected_cook(&p.root, threads, pack, ui_only) {
         Ok(r) => {
             if let Some(path) = report
                 && let Err(e) = std::fs::write(&path, r.to_markdown())
@@ -566,7 +587,7 @@ pub fn run(args: &[&str]) -> ExitCode {
                 if !json {
                     println!("{}", summary(&r));
                 }
-                return watch(&p.root, threads, pack, json, exit_after);
+                return watch(&p.root, threads, pack, ui_only, json, exit_after);
             }
             if json {
                 println!("{}", r.to_json());
@@ -586,7 +607,7 @@ pub fn run(args: &[&str]) -> ExitCode {
         // A watch keeps going: the next change may fix the failing asset.
         Err(e) if watching => {
             eprintln!("{e}");
-            watch(&p.root, threads, pack, json, exit_after)
+            watch(&p.root, threads, pack, ui_only, json, exit_after)
         }
         Err(e) => {
             eprintln!("{e}");

@@ -11,7 +11,7 @@
   --shadow-minimap: 0 6px 16px 0 #00000073;
   --shadow-slot-selected: 0 0 8px 0 #ffffff1f, 0 6px 14px 0 #00000066;
   --shadow-tab-selected: 0 2px 4px 0 #00000073, inset 0 1px 0 0 #ffffff26;
-  /* What the game components' materials cast (role.css): `panel` under a
+  /* What the game components' materials cast: `panel` under a
      frame, lit along its top edge; `plate` under a HUD plate over the
      scene; `raise` a control or card standing up, `raise-hover` it lifted
      under a pointer; `sunk` a tile's or a track's recess, with the light

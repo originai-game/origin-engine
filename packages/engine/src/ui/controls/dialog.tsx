@@ -1,4 +1,4 @@
-import { Scroll, Show, Text, View, apiEvent, createFocusTrap, definePrimitive, packClass, type UiChild, type UiEvent } from "@origingame/engine/ui";
+import { Portal, Scroll, Show, Text, View, apiEvent, createFocusTrap, definePrimitive, packClass, type UiChild, type UiEvent } from "@origingame/engine/ui";
 import { Button } from "./button";
 
 export interface DialogOptions {
@@ -65,6 +65,7 @@ export interface DialogProps extends DialogOptions {
  */
 export function Dialog(props: DialogProps): UiChild {
   return (
+    <Portal layer="modal">
     <ModalPrimitive.Root open={props.open} dismissible={props.dismissible} onClose={props.onClose} id={props.id} class={`p-safe-4 ${props.class ?? ""}`}>
       <ModalPrimitive.Scrim />
       <ModalPrimitive.Panel
@@ -87,6 +88,7 @@ export function Dialog(props: DialogProps): UiChild {
         </Show>
       </ModalPrimitive.Panel>
     </ModalPrimitive.Root>
+    </Portal>
   );
 }
 

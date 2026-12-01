@@ -129,7 +129,7 @@ impl Checks {
         std::thread::spawn(move || {
             let result = (|| {
                 let targets = crate::check::Target::all(&project)?;
-                Report::combine(targets.iter().map(|target| {
+                let mut report = Report::combine(targets.iter().map(|target| {
                     if latest.load(Ordering::SeqCst) != n {
                         return Err("superseded check".into());
                     }
@@ -153,7 +153,9 @@ impl Checks {
                     }
                     let out = out.map_err(|e| checker.spawn_error(e))?;
                     checker.report(target, out, t0.elapsed().as_secs_f64() * 1000.0)
-                }))
+                }))?;
+                crate::check::content(&project, &mut report);
+                Ok(report)
             })();
             let _ = tx.send((n, result));
         });
@@ -533,16 +535,24 @@ impl Drop for DevServer {
 /// bundle or type error is reported on the page and in `_dev/status`, never
 /// an exit. Signals reach the server's whole process group, as the native
 /// loop's do.
-fn web_dev(
+pub(crate) fn web_dev(
     p: &Project,
     package: &Path,
     port: &str,
     host: &str,
     reset_db: bool,
     allow_data_loss: bool,
+    workbench: Option<bool>,
 ) -> ExitCode {
     let og = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("og"));
-    let mut cmd = project::bun(package, "src/node/dev-web.ts");
+    let mut cmd = project::bun(
+        package,
+        if workbench.is_some() {
+            "src/node/ui-workbench.ts"
+        } else {
+            "src/node/dev-web.ts"
+        },
+    );
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
     cmd.arg("--project")
@@ -562,6 +572,9 @@ fn web_dev(
     }
     if allow_data_loss {
         cmd.arg("--allow-data-loss");
+    }
+    if workbench == Some(true) {
+        cmd.arg("--builtin");
     }
     let mut child = match cmd.spawn() {
         Ok(c) => c,
@@ -672,6 +685,7 @@ pub fn run(args: &[&str]) -> ExitCode {
             &host,
             reset_db,
             allow_data_loss,
+            None,
         );
     }
     let bundle = match crate::run::prepare(&p, &package, false, json) {
@@ -1060,15 +1074,30 @@ pub fn run(args: &[&str]) -> ExitCode {
         // Non-game TS/data inputs may affect bootstrap, module membership or
         // author evaluation. Restart through the checked project, never reuse
         // a stale bootstrap or merely hot-reload an author helper as game code.
+        let is_source = |c: &Path| {
+            c != project_file
+                && !c.starts_with(p.root.join("content"))
+                && !c.to_string_lossy().ends_with(".strings.ts")
+                && matches!(
+                    c.extension().and_then(|s| s.to_str()),
+                    Some("ts" | "tsx" | "js" | "jsx")
+                )
+        };
         let project_changed = changes.iter().any(|c| {
             c == &project_file
                 || (!c.starts_with(p.root.join("src"))
                     && !c.starts_with(p.root.join("assets"))
+                    && !c.starts_with(p.root.join("content"))
+                    && !is_source(c)
                     && !c.starts_with(&server_dir))
                 || c.starts_with(p.root.join("src/schema"))
         });
-        let assets = changes.iter().any(|c| c.starts_with(p.root.join("assets")));
-        let src_changed = changes.iter().any(|c| c.starts_with(p.root.join("src")));
+        let assets = changes.iter().any(|c| {
+            c.starts_with(p.root.join("assets"))
+                || c.starts_with(p.root.join("content"))
+                || c.to_string_lossy().ends_with(".strings.ts")
+        });
+        let src_changed = changes.iter().any(|c| is_source(c));
         if project_changed {
             eprintln!("og dev: project author inputs changed; re-cooking and restarting");
             match Project::open(&p.root) {
@@ -1149,7 +1178,7 @@ pub fn run(args: &[&str]) -> ExitCode {
             }
             continue;
         }
-        if assets {
+        if assets || src_changed {
             match crate::cook::cook(&p.root, 0, false) {
                 Ok(r) => {
                     eprintln!("{}", crate::cook::summary(&r));
@@ -1178,6 +1207,16 @@ pub fn run(args: &[&str]) -> ExitCode {
         if src_changed && let Some(c) = &mut checks {
             source += 1;
             c.start(source, &p);
+        }
+        // Publish classification before the bundle write wakes its watch host.
+        let ui_only = changes.iter().all(|c| {
+            c != &p.entry && matches!(c.extension().and_then(|e| e.to_str()), Some("tsx" | "jsx"))
+        });
+        if let Err(error) =
+            std::fs::write(format!("{}.ui-only", bundle.display()), ui_only.to_string())
+        {
+            eprintln!("og dev: cannot classify UI replacement: {error}");
+            continue;
         }
         match project::bundle_native_to(&p, &package, &bundle) {
             Ok(_) => pending.push((saved, saved.elapsed().as_secs_f64() * 1000.0, source)),

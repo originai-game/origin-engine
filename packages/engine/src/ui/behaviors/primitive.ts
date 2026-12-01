@@ -73,6 +73,8 @@ export interface SlotEvents<S extends object, A, P> {
   change?: SlotHandler<S, A, P>;
   pointerDown?: SlotHandler<S, A, P>;
   pointerMove?: SlotHandler<S, A, P>;
+  pointerEnter?: SlotHandler<S, A, P>;
+  pointerLeave?: SlotHandler<S, A, P>;
   pointerUp?: SlotHandler<S, A, P>;
   wheel?: SlotHandler<S, A, P>;
   longPress?: SlotHandler<S, A, P>;
@@ -269,13 +271,14 @@ export interface PrimitiveDef<O extends object, S extends object, A, Slots exten
 const EVENT_PROPS: Record<Exclude<keyof SlotEvents<object, unknown, unknown>, "action">, string> = {
   press: "onPress", tap: "onTap", key: "onKey", focus: "onFocus", blur: "onBlur", change: "onChange",
   pointerDown: "onPointerDown", pointerMove: "onPointerMove", pointerUp: "onPointerUp", wheel: "onWheel",
+  pointerEnter: "onPointerEnter", pointerLeave: "onPointerLeave",
   longPress: "onLongPress", hold: "onHold", dragStart: "onDragStart", dragMove: "onDragMove", dragEnd: "onDragEnd",
   drop: "onDrop", pinch: "onPinch", rotate: "onRotate", swipe: "onSwipe", contextMenu: "onContextMenu", scroll: "onScroll",
   layout: "onLayout",
 };
 
 /** The host props a part forwards from its author's props; others (a slot's own props, the Root's options) stay out of the tree. */
-const HOST_KEYS = new Set(("class material classList style ref onPress onTap onPointerDown onPointerMove onPointerUp onWheel onFocus onBlur onKey keys onChange " +
+const HOST_KEYS = new Set(("class material classList style ref onPress onTap onPointerDown onPointerMove onPointerEnter onPointerLeave onPointerUp onWheel onFocus onBlur onKey keys onChange " +
   "onLongPress onHold hold autofocus focusGroup focusMemory focusRoving draggable dropTarget onDragStart onDragMove onDragEnd onDrop onPinch " +
   "onRotate onSwipe onContextMenu onScroll onLayout onAgent agentActions agentId scrollbar touchStick floatingStick touchLook touchPad touchButton touchAim touchCancel deadZone knob onAction disabled required " +
   "tabIndex glyph sound exitSound haptic role label description checked pressed selected expanded busy invalid current hidden modal level live " +

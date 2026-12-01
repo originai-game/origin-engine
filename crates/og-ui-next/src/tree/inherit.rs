@@ -207,17 +207,18 @@ impl Tree {
     }
 
     /// Sets `child`'s logical parent to `parent`, keeping `El::children` in sync.
-    pub(super) fn set_parent(&mut self, child: u32, parent: u32) {
+    pub(super) fn set_parent(&mut self, child: u32, parent: u32, before: Option<u32>) {
         let old = self.els[child as usize].parent;
-        if old == parent {
-            return;
-        }
         if old != NONE {
             self.els[old as usize].children.retain(|&c| c != child);
         }
         self.els[child as usize].parent = parent;
         if parent != NONE {
-            self.els[parent as usize].children.push(child);
+            let children = &mut self.els[parent as usize].children;
+            let at = before
+                .and_then(|b| children.iter().position(|&c| c == b))
+                .unwrap_or(children.len());
+            children.insert(at, child);
         }
     }
 

@@ -74,6 +74,89 @@ pub struct TreeCheckpoint {
 }
 
 impl Tree {
+    /// Structural identity within a mount, preferring explicit names. Only
+    /// attached live nodes participate; departing exit-animation trees do not.
+    fn refresh_keys(&self) -> std::collections::BTreeMap<u32, String> {
+        let mut out = std::collections::BTreeMap::new();
+        let mut todo = Vec::new();
+        let mut ordinal = 0;
+        for &node in self.arena.children(0) {
+            if let Some(e) = self
+                .els
+                .iter()
+                .position(|el| !el.dead && el.node == node && !self.motion.exiting(node))
+            {
+                let i = ordinal;
+                ordinal += 1;
+                todo.push((e as u32, format!("/{i}")));
+            }
+        }
+        while let Some((e, path)) = todo.pop() {
+            let el = &self.els[e as usize];
+            if el.dead || self.motion.exiting(el.node) {
+                continue;
+            }
+            let sem = self.sem.get(el.node);
+            let key = format!("{path}/{:?}:{}", sem.kind, self.input.per[e as usize].name);
+            if el.js != NONE {
+                out.insert(el.js, key.clone());
+            }
+            for (i, &child) in el.children.iter().enumerate() {
+                let name = &self.input.per[child as usize].name;
+                todo.push((
+                    child,
+                    if name.is_empty() {
+                        format!("{key}/{i}")
+                    } else {
+                        format!("{key}/{name}")
+                    },
+                ));
+            }
+        }
+        out
+    }
+
+    pub(super) fn refresh_components(&mut self, begin: bool) {
+        if begin {
+            self.refresh = Some((self.checkpoint(), self.refresh_keys()));
+            return;
+        }
+        let Some((mut cp, before)) = self.refresh.take() else {
+            return;
+        };
+        let after: std::collections::BTreeMap<String, u32> = self
+            .refresh_keys()
+            .into_iter()
+            .map(|(id, key)| (key, id))
+            .collect();
+        let map = |id| before.get(&id).and_then(|key| after.get(key)).copied();
+        cp.focus = cp.focus.and_then(map);
+        cp.modals = cp
+            .modals
+            .into_iter()
+            .filter_map(|(a, b)| Some((map(a)?, b.and_then(map))))
+            .collect();
+        cp.group_last = cp
+            .group_last
+            .into_iter()
+            .filter_map(|(a, b)| Some((map(a)?, map(b)?)))
+            .collect();
+        cp.scrolls = cp
+            .scrolls
+            .into_iter()
+            .filter_map(|(id, scroll)| Some((map(id)?, scroll)))
+            .collect();
+        cp.inputs = cp
+            .inputs
+            .into_iter()
+            .filter_map(|mut field| {
+                field.js = map(field.js)?;
+                Some(field)
+            })
+            .collect();
+        self.restore(&cp);
+    }
+
     /// Resolves a live op element index to its renderer (`js`) id.
     fn js_of(&self, e: u32) -> Option<u32> {
         let el = self.els.get(e as usize)?;
@@ -164,6 +247,12 @@ impl Tree {
         // text-selection interactions so restored state starts clean from
         // the checkpointed tick.
         self.input.clear_transient();
+        for e in 0..self.input.per.len() as u32 {
+            if !self.els[e as usize].dead {
+                self.set_state(e, crate::classes::state::HOVERED, false);
+                self.set_state(e, crate::classes::state::PRESSED, false);
+            }
+        }
         self.motion.clear();
         // New nodes may enter before present samples again. Start their
         // transitions at the restored time, never at the abandoned future.

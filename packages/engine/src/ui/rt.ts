@@ -7,7 +7,7 @@
 // batch through og_engine_ui_patch and dispatches the events of its reply to
 // the handlers by node id. Nodes are plain handles: their state lives in Rust.
 
-import type { World, UiLayout, UiOp, UiHostTag, UiEventKind, UiMaterialBinding, UiRect, Viewport } from "@origingame/engine";
+import type { World, UiLayout, UiOp, UiHostTag, UiEventKind, UiMaterialBinding, UiRect, UiScrollExtents, Viewport } from "@origingame/engine";
 import { decodeUiPatchReply, encodeUiPatch } from "../generated/ui-wire.ts";
 import {
   type Accessor,
@@ -26,7 +26,7 @@ import {
 
 const TAGS: readonly UiHostTag[] = ["view", "text", "image", "scroll", "input", "icon", "line", "particles"];
 /** IDL event names and their handler props. */
-const EVENTS = ["onPress", "onTap", "onPointerDown", "onPointerMove", "onPointerUp", "onWheel", "onFocus", "onBlur", "onKey", "onChange", "onAction", "onLongPress", "onHold", "onDragStart", "onDragMove", "onDragEnd", "onDrop", "onPinch", "onRotate", "onSwipe", "onContextMenu", "onScroll", "onAgent", "onLayout"] as const;
+const EVENTS = ["onPress", "onTap", "onPointerDown", "onPointerMove", "onPointerEnter", "onPointerLeave", "onPointerUp", "onWheel", "onFocus", "onBlur", "onKey", "onChange", "onAction", "onLongPress", "onHold", "onDragStart", "onDragMove", "onDragEnd", "onDrop", "onPinch", "onRotate", "onSwipe", "onContextMenu", "onScroll", "onAgent", "onLayout"] as const;
 const EVENT_KIND = new Map<string, UiEventKind>(EVENTS.map(name => [name, (name[2]!.toLowerCase() + name.slice(3)) as UiEventKind]));
 const APPEND = 0xffff_ffff;
 
@@ -58,6 +58,7 @@ export interface UiEvent {
   /** A control's new value (`onChange`). */
   readonly value: string;
   readonly bounds: UiRect | null;
+  readonly scroll: UiScrollExtents | null;
 }
 
 type Transport = (bytes: Uint8Array) => Uint8Array;
@@ -68,6 +69,13 @@ type Transport = (bytes: Uint8Array) => Uint8Array;
  * renderer sends them once, and the host registers them.
  */
 const tables: string[] = [];
+const renderers = new Set<Renderer>();
+/** Keep host-owned caret, focus and scroll state around a component replacement. */
+export function refreshRenderers(fn: () => void): void {
+  for (const ui of renderers) ui.refresh(true);
+  try { fn(); }
+  finally { for (const ui of renderers) ui.refresh(false); }
+}
 export function strings(id: string): void {
   if (!tables.includes(id)) tables.push(id);
 }
@@ -117,7 +125,13 @@ export class Renderer {
 
   private readonly transport: Transport;
   readonly world: World;
-  constructor(transport: Transport, world: World) { this.transport = transport; this.world = world; }
+  constructor(transport: Transport, world: World) { this.transport = transport; this.world = world; renderers.add(this); }
+
+  refresh(begin: boolean): void {
+    this.flush();
+    this.ops.push({ op: "refresh", begin });
+    this.flush();
+  }
 
   syncViewport(bytes: Uint8Array, decode: (b: Uint8Array) => Viewport): void {
     if (bytesEqual(this.viewportBytes, bytes)) return;
@@ -139,7 +153,11 @@ export class Renderer {
     if (this.tablesSent < tables.length) this.flush();
   }
 
-  private alloc(): UiNode { return new UiNode(this.free.pop() ?? this.nextId++, this); }
+  private alloc(): UiNode {
+    const node = new UiNode(this.free.pop() ?? this.nextId++, this);
+    onCleanup(() => { if (!this.parents.has(node.id) && this.tags.has(node.id)) this.orphans.add(node.id); });
+    return node;
+  }
 
   element(tag: string): UiNode {
     if (!TAGS.includes(tag as UiHostTag)) throw new Error(`og.ui: no host element <${tag}>`);
@@ -214,6 +232,15 @@ export class Renderer {
   setMaterial(node: UiNode, material: UiMaterialBinding | undefined): void {
     this.ops.push({ op: "setMaterial", id: node.id, material: material ?? null });
   }
+  setPoints(node: UiNode, points: readonly number[]): void {
+    if (points.length % 2 || points.some(n => !Number.isFinite(n))) throw new Error("og.ui: points need finite x/y pairs");
+    this.ops.push({ op: "setPoints", id: node.id, points: Array.from({ length: points.length / 2 }, (_, i) => ({ x: points[i * 2]!, y: points[i * 2 + 1]! })) });
+  }
+  setViewBox(node: UiNode, box: readonly number[] | undefined): void {
+    const [x, y, width, height] = !box ? [] : box.length === 2 ? [0, 0, ...box] : box;
+    if (box && ((box.length !== 2 && box.length !== 4) || box.some(n => !Number.isFinite(n)) || width! <= 0 || height! <= 0)) throw new Error("og.ui: viewBox needs finite coordinates and positive extents");
+    this.ops.push({ op: "setViewBox", id: node.id, bounds: box ? { x: x!, y: y!, width: width!, height: height! } : null });
+  }
   control(id: number, value: { x: number; y: number } | null): void {
     this.ops.push({ op: "control", id, value });
   }
@@ -266,6 +293,7 @@ export class Renderer {
   }
   /** Tears down all JS-side tables when the owning engine is destroyed. */
   disposeAll(): void {
+    renderers.delete(this);
     this.handlers.clear();
     this.owners.clear();
     this.baseClass.clear();
@@ -330,10 +358,10 @@ export class Renderer {
       return false;
     }
     const due: [(e: UiEvent) => void, unknown, UiEvent][] = [];
-    for (const { id, event, x, y, key, value, bounds } of decoded.events) {
+    for (const { id, event, x, y, key, value, bounds, scroll } of decoded.events) {
       const name = `on${event[0]!.toUpperCase()}${event.slice(1)}`;
       const handler = name && this.handlers.get(id)?.get(name);
-      if (handler) due.push([handler, this.owners.get(id)?.get(name), { world: this.world, type: name.slice(2).toLowerCase(), x, y, key, value, bounds }]);
+      if (handler) due.push([handler, this.owners.get(id)?.get(name), { world: this.world, type: name.slice(2).toLowerCase(), x, y, key, value, bounds, scroll }]);
     }
     for (const [handler, owner, event] of due) {
       try { batch(() => runWithOwner(owner, () => untrack(() => handler(event)))); }
@@ -384,6 +412,8 @@ export function prop(node: UiNode, name: string, value: unknown): void {
   }
   if (name === "style") { ui.setStyle(node, styleText(value)); return; }
   if (name === "material") { ui.setMaterial(node, value as UiMaterialBinding | undefined); return; }
+  if (name === "points") { ui.setPoints(node, (value ?? []) as readonly number[]); return; }
+  if (name === "viewBox") { ui.setViewBox(node, value as readonly number[] | undefined); return; }
   if (name === "onAction") {
     // Input actions where focus is: their names as one prop, one listener.
     const actions = (value ?? {}) as Record<string, ((e: UiEvent) => void) | undefined>;
@@ -462,7 +492,28 @@ export function insert(parent: UiNode, value: unknown, before: UiNode | null = n
     const kept = new Set(next);
     for (const old of previous) if (!kept.has(old)) ui.remove(parent.id, old);
     const same = next.length === previous.length && next.every((n, i) => n === previous[i]);
-    if (!same) for (const n of next) ui.insert(parent.id, n, before);
+    if (!same) {
+      // Keep the longest increasing subsequence of old positions. Everything
+      // else is new or moved; walk backwards so every anchor is already placed.
+      const positions = new Map(previous.map((node, i) => [node, i]));
+      const tails: number[] = [], links = new Array<number>(next.length).fill(-1);
+      for (let i = 0; i < next.length; i++) {
+        const at = positions.get(next[i]!);
+        if (at === undefined) continue;
+        let lo = 0, hi = tails.length;
+        while (lo < hi) { const mid = (lo + hi) >>> 1; if (positions.get(next[tails[mid]!]!)! < at) lo = mid + 1; else hi = mid; }
+        links[i] = lo ? tails[lo - 1]! : -1;
+        tails[lo] = i;
+      }
+      const stable = new Set<number>();
+      for (let i = tails.at(-1) ?? -1; i >= 0; i = links[i]!) stable.add(i);
+      let anchor = before;
+      for (let i = next.length - 1; i >= 0; i--) {
+        const node = next[i]!;
+        if (!stable.has(i)) ui.insert(parent.id, node, anchor);
+        anchor = node;
+      }
+    }
     previous = next;
   };
   // A list with functions in it (consecutive dynamic children, as the

@@ -925,6 +925,12 @@ fn refresh_assets(eng: &Engine, fresh_ui: bool, laps: &mut Vec<(&'static str, f6
     let (_, failed) = crate::world::assets::refresh(eng);
     eng.state.borrow_mut().warnings.extend(failed);
     lap(laps, "manifests");
+    if let Err(error) = crate::bind::i18n::refresh(eng) {
+        eng.state
+            .borrow_mut()
+            .warnings
+            .push(format!("i18n refresh: {error}"));
+    }
     let failed = crate::present::ui_draw::refresh(eng);
     eng.state.borrow_mut().warnings.extend(failed);
     let failed = crate::bind::video::refresh(eng);

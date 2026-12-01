@@ -169,6 +169,9 @@ pub fn compile(recipe: &Map<String, Value>, read: &mut Read) -> Result<Theme, St
         .map(|(n, d)| (*n, d))
         .chain(carriers.iter().filter_map(|(n, d)| Some((*n, d.as_ref()?))));
     for (name, d) in carried {
+        if let Some(layout) = d.get("layout") {
+            deep(pack.entry("layout").or_insert(json!({})), layout);
+        }
         if let Some(Value::Object(v)) = d.get("variants") {
             for (slot, classes) in v {
                 if let Some(other) = owner.insert(slot.clone(), name) {

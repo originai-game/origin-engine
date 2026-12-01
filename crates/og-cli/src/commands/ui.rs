@@ -46,7 +46,71 @@ pub fn inspect(args: &[&str]) -> ExitCode {
 }
 
 pub fn preview(args: &[&str]) -> ExitCode {
+    if args.contains(&"--live") {
+        return live(
+            &args
+                .iter()
+                .copied()
+                .filter(|a| *a != "--live")
+                .collect::<Vec<_>>(),
+        );
+    }
     execute(args, true)
+}
+
+/// Persistent UI-only Worker; discovery parses TSX without running the game's entry.
+pub fn live(args: &[&str]) -> ExitCode {
+    let mut root = ".";
+    let mut port = "47810";
+    let mut host = "127.0.0.1";
+    let builtin = args.contains(&"--builtin");
+    let mut i = 0;
+    while i < args.len() {
+        match args[i] {
+            "--port" | "--host" | "--project" if i + 1 < args.len() => {
+                match args[i] {
+                    "--port" => port = args[i + 1],
+                    "--host" => host = args[i + 1],
+                    _ => root = args[i + 1],
+                }
+                i += 1;
+            }
+            "--list" | "--json" | "--builtin" => {}
+            a if !a.starts_with('-') => root = a,
+            a => {
+                eprintln!("og ui: unknown option {a}");
+                return ExitCode::from(2);
+            }
+        }
+        i += 1;
+    }
+    let result = (|| -> Result<ExitCode, String> {
+        let p = Project::open(Path::new(root))?;
+        let package = project::engine_package(Some(&p.root)).ok_or(project::NO_ENGINE)?;
+        if args.contains(&"--list") {
+            let ui = package.join("src/ui");
+            let catalogue =
+                crate::ui_components::workbench(&p.root, builtin.then_some(ui.as_path()))?;
+            println!(
+                "{}",
+                serde_json::to_string(&catalogue).map_err(|e| e.to_string())?
+            );
+            return Ok(ExitCode::SUCCESS);
+        }
+        Ok(crate::dev::web_dev(
+            &p,
+            &package,
+            port,
+            host,
+            false,
+            false,
+            Some(builtin),
+        ))
+    })();
+    result.unwrap_or_else(|error| {
+        eprintln!("og ui: {error}");
+        ExitCode::FAILURE
+    })
 }
 
 fn execute(rest: &[&str], preview: bool) -> ExitCode {

@@ -1516,6 +1516,11 @@ impl EnvVar {
 }
 
 impl Style {
+    /// Origin Engine: sticky is in-flow layout with paint-time scroll constraints.
+    pub fn is_sticky(&self) -> bool {
+        self.pending.sticky_position
+    }
+
     /// Origin Engine: the `env()` variables its padding reads, by physical
     /// edge (top, right, bottom, left).
     pub fn env_padding(&self) -> [Option<EnvVar>; 4] {

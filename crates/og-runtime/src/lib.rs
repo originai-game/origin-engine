@@ -48,6 +48,9 @@
 
 #![recursion_limit = "256"]
 
+mod ui_frame;
+pub use ui_frame::ui_frame;
+
 mod author;
 mod bind;
 mod engine;

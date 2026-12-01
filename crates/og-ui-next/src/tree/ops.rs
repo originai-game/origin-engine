@@ -33,6 +33,7 @@ pub struct Fired {
     pub key: Box<str>,
     pub value: Box<str>,
     pub bounds: Option<og_api::wire::UiRect>,
+    pub scroll: Option<og_api::wire::UiScrollExtents>,
 }
 
 impl Fired {
@@ -45,6 +46,7 @@ impl Fired {
             key: Box::default(),
             value: Box::default(),
             bounds: None,
+            scroll: None,
         }
     }
 }
@@ -134,7 +136,7 @@ impl Tree {
                             per.slot = slot.unwrap_or("").into();
                         }
                     }
-                    self.data_dirty = true;
+                    self.data_dirty |= class;
                     self.restyle(e);
                 }
                 // setProp
@@ -143,7 +145,9 @@ impl Tree {
                     let (name, value) = (op.name.as_str(), op.value.as_str());
                     let node = self.els[e as usize].node;
                     let was = self.sem.get(node).range[2];
-                    self.sem.prop(node, name, value);
+                    if name != "value" || !self.input.per[e as usize].input {
+                        self.sem.prop(node, name, value);
+                    }
                     // A slider moved to a new value sounds its `step`.
                     let s = self.sem.get(node);
                     if name == "valueNow"
@@ -360,33 +364,11 @@ impl Tree {
                                 self.inherit(e);
                             }
                         }
-                        // A `<Line>`'s points, numbers split by commas or
-                        // spaces, read into its own buffer; `viewBox` the
-                        // points' space (`w h`, or SVG's `x y w h`).
-                        "points" | "closed" | "viewBox" | "fit"
-                            if self.els[e as usize].line.is_some() =>
-                        {
+                        "closed" | "fit" if self.els[e as usize].line.is_some() => {
                             let line = self.els[e as usize].line.as_mut().expect("a line");
-                            let numbers = |v: &str| -> Vec<f32> {
-                                v.split([',', ' '])
-                                    .filter(|t| !t.is_empty())
-                                    .map(|t| t.parse::<f32>().unwrap_or(0.0))
-                                    .collect()
-                            };
                             match name {
                                 "closed" => line.closed = !matches!(value, "" | "false" | "0"),
-                                "fit" => line.contain = value == "contain",
-                                "viewBox" => {
-                                    line.view = match numbers(value)[..] {
-                                        [w, h] => Some([0.0, 0.0, w, h]),
-                                        [x, y, w, h] => Some([x, y, w, h]),
-                                        _ => None,
-                                    }
-                                }
-                                _ => {
-                                    line.points = numbers(value);
-                                    line.points.truncate(line.points.len() & !1);
-                                }
+                                _ => line.contain = value == "contain",
                             }
                             self.paint = true;
                         }
@@ -656,10 +638,17 @@ impl Tree {
                             let n = &n["data-".len()..];
                             let on = !matches!(value, "" | "false");
                             let attrs = &mut self.els[e as usize].attrs;
+                            let prefix = format!("[{n}=");
+                            attrs.retain(|a| !a.starts_with(&prefix));
                             match (attrs.binary_search_by(|a| (**a).cmp(n)), on) {
                                 (Err(at), true) => attrs.insert(at, n.into()),
                                 (Ok(at), false) => drop(attrs.remove(at)),
                                 _ => {}
+                            }
+                            if !value.is_empty() && !value.chars().any(char::is_whitespace) {
+                                let equality: Box<str> = format!("[{n}={value}]").into();
+                                let at = attrs.binary_search(&equality).unwrap_or_else(|at| at);
+                                attrs.insert(at, equality);
                             }
                             self.data_dirty = true;
                         }
@@ -729,6 +718,13 @@ impl Tree {
                 UiOp::Insert(op) => {
                     let parent = op.parent;
                     let child = self.op(op.child)?;
+                    let attached = self.els[child as usize].arena_parent != NONE
+                        || self
+                            .arena
+                            .children(0)
+                            .contains(&self.els[child as usize].node);
+                    let returning = self.leaving.iter().any(|l| l.0 == child)
+                        || self.motion.exiting(self.els[child as usize].node);
                     let before = op.before;
                     let (p, pnode) = match parent {
                         0 => (NONE, 0),
@@ -737,15 +733,16 @@ impl Tree {
                             (p, self.els[p as usize].node)
                         }
                     };
-                    let before = match before {
+                    let sibling = match before {
                         u32::MAX => None,
-                        id => Some(self.els[self.op(id)? as usize].node),
+                        id => Some(self.op(id)?),
                     };
+                    let before = sibling.map(|e| self.els[e as usize].node);
                     // The paragraph it leaves and the one it joins lay out again.
                     self.para_touch(self.els[child as usize].parent);
                     self.arena
                         .attach(self.els[child as usize].node, pnode, before);
-                    self.set_parent(child, p);
+                    self.set_parent(child, p, sibling);
                     self.els[child as usize].arena_parent = p;
                     self.para_touch(child);
                     self.data_dirty = true;
@@ -771,6 +768,9 @@ impl Tree {
                     self.ordered = false;
                     self.paint = true;
                     self.reapply(child);
+                    if attached && !returning {
+                        continue;
+                    }
                     // Into a parent already on screen it enters from its
                     // `starting:` record; the first build appears as it is.
                     let shown = match p {
@@ -800,6 +800,39 @@ impl Tree {
                             self.glide_from(child);
                         }
                     }
+                }
+                UiOp::SetPoints(op) => {
+                    let e = self.op(op.id)?;
+                    let line = self.els[e as usize]
+                        .line
+                        .as_mut()
+                        .ok_or("setPoints requires a line")?;
+                    if op
+                        .points
+                        .iter()
+                        .any(|p| !p.x.is_finite() || !p.y.is_finite())
+                    {
+                        return Err("line vertices must be finite".into());
+                    }
+                    line.points = op.points.iter().flat_map(|p| [p.x, p.y]).collect();
+                    self.paint = true;
+                }
+                UiOp::SetViewBox(op) => {
+                    let e = self.op(op.id)?;
+                    let line = self.els[e as usize]
+                        .line
+                        .as_mut()
+                        .ok_or("setViewBox requires a line")?;
+                    let view = op.bounds.as_ref().map(|b| [b.x, b.y, b.width, b.height]);
+                    if view.is_some_and(|v| {
+                        v.iter().any(|n| !n.is_finite()) || v[2] <= 0.0 || v[3] <= 0.0
+                    }) {
+                        return Err(
+                            "line viewBox needs finite coordinates and positive extents".into()
+                        );
+                    }
+                    line.view = view;
+                    self.paint = true;
                 }
                 UiOp::SetMaterial(op) => {
                     let e = self.op(op.id)?;
@@ -834,7 +867,7 @@ impl Tree {
                         continue;
                     }
                     self.arena.detach(self.els[child as usize].node);
-                    self.set_parent(child, NONE);
+                    self.set_parent(child, NONE, None);
                     self.els[child as usize].arena_parent = NONE;
                     self.ordered = false;
                     self.paint = true;
@@ -860,6 +893,7 @@ impl Tree {
                 UiOp::Strings(op) => {
                     self.strings.push(op.id.clone());
                 }
+                UiOp::Refresh(op) => self.refresh_components(op.begin),
             }
         }
         Ok(())
@@ -893,6 +927,7 @@ impl Tree {
                 key: f.key.into(),
                 value: f.value.into(),
                 bounds: f.bounds,
+                scroll: f.scroll,
             })
             .collect()
     }

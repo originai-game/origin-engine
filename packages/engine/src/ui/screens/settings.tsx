@@ -1,4 +1,5 @@
-import { createSignal, For, Icon, Scroll, Show, Text, packClass, type UiEvent, View, t } from "@origingame/engine/ui";
+import { og } from "@origingame/engine";
+import { createEffect, createSignal, For, Icon, onCleanup, Scroll, Show, Text, packClass, type UiEvent, useClock, useWorld, View, t } from "@origingame/engine/ui";
 import { Button } from "../controls/button";
 import { HintBar } from "../controls/hint-bar";
 import { InputGlyph } from "../controls/input-glyph";
@@ -28,7 +29,7 @@ export interface SettingsScreenProps {
   onPage?: (e: UiEvent, id: string) => void;
   /** An entry's value changed, with the entry's id and its new value; the game writes entries' value back. */
   onChange?: (e: UiEvent, id: string, value: boolean | number | string) => void;
-  /** The key captured while a binding row listens, with the entry's id and the key; the game writes entries' value back. Escape cancels without calling this. */
+  /** The captured control (KeyE, mouse.left, pad.a, etc.), with the binding entry's id. Binding entries name a defined input action. The game writes the binding/value back; Escape or pad.back cancels. */
   onRebind?: (e: UiEvent, id: string, key: string) => void;
   /** The apply event, with the row's key where it comes from a row. */
   onApply?: ((e: UiEvent, key?: string) => void) | undefined;
@@ -47,6 +48,25 @@ export interface SettingsScreenProps {
  */
 export function SettingsScreen(props: SettingsScreenProps) {
   const listening = createSignal("");
+  const world = useWorld(), clock = useClock();
+  let bindingEvent: UiEvent | undefined;
+  const cancelBinding = () => {
+    if (listening()) og.input.cancelCapture(world);
+    listening.set("");
+    bindingEvent = undefined;
+  };
+  onCleanup(cancelBinding);
+  createEffect(() => {
+    clock();
+    const id = listening();
+    if (!id) return;
+    const capture = og.input.capture(world);
+    if (capture.done && bindingEvent) {
+      const event = bindingEvent;
+      cancelBinding();
+      props.onRebind?.(event, id, capture.control);
+    } else if (capture.cancelled) cancelBinding();
+  });
   const openChoice = createSignal("");
   const activeEntryId = createSignal("");
   const stepPage = (e: UiEvent, delta: number) => {
@@ -70,7 +90,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
       onAction={{
         back: (e) => {
           if (listening()) {
-            listening.set("");
+            cancelBinding();
             return;
           }
           if (openChoice()) {
@@ -170,14 +190,16 @@ export function SettingsScreen(props: SettingsScreenProps) {
                       </View>
                     </Show>
                     <Show when={entry().kind === "binding"}>
-                      <Button variant="ghost" class={`@Layout.grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-x-xl min-h-row py-sm px-panel text-lg @max-reflow/settings-body:grid-cols-1 @max-reflow/settings-body:items-stretch @max-reflow/settings-body:gap-y-xs @max-reflow/settings-body:text-base @max-reflow/settings-body:@Layout.trailing data-listening:bg-hud-accent data-listening:text-hud-accent-fg`} tabIndex={0} label={entry().name} data-listening={listening() === entry().id} onPress={() => { activeEntryId.set(entry().id); listening.set(listening() === entry().id ? "" : entry().id); }} onKey={(e) => {
-                        if (listening() !== entry().id) return;
-                        if (e.key === "Escape") {
-                          listening.set("");
-                          return;
-                        }
-                        props.onRebind?.(e, entry().id, e.key);
-                        listening.set("");
+                      <Button variant="ghost" class={`@Layout.grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-x-xl min-h-row py-sm px-panel text-lg @max-reflow/settings-body:grid-cols-1 @max-reflow/settings-body:items-stretch @max-reflow/settings-body:gap-y-xs @max-reflow/settings-body:text-base @max-reflow/settings-body:@Layout.trailing data-listening:bg-hud-accent data-listening:text-hud-accent-fg`} tabIndex={0} label={entry().name} data-listening={listening() === entry().id} onPress={(e) => {
+                        const row = entry();
+                        activeEntryId.set(row.id);
+                        const was = listening() === row.id;
+                        cancelBinding();
+                        if (was || !row.action) return;
+                        const started = og.input.startCapture(world, { action: row.action });
+                        if (!started.ok) throw new Error(started.reason);
+                        bindingEvent = e;
+                        listening.set(row.id);
                       }}>
                         <Text class="@Layout.viewport font-semibold group-data-listening/row:text-hud-accent-fg">{entry().name}</Text>
                         <Show when={listening() === entry().id} fallback={<InputGlyph class="justify-self-end" action={entry().action} size="lg" />}>

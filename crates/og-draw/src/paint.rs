@@ -71,6 +71,10 @@ pub enum PaintKind {
     /// is its element's border box under its transform, rounded by
     /// `radius`, with `b` [`GROUP_SHAPED`].
     Group = 10,
+    /// Screen-cover iris; `p.x` is the open circle radius in CSS pixels.
+    Iris = 11,
+    /// Screen-cover dissolve; `p.x` is its eased coverage, `p.y` the cell size.
+    Dissolve = 12,
 }
 
 /// [`PaintKind::Group`]'s flags: cut to the quad's rounded box.
@@ -145,7 +149,9 @@ pub struct PaintRound {
     pub radius: [f32; 4],
     pub xf: u32,
     pub invert: u32,
-    pub _pad: [u32; 2],
+    /// The enclosing rounded clip, one-based in `Paint::rounds`; zero ends the chain.
+    pub parent: u32,
+    pub _pad: u32,
 }
 
 /// The signed distance at `p` (from the box's centre, y down) to a box
@@ -271,6 +277,8 @@ pub struct PaintGradient {
     /// and the line's length are measured in ([`PaintQuad::mask`]); a
     /// background's is its own quad's, so it is unused there.
     pub area: [f32; 4],
+    /// A mask's owning transform, independent of each descendant quad's transform.
+    pub xf: u32,
 }
 
 /// [`PaintGradient::shape`]: along a line.

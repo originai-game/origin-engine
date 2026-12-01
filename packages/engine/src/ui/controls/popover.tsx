@@ -1,4 +1,4 @@
-import { Scroll, Text, createChange, createPopup, definePrimitive, type ChangeDetails, type UiChild } from "@origingame/engine/ui";
+import { Portal, Scroll, Text, createChange, createPopup, definePrimitive, type ChangeDetails, type UiChild } from "@origingame/engine/ui";
 import { Button } from "./button";
 import { popupBounds } from "./popup-bounds";
 
@@ -75,10 +75,12 @@ export function Popover(props: PopoverProps): UiChild {
   return (
     <PopoverPrimitive.Root open={props.open} defaultOpen={props.defaultOpen} placement={props.placement} onOpenChange={props.onOpenChange} id={props.id} class={props.class}>
       <PopoverPrimitive.Trigger>{props.trigger}</PopoverPrimitive.Trigger>
+      <Portal layer="popover">
       <PopoverPrimitive.Outside />
       <PopoverPrimitive.Content label={props.label}>
         <Scroll contentClass="gap-2">{props.children}</Scroll>
       </PopoverPrimitive.Content>
+      </Portal>
     </PopoverPrimitive.Root>
   );
 }

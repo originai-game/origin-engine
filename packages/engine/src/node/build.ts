@@ -36,7 +36,7 @@ import type { Result } from "../runtime/result.ts";
 import type { NativeJsxOutput } from "../../types/index.d.ts";
 
 type Compiled = Result<NativeJsxOutput>;
-let jsxAddon: { og_node_jsx(path: string, source: string): Uint8Array } | undefined;
+let jsxAddon: { og_node_jsx(path: string, source: string, hot?: boolean): Uint8Array } | undefined;
 
 function base64(text: string): string {
   const bytes = new TextEncoder().encode(text);
@@ -46,9 +46,9 @@ function base64(text: string): string {
 }
 
 /** A TSX/JSX module through nsh-jsx (the native addon's og_node_jsx). */
-export function compileJsx(path: string, source: string): Compiled {
+export function compileJsx(path: string, source: string, hot = false): Compiled {
   jsxAddon ??= loadAddon();
-  return decodeWire<Compiled>(jsxAddon!.og_node_jsx(path, source));
+  return decodeWire<Compiled>(jsxAddon!.og_node_jsx(path, source, hot));
 }
 
 /** The bundler's import graph (esbuild's metafile shape): each input by its path relative to the working directory. */
@@ -101,6 +101,35 @@ export function engineFile(specifier: string): string | null {
   } catch {
     return null;
   }
+}
+
+/** Read export names without evaluating components or their fixture side effects. */
+function exportNames(path: string, seen = new Set<string>()): string[] {
+  if (seen.has(path)) return [];
+  seen.add(path);
+  const source = readFileSync(path, "utf8");
+  const names = new Set(new Bun.Transpiler({ loader: path.endsWith(".tsx") ? "tsx" : "ts" }).scan(source).exports);
+  for (const match of source.matchAll(/^export\s+\*\s+from\s+["']([^"']+)["']/gm)) {
+    const file = Bun.resolveSync(match[1]!, dirname(path));
+    for (const name of exportNames(file, seen)) if (name !== "default") names.add(name);
+  }
+  return [...names];
+}
+
+function uiNamespaces(): string[] {
+  const names = ["@origingame/engine/ui", "@origingame/engine/ui/rt", "@origingame/engine/ui/hot", "@origingame/engine/ui/workbench", "@origingame/engine/ui/components"];
+  const walk = (dir: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const file = join(dir, entry.name);
+      if (entry.isDirectory()) walk(file);
+      else if (entry.isFile() && entry.name.endsWith(".tsx")) {
+        const spec = `@origingame/engine/${relative(join(ENGINE_ROOT, "src"), file).split(sep).join("/")}`;
+        names.push(spec, spec.slice(0, -4));
+      }
+    }
+  };
+  for (const dir of ["components", "controls", "screens", "layout"]) walk(join(ENGINE_ROOT, "src/ui", dir));
+  return names;
 }
 
 export interface Bundled {
@@ -223,7 +252,7 @@ export async function bundleGame(entry: string, out: string, target: "native" | 
         // through the shared namespaces (`web-live` publishes them, `web-code` reads them).
         // (A sheet project lives inside the engine package, so this keys on the game's project, not the engine's root.)
         const importer = a.importer ?? "";
-        const fromGame = a.namespace !== "og" && importer.startsWith(gameRoot + sep) && !importer.includes(`${sep}node_modules${sep}`);
+        const fromGame = a.namespace !== "og-pub" && ((a.namespace === "og" && a.path.startsWith("@origingame/engine/ui")) || a.path === "@origingame/engine/ui/hot" || a.path === "@origingame/engine/ui/workbench" || (a.namespace !== "og" && importer.startsWith(gameRoot + sep) && !importer.includes(`${sep}node_modules${sep}`)));
         if (fromGame && target === "web-live") return { path: a.path, namespace: "og-pub" };
         if (fromGame && target === "web-code") return { path: a.path, namespace: "og-ext" };
         // Engine TSX (the components) is bundled even natively, so nsh-jsx
@@ -240,9 +269,8 @@ export async function bundleGame(entry: string, out: string, target: "native" | 
           loader: "ts",
         };
       });
-      build.onLoad({ filter: /.*/, namespace: "og-ext" }, async (a) => {
-        // The names the module exports, read by importing it here (bun runs the engine's modules natively).
-        const names = Object.keys(await import(engineFile(a.path)!));
+      build.onLoad({ filter: /.*/, namespace: "og-ext" }, (a) => {
+        const names = exportNames(engineFile(a.path)!);
         const spec = JSON.stringify(a.path);
         const own = names.filter((n) => n !== "default" && /^[A-Za-z_$][\w$]*$/.test(n));
         return {
@@ -322,7 +350,7 @@ export async function bundleGame(entry: string, out: string, target: "native" | 
         if (asserts) text = placeAssertions(text, relative(project, a.path).split(sep).join("/"));
         if (jsx) {
           const tJsx = performance.now();
-          const out = compileJsx(a.path, text);
+          const out = compileJsx(a.path, text, target === "web-live" || target === "web-code" || (target === "native" && !minify));
           jsxMs += performance.now() - tJsx;
           jsxCount++;
           if (!out.ok) throw new Error(out.reason);
@@ -399,7 +427,9 @@ export async function bundleGame(entry: string, out: string, target: "native" | 
       // sites of this bundle's files (ADOPT_SITES).
       // A development bundle carries the inspector's TSX panel; a publish
       // build (minified) has no inspector.
-      const inspector = (minify ? "" : `import ${JSON.stringify(join(ENGINE_ROOT, "src/ui/inspector.tsx"))};\n`)
+      const inspector = (target === "web-live" || target === "web-code" || (target === "native" && !minify) ? 'import "@origingame/engine/ui/hot";\n' : "")
+        + (target === "web-live" ? uiNamespaces().map(spec => `import ${JSON.stringify(spec)};`).join("\n") + "\n" : "")
+        + (minify ? "" : `import ${JSON.stringify(join(ENGINE_ROOT, "src/ui/inspector.tsx"))};\n`)
         // project.ts's `flow`: the engine mounts the built-in FlowScreen, which only such a bundle carries.
         + (flowScreen
           ? `import { FlowScreen as __ogFlowScreen } from ${JSON.stringify(flowScreen)};\nimport { flowScreen as __ogFlowSlot } from "@origingame/engine/ui/rt";\n__ogFlowSlot.component = __ogFlowScreen;\n`

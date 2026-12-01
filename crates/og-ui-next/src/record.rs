@@ -547,6 +547,9 @@ impl Default for Skin {
 pub struct Record {
     pub layout: CompactStyle,
     pub skin: Skin,
+    /// Group and query-container names after pack-slot expansion.
+    pub groups: Vec<String>,
+    pub containers: Vec<String>,
     pub font_size: f32,
     /// Own `em` size, relative to the parent's computed font size.
     pub font_size_em: Option<f32>,
@@ -565,6 +568,8 @@ pub struct Record {
     pub stroked_color: bool,
     /// `position: fixed`: placed against the viewport.
     pub fixed: bool,
+    /// In-flow geometry constrained by the nearest scroll viewport at paint.
+    pub sticky: bool,
     /// Its `transition-*`, `duration-*`, `ease-*`, `delay-*` and
     /// `animate-*`.
     pub motion: crate::motion::Spec,
@@ -654,7 +659,7 @@ impl Record {
     /// Its layout with device safe-area `safe` and HUD-band `hud` insets
     /// (top, right, bottom, left) added where its rules read them.
     pub fn layout_in(&self, safe: [f32; 4], hud: [f32; 4]) -> CompactStyle {
-        if !self.has_safe() {
+        if !self.has_safe() && !self.sticky {
             return self.layout.clone();
         }
         let mut s = taffy::Style::from(&self.layout);
@@ -672,6 +677,13 @@ impl Record {
             let raw = v.into_raw();
             if by != 0.0 && raw.has_calc() {
                 *v = LengthPercentageAuto::calc(rune_taffy::calc::plus(raw.calc_value(), by));
+            } else if by != 0.0 && raw.tag() == taffy::CompactLength::PERCENT_TAG {
+                *v = LengthPercentageAuto::calc(rune_taffy::calc::handle(
+                    rune_taffy::calc::Expr::Sum {
+                        px: by,
+                        pct: raw.value(),
+                    },
+                ));
             } else if by != 0.0 && !v.is_auto() {
                 *v = LengthPercentageAuto::length(raw.value() + by);
             }
@@ -685,6 +697,13 @@ impl Record {
             let raw = v.into_raw();
             if by != 0.0 && raw.has_calc() {
                 *v = taffy::LengthPercentage::calc(rune_taffy::calc::plus(raw.calc_value(), by));
+            } else if by != 0.0 && raw.tag() == taffy::CompactLength::PERCENT_TAG {
+                *v = taffy::LengthPercentage::calc(rune_taffy::calc::handle(
+                    rune_taffy::calc::Expr::Sum {
+                        px: by,
+                        pct: raw.value(),
+                    },
+                ));
             } else if by != 0.0 {
                 *v = taffy::LengthPercentage::length(raw.value() + by);
             }
@@ -699,6 +718,9 @@ impl Record {
         grow(&mut s.margin.right, r);
         grow(&mut s.margin.bottom, b);
         grow(&mut s.margin.left, l);
+        if self.sticky {
+            s.inset = taffy::Rect::auto();
+        }
         CompactStyle::from(&s)
     }
 }
@@ -712,6 +734,8 @@ impl Default for Record {
         Record {
             layout: CompactStyle::from(&base),
             skin: Skin::default(),
+            groups: Vec::new(),
+            containers: Vec::new(),
             font_size: 16.0,
             font_size_em: None,
             safe: [[0; 3]; 2],
@@ -721,6 +745,7 @@ impl Default for Record {
             stroked: false,
             stroked_color: false,
             fixed: false,
+            sticky: false,
             motion: crate::motion::Spec::default(),
             stroke: None,
             stroke_width: 1.0,

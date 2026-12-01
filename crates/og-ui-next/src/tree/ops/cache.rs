@@ -201,21 +201,16 @@ impl Classes {
     /// The groups entry `i`'s classes make it (`group`: `""`,
     /// `group/name`: `name`).
     pub(in crate::tree) fn groups(&self, i: u32) -> impl Iterator<Item = &str> {
-        let class = self.keys.get(i as usize).map_or("", |k| Self::split(k).0);
-        class.split_ascii_whitespace().filter_map(|c| match c {
-            "group" => Some(""),
-            c => c.strip_prefix("group/"),
-        })
+        self.records[i as usize].groups.iter().map(String::as_str)
     }
 
     /// The container names entry `i`'s classes define (`@container`: `""`,
     /// `@container/name`: `name`).
     pub(in crate::tree) fn containers(&self, i: u32) -> impl Iterator<Item = &str> {
-        let class = self.keys.get(i as usize).map_or("", |k| Self::split(k).0);
-        class.split_ascii_whitespace().filter_map(|c| match c {
-            "@container" => Some(""),
-            c => c.strip_prefix("@container/").filter(|n| !n.is_empty()),
-        })
+        self.records[i as usize]
+            .containers
+            .iter()
+            .map(String::as_str)
     }
 
     /// Whether entry `i` declares `@container` or `@container/<name>`.
@@ -230,6 +225,10 @@ impl Classes {
 
     fn split(key: &str) -> (&str, &str) {
         key.split_once('\0').unwrap_or((key, ""))
+    }
+
+    pub(in crate::tree) fn declarations(&self, i: u32) -> (&str, &str) {
+        Self::split(&self.keys[i as usize])
     }
 
     pub(in crate::tree) fn acquire(&mut self, i: u32) {

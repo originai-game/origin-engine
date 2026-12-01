@@ -52,12 +52,15 @@ impl Tree {
         (x + b.w / 2.0, y + b.h / 2.0)
     }
 
-    fn box_text(&self, e: u32) -> Box<str> {
-        let Some(&(x, y, ..)) = self.abs.get(e as usize) else {
-            return Box::default();
-        };
+    fn drag_box(&self, e: u32) -> Option<og_api::wire::UiRect> {
+        let &(x, y, ..) = self.abs.get(e as usize)?;
         let b = self.arena.box_of(self.els[e as usize].node);
-        format!("{x} {y} {} {}", b.w, b.h).into()
+        Some(og_api::wire::UiRect {
+            x,
+            y,
+            width: b.w,
+            height: b.h,
+        })
     }
 
     /// Fires a drag event on `e` when it listens.
@@ -67,6 +70,9 @@ impl Tree {
             let mut f = Fired::at(el.js, event, x, y);
             f.key = key.into();
             f.value = value;
+            if matches!(event, OpEvent::DragStart | OpEvent::Drop) {
+                f.bounds = self.drag_box(e);
+            }
             self.events.push(f);
         }
     }
@@ -98,8 +104,8 @@ impl Tree {
 
     fn pick_up(&mut self, src: u32, x: f32, y: f32) {
         self.set_state(src, PRESSED, true);
-        let (data, b) = (self.data_of(src), self.box_text(src));
-        self.fire_drag(src, OpEvent::DragStart, x, y, &data, b);
+        let data = self.data_of(src);
+        self.fire_drag(src, OpEvent::DragStart, x, y, &data, Box::default());
         self.sound(src, "select");
     }
 
@@ -142,8 +148,7 @@ impl Tree {
         self.set_state(src, PRESSED, false);
         let (data, id) = (self.data_of(src), self.target_id(t));
         if t != NONE {
-            let b = self.box_text(t);
-            self.fire_drag(t, OpEvent::Drop, x, y, &data, b);
+            self.fire_drag(t, OpEvent::Drop, x, y, &data, Box::default());
             self.sound(t, "confirm");
         } else {
             self.sound(src, "cancel");

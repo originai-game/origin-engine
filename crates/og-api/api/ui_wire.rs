@@ -30,6 +30,10 @@ pub enum UiEventKind {
     pointerDown,
     /// Pointer movement.
     pointerMove,
+    /// Pointer entered this node's subtree.
+    pointerEnter,
+    /// Pointer left this node's subtree.
+    pointerLeave,
     /// Pointer up.
     pointerUp,
     /// Wheel movement.
@@ -48,13 +52,13 @@ pub enum UiEventKind {
     longPress,
     /// Hold progress in value, from zero to one.
     hold,
-    /// Picked up; key is data, value is its box.
+    /// Picked up; key is data, bounds is its box.
     dragStart,
     /// Carried; key is data, value is the target or empty.
     dragMove,
     /// Released; key is data, value is the target or empty on cancellation.
     dragEnd,
-    /// Dropped; key is data, value is the target box.
+    /// Dropped; key is data, bounds is the target box.
     drop,
     /// Pinch; key is start/move/end, value is scale, x/y the midpoint.
     pinch,
@@ -64,7 +68,7 @@ pub enum UiEventKind {
     swipe,
     /// Context menu; x/y its origin, value is key for keyboard requests.
     contextMenu,
-    /// Scroll offsets in x/y; viewport and content extents in value.
+    /// Scroll offsets in x/y; viewport and content extents in scroll.
     scroll,
     /// Semantic agent action in key, argument in value.
     agent,
@@ -110,6 +114,20 @@ pub struct UiMaterialOp {
     pub id: u32,
     /// The material, or null to clear it.
     pub material: Option<UiMaterialBinding>,
+}
+/// Set a line's vertices in its local coordinate space.
+pub struct UiPointsOp {
+    /// Renderer node ID.
+    pub id: u32,
+    /// Ordered vertices.
+    pub points: List<Vector2>,
+}
+/// Set or clear a line's coordinate space.
+pub struct UiViewBoxOp {
+    /// Renderer node ID.
+    pub id: u32,
+    /// Local coordinate space; null uses CSS pixels.
+    pub bounds: Option<UiRect>,
 }
 /// An event subscription.
 pub struct UiListenOp {
@@ -157,6 +175,12 @@ pub struct UiStringsOp {
     pub id: String,
 }
 
+/// Bracket a development component refresh, retaining compatible input and scroll state.
+pub struct UiRefreshOp {
+    /// True captures before replacement; false restores onto the replacement tree.
+    pub begin: bool,
+}
+
 /// An ordered mutation of the retained tree. A refusal stops application after the preceding mutations.
 #[og::union(tag = "op")]
 pub enum UiOp {
@@ -174,6 +198,10 @@ pub enum UiOp {
     setProp(UiPropOp),
     /// Set a custom material without a nested value encoding.
     setMaterial(UiMaterialOp),
+    /// Set a line's vertices.
+    setPoints(UiPointsOp),
+    /// Set a line's coordinate space.
+    setViewBox(UiViewBoxOp),
     /// Hold, move or release a touch control's semantic input source.
     control(UiControlOp),
     /// Change an event subscription.
@@ -188,6 +216,20 @@ pub enum UiOp {
     placeholder(UiNodeOp),
     /// Register component strings.
     strings(UiStringsOp),
+    /// Preserve presentation state across a development component replacement.
+    refresh(UiRefreshOp),
+}
+
+/// Scroll viewport and content extents, in CSS pixels.
+pub struct UiScrollExtents {
+    /// Viewport width.
+    pub width: f32,
+    /// Viewport height.
+    pub height: f32,
+    /// Content width.
+    pub contentWidth: f32,
+    /// Content height.
+    pub contentHeight: f32,
 }
 
 /// A UI input event, dispatched by node identity.
@@ -204,8 +246,10 @@ pub struct UiFiredEvent {
     pub key: String,
     /// Event value.
     pub value: String,
-    /// Parent-relative border box before transforms for layout events; null otherwise.
+    /// Border box: parent-relative before transforms for layout, surface space for pointer/drag events.
     pub bounds: Option<UiRect>,
+    /// Scroll extents for scroll events; null otherwise.
+    pub scroll: Option<UiScrollExtents>,
 }
 
 /// The renderer's OGWire request. Checkpoints are opaque OGWire bytes in Rust, owned and evaluated by TypeScript.

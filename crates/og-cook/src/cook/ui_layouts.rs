@@ -270,41 +270,60 @@ pub(crate) fn sources(
 }
 
 fn plan_layout<'a>(
-    _: &Cx<'a>,
+    cx: &Cx<'a>,
     _: &mut PlanState,
     s: &'a Source,
     hash: [u8; 8],
     outs: &mut Vec<Out<'a>>,
 ) {
-    let st = stamp(
-        &[Area::Ui],
-        &[
-            b"ui layout",
-            &hash,
-            og_ui_next::pack::design::DEFAULT_PACK.as_bytes(),
-        ],
-    );
+    let packs: Vec<&Source> = cx
+        .sources
+        .iter()
+        .filter(|s| s.kind == &super::ui_packs::PACK)
+        .collect();
+    let mut inputs: Vec<&[u8]> = vec![
+        b"ui layout",
+        &hash,
+        og_ui_next::pack::design::DEFAULT_PACK.as_bytes(),
+    ];
+    inputs.extend(packs.iter().map(|s| s.bytes.as_slice()));
+    let st = stamp(&[Area::Ui], &inputs);
     outs.push((
         s.rel.clone(),
         format::UiLayout::NAME,
         st,
-        Box::new(LayoutJob(s)),
+        Box::new(LayoutJob { source: s, packs }),
     ));
 }
 
-struct LayoutJob<'a>(&'a Source);
+struct LayoutJob<'a> {
+    source: &'a Source,
+    packs: Vec<&'a Source>,
+}
 
 impl Job for LayoutJob<'_> {
     fn cook(&self, p: &Planned, _: &Exec) -> Result<(Vec<u8>, Vec<String>), CookError> {
-        let LayoutJob(s) = self;
+        let s = self.source;
         let layout =
             Layout::from_bytes(&s.bytes).map_err(|e| CookError(format!("{}: {e}", s.rel)))?;
-        let pack = og_ui_next::pack::Pack::new(&[og_ui_next::pack::Layer::default_pack()]);
+        let mut layers = vec![og_ui_next::pack::Layer::default_pack()];
+        for source in &self.packs {
+            layers.push(super::ui_packs::pack_layer(source)?);
+        }
+        let pack = og_ui_next::pack::Pack::new(&layers);
         let mut errors = Vec::new();
         for scheme in og_ui_next::pack::Scheme::ALL {
             let (mut classes, _) =
                 og_ui_next::classes::Classes::new(Some(&pack.theme_json(scheme)))
                     .map_err(CookError)?;
+            classes.set_variants(pack.variants().clone());
+            classes.set_effects(&pack, scheme, |_| None, |_| None);
+            classes.set_images(
+                pack.images(scheme)
+                    .iter()
+                    .map(|(name, image)| (name.clone(), og_ui_next::classes::nine_slice(image, 0)))
+                    .collect(),
+            );
             for (key, class) in &layout.variants {
                 for u in classes.unknown(class) {
                     errors.push(format!(

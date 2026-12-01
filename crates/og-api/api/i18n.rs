@@ -60,6 +60,8 @@ pub struct LocaleInfo {
     pub locales: List<String>,
     /// The UI's font chain, first first.
     pub fonts: List<String>,
+    /// Changes when development asset refresh replaces the catalog's contents.
+    pub generation: u32,
 }
 
 /// Load a cooked string table; the active locale is negotiated again.

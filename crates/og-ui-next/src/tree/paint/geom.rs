@@ -495,6 +495,7 @@ pub(super) fn paint_gradient(
         center,
         radii,
         area,
+        xf: 0,
     }
 }
 

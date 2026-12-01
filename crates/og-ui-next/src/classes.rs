@@ -479,6 +479,22 @@ impl Classes {
             states: env.states & !OTHER_SCHEME,
             ..*env
         };
+        let expanded = self.expand(classes);
+        let mut groups = Vec::new();
+        let mut containers = Vec::new();
+        for c in expanded
+            .as_deref()
+            .unwrap_or(classes)
+            .split_ascii_whitespace()
+        {
+            match c {
+                "group" => groups.push(String::new()),
+                "@container" => containers.push(String::new()),
+                c if c.starts_with("group/") => groups.push(c[6..].into()),
+                c if c.starts_with("@container/") => containers.push(c[11..].into()),
+                _ => {}
+            }
+        }
         let parsed = self.parsed(classes);
         let (list, resources, scheme) =
             (parsed.list.clone(), parsed.resources.clone(), parsed.scheme);
@@ -548,6 +564,8 @@ impl Classes {
         nsh_tailwind::style::apply_direction(&mut out.layout, &mut out.view, &logical, env.rtl);
         out.layout.direction = direction;
         let mut record = record_of(&out, &props, &self.theme);
+        record.groups = groups;
+        record.containers = containers;
         // `space-x-*` ends each child but the last with a margin, the
         // start one with `space-x-reverse`: physical sides by direction.
         if let Some(space) = &props.space {

@@ -77,7 +77,7 @@ export function withSource<T>(source: ChangeSource, run: () => T): T {
  * `action`, `key` the method's name, at no point.
  */
 export function apiEvent(world: World, key: string): UiEvent {
-  return { world, type: "action", x: 0, y: 0, key, value: "", bounds: null };
+  return { world, type: "action", x: 0, y: 0, key, value: "", bounds: null, scroll: null };
 }
 
 /** Builds the details a callback receives. */

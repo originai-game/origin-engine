@@ -63,7 +63,7 @@ impl CommandSpec {
             "run" => {
                 "input commands_file out audio:null|device content platform_store platform_fake trace perf profile shared_token_file chrome cert key"
             }
-            "dev" | "check" | "upgrade" | "cost" => "input",
+            "dev" | "ui" | "check" | "upgrade" | "cost" => "input",
             "test" => "input inputs capture",
             "replay record" => {
                 "input commands_file platform_fake platform_journal loads content out"

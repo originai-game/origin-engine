@@ -30,6 +30,9 @@ A component function runs once; read reactive props in JSX, accessors or
 memos, not one-time local copies. `mount(world, Component, props, { layer })`
 returns an unmount callback. Layers are `hud`, `menu`, `modal`, `popover`,
 `toast`, `tooltip` and `system`; a layer does not pause gameplay.
+`<Portal layer="popover">` keeps its reactive owner and world while mounting
+outside its parent's clipping and stacking context. Dialogs, sheets, selects
+and popovers use it for their overlays.
 
 Register UI in `og.game`'s `ui(world)`, after gameplay `start`, not per tick.
 Named `og.ui.scope` stores have writable/readable/derived semantics and stable
@@ -38,10 +41,21 @@ save named source values and recompute derived ones on restore; local mount
 signals are not checkpointed. Tree operations, events and measurements cross
 the boundary as IDL-generated OGWire.
 
+`ErrorBoundary` handles both initial evaluation and later reactive errors;
+its `reset` disposes the fallback before rebuilding children. Collection
+`patchAll` validates the whole update before publishing once. Store values
+may transition to and from null; a non-null initial value constrains the
+kind of non-null updates.
+
 Handlers (`onPress`, pointer, focus, key, change, gesture) receive `UiEvent`,
 not DOM events. Controlled inputs use `value` and `onChange`; `onAction`
 receives named actions at focus. Use checked locale declarations with `t` and
 the formatters rather than concatenating translated fragments.
+Pointer boundaries use `onPointerEnter` / `onPointerLeave`. `onScroll` carries
+typed `event.scroll` viewport and content extents from initial layout onward;
+`event.x` / `event.y` are offsets. `Line.points` is a flat array of x/y pairs,
+sent as typed vertices over OGWire, not a delimited string. Password values
+are absent from semantic exports.
 
 Interactive components that change a value (`SplitView`, `HudLayout`,
 `HudPlace`, `ViewportPrimitive` users such as `NodeGraph`, `RpgWorldMap` and
@@ -231,6 +245,33 @@ drawn text and draw commands. Probe `pickUi` identifies a visible or
 interactive element, its rectangle and source rules. Tooling changes runtime
 memory, never author source.
 
+`og ui --project DIR` (also `og preview ui --live`) serves an interactive
+workbench. `--list --json` discovers exported capitalized TSX functions and
+arrow functions without evaluating them; `--builtin` includes engine controls,
+screens and components. The workbench copies author inputs into
+`.og/ui-workbench`, cooks presentation declarations and their dependencies,
+and mounts one component in a dedicated 2D Worker. It never imports the
+game entry or starts its game server. Component modules must themselves be
+safe to import independently of the game's entry.
+
+`fixtures` exports supply named props. A `mocks` export, either beside the
+component or in `Name.ui-mock.ts`, supplies `{ props, device, stores }`;
+store keys are `scope/id`. The workbench intercepts world sends and input
+intents, logs callbacks, and supplies the selected device's glyphs. Controls
+edit props and stores, presentation assets, viewport and safe area, locale,
+scheme, seeds, text scale and color vision. The inspector reads retained
+boxes and classes; live diagnostics use the shared UI checker without GPU
+readback. This host uses the engine WebAssembly distribution, not a separate
+standalone UI or browser JSX compiler.
+
+Development TSX replacements use stable component proxies. Matching local
+signal slots and compatible tree paths retain signal values, focus, input
+text, caret and scroll offsets; incompatible structural edits may remount
+them. UI-only saves do not reload the game world. Changing simulation or
+bootstrap code still uses the ordinary reload path. Publish builds do not
+include component replacement. Named store checkpoints remain separate from
+development-local signal retention.
+
 ## 7. Implementation boundaries
 
 `packages/engine/src/node/build.ts` compiles TSX with the vendored NSH JSX
@@ -256,7 +297,8 @@ paint preparation), `text` (`og-text` integration), `motion/`, `a11y` (data
 for host mirrors and adapters), `layout` (`file.layout`, breakpoint rules,
 HUD docking), `pack/` and `theme` (style layers and theme values). Class
 strings are cached by the active pack and scheme; there is no per-element
-cascade, and `data-*` variants are boolean, not attribute-value selectors.
+cascade. `data-*` variants test presence; `data-[state=open]:` and
+`group-data-[state=open]/name:` test attribute equality.
 Layout, focus, gestures, scrolling and UI motion are presentation state.
 
 Packs, themes and layouts cook to native binary values

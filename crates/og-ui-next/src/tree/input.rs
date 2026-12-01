@@ -158,6 +158,8 @@ pub(super) struct Per {
     /// How far a multi-line field's text is scrolled up to keep the caret
     /// in view, CSS px.
     pub scroll_y: f32,
+    /// A manual text scroll stays put until the caret is edited or moved.
+    pub scroll_caret: Option<(usize, usize, f64)>,
     /// Preferred caret x coordinate preserved across consecutive ↑/↓ steps
     /// in a multi-line field (`None` outside vertical movement).
     pub goal_x: Option<f32>,
@@ -297,8 +299,8 @@ pub struct Play {
 enum Touch {
     /// Still within the slop: a tap, or a long press when it stays.
     Pending,
-    /// It pans scroller `e` along one axis, from its offset `from`.
-    Pan { e: u32, horizontal: bool, from: f32 },
+    /// It pans scroller `e`, from its offsets `from`.
+    Pan { e: u32, from: [f32; 2] },
     /// It drags what heard its `pointerdown`, or nothing pans.
     Drag,
     /// A long press fired: it lifts on nothing.
@@ -309,9 +311,9 @@ enum Touch {
 struct Finger {
     origin: (f32, f32),
     /// Travel along the pan, its time and its speed (px/s).
-    last: f32,
+    last: [f32; 2],
     at: f64,
-    velocity: f32,
+    velocity: [f32; 2],
     mode: Touch,
     /// When, still pending, it is a long press.
     due: f64,
@@ -359,6 +361,8 @@ pub(super) enum Modality {
 #[derive(Default)]
 pub struct Input {
     pub(super) per: Vec<Per>,
+    repeat_focus: u32,
+    repeats: std::collections::BTreeMap<&'static str, f64>,
     /// The elements under the pointer, innermost first, and this move's.
     hover: Vec<u32>,
     /// The cursor the element under the pointer asks for.
@@ -400,7 +404,7 @@ pub struct Input {
     /// (scroller, axis, speed px/s, last step time).
     pub(super) touch: bool,
     finger: Option<Finger>,
-    fling: Option<(u32, bool, f32, f64)>,
+    fling: Option<(u32, [f32; 2], f64)>,
     holding: Option<Holding>,
     /// The player used a pad last: focus a node takes by itself
     /// (`autofocus`, a modal opening) shows its ring.
@@ -447,6 +451,7 @@ impl Input {
     /// Clears transient pointer, fling, drag, gesture and hold interactions
     /// on checkpoint restore.
     pub(super) fn clear_transient(&mut self) {
+        self.repeats.clear();
         self.fling = None;
         self.latch = None;
         self.grab = None;
@@ -840,8 +845,8 @@ impl Tree {
         self.els[e as usize].disabled
     }
 
-    /// Fires `event` on `e` when it listens. A pointer event's `value` is
-    /// `e`'s box on the surface, "x y width height", so a slider turns
+    /// Fires `event` on `e` when it listens. A pointer event's `bounds` is
+    /// `e`'s box on the surface, so a slider turns
     /// the pointer into a value on its own track.
     fn fire(&mut self, e: u32, event: OpEvent, x: f32, y: f32) {
         let el = &self.els[e as usize];
@@ -855,7 +860,12 @@ impl Tree {
         ) && let Some(&(bx, by, ..)) = self.abs.get(e as usize)
         {
             let b = self.arena.box_of(el.node);
-            f.value = format!("{bx} {by} {} {}", b.w, b.h).into();
+            f.bounds = Some(og_api::wire::UiRect {
+                x: bx,
+                y: by,
+                width: b.w,
+                height: b.h,
+            });
         }
         self.events.push(f);
     }

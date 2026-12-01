@@ -200,6 +200,7 @@ pub(super) fn record_of(style: &Style, props: &ClassProps, theme: &Theme) -> Rec
     }
     r.cursor = style.view.cursor;
     r.z_index = style.z_index;
+    r.sticky = style.is_sticky();
     r.hidden = style.view.hidden;
     r.object = style
         .object_fit()

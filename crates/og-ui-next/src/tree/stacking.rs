@@ -23,12 +23,13 @@ pub(super) struct Stacking {
 }
 
 impl Stacking {
-    pub fn begin(&mut self, els: &[El], structural: &[u32]) {
+    pub fn begin(&mut self, els: &[El], structural: &[u32], motion: &crate::motion::Motion) {
         self.order.clear();
         let has_layers = structural.iter().any(|&e| els[e as usize].layer > 0);
-        if !structural
-            .iter()
-            .any(|&e| els[e as usize].record.z_index.is_some())
+        if !has_layers
+            && !structural
+                .iter()
+                .any(|&e| els[e as usize].record.z_index.is_some())
         {
             self.order.extend_from_slice(structural);
             self.changed = false;
@@ -53,6 +54,7 @@ impl Stacking {
             self.context[e as usize] = if (has_layers && el.arena_parent == NONE)
                 || el.record.z_index.is_some()
                 || filters(el)
+                || motion.skin(el.node, &el.record.skin).opacity < 1.0
             {
                 e
             } else {
@@ -129,5 +131,10 @@ impl Stacking {
 /// a stacking context.
 fn filters(el: &El) -> bool {
     let r = &el.record;
-    r.effect_count > 0 || r.skin.backdrop_blur > 0.0 || r.backdrop_filter.is_some()
+    r.effect_count > 0
+        || r.skin.opacity < 1.0
+        || r.skin.backdrop_blur > 0.0
+        || r.backdrop_filter.is_some()
+        || el.material.is_some()
+        || r.material.is_some()
 }

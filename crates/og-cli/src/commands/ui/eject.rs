@@ -29,6 +29,77 @@ const PACKAGE_UI: &str = "@origingame/engine/ui/";
 /// The prefix a copied table's keys take.
 const PREFIX: &str = "game.";
 
+/// Only translation-call arguments are namespaced, never a coincidentally
+/// equal action, object key, comment or ordinary text literal.
+fn namespace_strings(
+    code: &str,
+    lines: &[(String, String)],
+) -> Result<(String, BTreeSet<String>), String> {
+    use oxc_ast::ast::{Argument, CallExpression, Expression};
+    use oxc_ast_visit::{Visit, walk};
+    struct Keys<'s> {
+        lines: &'s [(String, String)],
+        used: BTreeSet<String>,
+        insertions: Vec<usize>,
+    }
+    impl<'a> Visit<'a> for Keys<'_> {
+        fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
+            if matches!(&call.callee, Expression::Identifier(id) if id.name == "t") {
+                match call.arguments.first() {
+                    Some(Argument::StringLiteral(s)) => {
+                        let key = s.value.display().to_string();
+                        if self.lines.iter().any(|(k, _)| *k == key) {
+                            self.used.insert(key);
+                            self.insertions.push(s.span.start as usize + 1);
+                        }
+                    }
+                    Some(Argument::TemplateLiteral(t)) => {
+                        if let Some(first) = t.quasis.first() {
+                            let prefix = first.value.raw.as_str();
+                            let matching: Vec<_> = self
+                                .lines
+                                .iter()
+                                .filter(|(k, _)| {
+                                    if t.expressions.is_empty() {
+                                        k == prefix
+                                    } else {
+                                        !prefix.is_empty() && k.starts_with(prefix)
+                                    }
+                                })
+                                .map(|(k, _)| k.clone())
+                                .collect();
+                            if !matching.is_empty() {
+                                self.used.extend(matching);
+                                self.insertions.push(t.span.start as usize + 1);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            walk::walk_call_expression(self, call);
+        }
+    }
+    let allocator = oxc_allocator::Allocator::default();
+    let parsed = oxc_parser::Parser::new(&allocator, code, oxc_span::SourceType::tsx()).parse();
+    if parsed.diagnostics.has_errors() {
+        return Err("component does not parse".into());
+    }
+    let mut keys = Keys {
+        lines,
+        used: BTreeSet::new(),
+        insertions: Vec::new(),
+    };
+    keys.visit_program(&parsed.program);
+    keys.insertions.sort_unstable();
+    keys.insertions.dedup();
+    let mut out = code.to_owned();
+    for at in keys.insertions.into_iter().rev() {
+        out.insert_str(at, PREFIX);
+    }
+    Ok((out, keys.used))
+}
+
 /// One ejectable file: its name, its path under `src/ui`, its exported
 /// function and the first line of its doc comment.
 #[derive(Debug)]
@@ -205,6 +276,9 @@ fn exported_symbols(text: &str, source: &Path) -> Result<BTreeSet<String>, Strin
             && !matches!(name, "fixtures" | "actions" | "screen")
         {
             out.insert(name.to_string());
+            if name.starts_with(char::is_uppercase) && t.contains("=>") {
+                funcs += 1;
+            }
         }
     }
     if funcs == 0 {
@@ -363,36 +437,8 @@ pub(crate) fn eject_from(
         .iter()
         .flat_map(|t| t.entries.iter().map(|(k, (v, _))| (k.clone(), v.clone())))
         .collect();
-    let mut used = BTreeSet::new();
-    for (key, _) in &lines {
-        for q in ['"', '\'', '`'] {
-            let from = format!("{q}{key}{q}");
-            if code.contains(&from) {
-                code = code.replace(&from, &format!("{q}{PREFIX}{key}{q}"));
-                used.insert(key.clone());
-            }
-        }
-    }
-    // A key built at run time: `t(`kit.part.${id}`)` takes every key under
-    // its literal prefix.
-    let mut prefixes = BTreeSet::new();
-    for piece in code.split('`').skip(1).step_by(2) {
-        if let Some(head) = piece.split("${").next()
-            && piece.contains("${")
-            && !head.is_empty()
-            && lines.iter().any(|(k, _)| k.starts_with(head))
-        {
-            prefixes.insert(head.to_string());
-        }
-    }
-    for p in &prefixes {
-        code = code.replace(&format!("`{p}${{"), &format!("`{PREFIX}{p}${{"));
-        for (k, _) in &lines {
-            if k.starts_with(p.as_str()) {
-                used.insert(k.clone());
-            }
-        }
-    }
+    let (rewritten, used) = namespace_strings(&code, &lines)?;
+    code = rewritten;
     let mut code = relative_imports(&code, source_dir, ui)?;
     let table = (!used.is_empty())
         .then(|| build_locale_table("en", &lines, &used))

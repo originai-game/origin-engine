@@ -10,13 +10,14 @@
 import type { UiEvent } from "../types.ts";
 import type { ChangeOptions } from "./change.ts";
 import type { SlotPiece } from "./primitive.ts";
+import { createSignal } from "../signals.ts";
 
 type Why = ChangeOptions<string>;
 
-/** A `UiEvent.value` box, `"x y width height"`, as numbers. */
+/** A pointer/drag event's surface-space box. */
 export function boxOf(e: UiEvent): [number, number, number, number] {
-  const [x = 0, y = 0, w = 0, h = 0] = e.value.split(" ").map(Number);
-  return [x, y, w, h];
+  const b = e.bounds;
+  return b ? [b.x, b.y, b.width, b.height] : [0, 0, 0, 0];
 }
 
 // ── numbers ──────────────────────────────────────────────────────────────
@@ -81,7 +82,7 @@ export function createRange(options: RangeOptions) {
     const next = snap(v, options.min(), options.max(), options.step());
     return next !== options.value() && options.setValue(next, why);
   };
-  let dragging = false;
+  const dragging = createSignal(false);
   const fromPointer = (e: UiEvent) => {
     const [bx, by, bw, bh] = boxOf(e);
     const t = vertical() ? 1 - (e.y - by) / (bh || 1) : (e.x - bx) / (bw || 1);
@@ -98,22 +99,23 @@ export function createRange(options: RangeOptions) {
       valueNow: options.value(),
       disabled: options.disabled?.(),
       "data-orientation": vertical() ? "vertical" : "horizontal",
-      "data-dragging": dragging || undefined,
+      "data-dragging": dragging() || undefined,
     }),
     on: {
       pointerDown: (e) => {
         if (options.disabled?.()) return;
-        dragging = true;
+        dragging.set(true);
         set(fromPointer(e), { reason: "drag", event: e });
       },
       pointerMove: (e) => {
-        if (dragging) set(fromPointer(e), { reason: "drag", event: e });
+        if (dragging()) set(fromPointer(e), { reason: "drag", event: e });
       },
       pointerUp: (e) => {
-        if (!dragging) return;
-        dragging = false;
+        if (!dragging()) return;
+        dragging.set(false);
         options.onCommit?.(options.value(), { reason: "drag", event: e });
       },
+      blur: () => dragging.set(false),
       key: (e) => {
         if (options.disabled?.()) return;
         const v = stepKey(e.key, options.value(), options.min(), options.max(), options.step(), vertical());
@@ -231,21 +233,21 @@ export function createSpans(options: {
  * each tick with the time. A held `confirm` repeats as a held press does.
  */
 export function createRepeat(options: { run: (why: Why) => void; now: () => number; delay?: number | undefined; interval?: number | undefined; disabled?: (() => boolean) | undefined }) {
-  let since: number | null = null;
+  const since = createSignal<number | null>(null);
   let next = 0;
   let count = 0;
   const begin = (e: UiEvent) => {
     if (options.disabled?.()) return;
-    since = options.now();
-    next = since + (options.delay ?? 0.4);
+    since.set(options.now());
+    next = since()! + (options.delay ?? 0.4);
     count = 0;
     options.run({ reason: "press", event: e });
   };
   const end = () => {
-    since = null;
+    since.set(null);
   };
   const button: SlotPiece<object, unknown, unknown> = {
-    host: () => ({ "data-repeating": since !== null || undefined }),
+    host: () => ({ "data-repeating": since() !== null || undefined }),
     on: { pointerDown: (e) => begin(e), pointerUp: () => end(), blur: () => end() },
   };
   return {
@@ -254,7 +256,7 @@ export function createRepeat(options: { run: (why: Why) => void; now: () => numb
     begin,
     end,
     tick() {
-      if (since === null || options.disabled?.()) return;
+      if (since() === null || options.disabled?.()) return;
       const t = options.now();
       const iv = options.interval ?? 0.05;
       // Count up to the time now without looping on a long frame.
@@ -265,7 +267,7 @@ export function createRepeat(options: { run: (why: Why) => void; now: () => numb
         options.run({ reason: "repeat" });
       }
     },
-    held: () => since !== null,
+    held: () => since() !== null,
   };
 }
 
@@ -423,7 +425,7 @@ export function createScrub(options: {
   speed?: (() => number) | undefined;
   now: () => number;
 }) {
-  let from: { x: number; value: number } | null = null;
+  const from = createSignal<{ x: number; value: number } | null>(null);
   let held: { dir: number; since: number; last: number } | null = null;
   const clamp = (v: number) => Math.min(options.max(), Math.max(options.min(), v));
   const set = (v: number, why: Why) => {
@@ -431,17 +433,19 @@ export function createScrub(options: {
     return next !== options.value() && options.setValue(next, why);
   };
   const scrubber: SlotPiece<object, unknown, unknown> = {
-    host: () => ({ role: "slider", tabIndex: 0, keys: "ArrowLeft ArrowRight", valueMin: options.min(), valueMax: options.max(), valueNow: options.value(), "data-scrubbing": from !== null || undefined }),
+    host: () => ({ role: "slider", tabIndex: 0, keys: "ArrowLeft ArrowRight", valueMin: options.min(), valueMax: options.max(), valueNow: options.value(), "data-scrubbing": from() !== null || undefined }),
     on: {
       pointerDown: (e) => {
-        from = { x: e.x, value: options.value() };
+        from.set({ x: e.x, value: options.value() });
       },
       pointerMove: (e) => {
-        if (from) set(from.value + (e.x - from.x) * (options.perPixel?.() ?? 1), { reason: "drag", event: e });
+        const start = from();
+        if (start) set(start.value + (e.x - start.x) * (options.perPixel?.() ?? 1), { reason: "drag", event: e });
       },
       pointerUp: () => {
-        from = null;
+        from.set(null);
       },
+      blur: () => { from.set(null); held = null; },
       key: (e) => {
         const dir = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
         if (!dir) return;

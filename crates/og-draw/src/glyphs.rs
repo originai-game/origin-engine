@@ -157,6 +157,10 @@ struct Plot {
     /// Moves when its pixels change.
     revision: u32,
     keys: Vec<GlyphKey>,
+    /// Oversized glyphs reserve a rectangular set of whole plots. Only
+    /// its top-left plot owns the key; the others refer to that plot.
+    owner: Option<usize>,
+    span: [u32; 2],
 }
 
 /// One page of a tier: `side` × `side` pixels, rows from the top.
@@ -322,7 +326,7 @@ impl Atlas {
     /// Puts `key`'s raster in: `width` × `height` pixels of its tier's
     /// format, rows from the top, whose top left sits `left` right of the
     /// pen and `top` above the baseline. `None` when it is larger than a
-    /// plot, or every plot of every page its tier may have was used this
+    /// page, or every plot of every page its tier may have was used this
     /// frame (draw it from the field tier, or next frame).
     pub fn insert(
         &mut self,
@@ -349,11 +353,12 @@ impl Atlas {
             return Some(slot);
         }
         let (w, h) = (width + GUTTER, height + GUTTER);
-        if w > PLOT || h > PLOT {
-            self.refused += 1;
-            return None;
-        }
-        let Some((page, plot, x, y)) = self.place(key.tier, w, h) else {
+        let place = if w > PLOT || h > PLOT {
+            self.place_large(key.tier, w, h)
+        } else {
+            self.place(key.tier, w, h)
+        };
+        let Some((page, plot, x, y)) = place else {
             self.refused += 1;
             return None;
         };
@@ -371,10 +376,15 @@ impl Atlas {
             let at = (((py as usize + r) * side as usize) + px as usize) * bytes as usize;
             p.pixels[at..at + row].copy_from_slice(&pixels[r * row..(r + 1) * row]);
         }
-        let held = &mut p.plots[plot];
-        held.used = frame;
-        held.revision = held.revision.wrapping_add(1);
-        held.keys.push(key);
+        let span = p.plots[plot].span;
+        for row in 0..span[1].max(1) {
+            for col in 0..span[0].max(1) {
+                let held = &mut p.plots[plot + (row * per_row + col) as usize];
+                held.revision = held.revision.wrapping_add(1);
+            }
+        }
+        p.plots[plot].used = frame;
+        p.plots[plot].keys.push(key);
         self.revision += 1;
         let slot = GlyphSlot {
             page: page as u16,
@@ -413,6 +423,7 @@ impl Atlas {
                 page.plots
                     .iter()
                     .enumerate()
+                    .filter(|(_, plot)| plot.owner.is_none())
                     .map(move |(ki, plot)| (plot.used, pi, ki))
             })
             .filter(|&(used, _, _)| used < frame)
@@ -439,26 +450,97 @@ impl Atlas {
         shelve(plot, w, h).map(|(x, y)| (pi, ki, x, y))
     }
 
+    /// Reserve whole neighbouring plots without reducing a colour glyph's
+    /// raster resolution. Eviction and touching remain atomic for its key.
+    fn place_large(&mut self, tier: GlyphTier, w: u32, h: u32) -> Option<(usize, usize, u32, u32)> {
+        let side = self.tiers[tier as usize].side;
+        if w > side || h > side {
+            return None;
+        }
+        let per = side / PLOT;
+        let span = [w.div_ceil(PLOT), h.div_ceil(PLOT)];
+        let mut found = None;
+        'pages: for (pi, page) in self.tiers[tier as usize].pages.iter().enumerate() {
+            for y in 0..=per - span[1] {
+                for x in 0..=per - span[0] {
+                    let available = (0..span[1]).all(|dy| {
+                        (0..span[0]).all(|dx| {
+                            let at = ((y + dy) * per + x + dx) as usize;
+                            let root = page.plots[at].owner.unwrap_or(at);
+                            let p = &page.plots[root];
+                            p.keys.is_empty() || p.used < self.frame
+                        })
+                    });
+                    if available {
+                        found = Some((pi, (y * per + x) as usize));
+                        break 'pages;
+                    }
+                }
+            }
+        }
+        let (pi, root) = match found {
+            Some(at) => at,
+            None => {
+                let t = &mut self.tiers[tier as usize];
+                if t.pages.len() >= t.max_pages {
+                    return None;
+                }
+                t.pages.push(Page {
+                    pixels: vec![0; (side * side * tier.bytes()) as usize],
+                    plots: vec![Plot::default(); (per * per) as usize],
+                });
+                (t.pages.len() - 1, 0)
+            }
+        };
+        for dy in 0..span[1] {
+            for dx in 0..span[0] {
+                self.empty(tier, pi, root + (dy * per + dx) as usize);
+            }
+        }
+        let plots = &mut self.tiers[tier as usize].pages[pi].plots;
+        for dy in 0..span[1] {
+            for dx in 0..span[0] {
+                let at = root + (dy * per + dx) as usize;
+                if at != root {
+                    plots[at].owner = Some(root);
+                }
+            }
+        }
+        plots[root].span = span;
+        Some((pi, root, 0, 0))
+    }
+
     /// Empties a plot: its glyphs leave the atlas and its pixels clear.
     fn empty(&mut self, tier: GlyphTier, page: usize, plot: usize) {
         let t = &mut self.tiers[tier as usize];
         let (side, bytes) = (t.side as usize, tier.bytes() as usize);
         let p = &mut t.pages[page];
+        let plot = p.plots[plot].owner.unwrap_or(plot);
+        let span = p.plots[plot].span;
         let per_row = side / PLOT as usize;
         let (px, py) = (
             (plot % per_row) * PLOT as usize,
             (plot / per_row) * PLOT as usize,
         );
-        for r in 0..PLOT as usize {
+        let width = span[0].max(1) as usize * PLOT as usize;
+        let height = span[1].max(1) as usize * PLOT as usize;
+        for r in 0..height {
             let at = ((py + r) * side + px) * bytes;
-            p.pixels[at..at + PLOT as usize * bytes].fill(0);
+            p.pixels[at..at + width * bytes].fill(0);
         }
         let held = &mut p.plots[plot];
         for key in held.keys.drain(..) {
             self.map.remove(&key);
         }
         held.shelves.clear();
-        held.revision = held.revision.wrapping_add(1);
+        for row in 0..span[1].max(1) {
+            for col in 0..span[0].max(1) {
+                let held = &mut p.plots[plot + row as usize * per_row + col as usize];
+                held.owner = None;
+                held.span = [0; 2];
+                held.revision = held.revision.wrapping_add(1);
+            }
+        }
         self.revision += 1;
         self.evicted += 1;
     }
@@ -518,6 +600,9 @@ impl Atlas {
 /// A place for `w` × `h` pixels in `plot`: on the first shelf tall enough
 /// and no taller than half again what it needs, else on a new shelf.
 fn shelve(plot: &mut Plot, w: u32, h: u32) -> Option<(u32, u32)> {
+    if plot.owner.is_some() || plot.span != [0; 2] {
+        return None;
+    }
     for s in &mut plot.shelves {
         if s.height >= h && s.height <= h + h / 2 && s.x + w <= PLOT {
             let at = (s.x, s.y);

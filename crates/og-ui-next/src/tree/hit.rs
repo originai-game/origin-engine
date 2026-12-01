@@ -76,7 +76,7 @@ impl Tree {
                 NONE => all,
                 p => self.abs.get(p as usize).map_or(all, |a| a.3),
             };
-            if x < cx0 || x >= cx1 || y < cy0 || y >= cy1 {
+            if x < cx0 || x >= cx1 || y < cy0 || y >= cy1 || !self.inside_rounds(e, x, y) {
                 continue;
             }
             let b = self
@@ -86,7 +86,18 @@ impl Tree {
             let inside = match self.on_span(raw, x, y) {
                 Some(on) => on,
                 None => match self.untransform(raw, x, y) {
-                    Some((lx, ly)) => lx >= bx && lx < bx + b.w && ly >= by && ly < by + b.h,
+                    Some((lx, ly)) => {
+                        let skin = self.motion.skin(el.node, &el.record.skin);
+                        lx >= bx
+                            && lx < bx + b.w
+                            && ly >= by
+                            && ly < by + b.h
+                            && og_draw::paint::round_box_distance(
+                                [lx - bx - b.w * 0.5, ly - by - b.h * 0.5],
+                                [b.w * 0.5, b.h * 0.5],
+                                super::paint::radii(skin.radius, b.w, b.h),
+                            ) <= 0.0
+                    }
                     None => false,
                 },
             };
@@ -111,6 +122,34 @@ impl Tree {
             }
         }
         NONE
+    }
+
+    /// Hit the same enclosing rounded clips as the paint shader, in each clip's space.
+    fn inside_rounds(&self, e: usize, x: f32, y: f32) -> bool {
+        let mut next = self.rounds.get(e).copied().unwrap_or(0);
+        while next != 0 {
+            let Some(round) = self.painted_rounds.get(next as usize - 1) else {
+                return false;
+            };
+            let Some((x, y)) = unmap(
+                self.painted_transforms.get(round.xf as usize).copied(),
+                x,
+                y,
+            ) else {
+                return false;
+            };
+            let [l, t, r, b] = round.rect;
+            let inside = og_draw::paint::round_box_distance(
+                [x - (l + r) * 0.5, y - (t + b) * 0.5],
+                [(r - l) * 0.5, (b - t) * 0.5],
+                round.radius,
+            ) <= 0.0;
+            if inside == (round.invert != 0) {
+                return false;
+            }
+            next = round.parent;
+        }
+        true
     }
 
     /// Inverse of element `e`'s last painted 2D affine transform, mapping

@@ -1,4 +1,4 @@
-import { For, Icon, Scroll, Show, Text, createChange, createPopup, definePrimitive, type ChangeDetails, type UiChild } from "@origingame/engine/ui";
+import { For, Icon, Portal, Scroll, Show, Text, createChange, createPopup, definePrimitive, type ChangeDetails, type UiChild } from "@origingame/engine/ui";
 import { popupBounds } from "./popup-bounds";
 
 export interface SelectOption {
@@ -116,7 +116,7 @@ export function Select(props: SelectProps): UiChild {
           <Icon name="chevronDown" class="size-icon-sm @Layout.content" />,
         ],
       }),
-      inst.part("outside"),
+      <Portal layer="popover">{() => [inst.part("outside"),
       inst.part("list", {
         label: props.label,
         children: (
@@ -138,7 +138,7 @@ export function Select(props: SelectProps): UiChild {
             </For>
           </Scroll>
         ),
-      }),
+      })]}</Portal>,
     ],
   });
 }

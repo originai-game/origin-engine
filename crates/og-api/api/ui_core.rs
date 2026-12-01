@@ -578,6 +578,13 @@ pub fn nodeRect(
 ) -> Option<UiRect> {
 }
 
+/// The last laid-out UI's elements, text, paint and accessibility facts for development tools. This reads retained data, never captures a frame or advances the game. Unavailable in publish builds.
+pub fn inspectFrame(
+    /// The world to inspect.
+    world: World,
+) -> Result<NativeUiFrame> {
+}
+
 /// Whether the icon atlas has an icon of this name (components draw a fallback otherwise).
 pub fn hasIcon(
     /// The icon's name.

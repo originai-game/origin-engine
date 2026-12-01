@@ -74,6 +74,11 @@ fn state(ins: &mut Inspector, shown: &Shown, name: &str, key: &str) {
                 }
             }
         }
+        "Label" if ins.tab == super::super::ui_debug::TAB => {
+            if ins.ui_view.nodes.iter().any(|node| node.path == key) {
+                ins.ui_selected = Some(key.to_string());
+            }
+        }
         "Label" => ins.selected = shown.entities.get(key).copied().or(ins.selected),
         "Section" => {
             if !ins.folded.remove(key) {
