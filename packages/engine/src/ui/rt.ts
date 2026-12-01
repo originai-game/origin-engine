@@ -363,9 +363,21 @@ export class Renderer {
       const handler = name && this.handlers.get(id)?.get(name);
       if (handler) due.push([handler, this.owners.get(id)?.get(name), { world: this.world, type: name.slice(2).toLowerCase(), x, y, key, value, bounds, scroll }]);
     }
-    for (const [handler, owner, event] of due) {
-      try { batch(() => runWithOwner(owner, () => untrack(() => handler(event)))); }
-      catch (error) { this.errors.push(String(error instanceof Error ? (error.stack ?? error.message) : error)); }
+    const failed = (error: unknown) => this.errors.push(String(error instanceof Error ? (error.stack ?? error.message) : error));
+    for (let at = 0; at < due.length;) {
+      // One measure pass's layout events are one fact: their handlers share a batch, so what reads
+      // them runs once on all of them. Any other event's handler is a batch of its own.
+      let end = at + 1;
+      if (due[at]![2].type === "layout") while (end < due.length && due[end]![2].type === "layout") end++;
+      const run = due.slice(at, end);
+      at = end;
+      try {
+        batch(() => {
+          for (const [handler, owner, event] of run) {
+            try { runWithOwner(owner, () => untrack(() => handler(event))); } catch (error) { failed(error); }
+          }
+        });
+      } catch (error) { failed(error); }
     }
     return due.length > 0;
   }

@@ -1,5 +1,6 @@
-import { For, Icon, Scroll, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
+import { For, Icon, Scroll, Show, Text, View, createVirtualizer, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import { Button, type ButtonProps } from "../../controls/button";
+import { ListWindow } from "../../controls/list";
 import "./data-grid.en.strings.ts";
 
 export interface DataGridProps {
@@ -53,6 +54,8 @@ export interface DataRowsProps extends DataGridProps {
 
 export function DataRows(props: DataRowsProps) {
   const kind = () => props.kind ?? "grid";
+  // Only the rows near the view are made; a row's height is its cells', so each is measured.
+  const virtual = createVirtualizer({ count: () => props.rows.length, size: 44, overscan: 6 });
   const Row = (p: ButtonProps) => props.onCellChoose ? <View {...p} /> : <Button variant="ghost" {...p} />;
   const tracks = () => props.tracks || `repeat(${Math.max(1, props.columns.length)}, minmax(0, 1fr))`;
   // Tracks are game data, compiled as an ordinary wide class. Conditional
@@ -84,15 +87,15 @@ export function DataRows(props: DataRowsProps) {
       <Show when={props.loading} fallback={
           <Show when={props.error} fallback={
               <Show when={!props.rows.length} fallback={
-                  <Scroll class="w-full" contentClass="gap-0 w-full">
-                    <For each={props.rows} key={(r) => r.id}>
-                      {(r) => (
-                      <Row class={`group/row relative w-full @Layout.content text-start border-b border-border-muted ${packClass("DataRows", "item")} ${r().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")}`} role={kind() === "list" ? "listitem" : "row"} label={r().cells.map((c) => c.text).join(", ")} selected={r().id === props.selected} onPress={(e) => props.onChoose?.(e, r().id)} data-selected={r().id === props.selected}>
+                  <Scroll class="w-full" contentClass="gap-0 w-full" onScroll={virtual.onScroll}>
+                    <ListWindow each={props.rows} virtual={virtual} key={(r) => r.id}>
+                      {(r, _index, measure) => (
+                      <Row onLayout={measure} class={`group/row relative w-full @Layout.content text-start border-b border-border-muted ${packClass("DataRows", "item")} ${r().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")}`} role={kind() === "list" ? "listitem" : "row"} label={r().cells.map((c) => c.text).join(", ")} selected={r().id === props.selected} onPress={(e) => props.onChoose?.(e, r().id)} data-selected={r().id === props.selected}>
                         <View class="absolute start-0 inset-y-0 w-indicator bg-hud-accent hidden group-data-selected/row:block" />
                         {row(r().cells)}
                       </Row>
                       )}
-                    </For>
+                    </ListWindow>
                   </Scroll>
               }>
                 <View class={`w-full items-center p-6 gap-3`} role="status">

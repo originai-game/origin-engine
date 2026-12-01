@@ -1,4 +1,4 @@
-import { For, Scroll, Text, View, createMemo, createVirtualizer, formatNumber, packClass } from "@origingame/engine/ui";
+import { For, Scroll, Text, View, createMemo, createVirtualizer, formatNumber, packClass, type UiEvent, type Virtualizer } from "@origingame/engine/ui";
 
 export interface ListProps<T> {
   /** The items, in order: thousands cost what the rows in view cost. */
@@ -53,6 +53,48 @@ export function List<T>(props: ListProps<T>) {
         </For>
       </View>
     </Scroll>
+  );
+}
+
+export interface ListWindowProps<T> {
+  /** The items, in order. */
+  each: readonly T[];
+  /** The list's `createVirtualizer`, fed the `onScroll` of the scroll view the items are in. */
+  virtual: Virtualizer;
+  /** An item's key, kept while it stays in view (default: an object's `id`, else the item). */
+  key?: ((item: T) => unknown) | undefined;
+  /** One item, its index in `each`, and the `onLayout` its root takes so its row is measured. */
+  children: (item: () => T, index: () => number, measure: (e: UiEvent) => void) => any;
+}
+
+/**
+ * The items of a long list that are near its view, in place of a `For`
+ * inside the list's own container (a column, or a grid whose cells its
+ * classes size): the items before and after them are a space of their
+ * measured height each side, so the container scrolls as if all were made.
+ * Rows take their size from their classes and are measured as laid out;
+ * the `virtual`'s `size` is only a first estimate. The container is in the
+ * scroll view whose `onScroll` is `virtual.onScroll`; when it is not the
+ * scrolled content's first thing, it takes `onLayout={virtual.offset("list")}`.
+ */
+export function ListWindow<T>(props: ListWindowProps<T>) {
+  const rows = createMemo<Placed<T>[]>(() => {
+    const { start, end } = props.virtual.range();
+    const out: Placed<T>[] = [];
+    for (let at = start; at < end; at++) out.push({ item: props.each[at]!, at });
+    return out;
+  });
+  const key = (p: Placed<T>) => (props.key ? props.key(p.item) : itemKey(p.item, p.at));
+  // A space of no height is not laid out, so the container's gap is not counted for it.
+  const space = (px: number) => (px > 0 ? "col-span-full shrink-0 w-full pointer-events-none" : "hidden");
+  return (
+    <>
+      <View class={space(props.virtual.range().padStart)} style={{ height: `${props.virtual.range().padStart}px` }} onLayout={props.virtual.lead} />
+      <For each={rows()} key={key}>
+        {(p) => props.children(() => p().item, () => p().at, props.virtual.measure(() => p().at))}
+      </For>
+      <View class={space(props.virtual.range().padEnd)} style={{ height: `${props.virtual.range().padEnd}px` }} />
+    </>
   );
 }
 

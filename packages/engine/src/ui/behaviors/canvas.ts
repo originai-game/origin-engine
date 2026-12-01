@@ -8,7 +8,7 @@ import type { World } from "@origingame/engine";
 import type { UiEvent } from "../types.ts";
 import { apiEvent, type ChangeOptions } from "./change.ts";
 import { definePrimitive, type SlotPiece } from "./primitive.ts";
-import { createSignal } from "../signals.ts";
+import { batch, createMemo, createSignal } from "../signals.ts";
 
 type Why = ChangeOptions<string>;
 
@@ -208,40 +208,117 @@ export function createConnect(options: { edges: () => readonly Edge[]; center: (
 
 /**
  * Only the rows that show (ui-sdk's `createVirtualizer`): a long item
- * list, a leaderboard, a chat log. Feed it the scroller's `onScroll`
- * (`offset`, `viewport`), and `range()` answers the first and last row to
- * render with `overscan` rows either side; `padStart` and `padEnd` are the
- * px to leave above and below them. Rows have a fixed `size`, or
- * `measure(i)` for each.
+ * list, a leaderboard, an inventory grid. Feed it the scroller's `onScroll`
+ * and `range()` answers the items to make, with `overscan` rows either
+ * side, and the px to leave before and after them (`padStart`, `padEnd`).
+ *
+ * Rows are `size` px each. A list whose rows take their size from their
+ * classes is measured instead: give each made item's root
+ * `onLayout={virtual.measure(index)}`, and `size` is only the estimate of
+ * a row not laid out yet. A measured list may be a grid: the items that
+ * share the first row are its `lanes()`, and `range()` starts on a row.
+ * `offset(name)` is the `onLayout` of an element between the scroller and
+ * the items' parent, whose place moves the list down the scrolled content;
+ * `lead` is the `onLayout` of the space left before the made items.
  */
-export function createVirtualizer(options: { count: () => number; size: number | ((index: number) => number); overscan?: number | undefined }) {
+export function createVirtualizer(options: { count: () => number; size: number; overscan?: number | undefined }) {
   const offset = createSignal(0);
   const viewport = createSignal(0);
-  const sizeOf = (i: number) => (typeof options.size === "number" ? options.size : options.size(i));
-  const startOf = (i: number) => {
-    if (typeof options.size === "number") return i * options.size;
-    let s = 0;
-    for (let k = 0; k < i; k++) s += sizeOf(k);
-    return s;
+  // What the made items measured: plain tables `rows` reads into lanes and row heights as `measured` counts up.
+  const measured = createSignal(0);
+  const boxes = new Map<number, { y: number; height: number }>();
+  const heights = new Map<number, number>();
+  const offsets = new Map<string, number>();
+  let lanes = 1;
+  let gap = 0;
+  let top = 0;
+  // A row not laid out yet: `size`, then the mean of the first rows that were. It stays once taken, so
+  // measuring a row moves only the rows after it and the range it made is the range it needs.
+  let mean: number | undefined;
+  let made = { start: 0, end: 0 };
+  // Layout answers in device px over the scale: a measure moves by less than this from one pass to the next.
+  const moved = (a: number | undefined, b: number) => a === undefined || Math.abs(a - b) > 0.01;
+  const estimate = () => mean ?? options.size;
+  const rowCount = () => Math.ceil(options.count() / lanes);
+  /** Where row `row` starts, from the first row's top. */
+  const rowStart = (row: number) => {
+    const each = estimate();
+    let at = row * (each + gap);
+    for (const [r, h] of heights) if (r < row) at += h - each;
+    return at;
   };
-  const total = () => startOf(options.count());
-  const range = (): { start: number; end: number; padStart: number; padEnd: number } => {
-    const n = options.count();
+  const rowAt = (y: number) => {
+    let lo = 0, hi = rowCount();
+    while (lo < hi) { const mid = (lo + hi) >>> 1; if (rowStart(mid + 1) <= y) lo = mid + 1; else hi = mid; }
+    return lo;
+  };
+  /** Reads the made items' boxes into lanes, row heights, the gap and the list's top; whether one changed. */
+  const settle = () => {
+    const { start, end } = made;
+    for (const i of boxes.keys()) if (i < start || i >= end) boxes.delete(i);
+    const first = boxes.get(start);
+    if (!first) return false;
+    let changed = false;
+    // The made items start a row, and those that share the first one's top are across it. The row is
+    // whole once an item under it is measured; until then they are the fewest it holds, and making
+    // that many to a row finds where it ends.
+    let across = 1;
+    while (start + across < end && boxes.get(start + across)?.y === first.y) across++;
+    const whole = boxes.has(start + across);
+    if ((start === 0 || start + across < options.count()) && (whole ? across !== lanes : across > lanes)) {
+      lanes = across;
+      heights.clear();
+      mean = undefined;
+      changed = true;
+    }
+    if (start === 0 && moved(top, first.y)) { top = first.y; changed = true; }
+    const firstRow = Math.floor(start / lanes);
+    for (let i = start; i < end; i += lanes) {
+      const box = boxes.get(i);
+      if (!box) continue;
+      let height = box.height;
+      for (let k = 1; k < lanes; k++) height = Math.max(height, boxes.get(i + k)?.height ?? 0);
+      const row = firstRow + (i - start) / lanes;
+      if (moved(heights.get(row), height)) { heights.set(row, height); changed = true; }
+      const next = boxes.get(i + lanes);
+      if (next && next.y > box.y && moved(gap, next.y - box.y - height)) { gap = next.y - box.y - height; changed = true; }
+    }
+    if (mean === undefined && heights.size) {
+      let sum = 0;
+      for (const h of heights.values()) sum += h;
+      mean = sum / heights.size;
+      changed = true;
+    }
+    return changed;
+  };
+  // Counts the changes of what was measured: one read of every box a layout pass reported.
+  const rows = createMemo<number>((n) => { measured(); return settle() ? n! + 1 : n!; }, 0);
+  const startOf = (i: number) => { rows(); return rowStart(Math.floor(i / lanes)); };
+  const total = () => { rows(); return Math.max(0, rowStart(rowCount()) - gap); };
+  const range = createMemo(() => {
+    rows();
+    const count = rowCount();
     const over = options.overscan ?? 3;
-    let start = 0;
-    let at = 0;
-    while (start < n && at + sizeOf(start) <= offset()) at += sizeOf(start++);
-    let end = start;
-    let y = at;
-    while (end < n && y < offset() + viewport()) y += sizeOf(end++);
-    const s = Math.max(0, start - over);
-    const e = Math.min(n, end + over);
-    return { start: s, end: e, padStart: startOf(s), padEnd: total() - startOf(e) };
-  };
+    let listTop = top;
+    for (const y of offsets.values()) listTop += y;
+    const from = offset() - listTop;
+    const s = Math.max(0, Math.min(count, rowAt(from)) - over);
+    const e = Math.min(count, rowAt(from + viewport()) + 1 + over);
+    made = { start: s * lanes, end: Math.min(options.count(), e * lanes) };
+    return {
+      ...made,
+      // The space before stands in for rows 0..s and the gap after them; the made rows' own gaps follow it.
+      padStart: s > 0 ? Math.max(0, rowStart(s) - gap) : 0,
+      padEnd: e < count ? Math.max(0, rowStart(count) - gap - rowStart(e)) : 0,
+    };
+    // The first run has no range before it to compare with.
+  }, undefined, { equals: (a, b) => a !== undefined && a.start === b.start && a.end === b.end && a.padStart === b.padStart && a.padEnd === b.padEnd });
   const listeners = new Set<() => void>();
   const onScroll = (e: UiEvent) => {
-    offset.set(e.y);
-    viewport.set(e.scroll?.height ?? viewport());
+    batch(() => {
+      offset.set(e.y);
+      viewport.set(e.scroll?.height ?? viewport());
+    });
     listeners.forEach((l) => l());
   };
   const scroller: SlotPiece<object, unknown, unknown> = {
@@ -253,6 +330,28 @@ export function createVirtualizer(options: { count: () => number; size: number |
     range,
     total,
     startOf,
+    /** How many items share a row: 1 until a measured grid's first row is laid out. */
+    lanes: () => { rows(); return lanes; },
+    /** Whether the list has scrolled: rows made after it are made by scrolling, not with the list. */
+    scrolled: () => offset() > 0,
+    /** The `onLayout` of item `index`'s root (an accessor where the index may change under a key). */
+    measure: (index: number | (() => number)) => (e: UiEvent) => {
+      if (!e.bounds) return;
+      boxes.set(typeof index === "number" ? index : index(), { y: e.bounds.y, height: e.bounds.height });
+      measured.update((n) => n + 1);
+    },
+    /** The `onLayout` of the space left before the made items: where the first row would start. */
+    lead: (e: UiEvent) => {
+      if (!e.bounds || made.start === 0 || !moved(top, e.bounds.y)) return;
+      top = e.bounds.y;
+      measured.update((n) => n + 1);
+    },
+    /** The `onLayout` of an element between the scroller and the items' parent. */
+    offset: (name: string) => (e: UiEvent) => {
+      if (!e.bounds || !moved(offsets.get(name), e.bounds.y)) return;
+      offsets.set(name, e.bounds.y);
+      measured.update((n) => n + 1);
+    },
     /** Hears scroll changes, so a component re-reads `range`. */
     subscribe: (run: () => void) => {
       listeners.add(run);

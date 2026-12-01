@@ -195,7 +195,7 @@ export { FieldPrimitive, TextArea, TextField, type TextAreaProps, type TextField
 export { HintBar, type HintBarProps } from "../controls/hint-bar";
 export { IconButton, IconButtonPrimitive, type IconButtonProps } from "../controls/icon-button";
 export { InputGlyph, type InputGlyphProps } from "../controls/input-glyph";
-export { List } from "../controls/list";
+export { List, ListWindow, type ListWindowProps } from "../controls/list";
 export { ContextMenu, Menu as DropdownMenu, MenuItem, MenuLabel, MenuPrimitive, MenuSeparator } from "../controls/menu";
 export { Meter } from "../controls/meter";
 export { NumberInput, NumberInputPrimitive } from "../controls/number-input";

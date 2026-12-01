@@ -1,7 +1,8 @@
 import type { Texture } from "@origingame/engine";
-import {Scroll, For, Show, Text, packClass, type UiEvent, View, formatDuration, formatNumber, t} from "@origingame/engine/ui";
+import {Scroll, Show, Text, packClass, type UiEvent, View, createVirtualizer, formatDuration, formatNumber, t, untrack} from "@origingame/engine/ui";
 import { Art } from "../controls/art";
 import { Button } from "../controls/button";
+import { ListWindow } from "../controls/list";
 import { Tab, Tabs } from "../controls/tabs";
 import { ScreenStage } from "../layout/screen-stage";
 import "./leaderboard.en.strings.ts";
@@ -45,6 +46,10 @@ export interface LeaderboardScreenProps {
  * on the dimmed game, so it resolves in the dark scheme in both schemes.
  */
 export function LeaderboardScreen(props: LeaderboardScreenProps) {
+  // Only the rows near the view are made: a board is as long as the game's ranking.
+  const virtual = createVirtualizer({ count: () => props.rows.length, size: 48, overscan: 6 });
+  // A row made with the board rises in its cascade; one made by scrolling is simply there.
+  const entrance = () => untrack(() => (virtual.scrolled() ? "" : packClass("List", "item")));
   return (
     <ScreenStage stageClass="@container/leaderboard-body"
       screen="leaderboard"
@@ -105,12 +110,12 @@ export function LeaderboardScreen(props: LeaderboardScreenProps) {
           </Text>
         </View>
       </Show>
-      <Scroll class="w-full">
-        <View class={`gap-0.5 ${packClass("List", "cascade")}`} focusGroup="stop">
+      <Scroll class="w-full" onScroll={virtual.onScroll}>
+        <View class={`gap-0.5 ${packClass("List", "cascade")}`} focusGroup="stop" onLayout={virtual.offset("list")}>
           <View>{props.board?.()}</View>
-          <For each={props.rows}>
-            {(r) => (
-            <Button variant="ghost" selected={r().id === props.selected} class={`group/row text-fg transition duration-control @Layout.grid grid-cols-[auto_auto_minmax(0,1fr)_auto] items-center gap-x-md pe-md ps-xs py-xs hover:bg-surface-hover data-mine-you:text-fg data-down:opacity-dim active:scale-nudge ${r().you || r().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} ${packClass("List", "item")}`} onPress={(e) => props.onRow?.(e, r().id)} data-mine-other={!r().you} data-mine-you={r().you} data-promote={props.tab === "league"&& r().rank <= props.league.promote} data-place-1={(r().rank <= 3 ? r().rank : 0) === 1} data-place-2={(r().rank <= 3 ? r().rank : 0) === 2} data-place-3={(r().rank <= 3 ? r().rank : 0) === 3}>
+          <ListWindow each={props.rows} virtual={virtual}>
+            {(r, _index, measure) => (
+            <Button variant="ghost" onLayout={measure} selected={r().id === props.selected} class={`group/row text-fg transition duration-control @Layout.grid grid-cols-[auto_auto_minmax(0,1fr)_auto] items-center gap-x-md pe-md ps-xs py-xs hover:bg-surface-hover data-mine-you:text-fg data-down:opacity-dim active:scale-nudge ${r().you || r().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} ${entrance()}`} onPress={(e) => props.onRow?.(e, r().id)} data-mine-other={!r().you} data-mine-you={r().you} data-promote={props.tab === "league"&& r().rank <= props.league.promote} data-place-1={(r().rank <= 3 ? r().rank : 0) === 1} data-place-2={(r().rank <= 3 ? r().rank : 0) === 2} data-place-3={(r().rank <= 3 ? r().rank : 0) === 3}>
               <Text class={`text-center min-w-lg leading-9.5 whitespace-nowrap text-base font-bold tabular-nums rounded-control bg-layer-2 @max-reflow/leaderboard-body:min-w-md @max-reflow/leaderboard-body:leading-8 group-data-place-1/row:bg-none group-data-place-1/row:bg-gold group-data-place-1/row:nine-none group-data-place-1/row:text-gold-fg group-data-place-2/row:bg-none group-data-place-2/row:bg-raised-hi group-data-place-2/row:nine-none group-data-place-2/row:text-fg group-data-place-3/row:bg-none group-data-place-3/row:bg-legendary group-data-place-3/row:nine-none group-data-place-3/row:text-legendary-fg ${r().rank <= 3 ? "" : packClass("Chip", "frame")}`}>
                 {t("screen.leaderboard.RowRank", { value: ordinal(r().rank) })}
               </Text>
@@ -130,7 +135,7 @@ export function LeaderboardScreen(props: LeaderboardScreenProps) {
               </Text>
             </Button>
             )}
-          </For>
+          </ListWindow>
         </View>
       </Scroll>
     </ScreenStage>

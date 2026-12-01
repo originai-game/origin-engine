@@ -55,7 +55,18 @@ Pointer boundaries use `onPointerEnter` / `onPointerLeave`. `onScroll` carries
 typed `event.scroll` viewport and content extents from initial layout onward;
 `event.x` / `event.y` are offsets. `Line.points` is a flat array of x/y pairs,
 sent as typed vertices over OGWire, not a delimited string. Password values
-are absent from semantic exports.
+are absent from semantic exports. `onLayout` reports a node's laid-out
+`event.bounds`, before its first paint and whenever they change; one layout
+pass's events run in one batch.
+
+A long list makes only the items near its view: `createVirtualizer` reads
+the scroller's `onScroll` and answers the range to make, and `ListWindow`
+renders that range in place of a `For`, inside the list's own column or
+grid, with a space of the measured height before and after. Rows take their
+size from their classes and are measured through `onLayout`; a grid's lanes
+are read from its first row. `List` is the fixed-row form.
+`LeaderboardScreen`, `DataGrid`, `RpgBackpack` and the Inspector's tree use
+it.
 
 Interactive components that change a value (`SplitView`, `HudLayout`,
 `HudPlace`, `ViewportPrimitive` users such as `NodeGraph`, `RpgWorldMap` and

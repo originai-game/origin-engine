@@ -6,10 +6,11 @@
 // module (build.ts), which registers the component; a publish build has no
 // inspector.
 
-import { For, Input, Line, Scroll, Show, Text, View, createSignal, type UiEvent } from "@origingame/engine/ui";
+import { For, Input, Line, Scroll, Show, Text, View, createSignal, createVirtualizer, type UiEvent } from "@origingame/engine/ui";
 import { inspector } from "@origingame/engine/ui/rt";
 import { Button } from "./controls/button";
 import { Checkbox } from "./controls/checkbox";
+import { ListWindow } from "./controls/list";
 import { Tabs, Tab } from "./controls/tabs";
 import { Slider } from "./controls/slider";
 import { Select } from "./controls/select";
@@ -99,6 +100,8 @@ function Check(props: { label: string; on: boolean; class?: string | undefined; 
 export function Inspector(props: InspectorProps) {
   const collapsed = createSignal(false);
   const v = props.values;
+  // A world's entities and a screen's nodes run to thousands: only the tree rows near the view are made.
+  const tree = createVirtualizer({ count: () => v().tree.length, size: 28, overscan: 8 });
   const send = props.send;
   const click = (name: string, row = "") => send({ kind: "click", name, row });
   const changed = (name: string, value: unknown, row = "") => send({ kind: "changed", name, row, value });
@@ -172,10 +175,10 @@ export function Inspector(props: InspectorProps) {
           onChange={(e) => changed("input", e.value)}
         />
         <Show when={v().tab === "entities" || v().tab === "ui"}>
-          <Scroll role="tree" label={v().tab === "ui" ? "UI nodes" : "Entities"} class="max-h-art @Layout.pane" contentClass="flex-col">
-            <For each={v().tree} key={(r) => r.id}>
-              {(r) => (
-                <View class="flex-row items-center gap-xs @Layout.content" style={{ paddingStart: `${r().depth}em` }}>
+          <Scroll role="tree" label={v().tab === "ui" ? "UI nodes" : "Entities"} class="max-h-art @Layout.pane" contentClass="flex-col" onScroll={tree.onScroll}>
+            <ListWindow each={v().tree} virtual={tree} key={(r) => r.id}>
+              {(r, _index, measure) => (
+                <View onLayout={measure} class="flex-row items-center gap-xs @Layout.content" style={{ paddingStart: `${r().depth}em` }}>
                   <Show when={r().fold !== "leaf"} fallback={<View class="size-icon @Layout.content" />}>
                     <Button variant="ghost" size="sm" label={r().label} class="@Layout.content px-xs" onPress={() => click("Fold", r().id)}>
                       <Chevron open={r().fold === "open"} />
@@ -197,7 +200,7 @@ export function Inspector(props: InspectorProps) {
                   </Show>
                 </View>
               )}
-            </For>
+            </ListWindow>
           </Scroll>
           <View class="h-line @Layout.content bg-border" />
         </Show>

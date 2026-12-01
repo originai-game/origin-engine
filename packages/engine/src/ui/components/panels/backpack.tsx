@@ -1,5 +1,6 @@
 import type { Texture } from "@origingame/engine";
-import { For, Icon, Image, Scroll, Show, Text, View, formatCompact, formatNumber, packClass, t, type UiEvent } from "@origingame/engine/ui";
+import { For, Icon, Image, Scroll, Show, Text, View, createVirtualizer, formatCompact, formatNumber, packClass, t, type UiEvent } from "@origingame/engine/ui";
+import { ListWindow } from "../../controls/list";
 import { Tab, Tabs } from "../../controls/tabs";
 import "./backpack.en.strings.ts";
 
@@ -56,6 +57,8 @@ export interface RpgBackpackProps {
  * scrolls inside it.
  */
 export function RpgBackpack(props: RpgBackpackProps) {
+  // Only the cells near the view are made; the grid's classes size them, so they are measured.
+  const virtual = createVirtualizer({ count: () => props.items.length, size: 64, overscan: 2 });
   return (
     <View class={`@container/backpack-body @Layout.fill gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title}>
       <View class="absolute start-lg end-3/10 top-0 h-line bg-linear-to-r from-slot-selected-edge to-transparent to-70% pointer-events-none" />
@@ -112,11 +115,11 @@ export function RpgBackpack(props: RpgBackpackProps) {
             </Text>
           </View>
       }>
-        <View class="@Layout.fill gap-2 overflow-auto">
-          <View class="@Layout.grid grid-cols-fill-slot w-full p-1 gap-0.5" role="grid" focusGroup="stop" label={props.title}>
-            <For each={props.items} key={(i) => i.id}>
-              {(i) => (
-              <View class={`group/cell text-fg transition duration-control w-full aspect-square min-w-control p-0.5 data-down:opacity-dim`} role="gridcell" selected={i().id === props.selected} label={i().name} onPress={(e) => props.onChoose?.(e, i().id)} draggable={i().locked ? undefined : i().id} dropTarget={i().id} onDrop={(e) => { if (e.key !== i().id) props.onMove?.(e, { dragged: e.key, target: i().id }); }} data-selected={i().id === props.selected} data-broken={i().broken} data-tier-uncommon={(i().rarity || 'common') === "uncommon"} data-tier-rare={(i().rarity || 'common') === "rare"} data-tier-epic={(i().rarity || 'common') === "epic"} data-tier-legendary={(i().rarity || 'common') === "legendary"} data-tier-mythic={(i().rarity || 'common') === "mythic"}>
+        <View class="@Layout.fill gap-2 overflow-auto" onScroll={virtual.onScroll}>
+          <View class="@Layout.grid grid-cols-fill-slot w-full p-1 gap-0.5" role="grid" focusGroup="stop" label={props.title} onLayout={virtual.offset("list")}>
+            <ListWindow each={props.items} virtual={virtual} key={(i) => i.id}>
+              {(i, _index, measure) => (
+              <View onLayout={measure} class={`group/cell text-fg transition duration-control w-full aspect-square min-w-control p-0.5 data-down:opacity-dim`} role="gridcell" selected={i().id === props.selected} label={i().name} onPress={(e) => props.onChoose?.(e, i().id)} draggable={i().locked ? undefined : i().id} dropTarget={i().id} onDrop={(e) => { if (e.key !== i().id) props.onMove?.(e, { dragged: e.key, target: i().id }); }} data-selected={i().id === props.selected} data-broken={i().broken} data-tier-uncommon={(i().rarity || 'common') === "uncommon"} data-tier-rare={(i().rarity || 'common') === "rare"} data-tier-epic={(i().rarity || 'common') === "epic"} data-tier-legendary={(i().rarity || 'common') === "legendary"} data-tier-mythic={(i().rarity || 'common') === "mythic"}>
                 <View class={`relative @Layout.fill justify-center items-center w-full gap-0 overflow-hidden hover:inset-ring-border-strong group-data-tier-uncommon/cell:inset-ring-regular group-data-tier-uncommon/cell:inset-ring-uncommon group-data-tier-rare/cell:inset-ring-regular group-data-tier-rare/cell:inset-ring-rare group-data-tier-epic/cell:inset-ring-regular group-data-tier-epic/cell:inset-ring-epic group-data-tier-legendary/cell:inset-ring-regular group-data-tier-legendary/cell:inset-ring-legendary group-data-tier-mythic/cell:inset-ring-regular group-data-tier-mythic/cell:inset-ring-mythic group-data-selected/cell:inset-ring-regular group-data-selected/cell:inset-ring-hud-accent ${packClass("Slot", "frame")}`}>
                   <Show when={i().texture} fallback={<Icon class="size-17/25" name={i().icon} />}>
                     <Image class="size-17/25 object-contain" src={i().texture!} />
@@ -160,7 +163,7 @@ export function RpgBackpack(props: RpgBackpackProps) {
                 </Show>
               </View>
               )}
-            </For>
+            </ListWindow>
           </View>
         </View>
       </Show>
