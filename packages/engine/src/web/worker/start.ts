@@ -10,7 +10,7 @@ import type { Result } from "../../runtime/result.ts";
 import { SourceMap } from "../../sourcemap.ts";
 import { useSourceMap } from "../../spawn-site.ts";
 import { type Fetched, Received, TRACE_BEFORE_ENGINE, UPLOAD_BUDGET, deviceReport, installFetcher, installImageDecoder, installInflater, installTranscoder, installVideo, onBar, preloadBundle, prepareTextures } from "../boot.ts";
-import { fetchResource, fetchState } from "../fetch.js";
+import { fetchResource, fetchResourceStream, fetchState } from "../fetch.js";
 import { fetchModuleHost, loadEngineModules, loadWebHost } from "../host.ts";
 import type { EngineModules } from "../split.ts";
 import { settle, SETTLE_FIRST_MS, SETTLE_MS } from "../settle.ts";
@@ -49,17 +49,18 @@ export async function start(game: GameToken, data: Start, run: Run, gate: Gate, 
       self.postMessage({ type: "progress", value: onBar(stage, value), fraction: Math.max(0, Math.min(1, value)), stage, loaded: received.loaded, total: received.total });
     progress(0, "wasm");
     run.boot.restart();
-    // Every wasm variant uses the same body-limited loader, even without a size estimate.
+    // Stream the wasm straight into `WebAssembly.instantiateStreaming` so the
+    // browser compiles concurrently with the download instead of buffering the
+    // entire binary first.
     const counted = async (url: string, expected: number | undefined): Promise<unknown> => {
       let counted = 0;
-      const r = await fetchResource(url, {}, (loaded) => {
+      return fetchResourceStream(url, {}, (loaded) => {
         if (expected) {
           received.loaded += loaded - counted;
           counted = loaded;
           progress(received.value, "wasm");
         }
       });
-      return new Response(await r.arrayBuffer(), { headers: { "content-type": "application/wasm" } });
     };
     // Lanes: the atomics build on a pool of Workers sharing its memory. A
     // variant that does not load or whose pool does not start falls back
@@ -71,23 +72,37 @@ export async function start(game: GameToken, data: Start, run: Run, gate: Gate, 
     const moduleHost = (m: EngineModules | undefined) => (m ? fetchModuleHost(m.base, m.files, m.referenced, m.hashes) : undefined);
     let referenced: readonly string[] = [];
     if (data.lanes) {
-      // The bar's total counts the lanes wasm in place of the
-      // single-threaded one; after a failure it counts what the lanes
-      // wasm downloaded plus the single-threaded wasm, once on every path.
-      const total = received.total;
-      const loaded = received.loaded;
-      const lanesBytes = data.lanes.bytes ?? data.expect?.wasm;
-      try {
-        const g = (await import(data.lanes.glue)) as Glue;
-        if (data.expect) received.total = total + (lanesBytes ?? 0) - (data.expect.wasm ?? 0);
-        await loadWebHost(g, await counted(data.lanes.wasm, lanesBytes), data.lanes.threads, moduleHost(data.modules?.lanes));
-        glue = g;
-        referenced = data.modules?.lanes?.referenced ?? [];
-        lanes = { on: true, threads: data.lanes.threads, why: "" };
-      } catch (e) {
-        // The lanes glue is discarded: loadWebHost bound nothing and told the engine nothing.
-        if (data.expect) received.total = total + (received.loaded - loaded);
-        lanes = { on: false, threads: 1, why: `the lanes variant did not start (${e instanceof Error ? e.message : String(e)}); single-threaded` };
+      // Pre-probe shared WebAssembly.Memory availability before downloading
+      // `lanes.wasm` to avoid wasting a double download on restricted hosts.
+      let sabOk = typeof SharedArrayBuffer === "function";
+      if (sabOk) {
+        try {
+          new WebAssembly.Memory({ initial: 16, maximum: 16384, shared: true });
+        } catch {
+          sabOk = false;
+        }
+      }
+      if (!sabOk) {
+        lanes = { on: false, threads: 1, why: "shared WebAssembly memory unavailable; single-threaded" };
+      } else {
+        // The bar's total counts the lanes wasm in place of the
+        // single-threaded one; after a failure it counts what the lanes
+        // wasm downloaded plus the single-threaded wasm, once on every path.
+        const total = received.total;
+        const loaded = received.loaded;
+        const lanesBytes = data.lanes.bytes ?? data.expect?.wasm;
+        try {
+          const g = (await import(data.lanes.glue)) as Glue;
+          if (data.expect) received.total = total + (lanesBytes ?? 0) - (data.expect.wasm ?? 0);
+          await loadWebHost(g, await counted(data.lanes.wasm, lanesBytes), data.lanes.threads, moduleHost(data.modules?.lanes));
+          glue = g;
+          referenced = data.modules?.lanes?.referenced ?? [];
+          lanes = { on: true, threads: data.lanes.threads, why: "" };
+        } catch (e) {
+          // The lanes glue is discarded: loadWebHost bound nothing and told the engine nothing.
+          if (data.expect) received.total = total + (received.loaded - loaded);
+          lanes = { on: false, threads: 1, why: `the lanes variant did not start (${e instanceof Error ? e.message : String(e)}); single-threaded` };
+        }
       }
     }
     if (!glue) {

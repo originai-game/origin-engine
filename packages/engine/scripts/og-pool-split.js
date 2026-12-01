@@ -42,6 +42,14 @@ export function installPoolSplit(split) {
   };
   const load = (name) => {
     if (loaded.has(name)) return;
+    // Fast path: reuse the WebAssembly.Module compiled once by the engine Worker
+    // and broadcast via structured clone (zero blocking XHR, zero recompile).
+    const precompiled = split.modules?.[name];
+    if (precompiled) {
+      new WebAssembly.Instance(precompiled, { primary: exports });
+      loaded.add(name);
+      return;
+    }
     const target = moduleUrl(name, split.files, split.base);
     const data = bytes(target);
     verifySha256Hex(data, split.hashes?.[name], target.href);

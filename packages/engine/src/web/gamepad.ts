@@ -46,28 +46,50 @@ export function padGuid(id: string | undefined): string {
 
 const round = (v: number | undefined) => Math.round((v ?? 0) * 1000) / 1000;
 
-/** The `gamepad` events that move the engine's pads from `before` to `now` (keyed by a state string). */
-export function padStates(pads: ReadonlyArray<PadLike | null>, before: Map<number, string>): InjectedInput[] {
+export interface PadSnapshot {
+  layout: "standard" | "web";
+  guid: string;
+  buttons: number[];
+  axes: number[];
+}
+
+function sameNumbers(a: readonly number[], b: readonly number[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function sameSnapshot(a: PadSnapshot | undefined, b: PadSnapshot): boolean {
+  return !!a && a.layout === b.layout && a.guid === b.guid && sameNumbers(a.buttons, b.buttons) && sameNumbers(a.axes, b.axes);
+}
+
+/** The `gamepad` events that move the engine's pads from `before` to `now`. */
+export function padStates(pads: ReadonlyArray<PadLike | null>, before: Map<number, PadSnapshot>): InjectedInput[] {
   const out: InjectedInput[] = [];
   const seen = new Set<number>();
   pads.forEach((pad, i) => {
     const index = pad?.index ?? i;
     if (!pad || !pad.connected || index >= MAX_PADS) return;
     seen.add(index);
-    const event: InjectedInput = {
-      kind: "gamepad",
-      pad: index,
-      connected: true,
-      layout: pad.mapping === "standard" ? "standard" : "web",
-      guid: padGuid(pad.id),
-      buttons: pad.buttons.slice(0, RAW_BUTTONS).map((b) => round(Math.max(b.value ?? 0, b.pressed ? 1 : 0))),
-      axes: pad.axes.slice(0, RAW_AXES).map(round),
-      hat: 0,
-    };
-    const key = JSON.stringify(event);
-    if (before.get(index) !== key) {
-      before.set(index, key);
-      out.push(event);
+    const layout = pad.mapping === "standard" ? "standard" : "web";
+    const guid = padGuid(pad.id);
+    const buttons = pad.buttons.slice(0, RAW_BUTTONS).map((b) => round(Math.max(b.value ?? 0, b.pressed ? 1 : 0)));
+    const axes = pad.axes.slice(0, RAW_AXES).map(round);
+    const snap: PadSnapshot = { layout, guid, buttons, axes };
+    if (!sameSnapshot(before.get(index), snap)) {
+      before.set(index, snap);
+      out.push({
+        kind: "gamepad",
+        pad: index,
+        connected: true,
+        layout,
+        guid,
+        buttons,
+        axes,
+        hat: 0,
+      });
     }
   });
   for (const index of [...before.keys()]) {
@@ -82,7 +104,7 @@ export function padStates(pads: ReadonlyArray<PadLike | null>, before: Map<numbe
 export function pollGamepads(send: (event: InjectedInput) => void): () => void {
   const nav = globalThis.navigator as { getGamepads?: () => ReadonlyArray<PadLike | null> } | undefined;
   if (!nav?.getGamepads) return () => {};
-  const states = new Map<number, string>();
+  const states = new Map<number, PadSnapshot>();
   let frame = 0;
   let stopped = false;
   const poll = () => {

@@ -35,11 +35,12 @@ export interface ModuleHost {
   readonly pool?: PoolSplit;
 }
 
-/** A module host's `base`, `files` and optional `hashes`, as the pool Workers fetch from them. */
+/** A module host's `base`, `files`, optional `hashes`, and precompiled `WebAssembly.Module` cache. */
 export interface PoolSplit {
   readonly base: string;
   readonly files: Readonly<Record<string, string>>;
   readonly hashes?: Readonly<Record<string, string>>;
+  readonly modules?: Record<string, WebAssembly.Module>;
   readonly network?: SharedArrayBuffer;
 }
 
@@ -192,19 +193,30 @@ export function fetchModuleHost(
   };
   const started = new Map(start.map((name) => [name, get(name)] as const));
   for (const p of started.values()) p.catch(() => {});
+  const compiled: Record<string, WebAssembly.Module> = {};
   const network = fetchState();
   return {
-    pool: { base: String(base), files, hashes, ...(network ? { network } : {}) },
+    pool: { base: String(base), files, hashes, modules: compiled, ...(network ? { network } : {}) },
     async load(name, imports) {
+      if (compiled[name]) {
+        return new WebAssembly.Instance(compiled[name], imports);
+      }
       const r = await (started.get(name) ?? get(name));
       started.delete(name);
-      return (await WebAssembly.instantiateStreaming(r, imports)).instance;
+      const { module, instance } = await WebAssembly.instantiateStreaming(r, imports);
+      compiled[name] = module;
+      return instance;
     },
     loadSync(name, imports) {
+      if (compiled[name]) {
+        return new WebAssembly.Instance(compiled[name], imports);
+      }
       const target = url(name);
       const data = fetchResourceSync(target);
       verifySha256Hex(data, hashes[name], target);
-      return new WebAssembly.Instance(new WebAssembly.Module(data), imports);
+      const mod = new WebAssembly.Module(data);
+      compiled[name] = mod;
+      return new WebAssembly.Instance(mod, imports);
     },
   };
 }

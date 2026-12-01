@@ -166,11 +166,34 @@ export function wireInput(canvas: HTMLCanvasElement, sink: InputSink): { text: T
   // A window moved to a monitor of another DPR: the canvas and the UI's viewport again, before the next frame.
   const stopDpr = watchPixelRatio(() => sink.resized());
   sink.listeners.push(stopDpr);
+  // Cache canvas bounding rect via ResizeObserver + scroll/resize invalidation
+  // to avoid forcing synchronous layout reflow on every `pointermove`.
+  let rect: { left: number; top: number } | null = null;
+  const invalidateRect = () => {
+    rect = null;
+  };
+  if (typeof ResizeObserver === "function") {
+    const ro = new ResizeObserver(invalidateRect);
+    ro.observe(canvas);
+    sink.listeners.push(() => ro.disconnect());
+  }
+  const win = canvas.ownerDocument?.defaultView ?? globalThis;
+  if (typeof win.addEventListener === "function") {
+    win.addEventListener("resize", invalidateRect, { passive: true });
+    win.addEventListener("scroll", invalidateRect, { passive: true, capture: true });
+    sink.listeners.push(() => {
+      win.removeEventListener("resize", invalidateRect);
+      win.removeEventListener("scroll", invalidateRect, { capture: true });
+    });
+  }
   // Relative to the canvas's CSS box, whichever element the event landed on; while locked, where the lock began.
   const at = (e: PointerEvent | WheelEvent) => {
     if (locked) return held;
-    const r = canvas.getBoundingClientRect();
-    return (held = { x: e.clientX - r.left, y: e.clientY - r.top });
+    if (!rect) {
+      const r = canvas.getBoundingClientRect();
+      rect = { left: r.left, top: r.top };
+    }
+    return (held = { x: e.clientX - rect.left, y: e.clientY - rect.top });
   };
   const point = (e: PointerEvent, action: "move" | "down" | "up", id: number) => {
     const p = at(e);
@@ -209,9 +232,21 @@ export function wireInput(canvas: HTMLCanvasElement, sink: InputSink): { text: T
   });
   listen(canvas, "pointermove", (e) => {
     const id = pointers.get(e.pointerId);
-    if (id !== undefined) point(e, "move", id);
-    // A hovering mouse moves the primary pointer while nothing is held (and, locked, only its movement).
-    else if ((pointers.size === 0 || locked) && e.pointerType === "mouse") point(e, "move", 0);
+    const targetId =
+      id !== undefined
+        ? id
+        : (pointers.size === 0 || locked) && e.pointerType === "mouse"
+          ? 0
+          : undefined;
+    if (targetId === undefined) return;
+    // Consume high-rate coalesced samples when available so 500-1000 Hz mice
+    // preserve smooth camera/aim deltas without main-thread batch loss.
+    const coalesced = typeof e.getCoalescedEvents === "function" ? e.getCoalescedEvents() : null;
+    if (coalesced && coalesced.length > 0) {
+      for (const sample of coalesced) point(sample, "move", targetId);
+    } else {
+      point(e, "move", targetId);
+    }
   });
   const end = (e: PointerEvent) => {
     const id = pointers.get(e.pointerId);

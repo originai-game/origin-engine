@@ -334,7 +334,7 @@ export async function prepareTextures(glue: Pick<WebExtras, "og_web_prepare_text
   }
 }
 
-type BasisAnswer = { type: "og-basis"; id: number; error?: string; format: string; width: number; height: number; srgb: boolean; levels: Uint8Array };
+type BasisAnswer = { type: "og-basis"; id: number; error?: string; format: string; width: number; height: number; srgb: boolean; levels: Uint8Array; mipLevels: number };
 
 /** The transcoding Workers: up to 4, leaving two cores to the page and this Worker. */
 function poolSize(): number {
@@ -366,8 +366,8 @@ export async function basisJob(data: { id: number; ktx2: Uint8Array; target: str
   try {
     poolTranscoder ??= data.basis ? loadBasisTranscoder(data.basis.js, data.basis.wasm) : loadBasisTranscoder();
     const out = transcodeKtx2(await poolTranscoder, data.ktx2, isTextureFormat(data.target) ? data.target : "rgba8");
-    const levels = out.format === "rgba8" ? out.levels[0]! : concat(out.levels);
-    (self as unknown as { postMessage(m: unknown, transfer: Transferable[]): void }).postMessage({ type: "og-basis", id: data.id, format: out.format, width: out.width, height: out.height, srgb: out.srgb, levels }, [levels.buffer as ArrayBuffer]);
+    const levels = out.format === "rgba8" && out.levels.length <= 1 ? out.levels[0]! : concat(out.levels);
+    (self as unknown as { postMessage(m: unknown, transfer: Transferable[]): void }).postMessage({ type: "og-basis", id: data.id, format: out.format, width: out.width, height: out.height, srgb: out.srgb, levels, mipLevels: out.levels.length }, [levels.buffer as ArrayBuffer]);
   } catch (e) {
     self.postMessage({ type: "og-basis", id: data.id, error: e instanceof Error ? e.message : String(e) });
   }
@@ -465,12 +465,12 @@ export function installTranscoder(glue: Pick<WebExtras, "og_web_set_transcoder" 
   };
   const helped = transcodeHelpers(basis);
   const transcode = async (key: string, ktx2: Uint8Array, target: string) => {
-    let out: Pick<BasisAnswer, "format" | "width" | "height" | "srgb" | "levels"> | null = await helped(ktx2, target);
+    let out: Pick<BasisAnswer, "format" | "width" | "height" | "srgb" | "levels" | "mipLevels"> | null = await helped(ktx2, target);
     if (!out) {
       const own = transcodeKtx2(await loaded(), ktx2, isTextureFormat(target) ? target : "rgba8");
-      out = { ...own, levels: own.format === "rgba8" ? own.levels[0]! : concat(own.levels) };
+      out = { ...own, levels: own.format === "rgba8" && own.levels.length <= 1 ? own.levels[0]! : concat(own.levels), mipLevels: own.levels.length };
     }
-    const answer = decodeWire<Result<void>>(out.format === "rgba8" ? glue.og_web_put_texture(key, out.width, out.height, out.levels, out.srgb) : glue.og_web_put_texture_encoded(key, out.format, out.width, out.height, out.srgb, out.levels));
+    const answer = decodeWire<Result<void>>(out.format === "rgba8" && out.mipLevels <= 1 ? glue.og_web_put_texture(key, out.width, out.height, out.levels, out.srgb) : glue.og_web_put_texture_encoded(key, out.format, out.width, out.height, out.srgb, out.levels));
     if (!answer.ok) throw new Error(answer.reason);
   };
   glue.og_web_set_transcoder((key, ktx2, target) => {

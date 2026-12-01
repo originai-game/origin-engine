@@ -139,6 +139,106 @@ export async function fetchResource(url, init = {}, progress) {
   throw failure(url, status, Math.min(attempt, ATTEMPTS - 1), cause);
 }
 
+/**
+ * Streaming variant of `fetchResource` for `WebAssembly.instantiateStreaming`:
+ * passes the live response stream through a `TransformStream` to report progress
+ * bytes without buffering the full body in memory first.
+ */
+export async function fetchResourceStream(url, init = {}, progress) {
+  if (typeof TransformStream !== "function" || init.integrity) {
+    return fetchResource(url, init, progress);
+  }
+  const source = typeof url === "string" || url instanceof URL ? String(url).replaceAll("#", "%23") : url;
+  const deadline = Date.now() + FETCH_DEADLINE_MS;
+  const { signal: outer, ...options } = init;
+  let status = 0;
+  let cause;
+  let attempt = 0;
+  try {
+    for (; attempt < ATTEMPTS; attempt++) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) throw failure(url, status, attempt, "deadline exceeded");
+      const signal = outer ? AbortSignal.any([outer, AbortSignal.timeout(remaining)]) : AbortSignal.timeout(remaining);
+      await waitSlot(signal);
+      let retryAfter = null;
+      let response;
+      let handedOff = false;
+      try {
+        signal.throwIfAborted();
+        response = await fetch(source, { ...options, signal });
+        status = response.status;
+        if (response.ok && response.body) {
+          const total = response.headers.has("content-encoding") ? 0 : Number(response.headers.get("content-length"));
+          let loaded = 0;
+          let released = false;
+          const release = () => {
+            if (released) return;
+            released = true;
+            leave(false);
+          };
+          const ts = new TransformStream({
+            transform(chunk, controller) {
+              loaded += chunk.byteLength;
+              progress?.(loaded, total);
+              controller.enqueue(chunk);
+            },
+            flush() {
+              release();
+            },
+          });
+          const body = response.body.pipeThrough(ts);
+          // Also release the concurrency slot if the downstream consumer cancels early.
+          const wrapped = new ReadableStream({
+            async start(controller) {
+              const reader = body.getReader();
+              try {
+                for (;;) {
+                  const { done, value } = await reader.read();
+                  if (done) {
+                    controller.close();
+                    break;
+                  }
+                  controller.enqueue(value);
+                }
+              } catch (err) {
+                controller.error(err);
+              } finally {
+                release();
+              }
+            },
+            cancel(reason) {
+              release();
+              return body.cancel(reason).catch(() => {});
+            },
+          });
+          const headers = new Headers(response.headers);
+          if (!headers.get("content-type")?.includes("wasm")) {
+            headers.set("content-type", "application/wasm");
+          }
+          handedOff = true;
+          return new Response(wrapped, { status, statusText: response.statusText, headers });
+        }
+        if (response.ok) {
+          return response;
+        }
+        retryAfter = response.headers.get("retry-after");
+        await response.body?.cancel();
+        cause = undefined;
+      } catch (e) {
+        status = 0;
+        cause = e;
+        if (response?.body && !response.body.locked) await response.body.cancel().catch(() => {});
+      } finally {
+        if (!handedOff) leave(false);
+      }
+      progress?.(0, 0);
+      if (!retry(status) || attempt === ATTEMPTS - 1) break;
+      await pause(delay(attempt, retryAfter), signal);
+    }
+  } catch (e) { cause = e; }
+  throw failure(url, status, Math.min(attempt, ATTEMPTS - 1), cause);
+}
+
 // A synchronous placeholder already blocks its Worker. Atomics.wait sleeps
 // without burning CPU on isolated pages (all lanes pages); without SAB the
 // host still supports synchronous lazy modules, with the same bounded delay.
