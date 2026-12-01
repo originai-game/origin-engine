@@ -135,9 +135,14 @@ export function rigAimDirection(
 export function rigSetAimLead(_world: World, _hero: Entity, _x: number, _y: number, _z: number) {}
 
 export function rigUpdatePointerLock(world: World) {
-  const input = world.resource(og.Input);
   const lock = world.resource(og.PointerLock);
-  if (input.ok && lock.ok && input.value.pointerInside && input.value.buttonJustPressed("right")) {
+  if (!lock.ok) return;
+  if (og.input.device(world) === "touch") {
+    if (lock.value.wanted) lock.value.wanted = false;
+    return;
+  }
+  const input = world.resource(og.Input);
+  if (input.ok && input.value.pointerInside && input.value.buttonJustPressed("right")) {
     lock.value.wanted = true;
   }
 }
