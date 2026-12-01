@@ -51,20 +51,27 @@
 //   { event: "build", ok, out, publish, files: [{ path, bytes, compressed, codec }], total, downloads, probe: { build, members }, manifest }
 
 import { ENGINE_BUILD } from "../build-identity.ts";
-import { appendFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { referencedModules } from "./modules.ts";
-import { readProject, type CheckedProject } from "./project.ts";
+import { readProject } from "./project.ts";
 import type { EngineModules } from "../web/split.ts";
 import bindingsJson from "../../types/bindings.json" with { type: "json" };
-import { fileURLToPath, pathToFileURL } from "node:url";
-import { availableParallelism } from "node:os";
+import { fileURLToPath } from "node:url";
 import { bundleGame, ENGINE_ROOT } from "./build.ts";
 import { decodeBundleManifest, MANIFEST_FILE, type BundleManifest } from "../bundle-manifest.ts";
-import { unhashed } from "../sourcemap.ts";
 import { decoderSource } from "../web/audio-decoder.ts";
 import { av1WorkerSource } from "../web/video.ts";
-import { bootMark, engineMark, motionSubset, shellTokens, SHELL_MOTIONS, BRAND_DIR } from "../../shell/brand.ts";
+import { BRAND_DIR } from "../../shell/brand.ts";
+import { DEFAULT_PUBLISH, ENGINE_VERSION, settingsOf, type GameProfile, type ProjectSettings, type PublishSettings } from "./web-build-settings.ts";
+import { FONT_FACE, MOTION_MODEL, SOUND_CHUNK, TEXTURE_MIPS, VIDEO_STREAM, downloadLines, downloadsOf, preloadsOf, serviceWorkerLists, streamGroupsOf, type Downloads, type SizeRow } from "./web-build-downloads.ts";
+import { ENGINE_FACTS, buildTrace, engineFacts, integrityOf, probeOf, sha256, sizesOfFiles, walk } from "./web-build-facts.ts";
+import { INSTALL_SCRIPT, PLAYER_TRANSPORTS, SHELL_DIR, aspectRatio, headersFile, pageHtml, pngSize, shellCss } from "./web-build-shell.ts";
+
+export { DEFAULT_PUBLISH, ENGINE_VERSION, settingsOf, type GameProfile, type ProjectSettings, type PublishSettings } from "./web-build-settings.ts";
+export { downloadLines, downloadsOf, serviceWorkerLists, streamGroupsOf, type DownloadBoot, type Downloads, type DownloadSum, type SizeRow } from "./web-build-downloads.ts";
+export { ENGINE_FACTS, engineFacts, factGet, factPut, factsFile, integrityOf } from "./web-build-facts.ts";
+export { INSTALL_SCRIPT, PLAYER_TRANSPORTS, aspectRatio, headersFile, pageHtml, pngSize, shellCss } from "./web-build-shell.ts";
 
 declare module "node:fs" {
   export function cpSync(from: string, to: string, options?: { recursive?: boolean }): void;
@@ -75,16 +82,6 @@ declare module "node:os" {
   export function availableParallelism(): number;
 }
 
-// Opt-in evidence survives a killed exporter without changing its stdout protocol.
-function buildTrace(event: string, fields: Record<string, unknown> = {}): void {
-  const file = process.env.OG_BUILD_TRACE;
-  if (!file) return;
-  try {
-    appendFileSync(file, JSON.stringify({ at: Date.now(), pid: process.pid, event, ...fields }) + "\n");
-  } catch {
-    // Diagnostics cannot make a build fail.
-  }
-}
 declare module "node:path" {
   export function relative(from: string, to: string): string;
   export function isAbsolute(path: string): boolean;
@@ -102,150 +99,8 @@ declare const Bun: {
 };
 
 const here = dirname(fileURLToPath(import.meta.url));
-const SHELL_DIR = join(ENGINE_ROOT, "shell");
-export const ENGINE_VERSION = (JSON.parse(readFileSync(join(ENGINE_ROOT, "package.json"), "utf8")) as { version: string }).version;
-
 /** The manifest's file name (the platform's Player reads it). */
 export const BUILD_MANIFEST = "og-build.json";
-/**
- * The Player transports the shell speaks: `frame` (protocol 2 over postMessage to a
- * framing Player) and `page` (protocol 2 over same-origin HTTP when the page is the
- * top-level document). Written as `<meta name="og-player">` and og-build.json `player`.
- */
-export const PLAYER_TRANSPORTS = ["frame", "page"] as const;
-
-export interface SizeRow {
-  readonly path: string;
-  readonly bytes: number;
-  readonly compressed: number;
-  /**
-   * What `compressed` measures: `brotli-11` (brotli -q 11, a publish build:
-   * the size gate's and the release report's codec), `brotli-5` (brotli -q 5,
-   * a development build: seconds for the development engine, where -q 11
-   * takes minutes; its engine module comes out about 30% larger than at
-   * -q 11) or `gzip-9` (without the brotli CLI).
-   */
-  readonly codec: "brotli-11" | "brotli-5" | "gzip-9";
-}
-
-/** project.ts's `publish` block as og checked it (crates/og-cli/src/project.rs). */
-export interface PublishSettings {
-  readonly probe: "player" | "all";
-  readonly isolation: "required" | "preferred" | "off";
-  readonly orientation: "any" | "landscape" | "portrait";
-  readonly fit: "letterbox" | "fill";
-  /** `"16:9"` and the like; absent: the screen's own. */
-  readonly aspect: string | null;
-  /** With `fill`: the narrowest and widest aspects the canvas takes (`"16:10"`, `"21:9"`); past them, bars. Absent: unbounded. */
-  readonly aspectMin: string | null;
-  readonly aspectMax: string | null;
-  readonly dprCap: number;
-  readonly fullscreen: "gesture" | "off";
-  readonly gate: "tap" | "none";
-  readonly madeWith: boolean;
-  /** A PNG relative to the project, square, at least 192 px. */
-  readonly icon: string | null;
-  /** The installed app's short name; absent: the name. */
-  readonly shortName: string | null;
-  /**
-   * Field telemetry (docs/web-export.md §Telemetry): `on` reports a crash's
-   * stack, tick and context, the boot's stages, frame-time and hitch counts
-   * and load failures to the Player; `off` measures and sends none of it,
-   * only the lifecycle protocol 2 needs (`start`, `ready`, `fail`, `crash`
-   * with its name and fingerprint, `end`).
-   */
-  readonly telemetry: "on" | "off";
-  /**
-   * How the web page makes the renderer's frame pipelines (docs/web-export.md
-   * §Pipelines): `auto` (the default) picks at the adapter, `async` on a
-   * mobile GPU and `sync` elsewhere (src/web/worker/device.ts `choose`); `sync`
-   * with createRenderPipeline when a pass first needs one; `async` with
-   * createRenderPipelineAsync, the frame's draws of one still compiling
-   * skipped; `prewarm`, only the warm-up behind the gate's. On a Pixel 10
-   * sync left the page without a frame for about 23 s behind the gate; on
-   * Chrome/Metal with a cold shader cache async made the first frame of a
-   * small game 2.5-5x later (the tables in §Pipelines).
-   */
-  readonly pipelines: "auto" | "sync" | "async" | "prewarm";
-  /**
-   * Who draws the loading screen (og.loading, docs/web-export.md §Loading
-   * events): `engine` (the default) the splash until the first frame;
-   * `game` the splash while the engine boots, then the game's own frames
-   * until og.loading.done; `page` the hosting page, the canvas hidden
-   * until og.loading.done.
-   */
-  readonly loading: "engine" | "game" | "page";
-  /** The splash's caption per boot stage (`fetch`, `transcode`, `prime`, `present`); null: "Loading". */
-  readonly loadingLabels: Readonly<Record<string, string>> | null;
-  /**
-   * The asset base (docs/web-export.md §Asset base): the URL whose
-   * `cooked/` the page boots from instead of its own directory, an https
-   * origin (a CDN) or http on localhost; `og build --assets`, else
-   * project.ts `publish { assets }`, as og checked it. Null: next to the page.
-   */
-  readonly assets: string | null;
-  /**
-   * The content base og.load.data reads catalogs from (guide loading §14),
-   * an https origin or http on localhost; `og build --content`, else
-   * project.ts `publish { content }`. Null: a data load fails `unavailable`.
-   */
-  readonly content: string | null;
-  /**
-   * Where a publish build's split engine modules come from (docs/web-export.md
-   * §Modules): `cdn` (the default) the engine version's directory on
-   * origingame.ai, fetched in CORS mode; `local` copied into the output's
-   * `modules/`, for an offline or self-hosted build (`og build --modules local`).
-   */
-  readonly modules: "cdn" | "local";
-}
-
-/** A game's profile, its creation form's as the cook records it (`profile` in cooked/bundle.ogb, og-bundle's look::Profile). */
-export type GameProfile = "2d" | "3d";
-
-export interface ProjectSettings {
-  readonly name: string;
-  readonly id: string;
-  /** The engine version og-project.json pins. */
-  readonly engine: string;
-  readonly startup?: CheckedProject["startup"];
-  readonly publish: PublishSettings;
-}
-
-export const DEFAULT_PUBLISH: PublishSettings = {
-  probe: "player",
-  isolation: "preferred",
-  orientation: "any",
-  fit: "fill",
-  aspect: null,
-  aspectMin: null,
-  aspectMax: null,
-  dprCap: 2,
-  fullscreen: "off",
-  gate: "tap",
-  madeWith: true,
-  icon: null,
-  shortName: null,
-  telemetry: "on",
-  pipelines: "auto",
-  loading: "engine",
-  loadingLabels: null,
-  assets: null,
-  content: null,
-  modules: "cdn",
-};
-
-/** The checked bootstrap snapshot plus publish defaults; requires matching og. */
-export function settingsOf(project: string): ProjectSettings {
-  const checked = readProject(project);
-  return {
-    name: checked?.input.name ?? "Origin Engine game",
-    id: checked?.input.id ?? "game",
-    engine: checked?.engine ?? ENGINE_VERSION,
-    ...(checked ? {startup: checked.startup} : {}),
-    publish: {...DEFAULT_PUBLISH, ...checked?.publish},
-  };
-}
-
 export interface BuildFile {
   readonly path: string;
   readonly bytes: number;
@@ -391,172 +246,6 @@ export interface StreamGroupFile {
   readonly assets: readonly string[];
 }
 
-/** A cooked manifest's streaming groups and the files of their outputs (written by og cook; crates/og-bundle/src/runtime.rs). */
-export function streamGroupsOf(manifest: BundleManifest): { groups: Array<{ name: string; file: string; priority: number; memory: number; assets: string[] }>; grouped: string[] } {
-  const groups = manifest.streams.map((g) => ({
-    name: g.name,
-    file: g.file,
-    priority: g.priority,
-    memory: g.memory,
-    assets: [...g.assets],
-  }));
-  const grouped: string[] = [];
-  const standalone = new Set<string>();
-  for (const output of manifest.outputs) {
-    if (output.group !== undefined) grouped.push(output.file);
-    else standalone.add(output.file);
-  }
-  return { groups, grouped: [...new Set(grouped)].filter((file) => !standalone.has(file)) };
-}
-
-/** Explicit font-pack faces the cook placed in the boot (paths under the export). */
-function preloadsOf(manifest: BundleManifest): Set<string> {
-  return new Set(manifest.preload.map((file) => `cooked/${file}`));
-}
-
-/** Files, raw bytes and compressed bytes (the size table's codec). */
-export interface DownloadSum {
-  readonly files: number;
-  readonly bytes: number;
-  readonly compressed: number;
-}
-
-/**
- * What a player downloads, as the size gate counts it (each file's size in
- * the size table's codec, SizeRow.codec): the boot of each page the
- * build serves, everything fetched before its first frame, and what comes
- * later. A page takes one engine module: the lanes module when the page is
- * cross-origin isolated and the build ships it, else the single-threaded
- * one (docs/web-export.md §Lanes). `total` (every file of the directory)
- * is none of these: it counts both engine modules, the licences, the icons
- * and the manifest.
- */
-export interface Downloads {
-  /** The boot of the single-threaded page, and of the lanes page when the build ships lanes. */
-  readonly boot: { readonly single: DownloadBoot; readonly lanes: DownloadBoot | null };
-  readonly later: {
-    /** Each streaming group's pack, fetched when its group loads. */
-    readonly packs: DownloadSum;
-    /** The chunks of the sounds cooked in chunks after their first, fetched ahead of their playheads. */
-    readonly chunks: DownloadSum;
-    /** Streamed textures' whole chains (`<id>#mips`), fetched when a texture is big on screen. */
-    readonly mips: DownloadSum;
-    /** Font packs' faces (`<id>.face.ogb`), fetched when the locale or a frame's text needs them. */
-    readonly fonts: DownloadSum;
-    /** The AudioWorklet and the audio decoder's Worker, fetched once audio starts. */
-    readonly worklet: DownloadSum;
-    /** Streamed videos' indexes and chunks (`<id>#stream`, its renditions and their chunks), fetched as players need them. */
-    readonly videos: DownloadSum;
-    /** The AV1 fallback decoder (av1/og-av1.wasm), fetched only where WebCodecs cannot decode AV1. */
-    readonly av1: DownloadSum;
-    /**
-     * The single-threaded page's split engine modules the game does not
-     * reference (`modules/`), each fetched on its first call; the ones it
-     * references are its boot's `engine`. Only a build that carries its
-     * modules (`--modules local`) counts them: a CDN's are no file of it.
-     */
-    readonly modules: DownloadSum;
-    /** The service worker, the web manifest and the icons (a publish build's PWA, after the first frame). */
-    readonly pwa: DownloadSum;
-  };
-}
-
-/** One page's boot: its total and its parts. */
-export interface DownloadBoot extends DownloadSum {
-  /** The page's engine module and the split modules the game references (og-build.json `modules`), which it puts in place before the first tick. */
-  readonly engine: DownloadSum;
-  /** The cooked first group (everything no streaming group holds; a chunked sound's first chunk is its own output). */
-  readonly cooked: DownloadSum;
-  /** index.html, shell.css, install.js, play.js, game.js. */
-  readonly shell: DownloadSum;
-  /** The Basis transcoder (fetched when the first group has Basis textures). */
-  readonly basis: DownloadSum;
-}
-
-/** What each page of a build downloads (Downloads), from its size table and the split modules the game references. */
-export function downloadsOf(files: readonly SizeRow[], preloads: ReadonlySet<string> = new Set(), referenced: ReadonlySet<string> = new Set(), delivery: ReadonlySet<string> = new Set()): Downloads {
-  // A content-hashed file counts under its plain name.
-  const rows = files.map((f) => {
-    const path = f.path.split("\\").join("/");
-    return { ...f, path: path.slice(0, path.lastIndexOf("/") + 1) + unhashed(path.slice(path.lastIndexOf("/") + 1)) };
-  });
-  const sum = (test: (path: string) => boolean): DownloadSum =>
-    rows.filter((f) => test(f.path)).reduce((a, f) => ({ files: a.files + 1, bytes: a.bytes + f.bytes, compressed: a.compressed + f.compressed }), { files: 0, bytes: 0, compressed: 0 });
-  const add = (...parts: DownloadSum[]): DownloadSum => parts.reduce((a, b) => ({ files: a.files + b.files, bytes: a.bytes + b.bytes, compressed: a.compressed + b.compressed }), { files: 0, bytes: 0, compressed: 0 });
-  const isPack = (p: string) => delivery.has(p) || /^cooked\/(?:delivery\/[^/]+\/)?stream\/.+\.ogb$/.test(p) || p === MOTION_MODEL;
-  const isVideo = (p: string) => !isPack(p) && p.startsWith("cooked/") && VIDEO_STREAM.test(p);
-  const cooked = sum((p) => p.startsWith("cooked/") && !isPack(p) && !SOUND_CHUNK.test(p) && !TEXTURE_MIPS.test(p) && (!FONT_FACE.test(p) || preloads.has(p)) && !isVideo(p));
-  const shell = sum((p) => /^(index\.html|shell\.css|install\.js|play\.js|game\.js)$/.test(p));
-  const basis = sum((p) => /^basis\/basis_transcoder\.(js|wasm)$/.test(p));
-  const page = (engine: DownloadSum): DownloadBoot => ({ ...add(engine, cooked, shell, basis), engine, cooked, shell, basis });
-  // A split module, `modules/<name>.wasm` once unhashed, of the single-threaded (`modules`) or lanes (`modules-lanes`) engine.
-  const splitOf = (dir: string, p: string) => (SPLIT_MODULE.test(p) && p.startsWith(`${dir}/`) ? p.slice(dir.length + 1, -".wasm".length) : null);
-  const booted = (dir: string, p: string) => referenced.has(splitOf(dir, p) ?? "");
-  const lanes = sum((p) => LANES_ENGINE.test(p) || booted("modules-lanes", p));
-  return {
-    boot: { single: page(sum((p) => SINGLE_ENGINE.test(p) || booted("modules", p))), lanes: lanes.files > 0 ? page(lanes) : null },
-    later: {
-      packs: sum(isPack),
-      chunks: sum((p) => !isPack(p) && SOUND_CHUNK.test(p)),
-      mips: sum((p) => !isPack(p) && TEXTURE_MIPS.test(p)),
-      fonts: sum((p) => !isPack(p) && FONT_FACE.test(p) && !preloads.has(p)),
-      worklet: sum((p) => p === "audio-worklet.js" || p === "audio-decoder.js"),
-      videos: sum(isVideo),
-      av1: sum((p) => p.startsWith("av1/")),
-      modules: sum((p) => splitOf("modules", p) !== null && !booted("modules", p)),
-      pwa: sum((p) => p === "sw.js" || p === "manifest.webmanifest" || p.startsWith("icons/")),
-    },
-  };
-}
-
-/**
- * The service worker's lists (`OG_SW` without its version) for a publish
- * build's file paths: `files`, precached at install, and each engine
- * variant's (`single`, `lanes`: its primary and every split module the
- * build carries, `modules/` or `modules-lanes/`, so an offline or
- * self-hosted page has each module its game may call); `lazy`, cached when
- * the engine first fetches them: the streaming groups' packs, a long
- * sound's chunks, a streamed texture's whole chain (`<id>#mips`, read when
- * it is big on screen), a streamed video's index and chunks (a page fetches
- * the main stream or one rendition: HEVC or H.264 where WebCodecs decodes
- * no AV1, else the 720p one on the AV1 fallback; of it only the chunks its
- * players reach) and the fallback decoder. A CDN build's modules are no
- * file of the build: webBuild adds them by URL.
- */
-export function serviceWorkerLists(paths: readonly string[], packs: ReadonlySet<string>, preloads: ReadonlySet<string> = new Set()): { files: string[]; lazy: string[]; single: string[]; lanes: string[] } {
-  const onDemand = (f: string) => packs.has(f) || SOUND_CHUNK.test(f) || TEXTURE_MIPS.test(f) || (FONT_FACE.test(f) && !preloads.has(f)) || (f.startsWith("cooked/") && VIDEO_STREAM.test(f)) || f.startsWith("av1/");
-  const precache = paths.filter((f) => !NOT_PRECACHED.test(f) && !onDemand(f));
-  const isSingle = (f: string) => SINGLE_ENGINE.test(f) || (SPLIT_MODULE.test(f) && f.startsWith("modules/"));
-  const isLanes = (f: string) => LANES_ENGINE.test(f) || (SPLIT_MODULE.test(f) && f.startsWith("modules-lanes/"));
-  return {
-    files: ["./", ...precache.filter((f) => !isSingle(f) && !isLanes(f))],
-    lazy: paths.filter(onDemand).sort(),
-    single: precache.filter(isSingle),
-    lanes: precache.filter(isLanes),
-  };
-}
-
-/** The download lines `og build` prints under its size table. */
-export function downloadLines(d: Downloads, codec: SizeRow["codec"]): string {
-  const kb = (n: number) => `${(n / 1000).toFixed(1)} kB`;
-  const boot = (name: string, b: DownloadBoot) =>
-    `  ${name.padEnd(30)} ${String(b.files).padStart(4)} files  ${String(b.compressed).padStart(10)} B  (engine ${kb(b.engine.compressed)}, cooked ${kb(b.cooked.compressed)}, shell ${kb(b.shell.compressed)}, basis ${kb(b.basis.compressed)})`;
-  const lines = [`download (${codec}, what a player fetches):`];
-  if (d.boot.lanes) lines.push(boot("boot, lanes page (isolated)", d.boot.lanes));
-  lines.push(boot("boot, single-threaded page", d.boot.single));
-  const later = [
-    d.later.modules.files ? `${d.later.modules.files} split engine modules ${d.later.modules.compressed} B (single-threaded, on their first call)` : "",
-    d.later.packs.files ? `${d.later.packs.files} streaming packs ${d.later.packs.compressed} B (as their groups load)` : "",
-    d.later.chunks.files ? `${d.later.chunks.files} sound chunks ${d.later.chunks.compressed} B (ahead of their playheads)` : "",
-    d.later.mips.files ? `${d.later.mips.files} texture mip chains ${d.later.mips.compressed} B (when big on screen)` : "",
-    d.later.fonts.files ? `${d.later.fonts.files} font-pack faces ${d.later.fonts.compressed} B (when the locale or its text needs them)` : "",
-    d.later.worklet.files ? `the audio worklet and decoder ${d.later.worklet.compressed} B (once audio starts)` : "",
-    d.later.pwa.files ? `the service worker and icons ${d.later.pwa.compressed} B` : "",
-  ].filter(Boolean);
-  if (later.length) lines.push(`  later: ${later.join("; ")}`);
-  return lines.join("\n") + "\n";
-}
-
 export interface WebBuild {
   readonly ok: boolean;
   readonly out: string;
@@ -564,323 +253,6 @@ export interface WebBuild {
   readonly probe: { build: string; members: string[] } | null;
   readonly manifest?: BuildManifest;
   readonly reason?: string;
-}
-
-function walk(dir: string): string[] {
-  const out: string[] = [];
-  for (const name of readdirSync(dir).sort()) {
-    const path = join(dir, name);
-    if (statSync(path).isDirectory()) out.push(...walk(path));
-    else out.push(path);
-  }
-  return out;
-}
-
-/** Subresource Integrity metadata of `data`: `sha384-<base64>`, as the cook writes it (og-cook's `integrity`). */
-export function integrityOf(data: Uint8Array | string): string {
-  const h = new Bun.CryptoHasher("sha384");
-  h.update(data);
-  return `sha384-${h.digest("base64")}`;
-}
-
-function sha256(data: Uint8Array | string): string {
-  const h = new Bun.CryptoHasher("sha256");
-  h.update(data);
-  return h.digest("hex");
-}
-
-// Facts that depend only on a file's bytes and are slow to recompute (brotli
-// -q 11 of an engine module takes a core for a minute or more; the host's
-// hello needs a bun process that loads it) are kept by sha256 across builds,
-// so a test that builds four times or a `og build` after an edit to game code
-// pays for the engine once. They are kept in two places. The engine's own
-// modules' are written when it is packed (ENGINE_FACTS, by `--engine-facts`),
-// so the first build of a new install does not compute them; an install is
-// never written to. Every other fact goes to the user's cache directory
-// (factsFile), which keeps its newest 2000 entries.
-export const ENGINE_FACTS = join(ENGINE_ROOT, "dist", "build-facts.json");
-
-/**
- * The file builds keep their facts in: `facts.json` in `OG_BUILD_CACHE`, or
- * in `~/.cache/origingame/build` (`%LOCALAPPDATA%\origingame\build`
- * without a home). Null when `OG_BUILD_CACHE` is `off` or empty, or there is
- * no directory to use: the build then recomputes.
- */
-export function factsFile(env: Record<string, string | undefined> = process.env): string | null {
-  const given = env.OG_BUILD_CACHE;
-  if (given !== undefined) return given === "" || given === "off" ? null : join(given, "facts.json");
-  if (env.HOME) return join(env.HOME, ".cache", "origingame", "build", "facts.json");
-  if (env.LOCALAPPDATA) return join(env.LOCALAPPDATA, "origingame", "build", "facts.json");
-  return null;
-}
-
-function factsIn(file: string | null): Record<string, unknown> {
-  if (!file) return {};
-  try {
-    return JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
-  } catch {
-    return {};
-  }
-}
-
-let shipped: Record<string, unknown> | null = null;
-let cache: Record<string, unknown> | null = null;
-/** A fact kept by an earlier build or packed with the engine, or undefined. */
-export function factGet(key: string): unknown {
-  cache ??= factsIn(factsFile());
-  if (key in cache) return cache[key];
-  shipped ??= factsIn(ENGINE_FACTS);
-  return shipped[key];
-}
-/** Keeps a fact for later builds. A cache that cannot be written is not an error: the next build recomputes. */
-export function factPut(key: string, value: unknown): void {
-  const file = factsFile();
-  // What another build wrote since this one read the file is kept: builds run side by side.
-  cache = { ...cache, ...factsIn(file) };
-  delete cache[key];
-  cache[key] = value;
-  const keys = Object.keys(cache);
-  for (const k of keys.slice(0, Math.max(0, keys.length - 2000))) delete cache[k];
-  if (!file) return;
-  try {
-    mkdirSync(dirname(file), { recursive: true });
-    const part = `${file}.${process.pid}.part`;
-    writeFileSync(part, JSON.stringify(cache));
-    renameSync(part, file);
-  } catch {
-    // The build still succeeds; it only recomputes.
-  }
-}
-
-/**
- * The facts of the engine's own modules, as a build of any game asks for
- * them: each web host file's compressed size and each host's probe. Written
- * to ENGINE_FACTS when the engine is packed (scripts/pack.sh).
- */
-export async function engineFacts(): Promise<Record<string, unknown>> {
-  const facts: Record<string, unknown> = {};
-  const hosts: Array<[string, Array<"2d" | "3d">]> = [["web", ["2d", "3d"]], ["web-publish", ["2d", "3d"]]];
-  for (const [name, profiles] of hosts) {
-    const dir = join(ENGINE_ROOT, "dist", name);
-    if (!existsSync(dir)) continue;
-    const files = walk(dir).filter((path) => !path.endsWith(".d.ts") && !path.endsWith(".map"));
-    const sizes = await sizesOfFiles(files, name !== "web");
-    files.forEach((path, i) => {
-      facts[sizeKey(sizes[i]!.codec, new Uint8Array(readFileSync(path)))] = { size: sizes[i]!.size, codec: sizes[i]!.codec };
-    });
-    const [glue, wasm] = [join(dir, "origin-engine.js"), join(dir, "origin-engine_bg.wasm")];
-    for (const profile of profiles) {
-      const probe = await probeOf(glue, wasm, profile);
-      if (probe) facts[probeKey(glue, wasm, profile)] = probe;
-      else process.stderr.write(`engine facts: dist/${name} did not answer its ${profile} probe; a game's first build reads it instead\n`);
-    }
-  }
-  return facts;
-}
-
-function sizeKey(codec: SizeRow["codec"], bytes: Uint8Array): string {
-  return `size:${codec}:${sha256(bytes)}`;
-}
-
-function probeKey(glue: string, wasm: string, profile: "2d" | "3d"): string {
-  return `probe:${profile}:${sha256(new Uint8Array(readFileSync(glue)))}:${sha256(new Uint8Array(readFileSync(wasm)))}`;
-}
-
-/**
- * The brotli quality a build's sizes are measured at: 11, what a host serves
- * and the size gate counts, for a publish build; 5 for a development build.
- * Quality 11 of the 61 MB development engine takes a core for over five
- * minutes, quality 5 about 3 s (12.96 MB against -q 11's 9.85 MB). A
- * development build's sizes only orient: its engine is not the one a player
- * downloads, and its codec says it is not -q 11.
- */
-function brotliQuality(publish: boolean): 11 | 5 {
-  return publish ? 11 : 5;
-}
-
-/** Each file compressed as it is served, the files at once, one per core. */
-async function sizesOfFiles(paths: readonly string[], publish: boolean): Promise<Array<{ bytes: number; size: number; codec: SizeRow["codec"] }>> {
-  const sizes = new Array<{ bytes: number; size: number; codec: SizeRow["codec"] }>(paths.length);
-  let next = 0;
-  const worker = async () => {
-    for (let i = next++; i < paths.length; i = next++) sizes[i] = await compressedSize(new Uint8Array(readFileSync(paths[i]!)), brotliQuality(publish));
-  };
-  const workers = Math.min(paths.length, availableParallelism());
-  buildTrace("size-workers", { workers, files: paths.length });
-  await Promise.all(Array.from({ length: workers }, worker));
-  return sizes;
-}
-
-async function compressedSize(bytes: Uint8Array, quality: 11 | 5): Promise<{ bytes: number; size: number; codec: SizeRow["codec"] }> {
-  const brotli = Boolean(Bun.which("brotli"));
-  const codec: SizeRow["codec"] = brotli ? `brotli-${quality}` : "gzip-9";
-  const key = sizeKey(codec, bytes);
-  const hit = factGet(key) as { size: number; codec: SizeRow["codec"] } | undefined;
-  buildTrace("size-fact", { key, hit: hit !== undefined, bytes: bytes.length });
-  if (hit) return { bytes: bytes.length, ...hit };
-  let out: { size: number; codec: SizeRow["codec"] } | null = null;
-  if (brotli) {
-    const p = Bun.spawn(["brotli", "-q", String(quality), "-c"], { stdin: bytes, stdout: "pipe", stderr: "ignore" });
-    const [code, compressed] = await Promise.all([p.exited, new Response(p.stdout).arrayBuffer()]);
-    if (code === 0) out = { size: compressed.byteLength, codec };
-  }
-  out ??= { size: Bun.gzipSync(bytes, { level: 9 }).length, codec: "gzip-9" };
-  factPut(key, out);
-  buildTrace("size-complete", { key, ...out });
-  return { bytes: bytes.length, ...out };
-}
-
-/**
- * The probe build and members the copied web host serves: its own hello,
- * under bun, from an engine of the game's profile.
- */
-async function probeOf(glue: string, wasm: string, profile: "2d" | "3d"): Promise<{ build: string; members: string[] } | null> {
-  const key = probeKey(glue, wasm, profile);
-  const hit = factGet(key) as { build: string; members: string[] } | undefined;
-  buildTrace("probe-fact", { profile, hit: hit !== undefined });
-  if (hit) return hit;
-  const probe = await probeOfUncached(glue, wasm, profile);
-  buildTrace("probe-complete", { profile, ok: probe !== null });
-  if (probe) factPut(key, probe);
-  return probe;
-}
-
-async function probeOfUncached(glue: string, wasm: string, profile: "2d" | "3d"): Promise<{ build: string; members: string[] } | null> {
-  const script = `
-    const glue = await import(${JSON.stringify(pathToFileURL(glue).href)});
-    const { loadWebHost } = await import(${JSON.stringify(pathToFileURL(join(here, "..", "web", "host.ts")).href)});
-    const { og } = await import(${JSON.stringify(pathToFileURL(join(here, "..", "index.ts")).href)});
-    const { createEngine } = await import(${JSON.stringify(pathToFileURL(join(here, "..", "runtime.ts")).href)});
-    const { readFileSync } = await import("node:fs");
-    const { fileModuleHost } = await import(${JSON.stringify(pathToFileURL(join(here, "modules.ts")).href)});
-    await loadWebHost(glue, readFileSync(${JSON.stringify(wasm)}), undefined, fileModuleHost(${JSON.stringify(dirname(wasm))}));
-    const e = createEngine(og.game({}), {project: {profile: ${JSON.stringify(profile)}}});
-    if (!e.ok) throw new Error(e.reason);
-    const hello = JSON.parse(e.value.call(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "hello", params: {} }))).result;
-    console.log(JSON.stringify({ build: hello.build, members: hello.members }));
-  `;
-  const r = Bun.spawnSync(["bun", "-e", script], { stdout: "pipe", stderr: "pipe" });
-  if (r.exitCode !== 0) return null;
-  const line = new TextDecoder().decode(r.stdout).trim().split("\n").pop() ?? "";
-  try {
-    return JSON.parse(line) as { build: string; members: string[] };
-  } catch {
-    return null;
-  }
-}
-
-/** A PNG's width and height (its IHDR), or null when the bytes are not a PNG. */
-export function pngSize(bytes: Uint8Array): { width: number; height: number } | null {
-  const sig = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-  if (bytes.length < 24 || sig.some((b, i) => bytes[i] !== b)) return null;
-  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  return { width: v.getUint32(16), height: v.getUint32(20) };
-}
-
-/** `"16:9"` as a ratio, or null. */
-export function aspectRatio(aspect: string | null): number | null {
-  const m = aspect ? /^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)$/.exec(aspect) : null;
-  if (!m) return null;
-  const r = Number(m[1]) / Number(m[2]);
-  return Number.isFinite(r) && r > 0 ? r : null;
-}
-
-const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
-
-/** shell.css as a build writes it: the tokens, the shell's motions and its rules. */
-export function shellCss(): string {
-  return [shellTokens(), motionSubset(SHELL_MOTIONS), readFileSync(join(SHELL_DIR, "shell.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\n\s*/g, "\n").trim()].join("\n") + "\n";
-}
-
-/**
- * install.js: keeps Chromium's beforeinstallprompt, which fires before the shell's module has
- * booted (shell/page.ts installPwa offers it). A classic script in the head, so it runs first.
- */
-export const INSTALL_SCRIPT = 'addEventListener("beforeinstallprompt",function(e){e.preventDefault();window.__ogInstallPrompt=e});\n';
-
-/**
- * index.html: the shell's markup with its marks and configuration inlined, and no inline
- * script or style, so a Content-Security-Policy of `script-src 'self'` and `style-src 'self'`
- * serves it (docs/web-export.md §Hosting): its CSS is `css` (shell.css) and, with a manifest,
- * `install` (install.js) runs in the head. `play`, `css` and `install` are the served names.
- */
-export function pageHtml(o: { settings: ProjectSettings; profile: GameProfile; publish: boolean; config: Record<string, unknown>; icon: string; pwa: boolean; play?: string; css?: string; install?: string }): string {
-  const play = o.play ?? "play.js";
-  // `<` cannot appear in the JSON's strings unescaped, so the script element cannot be closed early.
-  const config = JSON.stringify(o.config).replace(/</g, "\\u003c");
-  const title = escapeHtml(o.settings.name);
-  return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="og-engine" content="${escapeHtml(ENGINE_VERSION)}">
-<meta name="og-build" content="${o.publish ? "publish" : "dev"}">
-<meta name="og-profile" content="${o.profile}">
-<meta name="og-player" content="${PLAYER_TRANSPORTS.join(" ")}">
-<meta name="theme-color" content="#14161b">
-<meta name="color-scheme" content="dark">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="${escapeHtml(o.settings.publish.shortName ?? o.settings.name)}">
-<title>${title}</title>
-<link rel="icon" href="./${o.icon}">
-<link rel="apple-touch-icon" href="./${o.icon}">
-${o.pwa ? `<link rel="manifest" href="./manifest.webmanifest">\n<script src="./${o.install ?? "install.js"}"></script>\n` : ""}<link rel="stylesheet" href="./${o.css ?? "shell.css"}">
-<link rel="modulepreload" href="./${play}">
-</head>
-<body>
-<div id="og-stage"><canvas id="og-canvas" tabindex="0" aria-label="${title}"></canvas></div>
-<div id="og-boot" class="og-layer" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100">
-<div id="og-backdrop" aria-hidden="true"></div>
-${bootMark()}
-<div class="og-boot-label" id="og-boot-label" aria-live="polite"></div>
-</div>
-<div id="og-gate" class="og-layer" hidden><button type="button">Play</button></div>
-<div id="og-error" class="og-layer" role="alert" hidden>
-<div class="og-card">
-<h1></h1>
-<p></p>
-<details><summary>Log</summary><pre id="og-error-log"></pre></details>
-<details hidden><summary>World</summary><pre id="og-error-dump"></pre></details>
-<div class="og-actions"><button type="button" data-action="reload">Reload</button><button type="button" data-action="copy">Copy report</button></div>
-</div>
-</div>
-<div id="og-install" role="dialog" aria-label="Install" hidden><span></span><button type="button"></button><button type="button"></button></div>
-<button id="og-back" type="button" aria-label="Back" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m15 6-6 6 6 6"/></svg><span>Back</span></button>
-<a id="og-made-with" href="https://origingame.ai" target="_blank" rel="noopener"${o.settings.publish.madeWith ? "" : " hidden"}>${engineMark()}<span>Made with Origin Engine</span></a>
-<script type="application/json" id="og-config">${config}</script>
-<script type="module" src="./${play}"></script>
-</body>
-</html>
-`;
-}
-
-/**
- * The `_headers` file: COOP/COEP when the project wants isolation, CORP and
- * caching always; each content-hashed file (`hashed`, its served paths) is
- * cached for a year, immutable: its name changes with its bytes.
- */
-export function headersFile(isolation: PublishSettings["isolation"], hashed: readonly string[] = []): string {
-  const lines = ["/*", "  Cross-Origin-Resource-Policy: cross-origin", "  X-Content-Type-Options: nosniff"];
-  if (isolation !== "off") lines.push("  Cross-Origin-Opener-Policy: same-origin", "  Cross-Origin-Embedder-Policy: require-corp");
-  lines.push(
-    "/index.html",
-    "  Cache-Control: no-cache",
-    "/",
-    "  Cache-Control: no-cache",
-    "/sw.js",
-    "  Cache-Control: no-cache",
-    "/og-build.json",
-    "  Cache-Control: no-cache",
-    "/*.wasm",
-    "  Content-Type: application/wasm",
-    "/manifest.webmanifest",
-    "  Content-Type: application/manifest+json",
-  );
-  for (const f of hashed) lines.push(`/${f}`, "  Cache-Control: public, max-age=31536000, immutable");
-  return lines.join("\n") + "\n";
 }
 
 async function bundleScript(entry: string, minify: boolean): Promise<string | { error: string }> {
@@ -902,22 +274,12 @@ function mapOptions(out: string, file: string, publish: boolean): { root?: strin
   return publish ? { link: false, file: join(out, SOURCEMAP_DIR, `${file}.map`) } : { link: true, file: join(out, `${file}.map`) };
 }
 
-/** Files that never go into the service worker's precache (not fetched by the page). */
-const NOT_PRECACHED = /(^|\/)(LICENSE|NOTICE|README\.md|_headers|origingame\.runtime\.json|og-build\.json|sw\.js|[^/]+\.map)$/;
 /**
  * The lanes variant's files beside the publish module (dist/web-publish;
  * scripts/build.sh);
  * snippets/ holds wasm-bindgen-rayon's Worker module.
  */
 const LANES_FILES = ["origin-engine-lanes.js", "origin-engine-lanes_bg.wasm", "snippets"] as const;
-/** Each engine variant's own files: the service worker precaches the one its page boots. */
-const SINGLE_ENGINE = /^origin-engine(\.[0-9a-f]{12})?(\.js|_bg(\.[0-9a-f]{12})?\.wasm)$/;
-/** A streamed video's index and chunks (og-cook's output files of `<id>#stream`, its renditions `<id>#stream720`, `<id>#streamhevc` and `<id>#streamh264`, and each one's chunks `<stream>.<n>`). */
-const VIDEO_STREAM = /\.stream(720|hevc|h264)?(\.\d+)?\.ogb$/;
-const LANES_ENGINE = /^(origin-engine-lanes(\.[0-9a-f]{12})?(\.js|_bg(\.[0-9a-f]{12})?\.wasm)|snippets\/.*)$/;
-/** Split engine WASM modules copied locally (`--modules local` or checkout builds). */
-const SPLIT_MODULE = /^modules(?:-lanes)?\/.+\.wasm$/;
-
 /**
  * The files a publish build names by content (docs/web-export.md
  * §Content-hashed names): every file the page or the engine Worker builds a
@@ -950,15 +312,6 @@ export const HASHED_FILES = [
 export function hashedName(path: string, sha256hex: string): string {
   return path.replace(/(\.[^./]+)?$/, (ext) => `.${sha256hex.slice(0, 12)}${ext}`);
 }
-
-/** og.motion's model (og cook writes it for a project that uses og.motion): fetched in the background once the bundle is open (the manifest's motion entry), never in the boot bundle, cached then. */
-const MOTION_MODEL = "cooked/motion/model.ogb";
-/** A chunk of a sound cooked in chunks: fetched as its playhead nears it, cached then. */
-const SOUND_CHUNK = /^cooked\/.*\.chunk\d+\.ogb$/;
-/** A streamed texture's whole chain (og-cook's `<id>#mips`; its tail `<id>` boots): fetched when the texture is big on screen, cached then. */
-const TEXTURE_MIPS = /^cooked\/.*[.#]mips\.ogb$/;
-/** A font pack's face (og-cook's `<id>.face.ogb`, docs/ui.md §3.4): fetched when the locale's chain or a frame's text first needs it, cached then. */
-const FONT_FACE = /^cooked\/.*\.face\.ogb$/;
 
 /**
  * Why `out` may not be wiped for a build, or null. A build replaces its
