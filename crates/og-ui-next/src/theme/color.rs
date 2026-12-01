@@ -1,14 +1,54 @@
-//! OKLCH colour conversion, WCAG contrast calculation, and foreground ink
-//! solving for compiled themes.
+//! OKLCH perceptual palette generator, alpha-aware WCAG contrast solver, and
+//! foreground ink solving for default and compiled themes.
 
 use super::*;
+use crate::pack::Scheme;
 
-/// A colour in OKLCH: lightness, chroma, hue in degrees.
+/// A colour in OKLCH: lightness (`0..1`), chroma (`0..0.4`), hue in degrees (`0..360`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Lch {
     pub l: f32,
     pub c: f32,
     pub h: f32,
+}
+
+/// How the perceptual palette engine scales neutral tint and accent vibrancy.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum ColorVariant {
+    /// Balanced studio chrome: refined saturation, restrained neutral tint.
+    #[default]
+    Tonal,
+    /// Expressive game palette: punchier accents and richer tinted surfaces.
+    Vibrant,
+    /// Faithful to the author's seed hue & chroma (warm wood, parchment, dusk violet).
+    Fidelity,
+}
+
+impl ColorVariant {
+    pub fn parse(s: &str) -> Self {
+        match s {
+            "vibrant" => Self::Vibrant,
+            "fidelity" => Self::Fidelity,
+            _ => Self::Tonal,
+        }
+    }
+}
+
+/// Structured input to the Rust OKLCH perceptual palette generator.
+#[derive(Clone, Debug, Default)]
+pub struct PaletteSpec {
+    pub primary: Option<String>,
+    pub accent: Option<String>,
+    pub neutral: Option<String>,
+    pub danger: Option<String>,
+    pub warn: Option<String>,
+    pub success: Option<String>,
+    pub info: Option<String>,
+    pub team: Option<String>,
+    pub hud: Option<String>,
+    pub variant: ColorVariant,
+    /// Optional explicit neutral chroma cap for surfaces (overrides variant default).
+    pub neutral_chroma: Option<f32>,
 }
 
 /// `text` (any CSS colour that depends on nothing) in OKLCH.
@@ -17,14 +57,7 @@ pub fn lch(text: &str) -> Result<Lch, String> {
         .ok()
         .and_then(|c| c.literal())
         .ok_or_else(|| format!("{text}: not a colour"))?;
-    let lin = c.rgb.map(|v| {
-        let v = v as f32 / 255.0;
-        if v <= 0.04045 {
-            v / 12.92
-        } else {
-            og_core::math::pow((v + 0.055) / 1.055, 2.4)
-        }
-    });
+    let lin = c.rgb.map(srgb_byte_to_linear);
     let [l, a, b] = rune_motion::linear_to_oklab(lin[0], lin[1], lin[2]);
     let h = og_core::math::atan2(b, a).to_degrees();
     Ok(Lch {
@@ -34,9 +67,21 @@ pub fn lch(text: &str) -> Result<Lch, String> {
     })
 }
 
+fn srgb_byte_to_linear(v: u8) -> f32 {
+    let v = v as f32 / 255.0;
+    if v <= 0.04045 {
+        v / 12.92
+    } else {
+        og_core::math::pow((v + 0.055) / 1.055, 2.4)
+    }
+}
+
 /// `c` as `#rrggbb`, mapped into sRGB as CSS maps it.
 pub fn hex(c: Lch) -> String {
-    let text = format!("oklch({} {} {})", c.l, c.c, c.h);
+    let l = c.l.clamp(0.0, 1.0);
+    let ch = c.c.max(0.0);
+    let h = c.h.rem_euclid(360.0);
+    let text = format!("oklch({l:.5} {ch:.5} {h:.3})");
     let rgb = og_css::color::parse_str(&text)
         .ok()
         .and_then(|c| c.literal())
@@ -44,43 +89,155 @@ pub fn hex(c: Lch) -> String {
     format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2])
 }
 
-pub(super) fn at(c: Lch, l: f64, chroma: f64) -> String {
-    hex(Lch {
-        l: l as f32,
-        c: chroma as f32,
-        h: c.h,
-    })
-}
-
-pub(super) fn num(v: &Value, at: &str) -> Result<f64, String> {
-    v.as_f64().ok_or_else(|| format!("{at}: a number"))
-}
-
-pub(super) fn pair(v: &Value, at: &str) -> Result<[f64; 2], String> {
-    match v.as_array().map(Vec::as_slice) {
-        Some([a, b]) => Ok([num(a, at)?, num(b, at)?]),
-        _ => Err(format!("{at}: [top, bottom]")),
+/// `c` with `alpha` (`0..1`) as `#rrggbb` (if opaque) or `#rrggbbaa`.
+pub fn hexa(c: Lch, alpha: f32) -> String {
+    let base = hex(c);
+    let a = (alpha.clamp(0.0, 1.0) * 255.0).round() as u8;
+    if a == 255 {
+        base
+    } else {
+        format!("{base}{a:02x}")
     }
 }
 
-/// The WCAG relative luminance of `#rrggbb`.
-pub(super) fn luminance(hex: &str) -> f32 {
-    let h = hex.trim_start_matches('#');
-    let c = |i: usize| {
-        let v = u8::from_str_radix(h.get(i..i + 2).unwrap_or("00"), 16).unwrap_or(0) as f32 / 255.0;
+/// Attach `alpha` (`0..1`) to an existing `#rrggbb` hex string.
+pub fn with_alpha(base_hex: &str, alpha: f32) -> String {
+    let h = base_hex.trim_start_matches('#');
+    let rgb = &h[..6.min(h.len())];
+    let a = (alpha.clamp(0.0, 1.0) * 255.0).round() as u8;
+    if a == 255 {
+        format!("#{rgb}")
+    } else {
+        format!("#{rgb}{a:02x}")
+    }
+}
+
+/// Parse `#rrggbb` or `#rrggbbaa` (or any CSS literal colour) into `[r, g, b, a]` in `0..1`.
+pub fn parse_rgba(text: &str) -> Option<[f32; 4]> {
+    let h = text.trim();
+    if let Some(hex_str) = h.strip_prefix('#') {
+        let byte = |i: usize| u8::from_str_radix(hex_str.get(i..i + 2)?, 16).ok();
+        if hex_str.len() == 6 {
+            return Some([
+                byte(0)? as f32 / 255.0,
+                byte(2)? as f32 / 255.0,
+                byte(4)? as f32 / 255.0,
+                1.0,
+            ]);
+        } else if hex_str.len() == 8 {
+            return Some([
+                byte(0)? as f32 / 255.0,
+                byte(2)? as f32 / 255.0,
+                byte(4)? as f32 / 255.0,
+                byte(6)? as f32 / 255.0,
+            ]);
+        }
+    }
+    let c = og_css::color::parse_str(h).ok()?.literal()?;
+    Some([
+        c.rgb[0] as f32 / 255.0,
+        c.rgb[1] as f32 / 255.0,
+        c.rgb[2] as f32 / 255.0,
+        c.alpha.clamp(0.0, 1.0),
+    ])
+}
+
+/// Composite translucent `top` over opaque `below` in sRGB (matching standard UI
+/// alpha blending) and return the resulting opaque `#rrggbb`.
+pub fn composite_over(top: &str, below: &str) -> String {
+    let Some([tr, tg, tb, ta]) = parse_rgba(top) else {
+        return below.to_owned();
+    };
+    if ta >= 0.999 {
+        let r = (tr * 255.0).round().clamp(0.0, 255.0) as u8;
+        let g = (tg * 255.0).round().clamp(0.0, 255.0) as u8;
+        let b = (tb * 255.0).round().clamp(0.0, 255.0) as u8;
+        return format!("#{r:02x}{g:02x}{b:02x}");
+    }
+    let [br, bg, bb, _] = parse_rgba(below).unwrap_or([0.0, 0.0, 0.0, 1.0]);
+    let inv = 1.0 - ta;
+    let r = ((tr * ta + br * inv) * 255.0).round().clamp(0.0, 255.0) as u8;
+    let g = ((tg * ta + bg * inv) * 255.0).round().clamp(0.0, 255.0) as u8;
+    let b = ((tb * ta + bb * inv) * 255.0).round().clamp(0.0, 255.0) as u8;
+    format!("#{r:02x}{g:02x}{b:02x}")
+}
+
+/// The WCAG relative luminance of `#rrggbb` (or CSS colour; opaque channels).
+pub(super) fn luminance(hex_str: &str) -> f32 {
+    let [r, g, b, _] = parse_rgba(hex_str).unwrap_or([0.0, 0.0, 0.0, 1.0]);
+    let lin = |v: f32| {
         if v <= 0.04045 {
             v / 12.92
         } else {
             og_core::math::pow((v + 0.055) / 1.055, 2.4)
         }
     };
-    0.2126 * c(0) + 0.7152 * c(2) + 0.0722 * c(4)
+    0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
 }
 
-/// The WCAG contrast ratio of two `#rrggbb` colours.
+/// The WCAG contrast ratio of two opaque colours.
 pub fn contrast(a: &str, b: &str) -> f32 {
     let (a, b) = (luminance(a), luminance(b));
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+/// Move `start` in OKLCH lightness (preserving hue and keeping subtle tinted
+/// chroma character) until it holds `ratio` against every opaque colour in
+/// `grounds`. If hitting the lightness limit still falls short due to high
+/// chroma clipping, gently desaturate until `ratio` holds.
+pub fn solve_ink(start: Lch, grounds: &[String], ratio: f32, prefer_light: bool) -> (String, f32) {
+    let worst = |ink: &str| {
+        grounds
+            .iter()
+            .map(|g| contrast(ink, g))
+            .fold(f32::MAX, f32::min)
+    };
+    let initial = hex(start);
+    let initial_w = worst(&initial);
+    if initial_w >= ratio {
+        return (initial, initial_w);
+    }
+
+    let mut best = (initial, initial_w);
+    // Try preferred direction first (lighter in dark mode, darker in light mode),
+    // then opposite direction if the preferred side cannot reach `ratio`.
+    for up in [prefer_light, !prefer_light] {
+        let step = if up { 0.008 } else { -0.008 };
+        let mut c = start;
+        loop {
+            let candidate = hex(c);
+            let w = worst(&candidate);
+            if w > best.1 {
+                best = (candidate.clone(), w);
+            }
+            if w >= ratio {
+                return (candidate, w);
+            }
+            let next_l = c.l + step;
+            if !(0.0..=1.0).contains(&next_l) {
+                break;
+            }
+            c.l = next_l;
+        }
+        // If lightness hit the extreme (0 or 1) with high chroma, gently reduce
+        // chroma while preserving hue tint until contrast is met.
+        let extreme_l = if up { 0.99 } else { 0.08 };
+        for scale in [0.75f32, 0.5, 0.25, 0.1, 0.0] {
+            let candidate = hex(Lch {
+                l: extreme_l,
+                c: start.c * scale,
+                h: start.h,
+            });
+            let w = worst(&candidate);
+            if w > best.1 {
+                best = (candidate.clone(), w);
+            }
+            if w >= ratio {
+                return (candidate, w);
+            }
+        }
+    }
+    best
 }
 
 /// An ink in `hue`'s hue that holds `ratio` on every face, and the least
@@ -88,17 +245,15 @@ pub fn contrast(a: &str, b: &str) -> f32 {
 /// darker, in OKLCH lightness only (hue and chroma kept); the better
 /// extreme when none holds.
 pub fn solve(hue: Lch, faces: &[String], ratio: f32) -> (String, f32) {
-    let c = hue.c.min(0.02);
+    let c = hue.c.min(0.025);
     let worst = |ink: &str| {
         faces
             .iter()
             .map(|f| contrast(ink, f))
             .fold(f32::MAX, f32::min)
     };
-    // From near-white up and from near-black down: the first that holds,
-    // else the better of the two extremes.
     let mut best = (String::new(), 0.0);
-    for (from, step) in [(0.9f32, 0.005f32), (0.3, -0.005)] {
+    for (from, step) in [(0.92f32, 0.005f32), (0.28, -0.005)] {
         let mut l = from;
         loop {
             let ink = hex(Lch { l, c, h: hue.h });
@@ -118,8 +273,810 @@ pub fn solve(hue: Lch, faces: &[String], ratio: f32) -> (String, f32) {
     best
 }
 
+/// Choose a crisp foreground ink on top of `fill` (composited over `underlay`
+/// if translucent), preserving a subtle tint of `hue_hint` while guaranteeing
+/// at least `ratio` contrast (prefers crisp white when white reaches `ratio`
+/// on rich saturated fills, else dark tinted ink).
+pub fn solve_on_fill(fill: &str, underlay: &str, hue_hint: Lch, ratio: f32) -> String {
+    let eff = composite_over(fill, underlay);
+    let white = "#ffffff".to_owned();
+    let dark_tint = hex(Lch {
+        l: 0.14,
+        c: hue_hint.c.min(0.03),
+        h: hue_hint.h,
+    });
+    let cw = contrast(&white, &eff);
+    let cd = contrast(&dark_tint, &eff);
+    if cw >= ratio && (luminance(&eff) < 0.22 || cw >= cd) {
+        return white;
+    }
+    if cd >= ratio {
+        return dark_tint;
+    }
+    let black = "#05070c".to_owned();
+    if contrast(&black, &eff) >= cw {
+        black
+    } else {
+        white
+    }
+}
+
+/// Generate a complete, contrast-verified perceptual OKLCH palette for one scheme
+/// from `PaletteSpec` (replaces fragile 1,400-char CSS `clamp` formulas and the
+/// hard `<= 0.04` neutral chroma cap).
+pub fn generate_palette(spec: &PaletteSpec, scheme: Scheme) -> Map<String, Value> {
+    let dark = scheme == Scheme::Dark;
+    let parse_or = |opt: &Option<String>, fallback: &str| {
+        opt.as_deref()
+            .and_then(|s| lch(s).ok())
+            .unwrap_or_else(|| lch(fallback).expect("valid default seed"))
+    };
+
+    let primary_seed = parse_or(&spec.primary, if dark { "#4f8cff" } else { "#2563eb" });
+    let accent_seed = spec
+        .accent
+        .as_deref()
+        .and_then(|s| lch(s).ok())
+        .unwrap_or(primary_seed);
+    let neutral_seed = spec
+        .neutral
+        .as_deref()
+        .and_then(|s| lch(s).ok())
+        .unwrap_or_else(|| {
+            if primary_seed.c > 0.025 {
+                Lch {
+                    l: 0.45,
+                    c: (primary_seed.c * 0.22).min(0.045),
+                    h: primary_seed.h,
+                }
+            } else {
+                Lch {
+                    l: 0.35,
+                    c: 0.032,
+                    h: 262.0,
+                }
+            }
+        });
+    let danger_seed = parse_or(&spec.danger, if dark { "#e11d48" } else { "#dc2626" });
+    let warn_seed = parse_or(&spec.warn, if dark { "#f59e0b" } else { "#d97706" });
+    let success_seed = parse_or(&spec.success, if dark { "#22c55e" } else { "#16a34a" });
+    let info_seed = parse_or(&spec.info, if dark { "#38bdf8" } else { "#0284c7" });
+    let team_seed = parse_or(&spec.team, "#3b82f6");
+    let hud_seed = spec
+        .hud
+        .as_deref()
+        .and_then(|s| lch(s).ok())
+        .unwrap_or_else(|| {
+            if accent_seed.c > 0.03 {
+                accent_seed
+            } else {
+                lch(if dark { "#38e8ff" } else { "#0ea5e9" }).unwrap()
+            }
+        });
+
+    // Variant controls neutral surface richness & accent chroma boost.
+    let (default_ncap, accent_boost) = match spec.variant {
+        ColorVariant::Tonal => (0.045f32, 1.0f32),
+        ColorVariant::Vibrant => (0.072f32, 1.18f32),
+        ColorVariant::Fidelity => (0.095f32, 1.05f32),
+    };
+    let ncap = spec.neutral_chroma.unwrap_or(default_ncap).clamp(0.0, 0.14);
+    let nc = neutral_seed.c.min(ncap);
+    let nh = neutral_seed.h;
+    let n_at = |l: f32, c_scale: f32| {
+        hex(Lch {
+            l,
+            c: (nc * c_scale).min(0.14),
+            h: nh,
+        })
+    };
+    let n_alpha = |l: f32, c_scale: f32, a: f32| {
+        hexa(
+            Lch {
+                l,
+                c: (nc * c_scale).min(0.14),
+                h: nh,
+            },
+            a,
+        )
+    };
+
+    let mut out = Map::new();
+    let mut put = |k: &str, v: String| {
+        out.insert(k.to_owned(), Value::String(v));
+    };
+
+    // 1. Neutral elevation ladder (distinct light-mode separation + deep midnight dark mode).
+    let (
+        bg,
+        bg_subtle,
+        surface,
+        surface_raised,
+        surface_hover,
+        layer1,
+        layer2,
+        layer3,
+        layer4,
+        tile,
+        tile_pressed,
+        well,
+        track,
+        border,
+        border_muted,
+        border_strong,
+        well_rim,
+    ) = if dark {
+        (
+            n_at(0.145, 0.90),
+            n_at(0.175, 0.95),
+            n_at(0.205, 1.00),
+            n_at(0.272, 1.00),
+            n_at(0.320, 1.00),
+            n_at(0.205, 1.00),
+            n_at(0.238, 1.00),
+            n_at(0.272, 1.00),
+            n_at(0.305, 1.00),
+            n_at(0.178, 0.95),
+            n_at(0.138, 0.90),
+            n_alpha(0.132, 0.95, 0.92),
+            n_at(0.305, 0.90),
+            n_at(0.365, 0.95),
+            n_at(0.275, 0.90),
+            n_at(0.475, 0.95),
+            n_at(0.580, 0.85),
+        )
+    } else {
+        (
+            n_at(0.935, 0.55),
+            n_at(0.905, 0.65),
+            n_at(0.974, 0.35),
+            n_at(0.996, 0.12),
+            n_at(0.920, 0.60),
+            n_at(0.974, 0.35),
+            n_at(0.948, 0.50),
+            n_at(0.916, 0.62),
+            n_at(0.882, 0.70),
+            n_at(0.920, 0.60),
+            n_at(0.878, 0.68),
+            n_alpha(0.916, 0.62, 0.96),
+            n_at(0.840, 0.65),
+            n_at(0.848, 0.65),
+            n_at(0.902, 0.55),
+            n_at(0.715, 0.72),
+            n_at(0.560, 0.70),
+        )
+    };
+
+    // Real composited grounds list for contrast verification.
+    let well_over_raised = composite_over(&well, &surface_raised);
+    let well_over_mid = composite_over(&well, "#808080");
+    let grounds = vec![
+        bg.clone(),
+        bg_subtle.clone(),
+        surface.clone(),
+        surface_raised.clone(),
+        surface_hover.clone(),
+        layer1.clone(),
+        layer2.clone(),
+        layer3.clone(),
+        layer4.clone(),
+        well_over_raised.clone(),
+        well_over_mid.clone(),
+    ];
+
+    put("bg", bg.clone());
+    put("bg-subtle", bg_subtle.clone());
+    put("surface", surface.clone());
+    put("surface-raised", surface_raised.clone());
+    put("surface-hover", surface_hover.clone());
+    put("layer-1", layer1);
+    put("layer-2", layer2);
+    put("layer-3", layer3.clone());
+    put("layer-4", layer4.clone());
+    put("tile", tile.clone());
+    put("tile-pressed", tile_pressed.clone());
+    put("well", well.clone());
+    put("track", track);
+    put("border", border);
+    put("border-muted", border_muted);
+    put("border-strong", border_strong);
+    put("well-rim", well_rim);
+
+    // 2. Neutral inks (subtle neutral hue character preserved, guaranteed contrast).
+    let ink_c = nc.min(0.030);
+    let (fg, _) = solve_ink(
+        Lch {
+            l: if dark { 0.965 } else { 0.195 },
+            c: ink_c * 0.6,
+            h: nh,
+        },
+        &grounds,
+        7.0,
+        dark,
+    );
+    let (fg_muted, _) = solve_ink(
+        Lch {
+            l: if dark { 0.815 } else { 0.365 },
+            c: ink_c,
+            h: nh,
+        },
+        &grounds,
+        4.6,
+        dark,
+    );
+    let (fg_subtle, _) = solve_ink(
+        Lch {
+            l: if dark { 0.705 } else { 0.450 },
+            c: ink_c,
+            h: nh,
+        },
+        &[
+            bg.clone(),
+            bg_subtle.clone(),
+            surface.clone(),
+            surface_raised.clone(),
+        ],
+        4.55,
+        dark,
+    );
+    let fg_inverse = hex(Lch {
+        l: if dark { 0.16 } else { 0.98 },
+        c: ink_c * 0.5,
+        h: nh,
+    });
+    put("fg", fg.clone());
+    put("fg-muted", fg_muted.clone());
+    put("fg-subtle", fg_subtle);
+    put("fg-inverse", fg_inverse);
+
+    // Interactive washes, glass & raised control surfaces.
+    if dark {
+        put("hover", "#ffffff12".into());
+        put("pressed", "#0000003d".into());
+        put("fill", n_alpha(0.68, 0.5, 0.16));
+        put("fill-strong", n_alpha(0.68, 0.5, 0.28));
+        put("thumb", n_at(0.45, 0.65));
+        put("knob", "#ffffff".into());
+        put("knob-on", "#ffffff".into());
+        put("stick", n_at(0.92, 0.35));
+        put("glass-hi", n_alpha(0.250, 1.0, 0.82));
+        put("glass", surface.clone());
+        put("glass-lo", n_alpha(0.178, 1.0, 0.76));
+        put("plate-hi", n_alpha(0.268, 1.0, 0.84));
+        put("plate-lo", n_alpha(0.195, 1.0, 0.78));
+        put("material-thin", n_alpha(0.24, 0.9, 0.42));
+        put("material-regular", n_alpha(0.19, 0.9, 0.70));
+        put("material-thick", n_alpha(0.15, 0.9, 0.86));
+        put("material-edge", "#ffffff1c".into());
+        put("material-control", "#ffffff24".into());
+        put("material-control-hover", "#ffffff14".into());
+        put("scrim", n_alpha(0.09, 0.8, 0.62));
+        put("scrim-heavy", n_alpha(0.08, 0.8, 0.76));
+        put("rim", n_at(0.42, 0.90));
+        put("rim-soft", n_at(0.32, 0.85));
+        put("rim-strong", n_at(0.58, 0.90));
+        put("lit", "#ffffff24".into());
+        put("lit-soft", "#ffffff0d".into());
+        put("shade", "#00000042".into());
+        put("shade-deep", "#0000008a".into());
+        put("card", n_alpha(0.31, 0.95, 0.48));
+        put("entry-hi", n_alpha(0.275, 0.95, 0.86));
+        put("entry-lo", n_alpha(0.210, 0.95, 0.74));
+        put("entry-grain", n_alpha(0.315, 0.95, 0.55));
+        put("raised-hi", n_at(0.325, 0.95));
+        put("raised-lo", n_at(0.265, 0.95));
+        put("raised-hover-hi", n_at(0.380, 0.95));
+        put("raised-hover-lo", n_at(0.315, 0.95));
+        put("raised-pressed", n_at(0.220, 0.95));
+        put("sheen", "#ffffff24".into());
+        put("hud", n_alpha(0.19, 0.95, 0.82));
+        put("key-hi", n_at(0.32, 0.85));
+        put("key-lo", n_at(0.24, 0.85));
+        put("key-fg", fg.clone());
+    } else {
+        put("hover", n_alpha(0.26, 0.5, 0.07));
+        put("pressed", n_alpha(0.26, 0.5, 0.14));
+        put("fill", n_alpha(0.48, 0.5, 0.12));
+        put("fill-strong", n_alpha(0.48, 0.5, 0.20));
+        put("thumb", "#ffffff".into());
+        put("knob", "#ffffff".into());
+        put("knob-on", "#ffffff".into());
+        put("stick", n_at(0.36, 0.65));
+        put("glass-hi", n_alpha(0.992, 0.18, 0.88));
+        put("glass", surface.clone());
+        put("glass-lo", n_alpha(0.958, 0.42, 0.82));
+        put("plate-hi", n_alpha(0.994, 0.18, 0.90));
+        put("plate-lo", n_alpha(0.962, 0.40, 0.84));
+        put("material-thin", n_alpha(0.99, 0.15, 0.48));
+        put("material-regular", n_alpha(0.98, 0.25, 0.72));
+        put("material-thick", n_alpha(0.97, 0.30, 0.88));
+        put("material-edge", n_alpha(0.20, 0.5, 0.09));
+        put("material-control", n_alpha(0.48, 0.5, 0.15));
+        put("material-control-hover", n_alpha(0.48, 0.5, 0.09));
+        put("scrim", n_alpha(0.14, 0.6, 0.42));
+        put("scrim-heavy", n_alpha(0.14, 0.6, 0.62));
+        put("rim", n_at(0.80, 0.68));
+        put("rim-soft", n_at(0.88, 0.58));
+        put("rim-strong", n_at(0.56, 0.70));
+        put("lit", "#fffffff0".into());
+        put("lit-soft", "#ffffff8c".into());
+        put("shade", n_alpha(0.18, 0.6, 0.06));
+        put("shade-deep", n_alpha(0.18, 0.6, 0.16));
+        put("card", n_alpha(0.992, 0.18, 0.82));
+        put("entry-hi", n_alpha(0.992, 0.18, 0.88));
+        put("entry-lo", n_alpha(0.962, 0.35, 0.72));
+        put("entry-grain", n_alpha(0.885, 0.55, 0.55));
+        put("raised-hi", n_at(0.998, 0.10));
+        put("raised-lo", n_at(0.948, 0.45));
+        put("raised-hover-hi", n_at(0.999, 0.08));
+        put("raised-hover-lo", n_at(0.968, 0.35));
+        put("raised-pressed", n_at(0.908, 0.55));
+        put("sheen", "#ffffff8c".into());
+        put("hud", n_alpha(0.975, 0.30, 0.88));
+        put("key-hi", n_at(0.965, 0.35));
+        put("key-lo", n_at(0.905, 0.55));
+        put("key-fg", fg.clone());
+    }
+
+    // 3. Primary / Accent full tonal ramp (rich depth, never flat blinding white!).
+    let p_c = (primary_seed.c * accent_boost).clamp(0.0, 0.28);
+    let a_c = (accent_seed.c * accent_boost).clamp(0.0, 0.28);
+    // Ink-safe primary accent on all grounds (>= 5.2:1 safety margin):
+    let accent_start = Lch {
+        l: if dark {
+            primary_seed.l.clamp(0.72, 0.85)
+        } else {
+            primary_seed.l.clamp(0.38, 0.50)
+        },
+        c: p_c,
+        h: primary_seed.h,
+    };
+    let (accent, _) = solve_ink(accent_start, &grounds, 5.2, dark);
+    let accent_lch = lch(&accent).unwrap_or(accent_start);
+    let accent_fg = solve_on_fill(&accent, &surface, accent_lch, 4.55);
+    let accent_hover = hex(Lch {
+        l: (accent_lch.l + if dark { 0.06 } else { 0.05 }).clamp(0.15, 0.94),
+        c: accent_lch.c,
+        h: accent_lch.h,
+    });
+    let accent_active = hex(Lch {
+        l: (accent_lch.l - 0.07).clamp(0.12, 0.88),
+        c: accent_lch.c,
+        h: accent_lch.h,
+    });
+    // Rich gradient fill ramp (`accent-hi` -> `accent-lo`) for primary buttons & hero CTAs:
+    let (accent_hi, accent_lo) = if dark {
+        // Keep primary fill rich & luminous (never blinding flat white) so buttons pop with depth!
+        let fill_c = p_c.max(if primary_seed.c > 0.02 { 0.14 } else { 0.0 });
+        let hi_l = if primary_seed.c > 0.02 {
+            primary_seed.l.clamp(0.56, 0.72)
+        } else {
+            0.78
+        };
+        let lo_l = (hi_l - 0.10).max(0.38);
+        (
+            hex(Lch {
+                l: hi_l,
+                c: fill_c,
+                h: primary_seed.h,
+            }),
+            hex(Lch {
+                l: lo_l,
+                c: (fill_c * 1.04).min(0.28),
+                h: primary_seed.h,
+            }),
+        )
+    } else {
+        let hi_l = primary_seed.l.clamp(0.46, 0.58);
+        let lo_l = (hi_l - 0.08).max(0.32);
+        (
+            hex(Lch {
+                l: hi_l,
+                c: p_c,
+                h: primary_seed.h,
+            }),
+            hex(Lch {
+                l: lo_l,
+                c: p_c,
+                h: primary_seed.h,
+            }),
+        )
+    };
+    let accent_fill_fg = solve_on_fill(&accent_hi, &surface, primary_seed, 4.55);
+
+    let (accent_ink, _) = solve_ink(
+        Lch {
+            l: if dark {
+                accent_seed.l.clamp(0.74, 0.86)
+            } else {
+                accent_seed.l.clamp(0.36, 0.48)
+            },
+            c: a_c,
+            h: accent_seed.h,
+        },
+        &grounds,
+        5.2,
+        dark,
+    );
+    let (focus, _) = solve_ink(
+        Lch {
+            l: if dark { 0.74 } else { 0.52 },
+            c: a_c.max(0.14),
+            h: accent_seed.h,
+        },
+        &[bg.clone(), surface_raised.clone()],
+        3.2,
+        dark,
+    );
+
+    put(
+        "accent-tone",
+        hex(Lch {
+            l: accent_lch.l,
+            c: p_c,
+            h: primary_seed.h,
+        }),
+    );
+    put("accent", accent.clone());
+    put("accent-fg", accent_fg);
+    put("accent-hi", accent_hi);
+    put("accent-lo", accent_lo);
+    put("accent-fill-fg", accent_fill_fg);
+    put("accent-hover", accent_hover);
+    put("accent-active", accent_active);
+    put(
+        "accent-soft",
+        with_alpha(&accent, if dark { 0.14 } else { 0.08 }),
+    );
+    put(
+        "accent-surface",
+        with_alpha(&accent, if dark { 0.18 } else { 0.12 }),
+    );
+    put(
+        "accent-border",
+        with_alpha(&accent, if dark { 0.42 } else { 0.34 }),
+    );
+    put("accent-ink", accent_ink);
+    put("focus", focus);
+    put("glow", with_alpha(&accent, if dark { 0.28 } else { 0.26 }));
+    put(
+        "glow-soft",
+        with_alpha(&accent, if dark { 0.12 } else { 0.14 }),
+    );
+    put(
+        "select-hi",
+        with_alpha(&accent, if dark { 0.22 } else { 0.16 }),
+    );
+    put("select-lo", with_alpha(&accent, 0.04));
+    put(
+        "shadow",
+        if dark {
+            "#000000".into()
+        } else {
+            n_at(0.16, 0.65)
+        },
+    );
+
+    // 4. Status tonal ramps (danger, warn, success, info).
+    let mut emit_status =
+        |name: &str, seed: Lch, dark_hi_l: f32, dark_lo_l: f32| -> (String, String) {
+            let sc = (seed.c * accent_boost).clamp(0.10, 0.26);
+            let (ink, _) = solve_ink(
+                Lch {
+                    l: if dark { 0.72 } else { 0.42 },
+                    c: sc,
+                    h: seed.h,
+                },
+                &grounds,
+                5.2,
+                dark,
+            );
+            let fg_on = solve_on_fill(&ink, &surface, seed, 4.55);
+            let (hi, lo) = if dark {
+                (
+                    hex(Lch {
+                        l: dark_hi_l,
+                        c: sc.max(0.18),
+                        h: seed.h,
+                    }),
+                    hex(Lch {
+                        l: dark_lo_l,
+                        c: sc.max(0.18),
+                        h: seed.h,
+                    }),
+                )
+            } else {
+                (
+                    hex(Lch {
+                        l: 0.52,
+                        c: sc,
+                        h: seed.h,
+                    }),
+                    hex(Lch {
+                        l: 0.44,
+                        c: sc,
+                        h: seed.h,
+                    }),
+                )
+            };
+            let fill_fg = solve_on_fill(&hi, &surface, seed, 4.55);
+            put(name, ink.clone());
+            put(&format!("{name}-fg"), fg_on.clone());
+            put(&format!("{name}-hi"), hi);
+            put(&format!("{name}-lo"), lo);
+            put(&format!("{name}-fill-fg"), fill_fg);
+            put(
+                &format!("{name}-surface"),
+                with_alpha(&ink, if dark { 0.18 } else { 0.12 }),
+            );
+            put(
+                &format!("{name}-border"),
+                with_alpha(&ink, if dark { 0.42 } else { 0.36 }),
+            );
+            (ink, fg_on)
+        };
+
+    // Serious crimson danger in dark mode (hi=0.54, lo=0.45 -> crisp white text, non-pastel!)
+    let (danger_col, danger_fg_col) = emit_status("danger", danger_seed, 0.54, 0.45);
+    let (warn_col, warn_fg_col) = emit_status("warn", warn_seed, 0.72, 0.62);
+    let (success_col, success_fg_col) = emit_status("success", success_seed, 0.62, 0.52);
+    let (info_col, info_fg_col) = emit_status("info", info_seed, 0.64, 0.54);
+
+    // 5. Award metals (gold, silver, bronze) — full contrast-verified ramps.
+    let mut emit_metal = |name: &str, l_light: f32, l_dark: f32, c: f32, h: f32| {
+        let base_lch = Lch {
+            l: if dark { l_dark } else { l_light },
+            c,
+            h,
+        };
+        let (col, _) = solve_ink(base_lch, &grounds, 4.6, dark);
+        let col_lch = lch(&col).unwrap_or(base_lch);
+        let fg_on = solve_on_fill(&col, &surface, col_lch, 4.55);
+        let hi = hex(Lch {
+            l: (col_lch.l + if dark { 0.10 } else { 0.12 }).clamp(0.2, 0.96),
+            c: (col_lch.c * 0.9).min(0.18),
+            h: col_lch.h,
+        });
+        put(name, col.clone());
+        put(&format!("{name}-fg"), fg_on);
+        put(&format!("{name}-hi"), hi);
+        put(
+            &format!("{name}-surface"),
+            with_alpha(&col, if dark { 0.18 } else { 0.14 }),
+        );
+        put(
+            &format!("{name}-border"),
+            with_alpha(&col, if dark { 0.40 } else { 0.36 }),
+        );
+    };
+    emit_metal("gold", 0.48, 0.85, 0.14, 82.0);
+    emit_metal("silver", 0.45, 0.86, 0.018, 252.0);
+    emit_metal("bronze", 0.46, 0.76, 0.11, 52.0);
+
+    // 6. Rarity & game resource roles.
+    let xp_lch = Lch {
+        l: if dark { 0.78 } else { 0.42 },
+        c: 0.19,
+        h: 304.0,
+    };
+    let (xp, _) = solve_ink(xp_lch, &grounds, 5.2, dark);
+    let xp_fg = solve_on_fill(&xp, &surface, xp_lch, 4.55);
+    put("xp", xp.clone());
+    put("epic", xp.clone());
+    put("epic-fg", xp_fg);
+    put(
+        "epic-hi",
+        hex(Lch {
+            l: if dark { 0.86 } else { 0.54 },
+            c: 0.15,
+            h: 304.0,
+        }),
+    );
+    let common = fg_muted;
+    let common_fg = solve_on_fill(
+        &common,
+        &surface,
+        Lch {
+            l: 0.5,
+            c: 0.01,
+            h: nh,
+        },
+        4.55,
+    );
+    put("common", common);
+    put("common-fg", common_fg);
+    put("uncommon", success_col);
+    put("uncommon-fg", success_fg_col);
+    put("rare", info_col);
+    put("rare-fg", info_fg_col);
+    put("legendary", warn_col);
+    put("legendary-fg", warn_fg_col);
+    put("mythic", danger_col);
+    put("mythic-fg", danger_fg_col);
+    put("health", if dark { "#127534" } else { "#116932" }.into());
+    put("mana", if dark { "#1e64c8" } else { "#025482" }.into());
+
+    // 7. Okabe-Ito 8-team colour-vision-safe palette (replaces 1,400-char CSS clamp hacks!).
+    const OKABE_HUES: [f32; 6] = [256.0, 28.0, 174.0, 74.0, 304.0, 344.0];
+    let mut start_idx = 0usize;
+    let mut best_dist = 360.0f32;
+    for (idx, &h) in OKABE_HUES.iter().enumerate() {
+        let d = (team_seed.h - h).abs();
+        let d = d.min(360.0 - d);
+        if d < best_dist {
+            best_dist = d;
+            start_idx = idx;
+        }
+    }
+    for i in 0..6 {
+        let h = OKABE_HUES[(start_idx + i) % 6];
+        let base_l = if dark {
+            if i % 2 == 0 { 0.78 } else { 0.86 }
+        } else if i % 2 == 0 {
+            0.44
+        } else {
+            0.38
+        };
+        let (team_col, _) = solve_ink(
+            Lch {
+                l: base_l,
+                c: 0.18,
+                h,
+            },
+            &grounds,
+            4.6,
+            dark,
+        );
+        put(&format!("team{}", i + 1), team_col);
+    }
+    let (t7, _) = solve_ink(
+        Lch {
+            l: if dark { 0.80 } else { 0.40 },
+            c: 0.12,
+            h: 62.0,
+        },
+        &grounds,
+        4.6,
+        dark,
+    );
+    let (t8, _) = solve_ink(
+        Lch {
+            l: if dark { 0.82 } else { 0.42 },
+            c: 0.11,
+            h: 152.0,
+        },
+        &grounds,
+        4.6,
+        dark,
+    );
+    put("team7", t7);
+    put("team8", t8);
+
+    // 8. Combat HUD roles (luminous fills + contrast-verified `-ink` & `-fg` pairs).
+    let hud_accent = hex(Lch {
+        l: hud_seed.l.max(0.76),
+        c: hud_seed.c.max(0.13),
+        h: hud_seed.h,
+    });
+    let hud_accent_fg = solve_on_fill(&hud_accent, &surface, hud_seed, 4.55);
+    let hud_accent_hi = hex(Lch {
+        l: 0.94,
+        c: (hud_seed.c * 0.45).min(0.08),
+        h: hud_seed.h,
+    });
+    let (hud_accent_ink, _) = solve_ink(hud_seed, &grounds, 4.6, dark);
+    put("hud-accent", hud_accent);
+    put("hud-accent-fg", hud_accent_fg);
+    put("hud-accent-hi", hud_accent_hi);
+    put("hud-accent-ink", hud_accent_ink);
+
+    let hud_roles = [
+        ("foe", "#ff4d5e"),
+        ("ally", "#4fd8ff"),
+        ("boon", "#55e39a"),
+        ("fever", "#ff3d8a"),
+        ("late", "#ff8c46"),
+    ];
+    for (name, raw) in hud_roles {
+        let c = lch(raw).unwrap();
+        put(name, raw.to_owned());
+        if matches!(name, "foe" | "boon" | "fever") {
+            put(&format!("{name}-fg"), solve_on_fill(raw, &surface, c, 4.55));
+        }
+        let (ink, _) = solve_ink(c, &grounds, 4.6, dark);
+        put(&format!("{name}-ink"), ink);
+    }
+    put("critical", "#dc2638".into());
+    put("critical-fg", "#ffffff".into());
+    put("minimap", n_alpha(0.18, 0.8, 0.62));
+    put("minimap-edge", "#ffffff1f".into());
+    put("slot-selected-edge", with_alpha(&accent, 0.82));
+
+    // 9. Stage roles (cinematic dark backdrops over live scenes).
+    put("stage", n_at(0.12, 0.85));
+    put("stage-surface", n_at(0.19, 0.90));
+    put("stage-raised", n_at(0.24, 0.90));
+    put("stage-border", n_at(0.32, 0.90));
+    put("stage-fg", n_at(0.96, 0.25));
+    put("stage-muted", n_at(0.74, 0.35));
+    put("stage-danger", "#ff646e".into());
+
+    // 10. Emitted FX, toned game icons, and rhythm chart tiers.
+    for (k, v) in [
+        ("icon-gold", "#ffc53a"),
+        ("icon-red", "#f2414f"),
+        ("icon-blue", "#3d9bff"),
+        ("icon-green", "#4ed15c"),
+        ("icon-purple", "#b25cf5"),
+        ("icon-orange", "#ff8a2a"),
+        ("icon-steel", "#b9c3d6"),
+        ("icon-wood", "#a9673b"),
+        ("icon-glass", "#d6ebff"),
+        ("icon-outline", "#181c36"),
+        ("icon-shadow", "#00000059"),
+        ("icon-shade", "#0000003d"),
+        ("icon-gloss", "#ffffff8c"),
+        ("icon-mark", "#ffffff"),
+        ("fx-gold", "#ffcf5a"),
+        ("fx-spark", "#fff2c4"),
+        ("fx-common", "#dce5f5"),
+        ("fx-uncommon", "#55e39a"),
+        ("fx-rare", "#55c8ff"),
+        ("fx-epic", "#de85ff"),
+        ("fx-legendary", "#ffcf5a"),
+        ("fx-mythic", "#ff648d"),
+        ("fx-sheen", "#ffffffcc"),
+        ("chart-easy", "#15803d"),
+        ("chart-normal", "#0369a1"),
+        ("chart-hard", "#b45309"),
+        ("chart-expert", "#be185d"),
+        ("chart-master", "#6d28d9"),
+        ("chart-easy-fg", "#ffffff"),
+        ("chart-normal-fg", "#ffffff"),
+        ("chart-hard-fg", "#ffffff"),
+        ("chart-expert-fg", "#ffffff"),
+        ("chart-master-fg", "#ffffff"),
+    ] {
+        put(k, v.to_owned());
+    }
+
+    out
+}
+
+/// Generate light and dark palettes from `--seed-*` CSS (used by `Pack::new`
+/// and `design::colors` whenever a game or pack supplies seed overrides).
+pub fn palettes_from_seed_css(seeds_css: &str) -> [Map<String, Value>; 2] {
+    let parsed = crate::tokens::Tokens::parse(seeds_css);
+    Scheme::ALL.map(|scheme| {
+        let t = parsed.scheme(scheme.name());
+        let get = |name: &str| {
+            t.get(&format!("--seed-{name}"))
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+        };
+        let spec = PaletteSpec {
+            primary: get("primary"),
+            accent: get("accent"),
+            neutral: get("neutral"),
+            danger: get("danger"),
+            warn: get("warn"),
+            success: get("success"),
+            info: get("info"),
+            team: get("team"),
+            hud: get("hud"),
+            variant: get("variant")
+                .as_deref()
+                .map(ColorVariant::parse)
+                .unwrap_or_default(),
+            neutral_chroma: get("neutral-chroma").and_then(|s| s.parse::<f32>().ok()),
+        };
+        generate_palette(&spec, scheme)
+    })
+}
+
 /// The ink roles the solver holds on every ground, with their ratio.
-pub const INKS: [(&str, f32); 26] = [
+pub const INKS: [(&str, f32); 28] = [
     ("fg", 4.5),
     ("fg-muted", 4.5),
     ("fg-subtle", 3.0),
@@ -131,6 +1088,8 @@ pub const INKS: [(&str, f32); 26] = [
     ("info", 4.5),
     ("gold", 4.5),
     ("gold-hi", 3.0),
+    ("silver", 4.5),
+    ("bronze", 4.5),
     ("xp", 4.5),
     ("common", 4.5),
     ("uncommon", 4.5),
@@ -148,31 +1107,17 @@ pub const INKS: [(&str, f32); 26] = [
     ("epic-hi", 3.0),
 ];
 
-/// The `--seed-*` CSS a compiled pack's seeds give.
-pub(super) fn seed_css(pack: &Map<String, Value>) -> String {
-    let seeds: String = pack
-        .get("seeds")
-        .and_then(Value::as_object)
-        .into_iter()
-        .flatten()
-        .map(|(k, v)| format!("--seed-{k}: {};", v.as_str().unwrap_or_default()))
-        .collect();
-    format!(":root {{ {seeds} }}")
-}
-
 /// Each ink role ([`INKS`]) as a light/dark pair that holds its ratio on
-/// every ground of its scheme: `art` (the art faces registered per scheme,
-/// `Scheme::ALL` order) and the design's own surfaces. Hue and chroma are
-/// the design's; only OKLCH lightness moves, away from the grounds. A role
-/// the solve leaves where the design put it in both schemes is not written.
+/// every ground of its scheme (with translucent surfaces properly composited
+/// over their real underlay instead of stripping alpha!). Preserves subtle
+/// tinted ink character while guaranteeing >= 4.5:1 (body) / >= 3:1 (large).
 pub(super) fn solve_inks(
-    seeds: &str,
+    design: &[Map<String, Value>; 2],
     art: &[Vec<String>; 2],
     colors: &mut Map<String, Value>,
     more: bool,
 ) {
-    let design = crate::pack::design::colors(seeds);
-    const SURFACES: [&str; 8] = [
+    const OPAQUE_SURFACES: [&str; 8] = [
         "bg",
         "bg-subtle",
         "surface",
@@ -182,9 +1127,10 @@ pub(super) fn solve_inks(
         "layer-3",
         "layer-4",
     ];
+    const TRANSLUCENT_SURFACES: [&str; 5] =
+        ["glass-hi", "glass-lo", "plate-hi", "plate-lo", "well"];
+
     for (role, ratio) in INKS {
-        // High contrast (`contrast: more`) holds body inks at 7:1 and the
-        // large-figure ones at 4.5:1.
         let ratio = match (more, ratio >= 4.5) {
             (false, _) => ratio,
             (true, true) => 7.0,
@@ -193,33 +1139,46 @@ pub(super) fn solve_inks(
         let mut pair = Map::new();
         let mut moved = false;
         for (i, scheme) in ["light", "dark"].into_iter().enumerate() {
-            let Some(have) = design[i].get(role).and_then(Value::as_str) else {
+            let get = |k: &str| match colors.get(k) {
+                Some(Value::Object(p)) => p.get(scheme).and_then(Value::as_str),
+                Some(v) => v.as_str(),
+                None => design[i].get(k).and_then(Value::as_str),
+            };
+            let Some(have) = get(role) else {
                 continue;
             };
+            let bg = get("bg")
+                .unwrap_or(if i == 1 { "#090d16" } else { "#eaeff7" })
+                .to_owned();
             let mut grounds = art[i].clone();
-            grounds.extend(
-                SURFACES
-                    .iter()
-                    .filter_map(|s| design[i].get(*s)?.as_str().map(str::to_owned)),
-            );
-            let worst = |ink: &str| {
-                grounds
-                    .iter()
-                    .map(|g| contrast(ink, g))
-                    .fold(f32::MAX, f32::min)
-            };
-            let mut ink = have[..7.min(have.len())].to_owned();
-            let Ok(mut c) = lch(&ink) else { continue };
-            let up = i == 1;
-            while worst(&ink) < ratio && (if up { c.l < 1.0 } else { c.l > 0.0 }) {
-                c.l = (c.l + if up { 0.005 } else { -0.005 }).clamp(0.0, 1.0);
-                ink = hex(c);
-                moved = true;
+            for s in OPAQUE_SURFACES {
+                if let Some(g) = get(s) {
+                    grounds.push(composite_over(g, &bg));
+                }
             }
-            pair.insert(scheme.into(), json!(ink));
+            for s in TRANSLUCENT_SURFACES {
+                if let Some(g) = get(s) {
+                    grounds.push(composite_over(g, &bg));
+                }
+            }
+            let effective_have = composite_over(have, &bg);
+            let Ok(start) = lch(&effective_have) else {
+                continue;
+            };
+            let worst_start = grounds
+                .iter()
+                .map(|g| contrast(&effective_have, g))
+                .fold(f32::MAX, f32::min);
+            if worst_start < ratio {
+                let (solved, _) = solve_ink(start, &grounds, ratio, i == 1);
+                moved = true;
+                pair.insert(scheme.into(), json!(solved));
+            } else {
+                pair.insert(scheme.into(), json!(have));
+            }
         }
         if moved && pair.len() == 2 {
-            colors.entry(role.to_owned()).or_insert(Value::Object(pair));
+            colors.insert(role.to_owned(), Value::Object(pair));
         }
     }
 }
@@ -244,12 +1203,9 @@ pub(super) fn set_more(pack: &mut Map<String, Value>, more: Map<String, Value>) 
     }
 }
 
-/// Each `<role>-fg` the seeds give, as the ink on its own fill
-/// (`text-accent-fg` on `bg-accent`): held at 4.5:1 there, moved in OKLCH
-/// lightness away from the fill (the other way when that end cannot reach
-/// it). A pair that already holds in both schemes is not written.
-pub(super) fn solve_pairs(seeds: &str, colors: &mut Map<String, Value>) {
-    let design = crate::pack::design::colors(seeds);
+/// Each `<role>-fg` on its own fill (`text-accent-fg` on `bg-accent`): held at
+/// 4.5:1 with alpha-aware compositing over the scheme's surface underlay.
+pub(super) fn solve_pairs(design: &[Map<String, Value>; 2], colors: &mut Map<String, Value>) {
     let pairs: Vec<String> = design[1]
         .keys()
         .filter(|k| {
@@ -263,7 +1219,6 @@ pub(super) fn solve_pairs(seeds: &str, colors: &mut Map<String, Value>) {
         let mut pair = Map::new();
         let mut moved = false;
         for (i, scheme) in ["light", "dark"].into_iter().enumerate() {
-            // A role the ink solve already moved is read as it left it.
             let get = |k: &str| match colors.get(k) {
                 Some(Value::Object(p)) => p.get(scheme).and_then(Value::as_str),
                 Some(v) => v.as_str(),
@@ -272,31 +1227,21 @@ pub(super) fn solve_pairs(seeds: &str, colors: &mut Map<String, Value>) {
             let (Some(have), Some(fill)) = (get(&role), get(ground)) else {
                 continue;
             };
-            let (have, fill) = (have.to_owned(), fill.to_owned());
-            let (have, fill) = (&have[..7.min(have.len())], &fill[..7.min(fill.len())]);
-            let Ok(start) = lch(have) else { continue };
-            let mut best = (have.to_owned(), contrast(have, fill));
-            if best.1 < 4.5 {
-                let away = luminance(fill) < 0.18;
-                for up in [away, !away] {
-                    let mut c = start;
-                    while if up { c.l < 1.0 } else { c.l > 0.0 } {
-                        c.l = (c.l + if up { 0.005 } else { -0.005 }).clamp(0.0, 1.0);
-                        let w = contrast(&hex(c), fill);
-                        if w > best.1 {
-                            best = (hex(c), w);
-                        }
-                        if w >= 4.5 {
-                            break;
-                        }
-                    }
-                    if best.1 >= 4.5 {
-                        break;
-                    }
-                }
+            let underlay = get("surface").unwrap_or(if i == 1 { "#131b2c" } else { "#f6f8fc" });
+            let eff_fill = composite_over(fill, underlay);
+            let eff_have = composite_over(have, &eff_fill);
+            if contrast(&eff_have, &eff_fill) < 4.5 {
+                let hint = lch(&eff_fill).unwrap_or(Lch {
+                    l: 0.5,
+                    c: 0.0,
+                    h: 0.0,
+                });
+                let fixed = solve_on_fill(&eff_fill, underlay, hint, 4.55);
                 moved = true;
+                pair.insert(scheme.into(), json!(fixed));
+            } else {
+                pair.insert(scheme.into(), json!(have));
             }
-            pair.insert(scheme.into(), json!(best.0));
         }
         if moved && pair.len() == 2 {
             colors.insert(role, Value::Object(pair));

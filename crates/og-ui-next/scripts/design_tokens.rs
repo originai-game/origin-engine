@@ -521,11 +521,6 @@ pub fn generate(dir: &Path) -> Result<String, String> {
     for (prefix, base, over) in [
         ("seed", &["seed"][..], &["dark", "seed"][..]),
         ("color", &["color"], &["dark", "color"]),
-        (
-            "linear-color",
-            &["linear", "color"],
-            &["linear", "dark", "color"],
-        ),
     ] {
         let Some(Value::Object(lights)) = group(&mut tree, base).map(std::mem::take) else {
             return Err(format!("the tokens have no {}", base.join(".")));

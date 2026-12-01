@@ -1,24 +1,3 @@
 {
-  "about": "The current entry on a drawn sticker that glides between entries and lifts it a little, every entry on its own plate (Fall Guys, Brawl Stars). Holes: menu-gap, line, entry (an entry's ink and states), entry-danger (a danger entry's art and ink), row-art (the selected row's plate), row-on (a selected row's ink).",
-  "variants": {
-    "MenuList.frame": "flex-col {menu-gap}",
-    "MenuList.indicator": "absolute -inset-1 nine-entry-on pointer-events-none glide-menu",
-    "MenuList.indicator.danger": "",
-    "MenuList.cursor": "hidden",
-    "MenuList.chevron": "hidden",
-    "MenuList.label": "text-start font-display text-menu @sm/menu:text-menu-wide leading-tight",
-    "MenuList.label.md": "text-menu-minor @sm/menu:text-menu-minor-wide",
-    "MenuList.line": "text-start text-sm {line} whitespace-nowrap overflow-hidden",
-    "Button.plate.menu": "relative w-full justify-start py-2 pl-7 pr-5 pb-3 nine-entry {entry} data-current:scale-105 focus-visible:scale-105 focus-visible:outline-hairline focus-visible:outline-transparent",
-    "Button.plate.menu-danger": "relative w-full justify-start py-2 pl-7 pr-5 pb-3 {entry-danger} data-current:scale-105 focus-visible:scale-105 focus-visible:outline-hairline focus-visible:outline-transparent",
-    "Row.frame.selected": "{row-art} {row-on}"
-  },
-  "params": {
-    "row-art": "nine-entry-on",
-    "menu-gap": "gap-1.5",
-    "line": "font-semibold text-fg-muted",
-    "entry": "scheme-{scheme} text-part-fg disabled:text-fg-subtle",
-    "entry-danger": "nine-entry scheme-{scheme} text-accent data-current:text-part-fg disabled:text-fg-subtle",
-    "row-on": "text-part-fg"
-  }
+  "about": "Floating lifted sticker highlight behind the current menu entry with bouncy scale lift (compiled by SurfaceRecipe)."
 }

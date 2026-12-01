@@ -1,23 +1,19 @@
 {
-  "about": "A whole-point staircase.",
+  "about": "Whole-point staircase pixel corners rendered natively via GPU corner-pixel SDF and nearest-neighbor sampling.",
+  "corner": "corner-pixel",
   "art": {
     "family": "pixel",
     "step": 1,
-    "radius": {
-      "control": 3,
-      "panel": 4,
-      "chip": 2,
-      "slot": 3
-    }
+    "radius": { "control": 3, "panel": 4, "chip": 2, "slot": 3 }
   },
   "radius": {
-    "control": 0,
-    "field": 0,
-    "block": 0,
-    "button": 0,
-    "card": 0,
-    "panel": 0,
-    "sheet": 0,
-    "capsule": 0
+    "control": 4,
+    "field": 4,
+    "block": 6,
+    "button": 6,
+    "card": 6,
+    "panel": 8,
+    "sheet": 8,
+    "capsule": 4
   }
 }

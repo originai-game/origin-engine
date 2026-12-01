@@ -1,31 +1,15 @@
 import { file, ref } from '@origingame/engine/author';
-import { images } from './parts.ts';
-
-// Cartoon: a thick warm-dark outline round everything, glossy coloured
-// buttons with a lip (blue, yellow primary, red danger), a cream panel under
-// an orange header plank, an orange button under a white halo for the
-// current choice (a selected row on the yellow plate, where the row's
-// coloured inks still read), chunky capitals (Brawl Stars, Castle Crashers,
-// Rayman Legends). Light scheme: the cream is the ground, in the outline's ink.
-// Its labels are white under the outline's stroke wherever they stand on a
-// coloured part.
+// Cartoon: chunky comic aesthetic with bold ink outlines, punchy orange/blue/gold
+// glossy lipped surfaces (`surface-lip`), crisp high-contrast inks, and bouncy
+// motion (Brawl Stars, Castle Crashers, Rayman Legends). Supports BOTH warm
+// sunlit comic cream light mode AND rich midnight-plum comic dark mode!
 export default file.theme({
-  "about": "Cartoon: a thick warm-dark outline, glossy coloured buttons with a lip, a cream panel under an orange header, an orange button under a white halo for the current choice, chunky capitals, bouncy motion (Brawl Stars, Castle Crashers, Rayman Legends).",
-  "color": { "source": "#ff7a1a", "accent": "#2a6fe0", "neutral": "#8a7560", "variant": "vibrant", "scheme": "light" },
+  "about": "Cartoon: chunky comic ink outlines, punchy orange/blue/gold lipped buttons, crisp contrast and bouncy motion in both light and dark modes.",
+  "color": { "source": "#ff7a1a", "accent": "#2563eb", "neutral": "#8a7560", "variant": "vibrant", "scheme": "light" },
   "material": "flat", "shape": "round", "type": "cartoon", "motion": "bouncy", "ornament": "none", "effects": "sheen", "sound": "cute", "icons": "sticker", "density": "touch",
   "frame": "lipped", "selection": "sticker", "pattern": "sunburst", "heading": "drop", "layout": "centered",
-  "params": {
-    "panel-pad": "px-5 pt-3 pb-6", "panel-tight": "px-2.5 pt-1.5 pb-3", "panel-rim": "border-[8px] border-b-[12px] border-transparent", "small": "font-bold",
-    "title": "self-center -mt-1 px-8 pt-2 pb-3 nine-header font-display text-2xl leading-none text-part-on text-stroke-3 text-stroke-part-fg text-shadow-pop",
-    "button-ink": "text-part-on text-stroke-3 text-stroke-part-fg", "primary-ink": "text-part-fg text-stroke-0", "danger-ink": "", "ghost-hover": "hover:text-part-orange",
-    "ghost-on": "selected:text-part-on selected:text-stroke-3 selected:text-stroke-part-fg aria-pressed:text-part-on aria-pressed:text-stroke-3 aria-pressed:text-stroke-part-fg",
-    "prompt-art": "nine-button-primary", "row-art": "nine-tab-on", "row-on": "text-part-fg",
-    "line": "font-bold text-part-on text-stroke-2 text-stroke-part-fg group-data-current/entry:text-part-fg group-data-current/entry:text-stroke-0",
-    "entry": "text-part-on text-stroke-2 text-stroke-part-fg data-current:text-part-fg data-current:text-stroke-0 data-current:-rotate-1 disabled:grayscale",
-    "entry-danger": "nine-button-danger text-part-on text-stroke-3 text-stroke-part-fg data-current:-rotate-1 disabled:grayscale"
-  },
   "pack": {
-    "images": { ...images, "celebrate-crest": { "src": ref('@styles/shared/fx/cartoon/reward-crest.svg'), "slice": 0 } },
+    "images": { "celebrate-crest": { "src": ref('@styles/shared/fx/cartoon/reward-crest.svg'), "slice": 0 } },
     "materials": { "celebrate-light": ref('@styles/shared/fx/cartoon/reward.ui-material.ts') },
     "emitters": {
       "flourish-rays": ref('@styles/shared/fx/cartoon/flourish/rays.particles.ts'),
@@ -46,23 +30,33 @@ export default file.theme({
       "sparks": ref('@styles/shared/fx/cartoon/sparks.particles.ts'), "firework": ref('@styles/shared/fx/cartoon/firework.particles.ts')
     },
     "variants": {
-      "Flourish.target": "scheme-light rounded-field bg-part-on text-part-fg",
-      "Flourish.aura": "rounded-field bg-part-orange opacity-soft shadow-glow shadow-part-orange animate-pulse",
-      "Flourish.edge": "rounded-field",
+      "Flourish.target": "corner-squircle rounded-field bg-surface-raised text-fg border-regular border-fg",
+      "Flourish.aura": "corner-squircle rounded-field bg-accent opacity-soft shadow-glow shadow-accent animate-pulse",
+      "Flourish.edge": "corner-squircle rounded-field",
       "Flourish.pose.purchase": "animate-[beat_400ms]",
       "Celebrate.badge": "animate-[zoom_400ms]",
-      "Celebrate.heading": "nine-header px-10 py-4 -rotate-3 animate-[zoom_360ms_280ms]",
-      "Celebrate.title": "font-display text-display-3xl phone:text-display-xl font-bold uppercase leading-flat text-part-on text-stroke-3 text-stroke-part-fg text-shadow-pop animate-[fade-out_100ms_1300ms]",
-      "Celebrate.value": "font-display text-display-4xl phone:text-display-3xl font-bold leading-flat text-part-fg text-shadow-none animate-[fade-out_100ms_1300ms]",
+      "Celebrate.heading": "corner-squircle rounded-card bg-accent-hi px-8 py-3 border-thick border-fg -rotate-2 animate-[zoom_360ms_280ms]",
+      "Celebrate.title": "font-display text-display-3xl phone:text-display-xl font-black uppercase leading-flat text-accent-fill-fg text-shadow-soft animate-[fade-out_100ms_1300ms]",
+      "Celebrate.value": "font-display text-display-4xl phone:text-display-3xl font-black leading-flat text-fg animate-[fade-out_100ms_1300ms]"
     },
     "theme": {
       "colors": {
-        "stage-hi": "#2a62b8", "stage-lo": "#1a3f99", "stage-glow": "#ffc61a",
-        "fg": { "light": "#22142e", "dark": "#fff6e3" }, "fg-muted": { "light": "#4f3d5c", "dark": "#e6d6bd" }, "fg-subtle": { "light": "#62506d", "dark": "#b8a88f" },
-        "gold": { "light": "#744800", "dark": "#ffcf5a" }, "xp": { "light": "#682db0", "dark": "#de85ff" }, "accent-ink": { "light": "#184ea6", "dark": "#93acf3" }, "epic": "#682db0", "part-fg": "#22142e", "part-on": "#ffffff", "part-gold": "#ffc61a", "part-orange": "#ff7a1a",
-        "accent": "#2fae45", "accent-fg": "#22142e", "track": "#3a2f52"
-      },
-      "textShadow": { "wordmark": "0 5px 0 #22142e", "pop": "0 2px 0 #22142e" }
+        "bg": { "light": "#f2e7d2", "dark": "#151024" },
+        "bg-subtle": { "light": "#e7d8bc", "dark": "#1d1630" },
+        "surface": { "light": "#fbf5e8", "dark": "#251d3d" },
+        "surface-raised": { "light": "#ffffff", "dark": "#31274f" },
+        "fg": { "light": "#1e122b", "dark": "#fff6e6" },
+        "fg-muted": { "light": "#483559", "dark": "#e0d0bd" },
+        "fg-subtle": { "light": "#5d496e", "dark": "#b8a693" },
+        "accent": { "light": "#a83c00", "dark": "#ffa34d" },
+        "accent-fg": { "light": "#ffffff", "dark": "#1a0e26" },
+        "accent-hi": { "light": "#b53d00", "dark": "#ffb024" },
+        "accent-lo": { "light": "#8f2e00", "dark": "#f08e0c" },
+        "accent-fill-fg": { "light": "#ffffff", "dark": "#1a0e26" },
+        "accent-ink": { "light": "#184ea6", "dark": "#7db2ff" },
+        "gold": { "light": "#7a4c00", "dark": "#ffd24c" },
+        "gold-fg": { "light": "#ffffff", "dark": "#211400" }
+      }
     }
   }
 });

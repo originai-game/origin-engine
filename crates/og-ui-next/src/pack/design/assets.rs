@@ -284,7 +284,7 @@ impl Timing<'_> {
     /// pops.
     pub(super) fn scrim(&self) -> String {
         format!(
-            "absolute inset-0 bg-scrim transition-opacity duration-{} ease-{} starting:opacity-0 exit:opacity-0 exit:duration-{} exit:ease-{}",
+            "absolute inset-0 bg-scrim backdrop-blur-thin transition-opacity duration-{} ease-{} starting:opacity-0 exit:opacity-0 exit:duration-{} exit:ease-{}",
             self.ms("--motion-timing-enter-duration"),
             self.ease("--motion-timing-enter-easing"),
             self.ms("--motion-timing-exit-duration"),

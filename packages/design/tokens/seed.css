@@ -1,43 +1,28 @@
-/* Seed: the few colours the whole palette is derived from (color.css writes
-   every ground, ink, accent, state, status and team colour as an OKLCH
-   relative colour of one of them). A style pack or a game sets a seed, never
-   the colours derived from it: `:root { --seed-primary: #c8102e; }` in a
-   pack, or og.ui.configure's `seeds` at run time, which restyles the whole
-   UI. A seed is any CSS colour, given once for both schemes: each scheme
-   moves what it derives to the luminance its text needs for 4.5:1 (focus
-   rings and rims 3:1), keeping the seed's hue. `primary` is the brand: the
-   primary fill and its states. `accent` (by default the primary) is the second accent: the
-   highlight ink, the accent role and the focus ring. `neutral` (by default
-   the primary's hue, or a cool ink blue under a primary with none) tints the grounds, surfaces,
-   lines, inks and glass at its hue, its chroma up to 0.04. `danger`, `warn`,
-   `success` and `info` are the status hues. `team` picks the first team:
-   of six colours every colour vision tells apart (vermilion, yellow, bluish
-   green, blue, violet, reddish purple), the one nearest its hue, the next
-   five following in Okabe-Ito order; teams 7 and 8 are fixed. The default seeds are the design
-   language's neutral chrome: a near-black primary in light, a near-white one
-   in dark, over grounds tinted a cool ink blue (the neutral: smoked glass
-   reads deeper than grey beside a coloured scene). `hud` is the game
-   components' light (role.css `--hud-accent`): the accent when it has a hue,
-   otherwise the instrument cyan (#38e8ff), so the chrome stays neutral while
-   the game components keep their light; a pack may set it apart from the
-   accent. A game's one `--seed-primary` lights every edge, glow and fill the
-   roles draw. */
+/* Seed: the brand, neutral, status and team hues the OKLCH palette engine
+   derives every ground, surface, ink, accent, glass, metal and team role from.
+   A style pack or game sets seeds (`og.ui.configure({ seeds })` or a theme's
+   `color` block), never individual derived colours. The engine's Rust OKLCH
+   palette generator (og-ui-next) derives complete perceptual tonal ramps and
+   contrast-verified ink pairs in both light and dark schemes. */
 :root {
-  --seed-primary: #1c1c1e;
-  --seed-accent: var(--seed-primary);
-  --seed-hud: oklch(from var(--seed-accent) calc(l * clamp(0, calc(calc(c - 0.02) * 1000000), 1) + 0.856 * calc(1 - clamp(0, calc(calc(c - 0.02) * 1000000), 1))) calc(c * clamp(0, calc(calc(c - 0.02) * 1000000), 1) + 0.1373 * calc(1 - clamp(0, calc(calc(c - 0.02) * 1000000), 1))) calc(h * clamp(0, calc(calc(c - 0.02) * 1000000), 1) + 208.45 * calc(1 - clamp(0, calc(calc(c - 0.02) * 1000000), 1))));
-  --seed-neutral: oklch(from var(--seed-primary) l 0.034 calc(h * clamp(0, calc(calc(c - 0.02) * 1000000), 1) + 264 * calc(1 - clamp(0, calc(calc(c - 0.02) * 1000000), 1))));
-  --seed-danger: #b20011;
-  --seed-warn: #c2410c;
-  --seed-success: #1a7a37;
-  --seed-info: #0062c4;
-  --seed-team: #3d7eff;
+  --seed-primary: #2563eb;
+  --seed-accent: #2563eb;
+  --seed-hud: #0ea5e9;
+  --seed-neutral: #334155;
+  --seed-danger: #dc2626;
+  --seed-warn: #d97706;
+  --seed-success: #16a34a;
+  --seed-info: #0284c7;
+  --seed-team: #3b82f6;
 }
 
 :root[data-scheme=dark] {
-  --seed-primary: #e8e8ed;
-  --seed-danger: #ff7a80;
-  --seed-warn: #ffa53d;
-  --seed-success: #45e08f;
-  --seed-info: #5cc8ff;
+  --seed-primary: #4f8cff;
+  --seed-accent: #4f8cff;
+  --seed-hud: #38e8ff;
+  --seed-neutral: #263148;
+  --seed-danger: #e11d48;
+  --seed-warn: #f59e0b;
+  --seed-success: #22c55e;
+  --seed-info: #38bdf8;
 }

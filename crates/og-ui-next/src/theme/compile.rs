@@ -1,66 +1,1302 @@
-//! Compiling a resolved theme recipe into its layered pack, seed CSS,
-//! procedural art, and typography.
+//! Typed Surface Recipe Compiler: compiles a resolved theme recipe's
+//! dimensions (`color`, `material`, `shape`, `frame`, `selection`, `heading`,
+//! `pattern`, `effects`, `type`, `motion`, `sound`, `icons`, `density`,
+//! `layout`) into a complete, coherent, dual-scheme (Light & Dark) native Pack
+//! Layer driven by GPU SDF corner shapes and surface shaders — with zero
+//! 55-hole string macros, zero polarity lock-in, and zero unused procedural PNGs.
 
 use super::color::*;
 use super::*;
+use crate::pack::Scheme;
 
-/// The art's nine-slice pieces and the slots that draw them: each slot's
-/// art is its edge (docs/ui.md §3.1), so its fill is
-/// cleared and the art's face is the ground.
-pub(super) const ART_SLOTS: [(&str, &str); 9] = [
-    ("Button.plate", "button"),
-    ("Button.plate.primary", "button-primary"),
-    ("Button.plate.danger", "button-danger"),
-    ("Panel.frame", "panel"),
-    ("Plate.frame", "plate"),
-    ("Chip.frame", "chip"),
-    ("Slot.frame", "slot"),
-    ("Field.frame", "field"),
-    ("Field.area", "field"),
-];
-
-/// The dimensions that carry slot classes, their holes' defaults, theme values,
-/// and (for `layout`) inline layout defaults, in the order their params resolve.
+/// The dimensions that carry slot classes or inline layout defaults.
 pub const SLOT_DIMENSIONS: [&str; 5] = ["frame", "selection", "pattern", "heading", "layout"];
 
-/// `classes` with each `{name}` hole replaced by its param (a param may
-/// itself hold holes) and `{scheme}` by the recipe's scheme, its spaces
-/// collapsed. A hole no dimension or recipe fills is an error.
-fn fill(classes: &str, params: &Map<String, Value>, scheme: &str) -> Result<String, String> {
-    let mut s = classes.to_owned();
-    for _ in 0..8 {
-        if !s.contains('{') {
-            return Ok(s.split_ascii_whitespace().collect::<Vec<_>>().join(" "));
-        }
-        let mut out = String::with_capacity(s.len());
-        let mut rest = s.as_str();
-        while let Some(at) = rest.find('{') {
-            out.push_str(&rest[..at]);
-            let end = rest[at..]
-                .find('}')
-                .map(|e| at + e)
-                .ok_or_else(|| format!("an unclosed `{{` in `{classes}`"))?;
-            let name = &rest[at + 1..end];
-            out.push_str(if name == "scheme" {
-                scheme
-            } else {
-                params
-                    .get(name)
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| format!("no param fills `{{{name}}}`"))?
-            });
-            rest = &rest[end + 1..];
-        }
-        out.push_str(rest);
-        s = out;
-    }
-    Err(format!("`{classes}`: params nest more than 8 deep"))
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MaterialKind {
+    Glass,
+    Plastic,
+    Flat,
+    Wood,
+    Pixel,
+    Metal,
+    Stone,
+    Paper,
+    Cloth,
+    Ink,
+    Matte,
 }
 
-/// Compiles a resolved recipe ([`resolve`]): each dimension value read
-/// through `read`, mapped into the pack (seeds, radius, fonts, tracking,
-/// the motion and art slots, the icon set and sounds) and the art spec.
-/// A dimension left unset adds nothing; a value with no file is an error.
+impl MaterialKind {
+    fn parse(s: Option<&str>) -> Self {
+        match s {
+            Some("plastic") => Self::Plastic,
+            Some("flat") => Self::Flat,
+            Some("wood") => Self::Wood,
+            Some("pixel") => Self::Pixel,
+            Some("metal") => Self::Metal,
+            Some("stone") => Self::Stone,
+            Some("paper") => Self::Paper,
+            Some("cloth") => Self::Cloth,
+            Some("ink") => Self::Ink,
+            Some("matte") => Self::Matte,
+            _ => Self::Glass,
+        }
+    }
+
+    /// Default ambient neutral chroma allowance for this material so themed
+    /// surfaces carry authentic warmth, dusk-violet, lavender or parchment tint.
+    fn neutral_chroma(self) -> f32 {
+        match self {
+            Self::Wood => 0.088,
+            Self::Pixel | Self::Paper => 0.084,
+            Self::Glass | Self::Plastic => 0.068,
+            Self::Flat | Self::Cloth => 0.058,
+            Self::Stone | Self::Metal | Self::Ink | Self::Matte => 0.045,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ShapeKind {
+    Round,
+    Soft,
+    Sharp,
+    Cut,
+    Cut4,
+    Pixel,
+    Brush,
+}
+
+impl ShapeKind {
+    fn parse(s: Option<&str>) -> Self {
+        match s {
+            Some("round") => Self::Round,
+            Some("sharp") => Self::Sharp,
+            Some("cut") => Self::Cut,
+            Some("cut4") => Self::Cut4,
+            Some("pixel") => Self::Pixel,
+            Some("brush") => Self::Brush,
+            _ => Self::Soft,
+        }
+    }
+
+    /// GPU corner-shape utility for panels/buttons/cards/controls.
+    fn corner_class(self, material: MaterialKind) -> &'static str {
+        match self {
+            Self::Cut => "corner-cut",
+            Self::Cut4 => "corner-cut4",
+            Self::Pixel => "corner-pixel pixelated",
+            Self::Round => "corner-squircle",
+            Self::Soft if material == MaterialKind::Wood => "corner-round",
+            Self::Soft | Self::Sharp | Self::Brush => "corner-round",
+        }
+    }
+
+    /// GPU corner-shape utility for major framed panels & dialogs.
+    fn panel_corner_class(self, material: MaterialKind) -> &'static str {
+        match (self, material) {
+            (Self::Cut, _) => "corner-cut",
+            (Self::Cut4, _) => "corner-cut4",
+            (Self::Pixel, _) => "corner-pixel pixelated",
+            (Self::Round, _) => "corner-squircle",
+            (_, MaterialKind::Wood) => "corner-scoop",
+            _ => "corner-round",
+        }
+    }
+
+    /// Non-zero geometric radii that feed `@paint`'s SDF corner shapes.
+    fn radius_table(self) -> Value {
+        match self {
+            // Cut (2-corner TL+BR chamfer) needs real radii for visible 45° bevels!
+            Self::Cut => json!({
+                "control": 6, "field": 8, "block": 8, "button": 10,
+                "card": 12, "panel": 16, "sheet": 20, "capsule": 9999
+            }),
+            // Cut4 (4-corner 45° chamfer across panels, dialogs, AND buttons)
+            Self::Cut4 => json!({
+                "control": 5, "field": 6, "block": 8, "button": 8,
+                "card": 10, "panel": 14, "sheet": 16, "capsule": 9999
+            }),
+            // Pixel staircase corners (never capsule round!)
+            Self::Pixel => json!({
+                "control": 4, "field": 4, "block": 6, "button": 6,
+                "card": 6, "panel": 8, "sheet": 8, "capsule": 4
+            }),
+            // Juicy squircle / toy plastic radii
+            Self::Round => json!({
+                "control": 10, "field": 12, "block": 14, "button": 14,
+                "card": 18, "panel": 22, "sheet": 28, "capsule": 9999
+            }),
+            Self::Soft => json!({
+                "control": 5, "field": 7, "block": 8, "button": 8,
+                "card": 10, "panel": 14, "sheet": 18, "capsule": 9999
+            }),
+            Self::Sharp => json!({
+                "control": 1, "field": 2, "block": 2, "button": 2,
+                "card": 2, "panel": 3, "sheet": 4, "capsule": 2
+            }),
+            Self::Brush => json!({
+                "control": 4, "field": 5, "block": 6, "button": 6,
+                "card": 8, "panel": 10, "sheet": 14, "capsule": 9999
+            }),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FrameKind {
+    Glass,
+    Lipped,
+    Line,
+    Flat,
+}
+
+impl FrameKind {
+    fn parse(s: Option<&str>) -> Self {
+        match s {
+            Some("lipped") => Self::Lipped,
+            Some("line") => Self::Line,
+            Some("flat") => Self::Flat,
+            _ => Self::Glass,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SelectionKind {
+    Default,
+    Ribbon,
+    Sticker,
+    Cursor,
+    Underline,
+}
+
+impl SelectionKind {
+    fn parse(s: Option<&str>) -> Self {
+        match s {
+            Some("ribbon") => Self::Ribbon,
+            Some("sticker") => Self::Sticker,
+            Some("cursor") => Self::Cursor,
+            Some("underline") => Self::Underline,
+            _ => Self::Default,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum HeadingKind {
+    Default,
+    Slant,
+    Drop,
+    Engraved,
+    Glow,
+    Outline,
+}
+
+impl HeadingKind {
+    fn parse(s: Option<&str>) -> Self {
+        match s {
+            Some("slant") => Self::Slant,
+            Some("drop") => Self::Drop,
+            Some("engraved") => Self::Engraved,
+            Some("glow") => Self::Glow,
+            Some("outline") => Self::Outline,
+            _ => Self::Default,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PatternKind {
+    None,
+    SpeedLines,
+    Stripes,
+    Sunburst,
+    Grain,
+    Grid,
+    Scanlines,
+}
+
+impl PatternKind {
+    fn parse(s: Option<&str>) -> Self {
+        match s {
+            Some("speed-lines") => Self::SpeedLines,
+            Some("stripes") => Self::Stripes,
+            Some("sunburst") => Self::Sunburst,
+            Some("grain") => Self::Grain,
+            Some("grid") => Self::Grid,
+            Some("scanlines") => Self::Scanlines,
+            _ => Self::None,
+        }
+    }
+}
+
+struct SurfaceRecipe {
+    material: MaterialKind,
+    shape: ShapeKind,
+    frame: FrameKind,
+    selection: SelectionKind,
+    heading: HeadingKind,
+    pattern: PatternKind,
+    has_glow: bool,
+    is_pixel: bool,
+}
+
+impl SurfaceRecipe {
+    /// Compile the typed surface dimensions into complete, coherent Pack Slots
+    /// covering every UI control, screen chrome, HintBar, InputGlyph, Tile,
+    /// Card, Radial, Dialog, Sheet, Tooltip, and Menu — in BOTH Light and Dark.
+    fn compile_variants(&self, out: &mut Map<String, Value>) {
+        let mut set = |slot: &str, classes: String| {
+            out.insert(
+                slot.to_owned(),
+                Value::String(
+                    classes
+                        .split_ascii_whitespace()
+                        .collect::<Vec<_>>()
+                        .join(" "),
+                ),
+            );
+        };
+
+        let c = self.shape.corner_class(self.material);
+        let cp = self.shape.panel_corner_class(self.material);
+        let btn_radius = match (self.frame, self.material, self.shape) {
+            (FrameKind::Lipped, MaterialKind::Plastic, _) => "rounded-capsule",
+            _ => "rounded-button",
+        };
+        let chip_radius = match self.shape {
+            ShapeKind::Pixel | ShapeKind::Cut4 | ShapeKind::Cut | ShapeKind::Sharp => {
+                "rounded-control"
+            }
+            _ => "rounded-capsule",
+        };
+        let label_type = match (self.frame, self.material) {
+            (FrameKind::Line, _) => "font-bold uppercase tracking-label",
+            (FrameKind::Lipped, MaterialKind::Plastic) => "font-display font-bold",
+            (FrameKind::Lipped, MaterialKind::Flat) => "font-display font-bold",
+            (_, MaterialKind::Wood) => "font-display font-bold",
+            (_, MaterialKind::Pixel) => "font-display",
+            _ => "font-semibold",
+        };
+
+        // Surface fill + border + GPU material shading per material/frame combo.
+        let (panel_surface, plate_surface, well_surface, tile_surface) = match (
+            self.frame,
+            self.material,
+        ) {
+            // Cyberpunk Luminous Lines (Neon): dark/ice translucent glass + glowing accent lines
+            (FrameKind::Line, _) => (
+                format!(
+                    "{cp} rounded-panel bg-linear-to-b from-glass-hi to-glass-lo backdrop-blur-regular backdrop-saturate-150 surface-rim text-fg shadow-panel inset-ring-regular inset-ring-accent"
+                ),
+                format!(
+                    "{c} rounded-card bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin surface-rim text-fg shadow-plate inset-ring-hairline inset-ring-accent/75"
+                ),
+                format!(
+                    "{c} rounded-card bg-well text-fg shadow-sunk inset-ring-hairline inset-ring-accent/55"
+                ),
+                format!(
+                    "{c} rounded-card bg-tile text-fg shadow-sunk inset-ring-hairline inset-ring-accent/55 transition duration-control hover:inset-ring-accent hover:shadow-glow-sm active:bg-tile-pressed selected:inset-ring-regular selected:inset-ring-accent selected:shadow-glow"
+                ),
+            ),
+            // Glossy Toy Plastic (Candy): squircle + 3D bottom lip + top specular rim
+            (FrameKind::Lipped, MaterialKind::Plastic) => (
+                format!(
+                    "{cp} rounded-panel bg-linear-to-b from-surface-raised to-surface surface-lip surface-rim text-fg shadow-panel inset-ring-regular inset-ring-border-strong"
+                ),
+                format!(
+                    "{c} rounded-card bg-linear-to-b from-surface-raised to-layer-2 surface-lip surface-rim text-fg shadow-plate inset-ring-regular inset-ring-border"
+                ),
+                format!(
+                    "{c} rounded-card bg-well text-fg shadow-sunk inset-ring-hairline inset-ring-border"
+                ),
+                format!(
+                    "{c} rounded-card bg-tile surface-bevel text-fg shadow-sunk inset-ring-regular inset-ring-border transition duration-control hover:inset-ring-accent hover:scale-105 active:bg-tile-pressed selected:inset-ring-regular selected:inset-ring-accent selected:shadow-slot-selected"
+                ),
+            ),
+            // Chunky Comic (Cartoon): bold crisp outlines + tactile comic lip
+            (FrameKind::Lipped, _) => (
+                format!(
+                    "{cp} rounded-panel bg-linear-to-b from-surface-raised to-surface surface-lip text-fg border-thick border-fg shadow-panel"
+                ),
+                format!(
+                    "{c} rounded-card bg-surface-raised surface-lip text-fg border-regular border-fg shadow-plate"
+                ),
+                format!(
+                    "{c} rounded-card bg-well text-fg border-regular border-border-strong shadow-sunk"
+                ),
+                format!(
+                    "{c} rounded-card bg-tile surface-bevel text-fg inset-ring-regular inset-ring-fg/80 shadow-sunk transition duration-control hover:inset-ring-accent hover:scale-105 active:bg-tile-pressed selected:inset-ring-thick selected:inset-ring-accent"
+                ),
+            ),
+            // High Fantasy Carved Walnut & Burnished Gold
+            (_, MaterialKind::Wood) => (
+                format!(
+                    "{cp} rounded-panel bg-linear-to-b from-surface-raised to-surface surface-wood surface-bevel surface-rim text-fg border-regular border-gold/65 shadow-panel inset-ring-hairline inset-ring-gold/30"
+                ),
+                format!(
+                    "{c} rounded-card bg-linear-to-b from-surface-raised to-layer-2 surface-wood surface-bevel text-fg border-hairline border-gold/55 shadow-plate"
+                ),
+                format!(
+                    "{c} rounded-card bg-well surface-wood text-fg shadow-sunk inset-ring-hairline inset-ring-gold/40"
+                ),
+                // Single crisp inset-ring so Tile.rarity.* NEVER collides with an outer border!
+                format!(
+                    "{c} rounded-card bg-tile surface-bevel text-fg shadow-sunk inset-ring-hairline inset-ring-gold/45 transition duration-control hover:inset-ring-gold hover:brightness-110 active:bg-tile-pressed selected:inset-ring-regular selected:inset-ring-gold selected:shadow-glow-sm"
+                ),
+            ),
+            // Retro Pixel RPG: staircase pixel corners + nearest-neighbor + hard pixel shadow
+            (_, MaterialKind::Pixel) => (
+                format!(
+                    "{cp} rounded-panel bg-surface surface-bevel text-fg border-thick border-border-strong shadow-panel inset-ring-hairline inset-ring-lit"
+                ),
+                format!(
+                    "{c} rounded-card bg-surface-raised surface-bevel text-fg border-regular border-border-strong shadow-plate"
+                ),
+                format!(
+                    "{c} rounded-card bg-well surface-bevel text-fg border-regular border-border shadow-sunk"
+                ),
+                format!(
+                    "{c} rounded-card bg-tile surface-bevel text-fg shadow-sunk inset-ring-regular inset-ring-border-strong transition duration-instant hover:inset-ring-accent active:bg-tile-pressed selected:inset-ring-regular selected:inset-ring-gold"
+                ),
+            ),
+            // Modern Frosted Glass (Default / Anime)
+            _ => (
+                format!(
+                    "{cp} rounded-panel bg-linear-to-b from-glass-hi to-glass-lo backdrop-blur-regular backdrop-saturate-150 surface-rim text-fg shadow-panel inset-ring-hairline inset-ring-border"
+                ),
+                format!(
+                    "{c} rounded-card bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin surface-rim text-fg shadow-plate inset-ring-hairline inset-ring-border"
+                ),
+                format!(
+                    "{c} rounded-card bg-well text-fg shadow-sunk inset-ring-hairline inset-ring-border-muted"
+                ),
+                format!(
+                    "{c} rounded-card bg-tile text-fg shadow-sunk inset-ring-hairline inset-ring-border transition duration-control hover:inset-ring-rim-strong hover:brightness-105 active:bg-tile-pressed selected:inset-ring-regular selected:inset-ring-accent selected:shadow-slot-selected"
+                ),
+            ),
+        };
+
+        // 1. Panels, Plates, Wells, Avatars, Empty States
+        set("Panel.frame", format!("p-panel {panel_surface}"));
+        set("Panel.frame.tight", "p-panel-tight".into());
+        set("Panel.frame.flush", "p-0".into());
+        set(
+            "Panel.frame.plate",
+            format!("p-panel-tight {plate_surface}"),
+        );
+        set(
+            "Panel.title",
+            match (self.frame, self.material) {
+                (FrameKind::Line, _) => {
+                    "font-display text-title font-bold leading-tight uppercase tracking-label text-accent-ink text-shadow-glow".into()
+                }
+                (_, MaterialKind::Wood) => {
+                    "font-display text-title font-bold leading-tight tracking-wide text-gold text-shadow-lift".into()
+                }
+                (FrameKind::Lipped, MaterialKind::Flat) => {
+                    "font-display text-title font-black leading-tight text-fg".into()
+                }
+                _ => "font-display text-title font-bold leading-tight text-fg".into(),
+            },
+        );
+        set(
+            "Plate.frame",
+            format!("px-plate-x py-plate-y {plate_surface}"),
+        );
+        set(
+            "Plate.frame.tight",
+            "px-plate-tight-x py-plate-tight-y".into(),
+        );
+        // Generous tag clearance for Pixel/Comic borders so titles NEVER collide with edges!
+        set(
+            "Plate.frame.tag",
+            if self.is_pixel || self.frame == FrameKind::Lipped {
+                "px-3 py-1".into()
+            } else {
+                "px-plate-tag-x py-plate-tag-y".into()
+            },
+        );
+        set("Plate.frame.flush", "p-0".into());
+        set("Well.frame", format!("p-md {well_surface}"));
+        set("Avatar.frame", format!("overflow-hidden {tile_surface}"));
+        set(
+            "EmptyState.frame",
+            format!("flex-col items-center justify-center gap-2 p-xl {well_surface} text-fg-muted"),
+        );
+
+        // 2. Dialog, Sheet, Menu, Popover, Command, Select, Tooltip
+        set(
+            "Dialog.scrim",
+            "absolute inset-0 bg-scrim backdrop-blur-thin".into(),
+        );
+        set(
+            "Dialog.frame",
+            format!(
+                "@Layout.pane flex-col gap-3 w-pane-sm max-w-full max-h-full overflow-hidden m-auto p-xl {panel_surface}"
+            ),
+        );
+        set(
+            "Dialog.title",
+            match (self.frame, self.material) {
+                (FrameKind::Line, _) => {
+                    "font-display text-title font-bold leading-tight uppercase tracking-label text-accent-ink text-shadow-glow".into()
+                }
+                (_, MaterialKind::Wood) => {
+                    "font-display text-title font-bold leading-tight text-gold".into()
+                }
+                _ => "font-display text-title font-bold leading-tight text-fg".into(),
+            },
+        );
+        set(
+            "Dialog.body",
+            "text-base leading-normal text-fg-muted".into(),
+        );
+        set(
+            "Sheet.frame",
+            format!(
+                "@Layout.pane flex-col gap-md w-full max-w-pane-lg max-h-full mx-auto mt-auto px-safe-gutter pt-sm pb-safe-gutter overflow-hidden {panel_surface} rounded-b-none transition ease-out duration-base starting:translate-y-12 starting:opacity-0 exit:translate-y-12 exit:opacity-0 exit:duration-fast exit:ease-exit"
+            ),
+        );
+        set(
+            "Sheet.grabber",
+            format!("self-center w-10 h-1.5 my-xs {chip_radius} bg-fg-subtle opacity-dim"),
+        );
+        set(
+            "Popover.frame",
+            format!(
+                "@Layout.pane flex-col gap-2 w-pane-xs overflow-hidden p-3 {plate_surface} shadow-float transition duration-instant ease-out starting:opacity-0 starting:scale-95 exit:opacity-0"
+            ),
+        );
+        set(
+            "Menu.frame",
+            format!(
+                "@Layout.pane flex-col w-pane-xs overflow-hidden p-1 {plate_surface} shadow-float transition duration-instant ease-out starting:opacity-0 starting:scale-95 exit:opacity-0 exit:duration-90"
+            ),
+        );
+        set(
+            "Menu.item",
+            format!(
+                "flex-row items-center gap-2.5 min-h-control px-3 {c} rounded-control text-sm {label_type} text-fg transition duration-90 hover:bg-hover focus:bg-hover active:bg-pressed disabled:text-fg-subtle"
+            ),
+        );
+        set(
+            "Command.frame",
+            format!(
+                "@Layout.pane flex-col gap-2 w-full max-w-pane-sm max-h-full overflow-hidden p-2 {plate_surface} shadow-float"
+            ),
+        );
+        set(
+            "Tooltip.frame",
+            format!(
+                "max-w-64 px-2.5 py-1.5 {plate_surface} rounded-control text-xs font-semibold shadow-float"
+            ),
+        );
+        set(
+            "Tooltip.arrow",
+            "size-2 rotate-45 bg-plate-lo inset-ring-hairline inset-ring-border".into(),
+        );
+
+        // 3. Buttons (100% coherent corner geometry across neutral, primary, danger, warning, outline!)
+        let (btn_base, btn_primary, btn_danger, btn_warning) = match (self.frame, self.material) {
+            (FrameKind::Line, _) => (
+                format!(
+                    "{c} {btn_radius} {label_type} text-fg bg-linear-to-b from-plate-hi to-plate-lo surface-rim shadow-plate inset-ring-regular inset-ring-accent/75 transition duration-control hover:inset-ring-accent hover:text-accent-ink hover:shadow-glow-sm active:bg-accent-surface aria-pressed:bg-accent-surface aria-pressed:inset-ring-accent selected:bg-accent-surface selected:inset-ring-accent disabled:text-fg-subtle disabled:opacity-50 aria-busy:opacity-80"
+                ),
+                format!(
+                    "{c} {btn_radius} {label_type} text-accent-fill-fg bg-linear-to-b from-accent-hi to-accent-lo surface-rim shadow-glow-sm shadow-accent/50 inset-ring-regular inset-ring-lit hover:brightness-110 hover:shadow-glow active:brightness-95"
+                ),
+                format!(
+                    "{c} {btn_radius} {label_type} text-danger-fill-fg bg-linear-to-b from-danger-hi to-danger-lo surface-rim shadow-glow-sm shadow-danger/50 inset-ring-regular inset-ring-lit hover:brightness-110 active:brightness-95"
+                ),
+                format!(
+                    "{c} {btn_radius} {label_type} text-warn-fg bg-linear-to-b from-warn-hi to-warn-lo surface-rim inset-ring-regular inset-ring-lit hover:brightness-110 active:brightness-95"
+                ),
+            ),
+            (FrameKind::Lipped, MaterialKind::Plastic) => (
+                format!(
+                    "{c} {btn_radius} {label_type} text-fg bg-linear-to-b from-surface-raised to-layer-3 surface-lip surface-rim shadow-raise inset-ring-regular inset-ring-border-strong transition duration-control hover:brightness-105 hover:scale-105 hover:shadow-raise-hover active:scale-press active:shadow-held aria-pressed:bg-accent-surface aria-pressed:inset-ring-accent selected:bg-accent-surface selected:inset-ring-accent disabled:text-fg-subtle disabled:opacity-50 aria-busy:opacity-80"
+                ),
+                format!(
+                    "{c} {btn_radius} {label_type} text-accent-fill-fg bg-linear-to-b from-accent-hi to-accent-lo surface-lip surface-rim shadow-raise inset-ring-regular inset-ring-lit hover:brightness-110 hover:scale-105 active:scale-press"
+                ),
+                format!(
+                    "{c} {btn_radius} {label_type} text-danger-fill-fg bg-linear-to-b from-danger-hi to-danger-lo surface-lip surface-rim shadow-raise inset-ring-regular inset-ring-lit hover:brightness-110 hover:scale-105 active:scale-press"
+                ),
+                format!(
+                    "{c} {btn_radius} {label_type} text-warn-fg bg-linear-to-b from-warn-hi to-warn-lo surface-lip surface-rim shadow-raise inset-ring-regular inset-ring-lit hover:brightness-110 hover:scale-105 active:scale-press"
+                ),
+            ),
+            (FrameKind::Lipped, _) => (
+                format!(
+                    "{c} {btn_radius} {label_type} text-fg bg-linear-to-b from-raised-hi to-raised-lo surface-lip border-thick border-fg shadow-raise transition duration-control hover:brightness-105 hover:scale-105 active:translate-y-0.5 active:shadow-none aria-pressed:bg-accent-surface selected:bg-accent-surface disabled:text-fg-subtle disabled:opacity-50 aria-busy:opacity-80"
+                ),
+                format!(
+                    "{c} {btn_radius} {label_type} text-accent-fill-fg bg-linear-to-b from-accent-hi to-accent-lo surface-lip border-thick border-fg shadow-raise hover:brightness-110 hover:scale-105 active:translate-y-0.5 active:shadow-none"
+                ),
+                format!(
+                    "{c} {btn_radius} {label_type} text-danger-fill-fg bg-linear-to-b from-danger-hi to-danger-lo surface-lip border-thick border-fg shadow-raise hover:brightness-110 hover:scale-105 active:translate-y-0.5 active:shadow-none"
+                ),
+                format!(
+                    "{c} {btn_radius} {label_type} text-warn-fg bg-linear-to-b from-warn-hi to-warn-lo surface-lip border-thick border-fg shadow-raise hover:brightness-110 hover:scale-105 active:translate-y-0.5 active:shadow-none"
+                ),
+            ),
+            (_, MaterialKind::Wood) => (
+                format!(
+                    "{c} {btn_radius} {label_type} text-fg bg-linear-to-b from-raised-hi to-raised-lo surface-wood surface-bevel border-hairline border-gold/60 shadow-raise transition duration-control hover:border-gold hover:brightness-110 active:bg-raised-pressed active:shadow-held aria-pressed:bg-accent-surface aria-pressed:border-gold selected:bg-accent-surface selected:border-gold disabled:text-fg-subtle disabled:opacity-50 aria-busy:opacity-80"
+                ),
+                format!(
+                    "{c} {btn_radius} {label_type} text-accent-fill-fg bg-linear-to-b from-accent-hi to-accent-lo surface-bevel surface-rim border-hairline border-gold shadow-raise hover:brightness-110 active:brightness-95 active:shadow-held"
+                ),
+                format!(
+                    "{c} {btn_radius} {label_type} text-danger-fill-fg bg-linear-to-b from-danger-hi to-danger-lo surface-bevel surface-rim border-hairline border-danger-border shadow-raise hover:brightness-110 active:brightness-95"
+                ),
+                format!(
+                    "{c} {btn_radius} {label_type} text-warn-fg bg-linear-to-b from-warn-hi to-warn-lo surface-bevel surface-rim border-hairline border-gold shadow-raise hover:brightness-110 active:brightness-95"
+                ),
+            ),
+            (_, MaterialKind::Pixel) => (
+                format!(
+                    "{c} {btn_radius} {label_type} text-fg bg-raised-lo surface-bevel border-regular border-border-strong shadow-raise transition duration-instant hover:bg-raised-hover-lo hover:brightness-105 active:bg-raised-pressed active:translate-y-0.5 active:shadow-none aria-pressed:bg-accent-surface aria-pressed:border-accent selected:bg-accent-surface selected:border-accent disabled:text-fg-subtle disabled:opacity-50 aria-busy:opacity-80"
+                ),
+                format!(
+                    "{c} {btn_radius} {label_type} text-accent-fill-fg bg-accent-hi surface-bevel border-regular border-border-strong shadow-raise hover:brightness-110 active:translate-y-0.5 active:shadow-none"
+                ),
+                format!(
+                    "{c} {btn_radius} {label_type} text-danger-fill-fg bg-danger-hi surface-bevel border-regular border-border-strong shadow-raise hover:brightness-110 active:translate-y-0.5 active:shadow-none"
+                ),
+                format!(
+                    "{c} {btn_radius} {label_type} text-warn-fg bg-warn-hi surface-bevel border-regular border-border-strong shadow-raise hover:brightness-110 active:translate-y-0.5 active:shadow-none"
+                ),
+            ),
+            _ => (
+                format!(
+                    "{c} {btn_radius} {label_type} text-fg bg-linear-to-b from-raised-hi to-raised-lo surface-rim shadow-raise inset-ring-hairline inset-ring-border-strong transition duration-control hover:from-raised-hover-hi hover:to-raised-hover-lo hover:shadow-raise-hover hover:inset-ring-well-rim active:bg-none active:bg-raised-pressed active:shadow-held aria-pressed:bg-none aria-pressed:bg-accent-surface aria-pressed:inset-ring-regular aria-pressed:inset-ring-accent selected:bg-none selected:bg-accent-surface selected:inset-ring-regular selected:inset-ring-accent disabled:text-fg-subtle disabled:bg-none disabled:bg-fill disabled:shadow-none aria-busy:opacity-80"
+                ),
+                format!(
+                    "{c} {btn_radius} {label_type} text-accent-fill-fg bg-linear-to-b from-accent-hi to-accent-lo surface-rim shadow-raise inset-ring-hairline inset-ring-lit hover:brightness-110 hover:shadow-raise-hover active:brightness-95 active:shadow-held"
+                ),
+                format!(
+                    "{c} {btn_radius} {label_type} text-danger-fill-fg bg-linear-to-b from-danger-hi to-danger-lo surface-rim shadow-raise inset-ring-hairline inset-ring-lit hover:brightness-110 hover:shadow-raise-hover active:brightness-95 active:shadow-held"
+                ),
+                format!(
+                    "{c} {btn_radius} {label_type} text-warn-fg bg-linear-to-b from-warn-hi to-warn-lo surface-rim shadow-raise inset-ring-hairline inset-ring-lit hover:brightness-110 active:brightness-95"
+                ),
+            ),
+        };
+        set("Button.plate", btn_base);
+        set("Button.plate.primary", btn_primary);
+        set("Button.plate.danger", btn_danger);
+        set("Button.plate.warning", btn_warning);
+        set(
+            "Button.plate.outline",
+            format!(
+                "{c} {btn_radius} {label_type} text-fg bg-none bg-transparent shadow-none border-0 inset-ring-regular inset-ring-border-strong hover:bg-hover active:bg-pressed disabled:opacity-50"
+            ),
+        );
+        set(
+            "Button.plate.ghost",
+            format!(
+                "{c} {btn_radius} text-fg bg-none bg-transparent shadow-none border-0 inset-ring-0 hover:bg-hover active:bg-pressed disabled:text-fg-subtle"
+            ),
+        );
+        set(
+            "Button.plate.ghost-muted",
+            format!(
+                "{c} {btn_radius} text-fg-muted hover:text-fg bg-none bg-transparent shadow-none border-0 inset-ring-0 hover:bg-hover active:bg-pressed disabled:text-fg-subtle"
+            ),
+        );
+        set(
+            "Button.plate.ghost-faint",
+            format!(
+                "{c} {btn_radius} text-fg-subtle hover:text-fg-muted bg-none bg-transparent shadow-none border-0 inset-ring-0 hover:bg-hover active:bg-pressed disabled:text-fg-subtle"
+            ),
+        );
+        set("IconButton.frame", format!("{c} {btn_radius}"));
+        set(
+            "Hero.frame",
+            format!(
+                "min-h-12 w-full max-w-50 py-3 px-4 gap-x-3 {c} rounded-card {label_type} bg-linear-to-b from-accent-hi to-accent-lo surface-rim text-accent-fill-fg shadow-raise inset-ring-hairline inset-ring-lit transition duration-fast hover:brightness-110 hover:-translate-y-px active:translate-y-0.5 disabled:opacity-dim"
+            ),
+        );
+
+        // 4. Form controls (Fields, Select, NumberInput, Tabs, Switch, Checkbox, Radio, Slider, Progress, Meter)
+        let field_box = match (self.frame, self.material) {
+            (FrameKind::Line, _) => format!(
+                "{c} rounded-field bg-well text-fg inset-ring-hairline inset-ring-accent/60 focus:inset-ring-regular focus:inset-ring-accent aria-invalid:inset-ring-danger"
+            ),
+            (_, MaterialKind::Wood) => format!(
+                "{c} rounded-field bg-well surface-bevel text-fg inset-ring-hairline inset-ring-gold/45 focus:inset-ring-regular focus:inset-ring-gold aria-invalid:inset-ring-danger"
+            ),
+            (_, MaterialKind::Pixel) => format!(
+                "{c} rounded-field bg-well text-fg border-regular border-border-strong focus:border-accent aria-invalid:border-danger"
+            ),
+            (FrameKind::Lipped, MaterialKind::Flat) => format!(
+                "{c} rounded-field bg-well text-fg border-regular border-fg focus:border-accent aria-invalid:border-danger"
+            ),
+            _ => format!(
+                "{c} rounded-field bg-well text-fg inset-ring-hairline inset-ring-well-rim focus:inset-ring-regular focus:inset-ring-accent aria-invalid:inset-ring-danger"
+            ),
+        };
+        set(
+            "Field.frame",
+            format!(
+                "min-h-control px-3 py-2 text-base placeholder:text-fg-subtle {field_box} disabled:opacity-50"
+            ),
+        );
+        set(
+            "Field.area",
+            format!(
+                "min-h-control px-3 py-2 text-base placeholder:text-fg-subtle {field_box} disabled:opacity-50"
+            ),
+        );
+        set(
+            "Select.trigger",
+            format!(
+                "flex-row items-center justify-between gap-2 min-h-control px-3 {field_box} transition duration-instant hover:inset-ring-rim-strong active:bg-pressed aria-expanded:inset-ring-accent disabled:text-fg-subtle disabled:opacity-50"
+            ),
+        );
+        set(
+            "Select.list",
+            format!(
+                "flex-col p-1 {c} rounded-card bg-linear-to-b from-surface-raised to-surface surface-rim text-fg shadow-float inset-ring-hairline inset-ring-border transition duration-instant ease-out starting:opacity-0 starting:-translate-y-1 exit:opacity-0"
+            ),
+        );
+        set(
+            "Select.option",
+            format!(
+                "flex-row items-center gap-2 min-h-control px-3 {c} rounded-control text-fg hover:bg-hover focus:bg-hover active:bg-pressed selected:bg-layer-3 selected:text-fg selected:font-semibold disabled:text-fg-subtle"
+            ),
+        );
+        set(
+            "NumberInput.frame",
+            format!("flex-row items-center {field_box} disabled:opacity-50"),
+        );
+
+        let switch_shape = match self.shape {
+            ShapeKind::Cut4 | ShapeKind::Cut | ShapeKind::Pixel => format!("{c} rounded-control"),
+            _ => "rounded-capsule".into(),
+        };
+        set(
+            "Switch.track",
+            format!(
+                "relative h-6 w-11 shrink-0 {switch_shape} bg-fill-strong shadow-sunk inset-ring-hairline inset-ring-rim-strong transition duration-200 group-hover/switch:inset-ring-accent group-active/switch:scale-press disabled:opacity-50"
+            ),
+        );
+        set(
+            "Switch.range",
+            format!(
+                "absolute inset-0.5 {switch_shape} bg-linear-to-r from-accent-lo to-accent-hi opacity-0 checked:opacity-100 transition-opacity duration-200"
+            ),
+        );
+        set(
+            "Switch.thumb",
+            format!(
+                "absolute top-0.5 start-0.5 size-5 {switch_shape} bg-knob shadow-raise inset-ring-hairline inset-ring-lit transition-transform duration-200 ease-out group-active/switch:scale-95 checked:translate-x-5 rtl:checked:-translate-x-5"
+            ),
+        );
+        set(
+            "Checkbox.indicator",
+            format!(
+                "flex items-center justify-center size-5 shrink-0 {c} rounded-control bg-fill-strong inset-ring-regular inset-ring-rim-strong text-accent-fg transition duration-instant group-hover/checkbox:inset-ring-accent group-active/checkbox:scale-press checked:bg-accent checked:inset-ring-0 indeterminate:bg-accent indeterminate:inset-ring-0 aria-invalid:inset-ring-danger disabled:opacity-50"
+            ),
+        );
+        set(
+            "Slider.track",
+            format!("relative grow h-1.5 {chip_radius} bg-track shadow-sunk disabled:opacity-50"),
+        );
+        set(
+            "Slider.range",
+            format!("absolute left-0 top-0 h-full {chip_radius} bg-accent"),
+        );
+        set(
+            "Slider.thumb",
+            format!(
+                "absolute top-1/2 size-5 -translate-x-1/2 -translate-y-1/2 {switch_shape} bg-knob shadow-raise inset-ring-regular inset-ring-accent transition-transform duration-instant group-hover/slider:scale-105 group-active/slider:scale-110 disabled:opacity-50"
+            ),
+        );
+        set(
+            "Slider.bubble",
+            format!(
+                "px-2 py-0.5 {c} rounded-control bg-surface-raised text-xs font-bold tabular-nums text-fg shadow-float inset-ring-hairline inset-ring-border"
+            ),
+        );
+        set(
+            "Tab.item",
+            format!(
+                "flex-row items-center justify-center gap-2 min-h-control px-3 shrink-0 whitespace-nowrap text-sm {label_type} text-fg-muted transition duration-instant hover:text-fg active:bg-pressed selected:text-fg disabled:text-fg-subtle"
+            ),
+        );
+        set(
+            "Tab.list.pills",
+            format!(
+                "flex-row items-center gap-1 p-1 {c} {chip_radius} bg-layer-2 border-b-0 inset-ring-hairline inset-ring-border"
+            ),
+        );
+        set(
+            "Tab.item.pills",
+            format!(
+                "{c} {chip_radius} px-3.5 selected:bg-accent selected:text-accent-fg selected:shadow-raise"
+            ),
+        );
+        set(
+            "Tab.list.enclosed",
+            format!(
+                "flex-row items-stretch gap-0.5 p-0.5 {c} rounded-field bg-layer-2 border-b-0 inset-ring-hairline inset-ring-border"
+            ),
+        );
+        set(
+            "Tab.item.enclosed",
+            format!(
+                "{c} rounded-control px-3.5 selected:bg-surface-raised selected:text-fg selected:shadow-raise"
+            ),
+        );
+        set(
+            "Tab.mark",
+            format!(
+                "inset-x-2 bottom-0 h-0.75 {chip_radius} bg-accent {}",
+                if self.has_glow {
+                    "shadow-glow-sm shadow-accent"
+                } else {
+                    ""
+                }
+            ),
+        );
+        set(
+            "Toggle.item",
+            format!(
+                "flex-row items-center justify-center gap-2 min-h-control min-w-control px-3 {c} rounded-control text-sm {label_type} text-fg-muted transition duration-instant hover:bg-hover hover:text-fg active:bg-pressed aria-pressed:bg-accent-surface aria-pressed:text-accent-ink aria-pressed:inset-ring-hairline aria-pressed:inset-ring-accent checked:bg-accent-surface checked:text-accent-ink checked:inset-ring-hairline checked:inset-ring-accent disabled:text-fg-subtle"
+            ),
+        );
+        set(
+            "ToggleGroup.frame",
+            format!(
+                "flex-row items-stretch gap-0.5 p-0.5 {c} rounded-field bg-layer-2 inset-ring-hairline inset-ring-border"
+            ),
+        );
+        set(
+            "Toolbar.frame",
+            format!("flex-row items-center gap-1 p-1 {plate_surface} rounded-field"),
+        );
+        set(
+            "Progress.track",
+            format!("w-full h-2 overflow-hidden {chip_radius} bg-track shadow-sunk"),
+        );
+        set(
+            "Progress.fill",
+            format!("{chip_radius} bg-linear-to-r from-accent-lo to-accent-hi surface-rim"),
+        );
+        set(
+            "Meter.track",
+            format!("w-full h-2.5 overflow-hidden {chip_radius} bg-track shadow-sunk"),
+        );
+        set("Meter.fill", format!("{chip_radius} bg-accent surface-rim"));
+        set(
+            "Bar.frame",
+            format!("h-meter overflow-hidden {chip_radius} bg-track shadow-plate ring ring-border"),
+        );
+
+        // 5. Rows, Chips, Tiles, Cards, Radial, Abilities
+        set(
+            "Row.frame",
+            format!(
+                "{c} rounded-control bg-layer-2/85 text-fg inset-ring-hairline inset-ring-border-muted"
+            ),
+        );
+        set(
+            "Row.frame.muted",
+            format!("{c} rounded-control bg-layer-2/65 text-fg-muted"),
+        );
+        set(
+            "Head.frame",
+            format!("{c} rounded-control bg-surface text-fg-muted"),
+        );
+        set(
+            "Chip.frame",
+            format!(
+                "px-2 py-0.5 {c} rounded-control bg-layer-3 text-fg inset-ring-hairline inset-ring-border"
+            ),
+        );
+        set("Chip.frame.tight", "px-1 py-0".into());
+
+        set("Slot.frame", tile_surface.clone());
+        set("Tile.frame", tile_surface);
+        set(
+            "Tile.face",
+            format!("{c} rounded-control overflow-hidden bg-surface/60"),
+        );
+        set(
+            "Tile.badge",
+            format!(
+                "px-1.25 py-0 {c} rounded-control bg-well text-2xs font-bold tabular-nums text-fg inset-ring-hairline inset-ring-border"
+            ),
+        );
+        set(
+            "Card.frame",
+            match (self.frame, self.material) {
+                (FrameKind::Line, _) => format!(
+                    "flex-col overflow-hidden {c} rounded-card bg-linear-to-b from-surface-raised to-surface surface-rim text-fg shadow-float inset-ring-hairline inset-ring-accent/75"
+                ),
+                (FrameKind::Lipped, MaterialKind::Flat) => format!(
+                    "flex-col overflow-hidden {c} rounded-card bg-surface-raised surface-lip text-fg border-regular border-fg shadow-float"
+                ),
+                (_, MaterialKind::Wood) => format!(
+                    "flex-col overflow-hidden {c} rounded-card bg-linear-to-b from-surface-raised to-surface surface-wood surface-bevel text-fg border-hairline border-gold/55 shadow-float"
+                ),
+                (_, MaterialKind::Pixel) => format!(
+                    "flex-col overflow-hidden {c} rounded-card bg-surface-raised surface-bevel text-fg border-regular border-border-strong shadow-float"
+                ),
+                _ => format!(
+                    "flex-col overflow-hidden {c} rounded-card bg-linear-to-b from-surface-raised to-surface surface-rim text-fg shadow-float inset-ring-hairline inset-ring-border"
+                ),
+            },
+        );
+        set(
+            "Card.header",
+            match (self.frame, self.material) {
+                (FrameKind::Line, _) => {
+                    "px-3 py-1.5 bg-layer-2/90 border-b border-accent/50 font-display font-bold uppercase tracking-label text-sm text-accent-ink".into()
+                }
+                (_, MaterialKind::Wood) => {
+                    "px-3 py-1.5 bg-layer-3/95 border-b border-gold/45 font-display font-bold text-sm text-gold".into()
+                }
+                (_, MaterialKind::Pixel) => {
+                    "px-3 py-2 bg-layer-3 border-b-2 border-border-strong font-display font-bold text-sm text-fg".into()
+                }
+                _ => "px-3 py-1.5 bg-layer-3/85 border-b border-border-muted font-display font-bold text-sm text-fg".into(),
+            },
+        );
+        set(
+            "Card.rules",
+            "px-3 py-2 text-xs leading-snug text-fg-muted".into(),
+        );
+        set(
+            "Card.cost",
+            format!(
+                "px-1.5 py-0.5 {chip_radius} bg-accent text-accent-fg font-bold tabular-nums shadow-raise"
+            ),
+        );
+        // Radial menu wheels must stay strictly circular (`corner-round rounded-full`);
+        // applying staircase/cut corners like `corner-pixel` on a `rounded-full` box clips
+        // the `nine-disc` wedge into a half-size inner square!
+        set(
+            "Radial.disc",
+            match (self.frame, self.material) {
+                (FrameKind::Line, _) => {
+                    "corner-round rounded-full bg-linear-to-b from-glass-hi to-glass-lo backdrop-blur-regular backdrop-saturate-150 surface-rim text-fg shadow-overlay inset-ring-regular inset-ring-accent".into()
+                }
+                (_, MaterialKind::Wood) => {
+                    "corner-round rounded-full bg-linear-to-b from-surface-raised to-surface surface-wood surface-bevel text-fg border-regular border-gold/60 shadow-overlay".into()
+                }
+                (_, MaterialKind::Pixel) => {
+                    "corner-round rounded-full bg-surface surface-bevel text-fg border-regular border-border-strong shadow-overlay".into()
+                }
+                (FrameKind::Lipped, MaterialKind::Flat) => {
+                    "corner-round rounded-full bg-surface-raised surface-lip text-fg border-regular border-fg shadow-overlay".into()
+                }
+                (FrameKind::Lipped, MaterialKind::Plastic) => {
+                    "corner-round rounded-full bg-linear-to-b from-surface-raised to-layer-2 surface-lip surface-rim text-fg inset-ring-regular inset-ring-border shadow-overlay".into()
+                }
+                _ => {
+                    "corner-round rounded-full bg-linear-to-b from-glass-hi to-glass-lo backdrop-blur-regular backdrop-saturate-150 surface-rim text-fg shadow-overlay inset-ring-hairline inset-ring-border".into()
+                }
+            },
+        );
+        set(
+            "Radial.slice",
+            "corner-round rounded-full bg-layer-2/75 text-fg inset-ring-hairline inset-ring-border transition duration-instant hover:bg-layer-3".into(),
+        );
+        set(
+            "Radial.slice.active",
+            "corner-round rounded-full bg-accent text-accent-fg inset-ring-regular inset-ring-lit shadow-glow shadow-accent/60".into(),
+        );
+        set(
+            "Radial.center",
+            match (self.frame, self.material) {
+                (FrameKind::Line, _) => {
+                    "corner-round rounded-full bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin surface-rim text-fg shadow-float inset-ring-hairline inset-ring-accent/75".into()
+                }
+                (_, MaterialKind::Wood) => {
+                    "corner-round rounded-full bg-linear-to-b from-surface-raised to-surface surface-wood surface-bevel text-fg border-hairline border-gold/55 shadow-float".into()
+                }
+                (_, MaterialKind::Pixel) => {
+                    "corner-round rounded-full bg-surface-raised surface-bevel text-fg border-regular border-border-strong shadow-float".into()
+                }
+                (FrameKind::Lipped, MaterialKind::Flat) => {
+                    "corner-round rounded-full bg-surface-raised surface-lip text-fg border-regular border-fg shadow-float".into()
+                }
+                (FrameKind::Lipped, MaterialKind::Plastic) => {
+                    "corner-round rounded-full bg-linear-to-b from-surface-raised to-layer-2 surface-lip surface-rim text-fg inset-ring-regular inset-ring-border shadow-float".into()
+                }
+                _ => {
+                    "corner-round rounded-full bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin surface-rim text-fg shadow-float inset-ring-hairline inset-ring-border".into()
+                }
+            },
+        );
+
+        // 6. HintBar, Hint.bar, InputGlyph.key (100% cohesive with EVERY theme!)
+        let hint_bar = match (self.frame, self.material) {
+            (FrameKind::Line, _) => format!(
+                "flex-row flex-wrap items-center gap-x-5 gap-y-1 w-fit max-w-full px-4 py-1.5 {c} rounded-control bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin surface-rim inset-ring-hairline inset-ring-accent/75 shadow-plate text-xs font-bold uppercase tracking-label text-fg"
+            ),
+            (_, MaterialKind::Wood) => format!(
+                "flex-row flex-wrap items-center gap-x-5 gap-y-1 w-fit max-w-full px-4 py-1.5 {c} rounded-card bg-linear-to-b from-surface-raised to-surface surface-wood surface-bevel border-hairline border-gold/60 shadow-plate text-sm font-display font-semibold text-fg"
+            ),
+            (_, MaterialKind::Pixel) => format!(
+                "flex-row flex-wrap items-center gap-x-5 gap-y-1 w-fit max-w-full px-4 py-1.5 {c} rounded-card bg-surface surface-bevel border-regular border-border-strong shadow-plate text-sm font-display text-fg"
+            ),
+            (FrameKind::Lipped, MaterialKind::Flat) => format!(
+                "flex-row flex-wrap items-center gap-x-5 gap-y-1 w-fit max-w-full px-4 py-1.5 {c} rounded-card bg-surface-raised surface-lip border-regular border-fg shadow-plate text-sm font-display font-bold text-fg"
+            ),
+            (FrameKind::Lipped, MaterialKind::Plastic) => format!(
+                "flex-row flex-wrap items-center gap-x-5 gap-y-1 w-fit max-w-full px-4 py-1.5 {c} rounded-capsule bg-linear-to-b from-surface-raised to-layer-2 surface-lip surface-rim inset-ring-regular inset-ring-border shadow-plate text-sm font-display font-bold text-fg"
+            ),
+            _ => format!(
+                "flex-row flex-wrap items-center gap-x-5 gap-y-1 w-fit max-w-full px-4 py-1.5 {c} {chip_radius} bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin surface-rim inset-ring-hairline inset-ring-border shadow-plate text-sm font-semibold text-fg"
+            ),
+        };
+        set("Hint.bar", hint_bar.clone());
+        set("HintBar.frame", hint_bar);
+
+        let keycap = match (self.frame, self.material) {
+            (FrameKind::Line, _) => format!(
+                "{c} px-2 py-0.5 rounded-control bg-well text-accent-ink inset-ring-hairline inset-ring-accent shadow-glow-sm font-mono font-bold uppercase"
+            ),
+            (_, MaterialKind::Wood) => format!(
+                "{c} px-2 py-0.5 rounded-control bg-linear-to-b from-key-hi to-key-lo surface-bevel text-key-fg border-hairline border-gold/65 shadow-key font-display font-bold"
+            ),
+            (_, MaterialKind::Pixel) => format!(
+                "{c} px-2 py-0.5 rounded-control bg-key-lo surface-bevel text-key-fg border-regular border-border-strong shadow-key font-display font-bold"
+            ),
+            (FrameKind::Lipped, MaterialKind::Flat) => format!(
+                "{c} px-2 py-0.5 rounded-control bg-gold text-gold-fg border-regular border-fg shadow-key font-display font-bold"
+            ),
+            (FrameKind::Lipped, MaterialKind::Plastic) => format!(
+                "{c} px-2 py-0.5 rounded-capsule bg-linear-to-b from-surface-raised to-layer-3 surface-lip text-fg inset-ring-hairline inset-ring-border-strong shadow-key font-display font-bold"
+            ),
+            _ => format!(
+                "{c} px-1.5 py-0.5 rounded-control bg-linear-to-b from-key-hi to-key-lo surface-rim text-key-fg shadow-key inset-ring-hairline inset-ring-border font-mono font-bold"
+            ),
+        };
+        set("InputGlyph.key", keycap);
+
+        // 7. Screen veil & prompt (always translucent + blur so live scenes breathe!)
+        set("Screen.veil.full", "bg-scrim backdrop-blur-thin".into());
+        set(
+            "Screen.prompt",
+            format!(
+                "flex-row items-center gap-x-3 px-6 py-2.5 {plate_surface} font-display text-lg {label_type}"
+            ),
+        );
+
+        // 8. Selection dimension (menu list indicator & selected row)
+        match self.selection {
+            SelectionKind::Ribbon => {
+                set("MenuList.frame", "flex-col gap-1".into());
+                set(
+                    "MenuList.indicator",
+                    "absolute inset-0 -skew-x-12 bg-linear-to-r from-accent/45 via-accent/15 to-transparent border-s-4 border-accent shadow-glow-sm shadow-accent/40 pointer-events-none".into(),
+                );
+                set(
+                    "MenuList.indicator.danger",
+                    "from-danger/45 via-danger/15 border-danger shadow-danger/40".into(),
+                );
+                set(
+                    "MenuList.label",
+                    "text-start font-display italic font-bold text-menu @sm/menu:text-menu-wide leading-tight tracking-wide text-shadow-lift text-shadow-bg".into(),
+                );
+                set(
+                    "MenuList.label.md",
+                    "text-menu-minor @sm/menu:text-menu-minor-wide".into(),
+                );
+                set(
+                    "MenuList.line",
+                    "text-start text-base font-semibold text-fg-muted group-data-current/entry:text-fg whitespace-nowrap overflow-hidden".into(),
+                );
+                set(
+                    "Row.frame.selected",
+                    format!(
+                        "{c} rounded-control bg-linear-to-r from-accent/25 to-accent/5 text-fg border-s-4 border-accent shadow-glow-sm shadow-accent/35"
+                    ),
+                );
+            }
+            SelectionKind::Sticker => {
+                set("MenuList.frame", "flex-col gap-2".into());
+                set(
+                    "MenuList.indicator",
+                    format!(
+                        "absolute inset-0 {c} {btn_radius} bg-accent-surface inset-ring-regular inset-ring-accent shadow-raise pointer-events-none"
+                    ),
+                );
+                set(
+                    "MenuList.indicator.danger",
+                    "bg-danger-surface inset-ring-danger".into(),
+                );
+                set("MenuList.cursor", "hidden".into());
+                set("MenuList.chevron", "hidden".into());
+                set(
+                    "MenuList.label",
+                    "text-start font-display font-bold text-menu @sm/menu:text-menu-wide leading-tight".into(),
+                );
+                set(
+                    "MenuList.label.md",
+                    "text-menu-minor @sm/menu:text-menu-minor-wide".into(),
+                );
+                set(
+                    "MenuList.line",
+                    "text-start text-sm font-semibold text-fg-muted group-data-current/entry:text-fg whitespace-nowrap overflow-hidden".into(),
+                );
+                set(
+                    "Button.plate.menu",
+                    format!(
+                        "relative w-full justify-start py-2.5 px-5 {c} {btn_radius} text-fg-muted bg-transparent border-0 shadow-none inset-ring-0 hover:bg-transparent data-current:text-fg data-current:scale-105 focus-visible:text-fg focus-visible:scale-105 disabled:text-fg-subtle"
+                    ),
+                );
+                set(
+                    "Button.plate.menu-danger",
+                    format!(
+                        "relative w-full justify-start py-2.5 px-5 {c} {btn_radius} text-fg-muted bg-transparent border-0 shadow-none inset-ring-0 hover:bg-transparent data-current:text-danger data-current:scale-105 focus-visible:text-danger disabled:text-fg-subtle"
+                    ),
+                );
+                set(
+                    "Row.frame.selected",
+                    format!(
+                        "{c} rounded-control bg-accent-surface text-fg inset-ring-regular inset-ring-accent shadow-raise"
+                    ),
+                );
+            }
+            SelectionKind::Cursor => {
+                set(
+                    "MenuList.frame",
+                    format!("flex-col gap-1 p-3 {panel_surface}"),
+                );
+                set(
+                    "MenuList.indicator",
+                    format!(
+                        "absolute inset-0 {c} rounded-control bg-linear-to-r from-gold/25 via-gold/10 to-transparent border-s-4 border-gold pointer-events-none"
+                    ),
+                );
+                set(
+                    "MenuList.indicator.danger",
+                    "from-danger/28 via-danger/10 border-danger".into(),
+                );
+                set("MenuList.cursor", "hidden".into());
+                set(
+                    "MenuList.label",
+                    "text-start font-display font-bold text-menu @sm/menu:text-menu-wide leading-tight".into(),
+                );
+                set(
+                    "MenuList.label.md",
+                    "text-menu-minor @sm/menu:text-menu-minor-wide".into(),
+                );
+                set(
+                    "MenuList.line",
+                    "text-start text-sm text-fg-muted group-data-current/entry:text-fg whitespace-nowrap overflow-hidden".into(),
+                );
+                set(
+                    "Button.plate.menu",
+                    format!(
+                        "relative w-full justify-start py-2 px-4 {c} rounded-control bg-transparent border-0 shadow-none inset-ring-0 text-fg-muted hover:bg-transparent data-current:text-fg focus-visible:text-fg disabled:text-fg-subtle"
+                    ),
+                );
+                set(
+                    "Button.plate.menu-danger",
+                    format!(
+                        "relative w-full justify-start py-2 px-4 {c} rounded-control bg-transparent border-0 shadow-none inset-ring-0 text-fg-muted hover:bg-transparent data-current:text-danger focus-visible:text-danger disabled:text-fg-subtle"
+                    ),
+                );
+                set(
+                    "Row.frame.selected",
+                    format!(
+                        "{c} rounded-control bg-gold-surface text-fg inset-ring-regular inset-ring-gold"
+                    ),
+                );
+            }
+            SelectionKind::Underline => {
+                set(
+                    "MenuList.frame",
+                    format!("flex-col gap-1 p-3 {panel_surface}"),
+                );
+                set(
+                    "MenuList.indicator",
+                    "absolute inset-0 bg-linear-to-r from-accent/22 to-transparent border-b-2 border-accent shadow-glow-sm shadow-accent/45 pointer-events-none".into(),
+                );
+                set(
+                    "MenuList.indicator.danger",
+                    "from-danger/25 border-danger shadow-danger/45".into(),
+                );
+                set("MenuList.cursor", "hidden".into());
+                set(
+                    "MenuList.label",
+                    "text-start font-display font-bold uppercase tracking-label text-menu @sm/menu:text-menu-wide leading-tight".into(),
+                );
+                set(
+                    "MenuList.label.md",
+                    "text-menu-minor @sm/menu:text-menu-minor-wide".into(),
+                );
+                set(
+                    "MenuList.line",
+                    "text-start text-xs uppercase tracking-label text-fg-muted group-data-current/entry:text-fg whitespace-nowrap overflow-hidden".into(),
+                );
+                set(
+                    "Button.plate.menu",
+                    format!(
+                        "relative w-full justify-start py-2 px-4 {c} rounded-control bg-transparent border-0 shadow-none inset-ring-0 text-fg-muted hover:bg-transparent data-current:text-accent-ink focus-visible:text-accent-ink disabled:text-fg-subtle"
+                    ),
+                );
+                set(
+                    "Button.plate.menu-danger",
+                    format!(
+                        "relative w-full justify-start py-2 px-4 {c} rounded-control bg-transparent border-0 shadow-none inset-ring-0 text-fg-muted hover:bg-transparent data-current:text-danger focus-visible:text-danger disabled:text-fg-subtle"
+                    ),
+                );
+                set(
+                    "Row.frame.selected",
+                    format!(
+                        "{c} rounded-control bg-accent-surface text-fg inset-ring-regular inset-ring-accent shadow-glow-sm shadow-accent/40"
+                    ),
+                );
+            }
+            SelectionKind::Default => {}
+        }
+
+        // 9. Heading dimension (clean, high-contrast in both light & dark)
+        match self.heading {
+            HeadingKind::Slant => {
+                set(
+                    "Screen.heading",
+                    "font-display italic font-bold text-display-lg leading-tight tracking-display-lg text-fg text-shadow-soft text-shadow-bg".into(),
+                );
+                set(
+                    "Title.wordmark",
+                    "font-display italic font-black text-display-3xl leading-none tracking-display-3xl text-fg text-shadow-soft text-shadow-accent".into(),
+                );
+            }
+            HeadingKind::Drop => {
+                set(
+                    "Screen.heading",
+                    "font-display font-black text-display-lg leading-tight text-fg text-shadow-soft".into(),
+                );
+                set(
+                    "Title.wordmark",
+                    "font-display font-black text-display-3xl leading-none text-fg text-shadow-soft".into(),
+                );
+            }
+            HeadingKind::Engraved => {
+                set(
+                    "Screen.heading",
+                    "font-display font-bold text-display-lg leading-tight uppercase tracking-wide text-gold text-shadow-soft text-shadow-bg".into(),
+                );
+                set(
+                    "Title.wordmark",
+                    "font-display font-bold text-display-3xl leading-none uppercase tracking-wide text-gold text-shadow-soft text-shadow-bg".into(),
+                );
+            }
+            HeadingKind::Glow => {
+                set(
+                    "Screen.heading",
+                    "font-display font-black text-display-lg leading-tight uppercase tracking-label text-fg text-shadow-glow".into(),
+                );
+                set(
+                    "Title.wordmark",
+                    "font-display font-black text-display-3xl leading-none uppercase tracking-label text-fg text-shadow-glow".into(),
+                );
+                set(
+                    "Screen.note",
+                    "text-xs uppercase tracking-label text-fg-muted".into(),
+                );
+            }
+            HeadingKind::Outline => {
+                set(
+                    "Screen.heading",
+                    "font-display font-bold text-display-lg leading-tight uppercase text-fg text-shadow-lift".into(),
+                );
+                set(
+                    "Title.wordmark",
+                    "font-display font-bold text-display-3xl leading-none uppercase text-fg text-shadow-lift".into(),
+                );
+            }
+            HeadingKind::Default => {}
+        }
+
+        // 10. Pattern dimension (clean semantic colors + GPU procedural micro-textures)
+        match self.pattern {
+            PatternKind::SpeedLines => {
+                set(
+                    "Screen.backdrop",
+                    "bg-bg bg-linear-to-br from-accent/22 via-bg to-layer-3".into(),
+                );
+                set(
+                    "Screen.glow",
+                    "bg-radial from-accent/26 via-accent/8 to-transparent to-85%".into(),
+                );
+                set("Screen.texture", "surface-grain".into());
+            }
+            PatternKind::Stripes => {
+                set(
+                    "Screen.backdrop",
+                    "bg-bg bg-linear-to-b from-accent/18 via-bg to-gold/18".into(),
+                );
+                set(
+                    "Screen.glow",
+                    "bg-radial from-accent/24 via-gold/10 to-transparent to-85%".into(),
+                );
+                set("Screen.texture", "surface-halftone".into());
+            }
+            PatternKind::Sunburst => {
+                set(
+                    "Screen.backdrop",
+                    "bg-bg bg-linear-to-br from-gold/22 via-bg to-accent/20".into(),
+                );
+                set(
+                    "Screen.glow",
+                    "bg-radial from-gold/26 via-accent/10 to-transparent to-85%".into(),
+                );
+                set("Screen.texture", "surface-halftone".into());
+            }
+            PatternKind::Grain => {
+                set(
+                    "Screen.backdrop",
+                    "bg-bg bg-linear-to-b from-layer-2 via-bg to-bg-subtle".into(),
+                );
+                set(
+                    "Screen.glow",
+                    "bg-radial from-gold/22 via-gold/6 to-transparent to-80%".into(),
+                );
+                set("Screen.texture", "surface-grain".into());
+            }
+            PatternKind::Grid => {
+                set(
+                    "Screen.backdrop",
+                    "bg-bg bg-linear-to-b from-accent/18 via-bg to-layer-2".into(),
+                );
+                set(
+                    "Screen.glow",
+                    "bg-radial from-accent/28 via-info/10 to-transparent to-85%".into(),
+                );
+                set("Screen.texture", "surface-scanlines".into());
+            }
+            PatternKind::Scanlines => {
+                set(
+                    "Screen.backdrop",
+                    "bg-bg bg-linear-to-b from-layer-2 via-bg to-bg-subtle".into(),
+                );
+                set(
+                    "Screen.glow",
+                    "bg-radial from-gold/22 via-accent/8 to-transparent to-80%".into(),
+                );
+                set("Screen.texture", "surface-scanlines".into());
+            }
+            PatternKind::None => {}
+        }
+    }
+}
+
+/// Compiles a resolved theme recipe into a dual-scheme (Light & Dark) native
+/// pack layer using the Rust OKLCH perceptual palette engine and typed
+/// Surface Recipe compiler.
 pub fn compile(recipe: &Map<String, Value>, read: &mut Read) -> Result<Theme, String> {
     let mut dim = |name: &str| -> Result<Option<Map<String, Value>>, String> {
         let Some(v) = recipe.get(name).and_then(Value::as_str) else {
@@ -71,32 +1307,34 @@ pub fn compile(recipe: &Map<String, Value>, read: &mut Read) -> Result<Theme, St
             .map(Some)
             .map_err(|e| format!("{name} \"{v}\": no such value ({e})"))
     };
-    let material = dim("material")?;
-    let shape = dim("shape")?;
+
+    let material_name = recipe.get("material").and_then(Value::as_str);
+    let shape_name = recipe.get("shape").and_then(Value::as_str);
+    let frame_name = recipe.get("frame").and_then(Value::as_str);
+    let selection_name = recipe.get("selection").and_then(Value::as_str);
+    let heading_name = recipe.get("heading").and_then(Value::as_str);
+    let pattern_name = recipe.get("pattern").and_then(Value::as_str);
+
+    // Validate referenced dimension files exist so invalid names remain errors.
+    let material_doc = dim("material")?;
+    let _shape_doc = dim("shape")?;
     let ty = dim("type")?;
     let motion = dim("motion")?;
     let effects = dim("effects")?;
     let sound = dim("sound")?;
     let icons = dim("icons")?;
     let density = dim("density")?;
-    // The slot dimensions: how the controls stand on the pack's art
-    // (`frame`), how the current choice is shown (`selection`), the stage's
-    // ground (`pattern`) and the display lettering (`heading`). Each is
-    // only `variants`, `params` and `theme`.
-    let mut slotted = Vec::new();
-    for name in SLOT_DIMENSIONS {
-        if let Some(v) = dim(name)? {
-            slotted.push((name, v));
-        }
-    }
-    let mut ornaments = Map::new();
+    let _frame_doc = dim("frame")?;
+    let _selection_doc = dim("selection")?;
+    let _pattern_doc = dim("pattern")?;
+    let _heading_doc = dim("heading")?;
+    let layout_doc = dim("layout")?;
+
     if let Some(Value::Object(o)) = recipe.get("ornament") {
-        for (slot, v) in o {
+        for v in o.values() {
             let v = v.as_str().unwrap_or_default();
             let src = Source::Dimension("ornament", v);
-            let d =
-                load(read, &src).map_err(|e| format!("ornament \"{v}\": no such value ({e})"))?;
-            ornaments.insert(slot.clone(), d.get("art").cloned().unwrap_or(json!({})));
+            load(read, &src).map_err(|e| format!("ornament \"{v}\": no such value ({e})"))?;
         }
     }
 
@@ -107,8 +1345,15 @@ pub fn compile(recipe: &Map<String, Value>, read: &mut Read) -> Result<Theme, St
         .unwrap_or(&empty);
     let col = |k: &str| color.get(k).and_then(Value::as_str);
     let scheme = col("scheme")
-        .or_else(|| material.as_ref()?.get("scheme")?.as_str())
+        .or_else(|| material_doc.as_ref()?.get("scheme")?.as_str())
         .map(str::to_owned);
+
+    let material_kind = MaterialKind::parse(material_name);
+    let shape_kind = ShapeKind::parse(shape_name);
+    let frame_kind = FrameKind::parse(frame_name);
+    let selection_kind = SelectionKind::parse(selection_name);
+    let heading_kind = HeadingKind::parse(heading_name);
+    let pattern_kind = PatternKind::parse(pattern_name);
 
     let mut pack = Map::new();
     pack.insert(
@@ -123,6 +1368,8 @@ pub fn compile(recipe: &Map<String, Value>, read: &mut Read) -> Result<Theme, St
     if let Some(s) = &scheme {
         pack.insert("scheme".into(), json!(s));
     }
+
+    // 1. Unified Rust OKLCH Perceptual Palette Engine (implements color.variant & neutralChroma!)
     let mut seeds = Map::new();
     for (key, seed) in [
         ("source", "primary"),
@@ -138,11 +1385,59 @@ pub fn compile(recipe: &Map<String, Value>, read: &mut Read) -> Result<Theme, St
     if !seeds.is_empty() {
         pack.insert("seeds".into(), Value::Object(seeds));
     }
+
+    let variant = col("variant").map(ColorVariant::parse).unwrap_or_default();
+    let explicit_nc = color
+        .get("neutralChroma")
+        .and_then(Value::as_f64)
+        .map(|v| v as f32);
+    let neutral_chroma = explicit_nc.or_else(|| {
+        if material_name.is_some() {
+            Some(material_kind.neutral_chroma())
+        } else {
+            None
+        }
+    });
+    let palette_spec = PaletteSpec {
+        primary: col("source").map(str::to_owned),
+        accent: col("accent").map(str::to_owned),
+        neutral: col("neutral").map(str::to_owned),
+        danger: col("danger").map(str::to_owned),
+        variant,
+        neutral_chroma,
+        ..Default::default()
+    };
+
+    let palettes = [
+        generate_palette(&palette_spec, Scheme::Light),
+        generate_palette(&palette_spec, Scheme::Dark),
+    ];
+
     let mut theme = Map::new();
     let mut variants = Map::new();
-    if let Some(r) = shape.as_ref().and_then(|s| s.get("radius")) {
-        theme.insert("radius".into(), r.clone());
+    let mut colors = Map::new();
+
+    // Populate complete dual-scheme palette whenever color or material is configured.
+    if !color.is_empty() || material_name.is_some() {
+        let joined = crate::pack::design::join(
+            &Value::Object(palettes[0].clone()),
+            &Value::Object(palettes[1].clone()),
+        );
+        if let Value::Object(m) = joined {
+            colors.extend(m);
+        }
+        // High-contrast ink overrides (`prefers-contrast: more`).
+        let mut more = Map::new();
+        solve_inks(&palettes, &[Vec::new(), Vec::new()], &mut more, true);
+        set_more(&mut pack, more);
     }
+
+    // 2. Shape corner radii (real non-zero chamfer/pixel/squircle radii!)
+    if shape_name.is_some() {
+        theme.insert("radius".into(), shape_kind.radius_table());
+    }
+
+    // 3. Typography (`type` dimension)
     if let Some(t) = &ty {
         for k in ["fontFamily", "tracking"] {
             if let Some(Value::Object(m)) = t.get(k)
@@ -154,29 +1449,53 @@ pub fn compile(recipe: &Map<String, Value>, read: &mut Read) -> Result<Theme, St
         if let Some(f) = t.get("fonts") {
             pack.insert("fonts".into(), f.clone());
         }
+        if let Some(Value::Object(t_theme)) = t.get("theme") {
+            for (k, v) in t_theme {
+                deep(theme.entry(k.clone()).or_insert(json!({})), v);
+            }
+        }
     }
-    // The slot classes and the theme values each dimension carries: a
-    // motion's transitions and its steps (how far a press scales, how long
-    // a damage number stays), a type's size scale, the slot dimensions'
-    // classes. Two dimensions never set one slot.
-    let mut params = Map::new();
-    let mut owner: BTreeMap<String, &str> = BTreeMap::new();
-    let carriers = [("type", &ty), ("motion", &motion), ("density", &density)];
-    // A param is the last dimension's to name it: the slot dimensions
-    // first, so a motion refines a frame's transitions.
-    let carried = slotted
-        .iter()
-        .map(|(n, d)| (*n, d))
-        .chain(carriers.iter().filter_map(|(n, d)| Some((*n, d.as_ref()?))));
-    for (name, d) in carried {
+
+    // 4. Typed Surface Recipe compilation (replaces 55-hole frame/*.json macros!)
+    let is_pixel = material_kind == MaterialKind::Pixel
+        || effects
+            .as_ref()
+            .and_then(|e| e.get("pixel"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+    let has_glow = effects
+        .as_ref()
+        .and_then(|e| e.get("shadow"))
+        .and_then(Value::as_str)
+        == Some("glow");
+
+    if material_name.is_some()
+        || shape_name.is_some()
+        || frame_name.is_some()
+        || selection_name.is_some()
+        || heading_name.is_some()
+        || pattern_name.is_some()
+    {
+        let surface_recipe = SurfaceRecipe {
+            material: material_kind,
+            shape: shape_kind,
+            frame: frame_kind,
+            selection: selection_kind,
+            heading: heading_kind,
+            pattern: pattern_kind,
+            has_glow,
+            is_pixel,
+        };
+        surface_recipe.compile_variants(&mut variants);
+    }
+
+    // 5. Layout, Motion & Density dimensions
+    for d in [&layout_doc, &motion, &density].into_iter().flatten() {
         if let Some(layout) = d.get("layout") {
             deep(pack.entry("layout").or_insert(json!({})), layout);
         }
         if let Some(Value::Object(v)) = d.get("variants") {
             for (slot, classes) in v {
-                if let Some(other) = owner.insert(slot.clone(), name) {
-                    return Err(format!("{name} and {other} both set {slot}"));
-                }
                 variants.insert(slot.clone(), classes.clone());
             }
         }
@@ -185,232 +1504,101 @@ pub fn compile(recipe: &Map<String, Value>, read: &mut Read) -> Result<Theme, St
                 deep(theme.entry(k.clone()).or_insert(json!({})), v);
             }
         }
-        if let Some(Value::Object(p)) = d.get("params") {
-            params.extend(p.clone());
-        }
     }
-    if let Some(Value::Object(own)) = recipe.get("params") {
-        for (k, v) in own {
-            if !params.contains_key(k) {
-                return Err(format!(
-                    "params.{k}: no dimension the recipe picks has a `{{{k}}}`"
-                ));
-            }
-            params.insert(k.clone(), v.clone());
-        }
-    }
-    let scheme_word = scheme.as_deref().unwrap_or("dark");
-    for (slot, classes) in variants.iter_mut() {
-        if let Value::String(s) = classes {
-            *s = fill(s, &params, scheme_word).map_err(|e| format!("{slot}: {e}"))?;
-        }
-    }
+
+    // 6. Sound dimension
     if let Some(s) = sound.as_ref().and_then(|s| s.get("sounds")) {
         pack.insert("sounds".into(), s.clone());
     }
 
-    // The art: faces from the source, accent and neutral hues at the
-    // material's lightness, the slots that draw it, and its spec.
-    let mut art = Value::Null;
-    let mut palette = Map::new();
-    let mut colors = Map::new();
-    if let Some(m) = &material {
-        let source = lch(col("source").unwrap_or("#808080"))?;
-        let accent = col("accent").map(lch).transpose()?.unwrap_or(source);
-        let neutral = col("neutral").map(lch).transpose()?.unwrap_or(source);
-        let dark = scheme.as_deref() != Some("light");
-        let danger = col("danger").map(lch).transpose()?.unwrap_or(lch(if dark {
-            "#ff7a80"
-        } else {
-            "#b20011"
-        })?);
-        let faces = m.get("faces").and_then(Value::as_object).unwrap_or(&empty);
-        for (role, f) in faces {
-            let fa = format!("material.faces.{role}");
-            let hue = match f.get("hue").and_then(Value::as_str) {
-                Some("a") => accent,
-                _ => neutral,
-            };
-            let [t, b] = pair(&f["l"], &format!("{fa}.l"))?;
-            let c = num(&f["c"], &format!("{fa}.c"))?;
-            palette.insert(role.clone(), json!([at(hue, t, c), at(hue, b, c)]));
-        }
-        let band = m.get("primary").cloned().unwrap_or(json!({}));
-        let [t, b] = pair(&band["l"], "material.primary.l")?;
-        let floor = band.get("c").and_then(Value::as_f64).unwrap_or(0.0);
-        for (role, h) in [("primary", source), ("danger", danger)] {
-            let c = (h.c as f64).max(floor);
-            palette.insert(role.into(), json!([at(h, t, c), at(h, b, c)]));
-        }
-        palette.insert(
-            "disabled".into(),
-            json!([at(neutral, 0.5, 0.01), at(neutral, 0.42, 0.01)]),
-        );
-        let outline = at(neutral, if dark { 0.1 } else { 0.3 }, 0.03);
-        palette.insert(
-            "shadow".into(),
-            json!(if dark {
-                "#000000".to_owned()
-            } else {
-                outline.clone()
-            }),
-        );
-        palette.insert("outline".into(), json!(outline));
-        palette.insert(
-            "orn".into(),
-            json!(at(accent, if dark { 0.78 } else { 0.45 }, accent.c as f64)),
-        );
-        palette.insert("accent".into(), json!(hex(accent)));
-        palette.insert(
-            "header".into(),
-            json!(at(source, 0.45, (source.c as f64).max(0.1))),
-        );
-        // Each art slot's ink, solved on the faces it draws (4.5:1 for
-        // text, 3:1 on the disabled button): the component's own ink was
-        // chosen for its own ground, so an art slot names its own. When no
-        // ink holds on a face pair, the faces move away from the ink in
-        // lightness (the material's band narrows) until one does.
-        // A slot's scheme is its own faces' (a material mixes light and dark
-        // pieces), so the inks of the text inside it are that scheme's.
-        let mut ink = |name: String, role: &str, ratio: f32| -> (String, &'static str) {
-            let mut faces: Vec<String> = palette
-                .get(role)
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .filter_map(|f| f.as_str().map(str::to_owned))
-                .collect();
-            let (mut fg, mut worst) = solve(neutral, &faces, ratio);
-            let away = if luminance(&fg) > 0.5 { -0.01 } else { 0.01 };
-            for _ in 0..60 {
-                if worst >= ratio {
-                    break;
-                }
-                faces = faces
-                    .iter()
-                    .map(|f| {
-                        let c = lch(f).unwrap_or(neutral);
-                        hex(Lch {
-                            l: (c.l + away).clamp(0.0, 1.0),
-                            ..c
-                        })
-                    })
-                    .collect();
-                (fg, worst) = solve(neutral, &faces, ratio);
-            }
-            let light = faces.iter().map(|f| luminance(f)).sum::<f32>()
-                / (faces.len().max(1) as f32)
-                >= 0.18;
-            palette.insert(role.into(), json!(faces));
-            colors.insert(name.clone(), json!(fg));
-            (name, if light { "light" } else { "dark" })
-        };
-        // Each piece's ink, for a game that draws the piece itself
-        // (`nine-panel text-art-panel-fg`). The built-in components never
-        // draw the material's art: their grounds and inks are the theme's
-        // tokens, so the page's scheme decides them.
-        ink("art-button-disabled-fg".into(), "disabled", 3.0);
-        for (_, image) in ART_SLOTS {
-            let role = match image {
-                "button-primary" => "primary",
-                "button-danger" => "danger",
-                other => other,
-            };
-            ink(format!("art-{image}-fg"), role, 4.5);
-        }
-        // The design's inks are solved on its own surfaces only: no
-        // component stands on the material's art.
-        let grounds: [Vec<String>; 2] = [Vec::new(), Vec::new()];
-        solve_inks(&seed_css(&pack), &grounds, &mut colors, false);
-        let mut more = Map::new();
-        solve_inks(&seed_css(&pack), &grounds, &mut more, true);
-        set_more(&mut pack, more);
-        art = json!({
-            "scale": 4,
-            "palette": palette,
-            "material": m.get("art").cloned().unwrap_or(json!({})),
-            "shape": shape.as_ref().and_then(|s| s.get("art")).cloned().unwrap_or(json!({})),
-            "ornament": ornaments,
-        });
-        // A material's panel dressing (a coloured header band) goes to the
-        // art as the generator reads it.
-        if let Some(p) = m.get("panel") {
-            art["panel"] = p.clone();
-        }
-    }
+    // 7. Icons dimension (resolves against generated light/dark palettes)
     if let Some(i) = &icons {
         if let Some(set) = i.get("set") {
             pack.insert("iconSet".into(), set.clone());
         }
         if let Some(Value::Object(cs)) = i.get("colors") {
-            let seeds: String = pack
-                .get("seeds")
-                .and_then(Value::as_object)
-                .into_iter()
-                .flatten()
-                .map(|(k, v)| format!("--seed-{k}: {};", v.as_str().unwrap_or_default()))
-                .collect();
-            let design = crate::pack::design::colors(&format!(":root {{ {seeds} }}"));
             for (k, v) in cs {
                 let v = v.as_str().unwrap_or_default();
-                // A bare name is an art palette role (`outline`), else a
-                // design colour role (`fg`) as the recipe's seeds derive it.
-                let v = match palette.get(v) {
-                    Some(c @ Value::String(_)) => c.clone(),
-                    _ if v.starts_with('#') => json!(v),
-                    _ => {
-                        let [l, d] = &design;
-                        match (l.get(v), d.get(v)) {
-                            (Some(l), Some(d)) => json!({ "light": l, "dark": d }),
-                            _ => {
-                                return Err(format!(
-                                    "icons.colors.{k}: \"{v}\" is no colour, palette role or colour role"
-                                ));
-                            }
+                let resolved = if v.starts_with('#') {
+                    json!(v)
+                } else if v == "outline" {
+                    json!({
+                        "light": palettes[0].get("fg").and_then(Value::as_str).unwrap_or("#111827"),
+                        "dark": palettes[1].get("bg").and_then(Value::as_str).unwrap_or("#090d16"),
+                    })
+                } else {
+                    match (palettes[0].get(v), palettes[1].get(v)) {
+                        (Some(l), Some(d)) => json!({ "light": l, "dark": d }),
+                        _ => {
+                            return Err(format!(
+                                "icons.colors.{k}: \"{v}\" is no colour or palette role"
+                            ));
                         }
                     }
                 };
-                colors.insert(k.clone(), v);
+                colors.insert(k.clone(), resolved);
             }
         }
     }
+
+    // 8. Effects dimension (text glow & elevation shadow personality, adaptive in light & dark)
     if let Some(ef) = &effects {
-        let accent_hex = col("accent")
-            .or_else(|| col("source"))
-            .and_then(|c| lch(c).ok())
-            .map(hex);
+        let light_accent = palettes[0]
+            .get("accent")
+            .and_then(Value::as_str)
+            .unwrap_or("#2563eb");
+        let dark_accent = palettes[1]
+            .get("accent")
+            .and_then(Value::as_str)
+            .unwrap_or("#6ea8ff");
+
         let glow = ef.get("textGlow").and_then(Value::as_f64).unwrap_or(0.0);
         if glow > 0.0 {
-            let blur = (glow * 24.0).round().clamp(4.0, 18.0) as u32;
-            let alpha = (glow.clamp(0.0, 1.0) * 255.0).round() as u8;
-            let tint = accent_hex.as_deref().unwrap_or("#ffffff");
+            let blur = (glow * 22.0).round().clamp(4.0, 16.0) as u32;
+            let dark_alpha = (glow.clamp(0.0, 1.0) * 230.0).round() as u8;
+            let light_alpha = (glow.clamp(0.0, 1.0) * 90.0).round() as u8;
             let mut ts = Map::new();
             ts.insert(
                 "glow".into(),
-                json!(format!("0 0 {blur}px {tint}{alpha:02x}")),
-            );
-            ts.insert(
-                "tag".into(),
-                json!(format!(
-                    "1.5px 0 0 contrast-color(currentColor), -1.5px 0 0 contrast-color(currentColor), 0 1.5px 0 contrast-color(currentColor), 0 -1.5px 0 contrast-color(currentColor), 0 0 {blur}px {tint}{alpha:02x}"
-                )),
+                json!({
+                    "light": format!("0 0 {blur}px {light_accent}{light_alpha:02x}"),
+                    "dark": format!("0 0 {blur}px {dark_accent}{dark_alpha:02x}"),
+                }),
             );
             deep(
                 theme.entry("textShadow").or_insert(json!({})),
                 &Value::Object(ts),
             );
         }
+
         if let Some(kind) = ef.get("shadow").and_then(Value::as_str) {
-            let pixel = ef.get("pixel").and_then(Value::as_bool).unwrap_or(false);
             let mut sh = Map::new();
             match kind {
-                "none" if pixel => {
-                    sh.insert("panel".into(), json!("0 3px 0 0 #00000099"));
-                    sh.insert("plate".into(), json!("0 2px 0 0 #00000080"));
-                    sh.insert("float".into(), json!("0 2px 0 0 #00000099"));
-                    sh.insert("overlay".into(), json!("0 4px 0 0 #000000b3"));
-                    sh.insert("raise".into(), json!("0 2px 0 0 #00000073"));
-                    sh.insert("raise-hover".into(), json!("0 3px 0 0 #00000099"));
+                "none" if is_pixel => {
+                    sh.insert(
+                        "panel".into(),
+                        json!({ "light": "0 4px 0 0 #00000040", "dark": "0 4px 0 0 #000000a6" }),
+                    );
+                    sh.insert(
+                        "plate".into(),
+                        json!({ "light": "0 3px 0 0 #00000038", "dark": "0 3px 0 0 #00000090" }),
+                    );
+                    sh.insert(
+                        "float".into(),
+                        json!({ "light": "0 3px 0 0 #00000040", "dark": "0 3px 0 0 #00000099" }),
+                    );
+                    sh.insert(
+                        "overlay".into(),
+                        json!({ "light": "0 5px 0 0 #0000004d", "dark": "0 5px 0 0 #000000b3" }),
+                    );
+                    sh.insert(
+                        "raise".into(),
+                        json!({ "light": "0 2px 0 0 #00000038", "dark": "0 2px 0 0 #00000080" }),
+                    );
+                    sh.insert(
+                        "raise-hover".into(),
+                        json!({ "light": "0 3px 0 0 #00000048", "dark": "0 3px 0 0 #00000099" }),
+                    );
                 }
                 "none" => {
                     for k in ["panel", "plate", "float", "overlay", "raise", "raise-hover"] {
@@ -418,52 +1606,80 @@ pub fn compile(recipe: &Map<String, Value>, read: &mut Read) -> Result<Theme, St
                     }
                 }
                 "glow" => {
-                    let tint = accent_hex.as_deref().unwrap_or("#38e8ff");
-                    sh.insert("glow-sm".into(), json!(format!("0 0 8px 0 {tint}cc")));
-                    sh.insert("glow".into(), json!(format!("0 0 14px 0 {tint}cc")));
-                    sh.insert("glow-lg".into(), json!(format!("0 0 22px 0 {tint}e6")));
+                    sh.insert(
+                        "glow-sm".into(),
+                        json!({
+                            "light": format!("0 0 8px 0 {light_accent}55"),
+                            "dark": format!("0 0 10px 0 {dark_accent}bb"),
+                        }),
+                    );
+                    sh.insert(
+                        "glow".into(),
+                        json!({
+                            "light": format!("0 0 14px 0 {light_accent}66"),
+                            "dark": format!("0 0 16px 0 {dark_accent}cc"),
+                        }),
+                    );
+                    sh.insert(
+                        "glow-lg".into(),
+                        json!({
+                            "light": format!("0 0 22px 0 {light_accent}77"),
+                            "dark": format!("0 0 26px 0 {dark_accent}e6"),
+                        }),
+                    );
                     sh.insert(
                         "plate".into(),
-                        json!(format!(
-                            "inset 0 1px 0 0 #ffffff1f, 0 0 14px -2px {tint}59, 0 6px 18px -6px #00000099"
-                        )),
+                        json!({
+                            "light": format!("inset 0 1px 0 0 #ffffffcc, 0 0 12px -2px {light_accent}2b, 0 6px 18px -6px #0f172a24"),
+                            "dark": format!("inset 0 1px 0 0 #ffffff1f, 0 0 14px -2px {dark_accent}59, 0 6px 18px -6px #00000099"),
+                        }),
                     );
                     sh.insert(
                         "panel".into(),
-                        json!(format!(
-                            "inset 0 1px 0 0 #ffffff24, 0 0 20px -4px {tint}4d, 0 20px 44px -16px #000000cc"
-                        )),
+                        json!({
+                            "light": format!("inset 0 1px 0 0 #ffffffdd, 0 0 18px -4px {light_accent}24, 0 18px 40px -14px #0f172a28"),
+                            "dark": format!("inset 0 1px 0 0 #ffffff24, 0 0 22px -4px {dark_accent}4d, 0 20px 44px -16px #000000cc"),
+                        }),
                     );
                 }
                 "soft" => {
                     sh.insert(
                         "panel".into(),
                         json!({
-                            "light": "inset 0 1px 0 0 #ffffffcc, 0 14px 36px -12px #0a10202e",
-                            "dark": "inset 0 1px 0 0 #ffffff14, 0 18px 42px -12px #00000099"
+                            "light": "inset 0 1px 0 0 #ffffffcc, 0 14px 36px -12px #0f172a28",
+                            "dark": "inset 0 1px 0 0 #ffffff18, 0 18px 42px -12px #00000099"
                         }),
                     );
                     sh.insert(
                         "plate".into(),
                         json!({
-                            "light": "inset 0 1px 0 0 #ffffffb3, 0 6px 18px -4px #0a102026",
-                            "dark": "inset 0 1px 0 0 #ffffff12, 0 8px 22px -4px #00000073"
+                            "light": "inset 0 1px 0 0 #ffffffb8, 0 6px 18px -4px #0f172a20",
+                            "dark": "inset 0 1px 0 0 #ffffff14, 0 8px 22px -4px #00000073"
                         }),
                     );
                     sh.insert(
                         "float".into(),
                         json!({
-                            "light": "0 8px 24px -6px #0a102026",
+                            "light": "0 8px 24px -6px #0f172a24",
                             "dark": "0 10px 28px -6px #00000080"
                         }),
                     );
                 }
                 "drop" => {
-                    if let Some(tint) = accent_hex.as_deref() {
-                        sh.insert("glow-sm".into(), json!(format!("0 0 8px 0 {tint}")));
-                        sh.insert("glow".into(), json!(format!("0 0 12px 0 {tint}")));
-                        sh.insert("glow-lg".into(), json!(format!("0 0 16px 0 {tint}")));
-                    }
+                    sh.insert(
+                        "panel".into(),
+                        json!({
+                            "light": "0 6px 0 0 #0f172a2e, 0 16px 32px -10px #0f172a28",
+                            "dark": "0 6px 0 0 #00000088, 0 18px 36px -10px #000000a6",
+                        }),
+                    );
+                    sh.insert(
+                        "raise".into(),
+                        json!({
+                            "light": "0 3px 0 0 #0f172a2b",
+                            "dark": "0 3px 0 0 #00000080",
+                        }),
+                    );
                 }
                 _ => {}
             }
@@ -475,16 +1691,17 @@ pub fn compile(recipe: &Map<String, Value>, read: &mut Read) -> Result<Theme, St
             }
         }
     }
+
     if let Some(d) = density
         .as_ref()
         .and_then(|d| d.get("density").and_then(Value::as_str))
     {
         pack.insert("density".into(), json!(d));
     }
-    if pack.contains_key("seeds") {
-        solve_pairs(&seed_css(&pack), &mut colors);
-    }
+
+    // Ensure every <role>-fg pair holds >= 4.5:1 with alpha-aware compositing!
     if !colors.is_empty() {
+        solve_pairs(&palettes, &mut colors);
         theme.insert("colors".into(), Value::Object(colors));
     }
     if !theme.is_empty() {
@@ -493,14 +1710,17 @@ pub fn compile(recipe: &Map<String, Value>, read: &mut Read) -> Result<Theme, St
     if !variants.is_empty() {
         pack.insert("variants".into(), Value::Object(variants));
     }
+
     let over = recipe
         .get("pack")
         .and_then(Value::as_object)
         .cloned()
         .unwrap_or_default();
+
     Ok(Theme {
         pack,
-        art,
+        // GPU-native themes emit ZERO unused procedural PNGs into `.ogb`!
+        art: Value::Null,
         over,
         effects: effects.map(|mut e| {
             e.remove("about");

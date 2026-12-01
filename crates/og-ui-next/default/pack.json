@@ -1,39 +1,6 @@
 {
   "about": "The engine's default pack, generated from packages/design/tokens/*.css by crates/og-ui-next/scripts/gen-pack.sh; never edit it by hand. Theme names are the tokens' without their prefix: --color-fg-muted is the colour fg-muted, --radius-card the radius card, --font-scale-body-size the font size body.",
-  "contrast": {
-    "colors": {
-      "border": {
-        "dark": "#626c80",
-        "light": "#7c869b"
-      },
-      "common": {
-        "dark": "#edf6ff",
-        "light": "#121824"
-      },
-      "fg-muted": {
-        "dark": "#edf6ff",
-        "light": "#121824"
-      },
-      "fg-subtle": {
-        "dark": "#c3cbdc",
-        "light": "#404754"
-      },
-      "fill": {
-        "dark": "#7379855c",
-        "light": "#73798533"
-      },
-      "fill-strong": {
-        "dark": "#4b5568",
-        "light": "#bac5dc"
-      },
-      "stage-muted": "#eaf6ff",
-      "stick": "#101828",
-      "tile": {
-        "dark": "#626c80",
-        "light": "#7c869b"
-      }
-    }
-  },
+  "contrast": {},
   "emitters": {
     "celebrate-flash": "@styles/shared/fx/celebrate-flash.particles.ts",
     "celebrate-ring": "@styles/shared/fx/celebrate-ring.particles.ts",
@@ -571,161 +538,219 @@
   "theme": {
     "blur": {
       "lens": 8.0,
-      "regular": 22.0,
+      "regular": 20.0,
       "thick": 32.0,
       "thin": 10.0
     },
     "colors": {
       "accent": {
-        "dark": "#e8e8ed",
-        "light": "#1c1c1e"
+        "dark": "#6ea8ff",
+        "light": "#1d4ed8"
       },
       "accent-active": {
-        "dark": "#c7c7cc",
-        "light": "#070708"
+        "dark": "#5695f7",
+        "light": "#1e40af"
+      },
+      "accent-border": {
+        "dark": "#6ea8ff6b",
+        "light": "#1d4ed857"
       },
       "accent-fg": {
-        "dark": "#000000",
+        "dark": "#071124",
         "light": "#ffffff"
       },
+      "accent-fill-fg": "#ffffff",
+      "accent-hi": {
+        "dark": "#286be8",
+        "light": "#2563eb"
+      },
       "accent-hover": {
-        "dark": "#ffffff",
-        "light": "#39393c"
+        "dark": "#87b9ff",
+        "light": "#2563eb"
       },
       "accent-ink": {
-        "dark": "#f5f5fa",
-        "light": "#171719"
+        "dark": "#82b6ff",
+        "light": "#1d4ed8"
+      },
+      "accent-lo": {
+        "dark": "#1d52c4",
+        "light": "#1d4ed8"
       },
       "accent-soft": {
-        "dark": "#e8e8ed1f",
-        "light": "#1c1c1e0f"
+        "dark": "#4f8cff24",
+        "light": "#1d4ed814"
+      },
+      "accent-surface": {
+        "dark": "#4f8cff2e",
+        "light": "#2563eb1f"
       },
       "accent-tone": {
-        "dark": "#e8e8ed",
-        "light": "#1c1c1e"
+        "dark": "#4f8cff",
+        "light": "#2563eb"
       },
       "ally": "#4fd8ff",
       "ally-ink": {
-        "dark": "#4fd8ff",
-        "light": "#1c5b6d"
+        "dark": "#66dcff",
+        "light": "#0369a1"
       },
       "bg": {
-        "dark": "#000000",
-        "light": "#e7f3ff"
+        "dark": "#090d16",
+        "light": "#eaeff7"
       },
       "bg-subtle": {
-        "dark": "#0a1120",
-        "light": "#deeaff"
+        "dark": "#0e1422",
+        "light": "#dfe6f2"
       },
       "boon": "#55e39a",
       "boon-fg": "#011e0f",
       "boon-ink": {
-        "dark": "#55e39a",
-        "light": "#1f5f3e"
+        "dark": "#5ee6a0",
+        "light": "#116932"
       },
       "border": {
-        "dark": "#2f384a",
-        "light": "#d1ddf4"
+        "dark": "#334361",
+        "light": "#cbd5e6"
       },
       "border-muted": {
-        "dark": "#20293a",
-        "light": "#dce8ff"
+        "dark": "#24314a",
+        "light": "#dbe3f0"
       },
       "border-strong": {
-        "dark": "#4b5568",
-        "light": "#bac5dc"
+        "dark": "#4b6085",
+        "light": "#9fb0c9"
       },
-      "card": {
-        "dark": "#343d4f6b",
-        "light": "#ffffffb8"
+      "bronze": {
+        "dark": "#f0a36b",
+        "light": "#7c3f18"
       },
-      "chart-easy": "#34c778",
-      "chart-easy-fg": "#000000",
-      "chart-expert": "#ff3d8a",
-      "chart-expert-fg": "#000000",
-      "chart-hard": "#ffa528",
-      "chart-hard-fg": "#000000",
-      "chart-master": "#a05aff",
-      "chart-master-fg": "#000000",
-      "chart-normal": "#32a0e6",
-      "chart-normal-fg": "#000000",
-      "common": {
-        "dark": "#c3cbdc",
-        "light": "#404754"
+      "bronze-border": {
+        "dark": "#f0a36b66",
+        "light": "#7c3f185c"
       },
-      "critical": "#de2634",
-      "critical-fg": "#ffffff",
-      "danger": {
-        "dark": "#ff9599",
-        "light": "#ac0010"
-      },
-      "danger-fg": {
-        "dark": "#000000",
+      "bronze-fg": {
+        "dark": "#1f0d03",
         "light": "#ffffff"
       },
-      "entry-grain": {
-        "dark": "#2830428c",
-        "light": "#d4def380"
+      "bronze-hi": {
+        "dark": "#ffd0aa",
+        "light": "#a85a24"
       },
-      "entry-hi": {
-        "dark": "#1d2536e0",
+      "bronze-surface": {
+        "dark": "#f0a36b2e",
+        "light": "#b4602a24"
+      },
+      "card": {
+        "dark": "#2634507a",
         "light": "#ffffffd1"
       },
+      "chart-easy": "#15803d",
+      "chart-easy-fg": "#ffffff",
+      "chart-expert": "#be185d",
+      "chart-expert-fg": "#ffffff",
+      "chart-hard": "#b45309",
+      "chart-hard-fg": "#ffffff",
+      "chart-master": "#6d28d9",
+      "chart-master-fg": "#ffffff",
+      "chart-normal": "#0369a1",
+      "chart-normal-fg": "#ffffff",
+      "common": {
+        "dark": "#b8c4d9",
+        "light": "#334155"
+      },
+      "common-fg": {
+        "dark": "#0b1120",
+        "light": "#ffffff"
+      },
+      "critical": "#dc2638",
+      "critical-fg": "#ffffff",
+      "danger": {
+        "dark": "#ff858d",
+        "light": "#b91c1c"
+      },
+      "danger-border": {
+        "dark": "#ff667070",
+        "light": "#b91c1c5c"
+      },
+      "danger-fg": {
+        "dark": "#1c0306",
+        "light": "#ffffff"
+      },
+      "danger-fill-fg": "#ffffff",
+      "danger-hi": {
+        "dark": "#dc2638",
+        "light": "#dc2626"
+      },
+      "danger-lo": {
+        "dark": "#ad1828",
+        "light": "#b91c1c"
+      },
+      "danger-surface": {
+        "dark": "#dc263833",
+        "light": "#dc26261f"
+      },
+      "entry-grain": {
+        "dark": "#2a39568c",
+        "light": "#d5dfee8c"
+      },
+      "entry-hi": {
+        "dark": "#202d46db",
+        "light": "#ffffffe0"
+      },
       "entry-lo": {
-        "dark": "#0f1727bd",
-        "light": "#f0f7ffa8"
+        "dark": "#161f32bd",
+        "light": "#f2f6fdb8"
       },
       "epic": {
-        "dark": "#de85ff",
-        "light": "#7d3fc4"
+        "dark": "#d896ff",
+        "light": "#6d28d9"
       },
       "epic-fg": {
-        "dark": "#000000",
+        "dark": "#1a0529",
         "light": "#ffffff"
       },
       "epic-hi": {
-        "dark": "#d9c6fe",
-        "light": "#7f4fd9"
+        "dark": "#e5c6ff",
+        "light": "#7c3aed"
       },
       "fever": "#ff3d8a",
-      "fever-fg": "#000000",
+      "fever-fg": "#120309",
       "fever-ink": {
-        "dark": "#ff6699",
-        "light": "#9c2152"
+        "dark": "#ff70a8",
+        "light": "#9d174d"
       },
       "fg": {
-        "dark": "#edf6ff",
-        "light": "#121824"
+        "dark": "#f1f5fb",
+        "light": "#111827"
       },
       "fg-inverse": {
-        "dark": "#121824",
-        "light": "#f2faff"
+        "dark": "#0b1120",
+        "light": "#f8fafc"
       },
       "fg-muted": {
-        "dark": "#c3cbdc",
-        "light": "#404754"
+        "dark": "#b8c4d9",
+        "light": "#334155"
       },
       "fg-subtle": {
-        "dark": "#979faf",
-        "light": "#565e6c"
+        "dark": "#92a2bd",
+        "light": "#475569"
       },
       "fill": {
-        "dark": "#7379853d",
-        "light": "#7379851f"
+        "dark": "#94a3b829",
+        "light": "#4755691f"
       },
       "fill-strong": {
-        "dark": "#7379855c",
-        "light": "#73798533"
+        "dark": "#94a3b847",
+        "light": "#47556933"
       },
       "focus": {
-        "dark": "#f5f5fa",
-        "light": "#39393c"
+        "dark": "#7cb3ff",
+        "light": "#2563eb"
       },
       "foe": "#ff4d5e",
-      "foe-fg": "#000000",
+      "foe-fg": "#1c0306",
       "foe-ink": {
-        "dark": "#ff6b76",
-        "light": "#9a2b35"
+        "dark": "#ff6e7b",
+        "light": "#b91c1c"
       },
       "fx-common": "#dce5f5",
       "fx-epic": "#de85ff",
@@ -737,56 +762,76 @@
       "fx-spark": "#fff2c4",
       "fx-uncommon": "#55e39a",
       "glass": {
-        "dark": "#141b2c",
-        "light": "#f3faff"
+        "dark": "#131b2c",
+        "light": "#f6f8fc"
       },
       "glass-hi": {
-        "dark": "#101828e6",
-        "light": "#e8f2ffe6"
+        "dark": "#1a243ad1",
+        "light": "#ffffffe0"
       },
       "glass-lo": {
-        "dark": "#050b19e0",
-        "light": "#e3edffe0"
+        "dark": "#0f1524c2",
+        "light": "#eef3fcd1"
       },
       "glow": {
-        "dark": "#e8e8ed29",
-        "light": "#1c1c1e4d"
+        "dark": "#6ea8ff42",
+        "light": "#2563eb4d"
       },
       "glow-soft": {
-        "dark": "#e8e8ed14",
-        "light": "#1c1c1e24"
+        "dark": "#6ea8ff1f",
+        "light": "#2563eb24"
       },
       "gold": {
-        "dark": "#ffcf5a",
-        "light": "#855500"
+        "dark": "#ffd15c",
+        "light": "#7c4d00"
+      },
+      "gold-border": {
+        "dark": "#ffd15c6b",
+        "light": "#7c4d0061"
       },
       "gold-fg": {
-        "dark": "#000000",
+        "dark": "#1f1300",
         "light": "#ffffff"
       },
       "gold-hi": {
-        "dark": "#fff2c4",
-        "light": "#a06800"
+        "dark": "#fff0b8",
+        "light": "#a66800"
+      },
+      "gold-surface": {
+        "dark": "#ffd15c2e",
+        "light": "#d99b0029"
       },
       "health": {
-        "dark": "#30d158",
-        "light": "#1b7a38"
+        "dark": "#127534",
+        "light": "#116932"
       },
       "hover": {
-        "dark": "#ffffff0f",
-        "light": "#73798514"
+        "dark": "#ffffff12",
+        "light": "#1e293b12"
       },
       "hud": {
-        "dark": "#0e1626cc",
-        "light": "#f1fbffdb"
+        "dark": "#0f1626d1",
+        "light": "#f6f8fce0"
       },
       "hud-accent": "#38e8ff",
-      "hud-accent-fg": "#0b0f18",
+      "hud-accent-fg": "#071420",
       "hud-accent-hi": "#d6fdff",
       "hud-accent-ink": {
-        "dark": "#38e8ff",
-        "light": "#105c66"
+        "dark": "#5ce8ff",
+        "light": "#0369a1"
       },
+      "hue-blue": "#007aff",
+      "hue-brown": "#a2845e",
+      "hue-cyan": "#32ade6",
+      "hue-green": "#34c759",
+      "hue-indigo": "#5856d6",
+      "hue-mint": "#00c7be",
+      "hue-orange": "#ff9500",
+      "hue-pink": "#ff2d55",
+      "hue-purple": "#af52de",
+      "hue-red": "#ff3b30",
+      "hue-teal": "#30b0c7",
+      "hue-yellow": "#ffcc00",
       "icon-blue": "#3d9bff",
       "icon-glass": "#d6ebff",
       "icon-gloss": "#ffffff8c",
@@ -803,270 +848,358 @@
       "icon-wood": "#a9673b",
       "info": {
         "dark": "#5cc8ff",
-        "light": "#0052a6"
+        "light": "#025482"
+      },
+      "info-border": {
+        "dark": "#5cc8ff6b",
+        "light": "#0254825c"
       },
       "info-fg": {
-        "dark": "#000000",
+        "dark": "#031724",
         "light": "#ffffff"
       },
-      "key-fg": "#262b38",
-      "key-hi": "#d8dbe2",
-      "key-lo": "#c9d1e2",
-      "knob": {
-        "dark": "#eaf6ff",
-        "light": "#ffffff"
+      "info-surface": {
+        "dark": "#38bdf82e",
+        "light": "#0284c71f"
       },
-      "knob-on": {
-        "dark": "#f1fbff",
-        "light": "#ffffff"
+      "key-fg": {
+        "dark": "#e2e8f0",
+        "light": "#1e293b"
       },
+      "key-hi": {
+        "dark": "#2b3854",
+        "light": "#f1f5fb"
+      },
+      "key-lo": {
+        "dark": "#1d273d",
+        "light": "#dce4f2"
+      },
+      "knob": "#ffffff",
+      "knob-on": "#ffffff",
       "late": "#ff8c46",
       "late-ink": {
-        "dark": "#ff8c46",
-        "light": "#80441e"
+        "dark": "#ff9c5c",
+        "light": "#9a3412"
       },
       "layer-1": {
-        "dark": "#141b2c",
-        "light": "#f3faff"
+        "dark": "#131b2c",
+        "light": "#f6f8fc"
       },
       "layer-2": {
-        "dark": "#1e2637",
-        "light": "#e6f1ff"
+        "dark": "#192338",
+        "light": "#edf2f9"
       },
       "layer-3": {
-        "dark": "#293243",
-        "light": "#dce7fb"
+        "dark": "#202c45",
+        "light": "#e2e9f4"
       },
       "layer-4": {
-        "dark": "#343d4f",
-        "light": "#d2ddf1"
+        "dark": "#263450",
+        "light": "#d5dfee"
       },
       "legendary": {
-        "dark": "#ffa53d",
-        "light": "#973107"
+        "dark": "#ffb340",
+        "light": "#9a3412"
       },
       "legendary-fg": {
-        "dark": "#000000",
+        "dark": "#1c0f00",
         "light": "#ffffff"
       },
       "lit": {
-        "dark": "#ffffff1a",
-        "light": "#fffffff2"
+        "dark": "#ffffff24",
+        "light": "#fffffff0"
       },
       "lit-soft": {
-        "dark": "#ffffff09",
-        "light": "#ffffff99"
+        "dark": "#ffffff0d",
+        "light": "#ffffff8c"
       },
       "mana": {
-        "dark": "#409cff",
-        "light": "#0062c4"
+        "dark": "#1e64c8",
+        "light": "#0369a1"
       },
       "material-control": {
-        "dark": "#ffffff21",
-        "light": "#73798529"
+        "dark": "#ffffff24",
+        "light": "#47556926"
       },
       "material-control-hover": {
-        "dark": "#ffffff12",
-        "light": "#73798517"
+        "dark": "#ffffff14",
+        "light": "#47556917"
       },
       "material-edge": {
-        "dark": "#ffffff14",
-        "light": "#00000012"
+        "dark": "#ffffff1c",
+        "light": "#0f172a17"
       },
       "material-regular": {
-        "dark": "#1e1e22a3",
-        "light": "#fafafc94"
+        "dark": "#121928b3",
+        "light": "#f8faffb8"
       },
       "material-thick": {
-        "dark": "#1c1c1ec7",
-        "light": "#f6f6f8cc"
+        "dark": "#0e1422db",
+        "light": "#f4f7fce0"
       },
       "material-thin": {
-        "dark": "#2c2c3047",
-        "light": "#ffffff5c"
+        "dark": "#1821346b",
+        "light": "#ffffff7a"
       },
-      "minimap": "#0e162699",
-      "minimap-edge": "#ffffff14",
+      "metal-bronze-highlight": "#f3c6a0",
+      "metal-bronze-mid": "#c9834d",
+      "metal-bronze-shade": "#82441b",
+      "metal-gold-highlight": "#ffe680",
+      "metal-gold-mid": "#f5b800",
+      "metal-gold-shade": "#9e6c00",
+      "metal-silver-highlight": "#f4f6f8",
+      "metal-silver-mid": "#b8c2d1",
+      "metal-silver-shade": "#697485",
+      "minimap": "#0f172a9e",
+      "minimap-edge": "#ffffff1f",
       "mythic": {
-        "dark": "#ff9599",
-        "light": "#ac0010"
+        "dark": "#ff858d",
+        "light": "#b91c1c"
+      },
+      "mythic-fg": {
+        "dark": "#1c0306",
+        "light": "#ffffff"
       },
       "plate-hi": {
-        "dark": "#121a2ae6",
-        "light": "#ebf6ffe6"
+        "dark": "#1e2942d6",
+        "light": "#ffffffe6"
       },
       "plate-lo": {
-        "dark": "#050b19db",
-        "light": "#e6f1ffdb"
+        "dark": "#121a2cc7",
+        "light": "#ecf2fbd6"
       },
       "pressed": {
-        "dark": "#0000002e",
-        "light": "#73798529"
+        "dark": "#0000003d",
+        "light": "#1e293b24"
       },
       "raised-hi": {
-        "dark": "#343d4f",
-        "light": "#d2ddf1"
+        "dark": "#2a3956",
+        "light": "#ffffff"
       },
       "raised-hover-hi": {
-        "dark": "#515b6e",
+        "dark": "#344668",
         "light": "#ffffff"
       },
       "raised-hover-lo": {
-        "dark": "#313b4d",
-        "light": "#ebf6ff"
+        "dark": "#273654",
+        "light": "#f4f7fc"
       },
       "raised-lo": {
-        "dark": "#293243",
-        "light": "#dce7fb"
+        "dark": "#202c45",
+        "light": "#edf2f9"
       },
       "raised-pressed": {
-        "dark": "#192132",
-        "light": "#d4def3"
+        "dark": "#192338",
+        "light": "#dde5f2"
       },
       "rare": {
         "dark": "#5cc8ff",
-        "light": "#0052a6"
+        "light": "#025482"
+      },
+      "rare-fg": {
+        "dark": "#031724",
+        "light": "#ffffff"
       },
       "rim": {
-        "dark": "#4e586c",
-        "light": "#b3bed4"
+        "dark": "#415375",
+        "light": "#b8c6db"
       },
       "rim-soft": {
-        "dark": "#343d4f",
-        "light": "#ccd8ef"
+        "dark": "#2e3d59",
+        "light": "#d5dfee"
       },
       "rim-strong": {
-        "dark": "#8892a8",
-        "light": "#7c869b"
+        "dark": "#6c82ab",
+        "light": "#64748b"
       },
       "scrim": {
-        "dark": "#0000006b",
-        "light": "#00000038"
+        "dark": "#060a149e",
+        "light": "#0c12206b"
+      },
+      "scrim-heavy": {
+        "dark": "#060a14c2",
+        "light": "#0c12209e"
       },
       "select-hi": {
-        "dark": "#343d4f",
-        "light": "#1c1c1e29"
+        "dark": "#6ea8ff38",
+        "light": "#2563eb29"
       },
       "select-lo": {
-        "dark": "#343d4f00",
-        "light": "#1c1c1e0a"
+        "dark": "#6ea8ff0a",
+        "light": "#2563eb0a"
       },
       "shade": {
-        "dark": "#00000038",
-        "light": "#0a10200d"
+        "dark": "#00000042",
+        "light": "#0f172a0f"
       },
       "shade-deep": {
-        "dark": "#00000080",
-        "light": "#0a102024"
+        "dark": "#0000008a",
+        "light": "#0f172a29"
       },
-      "shadow": "#000000",
+      "shadow": "#0f172a",
       "sheen": {
-        "dark": "#ffffff1f",
-        "light": "#ffffff80"
+        "dark": "#ffffff24",
+        "light": "#ffffff8c"
       },
-      "slot-selected-edge": "#ffffff8c",
-      "stage": "#000000",
-      "stage-border": "#242c3e",
-      "stage-danger": {
-        "dark": "#ff7a80",
-        "light": "#c78384"
+      "silver": {
+        "dark": "#cbd5e1",
+        "light": "#475569"
       },
-      "stage-fg": "#eaf6ff",
-      "stage-muted": "#97a2b8",
-      "stage-raised": "#141c2c",
-      "stage-surface": "#0c1424",
+      "silver-border": {
+        "dark": "#cbd5e15c",
+        "light": "#47556957"
+      },
+      "silver-fg": {
+        "dark": "#0f172a",
+        "light": "#ffffff"
+      },
+      "silver-hi": {
+        "dark": "#f1f5f9",
+        "light": "#64748b"
+      },
+      "silver-surface": {
+        "dark": "#cbd5e129",
+        "light": "#64748b24"
+      },
+      "slot-selected-edge": "#2563ebcc",
+      "stage": "#090d16",
+      "stage-border": "#2e3e5e",
+      "stage-danger": "#ff858d",
+      "stage-fg": "#f1f5fb",
+      "stage-muted": "#a6b4cc",
+      "stage-raised": "#1e2942",
+      "stage-surface": "#141c2e",
       "stick": {
-        "dark": "#eaf6ff",
-        "light": "#3d4759"
+        "dark": "#e2e8f0",
+        "light": "#334155"
       },
       "success": {
-        "dark": "#45e08f",
-        "light": "#13612a"
+        "dark": "#4ade80",
+        "light": "#116932"
+      },
+      "success-border": {
+        "dark": "#4ade8066",
+        "light": "#1169325c"
       },
       "success-fg": {
-        "dark": "#000000",
+        "dark": "#031f0c",
         "light": "#ffffff"
+      },
+      "success-hi": {
+        "dark": "#22c55e",
+        "light": "#16a34a"
+      },
+      "success-lo": {
+        "dark": "#15803d",
+        "light": "#116932"
+      },
+      "success-surface": {
+        "dark": "#22c55e2e",
+        "light": "#16a34a1f"
       },
       "surface": {
-        "dark": "#141c2c",
-        "light": "#ffffff"
+        "dark": "#131b2c",
+        "light": "#f6f8fc"
       },
       "surface-hover": {
-        "dark": "#313a4c",
-        "light": "#dae6fd"
+        "dark": "#283654",
+        "light": "#e4ebf6"
       },
       "surface-raised": {
-        "dark": "#242c3e",
+        "dark": "#1e2940",
         "light": "#ffffff"
       },
       "team1": {
-        "dark": "#00e9ff",
-        "light": "#0041fd"
+        "dark": "#75b1ff",
+        "light": "#1d4ed8"
       },
       "team2": {
-        "dark": "#ffc87e",
-        "light": "#680000"
+        "dark": "#ff7580",
+        "light": "#b91c1c"
       },
       "team3": {
-        "dark": "#99ffd9",
-        "light": "#005551"
+        "dark": "#5eead4",
+        "light": "#0c665f"
       },
       "team4": {
-        "dark": "#eeff00",
-        "light": "#645f00"
+        "dark": "#ffb057",
+        "light": "#9a3412"
       },
       "team5": {
-        "dark": "#ff92a8",
-        "light": "#a9009b"
+        "dark": "#d29cff",
+        "light": "#6d28d9"
       },
       "team6": {
-        "dark": "#81b4ff",
-        "light": "#480081"
+        "dark": "#ff85c0",
+        "light": "#9d174d"
       },
       "team7": {
-        "dark": "#d2ad6d",
+        "dark": "#f5b971",
         "light": "#6e3700"
       },
       "team8": {
-        "dark": "#a9dfc1",
-        "light": "#32674c"
+        "dark": "#82e0aa",
+        "light": "#285e43"
       },
       "thumb": {
-        "dark": "#5a6477",
+        "dark": "#475569",
         "light": "#ffffff"
       },
       "tile": {
-        "dark": "#070e1d",
-        "light": "#dce7fb"
+        "dark": "#141c2e",
+        "light": "#e6edf7"
       },
       "tile-pressed": {
-        "dark": "#020512",
-        "light": "#ced8ec"
+        "dark": "#0e1422",
+        "light": "#d7e1f0"
       },
-      "track": "#677185",
+      "track": {
+        "dark": "#273552",
+        "light": "#cbd5e6"
+      },
       "uncommon": {
-        "dark": "#45e08f",
-        "light": "#13612a"
+        "dark": "#4ade80",
+        "light": "#116932"
       },
-      "warn": {
-        "dark": "#ffa53d",
-        "light": "#973107"
-      },
-      "warn-fg": {
-        "dark": "#000000",
+      "uncommon-fg": {
+        "dark": "#031f0c",
         "light": "#ffffff"
       },
+      "warn": {
+        "dark": "#ffb340",
+        "light": "#9a3412"
+      },
+      "warn-border": {
+        "dark": "#ffb3406b",
+        "light": "#9a34125c"
+      },
+      "warn-fg": {
+        "dark": "#1c0f00",
+        "light": "#ffffff"
+      },
+      "warn-hi": {
+        "dark": "#f59e0b",
+        "light": "#d97706"
+      },
+      "warn-lo": {
+        "dark": "#c26d06",
+        "light": "#9a3412"
+      },
+      "warn-surface": {
+        "dark": "#f59e0b2e",
+        "light": "#d9770624"
+      },
       "well": {
-        "dark": "#060910e0",
-        "light": "#dee8fdf5"
+        "dark": "#0a0f1ae6",
+        "light": "#e0e8f4f5"
       },
       "well-rim": {
-        "dark": "#707b8f",
-        "light": "#8892a8"
+        "dark": "#647aa0",
+        "light": "#64748b"
       },
       "xp": {
-        "dark": "#de85ff",
-        "light": "#7d3fc4"
+        "dark": "#d896ff",
+        "light": "#6d28d9"
       }
     },
     "container": {
@@ -1107,6 +1240,12 @@
       "turn": 800.0
     },
     "ease": {
+      "bounce": [
+        0.34,
+        1.56,
+        0.64,
+        1.0
+      ],
       "exit": [
         0.4,
         0.0,
@@ -1123,6 +1262,18 @@
         0.23,
         1.0,
         0.32,
+        1.0
+      ],
+      "snappy": [
+        0.22,
+        1.24,
+        0.36,
+        1.0
+      ],
+      "spring": [
+        0.34,
+        1.32,
+        0.64,
         1.0
       ]
     },
@@ -1251,6 +1402,7 @@
       ]
     },
     "fontWeight": {
+      "black": 900,
       "body": 400,
       "bold": 700,
       "medium": 500,
@@ -1261,25 +1413,40 @@
       "bar": "inset 3px 0 0 0 #38e8ff",
       "glow": "inset 0 0 12px 0 #38e8ff",
       "lip": {
-        "dark": "inset 0 -2px 0 0 #00000080",
-        "light": "inset 0 -2px 0 0 #0a102024"
+        "dark": "inset 0 -2px 0 0 #0000008a",
+        "light": "inset 0 -2px 0 0 #0f172a29"
       },
       "lit": {
-        "dark": "inset 0 1px 0 0 #ffffff1a",
-        "light": "inset 0 1px 0 0 #fffffff2"
+        "dark": "inset 0 1px 0 0 #ffffff24",
+        "light": "inset 0 1px 0 0 #fffffff0"
       },
       "overline": "inset 0 2px 0 0 #38e8ff",
       "sunk": {
-        "dark": "inset 0 1px 3px 0 #00000080",
-        "light": "inset 0 1px 3px 0 #0a102024"
+        "dark": "inset 0 1px 3px 0 #0000008a",
+        "light": "inset 0 1px 3px 0 #0f172a29"
       },
       "underline": "inset 0 -3px 0 0 #38e8ff",
       "vignette": {
-        "dark": "inset 0 0 120px 24px #ff9599",
-        "light": "inset 0 0 120px 24px #ac0010"
+        "dark": "inset 0 0 120px 24px #ff858d",
+        "light": "inset 0 0 120px 24px #b91c1c"
       }
     },
     "leading": {
+      "cjk-2xl": 1.4545,
+      "cjk-3xl": 1.3846,
+      "cjk-4xl": 1.3333,
+      "cjk-5xl": 1.2778,
+      "cjk-6xl": 1.2273,
+      "cjk-7xl": 1.1923,
+      "cjk-8xl": 1.1563,
+      "cjk-display-2xl": 1.2143,
+      "cjk-display-3xl": 1.1667,
+      "cjk-display-4xl": 1.125,
+      "cjk-display-lg": 1.25,
+      "cjk-display-md": 1.2941,
+      "cjk-display-sm": 1.3571,
+      "cjk-display-xl": 1.25,
+      "cjk-xl": 1.5,
       "flat": 1.0,
       "loose": 1.6,
       "normal": 1.45,
@@ -1290,9 +1457,9 @@
       "dim": 0.45,
       "faint": 0.25,
       "flash": 0.8,
-      "muted": 0.6,
+      "muted": 0.62,
       "quiet": 0.78,
-      "soft": 0.85,
+      "soft": 0.86,
       "sweep": 0.66,
       "veil": 0.15,
       "wash": 0.25
@@ -1323,62 +1490,65 @@
     },
     "shadow": {
       "edge": {
-        "dark": "inset 0 0 0 0.5px #ffffff14",
-        "light": "inset 0 0 0 0.5px #00000014"
+        "dark": "inset 0 0 0 0.5px #ffffff1a",
+        "light": "inset 0 0 0 0.5px #0f172a14"
       },
       "float": {
-        "dark": "inset 0 0 0 0.5px #ffffff14, 0 8px 24px -8px #00000099",
-        "light": "0 0 0 0.5px #0000000f, 0 6px 20px -8px #00000029"
+        "dark": "inset 0 1px 0 0 #ffffff1a, 0 10px 28px -6px #000000a6",
+        "light": "0 0 0 0.5px #0f172a0f, 0 8px 24px -6px #0f172a29, 0 2px 6px -2px #0f172a14"
       },
-      "focus-tile": "0 12px 32px -10px #0000008c",
-      "glow": "0 0 12px 0 #38e8ff",
-      "glow-lg": "0 0 16px 0 #38e8ff",
+      "focus-tile": "0 12px 32px -10px #0f172a6b",
+      "glow": "0 0 14px 0 #38e8ff",
+      "glow-lg": "0 0 22px 0 #38e8ff",
       "glow-sm": "0 0 8px 0 #38e8ff",
       "held": {
-        "dark": "inset 0 2px 5px 0 #00000099",
-        "light": "inset 0 2px 4px 0 #0a102038"
+        "dark": "inset 0 2px 6px 0 #0000009e",
+        "light": "inset 0 2px 4px 0 #0f172a33"
       },
       "key": {
-        "dark": "0 2px 0 0 #00000080, inset 0 -2px 0 0 #00000038",
-        "light": "0 2px 0 0 #0a102024, inset 0 -2px 0 0 #0a10200d"
+        "dark": "0 2px 0 0 #0000008a, inset 0 -1px 0 0 #00000042",
+        "light": "0 2px 0 0 #0f172a29, inset 0 -1px 0 0 #0f172a0f"
       },
       "lens": "0 0 0 #00000000",
       "lift": {
-        "dark": "0 10px 24px -8px #00000099, 0 32px 64px -16px #000000cc",
-        "light": "0 10px 24px -8px #00000040, 0 32px 64px -16px #00000066"
+        "dark": "0 12px 28px -8px #000000a6, 0 32px 64px -16px #000000d1",
+        "light": "0 12px 28px -8px #0f172a38, 0 28px 56px -16px #0f172a4d"
       },
-      "minimap": "0 6px 16px 0 #00000073",
-      "overlay": "0 16px 40px -12px #00000059, 0 2px 6px -2px #00000033",
+      "minimap": "0 6px 18px 0 #0f172a5c",
+      "overlay": {
+        "dark": "inset 0 1px 0 0 #ffffff1f, 0 24px 56px -12px #000000c7, 0 4px 12px -4px #00000073",
+        "light": "0 20px 48px -12px #0f172a47, 0 4px 12px -4px #0f172a24"
+      },
       "panel": {
-        "dark": "inset 0 1px 0 0 #ffffff1a, 0 1px 0 0 #00000080, 0 22px 48px -16px #000000cc",
-        "light": "inset 0 1px 0 0 #fffffff2, 0 1px 2px 0 #0a10201a, 0 18px 44px -18px #0a102052"
+        "dark": "inset 0 1px 0 0 #ffffff24, 0 2px 6px 0 #00000073, 0 22px 48px -14px #000000b8",
+        "light": "inset 0 1px 0 0 #ffffffeb, 0 2px 6px -1px #0f172a14, 0 18px 42px -14px #0f172a38"
       },
       "plate": {
-        "dark": "inset 0 1px 0 0 #ffffff14, 0 6px 18px -6px #00000099",
-        "light": "inset 0 1px 0 0 #ffffffcc, 0 4px 14px -6px #0a10204d"
+        "dark": "inset 0 1px 0 0 #ffffff1f, 0 6px 20px -6px #00000094",
+        "light": "inset 0 1px 0 0 #ffffffd9, 0 4px 14px -4px #0f172a29"
       },
       "raise": {
-        "dark": "inset 0 1px 0 0 #ffffff1f, 0 1px 2px 0 #00000080",
-        "light": "inset 0 1px 0 0 #fffffff2, 0 1px 2px 0 #0a102029"
+        "dark": "inset 0 1px 0 0 #ffffff24, 0 2px 4px 0 #0000007a",
+        "light": "inset 0 1px 0 0 #ffffffe0, 0 1px 3px 0 #0f172a24"
       },
       "raise-hover": {
-        "dark": "inset 0 1px 0 0 #ffffff29, 0 6px 14px -4px #00000099",
-        "light": "inset 0 1px 0 0 #fffffff2, 0 4px 12px -4px #0a102047"
+        "dark": "inset 0 1px 0 0 #ffffff33, 0 8px 18px -4px #0000009e",
+        "light": "inset 0 1px 0 0 #fffffff2, 0 6px 16px -4px #0f172a38"
       },
       "raised": {
-        "dark": "inset 0 0 0 0.5px #ffffff14",
-        "light": "0 0 0 0.5px #00000014"
+        "dark": "inset 0 0 0 0.5px #ffffff1a, 0 1px 3px 0 #00000073",
+        "light": "0 1px 2px 0 #0f172a14, 0 0 0 0.5px #0f172a0f"
       },
       "rim": {
-        "dark": "inset 0 0 0 0.5px #ffffff14",
-        "light": "inset 0 0 0 0.5px #0000000f"
+        "dark": "inset 0 0 0 0.5px #ffffff1a",
+        "light": "inset 0 0 0 0.5px #0f172a12"
       },
-      "slot-selected": "0 0 8px 0 #ffffff1f, 0 6px 14px 0 #00000066",
+      "slot-selected": "0 0 10px 0 #2563eb47, 0 6px 14px 0 #0f172a38",
       "sunk": {
-        "dark": "inset 0 1px 3px 0 #00000099, 0 1px 0 0 #ffffff0a",
-        "light": "inset 0 1px 2px 0 #0a102029, 0 1px 0 0 #ffffffcc"
+        "dark": "inset 0 2px 4px 0 #00000094, 0 1px 0 0 #ffffff0f",
+        "light": "inset 0 1px 3px 0 #0f172a24, 0 1px 0 0 #ffffffbf"
       },
-      "tab-selected": "0 2px 4px 0 #00000073, inset 0 1px 0 0 #ffffff26"
+      "tab-selected": "0 2px 6px 0 #0f172a24, inset 0 1px 0 0 #ffffffe6"
     },
     "size": {
       "3xl": 128.0,
@@ -1722,8 +1892,14 @@
       "thin": 1.5
     },
     "textShadow": {
-      "lift": "0 1px 1px #00000033",
-      "soft": "0 1px 0 #00000013, 0 1px 1px #00000013, 0 2px 2px #00000013",
+      "lift": {
+        "dark": "0 1px 2px #0000008c",
+        "light": "0 1px 2px #0f172a38"
+      },
+      "soft": {
+        "dark": "0 1px 2px #00000080, 0 3px 10px #0000006b",
+        "light": "0 1px 2px #0f172a24, 0 2px 6px #0f172a1f"
+      },
       "tag": "1.5px 0 0 contrast-color(currentColor), -1.5px 0 0 contrast-color(currentColor), 0 1.5px 0 contrast-color(currentColor), 0 -1.5px 0 contrast-color(currentColor), 1px 1px 0 contrast-color(currentColor), -1px 1px 0 contrast-color(currentColor), 1px -1px 0 contrast-color(currentColor), -1px -1px 0 contrast-color(currentColor)"
     },
     "tracking": {
@@ -1783,20 +1959,39 @@
     "Ability.tint": "bg-linear-to-t from-danger to-transparent",
     "Accordion.item": "flex-col border-b border-border-muted",
     "Attention.cue": "animate-nudge",
+    "Avatar.frame": "overflow-hidden rounded-card bg-tile text-fg-muted shadow-sunk inset-ring-hairline inset-ring-border",
+    "Avatar.frame.circle": "rounded-full",
+    "Avatar.frame.square": "rounded-card",
     "Badge.dot": "size-2.5 rounded-capsule bg-fg-muted ring-regular ring-bg",
     "Badge.dot.accent": "bg-accent",
+    "Badge.dot.bronze": "bg-bronze",
     "Badge.dot.danger": "bg-danger",
+    "Badge.dot.epic": "bg-epic",
     "Badge.dot.gold": "bg-gold",
     "Badge.dot.info": "bg-info",
+    "Badge.dot.legendary": "bg-legendary",
+    "Badge.dot.muted": "bg-fg-subtle",
+    "Badge.dot.mythic": "bg-mythic",
+    "Badge.dot.neutral": "bg-fg-muted",
+    "Badge.dot.silver": "bg-silver",
     "Badge.dot.success": "bg-success",
     "Badge.dot.warn": "bg-warn",
     "Badge.frame": "min-w-5 h-5 px-1.5 rounded-capsule text-2xs font-bold uppercase tracking-label whitespace-nowrap bg-layer-3 text-fg inset-ring-hairline inset-ring-border",
-    "Badge.frame.accent": "bg-accent text-accent-fg inset-ring-0",
-    "Badge.frame.danger": "bg-danger text-danger-fg inset-ring-0",
-    "Badge.frame.gold": "bg-gold text-gold-fg inset-ring-0",
-    "Badge.frame.info": "bg-info text-info-fg inset-ring-0",
-    "Badge.frame.success": "bg-success text-success-fg inset-ring-0",
-    "Badge.frame.warn": "bg-warn text-warn-fg inset-ring-0",
+    "Badge.frame.accent": "nine-none bg-accent text-accent-fg inset-ring-0",
+    "Badge.frame.bronze": "nine-none bg-bronze text-bronze-fg inset-ring-0",
+    "Badge.frame.danger": "nine-none bg-danger text-danger-fg inset-ring-0",
+    "Badge.frame.epic": "nine-none bg-epic text-epic-fg inset-ring-0",
+    "Badge.frame.gold": "nine-none bg-gold text-gold-fg inset-ring-0",
+    "Badge.frame.info": "nine-none bg-info text-info-fg inset-ring-0",
+    "Badge.frame.legendary": "nine-none bg-legendary text-legendary-fg inset-ring-0",
+    "Badge.frame.muted": "nine-none bg-layer-2 text-fg-muted inset-ring-hairline inset-ring-border-muted",
+    "Badge.frame.mythic": "nine-none bg-mythic text-mythic-fg inset-ring-0",
+    "Badge.frame.neutral": "nine-none bg-layer-3 text-fg inset-ring-hairline inset-ring-border",
+    "Badge.frame.outline": "nine-none bg-transparent text-fg inset-ring-hairline inset-ring-border-strong",
+    "Badge.frame.silver": "nine-none bg-silver text-silver-fg inset-ring-0",
+    "Badge.frame.soft": "nine-none bg-layer-2/85 text-fg inset-ring-hairline inset-ring-border",
+    "Badge.frame.success": "nine-none bg-success text-success-fg inset-ring-0",
+    "Badge.frame.warn": "nine-none bg-warn text-warn-fg inset-ring-0",
     "Bar.fill": "transition-layout duration-240 ease-out",
     "Bar.frame": "h-meter overflow-hidden rounded-capsule bg-track shadow-plate ring ring-border",
     "Bar.frame.low": "shadow-glow shadow-critical ring-critical animate-pulse",
@@ -1817,28 +2012,34 @@
     "Bar.tone.warn": "bg-warn shadow-warn",
     "Bar.tone.xp": "bg-linear-to-r from-xp to-xp shadow-xp",
     "Bar.trail": "transition-layout duration-trail delay-trail-hold ease-out",
-    "Bar.value": "text-caption tabular-nums text-fg text-shadow-tag",
+    "Bar.value": "text-caption font-bold leading-none tabular-nums text-fg bg-well px-1.5 py-0.5 rounded-capsule",
     "Boss.figure": "text-base leading-none font-bold tabular-nums text-fg bg-raised-pressed px-1.5 py-0.5 rounded-capsule phone:text-caption",
     "Boss.phase": "bg-shade-deep ring-regular ring-fg",
     "Boss.status": "text-xs font-semibold tracking-label uppercase text-fg bg-raised-pressed px-1.5 rounded-capsule",
-    "Button.plate": "rounded-button text-fg bg-raised-lo shadow-raise inset-shadow-sunk inset-ring-hairline inset-ring-border-strong transition duration-control hover:bg-none hover:bg-raised-hover-lo hover:shadow-plate hover:inset-ring-well-rim active:bg-none active:bg-raised-pressed aria-pressed:bg-none aria-pressed:bg-border-strong aria-pressed:inset-ring-regular aria-pressed:inset-ring-accent selected:bg-none selected:bg-border-strong selected:inset-ring-regular selected:inset-ring-accent disabled:text-fg-subtle disabled:bg-none disabled:bg-fill disabled:shadow-none disabled:inset-ring-hairline disabled:inset-ring-border aria-busy:opacity-80",
+    "Button.plate": "rounded-button text-fg bg-linear-to-b from-raised-hi to-raised-lo surface-rim shadow-raise inset-ring-hairline inset-ring-border-strong transition duration-control hover:from-raised-hover-hi hover:to-raised-hover-lo hover:shadow-raise-hover hover:inset-ring-well-rim active:bg-none active:bg-raised-pressed active:shadow-held aria-pressed:bg-none aria-pressed:bg-accent-surface aria-pressed:inset-ring-regular aria-pressed:inset-ring-accent selected:bg-none selected:bg-accent-surface selected:inset-ring-regular selected:inset-ring-accent disabled:text-fg-subtle disabled:bg-none disabled:bg-fill disabled:shadow-none disabled:inset-ring-hairline disabled:inset-ring-border aria-busy:opacity-80",
     "Button.plate.contrast": "text-fg-inverse bg-none bg-fg shadow-raise inset-shadow-none inset-ring-0 hover:bg-none hover:bg-fg-muted active:bg-none active:bg-fg-subtle",
-    "Button.plate.danger": "text-danger-fg bg-linear-to-b from-sheen to-transparent to-48% bg-danger inset-shadow-none inset-ring-0 hover:bg-linear-to-b hover:from-sheen hover:to-lit hover:to-60% hover:bg-danger active:bg-linear-to-b active:from-shade active:to-transparent active:to-60% active:bg-danger aria-pressed:bg-linear-to-b aria-pressed:from-shade aria-pressed:to-transparent aria-pressed:to-60% aria-pressed:bg-danger selected:bg-linear-to-b selected:from-shade selected:to-transparent selected:to-60% selected:bg-danger",
+    "Button.plate.danger": "text-danger-fill-fg bg-linear-to-b from-danger-hi to-danger-lo surface-rim shadow-raise inset-ring-hairline inset-ring-lit hover:brightness-110 hover:shadow-raise-hover active:brightness-95 active:shadow-held aria-pressed:brightness-95 selected:brightness-95",
     "Button.plate.ghost": "text-fg bg-none bg-transparent shadow-none inset-shadow-none inset-ring-0 hover:bg-none hover:bg-hover hover:shadow-none active:bg-none active:bg-pressed disabled:bg-none disabled:bg-transparent disabled:inset-ring-0",
     "Button.plate.ghost-faint": "text-fg-subtle hover:text-fg-muted bg-none bg-transparent shadow-none inset-shadow-none inset-ring-0 hover:bg-none hover:bg-hover hover:shadow-none active:bg-none active:bg-pressed disabled:bg-none disabled:bg-transparent disabled:inset-ring-0",
     "Button.plate.ghost-muted": "text-fg-muted hover:text-fg bg-none bg-transparent shadow-none inset-shadow-none inset-ring-0 hover:bg-none hover:bg-hover hover:shadow-none active:bg-none active:bg-pressed disabled:bg-none disabled:bg-transparent disabled:inset-ring-0",
     "Button.plate.menu": "relative w-full justify-start py-2 px-4 rounded-button text-fg-muted bg-none bg-transparent shadow-none inset-shadow-none inset-ring-0 hover:bg-none hover:bg-transparent hover:shadow-none hover:inset-ring-0 active:bg-none active:bg-transparent data-current:text-fg focus-visible:text-fg focus-visible:outline-hairline focus-visible:outline-transparent disabled:bg-none disabled:bg-transparent disabled:text-fg-subtle disabled:inset-ring-0",
     "Button.plate.menu-danger": "relative w-full justify-start py-2 px-4 rounded-button text-fg-muted bg-none bg-transparent shadow-none inset-shadow-none inset-ring-0 hover:bg-none hover:bg-transparent hover:shadow-none hover:inset-ring-0 active:bg-none active:bg-transparent data-current:text-danger-fg focus-visible:text-danger-fg focus-visible:outline-hairline focus-visible:outline-transparent disabled:bg-none disabled:bg-transparent disabled:text-fg-subtle disabled:inset-ring-0",
     "Button.plate.outline": "text-fg bg-none bg-transparent shadow-none inset-shadow-none inset-ring-0 hover:bg-none hover:bg-hover hover:shadow-none active:bg-none active:bg-pressed disabled:bg-none disabled:bg-transparent disabled:inset-ring-0 inset-ring-hairline inset-ring-border-strong hover:inset-ring-border-strong",
-    "Button.plate.primary": "text-accent-fg bg-linear-to-b from-sheen to-transparent to-48% bg-accent inset-shadow-none inset-ring-0 hover:bg-linear-to-b hover:from-sheen hover:to-lit hover:to-60% hover:bg-accent active:bg-linear-to-b active:from-shade active:to-transparent active:to-60% active:bg-accent aria-pressed:bg-linear-to-b aria-pressed:from-shade aria-pressed:to-transparent aria-pressed:to-60% aria-pressed:bg-accent selected:bg-linear-to-b selected:from-shade selected:to-transparent selected:to-60% selected:bg-accent",
-    "Button.plate.warning": "text-warn-fg bg-linear-to-b from-sheen to-transparent to-48% bg-warn inset-shadow-none inset-ring-0 hover:bg-linear-to-b hover:from-sheen hover:to-lit hover:to-60% hover:bg-warn active:bg-linear-to-b active:from-shade active:to-transparent active:to-60% active:bg-warn aria-pressed:bg-linear-to-b aria-pressed:from-shade aria-pressed:to-transparent aria-pressed:to-60% aria-pressed:bg-warn selected:bg-linear-to-b selected:from-shade selected:to-transparent selected:to-60% selected:bg-warn",
+    "Button.plate.primary": "text-accent-fill-fg bg-linear-to-b from-accent-hi to-accent-lo surface-rim shadow-raise inset-ring-hairline inset-ring-lit hover:brightness-110 hover:shadow-raise-hover active:brightness-95 active:shadow-held aria-pressed:brightness-95 selected:brightness-95",
+    "Button.plate.warning": "text-warn-fg bg-linear-to-b from-warn-hi to-warn-lo surface-rim shadow-raise inset-ring-hairline inset-ring-lit hover:brightness-110 hover:shadow-raise-hover active:brightness-95 active:shadow-held aria-pressed:brightness-95 selected:brightness-95",
     "Button.spinner": "size-4 shrink-0 rounded-capsule border-regular border-current border-t-transparent animate-spin",
+    "Card.art": "overflow-hidden bg-tile",
+    "Card.cost": "px-1.5 py-0.5 rounded-capsule bg-accent text-accent-fg font-bold tabular-nums shadow-raise",
+    "Card.frame": "flex-col overflow-hidden rounded-card bg-linear-to-b from-surface-raised to-surface surface-rim text-fg shadow-float inset-ring-hairline inset-ring-border",
+    "Card.header": "px-3 py-1.5 bg-layer-3/85 border-b border-border-muted font-display font-bold text-sm text-fg",
     "Card.rarity": "",
+    "Card.rarity.common": "inset-ring-hairline inset-ring-border",
     "Card.rarity.epic": "inset-ring-2 inset-ring-epic shadow-glow shadow-epic/70",
     "Card.rarity.legendary": "inset-ring-2 inset-ring-legendary shadow-glow shadow-legendary/70",
     "Card.rarity.mythic": "inset-ring-2 inset-ring-mythic shadow-glow shadow-mythic/70",
     "Card.rarity.rare": "inset-ring-regular inset-ring-rare shadow-glow shadow-rare/40",
     "Card.rarity.uncommon": "inset-ring-regular inset-ring-uncommon shadow-glow shadow-uncommon/40",
+    "Card.rules": "px-3 py-2 text-xs leading-snug text-fg-muted",
     "CastBar.fill": "absolute inset-y-0 left-0 rounded-capsule bg-linear-to-r from-hud-accent to-hud-accent-hi transition-[width] duration-instant data-locked:from-fg-muted data-locked:to-fg data-interrupted:from-danger data-interrupted:to-danger",
     "CastBar.frame": "flex-col gap-1",
     "CastBar.track": "relative h-2 rounded-capsule overflow-hidden bg-track shadow-sunk",
@@ -1861,8 +2062,21 @@
     "Checkbox.dash": "w-2.5 h-0.5 rounded-capsule bg-accent-fg",
     "Checkbox.indicator": "flex items-center justify-center size-5 shrink-0 rounded-control bg-fill-strong inset-ring-regular inset-ring-rim-strong text-accent-fg transition duration-instant group-hover/checkbox:inset-ring-accent group-active/checkbox:scale-press checked:bg-accent checked:inset-ring-0 indeterminate:bg-accent indeterminate:inset-ring-0 aria-invalid:inset-ring-danger disabled:opacity-50",
     "Checkbox.mark": "size-3.5 text-accent-fg",
-    "Chip.frame": "px-1.5 rounded-control bg-layer-3 text-fg inset-ring-hairline inset-ring-border",
-    "Chip.frame.tight": "px-0.5",
+    "Chip.frame": "px-2 py-0.5 rounded-control bg-layer-3 text-fg inset-ring-hairline inset-ring-border",
+    "Chip.frame.accent": "nine-none bg-accent text-accent-fg inset-ring-0",
+    "Chip.frame.bronze": "nine-none bg-bronze text-bronze-fg inset-ring-0",
+    "Chip.frame.danger": "nine-none bg-danger text-danger-fg inset-ring-0",
+    "Chip.frame.epic": "nine-none bg-epic text-epic-fg inset-ring-0",
+    "Chip.frame.gold": "nine-none bg-gold text-gold-fg inset-ring-0",
+    "Chip.frame.info": "nine-none bg-info text-info-fg inset-ring-0",
+    "Chip.frame.legendary": "nine-none bg-legendary text-legendary-fg inset-ring-0",
+    "Chip.frame.muted": "nine-none bg-layer-2 text-fg-muted inset-ring-hairline inset-ring-border-muted",
+    "Chip.frame.mythic": "nine-none bg-mythic text-mythic-fg inset-ring-0",
+    "Chip.frame.neutral": "nine-none bg-layer-3 text-fg inset-ring-hairline inset-ring-border",
+    "Chip.frame.silver": "nine-none bg-silver text-silver-fg inset-ring-0",
+    "Chip.frame.success": "nine-none bg-success text-success-fg inset-ring-0",
+    "Chip.frame.tight": "px-1 py-0",
+    "Chip.frame.warn": "nine-none bg-warn text-warn-fg inset-ring-0",
     "Collapsible.chevron": "size-4 text-fg-muted transition-transform duration-200 group-aria-expanded/collapsible:rotate-180",
     "Collapsible.panel": "flex-col gap-2 px-3 pb-3 text-fg-muted transition ease-out duration-200 starting:opacity-0 starting:-translate-y-1 exit:opacity-0 exit:duration-instant",
     "Collapsible.trigger": "flex-row items-center justify-between gap-2 min-h-control px-3 rounded-control text-fg font-semibold hover:bg-hover active:bg-pressed disabled:text-fg-subtle disabled:opacity-50",
@@ -1886,10 +2100,14 @@
     "DataRows.row": "@Layout.grid gap-md items-start @max-md/data-rows:grid-cols-[minmax(0,1fr)_auto] @max-md/data-rows:gap-sm",
     "Dialog.actions": "flex-row flex-wrap justify-end gap-2 pt-2",
     "Dialog.body": "text-base leading-normal text-fg-muted",
-    "Dialog.frame": "@Layout.pane flex-col gap-3 w-pane-sm max-w-full max-h-full overflow-hidden m-auto p-xl rounded-panel bg-linear-to-b from-glass-hi to-glass-lo backdrop-blur-regular text-fg shadow-overlay inset-ring-hairline inset-ring-border",
+    "Dialog.close": "size-control-sm shrink-0 rounded-control text-fg-muted hover:bg-hover hover:text-fg active:bg-pressed",
+    "Dialog.frame": "@Layout.pane flex-col gap-3 w-pane-sm max-w-full max-h-full overflow-hidden m-auto p-xl rounded-panel bg-linear-to-b from-glass-hi to-glass-lo backdrop-blur-regular backdrop-saturate-150 surface-rim text-fg shadow-overlay inset-ring-hairline inset-ring-border",
+    "Dialog.header": "flex-row items-start justify-between gap-3 shrink-0",
+    "Dialog.scrim": "absolute inset-0 bg-scrim backdrop-blur-thin",
     "Dialog.title": "font-display text-title font-bold leading-tight text-fg",
     "Divider.label": "text-xs font-semibold uppercase tracking-label text-fg-muted",
     "Divider.line": "bg-border",
+    "EmptyState.frame": "flex-col items-center justify-center gap-2 p-xl rounded-panel bg-layer-2/70 text-fg-muted inset-ring-hairline inset-ring-border-muted",
     "Feed.name": "text-sm font-semibold text-shadow-tag",
     "Feed.plate": "gap-y-1",
     "Feed.row": "gap-x-1.5 rounded-control transition duration-base ease-out starting:opacity-0 starting:translate-x-4 exit:opacity-0",
@@ -1947,8 +2165,9 @@
     "Hero.frame.ready": "shadow-glow animate-breathe",
     "Hero.frame.secondary": "bg-none bg-raised-lo text-fg inset-ring-hairline inset-ring-border-strong",
     "Hero.label": "text-lg uppercase text-center",
-    "Hint.bar": "flex-row flex-wrap items-center gap-x-5 gap-y-1 w-fit max-w-full px-3.5 py-1 rounded-capsule bg-well text-base font-semibold text-fg",
+    "Hint.bar": "flex-row flex-wrap items-center gap-x-5 gap-y-1 w-fit max-w-full px-4 py-1.5 rounded-capsule bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin surface-rim shadow-plate inset-ring-hairline inset-ring-border text-sm font-semibold text-fg",
     "Hint.item": "flex-row items-center gap-x-2",
+    "HintBar.frame": "flex-row flex-wrap items-center gap-x-5 gap-y-1 w-fit max-w-full px-4 py-1.5 rounded-capsule bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin surface-rim shadow-plate inset-ring-hairline inset-ring-border text-sm font-semibold text-fg",
     "Hit.arc": "stroke-foe stroke-arc transition duration-arc exit:opacity-0",
     "Hit.arc.critical": "stroke-arc-lg",
     "Hit.arc.shield": "stroke-ally",
@@ -1963,10 +2182,12 @@
     "Hud.dock": "",
     "Hud.frame": "",
     "Hud.stage": "",
+    "Hud.text": "text-fg text-shadow-tag",
     "Hud.touch-band": "shrink-0 w-full pointer-coarse:h-touch-clearance",
     "Hud.zone": "",
     "HudLayout.region": "",
     "IconButton.frame": "rounded-button",
+    "InputGlyph.key": "px-1.5 py-0.5 rounded-control bg-linear-to-b from-key-hi to-key-lo surface-rim text-key-fg shadow-key inset-ring-hairline inset-ring-border font-mono font-bold",
     "Layout.action": "flex-1 min-w-auto",
     "Layout.action.intrinsic": "flex-auto",
     "Layout.action.primary": "grow-[1.4]",
@@ -1995,7 +2216,8 @@
     "Map.marker": "",
     "Map.north": "",
     "Map.root": "",
-    "Menu.frame": "@Layout.pane flex-col w-pane-xs overflow-hidden p-1 rounded-card bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin text-fg shadow-float inset-ring-hairline inset-ring-border transition duration-instant ease-out starting:opacity-0 starting:scale-95 exit:opacity-0 exit:duration-90",
+    "Menu.backdrop": "absolute inset-0 bg-transparent",
+    "Menu.frame": "@Layout.pane flex-col w-pane-xs overflow-hidden p-1 rounded-card bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-regular backdrop-saturate-150 surface-rim text-fg shadow-float inset-ring-hairline inset-ring-border transition duration-instant ease-out starting:opacity-0 starting:scale-95 exit:opacity-0 exit:duration-90",
     "Menu.indicator": "flex items-center justify-center size-4.5 shrink-0 text-accent opacity-0 checked:opacity-100",
     "Menu.item": "flex-row items-center gap-2.5 min-h-control px-3 rounded-control text-sm font-semibold text-fg transition duration-90 hover:bg-hover focus:bg-hover active:bg-pressed disabled:text-fg-subtle",
     "Menu.item.danger": "text-danger",
@@ -2011,8 +2233,13 @@
     "MenuList.label": "text-start text-menu @sm/menu:text-menu-wide leading-tight font-semibold text-shadow-lift text-shadow-bg",
     "MenuList.label.md": "text-menu-minor @sm/menu:text-menu-minor-wide",
     "MenuList.line": "text-start text-base font-medium text-fg-muted group-data-current/entry:text-fg text-shadow-lift text-shadow-bg whitespace-nowrap overflow-hidden",
+    "Meter.fill": "rounded-capsule bg-accent surface-rim",
+    "Meter.fill.optimum": "bg-success",
+    "Meter.fill.poor": "bg-danger",
+    "Meter.fill.suboptimum": "bg-warn",
+    "Meter.track": "w-full h-2.5 overflow-hidden rounded-capsule bg-track shadow-sunk",
     "Modal.frame": "transition ease-spring-[342,16.6] starting:opacity-0 starting:scale-90 exit:opacity-0 exit:scale-98 exit:duration-120 exit:ease-exit",
-    "Modal.scrim": "absolute inset-0 bg-scrim transition-opacity duration-180 ease-out starting:opacity-0 exit:opacity-0 exit:duration-120 exit:ease-exit",
+    "Modal.scrim": "absolute inset-0 bg-scrim backdrop-blur-thin transition-opacity duration-180 ease-out starting:opacity-0 exit:opacity-0 exit:duration-120 exit:ease-exit",
     "NodeGraph.caption": "bg-well text-fg rounded-control px-1 py-0.5",
     "Notification.body": "@Layout.fill flex-col gap-0.5",
     "Notification.body.announcement": "@Layout.content w-full items-center gap-1",
@@ -2080,10 +2307,13 @@
     "Orb.well": "inset-2.25 rounded-full overflow-hidden bg-boon-fg inset-shadow-sunk",
     "Orb.well.mana": "bg-raised-pressed",
     "Panel.body": "flex-col gap-4",
-    "Panel.frame": "p-panel rounded-panel bg-linear-to-b from-glass-hi to-glass-lo backdrop-blur-regular text-fg shadow-panel inset-ring-hairline inset-ring-border",
+    "Panel.footer": "flex-row items-center justify-end gap-2 pt-3 border-t border-border-muted",
+    "Panel.frame": "p-panel rounded-panel bg-linear-to-b from-glass-hi to-glass-lo backdrop-blur-regular backdrop-saturate-150 surface-rim text-fg shadow-panel inset-ring-hairline inset-ring-border",
     "Panel.frame.flush": "p-0",
+    "Panel.frame.plate": "p-panel-tight rounded-card bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin surface-rim text-fg shadow-plate inset-ring-hairline inset-ring-border",
     "Panel.frame.preview": "@max-md:nine-none @max-md:border-0 @max-md:p-0 @max-md:bg-none @max-md:bg-transparent @max-md:shadow-none @max-md:inset-ring-0 data-blank:nine-none data-blank:border-0 data-blank:p-0 data-blank:bg-none data-blank:bg-transparent data-blank:shadow-none data-blank:inset-ring-0",
     "Panel.frame.tight": "p-panel-tight",
+    "Panel.header": "flex-row items-center justify-between gap-3 pb-3 border-b border-border-muted",
     "Panel.title": "font-display text-title font-bold leading-tight text-fg",
     "Pips.fill": "text-danger transition-layout duration-base",
     "Pips.fill.info": "text-info",
@@ -2093,15 +2323,18 @@
     "Pips.label": "text-caption text-fg-muted",
     "Pips.pip": "size-6 text-fg-subtle",
     "Pips.units": "gap-0.5",
-    "Plate.frame": "px-plate-x py-plate-y rounded-card bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin text-fg shadow-plate inset-ring-hairline inset-ring-border",
+    "Plate.frame": "px-plate-x py-plate-y rounded-card bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin surface-rim text-fg shadow-plate inset-ring-hairline inset-ring-border",
     "Plate.frame.flush": "p-0",
     "Plate.frame.tag": "px-plate-tag-x py-plate-tag-y",
     "Plate.frame.tight": "px-plate-tight-x py-plate-tight-y",
-    "Popover.frame": "@Layout.pane flex-col gap-2 w-pane-xs overflow-hidden p-3 rounded-card bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin text-fg shadow-float inset-ring-hairline inset-ring-border transition duration-instant ease-out starting:opacity-0 starting:scale-95 exit:opacity-0",
+    "Popover.frame": "@Layout.pane flex-col gap-2 w-pane-xs overflow-hidden p-3 rounded-card bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-regular backdrop-saturate-150 surface-rim text-fg shadow-float inset-ring-hairline inset-ring-border transition duration-instant ease-out starting:opacity-0 starting:scale-95 exit:opacity-0",
     "Press.feedback": "transition-transform ease-spring-[2742,44] active:scale-94 active:duration-50 active:ease-out",
-    "Progress.fill": "rounded-capsule bg-accent inset-shadow-lit",
-    "Progress.indeterminate": "w-1/3 animate-pulse",
+    "Progress.fill": "rounded-capsule bg-linear-to-r from-accent-lo to-accent-hi surface-rim",
+    "Progress.indeterminate": "w-2/5 bg-linear-to-r from-transparent via-accent-hi to-transparent animate-shimmer",
     "Progress.track": "w-full h-2 overflow-hidden rounded-capsule bg-track shadow-sunk",
+    "Progress.track.lg": "h-4",
+    "Progress.track.md": "h-2.5",
+    "Progress.track.sm": "h-1.5",
     "Prompt.body": "",
     "Prompt.hit": "absolute inset-0 min-h-0 p-0 nine-none bg-transparent hover:bg-transparent active:bg-transparent active:scale-100",
     "Prompt.root": "",
@@ -2115,9 +2348,13 @@
     "Qte.key.urgent": "bg-warn text-warn-fg",
     "Qte.key.waiting": "bg-info text-info-fg",
     "Radial.box": "size-12",
+    "Radial.center": "rounded-full bg-linear-to-b from-plate-hi to-plate-lo surface-rim text-fg shadow-float inset-ring-hairline inset-ring-border-strong",
+    "Radial.disc": "rounded-full bg-linear-to-b from-glass-hi to-glass-lo backdrop-blur-regular backdrop-saturate-150 surface-rim shadow-overlay inset-ring-hairline inset-ring-border",
     "Radial.fill": "nine-ring bg-success transition-layout duration-fast ease-out",
     "Radial.fill.exhausted": "bg-foe",
     "Radial.sheen": "rounded-full bg-linear-to-b from-sheen to-transparent to-42%",
+    "Radial.slice": "rounded-card bg-layer-2/75 text-fg inset-ring-hairline inset-ring-border transition duration-instant hover:bg-layer-3 hover:scale-105",
+    "Radial.slice.active": "bg-accent text-accent-fg inset-ring-regular inset-ring-lit shadow-glow shadow-accent/60 scale-105",
     "Radial.track": "rounded-full border border-rim ring ring-shade-deep bg-track",
     "Radio.dot": "size-2.5 rounded-capsule bg-accent scale-0 transition-transform duration-instant group-checked/radio:scale-100",
     "Radio.indicator": "flex items-center justify-center size-5 shrink-0 rounded-capsule bg-fill-strong inset-ring-regular inset-ring-rim-strong transition duration-instant group-hover/radio:inset-ring-accent group-active/radio:scale-press checked:inset-ring-accent disabled:opacity-50",
@@ -2151,22 +2388,33 @@
     "Screen.header": "",
     "Screen.heading": "font-display text-display-lg leading-tight font-bold uppercase text-fg text-shadow-soft text-shadow-bg",
     "Screen.main": "",
+    "Screen.mood": "pointer-events-none",
+    "Screen.mood.accent": "bg-radial from-accent/26 via-accent/8 to-transparent to-80%",
+    "Screen.mood.defeat": "bg-radial from-danger/28 via-danger/10 to-transparent to-80%",
+    "Screen.mood.neutral": "bg-radial from-accent/12 via-transparent to-transparent to-75%",
+    "Screen.mood.victory": "bg-radial from-gold/26 via-warn/10 to-transparent to-80%",
     "Screen.note": "text-xs text-fg-muted text-shadow-lift text-shadow-bg",
     "Screen.prompt": "flex-row items-center gap-x-3 py-2 px-5 text-lg font-semibold uppercase tracking-kicker text-fg text-shadow-soft text-shadow-bg",
     "Screen.stage": "",
     "Screen.texture": "",
     "Screen.veil": "",
     "Screen.veil.foot": "bg-linear-to-t from-bg via-scrim via-40% to-transparent",
-    "Screen.veil.full": "bg-scrim",
+    "Screen.veil.full": "bg-scrim backdrop-blur-thin",
     "Screen.veil.side": "bg-linear-to-r from-bg via-scrim to-transparent portrait:bg-linear-to-t phone:bg-linear-to-t",
     "Screen.vignette": "bg-radial from-transparent via-transparent via-55% to-bg",
     "Scrollbar.thumb": "w-1 rounded-capsule bg-fg-subtle opacity-muted transition duration-instant hover:scale-x-150 hover:opacity-90 active:scale-x-150 active:opacity-100",
+    "Scrollbar.thumb.horizontal": "h-1 rounded-capsule bg-fg-subtle opacity-muted transition duration-instant hover:scale-y-150 hover:opacity-90 active:scale-y-150 active:opacity-100",
     "Scrollbar.track": "absolute z-10 top-1 bottom-1 end-0.5 w-2.5 flex-col items-center pointer-coarse:w-1.5",
-    "Select.list": "flex-col p-1 rounded-card bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin text-fg shadow-float inset-ring-hairline inset-ring-border transition duration-instant ease-out starting:opacity-0 starting:-translate-y-1 exit:opacity-0",
-    "Select.option": "flex-row items-center gap-2 min-h-control px-3 rounded-control text-fg hover:bg-hover active:bg-pressed selected:bg-layer-4 selected:font-semibold disabled:text-fg-subtle",
+    "Scrollbar.track.horizontal": "absolute z-10 start-1 end-1 bottom-0.5 h-2.5 flex-row items-center pointer-coarse:h-1.5",
+    "Select.list": "flex-col p-1 rounded-card bg-linear-to-b from-surface-raised to-surface surface-rim text-fg shadow-float inset-ring-hairline inset-ring-border transition duration-instant ease-out starting:opacity-0 starting:-translate-y-1 exit:opacity-0",
+    "Select.option": "flex-row items-center gap-2 min-h-control px-3 rounded-control text-fg hover:bg-hover focus:bg-hover active:bg-pressed selected:bg-layer-3 selected:text-fg selected:font-semibold disabled:text-fg-subtle",
     "Select.trigger": "flex-row items-center justify-between gap-2 min-h-control px-3 rounded-field bg-well inset-ring-hairline inset-ring-well-rim text-fg transition duration-instant hover:inset-ring-rim-strong active:bg-pressed aria-expanded:inset-ring-accent aria-invalid:inset-ring-regular aria-invalid:inset-ring-danger disabled:text-fg-subtle disabled:opacity-50",
-    "Sheet.frame": "@Layout.pane flex-col gap-md w-full max-w-pane-lg max-h-full mx-auto mt-auto px-safe-gutter pt-sm pb-safe-gutter overflow-hidden rounded-t-sheet bg-linear-to-b from-glass-hi to-glass-lo backdrop-blur-regular text-fg shadow-overlay inset-ring-hairline inset-ring-border transition ease-out duration-base starting:translate-y-12 starting:opacity-0 exit:translate-y-12 exit:opacity-0 exit:duration-fast exit:ease-exit",
-    "Sheet.grabber": "self-center w-10 h-1.5 my-xs rounded-capsule bg-current",
+    "Sheet.frame": "@Layout.pane flex-col gap-md w-full max-w-pane-lg max-h-full mx-auto mt-auto px-safe-gutter pt-sm pb-safe-gutter overflow-hidden rounded-t-sheet bg-linear-to-b from-glass-hi to-glass-lo backdrop-blur-regular backdrop-saturate-150 surface-rim text-fg shadow-overlay inset-ring-hairline inset-ring-border transition ease-out duration-base starting:translate-y-12 starting:opacity-0 exit:translate-y-12 exit:opacity-0 exit:duration-fast exit:ease-exit",
+    "Sheet.frame.end": "h-full w-full max-w-pane-sm mt-0 mx-0 ms-auto rounded-none rounded-s-sheet px-xl py-safe-gutter starting:translate-x-12 starting:translate-y-0 exit:translate-x-12 exit:translate-y-0",
+    "Sheet.frame.start": "h-full w-full max-w-pane-sm mt-0 mx-0 me-auto rounded-none rounded-e-sheet px-xl py-safe-gutter starting:-translate-x-12 starting:translate-y-0 exit:-translate-x-12 exit:translate-y-0",
+    "Sheet.grabber": "self-center w-10 h-1.5 my-xs rounded-capsule bg-fg-subtle opacity-dim",
+    "Sheet.header": "flex-row items-center justify-between gap-3 shrink-0",
+    "Slider.bubble": "px-2 py-0.5 rounded-control bg-surface-raised text-xs font-bold tabular-nums text-fg shadow-float inset-ring-hairline inset-ring-border",
     "Slider.range": "absolute left-0 top-0 h-full rounded-capsule bg-accent",
     "Slider.thumb": "absolute top-1/2 size-5 -translate-x-1/2 -translate-y-1/2 rounded-capsule bg-knob shadow-raise inset-ring-regular inset-ring-accent transition-transform duration-instant group-hover/slider:scale-105 group-active/slider:scale-110 disabled:opacity-50",
     "Slider.track": "relative grow h-1.5 rounded-capsule bg-track disabled:opacity-50",
@@ -2176,22 +2424,45 @@
     "Slot.frame": "rounded-card bg-well text-fg shadow-sunk inset-ring-hairline inset-ring-border",
     "Slot.frame.ultimate": "",
     "Slot.glyph": "bg-linear-to-b from-raised-lo to-surface",
+    "Spinner.ring": "size-icon shrink-0 rounded-capsule border-regular border-current border-t-transparent animate-spin",
+    "Spinner.ring.lg": "size-icon-lg",
+    "Spinner.ring.md": "size-icon",
+    "Spinner.ring.sm": "size-icon-sm",
+    "Spinner.ring.xs": "size-icon-xs",
     "SplitView.divider": "bg-surface text-fg hover:bg-surface-hover",
     "SplitView.grip": "rounded-capsule bg-fg data-dim:opacity-70",
     "StatBar.body": "",
     "StatBar.frame": "",
     "StatBar.label": "whitespace-nowrap text-shadow-tag",
     "StatBar.value": "text-shadow-tag @max-sm/stat-bar:text-caption group-data-compact/stat:text-caption group-data-critical/stat:text-danger",
+    "State.locked": "grayscale brightness-70",
+    "State.spent": "saturate-0 brightness-55",
     "StrategyMinimap.marker": "ring-hairline ring-fg-inverse outline-hairline outline-fg outline-offset-1",
     "StrategyMinimap.viewport": "rounded-control ring-regular ring-fg inset-ring-regular inset-ring-fg-inverse",
-    "Switch.range": "absolute inset-0.5 rounded-capsule bg-accent opacity-0 checked:opacity-100 transition-opacity duration-200",
-    "Switch.thumb": "absolute top-0.5 start-0.5 size-5 rounded-capsule bg-knob shadow-raise transition-transform duration-200 ease-out group-active/switch:scale-95 checked:translate-x-5 rtl:checked:-translate-x-5 checked:bg-accent-fg",
-    "Switch.track": "relative h-6 w-11 shrink-0 rounded-capsule bg-fill-strong inset-ring-hairline inset-ring-rim-strong transition duration-200 group-hover/switch:inset-ring-accent group-active/switch:scale-press disabled:opacity-50",
+    "Switch.range": "absolute inset-0.5 rounded-capsule bg-linear-to-r from-accent-lo to-accent-hi opacity-0 checked:opacity-100 transition-opacity duration-200",
+    "Switch.thumb": "absolute top-0.5 start-0.5 size-5 rounded-capsule bg-knob shadow-raise inset-ring-hairline inset-ring-lit transition-transform duration-200 ease-out group-active/switch:scale-95 checked:translate-x-5 rtl:checked:-translate-x-5",
+    "Switch.track": "relative h-6 w-11 shrink-0 rounded-capsule bg-fill-strong shadow-sunk inset-ring-hairline inset-ring-rim-strong transition duration-200 group-hover/switch:inset-ring-accent group-active/switch:scale-press disabled:opacity-50",
     "Tab.count": "min-w-5 px-1 rounded-capsule bg-layer-3 text-xs font-bold leading-snug tabular-nums text-center text-fg-muted group-selected/tab:bg-accent group-selected/tab:text-accent-fg",
     "Tab.indicator": "transition-layout ease-spring-[439,33.5] glide-tab",
-    "Tab.item": "flex-row items-center justify-center gap-2 min-h-control px-3 text-sm font-semibold text-fg-muted transition duration-instant hover:text-fg active:bg-pressed selected:text-fg disabled:text-fg-subtle",
+    "Tab.item": "flex-row items-center justify-center gap-2 min-h-control px-3 shrink-0 whitespace-nowrap text-sm font-semibold text-fg-muted transition duration-instant hover:text-fg active:bg-pressed selected:text-fg disabled:text-fg-subtle",
+    "Tab.item.enclosed": "rounded-control px-3.5 selected:bg-surface-raised selected:text-fg selected:shadow-raise",
+    "Tab.item.pills": "rounded-capsule px-3.5 selected:bg-accent selected:text-accent-fg selected:shadow-raise",
     "Tab.list": "flex-row items-stretch border-b border-border-muted",
+    "Tab.list.enclosed": "flex-row items-stretch gap-0.5 p-0.5 rounded-field bg-layer-2 border-b-0 inset-ring-hairline inset-ring-border",
+    "Tab.list.pills": "flex-row items-center gap-1 p-1 rounded-capsule bg-layer-2 border-b-0 inset-ring-hairline inset-ring-border",
     "Tab.mark": "inset-x-2 bottom-0 h-0.75 rounded-capsule bg-accent",
+    "Tile.badge": "px-1.25 py-0 rounded-control bg-well text-2xs font-bold tabular-nums text-fg inset-ring-hairline inset-ring-border",
+    "Tile.cooldown": "nine-tile bg-scrim opacity-sweep",
+    "Tile.count": "text-lg leading-none font-bold tabular-nums text-fg text-shadow-tag",
+    "Tile.face": "rounded-control overflow-hidden bg-surface/60",
+    "Tile.frame": "rounded-card bg-tile text-fg shadow-sunk inset-ring-hairline inset-ring-border transition duration-control hover:inset-ring-rim-strong hover:brightness-105 active:bg-tile-pressed selected:inset-ring-regular selected:inset-ring-accent selected:shadow-slot-selected",
+    "Tile.rarity": "",
+    "Tile.rarity.common": "inset-ring-hairline inset-ring-border",
+    "Tile.rarity.epic": "inset-ring-regular inset-ring-epic shadow-glow shadow-epic/50",
+    "Tile.rarity.legendary": "inset-ring-regular inset-ring-legendary shadow-glow shadow-legendary/55",
+    "Tile.rarity.mythic": "inset-ring-regular inset-ring-mythic shadow-glow shadow-mythic/60",
+    "Tile.rarity.rare": "inset-ring-regular inset-ring-rare shadow-glow-sm shadow-rare/40",
+    "Tile.rarity.uncommon": "inset-ring-regular inset-ring-uncommon shadow-glow-sm shadow-uncommon/35",
     "Title.wordmark": "font-display text-display-3xl leading-none font-bold tracking-tight text-fg text-shadow-soft text-shadow-bg",
     "Toast.stack": "absolute inset-0 @Layout.pane flex-col p-safe-gutter pointer-events-none",
     "Toast.stack.inline": "relative inset-auto @Layout.content max-w-full max-h-full p-0",
@@ -2199,7 +2470,8 @@
     "ToggleGroup.frame": "flex-row items-stretch gap-0.5 p-0.5 rounded-field bg-layer-2 inset-ring-hairline inset-ring-border",
     "Toolbar.frame": "flex-row items-center gap-1 p-1 rounded-field bg-layer-2 inset-ring-hairline inset-ring-border",
     "Toolbar.separator": "self-stretch w-px my-1.5 bg-border",
-    "Tooltip.frame": "max-w-64 px-2.5 py-1.5 rounded-control bg-fg text-fg-inverse text-xs font-semibold shadow-float",
+    "Tooltip.arrow": "size-2 rotate-45 bg-plate-lo inset-ring-hairline inset-ring-border",
+    "Tooltip.frame": "max-w-64 px-2.5 py-1.5 rounded-control bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin surface-rim text-fg text-xs font-semibold shadow-float inset-ring-hairline inset-ring-border",
     "Touch.aim": "size-touch-aim phone-portrait:size-touch-aim-sm rounded-full bg-hud-accent/10 inset-ring-thin inset-ring-hud-accent-hi/60 opacity-0 transition-opacity duration-fast group-data-aiming/disc:opacity-100 group-data-cancel/disc:bg-danger/10 group-data-cancel/disc:inset-ring-danger/70",
     "Touch.aim-knob": "size-touch-knob-sm rounded-full bg-hud-accent-hi/85 shadow-glow-sm group-data-cancel/disc:bg-danger",
     "Touch.arc": "orbit-[180,-40] gap-touch-arc phone-portrait:gap-touch-arc-sm",
@@ -2247,6 +2519,7 @@
     "Vitals.name": "text-shadow-tag",
     "Vitals.portrait": "shadow-sunk inset-ring-hairline inset-ring-border",
     "Vitals.portrait.rpg": "rounded-capsule",
-    "Vitals.portrait.shooter": "rounded-panel"
+    "Vitals.portrait.shooter": "rounded-panel",
+    "Well.frame": "p-md rounded-card bg-well text-fg shadow-sunk inset-ring-hairline inset-ring-border-muted"
   }
 }

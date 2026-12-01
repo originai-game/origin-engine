@@ -1,12 +1,13 @@
 import { file, ref } from '@origingame/engine/author';
-// Anime action RPG: dusk-violet glass with cut corners, an angled display
-// face over a soft rounded text face, and the current choice on a slanted
-// ribbon with a coral leading edge (Honkai: Star Rail, Genshin Impact,
-// Persona 5's slant in a quieter key). Its frames are the material's own
-// glass, so it picks no frame.
+// Anime action RPG: dusk-violet frosted glass with true GPU 2-corner chamfered
+// cuts (`corner-cut`) and top specular rim, an italic display face over a
+// rounded text face, and a slanted coral-rose selection ribbon (Honkai: Star
+// Rail, Genshin Impact, Persona 5). Full dual-scheme support: luminous
+// dusk-violet glass in dark mode and sunlit lavender-pearl glass with vibrant
+// coral-rose accents in light mode.
 export default file.theme({
-  "about": "Anime RPG: dusk-violet glass with cut corners and a lit top edge, an angled display face over a rounded text face, the current choice on a slanted ribbon with a coral edge, standard motion (Honkai: Star Rail, Genshin Impact).",
-  "color": { "source": "#f2c46d", "accent": "#ff6f91", "neutral": "#3b2a5c", "variant": "tonal", "scheme": "dark" },
+  "about": "Anime RPG: dusk-violet frosted glass with GPU chamfered cut corners and specular top rim, italic display face, slanted coral selection ribbon, luminous in both dark and light modes.",
+  "color": { "source": "#f2c46d", "accent": "#ff5c8a", "neutral": "#3b2a5c", "variant": "vibrant", "scheme": "dark" },
   "material": "glass", "shape": "cut", "type": "anime", "motion": "standard", "ornament": { "panel": "hairline" }, "effects": "glow", "sound": "glass", "icons": "glow", "density": "comfortable",
   "selection": "ribbon", "pattern": "speed-lines", "heading": "slant", "layout": "rail",
   "pack": {
@@ -31,19 +32,27 @@ export default file.theme({
       "sparks": ref('@styles/shared/fx/anime/sparks.particles.ts'), "firework": ref('@styles/shared/fx/anime/firework.particles.ts')
     },
     "variants": {
-      "Flourish.target": "rounded-field bg-raised-pressed text-fg",
-      "Flourish.aura": "rounded-field bg-accent opacity-dim shadow-glow-lg shadow-accent animate-pulse",
-      "Flourish.edge": "rounded-field",
+      "Flourish.target": "corner-cut rounded-field bg-raised-pressed text-fg",
+      "Flourish.aura": "corner-cut rounded-field bg-accent opacity-dim shadow-glow-lg shadow-accent animate-pulse",
+      "Flourish.edge": "corner-cut rounded-field",
       "Flourish.pose.purchase": "animate-[beat_320ms]",
       "Celebrate.badge": "animate-[zoom_360ms]",
       "Celebrate.heading": "scheme-dark animate-[zoom_320ms_240ms]",
       "Celebrate.title": "scheme-dark font-display text-display-3xl phone:text-display-xl font-bold italic uppercase leading-flat text-gold-hi text-stroke-2 text-stroke-raised-lo text-shadow-tag animate-[fade-out_100ms_1300ms]",
-      "Celebrate.value": "scheme-dark font-display text-display-4xl phone:text-display-3xl font-bold italic leading-flat text-gold-hi text-shadow-tag animate-[fade-out_100ms_1300ms]",
-      "Button.plate.primary": "text-accent-fg bg-linear-to-b from-sheen to-transparent to-48% bg-accent inset-shadow-none inset-ring-0 hover:bg-linear-to-b hover:from-sheen hover:to-lit hover:to-60% hover:bg-accent active:bg-linear-to-b active:from-shade active:to-transparent active:to-60% active:bg-accent aria-pressed:bg-linear-to-b aria-pressed:from-shade aria-pressed:to-transparent aria-pressed:to-60% aria-pressed:bg-accent selected:bg-linear-to-b selected:from-shade selected:to-transparent selected:to-60% selected:bg-accent aria-busy:opacity-100"
+      "Celebrate.value": "scheme-dark font-display text-display-4xl phone:text-display-3xl font-bold italic leading-flat text-gold-hi text-shadow-tag animate-[fade-out_100ms_1300ms]"
     },
     "theme": {
       "size": { "ability": { "compact": 44, "comfortable": 64, "touch": 64, "pad": 64 }, "ultimate": { "compact": 60, "comfortable": 104, "touch": 104, "pad": 104 } },
-      "colors": { "stage-hi": "#4a2a6e", "stage-mid": "#22163f", "stage-lo": "#0d0a1c", "stage-glow": "#ff8fab", "accent": { "light": "#4c2600", "dark": "#f2c46d" }, "accent-fg": { "light": "#ffffff", "dark": "#000000" } }
+      "colors": {
+        "accent": { "light": "#b8184a", "dark": "#ff8aad" },
+        "accent-fg": { "light": "#ffffff", "dark": "#16030c" },
+        "accent-hi": { "light": "#c91e54", "dark": "#f5c462" },
+        "accent-lo": { "light": "#9e123e", "dark": "#d99b2e" },
+        "accent-fill-fg": { "light": "#ffffff", "dark": "#180e04" },
+        "accent-ink": { "light": "#a8144a", "dark": "#ff99b8" },
+        "gold": { "light": "#8c5200", "dark": "#f6ca6c" },
+        "gold-fg": { "light": "#ffffff", "dark": "#1a1004" }
+      }
     }
   }
 });

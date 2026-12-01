@@ -1,8 +1,3 @@
 {
-  "about": "Wide black capitals tracked out, lit by the wordmark's glow (neon signs, synthwave).",
-  "variants": {
-    "Screen.heading": "font-display font-black text-display-xl leading-none uppercase tracking-label text-fg text-shadow-wordmark",
-    "Title.wordmark": "font-display font-black text-display-3xl leading-none uppercase tracking-display-3xl text-part-fg text-shadow-wordmark",
-    "Screen.note": "text-xs uppercase tracking-label text-fg"
-  }
+  "about": "Wide black technical uppercase display heading with adaptive neon glow (compiled by SurfaceRecipe)."
 }

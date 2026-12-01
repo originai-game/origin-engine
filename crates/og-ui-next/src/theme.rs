@@ -2,16 +2,9 @@
 //! value per dimension (`templates/themes/dimensions/<dimension>/<value>.json`)
 //! and may extend another theme, mix in partial recipes and lay a pack over
 //! the result. [`resolve`] reads a recipe and everything it inherits into
-//! one recipe; [`compile`] turns that into a pack layer and the art spec the
-//! cook draws (og-cook's `cook/ui_art.rs`).
-//!
-//! The taste is in the dimension files: this module only merges and maps.
-//! The order is the recipe plan's (§3): the parent (`extends`, resolved
-//! first), each `with` mix-in in order, then the recipe's own keys; objects
-//! merge key by key, anything else (arrays included) is replaced. `pack`, a
-//! structured pack patch lies over the compiled layer and
-//! the generated art, so a hand-drawn image replaces its generated one by
-//! name and every other piece still comes from the generator.
+//! one recipe; [`compile`] compiles that through the Rust OKLCH perceptual
+//! palette engine and typed Surface Recipe compiler into a native pack layer
+//! with full light and dark mode support.
 
 use crate::pack::Layer;
 use serde_json::{Map, Value, json};
@@ -25,7 +18,7 @@ pub const ORNAMENT_SLOTS: [&str; 5] = ["button", "panel", "plate", "slot", "chip
 pub enum Source<'a> {
     /// A theme's canonical identity, project-owned or explicitly `@themes/…`.
     Theme(&'a str),
-    /// A mix-in by name (`templates/themes/mixins/<name>.json`).
+    /// A mix-in by name (`templates/themes/mixins/<name>.ts`).
     Mixin(&'a str),
     /// One dimension's value (`templates/themes/dimensions/<dim>/<value>.json`).
     Dimension(&'a str, &'a str),
@@ -66,9 +59,7 @@ fn deep(have: &mut Value, over: &Value) {
     }
 }
 
-/// Checks a recipe's (or a mix-in's) keys and forms, and writes an
-/// ornament named once (`"ornament": "studs"`) as one per piece, so a later
-/// layer can change one piece's.
+/// Normalizes a single ornament string (`"ornament": "studs"`) into per-slot entries.
 fn ornaments(mut r: Map<String, Value>) -> Map<String, Value> {
     if let Some(Value::String(o)) = r.get("ornament") {
         let all: Map<String, Value> = ORNAMENT_SLOTS
@@ -80,11 +71,8 @@ fn ornaments(mut r: Map<String, Value>) -> Map<String, Value> {
     r
 }
 
-/// The checked recipe `top`, identified by `at`, with
-/// everything it inherits merged in: its parent's resolved recipe, then
-/// each mix-in in order, then its own keys. `extends` and `with` are gone
-/// from the result. A theme that extends itself through any chain is an
-/// error naming the chain.
+/// Resolves a checked recipe `top`, identified by `at`, with everything it
+/// inherits merged in (`extends` -> `with` mix-ins -> own keys).
 pub fn resolve(
     top: Map<String, Value>,
     at: &str,
@@ -136,34 +124,26 @@ fn resolve_with(
     Ok(out)
 }
 
-/// A compiled theme: the pack layer its dimensions make, the art spec the
-/// cook draws, and the recipe's `pack`, which lies over both.
+/// A compiled theme: the pack layer its dimensions & Surface Recipe compile to,
+/// optional procedural art spec (null for GPU-native themes), and the recipe's
+/// own `pack` patch laid last.
 #[derive(Clone, Debug)]
 pub struct Theme {
-    /// The structured fields the dimensions compile to, without art.
+    /// The structured fields the dimensions & Surface Recipe compile to.
     pub pack: Map<String, Value>,
-    /// The art spec (`templates/tools/theme-art.ts`'s input): the palette,
-    /// material, shape and ornaments.
+    /// Optional legacy art spec (`Value::Null` for GPU-native themes so zero
+    /// unused PNGs are cooked into `.ogb`).
     pub art: Value,
-    /// The recipe's own pack, laid last.
+    /// The recipe's own pack patch, laid last.
     pub over: Map<String, Value>,
-    /// The `effects` value (its textures, text glow and shadow), for the
-    /// cook to carry.
+    /// The `effects` value (its textures, text glow and shadow).
     pub effects: Option<Map<String, Value>>,
     /// The `density` value (`compact`, `comfortable` or `touch`).
     pub density: Option<String>,
 }
 
 impl Theme {
-    /// Ground registration from the drawn art (plan §4): `faces` are each
-    /// piece's ground as drawn, by piece name (`button`, `button-hover`,
-    /// `panel` …): the 10th and 90th percentile of its centre's opaque
-    /// pixels, a gloss or a grain included, where the recipe's faces are
-    /// only the colours the face was painted from. Each piece's ink
-    /// (`art-panel-fg`, for a game that draws the piece) is moved until it
-    /// holds 4.5:1 on the piece as drawn. The design's inks are not: no
-    /// built-in component stands on the art. Returns what still misses its
-    /// ratio, for the cook to report.
+    /// Ground registration hook for any custom drawn nine-slice art pieces.
     pub fn register(&mut self, faces: &BTreeMap<String, Vec<String>>) -> Vec<String> {
         let mut missed = Vec::new();
         let Some(colors) = self
@@ -174,16 +154,7 @@ impl Theme {
         else {
             return missed;
         };
-        for (_, image) in ART_SLOTS {
-            let drawn: Vec<String> = faces
-                .iter()
-                .filter(|(n, _)| {
-                    *n == image
-                        || n.strip_prefix(image)
-                            .is_some_and(|s| s == "-hover" || s == "-pressed")
-                })
-                .flat_map(|(_, f)| f.iter().cloned())
-                .collect();
+        for (image, drawn) in faces {
             if drawn.is_empty() {
                 continue;
             }
@@ -199,7 +170,7 @@ impl Theme {
                         c: 0.0,
                         h: 0.0,
                     });
-                    let (fixed, r) = solve(hue, &drawn, 4.5);
+                    let (fixed, r) = solve(hue, drawn, 4.5);
                     if r < 4.5 {
                         missed.push(format!("{name} {fixed}: {r:.2}:1 on the drawn {image}"));
                     }
@@ -210,8 +181,7 @@ impl Theme {
         missed
     }
 
-    /// The layer, with `images` (the drawn art's pack entries, by name)
-    /// under the recipe's own pack: what the cook lays over the default.
+    /// The layer, with optional `images` under the recipe's own `pack` patch.
     pub fn layer(&self, images: Map<String, Value>) -> Result<Layer, String> {
         let mut pack = Value::Object(self.pack.clone());
         if !images.is_empty() {
@@ -224,8 +194,10 @@ impl Theme {
     }
 }
 
-mod color;
+pub(crate) mod color;
 mod compile;
-pub use color::{INKS, Lch, contrast, hex, lch, solve};
-use compile::ART_SLOTS;
+pub use color::{
+    ColorVariant, INKS, Lch, PaletteSpec, composite_over, contrast, generate_palette, hex, lch,
+    palettes_from_seed_css, solve, solve_ink, solve_on_fill,
+};
 pub use compile::{SLOT_DIMENSIONS, compile};

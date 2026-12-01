@@ -49,9 +49,17 @@ fn typed_styles_load_native_layers_and_refresh_inherited_inputs() {
         assert_eq!(layer.theme[1]["colors"]["choice"], "#abcdef");
         assert!(!layer.fonts.is_empty());
         assert!(
-            layer.images[0]
+            !layer.images[0]
                 .values()
-                .any(|i| i.src.starts_with("base/styles/child#art/"))
+                .any(|i| i.src.starts_with("base/styles/child#art/")),
+            "GPU-native Surface Recipe themes should not emit unused procedural #art/ PNGs"
+        );
+        assert!(
+            layer
+                .variants
+                .get("Button.plate")
+                .is_some_and(|v| v.contains("corner-squircle")),
+            "compiled candy theme should emit GPU corner-squircle Surface Recipe slots"
         );
         for image in layer.images[0].values() {
             assert!(bundle.read(&image.src).is_ok(), "{}", image.src);

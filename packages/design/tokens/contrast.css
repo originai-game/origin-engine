@@ -14,6 +14,10 @@
     accent-fg accent,
     accent-fg accent-hover,
     accent-fg accent-active,
+    accent-fill-fg accent-hi,
+    accent-fill-fg accent-lo,
+    danger-fill-fg danger-hi,
+    danger-fill-fg danger-lo,
     accent-ink bg,
     accent-ink surface-raised,
     danger bg,
@@ -38,6 +42,10 @@
     accent-ink fill-strong surface,
     gold surface,
     gold surface-raised,
+    silver surface,
+    silver surface-raised,
+    bronze surface,
+    bronze surface-raised,
     xp bg,
     xp surface-raised,
     fg layer-4,
@@ -49,6 +57,8 @@
     info layer-4,
     xp layer-4,
     gold layer-4,
+    silver layer-4,
+    bronze layer-4,
     team1 bg,
     team1 bg-subtle,
     team1 surface,
@@ -128,9 +138,15 @@
     danger-fg danger,
     warn-fg warn,
     info-fg info,
+    common-fg common,
+    uncommon-fg uncommon,
+    rare-fg rare,
     epic-fg epic,
     legendary-fg legendary,
+    mythic-fg mythic,
     gold-fg gold,
+    silver-fg silver,
+    bronze-fg bronze,
     key-fg key-lo,
     chart-easy-fg chart-easy,
     chart-normal-fg chart-normal,
@@ -144,12 +160,6 @@
     well-rim surface-raised,
     stick tile,
     stick tile-pressed;
-  /* Text over glass ([ink, material, what passes under it]): the material's tint
-     mixed over the underlay as CSS mixes it (srgb, the blur leaving a flat
-     underlay as it is), and optionally a fill over that in linear light. #e4e4e4
-     and #151515 stand for the brightest and darkest scenes (what og-tests'
-     bright-sky and dark glass scenes measure under a text box); glass-thin
-     carries no text. */
   --glass-contrast-pairs:
     fg material-thick #e4e4e4,
     fg material-thick #151515,

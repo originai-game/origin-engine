@@ -95,10 +95,15 @@ fn hex(text: &str) -> Option<String> {
     })
 }
 
-/// The design palette (`--color-*`) in each scheme, derived from `seeds`.
+/// The design palette (`--color-*`) in each scheme, derived from `seeds` via
+/// the Rust OKLCH perceptual palette engine (or directly from `color.css` when
+/// no custom seeds are given).
 pub fn colors(seeds: &str) -> [Map<String, Value>; 2] {
+    if !seeds.trim().is_empty() {
+        return crate::theme::palettes_from_seed_css(seeds);
+    }
     let names = names(&PALETTE);
-    tables(&PALETTE, seeds).map(|t| {
+    tables(&PALETTE, "").map(|t| {
         let mut out = Map::new();
         for n in &names {
             let Some(name) = n.strip_prefix("--color-") else {
@@ -187,6 +192,14 @@ fn theme(t: &Tokens, names: &[String]) -> Map<String, Value> {
             if let Some(c) = hex(v) {
                 put("colors", name, Value::String(c));
             }
+        } else if let Some(name) = after("--metal-") {
+            if let Some(c) = hex(v) {
+                put("colors", &format!("metal-{name}"), Value::String(c));
+            }
+        } else if let Some(name) = after("--hue-") {
+            if let Some(c) = hex(v) {
+                put("colors", &format!("hue-{name}"), Value::String(c));
+            }
         } else if let Some((section, name)) = after("--space-")
             .map(|n| ("space", n))
             .or_else(|| after("--size-").map(|n| ("size", n)))
@@ -217,6 +230,11 @@ fn theme(t: &Tokens, names: &[String]) -> Map<String, Value> {
                 .and_then(px);
             if let (Some(size), Some(line)) = (px(v), line) {
                 put("fontSize", step, json!([size, round(line / size)]));
+            }
+        } else if let Some(step) = after("--font-cjk-line-height-") {
+            let size = t.get(&format!("--font-scale-{step}-size")).and_then(px);
+            if let (Some(line), Some(size)) = (px(v), size) {
+                put("leading", &format!("cjk-{step}"), round(line / size));
             }
         } else if let Some(step) =
             after("--font-scale-").and_then(|s| s.strip_suffix("-letter-spacing"))
@@ -251,10 +269,21 @@ fn theme(t: &Tokens, names: &[String]) -> Map<String, Value> {
         } else if let Some(name) = after("--shadow-") {
             put("shadow", name, Value::String(shadow(v)));
         } else if let Some(name) = after("--motion-easing-") {
-            // The springs are `linear()` curves: the motion system's, not a
-            // Tailwind ease.
             if let Some(b) = bezier(v) {
                 put("ease", name, b);
+            } else if v.starts_with("linear(") {
+                // Export spring/snappy/bounce overshoot curves as cubic-bezier
+                // approximations so `ease-spring`, `ease-snappy`, `ease-bounce`
+                // resolve cleanly in Tailwind utilities.
+                let approx = match name {
+                    "spring" => Some([0.34, 1.32, 0.64, 1.0]),
+                    "snappy" => Some([0.22, 1.24, 0.36, 1.0]),
+                    "bounce" => Some([0.34, 1.56, 0.64, 1.0]),
+                    _ => None,
+                };
+                if let Some(b) = approx {
+                    put("ease", name, json!(b));
+                }
             }
         } else if let Some(name) = after("--motion-duration-") {
             // `duration-base`, `delay-fast`: milliseconds.

@@ -1,22 +1,3 @@
 {
-  "about": "The current entry lit by a drawn underline that glides between entries, a pulsing chevron at its start, the entries bare on one line-framed panel, wide capitals (Thumper, RUINER). Holes: menu-pad, lit-hot (the current label's glow), row-art (the selected row's plate), row-on.",
-  "variants": {
-    "MenuList.frame": "flex-col nine-panel scheme-{scheme} text-part-fg {menu-pad}",
-    "MenuList.indicator": "absolute inset-0 nine-entry-on pointer-events-none transition-layout duration-120 ease-out glide-menu",
-    "MenuList.indicator.danger": "",
-    "MenuList.cursor": "absolute left-2 top-1/2 w-4 h-5 -translate-y-1/2 nine-cursor animate-pulse",
-    "MenuList.chevron": "hidden",
-    "MenuList.label": "text-start font-display font-bold text-menu @md/menu:text-menu-wide leading-tight uppercase tracking-label group-data-current/entry:{lit-hot}",
-    "MenuList.label.md": "text-menu-minor @md/menu:text-menu-minor-wide",
-    "MenuList.line": "text-start text-sm uppercase tracking-label text-fg-muted whitespace-nowrap overflow-hidden",
-    "Button.plate.menu": "relative w-full justify-start pt-1.5 pb-3 pl-10 pr-4 nine-none bg-transparent text-fg-muted data-current:text-part-fg disabled:text-fg-subtle focus-visible:text-part-fg focus-visible:outline-hairline focus-visible:outline-transparent",
-    "Button.plate.menu-danger": "relative w-full justify-start pt-1.5 pb-3 pl-10 pr-4 nine-none bg-transparent text-fg-muted data-current:text-part-fg disabled:text-fg-subtle focus-visible:text-part-fg focus-visible:outline-hairline focus-visible:outline-transparent",
-    "Row.frame.selected": "{row-art} {row-on}"
-  },
-  "params": {
-    "row-art": "nine-entry-on",
-    "menu-pad": "p-3",
-    "lit-hot": "text-shadow-glow",
-    "row-on": "text-part-fg"
-  }
+  "about": "Glowing neon underline indicator inside a chamfered technical menu frame (compiled by SurfaceRecipe)."
 }

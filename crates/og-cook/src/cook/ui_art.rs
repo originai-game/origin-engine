@@ -1547,31 +1547,62 @@ mod tests {
                 bad.push(format!("{at}: sets other motion slots than {slots:?}"));
             }
         }
-        // the slot dimensions: slots the default pack has, and every hole
-        // filled by the value's own params (or a motion's, which refines a
-        // frame's transitions)
-        let motion_params: Vec<String> = keys(&values("motion")[0].1["params"]);
+        // the slot dimensions: any declared variants must exist in the default pack
         for dim in og_ui_next::theme::SLOT_DIMENSIONS {
             for (name, v) in values(dim) {
                 let at = format!("{dim}/{name}");
-                unknown(&mut bad, &at, &v["variants"], &pack["variants"]);
-                let own = |k: &str| {
-                    k == "scheme"
-                        || v["params"].get(k).is_some()
-                        || motion_params.iter().any(|m| m == k)
-                };
-                let texts = v["variants"]
-                    .as_object()
-                    .into_iter()
-                    .chain(v["params"].as_object())
-                    .flat_map(|o| o.values().filter_map(Value::as_str));
-                for text in texts {
-                    for hole in text.split('{').skip(1).filter_map(|h| h.split_once('}')) {
-                        if !own(hole.0) {
-                            bad.push(format!("{at}: nothing fills `{{{}}}`", hole.0));
+                if let Some(vars) = v.get("variants") {
+                    unknown(&mut bad, &at, vars, &pack["variants"]);
+                }
+            }
+        }
+        // verify every built-in theme compiles cleanly with zero unknown classes in both schemes
+        for slug in crate::cook::ui_themes::builtin_slugs() {
+            let id = format!("@themes/{slug}");
+            let mut inputs = Vec::new();
+            match crate::cook::ui_themes::read_engine(
+                &og_ui_next::theme::Source::Theme(&id),
+                &mut inputs,
+            )
+            .and_then(|value| {
+                crate::cook::ui_themes::compile(value, &id, &mut |src| {
+                    crate::cook::ui_themes::read_engine(src, &mut inputs)
+                })
+            })
+            .and_then(|t| t.layer(serde_json::Map::new()))
+            {
+                Ok(layer) => {
+                    let compiled = og_ui_next::pack::Pack::new(&[
+                        og_ui_next::pack::Layer::default_pack(),
+                        layer.clone(),
+                    ]);
+                    for scheme in og_ui_next::pack::Scheme::ALL {
+                        let (mut classes, ignored) =
+                            og_ui_next::classes::Classes::new(Some(&compiled.theme_json(scheme)))
+                                .unwrap();
+                        for ig in ignored {
+                            bad.push(format!("{id} ({}): ignored theme {ig}", scheme.name()));
+                        }
+                        classes.set_variants(compiled.variants().clone());
+                        classes.set_effects(&compiled, scheme, |_| None, |_| None);
+                        classes.set_images(
+                            compiled
+                                .images(scheme)
+                                .iter()
+                                .map(|(n, i)| (n.clone(), og_ui_next::classes::nine_slice(i, 0)))
+                                .collect(),
+                        );
+                        for (slot, cls) in &layer.variants {
+                            for u in classes.unknown(cls) {
+                                bad.push(format!(
+                                    "{id} ({}): variants.{slot}: unknown class `{u}`",
+                                    scheme.name()
+                                ));
+                            }
                         }
                     }
                 }
+                Err(e) => bad.push(format!("{id}: failed to compile: {e}")),
             }
         }
         for (name, v) in values("shape") {

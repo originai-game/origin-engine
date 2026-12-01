@@ -1,11 +1,3 @@
 {
-  "about": "Rays from a point above the centre, a faint light over the stage's vertical gradient and a soft glow (cartoon title cards). Hole: pattern-ink (`r_g_b/alpha`).",
-  "variants": {
-    "Screen.backdrop": "bg-linear-to-b from-stage-hi to-stage-lo",
-    "Screen.glow": "bg-radial from-stage-glow/25 to-transparent to-60%",
-    "Screen.texture": "bg-[repeating-conic-gradient(from_0deg_at_50%_40%,rgb({pattern-ink})_0%,rgb({pattern-ink})_2.5%,transparent_2.5%,transparent_5%)]"
-  },
-  "params": {
-    "pattern-ink": "255_255_255/0.06"
-  }
+  "about": "Energetic comic sunburst halftone gradient backdrop (compiled by SurfaceRecipe)."
 }
