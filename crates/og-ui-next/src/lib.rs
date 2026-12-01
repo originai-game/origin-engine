@@ -17,6 +17,7 @@ pub mod motion;
 pub mod nav;
 pub mod pack;
 pub mod record;
+pub mod resolver;
 pub mod sheet;
 pub mod svg;
 pub mod text;
@@ -24,5 +25,6 @@ pub mod theme;
 pub mod tokens;
 pub mod tree;
 pub mod view;
+pub mod wire;
 
 pub use tokens::Tokens;

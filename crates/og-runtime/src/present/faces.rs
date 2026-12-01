@@ -17,7 +17,6 @@
 use crate::engine::Engine;
 use og_text::fonts::{Collection, FaceId, GenericFamily};
 use og_ui_next::pack::Layer;
-use serde_json::Value;
 use std::collections::BTreeMap;
 
 /// The text roles, as a theme's `fontFamily` names them and as UiDesc
@@ -162,31 +161,6 @@ pub(crate) fn configure(eng: &Engine, style_fonts: &[usize], chain: &[usize]) {
     }
     drop(rs);
     eng.state.borrow_mut().ui_font_roles = roles;
-}
-
-/// `theme` (a pack's, as JSON) with its text roles' `fontFamily` lists
-/// replaced by engine `engine`'s ([`configure`]): what `font-sans`,
-/// `font-display`, `font-mono` and `font-rounded` give a text.
-pub(crate) fn themed(engine: u32, theme: String) -> String {
-    let Ok(eng) = crate::engine::engine(engine) else {
-        return theme;
-    };
-    let roles = eng.state.borrow().ui_font_roles.clone();
-    if roles.iter().all(String::is_empty) {
-        return theme;
-    }
-    let Ok(Value::Object(mut t)) = serde_json::from_str::<Value>(&theme) else {
-        return theme;
-    };
-    let families = t
-        .entry("fontFamily")
-        .or_insert_with(|| Value::Object(Default::default()));
-    if let Value::Object(f) = families {
-        for ((key, _), list) in ROLES.into_iter().zip(roles) {
-            f.insert(key.into(), Value::String(list));
-        }
-    }
-    Value::Object(t).to_string()
 }
 
 /// The role lists the resolver's theme was made with, for its cache key.

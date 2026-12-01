@@ -2,6 +2,7 @@
 //! and input binding glyph lookups for the TSX UI core.
 
 use super::*;
+use og_ui_next::resolver::{SizeClass, size_class};
 
 /// The id of the style `og.ui.configure` set, none for the default.
 pub(crate) fn style_id(engine: u32) -> Option<String> {
@@ -354,11 +355,6 @@ pub(crate) fn configured_seeds(engine: u32) -> String {
 /// A texture's size in texels (the render scene's), when it has one.
 pub(crate) type TextureSize<'a> = dyn Fn(og_render::TextureHandle) -> Option<(u32, u32)> + 'a;
 
-/// Where a UI box falls among what classes read of it: how many of the
-/// theme's and arbitrary parsed widths it reaches, whether it is under 500 px
-/// tall, wider than tall, its device `Breakpoint`, and whether it is ultrawide.
-type SizeClass = (u16, bool, bool, og_ui_model::Breakpoint, bool);
-
 /// What a class resolver was made for: the pack, the active layout, the
 /// font roles, the seeds, the dark scheme, high contrast, the size class, the
 /// window when a class it resolved reads the window's exact size, the locale's
@@ -376,139 +372,6 @@ pub(super) type Resolved = (
     bool,
     bool,
 );
-
-fn size_class(widths: &[f32], dynamic: &[f32], [w, h]: [f32; 2]) -> SizeClass {
-    let static_n = widths.iter().filter(|&&x| w >= x).count();
-    let dynamic_n = dynamic
-        .iter()
-        .filter(|&&x| !widths.contains(&x) && w >= x)
-        .count();
-    (
-        (static_n + dynamic_n) as u16,
-        h < 500.0,
-        w > h,
-        og_ui_model::Breakpoint::of(w, h),
-        og_ui_next::classes::is_ultrawide(w, h),
-    )
-}
-
-fn sync_thresholds(dst: &RefCell<Vec<f32>>, src: &[f32]) {
-    if src.is_empty() {
-        return;
-    }
-    let mut dst = dst.borrow_mut();
-    let mut added = false;
-    for &w in src {
-        if !dst.contains(&w) {
-            dst.push(w);
-            added = true;
-        }
-    }
-    if added {
-        dst.sort_by(f32::total_cmp);
-    }
-}
-
-/// The op nodes' class resolver: the default pack with style `pack`'s
-/// and the configured seeds over it ([`layers`]), plus any active layout's
-/// slot `variants`, its theme in the scheme, for a UI box of `window` CSS px;
-/// and the widths that theme breaks at.
-#[allow(clippy::too_many_arguments)]
-fn resolver(
-    engine: u32,
-    pack: Option<&str>,
-    layout_variants: BTreeMap<String, String>,
-    dark: bool,
-    high_contrast: bool,
-    touch: bool,
-    reduce_motion: bool,
-    window: [f32; 2],
-    slots: &BTreeMap<String, u32>,
-    materials: BTreeMap<String, og_render::paint::PaintMaterial>,
-    emitters: BTreeMap<String, u64>,
-    sized: Rc<std::cell::Cell<bool>>,
-    dynamic_widths: Rc<RefCell<Vec<f32>>>,
-    container_widths: Rc<RefCell<Vec<f32>>>,
-) -> (Resolve, Vec<f32>) {
-    let scheme = if dark { Scheme::Dark } else { Scheme::Light };
-    let pack = Pack::new(&layers(engine, pack));
-    // Tailwind's breakpoints (1rem = 16 px), the size classes' 600 and a
-    // pack's own.
-    let mut widths = vec![600.0, 640.0, 768.0, 1024.0, 1280.0, 1536.0];
-    if let Some(Value::Object(b)) = pack.theme(scheme).get("breakpoints") {
-        widths.extend(b.values().filter_map(Value::as_f64).map(|w| w as f32));
-    }
-    let slots = slots.clone();
-    // The classes of the pack's theme, variants and images in a scheme.
-    let make = move |scheme: Scheme| {
-        // The cook checked the theme: what it left out, it reported then.
-        let theme = if high_contrast {
-            pack.theme_json_high_contrast(scheme)
-        } else {
-            pack.theme_json(scheme)
-        };
-        // The text roles' families as the UI's fonts are configured.
-        let theme = crate::present::faces::themed(engine, theme);
-        let mut classes = og_ui_next::classes::Classes::new(Some(&theme))
-            .or_else(|_| og_ui_next::classes::Classes::new(None))
-            .expect("the default theme reads")
-            .0;
-        // `packClass` at runtime: `@Component.slot[.variant]` tokens, with the
-        // active layout's slot overrides applied over the pack's variants.
-        let mut variants = pack.variants().clone();
-        variants.extend(layout_variants.clone());
-        classes.set_variants(variants);
-        // `nine-<name>`: the pack's images, their textures loaded ahead
-        // ([`pack_images`]).
-        classes.set_images(
-            pack.images(scheme)
-                .iter()
-                .map(|(name, image)| {
-                    let slot = slots.get(&image.src).copied().unwrap_or(0);
-                    (name.clone(), og_ui_next::classes::nine_slice(image, slot))
-                })
-                .collect(),
-        );
-        classes.set_effects(
-            &pack,
-            scheme,
-            |src| materials.get(src).copied(),
-            |src| emitters.get(src).copied(),
-        );
-        classes
-    };
-    let other_scheme = if dark { Scheme::Light } else { Scheme::Dark };
-    // The page's scheme's classes, and the other scheme's for a subtree
-    // that names it (`scheme-dark` over dark art), made when first asked.
-    let classes = RefCell::new([Some(make(scheme)), None]);
-    // The active locale's direction, coarse pointer, and reduced motion.
-    let env = og_ui_next::classes::Env {
-        window,
-        dark,
-        touch,
-        reduce_motion,
-        rtl: crate::bind::i18n::rtl(engine),
-        ..Default::default()
-    };
-    // The tree asks for an entry's state records (motion's `starting:`
-    // and `exit:`; the input's); the inline style lies over the classes.
-    let resolve: Resolve = Box::new(move |class, style, states, data| {
-        let other = states & og_ui_next::classes::OTHER_SCHEME != 0;
-        let mut all = classes.borrow_mut();
-        let c = all[usize::from(other)].get_or_insert_with(|| make(other_scheme));
-        let env = og_ui_next::classes::Env {
-            states,
-            dark: dark != other,
-            ..env
-        };
-        let record = c.record_data(class, style, &env, data);
-        sized.set(c.sized());
-        sync_thresholds(&dynamic_widths, c.widths());
-        sync_thresholds(&container_widths, c.container_widths());
-        record
-    });
-    (resolve, widths)
-}
 
 impl Next {
     /// Gives the tree the class resolver of the pack, the active layout, the
@@ -565,22 +428,24 @@ impl Next {
                 Err(e) => self.held.push(e),
             }
         }
-        let (resolve, widths) = resolver(
-            engine,
-            self.pack.as_deref(),
-            layout_variants,
-            dark,
-            high,
-            touch,
-            reduce_motion,
-            window,
-            &self.images,
-            materials,
-            self.pack_emitters.clone(),
-            sized.clone(),
-            self.dynamic_widths.clone(),
-            self.container_widths.clone(),
-        );
+        let (resolve, widths) =
+            og_ui_next::resolver::resolver(og_ui_next::resolver::ResolverDesc {
+                pack: Pack::new(&layers(engine, self.pack.as_deref())),
+                layout_variants,
+                font_roles: roles.clone(),
+                dark,
+                high_contrast: high,
+                touch,
+                reduce_motion,
+                rtl,
+                window,
+                slots: &self.images,
+                materials,
+                emitters: self.pack_emitters.clone(),
+                sized: sized.clone(),
+                dynamic_widths: self.dynamic_widths.clone(),
+                container_widths: self.container_widths.clone(),
+            });
         tree.set_resolver(resolve);
         self.sized = sized;
         self.resolved = Some((

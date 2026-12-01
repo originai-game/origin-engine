@@ -7,7 +7,7 @@
 
 use crate::host::wire;
 use og_ui_next::pack::{Pack, Scheme};
-use og_ui_next::tree::{Resolve, Tree};
+use og_ui_next::tree::Tree;
 use serde_json::{Map, Value, json};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
