@@ -73,7 +73,7 @@ export function rigAimDirection(
     };
   }
   const input = must(world.resource(og.Input));
-  if (input.pointerInside) {
+  if (og.input.device(world) === "keyboardMouse" && input.pointerInside) {
     const ray = must(world.resource(og.Camera)).screenToRay(input.pointer.x, input.pointer.y);
     if (Math.abs(ray.direction.y) > 0.001) {
       const dist = (origin.y - ray.origin.y) / ray.direction.y;
