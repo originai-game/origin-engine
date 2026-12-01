@@ -66,11 +66,22 @@ pub struct Lightmap {
 struct Texel {
     page: u32,
     index: u32,
+    /// Unique chart island id (across meshes and UV seams) so denoising never
+    /// bleeds light across adjacent charts that share a similar normal.
+    chart: u32,
     position: Vec3,
     normal: Vec3,
     face: Vec3,
     /// Its centre is inside its triangle (else the nearest point of one).
     interior: bool,
+}
+
+fn find_root(parent: &mut [u32], mut x: u32) -> u32 {
+    while parent[x as usize] != x {
+        parent[x as usize] = parent[parent[x as usize] as usize];
+        x = parent[x as usize];
+    }
+    x
 }
 
 /// Rasterises the atlas: per page, the texels its triangles cover, with
@@ -80,9 +91,34 @@ fn rasterise(scene: &Scene, atlas: &Atlas, meshes: &[usize]) -> Vec<Texel> {
     let (w, h) = (atlas.width as i32, atlas.height as i32);
     let pages = atlas.pages as usize;
     let mut slots: Vec<Option<Texel>> = vec![None; pages * (w * h) as usize];
+    let mut next_chart = 1u32;
     for (am, &si) in atlas.meshes.iter().zip(meshes) {
         let src = &scene.meshes[si];
+        // Connected components in `am.indices` correspond 1-to-1 with xatlas UV
+        // charts because xatlas splits vertices along chart seams.
+        let mut parent: Vec<u32> = (0..am.vertices.len() as u32).collect();
         for tri in am.indices.as_chunks::<3>().0 {
+            let r0 = find_root(&mut parent, tri[0]);
+            let r1 = find_root(&mut parent, tri[1]);
+            let r2 = find_root(&mut parent, tri[2]);
+            if r1 != r0 {
+                parent[r1 as usize] = r0;
+            }
+            if r2 != r0 {
+                parent[r2 as usize] = r0;
+            }
+        }
+        let mut chart_of = vec![0u32; am.vertices.len()];
+        for i in 0..am.vertices.len() {
+            let r = find_root(&mut parent, i as u32) as usize;
+            if chart_of[r] == 0 {
+                chart_of[r] = next_chart;
+                next_chart = next_chart.wrapping_add(1).max(1);
+            }
+            chart_of[i] = chart_of[r];
+        }
+        for tri in am.indices.as_chunks::<3>().0 {
+            let chart = chart_of[tri[0] as usize];
             let v = [tri[0], tri[1], tri[2]].map(|i| am.vertices[i as usize]);
             let page = v[0].page;
             let uv = v.map(|x| Vec2::from(x.uv));
@@ -140,6 +176,7 @@ fn rasterise(scene: &Scene, atlas: &Atlas, meshes: &[usize]) -> Vec<Texel> {
                     *slot = Some(Texel {
                         page,
                         index: (y * w + x) as u32,
+                        chart,
                         position,
                         normal,
                         face,
@@ -240,8 +277,9 @@ pub fn bake(
     }
     let (w, h) = (atlas.width as usize, atlas.height as usize);
     let mut pages = vec![vec![[0.0f32; 4]; w * h]; atlas.pages as usize];
-    // Normals per texel for the filter, and which texels are valid.
+    // Normals and chart IDs per texel for the filter, and which texels are valid.
     let mut normals = vec![vec![Vec3::ZERO; w * h]; atlas.pages as usize];
+    let mut charts = vec![vec![0u32; w * h]; atlas.pages as usize];
     for (i, t) in texels.iter().enumerate() {
         // A texel whose samples start inside geometry (behind a wall that
         // meets its surface) would show the inside's darkness: dropped,
@@ -252,10 +290,11 @@ pub fn bake(
         let e = sums[i] / done.max(1) as f32;
         pages[t.page as usize][t.index as usize] = [e.x, e.y, e.z, 1.0];
         normals[t.page as usize][t.index as usize] = t.normal;
+        charts[t.page as usize][t.index as usize] = t.chart;
     }
     if settings.denoise {
-        for (page, nrm) in pages.iter_mut().zip(&normals) {
-            *page = filter(page, nrm, w, h);
+        for ((page, nrm), ch) in pages.iter_mut().zip(&normals).zip(&charts) {
+            *page = filter(page, nrm, ch, w, h);
         }
     }
     for page in &mut pages {
@@ -270,9 +309,15 @@ pub fn bake(
     }
 }
 
-/// One 3 × 3 pass weighting neighbours by how alike their normals are
-/// (charts meeting at an edge keep their own light).
-fn filter(page: &[[f32; 4]], normals: &[Vec3], w: usize, h: usize) -> Vec<[f32; 4]> {
+/// One 3 × 3 pass weighting neighbours within the same UV chart by how alike
+/// their normals are (adjacent charts never bleed light across seams).
+fn filter(
+    page: &[[f32; 4]],
+    normals: &[Vec3],
+    charts: &[u32],
+    w: usize,
+    h: usize,
+) -> Vec<[f32; 4]> {
     let mut out = page.to_vec();
     for y in 0..h {
         for x in 0..w {
@@ -281,6 +326,7 @@ fn filter(page: &[[f32; 4]], normals: &[Vec3], w: usize, h: usize) -> Vec<[f32; 
                 continue;
             }
             let n0 = normals[i];
+            let c0 = charts[i];
             let mut sum = Vec3::ZERO;
             let mut weight = 0.0;
             for dy in -1i32..=1 {
@@ -290,7 +336,7 @@ fn filter(page: &[[f32; 4]], normals: &[Vec3], w: usize, h: usize) -> Vec<[f32; 
                         continue;
                     }
                     let j = yy as usize * w + xx as usize;
-                    if page[j][3] <= 0.0 {
+                    if page[j][3] <= 0.0 || charts[j] != c0 {
                         continue;
                     }
                     let similar = n0.dot(normals[j]);
