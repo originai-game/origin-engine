@@ -503,7 +503,7 @@ fn fs_paint(in: PaintOut) -> @location(0) vec4<f32> {
       }
       case 12u: {
         let cell = vec2<u32>(floor((in.local + half) / q.p.y));
-        var h = cell.x * 0x9e3779b9u ^ cell.y * 0x85ebca6bu;
+        var h = (cell.x * 0x9e3779b9u) ^ (cell.y * 0x85ebca6bu);
         h ^= h >> 15u;
         h *= 0x2c1b3c6du;
         h ^= h >> 12u;
