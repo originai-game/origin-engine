@@ -301,6 +301,11 @@ refused operation stops its batch after the operations already applied. Mount
 builds the tree before its first painted frame; strings are registered before
 the first translated read.
 
+The compiler also builds as a module of its own, beside the engine's wasm
+and never part of it: `@origingame/engine/jsx` (`crates/og-jsx-wasm`,
+`scripts/build-jsx.sh`) is the addon's compile with the addon's OGWire
+reply, for a browser, a Worker or a bundler plugin.
+
 Stores and TSX share [`signals.ts`](../packages/engine/src/ui/signals.ts):
 values, memos and subscriber lifetimes stay in TypeScript, and source values
 enter Rust only as an opaque checkpoint beside world snapshots. Restore

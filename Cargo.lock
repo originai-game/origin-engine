@@ -3729,6 +3729,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "og-jsx-wasm"
+version = "0.9.0"
+dependencies = [
+ "nsh-jsx",
+ "og-api",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "og-lanes"
 version = "0.9.0"
 dependencies = [

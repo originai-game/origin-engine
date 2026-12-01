@@ -1,0 +1,21 @@
+[package]
+name = "og-jsx-wasm"
+version = "0.9.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Origin Engine's JSX compiler for hosts without the native addon: nsh-jsx as a wasm-bindgen module, loaded by @origingame/engine/jsx (packages/engine/src/jsx.ts) in a browser, a Worker or a bundler plugin."
+publish = false
+
+# Built by packages/engine/scripts/build-jsx.sh into dist/jsx (og-jsx.js and
+# og-jsx_bg.wasm); never part of the engine's own wasm. Its one import is
+# the clock oxc's browserslist reads on wasm32, which wasm-bindgen's glue
+# answers.
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+nsh-jsx = { path = "../../third_party/nsh-jsx" }
+# The reply is the native addon's: OGWire Result<NativeJsxOutput>.
+og-api = { path = "../og-api" }
+wasm-bindgen = "=0.2.129"

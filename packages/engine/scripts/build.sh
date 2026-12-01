@@ -230,6 +230,8 @@ if [ -f "$gate_wasm/bindgen/og_host_web/origin-engine_bg.wasm" ] \
   done
   # The AV1 fallback decoder (G3-2), its own module beside the engine's.
   [ "${OG_GATE:-}" = 1 ] || sh "$here/scripts/build-av1.sh"
+  # The JSX compiler for hosts without the native addon, its own module.
+  [ "${OG_GATE:-}" = 1 ] || sh "$here/scripts/build-jsx.sh"
   exit 0
 fi
 echo "build.sh: incomplete wasm in $gate_modules; run scripts/check.sh --only wasm-bindgen (development) or bash scripts/release-wasm.sh (release)" >&2
