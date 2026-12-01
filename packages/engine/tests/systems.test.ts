@@ -253,10 +253,6 @@ import { RefItem } from "./schema/items.ts";
 export { RefItem } from "./schema/items.ts";
 export default og.game({
   systems: [...og.systems.combat, ...og.systems.inventory, ...og.systems.interact],
-  start(world) {
-    const r = og.table.load(world, "base/items", RefItem);
-    if (!r.ok) throw new Error(r.reason);
-  },
   facts(world) {
     const fa = world.find("fighter-a")!, fb = world.find("fighter-b")!;
     const aa = world.get(fa, og.Attack), ab = world.get(fb, og.Attack);
@@ -267,6 +263,7 @@ export default og.game({
     const gate = world.get(world.find("gate")!, og.Door);
     if (!gate.ok) throw new Error("missing Door");
     const herb = og.table.row(world, "base/items", "herb");
+    const herbRow = herb.ok ? og.table.get(world, herb.value, RefItem) : null;
     const hero = world.find("hero")!;
     return {
       aStartersOk: aa.value.starters[0] === world.find("fighter-a/toLight") ? 1 : 0,
@@ -278,6 +275,8 @@ export default og.game({
       bLinkOk: linkB.value.to === world.find("fighter-b/light") ? 1 : 0,
       gateToggleOk: gate.value.toggle === world.find("plate") && gate.value.open ? 1 : 0,
       pickedUpHerbs: herb.ok ? og.inventory.count(world, hero, herb.value) : 0,
+      herbMaxStack: herbRow && herbRow.ok ? herbRow.value.maxStack : 0,
+      missingRows: og.table.missing(world).length,
     };
   },
 });
@@ -287,7 +286,7 @@ export default og.game({
       join(dir, "tests/refs.og.ts"),
       `import { test, expect } from "bun:test";
 import { runPlaytest } from ${JSON.stringify(join(repoRoot, "packages/engine/src/playtest.ts"))};
-test("binds TableRow, Collector self, and intra-prefab/intra-scene Entity refs", async () => {
+test("binds TableRow (auto-loading its table), Collector self, and intra-prefab/intra-scene Entity refs", async () => {
   const run = await runPlaytest({
     runs: 2,
     commands: [
@@ -300,6 +299,8 @@ test("binds TableRow, Collector self, and intra-prefab/intra-scene Entity refs",
       "0.2:expect:state:bLinkOk==1",
       "0.2:expect:state:gateToggleOk==1",
       "0.2:expect:state:pickedUpHerbs==2",
+      "0.2:expect:state:herbMaxStack==5",
+      "0.2:expect:state:missingRows==0",
       "0.3:quit",
     ].join(";"),
   });
@@ -314,6 +315,32 @@ test("binds TableRow, Collector self, and intra-prefab/intra-scene Entity refs",
       env: { ...process.env, OG_RENDERER: "none" },
     });
     expect(runTest.status, `${runTest.stdout}\n${runTest.stderr}`).toBe(0);
+
+    // TableRow binding whose table schema component was not declared in the game must surface a clear diagnostic warning.
+    writeFileSync(
+      join(dir, "src/main.ts"),
+      `import { og } from "@origingame/engine";
+export default og.game({
+  systems: [...og.systems.inventory],
+});
+`,
+    );
+    writeFileSync(
+      join(dir, "tests/refs.og.ts"),
+      `import { test, expect } from "bun:test";
+import { runPlaytest } from ${JSON.stringify(join(repoRoot, "packages/engine/src/playtest.ts"))};
+test("reports undeclared table component schema on TableRow bind", async () => {
+  const run = await runPlaytest({ commands: "0.2:quit" });
+  expect(run.quit).toBe(true);
+  expect(run.warnings.some((w) => w.includes("base/items") && w.includes("RefItem")), JSON.stringify(run.warnings)).toBe(true);
+}, 30_000);
+`,
+    );
+    const missingSchema = spawnSync(ogExe, ["test", "--no-check", dir], {
+      encoding: "utf8",
+      env: { ...process.env, OG_RENDERER: "none" },
+    });
+    expect(missingSchema.status, `${missingSchema.stdout}\n${missingSchema.stderr}`).toBe(0);
 
     // Invalid table row must fail cook.
     writeFileSync(

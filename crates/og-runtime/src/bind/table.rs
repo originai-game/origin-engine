@@ -5,9 +5,10 @@ use crate::engine::{Engine, engine, running};
 use crate::host::codec::{Layout, RecordKind};
 use crate::host::wire::{self, MissingRow, TableInfo, TableRowName, ToJson, WireValue};
 use og_core::table::{Table, row_handle};
+use og_ecs::World;
 use serde_json::{Map, Value};
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 /// The column a TableRow field is declared with.
@@ -25,6 +26,8 @@ struct Tables {
     by_path: BTreeMap<String, Loaded>,
     /// Every loaded row by handle: its table and index, across all tables.
     by_handle: BTreeMap<u64, (String, usize)>,
+    /// Tables currently inside `build`, guarding against cyclic bindings.
+    loading: BTreeSet<String>,
 }
 
 /// og.table on one engine: the tables loaded into it.
@@ -49,7 +52,13 @@ fn component(eng: &Engine, schema: &str) -> Result<Layout, String> {
 }
 
 /// Install a complete native snapshot, or leave the previously loaded table.
-fn build(eng: &Engine, path: &str, t: &Table, schema: &str) -> Result<TableInfo, String> {
+fn build(
+    eng: &Engine,
+    mut world: Option<&mut World>,
+    path: &str,
+    t: &Table,
+    schema: &str,
+) -> Result<TableInfo, String> {
     let id = asset_id(path);
     let layout = component(eng, schema)?;
     if t.schema.name != layout.schema {
@@ -58,26 +67,45 @@ fn build(eng: &Engine, path: &str, t: &Table, schema: &str) -> Result<TableInfo,
             t.schema.name, layout.schema
         ));
     }
-    let mut rows = Vec::with_capacity(t.rows.len());
-    for (index, row) in t.rows.iter().enumerate() {
-        let mut value =
-            crate::world::assets::migrate(&t.schema, &row.bytes, &layout, &mut Vec::new());
-        if let Some(fields) = t.bindings.get(&index) {
-            crate::world::assets::bind_fields(eng, eng.world()?, &layout, fields, &mut value)?;
-        }
-        layout
-            .check_ranges(&value)
-            .map_err(|e| format!("{id}: row '{}': {e}", row.id))?;
-        let bytes = layout
-            .encode(None, Some(&value))
-            .map_err(|e| format!("{id}: row '{}': {e}", row.id))?;
-        rows.push((
-            row.id.clone(),
-            row_handle(&id, &row.id),
-            Arc::new(layout.decode(&bytes)),
-        ));
-    }
     let tables = &eng.modules.table.0;
+    let inserted = tables.borrow_mut().loading.insert(id.clone());
+    let rows_result = (|| -> Result<Vec<(String, u64, Arc<Value>)>, String> {
+        let mut rows = Vec::with_capacity(t.rows.len());
+        for (index, row) in t.rows.iter().enumerate() {
+            let mut value =
+                crate::world::assets::migrate(&t.schema, &row.bytes, &layout, &mut Vec::new());
+            if let Some(fields) = t.bindings.get(&index) {
+                match world.as_deref_mut() {
+                    Some(w) => {
+                        crate::world::assets::bind_fields(eng, w, &layout, fields, &mut value)?
+                    }
+                    None => crate::world::assets::bind_fields(
+                        eng,
+                        eng.world()?,
+                        &layout,
+                        fields,
+                        &mut value,
+                    )?,
+                }
+            }
+            layout
+                .check_ranges(&value)
+                .map_err(|e| format!("{id}: row '{}': {e}", row.id))?;
+            let bytes = layout
+                .encode(None, Some(&value))
+                .map_err(|e| format!("{id}: row '{}': {e}", row.id))?;
+            rows.push((
+                row.id.clone(),
+                row_handle(&id, &row.id),
+                Arc::new(layout.decode(&bytes)),
+            ));
+        }
+        Ok(rows)
+    })();
+    if inserted {
+        tables.borrow_mut().loading.remove(&id);
+    }
+    let rows = rows_result?;
     {
         // One handle names one row across every loaded table.
         let tb = tables.borrow();
@@ -122,6 +150,57 @@ fn build(eng: &Engine, path: &str, t: &Table, schema: &str) -> Result<TableInfo,
     Ok(info)
 }
 
+/// Resolves a cooked `TableRow` content binding for a scene or prefab,
+/// auto-loading the table once by its declared component schema if it has not
+/// been loaded yet, and verifying the referenced row exists.
+pub(crate) fn bind_row(
+    eng: &Engine,
+    world: &mut World,
+    path: &str,
+    row: &str,
+) -> Result<u64, String> {
+    let id = asset_id(path);
+    {
+        let tb = eng.modules.table.0.borrow();
+        if let Some(loaded) = tb.by_path.get(&id) {
+            return loaded
+                .rows
+                .iter()
+                .find(|(r, _, _)| r == row)
+                .map(|(_, h, _)| *h)
+                .ok_or_else(|| format!("the table {id} has no row '{row}'"));
+        }
+        if tb.loading.contains(&id) {
+            return Ok(row_handle(&id, row));
+        }
+    }
+    let table = {
+        let assets = eng.assets.borrow();
+        let (bytes, bundle) = assets.blob(&id)?;
+        bundle
+            .table(&id, bytes.bytes())
+            .map_err(|e| e.to_string())?
+    };
+    build(eng, Some(world), &id, &table, &table.schema.name).map_err(|e| {
+        if e.starts_with(&format!("{id}:")) {
+            e
+        } else {
+            format!("{id}: {e}")
+        }
+    })?;
+    let tb = eng.modules.table.0.borrow();
+    tb.by_path
+        .get(&id)
+        .and_then(|loaded| {
+            loaded
+                .rows
+                .iter()
+                .find(|(r, _, _)| r == row)
+                .map(|(_, h, _)| *h)
+        })
+        .ok_or_else(|| format!("the table {id} has no row '{row}'"))
+}
+
 pub fn og_table_load(world: u32, path: String, schema: String) -> Result<TableInfo, String> {
     let eng = engine(world)?;
     let id = asset_id(&path);
@@ -132,7 +211,7 @@ pub fn og_table_load(world: u32, path: String, schema: String) -> Result<TableIn
             .table(&id, bytes.bytes())
             .map_err(|e| e.to_string())?
     };
-    build(&eng, &id, &table, &schema)
+    build(&eng, None, &id, &table, &schema)
 }
 
 pub fn og_table_replace(
@@ -198,7 +277,7 @@ pub fn og_table_replace(
         strings: input.strings,
         bindings: Default::default(),
     };
-    build(&eng, &path, &table, &schema)
+    build(&eng, None, &path, &table, &schema)
 }
 
 /// The loaded row `handle`: its table's path and index.
