@@ -18,6 +18,7 @@ export default file.prefab({
       "og.Health": { value: 4, max: 4 },
       "og.Hurt": { invulnerableTicks: 40 },
       "og.HurtVolume": { shape: "box", size: [0.65, 1.25, 0.65], team: 1 },
+      "og.Perceivable": { team: 1, eyeHeight: 0.3 },
       "og.Container": { slots: 4, stack: "maxStack" },
       "og.Collector": {},
       "og.Attack": {

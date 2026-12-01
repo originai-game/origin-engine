@@ -1,8 +1,18 @@
-import { og, math, defineResource, defineSystem, f32, u32, CHARACTER_JUMPED, type World } from "@origingame/engine";
+import {
+  og,
+  defineResource,
+  defineSystem,
+  f32,
+  u32,
+  CHARACTER_JUMPED,
+  CHARACTER_WALL_JUMPED,
+  CHARACTER_AIR_JUMPED,
+  type World,
+} from "@origingame/engine";
 import type { DamageHit } from "@origingame/engine/ui/components/hud/damage-numbers.tsx";
-import { must, position, sound } from "./kit-support.ts";
+import { clamp, must, position, sound } from "./kit-support.ts";
 import { finishKitRun } from "./kit-outcome.ts";
-import { actionHeld, actionPressed, registerRigInput } from "./rig/input.ts";
+import { actionHeld, actionPressed, readMove, registerRigInput } from "./rig/input.ts";
 import { attachRigCamera, rigCameraSystems, rigMeta, rigMoveDirection } from "./rig/rig.ts";
 import { CollectibleRow } from "./schema/items.ts";
 import { platformerHud } from "./hud-state.ts";
@@ -12,6 +22,10 @@ export { CollectibleRow } from "./schema/items.ts";
 const GEM_GOAL = 3;
 const RUN_SPEED = 5.0;
 const DASH_SPEED = 11.5;
+const SENTINEL_HOME_X = -1.4;
+const SENTINEL_Y = -0.6;
+const SENTINEL_MIN_X = -2.9;
+const SENTINEL_MAX_X = 0.1;
 
 const Run = defineResource("PlatformerRun", {
   gems: u32(),
@@ -26,6 +40,7 @@ const Run = defineResource("PlatformerRun", {
   gateLatched: u32(),
   checkpointX: f32(-6.8),
   checkpointY: f32(-1.3),
+  sentinelMoved: u32(),
   ended: u32(),
   hitSeq: u32(),
 });
@@ -34,30 +49,79 @@ const Play = defineSystem("KitActionPlatformer", {
   state: "session",
   value: "playing",
   after: ["og.combat", "og.interact", "og.inventory"],
-  reads: [og.Input, og.OrbitCamera, og.FirstPersonCamera, og.Container, og.ItemStack, og.CharacterEvent, og.PickedUp, og.Damaged, og.Died, og.Attack, og.Door],
-  writes: [Run, og.CharacterController, og.Transform, og.Collider, og.Health, og.Hurt, og.Damaged, og.Died],
-}, (_q, time, world) => {
+  reads: [
+    og.Input,
+    og.OrbitCamera,
+    og.FirstPersonCamera,
+    og.Container,
+    og.ItemStack,
+    og.CharacterEvent,
+    og.PickedUp,
+    og.Damaged,
+    og.Died,
+    og.Attack,
+    og.Door,
+    og.PathFollower,
+    og.AiAgent,
+    og.Perception,
+  ],
+  writes: [
+    Run,
+    og.CharacterController,
+    og.PlatformerController,
+    og.Transform,
+    og.Collider,
+    og.Health,
+    og.Hurt,
+    og.Damaged,
+    og.Died,
+  ],
+}, (_q, _time, world) => {
   const r = must(world.resource(Run));
   const hero = world.find("kit-player");
   if (hero === null || r.ended) return;
 
+  const isPlatformer2d = world.has(hero, og.PlatformerController);
+  let dashStarted = false;
   if (r.dashCooldown) r.dashCooldown--;
   if (actionPressed(world, "kit.dash") && !r.dashCooldown) {
     r.dashTicks = 9;
     r.dashCooldown = 48;
+    dashStarted = true;
     sound(world);
     og.assert.reachable("platformer dashed");
   }
+
   const move = rigMoveDirection(world, hero);
   if (Math.abs(move.x) > 0.1) r.facing = move.x > 0 ? 1 : -1;
 
-  const speed = r.dashTicks ? DASH_SPEED : RUN_SPEED;
-  const vx = r.dashTicks ? r.facing * DASH_SPEED : move.x * speed;
-  const vz = rigMeta.view === "third-person-3d" ? move.z * speed : 0;
-  if (r.dashTicks) r.dashTicks--;
-
   const jumping = actionHeld(world, "kit.jump");
-  must(world.set(hero, og.CharacterController, { move: { x: vx, y: 0, z: vz }, jump: jumping }));
+  if (isPlatformer2d) {
+    const rawMove = readMove(world);
+    const dashing = r.dashTicks > 0;
+    const patch: {
+      run: number;
+      jump: boolean;
+      down: boolean;
+      maxSpeed: number;
+      addVelocity?: { x: number; y: number };
+    } = {
+      run: dashing ? r.facing : move.x,
+      jump: jumping,
+      down: !dashing && rawMove.y < -0.5,
+      maxSpeed: dashing ? DASH_SPEED : RUN_SPEED,
+    };
+    if (dashStarted) {
+      patch.addVelocity = { x: r.facing * (DASH_SPEED - RUN_SPEED), y: 0 };
+    }
+    must(world.set(hero, og.PlatformerController, patch));
+  } else {
+    const speed = r.dashTicks ? DASH_SPEED : RUN_SPEED;
+    const vx = r.dashTicks ? r.facing * DASH_SPEED : move.x * speed;
+    const vz = rigMeta.view === "third-person-3d" ? move.z * speed : 0;
+    must(world.set(hero, og.CharacterController, { move: { x: vx, y: 0, z: vz }, jump: jumping }));
+  }
+  if (r.dashTicks) r.dashTicks--;
 
   // Keep melee blade hitbox on the hero's facing side.
   const blade = world.find("kit-player/blade");
@@ -66,7 +130,10 @@ const Play = defineSystem("KitActionPlatformer", {
   }
 
   for (const e of world.events(og.CharacterEvent)) {
-    if (e.entity === hero && e.kind === CHARACTER_JUMPED) {
+    if (
+      e.entity === hero &&
+      (e.kind === CHARACTER_JUMPED || e.kind === CHARACTER_WALL_JUMPED || e.kind === CHARACTER_AIR_JUMPED)
+    ) {
       r.jumps++;
       sound(world);
       og.assert.reachable("platformer jumped");
@@ -93,6 +160,15 @@ const Play = defineSystem("KitActionPlatformer", {
       og.assert.reachable("combo hit landed");
     } else {
       og.camera.shake(world, 0.32);
+      if (dmg.source !== 0 && world.alive(dmg.source)) {
+        const sp = position(world, dmg.source);
+        const knockDir = p.x >= sp.x ? 1 : -1;
+        if (isPlatformer2d) {
+          must(world.set(hero, og.PlatformerController, { addVelocity: { x: knockDir * 4.2, y: 2.8 } }));
+        } else {
+          must(world.set(hero, og.CharacterController, { addVelocity: { x: knockDir * 4.2, y: 2.8, z: 0 } }));
+        }
+      }
     }
     hits.push({
       id: `hit-${r.hitSeq}`,
@@ -120,22 +196,31 @@ const Play = defineSystem("KitActionPlatformer", {
   }
   r.gems = og.inventory.count(world, hero, gemRow);
 
-  // Moving platform oscillates deterministically along X.
+  // Moving platform advances automatically via og.PathFollower along the scene path.
   const mover = world.find("moving-platform");
   if (mover !== null) {
-    const s = math.sin(time.scaledElapsed * 1.4);
-    must(world.set(mover, og.Transform, { position: { x: 3.2 + s * 0.9, y: -0.8, z: 0 } }));
+    const follower = world.get(mover, og.PathFollower);
+    if (follower.ok && follower.value.distance > 0.4) {
+      og.assert.reachable("moving platform pathed");
+    }
   }
 
-  // Patrolling sentinel on ledge-1.
+  // Patrolling sentinel driven by file.behaviour + og.AiAgent + og.Perception + og.NavAgent.
   const sentinel = world.find("sentinel");
   const heroPos = position(world, hero);
   if (sentinel !== null) {
-    const s = math.sin(time.scaledElapsed * 1.6);
-    const sx = -1.4 + s * 1.3;
     const sp = position(world, sentinel);
-    must(world.set(sentinel, og.Transform, { position: { x: sx, y: sp.y, z: 0 } }));
-    const dx = heroPos.x - sx, dy = heroPos.y - sp.y, dz = heroPos.z - sp.z;
+    const clampedX = clamp(sp.x, SENTINEL_MIN_X, SENTINEL_MAX_X);
+    const clampedZ = rigMeta.is2d ? 0 : clamp(sp.z, -0.8, 0.8);
+    if (clampedX !== sp.x || sp.y !== SENTINEL_Y || clampedZ !== sp.z) {
+      must(world.set(sentinel, og.Transform, { position: { x: clampedX, y: SENTINEL_Y, z: clampedZ } }));
+    }
+    const ai = world.get(sentinel, og.AiAgent);
+    if (ai.ok && ai.value.status !== 0 && Math.abs(clampedX - SENTINEL_HOME_X) > 0.2) {
+      r.sentinelMoved = 1;
+      og.assert.reachable("sentinel ai patrolled");
+    }
+    const dx = heroPos.x - clampedX, dy = heroPos.y - SENTINEL_Y, dz = heroPos.z - clampedZ;
     if (dx * dx + dy * dy + dz * dz < 0.72) {
       og.combat.damage(world, { target: hero, amount: 1, source: sentinel });
     }
@@ -238,6 +323,13 @@ export const kit = {
     ]);
     must(og.table.load(world, "base/kit/tables/items", CollectibleRow));
     platformerHud(world);
+
+    const mover = world.find("moving-platform");
+    if (mover !== null) {
+      const track = must(og.path.find(world, "moving-platform"));
+      must(world.set(mover, og.PathFollower, { path: track, speed: 1.6, loop: true, playing: true }));
+    }
+
     const hero = world.find("kit-player")!;
     attachRigCamera(world, hero, {
       height: 11,
@@ -254,6 +346,10 @@ export const kit = {
   facts(world: World) {
     const r = must(world.resource(Run));
     const hero = world.find("kit-player")!;
+    const mover = world.find("moving-platform");
+    const follower = mover !== null ? world.get(mover, og.PathFollower) : null;
+    const sentinel = world.find("sentinel");
+    const ai = sentinel !== null ? world.get(sentinel, og.AiAgent) : null;
     return {
       gems: r.gems,
       jumps: r.jumps,
@@ -262,6 +358,10 @@ export const kit = {
       gateOpen: r.gateLatched,
       ended: r.ended,
       x: position(world, hero).x,
+      moverDist: follower?.ok ? follower.value.distance : 0,
+      sentinelStatus: ai?.ok ? ai.value.status : 0,
+      sentinelMoved: r.sentinelMoved,
+      platformer2d: world.has(hero, og.PlatformerController) ? 1 : 0,
     };
   },
 };

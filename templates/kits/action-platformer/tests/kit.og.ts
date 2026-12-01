@@ -1,10 +1,16 @@
 import { expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
 
-test("jumps, swings a 2-hit melee combo and collects a gem deterministically", async () => {
+test("jumps, swings a 2-hit melee combo, collects a gem and runs PathFollower + AiAgent deterministically", async () => {
   const run = await runPlaytest({
     runs: 2,
-    require: ["platformer jumped", "melee swung", "gem collected"],
+    require: [
+      "platformer jumped",
+      "melee swung",
+      "gem collected",
+      "moving platform pathed",
+      "sentinel ai patrolled",
+    ],
     commands: [
       "0.1:kit_new",
       "1.2:key_down:Space",
@@ -20,6 +26,8 @@ test("jumps, swings a 2-hit melee combo and collects a gem deterministically", a
       "3.05:expect:state:jumps>=2",
       "3.05:expect:state:swings>=2",
       "3.05:expect:state:gems>=1",
+      "3.05:expect:state:moverDist>=1",
+      "3.05:expect:state:sentinelMoved>=1",
       "3.05:expect:state:ended==0",
       "3.15:quit",
     ].join(";"),
