@@ -37,8 +37,8 @@
 //!   order; nothing iterates a hash map; the world's [`og_core::Rng`] is a
 //!   resource. Change detection counts system runs, never a clock
 //!   (`reactive`). [`World::snapshot`] captures everything that determines the
-//!   future, [`World::restore`] brings it back, and [`World::world_hash`]
-//!   hashes it.
+//!   future, [`World::restore`] brings it back (only into the exact engine
+//!   build that took it), and [`World::world_hash`] hashes it.
 
 mod edit;
 mod entity;

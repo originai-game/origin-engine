@@ -1,4 +1,4 @@
-// The engine's built-in components, controls and screens as TSX (CONVENTIONS.md §Components).
+// The engine's built-in components, controls and screens as TSX (docs/ui.md §2.1).
 // A game imports them from "@origingame/engine/ui/components".
 export { ArenaDraft } from "./arena/draft";
 export { ArenaLobby } from "./arena/lobby";

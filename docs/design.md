@@ -32,7 +32,7 @@ on first use behind the same API ([web modules](web-export.md#modules)).
 
 The world and TypeScript systems run on the engine thread, a Worker in the
 browser; the main thread owns the DOM shell, input and audio unlock. Lanes
-([`og-lanes`](../crates/og-lanes/README.md)) parallelize independent work and
+([`og-lanes`](../crates/og-lanes/src/lib.rs)) parallelize independent work and
 return results in input order, never changing simulation results.
 
 ### 2.3 Data model
@@ -60,7 +60,7 @@ the exact engine build identity.
 declarations; raw files live under `assets/`. Author TypeScript evaluates to
 schema-checked `OGAV\x01` IR and cooks directly to `.ogb` blobs, with
 `cooked/bundle.ogb` as manifest and the look report at `.og/cook/look.json`
-([`og-cook`](../crates/og-cook/README.md)). Loaders refuse stale blobs;
+([`og-cook`](../crates/og-cook/src/lib.rs)). Loaders refuse stale blobs;
 re-cook. Inspector and Tune edit memory; `og set` edits source literals.
 
 ### 2.6 Renderer
@@ -137,7 +137,7 @@ tokens, over WebSocket or WebTransport.
 
 ### 3.1 One IDL, all hosts
 
-[`og-api`](../crates/og-api/README.md) is the Rust-as-IDL; `og-idl` generates
+[`og-api`](../crates/og-api/src/lib.rs) is the Rust-as-IDL; `og-idl` generates
 declarations, bindings, OGWire codecs, schemas and wiki as build outputs.
 
 ### 3.2 TypeScript API
@@ -153,7 +153,7 @@ authority.
 The command channel acts at tick boundaries and serves `og run`, playtests,
 replay and capture. Development builds expose it, dumps and the probe from the
 first frame; `publish` compiles them out. See
-[`og-probe`](../crates/og-probe/README.md) and
+[`og-probe`](../crates/og-probe/src/lib.rs) and
 [the web wire](web-export.md#the-og-probe-wire).
 
 ### 3.6 Inspector and gizmos

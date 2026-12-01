@@ -5,16 +5,6 @@
   },
   "files": [
     {
-      "path": "README.md",
-      "sha256": "e12880a6bbe6c14f89304e062c8770f656a00113ea65d533ee172dd144bb6c21",
-      "licence": "MIT",
-      "source": {
-        "url": "https://github.com/originai-game/origin-engine"
-      },
-      "credit": "Origin Engine",
-      "derived": "Original native effect composition for cinematic-realism and muted looks."
-    },
-    {
       "path": "content/afterburner.ts",
       "sha256": "662c425ac1e9bac07fcfdef46b1060d57dea8468b8fcf58e870d73df1bfecce0",
       "licence": "MIT",

@@ -519,17 +519,6 @@
       },
       "credit": "Scenario, Pixel VFX Forge",
       "derived": "interpret(prompt, seed).recipe from forms.js LIBRARY, written unchanged as JSON"
-    },
-    {
-      "path": "README.md",
-      "sha256": "3eb851bbca3ef36d8c6e30351ba8bdc3b9aaa160cf7e49d3dd952ed6492f00b9",
-      "licence": "custom",
-      "licenceText": "Pixel VFX Forge by Scenario (https://www.scenario.com/explorations/pixel-vfx-forge/). The sources state no licence; Origin's owner obtained Scenario's permission to use the Forge's code and library recipes directly in Origin Engine and its asset library (recorded in origin-engine third_party/scenario-pixel-vfx/README.md). Credit: Scenario, Pixel VFX Forge",
-      "source": {
-        "url": "https://github.com/originai-game/origin-engine"
-      },
-      "credit": "Origin Engine; recipes by Scenario, Pixel VFX Forge",
-      "derived": "authored by Origin Engine"
     }
   ],
   "effects": [

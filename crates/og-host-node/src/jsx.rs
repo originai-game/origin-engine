@@ -1,5 +1,5 @@
 //! `og build`'s JSX compile (packages/engine/src/node/build.ts's plugin,
-//! crates/og-ui-next/CONVENTIONS.md §JSX compile): a game's `.tsx`/`.jsx`
+//! docs/ui.md §7): a game's `.tsx`/`.jsx`
 //! module to JS calling the UI renderer, by nsh-jsx.
 
 // napi registers the exports outside `cfg(test)` only.

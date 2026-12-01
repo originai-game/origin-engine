@@ -90,7 +90,7 @@ impl Next {
     /// On a frame drawn between ticks: the anchored nodes the tick showed
     /// move to where `project` (the drawn camera, the targets' drawn
     /// places) puts them, and the tree repaints when one moved
-    /// (CONVENTIONS.md §World). The next tick's end places them again.
+    /// (docs/ui.md §2.2). The next tick's end places them again.
     pub(crate) fn follow_anchors(
         &mut self,
         (faces, atlas, icons): (
@@ -121,7 +121,7 @@ impl Next {
 }
 
 /// What `view` sees of world point `p` on a `w`×`h` CSS px surface, for an
-/// anchored TSX node (og-ui-next CONVENTIONS.md §World): its surface point
+/// anchored TSX node (docs/ui.md §2.2): its surface point
 /// and depth, or behind the eye a point well off the surface the way the
 /// camera would turn to it, where an edge-clamped node pins.
 pub(crate) fn sighting(

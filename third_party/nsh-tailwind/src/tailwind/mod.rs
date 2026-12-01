@@ -1652,7 +1652,7 @@ fn variant(theme: &Theme, v: &str, cond: &mut Condition) -> Option<Key> {
             cond.landscape = Some(true);
             rank::LANDSCAPE
         }
-        // Origin Engine: the UI's size and device classes (docs: og-ui CONVENTIONS.md).
+        // Origin Engine: the UI's size and device classes (docs/ui.md §2.2).
         "short" => {
             cond.short = Some(true);
             rank::SHORT

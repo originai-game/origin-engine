@@ -1,10 +1,10 @@
-//! og-probe mounted on the runtime, per `crates/og-probe/README.md` §What a
-//! host provides: the probe is created once per world (after the engine's and
-//! the game's types are registered, before the systems), every tick goes
-//! through it, its calls arrive between ticks, its outputs and log are handed
-//! to the host, and the runtime gives it the hooks it has: `Capture` over
-//! og-render, the declared systems, the game's facts, the game's and the
-//! modules' commands, the measured timings and every named spawn.
+//! og-probe mounted on the runtime (`crates/og-probe/src/lib.rs`): the probe
+//! is created once per world (after the engine's and the game's types are
+//! registered, before the systems), every tick goes through it, its calls
+//! arrive between ticks, its outputs and log are handed to the host, and the
+//! runtime gives it the hooks it has: `Capture` over og-render, the declared
+//! systems, the game's facts, the game's and the modules' commands, the
+//! measured timings and every named spawn.
 //!
 //! The probe is not re-entrant: while it runs (a frame's command steps, a
 //! JSON-RPC call), game code it calls (a command, the facts) reaches the

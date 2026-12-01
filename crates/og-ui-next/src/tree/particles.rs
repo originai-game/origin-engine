@@ -1,4 +1,4 @@
-//! `<Particles>` (CONVENTIONS.md §Particles): an engine particle emitter,
+//! `<Particles>` (docs/ui.md §3.3): an engine particle emitter,
 //! the `type particles` asset og.load.emitter loads and og.ParticleSystem
 //! runs in the world, drawn in the UI. One simulation, two places it
 //! draws: the node steps og-render-data's [`CpuParticles`] on the UI's

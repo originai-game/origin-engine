@@ -236,16 +236,6 @@
       "derived": "converted by og vfx import"
     },
     {
-      "path": "README.md",
-      "sha256": "e43a4eadd0aa448ef9d18a21c2c18dbbcfde540c3c7d024613c46b097568f8df",
-      "licence": "CC0-1.0",
-      "source": {
-        "url": "https://effekseer.github.io/en/contributes/MAGICALxSPIRAL/index.html"
-      },
-      "credit": "Effekseer and MAGICALxSPIRAL",
-      "derived": "authored"
-    },
-    {
       "path": "Rock2/model-block1.glb",
       "sha256": "cfa1d997243ca89cfe8df5613378ed16503a5e19091df4d8ecbe55b639cabf45",
       "licence": "CC0-1.0",

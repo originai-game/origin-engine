@@ -20,13 +20,11 @@
   "exports": {
     ".": "./tokens.json",
     "./tokens.json": "./tokens.json",
-    "./tokens/*.css": "./tokens/*.css",
-    "./design-language.md": "./design-language.md"
+    "./tokens/*.css": "./tokens/*.css"
   },
   "files": [
     "tokens",
     "tokens.json",
-    "design-language.md",
     "README.md"
   ],
   "scripts": {

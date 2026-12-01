@@ -289,7 +289,7 @@ pub fn og_render_raycast(
 /// `skip`'s, meets the segment from `from` to `to` (og.render.raycast's
 /// record, every layer): what hides an anchored TSX node with
 /// `occlusion` from the eye, as a depth test would (og-ui-next
-/// CONVENTIONS.md §World). Nothing occludes before a tick has recorded.
+/// docs/ui.md §2.2). Nothing occludes before a tick has recorded.
 pub(crate) fn blocked(
     g: &mut GeoState,
     scene: &og_render::RenderScene,

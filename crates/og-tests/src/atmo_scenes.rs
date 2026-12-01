@@ -1,8 +1,8 @@
-//! The atmosphere scenes of the E5 round (`crates/og-render/README.md`
-//! §Atmosphere): fog with a procedural sky, the day-night cycle at dusk and
-//! at night, planar 3D water with a rippling height field, a side-on 2D
-//! water body, a 2D fluid drawn as metaballs, and material shader hooks
-//! (a dissolve by noise and wind-swayed grass), and weather presets.
+//! The atmosphere scenes of the E5 round: fog with a procedural sky, the
+//! day-night cycle at dusk and at night, planar 3D water with a rippling
+//! height field, a side-on 2D water body, a 2D fluid drawn as metaballs, and
+//! material shader hooks (a dissolve by noise and wind-swayed grass), and
+//! weather presets.
 
 use crate::fx_scenes::{hash2, terrain};
 use crate::kit;

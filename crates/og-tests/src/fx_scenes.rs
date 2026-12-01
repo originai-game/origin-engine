@@ -1,9 +1,8 @@
-//! The effect scenes of the E1 round (`crates/og-render/README.md`
-//! §Effects): particles (GPU and CPU paths), 2D lighting with glow and 2D
-//! particles, trails and beams, decals, the grading stack, ambient
-//! occlusion, depth of field, god rays, motion blur, the stylised look and
-//! GPU skinning. Every texture is generated here, so the scenes need no
-//! assets beyond the two glTF models.
+//! The effect scenes of the E1 round: particles (GPU and CPU paths), 2D
+//! lighting with glow and 2D particles, trails and beams, decals, the grading
+//! stack, ambient occlusion, depth of field, god rays, motion blur, the
+//! stylised look and GPU skinning. Every texture is generated here, so the
+//! scenes need no assets beyond the two glTF models.
 
 use crate::scenes::{ground, load, texture};
 use glam::{Mat4, Vec2, Vec3};

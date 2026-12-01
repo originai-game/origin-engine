@@ -13,6 +13,9 @@
 //! | `bake` (feature `bake`) | the voxeliser og-cook runs: triangles to a heightfield, with ledge, headroom and radius filters |
 //! | [`crate::steer`] | seek, flee, arrive, pursue, evade, wander, separation, avoidance, accelerate |
 //! | [`system`] | the `og.NavAgent` and `og.Steering` records, [`Navs`] (an engine's grids, meshes and fields), [`install`] and the `og.nav` system and state block |
+//!
+//! The system saves paths and runtime navigation edits with the world;
+//! loaded navigation assets stay assets. The `bake` feature is cook-only.
 
 #[cfg(feature = "bake")]
 pub mod bake;

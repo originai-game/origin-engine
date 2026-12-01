@@ -1,7 +1,13 @@
 //! Origin Engine `og-cook`: the cook (`assets/` → `cooked/`, `docs/design.md`
-//! §2.5, `README.md`). The runtime loaders that read what it writes are
+//! §2.5). The runtime loaders that read what it writes are
 //! og-bundle's, re-exported here under the same paths (`og_cook::runtime`,
 //! `og_cook::format`, ...) for the cook and the tools.
+//!
+//! Checked author TypeScript evaluates to `OGAV\x01` binary IR and cooks
+//! into `.ogb` blobs and `cooked/bundle.ogb`; the entry point is
+//! [`cook::cook_project`]. Content hashes invalidate outputs; raw sources
+//! are never changed. `.og/cook/look.json` is the one JSON report, for
+//! knowledge's `readLook`.
 //!
 //! | module | feature | what it owns |
 //! |---|---|---|

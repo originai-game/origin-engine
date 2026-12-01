@@ -1,5 +1,5 @@
-//! Origin Engine tests: the gfx reference harness (`crates/og-render/README.md`
-//! §Testing). Scenes are rendered headless at a fixed size and compared with
+//! Origin Engine tests: the gfx reference harness (`docs/ci.md` §Reference
+//! frames). Scenes are rendered headless at a fixed size and compared with
 //! committed frames under `references/<backend-tier>/<scene>.png`. The same
 //! scenes compile for wasm32, where `crates/og-tests-web` renders them in a
 //! browser on WebGPU.

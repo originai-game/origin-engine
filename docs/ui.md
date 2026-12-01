@@ -4,7 +4,7 @@ The engine UI is retained TSX, laid out and drawn by `og-ui-next` through the
 renderer on both hosts. In the browser it stays in the Worker. Exact props
 and operations live in [`src/ui/types.ts`](../packages/engine/src/ui/types.ts)
 and the [generated API](../packages/knowledge/wiki/index.md) (`og api show`);
-implementation boundaries are in [CONVENTIONS](../crates/og-ui-next/CONVENTIONS.md).
+implementation boundaries are in §7.
 
 ## 1. Scope and ownership
 
@@ -62,6 +62,15 @@ map. With `TouchControls id="thumbs"`, child IDs are `thumbs-move`,
 Semantic `activate` on a hold-to-confirm control starts its real timer and
 never skips the duration; release, back, focus loss or becoming unavailable
 cancels it.
+
+Built-in components, genre ones included, draw what the game tells them and
+report intents with stable row keys; they never compute a rule's result.
+Every figure (score, cost, damage, time, income, position), verdict (owned,
+affordable, legal, claimed, unlocked) and decision arrives from the game,
+formatted where it is text, and the game decides what an intent does. Genre
+directories group presentation and compose the generic components; marks on
+the ground (selection rings, telegraphs, paths) are `og.Decal` and
+`og.render.lines`, not UI.
 
 `onLayout` reports a node's parent-relative border box (before transforms) in
 `event.bounds` on first layout and on change. `og.ui.nodeRect(world, id)`
@@ -187,11 +196,15 @@ mode. Keep the pack's licence files.
 
 ## 4. Shipped catalogue
 
-The [component barrel](../packages/engine/src/ui/components/index.tsx),
-[component catalogue](../packages/engine/src/ui/components/README.md) and
-[screen catalogue](../packages/engine/src/ui/screens/README.md) locate the
-built-ins; props are in their TSX sources. `og add ui` and `og add screen`
-copy built-in sources and locale tables into a game as project-owned code.
+The [component barrel](../packages/engine/src/ui/components/index.tsx) and
+the [screens](../packages/engine/src/ui/screens/) locate the built-ins
+(`og api find`); props, callbacks, pack slots and `fixtures` are in their TSX
+sources. `og add ui` and `og add screen` copy built-in sources and locale
+tables into a game as project-owned code.
+`bun packages/engine/src/node/gallery.ts --only <dir>/` draws a directory's
+fixtures under every pack. Full-screen layouts fill their parent and own its
+safe-area padding; do not inset them again. Tutorial targets name retained UI
+nodes.
 
 ## 5. Package lifecycle
 
@@ -217,3 +230,36 @@ style provenance. `og inspect ui` reports elements, focus order, overlaps,
 drawn text and draw commands. Probe `pickUi` identifies a visible or
 interactive element, its rectangle and source rules. Tooling changes runtime
 memory, never author source.
+
+## 7. Implementation boundaries
+
+`packages/engine/src/node/build.ts` compiles TSX with the vendored NSH JSX
+transform through the native addon; compiled components call the renderer in
+[`rt.ts`](../packages/engine/src/ui/rt.ts). The renderer sends ordered OGWire
+`UiPatch` batches through `og_engine_ui_patch`, declared in
+[`ui_wire.rs`](../crates/og-api/api/ui_wire.rs) (operations, events, material
+bindings, checkpoints); `UiPatchReply` carries events and refusals back, and a
+refused operation stops its batch after the operations already applied. Mount
+builds the tree before its first painted frame; strings are registered before
+the first translated read.
+
+Stores and TSX share [`signals.ts`](../packages/engine/src/ui/signals.ts):
+values, memos and subscriber lifetimes stay in TypeScript, and source values
+enter Rust only as an opaque checkpoint beside world snapshots. Restore
+updates sources in one signals batch and recomputes derived values before
+subscribers run. Rust owns the retained tree, not a binding evaluator or a
+second store graph.
+
+`og-ui-next` owners: `arena` (flat node storage), `classes` and `record`
+(utility resolution to typed records), `tree/` (mutation, layout, input,
+paint preparation), `text` (`og-text` integration), `motion/`, `a11y` (data
+for host mirrors and adapters), `layout` (`file.layout`, breakpoint rules,
+HUD docking), `pack/` and `theme` (style layers and theme values). Class
+strings are cached by the active pack and scheme; there is no per-element
+cascade, and `data-*` variants are boolean, not attribute-value selectors.
+Layout, focus, gestures, scrolling and UI motion are presentation state.
+
+Packs, themes and layouts cook to native binary values
+(`og.UiPack`, `og.UiLayout`) under their canonical content IDs; theme
+dimensions are in [templates/themes/dimensions](../templates/themes/dimensions/README.md).
+Generated pack JSON is never hand-edited.

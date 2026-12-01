@@ -16,16 +16,6 @@
       "derived": "converted by og vfx import"
     },
     {
-      "path": "README.md",
-      "sha256": "bcab64d9fcaeacb1a84b395aae76fc44c69cee86d66a228147659e3432b83fa2",
-      "licence": "CC0-1.0",
-      "source": {
-        "url": "https://effekseer.github.io/en/contributes/Pierre02/index.html"
-      },
-      "credit": "Effekseer and Pierre02",
-      "derived": "authored"
-    },
-    {
       "path": "Sword_Ember/model-LongSword_Blade.glb",
       "sha256": "1d0246b1def04cd94a96a29a0d7635a3d873ccaa34dc50d53c8f43ae8ce469e3",
       "licence": "CC0-1.0",

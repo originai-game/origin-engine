@@ -4,7 +4,7 @@
 use super::paint::{affine, radii};
 use super::{El, NONE, Tree};
 
-/// What an anchored node sits on (CONVENTIONS.md §World).
+/// What an anchored node sits on (docs/ui.md §2.2).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum AnchorTarget {
     /// An entity, by its bits.
@@ -162,7 +162,7 @@ impl Anchor {
 }
 
 impl Tree {
-    /// Places each anchored node (CONVENTIONS.md §World): `project` gives
+    /// Places each anchored node (docs/ui.md §2.2): `project` gives
     /// what the camera sees of its target lifted by its world offset, and
     /// whether geometry stands in front of it when the last argument asks
     /// (a node with `occlusion`); `None` (no camera, a dead entity) hides

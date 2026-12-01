@@ -1,5 +1,5 @@
 //! `og api gen [--wiki]` and `og api check`: the IDL's generated files
-//! (crates/og-api/README.md), including the wiki the knowledge package ships
+//! (crates/og-api/src/lib.rs), including the wiki the knowledge package ships
 //! (`packages/knowledge/wiki/`), and the look presets flattened by og-cook
 //! for its art brief (`packages/knowledge/presets/`).
 

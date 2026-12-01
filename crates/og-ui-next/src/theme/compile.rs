@@ -5,7 +5,7 @@ use super::color::*;
 use super::*;
 
 /// The art's nine-slice pieces and the slots that draw them: each slot's
-/// art is its edge (CONVENTIONS.md §Grounds and inks), so its fill is
+/// art is its edge (docs/ui.md §3.1), so its fill is
 /// cleared and the art's face is the ground.
 pub(super) const ART_SLOTS: [(&str, &str); 9] = [
     ("Button.plate", "button"),

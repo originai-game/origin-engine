@@ -292,7 +292,7 @@ impl Next {
         self.spans.build_allocations = allocations() - a0;
     }
 
-    /// An op batch of the TS renderer (CONVENTIONS.md §Ops), applied to
+    /// An op batch of the TS renderer (docs/ui.md §7), applied to
     /// the tree now: the first one makes the tree, so a mount pays for its
     /// build while the game loads. Layout subscribers measure here so their
     /// resulting ops settle in the TS flush loop before painting. The reply
@@ -518,18 +518,18 @@ impl Next {
         tree.set_time(time, settings.reduced_motion);
         // The `<Particles>` nodes step to the tick's number, and one that
         // waits for its emitter reads it from the loaded ones
-        // (CONVENTIONS.md §Particles).
+        // (docs/ui.md §3.3).
         tree.set_tick(tick, tps);
         if tree.wants_emitters() {
             for line in tree.resolve_emitters(emitters) {
                 warnings.push(format!(
-                    "og.ui: a <Particles> emitter's `{line}` does not draw in the UI: only its shape, emission, motion and look over life do (CONVENTIONS.md §Particles)"
+                    "og.ui: a <Particles> emitter's `{line}` does not draw in the UI: only its shape, emission, motion and look over life do (docs/ui.md §3.3)"
                 ));
             }
         }
         tree.set_cover(cover, settings.reduced_motion);
         // Anchored nodes where the tick's camera sees their entity or point
-        // (CONVENTIONS.md §World), and whether drawn geometry stands in
+        // (docs/ui.md §2.2), and whether drawn geometry stands in
         // front of the ones that ask; none without a camera or a world.
         let (w, h) = (v.width, v.height);
         tree.place_anchors(|target, lift, ask| {

@@ -3,7 +3,9 @@
 //! (`og api gen` writes `src/generated/host.rs`), and the engine-owned record
 //! tables, re-exported from `og-records`. The IDL, its validator and
 //! generators are `og-idl`; the host-neutral runtime the hosts wrap is
-//! `og-runtime`. See `crates/og-api/README.md`.
+//! `og-runtime`. Generated files are ignored build outputs, never
+//! hand-edited: `og api gen` writes them (`scripts/gen-api.sh` bootstraps
+//! without an engine host) and `og api check` validates the inputs.
 //!
 //! The unified binary wire codec (`OGWire`) and typed readers/writers are
 //! shared by runtime bindings and offline generators, so both consume the

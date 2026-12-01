@@ -445,7 +445,7 @@ export default og.game({
         || !controls[0]!.states.includes("focused")) step.fail("pause focus must start on Resume and follow the visible control order");
       log("   core default is asset-free; generated theme cooks only shared assets and CJK fallback; localized pause text, 7 controls, bounds and focus checked; paint/GPU UNCHECKED (L4 reference suites cover paint)");
 
-      // 10. Effect packs ship apart from games (docs/vfx-packs.md §5): a game with none installed cooks and
+      // 10. Effect packs ship apart from games (docs/art.md §3): a game with none installed cooks and
       // builds no file of a bundled vfx pack (the dist's engine/extensions/<pack> of kind vfx), of
       // packages/vfx-packs/ (in a checkout) or of the fixture pack tests/fixtures/vfx-release/spark-pack;
       // the same fixture, installed with og add vfx, is in the cook (the check sees a pack when there is one).

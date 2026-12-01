@@ -20,9 +20,25 @@
 //! | [`runner`] | the model resident: where it runs, its batches in flight and landed, the frames queued per character |
 //! | [`soma`] | the generated skeleton for og-anim: its asset, poses as local transforms, feet planted from contacts, frames as a clip |
 //!
+//! The game-facing contract is `crates/og-api/api/motion.rs`. GPU is the
+//! default backend; the explicit CPU backend runs across lanes with work
+//! spread over ticks. Neither holds the simulation waiting for a generation,
+//! and generated poses and readiness stay outside world hashes and
+//! snapshots.
+//!
+//! The weights are one safetensors bundle written by og-motion-train's
+//! `scripts/export.py`: `student.*` and `decoder.*` in PyTorch state-dict
+//! names, NVIDIA's frozen `codebook` `[5, 16, 32]`, `stats.mean`/`stats.std`
+//! `[370]` and T-pose offsets `[30, 3, 3]`. The engine's `motion.json` pins them
+//! on demand and a project using motion cooks them as
+//! `cooked/motion/model.ogb`; no trained weights are in Git. The test
+//! fixtures (`tests/motion/fixtures/`) are seeded random numbers from
+//! og-motion-train's `scripts/make_fixture.py`, nothing trained or NVIDIA's.
+//!
 //! The specification is og-motion-train's `ogm/reference.py`; the tests
 //! check this crate against fixtures it wrote. Redistributing a bundle
-//! carries its attribution (NVIDIA Open Model Agreement).
+//! carries its `attribution` metadata ("Licensed by NVIDIA Corporation under
+//! the NVIDIA Open Model Agreement.").
 
 // Index loops mirror the reference's array arithmetic, which they are checked against.
 #![allow(clippy::needless_range_loop)]

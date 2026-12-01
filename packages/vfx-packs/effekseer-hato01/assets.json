@@ -5,16 +5,6 @@
   },
   "files": [
     {
-      "path": "README.md",
-      "sha256": "b71ed3d3e114b98832e5a8133dd2158040bb9993547a9be5acc9196c82b47b16",
-      "licence": "CC0-1.0",
-      "source": {
-        "url": "https://effekseer.github.io/en/contributes/HATO01/index.html"
-      },
-      "credit": "Effekseer and HATO01",
-      "derived": "authored"
-    },
-    {
       "path": "content/aoi-chou.ts",
       "sha256": "87f10d8940e7e0bb2b0f10c24480134d30f60984726868074e7ed99e50845ef8",
       "licence": "CC0-1.0",

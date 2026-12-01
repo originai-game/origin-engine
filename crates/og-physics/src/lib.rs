@@ -1,5 +1,6 @@
 //! Origin Engine physics: rapier3d and rapier2d as an engine system over the
-//! ECS (docs/design.md §2.4, §2.7).
+//! ECS (docs/design.md §2.4, §2.7). The game API is
+//! `crates/og-api/api/physics.rs`.
 //!
 //! | item | what it is |
 //! |---|---|

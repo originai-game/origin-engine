@@ -5,16 +5,6 @@
   },
   "files": [
     {
-      "path": "README.md",
-      "sha256": "9af3778187282d1eebfc351a045de330d9ceee9b415ce4b0fec1c543097ad77e",
-      "licence": "CC0-1.0",
-      "source": {
-        "url": "https://effekseer.github.io/en/contributes/Pierre01/index.html"
-      },
-      "credit": "Effekseer and Pierre01",
-      "derived": "authored"
-    },
-    {
       "path": "content/Atmosphere.ts",
       "sha256": "0d510cdb946122cc7b391c022c2fc5577e9701d9d1a4a99d6e22f8466d9a9e50",
       "licence": "CC0-1.0",

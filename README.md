@@ -21,7 +21,7 @@ bindings, declarations and wiki. Read it with `og api find` and `og api show`.
 
 - [Design](docs/design.md), [UI](docs/ui.md), [Art](docs/art.md),
   [Web export](docs/web-export.md), [Release](docs/release.md),
-  [VFX packs](docs/vfx-packs.md), [repository rules](AGENTS.md).
+  [VFX packs](docs/art.md#3-effect-packs), [repository rules](AGENTS.md).
 
 ## Layout
 

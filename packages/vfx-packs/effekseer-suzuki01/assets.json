@@ -5,16 +5,6 @@
   },
   "files": [
     {
-      "path": "README.md",
-      "sha256": "1e57dbf26b8fb0079170aed307d81c89564760a734bfd6a947f216553301d9b5",
-      "licence": "CC0-1.0",
-      "source": {
-        "url": "https://effekseer.github.io/en/contributes/Suzuki01/index.html"
-      },
-      "credit": "Effekseer and Suzuki01",
-      "derived": "authored"
-    },
-    {
       "path": "aura/model-ball2.glb",
       "sha256": "ea3c77dd75ec1c298437a54a984a3cc32097489141e0d0dd1d0bcfb3df70e005",
       "licence": "CC0-1.0",

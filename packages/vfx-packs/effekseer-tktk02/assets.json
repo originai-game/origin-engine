@@ -5,16 +5,6 @@
   },
   "files": [
     {
-      "path": "README.md",
-      "sha256": "e4ddb40ea7300f2b8891adac6504d8a6d70eff0b9510042218948a76d9679990",
-      "licence": "CC0-1.0",
-      "source": {
-        "url": "https://effekseer.github.io/en/contributes/tktk02/index.html"
-      },
-      "credit": "Effekseer and tktk02",
-      "derived": "authored"
-    },
-    {
       "path": "content/Blow1.ts",
       "sha256": "80ddd9c08be5512e1e80c05537f8e1a8f84cf99ffb8d65a0e2ffa0d3adec1f2f",
       "licence": "CC0-1.0",

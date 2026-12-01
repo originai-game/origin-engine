@@ -1,5 +1,5 @@
 // The public shapes of @origingame/engine/ui: the nodes, children, events
-// and props of the host elements (crates/og-ui-next/CONVENTIONS.md §Ops).
+// and props of the host elements (docs/ui.md §7).
 // og api gen emits types/ui.d.ts from src/ui/index.ts, which re-exports these.
 
 import type { Entity, Texture, UiMaterialBinding, UiRect, World } from "@origingame/engine";
@@ -155,7 +155,7 @@ export interface HostProps {
   exitSound?: "open" | "close" | "error" | "reward" | "toggle" | "tab" | "levelup" | "purchase" | "countdown" | "tick" | "step" | "swipe" | "notify" | "unlock" | undefined;
   /** Haptic preset played when this node fires a non-hover interaction or sound cue (`"none"` silences the pack/default haptic). */
   haptic?: "tick" | "tap" | "thud" | "double" | "buzz" | "success" | "warning" | "error" | "none" | undefined;
-  /** crates/og-ui-next/CONVENTIONS.md §Accessibility. */
+  /** docs/ui.md §2.1. */
   role?: string | undefined;
   label?: string | undefined;
   description?: string | undefined;

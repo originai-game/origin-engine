@@ -1,5 +1,5 @@
-//! Audio output of the native host (`crates/og-audio/README.md` §Host
-//! contract). An engine's audio link (published by the runtime at engine
+//! Audio output of the native host (`crates/og-audio/src/lib.rs`). An
+//! engine's audio link (published by the runtime at engine
 //! creation) is consumed by one sink per engine:
 //!
 //! - `null`: drains the command stream every pump and renders nothing, so a

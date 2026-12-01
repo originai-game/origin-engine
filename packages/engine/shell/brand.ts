@@ -1,7 +1,14 @@
 // Build-time brand for the player shell: the marks and the motion rules
 // `og build` inlines into index.html, derived from the vendored brand files
-// (shell/brand/, copied from the platform's packages/brand; README there).
-// Nothing here is drawn: every path comes from origin-mark.svg.
+// (shell/brand/). Nothing here is drawn: every path comes from origin-mark.svg.
+//
+// shell/brand/ is vendored from the platform's brand package
+// (origingame/origingame packages/brand, revision ef1555b83); do not edit it:
+// origin-mark.svg and origin-motion.css from motion/, mark-on-paper.svg from
+// app-icon/, icon-192.png and icon-512.png rendered from mark-on-paper.svg with
+// `rsvg-convert -w N -h N`, tokens.css the dark-theme values from
+// packages/tokens/dist/{tokens,theme-dark}.css. To refresh, copy them again,
+// re-render the PNGs, update the revision here and rebuild.
 
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";

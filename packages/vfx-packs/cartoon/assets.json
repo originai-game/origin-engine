@@ -5,16 +5,6 @@
   },
   "files": [
     {
-      "path": "README.md",
-      "sha256": "4af8936df37e032c72f3143a94250cd35fe4ccf7a249245d130d78b74cf4f10e",
-      "licence": "MIT",
-      "source": {
-        "url": "https://github.com/originai-game/origin-engine"
-      },
-      "credit": "Origin Engine",
-      "derived": "Original recipes written by scripts/vfx-cartoon.ts for the Pixel VFX Forge renderer the cook runs; no external images, models or code."
-    },
-    {
       "path": "content/block.ts",
       "sha256": "9d197da9fa3253030dfa95902a866f9ff5c3dcf7e22b624e856c034c6b1f1730",
       "licence": "MIT",

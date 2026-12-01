@@ -38,7 +38,7 @@
 //   node_modules/@tsrs/<tsrs platform>/   the type checker og check finds beside the engine (none on Windows: tsgo)
 //
 // Beside the target archives, one archive per downloadable effect pack
-// (docs/release.md §1, docs/vfx-packs.md §5): every packages/vfx-packs/<name>/
+// (docs/release.md §1, docs/art.md §3): every packages/vfx-packs/<name>/
 // with an extension.json, at the version's revision, as `vfx/<name>.tar.gz`
 // (root directory `<name>/`, no preview/, the same bytes on every build:
 // packages/engine/src/node/vfx-pack.ts's packArchive), named in manifest.json's

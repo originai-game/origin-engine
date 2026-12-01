@@ -15,6 +15,14 @@
 //!   alias engine memory. Before a column moves the host calls the shell's
 //!   `invalidate`, which detaches the buffers it made over them.
 //! - The shared buffer is this host's memory, installed once per thread.
+//!
+//! `hermes/shell.cpp` is the Hermes desktop shell, built from the tag in
+//! `third_party/hermes` with its `detach-array-buffer.patch`;
+//! `packages/engine/src/hermes/package.ts` packages a game with it. The
+//! `window` feature (default) adds a winit window, audio and gamepads
+//! (Linux needs `libudev-dev`). Saves go to the player's data directory
+//! (`OG_DATA_DIR` overrides) unless the package bundles a store provider
+//! (`package.ts --provider`, `--provider-lib`).
 
 #[doc(hidden)]
 #[rustfmt::skip]

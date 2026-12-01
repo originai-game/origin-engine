@@ -5,16 +5,6 @@
   },
   "files": [
     {
-      "path": "README.md",
-      "sha256": "e5b394925e1b0536bf202a57fad1cb78faab205825d03cf35663cbca8cabacda",
-      "licence": "CC0-1.0",
-      "source": {
-        "url": "https://effekseer.github.io/en/contributes/Effekseer01/index.html"
-      },
-      "credit": "Effekseer and Effekseer01",
-      "derived": "authored"
-    },
-    {
       "path": "content/Homing_Laser01.ts",
       "sha256": "1da109cc108b49d1b8c958422b15da638bbc6cdc8e833d956697731220aeabb5",
       "licence": "CC0-1.0",

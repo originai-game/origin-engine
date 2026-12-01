@@ -1,4 +1,4 @@
-//! Theme recipes (CONVENTIONS.md §Theme recipes): checked `file.theme` picks one
+//! Theme recipes (docs/ui.md §3.2): checked `file.theme` picks one
 //! value per dimension (`templates/themes/dimensions/<dimension>/<value>.json`)
 //! and may extend another theme, mix in partial recipes and lay a pack over
 //! the result. [`resolve`] reads a recipe and everything it inherits into

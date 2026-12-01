@@ -1,4 +1,4 @@
-// Audio on the web (docs/design.md §2.2, §4; crates/og-audio/README.md).
+// Audio on the web (docs/design.md §2.2, §4; crates/og-audio/src/lib.rs).
 // Two halves, like input:
 //
 // - Main thread (`AudioShell`): owns the AudioContext. It is created and

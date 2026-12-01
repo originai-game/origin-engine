@@ -1,7 +1,7 @@
-// Text entry on the page (og-input's typed-text stream, crates/og-ui/README.md
-// §Input): the canvas cannot take text, so while the engine's UI has a text
-// control focused the shell keeps a hidden <textarea> over it, focused. What
-// the page inserts there becomes `{ kind: "text" }` input: `beforeinput`'s
+// Text entry on the page (og-input's typed-text stream): the canvas cannot
+// take text, so while the engine's UI has a text control focused the shell
+// keeps a hidden <textarea> over it, focused. What the page inserts there
+// becomes `{ kind: "text" }` input: `beforeinput`'s
 // typed characters and pastes are committed text, an input method's
 // `compositionupdate` is its composition so far (the field shows it
 // underlined) and `compositionend` commits it. The textarea itself stays

@@ -1,7 +1,7 @@
 // Ported from NSH (longbridge/nsh 6fa6368f, Apache-2.0, third_party/nsh-jsx/LICENSE-APACHE):
 // nsh-platform-web/web/browser/dom.js's renderer calls.
-// The renderer compiled TSX calls (crates/og-ui-next/CONVENTIONS.md §JSX
-// compile, §Ops): nsh-jsx turns a host element into `element` + `prop` +
+// The renderer compiled TSX calls (docs/ui.md
+// §7): nsh-jsx turns a host element into `element` + `prop` +
 // `insert` calls on this module, the way NSH's renderer (nsh:rt) takes them.
 // Each call appends IDL ops per world; `flush` sends the OGWire
 // batch through og_engine_ui_patch and dispatches the events of its reply to

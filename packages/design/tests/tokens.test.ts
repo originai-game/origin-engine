@@ -1,5 +1,5 @@
-// The design language's pairs hold in both themes (design-language.md
-// §Contrast): text at 4.5:1 and focus at 3:1 on what they are drawn on, a
+// The design language's pairs hold in both themes (README.md
+// §Design language): text at 4.5:1 and focus at 3:1 on what they are drawn on, a
 // translucent ground composited as a browser does; text over glass at 4.5:1
 // over the brightest and darkest scenes; and the `linear` fills draw in
 // linear light what their CSS values draw in a browser.

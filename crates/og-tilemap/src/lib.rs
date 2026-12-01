@@ -1,6 +1,7 @@
-//! Origin Engine tilemaps (`README.md`): tilesets with collision, animated
+//! Origin Engine tilemaps: tilesets with collision, animated
 //! tiles and auto-tiling terrains ([`tileset`]); layered maps, from
-//! checked TypeScript or the cook's Tiled and LDtk importers ([`map`]);
+//! checked TypeScript (`file.tileset`, `file.tilemap`) or the cook's Tiled
+//! and LDtk importers ([`map`]);
 //! and a placed map's state ([`state`]): deterministic edits that
 //! re-resolve terrain neighbourhoods, snapshots of what changed, collision
 //! rectangles merged into runs and chunked quads for the sprite batch.

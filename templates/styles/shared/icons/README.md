@@ -12,7 +12,7 @@ directory; edit the tool, not the files.
 Our own designs (CC0), drawn as stickers: an `icon-outline` rim and an
 `icon-shadow` drop under the body, which is painted in theme colours, then
 `icon-shade` and `icon-gloss` shapes and `icon-mark` marks over it. A pack
-restyles all of them through those colours (CONVENTIONS.md §The default
+restyles all of them through those colours (docs/ui.md §3.1, the default
 pack's names); a pack whose own `iconSet` names an icon replaces it.
 
 | Name | Body colours |

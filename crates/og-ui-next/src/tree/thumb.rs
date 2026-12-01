@@ -3,7 +3,7 @@
 //! (its parent). The tree sizes it to the share of the content the
 //! scroller shows and moves it by the scroller's offset every frame, with
 //! no round trip through the game; a press on the track drags it, and the
-//! scroller follows (CONVENTIONS.md §Scroll bars).
+//! scroller follows (docs/ui.md §2.2).
 
 use super::ops::{Event as OpEvent, EventBit, Fired};
 use super::{NONE, Tree};

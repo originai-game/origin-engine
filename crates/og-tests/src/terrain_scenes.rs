@@ -1,12 +1,11 @@
-//! The terrain and water scenes of phase 2 (`crates/og-render/README.md`
-//! §Terrain, §Water): a 2 km island (hills, a ridge of mountains to the
-//! north, a lake, beaches into the sea) drawn as a clipmap with four
-//! layers (grass, rock on slopes, sand by the water, snow on the peaks)
-//! seen from three distances, grass scattered over its meadow, and the
-//! water's planar reflection, its shadows and the view from under the
-//! lake. The land and its layers are generated here; what stands on the
-//! meadow (boulders, a ruined gate, a watchtower, pines), the meadow's
-//! grass and the mountains' rock are the kit's (`crate::kit`).
+//! The terrain and water scenes of phase 2: a 2 km island (hills, a ridge of
+//! mountains to the north, a lake, beaches into the sea) drawn as a clipmap
+//! with four layers (grass, rock on slopes, sand by the water, snow on the
+//! peaks) seen from three distances, grass scattered over its meadow, and the
+//! water's planar reflection, its shadows and the view from under the lake.
+//! The land and its layers are generated here; what stands on the meadow
+//! (boulders, a ruined gate, a watchtower, pines), the meadow's grass and the
+//! mountains' rock are the kit's (`crate::kit`).
 
 use crate::fx_scenes::{hash2, noise2, smooth, tiling_fbm};
 use crate::kit;

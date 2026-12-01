@@ -44,7 +44,7 @@ directory.
 
 Publish carries a single-threaded and an atomics wasm. An isolated page loads
 the lanes engine and its Worker pool; otherwise it runs serially with the same
-results. [og-lanes](../crates/og-lanes/README.md) owns the parallelism contract.
+results. [og-lanes](../crates/og-lanes/src/lib.rs) owns the parallelism contract.
 
 ## Variants
 

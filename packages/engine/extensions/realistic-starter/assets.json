@@ -5,16 +5,6 @@
   },
   "files": [
     {
-      "path": "README.md",
-      "sha256": "e555762d823fa02410895d036b3b6723e1d39046f969b1a86fa66f12e1ce7314",
-      "licence": "MIT",
-      "source": {
-        "url": "https://github.com/originai-game/origin-engine"
-      },
-      "credit": "Origin Engine",
-      "derived": "authored by Origin Engine"
-    },
-    {
       "path": "content/ambient-dust.ts",
       "sha256": "78c32a040591c5276d7fa233f176895443fb643247644d4d6ef283f34e013be1",
       "licence": "MIT",

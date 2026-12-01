@@ -395,8 +395,8 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
       engine.attachServer(serverHost);
       cleanup.push(() => serverHost.close?.());
     }
-    // One sink per engine, pumped after every step (crates/og-audio/README.md
-    // §Host contract): null keeps the stream drained, a .wav path captures it.
+    // One sink per engine, pumped after every step (crates/og-audio/src/lib.rs):
+    // null keeps the stream drained, a .wav path captures it.
     const audioMode = audioOut === "device" ? "device" : audioOut === "null" ? "null" : "capture";
     const opened = openAudio(engine.id, audioMode);
     if (!opened.ok) fail(`--audio ${audioOut}: ${opened.reason}`);

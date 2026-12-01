@@ -477,7 +477,6 @@ interface Pack {
   description: string;
   looks: string[];
   style: Record<string, Json>;
-  title: string;
 }
 
 const PACKS: Record<string, Pack> = {
@@ -485,7 +484,6 @@ const PACKS: Record<string, Pack> = {
     description: "Flat cartoon effects: clean shapes in two to four flat tones with a 2 px dark warm contour, drawn smooth.",
     looks: ["cartoon"],
     style: { outline: "outside", outlineColor: "#3a2416", line: 2, innerLine: 1 },
-    title: "Cartoon",
   },
 };
 
@@ -496,14 +494,12 @@ function write(pack: string, spec: Pack): number {
   mkdirSync(join(d, "content"), { recursive: true });
   const cats = new Set<string>();
   const elems = new Set<string>();
-  const rows: string[] = [];
   for (const [name, title, category, element, placement, r0] of EFFECTS) {
     const r: Recipe = structuredClone(r0);
     Object.assign(r, { supersample: 4, cleanup: false, ...spec.style });
     writeFileSync(join(d, "content", `${name}.ts`), `import { file } from '@origingame/engine/author';\n// ${title}: ${placement}\nexport default file.vfx2d(${JSON.stringify({ recipe: r }, null, 1)});\n`);
     cats.add(category);
     if (element) elems.add(element);
-    rows.push(`| ${name} | ${r.loop ? "loops" : "once"} | ${placement} |`);
   }
   const ext = {
     kind: "vfx",
@@ -515,31 +511,6 @@ function write(pack: string, spec: Pack): number {
     keywords: keywords(spec),
   };
   writeFileSync(join(d, "extension.json"), JSON.stringify(ext, null, 2) + "\n");
-  writeFileSync(join(d, "README.md"), `# ${spec.title} 2D effects
-
-Install with \`og add vfx ${pack}\`; spawn \`base/vfx/${pack}/<name>\` as an
-og.Sprite flipbook (\`og api show anim\`). ${spec.description}
-
-Every effect is a \`file.vfx2d\` recipe drawn supersampled (\`supersample: 4\`):
-the cook renders it at four canvas pixels an output pixel, outlines it and
-shrinks it, so its edges are smooth and its sheet is filtered linearly.
-An effect's pixels are the character's (96 to 160 px): draw the sprite at
-1 world unit a pixel of the game's own scale, never resampled.
-
-Each one-shot effect sends an og.FlipbookEvent \`impact\`.
-No gameplay, scoring, damage or UI logic; text is left to the
-game's UI.
-
-| Effect | Plays | Placement |
-|---|---|---|
-${rows.join("\n")}
-
-All recipes are original MIT work, Origin Engine, written by
-\`scripts/vfx-cartoon.ts\` for the Pixel VFX Forge renderer the cook runs
-(\`third_party/scenario-pixel-vfx\`). The outline is an exact Euclidean
-distance transform (Felzenszwalb and Huttenlocher, "Distance Transforms of
-Sampled Functions", Theory of Computing 8, 2012; method only).
-`);
   return EFFECTS.length;
 }
 

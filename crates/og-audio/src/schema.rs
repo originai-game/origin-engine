@@ -1,6 +1,6 @@
 //! The reflected records audio adds to a world. The field order, names and
-//! types are the layout (`og_core::reflect`); `crates/og-audio/README.md`
-//! lists them for the IDL (`crates/og-api/api/audio.rs`).
+//! types are the layout (`og_core::reflect`); the IDL declares them in
+//! `crates/og-api/api/audio.rs`.
 
 // The cone angles' default and bound are pi and a hair above it (the IDL's,
 // og.AudioSource); the derive writes them into generated code an item

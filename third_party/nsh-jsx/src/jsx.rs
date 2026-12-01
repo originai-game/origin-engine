@@ -66,7 +66,7 @@ pub(crate) const UI: &str = "@origingame/engine/ui";
 /// The module compiled code imports the renderer's functions from.
 pub(crate) const RT: &str = "@origingame/engine/ui/rt";
 
-/// The engine's primitives (crates/og-ui-next/CONVENTIONS.md §Components),
+/// The engine's primitives (docs/ui.md §2.1),
 /// by their home (module, export), and what their tags compile to. The tag
 /// names are the Ops `create` tags.
 pub(crate) const PRIMITIVES: &[(&str, &str, Compiled)] = &[

@@ -1,4 +1,4 @@
-//! The TS renderer's ops applied to the arena (CONVENTIONS.md §Ops): a
+//! The TS renderer's ops applied to the arena (docs/ui.md §7): a
 //! decoded IDL batch, each op patching the element it names. An
 //! op node is an element of the tree like a document's, so layout, text,
 //! icons and paint serve it unchanged; its record comes from its class and
@@ -415,7 +415,7 @@ impl Tree {
                         }
                         // `anchor` an entity's number or a world point
                         // `x,y,z` (empty: back in flow): the host places
-                        // the node (§World); any other text is a UI
+                        // the node (§2.2); any other text is a UI
                         // node's `name`, which the tree places it on.
                         "anchor" => {
                             let v = value.trim();
@@ -476,7 +476,7 @@ impl Tree {
                             }
                             self.paint = true;
                         }
-                        // How the host places it (§World): `lift` a world
+                        // How the host places it (§2.2): `lift` a world
                         // offset, `occlusion` none, fade or hide behind
                         // geometry, `declutter` none, stack or hide over
                         // another, `priority` which keeps its place,

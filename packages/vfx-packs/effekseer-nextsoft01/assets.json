@@ -5,16 +5,6 @@
   },
   "files": [
     {
-      "path": "README.md",
-      "sha256": "f6a9c42b90914706f28e29bd8de3de08969108a5719200549bedad34f763e41e",
-      "licence": "CC0-1.0",
-      "source": {
-        "url": "https://effekseer.github.io/en/contributes/NextSoft01/index.html"
-      },
-      "credit": "Effekseer and NextSoft01",
-      "derived": "authored"
-    },
-    {
       "path": "content/HealPotion1.ts",
       "sha256": "d58244bd87ba768e188a30cda4729ffd8ad7993fb08824981b3557e3ba8bfa06",
       "licence": "CC0-1.0",

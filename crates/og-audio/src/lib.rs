@@ -24,7 +24,7 @@
 //! Sinks: the web host renders in the engine Worker and ships PCM to an
 //! AudioWorklet through a SharedArrayBuffer ring; the native host pulls the
 //! mixer from a cpal callback (`native-audio`); headless runs use
-//! [`HeadlessSink`] (`null`, or `capture` to a WAV). See `README.md`.
+//! [`HeadlessSink`] (`null`, or `capture` to a WAV).
 //!
 //! ```
 //! use og_audio::{install, AudioDesc, AudioSource, HeadlessMode, HeadlessSink};

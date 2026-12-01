@@ -48,7 +48,6 @@ type Kind = "puff" | "chip" | "bit" | "drop" | "star" | "coin" | "heart" | "flam
 
 interface Variant {
   pack: string;
-  title: string;
   looks: string[];
   description: string;
   /** The mesh a kind draws: an engine mesh or one of the pack's models. */
@@ -903,7 +902,6 @@ function variant(pack: string, o: Omit<Variant, "pack" | "mesh" | "models"> & { 
 
 const VARIANTS: Variant[] = [
   variant("low-poly", {
-    title: "Low-poly",
     looks: ["low-poly"],
     description: "Chunky low-poly effects: satin puffs, bevelled blocks, stars, coins and hearts in bright clean colour; smoke and dust pop up and shrink away instead of fading.",
     use: { puff: "puff", chip: "block", bit: "puff", drop: "drop", star: "star", coin: "coin", heart: "heart", flame: "flame", ribbon: "ribbon", gem: "gem" },
@@ -946,7 +944,6 @@ function write(v: Variant): { effects: number; files: number } {
   }
   emit("drip-plip", drops(0, { speed: [0.8, 1.4], size: [0.025, 0.04], shape: "cone 55 0.01", life: [0.2, 0.35], collide: undefined }), "The little crown of drops where a drip lands.");
   const cats = new Set<string>(), elems = new Set<string>();
-  const rows: string[] = [];
   for (const e of EFFECTS) {
     const value = obj({
       duration: e.duration,
@@ -957,7 +954,6 @@ function write(v: Variant): { effects: number; files: number } {
     put(e.name, declaration("vfx", `${e.title}: ${e.placement}.`, value));
     cats.add(e.category);
     if (e.element) elems.add(e.element);
-    rows.push(`| ${e.name} | ${e.loop ? "loops" : "once"} | ${e.placement} |`);
   }
   const ext = {
     kind: "vfx",
@@ -969,32 +965,7 @@ function write(v: Variant): { effects: number; files: number } {
     keywords: keywords(v),
   };
   writeFileSync(join(d, "extension.json"), JSON.stringify(ext, null, 2) + "\n");
-  writeFileSync(join(d, "README.md"), `# ${v.title} 3D effects
-
-Install with \`og add vfx ${v.pack}\`; spawn \`base/vfx/${v.pack}/<name>\`
-with og.vfx.spawn. ${v.description}
-
-Every effect is solid matter, the way a toy world is built: puffs, pieces,
-drops and flame shapes drawn as small lit mesh particles (\`file.particles\`
-with a mesh \`render\`), with ring meshes and point lights in each
-\`file.vfx\` (\`content/<name>.ts\`). Sizes are in metres for a figure about
-1 m tall. The geometric/ directory adds nine texture-free mechanisms.
-Effects that play once send their
-impact at the time in \`assets.json\`. No gameplay, scoring, damage or UI
-logic, and no sound.
-
-| Effect | Plays | Placement |
-|---|---|---|
-${rows.join("\n")}
-
-All files are original MIT work, Origin Engine, written by
-\`scripts/vfx-toy.ts\`: the effects and emitters from one table of recipes,
-the models (\`models/*.glb\`) from its own geometry (extrusions of star,
-heart, coin, gem and drop outlines; lathed drops and flames; a
-superellipsoid block; flat card cutouts), with no external images, models or
-code.
-`);
-  files += 2;
+  files += 1;
   return { effects: EFFECTS.length, files };
 }
 

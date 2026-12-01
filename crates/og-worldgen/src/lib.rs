@@ -9,6 +9,11 @@
 //! platform `libm`, no hash-map order and threads (og-lanes) only where
 //! their order cannot show, so the same inputs give the same samples bit for
 //! bit on native and wasm.
+//!
+//! The entry point is [`graph`]: a [`graph::Stage`] states what it reads,
+//! writes and reaches, and [`graph::Graph::eval`] runs only the stages whose
+//! key is missing from the store. `file.terrain` cooks to a
+//! [`terrain::Recipe`]; noise is `og_core::noise`.
 
 pub mod analyse;
 pub mod classify;

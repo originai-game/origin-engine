@@ -1,10 +1,9 @@
-//! Audio output of the web host (`crates/og-audio/README.md` §Host
-//! contract). The mixer runs here, in the engine Worker, driven by the
-//! world's tick: after each frame's ticks the Worker calls
-//! `og_web_audio_pump`, which renders the PCM those ticks cover and returns
-//! it; `packages/engine/src/web/audio.ts` writes it into the
-//! SharedArrayBuffer ring the AudioWorklet reads (or posts it to the
-//! worklet's port without cross-origin isolation).
+//! Audio output of the web host (`crates/og-audio/src/lib.rs`). The mixer
+//! runs here, in the engine Worker, driven by the world's tick: after each
+//! frame's ticks the Worker calls `og_web_audio_pump`, which renders the PCM
+//! those ticks cover and returns it; `packages/engine/src/web/audio.ts`
+//! writes it into the SharedArrayBuffer ring the AudioWorklet reads (or posts
+//! it to the worklet's port without cross-origin isolation).
 //!
 //! The sounds' QOA frames are decoded beside the tick, off this Worker
 //! (og-audio's `decode.rs`): `web/audio-decoder.ts` takes the bank's jobs

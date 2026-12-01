@@ -1,5 +1,4 @@
-//! Meaning checks over a loaded API. Every rule here is listed in
-//! `crates/og-api/README.md` §Validation; a rule added here is added there.
+//! Meaning checks over a loaded API.
 
 use crate::Diagnostic;
 use crate::index::{ARRAYS, GENERICS, Index, META, PRIMITIVES, TypeDecl};

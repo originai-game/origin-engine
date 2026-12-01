@@ -1,7 +1,7 @@
 // Solid 1.9's scheduling as NSH's reactive graph ports it (third_party/nsh-reactive,
 // Apache-2.0), in TypeScript for the game's own JS engine.
-// The UI's reactive graph, Solid 1.9's model (crates/og-ui-next/CONVENTIONS.md
-// §Components): signals, memos, render effects and effects, owners that dispose
+// The UI's reactive graph, Solid 1.9's model (docs/ui.md
+// §2.1): signals, memos, render effects and effects, owners that dispose
 // what was made under them, batches, untracked reads. A component's body runs
 // once; what changes is a function the renderer follows. Nothing here reads the
 // simulation: a store reaches it through `useStore`.

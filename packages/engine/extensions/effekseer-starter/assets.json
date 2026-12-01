@@ -27,16 +27,6 @@
       "derived": "converted by og vfx import"
     },
     {
-      "path": "README.md",
-      "sha256": "250b712b9579a7f120f1fbe5ad973c622308b88cec8297b742bb7a98ef264c0a",
-      "licence": "CC0-1.0",
-      "source": {
-        "url": "https://effekseer.github.io/en/contributes/"
-      },
-      "credit": "Effekseer and AndrewFM01, Effekseer01, HATO01, MAGICALxSPIRAL, NextSoft01, Pierre01, Pierre02, tktk01, tktk02",
-      "derived": "authored"
-    },
-    {
       "path": "content/Attack_Impact.ts",
       "sha256": "7089bbcf20dc94629f11bc50c0a899e6aad69411bb2f2a166245cdd94343b181",
       "licence": "CC0-1.0",

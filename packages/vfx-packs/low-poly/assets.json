@@ -5,16 +5,6 @@
   },
   "files": [
     {
-      "path": "README.md",
-      "sha256": "26f8b9246b51a0407d3e0d9ebaec150e50acd92c3d7d0f8493bd7662f0fe4a09",
-      "licence": "MIT",
-      "source": {
-        "url": "https://github.com/originai-game/origin-engine"
-      },
-      "credit": "Origin Engine",
-      "derived": "Original effects, emitters and models written by scripts/vfx-toy.ts; no external images, models or code."
-    },
-    {
       "path": "content/afterburner.ts",
       "sha256": "a89557b95e07a98aab81823c209859a3c533feab5e8b5e3d89920bf744defa4e",
       "licence": "MIT",

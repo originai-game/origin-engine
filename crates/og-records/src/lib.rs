@@ -1,6 +1,6 @@
 //! Origin Engine `og-records`: the engine-owned record and column tables
 //! generated from `crates/og-api/api/` (`og api gen` writes `src/generated/records.rs`),
-//! which `og_api::host` re-exports. See `crates/og-api/README.md`.
+//! which `og_api::host` re-exports.
 //!
 //! They are their own crate because most IDL edits change the host traits
 //! and not the records: what reads only the records (`og`'s cook) then does

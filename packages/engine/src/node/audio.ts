@@ -1,4 +1,4 @@
-// Audio on the native host (crates/og-audio/README.md): one
+// Audio on the native host (crates/og-audio/src/lib.rs): one
 // sink per engine over the addon's og_node_audio_* members. `null` drains
 // the command stream and renders nothing (headless runs stay deterministic
 // and their queue empty); `capture` renders it up to the world's tick for a

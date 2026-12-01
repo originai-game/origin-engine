@@ -5,16 +5,6 @@
   },
   "files": [
     {
-      "path": "README.md",
-      "sha256": "f736f9d5cca5c34550b49f1e07942b5e70176a8512fcad6619663285ce64e9a8",
-      "licence": "CC0-1.0",
-      "source": {
-        "url": "https://effekseer.github.io/en/contributes/AndrewFM01/index.html"
-      },
-      "credit": "Effekseer and AndrewFM01",
-      "derived": "authored"
-    },
-    {
       "path": "content/actionLines_halo.ts",
       "sha256": "f805086e24e08c5d6ca28d26dbcd2530f41a00c0e7eccc0d1231649dc5580ab8",
       "licence": "CC0-1.0",

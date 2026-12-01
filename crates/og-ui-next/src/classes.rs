@@ -1,5 +1,5 @@
-//! Tailwind class strings to [`Record`]s (CONVENTIONS.md §Classes and the
-//! Record). NSH's resolver (`nsh-tailwind`) parses a class string into
+//! Tailwind class strings to [`Record`]s (docs/ui.md
+//! §3.1). NSH's resolver (`nsh-tailwind`) parses a class string into
 //! rules once per distinct string and applies them for an element's
 //! environment into NSH's `Style`; this module maps that `Style` onto the
 //! record the arena lays out and paint draws. There is no cascade: later
