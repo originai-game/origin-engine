@@ -10,6 +10,7 @@ export default file.prefab({
       "og.Health": { value: 5, max: 5 },
       "og.Hurt": { invulnerableTicks: 30 },
       "og.HurtVolume": { shape: "box", size: [0.8, 1.5, 0.8], team: 1 },
+      "og.Perceivable": { team: 1, eyeHeight: 0.25 },
     },
   },
 });

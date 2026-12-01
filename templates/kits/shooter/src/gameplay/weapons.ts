@@ -6,6 +6,9 @@ import { WeaponRow } from "../schema/weapons.ts";
 export const WEAPON_IDS = ["pulse-rifle", "rail-carbine"] as const;
 export type WeaponId = (typeof WEAPON_IDS)[number];
 
+/** Collision layer bit for arena walls and tactical cover blocks. */
+export const COVER_COLLIDER_LAYER = 1;
+
 export function loadWeaponTable(world: World) {
   must(og.table.load(world, "base/kit/tables/weapons", WeaponRow));
 }
@@ -22,7 +25,7 @@ export interface FireResult {
   readonly damage: number;
 }
 
-/** Fire either a physical og.Projectile (driven by og.projectiles) or a cover-respecting hitscan ray. */
+/** Fire either a wall-stopping og.Projectile (driven by og.projectiles) or a cover-respecting hitscan ray. */
 export function fireWeapon(
   world: World,
   hero: Entity,
@@ -32,6 +35,8 @@ export function fireWeapon(
 ): FireResult {
   const { spec } = getWeapon(world, weaponIndex);
   sound(world);
+  // Alert nearby enemies to gunfire so occluded raiders flank around cover.
+  must(og.ai.noise(world, { position: origin, loudness: spec.hitscan ? 1.8 : 1.35, source: hero }));
   og.camera.kick(world, { x: -dir.x, y: rigMeta.is2d ? -dir.y : 0.15, z: -dir.z }, spec.recoil);
   og.camera.shake(world, spec.hitscan ? 0.24 : 0.12);
 
@@ -69,7 +74,14 @@ export function fireWeapon(
       quaternion: og.transform.fromAxisAngle({ x: 0, y: 1, z: 0 }, yaw),
     }));
   }
-  must(world.insert(shot, og.HitVolume, { shape: "sphere", radius: 0.24, team: 1, colliders: 1, active: true }));
+  // Configure HitVolume.colliders to match arena cover/wall layers so stopOnCollider genuinely stops shots on obstacles.
+  must(world.insert(shot, og.HitVolume, {
+    shape: "sphere",
+    radius: 0.24,
+    team: 1,
+    colliders: COVER_COLLIDER_LAYER,
+    active: true,
+  }));
   must(world.insert(shot, og.Projectile, {
     damage: spec.damage,
     shooter: hero,
@@ -79,4 +91,45 @@ export function fireWeapon(
     stopOnCollider: true,
   }));
   return { hitEntity: null, hitPoint: null, damage: 0 };
+}
+
+/** Fire a cover-respecting enemy plasma bolt towards the player. */
+export function fireEnemyShot(
+  world: World,
+  enemy: Entity,
+  origin: { x: number; y: number; z: number },
+  dir: { x: number; y: number; z: number },
+) {
+  const speed = 10.5;
+  const spawnAt = {
+    x: origin.x + dir.x * 0.8,
+    y: origin.y + dir.y * 0.8,
+    z: origin.z + dir.z * 0.8,
+  };
+  let shot: Entity;
+  if (rigMeta.is2d) {
+    shot = must(world.spawn({ position: spawnAt }));
+    must(world.insert(shot, og.Sprite, { width: 0.24, height: 0.24, color: { r: 1, g: 0.34, b: 0.22 } }));
+  } else {
+    const yaw = math.atan2(-dir.x, -dir.z);
+    shot = must(world.instantiate(must(og.load.gltf(world, "base/kit/shot-model")), {
+      position: spawnAt,
+      quaternion: og.transform.fromAxisAngle({ x: 0, y: 1, z: 0 }, yaw),
+    }));
+  }
+  must(world.insert(shot, og.HitVolume, {
+    shape: "sphere",
+    radius: 0.22,
+    team: 2,
+    colliders: COVER_COLLIDER_LAYER,
+    active: true,
+  }));
+  must(world.insert(shot, og.Projectile, {
+    damage: 1,
+    shooter: enemy,
+    pierce: 1,
+    velocity: { x: dir.x * speed, y: dir.y * speed, z: dir.z * speed },
+    lifetimeTicks: 110,
+    stopOnCollider: true,
+  }));
 }
