@@ -2,7 +2,6 @@ import { For, Icon, Scroll, Show, Text, View, packClass, t, type UiEvent } from 
 import { Badge } from "../controls/badge";
 import { Button } from "../controls/button";
 import { TextField } from "../controls/field";
-import { InputGlyph } from "../controls/input-glyph";
 import { Panel } from "../controls/panel";
 import { Tab, Tabs } from "../controls/tabs";
 import { EmptyState } from "../components/base/empty-state";
@@ -79,7 +78,7 @@ export function ControlsScreen(props: ControlsScreenProps) {
     return (
       <View class="flex-row items-center gap-x-1 min-w-action w-3xl @max-reflow/controls-body:w-auto">
         <Button
-          class={listening() ? "@Layout.fill shadow-glow-sm whitespace-nowrap px-2.5" : "@Layout.fill"}
+          class={listening() ? "@Layout.fill min-h-control-sm px-3 py-1 shadow-glow-sm whitespace-nowrap" : "@Layout.fill min-h-control-sm py-0.5 px-2"}
           size="sm"
           variant={listening() ? "primary" : "ghost"}
           disabled={b.locked === true}
@@ -89,13 +88,17 @@ export function ControlsScreen(props: ControlsScreenProps) {
           <Show
             when={!listening()}
             fallback={
-              <Text class="text-xs font-bold whitespace-nowrap animate-pulse">
+              <Text class="text-xs leading-none font-bold whitespace-nowrap">
                 {t("screen.controls.listening")}
               </Text>
             }
           >
-            <Show when={value()} fallback={<Text class="text-xs text-fg-subtle whitespace-nowrap">{t("screen.controls.unbound")}</Text>}>
-              <InputGlyph keyLabel={value()} pad={device === "pad"} size="sm" disabled={b.locked === true} />
+            <Show when={value()} fallback={<Text class="text-xs leading-none text-fg-subtle whitespace-nowrap">{t("screen.controls.unbound")}</Text>}>
+              <Text
+                class={`@Layout.content ${packClass("InputGlyph", "key")} min-w-control-sm px-2.5 py-1.5 text-xs leading-tight font-bold text-center whitespace-nowrap ${device === "pad" ? "rounded-capsule" : ""}`}
+              >
+                {value()}
+              </Text>
             </Show>
           </Show>
         </Button>

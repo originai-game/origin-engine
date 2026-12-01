@@ -42,7 +42,7 @@ export function Pagination(props: PaginationProps) {
               </View>
             </Show>
             <Show when={!p().gap}>
-              <Button variant={p().current ? "primary" : "neutral"} class="min-w-control min-h-control font-bold" selected={p().current === true} label={p().label} onPress={(e) => props.onPage?.(e, p().id)} data-current={p().current}>
+              <Button variant={p().current ? "primary" : "neutral"} class="min-w-control min-h-control font-bold" current={p().current === true} label={p().label} onPress={(e) => props.onPage?.(e, p().id)} data-current={p().current}>
                 <Text class="tabular-nums">{p().label}</Text>
               </Button>
             </Show>
