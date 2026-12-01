@@ -26,8 +26,7 @@ if (import.meta.main) {
 // skipped, never passed on CPU rendering; OG_RENDERER=none also skips them.
 function unavailable(): string | null {
   if (import.meta.main) return null;
-  const renderer = process.env.OG_RENDERER?.trim().toLowerCase() === "none" ? "none" : "hardware";
-  const env = { ...process.env, OG_RENDERER: renderer };
+  const env = { ...process.env };
   const probe = Bun.spawnSync(["bun", fileURLToPath(import.meta.url)], { stdout: "pipe", stderr: "pipe", env });
   if (probe.exitCode !== 0) throw new Error(new TextDecoder().decode(probe.stderr));
   const result: { ok: boolean; reason?: string } = JSON.parse(new TextDecoder().decode(probe.stdout));

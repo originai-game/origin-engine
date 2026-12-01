@@ -74,10 +74,11 @@ Rust engine core; TypeScript API, tools and games (TS/TSX). Docs: design
 - Tests guard contracts only: public contracts, determinism, host crashes or
   validation, one end-to-end path per subsystem. No tests for helpers,
   defaults, formats or looks; a fix brings no test by default.
-- Frames: capture with `colab_gpu_capture_frames` or `modal_gpu_capture_frames`
-  on any hardware GPU, Vulkan and WebGPU. Software rasterizers (lavapipe,
-  SwiftShader) don't count. Timings and reference frames come only from an
-  NVIDIA L4. The Mac satellite packs and signs apps; it never renders.
+- Frames render on any machine with a hardware GPU (any vendor or model,
+  Vulkan and WebGPU; `colab-gpu`/`modal-gpu` when the orb has none). Never
+  on a CPU rasterizer: without a GPU the renderer refuses and says so. The
+  NVIDIA L4 is only the release performance baseline. The Mac satellite packs
+  and signs apps; it never renders.
 
 ## Landing
 

@@ -72,13 +72,13 @@ and `packages/engine/scripts/build.sh` generates the full API package.
 
 ## The GPU host
 
-Frames are reviewed for quality on any hardware Vulkan GPU (the workspace
-`colab-gpu` or `modal-gpu` plugin) or Metal. Timings and recorded reference
-frames come only from an NVIDIA L4 and name it. Lavapipe results are
-unchecked; SwiftShader checks only that the browser path runs.
-`OG_RENDERER=none` runs simulation without a renderer. `og test` without a
-hardware adapter leaves frames unchecked (`--require-checked` rejects that),
-and Rust GPU tests are skipped.
+Frames render and are reviewed on any machine with a hardware GPU (any
+vendor; the workspace `colab-gpu` or `modal-gpu` plugin when the orb has
+none), including reference frames. The native renderer refuses software
+rasterizers (lavapipe, llvmpipe) with a "no hardware GPU" error; SwiftShader
+only checks that the browser path runs. `OG_RENDERER=none` runs simulation
+without a renderer, and Rust GPU tests are then skipped. The NVIDIA L4 is the
+release performance baseline: release timings come from it and name it.
 
 WebGPU is verified like Vulkan: `og test --host web --capture` runs the
 shipped Worker and wasm under Node with Dawn on the same GPU. A head that
@@ -91,15 +91,15 @@ GPU review; its help lists sections and outputs.
 
 ## Reference frames
 
-`crates/og-tests/references/vulkan/` is the native set; WebGPU (Dawn on the
-L4) records its own set beside it. Other backends compare against the Vulkan
+`crates/og-tests/references/vulkan/` is the native set; WebGPU (Dawn) records
+its own set beside it. Other backends compare against the Vulkan
 set; Metal keeps no permanent set. The harness writes actual and diff PNGs
 for review; a moved reference does not block landing.
 
-On the L4, `OG_GFX_CAPTURE=1` (or a scene list) and `OG_UI_CAPTURE=1` record
-the suites; record twice to check stability, pin and upload the changed
-assets, and commit the manifests in a batch. Timings and references use the
-`perf` profile: build with `OG_PERF=1 sh packages/engine/scripts/build.sh`
+On any hardware GPU, `OG_GFX_CAPTURE=1` (or a scene list) and
+`OG_UI_CAPTURE=1` record the suites; record twice to check stability, pin and upload the changed
+assets, and commit the manifests in a batch. Release timings run on the L4 with
+the `perf` profile: build with `OG_PERF=1 sh packages/engine/scripts/build.sh`
 (`--native` omits wasm; `scripts/release-wasm.sh --perf` for wasm).
 `scripts/perf.sh` runs the performance checks.
 

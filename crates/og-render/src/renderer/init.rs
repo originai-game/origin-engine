@@ -365,12 +365,11 @@ impl Renderer {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let info = adapter.get_info();
-            if std::env::var(RENDERER_SWITCH)
-                .is_ok_and(|v| v.trim().eq_ignore_ascii_case("hardware"))
-                && is_software_adapter(info.device_type, &info.name)
-            {
+            // Rendering needs a hardware GPU (any vendor); a CPU rasterizer is
+            // never used.
+            if is_software_adapter(info.device_type, &info.name) {
                 return Err(RenderError::NoAdapter(format!(
-                    "only software adapter '{}' is available; OG_RENDERER=hardware refuses slow CPU rendering. Use OG_RENDERER=software to opt in, or OG_RENDERER=none for simulation only",
+                    "no hardware GPU: only the software adapter '{}' is available. Run on a machine with a GPU, or set {RENDERER_SWITCH}=none for simulation only",
                     info.name
                 )));
             }
