@@ -1,0 +1,52 @@
+import { file, ref } from "@origingame/engine/author";
+
+export default file.prefab({
+  entity: {
+    name: "player",
+    model: ref("base/kit/kart-player-model"),
+    components: {
+      "og.RigidBody": {
+        kind: "dynamic",
+        mass: 900,
+        linearDamping: 0.06,
+        angularDamping: 0.85,
+        centerOfMass: [0, -0.15, 0],
+        lock: 40,
+        canSleep: false,
+      },
+      "og.Collider": {
+        shape: "box",
+        size: [1.55, 0.52, 2.6],
+        friction: 0.02,
+        restitution: 0.15,
+        layers: 2,
+        mask: 9,
+      },
+      "og.Vehicle": {
+        model: "arcade",
+        drive: "all",
+        wheelBase: 1.85,
+        track: 1.48,
+        wheelRadius: 0.34,
+        mountHeight: 0.18,
+        suspensionRest: 0.30,
+        suspensionTravel: 0.18,
+        suspensionStiffness: 36,
+        compressionDamping: 6.0,
+        reboundDamping: 7.0,
+        antiRollStiffness: 10,
+        rollInfluence: 0,
+        grip: 2.5,
+        engineForce: 1150,
+        maxSpeed: 26,
+        brakeForce: 1600,
+        maxSteer: 0.34,
+        steeringFade: 0.055,
+        ackermann: 0.5,
+        aeroDrag: 0.25,
+        aeroDownforce: 1.4,
+        handbrakeGrip: 0.42,
+      },
+    },
+  },
+});

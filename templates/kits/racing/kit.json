@@ -1,1 +1,7 @@
-{ "name": "racing", "forms": ["2d"], "summary": "Accelerate down a slalom course, steer around barriers and finish with your chassis intact.", "controls": "W accelerates; S brakes; A/D steers. Reach 500m before three collisions." }
+{
+  "name": "racing",
+  "forms": ["3d", "2.5d", "2d"],
+  "views": ["third-person-3d", "isometric-2.5d", "top-down-2d"],
+  "summary": "Multi-form circuit kart racer across 3D chase, isometric 2.5D and top-down 2D with 4-wheel Vehicle physics, turbo boost Ability, track boost pads, PathFollower AI rivals, ordered sensor checkpoints, lap telemetry HUD and results screen.",
+  "controls": "W/Up accelerates; S/Down brakes or reverses; A/D or Left/Right steers; Space/Shift fires turbo boost; C/E drifts. Complete two laps through all checkpoints ahead of the rivals."
+}
