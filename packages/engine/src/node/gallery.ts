@@ -270,11 +270,13 @@ export default og.game({
     page: (world, args) => page(world, Number(args[0] ?? 0)),
     pack: (world, args) => pack(world, args[0] ?? "default"),
     scheme: (world, args) => og.ui.configure(world, { scheme: args[0] === "light" ? "light" : "dark" }),
+    set_scale: (world, args) => { const n = Number(args[0] ?? 1); if (Number.isFinite(n) && n > 0) og.ui.configure(world, { textScale: n }); },
   },
   commandHelp: {
     page: { usage: "<n>", doc: \`Mounts fixture n of \${PAGES.length} on the stage.\` },
     pack: { usage: "<name>", doc: "The style pack everything is dressed in; default is the engine's own." },
     scheme: { usage: "<light|dark>", doc: "The colour scheme." },
+    set_scale: { usage: "<factor>", doc: "The player text scale (e.g. 1.25)." },
   },
 });
 `;
@@ -599,6 +601,8 @@ async function main(): Promise<number> {
   const keys = tableKeys(project, og);
   const size = arg("--size") ?? "1280x720";
   const width = Number(size.split("x")[0]);
+  const locale = arg("--locale");
+  const textScale = arg("--text-scale");
   /** The hard defects, by fixture: a mount that threw, a character no face draws, a filter-budget warning, a raw string key drawn, a word broken across lines, overlaps/warnings from dump_ui, or text under the contrast bar on its drawn ground. */
   const defects: string[] = [];
   // 2, not 1: a cook failure is a broken run, never a lane finding.
@@ -617,12 +621,17 @@ async function main(): Promise<number> {
       mkdirSync(dir, { recursive: true });
       const step = Math.max(STEP, settle + 3);
       const steps = [`${at(1)}:pack:${pack}`, `${at(2)}:scheme:${scheme}`];
+      if (locale) steps.push(`${at(3)}:locale:${locale}`);
+      if (textScale) steps.push(`${at(4)}:set_scale:${textScale}`);
       pages.forEach((n, i) => {
         const t = LEAD + i * step;
         steps.push(`${at(t)}:page:${n}`, `${at(t + settle)}:screenshot`, `${at(t + settle + 1)}:dump_ui`);
       });
       steps.push(`${at(LEAD + pages.length * step + 1)}:quit`);
-      const r = await run(["run", ".", "--headless", "--no-check", "--size", size, "--out", dir, "--commands", steps.join(";")]);
+      const runArgs = ["run", ".", "--headless", "--no-check", "--size", size, "--out", dir];
+      if (locale) runArgs.push("--locale", locale);
+      runArgs.push("--commands", steps.join(";"));
+      const r = await run(runArgs);
       if (!r.ok) {
         // The run broke (a crash, a lost session): say where, with og's last lines.
         const last = readdirSync(dir).filter((f) => /^screenshot-\d+\.png$/.test(f)).length;
