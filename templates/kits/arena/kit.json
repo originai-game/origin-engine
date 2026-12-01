@@ -1,1 +1,9 @@
-{ "name": "arena", "forms": ["2d"], "summary": "Survive a pursuing arena pack, time radial strikes and defeat all six foes.", "controls": "WASD moves; Space strikes nearby foes with a cooldown. Contact costs health." }
+{
+  "name": "arena",
+  "forms": ["3d", "2.5d", "2d"],
+  "views": ["third-person-3d", "isometric-2.5d", "top-down-2d"],
+  "rigs": true,
+  "schemas": ["src/schema/waves.ts", "src/schema/pickups.ts"],
+  "summary": "Colosseum melee arena across 3D third-person, isometric 2.5D and top-down 2D with escalating table-driven AI gladiator waves, 2-hit melee slash combo, charge-limited Dash and radial Shockwave abilities, Heal/Fury status pickups, and outcome screens.",
+  "controls": "WASD move; J/Left Click/Space performs a 2-hit melee slash combo; Shift/E dashes; Q/Right Click unleashes radial Shockwave. Collect mid-arena Heal and Fury orbs and clear all three gladiator waves."
+}
