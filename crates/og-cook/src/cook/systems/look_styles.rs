@@ -9,6 +9,7 @@
 //! running executable; the checkout this crate was built in. A file is read
 //! when the cook first asks for it.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -184,6 +185,53 @@ pub fn fonts_dir() -> Option<&'static Path> {
         packs(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/fonts"))
     })
     .as_deref()
+}
+
+/// The listing an engine package keeps in a built-in directory for the
+/// files it pins instead of carrying (written by `scripts/assets.ts
+/// on-demand` when the package is packed): each file's path in the
+/// directory, with its URL, length and SHA256.
+const ON_DEMAND: &str = "on-demand.json";
+
+/// Where the built-in directory `root` has the source `file`: in `root`
+/// itself, or, for one `root`'s [`ON_DEMAND`] listing pins, in the shared
+/// engine cache, installed there on first use. `None` when `root` neither
+/// has nor pins it.
+pub(crate) fn pinned_source(root: &Path, file: &str) -> Option<Result<PathBuf, String>> {
+    #[derive(serde::Deserialize)]
+    struct Listing {
+        files: Vec<Listed>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Listed {
+        path: String,
+        #[serde(flatten)]
+        pin: crate::cook::pinned::Pin,
+    }
+    let text = std::fs::read(root.join(ON_DEMAND)).ok()?;
+    let listing: Listing = match serde_json::from_slice(&text) {
+        Ok(listing) => listing,
+        Err(e) => return Some(Err(format!("{ON_DEMAND}: {e}"))),
+    };
+    let pin = listing.files.into_iter().find(|f| f.path == file)?.pin;
+    Some((|| {
+        if !pin.valid() {
+            return Err(format!("{ON_DEMAND}: invalid SHA256 or byte length"));
+        }
+        let path = crate::cook::pinned::blob(&pin.sha256)?;
+        // One cook asks for a file several times; it is verified once.
+        static READY: std::sync::Mutex<BTreeSet<PathBuf>> = std::sync::Mutex::new(BTreeSet::new());
+        if READY.lock().expect("pinned files").contains(&path) {
+            return Ok(path);
+        }
+        pin.install(&path).map_err(|e| {
+            format!(
+                "the engine downloads this file when a game first uses it, and it is not in the verified cache (offline or download refused): {e}; connect and cook again"
+            )
+        })?;
+        READY.lock().expect("pinned files").insert(path.clone());
+        Ok(path)
+    })())
 }
 
 /// The directory the built-in styles are read from; `None` when none was

@@ -349,11 +349,19 @@ pub(crate) fn scan_with(
                     let input = file_value
                         .deserialize()
                         .map_err(|e| CookError(format!("{rel}: {e}")))?;
+                    // A file the engine pins instead of carrying is read
+                    // from the shared cache, where its first use installs it.
+                    let located = |file: &str| -> Result<PathBuf, String> {
+                        match source_path::checked(&root, file) {
+                            Ok(path) => Ok(path),
+                            Err(e) => look::pinned_source(&root, file)
+                                .unwrap_or_else(|| Err(e.to_string()))
+                                .map_err(|e| format!("{file}: {e}")),
+                        }
+                    };
                     imported_settings =
                         imports::Settings::new(input, data.as_bytes().to_vec(), &|file| {
-                            let path = source_path::checked(&root, file)
-                                .map_err(|e| format!("{file}: {e}"))?;
-                            std::fs::read(path).map_err(|e| format!("{file}: {e}"))
+                            std::fs::read(located(file)?).map_err(|e| format!("{file}: {e}"))
                         })
                         .map_err(|e| CookError(format!("{rel}: {e}")))?;
                     let input = imported_settings.source().expect("import input");
@@ -364,9 +372,11 @@ pub(crate) fn scan_with(
                             kind.name
                         )));
                     }
-                    external.extend(imported_settings.files.keys().map(|p| root.join(p)));
+                    for file in imported_settings.files.keys() {
+                        external.push(located(file).map_err(CookError)?);
+                    }
                     author_bytes = Some(imported_settings.read(input).map_err(CookError)?);
-                    imported_path = Some(root.join(input));
+                    imported_path = Some(located(input).map_err(CookError)?);
                     kind
                 } else {
                     let kind = super::author::KINDS

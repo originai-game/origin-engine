@@ -33,6 +33,7 @@
 //!   the looks built on it.
 
 pub use super::look_assets::{BUILTINS, MOOD_LAYERS, PRESETS, VARIANT_LAYERS};
+pub(crate) use super::look_styles::pinned_source;
 pub use super::look_styles::{
     StyleFile, fonts_dir, style_licences, style_path, styles, styles_dir,
 };

@@ -127,6 +127,10 @@ for pack in "$here"/../../templates/styles/*/; do
     (cd "$here/styles/$name" && tar -xf -)
 done
 [ -f "$here/styles/shared/LICENSES.md" ] || { echo "pack: shared style assets were not copied into styles/" >&2; exit 1; }
+# The styles' large files a game may never use stay out of the package: og's
+# cook installs one from the asset store when a game first names it
+# (og-cook's look_styles.rs pinned_source).
+bun "$root/scripts/assets.ts" on-demand "$root/templates" styles "$here/styles"
 # The theme recipes and their dimension values (templates/themes) ship in
 # themes/, beside styles/: og's cook compiles a game's theme.json against
 # them (og-cook's ui_themes.rs). The copy is ignored by Git.

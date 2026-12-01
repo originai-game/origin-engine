@@ -12,10 +12,9 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::CookError;
+use crate::cook::pinned::{self, Pin};
 use og_bundle::runtime::ManifestFile;
 use og_core::hash::hash_bytes;
 
@@ -68,106 +67,25 @@ pub(crate) fn model_path() -> Result<PathBuf, String> {
         .find(|p| p.join("motion.json").is_file())
         .ok_or("the engine has no motion.json pin; reinstall the engine")?;
     let text = std::fs::read(package.join("motion.json")).map_err(|e| e.to_string())?;
-    #[derive(serde::Deserialize)]
-    struct Pin {
-        bytes: u64,
-        sha256: String,
-        url: String,
-    }
     let pin: Pin = serde_json::from_slice(&text).map_err(|e| format!("motion.json: {e}"))?;
-    if pin.sha256.len() != 64
-        || !pin.sha256.bytes().all(|b| b.is_ascii_hexdigit())
-        || pin.bytes == 0
-    {
+    if !pin.valid() {
         return Err("motion.json: invalid SHA256 or byte length".into());
     }
-    let verify = |path: &Path| -> Result<(), String> {
-        let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let digest = ring::digest::digest(&ring::digest::SHA256, &bytes);
-        let sha: String = digest.as_ref().iter().map(|b| format!("{b:02x}")).collect();
-        if bytes.len() as u64 != pin.bytes || sha != pin.sha256 {
-            return Err(format!(
-                "{} does not match motion.json (expected {} bytes, SHA256 {})",
-                path.display(),
-                pin.bytes,
-                pin.sha256
-            ));
-        }
-        Ok(())
-    };
     if let Some(path) = std::env::var_os("OG_MOTION_MODEL").filter(|p| !p.is_empty()) {
         let path = PathBuf::from(path);
-        verify(&path)?;
+        pin.verify(&path)?;
         return Ok(path);
     }
     // Development installs may already carry the pin; never mutate the install.
     let bundled = package.join(IN_PACKAGE);
     if bundled.is_file() {
-        verify(&bundled)?;
+        pin.verify(&bundled)?;
         return Ok(bundled);
     }
-    let cache = std::env::var_os("ORIGIN_ENGINE_CACHE")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".cache/origin-engine")))
-        .or_else(|| {
-            std::env::var_os("LOCALAPPDATA").map(|p| PathBuf::from(p).join("origin-engine"))
-        })
-        .ok_or("set ORIGIN_ENGINE_CACHE to install the motion model")?
-        .join("models/motion");
-    std::fs::create_dir_all(&cache).map_err(|e| format!("{}: {e}", cache.display()))?;
-    let path = cache.join(format!("{}.safetensors", pin.sha256));
-    if verify(&path).is_ok() {
-        return Ok(path);
-    }
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let temporary = cache.join(format!(
-        ".{}-{}-{}.part",
-        pin.sha256,
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    let install = || -> Result<(), String> {
-        let output = Command::new("curl")
-            .args([
-                "--fail",
-                "--location",
-                "--silent",
-                "--show-error",
-                "--connect-timeout",
-                "10",
-                "--max-time",
-                "120",
-                "--max-filesize",
-                &pin.bytes.to_string(),
-                "--output",
-            ])
-            .arg(&temporary)
-            .arg(&pin.url)
-            .output()
-            .map_err(|e| format!("cannot start curl: {e}"))?;
-        if !output.status.success() {
-            return Err(format!(
-                "download {} failed: {}",
-                pin.url,
-                String::from_utf8_lossy(&output.stderr).trim()
-            ));
-        }
-        verify(&temporary)?;
-        // Concurrent cooks use separate temporary files and converge on the pin.
-        if verify(&path).is_ok() {
-            return Ok(());
-        }
-        if path.exists() {
-            std::fs::remove_file(&path).map_err(|e| e.to_string())?;
-        }
-        if let Err(e) = std::fs::rename(&temporary, &path) {
-            verify(&path).map_err(|_| e.to_string())?;
-        }
-        Ok(())
-    };
-    let result = install();
-    let _ = std::fs::remove_file(&temporary);
-    result.map_err(|e| format!("motion model is not available in the verified cache (offline or download refused): {e}; connect and cook again, or set OG_MOTION_MODEL to the pinned file (SHA256 {})", pin.sha256))?;
+    let path = pinned::cache()?
+        .join("models/motion")
+        .join(format!("{}.safetensors", pin.sha256));
+    pin.install(&path).map_err(|e| format!("motion model is not available in the verified cache (offline or download refused): {e}; connect and cook again, or set OG_MOTION_MODEL to the pinned file (SHA256 {})", pin.sha256))?;
     Ok(path)
 }
 

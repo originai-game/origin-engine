@@ -8,7 +8,9 @@ GB2312, ASCII, CJK and fullwidth punctuation; the `kern`, `palt`, `halt`,
 punctuation into the atlas (`*.ttf.ogt`: `runtime true`); every other
 character renders from the outlines when a game first shows it. Fusion Pixel
 is also the pixel style's Latin face: its import cooks Latin-1 too, on its
-12-pixel grid (`pixel 12`).
+12-pixel grid (`pixel 12`). An installed engine pins the two variable fonts
+instead of carrying them: the cook installs one in the shared cache when a
+game first names it.
 
 | File | Licence | Origin |
 |---|---|---|

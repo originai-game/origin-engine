@@ -15,6 +15,7 @@
 //! `conform/` is the art contract both share. Each directory's modules are
 //! used back here, so a module is named `cook::<module>` wherever it lives.
 
+mod pinned;
 mod pipeline;
 pub use pipeline::author::project_assets;
 pub use pipeline::delivery::PackReport;

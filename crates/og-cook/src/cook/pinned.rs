@@ -1,0 +1,148 @@
+//! Files the engine pins instead of carrying: a URL, a length and a SHA256.
+//! A cook that needs one installs it once in the shared engine cache
+//! (`ORIGIN_ENGINE_CACHE`, default `~/.cache/origin-engine`) and reads it
+//! there. A verified cache works offline; a missing file offline is an
+//! error, never a cook that silently goes without.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// One pinned file.
+#[derive(Clone, serde::Deserialize)]
+pub(crate) struct Pin {
+    pub bytes: u64,
+    pub sha256: String,
+    pub url: String,
+}
+
+impl Pin {
+    /// Whether the digest and length can name a file.
+    pub(crate) fn valid(&self) -> bool {
+        self.sha256.len() == 64
+            && self.sha256.bytes().all(|b| b.is_ascii_hexdigit())
+            && self.bytes != 0
+    }
+
+    /// Whether `path` holds exactly the pinned bytes.
+    pub(crate) fn verify(&self, path: &Path) -> Result<(), String> {
+        let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let digest = ring::digest::digest(&ring::digest::SHA256, &bytes);
+        let sha: String = digest.as_ref().iter().map(|b| format!("{b:02x}")).collect();
+        if bytes.len() as u64 != self.bytes || sha != self.sha256 {
+            return Err(format!(
+                "{} does not match its pin (expected {} bytes, SHA256 {})",
+                path.display(),
+                self.bytes,
+                self.sha256
+            ));
+        }
+        Ok(())
+    }
+
+    /// Leaves the verified file at `path`, downloading it when it is not
+    /// already there. Concurrent cooks use separate temporary files and
+    /// converge on the pin.
+    pub(crate) fn install(&self, path: &Path) -> Result<(), String> {
+        if self.verify(path).is_ok() {
+            return Ok(());
+        }
+        let dir = path.parent().ok_or("a pinned file needs a directory")?;
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let temporary = dir.join(format!(
+            ".{}-{}-{}.part",
+            self.sha256,
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        // OG_ASSETS_MIRROR, a directory or URL laid out by digest as the
+        // asset store's cache is (scripts/assets.ts), is read first.
+        let mirror = std::env::var("OG_ASSETS_MIRROR")
+            .ok()
+            .filter(|m| !m.is_empty())
+            .map(|m| {
+                format!(
+                    "{}/sha256/{}/{}",
+                    m.trim_end_matches('/'),
+                    &self.sha256[..2],
+                    self.sha256
+                )
+            });
+        let fetch = |from: &str| -> Result<(), String> {
+            if !from.starts_with("http://") && !from.starts_with("https://") {
+                return std::fs::copy(from, &temporary)
+                    .map(|_| ())
+                    .map_err(|e| format!("{from}: {e}"));
+            }
+            let output = Command::new("curl")
+                .args([
+                    "--fail",
+                    "--location",
+                    "--silent",
+                    "--show-error",
+                    "--connect-timeout",
+                    "10",
+                    "--max-time",
+                    "120",
+                    "--max-filesize",
+                    &self.bytes.to_string(),
+                    "--output",
+                ])
+                .arg(&temporary)
+                .arg(from)
+                .output()
+                .map_err(|e| format!("cannot start curl: {e}"))?;
+            if !output.status.success() {
+                return Err(format!(
+                    "download {from} failed: {}",
+                    String::from_utf8_lossy(&output.stderr).trim()
+                ));
+            }
+            Ok(())
+        };
+        let download = || -> Result<(), String> {
+            if !mirror
+                .as_deref()
+                .is_some_and(|m| fetch(m).and_then(|()| self.verify(&temporary)).is_ok())
+            {
+                fetch(&self.url)?;
+                self.verify(&temporary)?;
+            }
+            if self.verify(path).is_ok() {
+                return Ok(());
+            }
+            if path.exists() {
+                std::fs::remove_file(path).map_err(|e| e.to_string())?;
+            }
+            if let Err(e) = std::fs::rename(&temporary, path) {
+                self.verify(path).map_err(|_| e.to_string())?;
+            }
+            Ok(())
+        };
+        let result = download();
+        let _ = std::fs::remove_file(&temporary);
+        result
+    }
+}
+
+/// The shared engine cache.
+pub(crate) fn cache() -> Result<PathBuf, String> {
+    std::env::var_os("ORIGIN_ENGINE_CACHE")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".cache/origin-engine")))
+        .or_else(|| {
+            std::env::var_os("LOCALAPPDATA").map(|p| PathBuf::from(p).join("origin-engine"))
+        })
+        .ok_or_else(|| "set ORIGIN_ENGINE_CACHE to install the engine's pinned files".to_string())
+}
+
+/// Where the cache keeps a file by its digest: the asset store's layout
+/// (`scripts/assets.ts`), so a checkout's cache already holds what an
+/// installed engine asks for.
+pub(crate) fn blob(sha256: &str) -> Result<PathBuf, String> {
+    Ok(cache()?
+        .join("blobs/sha256")
+        .join(&sha256[..2])
+        .join(sha256))
+}

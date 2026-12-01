@@ -116,6 +116,7 @@ bun scripts/assets.ts verify [dir...]
 bun scripts/assets.ts status [dir...]
 bun scripts/assets.ts pin <dir> [--private] <path...>
 bun scripts/assets.ts push [dir...]
+bun scripts/assets.ts on-demand <dir> <subdir> <copy>
 ```
 
 Objects are cached in `$ORIGIN_ENGINE_CACHE/blobs` (default
@@ -124,4 +125,6 @@ overrides the store, `OG_ASSETS_MIRROR` adds a mirror, and private reads and
 uploads use `OG_ASSETS_KEY`, else `OG_PLATFORM_DEVELOPMENT_KEY`. Setup and
 the gate run `ensure` first; landing and release packing reject modified
 pins. `push` is an outward write. Raw generated sources may be private;
-player-facing files must be public.
+player-facing files must be public. A pin with `"delivery": "on-demand"`
+stays out of the packed engine: `on-demand` lists it in the package for the
+cook to install on first use ([release](release.md#1-distribution-and-installation)).

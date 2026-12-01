@@ -80,9 +80,13 @@ renders every slot of the packed creation document and records version,
 commit, renderer and file digests in `looks-render.json`, which archive and
 publish check.
 
-**Optional data.** Motion weights (`engine/motion.json`) are fetched into
-the shared cache only by cooks that use motion. Public wasm drops its name
-section; `publish` stores the named wasm privately.
+**Optional data.** The engine pins some files instead of carrying them: the
+motion weights (`engine/motion.json`) and the style files
+`engine/styles/on-demand.json` lists (the variable CJK fonts). A cook that
+uses one installs it in the shared cache from its pinned URL, checked against
+its length and SHA-256; a verified cache works offline, and `OG_ASSETS_MIRROR`
+is read first. Public wasm drops its name section; `publish` stores the named
+wasm privately. Native binaries ship without their symbol table.
 
 ## 2. Package contents
 

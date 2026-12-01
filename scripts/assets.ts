@@ -2,7 +2,7 @@
 // asset store, addressed by their SHA-256 (docs/ci.md §The asset store). A
 // directory that owns pinned files keeps an `og-assets.json` beside them:
 //
-//   { "files": [{ "path", "sha256", "size", "visibility": "public"|"private", "source"?, "licence"? }] }
+//   { "files": [{ "path", "sha256", "size", "visibility": "public"|"private", "delivery"?: "on-demand", "source"?, "licence"? }] }
 //
 // `path` is relative to the manifest's directory and stays inside it. The
 // manifest names no location: every pin is read from
@@ -14,6 +14,9 @@
 //   bun scripts/assets.ts pin <dir> [--private] <path...>    pin files of dir as they are now, in dir/og-assets.json (created if missing)
 //   bun scripts/assets.ts push [dir...]                      upload every pinned file the store lacks; refuses a file that is not its pin
 //   bun scripts/assets.ts status [dir...]                    list pinned files that are missing or modified
+//   bun scripts/assets.ts on-demand <dir> <subdir> <copy>    for a packed copy of dir/subdir: remove the pins marked `"delivery": "on-demand"`
+//                                                            and list them in copy/on-demand.json ({ files: [{ path, bytes, sha256, url }] }),
+//                                                            from which og's cook installs one in the shared cache when a game first uses it
 //
 // Every machine shares one cache, $ORIGIN_ENGINE_CACHE/blobs/sha256/<ab>/<hex>
 // (default ~/.cache/origin-engine), so a verified cache works offline.
@@ -21,12 +24,12 @@
 // before the store. Reading public objects needs no credentials; push and
 // private objects use OG_ASSETS_KEY, else OG_PLATFORM_DEVELOPMENT_KEY.
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, normalize, relative, resolve } from "node:path";
 
 type Visibility = "public" | "private";
-interface Pin { path: string; sha256: string; size: number; visibility: Visibility; source?: string; licence?: string }
+interface Pin { path: string; sha256: string; size: number; visibility: Visibility; delivery?: "on-demand"; source?: string; licence?: string }
 
 const MANIFEST = "og-assets.json";
 const STORE = (process.env.OG_ASSETS_URL ?? "https://origingame.ai").replace(/\/+$/, "");
@@ -69,6 +72,8 @@ class Manifest {
         || (pin.visibility !== "public" && pin.visibility !== "private")) {
         fail(`${shown(this.file)}: a pin needs path, sha256, size and visibility: ${JSON.stringify(pin)}`);
       }
+      // An installed engine reads it from the store without credentials.
+      if (pin.delivery !== undefined && (pin.delivery !== "on-demand" || pin.visibility !== "public")) fail(`${shown(this.file)}: delivery is "on-demand" on a public pin: ${JSON.stringify(pin)}`);
       this.at(pin.path);
     }
     this.pins = read.files as Pin[];
@@ -310,10 +315,19 @@ if (command === "ensure") {
     if (!response.ok) problems.push(`${shown(path)}: the store answered ${response.status}: ${(await response.text()).slice(0, 300)}`);
   });
   finish(problems, `${all.length} pinned files in the store (${puts.length} uploaded)`);
+} else if (command === "on-demand" && rest.length === 3) {
+  const [dir, subdir, copy] = rest as [string, string, string];
+  const prefix = `${normalize(subdir)}/`;
+  const files = new Manifest(dir).pins
+    .filter((pin) => pin.delivery === "on-demand" && pin.path.startsWith(prefix))
+    .map((pin) => ({ path: pin.path.slice(prefix.length), bytes: pin.size, sha256: pin.sha256, url: storeUrl(pin.sha256) }));
+  for (const file of files) rmSync(join(resolve(copy), normalize(file.path)), { force: true });
+  writeFileSync(join(resolve(copy), "on-demand.json"), `${JSON.stringify({ files }, null, 2)}\n`);
+  console.log(`assets: ${files.length} files of ${shown(join(resolve(dir), subdir))} are installed on demand`);
 } else if (command === "status") {
   const problems = located(manifests(rest)).flatMap(({ pin, path }) =>
     !existsSync(path) ? [`${shown(path)}: missing (bun scripts/assets.ts ensure)`] : matches(path, pin) ? [] : [`${shown(path)}: modified (pin it again, or ensure to restore it)`]);
   finish(problems, "every pinned file is its pin");
 } else {
-  fail("usage: bun scripts/assets.ts ensure [dir...] | verify [dir...] | pin <dir> [--private] <path...> | push [dir...] | status [dir...]");
+  fail("usage: bun scripts/assets.ts ensure [dir...] | verify [dir...] | pin <dir> [--private] <path...> | push [dir...] | status [dir...] | on-demand <dir> <subdir> <copy>");
 }

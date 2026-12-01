@@ -185,3 +185,85 @@ fn typed_icons_load_module_svg_aliases_and_builtin_styles() {
         previous = Some(font);
     }
 }
+
+/// An installed engine pins its large style files instead of carrying them
+/// (`styles/on-demand.json`, written when the engine is packed): the cook
+/// installs one in the shared cache when a game first names it, cooks from
+/// the cache afterwards, and refuses bytes that are not the pin's.
+#[test]
+fn pinned_style_files_install_on_first_use() {
+    let root = TempDir::new("og-pinned-style");
+    let write = |file: &str, text: &str| {
+        let path = root.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write("og-project.json", r#"{"engine":"0.9.0"}"#);
+    write(
+        "project.ts",
+        "import {defineProject} from '@origingame/engine/author'; export default defineProject({name:'pinned',id:'pinned',entry:'src/main.ts'});",
+    );
+    write("src/main.ts", "export default {};");
+    write(
+        "content/styles/test.ts",
+        "import {file,ref} from '@origingame/engine/author'; export default file.pack({fonts:[ref('@styles/shared/InstrumentSans-Regular.ttf')]});",
+    );
+    let face = repo().join("templates/styles/shared/InstrumentSans-Regular.ttf");
+    let bytes = std::fs::read(&face).unwrap();
+    let digest = Command::new("bun")
+        .args(["-e", "console.log(require('node:crypto').createHash('sha256').update(require('node:fs').readFileSync(process.argv[1])).digest('hex'))"])
+        .arg(&face)
+        .output()
+        .unwrap();
+    let sha256 = String::from_utf8_lossy(&digest.stdout).trim().to_string();
+    assert_eq!(sha256.len(), 64, "{}", text(&digest));
+    // The packed styles: the declaration without its font, and the listing.
+    let styles = TempDir::new("og-pinned-style-engine");
+    std::fs::create_dir_all(styles.join("shared")).unwrap();
+    std::fs::copy(
+        repo().join("templates/styles/shared/InstrumentSans-Regular.ttf.ts"),
+        styles.join("shared/InstrumentSans-Regular.ttf.ts"),
+    )
+    .unwrap();
+    let listing = |sha256: &str| {
+        std::fs::write(
+            styles.join("on-demand.json"),
+            format!(
+                r#"{{"files":[{{"path":"shared/InstrumentSans-Regular.ttf","bytes":{},"sha256":"{sha256}","url":{:?}}}]}}"#,
+                bytes.len(),
+                face.to_string_lossy()
+            ),
+        )
+        .unwrap();
+    };
+    let cache = TempDir::new("og-pinned-style-cache");
+    let cook = || {
+        og().args(["cook", ".", "--json"])
+            .env("OG_COOK_CACHE", root.join("cache"))
+            .env("OG_STYLES_DIR", styles.as_path())
+            .env("ORIGIN_ENGINE_CACHE", cache.as_path())
+            .env_remove("OG_ASSETS_MIRROR")
+            .current_dir(&root)
+            .output()
+            .unwrap()
+    };
+    listing(&"0".repeat(64));
+    let out = cook();
+    assert!(!out.status.success(), "a file that is not its pin cooked");
+    assert!(
+        text(&out).contains("does not match its pin"),
+        "{}",
+        text(&out)
+    );
+    listing(&sha256);
+    let installed = cache.join("blobs/sha256").join(&sha256[..2]).join(&sha256);
+    for _ in 0..2 {
+        let out = cook();
+        assert!(out.status.success(), "{}", text(&out));
+        assert_eq!(std::fs::read(&installed).unwrap(), bytes);
+        let bundle = og_cook::runtime::Bundle::open(&root.join("cooked")).unwrap();
+        bundle
+            .load_font("@styles/shared/InstrumentSans-Regular.ttf")
+            .unwrap();
+    }
+}
