@@ -226,22 +226,22 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Focus.ring",
         "the ring a control shows while a keyboard or pad focuses it, unless its own classes style focus-visible: outside the part, a gap off it, so it reads on a filled button and never crosses a label (a drawn part's ring is its silhouette, grown); in the focus colour of the ground it lies on: the scheme of the surface under it (an ancestor's or a backdrop's), and the dark scheme's bare over the scene",
-        "outline-thick outline-focus outline-offset-2",
+        "outline-thick outline-focus outline-offset-2 transition duration-instant",
     ),
     (
         "Button.plate",
         "a button's body: neutral raised glass plate with top specular rim and tactile states (hover, pressed, aria-pressed, selected, disabled, aria-busy)",
-        "rounded-button text-fg bg-linear-to-b from-raised-hi to-raised-lo surface-rim shadow-raise inset-ring-hairline inset-ring-border-strong transition duration-control hover:from-raised-hover-hi hover:to-raised-hover-lo hover:shadow-raise-hover hover:inset-ring-well-rim active:bg-none active:bg-raised-pressed active:shadow-held aria-pressed:bg-none aria-pressed:bg-accent-surface aria-pressed:inset-ring-regular aria-pressed:inset-ring-accent selected:bg-none selected:bg-accent-surface selected:inset-ring-regular selected:inset-ring-accent disabled:text-fg-subtle disabled:bg-none disabled:bg-fill disabled:shadow-none disabled:inset-ring-hairline disabled:inset-ring-border aria-busy:opacity-80",
+        "rounded-button text-fg bg-linear-to-b from-raised-hi to-raised-lo surface-rim shadow-raise inset-ring-hairline inset-ring-border-strong transition duration-instant hover:from-raised-hover-hi hover:to-raised-hover-lo hover:shadow-raise-hover hover:inset-ring-well-rim active:bg-none active:bg-raised-pressed active:shadow-held aria-pressed:bg-none aria-pressed:bg-accent-surface aria-pressed:inset-ring-regular aria-pressed:inset-ring-accent selected:bg-none selected:bg-accent-surface selected:inset-ring-regular selected:inset-ring-accent disabled:text-fg-subtle disabled:bg-none disabled:bg-fill disabled:shadow-none disabled:inset-ring-hairline disabled:inset-ring-border aria-busy:opacity-80",
     ),
     (
         "Button.plate.primary",
-        "the main action: vibrant studio gradient with crisp paired ink and top specular rim",
-        "text-accent-fill-fg bg-linear-to-b from-accent-hi to-accent-lo surface-rim shadow-raise inset-ring-hairline inset-ring-lit hover:brightness-110 hover:shadow-raise-hover active:brightness-95 active:shadow-held aria-pressed:brightness-95 selected:brightness-95",
+        "the main action: vibrant studio gradient with crisp paired ink, top specular rim, and subtle hover bloom",
+        "text-accent-fill-fg bg-linear-to-b from-accent-hi to-accent-lo surface-rim shadow-raise inset-ring-hairline inset-ring-lit hover:brightness-110 hover:-translate-y-px hover:shadow-glow-sm hover:shadow-accent/40 active:brightness-95 active:translate-y-0 active:shadow-held aria-pressed:brightness-95 selected:brightness-95",
     ),
     (
         "Button.plate.danger",
-        "a destructive action: serious crimson gradient with crisp paired ink",
-        "text-danger-fill-fg bg-linear-to-b from-danger-hi to-danger-lo surface-rim shadow-raise inset-ring-hairline inset-ring-lit hover:brightness-110 hover:shadow-raise-hover active:brightness-95 active:shadow-held aria-pressed:brightness-95 selected:brightness-95",
+        "a destructive action: serious crimson gradient with crisp paired ink and hover bloom",
+        "text-danger-fill-fg bg-linear-to-b from-danger-hi to-danger-lo surface-rim shadow-raise inset-ring-hairline inset-ring-lit hover:brightness-110 hover:-translate-y-px hover:shadow-glow-sm hover:shadow-danger/40 active:brightness-95 active:translate-y-0 active:shadow-held aria-pressed:brightness-95 selected:brightness-95",
     ),
     (
         "Button.plate.warning",
@@ -331,22 +331,22 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Checkbox.indicator",
         "a checkbox's box; checked: and indeterminate: follow the checkbox",
-        "flex items-center justify-center size-5 shrink-0 rounded-control bg-fill-strong inset-ring-regular inset-ring-rim-strong text-accent-fg transition duration-instant group-hover/checkbox:inset-ring-accent group-active/checkbox:scale-press checked:bg-accent checked:inset-ring-0 indeterminate:bg-accent indeterminate:inset-ring-0 aria-invalid:inset-ring-danger disabled:opacity-50",
+        "flex items-center justify-center size-5 shrink-0 rounded-control bg-fill-strong inset-ring-regular inset-ring-rim-strong text-accent-fg transition duration-instant group-hover/checkbox:inset-ring-accent group-active/checkbox:scale-press checked:bg-accent checked:inset-ring-0 checked:shadow-glow-sm checked:shadow-accent/35 indeterminate:bg-accent indeterminate:inset-ring-0 aria-invalid:inset-ring-danger disabled:opacity-50",
     ),
     (
         "Radio.indicator",
         "a radio's circle; checked: follows the radio",
-        "flex items-center justify-center size-5 shrink-0 rounded-capsule bg-fill-strong inset-ring-regular inset-ring-rim-strong transition duration-instant group-hover/radio:inset-ring-accent group-active/radio:scale-press checked:inset-ring-accent disabled:opacity-50",
+        "flex items-center justify-center size-5 shrink-0 rounded-capsule bg-fill-strong inset-ring-regular inset-ring-rim-strong transition duration-instant group-hover/radio:inset-ring-accent group-active/radio:scale-press checked:inset-ring-accent checked:shadow-glow-sm checked:shadow-accent/30 disabled:opacity-50",
     ),
     (
         "Radio.dot",
         "the dot inside a checked radio",
-        "size-2.5 rounded-capsule bg-accent scale-0 transition-transform duration-instant group-checked/radio:scale-100",
+        "size-2.5 rounded-capsule bg-accent scale-0 transition-transform ease-spring-[620,28] group-checked/radio:scale-100",
     ),
     (
         "Switch.track",
         "a switch's track, retaining its edge around the checked fill; checked: follows the switch",
-        "relative h-6 w-11 shrink-0 rounded-capsule bg-fill-strong shadow-sunk inset-ring-hairline inset-ring-rim-strong transition duration-200 group-hover/switch:inset-ring-accent group-active/switch:scale-press disabled:opacity-50",
+        "relative h-6 w-11 shrink-0 rounded-capsule bg-fill-strong shadow-sunk inset-ring-hairline inset-ring-rim-strong transition duration-200 group-hover/switch:inset-ring-accent group-active/switch:scale-press checked:inset-ring-accent checked:shadow-glow-sm checked:shadow-accent/35 disabled:opacity-50",
     ),
     (
         "Switch.range",
@@ -356,7 +356,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Switch.thumb",
         "the crisp white thumb that moves along a switch's track (never darkens into a black hole)",
-        "absolute top-0.5 start-0.5 size-5 rounded-capsule bg-knob shadow-raise inset-ring-hairline inset-ring-lit transition-transform duration-200 ease-out group-active/switch:scale-95 checked:translate-x-5 rtl:checked:-translate-x-5",
+        "absolute top-0.5 start-0.5 size-5 rounded-capsule bg-knob shadow-raise inset-ring-hairline inset-ring-lit transition-transform ease-spring-[520,32] group-active/switch:scale-95 checked:translate-x-5 rtl:checked:-translate-x-5",
     ),
     (
         "Tab.item",
@@ -546,7 +546,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Popover.frame",
         "a popover's panel by its trigger",
-        "@Layout.pane flex-col gap-2 w-pane-xs overflow-hidden p-3 rounded-card bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-regular backdrop-saturate-150 surface-rim text-fg shadow-float inset-ring-hairline inset-ring-border transition duration-instant ease-out starting:opacity-0 starting:scale-95 exit:opacity-0",
+        "@Layout.pane flex-col gap-2 w-pane-xs overflow-hidden p-3 rounded-card bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-regular backdrop-saturate-150 surface-rim text-fg shadow-float inset-ring-hairline inset-ring-border transition duration-instant ease-out starting:opacity-0 starting:scale-95 starting:-translate-y-1 exit:opacity-0 exit:duration-90",
     ),
     (
         "Menu.backdrop",
@@ -556,7 +556,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Menu.frame",
         "a menu's popup by its trigger, around its items",
-        "@Layout.pane flex-col w-pane-xs overflow-hidden p-1 rounded-card bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-regular backdrop-saturate-150 surface-rim text-fg shadow-float inset-ring-hairline inset-ring-border transition duration-instant ease-out starting:opacity-0 starting:scale-95 exit:opacity-0 exit:duration-90",
+        "@Layout.pane flex-col w-pane-xs overflow-hidden p-1 rounded-card bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-regular backdrop-saturate-150 surface-rim text-fg shadow-float inset-ring-hairline inset-ring-border transition duration-instant ease-out starting:opacity-0 starting:scale-95 starting:-translate-y-1 exit:opacity-0 exit:duration-90",
     ),
     (
         "Menu.item",
@@ -591,7 +591,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Command.frame",
         "a command palette's panel, around its search field and its list",
-        "@Layout.pane flex-col gap-2 w-full max-w-pane-sm max-h-full overflow-hidden p-2 rounded-card bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin text-fg shadow-float inset-ring-hairline inset-ring-border",
+        "@Layout.pane flex-col gap-2 w-full max-w-pane-sm max-h-full overflow-hidden p-2 rounded-card bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin surface-rim text-fg shadow-float inset-ring-hairline inset-ring-border transition duration-instant ease-out starting:opacity-0 starting:scale-95 exit:opacity-0 exit:duration-90",
     ),
     (
         "Command.item",
@@ -611,7 +611,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Tooltip.frame",
         "a tooltip's frosted bubble",
-        "max-w-64 px-2.5 py-1.5 rounded-control bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin surface-rim text-fg text-xs font-semibold shadow-float inset-ring-hairline inset-ring-border",
+        "max-w-64 px-2.5 py-1.5 rounded-control bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin surface-rim text-fg text-xs font-semibold shadow-float inset-ring-hairline inset-ring-border transition duration-instant ease-out starting:opacity-0 starting:scale-95 exit:opacity-0 exit:duration-90",
     ),
     (
         "Tooltip.arrow",
@@ -1442,12 +1442,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Radial.slice",
         "one selectable wedge item around a radial menu wheel",
-        "rounded-card bg-layer-2/75 text-fg inset-ring-hairline inset-ring-border transition duration-instant hover:bg-layer-3 hover:scale-105",
+        "corner-round rounded-full bg-layer-2/75 text-fg inset-ring-hairline inset-ring-border transition duration-instant hover:bg-layer-3",
     ),
     (
         "Radial.slice.active",
         "the currently hovered or chosen radial menu wedge with opaque accent fill matching text-accent-fg",
-        "bg-accent text-accent-fg inset-ring-regular inset-ring-lit shadow-glow shadow-accent/60 scale-105",
+        "corner-round rounded-full bg-accent text-accent-fg inset-ring-regular inset-ring-lit shadow-glow shadow-accent/60",
     ),
     (
         "Radial.center",
@@ -2029,57 +2029,57 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Badge.frame.accent",
         "an accent badge",
-        "nine-none bg-accent text-accent-fg inset-ring-0",
+        "nine-none bg-accent surface-rim text-accent-fg inset-ring-0",
     ),
     (
         "Badge.frame.success",
         "a success badge",
-        "nine-none bg-success text-success-fg inset-ring-0",
+        "nine-none bg-success surface-rim text-success-fg inset-ring-0",
     ),
     (
         "Badge.frame.warn",
         "a warning badge",
-        "nine-none bg-warn text-warn-fg inset-ring-0",
+        "nine-none bg-warn surface-rim text-warn-fg inset-ring-0",
     ),
     (
         "Badge.frame.danger",
         "a danger badge (unread, alert)",
-        "nine-none bg-danger text-danger-fg inset-ring-0",
+        "nine-none bg-danger surface-rim text-danger-fg inset-ring-0",
     ),
     (
         "Badge.frame.info",
         "an informational badge",
-        "nine-none bg-info text-info-fg inset-ring-0",
+        "nine-none bg-info surface-rim text-info-fg inset-ring-0",
     ),
     (
         "Badge.frame.gold",
         "a gold badge (1st place, best, premium)",
-        "nine-none bg-gold text-gold-fg inset-ring-0",
+        "nine-none bg-gold surface-rim text-gold-fg inset-ring-0",
     ),
     (
         "Badge.frame.silver",
         "a silver badge (2nd place, medal)",
-        "nine-none bg-silver text-silver-fg inset-ring-0",
+        "nine-none bg-silver surface-rim text-silver-fg inset-ring-0",
     ),
     (
         "Badge.frame.bronze",
         "a bronze badge (3rd place, medal)",
-        "nine-none bg-bronze text-bronze-fg inset-ring-0",
+        "nine-none bg-bronze surface-rim text-bronze-fg inset-ring-0",
     ),
     (
         "Badge.frame.epic",
         "an epic rarity badge",
-        "nine-none bg-epic text-epic-fg inset-ring-0",
+        "nine-none bg-epic surface-rim text-epic-fg inset-ring-0",
     ),
     (
         "Badge.frame.legendary",
         "a legendary rarity badge",
-        "nine-none bg-legendary text-legendary-fg inset-ring-0",
+        "nine-none bg-legendary surface-rim text-legendary-fg inset-ring-0",
     ),
     (
         "Badge.frame.mythic",
         "a mythic rarity badge",
-        "nine-none bg-mythic text-mythic-fg inset-ring-0",
+        "nine-none bg-mythic surface-rim text-mythic-fg inset-ring-0",
     ),
     (
         "Badge.frame.muted",

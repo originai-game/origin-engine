@@ -43,6 +43,6 @@
     }
   },
   "params": {
-    "switch-motion": ""
+    "switch-motion": "transition-transform duration-0"
   }
 }

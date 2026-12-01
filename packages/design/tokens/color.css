@@ -54,11 +54,11 @@
   --color-danger-surface: rgb(220 38 38 / 0.12);
   --color-danger-border: rgb(185 28 28 / 0.36);
   --color-danger-fg: #ffffff;
-  --color-success: #116932;
+  --color-success: #0b5a29;
   --color-success-hi: #16a34a;
-  --color-success-lo: #116932;
+  --color-success-lo: #0b5a29;
   --color-success-surface: rgb(22 163 74 / 0.12);
-  --color-success-border: rgb(17 105 50 / 0.36);
+  --color-success-border: rgb(11 90 41 / 0.36);
   --color-success-fg: #ffffff;
   --color-warn: #9a3412;
   --color-warn-hi: #d97706;
@@ -89,7 +89,7 @@
   --color-scrim: rgb(12 18 32 / 0.42);
   --color-scrim-heavy: rgb(12 18 32 / 0.62);
   /* Game resource & award roles */
-  --color-health: #116932;
+  --color-health: #0b5a29;
   --color-mana: #0369a1;
   --color-xp: #6d28d9;
   --color-gold: #7c4d00;
@@ -131,7 +131,7 @@
   --color-hud-accent-ink: #0369a1;
   --color-foe-ink: #b91c1c;
   --color-ally-ink: #0369a1;
-  --color-boon-ink: #116932;
+  --color-boon-ink: #0b5a29;
   --color-fever-ink: #9d174d;
   --color-late-ink: #9a3412;
   --color-key-hi: #f1f5fb;

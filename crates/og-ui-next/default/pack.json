@@ -605,7 +605,7 @@
       "boon-fg": "#011e0f",
       "boon-ink": {
         "dark": "#5ee6a0",
-        "light": "#116932"
+        "light": "#0b5a29"
       },
       "border": {
         "dark": "#334361",
@@ -803,7 +803,7 @@
       },
       "health": {
         "dark": "#127534",
-        "light": "#116932"
+        "light": "#0b5a29"
       },
       "hover": {
         "dark": "#ffffff12",
@@ -1075,11 +1075,11 @@
       },
       "success": {
         "dark": "#4ade80",
-        "light": "#116932"
+        "light": "#0b5a29"
       },
       "success-border": {
         "dark": "#4ade8066",
-        "light": "#1169325c"
+        "light": "#0b5a295c"
       },
       "success-fg": {
         "dark": "#031f0c",
@@ -1091,7 +1091,7 @@
       },
       "success-lo": {
         "dark": "#15803d",
-        "light": "#116932"
+        "light": "#0b5a29"
       },
       "success-surface": {
         "dark": "#22c55e2e",
@@ -1159,7 +1159,7 @@
       },
       "uncommon": {
         "dark": "#4ade80",
-        "light": "#116932"
+        "light": "#0b5a29"
       },
       "uncommon-fg": {
         "dark": "#031f0c",
@@ -1977,21 +1977,21 @@
     "Badge.dot.success": "bg-success",
     "Badge.dot.warn": "bg-warn",
     "Badge.frame": "min-w-5 h-5 px-1.5 rounded-capsule text-2xs font-bold uppercase tracking-label whitespace-nowrap bg-layer-3 text-fg inset-ring-hairline inset-ring-border",
-    "Badge.frame.accent": "nine-none bg-accent text-accent-fg inset-ring-0",
-    "Badge.frame.bronze": "nine-none bg-bronze text-bronze-fg inset-ring-0",
-    "Badge.frame.danger": "nine-none bg-danger text-danger-fg inset-ring-0",
-    "Badge.frame.epic": "nine-none bg-epic text-epic-fg inset-ring-0",
-    "Badge.frame.gold": "nine-none bg-gold text-gold-fg inset-ring-0",
-    "Badge.frame.info": "nine-none bg-info text-info-fg inset-ring-0",
-    "Badge.frame.legendary": "nine-none bg-legendary text-legendary-fg inset-ring-0",
+    "Badge.frame.accent": "nine-none bg-accent surface-rim text-accent-fg inset-ring-0",
+    "Badge.frame.bronze": "nine-none bg-bronze surface-rim text-bronze-fg inset-ring-0",
+    "Badge.frame.danger": "nine-none bg-danger surface-rim text-danger-fg inset-ring-0",
+    "Badge.frame.epic": "nine-none bg-epic surface-rim text-epic-fg inset-ring-0",
+    "Badge.frame.gold": "nine-none bg-gold surface-rim text-gold-fg inset-ring-0",
+    "Badge.frame.info": "nine-none bg-info surface-rim text-info-fg inset-ring-0",
+    "Badge.frame.legendary": "nine-none bg-legendary surface-rim text-legendary-fg inset-ring-0",
     "Badge.frame.muted": "nine-none bg-layer-2 text-fg-muted inset-ring-hairline inset-ring-border-muted",
-    "Badge.frame.mythic": "nine-none bg-mythic text-mythic-fg inset-ring-0",
+    "Badge.frame.mythic": "nine-none bg-mythic surface-rim text-mythic-fg inset-ring-0",
     "Badge.frame.neutral": "nine-none bg-layer-3 text-fg inset-ring-hairline inset-ring-border",
     "Badge.frame.outline": "nine-none bg-transparent text-fg inset-ring-hairline inset-ring-border-strong",
-    "Badge.frame.silver": "nine-none bg-silver text-silver-fg inset-ring-0",
+    "Badge.frame.silver": "nine-none bg-silver surface-rim text-silver-fg inset-ring-0",
     "Badge.frame.soft": "nine-none bg-layer-2/85 text-fg inset-ring-hairline inset-ring-border",
-    "Badge.frame.success": "nine-none bg-success text-success-fg inset-ring-0",
-    "Badge.frame.warn": "nine-none bg-warn text-warn-fg inset-ring-0",
+    "Badge.frame.success": "nine-none bg-success surface-rim text-success-fg inset-ring-0",
+    "Badge.frame.warn": "nine-none bg-warn surface-rim text-warn-fg inset-ring-0",
     "Bar.fill": "transition-layout duration-240 ease-out",
     "Bar.frame": "h-meter overflow-hidden rounded-capsule bg-track shadow-plate ring ring-border",
     "Bar.frame.low": "shadow-glow shadow-critical ring-critical animate-pulse",
@@ -2016,16 +2016,16 @@
     "Boss.figure": "text-base leading-none font-bold tabular-nums text-fg bg-raised-pressed px-1.5 py-0.5 rounded-capsule phone:text-caption",
     "Boss.phase": "bg-shade-deep ring-regular ring-fg",
     "Boss.status": "text-xs font-semibold tracking-label uppercase text-fg bg-raised-pressed px-1.5 rounded-capsule",
-    "Button.plate": "rounded-button text-fg bg-linear-to-b from-raised-hi to-raised-lo surface-rim shadow-raise inset-ring-hairline inset-ring-border-strong transition duration-control hover:from-raised-hover-hi hover:to-raised-hover-lo hover:shadow-raise-hover hover:inset-ring-well-rim active:bg-none active:bg-raised-pressed active:shadow-held aria-pressed:bg-none aria-pressed:bg-accent-surface aria-pressed:inset-ring-regular aria-pressed:inset-ring-accent selected:bg-none selected:bg-accent-surface selected:inset-ring-regular selected:inset-ring-accent disabled:text-fg-subtle disabled:bg-none disabled:bg-fill disabled:shadow-none disabled:inset-ring-hairline disabled:inset-ring-border aria-busy:opacity-80",
+    "Button.plate": "rounded-button text-fg bg-linear-to-b from-raised-hi to-raised-lo surface-rim shadow-raise inset-ring-hairline inset-ring-border-strong transition duration-instant hover:from-raised-hover-hi hover:to-raised-hover-lo hover:shadow-raise-hover hover:inset-ring-well-rim active:bg-none active:bg-raised-pressed active:shadow-held aria-pressed:bg-none aria-pressed:bg-accent-surface aria-pressed:inset-ring-regular aria-pressed:inset-ring-accent selected:bg-none selected:bg-accent-surface selected:inset-ring-regular selected:inset-ring-accent disabled:text-fg-subtle disabled:bg-none disabled:bg-fill disabled:shadow-none disabled:inset-ring-hairline disabled:inset-ring-border aria-busy:opacity-80",
     "Button.plate.contrast": "text-fg-inverse bg-none bg-fg shadow-raise inset-shadow-none inset-ring-0 hover:bg-none hover:bg-fg-muted active:bg-none active:bg-fg-subtle",
-    "Button.plate.danger": "text-danger-fill-fg bg-linear-to-b from-danger-hi to-danger-lo surface-rim shadow-raise inset-ring-hairline inset-ring-lit hover:brightness-110 hover:shadow-raise-hover active:brightness-95 active:shadow-held aria-pressed:brightness-95 selected:brightness-95",
+    "Button.plate.danger": "text-danger-fill-fg bg-linear-to-b from-danger-hi to-danger-lo surface-rim shadow-raise inset-ring-hairline inset-ring-lit hover:brightness-110 hover:-translate-y-px hover:shadow-glow-sm hover:shadow-danger/40 active:brightness-95 active:translate-y-0 active:shadow-held aria-pressed:brightness-95 selected:brightness-95",
     "Button.plate.ghost": "text-fg bg-none bg-transparent shadow-none inset-shadow-none inset-ring-0 hover:bg-none hover:bg-hover hover:shadow-none active:bg-none active:bg-pressed disabled:bg-none disabled:bg-transparent disabled:inset-ring-0",
     "Button.plate.ghost-faint": "text-fg-subtle hover:text-fg-muted bg-none bg-transparent shadow-none inset-shadow-none inset-ring-0 hover:bg-none hover:bg-hover hover:shadow-none active:bg-none active:bg-pressed disabled:bg-none disabled:bg-transparent disabled:inset-ring-0",
     "Button.plate.ghost-muted": "text-fg-muted hover:text-fg bg-none bg-transparent shadow-none inset-shadow-none inset-ring-0 hover:bg-none hover:bg-hover hover:shadow-none active:bg-none active:bg-pressed disabled:bg-none disabled:bg-transparent disabled:inset-ring-0",
     "Button.plate.menu": "relative w-full justify-start py-2 px-4 rounded-button text-fg-muted bg-none bg-transparent shadow-none inset-shadow-none inset-ring-0 hover:bg-none hover:bg-transparent hover:shadow-none hover:inset-ring-0 active:bg-none active:bg-transparent data-current:text-fg focus-visible:text-fg focus-visible:outline-hairline focus-visible:outline-transparent disabled:bg-none disabled:bg-transparent disabled:text-fg-subtle disabled:inset-ring-0",
     "Button.plate.menu-danger": "relative w-full justify-start py-2 px-4 rounded-button text-fg-muted bg-none bg-transparent shadow-none inset-shadow-none inset-ring-0 hover:bg-none hover:bg-transparent hover:shadow-none hover:inset-ring-0 active:bg-none active:bg-transparent data-current:text-danger-fg focus-visible:text-danger-fg focus-visible:outline-hairline focus-visible:outline-transparent disabled:bg-none disabled:bg-transparent disabled:text-fg-subtle disabled:inset-ring-0",
     "Button.plate.outline": "text-fg bg-none bg-transparent shadow-none inset-shadow-none inset-ring-0 hover:bg-none hover:bg-hover hover:shadow-none active:bg-none active:bg-pressed disabled:bg-none disabled:bg-transparent disabled:inset-ring-0 inset-ring-hairline inset-ring-border-strong hover:inset-ring-border-strong",
-    "Button.plate.primary": "text-accent-fill-fg bg-linear-to-b from-accent-hi to-accent-lo surface-rim shadow-raise inset-ring-hairline inset-ring-lit hover:brightness-110 hover:shadow-raise-hover active:brightness-95 active:shadow-held aria-pressed:brightness-95 selected:brightness-95",
+    "Button.plate.primary": "text-accent-fill-fg bg-linear-to-b from-accent-hi to-accent-lo surface-rim shadow-raise inset-ring-hairline inset-ring-lit hover:brightness-110 hover:-translate-y-px hover:shadow-glow-sm hover:shadow-accent/40 active:brightness-95 active:translate-y-0 active:shadow-held aria-pressed:brightness-95 selected:brightness-95",
     "Button.plate.warning": "text-warn-fg bg-linear-to-b from-warn-hi to-warn-lo surface-rim shadow-raise inset-ring-hairline inset-ring-lit hover:brightness-110 hover:shadow-raise-hover active:brightness-95 active:shadow-held aria-pressed:brightness-95 selected:brightness-95",
     "Button.spinner": "size-4 shrink-0 rounded-capsule border-regular border-current border-t-transparent animate-spin",
     "Card.art": "overflow-hidden bg-tile",
@@ -2060,7 +2060,7 @@
     "Celebrate.title": "scheme-dark text-display-3xl phone:text-display-xl font-display font-bold uppercase leading-flat text-gold-hi text-stroke-2 text-stroke-raised-lo text-shadow-tag animate-[fade-out_100ms_1300ms]",
     "Celebrate.value": "scheme-dark font-display text-display-4xl phone:text-display-3xl font-bold leading-flat text-gold-hi text-shadow-tag animate-[fade-out_100ms_1300ms]",
     "Checkbox.dash": "w-2.5 h-0.5 rounded-capsule bg-accent-fg",
-    "Checkbox.indicator": "flex items-center justify-center size-5 shrink-0 rounded-control bg-fill-strong inset-ring-regular inset-ring-rim-strong text-accent-fg transition duration-instant group-hover/checkbox:inset-ring-accent group-active/checkbox:scale-press checked:bg-accent checked:inset-ring-0 indeterminate:bg-accent indeterminate:inset-ring-0 aria-invalid:inset-ring-danger disabled:opacity-50",
+    "Checkbox.indicator": "flex items-center justify-center size-5 shrink-0 rounded-control bg-fill-strong inset-ring-regular inset-ring-rim-strong text-accent-fg transition duration-instant group-hover/checkbox:inset-ring-accent group-active/checkbox:scale-press checked:bg-accent checked:inset-ring-0 checked:shadow-glow-sm checked:shadow-accent/35 indeterminate:bg-accent indeterminate:inset-ring-0 aria-invalid:inset-ring-danger disabled:opacity-50",
     "Checkbox.mark": "size-3.5 text-accent-fg",
     "Chip.frame": "px-2 py-0.5 rounded-control bg-layer-3 text-fg inset-ring-hairline inset-ring-border",
     "Chip.frame.accent": "nine-none bg-accent text-accent-fg inset-ring-0",
@@ -2084,7 +2084,7 @@
     "Combo.multiplier": "text-lg font-bold tabular-nums text-gold text-shadow-tag group-data-idle/combo:text-fg-muted",
     "Combo.plate": "gap-y-1",
     "Command.empty": "px-3 py-4 text-sm text-fg-muted text-center",
-    "Command.frame": "@Layout.pane flex-col gap-2 w-full max-w-pane-sm max-h-full overflow-hidden p-2 rounded-card bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin text-fg shadow-float inset-ring-hairline inset-ring-border",
+    "Command.frame": "@Layout.pane flex-col gap-2 w-full max-w-pane-sm max-h-full overflow-hidden p-2 rounded-card bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin surface-rim text-fg shadow-float inset-ring-hairline inset-ring-border transition duration-instant ease-out starting:opacity-0 starting:scale-95 exit:opacity-0 exit:duration-90",
     "Command.item": "flex-row items-center gap-2.5 min-h-control px-3 rounded-control text-sm font-semibold text-fg transition duration-90 data-highlighted:bg-hover active:bg-pressed disabled:text-fg-subtle",
     "Command.label": "px-3 pt-2 pb-1 text-xs font-bold uppercase tracking-label text-fg-muted",
     "Count.roll": "transition-count duration-400 ease-out",
@@ -2155,7 +2155,7 @@
     "Flow.timing-track": "rounded-capsule bg-material-regular",
     "Flow.timing-zone": "bg-gold",
     "FlowChart.heading": "text-fg",
-    "Focus.ring": "outline-thick outline-focus outline-offset-2",
+    "Focus.ring": "outline-thick outline-focus outline-offset-2 transition duration-instant",
     "Head.frame": "rounded-control bg-surface text-fg-muted",
     "Hero.charge": "absolute inset-x-2 bottom-1 h-1 rounded-capsule bg-scrim overflow-hidden",
     "Hero.charge.fill": "h-full rounded-capsule bg-fg-inverse",
@@ -2217,7 +2217,7 @@
     "Map.north": "",
     "Map.root": "",
     "Menu.backdrop": "absolute inset-0 bg-transparent",
-    "Menu.frame": "@Layout.pane flex-col w-pane-xs overflow-hidden p-1 rounded-card bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-regular backdrop-saturate-150 surface-rim text-fg shadow-float inset-ring-hairline inset-ring-border transition duration-instant ease-out starting:opacity-0 starting:scale-95 exit:opacity-0 exit:duration-90",
+    "Menu.frame": "@Layout.pane flex-col w-pane-xs overflow-hidden p-1 rounded-card bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-regular backdrop-saturate-150 surface-rim text-fg shadow-float inset-ring-hairline inset-ring-border transition duration-instant ease-out starting:opacity-0 starting:scale-95 starting:-translate-y-1 exit:opacity-0 exit:duration-90",
     "Menu.indicator": "flex items-center justify-center size-4.5 shrink-0 text-accent opacity-0 checked:opacity-100",
     "Menu.item": "flex-row items-center gap-2.5 min-h-control px-3 rounded-control text-sm font-semibold text-fg transition duration-90 hover:bg-hover focus:bg-hover active:bg-pressed disabled:text-fg-subtle",
     "Menu.item.danger": "text-danger",
@@ -2327,7 +2327,7 @@
     "Plate.frame.flush": "p-0",
     "Plate.frame.tag": "px-plate-tag-x py-plate-tag-y",
     "Plate.frame.tight": "px-plate-tight-x py-plate-tight-y",
-    "Popover.frame": "@Layout.pane flex-col gap-2 w-pane-xs overflow-hidden p-3 rounded-card bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-regular backdrop-saturate-150 surface-rim text-fg shadow-float inset-ring-hairline inset-ring-border transition duration-instant ease-out starting:opacity-0 starting:scale-95 exit:opacity-0",
+    "Popover.frame": "@Layout.pane flex-col gap-2 w-pane-xs overflow-hidden p-3 rounded-card bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-regular backdrop-saturate-150 surface-rim text-fg shadow-float inset-ring-hairline inset-ring-border transition duration-instant ease-out starting:opacity-0 starting:scale-95 starting:-translate-y-1 exit:opacity-0 exit:duration-90",
     "Press.feedback": "transition-transform ease-spring-[2742,44] active:scale-94 active:duration-50 active:ease-out",
     "Progress.fill": "rounded-capsule bg-linear-to-r from-accent-lo to-accent-hi surface-rim",
     "Progress.indeterminate": "w-2/5 bg-linear-to-r from-transparent via-accent-hi to-transparent animate-shimmer",
@@ -2353,11 +2353,11 @@
     "Radial.fill": "nine-ring bg-success transition-layout duration-fast ease-out",
     "Radial.fill.exhausted": "bg-foe",
     "Radial.sheen": "rounded-full bg-linear-to-b from-sheen to-transparent to-42%",
-    "Radial.slice": "rounded-card bg-layer-2/75 text-fg inset-ring-hairline inset-ring-border transition duration-instant hover:bg-layer-3 hover:scale-105",
-    "Radial.slice.active": "bg-accent text-accent-fg inset-ring-regular inset-ring-lit shadow-glow shadow-accent/60 scale-105",
+    "Radial.slice": "corner-round rounded-full bg-layer-2/75 text-fg inset-ring-hairline inset-ring-border transition duration-instant hover:bg-layer-3",
+    "Radial.slice.active": "corner-round rounded-full bg-accent text-accent-fg inset-ring-regular inset-ring-lit shadow-glow shadow-accent/60",
     "Radial.track": "rounded-full border border-rim ring ring-shade-deep bg-track",
-    "Radio.dot": "size-2.5 rounded-capsule bg-accent scale-0 transition-transform duration-instant group-checked/radio:scale-100",
-    "Radio.indicator": "flex items-center justify-center size-5 shrink-0 rounded-capsule bg-fill-strong inset-ring-regular inset-ring-rim-strong transition duration-instant group-hover/radio:inset-ring-accent group-active/radio:scale-press checked:inset-ring-accent disabled:opacity-50",
+    "Radio.dot": "size-2.5 rounded-capsule bg-accent scale-0 transition-transform ease-spring-[620,28] group-checked/radio:scale-100",
+    "Radio.indicator": "flex items-center justify-center size-5 shrink-0 rounded-capsule bg-fill-strong inset-ring-regular inset-ring-rim-strong transition duration-instant group-hover/radio:inset-ring-accent group-active/radio:scale-press checked:inset-ring-accent checked:shadow-glow-sm checked:shadow-accent/30 disabled:opacity-50",
     "Results.actions": "gap-sm",
     "Results.grade": "min-w-art min-h-art px-sm rounded-card bg-plate-hi text-gold",
     "Results.metric": "min-h-row rounded-card bg-plate-hi text-fg p-md",
@@ -2440,8 +2440,8 @@
     "StrategyMinimap.marker": "ring-hairline ring-fg-inverse outline-hairline outline-fg outline-offset-1",
     "StrategyMinimap.viewport": "rounded-control ring-regular ring-fg inset-ring-regular inset-ring-fg-inverse",
     "Switch.range": "absolute inset-0.5 rounded-capsule bg-linear-to-r from-accent-lo to-accent-hi opacity-0 checked:opacity-100 transition-opacity duration-200",
-    "Switch.thumb": "absolute top-0.5 start-0.5 size-5 rounded-capsule bg-knob shadow-raise inset-ring-hairline inset-ring-lit transition-transform duration-200 ease-out group-active/switch:scale-95 checked:translate-x-5 rtl:checked:-translate-x-5",
-    "Switch.track": "relative h-6 w-11 shrink-0 rounded-capsule bg-fill-strong shadow-sunk inset-ring-hairline inset-ring-rim-strong transition duration-200 group-hover/switch:inset-ring-accent group-active/switch:scale-press disabled:opacity-50",
+    "Switch.thumb": "absolute top-0.5 start-0.5 size-5 rounded-capsule bg-knob shadow-raise inset-ring-hairline inset-ring-lit transition-transform ease-spring-[520,32] group-active/switch:scale-95 checked:translate-x-5 rtl:checked:-translate-x-5",
+    "Switch.track": "relative h-6 w-11 shrink-0 rounded-capsule bg-fill-strong shadow-sunk inset-ring-hairline inset-ring-rim-strong transition duration-200 group-hover/switch:inset-ring-accent group-active/switch:scale-press checked:inset-ring-accent checked:shadow-glow-sm checked:shadow-accent/35 disabled:opacity-50",
     "Tab.count": "min-w-5 px-1 rounded-capsule bg-layer-3 text-xs font-bold leading-snug tabular-nums text-center text-fg-muted group-selected/tab:bg-accent group-selected/tab:text-accent-fg",
     "Tab.indicator": "transition-layout ease-spring-[439,33.5] glide-tab",
     "Tab.item": "flex-row items-center justify-center gap-2 min-h-control px-3 shrink-0 whitespace-nowrap text-sm font-semibold text-fg-muted transition duration-instant hover:text-fg active:bg-pressed selected:text-fg disabled:text-fg-subtle",
@@ -2471,7 +2471,7 @@
     "Toolbar.frame": "flex-row items-center gap-1 p-1 rounded-field bg-layer-2 inset-ring-hairline inset-ring-border",
     "Toolbar.separator": "self-stretch w-px my-1.5 bg-border",
     "Tooltip.arrow": "size-2 rotate-45 bg-plate-lo inset-ring-hairline inset-ring-border",
-    "Tooltip.frame": "max-w-64 px-2.5 py-1.5 rounded-control bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin surface-rim text-fg text-xs font-semibold shadow-float inset-ring-hairline inset-ring-border",
+    "Tooltip.frame": "max-w-64 px-2.5 py-1.5 rounded-control bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin surface-rim text-fg text-xs font-semibold shadow-float inset-ring-hairline inset-ring-border transition duration-instant ease-out starting:opacity-0 starting:scale-95 exit:opacity-0 exit:duration-90",
     "Touch.aim": "size-touch-aim phone-portrait:size-touch-aim-sm rounded-full bg-hud-accent/10 inset-ring-thin inset-ring-hud-accent-hi/60 opacity-0 transition-opacity duration-fast group-data-aiming/disc:opacity-100 group-data-cancel/disc:bg-danger/10 group-data-cancel/disc:inset-ring-danger/70",
     "Touch.aim-knob": "size-touch-knob-sm rounded-full bg-hud-accent-hi/85 shadow-glow-sm group-data-cancel/disc:bg-danger",
     "Touch.arc": "orbit-[180,-40] gap-touch-arc phone-portrait:gap-touch-arc-sm",

@@ -12,7 +12,7 @@
     "Bar.fill": "transition-layout duration-240 ease-out",
     "Bar.trail": "transition-layout duration-trail delay-trail-hold ease-out",
     "Attention.cue": "animate-nudge",
-    "Modal.scrim": "absolute inset-0 bg-scrim transition-opacity duration-180 ease-out starting:opacity-0 exit:opacity-0 exit:duration-120 exit:ease-exit"
+    "Modal.scrim": "absolute inset-0 bg-scrim backdrop-blur-thin transition-opacity duration-180 ease-out starting:opacity-0 exit:opacity-0 exit:duration-120 exit:ease-exit"
   },
   "theme": {
     "duration": {
@@ -40,6 +40,6 @@
     }
   },
   "params": {
-    "switch-motion": "transition-transform duration-200 ease-out"
+    "switch-motion": "transition-transform ease-spring-[520,32]"
   }
 }

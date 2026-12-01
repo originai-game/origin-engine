@@ -763,12 +763,12 @@ pub fn generate_palette(spec: &PaletteSpec, scheme: Scheme) -> Map<String, Value
             let sc = (seed.c * accent_boost).clamp(0.10, 0.26);
             let (ink, _) = solve_ink(
                 Lch {
-                    l: if dark { 0.72 } else { 0.42 },
+                    l: if dark { 0.72 } else { 0.38 },
                     c: sc,
                     h: seed.h,
                 },
                 &grounds,
-                5.2,
+                if dark { 5.2 } else { 5.8 },
                 dark,
             );
             let fg_on = solve_on_fill(&ink, &surface, seed, 4.55);
