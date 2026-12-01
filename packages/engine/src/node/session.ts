@@ -44,6 +44,10 @@ let pending = 0;
 let admitted = 0;
 let stopping = false;
 let idleSince = performance.now();
+// OG_SESSION_IDLE_S keeps a resident host longer, such as on a GPU host that
+// renders captures minutes apart. Default five minutes.
+const idleLimit = Number(process.env.OG_SESSION_IDLE_S ?? 300) * 1000;
+if (!(idleLimit > 0)) throw new Error("OG_SESSION_IDLE_S must be a positive number of seconds");
 const inputs = join(dirname(socketPath), "inputs");
 const active = new Set<AbortController>();
 const log = process.stderr.write.bind(process.stderr);
@@ -201,7 +205,7 @@ process.on("SIGTERM", () => stop());
 process.on("SIGINT", () => stop());
 setInterval(() => {
   const idle = performance.now() - idleSince;
-  if (pending === 0 && (idle > 5 * 60_000 || (idle > 1000 && freemem() < 256 * 1024 * 1024))) {
+  if (pending === 0 && (idle > idleLimit || (idle > 1000 && freemem() < 256 * 1024 * 1024))) {
     log("og session: exiting on idle timeout or low memory\n");
     stop();
   }
