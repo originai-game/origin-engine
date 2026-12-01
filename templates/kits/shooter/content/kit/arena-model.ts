@@ -33,6 +33,17 @@ export default file.model({
         },
       },
       {
+        name: "north-wall",
+        input: {
+          kind: "part",
+          desc: {
+            material: "trim-mat",
+            geometry: { kind: "boxGeometry", desc: { width: 21.2, height: 1.4, depth: 0.4 } },
+            placements: [{ transform: { position: [0, 0.7, -8.8] } }],
+          },
+        },
+      },
+      {
         name: "breach-line",
         input: {
           kind: "part",

@@ -36,6 +36,10 @@ const Run = defineResource("ShooterRun", {
   lastAimZ: f32(-1),
   aims: u32(),
   shots: u32(),
+  wallHits: u32(),
+  aiDetections: u32(),
+  aiNavPlans: u32(),
+  enemyShots: u32(),
   hitTicks: u32(),
   hitSeq: u32(),
 });
@@ -55,14 +59,21 @@ const Drive = defineSystem("KitShooter", {
   state: "session",
   value: "playing",
   after: ["og.combat", "og.abilities"],
-  reads: [og.Input, og.Camera, og.OrbitCamera, og.FirstPersonCamera, og.Damaged, og.Died, og.AbilityUsed],
-  writes: [Run, Enemy, og.Ability, og.AbilityUsed, og.Transform, og.CharacterController, og.Health, og.Hurt, og.Damaged, og.Died, og.HurtVolume, og.HitVolume, og.Projectile, og.Sprite, og.PointerLock, og.Follow2D, og.FollowCamera],
+  reads: [og.Input, og.Camera, og.OrbitCamera, og.FirstPersonCamera, og.Perception, og.HitEvent, og.Damaged, og.Died, og.AbilityUsed],
+  writes: [Run, Enemy, og.AiAgent, og.NavAgent, og.Ability, og.AbilityUsed, og.Transform, og.CharacterController, og.Health, og.Hurt, og.Damaged, og.Died, og.HurtVolume, og.HitVolume, og.Projectile, og.Sprite, og.PointerLock, og.Follow2D, og.FollowCamera],
 }, (_q, time, world) => {
   const r = must(world.resource(Run));
   const hero = world.find("kit-player");
   if (hero === null || r.ended) return;
 
   rigUpdatePointerLock(world);
+
+  for (const hit of world.events(og.HitEvent)) {
+    if (hit.hurt === 0 && hit.target !== hero && !world.has(hit.target, og.Health)) {
+      r.wallHits++;
+      og.assert.reachable("shot stopped on collider");
+    }
+  }
 
   const hits: DamageHit[] = [];
   for (const dmg of world.events(og.Damaged)) {
@@ -77,7 +88,7 @@ const Drive = defineSystem("KitShooter", {
     hits.push({
       id: `hit-${r.hitSeq}`,
       entity: 0,
-      at: `${p.x.toFixed(2)} ${(p.y + (rigMeta.is2d ? 0.6 : 1.1)).toFixed(2)} ${p.z.toFixed(2)}`,
+      at: `${p.x.toFixed(2)} ${(p.y + (rigMeta.is2d ? 0.6 : 1.5)).toFixed(2)} ${p.z.toFixed(2)}`,
       amount: Math.round(dmg.amount),
       kind: dmg.amount >= 2 ? "crit" : "",
     });
@@ -118,7 +129,7 @@ const Drive = defineSystem("KitShooter", {
   const at = position(world, hero);
   const muzzleOrigin = rigMeta.is2d
     ? { x: at.x, y: at.y, z: 0 }
-    : { x: at.x, y: at.y + (rigMeta.isFirstPerson ? 0.55 : 0.3), z: at.z };
+    : { x: at.x, y: at.y + (rigMeta.isFirstPerson ? 0.45 : 0.3), z: at.z };
   const aim = rigAimDirection(world, hero, muzzleOrigin, { x: r.aimX, y: r.aimY, z: r.aimZ });
   const deltaAim = Math.abs(aim.dir.x - r.lastAimX) + Math.abs(aim.dir.y - r.lastAimY) + Math.abs(aim.dir.z - r.lastAimZ);
   if (deltaAim > 0.03) {
@@ -190,8 +201,20 @@ const Drive = defineSystem("KitShooter", {
     r.spawnIn = r.spawned % 3 === 0 ? 2.4 : 0.9;
   }
 
-  const waveStep = advanceWaveTargets(world, hero, r.spawned, aim.dir, time.scaledDt);
+  const waveStep = advanceWaveTargets(world, hero, r.spawned, aim.dir);
   r.breaches += waveStep.breaches;
+  if (waveStep.detections > 0) {
+    r.aiDetections += waveStep.detections;
+    og.assert.reachable("enemy perceived player");
+  }
+  if (waveStep.navPlans > r.aiNavPlans) {
+    r.aiNavPlans = waveStep.navPlans;
+    og.assert.reachable("enemy planned nav path");
+  }
+  if (waveStep.enemyShots > 0) {
+    r.enemyShots += waveStep.enemyShots;
+    og.assert.reachable("enemy fired");
+  }
 
   const healthComp = must(world.get(hero, og.Health));
   const health = Math.max(0, Math.round(healthComp.value));
@@ -315,8 +338,8 @@ export const kit = {
     attachRigCamera(world, hero, {
       height: 15,
       eyeHeight: rigMeta.isFirstPerson ? 0.55 : 0.7,
-      polar: 1.28,
-      shoulderX: 0.65,
+      polar: 1.48,
+      shoulderX: 0.55,
       shoulderY: 0.12,
       offset: { x: 0, y: 15, z: 12 },
       lookOffset: { x: 0, y: 0.6, z: -2.5 },
@@ -343,6 +366,10 @@ export const kit = {
       aimZ: r.aimZ,
       aims: r.aims,
       shots: r.shots,
+      wallHits: r.wallHits,
+      aiDetections: r.aiDetections,
+      aiNavPlans: r.aiNavPlans,
+      enemyShots: r.enemyShots,
     };
   },
 };
