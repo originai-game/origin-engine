@@ -1,1 +1,8 @@
-{ "name": "puzzle-match", "forms": ["2d"], "summary": "Push two crates onto their goals in a compact warehouse puzzle.", "controls": "WASD moves one cell and pushes crates. New game resets a stuck board." }
+{
+  "name": "puzzle-match",
+  "forms": ["2d", "2.5d", "3d"],
+  "views": ["top-down-2d", "isometric-2.5d", "third-person-3d"],
+  "schemas": ["src/schema/gems.ts"],
+  "summary": "Multi-form 6x6 faceted match-3 gem puzzle across top-down 2D, isometric 2.5D and 3D tabletop views with table-driven gem scoring and special line-clear gems, cascade gravity refills via deterministic og.Rng, combo multipliers, deadlock auto-shuffle, click/tap and keyboard cursor swaps, camera shake feedback, and results/game-over routing.",
+  "controls": "Click/tap or drag adjacent gems to swap, or move cursor with WASD/Arrows, press Space/Enter to select, then WASD/Arrows to swap (Q/Space cancels). Match 4+ for line-clear specials and reach the target score before moves run out."
+}
