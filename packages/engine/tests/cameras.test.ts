@@ -161,3 +161,130 @@ test("PanCamera pans, clamps to bounds and replays identically after restore", (
   expect(hashRestored).toBe(hashA);
   engine.destroy();
 });
+
+test("PanCamera perspective drag scales with camera fov and pitch foreshortening", () => {
+  const dragDelta = (fov: number, pitch: number, dx: number, dy: number) => {
+    const engine = start(
+      og.game({
+        systems: [...og.systems.cameras],
+        start(world: World) {
+          const cam = must(world.resource(og.Camera));
+          cam.orthographic = false;
+          cam.fov = fov;
+          cam.zoom = 1;
+          const rig = must(world.spawn({ name: "rig", position: { x: 0, y: 0, z: 0 } }));
+          must(world.insert(rig, og.PanCamera, {
+            dragButton: "right",
+            smoothTime: 0,
+            distance: 20,
+            pitch,
+            yaw: 0,
+          }));
+        },
+      }),
+    );
+    expect(engine.advance(1).ok).toBeTrue();
+    engine.probe.input({ kind: "pointer", action: "down", x: 100, y: 100, button: "right" } as never);
+    expect(engine.advance(1).ok).toBeTrue();
+    engine.probe.input({ kind: "pointer", action: "move", x: 100 + dx, y: 100 + dy, button: "right" } as never);
+    expect(engine.advance(1).ok).toBeTrue();
+    const rig = engine.world.find("rig") as Entity;
+    const t = must(engine.world.get(rig, og.PanCamera)).target;
+    const view = og.ui.viewport(engine.world);
+    engine.destroy();
+    return { target: t, height: view.height };
+  };
+
+  // At pitch = pi/6 (30 deg), sin(pitch) = 0.5 -> vertical drag moves 2x as far on ground as horizontal drag.
+  const pitch30 = Math.PI / 6;
+  const { target: t30, height } = dragDelta(60, pitch30, 50, 50);
+  const expectedPerPx = (2 * 20 * Math.tan((60 * Math.PI) / 360)) / height;
+  expect(t30.x).toBeCloseTo(-50 * expectedPerPx, 3);
+  expect(t30.z).toBeCloseTo((-50 * expectedPerPx) / Math.sin(pitch30), 3);
+  expect(Math.abs(t30.z) / Math.abs(t30.x)).toBeCloseTo(2.0, 3);
+
+  // Narrower FOV (30 deg) produces proportionally smaller world drag per pixel than 60 deg.
+  const { target: tNarrow } = dragDelta(30, pitch30, 50, 0);
+  const fovRatio = Math.tan((30 * Math.PI) / 360) / Math.tan((60 * Math.PI) / 360);
+  expect(Math.abs(tNarrow.x) / Math.abs(t30.x)).toBeCloseTo(fovRatio, 3);
+});
+
+test("Follow2D clamps to active CameraZone without snapping during zone scroll transitions", () => {
+  const engine = start(
+    og.game({
+      systems: [...og.systems.cameras],
+      start(world: World) {
+        const cam = must(world.resource(og.Camera));
+        cam.orthographic = true;
+        cam.height = 10;
+        cam.zoom = 1;
+        // Room A: [0, 0]..[40, 20], Room B: [40, 0]..[80, 20] with 0.5s scroll transition.
+        const zoneA = must(world.spawn({ name: "zoneA" }));
+        must(world.insert(zoneA, og.CameraZone, { min: { x: 0, y: 0 }, max: { x: 40, y: 20 }, scrollTime: 0.5 }));
+        const zoneB = must(world.spawn({ name: "zoneB" }));
+        must(world.insert(zoneB, og.CameraZone, { min: { x: 40, y: 0 }, max: { x: 80, y: 20 }, scrollTime: 0.5 }));
+        // Hero starts near Room A's right edge (x = 38, y = 18).
+        const hero = must(world.spawn({ name: "hero", position: { x: 38, y: 18, z: 0 } }));
+        must(world.insert(hero, og.Follow2D, { smoothTime: 0 }));
+      },
+    }),
+  );
+  // Tick 1 primes Follow2D and activates zoneA; tick 2 applies zoneA clamp to Follow2D.
+  expect(engine.advance(2).ok).toBeTrue();
+  const view = og.ui.viewport(engine.world);
+  const aspect = view.height > 0 && view.width > 0 ? view.width / view.height : 1;
+  const halfH = 5;
+  const halfW = halfH * aspect;
+  const camA = must(engine.world.resource(og.Camera));
+  expect(camA.zoneActive).toBeTrue();
+  expect(camA.position.x).toBeCloseTo(40 - halfW, 3);
+  expect(camA.position.y).toBeCloseTo(20 - halfH, 3);
+
+  // Cross into zoneB (x = 42, y = 10): zoneFromActive starts scrolling; Follow2D must NOT snap to 40 + halfW yet.
+  const hero = engine.world.find("hero") as Entity;
+  must(engine.world.set(hero, og.Transform, { position: { x: 42, y: 10, z: 0 } }));
+  expect(engine.advance(2).ok).toBeTrue();
+  const camMid = must(engine.world.resource(og.Camera));
+  expect(camMid.zoneFromActive).toBeTrue();
+  expect(camMid.zoneScroll).toBeLessThan(1);
+  expect(camMid.position.x).toBeCloseTo(42, 2);
+
+  // Once scroll finishes, Follow2D clamps cleanly inside zoneB (>= 40 + halfW).
+  expect(engine.advance(40).ok).toBeTrue();
+  const camB = must(engine.world.resource(og.Camera));
+  expect(camB.zoneFromActive).toBeFalse();
+  expect(camB.zoneScroll).toBeCloseTo(1, 4);
+  expect(camB.position.x).toBeCloseTo(40 + halfW, 3);
+  engine.destroy();
+});
+
+test("FramingCamera routes solved pose through vcam into CameraBrain", () => {
+  const engine = start(
+    og.game({
+      systems: [...og.systems.cameras],
+      start(world: World) {
+        const vcam = must(world.spawn({ name: "vcam" }));
+        must(world.insert(vcam, og.VirtualCamera, { priority: 10, fov: 50 }));
+        const brain = must(world.resource(og.CameraBrain));
+        brain.enabled = true;
+        brain.blendTime = 0;
+        const subject = must(world.spawn({ name: "subject", position: { x: 0, y: 0, z: 0 } }));
+        must(world.insert(subject, og.FramingCamera, {
+          height: 2,
+          centre: { x: 0, y: 1, z: 0 },
+          beats: [0, 0.4, 0.5, 0.5, 0, 0],
+          vcam,
+        }));
+      },
+    }),
+  );
+  expect(engine.advance(2).ok).toBeTrue();
+  const vcam = engine.world.find("vcam") as Entity;
+  const vcamPos = must(engine.world.get(vcam, og.Transform)).position;
+  const cam = must(engine.world.resource(og.Camera));
+  expect(Math.abs(vcamPos.z)).toBeGreaterThan(1);
+  expect(cam.position.x).toBeCloseTo(vcamPos.x, 3);
+  expect(cam.position.y).toBeCloseTo(vcamPos.y, 3);
+  expect(cam.position.z).toBeCloseTo(vcamPos.z, 3);
+  engine.destroy();
+});

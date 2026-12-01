@@ -57,6 +57,13 @@ interface CameraValue {
   zoom: number;
   orthographic: boolean;
   height: number;
+  zoneActive: boolean;
+  zoneMin: V2;
+  zoneMax: V2;
+  zoneFromActive: boolean;
+  zoneFromMin: V2;
+  zoneFromMax: V2;
+  zoneScroll: number;
 }
 
 interface InputValue {
@@ -448,6 +455,19 @@ export const follow2D = defineSystem(
         x = clamp(x, f.boundsMin.x, Math.max(f.boundsMin.x, f.boundsMax.x));
         y = clamp(y, f.boundsMin.y, Math.max(f.boundsMin.y, f.boundsMax.y));
       }
+      // Keep the smoothed camera inside an active CameraZone once settled (skip while
+      // zoneFromActive is scrolling so draw.rs can ease cleanly from the previous zone).
+      if (cam.orthographic && cam.zoneActive && !(cam.zoneFromActive && cam.zoneScroll < 1)) {
+        const view = ui.viewport(world as never) as { width: number; height: number };
+        const aspect = view.height > 0 && view.width > 0 ? view.width / view.height : 1;
+        const halfH = cam.height / Math.max(0.01, cam.zoom) / 2;
+        const halfW = halfH * aspect;
+        const fin = (n: number) => (Number.isFinite(n) ? n : 0);
+        const clampZone = (v: number, lo: number, hi: number, half: number) =>
+          hi - lo <= 2 * half ? (lo + hi) * 0.5 : clamp(v, lo + half, hi - half);
+        x = clampZone(x, fin(cam.zoneMin.x), fin(cam.zoneMax.x), halfW);
+        y = clampZone(y, fin(cam.zoneMin.y), fin(cam.zoneMax.y), halfH);
+      }
       set(world, e, Follow2D, { lead: { x: leadX, y: leadY }, last: { x: px, y: py }, primed: true }, "og.follow2D");
       if (x !== c.x || y !== c.y) cam.position = { x, y, z: c.z };
       return;
@@ -562,6 +582,7 @@ export const panCamera = defineSystem(
       let dragging = p.dragging;
       let pointer = p.pointer;
       const [sy, cy] = sincos(p.yaw);
+      const [sp, cp] = sincos(p.pitch);
       const right = { x: cy, z: -sy };
       const forward = { x: -sy, z: -cy };
       if (moving && p.enabled) {
@@ -592,9 +613,12 @@ export const panCamera = defineSystem(
               target.x -= dx * worldPerPx;
               target.y += dy * worldPerPx;
             } else {
-              const worldPerPx = (distance * 1.2) / height;
-              target.x += (-right.x * dx + forward.x * dy) * worldPerPx;
-              target.z += (-right.z * dx + forward.z * dy) * worldPerPx;
+              const [sf, cf] = sincos((clamp(cam.fov, 1, 179) * DEG) / 2);
+              const screenPerPx = (2 * distance * (sf / cf)) / Math.max(0.01, cam.zoom) / height;
+              const rightStep = -dx * screenPerPx;
+              const fwdStep = (dy * screenPerPx) / Math.max(0.1, sp);
+              target.x += right.x * rightStep + forward.x * fwdStep;
+              target.z += right.z * rightStep + forward.z * fwdStep;
             }
           }
           if (!i.buttonDown(p.dragButton)) dragging = false;
@@ -640,7 +664,6 @@ export const panCamera = defineSystem(
         }
       } else {
         distance = snap ? goalDistance : distance + (goalDistance - distance) * k;
-        const [sp, cp] = sincos(p.pitch);
         const eye = {
           x: eased.x + distance * cp * sy,
           y: eased.y + distance * sp,
@@ -662,6 +685,7 @@ interface FramingValue {
   ticks: boolean;
   time: number;
   speed: number;
+  vcam: Entity;
 }
 
 /** Numbers per beat in og.FramingCamera.beats: time, screen height, x, y, yaw, pitch. */
@@ -745,7 +769,7 @@ function frameArea(c: V3, width: number, depth: number, sy: number, cy: number, 
 /** og.framingCamera: the subject's height and place in the frame, and the view's yaw and pitch, per beat. */
 export const framingCamera = defineSystem(
   "og.framingCamera",
-  { reads: [Transform], writes: [FramingCamera, Camera] },
+  { reads: [], writes: [Transform, FramingCamera, Camera] },
   (q: QueryLike, time: { scaledDt: number }, world: World) => {
     for (const a of q.archetypes()) {
       if (a.count === 0) continue;
@@ -791,7 +815,7 @@ export const framingCamera = defineSystem(
         };
         eye = { x: c.x - d * ray.x, y: c.y - d * ray.y, z: c.z - d * ray.z };
       }
-      deliver(world, 0 as Entity, eye, { x: eye.x + forward.x, y: eye.y + forward.y, z: eye.z + forward.z }, "og.framingCamera");
+      deliver(world, f.vcam, eye, { x: eye.x + forward.x, y: eye.y + forward.y, z: eye.z + forward.z }, "og.framingCamera");
       return;
     }
   },
