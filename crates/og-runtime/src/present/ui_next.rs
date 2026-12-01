@@ -774,6 +774,15 @@ pub fn og_engine_ui_patch(world: u32, bytes: &[u8]) -> Vec<u8> {
     match crate::engine::engine(world) {
         // A world: the TS renderer's ops and the game's stores.
         Ok(eng) => {
+            // Before the first tick og.ui.begin has recorded no frame: a
+            // mount's batches resolve and measure on the surface as it is
+            // now, in its unit, never on an empty frame.
+            if eng.state.borrow().ui_frame.tick == 0 {
+                let css = crate::bind::modules::viewport_of(world);
+                let unit = crate::bind::modules::unit_of(&eng, &css);
+                let frame = &mut eng.state.borrow_mut().ui_frame;
+                (frame.css, frame.unit) = (css, unit);
+            }
             if !patch.stores {
                 eng.render
                     .borrow_mut()
