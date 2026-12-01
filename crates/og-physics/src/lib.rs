@@ -275,6 +275,8 @@ impl PhysicsSystem {
     /// exists this system does no gathering or synchronization: queries read
     /// what the preceding step left. Schedule before gameplay, after terrain
     /// restore replay. It never advances physics or consumes queued pushes.
+    /// A world with nothing to simulate builds none, as the step builds none
+    /// (tick.rs): its queries find nothing.
     pub fn query_system(
         &self,
     ) -> (
@@ -315,7 +317,8 @@ impl PhysicsSystem {
     /// Gameplay systems run before physics, so they see the tick-start state.
     /// Refused until `query_system`, `query(world)` or a step initializes it.
     pub fn tick_query(&self) -> Result<PhysicsQuery> {
-        if !has_sim(&lock(&self.shared)) {
+        let shared = lock(&self.shared);
+        if !has_sim(&shared) && !shared.nothing {
             return Err(Error::new(
                 ErrorKind::Invalid,
                 "physics queries need initialization: schedule og.physics.queries before gameplay, or call query(world) between ticks",
@@ -724,6 +727,18 @@ fn initialize_sim(settings: &Physics, dt: f32, scene: &Scene, shared: &mut Share
     if has_sim(shared) {
         return Ok(());
     }
+    // A game without physics never builds rapier's world, so its code stays
+    // in the physics modules (docs/web-export.md §Modules).
+    shared.nothing = scene.is_empty();
+    if shared.nothing {
+        return check_profile(settings.profile);
+    }
+    build_sim(settings, dt, scene, shared)
+}
+
+// A guarded entry into the engine's physics modules (wasm-modules.json).
+#[inline(never)]
+fn build_sim(settings: &Physics, dt: f32, scene: &Scene, shared: &mut Shared) -> Result<()> {
     outside(|| {
         match settings.profile {
             PROFILE_3D => {

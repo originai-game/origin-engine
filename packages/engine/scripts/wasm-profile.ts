@@ -2,9 +2,9 @@
 // (scripts/wasm-split.ts): loads a module instrumented by `wasm-split
 // --instrument` with its glue, creates a game of one entity in each
 // profile (one module serves 2D and 3D games), ticks it, snapshots, hashes
-// and restores it, ticks again, and writes the module's profile. Those
-// functions stay in the split primary, so such a game loads no split
-// module.
+// and restores it, ticks again, destroys it, and writes the module's
+// profile. Those functions stay in the split primary, so such a game loads
+// no split module.
 //
 //   bun scripts/wasm-profile.ts <glue.js> <instrumented.wasm> <profile out>
 
@@ -36,6 +36,7 @@ for (const project of [undefined, { profile: "2d" as const }]) {
   const restored = engine.world.restore(snapshot.value);
   if (!restored.ok) throw new Error(restored.reason);
   engine.advance(30);
+  engine.destroy();
 }
 const ex = exports as unknown as { memory: WebAssembly.Memory; __write_profile: (at: number, length: number) => number };
 const pages = 16;

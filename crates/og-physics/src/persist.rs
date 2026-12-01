@@ -38,6 +38,12 @@ pub(super) fn reload_restored(shared: &mut Shared, handle: u64) -> Result<bool> 
     let Some(source) = shared.restored.take() else {
         return Ok(false);
     };
+    reload(shared, handle, source)
+}
+
+// A guarded entry into the engine's physics modules (wasm-modules.json).
+#[inline(never)]
+fn reload(shared: &mut Shared, handle: u64, source: Restored) -> Result<bool> {
     if !source.holes.iter().any(|h| h.key.mesh == handle) {
         shared.restored = Some(source);
         return Ok(false);
@@ -185,6 +191,7 @@ impl StateBlock for PhysicsState {
         shared.garment_poses.clear();
         shared.sim3 = None;
         shared.sim2 = None;
+        shared.nothing = false;
         let saved = decoded.map(|d| {
             *d.downcast::<Saved>()
                 .expect("decoded by PhysicsState::decode")

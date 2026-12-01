@@ -7,6 +7,7 @@ pub struct PhysicsQuery {
 
 // Clone only the simulation handle under Shared. Shape lookup is likewise
 // completed before this macro: no BVH traversal holds the asset/state lock.
+// A world with nothing to simulate has no simulation: nothing is found.
 macro_rules! query_sim {
     ($self:ident, |$q:ident $(, $shape:ident = ($desc:expr))?| $run:expr) => {{
         let (sim3, sim2) = {
@@ -23,7 +24,7 @@ macro_rules! query_sim {
                 let $q = lock(&sim);
                 $run
             } else {
-                Err(Error::new(ErrorKind::Invalid, "physics queries need an initialized simulation"))
+                Ok(Default::default())
             }
         })
     }};

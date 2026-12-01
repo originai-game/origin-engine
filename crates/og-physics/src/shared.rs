@@ -72,6 +72,9 @@ pub type MeshSource = Arc<dyn Fn(u64) -> Option<MeshDesc> + Send + Sync>;
 pub(crate) struct Shared {
     pub sim3: Option<Arc<Mutex<Box<dim3::Sim>>>>,
     pub sim2: Option<Arc<Mutex<Box<dim2::Sim>>>>,
+    /// Initialization found nothing to simulate and built no simulation:
+    /// queries answer that nothing is there until a step builds one.
+    pub nothing: bool,
     /// Meshes registered with new geometry since the last step; colliders
     /// built from them are rebuilt.
     pub stale_meshes: BTreeSet<u64>,
