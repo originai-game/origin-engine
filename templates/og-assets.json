@@ -841,12 +841,6 @@
       "visibility": "public"
     },
     {
-      "path": "styles/cjk/NotoSansSC-Bold.ttf",
-      "sha256": "44544b20366015b6c0ebe8f332436c99b9657eaf02eeed7282c4733d12d15d19",
-      "size": 2244900,
-      "visibility": "public"
-    },
-    {
       "path": "styles/cjk/NotoSansSC-Regular.ttf",
       "sha256": "0e2e7352f6ee0d33acf6f71a2e50de97f121f044ce59a400fec749ea2cbeaffd",
       "size": 2245676,
@@ -856,12 +850,6 @@
       "path": "styles/cjk/NotoSansSC[wght].ttf",
       "sha256": "a3041811a78c361b1de50f953c805e0244951c21c5bd412f7232ef0d899af0da",
       "size": 17772300,
-      "visibility": "public"
-    },
-    {
-      "path": "styles/cjk/NotoSerifSC-SemiBold.ttf",
-      "sha256": "8b6b023704395fbe21784164caa19c015d10089b4cbb481d1271ce1aec189321",
-      "size": 3114696,
       "visibility": "public"
     },
     {
