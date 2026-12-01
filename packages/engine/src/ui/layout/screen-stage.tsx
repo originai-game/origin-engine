@@ -91,8 +91,8 @@ const BODY_CLASS: Record<UiScreenArrangement, string> = {
 };
 
 const ASIDE_CLASS: Record<UiScreenArrangement, string> = {
-  "rail-start": "@Layout.fill min-w-0 flex-col items-end justify-end",
-  "rail-end": "@Layout.fill min-w-0 flex-col items-start justify-end",
+  "rail-start": "@Layout.fill self-stretch min-w-0 flex-col items-end justify-end",
+  "rail-end": "@Layout.fill self-stretch min-w-0 flex-col items-start justify-end",
   center: "w-full @Layout.content flex-col items-center",
   split: "@Layout.fill min-w-0 flex-col",
   "bottom-stack": "w-full @Layout.content flex-col",
@@ -144,7 +144,7 @@ export function ScreenStage(props: ScreenStageProps) {
       return `w-full ${cap} mx-auto @Layout.pane max-h-full flex-col ${packClass("Screen", "main")} ${props.mainClass ?? ""}`;
     }
     if (arr === "sheet") {
-      return `w-full @Layout.pane max-h-[85%] overflow-hidden rounded-t-panel bg-surface-raised border-t border-rim shadow-overlay flex-col ${packClass("Sheet", "frame")} ${packClass("Screen", "main")} ${props.mainClass ?? ""}`;
+      return `w-full @Layout.pane max-h-11/12 flex-col transition duration-base ease-out starting:opacity-0 starting:translate-y-8 ${packClass("Screen", "main")} ${props.mainClass ?? ""}`;
     }
     return `w-full ${cap} mx-auto @Layout.pane max-h-full flex-col ${packClass("Screen", "main")} ${props.mainClass ?? ""}`;
   };
@@ -176,7 +176,7 @@ export function ScreenStage(props: ScreenStageProps) {
         <View class="absolute inset-0 pointer-events-none bg-glass backdrop-blur-regular" />
       </Show>
       <Show when={props.mood !== undefined}>
-        <View class={`absolute inset-0 pointer-events-none ${packClass("Screen", "mood", props.mood)}`} />
+        <View class={`absolute inset-0 pointer-events-none transition-opacity duration-slow ease-out starting:opacity-0 ${packClass("Screen", "mood", props.mood)}`} />
       </Show>
       <View class="absolute inset-0 p-hud">
         <View

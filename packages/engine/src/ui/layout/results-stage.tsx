@@ -119,14 +119,16 @@ export function ResultsStage(props: ResultsStageProps) {
             </Show>
           </View>
           <Show when={props.grade}>
-            <View class={`@Layout.content items-center justify-center gap-xs px-md py-sm ${packClass("Plate", "frame", "tight")}`}>
-              <Text
-                role="heading"
-                label={props.gradeLabel}
-                class={`@Layout.text text-center text-display-xl @max-reflow/results-stage:text-display-md font-display font-bold leading-flat group-data-not-cleared/results-stage:text-foe-ink ${packClass("Results", "grade")}`}
-              >
-                {props.grade}
-              </Text>
+            <View class={`@Layout.content items-center justify-center gap-xs p-sm ${packClass("Plate", "frame", "tight")}`}>
+              <View class={`items-center justify-center ${packClass("Results", "grade")}`}>
+                <Text
+                  role="heading"
+                  label={props.gradeLabel}
+                  class="@Layout.text text-center text-display-xl @max-reflow/results-stage:text-display-md font-display font-bold leading-flat group-data-not-cleared/results-stage:text-foe-ink"
+                >
+                  {props.grade}
+                </Text>
+              </View>
               <Show when={props.gradeLabel}>
                 <Text class="text-xs font-semibold uppercase tracking-label text-fg-muted">{props.gradeLabel}</Text>
               </Show>
@@ -136,12 +138,14 @@ export function ResultsStage(props: ResultsStageProps) {
         <Show when={props.progression} keyed>
           {(progression) => (
             <View class="@Layout.content flex-row items-center gap-md">
-              <Text
-                class={`@Layout.content min-w-control min-h-control flex items-center justify-center text-center text-title font-bold tabular-nums text-epic ${packClass("Plate", "frame", "tight")}`}
+              <View
+                class={`@Layout.content min-w-control min-h-control items-center justify-center ${packClass("Plate", "frame", "tight")}`}
                 label={progression().label}
               >
-                {progression().level}
-              </Text>
+                <Text class="@Layout.text text-center text-title leading-flat font-bold tabular-nums text-epic">
+                  {progression().level}
+                </Text>
+              </View>
               <View class="@Layout.fill min-w-0 gap-xs">
                 <View class="flex-row flex-wrap justify-between gap-sm">
                   <Text class="text-xs text-fg-muted">{progression().label}</Text>

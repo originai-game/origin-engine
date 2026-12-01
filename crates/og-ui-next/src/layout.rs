@@ -929,7 +929,7 @@ impl Layout {
                 Some(ScreenRulePatch {
                     arrangement: Some(ScreenArrangement::Sheet),
                     measure: Some(LayoutMeasure::Full),
-                    padding: Some(16.0),
+                    padding: Some(12.0),
                     show_aside: Some(false),
                     ..Default::default()
                 }),
@@ -958,7 +958,7 @@ impl Layout {
                     Some(ScreenRulePatch {
                         arrangement: Some(ScreenArrangement::Sheet),
                         measure: Some(LayoutMeasure::Full),
-                        padding: Some(16.0),
+                        padding: Some(12.0),
                         ..Default::default()
                     }),
                     Some(ScreenRulePatch {
@@ -1020,7 +1020,7 @@ impl Layout {
                 Some(ScreenRulePatch {
                     arrangement: Some(ScreenArrangement::Sheet),
                     measure: Some(LayoutMeasure::Full),
-                    padding: Some(16.0),
+                    padding: Some(12.0),
                     show_aside: Some(false),
                     ..Default::default()
                 }),

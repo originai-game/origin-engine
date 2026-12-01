@@ -813,6 +813,18 @@ impl Tree {
                             (p, self.els[p as usize].node)
                         }
                     };
+                    if p != NONE {
+                        let mut anc = p;
+                        while anc != NONE {
+                            if anc == child {
+                                return Err(format!(
+                                    "og.ui: cannot insert node {} into itself or its descendant {}",
+                                    op.child, parent
+                                ));
+                            }
+                            anc = self.els[anc as usize].parent;
+                        }
+                    }
                     let sibling = match before {
                         u32::MAX => None,
                         id => Some(self.op(id)?),

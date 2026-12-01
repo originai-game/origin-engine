@@ -83,7 +83,7 @@ export default file.layout({
       showAside: true,
       showFooter: true,
       overrides: {
-        phonePortrait: { arrangement: 'sheet', measure: 'full', padding: 16, showAside: false },
+        phonePortrait: { arrangement: 'sheet', measure: 'full', padding: 12, showAside: false },
       },
     },
   },

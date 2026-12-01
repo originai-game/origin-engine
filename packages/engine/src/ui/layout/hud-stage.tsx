@@ -74,18 +74,18 @@ const ZONE_BASE: Record<UiHudZone, string> = {
   floating: "absolute inset-0 pointer-events-none",
 };
 
-/** Corner-anchored `transform-origin` per zone so scaled docks stay pinned to their edge. */
-const ZONE_ORIGIN: Record<UiHudZone, string> = {
-  "top-start": "0% 0%",
-  "top-center": "50% 0%",
-  "top-end": "100% 0%",
-  "center-start": "0% 50%",
-  center: "50% 50%",
-  "center-end": "100% 50%",
-  "bottom-start": "0% 100%",
-  "bottom-center": "50% 100%",
-  "bottom-end": "100% 100%",
-  floating: "50% 50%",
+/** Corner-anchored RTL-aware `transform-origin` classes per zone so scaled docks stay pinned to their edge. */
+const ZONE_ORIGIN_CLASS: Record<UiHudZone, string> = {
+  "top-start": "origin-[0%_0%] rtl:origin-[100%_0%]",
+  "top-center": "origin-[50%_0%]",
+  "top-end": "origin-[100%_0%] rtl:origin-[0%_0%]",
+  "center-start": "origin-[0%_50%] rtl:origin-[100%_50%]",
+  center: "origin-[50%_50%]",
+  "center-end": "origin-[100%_50%] rtl:origin-[0%_50%]",
+  "bottom-start": "origin-[0%_100%] rtl:origin-[100%_100%]",
+  "bottom-center": "origin-[50%_100%]",
+  "bottom-end": "origin-[100%_100%] rtl:origin-[0%_100%]",
+  floating: "origin-[50%_50%]",
 };
 
 export interface HudDockProps {
@@ -135,7 +135,7 @@ export function HudDock(props: HudDockProps): UiChild {
     return (
       <Show when={!resolved().hidden}>
         <View
-          class={`pointer-events-auto @Layout.text @container ${resolved().zone === "floating" ? "absolute inset-0" : ""} ${DIRECTION_CLASS[resolved().direction]} ${ALIGN_CLASS[resolved().align]} ${packClass("Hud", "dock")} ${props.class ?? ""}`}
+          class={`pointer-events-auto @Layout.text @container ${resolved().zone === "floating" ? "absolute inset-0" : ""} ${DIRECTION_CLASS[resolved().direction]} ${ALIGN_CLASS[resolved().align]} ${resolved().scale !== 1 ? ZONE_ORIGIN_CLASS[resolved().zone] : ""} ${packClass("Hud", "dock")} ${props.class ?? ""}`}
           data-hud-slot={props.slot}
           data-compact={resolved().compact}
           data-anchor-obstacle={resolved().zone !== "floating"}
@@ -143,7 +143,6 @@ export function HudDock(props: HudDockProps): UiChild {
             gap: resolved().gap,
             opacity: resolved().opacity < 1 ? resolved().opacity : undefined,
             transform: resolved().scale !== 1 ? `scale(${resolved().scale})` : undefined,
-            transformOrigin: resolved().scale !== 1 ? ZONE_ORIGIN[resolved().zone] : undefined,
           }}
         >
           {render()}
@@ -222,7 +221,7 @@ export function HudStage(props: HudStageProps) {
     const s = entry.resolved;
     return (
       <View
-        class={`pointer-events-auto ${s().zone.startsWith("center") ? "@Layout.fill justify-center" : "@Layout.text"} min-h-0 max-h-full @container ${s().zone === "floating" ? "absolute inset-0" : ""} ${DIRECTION_CLASS[s().direction]} ${s().zone.startsWith("center") ? "items-stretch" : ALIGN_CLASS[s().align]} ${packClass("Hud", "dock")} ${entry.class() ?? ""} ${sheet ? "w-full max-w-full" : ""}`}
+        class={`pointer-events-auto ${s().zone.startsWith("center") ? "@Layout.fill justify-center" : "@Layout.text"} min-h-0 max-h-full @container ${s().zone === "floating" ? "absolute inset-0" : ""} ${DIRECTION_CLASS[s().direction]} ${s().zone.startsWith("center") ? "items-stretch" : ALIGN_CLASS[s().align]} ${s().scale !== 1 ? ZONE_ORIGIN_CLASS[s().zone] : ""} ${packClass("Hud", "dock")} ${entry.class() ?? ""} ${sheet ? "w-full max-w-full" : ""}`}
         data-hud-slot={entry.slot()}
         data-compact={s().compact}
         data-anchor-obstacle={s().zone !== "floating"}
@@ -230,7 +229,6 @@ export function HudStage(props: HudStageProps) {
           gap: s().gap,
           opacity: s().opacity < 1 ? s().opacity : undefined,
           transform: s().scale !== 1 ? `scale(${s().scale})` : undefined,
-          transformOrigin: s().scale !== 1 ? ZONE_ORIGIN[s().zone] : undefined,
         }}
       >
         {entry.render()}
@@ -348,7 +346,7 @@ export function HudStage(props: HudStageProps) {
             <ModalPrimitive.Panel
               role="dialog"
               label={entry().label()}
-              class={`${packClass("Sheet", "frame")} h-full @Layout.pane max-h-full overflow-hidden`}
+              class={`${packClass("Sheet", "frame")} @Layout.pane max-h-5/6 overflow-hidden`}
               onSwipe={(e: UiEvent) => {
                 if (e.key === "down") entry().onClose()?.(e);
               }}

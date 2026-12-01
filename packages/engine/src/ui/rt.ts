@@ -93,6 +93,10 @@ export class Renderer {
   private readonly kids = new Map<number, Set<number>>();
   /** Each `Scroll`'s built-in vertical & horizontal bar tracks `[verticalId, horizontalId]`. */
   private readonly bars = new Map<number, [number, number]>();
+  /** Per-scroll axis bar visibility `[showV, showH]`. */
+  private readonly barVisibility = new Map<number, [boolean, boolean]>();
+  /** Raw `contentClass` supplied for a `<Scroll>`'s inner document. */
+  private readonly docContentClass = new Map<number, string>();
   /** A viewport's intrinsic document; only the viewport participates in its parent's flex sizing. */
   private readonly documents = new Map<number, UiNode>();
   private readonly parents = new Map<number, number>();
@@ -167,22 +171,34 @@ export class Renderer {
     if (tag === "scroll") {
       this.scrollbar(node);
       const document = this.element("view");
-      this.setClass(document, "@Layout.document");
+      this.barVisibility.set(node.id, [true, true]);
       this.insert(node.id, document, null);
       this.documents.set(node.id, document);
+      this.emitDocumentClass(node.id);
       this.emitClass(node);
     }
     return node;
   }
-  private static readonly VBAR_CLASS = "@Scrollbar.track";
-  private static readonly HBAR_CLASS = "@Scrollbar.track top-auto bottom-0.5 start-1 end-1 w-auto h-2.5 pointer-coarse:h-1.5 flex-row items-center";
+  private static readonly VBAR_CLASS = "@Scrollbar.track group-data-overflow-x/scroll:bottom-3.5";
+  private static readonly HBAR_CLASS = "@Scrollbar.track.horizontal group-data-overflow-y/scroll:end-3.5";
+
+  private emitDocumentClass(scrollId: number): void {
+    const document = this.documents.get(scrollId);
+    if (!document) return;
+    const [showV, showH] = this.barVisibility.get(scrollId) ?? [true, true];
+    const extra = this.docContentClass.get(scrollId) ?? "";
+    const gutterV = showV && !/\bpe-/.test(extra) ? " group-data-overflow-y/scroll:pe-3.5" : "";
+    const gutterH = showH && !/\bpb-/.test(extra) ? " group-data-overflow-x/scroll:pb-3.5" : "";
+    this.setClass(document, `@Layout.document${gutterV}${gutterH}${extra ? ` ${extra}` : ""}`);
+  }
 
   /**
    * A `Scroll`'s own dual-axis bars (vertical + horizontal): each track sits
-   * pinned over its edge (`Scrollbar.track`, `Scrollbar.thumb`), whose thumb
-   * the tree sizes and moves along that axis and automatically hides while
-   * that axis has no overflow. `scrollbar={false}` hides both; `"x"` or `"y"`
-   * shows only one axis.
+   * pinned over its edge (`Scrollbar.track` / `Scrollbar.track.horizontal`,
+   * `Scrollbar.thumb` / `Scrollbar.thumb.horizontal`), whose thumb the tree
+   * sizes and moves along that axis and automatically hides while that axis
+   * has no overflow. `scrollbar={false}` hides both; `"x"` or `"y"` shows
+   * only one axis.
    */
   private scrollbar(scroll: UiNode): void {
     const vTrack = this.alloc();
@@ -207,7 +223,7 @@ export class Renderer {
       { op: "setProp", id: hTrack.id, name: "role", value: "scrollbar" },
       { op: "setProp", id: hTrack.id, name: "data-axis", value: "x" },
       { op: "create", id: hThumb.id, tag: "view" },
-      { op: "setClass", id: hThumb.id, text: "@Scrollbar.thumb" },
+      { op: "setClass", id: hThumb.id, text: "@Scrollbar.thumb.horizontal" },
       { op: "setProp", id: hThumb.id, name: "thumb", value: "." },
       { op: "insert", parent: hTrack.id, child: hThumb.id, before: APPEND },
       { op: "insert", parent: scroll.id, child: hTrack.id, before: APPEND },
@@ -236,7 +252,7 @@ export class Renderer {
     const base = this.baseClass.get(node.id) ?? "";
     const extra = this.listClass.get(node.id) ?? "";
     const combined = base && extra ? `${base} ${extra}` : base || extra;
-    this.ops.push({ op: "setClass", id: node.id, text: this.documents.has(node.id) ? `@Layout.viewport ${combined}` : combined });
+    this.ops.push({ op: "setClass", id: node.id, text: this.documents.has(node.id) ? `group/scroll @Layout.viewport ${combined}` : combined });
   }
   setClass(node: UiNode, value: string): void {
     if (value) this.baseClass.set(node.id, value);
@@ -265,9 +281,9 @@ export class Renderer {
     this.ops.push({ op: "control", id, value });
   }
   setProp(node: UiNode, name: string, value: string): void {
-    const document = name === "contentClass" ? this.documents.get(node.id) : undefined;
-    if (document) {
-      this.setClass(document, `@Layout.document ${value}`);
+    if (name === "contentClass" && this.documents.has(node.id)) {
+      this.docContentClass.set(node.id, value);
+      this.emitDocumentClass(node.id);
       return;
     }
     const bar = name === "scrollbar" ? this.bars.get(node.id) : undefined;
@@ -275,10 +291,12 @@ export class Renderer {
       const [vBar, hBar] = bar;
       const showV = value !== "false" && value !== "x";
       const showH = value !== "false" && value !== "y";
+      this.barVisibility.set(node.id, [showV, showH]);
       this.ops.push(
         { op: "setClass", id: vBar, text: showV ? Renderer.VBAR_CLASS : `${Renderer.VBAR_CLASS} hidden` },
         { op: "setClass", id: hBar, text: showH ? Renderer.HBAR_CLASS : `${Renderer.HBAR_CLASS} hidden` },
       );
+      this.emitDocumentClass(node.id);
       return;
     }
     this.ops.push({ op: "setProp", id: node.id, name, value });
@@ -326,6 +344,8 @@ export class Renderer {
     this.listClass.clear();
     this.kids.clear();
     this.bars.clear();
+    this.barVisibility.clear();
+    this.docContentClass.clear();
     this.documents.clear();
     this.parents.clear();
     this.tags.clear();
@@ -340,6 +360,8 @@ export class Renderer {
     for (const kid of this.kids.get(id) ?? []) this.forget(kid);
     this.kids.delete(id);
     this.bars.delete(id);
+    this.barVisibility.delete(id);
+    this.docContentClass.delete(id);
     this.documents.delete(id);
     this.parents.delete(id);
     this.tags.delete(id);

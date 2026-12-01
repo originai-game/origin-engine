@@ -238,7 +238,12 @@ impl Tree {
     pub(in crate::tree) fn scroll_to(&mut self, e: u32, horizontal: bool, to: f32) -> bool {
         let k = usize::from(!horizontal);
         let (min_off, max_off) = self.scroll_bounds(e);
-        let to = to.clamp(min_off[k], max_off[k]);
+        self.scroll_to_clamped(e, horizontal, to, min_off[k], max_off[k])
+    }
+
+    fn scroll_to_clamped(&mut self, e: u32, horizontal: bool, to: f32, lo: f32, hi: f32) -> bool {
+        let k = usize::from(!horizontal);
+        let to = to.clamp(lo, hi);
         let p = &mut self.input.per[e as usize];
         if p.input && p.multiline {
             if k == 0 || p.scroll_y == to {
@@ -260,18 +265,23 @@ impl Tree {
         true
     }
 
-    /// After a layout: apply any pending programmatic scroll requests and keep
-    /// each scroller's offset within its bounds.
+    /// After a layout: apply any pending programmatic scroll requests, keep
+    /// each scroller's offset within its bounds, and update `data-overflow-x`
+    /// / `data-overflow-y` so scrollbars reserve gutter space only while that
+    /// axis actually overflows.
     pub(in crate::tree) fn clamp_scrolls(&mut self) {
         self.order();
         for e in 0..self.input.per.len() as u32 {
             if self.scroller(e) {
+                let (min_off, max_off) = self.scroll_bounds(e);
                 let pending = std::mem::take(&mut self.els[e as usize].pending_scroll);
                 let [cur_x, cur_y] = self.scroll_of(e);
                 let target_x = pending[0].unwrap_or(cur_x);
                 let target_y = pending[1].unwrap_or(cur_y);
-                self.scroll_to(e, true, target_x);
-                self.scroll_to(e, false, target_y);
+                self.scroll_to_clamped(e, true, target_x, min_off[0], max_off[0]);
+                self.scroll_to_clamped(e, false, target_y, min_off[1], max_off[1]);
+                self.mark(e, "overflow-x", (max_off[0] - min_off[0]) > 0.5);
+                self.mark(e, "overflow-y", (max_off[1] - min_off[1]) > 0.5);
             }
         }
         self.note_resized();

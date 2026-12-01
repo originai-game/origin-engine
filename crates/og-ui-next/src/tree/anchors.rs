@@ -421,6 +421,27 @@ impl Tree {
         [r[0], r[1], r[2] - r[0], r[3] - r[1]]
     }
 
+    /// Anchored `e`'s resting box from its top left (ignoring transient
+    /// entrance/exit motion transforms), used for `AnchorTarget::Node`
+    /// floating popups so `starting:scale-95` / `starting:translate-y-*`
+    /// transitions animate smoothly into their settled position without
+    /// cancellation or mid-entrance `autoFlip` jitter.
+    fn resting_anchor_box(&self, e: u32) -> [f32; 4] {
+        let el = &self.els[e as usize];
+        let b = self.arena.box_of(el.node);
+        let t = el.record.skin.transform;
+        if t.is_identity() {
+            return [0.0, 0.0, b.w, b.h];
+        }
+        let [a, b2, c, d, tx, ty] = affine(&t, [0.0, 0.0, b.w, b.h]);
+        let mut r = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+        for [x, y] in [[0.0, 0.0], [b.w, 0.0], [0.0, b.h], [b.w, b.h]] {
+            let (sx, sy) = (a * x + c * y + tx, b2 * x + d * y + ty);
+            r = [r[0].min(sx), r[1].min(sy), r[2].max(sx), r[3].max(sy)];
+        }
+        [r[0], r[1], r[2] - r[0], r[3] - r[1]]
+    }
+
     /// Applies floating layout constraints (`matchTriggerWidth` and
     /// `availableSize` max-width/max-height) onto an anchored popup's Taffy
     /// style when they change.
@@ -543,8 +564,13 @@ impl Tree {
         });
 
         for &e in &order {
-            let [ox, oy, bw, bh] = self.anchor_box(e);
             let a = *self.els[e as usize].anchor.as_deref().expect("anchored");
+            let [ox, oy, bw, bh] =
+                if matches!(a.target, Some(AnchorTarget::Node(_))) && a.placement.is_some() {
+                    self.resting_anchor_box(e)
+                } else {
+                    self.anchor_box(e)
+                };
             let eff_margins = a.effective_margins(self.safe_insets, self.hud_insets);
             let [mt, mr, mb, ml] = eff_margins;
             let mut shown = a.seen.is_some() && !(a.occluded && a.occlusion == Occlusion::Hide);
@@ -687,13 +713,20 @@ impl Tree {
                         _ => (tx, ty + th + offset),
                     };
                     at = [px - ox, py - oy];
-                } else if shown && a.clamp {
-                    // Legacy lift-based UI-node anchor with 4-sided safe clamping.
-                    let shift = |x: f32, size: f32, lo: f32, hi: f32| x.min(hi - size).max(lo);
-                    at = [
-                        shift(at[0] + ox, bw, ml, w - mr) - ox,
-                        shift(at[1] + oy, bh, mt, h - mb) - oy,
-                    ];
+                } else if shown {
+                    // Legacy lift-based UI-node anchor: honor CSS margins
+                    // (e.g. `mt-4` breathing gap below a spotlight target),
+                    // then apply 4-sided safe clamping when `clamp="edge"`.
+                    let m = self.arena.margin_of(self.els[e as usize].node, w);
+                    at[0] += m[0] - m[2];
+                    at[1] += m[1] - m[3];
+                    if a.clamp {
+                        let shift = |x: f32, size: f32, lo: f32, hi: f32| x.min(hi - size).max(lo);
+                        at = [
+                            shift(at[0] + ox, bw, ml, w - mr) - ox,
+                            shift(at[1] + oy, bh, mt, h - mb) - oy,
+                        ];
+                    }
                 }
             } else if let Some(s) = a.seen.filter(|_| a.edge.is_some()) {
                 at = clamped(s, [ox, oy, bw, bh], eff_margins, w, h);

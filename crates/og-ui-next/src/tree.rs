@@ -775,14 +775,24 @@ impl Tree {
         if laid_out {
             self.clamp_scrolls();
         }
-        // A scroll bar's thumb fits its scroller's share shown: what that
-        // changes lays out again.
-        let laid_out = if laid_out && self.fit_thumbs() {
+        // A scroll bar's thumb fits its scroller's share shown, and
+        // `data-overflow-x/y` may reserve scrollbar gutter padding on the
+        // document: settle both before paint.
+        let laid_out = if laid_out && (self.fit_thumbs() || self.has_data_dirty()) {
+            self.refresh_data();
+            self.compose_paras();
             let texts = &mut self.texts;
             self.arena.layout(w, h, &mut |id, t, run, avail| {
                 texts.measure(fonts, id, t, run, avail)
             });
             self.clamp_scrolls();
+            if self.fit_thumbs() {
+                let texts = &mut self.texts;
+                self.arena.layout(w, h, &mut |id, t, run, avail| {
+                    texts.measure(fonts, id, t, run, avail)
+                });
+                self.clamp_scrolls();
+            }
             true
         } else {
             laid_out
@@ -810,12 +820,21 @@ impl Tree {
                 texts.measure(fonts, id, t, run, avail)
             }) {
                 self.clamp_scrolls();
-                if self.fit_thumbs() {
+                if self.fit_thumbs() || self.has_data_dirty() {
+                    self.refresh_data();
+                    self.compose_paras();
                     let texts = &mut self.texts;
                     self.arena.layout(w, h, &mut |id, t, run, avail| {
                         texts.measure(fonts, id, t, run, avail)
                     });
                     self.clamp_scrolls();
+                    if self.fit_thumbs() {
+                        let texts = &mut self.texts;
+                        self.arena.layout(w, h, &mut |id, t, run, avail| {
+                            texts.measure(fonts, id, t, run, avail)
+                        });
+                        self.clamp_scrolls();
+                    }
                 }
                 let arena = &self.arena;
                 self.motion.relayout(|n| arena.box_of(n));
