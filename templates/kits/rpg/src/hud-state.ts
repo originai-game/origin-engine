@@ -1,6 +1,5 @@
 import { og, type World } from "@origingame/engine";
 import type { DamageHit } from "@origingame/engine/ui/components/hud/damage-numbers.tsx";
-import type { RpgSkillsProps } from "@origingame/engine/ui/components/rpg/skills.tsx";
 import type { RpgVitalsProps } from "@origingame/engine/ui/components/rpg/vitals.tsx";
 
 export interface RpgBagItem {
@@ -22,9 +21,37 @@ export interface RpgQuestStep {
   readonly tag: string;
 }
 
+export interface RpgSkillSlotState {
+  readonly id: string;
+  readonly nameKey: string;
+  readonly icon: 0;
+  readonly glyph: string;
+  readonly key: string;
+  readonly kind: string;
+  readonly cooldown: number;
+  readonly time: string;
+  readonly count: number;
+  readonly ready: boolean;
+  readonly unaffordable: boolean;
+  readonly reasonKey: string;
+  readonly charges: number;
+  readonly chargesMax: number;
+  readonly charge: number;
+}
+
+export interface RpgTouchCooldown {
+  readonly left: number;
+  readonly total: number;
+  readonly charges: number;
+  readonly max: number;
+  readonly disabled: boolean;
+}
+
 export interface RpgHudState {
   readonly vitals: RpgVitalsProps;
-  readonly skills: RpgSkillsProps;
+  readonly skillSlots: readonly RpgSkillSlotState[];
+  readonly cleaveTouch: RpgTouchCooldown;
+  readonly wardTouch: RpgTouchCooldown;
   readonly questNameKey: string;
   readonly questSteps: readonly RpgQuestStep[];
   readonly conversation: {
@@ -45,8 +72,10 @@ export interface RpgHudState {
 
 export function rpgHud(world: World) {
   return og.ui.scope(world, "rpg").writable<RpgHudState>("hud", {
-    vitals: { name: "Wayfarer", portrait: 0, level: 1, health: 6, healthMax: 6, mana: 0, manaMax: 0, plate: "large", down: false },
-    skills: { slots: [] },
+    vitals: { name: "Wayfarer", portrait: 0, level: 1, health: 6, healthMax: 6, mana: 100, manaMax: 100, plate: "large", down: false },
+    skillSlots: [],
+    cleaveTouch: { left: 0, total: 3, charges: 2, max: 2, disabled: false },
+    wardTouch: { left: 0, total: 4, charges: 1, max: 1, disabled: false },
     questNameKey: "kit.rpg.quest.title",
     questSteps: [{ id: "talk", textKey: "kit.rpg.quest.talk", done: false, tag: "" }],
     conversation: { open: false, speakerKey: "kit.rpg.healer.name", line: "" },

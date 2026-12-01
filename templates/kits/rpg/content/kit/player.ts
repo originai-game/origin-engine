@@ -29,13 +29,65 @@ export default file.prefab({
       {
         name: "strike",
         components: {
-          "og.AttackMove": { startup: 3, active: 6, recovery: 10, damage: 2, volumes: 1 },
+          "og.AttackMove": { startup: 3, active: 6, recovery: 10, damage: 3, volumes: 1 },
         },
       },
       {
         name: "to-strike",
         components: {
           "og.AttackLink": { action: "kit.attack", to: { entity: "../strike" } },
+        },
+      },
+      {
+        name: "stat-attack",
+        components: {
+          "og.Stat": { base: 1 },
+        },
+      },
+      {
+        name: "stat-max-health",
+        components: {
+          "og.Stat": { base: 6 },
+        },
+      },
+      {
+        name: "stat-mana",
+        components: {
+          "og.Stat": { base: 100 },
+        },
+      },
+      {
+        name: "mod-blade",
+        components: {
+          "og.Modifier": { stat: { entity: "../stat-attack" }, op: "add", amount: 2 },
+        },
+      },
+      {
+        name: "ability-cleave",
+        components: {
+          "og.Ability": {
+            action: "kit.cleave",
+            maxCharges: 2,
+            charges: 2,
+            rechargeTicks: 180,
+            lockTicks: 24,
+            pool: { entity: "../stat-mana" },
+            cost: 25,
+          },
+        },
+      },
+      {
+        name: "ability-ward",
+        components: {
+          "og.Ability": {
+            action: "kit.ward",
+            maxCharges: 1,
+            charges: 1,
+            rechargeTicks: 240,
+            lockTicks: 24,
+            pool: { entity: "../stat-mana" },
+            cost: 30,
+          },
         },
       },
     ],
