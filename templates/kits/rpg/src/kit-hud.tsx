@@ -53,7 +53,25 @@ export function renderKitHud(world: World) {
         </View>
       </HudDock>
       <HudDock slot="abilities" class="max-w-pane-sm">
-        <RpgSkills {...state().skills} />
+        <RpgSkills
+          slots={state().skillSlots.map((slot) => ({
+            id: slot.id,
+            name: t(slot.nameKey),
+            icon: slot.icon,
+            glyph: slot.glyph,
+            key: slot.key,
+            kind: slot.kind,
+            cooldown: slot.cooldown,
+            time: slot.time,
+            count: slot.count,
+            ready: slot.ready,
+            unaffordable: slot.unaffordable,
+            reason: slot.reasonKey ? t(slot.reasonKey) : "",
+            charges: slot.charges,
+            chargesMax: slot.chargesMax,
+            charge: slot.charge,
+          }))}
+        />
       </HudDock>
       <Show when={state().conversation.open}>
         <HudDock
@@ -113,15 +131,33 @@ export function renderKitHud(world: World) {
 
 export function renderKitTouch(world: World) {
   const state = useStore(rpgHud(world));
+  const cleave = () => state().cleaveTouch;
+  const ward = () => state().wardTouch;
   return (
     <RigTouchControls
       actions={[
         { id: "attack", action: "kit.attack", label: t("kit.touch.attack"), icon: "sword", role: "primary" },
-        { id: "interact", action: "kit.interact", label: t("kit.touch.interact"), icon: "hand" },
         {
-          id: "heal", action: "kit.heal", label: t("kit.touch.heal"), icon: "potion",
-          disabled: (state().skills.slots ?? []).find((s) => s.id === "heal")?.unaffordable ?? false,
+          id: "cleave",
+          action: "kit.cleave",
+          label: t("kit.rpg.touch.cleave"),
+          icon: "bolt",
+          cooldown: cleave().left,
+          cooldownMax: cleave().total,
+          charges: cleave().charges,
+          maxCharges: cleave().max,
+          disabled: cleave().disabled,
         },
+        {
+          id: "ward",
+          action: "kit.ward",
+          label: t("kit.rpg.touch.ward"),
+          icon: "shield",
+          cooldown: ward().left,
+          cooldownMax: ward().total,
+          disabled: ward().disabled,
+        },
+        { id: "interact", action: "kit.interact", label: t("kit.touch.interact"), icon: "hand" },
         { id: "bag", action: "kit.bag", label: t("kit.touch.bag"), icon: "bag", role: "quick" },
       ]}
       disabled={state().conversation.open || state().bagOpen}

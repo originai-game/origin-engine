@@ -1,4 +1,4 @@
-import { og, math, defineEvent, defineResource, defineSystem, f32, str, u32, type World } from "@origingame/engine";
+import { og, math, defineEvent, defineResource, defineSystem, f32, str, u32, type Entity, type World } from "@origingame/engine";
 import type { DamageHit } from "@origingame/engine/ui/components/hud/damage-numbers.tsx";
 import { must, clamp, position, sound } from "./kit-support.ts";
 import { finishKitRun } from "./kit-outcome.ts";
@@ -12,6 +12,9 @@ export { ItemRow } from "./schema/items.ts";
 const HERB_GOAL = 3;
 const MOVE_SPEED = 4.6;
 const GUARDIAN_SPEED = 1.9;
+const MANA_MAX = 100;
+const MANA_REGEN_PER_SEC = 10;
+const CLEAVE_RANGE = 4.0;
 
 const RpgUiEvent = defineEvent("RpgUiEvent", { action: str(32), value: str(64) });
 
@@ -27,6 +30,13 @@ const Run = defineResource("RpgRun", {
   guardianHits: u32(),
   swings: u32(),
   lastSwing: u32(),
+  cleaves: u32(),
+  wards: u32(),
+  bladeEquipped: u32(1),
+  charmEquipped: u32(0),
+  attack: u32(3),
+  maxHealth: u32(6),
+  mana: u32(100),
   conversation: u32(),
   dialogueOpen: u32(),
   bagOpen: u32(),
@@ -36,24 +46,57 @@ const Run = defineResource("RpgRun", {
   faceZ: f32(-1),
 });
 
-function consumeHerb(world: World, hero: number, r: { regenTicks: number; hitSeq: number }, hits: DamageHit[]) {
+function statValue(world: World, statEntity: Entity | null, fallback: number): number {
+  if (statEntity === null) return fallback;
+  const s = world.get(statEntity, og.Stat);
+  if (!s.ok) return fallback;
+  return s.value.value > 0 ? s.value.value : s.value.base;
+}
+
+function toggleEquipmentModifier(
+  world: World,
+  hero: Entity,
+  itemId: "blade" | "charm",
+  modName: string,
+  statEntity: Entity | null,
+  bonus: number,
+  currentlyEquipped: boolean,
+): boolean {
+  const existing = world.find(modName);
+  if (currentlyEquipped) {
+    if (existing !== null) must(world.despawn(existing));
+    sound(world);
+    og.assert.reachable(`${itemId} unequipped`);
+    return false;
+  }
+  if (existing === null && statEntity !== null && bonus > 0) {
+    const mod = must(world.spawn({ name: modName, parent: hero, bare: true }));
+    must(world.insert(mod, og.Modifier, { stat: statEntity, op: "add", amount: bonus }));
+  }
+  sound(world);
+  og.assert.reachable(`${itemId} equipped`);
+  return true;
+}
+
+function consumeHerb(world: World, hero: Entity, r: { hitSeq: number }, hits: DamageHit[]) {
   const herb = must(og.table.row(world, "base/kit/items", "herb"));
-  const hp = must(world.get(hero as never, og.Health));
-  if (og.inventory.count(world, hero as never, herb) <= 0 || hp.value >= hp.max) return false;
-  must(og.inventory.remove(world, hero as never, herb, 1));
-  og.combat.heal(world, { target: hero as never, amount: 1 });
-  const status = must(world.spawn({ parent: hero as never, bare: true }));
+  const hp = must(world.get(hero, og.Health));
+  if (og.inventory.count(world, hero, herb) <= 0 || hp.value >= hp.max) return false;
+  must(og.inventory.remove(world, hero, herb, 1));
+  const rowInfo = must(og.table.get(world, herb, ItemRow));
+  og.combat.heal(world, { target: hero, amount: 1 });
+  const status = must(world.spawn({ parent: hero, bare: true }));
   must(world.insert(status, og.Status, {
     kind: "regen",
     stacking: "refresh",
-    ticks: 180,
+    ticks: rowInfo.healTicks || 180,
     stacks: 1,
     maxStacks: 1,
     periodTicks: 60,
   }));
   sound(world);
   r.hitSeq++;
-  const p = position(world, hero as never);
+  const p = position(world, hero);
   hits.push({
     id: `heal-${r.hitSeq}`,
     entity: 0,
@@ -65,31 +108,107 @@ function consumeHerb(world: World, hero: number, r: { regenTicks: number; hitSeq
   return true;
 }
 
+function abilityCooldownView(
+  a: { charges: number; maxCharges: number; rechargeTicks: number; rechargedTicks: number; lockTicks: number; lockLeftTicks: number; cost: number } | null,
+  mana: number,
+) {
+  if (!a) {
+    return { cooldown: 0, time: "", ready: false, unaffordable: false, leftSec: 0, totalSec: 1, charges: 0, maxCharges: 0 };
+  }
+  const rechargeLeft = a.charges < a.maxCharges ? Math.max(0, a.rechargeTicks - a.rechargedTicks) : 0;
+  let cooldown = 0;
+  let time = "";
+  let leftSec = 0;
+  let totalSec = Math.max(1, a.rechargeTicks) / 60;
+  if (a.charges === 0 && a.rechargeTicks > 0) {
+    cooldown = rechargeLeft / a.rechargeTicks;
+    time = `${Math.ceil(rechargeLeft / 60)}`;
+    leftSec = rechargeLeft / 60;
+  } else if (a.lockLeftTicks > 0 && a.lockTicks > 0) {
+    cooldown = a.lockLeftTicks / a.lockTicks;
+    time = `${Math.ceil(a.lockLeftTicks / 60)}`;
+    leftSec = a.lockLeftTicks / 60;
+    totalSec = a.lockTicks / 60;
+  }
+  const unaffordable = mana < a.cost;
+  const ready = a.charges > 0 && a.lockLeftTicks === 0 && !unaffordable;
+  return { cooldown, time, ready, unaffordable, leftSec, totalSec, charges: a.charges, maxCharges: a.maxCharges };
+}
+
 const Play = defineSystem("KitRpg", {
   state: "session",
   value: "playing",
   after: ["og.interact", "og.inventory", "og.combat", "og.abilities"],
-  reads: [og.Input, og.OrbitCamera, og.FirstPersonCamera, RpgUiEvent, og.Interacted, og.PickedUp, og.Damaged, og.Died, og.StatusTicked, og.Attack, og.Interactor],
-  writes: [Run, og.Transform, og.CharacterController, og.Container, og.ItemStack, og.Parent, og.Health, og.Hurt, og.Damaged, og.Died, og.Status],
+  reads: [og.Input, og.OrbitCamera, og.FirstPersonCamera, RpgUiEvent, og.Interacted, og.PickedUp, og.Damaged, og.Died, og.AbilityUsed, og.StatusTicked, og.Attack, og.Interactor],
+  writes: [Run, og.Transform, og.CharacterController, og.Container, og.ItemStack, og.Parent, og.Health, og.Hurt, og.Damaged, og.Died, og.AttackMove, og.Ability, og.AbilityUsed, og.Stat, og.Modifier, og.Status],
 }, (_q, time, world) => {
   const r = must(world.resource(Run));
   const hero = world.find("kit-player");
   if (hero === null || r.ended) return;
 
+  const statAttack = world.find("kit-player/stat-attack");
+  const statMaxHealth = world.find("kit-player/stat-max-health");
+  const statMana = world.find("kit-player/stat-mana");
+  const cleaveAbility = world.find("kit-player/ability-cleave");
+  const wardAbility = world.find("kit-player/ability-ward");
+  const strikeMove = world.find("kit-player/strike");
+
   const herb = must(og.table.row(world, "base/kit/items", "herb"));
+  const bladeRow = must(og.table.get(world, must(og.table.row(world, "base/kit/items", "blade")), ItemRow));
+  const charmRow = must(og.table.get(world, must(og.table.row(world, "base/kit/items", "charm")), ItemRow));
   const hits: DamageHit[] = [];
 
   for (const uiEvent of world.events(RpgUiEvent)) {
     if (uiEvent.action === "close-dialogue") r.dialogueOpen = 0;
     else if (uiEvent.action === "toggle-bag") r.bagOpen = r.bagOpen ? 0 : 1;
-    else if (uiEvent.action === "use-item" && uiEvent.value.startsWith("herb")) {
-      consumeHerb(world, hero as number, r, hits);
+    else if (uiEvent.action === "use-item") {
+      if (uiEvent.value.startsWith("herb")) {
+        consumeHerb(world, hero, r, hits);
+      } else if (uiEvent.value.startsWith("blade")) {
+        const next = toggleEquipmentModifier(world, hero, "blade", "kit-player/mod-blade", statAttack, bladeRow.attackBonus, r.bladeEquipped > 0);
+        r.bladeEquipped = next ? 1 : 0;
+      } else if (uiEvent.value.startsWith("charm")) {
+        const next = toggleEquipmentModifier(world, hero, "charm", "kit-player/mod-charm", statMaxHealth, charmRow.healthBonus, r.charmEquipped > 0);
+        r.charmEquipped = next ? 1 : 0;
+      }
+    } else if (uiEvent.action === "cast-ability") {
+      const targetAbility = uiEvent.value === "cleave" ? cleaveAbility : uiEvent.value === "ward" ? wardAbility : null;
+      if (targetAbility !== null && og.abilities.ready(world, targetAbility)) {
+        must(og.abilities.use(world, targetAbility));
+      }
     }
   }
 
   if (actionPressed(world, "kit.bag")) {
     r.bagOpen = r.bagOpen ? 0 : 1;
     og.assert.reachable("bag toggled");
+  }
+
+  // Sync engine-computed og.Stat values (base + og.Modifier) into melee damage, max health and mana.
+  const attackVal = Math.max(1, Math.round(statValue(world, statAttack, 1)));
+  r.attack = attackVal;
+  if (strikeMove !== null) {
+    const moveComp = world.get(strikeMove, og.AttackMove);
+    if (moveComp.ok && moveComp.value.damage !== attackVal) {
+      must(world.set(strikeMove, og.AttackMove, { damage: attackVal }));
+    }
+  }
+
+  const maxHpVal = Math.max(1, Math.round(statValue(world, statMaxHealth, 6)));
+  r.maxHealth = maxHpVal;
+  const hpBeforeSync = must(world.get(hero, og.Health));
+  if (hpBeforeSync.max !== maxHpVal && !hpBeforeSync.dead) {
+    const delta = maxHpVal - hpBeforeSync.max;
+    const nextHp = clamp(delta > 0 ? hpBeforeSync.value + delta : hpBeforeSync.value, 1, maxHpVal);
+    must(world.set(hero, og.Health, { max: maxHpVal, value: nextHp }));
+  }
+
+  if (statMana !== null && time.scaledDt > 0) {
+    const manaComp = world.get(statMana, og.Stat);
+    if (manaComp.ok && manaComp.value.base < MANA_MAX) {
+      const regened = Math.min(MANA_MAX, manaComp.value.base + MANA_REGEN_PER_SEC * time.scaledDt);
+      must(world.set(statMana, og.Stat, { base: regened }));
+    }
   }
 
   // Movement via active spatial rig.
@@ -129,6 +248,58 @@ const Play = defineSystem("KitRpg", {
     og.assert.reachable("rpg melee swung");
   }
 
+  // Handle og.AbilityUsed events from ability-cleave and ability-ward (owner resolved from og.Parent).
+  const guardian = world.find("guardian");
+  const at = position(world, hero);
+  for (const used of world.events(og.AbilityUsed)) {
+    if (used.owner !== hero) continue;
+    if (used.ability === cleaveAbility) {
+      r.cleaves++;
+      sound(world);
+      og.camera.shake(world, 0.24);
+      og.assert.reachable("cleave cast");
+      if (guardian !== null) {
+        const g = position(world, guardian);
+        const dx = g.x - at.x;
+        const dy = rigMeta.is2d ? g.y - at.y : g.z - at.z;
+        if (math.sqrt(dx * dx + dy * dy) <= CLEAVE_RANGE) {
+          const cleaveDamage = Math.max(2, Math.round(attackVal * 1.5));
+          og.combat.damage(world, { target: guardian, amount: cleaveDamage, source: hero });
+        }
+      }
+    } else if (used.ability === wardAbility) {
+      r.wards++;
+      sound(world);
+      og.assert.reachable("ward cast");
+      const hpNow = must(world.get(hero, og.Health));
+      if (hpNow.value < hpNow.max) {
+        og.combat.heal(world, { target: hero, amount: 1 });
+        r.hitSeq++;
+        hits.push({
+          id: `ward-heal-${r.hitSeq}`,
+          entity: 0,
+          at: `${at.x.toFixed(2)} ${(at.y + 0.95).toFixed(2)} ${at.z.toFixed(2)}`,
+          amount: 1,
+          kind: "heal",
+        });
+      }
+      // Spawn a periodic heal-over-time Status carrying a temporary +1 attack Modifier child.
+      const wardStatus = must(world.spawn({ parent: hero, bare: true }));
+      must(world.insert(wardStatus, og.Status, {
+        kind: "ward",
+        stacking: "refresh",
+        ticks: 180,
+        stacks: 1,
+        maxStacks: 1,
+        periodTicks: 60,
+      }));
+      if (statAttack !== null) {
+        const buff = must(world.spawn({ parent: wardStatus, bare: true }));
+        must(world.insert(buff, og.Modifier, { stat: statAttack, op: "add", amount: 1 }));
+      }
+    }
+  }
+
   // Track pickups gathered automatically into og.Container via og.Collector.
   for (const picked of world.events(og.PickedUp)) {
     if (picked.collector === hero) {
@@ -139,9 +310,9 @@ const Play = defineSystem("KitRpg", {
     }
   }
 
-  // Periodic heal-over-time ticks from og.Status.
+  // Periodic heal-over-time ticks from og.Status (Silver Herb regen or Vital Ward).
   for (const tick of world.events(og.StatusTicked)) {
-    if (tick.target === hero && tick.kind === "regen") {
+    if (tick.target === hero && (tick.kind === "regen" || tick.kind === "ward")) {
       og.combat.heal(world, { target: hero, amount: 1 });
       r.regenTicks++;
       r.hitSeq++;
@@ -158,7 +329,6 @@ const Play = defineSystem("KitRpg", {
   }
 
   // Combat feedback and guardian defeat.
-  const guardian = world.find("guardian");
   for (const dmg of world.events(og.Damaged)) {
     r.hitSeq++;
     const p = position(world, dmg.target);
@@ -174,7 +344,7 @@ const Play = defineSystem("KitRpg", {
       entity: 0,
       at: `${p.x.toFixed(2)} ${(p.y + 1.0).toFixed(2)} ${p.z.toFixed(2)}`,
       amount: Math.round(dmg.amount),
-      kind: dmg.amount >= 2 ? "crit" : "",
+      kind: dmg.amount >= 3 ? "crit" : "",
     });
   }
   for (const death of world.events(og.Died)) {
@@ -185,7 +355,6 @@ const Play = defineSystem("KitRpg", {
   }
 
   // Guardian pursues the player once the quest starts and the player leaves the plaza.
-  const at = position(world, hero);
   if (guardian !== null && r.quest === 1) {
     const g = position(world, guardian);
     const inGarden = rigMeta.is2d ? at.y > 0.5 : at.z < -0.5;
@@ -237,12 +406,13 @@ const Play = defineSystem("KitRpg", {
         won: true,
         title: "kit.rpg.victory",
         grade: hp.value >= hp.max ? "S" : "A",
-        score: r.gathered * 100 + r.guardianHits * 50,
-        best: r.gathered * 100 + r.guardianHits * 50,
+        score: r.gathered * 100 + r.guardianHits * 50 + (r.cleaves + r.wards) * 25,
+        best: r.gathered * 100 + r.guardianHits * 50 + (r.cleaves + r.wards) * 25,
         stats: [
           { id: "herbs", name: "kit.rpg.stat.herbs", value: r.gathered, best: true },
           { id: "heals", name: "kit.rpg.stat.heals", value: r.regenTicks, best: false },
           { id: "hits", name: "kit.rpg.stat.hits", value: r.guardianHits, best: false },
+          { id: "cleaves", name: "kit.rpg.stat.cleaves", value: r.cleaves + r.wards, best: false },
         ],
       });
     } else if (r.quest === 1) {
@@ -252,13 +422,15 @@ const Play = defineSystem("KitRpg", {
   }
 
   if (actionPressed(world, "kit.heal")) {
-    consumeHerb(world, hero as number, r, hits);
+    consumeHerb(world, hero, r, hits);
   }
 
   r.herbs = og.inventory.count(world, hero, herb);
   const hpComp = must(world.get(hero, og.Health));
   const health = Math.max(0, Math.round(hpComp.value));
-  const healthMax = Math.max(1, Math.round(hpComp.max || 6));
+  const healthMax = Math.max(1, Math.round(hpComp.max || maxHpVal));
+  const manaNow = Math.max(0, Math.min(MANA_MAX, Math.round(statValue(world, statMana, MANA_MAX))));
+  r.mana = manaNow;
 
   if (health <= 0 && !r.ended) {
     r.ended = 2;
@@ -283,18 +455,25 @@ const Play = defineSystem("KitRpg", {
     const rowInfo = og.table.get(world, stack.value.item, ItemRow);
     const rowName = og.table.name(world, stack.value.item);
     if (!rowInfo.ok || !rowName.ok) continue;
+    const id = rowName.value.id;
+    const equipped = (id === "blade" && r.bladeEquipped > 0) || (id === "charm" && r.charmEquipped > 0);
     bagItems.push({
-      id: `${rowName.value.id}-${stack.value.slot}`,
+      id: `${id}-${stack.value.slot}`,
       nameKey: rowInfo.value.nameKey,
       icon: rowInfo.value.icon,
       count: stack.value.count,
       rarity: rowInfo.value.rarity,
-      equipped: rowName.value.id === "blade",
+      equipped,
       fresh: false,
-      locked: rowName.value.id === "blade",
+      locked: false,
       broken: false,
     });
   }
+
+  const cleaveComp = cleaveAbility !== null ? world.get(cleaveAbility, og.Ability) : null;
+  const wardComp = wardAbility !== null ? world.get(wardAbility, og.Ability) : null;
+  const cleaveUi = abilityCooldownView(cleaveComp?.ok ? cleaveComp.value : null, manaNow);
+  const wardUi = abilityCooldownView(wardComp?.ok ? wardComp.value : null, manaNow);
 
   const interactor = world.get(hero, og.Interactor);
   const focus = interactor.ok ? interactor.value.focus : 0;
@@ -308,61 +487,107 @@ const Play = defineSystem("KitRpg", {
       ];
 
   must(rpgHud(world).update((prev) => ({
-    vitals: { name: "Wayfarer", portrait: 0, level: 1, health, healthMax, mana: 0, manaMax: 0, plate: "large", down: health === 0 },
-    skills: {
-      slots: [
-        {
-          id: "heal",
-          name: "Herb Regen",
-          icon: 0,
-          glyph: "potion",
-          key: og.input.glyph(world, "kit.heal")?.text ?? "F",
-          kind: "item",
-          cooldown: 0,
-          time: "",
-          count: r.herbs,
-          ready: r.herbs > 0 && health < healthMax,
-          unaffordable: r.herbs === 0 || health >= healthMax,
-          reason: r.herbs === 0 ? "No herbs" : health >= healthMax ? "Full" : "",
-          charges: 0,
-          chargesMax: 0,
-          charge: 0,
-        },
-        {
-          id: "strike",
-          name: "Strike",
-          icon: 0,
-          glyph: "sword",
-          key: og.input.glyph(world, "kit.attack")?.text ?? "J",
-          kind: "skill",
-          cooldown: 0,
-          time: "",
-          count: 0,
-          ready: true,
-          unaffordable: false,
-          reason: "",
-          charges: 0,
-          chargesMax: 0,
-          charge: 0,
-        },
-        {
-          id: "bag",
-          name: "Satchel",
-          icon: 0,
-          glyph: "bag",
-          key: og.input.glyph(world, "kit.bag")?.text ?? "I",
-          kind: "skill",
-          cooldown: 0,
-          time: "",
-          count: bagItems.length,
-          ready: true,
-          unaffordable: false,
-          reason: "",
-          charges: 0,
-          chargesMax: 0,
-          charge: 0,
-        },
-      ],
+    vitals: { name: "Wayfarer", portrait: 0, level: 1, health, healthMax, mana: manaNow, manaMax: MANA_MAX, plate: "large", down: health === 0 },
+    skillSlots: [
+      {
+        id: "heal",
+        nameKey: "kit.rpg.skill.heal",
+        icon: 0,
+        glyph: "potion",
+        key: og.input.glyph(world, "kit.heal")?.text ?? "F",
+        kind: "item",
+        cooldown: 0,
+        time: "",
+        count: r.herbs,
+        ready: r.herbs > 0 && health < healthMax,
+        unaffordable: r.herbs === 0 || health >= healthMax,
+        reasonKey: r.herbs === 0 ? "kit.rpg.reason.noHerbs" : health >= healthMax ? "kit.rpg.reason.fullHp" : "",
+        charges: 0,
+        chargesMax: 0,
+        charge: 0,
+      },
+      {
+        id: "strike",
+        nameKey: "kit.rpg.skill.strike",
+        icon: 0,
+        glyph: "sword",
+        key: og.input.glyph(world, "kit.attack")?.text ?? "J",
+        kind: "skill",
+        cooldown: 0,
+        time: "",
+        count: 0,
+        ready: true,
+        unaffordable: false,
+        reasonKey: "",
+        charges: 0,
+        chargesMax: 0,
+        charge: 0,
+      },
+      {
+        id: "cleave",
+        nameKey: "kit.rpg.skill.cleave",
+        icon: 0,
+        glyph: "bolt",
+        key: og.input.glyph(world, "kit.cleave")?.text ?? "Q",
+        kind: "skill",
+        cooldown: cleaveUi.cooldown,
+        time: cleaveUi.time,
+        count: 0,
+        ready: cleaveUi.ready,
+        unaffordable: cleaveUi.unaffordable,
+        reasonKey: cleaveUi.unaffordable ? "kit.rpg.reason.noMana" : "",
+        charges: cleaveUi.charges,
+        chargesMax: cleaveUi.maxCharges,
+        charge: 0,
+      },
+      {
+        id: "ward",
+        nameKey: "kit.rpg.skill.ward",
+        icon: 0,
+        glyph: "shield",
+        key: og.input.glyph(world, "kit.ward")?.text ?? "R",
+        kind: "skill",
+        cooldown: wardUi.cooldown,
+        time: wardUi.time,
+        count: 0,
+        ready: wardUi.ready,
+        unaffordable: wardUi.unaffordable,
+        reasonKey: wardUi.unaffordable ? "kit.rpg.reason.noMana" : "",
+        charges: 0,
+        chargesMax: 0,
+        charge: 0,
+      },
+      {
+        id: "bag",
+        nameKey: "kit.rpg.skill.bag",
+        icon: 0,
+        glyph: "bag",
+        key: og.input.glyph(world, "kit.bag")?.text ?? "I",
+        kind: "skill",
+        cooldown: 0,
+        time: "",
+        count: bagItems.length,
+        ready: true,
+        unaffordable: false,
+        reasonKey: "",
+        charges: 0,
+        chargesMax: 0,
+        charge: 0,
+      },
+    ],
+    cleaveTouch: {
+      left: cleaveUi.leftSec,
+      total: cleaveUi.totalSec,
+      charges: cleaveUi.charges,
+      max: cleaveUi.maxCharges,
+      disabled: !cleaveUi.ready,
+    },
+    wardTouch: {
+      left: wardUi.leftSec,
+      total: wardUi.totalSec,
+      charges: wardUi.charges,
+      max: wardUi.maxCharges,
+      disabled: !wardUi.ready,
     },
     questNameKey: "kit.rpg.quest.title",
     questSteps,
@@ -390,6 +615,8 @@ export const kit = {
     registerRigInput(world, [
       { name: "kit.interact", label: "Interact", bindings: [{ control: "KeyE" }, { control: "pad.y" }] },
       { name: "kit.attack", label: "Strike", bindings: [{ control: "KeyJ" }, { control: "mouse.left" }, { control: "pad.x" }], bufferTicks: 8 },
+      { name: "kit.cleave", label: "Arcane Cleave", bindings: [{ control: "KeyQ" }, { control: "Digit1" }, { control: "pad.rightBumper" }], bufferTicks: 8 },
+      { name: "kit.ward", label: "Vital Ward", bindings: [{ control: "KeyR" }, { control: "Digit2" }, { control: "pad.b" }], bufferTicks: 8 },
       { name: "kit.heal", label: "Heal", bindings: [{ control: "KeyF" }, { control: "Space" }, { control: "pad.leftBumper" }] },
       { name: "kit.bag", label: "Satchel", bindings: [{ control: "KeyI" }, { control: "Tab" }, { control: "pad.back" }] },
     ]);
@@ -399,9 +626,11 @@ export const kit = {
     must(og.story.load(world, "base/kit/dialogue"));
 
     const hero = world.find("kit-player")!;
-    // Equip a starter Iron Blade in the satchel so RpgBackpack is populated from tick 0.
+    // Populate starter gear in satchel: Iron Blade starts equipped (via prefab mod-blade); Vitality Charm starts unequipped.
     const blade = must(og.table.row(world, "base/kit/items", "blade"));
+    const charm = must(og.table.row(world, "base/kit/items", "charm"));
     must(og.inventory.add(world, hero, blade, 1));
+    must(og.inventory.add(world, hero, charm, 1));
 
     attachRigCamera(world, hero, {
       height: 14,
@@ -415,14 +644,27 @@ export const kit = {
   },
   commands: {
     rpg_close_dialogue: (world: World) => sendRpgUi(world, "close-dialogue"),
+    rpg_equip: (world: World, args: readonly string[]) => sendRpgUi(world, "use-item", args[0] ?? ""),
+    rpg_cast: (world: World, args: readonly string[]) => sendRpgUi(world, "cast-ability", args[0] ?? ""),
   },
   facts(world: World) {
     const r = must(world.resource(Run));
     const hero = world.find("kit-player")!;
+    const cleaveEntity = world.find("kit-player/ability-cleave");
+    const cleave = cleaveEntity !== null ? world.get(cleaveEntity, og.Ability) : null;
     return {
       quest: r.quest,
       herbs: r.herbs,
       swings: r.swings,
+      cleaves: r.cleaves,
+      wards: r.wards,
+      cleaveCharges: cleave?.ok ? cleave.value.charges : 0,
+      attack: r.attack,
+      maxHealth: r.maxHealth,
+      mana: r.mana,
+      bladeEquipped: r.bladeEquipped,
+      charmEquipped: r.charmEquipped,
+      regenTicks: r.regenTicks,
       bagOpen: r.bagOpen,
       health: Math.round(must(world.get(hero, og.Health)).value),
       ended: r.ended,
