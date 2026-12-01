@@ -1,0 +1,9 @@
+{
+  "name": "open-world",
+  "forms": ["3d", "2.5d", "2d"],
+  "views": ["third-person-3d", "first-person-3d", "isometric-2.5d", "top-down-2d"],
+  "rigs": true,
+  "schemas": ["src/schema/relics.ts"],
+  "summary": "Open-world exploration across 3D third-person, 3D first-person, isometric 2.5D and top-down 2D with four discoverable landmarks, beacon shrines (og.Interactor/og.Toggle), ancient relic gathering (og.Pickup/TableRow/og.Container), patrolling world guardians (og.AiAgent/og.Perception/og.NavAgent), wind-dash and resonant-pulse abilities (og.Ability/og.Stat), compass/radar navigation and outcome screens.",
+  "controls": "WASD move; mouse/right stick/arrows look; E ignites nearby beacons; Shift/Q casts Wind Dash; J/Space/Left Click fires Resonant Pulse. New game resets the run."
+}

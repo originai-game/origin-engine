@@ -1,0 +1,55 @@
+import { file, ref } from "@origingame/engine/author";
+
+export default file.prefab({
+  entity: {
+    name: "player",
+    model: ref("base/kit/player-model"),
+    components: {
+      "og.Collider": { shape: "capsule", radius: 0.35, height: 0.8 },
+      "og.CharacterController": { jumpSpeed: 0, gravityScale: 1, stepHeight: 0.25, snapDistance: 0.1, pushBodies: false },
+      "og.Health": { value: 6, max: 6 },
+      "og.Hurt": { invulnerableTicks: 42 },
+      "og.HurtVolume": { shape: "box", size: [0.8, 1.4, 0.8], team: 1 },
+      "og.Perceivable": { team: 1, eyeHeight: 0.45 },
+      "og.Interactor": { action: "kit.interact", range: 2.8, cone: 0, sight: false, rule: "nearest" },
+      "og.Container": { slots: 6, stack: "maxStack" },
+      "og.Collector": {},
+    },
+    children: [
+      {
+        name: "stat-stamina",
+        components: {
+          "og.Stat": { base: 100 },
+        },
+      },
+      {
+        name: "ability-dash",
+        components: {
+          "og.Ability": {
+            action: "kit.dash",
+            maxCharges: 2,
+            charges: 2,
+            rechargeTicks: 120,
+            lockTicks: 18,
+            pool: { entity: "../stat-stamina" },
+            cost: 25,
+          },
+        },
+      },
+      {
+        name: "ability-pulse",
+        components: {
+          "og.Ability": {
+            action: "kit.pulse",
+            maxCharges: 2,
+            charges: 2,
+            rechargeTicks: 75,
+            lockTicks: 16,
+            pool: { entity: "../stat-stamina" },
+            cost: 20,
+          },
+        },
+      },
+    ],
+  },
+});
