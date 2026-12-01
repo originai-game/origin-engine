@@ -1,4 +1,7 @@
 import {For, Icon, Scroll, Show, Text, packClass, type UiEvent, View, formatCompact, formatNumber, t} from "@origingame/engine/ui";
+import { Badge } from "../../controls/badge";
+import { EmptyState } from "../base/empty-state";
+import { Progress } from "../../controls/progress";
 import "./idle.en.strings.ts";
 
 export interface IdleGeneratorsProps {
@@ -36,86 +39,77 @@ export function IdleGenerators(props: IdleGeneratorsProps) {
         </Text>
       </View>
       <Show when={(props.generators ?? []).length} fallback={
-          <Text class={`@Layout.fill text-center p-4`} role="status">
-            {t("idle.generators.empty")}
-          </Text>
+          <EmptyState icon="gear" title={t("idle.generators.empty")} />
       }>
-        <View class="@Layout.fill gap-0">
-          <Scroll class="" contentClass="gap-0">
-            <View class="pt-0.5 pb-4 px-0.5 gap-1" role="listbox" label={props.title !== '' ? props.title : t("idle.generators.name")}>
-              <For each={props.generators}>
-                {(g) => (
-                <View class={`group/row flex-row items-center justify-center gap-1 text-fg transition duration-control w-full min-h-control py-1 px-2 data-locked:text-fg @max-reflow/generators-body:p-1 ${g().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")}`} role="option" selected={g().id === props.selected} label={g().locked ? t("idle.generators.lockedName", { name: g().name, what: g().rate }) : g().level > 0 ? t("idle.generators.levelName", { name: g().name, level: formatNumber(g().level) }) : g().name} disabled={g().locked} data-auto={g().auto} data-boosted={!!g().boost} onPress={(e) => props.onChoose?.(e, g().id)} data-selected={g().id === props.selected} data-locked={g().locked}>
-                  <View class="flex-row items-center w-full gap-3 @max-reflow/generators-body:gap-1">
-                    <View class="size-lg group-data-locked/row:opacity-dim @max-reflow/generators-body:size-md">
-                      <View class={`@Layout.fill justify-center items-center absolute inset-0 gap-2 ${packClass("Slot", "frame")}`}>
-                        <Icon class="size-19/25" name={g().icon} />
-                      </View>
-                      <Show when={!g().locked && g().level > 0}>
-                        <View class={`items-center absolute -start-xxs -bottom-xs min-w-xs h-xs text-center text-xs font-bold text-hud-accent-fg bg-linear-to-b from-hud-accent-hi to-hud-accent p-0 mx-auto gap-2`}>
-                          <Text class="whitespace-nowrap tabular-nums">{formatNumber(g().level)}</Text>
-                        </View>
-                      </Show>
-                    </View>
-                    <View class="@Layout.fill gap-0.5">
-                      <View class="flex-row items-center w-full gap-1">
-                        <Text class={`text-fg text-start whitespace-nowrap text-ellipsis text-lg font-semibold overflow-hidden group-data-locked/row:opacity-dim`}>
-                          {g().name}
-                        </Text>
-                        <Show when={!g().locked && g().owned > 0}>
-                          <Text class={`whitespace-nowrap text-xs font-bold tabular-nums text-fg-muted`}>
-                            {t("idle.generators.owned", { owned: formatCompact(g().owned) })}
-                          </Text>
-                        </Show>
+        <Scroll class="@Layout.fill mask-scroll-y" contentClass={`pt-0.5 pb-2 px-0.5 gap-1.5 ${packClass("List", "cascade")}`} role="listbox" label={props.title !== '' ? props.title : t("idle.generators.name")}>
+          <For each={props.generators}>
+            {(g) => (
+            <View class={`group/row flex-row items-center justify-center gap-1 text-fg transition duration-control w-full min-h-control py-1.5 px-2 @max-reflow/generators-body:p-1 ${g().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} ${packClass("List", "item")}`} role="option" selected={g().id === props.selected} label={g().locked ? t("idle.generators.lockedName", { name: g().name, what: g().rate }) : g().level > 0 ? t("idle.generators.levelName", { name: g().name, level: formatNumber(g().level) }) : g().name} disabled={g().locked} onPress={(e) => props.onChoose?.(e, g().id)} data-locked={g().locked}>
+              <View class="flex-row items-center w-full gap-3 @max-reflow/generators-body:gap-1.5">
+                <View class="relative size-lg group-data-locked/row:opacity-dim @max-reflow/generators-body:size-md">
+                  <View class={`@Layout.fill justify-center items-center absolute inset-0 gap-2 ${packClass("Tile", "frame")}`}>
+                    <Icon class="size-19/25 text-fg" name={g().icon} />
+                  </View>
+                  <Show when={!g().locked && g().level > 0}>
+                    <Badge tone="accent" variant="solid" class="absolute -start-xxs -bottom-xs min-w-xs justify-center tabular-nums">
+                      {formatNumber(g().level)}
+                    </Badge>
+                  </Show>
+                </View>
+                <View class="@Layout.fill gap-0.5">
+                  <View class="flex-row items-center w-full gap-1">
+                    <Text class={`text-start whitespace-nowrap text-ellipsis text-lg font-semibold overflow-hidden ${g().locked ? "text-fg-muted" : "text-fg"}`}>
+                      {g().name}
+                    </Text>
+                    <Show when={!g().locked && g().owned > 0}>
+                      <Text class={`whitespace-nowrap text-xs font-bold tabular-nums text-fg-muted`}>
+                        {t("idle.generators.owned", { owned: formatCompact(g().owned) })}
+                      </Text>
+                    </Show>
+                    <Text class="@Layout.fill" />
+                    <Show when={!g().locked}>
+                      <Text class={`max-w-1/2 whitespace-nowrap text-ellipsis text-lg font-bold tabular-nums text-success overflow-hidden`}>
+                        {g().rate}
+                      </Text>
+                    </Show>
+                  </View>
+                  <View class="flex-row items-center w-full gap-1.5">
+                    <Show when={!g().locked && g().cycle >= 0} fallback={
                         <Text class="@Layout.fill" />
-                        <Show when={!g().locked}>
-                          <Text class={`max-w-1/2 whitespace-nowrap text-ellipsis text-lg font-bold tabular-nums text-success overflow-hidden`}>
-                            {g().rate}
-                          </Text>
-                        </Show>
-                      </View>
-                      <View class="flex-row items-center w-full gap-1">
-                        <Show when={!g().locked && g().cycle >= 0} fallback={
-                            <Text class="@Layout.fill" />
-                        }>
-                          <View class={`@Layout.fill min-w-lg bg-track shadow-sunk h-meter rounded-capsule overflow-hidden`} role="progressbar" label={t("idle.generators.cycle")} valueMin={0} valueMax={100} valueNow={g().cycle * 100} valueText={g().cycleText ? g().cycleText : `${formatNumber((g().cycle) * 100, { decimals: 0 })}%`}>
-                            <View class={`bg-hud-accent h-full`} style={{ width: `${(100 * (g().cycle > 1 ? 1 : g().cycle))}%` }} />
-                          </View>
-                          <Text class={`whitespace-nowrap text-xs font-bold tabular-nums text-fg-muted`}>
-                            {g().cycleText ? g().cycleText : `${formatNumber((g().cycle) * 100, { decimals: 0 })}%`}
-                          </Text>
-                        </Show>
-                        <Show when={!g().locked && g().boost}>
-                          <Text class={`whitespace-nowrap text-xs font-semibold tracking-label uppercase ${packClass("Chip", "frame", "gold")}`}>
-                            {g().boost}
-                          </Text>
-                        </Show>
-                        <Show when={!g().locked && g().auto}>
-                          <Text class={`whitespace-nowrap text-xs font-semibold tracking-label uppercase ${packClass("Chip", "frame", "success")}`}>
-                            {t("idle.generators.auto")}
-                          </Text>
-                        </Show>
-                        <Show when={g().locked}>
-                          <View class={`flex-row items-center text-xs font-semibold tracking-label uppercase text-fg-muted gap-0.5 data-tag-locked:items-center data-tag-locked:@Layout.text data-tag-locked:max-w-full ${packClass("Chip", "frame")}`} data-tag-locked={true}>
-                            <Text class="whitespace-nowrap text-shadow-tag ">
-                              {t("idle.generators.locked")}
-                            </Text>
-                            <Text class="bg-current whitespace-nowrap text-shadow-tag size-dot-xs" />
-                            <Text class="whitespace-nowrap text-ellipsis text-shadow-tag overflow-hidden ">
-                              {g().rate}
-                            </Text>
-                          </View>
-                        </Show>
-                      </View>
-                    </View>
+                    }>
+                      <Progress
+                        size="sm"
+                        class="@Layout.fill min-w-lg"
+                        value={g().cycle > 1 ? 1 : g().cycle}
+                        label={t("idle.generators.cycle")}
+                      />
+                      <Text class={`whitespace-nowrap text-xs font-bold tabular-nums text-fg-muted`}>
+                        {g().cycleText ? g().cycleText : `${formatNumber((g().cycle) * 100, { decimals: 0 })}%`}
+                      </Text>
+                    </Show>
+                    <Show when={!g().locked && g().boost}>
+                      <Badge tone="gold" variant="soft">
+                        {g().boost}
+                      </Badge>
+                    </Show>
+                    <Show when={!g().locked && g().auto}>
+                      <Badge tone="success" variant="soft">
+                        {t("idle.generators.auto")}
+                      </Badge>
+                    </Show>
+                    <Show when={g().locked}>
+                      <Badge tone="neutral" variant="soft" class="gap-1 max-w-full">
+                        <Text class="whitespace-nowrap">{t("idle.generators.locked")}</Text>
+                        <Text class="whitespace-nowrap text-ellipsis overflow-hidden">{g().rate}</Text>
+                      </Badge>
+                    </Show>
                   </View>
                 </View>
-                )}
-              </For>
+              </View>
             </View>
-          </Scroll>
-          <View class={`absolute bottom-0 h-xs pointer-events-none bg-linear-to-b from-transparent to-surface inset-x-0`} />
-        </View>
+            )}
+          </For>
+        </Scroll>
       </Show>
     </View>
   );

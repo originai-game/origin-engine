@@ -60,7 +60,7 @@ export function SpeechBubble(props: SpeechBubbleProps) {
       scaleMin={props.scaleMin}
       scaleMax={props.scaleMax}
       occlusion={props.occlusion}
-      class={`@container/speech-bubble -translate-x-1/2 -translate-y-full pointer-events-none group flex-col items-center animate-pop text-fg ${props.class ?? ""}`}
+      class={`@container/speech-bubble -translate-x-1/2 -translate-y-full pointer-events-none group flex-col items-center overflow-visible animate-pop text-fg ${props.class ?? ""}`}
       role="status"
       label={speaker() !== "" ? t("world.speech.name", { speaker: speaker() }) : props.text}
       data-shout={props.shout}
@@ -79,7 +79,7 @@ export function SpeechBubble(props: SpeechBubbleProps) {
           </View>
         </Show>
       </View>
-      <View class="size-dot-lg rotate-45 -mt-1.25 bg-plate-lo border-r border-b border-border" />
+      <View class="size-icon-xxs rotate-45 -mt-1.5 bg-plate-lo border-r-regular border-b-regular border-border-strong shadow-plate" />
     </View>
   );
 }

@@ -49,14 +49,15 @@ export const RatingPrimitive = definePrimitive({
           c.api.set(to, { reason: "step", event: e });
           return false;
         },
+        pointerLeave: (_e, c) => c.store.set({ hover: null }),
         pointerUp: (_e, c) => c.store.set({ hover: null }),
       },
     }),
     star: slot<{ value: number; clearable?: boolean | undefined }>({
       render: "icon",
-      // The star icon is toned (its gold is its own), so an unlit star is greyed and dimmed rather than inked.
-      class: (s, p) => `@Layout.content size-control p-2 transition duration-instant data-preview:scale-110 ${Number(p.key) <= (s.hover ?? s.value) ? "" : "grayscale opacity-dim"}`,
-      attrs: () => ({ name: "star" }),
+      class: (s, p) =>
+        `@Layout.content size-control p-2 transition duration-instant ease-out active:scale-press data-on:scale-105 data-preview:scale-115 ${Number(p.key) <= (s.hover ?? s.value) ? "text-gold" : "text-fg-subtle opacity-dim"}`,
+      attrs: () => ({ name: "star", haptic: "tick" }),
       state: (s, p) => ({ on: Number(p.key) <= (s.hover ?? s.value), preview: s.hover !== null && Number(p.key) <= s.hover }),
       on: {
         pointerMove: (_e, c) => {

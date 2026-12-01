@@ -1,6 +1,7 @@
 import type { UiHudZone } from "@origingame/engine";
 import { apiEvent, createSignal, definePrimitive, For, Icon, Show, Text, View, formatNumber, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import { HUD_ZONES, hudRegionStyle, hudZoneAnchor, isHudZone, nearestHudZone } from "../components/hud/hud-layout";
+import { Badge } from "../controls/badge";
 import { Button } from "../controls/button";
 import { Select } from "../controls/select";
 import { Slider } from "../controls/slider";
@@ -275,7 +276,7 @@ export function HudEditorScreen(props: HudEditorScreenProps) {
                     data-dragging={isDragging()}
                     data-hidden={r().hidden === true}
                     data-zone={r().zone}
-                    class={`absolute min-w-xxl min-h-control px-3 py-2 flex-col items-center justify-center gap-0.5 rounded-card bg-glass inset-ring-hairline inset-ring-border transition duration-fast hover:bg-surface-hover focus-visible:inset-ring-regular focus-visible:inset-ring-hud-accent data-selected:inset-ring-regular data-selected:inset-ring-hud-accent data-selected:bg-surface-hover data-selected:shadow-glow data-selected:shadow-hud-accent data-dragging:scale-lift data-hidden:opacity-muted`}
+                    class="absolute min-w-xxl min-h-control px-3 py-2 flex-col items-center justify-center gap-0.5 rounded-card bg-glass backdrop-blur-regular shadow-plate inset-ring-hairline inset-ring-border transition duration-fast hover:bg-surface-hover focus-visible:inset-ring-regular focus-visible:inset-ring-accent data-selected:inset-ring-regular data-selected:inset-ring-accent data-selected:bg-surface-hover data-selected:shadow-glow data-selected:shadow-accent/50 data-dragging:scale-lift data-hidden:border data-hidden:border-dashed data-hidden:border-border-strong"
                     style={hudRegionStyle(r(), { keepOpacityWhenHidden: true })}
                     onPointerDown={(e) => startDrag(e, r())}
                     onPress={(e) => select(e, r().id)}
@@ -292,11 +293,14 @@ export function HudEditorScreen(props: HudEditorScreenProps) {
                         {r().label}
                       </Text>
                     </View>
-                    <Text class="text-2xs tabular-nums text-fg-muted whitespace-nowrap">
-                      {r().hidden
-                        ? t("screen.hud-editor.hidden")
-                        : `${t(`screen.hud-editor.zone.${r().zone}`)} · ${formatNumber(Math.round(scale() * 100))}% · ${formatNumber(Math.round(opacity() * 100))}%`}
-                    </Text>
+                    <Show
+                      when={!r().hidden}
+                      fallback={<Badge tone="neutral" variant="soft">{t("screen.hud-editor.hidden")}</Badge>}
+                    >
+                      <Text class="text-2xs tabular-nums text-fg-muted whitespace-nowrap">
+                        {`${t(`screen.hud-editor.zone.${r().zone}`)} · ${formatNumber(Math.round(scale() * 100))}% · ${formatNumber(Math.round(opacity() * 100))}%`}
+                      </Text>
+                    </Show>
                   </RegionPrimitive.Root>
                 );
               }}
@@ -305,13 +309,13 @@ export function HudEditorScreen(props: HudEditorScreenProps) {
         </View>
       </Show>
       <Show when={props.showHint}>
-        <View class={`absolute w-max top-hud-xl mx-auto inset-x-0 ${packClass("Panel", "frame")}`}>
-          <Text class={`text-center line-clamp-2 text-reading font-semibold text-fg`}>
+        <View class={`absolute w-max top-hud-xl mx-auto inset-x-0 transition duration-base ease-out starting:opacity-0 starting:-translate-y-sm ${packClass("Plate", "frame", "tight")}`}>
+          <Text class="text-center line-clamp-2 text-reading font-semibold text-fg">
             {t("screen.hud-editor.hint")}
           </Text>
         </View>
       </Show>
-      <View class={`absolute w-max max-w-full bottom-hud-xl mx-auto inset-x-0 flex-col items-center gap-sm px-hud-gutter-hud @max-reflow/hud-editor-body:start-hud-gutter-hud @max-reflow/hud-editor-body:end-hud-gutter-hud @max-reflow/hud-editor-body:w-auto @max-reflow/hud-editor-body:mx-0 phone-landscape:start-hud-xl phone-landscape:end-hud-xl phone-landscape:w-auto phone-landscape:mx-0`}>
+      <View class="absolute w-max max-w-full bottom-hud-xl mx-auto inset-x-0 flex-col items-center gap-sm px-hud-gutter-hud @max-reflow/hud-editor-body:start-hud-gutter-hud @max-reflow/hud-editor-body:end-hud-gutter-hud @max-reflow/hud-editor-body:w-auto @max-reflow/hud-editor-body:mx-0 phone-landscape:start-hud-xl phone-landscape:end-hud-xl phone-landscape:w-auto phone-landscape:mx-0">
         <Show when={hasRegions()}>
           <View class={`@Layout.text max-w-full flex-row flex-wrap items-center justify-center gap-x-4 gap-y-2 phone-landscape:w-full phone-landscape:flex-col phone-landscape:flex-nowrap ${packClass("Panel", "frame")}`}>
             <Show
@@ -324,9 +328,9 @@ export function HudEditorScreen(props: HudEditorScreenProps) {
             >
               {(selected) => (
                 <View class="@Layout.text max-w-full flex-row flex-wrap items-center gap-x-4 gap-y-2 @max-reflow/hud-editor-body:w-full @max-reflow/hud-editor-body:flex-col @max-reflow/hud-editor-body:items-stretch phone-landscape:w-full">
-                  <Text class="text-caption font-bold uppercase tracking-label text-hud-accent-ink whitespace-nowrap @max-reflow/hud-editor-body:whitespace-normal phone-landscape:w-full phone-landscape:whitespace-normal">
+                  <Badge tone="accent" variant="soft" class="@Layout.content">
                     {selected().label}
-                  </Text>
+                  </Badge>
                   <View class="flex-row items-center gap-3">
                     <Text class="text-xs font-semibold text-fg-muted whitespace-nowrap">{t("screen.hud-editor.zone")}</Text>
                     <Select

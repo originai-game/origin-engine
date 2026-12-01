@@ -1,4 +1,4 @@
-import { For, Icon, Image, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
+import { For, Icon, Image, Scroll, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import type { Texture } from "@origingame/engine";
 import { Button } from "../../controls/button";
 import "./item-card.en.strings.ts";
@@ -80,7 +80,7 @@ export function RpgItemCard(props: RpgItemCardProps) {
       data-tier-mythic={tier() === "mythic"}
     >
       <View class="absolute inset-x-panel-tight top-sm h-dot rounded-capsule pointer-events-none bg-common group-data-tier-uncommon/card:bg-uncommon group-data-tier-rare/card:bg-rare group-data-tier-epic/card:bg-epic group-data-tier-legendary/card:bg-legendary group-data-tier-mythic/card:bg-mythic" />
-      <View class=" w-full gap-1 overflow-auto">
+      <Scroll class="@Layout.fill w-full mask-scroll-y" contentClass="gap-2">
         <View class="w-full gap-0 @max-reflow/item-card-body:flex-row @max-reflow/item-card-body:items-center @max-reflow/item-card-body:gap-2">
           <View class={`group/hero justify-center items-center w-full text-common group-data-tier-uncommon/card:text-uncommon group-data-tier-rare/card:text-rare group-data-tier-epic/card:text-epic group-data-tier-legendary/card:text-legendary group-data-tier-mythic/card:text-mythic border-b border-border-muted gap-2 @max-reflow/item-card-body:relative @max-reflow/item-card-body:@Layout.content @max-reflow/item-card-body:w-auto @max-reflow/item-card-body:border-0 @max-reflow/item-card-body:text-fg`}>
             <View class="absolute inset-0 bg-linear-to-b from-current/45 to-transparent to-80% group-data-tier-common/card:from-current/25 @max-reflow/item-card-body:hidden" />
@@ -109,7 +109,7 @@ export function RpgItemCard(props: RpgItemCardProps) {
         </View>
         <For each={props.lead}>
           {(s) => (
-            <View class="flex-row flex-wrap items-end rounded-card bg-layer-2 py-2 px-3 gap-x-3 gap-y-0.5" label={s().label}>
+            <View class={`flex-row flex-wrap items-end py-2 px-3 gap-x-3 gap-y-0.5 ${packClass("Well", "frame")}`} label={s().label}>
               <View class="@Layout.viewport gap-0.5">
                 <Text class="text-sm font-bold tracking-kicker uppercase text-fg-muted">{s().label}</Text>
                 <View class="flex-row items-center flex-wrap gap-1">
@@ -186,7 +186,7 @@ export function RpgItemCard(props: RpgItemCardProps) {
             </Text>
           </View>
         </Show>
-      </View>
+      </Scroll>
       <Show when={props.primary || props.secondary}>
         <View class="w-full pt-2 border-t border-border-muted gap-1">
           <Show when={props.primary && !props.canPrimary && props.reason}>

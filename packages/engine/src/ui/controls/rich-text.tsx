@@ -1,5 +1,6 @@
 import { For, Icon, Show, Text, View, packClass, type UiEvent } from "@origingame/engine/ui";
 import { Button } from "./button";
+import { Tooltip } from "./tooltip";
 
 export type RichTone = "fg" | "muted" | "accent" | "success" | "warn" | "danger" | "info" | "gold" | "common" | "uncommon" | "rare" | "epic" | "legendary" | "mythic";
 
@@ -70,25 +71,48 @@ export function RichText(props: RichTextProps) {
               </View>
             }
           >
-            <Button
-              variant="ghost"
-              class={`group/kw relative items-baseline gap-0.5 px-0 ${packClass("RichText", "keyword")}`}
-              label={s().keyword}
-              description={s().gloss}
-              onFocus={(e) => props.onKeyword?.(e, s().keyword ?? "")}
-              onPress={(e) => props.onKeyword?.(e, s().keyword ?? "")}
+            <Show
+              when={s().gloss}
+              fallback={
+                <Button
+                  variant="ghost"
+                  class={`group/kw relative items-baseline gap-0.5 px-0 min-h-0 ${packClass("RichText", "keyword")}`}
+                  label={s().keyword}
+                  onFocus={(e) => props.onKeyword?.(e, s().keyword ?? "")}
+                  onPress={(e) => props.onKeyword?.(e, s().keyword ?? "")}
+                >
+                  <Show when={s().icon}>
+                    <Icon class={`size-icon-sm self-center ${TONE[s().tone ?? "accent"]}`} name={s().icon ?? ""} />
+                  </Show>
+                  <Text class={`${TONE[s().tone ?? "accent"]} ${s().bold === false ? "" : "font-semibold"}`}>{s().text || s().keyword}</Text>
+                </Button>
+              }
             >
-              <Show when={s().icon}>
-                <Icon class={`size-icon-sm self-center ${TONE[s().tone ?? "accent"]}`} name={s().icon ?? ""} />
-              </Show>
-              <Text class={`${TONE[s().tone ?? "accent"]} ${s().bold === false ? "" : "font-semibold"}`}>{s().text || s().keyword}</Text>
-              <Show when={s().gloss}>
-                <View class={`absolute bottom-full start-0 mb-1 w-max max-w-pane-xs z-10 pointer-events-none hidden group-hover/kw:flex group-focus-visible/kw:flex ${packClass("RichText", "gloss")}`} hidden>
-                  <Text class="font-bold">{s().keyword}</Text>
-                  <Text class="text-fg-muted">{s().gloss}</Text>
-                </View>
-              </Show>
-            </Button>
+              <Tooltip
+                placement="top"
+                delay={0.2}
+                content={() => (
+                  <View class={`flex-col gap-xxs ${packClass("RichText", "gloss")}`}>
+                    <Text class="font-bold">{s().keyword}</Text>
+                    <Text class="text-fg-muted">{s().gloss}</Text>
+                  </View>
+                )}
+              >
+                <Button
+                  variant="ghost"
+                  class={`group/kw relative items-baseline gap-0.5 px-0 min-h-0 ${packClass("RichText", "keyword")}`}
+                  label={s().keyword}
+                  description={s().gloss}
+                  onFocus={(e) => props.onKeyword?.(e, s().keyword ?? "")}
+                  onPress={(e) => props.onKeyword?.(e, s().keyword ?? "")}
+                >
+                  <Show when={s().icon}>
+                    <Icon class={`size-icon-sm self-center ${TONE[s().tone ?? "accent"]}`} name={s().icon ?? ""} />
+                  </Show>
+                  <Text class={`${TONE[s().tone ?? "accent"]} ${s().bold === false ? "" : "font-semibold"}`}>{s().text || s().keyword}</Text>
+                </Button>
+              </Tooltip>
+            </Show>
           </Show>
         )}
       </For>

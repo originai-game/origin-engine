@@ -1,9 +1,85 @@
 import { For, Icon, Scroll, Show, Text, packClass, type UiEvent, View, formatNumber, t} from "@origingame/engine/ui";
 import { Button } from "../../controls/button";
+import { Badge } from "../../controls/badge";
 import { EmptyState } from "../base/empty-state";
 import { ErrorState } from "../base/error-state";
+import { Progress } from "../../controls/progress";
 import { Spinner } from "../base/spinner";
 import "./meta.en.strings.ts";
+
+interface PassReward {
+  id: string;
+  tier: string;
+  premium: boolean;
+  name: string;
+  icon: string;
+  amount: string;
+  detail: string;
+  state: string;
+}
+
+function PassRewardTile(p: {
+  reward: PassReward;
+  unlocked: boolean;
+  disabled: boolean;
+  onClaim?: (e: UiEvent, key?: string) => void;
+}) {
+  const r = () => p.reward;
+  const ready = () => r().state === "available" && (!r().premium || p.unlocked);
+  const claimed = () => r().state === "claimed";
+  return (
+    <View
+      class={`@Layout.content w-card items-center text-center p-2 gap-1.5 ${packClass("Plate", "frame", "tight")} ${packClass("List", "item")}`}
+      label={t("meta.pass.reward", {
+        tier: r().tier,
+        name: r().name,
+        state: claimed() ? t("meta.claimed") : ready() ? t("meta.available") : t("meta.locked"),
+      })}
+    >
+      <Badge tone={r().premium ? "gold" : "neutral"} variant="soft" class="self-start">
+        {t("meta.pass.tier", { tier: r().tier })}
+      </Badge>
+      <View class={`items-center justify-center size-icon-xxl ${packClass("Tile", "frame")} ${r().premium ? packClass("Tile", "rarity", "legendary") : ""}`}>
+        <Icon class={`size-icon-xl text-fg ${claimed() ? "opacity-dim" : ""}`} name={r().icon} />
+      </View>
+      <Text class="text-fg max-w-full font-semibold">
+        {r().name}
+      </Text>
+      <Show when={r().amount}>
+        <Text class="font-bold text-fg whitespace-nowrap tabular-nums">
+          {r().amount}
+        </Text>
+      </Show>
+      <Show when={r().detail}>
+        <Text class="max-w-full text-xs text-fg-muted">
+          {r().detail}
+        </Text>
+      </Show>
+      <Show
+        when={claimed()}
+        fallback={
+          <Show
+            when={ready()}
+            fallback={
+              <Badge tone="neutral" variant="soft" class="mt-auto">
+                <Text class="whitespace-nowrap">{t("meta.locked")}</Text>
+              </Badge>
+            }
+          >
+            <Button variant="primary" size="sm" class="mt-auto w-full" disabled={p.disabled} onPress={(e) => p.onClaim?.(e, r().id)}>
+              <Text class="whitespace-normal">{t("meta.claim")}</Text>
+            </Button>
+          </Show>
+        }
+      >
+        <Badge tone="success" variant="soft" class="mt-auto">
+          <Icon class="size-icon-xxs" name="check" />
+          <Text class="whitespace-nowrap">{t("meta.claimed")}</Text>
+        </Badge>
+      </Show>
+    </View>
+  );
+}
 
 export interface PassTrackProps {
   /** Caller classes, applied last to the root. */
@@ -74,10 +150,10 @@ export function PassTrack(props: PassTrackProps) {
       <Show when={(props.loading ?? false)} fallback={
           <Show when={props.error} fallback={
               <Show when={!(props.rewards ?? []).length} fallback={
-                  <Scroll class="w-full" contentClass="gap-3">
+                  <Scroll class="w-full mask-scroll-y" contentClass="gap-3">
                     <View class={`flex-row items-center w-full gap-3`}>
                       <Show when={props.level}>
-                        <View class={`justify-center items-center text-title font-bold text-hud-accent-fg bg-linear-to-b from-hud-accent-hi to-hud-accent rounded-card shadow-glow gap-2 size-xl`} label={t("meta.pass.level", { level: props.level })}>
+                        <View class={`justify-center items-center text-title font-bold text-accent-fg bg-accent rounded-card shadow-glow-sm gap-2 size-xl`} label={t("meta.pass.level", { level: props.level })}>
                           <Text>{props.level}</Text>
                         </View>
                       </Show>
@@ -90,13 +166,15 @@ export function PassTrack(props: PassTrackProps) {
                             {props.progressText || `${formatNumber((props.progress ?? 0) * 100, { decimals: 0 })}%`}
                           </Text>
                         </View>
-                        <View class={`relative bg-track shadow-sunk w-full h-meter mx-1 rounded-capsule overflow-hidden`} role="meter" label={t("meta.pass.progress")} valueText={props.progressText || `${formatNumber((props.progress ?? 0) * 100, { decimals: 0 })}%`}>
-                          <View class={`bg-hud-accent absolute start-0 inset-y-0 rounded-capsule`} style={{ width: `${(100 * ((props.progress ?? 0) > 1 ? 1 : (props.progress ?? 0) < 0 ? 0 : (props.progress ?? 0)))}%` }} />
-                        </View>
+                        <Progress
+                          size="md"
+                          value={(props.progress ?? 0) > 1 ? 1 : (props.progress ?? 0) < 0 ? 0 : (props.progress ?? 0)}
+                          label={t("meta.pass.progress")}
+                        />
                       </View>
                     </View>
                     <View class={`@Layout.grid @Layout.labelled w-full gap-2 @max-reflow/pass-track-body:grid-cols-1`} role="group" label={t("meta.pass.rewards")}>
-                      <View class="w-action @max-reflow/pass-track-body:w-auto justify-center ps-2 font-bold text-fg-muted border-s-thick border-fg-subtle gap-0.5 @max-reflow/pass-track-body:flex-row @max-reflow/pass-track-body:justify-start @max-reflow/pass-track-body:items-baseline @max-reflow/pass-track-body:py-0.5 @max-reflow/pass-track-body:gap-1 data-lane-premium:text-gold data-lane-premium:border-s-thick data-lane-premium:border-gold" data-lane-premium={true}>
+                      <View class="w-action @max-reflow/pass-track-body:w-auto justify-center ps-2 font-bold text-gold border-s-thick border-gold gap-0.5 @max-reflow/pass-track-body:flex-row @max-reflow/pass-track-body:justify-start @max-reflow/pass-track-body:items-baseline @max-reflow/pass-track-body:py-0.5 @max-reflow/pass-track-body:gap-1">
                         <Text>{t("meta.pass.premium")}</Text>
                         <Show when={!(props.premiumUnlocked ?? false)}>
                           <Text class={`text-caption text-fg-subtle`}>
@@ -104,45 +182,16 @@ export function PassTrack(props: PassTrackProps) {
                           </Text>
                         </Show>
                       </View>
-                      <Scroll class="@Layout.viewport" contentClass="flex-row items-center pe-12 ps-0.5 py-0.5 gap-1" label={t("meta.pass.premiumRewards")} data-lane-premium={true}>
+                      <Scroll class="@Layout.viewport mask-scroll-x" contentClass={`flex-row items-stretch pe-12 ps-0.5 py-1 gap-2 ${packClass("List", "cascade")}`} label={t("meta.pass.premiumRewards")}>
                         <For each={(props.rewards ?? [])}>
                           {(r) => (
                           <Show when={r().premium}>
-                            <View class={`group/reward @Layout.content w-card items-center text-center bg-tile rounded-card p-1 gap-1 data-premium:bg-tile`} label={t("meta.pass.reward", { tier: r().tier, name: r().name, state: r().state === 'claimed' ? t("meta.claimed") : r().state === 'available'&& (props.premiumUnlocked ?? false) ? t("meta.available") : t("meta.locked") })} data-premium={true} data-not-ready={!(r().state === 'available'&& (props.premiumUnlocked ?? false))} data-ready={r().state === 'available'&& (props.premiumUnlocked ?? false)} data-state-claimed={(r().state) === 'claimed'}>
-                              <Text class={`self-start text-xs font-bold tracking-kicker uppercase text-fg-subtle whitespace-nowrap`}>
-                                {t("meta.pass.tier", { tier: r().tier })}
-                              </Text>
-                              <Icon class={`size-icon-art group-data-state-claimed/reward:opacity-dim`} name={r().icon} />
-                              <Text class={`text-fg max-w-full font-semibold`}>
-                                {r().name}
-                              </Text>
-                              <Show when={r().amount}>
-                                <Text class={`font-bold text-fg whitespace-nowrap`}>
-                                  {r().amount}
-                                </Text>
-                              </Show>
-                              <Show when={r().detail}>
-                                <Text class={`max-w-full text-xs text-fg-muted`}>
-                                  {r().detail}
-                                </Text>
-                              </Show>
-                              <Show when={r().state === 'claimed'} fallback={
-                                  <Show when={r().state === 'available' && (props.premiumUnlocked ?? false)} fallback={
-                                      <View class={`flex-row items-center mt-auto text-xs font-bold tracking-label uppercase text-fg-muted gap-0.5 ${packClass("Chip", "frame")}`}>
-                                        <Text class="whitespace-nowrap">{t("meta.locked")}</Text>
-                                      </View>
-                                  }>
-                                    <Button variant="primary" size="sm" class="mt-auto w-full" disabled={(props.disabled ?? false)} onPress={(e) => props.onClaim?.(e, r().id)}>
-                                      <Text class="whitespace-normal">{t("meta.claim")}</Text>
-                                    </Button>
-                                  </Show>
-                              }>
-                                <View class={`flex-row items-center mt-auto text-xs font-bold tracking-label uppercase gap-0.5 ${packClass("Chip", "frame", "success")}`}>
-                                  <Icon class="size-icon-xxs" name="check" />
-                                  <Text class="whitespace-nowrap">{t("meta.claimed")}</Text>
-                                </View>
-                              </Show>
-                            </View>
+                            <PassRewardTile
+                              reward={r()}
+                              unlocked={props.premiumUnlocked ?? false}
+                              disabled={props.disabled ?? false}
+                              {...(props.onClaim ? { onClaim: props.onClaim } : {})}
+                            />
                           </Show>
                           )}
                         </For>
@@ -150,45 +199,16 @@ export function PassTrack(props: PassTrackProps) {
                       <View class="w-action @max-reflow/pass-track-body:w-auto justify-center ps-2 font-bold text-fg-muted border-s-thick border-fg-subtle gap-0.5 @max-reflow/pass-track-body:flex-row @max-reflow/pass-track-body:justify-start @max-reflow/pass-track-body:items-baseline @max-reflow/pass-track-body:py-0.5 @max-reflow/pass-track-body:gap-1">
                         <Text>{t("meta.pass.free")}</Text>
                       </View>
-                      <Scroll class="@Layout.viewport" contentClass="flex-row items-center pe-12 ps-0.5 py-0.5 gap-1" label={t("meta.pass.freeRewards")}>
+                      <Scroll class="@Layout.viewport mask-scroll-x" contentClass={`flex-row items-stretch pe-12 ps-0.5 py-1 gap-2 ${packClass("List", "cascade")}`} label={t("meta.pass.freeRewards")}>
                         <For each={(props.rewards ?? [])}>
                           {(r) => (
                           <Show when={!r().premium}>
-                            <View class={`group/reward @Layout.content w-card items-center text-center bg-tile rounded-card p-1 gap-1 data-premium:bg-tile`} label={t("meta.pass.reward", { tier: r().tier, name: r().name, state: r().state === 'claimed' ? t("meta.claimed") : r().state === 'available' ? t("meta.available") : t("meta.locked") })} data-premium={false} data-not-ready={!(r().state === 'available')} data-ready={r().state === 'available'} data-state-claimed={(r().state) === 'claimed'}>
-                              <Text class={`self-start text-xs font-bold tracking-kicker uppercase text-fg-subtle whitespace-nowrap`}>
-                                {t("meta.pass.tier", { tier: r().tier })}
-                              </Text>
-                              <Icon class={`size-icon-art group-data-state-claimed/reward:opacity-dim`} name={r().icon} />
-                              <Text class={`text-fg max-w-full font-semibold`}>
-                                {r().name}
-                              </Text>
-                              <Show when={r().amount}>
-                                <Text class={`font-bold text-fg whitespace-nowrap`}>
-                                  {r().amount}
-                                </Text>
-                              </Show>
-                              <Show when={r().detail}>
-                                <Text class={`max-w-full text-xs text-fg-muted`}>
-                                  {r().detail}
-                                </Text>
-                              </Show>
-                              <Show when={r().state === 'claimed'} fallback={
-                                  <Show when={r().state === 'available'} fallback={
-                                      <View class={`flex-row items-center mt-auto text-xs font-bold tracking-label uppercase text-fg-muted gap-0.5 ${packClass("Chip", "frame")}`}>
-                                        <Text class="whitespace-nowrap">{t("meta.locked")}</Text>
-                                      </View>
-                                  }>
-                                    <Button variant="primary" size="sm" class="mt-auto w-full" disabled={(props.disabled ?? false)} onPress={(e) => props.onClaim?.(e, r().id)}>
-                                      <Text class="whitespace-normal">{t("meta.claim")}</Text>
-                                    </Button>
-                                  </Show>
-                              }>
-                                <View class={`flex-row items-center mt-auto text-xs font-bold tracking-label uppercase gap-0.5 ${packClass("Chip", "frame", "success")}`}>
-                                  <Icon class="size-icon-xxs" name="check" />
-                                  <Text class="whitespace-nowrap">{t("meta.claimed")}</Text>
-                                </View>
-                              </Show>
-                            </View>
+                            <PassRewardTile
+                              reward={r()}
+                              unlocked={true}
+                              disabled={props.disabled ?? false}
+                              {...(props.onClaim ? { onClaim: props.onClaim } : {})}
+                            />
                           </Show>
                           )}
                         </For>

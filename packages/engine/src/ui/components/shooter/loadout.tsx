@@ -1,5 +1,7 @@
 import { Button } from "../../controls/button";
 import { For, Icon, Scroll, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
+import { Badge } from "../../controls/badge";
+import { EmptyState } from "../base/empty-state";
 import "./shooter.en.strings.ts";
 
 export interface LoadoutCategory {
@@ -58,22 +60,21 @@ export function Loadout(props: LoadoutProps) {
   const selected = () => (props.slots ?? []).find((s) => s.id == props.selected);
   const categoryLabel = (c: LoadoutCategory) => (c.label ?? "") != "" ? c.label : t(`shooter.loadout.category.${c.id}`);
   const KEY = "@Layout.content pointer-coarse:hidden text-xl leading-none";
-  const BUTTON = `flex-row items-center justify-center gap-x-1 px-4 min-w-xxl text-caption font-bold tracking-label uppercase bg-raised-lo hover:bg-raised-hover-lo disabled:opacity-dim @max-reflow/loadout-body:@Layout.action ${packClass("Button", "plate")}`;
   return (
     <View class={`@Layout.pane @container/loadout-body flex-col w-full h-full max-w-full gap-y-4 ${packClass("Panel", "frame")} ${props.class ?? ""}`} role="group" label={heading()}>
       <Text class="max-w-full text-display-xl leading-none font-bold uppercase tracking-sm @max-reflow/loadout-body:text-display-sm">{heading()}</Text>
       <View class="@Layout.fill flex-col gap-y-4">
-        <Scroll class="@Layout.viewport w-full" contentClass="@Layout.content w-full pe-4">
+        <Scroll class="@Layout.viewport w-full mask-scroll-y" contentClass="@Layout.content w-full pe-4">
           <View class="flex-row flex-wrap gap-x-4 gap-y-4 content-start">
           <For each={props.categories ?? []} key={(c) => c.id}>
             {(c) => (
               <View class="group/cat w-6xl @Layout.viewport flex-col" label={categoryLabel(c())}>
                 <Text class="w-full pb-1 border-b border-border text-xs leading-snug font-semibold tracking-label uppercase">{categoryLabel(c())}</Text>
-                <View class="flex-col gap-y-1 pt-2">
+                <View class={`flex-col gap-y-1.5 pt-2 ${packClass("List", "cascade")}`}>
                   <For each={(props.slots ?? []).filter((s) => s.category == c().id)} key={(s) => s.id}>
                     {(s) => (
                       <Button
-                        class={`group/item flex-row items-center gap-x-3 w-full min-h-control py-2 px-3 hover:bg-surface-hover ${s().id == props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} data-selected:inset-ring-regular data-selected:inset-ring-hud-accent disabled:opacity-100 disabled:text-fg-muted transition duration-control`}
+                        class={`group/item flex-row items-center gap-x-3 w-full min-h-control py-2 px-3 hover:bg-surface-hover ${s().id == props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} ${packClass("List", "item")} data-selected:inset-ring-regular data-selected:inset-ring-hud-accent disabled:opacity-100 disabled:text-fg-muted transition duration-control`}
                         variant="ghost"
                         label={s().name}
                         pressed={s().id == props.selected}
@@ -86,14 +87,14 @@ export function Loadout(props: LoadoutProps) {
                         <View class="@Layout.fill flex-col items-start gap-y-0.25">
                           <Text class="w-full text-start text-reading leading-tight font-bold text-fg">{s().name}</Text>
                           <Show when={(s().detail ?? "") != "" || s().equipped}>
-                            <View class="flex-row flex-wrap items-center gap-x-1 gap-y-0.25">
+                            <View class="flex-row flex-wrap items-center gap-x-1.5 gap-y-0.25">
                               <Show when={(s().detail ?? "") != ""}>
                                 <Text class="text-start text-caption font-semibold whitespace-nowrap text-fg-muted">{s().detail}</Text>
                               </Show>
                               <Show when={s().equipped}>
-                                <Text class={` py-0 px-1 text-xs leading-normal font-bold tracking-label uppercase text-success-fg rounded-control bg-success`}>
+                                <Badge tone="success" variant="solid">
                                   {t("shooter.loadout.equipped")}
-                                </Text>
+                                </Badge>
                               </Show>
                             </View>
                           </Show>
@@ -112,19 +113,19 @@ export function Loadout(props: LoadoutProps) {
             )}
           </For>
           <Show when={(props.slots ?? []).length == 0}>
-            <Text class="text-base text-fg-muted">{t("shooter.loadout.empty")}</Text>
+            <EmptyState icon="shield" title={t("shooter.loadout.empty")} />
           </Show>
           </View>
         </Scroll>
         <View class="flex-row flex-wrap justify-end gap-x-2 gap-y-2">
-          <Button class={BUTTON} variant="neutral" label={t("shooter.loadout.back")} onPress={(e) => props.onBack?.(e)}>
+          <Button class="min-w-xxl @max-reflow/loadout-body:@Layout.action" variant="neutral" label={t("shooter.loadout.back")} onPress={(e) => props.onBack?.(e)}>
             <Text class={KEY} glyph="back" />
             <Text>{t("shooter.loadout.back")}</Text>
           </Button>
           <Show when={selected()}>
             <Button
-              class={`flex-row items-center justify-center gap-x-1 px-4 min-w-xxl text-caption font-bold tracking-label uppercase text-accent-fg bg-accent disabled:opacity-dim @max-reflow/loadout-body:@Layout.action `}
-              variant={"primary"}
+              class="min-w-xxl @max-reflow/loadout-body:@Layout.action"
+              variant="primary"
               label={t("shooter.loadout.equip")}
               disabled={selected()?.locked || selected()?.equipped}
               onPress={(e) => props.onEquip?.(e, props.selected ?? "")}

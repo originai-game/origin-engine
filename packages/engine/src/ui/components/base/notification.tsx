@@ -47,7 +47,8 @@ export const NotificationPrimitive = definePrimitive({
       role: (_s, p) => (p.props.presentation ?? "toast") === "toast" && p.props.tone === "danger" ? "alert" : "status",
       variant: (_s, p) => p.props.presentation ?? "toast",
       variants: ["toast", "notice", "compact", "banner", "announcement"],
-      class: (_s, p) => `@container/notification @Layout.content ${packClass("Notification", "border", p.props.tone ?? "neutral")}`,
+      class: (_s, p) =>
+        `@container/notification @Layout.content transition duration-base ease-out starting:opacity-0 starting:-translate-y-sm starting:scale-95 exit:opacity-0 exit:-translate-y-sm exit:duration-fast data-leaving:opacity-0 data-leaving:-translate-y-sm ${packClass("Notification", "border", p.props.tone ?? "neutral")}`,
       attrs: (_s, p) => ({ sound: p.props.cue === false ? undefined : p.props.cue ?? "notify" }),
       on: {
         swipe: (e, c) => {
@@ -69,6 +70,7 @@ export const NotificationPrimitive = definePrimitive({
       pack: "Notification.dismiss",
       role: "button",
       focus: "self",
+      class: "focus-visible:@Focus.ring transition duration-instant active:scale-press",
       attrs: () => ({ label: "Dismiss" }),
       press: (e, c) => {
         if (c.props.onDismiss) c.props.onDismiss(e);
@@ -129,7 +131,7 @@ export function Notification(props: NotificationProps): UiChild {
       id={props.id} tone={props.tone} presentation={presentation()}
       cue={props.sound} swipeDismiss={props.swipeDismiss} onDismiss={props.onDismiss}
       data-leaving={props.leaving === true}
-      class={`${packClass("Notification", "border", props.tone ?? "neutral")} ${props.class ?? ""}`}
+      class={props.class}
     >
       <Show when={presentation() === "notice" || presentation() === "compact"}>
         <View class={packClass("Notification", "rail", props.tone ?? "info")} />

@@ -45,7 +45,7 @@ export const SegmentedControlPrimitive = definePrimitive({
       pack: "ToggleGroup.frame",
       role: "radiogroup",
       // Wrap within this control's available width, independently of the device.
-      class: "flex-wrap @Layout.text",
+      class: "flex-wrap @Layout.text disabled:opacity-50",
       attrs: (s) => ({ disabled: s.disabled }),
       use: (api) => [api.nav.region],
     }),
@@ -53,7 +53,7 @@ export const SegmentedControlPrimitive = definePrimitive({
       pack: "Toggle.item",
       role: "radio",
       focus: "roving",
-      class: "@Layout.pane focus-visible:@Focus.ring min-h-control",
+      class: "@Layout.pane focus-visible:@Focus.ring min-h-control transition duration-instant active:scale-press",
       attrs: (s, p) => ({ haptic: "tick", disabled: s.disabled || p.props.disabled }),
       use: (api) => [api.group.item],
     }),

@@ -1,7 +1,11 @@
 import { For, Icon, Scroll, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
+import { Badge } from "../controls/badge";
 import { Button } from "../controls/button";
 import { TextField } from "../controls/field";
 import { InputGlyph } from "../controls/input-glyph";
+import { Panel } from "../controls/panel";
+import { Tab, Tabs } from "../controls/tabs";
+import { EmptyState } from "../components/base/empty-state";
 import { ScreenHeader } from "../layout/screen-chrome";
 import { ScreenStage } from "../layout/screen-stage";
 import "./controls.en.strings.ts";
@@ -68,22 +72,30 @@ export function ControlsScreen(props: ControlsScreenProps) {
       (b) => (!props.category || b.category === props.category) && (!query || b.label.toLowerCase().includes(query)),
     );
   };
+  const ALL_TAB = "__all__";
   const cell = (b: ControlsBinding, device: ControlsDevice) => {
     const value = () => (device === "key" ? b.key : b.pad) ?? "";
     const listening = () => props.listening === `${b.id}:${device}`;
     return (
-      <View class="flex-row items-center gap-x-1 w-action @max-reflow/controls-body:w-auto">
+      <View class="flex-row items-center gap-x-1 min-w-action w-3xl @max-reflow/controls-body:w-auto">
         <Button
-          class="@Layout.fill"
+          class={listening() ? "@Layout.fill shadow-glow-sm whitespace-nowrap px-2.5" : "@Layout.fill"}
           size="sm"
-          variant="ghost"
+          variant={listening() ? "primary" : "ghost"}
           disabled={b.locked === true}
           selected={listening()}
           label={t("screen.controls.rebind", { action: b.label, device: device === "key" ? t("screen.controls.keyboard") : t("screen.controls.gamepad") })}
           onPress={(e) => props.onRebind?.(e, b.id, device)}
         >
-          <Show when={!listening()} fallback={<Text class="text-xs font-semibold text-hud-accent animate-pulse">{t("screen.controls.listening")}</Text>}>
-            <Show when={value()} fallback={<Text class="text-xs text-fg-subtle">{t("screen.controls.unbound")}</Text>}>
+          <Show
+            when={!listening()}
+            fallback={
+              <Text class="text-xs font-bold whitespace-nowrap animate-pulse">
+                {t("screen.controls.listening")}
+              </Text>
+            }
+          >
+            <Show when={value()} fallback={<Text class="text-xs text-fg-subtle whitespace-nowrap">{t("screen.controls.unbound")}</Text>}>
               <InputGlyph keyLabel={value()} pad={device === "pad"} size="sm" disabled={b.locked === true} />
             </Show>
           </Show>
@@ -97,7 +109,8 @@ export function ControlsScreen(props: ControlsScreenProps) {
     );
   };
   return (
-    <ScreenStage stageClass="@container/controls-stage"
+    <ScreenStage
+      stageClass="@container/controls-stage"
       screen="controls"
       glass
       class={props.class}
@@ -117,19 +130,18 @@ export function ControlsScreen(props: ControlsScreenProps) {
         />
       )}
     >
-      <View class="@Layout.content flex-row flex-wrap items-end gap-x-4 gap-y-2">
-        <View class="flex-row flex-wrap gap-1" role="tablist" focusGroup="stop" focusRoving>
-          <Button size="sm" variant="ghost" selected={!props.category} onPress={(e) => props.onCategory?.(e, "")}>
-            <Text>{t("screen.controls.all")}</Text>
-          </Button>
+      <View class="@Layout.content flex-row flex-wrap items-center gap-x-4 gap-y-2">
+        <Tabs
+          scrollable
+          variant="pills"
+          value={props.category || ALL_TAB}
+          onValueChange={(v, d) => props.onCategory?.(d.event!, v === ALL_TAB ? "" : v)}
+        >
+          <Tab value={ALL_TAB}>{t("screen.controls.all")}</Tab>
           <For each={categories()}>
-            {(c) => (
-              <Button size="sm" variant="ghost" selected={props.category === c()} onPress={(e) => props.onCategory?.(e, c())}>
-                <Text>{c()}</Text>
-              </Button>
-            )}
+            {(c) => <Tab value={c()}>{c()}</Tab>}
           </For>
-        </View>
+        </Tabs>
         <View class="@Layout.viewport" />
         <Show when={props.onSearch}>
           <TextField
@@ -142,36 +154,46 @@ export function ControlsScreen(props: ControlsScreenProps) {
           />
         </Show>
       </View>
-      <View class="@Layout.content flex-row items-center gap-x-4 px-3 text-xs font-semibold uppercase tracking-label text-fg-muted">
-        <Text class="@Layout.fill">{t("screen.controls.action")}</Text>
-        <Text class="w-3xl @max-reflow/controls-body:w-xxl">{t("screen.controls.keyboard")}</Text>
-        <Show when={!props.hidePad}>
-          <Text class="w-3xl @max-reflow/controls-body:w-xxl">{t("screen.controls.gamepad")}</Text>
-        </Show>
-      </View>
-      <Scroll class="p-1 -m-1">
-        <View class="gap-y-1" focusGroup="stop">
-          <Show when={rows().length > 0} fallback={<Text class="text-base text-fg-muted text-center py-8">{t("screen.controls.none")}</Text>}>
-            <For each={rows()} key={(b) => b.id}>
-              {(b) => (
-                <View class={`flex-row items-center gap-x-4 py-1.5 px-3 ${packClass("Row", "frame")}`} data-conflict={b().conflict === true}>
-                  <View class="@Layout.fill flex-row items-center gap-x-2">
-                    <Text class="truncate text-base">{b().label}</Text>
-                    <Show when={b().locked}>
-                      <Icon class="@Layout.content size-icon-xs text-fg-subtle" name="lock" />
-                    </Show>
-                    <Show when={b().conflict}>
-                      <Text class="@Layout.content text-xs font-semibold text-warn" role="status">{t("screen.controls.conflict")}</Text>
-                    </Show>
-                  </View>
-                  {cell(b(), "key")}
-                  <Show when={!props.hidePad}>{cell(b(), "pad")}</Show>
-                </View>
-              )}
-            </For>
+      <Panel variant="tight" class="@Layout.fill min-h-0" bodyClass="gap-y-2">
+        <View class="@Layout.content flex-row items-center gap-x-4 px-3 pb-1.5 border-b border-border-muted text-xs font-semibold uppercase tracking-label text-fg-muted">
+          <Text class="@Layout.fill">{t("screen.controls.action")}</Text>
+          <Text class="w-3xl @max-reflow/controls-body:w-xxl">{t("screen.controls.keyboard")}</Text>
+          <Show when={!props.hidePad}>
+            <Text class="w-3xl @max-reflow/controls-body:w-xxl">{t("screen.controls.gamepad")}</Text>
           </Show>
         </View>
-      </Scroll>
+        <Scroll class="@Layout.fill mask-scroll-y p-1 -m-1">
+          <View class={`gap-y-1.5 ${packClass("List", "cascade")}`} focusGroup="stop">
+            <Show
+              when={rows().length > 0}
+              fallback={<EmptyState icon="gear" title={t("screen.controls.none")} />}
+            >
+              <For each={rows()} key={(b) => b.id}>
+                {(b) => (
+                  <View
+                    class={`flex-row items-center gap-x-4 py-1.5 px-3 ${packClass("Row", "frame")} ${packClass("List", "item")} data-conflict:inset-ring-regular data-conflict:inset-ring-warn`}
+                    data-conflict={b().conflict === true}
+                  >
+                    <View class="@Layout.fill flex-row items-center gap-x-2">
+                      <Text class="truncate text-base font-medium text-fg">{b().label}</Text>
+                      <Show when={b().locked}>
+                        <Icon class="@Layout.content size-icon-xs text-fg-subtle" name="lock" />
+                      </Show>
+                      <Show when={b().conflict}>
+                        <Badge tone="warn" variant="soft" class="@Layout.content" label={t("screen.controls.conflict")}>
+                          {t("screen.controls.conflict")}
+                        </Badge>
+                      </Show>
+                    </View>
+                    {cell(b(), "key")}
+                    <Show when={!props.hidePad}>{cell(b(), "pad")}</Show>
+                  </View>
+                )}
+              </For>
+            </Show>
+          </View>
+        </Scroll>
+      </Panel>
     </ScreenStage>
   );
 }

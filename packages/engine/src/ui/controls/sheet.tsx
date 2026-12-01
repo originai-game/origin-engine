@@ -62,8 +62,12 @@ export function Sheet(props: SheetProps): UiChild {
   const hasHeader = () => Boolean(props.title || props.description || props.headerActions !== undefined || canClose());
   const frameClass = () => {
     const s = side();
-    if (s === "start") return packClass("Sheet", "frame", "start");
-    if (s === "end") return packClass("Sheet", "frame", "end");
+    if (s === "start") {
+      return `${packClass("Sheet", "frame", "start")} transition duration-base ease-out starting:-translate-x-xl starting:opacity-0 exit:-translate-x-xl exit:opacity-0 exit:duration-fast exit:ease-exit`;
+    }
+    if (s === "end") {
+      return `${packClass("Sheet", "frame", "end")} transition duration-base ease-out starting:translate-x-xl starting:opacity-0 exit:translate-x-xl exit:opacity-0 exit:duration-fast exit:ease-exit`;
+    }
     return packClass("Sheet", "frame");
   };
   return (
@@ -87,7 +91,7 @@ export function Sheet(props: SheetProps): UiChild {
             }}
           >
             <Show when={showGrabber()}>
-              <View class={`${packClass("Sheet", "grabber")} opacity-40 @Layout.content`} />
+              <View class={`${packClass("Sheet", "grabber")} opacity-40 transition-opacity duration-instant hover:opacity-70 @Layout.content`} />
             </Show>
             <Show when={hasHeader()}>
               <View class={`flex-row items-start justify-between gap-md @Layout.content ${packClass("Sheet", "header")}`}>
@@ -117,7 +121,7 @@ export function Sheet(props: SheetProps): UiChild {
                 </View>
               </View>
             </Show>
-            <Scroll class="@Layout.fill min-h-0" contentClass="gap-md">{props.children}</Scroll>
+            <Scroll class="@Layout.fill min-h-0 mask-scroll-y" contentClass="gap-md">{props.children}</Scroll>
             <Show when={props.footer !== undefined}>
               <View class="@Layout.content">{props.footer}</View>
             </Show>

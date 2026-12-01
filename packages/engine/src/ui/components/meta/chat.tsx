@@ -2,6 +2,8 @@ import {For, Icon, Input, Scroll, Show, Text, packClass, type UiEvent, View, cre
 import { Button } from "../../controls/button";
 import { ListWindow } from "../../controls/list";
 import { Tab, Tabs } from "../../controls/tabs";
+import { Badge } from "../../controls/badge";
+import { EmptyState } from "../base/empty-state";
 import "./general.en.strings.ts";
 
 export interface ChatProps {
@@ -40,37 +42,33 @@ export interface ChatProps {
  * the foot; only the messages near its view are made.
  */
 export function Chat(props: ChatProps) {
-  const virtual = createVirtualizer({ count: () => props.messages.length, size: 48, overscan: 6 });
+  const virtual = createVirtualizer({ count: () => props.messages.length, size: 48, overscan: 6, datasetKey: () => props.channel });
   return (
     <View class={`@container/chat-body @Layout.fill gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={t("general.chat.name")}>
       <Show when={props.channels.length}>
-        <View class="w-full pb-0.5">
-          <Scroll class="w-full">
-            <Tabs class="flex-row items-center gap-0.5" label={t("general.chat.channels")} value={props.channel} onValueChange={(value, details) => props.onChooseTab?.(details.event!, value)}>
-              <For each={props.channels}>
-                {(c) => (
-                <Tab class="flex-row items-center justify-center gap-1 text-fg-muted transition duration-control min-h-control rounded-card bg-layer-2 py-0 px-3 selected:text-fg selected:bg-surface-hover selected:border-s-thick selected:border-hud-accent hover:bg-none hover:bg-surface-hover" value={c().id} label={c().unread > 0 ? t("general.chat.unread", { channel: c().label, count: c().unread }) : c().label}>
-                  <View class="flex-row items-center gap-1">
-                    <Text class="whitespace-nowrap max-w-xs text-ellipsis font-bold overflow-hidden ">
-                      {c().label}
-                    </Text>
-                    <Show when={c().unread > 0}>
-                      <Text class={`font-bold text-caption tabular-nums rounded-control bg-gold text-gold-fg transition duration-control min-w-icon-sm text-center py-0 px-0.5`}>
-                        {formatNumber(c().unread)}
-                      </Text>
-                    </Show>
-                  </View>
-                </Tab>
-                )}
-              </For>
-            </Tabs>
-          </Scroll>
-        </View>
+        <Tabs scrollable variant="pills" class="w-full" label={t("general.chat.channels")} value={props.channel} onValueChange={(value, details) => props.onChooseTab?.(details.event!, value)}>
+          <For each={props.channels}>
+            {(c) => (
+            <Tab value={c().id} label={c().unread > 0 ? t("general.chat.unread", { channel: c().label, count: c().unread }) : c().label}>
+              <View class="flex-row items-center gap-1.5">
+                <Text class="whitespace-nowrap max-w-xs text-ellipsis font-bold overflow-hidden">
+                  {c().label}
+                </Text>
+                <Show when={c().unread > 0}>
+                  <Badge tone="gold" variant="solid" class="tabular-nums">
+                    {formatNumber(c().unread)}
+                  </Badge>
+                </Show>
+              </View>
+            </Tab>
+            )}
+          </For>
+        </Tabs>
       </Show>
-      <View class={`@Layout.fill rounded-card bg-well shadow-sunk inset-ring-hairline inset-ring-border w-full py-1 px-0.5 gap-0`}>
-        <Scroll class={`w-full`} contentClass="flex-col-reverse gap-0" role="log" label={t("general.chat.messages")} live="polite" onScroll={virtual.onScroll}>
+      <View class={`@Layout.fill w-full py-1 px-0.5 gap-0 ${packClass("Well", "frame")}`}>
+        <Scroll class="w-full mask-scroll-y" contentClass="flex-col-reverse gap-0" role="log" label={t("general.chat.messages")} live="polite" onScroll={virtual.onScroll}>
           <Show when={props.messages.length} fallback={
-              <Text class="text-center text-fg-muted p-4" role="status">{t("general.chat.empty")}</Text>
+              <EmptyState icon="star" title={t("general.chat.empty")} />
           }>
             <View class="w-full p-2 gap-1">
               <ListWindow each={props.messages} virtual={virtual} key={(m) => m.id}>
@@ -79,7 +77,7 @@ export function Chat(props: ChatProps) {
                   <Show when={m().kind !== 'system'} fallback={
                       <View class="flex-row items-baseline w-full gap-2 group-data-kind-own/message:justify-end">
                         <Icon class="text-gold size-icon-sm" name="bolt" />
-                        <Text class={`tracking-xs text-info whitespace-nowrap text-ellipsis font-bold overflow-hidden data-kind-system:text-fg-muted`} data-kind-system={true}>
+                        <Text class={`tracking-xs text-fg-muted whitespace-nowrap text-ellipsis font-bold overflow-hidden`}>
                           {t("general.chat.system")}
                         </Text>
                         <Text class={`text-caption text-fg-subtle whitespace-nowrap tabular-nums`}>
@@ -88,7 +86,7 @@ export function Chat(props: ChatProps) {
                       </View>
                   }>
                     <View class="flex-row items-baseline w-full gap-2 group-data-kind-own/message:justify-end">
-                      <Text class={`tracking-xs text-info whitespace-nowrap text-ellipsis font-bold overflow-hidden data-kind-own:text-gold data-kind-system:text-fg-muted`} data-kind-own={(m().kind) === 'own'} data-kind-system={(m().kind) === 'system'}>
+                      <Text class={`tracking-xs text-info whitespace-nowrap text-ellipsis font-bold overflow-hidden data-kind-own:text-gold`} data-kind-own={(m().kind) === 'own'}>
                         {m().kind === 'own' ? t("general.chat.you") : m().sender}
                       </Text>
                       <Text class={`text-caption text-fg-subtle whitespace-nowrap tabular-nums`}>
@@ -96,7 +94,7 @@ export function Chat(props: ChatProps) {
                       </Text>
                     </View>
                   </Show>
-                  <Text class={`text-start text-fg group-data-kind-own/message:text-end group-data-kind-own/message:bg-surface-hover group-data-kind-system/message:text-fg-muted group-data-kind-system/message:max-w-full group-data-kind-system/message:p-0 data-bubble:max-w-22/25 data-bubble:bg-layer-2 data-bubble:rounded-card data-bubble:py-1 data-bubble:px-2`} data-bubble={m().kind !== 'system'} data-kind-own={(m().kind) === 'own'} data-kind-system={(m().kind) === 'system'}>
+                  <Text class={`text-start text-fg group-data-kind-own/message:text-end group-data-kind-own/message:bg-surface-hover group-data-kind-system/message:text-fg-muted group-data-kind-system/message:max-w-full group-data-kind-system/message:p-0 data-bubble:max-w-22/25 data-bubble:bg-layer-2 data-bubble:rounded-card data-bubble:py-1 data-bubble:px-2`} data-bubble={m().kind !== 'system'}>
                     {m().text}
                   </Text>
                 </View>

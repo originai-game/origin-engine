@@ -1,5 +1,8 @@
 import type { Texture } from "@origingame/engine";
 import { For, Icon, Image, Scroll, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
+import { Badge } from "../../controls/badge";
+import { EmptyState } from "../base/empty-state";
+import { ErrorState } from "../base/error-state";
 import { Spinner } from "../base/spinner";
 import { Button } from "../../controls/button";
 import "./rhythm.en.strings.ts";
@@ -41,8 +44,6 @@ export function RhythmSongSelect(props: RhythmSongSelectProps) {
       class={`@container/song-select-body flex-col gap-3 w-full @Layout.fill ${packClass("Panel", "frame")} ${props.class ?? ""}`}
       label={props.title !== "" ? props.title : t("rhythm.songs.title")}
       busy={props.status === "loading"}
-      data-status-loading={props.status === "loading"}
-      data-status-error={props.status === "error"}
     >
       <View class={`flex-row @Layout.pane w-full`}>
         <Text class={`text-display-lg @max-reflow/song-select-body:text-title leading-tight font-bold tracking-label uppercase @Layout.text whitespace-nowrap text-ellipsis overflow-hidden text-fg`}>
@@ -53,14 +54,12 @@ export function RhythmSongSelect(props: RhythmSongSelectProps) {
         <Show when={props.status === "error"} fallback={
           <Show when={(props.songs ?? []).length} fallback={
             <View role="status" class={`flex-col items-center justify-center @Layout.viewport`}>
-              <View class={`flex-col items-center gap-1 ${packClass("Plate", "frame")}`}>
-                <Text class={`text-base text-center`}>{t("rhythm.songs.empty")}</Text>
-              </View>
+              <EmptyState icon="music" title={t("rhythm.songs.empty")} />
             </View>
           }>
             <View class={`@Layout.master-detail gap-4 @Layout.viewport items-stretch @max-reflow/song-select-body:@Layout.master-detail.stacked`}>
-              <Scroll class={`@max-reflow/song-select-body:w-full`}>
-                <View role="listbox" label={t("rhythm.songs.list")} class={`flex-col gap-1 w-full py-1 pl-0.5 pr-2 @max-reflow/song-select-body:pr-0.5`}>
+              <Scroll class={`mask-scroll-y @max-reflow/song-select-body:w-full`}>
+                <View role="listbox" label={t("rhythm.songs.list")} class={`flex-col gap-1.5 w-full py-1 ps-0.5 pe-2 @max-reflow/song-select-body:pe-0.5 ${packClass("List", "cascade")}`}>
                   <For each={props.songs ?? []} key={(s) => s.id}>
                     {(s) => (
                       <View
@@ -71,67 +70,57 @@ export function RhythmSongSelect(props: RhythmSongSelectProps) {
                         disabled={s().locked}
                         onPress={(e) => props.onChoose?.(e, s().id)}
                         onAction={{ details: (e) => props.onPreview?.(e, s().id) }}
-                        data-fresh={s().fresh}
-                        data-cleared={s().cleared}
-                        data-previewing={s().id === props.previewing}
-                        data-locked={s().locked}
                         data-selected={s().id === props.selected}
-                        class={`group/song transition duration-control self-stretch @Layout.text min-h-control py-1 pl-1 pr-3 @max-reflow/song-select-body:data-selected:pl-1 rounded-card bg-tile hover:bg-surface disabled:opacity-muted disabled:bg-tile data-selected:ml-6 @max-reflow/song-select-body:data-selected:ml-0 data-selected:py-2 data-selected:bg-surface-hover data-selected:inset-ring-regular data-selected:inset-ring-hud-accent`}
+                        class={`group/song transition duration-control self-stretch @Layout.text min-h-control py-1.5 ps-1.5 pe-3 hover:bg-surface-hover data-selected:ms-4 @max-reflow/song-select-body:data-selected:ms-0 data-selected:py-2 ${s().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} ${packClass("List", "item")}`}
                       >
                         <View class={`flex-row items-center gap-4 w-full @Layout.text`}>
-                          <View class={`@Layout.content size-lg group-data-selected/song:size-xl rounded-panel bg-linear-to-b from-rim-strong via-rim to-rim-soft p-0.5 group-data-selected/song:from-rim-strong group-data-selected/song:via-rim group-data-selected/song:to-hud-accent`}>
+                          <View class={`@Layout.content size-lg group-data-selected/song:size-xl overflow-hidden ${packClass("Tile", "frame")} ${s().locked ? "opacity-dim" : ""}`}>
                             <Show when={s().jacket} fallback={
-                              <View class={`size-full rounded-card bg-glass flex-row items-center justify-center`}>
+                              <View class={`size-full flex-row items-center justify-center`}>
                                 <Icon class={`size-11/25 text-hud-accent-ink`} name="music" />
                               </View>
                             }>
-                              <Image class={`size-full rounded-card object-cover`} src={s().jacket} />
+                              <Image class={`size-full object-cover`} src={s().jacket} />
                             </Show>
                           </View>
                           <View class={`flex-col items-start gap-0.5 @Layout.viewport`}>
-                            <Text class={`max-w-full text-start text-xl @max-reflow/song-select-body:text-base leading-tight font-semibold whitespace-nowrap text-ellipsis overflow-hidden text-fg group-data-selected/song:text-3xl @max-reflow/song-select-body:group-data-selected/song:text-base group-data-selected/song:font-bold`}>
+                            <Text class={`max-w-full text-start text-xl @max-reflow/song-select-body:text-base leading-tight font-semibold whitespace-nowrap text-ellipsis overflow-hidden ${s().locked ? "text-fg-muted" : "text-fg"} group-data-selected/song:text-3xl @max-reflow/song-select-body:group-data-selected/song:text-base group-data-selected/song:font-bold`}>
                               {s().title}
                             </Text>
                             <Text class={`max-w-full text-start text-caption whitespace-nowrap text-ellipsis overflow-hidden text-fg-muted`}>
                               {s().artist}
                             </Text>
                             <Show when={s().id === props.selected || s().id === props.previewing || s().fresh || s().cleared || s().locked}>
-                              <View class={`flex flex-row flex-wrap gap-0.5 mt-0.75`}>
+                              <View class={`flex flex-row flex-wrap gap-1 mt-0.75`}>
                                 <Show when={s().id === props.selected}>
-                                  <View class={`flex-row items-center  text-hud-accent-ink ${packClass("Chip", "frame")}`} data-tag-selected={true}>
-                                    <Text class={`text-xs font-bold tracking-label uppercase whitespace-nowrap`}>{t("rhythm.songs.selected")}</Text>
-                                  </View>
+                                  <Badge tone="accent" variant="soft">{t("rhythm.songs.selected")}</Badge>
                                 </Show>
                                 <Show when={s().id === props.previewing}>
-                                  <View class={`flex-row items-center gap-1  text-hud-accent-ink ${packClass("Chip", "frame")}`} data-tag-previewing={true}>
-                                    <View class={` flex-row items-end gap-0.5 h-icon-xxs`}>
-                                      <View class={`w-indicator h-3/5 bg-hud-accent animate-pulse`} />
-                                      <View class={`w-indicator h-full bg-hud-accent animate-pulse`} />
-                                      <View class={`w-indicator h-2/5 bg-hud-accent animate-pulse`} />
+                                  <Badge tone="accent" variant="soft" class="gap-1">
+                                    <View class={`flex-row items-end gap-0.5 h-icon-xxs`}>
+                                      <View class={`w-indicator h-3/5 bg-current animate-pulse`} />
+                                      <View class={`w-indicator h-full bg-current animate-pulse`} />
+                                      <View class={`w-indicator h-2/5 bg-current animate-pulse`} />
                                     </View>
-                                    <Text class={`text-xs font-bold tracking-label uppercase whitespace-nowrap`}>{t("rhythm.songs.previewing")}</Text>
-                                  </View>
+                                    <Text class="whitespace-nowrap">{t("rhythm.songs.previewing")}</Text>
+                                  </Badge>
                                 </Show>
                                 <Show when={s().fresh}>
-                                  <View class={`flex-row items-center  py-0 px-1 bg-hud-accent rounded-control text-hud-accent-fg`} data-tag-fresh={true}>
-                                    <Text class={`text-xs font-bold tracking-label uppercase whitespace-nowrap`}>{t("rhythm.songs.fresh")}</Text>
-                                  </View>
+                                  <Badge tone="accent" variant="solid">{t("rhythm.songs.fresh")}</Badge>
                                 </Show>
                                 <Show when={s().cleared}>
-                                  <View class={`flex-row items-center  text-boon-ink ${packClass("Chip", "frame")}`} data-tag-cleared={true}>
-                                    <Text class={`text-xs font-bold tracking-label uppercase whitespace-nowrap`}>{t("rhythm.songs.cleared")}</Text>
-                                  </View>
+                                  <Badge tone="success" variant="soft">{t("rhythm.songs.cleared")}</Badge>
                                 </Show>
                                 <Show when={s().locked}>
-                                  <View class={`flex-row items-center gap-1  ${packClass("Chip", "frame")}`} data-tag-locked={true}>
-                                    <Icon class={`size-icon-sm opacity-quiet`} name="lock" />
-                                    <Text class={`text-xs font-bold tracking-label uppercase whitespace-nowrap opacity-quiet`}>{t("rhythm.songs.locked")}</Text>
-                                  </View>
+                                  <Badge tone="neutral" variant="soft" class="gap-1">
+                                    <Icon class="size-icon-xs" name="lock" />
+                                    <Text class="whitespace-nowrap">{t("rhythm.songs.locked")}</Text>
+                                  </Badge>
                                 </Show>
                               </View>
                             </Show>
                           </View>
-                          <Text class={` text-title @max-reflow/song-select-body:text-base leading-none font-bold tabular-nums whitespace-nowrap text-fg`}>
+                          <Text class={`text-title @max-reflow/song-select-body:text-base leading-none font-bold tabular-nums whitespace-nowrap ${s().locked ? "text-fg-muted" : "text-fg"}`}>
                             {t("rhythm.songs.bpm", { bpm: s().bpm })}
                           </Text>
                         </View>
@@ -142,7 +131,7 @@ export function RhythmSongSelect(props: RhythmSongSelectProps) {
               </Scroll>
               <Show when={props.selected === ""}>
                 <View label={t("rhythm.songs.none")} class={`flex-col items-center justify-center @Layout.viewport`}>
-                  <Text class={`py-2 px-3 text-base text-fg text-center bg-well`}>{t("rhythm.songs.none")}</Text>
+                  <EmptyState icon="music" title={t("rhythm.songs.none")} />
                 </View>
               </Show>
               <For each={props.songs ?? []} key={(s) => s.id}>
@@ -150,7 +139,6 @@ export function RhythmSongSelect(props: RhythmSongSelectProps) {
                   <Show when={s().id === props.selected}>
                     <View
                       label={s().title}
-                      data-previewing={s().id === props.previewing}
                       data-locked={s().locked}
                       class={`group/detail @Layout.pane @max-reflow/song-select-body:@Layout.content @max-reflow/song-select-body:w-full ${packClass("Panel", "frame", "flush")}`}
                     >
@@ -169,17 +157,15 @@ export function RhythmSongSelect(props: RhythmSongSelectProps) {
                         </View>
                         <View class={`flex-col items-start gap-1 @Layout.viewport`}>
                           <Show when={s().fresh || s().locked}>
-                            <View class={`flex flex-row flex-wrap gap-0.5`}>
+                            <View class={`flex flex-row flex-wrap gap-1`}>
                               <Show when={s().fresh}>
-                                <View class={`flex-row items-center  py-0 px-1 bg-hud-accent rounded-control text-hud-accent-fg`} data-tag-fresh={true}>
-                                  <Text class={`text-xs font-bold tracking-label uppercase whitespace-nowrap`}>{t("rhythm.songs.fresh")}</Text>
-                                </View>
+                                <Badge tone="accent" variant="solid">{t("rhythm.songs.fresh")}</Badge>
                               </Show>
                               <Show when={s().locked}>
-                                <View class={`flex-row items-center gap-1  ${packClass("Chip", "frame")}`} data-tag-locked={true}>
-                                  <Icon class={`size-icon-sm opacity-quiet`} name="lock" />
-                                  <Text class={`text-xs font-bold tracking-label uppercase whitespace-nowrap opacity-quiet`}>{t("rhythm.songs.locked")}</Text>
-                                </View>
+                                <Badge tone="neutral" variant="soft" class="gap-1">
+                                  <Icon class="size-icon-xs" name="lock" />
+                                  <Text class="whitespace-nowrap">{t("rhythm.songs.locked")}</Text>
+                                </Badge>
                               </Show>
                             </View>
                           </Show>
@@ -191,11 +177,11 @@ export function RhythmSongSelect(props: RhythmSongSelectProps) {
                           </Text>
                           <View class={`flex flex-row flex-wrap gap-2 py-1 items-stretch max-w-full @max-reflow/song-select-body:flex-nowrap @max-reflow/song-select-body:items-center @max-reflow/song-select-body:py-0`}>
                             <View class={`flex-col items-start gap-0 @Layout.text @max-reflow/song-select-body:@Layout.pane @max-reflow/song-select-body:flex-row @max-reflow/song-select-body:items-baseline @max-reflow/song-select-body:gap-1 ${packClass("Plate", "frame", "tight")}`}>
-                              <Text class={`text-xs font-semibold tracking-label uppercase whitespace-nowrap opacity-quiet @max-reflow/song-select-body:hidden`}>{t("rhythm.songs.bpmLabel")}</Text>
+                              <Text class={`text-xs font-semibold tracking-label uppercase whitespace-nowrap text-fg-muted @max-reflow/song-select-body:hidden`}>{t("rhythm.songs.bpmLabel")}</Text>
                               <Text class={`text-display-md @max-reflow/song-select-body:text-base leading-flat font-bold tabular-nums whitespace-nowrap`}>{s().bpm}</Text>
                             </View>
                             <View class={`flex-col items-start gap-0 @Layout.text @max-reflow/song-select-body:@Layout.pane @max-reflow/song-select-body:flex-row @max-reflow/song-select-body:items-baseline @max-reflow/song-select-body:gap-1 ${packClass("Plate", "frame", "tight")}`}>
-                              <Text class={`text-xs font-semibold tracking-label uppercase whitespace-nowrap opacity-quiet @max-reflow/song-select-body:hidden`}>{t("rhythm.songs.lengthLabel")}</Text>
+                              <Text class={`text-xs font-semibold tracking-label uppercase whitespace-nowrap text-fg-muted @max-reflow/song-select-body:hidden`}>{t("rhythm.songs.lengthLabel")}</Text>
                               <Text class={`text-display-md @max-reflow/song-select-body:text-base leading-flat font-bold tabular-nums whitespace-nowrap`}>{s().length}</Text>
                             </View>
                             <Button variant={s().id === props.previewing ? "primary" : "neutral"}
@@ -204,7 +190,6 @@ export function RhythmSongSelect(props: RhythmSongSelectProps) {
                               disabled={s().locked}
                               onPress={(e) => props.onPreview?.(e, s().id)}
                               onAction={{ details: (e) => props.onPreview?.(e, s().id) }}
-                              data-pressed={s().id === props.previewing}
                               class="min-w-action max-w-full @max-reflow/song-select-body:@Layout.text flex-row flex-wrap items-center justify-center gap-1 disabled:opacity-dim"
                             >
                               <Text class={`@Layout.content pointer-coarse:hidden text-title leading-none`} glyph="details" />
@@ -229,17 +214,8 @@ export function RhythmSongSelect(props: RhythmSongSelectProps) {
             </View>
           </Show>
           }>
-            <View role="alert" data-status-error={true} class={`flex-col items-center justify-center @Layout.viewport`}>
-              <View class={`flex-col items-center gap-1 ${packClass("Plate", "frame")}`}>
-                <Text class={`text-base text-center`}>{t("rhythm.songs.error")}</Text>
-                <Button variant="primary"
-                  label={t("rhythm.songs.retry")}
-                  onPress={(e) => props.onRetry?.(e)}
-                  class="min-w-action max-w-full flex-row flex-wrap items-center justify-center gap-1"
-                >
-                  <Text class={`text-caption font-bold tracking-label uppercase`}>{t("rhythm.songs.retry")}</Text>
-                </Button>
-              </View>
+            <View role="alert" class={`flex-col items-center justify-center @Layout.viewport`}>
+              <ErrorState body={t("rhythm.songs.error")} retryLabel={t("rhythm.songs.retry")} {...(props.onRetry ? { onRetry: props.onRetry } : {})} />
             </View>
           </Show>
         }>

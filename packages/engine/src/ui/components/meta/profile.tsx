@@ -3,6 +3,9 @@ import {For, Scroll, Show, Text, packClass, type UiEvent, View, t} from "@origin
 import { Button } from "../../controls/button";
 import { Toolbar } from "../../controls/toolbar";
 import { Avatar } from "../base/avatar";
+import { Badge } from "../../controls/badge";
+import { EmptyState } from "../base/empty-state";
+import { ErrorState } from "../base/error-state";
 import { Spinner } from "../base/spinner";
 import "./profile.en.strings.ts";
 
@@ -54,67 +57,60 @@ export function Profile(props: ProfileProps) {
           <Show when={props.error} fallback={
               <Show when={props.empty} fallback={
                 <>
-                  <View class="gap-0">
-                    <Scroll class="pb-4" contentClass="gap-3">
-                      <View class={`flex-row items-center gap-3`}>
-                        <View class={``}>
-                          <Avatar name={props.name || t("profile.player")} showName={false} portrait={props.portrait} level={props.level} status={props.status} />
-                        </View>
-                        <View class="@Layout.fill items-start gap-1">
-                          <Text class={`font-display text-3xl font-bold leading-flat tracking-sm uppercase text-fg max-w-full @max-reflow/profile-body:text-xl`}>
-                            {props.name || t("profile.player")}
-                          </Text>
-                          <Show when={props.handle}>
-                            <View class={`text-caption leading-4.5 text-fg-muted max-w-full`}>
-                              <Text>{props.handle}</Text>
-                            </View>
-                          </Show>
-                          <Show when={props.rank}>
-                            <View class={`font-bold text-xs leading-normal text-gold-fg max-w-full tracking-label uppercase bg-gold-hi rounded-control py-0 px-1`}>
-                              <Text>{props.rank}</Text>
-                            </View>
-                          </Show>
-                        </View>
+                  <Scroll class="@Layout.fill mask-scroll-y" contentClass="gap-3">
+                    <View class={`flex-row items-center gap-3`}>
+                      <View class={``}>
+                        <Avatar name={props.name || t("profile.player")} showName={false} portrait={props.portrait} level={props.level} status={props.status} />
                       </View>
-                      <Show when={props.bio}>
-                        <Text class={`text-reading leading-normal text-fg`}>
-                          {props.bio}
+                      <View class="@Layout.fill items-start gap-1">
+                        <Text class={`font-display text-3xl font-bold leading-flat tracking-sm uppercase text-fg max-w-full @max-reflow/profile-body:text-xl`}>
+                          {props.name || t("profile.player")}
                         </Text>
-                      </Show>
-                      <Show when={props.privateStats} fallback={
-                          <Show when={props.stats.length} fallback={
-                              <Text class={`text-center text-base text-fg-muted`}>
-                                {t("profile.noStats")}
-                              </Text>
-                          }>
-                            <View class={`@Layout.grid grid-cols-fill-tile @max-reflow/profile-body:grid-cols-1`} role="list" label={t("profile.stats")}>
-                              <For each={props.stats}>
-                                {(s) => (
-                                <View class={`transition duration-control gap-1 ${packClass("Plate", "frame")}`} role="listitem">
-                                  <View class={`font-semibold text-xs leading-snug text-fg-muted tracking-label uppercase`}>
-                                    <Text>{s().label}</Text>
-                                  </View>
-                                  <View class={`text-fg leading-flat font-bold @max-reflow/profile-body:text-3xl`}>
-                                    <Text class="tabular-nums">{s().value}</Text>
-                                  </View>
-                                  <Show when={s().detail}>
-                                    <View class={`text-caption leading-4.5 text-fg-muted`}>
-                                      <Text>{s().detail}</Text>
-                                    </View>
-                                  </Show>
+                        <Show when={props.handle}>
+                          <View class={`text-caption leading-4.5 text-fg-muted max-w-full`}>
+                            <Text>{props.handle}</Text>
+                          </View>
+                        </Show>
+                        <Show when={props.rank}>
+                          <Badge tone="gold" variant="solid" class="max-w-full">
+                            {props.rank}
+                          </Badge>
+                        </Show>
+                      </View>
+                    </View>
+                    <Show when={props.bio}>
+                      <Text class={`text-reading leading-normal text-fg`}>
+                        {props.bio}
+                      </Text>
+                    </Show>
+                    <Show when={props.privateStats} fallback={
+                        <Show when={props.stats.length} fallback={
+                            <EmptyState icon="star" title={t("profile.noStats")} />
+                        }>
+                          <View class={`@Layout.grid grid-cols-fill-tile gap-2.5 @max-reflow/profile-body:grid-cols-1 ${packClass("List", "cascade")}`} role="list" label={t("profile.stats")}>
+                            <For each={props.stats}>
+                              {(s) => (
+                              <View class={`transition duration-control gap-1 ${packClass("Plate", "frame", "tight")} ${packClass("List", "item")}`} role="listitem">
+                                <View class={`font-semibold text-xs leading-snug text-fg-muted tracking-label uppercase`}>
+                                  <Text>{s().label}</Text>
                                 </View>
-                                )}
-                              </For>
-                            </View>
-                          </Show>
-                      }>
-                        <Text class={`text-center text-base text-fg-muted`}>
-                          {t("profile.private")}
-                        </Text>
-                      </Show>
-                    </Scroll>
-                    <View class={`absolute bottom-0 h-icon-xs pointer-events-none bg-linear-to-b from-transparent to-tile inset-x-0`} />
-                  </View>
+                                <Text class="text-display-sm @max-reflow/profile-body:text-2xl text-fg leading-flat font-bold tabular-nums">
+                                  {s().value}
+                                </Text>
+                                <Show when={s().detail}>
+                                  <View class={`text-caption leading-4.5 text-fg-muted`}>
+                                    <Text>{s().detail}</Text>
+                                  </View>
+                                </Show>
+                              </View>
+                              )}
+                            </For>
+                          </View>
+                        </Show>
+                    }>
+                      <EmptyState icon="lock" title={t("profile.private")} />
+                    </Show>
+                  </Scroll>
                   <Show when={props.actions.length}>
                     <Toolbar class="flex-row flex-wrap items-center gap-2" label={t("profile.title")}>
                       <For each={props.actions}>
@@ -135,17 +131,10 @@ export function Profile(props: ProfileProps) {
                   </Show>
                 </>
               }>
-                <Text class={`text-center text-base text-fg-muted`} role="status">
-                  {t("profile.empty")}
-                </Text>
+                <EmptyState icon="person" title={t("profile.empty")} />
               </Show>
           }>
-            <Text class={`text-center text-base text-fg-muted`} role="status">
-              {props.error}
-            </Text>
-            <Button class="min-h-control text-caption font-bold tracking-label uppercase text-center py-1 px-4 gap-1" onPress={(e) => props.onRetry?.(e)}>
-              <Text class="whitespace-normal">{t("profile.retry")}</Text>
-            </Button>
+            <ErrorState body={props.error} retryLabel={t("profile.retry")} {...(props.onRetry ? { onRetry: props.onRetry } : {})} />
           </Show>
       }>
         <View class={`flex-row items-center justify-center gap-2`}>

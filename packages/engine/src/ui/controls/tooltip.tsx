@@ -71,7 +71,9 @@ export const TooltipPrimitive = definePrimitive({
     bubble: slot({
       role: "tooltip",
       pack: "frame",
-      class: "group/tooltip relative z-50 overflow-visible transition duration-instant ease-out starting:opacity-0 starting:scale-95 exit:opacity-0",
+      class:
+        "group/tooltip relative z-50 overflow-visible transition duration-instant ease-out starting:opacity-0 starting:scale-95 exit:opacity-0 exit:duration-instant " +
+        "data-side-top:starting:translate-y-xs data-side-bottom:starting:-translate-y-xs data-side-left:starting:translate-x-xs data-side-right:starting:-translate-x-xs",
       present: (s) => s.open,
       use: (api) => [api.popup.content, api.bounds],
     }),

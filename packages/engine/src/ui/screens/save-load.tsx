@@ -1,5 +1,5 @@
 import type { Texture } from "@origingame/engine";
-import { For, Scroll, Show, Text, packClass, type UiEvent, View, formatDuration, t } from "@origingame/engine/ui";
+import { For, Icon, Scroll, Show, Text, packClass, type UiEvent, View, formatDuration, t } from "@origingame/engine/ui";
 import { Art } from "../controls/art";
 import { Badge } from "../controls/badge";
 import { Button } from "../controls/button";
@@ -77,7 +77,19 @@ export function SaveLoadScreen(props: SaveLoadScreenProps) {
                     data-selected={s().id === props.selected}
                     data-empty-slot={s().empty}
                   >
-                    <Art class="w-3xl aspect-89/50 h-auto object-cover rounded-control @max-reflow/save-load-body:w-xxl group-data-empty-slot/slot:hidden" kind="saveThumb" src={s().thumb} />
+                    <Show when={!s().empty}>
+                      <Show
+                        when={s().thumb !== 0}
+                        fallback={
+                          <View class={`@Layout.content w-3xl aspect-89/50 @max-reflow/save-load-body:w-xxl rounded-control overflow-hidden items-center justify-center relative ${packClass("Well", "frame")}`}>
+                            <View class="absolute inset-0 bg-radial from-accent-surface via-transparent to-transparent" />
+                            <Icon class="relative size-icon-lg text-fg-subtle opacity-dim" name={s().auto ? "clock" : "map"} />
+                          </View>
+                        }
+                      >
+                        <Art class="w-3xl aspect-89/50 h-auto object-cover rounded-control @max-reflow/save-load-body:w-xxl" kind="saveThumb" src={s().thumb} />
+                      </Show>
+                    </Show>
                     <View class="@Layout.fill gap-y-0.5 pe-12 group-data-empty-slot/slot:pe-0 @max-reflow/save-load-body:pe-0">
                       <Show
                         when={s().empty}
@@ -121,7 +133,17 @@ export function SaveLoadScreen(props: SaveLoadScreenProps) {
             <For each={props.slots}>
               {(s) => (
                 <Show when={s().id === props.selected}>
-                  <Art class="w-full aspect-89/50 h-auto object-cover mb-1 rounded-card inset-ring-hairline inset-ring-border @max-md:hidden" kind="saveThumb" src={s().thumb} />
+                  <Show
+                    when={s().thumb !== 0}
+                    fallback={
+                      <View class={`w-full aspect-89/50 mb-1 rounded-card overflow-hidden items-center justify-center relative @max-md:hidden ${packClass("Well", "frame")}`}>
+                        <View class="absolute inset-0 bg-radial from-accent-surface via-transparent to-transparent" />
+                        <Icon class="relative size-icon-art text-fg-subtle opacity-dim" name={s().empty ? "plus" : s().auto ? "clock" : "map"} />
+                      </View>
+                    }
+                  >
+                    <Art class="w-full aspect-89/50 h-auto object-cover mb-1 rounded-card inset-ring-hairline inset-ring-border @max-md:hidden" kind="saveThumb" src={s().thumb} />
+                  </Show>
                   <Show
                     when={s().empty}
                     fallback={

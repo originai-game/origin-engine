@@ -1,4 +1,5 @@
 import { For, Show, Text, View, packClass } from "@origingame/engine/ui";
+import { Badge } from "../../controls/badge";
 import { useDockedHudSlot } from "../../layout/hud-stage";
 import { HudBar } from "./bar";
 
@@ -43,7 +44,7 @@ export function ObjectiveList(props: ObjectiveListProps) {
             <View class="flex-row items-baseline gap-1.5">
               <Text class="@Layout.text text-base font-semibold">{props.title}</Text>
               <Show when={props.distance}>
-                <Text class={`@Layout.content text-xs font-bold tabular-nums ${packClass("Chip", "frame")}`}>{props.distance}</Text>
+                <Badge tone="neutral" variant="soft" class="@Layout.content tabular-nums">{props.distance}</Badge>
               </Show>
             </View>
           </Show>
@@ -51,14 +52,14 @@ export function ObjectiveList(props: ObjectiveListProps) {
         <For each={props.items} key={(item) => item.id}>
           {(item) => (
             <View
-              class={`group/objective @Layout.content gap-1 opacity-quiet data-current:opacity-100 @max-sm/objectives:hidden @max-sm/objectives:data-current:flex @max-sm/objectives:data-closing:flex group-data-compact/objectives:hidden group-data-compact/objectives:data-current:flex group-data-compact/objectives:data-closing:flex ${packClass("Objectives", "row")}`}
+              class={`group/objective @Layout.content gap-1 text-fg-muted data-current:text-fg @max-sm/objectives:hidden @max-sm/objectives:data-current:flex @max-sm/objectives:data-closing:flex group-data-compact/objectives:hidden group-data-compact/objectives:data-current:flex group-data-compact/objectives:data-closing:flex ${packClass("Objectives", "row")}`}
               data-current={item().current} data-done={item().done} data-closing={item().closing}
             >
               <View class="flex-row items-center gap-1.5">
                 <View class={`@Layout.content rotate-45 ${packClass("Objectives", "marker")}`} />
                 <Text class={`@Layout.text text-reading font-semibold group-data-done/objective:line-through ${caption()} ${packClass("Objectives", "text")}`}>{item().text}</Text>
                 <Show when={item().tag}>
-                  <Text class={`@Layout.text text-xs font-bold tabular-nums ${packClass("Chip", "frame")}`}>{item().tag}</Text>
+                  <Badge tone="neutral" variant="soft" class="@Layout.content tabular-nums">{item().tag}</Badge>
                 </Show>
               </View>
               <Show when={item().progress !== undefined && !item().done}>

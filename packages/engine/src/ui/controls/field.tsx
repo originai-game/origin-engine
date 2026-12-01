@@ -57,7 +57,7 @@ export const FieldPrimitive = definePrimitive({
     control: slot({ render: "input", pack: "frame", class: "w-full", attrs: (s, p) => ({ value: s.value, invalid: p.api.invalid(), disabled: s.disabled, readOnly: s.readOnly, required: s.required }), on: { change: (e, c) => void c.api.set(e.value, { reason: "input", event: e }), key: (e, c) => { if (e.key === "Enter") c.api.submit(e); } } }),
     area: slot({ render: "input", pack: "area", class: "w-full", attrs: (s, p) => ({ value: s.value, invalid: p.api.invalid(), disabled: s.disabled, readOnly: s.readOnly, required: s.required, multiline: true }), on: { change: (e, c) => void c.api.set(e.value, { reason: "input", event: e }) } }),
     description: slot({ render: "text", pack: "hint", class: "@Layout.fill" }),
-    error: slot({ render: "text", class: "@Layout.fill", attrs: () => ({ role: "alert" }) }),
+    error: slot({ render: "text", class: "@Layout.fill transition duration-instant ease-out starting:opacity-0 starting:-translate-y-xxs", attrs: () => ({ role: "alert" }) }),
     count: slot<{ max: number }>({
       render: "text",
       pack: "hint",

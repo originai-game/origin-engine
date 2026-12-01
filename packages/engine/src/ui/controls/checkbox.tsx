@@ -47,13 +47,16 @@ export const CheckboxPrimitive = definePrimitive({
     root: slot({
       role: "checkbox",
       focus: "self",
-      class: "@Layout.content focus-visible:@Focus.ring group/checkbox flex-row items-center gap-3 min-h-control px-2 -mx-2 rounded-control disabled:text-fg-subtle",
+      class: "@Layout.content focus-visible:@Focus.ring group/checkbox flex-row items-center gap-3 min-h-control px-2 -mx-2 rounded-control transition duration-instant disabled:text-fg-subtle",
       attrs: (s) => ({ haptic: "tick", invalid: s.invalid }),
       use: (api) => [api.control],
     }),
-    indicator: slot({ attrs: (s) => ({ checked: s.checked, disabled: s.disabled, invalid: s.invalid, hidden: true }) }),
-    dash: slot({ present: (s) => s.checked === "mixed" }),
-    mark: slot({ render: "icon", present: (s) => s.checked === true, attrs: () => ({ name: "check" }) }),
+    indicator: slot({
+      class: "checked:shadow-glow checked:shadow-accent/30 indeterminate:shadow-glow indeterminate:shadow-accent/30",
+      attrs: (s) => ({ checked: s.checked, disabled: s.disabled, invalid: s.invalid, hidden: true }),
+    }),
+    dash: slot({ class: "animate-pop", present: (s) => s.checked === "mixed" }),
+    mark: slot({ render: "icon", class: "animate-pop", present: (s) => s.checked === true, attrs: () => ({ name: "check" }) }),
   }),
   agent: { actions: ["setChecked", "toggle"], args: { setChecked: "boolean" } },
 });

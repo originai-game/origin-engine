@@ -1,6 +1,10 @@
 import { For, Icon, Image, Show, Text, View, packClass, t } from "@origingame/engine/ui";
 import type { Texture } from "@origingame/engine";
+import { Badge } from "../../controls/badge";
 import "./tooltip-card.en.strings.ts";
+
+const RARITIES = new Set(["common", "uncommon", "rare", "epic", "legendary", "mythic"] as const);
+const rarityOf = (r: string | undefined) => (r && RARITIES.has(r as never) ? r : "common");
 
 /** A binding's key cap: hidden on touch, where no key is pressed. */
 const keyCap = `@Layout.content pointer-coarse:hidden size-glyph-lg leading-none`;
@@ -58,11 +62,11 @@ export function TooltipCard(props: TooltipCardProps) {
     <View class={`@container/tooltip-card-body w-full max-w-full @Layout.text ${props.class ?? ""}`}>
     <View class="flex-row flex-wrap items-start max-w-full text-fg gap-2 @max-reflow/tooltip-card-body:flex-col-reverse @max-reflow/tooltip-card-body:flex-nowrap @max-reflow/tooltip-card-body:items-stretch" role="tooltip" label={props.title} description={props.body}>
       <Show when={props.compareTitle !== ""}>
-        <View class={`from-raised-pressed inset-shadow-lit inset-ring-hairline inset-ring-border w-6xl max-w-full gap-2 @max-reflow/tooltip-card-body:w-auto  ${packClass("Panel", "frame", "tight")}`}>
+        <View class={`w-6xl max-w-full gap-2 @max-reflow/tooltip-card-body:w-auto ${packClass("Panel", "frame", "tight")}`}>
           <Text class="font-semibold text-xs leading-snug text-fg-subtle tracking-label uppercase">
             {props.compareTitle}
           </Text>
-          <View class="w-full h-line bg-rim" role="separator" />
+          <View class="w-full h-line bg-border" role="separator" />
           <View class="gap-y-0 gap-x-0.5 w-full p-0">
             <For each={props.compareStats}>
               {(s, i) => (
@@ -80,7 +84,7 @@ export function TooltipCard(props: TooltipCardProps) {
         </View>
       </Show>
       <View
-        class={`group/card relative from-raised-pressed data-common:text-common data-uncommon:text-uncommon data-rare:text-rare data-epic:text-epic data-legendary:text-legendary data-mythic:text-mythic w-6xl max-w-full gap-2 @max-reflow/tooltip-card-body:w-auto  overflow-hidden ${packClass("Panel", "frame", "tight")}`}
+        class={`group/card relative data-common:text-common data-uncommon:text-uncommon data-rare:text-rare data-epic:text-epic data-legendary:text-legendary data-mythic:text-mythic w-6xl max-w-full gap-2 @max-reflow/tooltip-card-body:w-auto overflow-hidden ${packClass("Panel", "frame", "tight")}`}
         data-common={tier() === "common"}
         data-uncommon={tier() === "uncommon"}
         data-rare={tier() === "rare"}
@@ -94,10 +98,7 @@ export function TooltipCard(props: TooltipCardProps) {
         </Show>
         <View class="relative flex-row items-center gap-y-2 gap-x-3 w-full">
           <Show when={props.image || props.icon}>
-            <View class="flex-row items-center justify-center gap-2 size-icon-xxl overflow-hidden bg-tile">
-              <Show when={tiered()}>
-                <View class="absolute inset-0 bg-current opacity-dim" />
-              </Show>
+            <View class={`flex-row items-center justify-center gap-2 size-icon-xxl overflow-hidden ${packClass("Tile", "frame")} ${tiered() ? packClass("Tile", "rarity", rarityOf(tier())) : ""}`}>
               <Show when={props.image} fallback={
                 <Icon class="relative text-fg size-3/5 " name={props.icon} />
               }>
@@ -138,7 +139,7 @@ export function TooltipCard(props: TooltipCardProps) {
             </Show>
           </View>
         </View>
-        <View class="w-full h-line bg-rim relative" role="separator" />
+        <View class="w-full h-line bg-border relative" role="separator" />
         <Show when={props.stats.length}>
           <View class="gap-y-0 gap-x-0.5 w-full p-0">
             <For each={props.stats}>
@@ -160,9 +161,9 @@ export function TooltipCard(props: TooltipCardProps) {
                       </View>
                     </Show>
                   }>
-                    <Text class={`font-bold text-2xs leading-snug text-success tracking-label whitespace-nowrap group-data-change-removed/row:text-fg-subtle ${packClass("Chip", "frame")}`}>
+                    <Badge tone={s().change === "added" ? "success" : "neutral"} variant="soft">
                       {s().change === "added" ? t("tooltip.change.added") : t("tooltip.change.removed")}
-                    </Text>
+                    </Badge>
                   </Show>
                 </View>
               )}

@@ -1,11 +1,12 @@
 import type { Texture } from "@origingame/engine";
-import { For, Show, Text, type UiEvent, View, t } from "@origingame/engine/ui";
+import { For, Show, Text, packClass, type UiEvent, View, t } from "@origingame/engine/ui";
 import { Art } from "../controls/art";
 import { Backdrop } from "../controls/backdrop";
 import { Counter } from "../controls/counter";
 import "./splash.en.strings.ts";
 import { InputGlyph } from "../controls/input-glyph";
 import { Progress } from "../controls/progress";
+import { ScreenFooter } from "../layout/screen-chrome";
 import { ScreenStage } from "../layout/screen-stage";
 
 export interface SplashScreenProps {
@@ -35,47 +36,75 @@ export interface SplashScreenProps {
  */
 export function SplashScreen(props: SplashScreenProps) {
   return (
-    <ScreenStage screen="splash" scheme="dark" measure="lg" class={props.class} mainClass="@container/splash-body items-center gap-xl" background={() => <Backdrop art={0} />} onPress={(e) => props.onSkip?.(e)} onAction={{ confirm: (e) => props.onSkip?.(e) }} footer={() => (
-      <View class="flex-row items-center justify-end gap-sm text-caption text-fg-muted">
-        <InputGlyph class="pointer-coarse:hidden" keyLabel={t("screen.splash.skipKey")} size="sm" />
-        <Text class="pointer-coarse:hidden">{t("screen.splash.skip")}</Text>
-        <Text class="hidden pointer-coarse:flex">{t("screen.splash.tap")}</Text>
-      </View>
-    )}>
-      <View class="items-center gap-y-6 w-full mt-auto">
+    <ScreenStage
+      stageClass="@container/splash-stage"
+      screen="splash"
+      scheme="dark"
+      measure="lg"
+      class={props.class}
+      mainClass="@container/splash-body items-center gap-xl"
+      background={() => <Backdrop art={0} />}
+      onPress={(e) => props.onSkip?.(e)}
+      onAction={{ confirm: (e) => props.onSkip?.(e) }}
+      footer={() => (
+        <ScreenFooter
+          actions={() => (
+            <View class="flex-row items-center justify-end gap-sm text-caption text-fg-muted">
+              <InputGlyph class="pointer-coarse:hidden" keyLabel={t("screen.splash.skipKey")} size="sm" />
+              <Text class="pointer-coarse:hidden">{t("screen.splash.skip")}</Text>
+              <Text class="hidden pointer-coarse:flex">{t("screen.splash.tap")}</Text>
+            </View>
+          )}
+        />
+      )}
+    >
+      <View class="items-center gap-y-6 w-full my-auto">
         <For each={props.marks}>
           {(m) => (
-          <View class={`items-center gap-y-3 w-full transition-opacity duration-base ease-out data-away:hidden data-away:transition-opacity data-away:duration-fast data-away:ease-exit data-away:opacity-0 starting:opacity-0 data-hidden:hidden`} data-hidden={m().id !== props.mark} label={m().name} data-away={m().id !== props.mark}>
-            <Show when={m().texture !== 0} fallback={
-                <Text class="max-w-full text-3xl leading-tight font-bold tracking-kicker uppercase text-center text-shadow-soft text-shadow-bg">
-                  {m().name}
-                </Text>
-            }>
-              <Art class="aspect-2/1 h-auto object-contain @max-md/splash-body:w-4/5" kind="logo" src={m().texture} />
+            <Show when={m().id === props.mark}>
+              <View
+                class="items-center gap-y-3 w-full transition duration-base ease-out starting:opacity-0 starting:scale-95"
+                label={m().name}
+              >
+                <Show
+                  when={m().texture !== 0}
+                  fallback={
+                    <Text class={`max-w-full text-center ${packClass("Title", "wordmark")} text-display-xl @max-md/splash-body:text-3xl`}>
+                      {m().name}
+                    </Text>
+                  }
+                >
+                  <Art class="aspect-2/1 h-auto object-contain @max-md/splash-body:w-4/5" kind="logo" src={m().texture} />
+                </Show>
+              </View>
             </Show>
-          </View>
           )}
         </For>
         <Show when={props.marks.length > 1}>
-          <View class={`flex-row gap-x-1`}>
+          <View class="flex-row items-center gap-x-1.5">
             <For each={props.marks}>
               {(m) => (
-              <View class={`bg-border-strong w-xs h-line-thick transition-colors duration-control rounded-capsule data-on:bg-none data-on:bg-hud-accent `} data-on={m().id === props.mark} />
+                <View
+                  class="bg-border-strong w-xs h-line-thick transition duration-control rounded-capsule data-on:w-md data-on:bg-accent"
+                  data-on={m().id === props.mark}
+                />
               )}
             </For>
           </View>
         </Show>
+        <Show when={props.custom}>
+          <View>{props.custom?.()}</View>
+        </Show>
       </View>
-      <View class="mb-auto">{props.custom?.()}</View>
       <Show when={props.progress >= 0}>
-        <View class={`gap-y-2 w-full max-w-lg`}>
-          <View class="flex-row items-baseline gap-x-3">
-            <Text class="@Layout.viewport text-xs font-semibold tracking-label uppercase text-fg-muted whitespace-nowrap overflow-hidden">
+        <View class="gap-y-2 w-full max-w-lg">
+          <View class="flex-row items-baseline justify-between gap-x-3">
+            <Text class="@Layout.viewport text-xs font-semibold tracking-label uppercase text-fg-muted whitespace-nowrap truncate">
               {props.status}
             </Text>
-            <Counter class="text-caption font-bold text-fg-muted" value={props.progress > 1 ? 1 : props.progress} format="percent" decimals={0} />
+            <Counter class="text-caption font-bold tabular-nums text-fg-muted" value={props.progress > 1 ? 1 : props.progress} format="percent" decimals={0} />
           </View>
-          <Progress value={100 * (props.progress > 1 ? 1 : props.progress)} label={props.status} />
+          <Progress size="sm" value={100 * (props.progress > 1 ? 1 : props.progress)} label={props.status} />
         </View>
       </Show>
     </ScreenStage>

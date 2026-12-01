@@ -1,10 +1,14 @@
 import { For, Icon, Scroll, Show, Text, packClass, type UiEvent, View, t} from "@origingame/engine/ui";
 import { Button } from "../../controls/button";
+import { Badge } from "../../controls/badge";
 import { EmptyState } from "../base/empty-state";
 import { ErrorState } from "../base/error-state";
 import { Spinner } from "../base/spinner";
 import { Flourish } from "../hud/flourish";
 import "./meta.en.strings.ts";
+
+const RARITIES = new Set(["common", "uncommon", "rare", "epic", "legendary", "mythic"] as const);
+const rarityOf = (r: string | undefined) => (r && RARITIES.has(r as never) ? r : "common");
 
 export interface RevealProps {
   /** Caller classes, applied last to the root. */
@@ -80,37 +84,39 @@ export function Reveal(props: RevealProps) {
                   </Show>
                 </>
               }>
-                <Scroll class="" contentClass="gap-2" sound="reward">
-                  <View class={`flex-row flex-wrap justify-center w-full p-1 gap-3 @max-reflow/reveal-body:@Layout.grid @max-reflow/reveal-body:grid-cols-2`} label={props.title || t("meta.reveal.title")}>
+                <Scroll class="@Layout.fill mask-scroll-y" contentClass="min-h-full justify-center gap-2" sound="reward">
+                  <View class={`my-auto flex-row flex-wrap justify-center w-full p-2 gap-4 @max-reflow/reveal-body:@Layout.grid @max-reflow/reveal-body:grid-cols-2 ${packClass("List", "cascade")}`} label={props.title || t("meta.reveal.title")}>
                     <Show when={((props.rewards ?? []))?.length ?? 0} fallback={<View class="@Layout.fill"><EmptyState title={t("meta.reveal.empty")} icon="bag" /></View>}><For each={(props.rewards ?? [])}>
-                      {(reward) => (
-                      <View class="w-action">
-                        <Button variant="ghost" class="gap-1 group/reward w-full p-0 hover:bg-transparent hover:bg-none hover:shadow-none" disabled={(props.disabled ?? false)} label={t("meta.reveal.reward", { name: reward().name, rarity: reward().rarity === 'mythic' ? t("meta.rarity.mythic") : reward().rarity === 'legendary' ? t("meta.rarity.legendary") : reward().rarity === 'epic' ? t("meta.rarity.epic") : reward().rarity === 'rare' ? t("meta.rarity.rare") : reward().rarity === 'uncommon' ? t("meta.rarity.uncommon") : t("meta.rarity.common") })} onPress={(e) => props.onInspect?.(e, reward().id)} data-tier-common={(reward().rarity || 'common') === "common"} data-tier-uncommon={reward().rarity === "uncommon"} data-tier-rare={reward().rarity === "rare"} data-tier-epic={reward().rarity === "epic"} data-tier-legendary={reward().rarity === "legendary"} data-tier-mythic={reward().rarity === "mythic"}>
-                          <View class="w-full items-center text-center gap-1">
-                            <Flourish kind="reveal" rarity={reward().rarity} shots={[{ id: reward().id }]} class="max-w-full">
-                              <View class={`relative @Layout.fill justify-center items-center w-art max-w-full aspect-square gap-2 overflow-hidden @max-reflow/reveal-body:w-xl group-data-tier-uncommon/reward:inset-ring-regular group-data-tier-uncommon/reward:inset-ring-uncommon group-data-tier-rare/reward:inset-ring-regular group-data-tier-rare/reward:inset-ring-rare group-data-tier-epic/reward:inset-ring-regular group-data-tier-epic/reward:inset-ring-epic group-data-tier-legendary/reward:inset-ring-regular group-data-tier-legendary/reward:inset-ring-legendary group-data-tier-mythic/reward:inset-ring-regular group-data-tier-mythic/reward:inset-ring-mythic ${packClass("Slot", "frame")}`}>
-                                <Icon class="size-7/10" name={reward().icon} />
-                                <View class="absolute bottom-0 h-indicator text-common bg-current inset-x-sm group-data-tier-uncommon/reward:text-uncommon group-data-tier-rare/reward:text-rare group-data-tier-epic/reward:text-epic group-data-tier-legendary/reward:text-legendary group-data-tier-mythic/reward:text-mythic" />
-                                <Show when={reward().amount}>
-                                  <Text class={`absolute end-xs bottom-sm text-xs font-bold leading-snug whitespace-nowrap ${packClass("Chip", "frame", "tight")}`}>
-                                    {reward().amount}
-                                  </Text>
-                                </Show>
-                                <Show when={reward().fresh}>
-                                  <View class={`bg-hud-accent text-fg absolute end-sm top-sm shadow-glow-sm ring-regular ring-shade-deep size-dot-xs rounded-capsule`} label={t("meta.new")} />
-                                </Show>
-                              </View>
-                            </Flourish>
-                            <Text class={`text-xs font-bold tracking-kicker uppercase text-fg-muted group-data-tier-uncommon/reward:text-uncommon group-data-tier-rare/reward:text-rare group-data-tier-epic/reward:text-epic group-data-tier-legendary/reward:text-legendary group-data-tier-mythic/reward:text-mythic`}>
-                              {reward().rarity === 'mythic' ? t("meta.rarity.mythic") : reward().rarity === 'legendary' ? t("meta.rarity.legendary") : reward().rarity === 'epic' ? t("meta.rarity.epic") : reward().rarity === 'rare' ? t("meta.rarity.rare") : reward().rarity === 'uncommon' ? t("meta.rarity.uncommon") : t("meta.rarity.common")}
-                            </Text>
-                            <Text class={`text-fg max-w-full font-semibold`}>
-                              {reward().name}
-                            </Text>
-                          </View>
-                        </Button>
-                      </View>
-                      )}
+                      {(reward) => {
+                        const tier = () => rarityOf(reward().rarity);
+                        return (
+                        <View class={`w-action ${packClass("List", "item")}`}>
+                          <Button variant="ghost" class="gap-1 group/reward w-full p-0 transition duration-control hover:bg-transparent hover:shadow-none hover:-translate-y-xxs" disabled={(props.disabled ?? false)} label={t("meta.reveal.reward", { name: reward().name, rarity: tier() === 'mythic' ? t("meta.rarity.mythic") : tier() === 'legendary' ? t("meta.rarity.legendary") : tier() === 'epic' ? t("meta.rarity.epic") : tier() === 'rare' ? t("meta.rarity.rare") : tier() === 'uncommon' ? t("meta.rarity.uncommon") : t("meta.rarity.common") })} onPress={(e) => props.onInspect?.(e, reward().id)} data-tier-uncommon={tier() === "uncommon"} data-tier-rare={tier() === "rare"} data-tier-epic={tier() === "epic"} data-tier-legendary={tier() === "legendary"} data-tier-mythic={tier() === "mythic"}>
+                            <View class="w-full items-center text-center gap-1">
+                              <Flourish kind="reveal" rarity={reward().rarity} shots={[{ id: reward().id }]} class="max-w-full">
+                                <View class={`relative @Layout.fill justify-center items-center w-art max-w-full aspect-square gap-2 overflow-hidden @max-reflow/reveal-body:w-xl ${packClass("Tile", "frame")} ${packClass("Tile", "rarity", tier())}`}>
+                                  <Icon class="size-7/10 text-fg" name={reward().icon} />
+                                  <Show when={reward().amount}>
+                                    <Badge tone="neutral" variant="solid" class="absolute end-xs bottom-xs tabular-nums">
+                                      {reward().amount}
+                                    </Badge>
+                                  </Show>
+                                  <Show when={reward().fresh}>
+                                    <View class={`bg-accent absolute end-sm top-sm shadow-glow-sm ring-regular ring-surface size-dot-xs rounded-capsule`} label={t("meta.new")} />
+                                  </Show>
+                                </View>
+                              </Flourish>
+                              <Text class={`text-xs font-bold tracking-kicker uppercase text-fg-muted group-data-tier-uncommon/reward:text-uncommon group-data-tier-rare/reward:text-rare group-data-tier-epic/reward:text-epic group-data-tier-legendary/reward:text-legendary group-data-tier-mythic/reward:text-mythic`}>
+                                {tier() === 'mythic' ? t("meta.rarity.mythic") : tier() === 'legendary' ? t("meta.rarity.legendary") : tier() === 'epic' ? t("meta.rarity.epic") : tier() === 'rare' ? t("meta.rarity.rare") : tier() === 'uncommon' ? t("meta.rarity.uncommon") : t("meta.rarity.common")}
+                              </Text>
+                              <Text class={`text-fg max-w-full font-semibold`}>
+                                {reward().name}
+                              </Text>
+                            </View>
+                          </Button>
+                        </View>
+                        );
+                      }}
                     </For></Show>
                   </View>
                 </Scroll>

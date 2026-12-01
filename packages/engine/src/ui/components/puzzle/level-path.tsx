@@ -40,7 +40,7 @@ export function PuzzleLevelPath(props: PuzzleLevelPathProps) {
             </Text>
           </View>
       }>
-        <Scroll contentClass="pt-2 pb-6 px-2 gap-2">
+        <Scroll class="mask-scroll-y" contentClass="pt-2 pb-16 px-2 gap-2">
           <For each={props.chapters}>
             {(c) => (
             <View class="mb-4 gap-0" label={c().label}>
@@ -64,7 +64,7 @@ export function PuzzleLevelPath(props: PuzzleLevelPathProps) {
                 <For each={props.levels}>
                   {(l, i) => (
                   <Show when={l().chapter === c().id}>
-                    <View class="group/lane w-full px-18" data-starred={l().state === 'done'} data-worded={l().state === 'current' || l().state === 'open' || l().id === props.selected} data-state-current={(l().state) === 'current'} data-state-locked={(l().state) === 'locked'} data-state-open={(l().state) === 'open'} data-selected={l().id === props.selected}>
+                    <View class="group/lane w-full px-18" data-starred={l().state === 'done'} data-worded={l().state === 'current' || l().state === 'open' || l().id === props.selected}>
                       {/* The lane's inline padding is half a stop and each stop is a zero-width column, so x places a disc's centre across the row the roads run in. */}
                       <View class="relative flex-row items-center w-full pt-xs pb-xxl gap-0 group-data-worded/lane:pb-3xl">
                         <Show when={i() > 0 && (props.levels ?? [])[i() - 1]['chapter'] === l().chapter}>
@@ -89,9 +89,9 @@ export function PuzzleLevelPath(props: PuzzleLevelPathProps) {
                               agentActions={props.onDetails && l().state !== "locked" ? "details" : undefined}
                               onAgent={(e) => { if (e.key === "details") props.onDetails?.(e, l().id); }}
                             >
-                              <View class="items-center mx-auto gap-2 size-full">
+                              <View class="items-center justify-center mx-auto gap-2 size-full">
                                 <Show when={l().state === 'locked'} fallback={
-                                    <Text class={`text-4xl leading-flat font-bold tabular-nums whitespace-nowrap text-shadow-lift text-shadow-bg group-data-state-current/node:text-display-lg group-data-state-current/node:text-shadow-none`} data-length-long={(l().number >= 10000 ? 'longer' : l().number >= 1000 ? 'long' : null) === 'long'} data-length-longer={(l().number >= 10000 ? 'longer' : l().number >= 1000 ? 'long' : null) === 'longer'}>
+                                    <Text class={`text-4xl leading-flat font-bold tabular-nums whitespace-nowrap text-shadow-lift text-shadow-bg group-data-state-current/node:text-display-lg group-data-state-current/node:text-shadow-none`}>
                                       {formatNumber(l().number)}
                                     </Text>
                                 }>
@@ -100,7 +100,7 @@ export function PuzzleLevelPath(props: PuzzleLevelPathProps) {
                               </View>
                             </View>
                             <Show when={l().state === 'done'}>
-                              <View class={`flex-row items-end absolute top-full -mt-3 left-1/2 -translate-x-1/2 bg-linear-to-b from-plate-hi to-plate-lo shadow-plate py-0.5 px-1 gap-0 rounded-capsule`} data-state-current={(l().state) === 'current'} data-state-locked={(l().state) === 'locked'} data-state-open={(l().state) === 'open'}>
+                              <View class={`flex-row items-end absolute top-full -mt-3 left-1/2 -translate-x-1/2 bg-linear-to-b from-plate-hi to-plate-lo shadow-plate py-0.5 px-1 gap-0 rounded-capsule`}>
                                 <Icon class="text-fg-muted size-icon-xs @max-reflow/level-path-body:size-icon-xxs data-lit:text-gold " name="star" data-lit={l().stars >= 1} />
                                 <Show when={l().maxStars >= 2}>
                                   <Icon class="text-fg-muted size-icon @max-reflow/level-path-body:size-icon-sm data-lit:text-gold " name="star" data-lit={l().stars >= 2} />

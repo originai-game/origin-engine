@@ -70,7 +70,8 @@ export const NumberInputPrimitive = definePrimitive({
       pack: "step",
       role: "button",
       focus: "self",
-      attrs: (s, p) => ({ label: "−", disabled: s.disabled || s.value <= p.api.lo() }),
+      class: "transition duration-instant active:scale-press",
+      attrs: (s, p) => ({ label: "−", haptic: "tick", disabled: s.disabled || s.value <= p.api.lo() }),
       use: (api) => [api.down.button],
     }),
     field: slot({
@@ -78,7 +79,7 @@ export const NumberInputPrimitive = definePrimitive({
       role: "spinbutton",
       focus: "self",
       keys: ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", "Enter"],
-      class: "self-stretch text-center",
+      class: "self-center py-1.5 leading-none text-center tabular-nums",
       attrs: (s, p) => ({
         inputMode: "decimal",
         value: p.api.draft() ?? String(s.value),
@@ -121,7 +122,8 @@ export const NumberInputPrimitive = definePrimitive({
       pack: "step",
       role: "button",
       focus: "self",
-      attrs: (s, p) => ({ label: "+", disabled: s.disabled || s.value >= p.api.hi() }),
+      class: "transition duration-instant active:scale-press",
+      attrs: (s, p) => ({ label: "+", haptic: "tick", disabled: s.disabled || s.value >= p.api.hi() }),
       use: (api) => [api.up.button],
     }),
   }),

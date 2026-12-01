@@ -110,7 +110,7 @@ export function NodeGraph(props: NodeGraphProps) {
               >
                 <View class="size-slot @max-reflow/node-graph-body:size-icon-art @Layout.content items-center justify-center" onLayout={(e) => { if (e.bounds) body.set(e.bounds.height); }}>
                   <Button variant="ghost"
-                    class="relative size-icon-art p-0 @max-reflow/node-graph-body:size-control @Layout.content items-center justify-center rounded-full bg-well border-regular border-border text-fg group-data-square/node:rounded-field group-data-diamond/node:rounded-control group-data-diamond/node:rotate-45 group-data-hex/node:rounded-none group-data-hex/node:bg-transparent group-data-hex/node:border-transparent group-data-ally/node:bg-info group-data-ally/node:text-info-fg group-data-enemy/node:bg-danger group-data-enemy/node:text-danger-fg group-data-done/node:border-success group-data-active/node:border-hud-accent group-data-current/node:border-hud-accent group-data-locked/node:text-fg-subtle group-data-ringed/node:border-focus group-data-ringed/node:border-thick"
+                    class="relative size-icon-art p-0 @max-reflow/node-graph-body:size-control @Layout.content items-center justify-center rounded-full bg-well border-regular border-border text-fg group-data-square/node:rounded-field group-data-diamond/node:rounded-control group-data-diamond/node:rotate-45 group-data-hex/node:rounded-none group-data-hex/node:bg-transparent group-data-hex/node:border-transparent group-data-done/node:border-success group-data-active/node:border-hud-accent group-data-current/node:border-hud-accent group-data-locked/node:text-fg-subtle group-data-ally/node:bg-info group-data-ally/node:text-info-fg group-data-enemy/node:bg-danger group-data-enemy/node:text-danger-fg group-data-ringed/node:border-focus group-data-ringed/node:border-thick"
                     label={n().label}
                     valueText={n().state}
                     selected={n().id === props.selected}
@@ -120,7 +120,7 @@ export function NodeGraph(props: NodeGraphProps) {
                       <View class="absolute inset-0 rounded-full bg-well group-data-ally/node:bg-info group-data-enemy/node:bg-danger" />
                       <Line class="absolute inset-0 size-full stroke-2 stroke-rim group-data-done/node:stroke-success group-data-active/node:stroke-hud-accent group-data-current/node:stroke-hud-accent group-data-selected/node:stroke-focus group-data-selected/node:stroke-3" points={[50, 2, 92, 26, 92, 74, 50, 98, 8, 74, 8, 26]} closed viewBox={[100, 100]} />
                     </Show>
-                    <Icon class="size-icon-lg @max-reflow/node-graph-body:size-icon group-data-diamond/node:-rotate-45 group-data-locked/node:opacity-dim" name={n().icon} />
+                    <Icon class={`size-icon-lg @max-reflow/node-graph-body:size-icon group-data-diamond/node:-rotate-45 ${n().team ? "" : "group-data-locked/node:opacity-dim"}`} name={n().icon} />
                   </Button>
                 </View>
                 <Text class={`self-stretch text-center text-xs font-semibold break-words ${packClass("NodeGraph", "caption")}`}>

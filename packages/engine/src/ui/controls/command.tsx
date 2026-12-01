@@ -52,8 +52,8 @@ export const CommandPrimitive = definePrimitive({
     input: slot({ render: "input", pack: "Field.frame", class: "w-full", attrs: () => ({ type: "search" }), use: (api) => [api.input] }),
     list: slot({ role: "listbox", class: "flex-col" }),
     group: slot({ render: "text", pack: "label" }),
-    item: slot<{ value: string; disabled?: boolean | undefined }>({ pack: "item", use: (api) => [api.option] }),
-    empty: slot({ render: "text", pack: "empty", present: (_s, p) => p.api.visible().length === 0 }),
+    item: slot<{ value: string; disabled?: boolean | undefined }>({ pack: "item", class: "transition duration-instant active:scale-nudge", use: (api) => [api.option] }),
+    empty: slot({ render: "text", pack: "empty", class: "transition-opacity duration-instant starting:opacity-0", present: (_s, p) => p.api.visible().length === 0 }),
   }),
   agent: { actions: ["setQuery", "select"], items: (api) => api.visible().map((i) => ({ value: i.value, label: i.label })) },
 });
@@ -83,7 +83,7 @@ export function Command(props: CommandProps): UiChild {
     class: props.class,
     children: [
       inst.part("input", { label: props.label, placeholder: props.placeholder, autofocus: props.autofocus }),
-      <Scroll>
+      <Scroll class="mask-scroll-y">
         {inst.part("list", {
           label: props.label,
           children: (

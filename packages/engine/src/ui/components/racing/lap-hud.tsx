@@ -49,19 +49,19 @@ export interface RacingLapHudProps {
 export function RacingLapHud(props: RacingLapHudProps) {
   const slot = useDockedHudSlot();
   return (
-    <View class={`@container/lap-hud-body group/lap-hud @Layout.content flex-col gap-y-4.5 w-full max-w-pane-xs text-fg data-compact:gap-y-2 ${props.class ?? ""}`} label={t("racing.lap.name")} data-final={props.finalLap} data-compact={slot?.().compact}>
+    <View class={`@container/lap-hud-body group/lap-hud @Layout.content flex-col gap-y-4.5 w-full max-w-pane-xs text-fg data-compact:gap-y-2 ${props.class ?? ""}`} label={t("racing.lap.name")} data-compact={slot?.().compact}>
       {/* Head */}
-      <View class="flex-row items-end gap-x-lg @Layout.text">
+      <View class="flex-row items-center gap-x-md @Layout.text">
         <Show when={props.racers > 0}>
           <View
-            class="@Layout.content flex-row items-baseline"
+            class={`@Layout.content flex-row items-baseline px-3 py-1 ${packClass("Plate", "frame", "tight")}`}
             role="group"
             label={props.position > 0 ? t("racing.lap.positionValue", { position: props.position, racers: props.racers }) : t("racing.lap.position")}
           >
-            <Text class={`text-8xl leading-flat italic font-bold tabular-nums whitespace-nowrap text-fg ${packClass("Hud", "text")} @max-reflow/lap-hud-body:text-6xl group-data-compact/lap-hud:text-6xl`}>
+            <Text class="text-5xl leading-flat italic font-bold tabular-nums whitespace-nowrap text-fg @max-reflow/lap-hud-body:text-4xl group-data-compact/lap-hud:text-4xl">
               {props.position > 0 ? formatNumber(props.position) : t("racing.lap.pending")}
             </Text>
-            <Text class={`text-4xl leading-flat italic font-bold whitespace-nowrap text-fg-muted ${packClass("Hud", "text")} @max-reflow/lap-hud-body:text-title`}>{t("racing.lap.of", { total: props.racers })}</Text>
+            <Text class="text-2xl leading-flat italic font-bold whitespace-nowrap text-fg-muted @max-reflow/lap-hud-body:text-lg">{t("racing.lap.of", { total: props.racers })}</Text>
           </View>
         </Show>
         <View class="flex @Layout.text flex-col items-start gap-y-sm pb-1">
@@ -99,7 +99,7 @@ export function RacingLapHud(props: RacingLapHudProps) {
           <Text class={`@Layout.text text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden text-fg-muted @max-reflow/lap-hud-body:tracking-normal`}>{t("racing.lap.current")}</Text>
           <Text class={`text-title leading-flat font-bold tabular-nums whitespace-nowrap text-fg`}>{props.current !== "" ? props.current : t("racing.lap.none")}</Text>
         </View>
-        <View class="group/lastrow flex-row items-baseline justify-between gap-x-2 @Layout.text" role="listitem" data-fresh={props.freshBest}>
+        <View class="group/lastrow flex-row items-baseline justify-between gap-x-2 @Layout.text" role="listitem">
           <Text class={`@Layout.text text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden text-fg-muted @max-reflow/lap-hud-body:tracking-normal`}>{t("racing.lap.last")}</Text>
           <View class="flex-row items-baseline gap-x-1.5">
             <Show when={props.freshBest}>
@@ -124,14 +124,10 @@ export function RacingLapHud(props: RacingLapHudProps) {
                   ? t("racing.lap.splitBehind", { sector: props.sector, delta: props.split })
                   : t("racing.lap.splitEven", { sector: props.sector, delta: props.split })
             }
-            data-ahead={(props.splitState ?? "even") === "ahead"}
-            data-behind={(props.splitState ?? "even") === "behind"}
           >
             <Text class={`@Layout.text text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden text-fg-muted @max-reflow/lap-hud-body:tracking-normal`}>{props.sector !== "" ? props.sector : t("racing.lap.split")}</Text>
             <Text
               class={`@Layout.content text-reading font-bold tabular-nums whitespace-nowrap ${(props.splitState ?? "even") === "ahead" ? packClass("Chip", "frame", "success") : (props.splitState ?? "even") === "behind" ? packClass("Chip", "frame", "danger") : packClass("Chip", "frame")}`}
-              data-ahead={(props.splitState ?? "even") === "ahead"}
-              data-behind={(props.splitState ?? "even") === "behind"}
             >
               {props.split}
             </Text>

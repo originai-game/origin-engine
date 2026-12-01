@@ -73,7 +73,7 @@ export interface SliderProps extends SliderOptions {
   valueText?: string | undefined;
   /** Optional tick marks along the track: `true` for step ticks (capped), a count of evenly spaced ticks, or explicit values. */
   ticks?: boolean | number | readonly number[] | undefined;
-  /** Show a floating value bubble above the thumb (`"drag"` on drag/focus, or `"always"` / `true`). */
+  /** Show a floating value bubble above the thumb (`true` / `"drag"` on drag or keyboard focus, or `"always"` permanently). */
   showValue?: boolean | "drag" | "always" | undefined;
   /** Format the value shown inside the floating readout bubble. */
   formatValue?: ((value: number) => string) | undefined;
@@ -122,7 +122,8 @@ export function Slider(props: SliderProps): UiChild {
           <For each={marks()} key={(f) => f}>
             {(f) => (
               <View
-                class="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 rtl:translate-x-1/2 size-dot-xs rounded-capsule bg-fg-subtle/50 pointer-events-none"
+                class="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 rtl:translate-x-1/2 size-dot-xs rounded-capsule bg-fg-subtle/50 data-passed:bg-accent-fg/75 pointer-events-none transition-colors duration-instant"
+                data-passed={f() <= inst.api.share() || undefined}
                 style={{ start: `${f() * 100}%` }}
               />
             )}
@@ -132,7 +133,7 @@ export function Slider(props: SliderProps): UiChild {
           children: (
             <Show when={Boolean(bubbleMode())}>
               <View
-                class={`absolute bottom-full start-1/2 -translate-x-1/2 mb-2 pointer-events-none ${packClass("Slider", "bubble")} ${bubbleMode() === "drag" ? "hidden group-data-dragging/slider:flex group-focus-visible/slider:flex" : "flex"}`}
+                class={`absolute bottom-full start-1/2 -translate-x-1/2 mb-2 pointer-events-none transition duration-instant ease-out starting:opacity-0 starting:scale-90 ${packClass("Slider", "bubble")} ${bubbleMode() === "always" ? "flex" : "hidden group-data-dragging/slider:flex group-focus-visible/slider:flex"}`}
               >
                 <Text class="tabular-nums whitespace-nowrap">{formatted()}</Text>
               </View>

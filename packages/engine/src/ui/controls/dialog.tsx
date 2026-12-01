@@ -38,7 +38,11 @@ export const ModalPrimitive = definePrimitive({
   },
   slots: (slot) => ({
     root: slot({ class: "@Layout.overlay flex-col pointer-events-auto", present: (s) => s.open, use: (api) => [api.trap] }),
-    scrim: slot({ class: packClass("Dialog", "scrim"), attrs: () => ({ tabIndex: -1 }), press: (e, c) => c.api.dismiss(e) }),
+    scrim: slot({
+      class: `transition-opacity duration-fast ease-out starting:opacity-0 exit:opacity-0 exit:duration-instant ${packClass("Dialog", "scrim")}`,
+      attrs: () => ({ tabIndex: -1 }),
+      press: (e, c) => c.api.dismiss(e),
+    }),
     panel: slot({ attrs: () => ({ sound: "open", exitSound: "close" }) }),
   }),
   agent: { actions: ["close"] },
@@ -109,7 +113,7 @@ export function Dialog(props: DialogProps): UiChild {
               </View>
             </Show>
             <Show when={props.children !== undefined}>
-              <Scroll class="@Layout.fill min-h-0" contentClass="gap-md">
+              <Scroll class="@Layout.fill min-h-0 mask-scroll-y" contentClass="gap-md">
                 {props.children}
               </Scroll>
             </Show>

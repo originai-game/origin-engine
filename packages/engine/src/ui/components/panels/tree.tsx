@@ -51,7 +51,6 @@ export const TreePrimitive = definePrimitive({
           disabled: row?.node.disabled,
           autofocus: (s.focusAsk && s.focusAsk.key === p.key ? s.focusAsk.ask : undefined) as unknown as boolean,
           level: row ? row.depth + 1 : undefined,
-          style: { paddingStart: `calc(${row?.depth ?? 0}em + 0.5em)` },
         };
       },
       state: (_s, p) => {
@@ -89,7 +88,7 @@ export function Tree(props: TreeProps): UiChild {
   return inst.part("root", {
     id: props.id,
     label: props.label,
-    class: `w-full ${packClass("Panel", "frame", "flush")} ${props.class ?? ""}`,
+    class: `w-full h-auto max-h-full self-start py-1 ${packClass("Panel", "frame", "flush")} ${props.class ?? ""}`,
     children: (
       <For each={inst.api.rows()} key={(r) => r.node.value}>
         {(r) =>
@@ -97,10 +96,13 @@ export function Tree(props: TreeProps): UiChild {
             value: r().node.value,
             label: r().node.label,
             selected: props.value === r().node.value,
-            class: "group/row relative flex-row items-start gap-xs py-xs pe-md w-full text-fg-muted hover:bg-surface-hover focus:bg-surface-hover data-selected:text-fg data-selected:bg-surface-hover data-selected:inset-shadow-bar data-selected:inset-shadow-hud-accent",
+            class: "group/row relative flex-row items-center gap-xs py-xs ps-2 pe-md w-full text-fg-muted hover:bg-surface-hover focus:bg-surface-hover data-selected:text-fg data-selected:bg-surface-hover data-selected:inset-shadow-bar data-selected:inset-shadow-accent",
             children: [
               <Show when={r().depth > 0}>
-                <View class="absolute top-0 bottom-0 w-line bg-rim-soft" style={{ start: `${r().depth}em` }} />
+                <View class="shrink-0" style={{ width: `${r().depth * 20}px` }} />
+              </Show>,
+              <Show when={r().depth > 0}>
+                <View class="absolute top-0 bottom-0 w-line bg-border" style={{ left: `${r().depth * 20}px` }} />
               </Show>,
               <View class="flex size-icon @Layout.content items-center justify-center">
                 <Show when={r().branch}>

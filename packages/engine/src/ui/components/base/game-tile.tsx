@@ -108,7 +108,7 @@ export function GameTile(props: GameTileProps): UiChild {
     return packClass("Tile", "rarity", key as GameTileRarity);
   };
   const frameClasses = () =>
-    `relative group/tile p-0 overflow-hidden transition duration-control ${BOX_SIZE[size()]} ${packClass("Tile", "frame")} ${raritySlot()} data-selected:ring-regular data-selected:ring-accent data-active:ring-regular data-active:ring-accent data-empty:opacity-80 data-locked:opacity-75 disabled:opacity-60`;
+    `relative group/tile p-0 overflow-hidden transition duration-control hover:brightness-105 ${BOX_SIZE[size()]} ${packClass("Tile", "frame")} ${raritySlot()} data-selected:ring-regular data-selected:ring-accent data-active:ring-regular data-active:ring-accent data-empty:opacity-80 data-locked:opacity-75 disabled:opacity-60`;
 
   const innerContent = () => (
     <>
@@ -179,7 +179,7 @@ export function GameTile(props: GameTileProps): UiChild {
       </Show>
 
       <Show when={props.equipped && (props.maxCharges ?? 0) <= 1 && !empty() && !loading()}>
-        <View class="absolute top-xxs end-xxs pointer-events-none flex items-center justify-center size-icon-sm rounded-capsule bg-accent text-accent-fg">
+        <View class="absolute top-xxs end-xxs pointer-events-none flex items-center justify-center size-icon-sm rounded-capsule bg-accent text-accent-fg animate-pop">
           <Icon name="check" class="size-icon-xxs" />
         </View>
       </Show>

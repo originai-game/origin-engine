@@ -1,20 +1,21 @@
-import { For, Icon, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
+import { For, Icon, Scroll, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import { Button } from "../../controls/button";
 import { SwitchPrimitive } from "../../controls/switch";
+import { Badge } from "../../controls/badge";
+import { EmptyState } from "../base/empty-state";
 import { Spinner } from "../base/spinner";
 import "./economy.en.strings.ts";
 
 /** A binding's key cap: hidden on touch, where no key is pressed. */
 const keyCap = `@Layout.content pointer-coarse:hidden size-glyph-lg leading-none`;
 
-/** An item's socket: its ground tinted by its rarity, the icon over it. */
-const socket =
-  "relative flex-row items-center justify-center rounded-card bg-tile group-data-tier-uncommon/row:text-uncommon group-data-tier-rare/row:text-rare group-data-tier-epic/row:text-epic group-data-tier-legendary/row:text-legendary group-data-tier-mythic/row:text-mythic";
+const RARITIES = new Set(["common", "uncommon", "rare", "epic", "legendary", "mythic"] as const);
+const rarityOf = (r: string | undefined) => (r && RARITIES.has(r as never) ? r : "common");
 
 /** One good's row: its rarity on the leading edge, lit by the hover ground and the pack's selected row when chosen. */
 const goodRow =
   (selected: boolean) =>
-  `group/row w-full min-h-control pe-2 ps-3 py-1 bg-layer-2 inset-shadow-bar inset-shadow-transparent transition duration-control hover:bg-surface-hover focus-visible:inset-shadow-hud-accent ${selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} group-data-tier-uncommon/row:inset-shadow-uncommon group-data-tier-rare/row:inset-shadow-rare group-data-tier-epic/row:inset-shadow-epic group-data-tier-legendary/row:inset-shadow-legendary group-data-tier-mythic/row:inset-shadow-mythic disabled:shadow-none disabled:text-fg-subtle`;
+  `group/row w-full min-h-control pe-2 ps-3 py-1 inset-shadow-bar inset-shadow-transparent transition duration-control hover:bg-surface-hover focus-visible:inset-shadow-hud-accent ${selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} ${packClass("List", "item")} group-data-tier-uncommon/row:inset-shadow-uncommon group-data-tier-rare/row:inset-shadow-rare group-data-tier-epic/row:inset-shadow-epic group-data-tier-legendary/row:inset-shadow-legendary group-data-tier-mythic/row:inset-shadow-mythic disabled:shadow-none disabled:text-fg-subtle`;
 
 export interface RpgTradeProps {
   /** Caller classes, applied last to the root. */
@@ -96,10 +97,10 @@ export function RpgTrade(props: RpgTradeProps) {
           </Text>
         </SwitchPrimitive.Root>
         <Show when={props.wallet}>
-          <View class=" flex-row items-center text-fg pe-2 ps-0.5 bg-tile-pressed inset-ring-hairline inset-ring-border font-bold py-0.5 gap-1 rounded-capsule">
-            <View class="@Layout.content bg-gold rounded-capsule size-icon" />
-            <Text class="whitespace-nowrap tabular-nums">{props.wallet}</Text>
-          </View>
+          <Badge tone="gold" variant="soft" class="tabular-nums">
+            <Icon class="size-icon-xs" name="coin" />
+            <Text class="whitespace-nowrap">{props.wallet}</Text>
+          </Badge>
         </Show>
       </View>
       <Show when={props.error}>
@@ -108,21 +109,21 @@ export function RpgTrade(props: RpgTradeProps) {
         </Text>
       </Show>
       <Show when={locked()}>
-        <View class=" flex-row items-center bg-tile shadow-sunk p-2 gap-2 rounded-control" role="status">
+        <View class={`flex-row items-center p-2 gap-2 ${packClass("Well", "frame")}`} role="status">
           <Spinner name={(props.busy ?? false) ? t("rpg.economy.busy") : t("rpg.economy.loading")} />
           <Text class="">{(props.busy ?? false) ? t("rpg.economy.busy") : t("rpg.economy.loading")}</Text>
         </View>
       </Show>
       <Show when={goods().length} fallback={
         <Show when={!(props.loading ?? false)}>
-          <Text class="text-caption text-fg-muted text-center p-4" role="status">
-            {t("rpg.trade.empty")}
-          </Text>
+          <EmptyState icon="coin" title={t("rpg.trade.empty")} />
         </Show>
       }>
-        <View class="@Layout.fill gap-1 overflow-auto" role="listbox" label={selling() ? t("rpg.trade.sell") : t("rpg.trade.buy")}>
+        <Scroll class="@Layout.fill mask-scroll-y" contentClass={`gap-1.5 ${packClass("List", "cascade")}`} role="listbox" label={selling() ? t("rpg.trade.sell") : t("rpg.trade.buy")}>
           <For each={goods()}>
-            {(good) => (
+            {(good) => {
+              const tier = () => rarityOf(good().rarity);
+              return (
               <View
                 class={goodRow(good().id === props.selected)}
                 role="option"
@@ -130,21 +131,16 @@ export function RpgTrade(props: RpgTradeProps) {
                 disabled={locked()}
                 label={good().name}
                 onPress={(e) => props.onChoose?.(e, good().id)}
-                data-selected={good().id === props.selected}
                 data-not-available={!good().available}
-                data-tier-common={(good().rarity || "common") === "common"}
-                data-tier-uncommon={(good().rarity || "common") === "uncommon"}
-                data-tier-rare={(good().rarity || "common") === "rare"}
-                data-tier-epic={(good().rarity || "common") === "epic"}
-                data-tier-legendary={(good().rarity || "common") === "legendary"}
-                data-tier-mythic={(good().rarity || "common") === "mythic"}
+                data-tier-uncommon={tier() === "uncommon"}
+                data-tier-rare={tier() === "rare"}
+                data-tier-epic={tier() === "epic"}
+                data-tier-legendary={tier() === "legendary"}
+                data-tier-mythic={tier() === "mythic"}
               >
                 <View class="@Layout.grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 w-full">
-                  <View class={`${socket} gap-2 size-control group-data-not-available/row:opacity-dim @max-reflow/trade-body:row-span-2`}>
-                    <Show when={(good().rarity || "common") !== "common"}>
-                      <View class="absolute inset-0 rounded-card bg-current opacity-faint"/>
-                    </Show>
-                    <Icon class="relative size-37/50" name={good().icon} />
+                  <View class={`relative flex-row items-center justify-center size-control group-data-not-available/row:opacity-dim @max-reflow/trade-body:row-span-2 ${packClass("Tile", "frame")} ${packClass("Tile", "rarity", tier())}`}>
+                    <Icon class="relative size-icon-lg text-fg" name={good().icon} />
                   </View>
                   <View class="@Layout.fill items-start text-start gap-0.5">
                     <Text class="text-fg font-semibold group-data-tier-uncommon/row:text-uncommon group-data-tier-rare/row:text-rare group-data-tier-epic/row:text-epic group-data-tier-legendary/row:text-legendary group-data-tier-mythic/row:text-mythic" label={good().name}>
@@ -170,33 +166,32 @@ export function RpgTrade(props: RpgTradeProps) {
                   </View>
                 </View>
               </View>
-            )}
+              );
+            }}
           </For>
-        </View>
+        </Scroll>
         <Show when={!props.selected}>
           <Text class="text-caption text-fg-muted text-center p-4">
             {t("rpg.trade.choose")}
           </Text>
         </Show>
         <For each={goods()}>
-          {(good) => (
+          {(good) => {
+            const tier = () => rarityOf(good().rarity);
+            return (
             <Show when={good().id === props.selected}>
               <View
                 class="group/row w-full pt-2 border-t border-border-muted gap-2"
                 label={good().name}
-                data-tier-common={(good().rarity || "common") === "common"}
-                data-tier-uncommon={(good().rarity || "common") === "uncommon"}
-                data-tier-rare={(good().rarity || "common") === "rare"}
-                data-tier-epic={(good().rarity || "common") === "epic"}
-                data-tier-legendary={(good().rarity || "common") === "legendary"}
-                data-tier-mythic={(good().rarity || "common") === "mythic"}
+                data-tier-uncommon={tier() === "uncommon"}
+                data-tier-rare={tier() === "rare"}
+                data-tier-epic={tier() === "epic"}
+                data-tier-legendary={tier() === "legendary"}
+                data-tier-mythic={tier() === "mythic"}
               >
                 <View class="flex-row items-center w-full gap-2 @max-reflow/trade-body:flex-wrap">
-                  <View class={`${socket} gap-2 size-lg`}>
-                    <Show when={(good().rarity || "common") !== "common"}>
-                      <View class="absolute inset-0 rounded-card bg-current opacity-faint"/>
-                    </Show>
-                    <Icon class="relative size-37/50" name={good().icon} />
+                  <View class={`relative flex-row items-center justify-center size-lg ${packClass("Tile", "frame")} ${packClass("Tile", "rarity", tier())}`}>
+                    <Icon class="relative size-icon-xl text-fg" name={good().icon} />
                   </View>
                   <View class="@Layout.fill items-start text-start gap-0.5">
                     <Text class="font-semibold text-fg group-data-tier-uncommon/row:text-uncommon group-data-tier-rare/row:text-rare group-data-tier-epic/row:text-epic group-data-tier-legendary/row:text-legendary group-data-tier-mythic/row:text-mythic">{good().name}</Text>
@@ -207,7 +202,7 @@ export function RpgTrade(props: RpgTradeProps) {
                         </Text>
                       </Show>
                     }>
-                      <Text class="text-danger">{good().reason || t("rpg.economy.unavailable")}</Text>
+                      <Badge tone="danger" variant="soft">{good().reason || t("rpg.economy.unavailable")}</Badge>
                     </Show>
                   </View>
                   <View class="items-end text-end gap-0.5 @max-reflow/trade-body:@Layout.break @max-reflow/trade-body:flex-row @max-reflow/trade-body:items-baseline @max-reflow/trade-body:justify-end @max-reflow/trade-body:gap-2">
@@ -237,7 +232,8 @@ export function RpgTrade(props: RpgTradeProps) {
                 </Show>
               </View>
             </Show>
-          )}
+            );
+          }}
         </For>
       </Show>
     </View>

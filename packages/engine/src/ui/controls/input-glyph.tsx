@@ -32,6 +32,7 @@ const GLYPH = { sm: "text-base", md: "text-xl", lg: "text-2xl" };
  */
 export function InputGlyph(props: InputGlyphProps) {
   const size = () => props.size ?? "md";
+  const widePad = () => props.pad === true && (props.keyLabel?.trim().length ?? 0) > 2;
   return (
     <View
       class={`group/glyph flex-row items-center justify-center @Layout.content pointer-events-none ${props.class ?? ""}`}
@@ -44,7 +45,7 @@ export function InputGlyph(props: InputGlyphProps) {
         when={props.action}
         fallback={
           <Text
-            class={`${CAP[size()]} ${packClass("InputGlyph", "key")} ${props.pad ? `${PAD[size()]} rounded-capsule` : ""} text-center font-bold whitespace-nowrap transition duration-instant group-data-pressed/glyph:translate-y-xxs group-data-pressed/glyph:bg-accent group-data-pressed/glyph:text-accent-fg group-data-pressed/glyph:shadow-glow group-data-disabled/glyph:grayscale group-data-disabled/glyph:brightness-75`}
+            class={`${CAP[size()]} ${packClass("InputGlyph", "key")} ${props.pad ? (widePad() ? "w-auto px-2 rounded-capsule" : `${PAD[size()]} rounded-capsule`) : ""} text-center font-bold whitespace-nowrap transition duration-instant group-data-pressed/glyph:translate-y-xxs group-data-pressed/glyph:bg-accent group-data-pressed/glyph:text-accent-fg group-data-pressed/glyph:shadow-glow group-data-disabled/glyph:grayscale group-data-disabled/glyph:brightness-75`}
           >
             {props.keyLabel ?? ""}
           </Text>
@@ -66,6 +67,7 @@ export const fixtures: Record<string, Partial<InputGlyphProps>> = {
   key: { keyLabel: "E" },
   wide: { keyLabel: "Space", size: "lg" },
   pad: { keyLabel: "A", pad: true },
+  padWide: { keyLabel: "Start", pad: true },
   pressed: { keyLabel: "F", pressed: true },
   disabled: { keyLabel: "Q", disabled: true },
 };

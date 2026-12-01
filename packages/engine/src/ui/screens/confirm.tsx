@@ -50,8 +50,8 @@ export function Confirm(props: ConfirmProps) {
       ]}
     >
       <Show when={props.danger}>
-        <View class="flex-row items-center gap-x-2 text-xs font-bold tracking-label uppercase text-danger">
-          <View class="rotate-45 bg-danger size-dot-lg @Layout.content" />
+        <View class="flex-row items-center gap-x-2 px-3 py-2 rounded-card bg-danger-surface inset-ring-hairline inset-ring-danger-border text-xs font-bold tracking-label uppercase text-danger">
+          <View class="rotate-45 bg-danger size-dot @Layout.content" />
           <Text>{t("screen.confirm.undone")}</Text>
         </View>
       </Show>

@@ -2,6 +2,8 @@ import {For, Icon, Scroll, Show, Text, packClass, type UiEvent, View, formatNumb
 import { Button } from "../../controls/button";
 import { Toolbar } from "../../controls/toolbar";
 import { useDockedHudSlot } from "../../layout/hud-stage";
+import { Badge } from "../../controls/badge";
+import { EmptyState } from "../base/empty-state";
 import "./puzzle.en.strings.ts";
 
 export interface PuzzleBoostersProps {
@@ -29,37 +31,38 @@ export function PuzzleBoosters(props: PuzzleBoostersProps) {
   return (
     <View class={`@container/boosters-body group/boosters @Layout.content w-full max-w-full gap-2 disabled:text-fg-subtle ${packClass("Plate", "frame", "tight")} ${props.class ?? ""}`} label={t("puzzle.boosters.name")} data-compact={slot?.().compact}>
       <Show when={(props.boosters ?? []).length} fallback={
-          <Text class={`@Layout.fill text-center text-shadow-tag p-4`} role="status">
-            {t("puzzle.boosters.empty")}
-          </Text>
+          <EmptyState icon="bolt" title={t("puzzle.boosters.empty")} />
       }>
-        <Scroll class="">
-          <Toolbar class="flex-row flex-wrap items-center w-full justify-center pt-1 pb-0.5 px-0.5 gap-1" label={t("puzzle.boosters.name")}>
+        <Scroll class="mask-scroll-x">
+          <Toolbar class={`flex-row flex-wrap items-center w-full justify-center pt-1 pb-0.5 px-0.5 gap-1 ${packClass("List", "cascade")}`} label={t("puzzle.boosters.name")}>
             <For each={props.boosters}>
-              {(b) => (
-              <Button variant="ghost" class={`flex-row items-center justify-center gap-1 group/booster @Layout.text max-w-4xl min-h-control py-0.5 px-1`} pressed={b().id === props.armed} disabled={!b().available} label={!b().available ? t("puzzle.boosters.unavailable", { name: b().name }) : b().id === props.armed ? t("puzzle.boosters.armedName", { name: b().name, count: b().count }) : t("puzzle.boosters.count", { name: b().name, count: b().count })} onPress={(e) => props.onChoose?.(e, b().id)} data-armed={b().available && b().id === props.armed} data-not-available={!(b().available)} data-out={b().count === 0}>
-                <View class="items-center gap-0.5">
-                  <Show when={!b().available || b().id === props.armed} fallback={
-                      <View class="h-xs mb-0.5" />
-                  }>
-                    <Text class={`h-xs mb-0.5 whitespace-nowrap leading-normal text-xs font-semibold tracking-label uppercase text-fg-muted bg-tile inset-shadow-lit text-shadow-tag py-0 px-0.5 group-data-armed/booster:text-hud-accent-fg group-data-armed/booster:bg-none group-data-armed/booster:bg-hud-accent`} data-armed={b().available && b().id === props.armed}>
-                      {b().available ? t("puzzle.boosters.armed") : t("puzzle.boosters.locked")}
-                    </Text>
-                  </Show>
-                  <View class="size-slot @max-reflow/boosters-body:size-lg group-data-compact/boosters:size-lg">
-                    <View class={`@Layout.fill justify-center items-center absolute shadow-plate inset-ring-regular inset-ring-border inset-0 gap-2 rounded-full group-data-armed/booster:shadow-glow-lg group-data-armed/booster:inset-ring-thick group-data-armed/booster:inset-ring-hud-accent group-data-armed/booster:translate-x-0 group-data-armed/booster:-translate-y-xs`}>
-                      <Icon class="text-shadow-tag size-7/10" name={b().icon} />
+              {(b) => {
+                const armed = () => b().available && b().id === props.armed;
+                return (
+                <Button variant="ghost" class={`flex-row items-center justify-center gap-1 group/booster @Layout.text max-w-4xl min-h-control py-0.5 px-1 ${packClass("List", "item")}`} pressed={b().id === props.armed} disabled={!b().available} label={!b().available ? t("puzzle.boosters.unavailable", { name: b().name }) : b().id === props.armed ? t("puzzle.boosters.armedName", { name: b().name, count: b().count }) : t("puzzle.boosters.count", { name: b().name, count: b().count })} onPress={(e) => props.onChoose?.(e, b().id)} data-armed={armed()} data-not-available={!(b().available)}>
+                  <View class="items-center gap-0.5">
+                    <Show when={!b().available || armed()} fallback={
+                        <View class="h-xs mb-0.5" />
+                    }>
+                      <Badge tone={armed() ? "accent" : "neutral"} variant={armed() ? "solid" : "soft"} class="mb-0.5">
+                        {armed() ? t("puzzle.boosters.armed") : t("puzzle.boosters.locked")}
+                      </Badge>
+                    </Show>
+                    <View class="size-slot @max-reflow/boosters-body:size-lg group-data-compact/boosters:size-lg">
+                      <View class={`@Layout.fill justify-center items-center absolute bg-surface-raised surface-bevel shadow-plate inset-ring-regular inset-ring-border inset-0 gap-2 rounded-full transition duration-control group-hover/booster:scale-lift group-data-armed/booster:shadow-glow-lg group-data-armed/booster:inset-ring-thick group-data-armed/booster:inset-ring-hud-accent group-data-armed/booster:translate-x-0 group-data-armed/booster:-translate-y-xs`}>
+                        <Icon class="text-fg text-shadow-tag size-7/10" name={b().icon} />
+                      </View>
+                      <Badge tone={b().count === 0 ? "gold" : "neutral"} variant="solid" class="absolute -end-xs -bottom-xxs min-w-xs justify-center tabular-nums">
+                        {b().count === 0 ? "+" : t("puzzle.boosters.times", { count: formatNumber(b().count) })}
+                      </Badge>
                     </View>
-                    <Text class={`absolute -end-xs -bottom-xxs min-w-xs text-center whitespace-nowrap text-xs font-bold ${b().count === 0 ? packClass("Chip", "frame", "gold") : packClass("Chip", "frame")}`}>
-                      {b().count === 0 ? '+' : t("puzzle.boosters.times", { count: formatNumber(b().count) })}
+                    <Text class={`text-fg max-w-4xl text-center line-clamp-2 text-xs font-semibold overflow-hidden group-data-armed/booster:text-hud-accent-ink group-data-not-available/booster:text-fg-muted`}>
+                      {b().name}
                     </Text>
                   </View>
-                  <Text class={`text-fg max-w-4xl text-center line-clamp-2 text-xs font-semibold overflow-hidden group-data-armed/booster:text-hud-accent-ink group-data-not-available/booster:text-fg-muted`}>
-                    {b().name}
-                  </Text>
-                </View>
-              </Button>
-              )}
+                </Button>
+                );
+              }}
             </For>
           </Toolbar>
         </Scroll>

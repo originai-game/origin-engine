@@ -56,7 +56,14 @@ export const TogglePrimitive = definePrimitive({
     });
   },
   slots: (slot) => ({
-    root: slot({ pack: "item", role: "button", focus: "self", class: "@Layout.pane focus-visible:@Focus.ring min-h-control", use: (api) => [api.control] }),
+    root: slot({
+      pack: "item",
+      role: "button",
+      focus: "self",
+      class: "@Layout.pane focus-visible:@Focus.ring min-h-control transition duration-instant active:scale-press",
+      attrs: () => ({ haptic: "tick" }),
+      use: (api) => [api.control],
+    }),
   }),
   agent: { actions: ["setChecked", "toggle"], args: { setChecked: "boolean" } },
 });

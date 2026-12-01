@@ -1,8 +1,8 @@
 import {For, Icon, Show, Text, packClass, type UiEvent, View, t} from "@origingame/engine/ui";
 import type { Texture } from "@origingame/engine";
 import { Art } from "../controls/art";
-import { HintBar } from "../controls/hint-bar";
 import { Button } from "../controls/button";
+import { ScreenFooter } from "../layout/screen-chrome";
 import { ScreenStage } from "../layout/screen-stage";
 import { engineCredits } from "./engine-credits";
 import "./credits.en.strings.ts";
@@ -39,6 +39,7 @@ export interface CreditsScreenProps {
 export function CreditsScreen(props: CreditsScreenProps) {
   return (
     <ScreenStage
+      stageClass="@container/credits-stage"
       screen="credits"
       scheme="dark"
       keyArt={props.keyArt}
@@ -55,9 +56,13 @@ export function CreditsScreen(props: CreditsScreenProps) {
         </Button>
       )}
       footer={() => (
-        <View class="flex-row justify-end pointer-events-none">
-          <HintBar hints={[{ action: "back", label: t("screen.common.back") }, { action: "confirm", label: t("screen.credits.faster") }]} />
-        </View>
+        <ScreenFooter
+          class="pointer-events-none"
+          hints={[
+            { action: "back", label: t("screen.common.back") },
+            { action: "confirm", label: t("screen.credits.faster") },
+          ]}
+        />
       )}
     >
       <View class="relative @Layout.fill w-full overflow-hidden mask-[linear-gradient(to_bottom,transparent,black_6%,black_80%,transparent_90%)]">
@@ -70,9 +75,12 @@ export function CreditsScreen(props: CreditsScreenProps) {
           <For each={[...props.sections, ...engineCredits.map((s) => ({ ...s, title: t(s.title) }))]}>
             {(s) => (
             <View class="w-full max-w-pane-md items-center text-center gap-y-5">
-              <Text class={`${packClass("Screen", "note")} text-lg font-bold uppercase tracking-kicker text-fg`}>
-                {s().title}
-              </Text>
+              <View class="items-center gap-y-2">
+                <Text class={`${packClass("Screen", "note")} text-lg font-bold uppercase tracking-kicker text-accent-ink`}>
+                  {s().title}
+                </Text>
+                <View class="w-lg h-line rounded-capsule bg-accent/50" />
+              </View>
               <For each={s().names}>
                 {(n) => (
                 <View class="items-center text-center gap-y-1">
@@ -90,8 +98,12 @@ export function CreditsScreen(props: CreditsScreenProps) {
             </View>
             )}
           </For>
-          <View class="w-full max-w-pane-md">{props.end?.()}</View>
-          <View class="w-full max-w-pane-md">{props.licences?.()}</View>
+          <Show when={props.end}>
+            <View class="w-full max-w-pane-md">{props.end?.()}</View>
+          </Show>
+          <Show when={props.licences}>
+            <View class="w-full max-w-pane-md">{props.licences?.()}</View>
+          </Show>
         </View>
       </View>
     </ScreenStage>

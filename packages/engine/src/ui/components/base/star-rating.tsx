@@ -27,7 +27,7 @@ export function StarRating(props: StarRatingProps) {
       <For each={props.stars}>
         {(s) => (
         <View class={`size-icon-xl data-size-lg:size-slot data-size-lg:@max-reflow/star-rating-body:size-icon-art data-centre:size-art data-centre:mb-md data-centre:@max-reflow/star-rating-body:size-slot data-centre:@max-reflow/star-rating-body:mb-sm ${s().lit ? "data-lit:animate-pop" : ""}`} data-lit={s().lit} data-size-lg={lg() && !centre(s().index)} data-centre={centre(s().index)} style={{ animationDelay: `${(120 * (s().index))}ms` }}>
-          <Icon class={`inset-0 size-full ${s().lit ? "text-gold" : lg() ? "text-fg-subtle" : "text-fg"}`} name="star" />
+          <Icon class={`inset-0 size-full transition-transform duration-instant ${s().lit ? "text-gold scale-105" : "text-fg-subtle opacity-dim"}`} name="star" />
         </View>
         )}
       </For>

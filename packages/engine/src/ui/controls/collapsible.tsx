@@ -29,9 +29,9 @@ export const CollapsiblePrimitive = definePrimitive({
   },
   slots: (slot) => ({
     root: slot({ class: "group/collapsible flex-col", attrs: (s) => ({ expanded: s.open }) }),
-    trigger: slot({ role: "button", focus: "self", class: "focus-visible:@Focus.ring", use: (api) => [api.trigger] }),
+    trigger: slot({ role: "button", focus: "self", class: "focus-visible:@Focus.ring transition duration-instant active:scale-nudge", use: (api) => [api.trigger] }),
     chevron: slot({ render: "icon", attrs: () => ({ name: "chevronDown" }) }),
-    panel: slot({ present: (s) => s.open, use: (api) => [api.panel] }),
+    panel: slot({ class: "transition duration-fast ease-out starting:opacity-0 starting:-translate-y-xs exit:opacity-0 exit:duration-instant", present: (s) => s.open, use: (api) => [api.panel] }),
   }),
   agent: { actions: ["expand", "collapse"] },
 });
@@ -112,14 +112,14 @@ export const AccordionPrimitive = definePrimitive({
     trigger: slot<{ value: string; disabled?: boolean | undefined }>({
       role: "button",
       focus: "roving",
-      class: "focus-visible:@Focus.ring",
+      class: "focus-visible:@Focus.ring transition duration-instant active:scale-nudge",
       attrs: (s, p) => ({ expanded: s.value.includes(p.key), disabled: p.props.disabled }),
       use: (api) => [api.roving.item],
       press: (e, c) => {
         c.api.set(c.key, !c.state.value.includes(c.key), { reason: "trigger-press", event: e });
       },
     }),
-    panel: slot<{ value: string }>({ role: "region", present: (s, p) => s.value.includes(p.key) }),
+    panel: slot<{ value: string }>({ role: "region", class: "transition duration-fast ease-out starting:opacity-0 starting:-translate-y-xs exit:opacity-0 exit:duration-instant", present: (s, p) => s.value.includes(p.key) }),
   }),
   agent: { actions: ["expand", "collapse"] },
 });

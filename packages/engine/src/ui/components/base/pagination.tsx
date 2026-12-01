@@ -37,12 +37,12 @@ export function Pagination(props: PaginationProps) {
           {(p) => (
           <View class="">
             <Show when={p().gap}>
-              <View class="min-w-control min-h-control items-center justify-center rounded-control bg-tile" aria-hidden="true">
+              <View class="min-w-control min-h-control items-center justify-center rounded-control" hidden>
                 <Text class="font-bold text-fg-muted">{p().label}</Text>
               </View>
             </Show>
             <Show when={!p().gap}>
-              <Button variant={p().current ? "primary" : undefined} class={`min-w-control min-h-control font-bold rounded-control ${p().current ? "" : "bg-tile inset-ring-hairline inset-ring-border"}`} selected={p().current === true} label={p().label} onPress={(e) => props.onPage?.(e, p().id)} data-current={p().current}>
+              <Button variant={p().current ? "primary" : "neutral"} class="min-w-control min-h-control font-bold" selected={p().current === true} label={p().label} onPress={(e) => props.onPage?.(e, p().id)} data-current={p().current}>
                 <Text class="tabular-nums">{p().label}</Text>
               </Button>
             </Show>

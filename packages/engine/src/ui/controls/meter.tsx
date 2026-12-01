@@ -40,7 +40,7 @@ export function Meter(props: MeterProps) {
       valueMin={min()}
       valueMax={max()}
       valueNow={value()}
-      class={`${packClass("Meter", "track")} ${TRACK_SIZE[size()]} ${props.class ?? ""}`}
+      class={`relative overflow-hidden ${packClass("Meter", "track")} ${TRACK_SIZE[size()]} ${props.class ?? ""}`}
       data-region={region()}
     >
       <View

@@ -86,7 +86,7 @@ export function Popover(props: PopoverProps): UiChild {
               inst.part("content", {
                 label: props.label,
                 get children() {
-                  return <Scroll contentClass="gap-2">{props.children}</Scroll>;
+                  return <Scroll class="mask-scroll-y" contentClass="gap-2">{props.children}</Scroll>;
                 },
               }),
             ]}

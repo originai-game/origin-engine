@@ -98,7 +98,7 @@ export const SelectPrimitive = definePrimitive({
     option: slot<{ value: string; disabled?: boolean | undefined }>({
       role: "option",
       focus: "roving",
-      class: "focus:bg-hover focus-visible:bg-hover",
+      class: "focus:bg-hover focus-visible:bg-hover transition duration-instant active:scale-nudge",
       attrs: (s, p) => ({ selected: s.value === p.key, autofocus: s.value === p.key, disabled: p.props.disabled }),
       press: (e, c) => {
         c.api.pick(c.key, { reason: "item-press", event: e });
@@ -160,7 +160,7 @@ export function Select(props: SelectProps): UiChild {
                 label: props.label,
                 get children() {
                   return (
-                    <Scroll>
+                    <Scroll class="mask-scroll-y">
                       <For each={props.options} key={(o) => o.value}>
                         {(o) =>
                           inst.part("option", {
@@ -171,7 +171,7 @@ export function Select(props: SelectProps): UiChild {
                               return [
                                 <Text class="@Layout.viewport truncate">{o().label}</Text>,
                                 <Show when={inst.state().value === o().value}>
-                                  <Icon name="check" class="size-icon-sm text-accent @Layout.content" />
+                                  <Icon name="check" class="size-icon-sm text-accent animate-pop @Layout.content" />
                                 </Show>,
                               ];
                             },

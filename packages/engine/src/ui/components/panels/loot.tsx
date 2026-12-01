@@ -1,14 +1,15 @@
-import { For, Icon, Show, Text, View, formatNumber, packClass, t, type UiEvent } from "@origingame/engine/ui";
+import { For, Icon, Scroll, Show, Text, View, formatNumber, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import { Button } from "../../controls/button";
+import { Badge } from "../../controls/badge";
+import { EmptyState } from "../base/empty-state";
 import { Spinner } from "../base/spinner";
 import "./economy.en.strings.ts";
 
 /** A binding's key cap: hidden on touch, where no key is pressed. */
 const keyCap = `@Layout.content pointer-coarse:hidden size-glyph-lg leading-none`;
 
-/** An item's socket: its ground tinted by its rarity, the icon over it. */
-const socket =
-  "relative flex-row items-center justify-center rounded-card bg-tile group-data-tier-uncommon/row:text-uncommon group-data-tier-rare/row:text-rare group-data-tier-epic/row:text-epic group-data-tier-legendary/row:text-legendary group-data-tier-mythic/row:text-mythic";
+const RARITIES = new Set(["common", "uncommon", "rare", "epic", "legendary", "mythic"] as const);
+const rarityOf = (r: string | undefined) => (r && RARITIES.has(r as never) ? r : "common");
 
 export interface RpgLootProps {
   /** Caller classes, applied last to the root. */
@@ -54,7 +55,7 @@ export function RpgLoot(props: RpgLootProps) {
   const busy = () => props.busy ?? false;
   return (
     <View
-      class={`@container/loot-body relative @Layout.fill gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`}
+      class={`@container/loot-body relative @Layout.pane w-pane-md max-w-full max-h-full gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`}
       label={props.title || t("rpg.loot.title")}
       busy={loading() || busy()}
       onAction={{ back: (e) => props.onClose?.(e) }}
@@ -74,38 +75,34 @@ export function RpgLoot(props: RpgLootProps) {
         </Text>
       </Show>
       <Show when={loading() || busy()}>
-        <View class="flex-row items-center bg-tile shadow-sunk p-2 gap-2 rounded-control" role="status">
+        <View class={`flex-row items-center p-2 gap-2 ${packClass("Well", "frame")}`} role="status">
           <Spinner name={busy() ? t("rpg.economy.busy") : t("rpg.economy.loading")} />
           <Text class="">{busy() ? t("rpg.economy.busy") : t("rpg.economy.loading")}</Text>
         </View>
       </Show>
       <Show when={items().length} fallback={
         <Show when={!loading()}>
-          <Text class="text-caption text-fg-muted text-center p-4" role="status">
-            {t("rpg.loot.empty")}
-          </Text>
+          <EmptyState icon="bag" title={t("rpg.loot.empty")} />
         </Show>
       }>
-        <View class={`@Layout.fill p-0 gap-1 overflow-auto ${packClass("List", "cascade")}`}>
+        <Scroll class="@Layout.fill mask-scroll-y" contentClass={`p-0 gap-1.5 ${packClass("List", "cascade")}`}>
           <For each={items()}>
-            {(item) => (
+            {(item) => {
+              const tier = () => rarityOf(item().rarity);
+              return (
               <View
                 class={`group/row relative @Layout.grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 pe-2 ps-3 py-1 hover:bg-surface-hover transition duration-control ${packClass("Row", "frame")} ${packClass("List", "item")}`}
                 data-not-available={!item().available}
-                data-tier-common={(item().rarity || "common") === "common"}
-                data-tier-uncommon={(item().rarity || "common") === "uncommon"}
-                data-tier-rare={(item().rarity || "common") === "rare"}
-                data-tier-epic={(item().rarity || "common") === "epic"}
-                data-tier-legendary={(item().rarity || "common") === "legendary"}
-                data-tier-mythic={(item().rarity || "common") === "mythic"}
+                data-tier-uncommon={tier() === "uncommon"}
+                data-tier-rare={tier() === "rare"}
+                data-tier-epic={tier() === "epic"}
+                data-tier-legendary={tier() === "legendary"}
+                data-tier-mythic={tier() === "mythic"}
               >
                 {/* The rarity's leading edge, inside the frame, which is the row's edge. */}
                 <View class="absolute start-0 inset-y-xs w-indicator hidden group-focus-within/row:block group-focus-within/row:bg-hud-accent group-data-tier-uncommon/row:block group-data-tier-uncommon/row:bg-uncommon group-data-tier-rare/row:block group-data-tier-rare/row:bg-rare group-data-tier-epic/row:block group-data-tier-epic/row:bg-epic group-data-tier-legendary/row:block group-data-tier-legendary/row:bg-legendary group-data-tier-mythic/row:block group-data-tier-mythic/row:bg-mythic" />
-                <View class={`${socket} self-start gap-2 size-icon-xxl group-data-not-available/row:opacity-dim @max-reflow/loot-body:row-span-2`}>
-                  <Show when={(item().rarity || "common") !== "common"}>
-                    <View class="absolute inset-0 rounded-card bg-current opacity-faint"/>
-                  </Show>
-                  <Icon class="relative size-39/50" name={item().icon} />
+                <View class={`relative flex-row items-center justify-center self-start size-icon-xxl group-data-not-available/row:opacity-dim @max-xs/loot-body:row-span-2 ${packClass("Tile", "frame")} ${packClass("Tile", "rarity", tier())}`}>
+                  <Icon class="relative size-icon-xl text-fg" name={item().icon} />
                 </View>
                 <View class="@Layout.fill gap-0.5">
                   <View class="flex-row items-baseline gap-2 @Layout.text">
@@ -118,18 +115,19 @@ export function RpgLoot(props: RpgLootProps) {
                   </View>
                   <Show when={!item().available} fallback={
                     <Show when={item().description}>
-                      <Text class="text-caption text-fg-muted @max-reflow/loot-body:line-clamp-2 @max-reflow/loot-body:overflow-hidden">
+                      <Text class="text-caption text-fg-muted @max-xs/loot-body:line-clamp-2 @max-xs/loot-body:overflow-hidden">
                         {item().description}
                       </Text>
                     </Show>
                   }>
-                    <Text class="text-danger">
+                    <Badge tone="danger" variant="soft" class="self-start">
                       {item().reason || t("rpg.economy.unavailable")}
-                    </Text>
+                    </Badge>
                   </Show>
                 </View>
                 <Button
-                  class={`@Layout.content min-h-control @max-reflow/loot-body:col-[2_/_4] @max-reflow/loot-body:justify-self-end`}
+                  size="sm"
+                  class={`@Layout.content @max-xs/loot-body:col-[2_/_4] @max-xs/loot-body:justify-self-end`}
                   disabled={!item().available || loading() || busy()}
                   label={t("rpg.loot.takeItem", { name: item().name })}
                   onPress={(e) => props.onTake?.(e, item().id)}
@@ -137,9 +135,10 @@ export function RpgLoot(props: RpgLootProps) {
                   <Text>{t("rpg.loot.take")}</Text>
                 </Button>
               </View>
-            )}
+              );
+            }}
           </For>
-        </View>
+        </Scroll>
       </Show>
       <View class=" flex-row items-center w-full mt-auto gap-2">
         <Button class={`@Layout.action gap-1`} label={t("rpg.economy.close")} onPress={(e) => props.onClose?.(e)}>

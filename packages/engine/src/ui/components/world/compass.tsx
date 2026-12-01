@@ -87,7 +87,7 @@ function PoiCopy(props: { poi: CompassPoi; wrap: number; units: string }) {
         <View class="size-dot-xs rotate-45 border-r-regular border-b-regular border-fg" />
       </Show>
       <Show when={(props.poi.distance ?? -1) >= 0}>
-        <Text class="text-caption leading-tight font-bold tabular-nums whitespace-nowrap text-fg text-shadow-lift">{`${formatNumber(props.poi.distance ?? 0, { decimals: 0 })}${props.units}`}</Text>
+        <Text class="scheme-dark bg-stage/85 px-1.5 py-0.5 rounded-capsule text-stage-fg text-2xs leading-tight font-bold tabular-nums whitespace-nowrap shadow-plate">{`${formatNumber(props.poi.distance ?? 0, { decimals: 0 })}${props.units}`}</Text>
       </Show>
     </View>
   );
@@ -116,7 +116,7 @@ export function Compass(props: CompassProps) {
           {degText()}
         </Text>
       </View>
-      <View class="relative w-full h-xl overflow-hidden mask-[linear-gradient(to_right,transparent,black_12%,black_88%,transparent)]">
+      <View class="relative w-full h-xxl overflow-hidden mask-[linear-gradient(to_right,transparent,black_12%,black_88%,transparent)]">
         <View class="absolute inset-x-0 top-0 h-md bg-glass" />
         <View
           class="absolute top-0 bottom-0 left-1/2 w-9/1"

@@ -36,10 +36,10 @@ export function Progress(props: ProgressProps) {
       valueMax={props.indeterminate ? undefined : 100}
       valueNow={props.indeterminate ? undefined : percent()}
       busy={props.indeterminate}
-      class={`${packClass("Progress", "track", size())} ${TRACK_SIZE[size()]} ${props.class ?? ""}`}
+      class={`relative overflow-hidden ${packClass("Progress", "track", size())} ${TRACK_SIZE[size()]} ${props.class ?? ""}`}
     >
       <View
-        class={`h-full min-w-dot-lg ${packClass("Progress", "fill")} ${packClass("Bar", "fill")} data-empty:hidden ${props.indeterminate ? `w-1/3 animate-shimmer ${packClass("Progress", "indeterminate")}` : ""}`}
+        class={`h-full min-w-dot-lg ${packClass("Progress", "fill")} ${packClass("Bar", "fill")} data-empty:hidden ${props.indeterminate ? `w-1/3 bg-linear-to-r from-accent/60 via-accent to-accent/60 animate-shimmer ${packClass("Progress", "indeterminate")}` : ""}`}
         data-empty={!props.indeterminate && percent() <= 0}
         style={props.indeterminate ? undefined : { width: `${percent()}%` }}
       />

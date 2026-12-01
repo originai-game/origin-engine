@@ -61,15 +61,15 @@ export const TabsPrimitive = definePrimitive({
       focus: "roving",
       variant: (s) => (s.variant === "underline" ? undefined : s.variant),
       variants: ["pills", "enclosed"],
-      class: "@Layout.content whitespace-nowrap focus-visible:@Focus.ring relative group/tab min-h-control",
+      class: "@Layout.content whitespace-nowrap focus-visible:@Focus.ring relative group/tab min-h-control transition duration-instant active:scale-press",
       attrs: () => ({ haptic: "tick" }),
       use: (api) => [api.group.item],
     }),
     mark: slot<{ value: string }>({
       class: (s) =>
         s.orientation === "vertical"
-          ? "absolute pointer-events-none inset-y-sm start-0 inset-x-auto bottom-auto w-indicator h-auto"
-          : "absolute pointer-events-none",
+          ? "absolute pointer-events-none inset-y-sm start-0 inset-x-auto bottom-auto w-indicator h-auto transition duration-control ease-out"
+          : "absolute pointer-events-none transition duration-control ease-out",
       present: (s, p) => s.variant === "underline" && s.value === p.key,
       attrs: () => ({ class: packClass("Tab", "indicator") }),
     }),
@@ -103,7 +103,7 @@ export function Tabs(props: TabsProps): UiChild {
       when={isScrollable()}
       fallback={<TabsPrimitive.Root {...props} />}
     >
-      <Scroll scrollbar={false} class={`max-w-full ${props.class ?? ""}`} contentClass="flex-row items-stretch">
+      <Scroll scrollbar={false} class={`max-w-full mask-scroll-x ${props.class ?? ""}`} contentClass="flex-row items-stretch">
         <TabsPrimitive.Root {...props} class="w-fit min-w-full" />
       </Scroll>
     </Show>

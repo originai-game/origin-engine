@@ -1,5 +1,6 @@
 import { For, Icon, Scroll, Show, Text, packClass, type UiEvent, View, t} from "@origingame/engine/ui";
 import { Button } from "../../controls/button";
+import { Badge } from "../../controls/badge";
 import { EmptyState } from "../base/empty-state";
 import { ErrorState } from "../base/error-state";
 import { Spinner } from "../base/spinner";
@@ -46,37 +47,37 @@ export function Inbox(props: InboxProps) {
           {props.title || t("meta.inbox.title")}
         </Text>
         <Show when={props.summary}>
-          <Text class={`text-caption  ${packClass("Chip", "frame")}`}>
+          <Badge tone="accent" variant="soft">
             {props.summary}
-          </Text>
+          </Badge>
         </Show>
       </View>
       <Show when={(props.loading ?? false)} fallback={
           <Show when={props.error} fallback={
               <Show when={!(props.messages ?? []).length} fallback={
                   <View class={`@Layout.fill @Layout.grid grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)] gap-3 @max-reflow/inbox-body:grid-cols-1`}>
-                    <Scroll class="@Layout.viewport p-0.5" contentClass="gap-1" label={t("meta.inbox.messages")}>
+                    <Scroll class="@Layout.viewport mask-scroll-y p-0.5" contentClass={`gap-1.5 ${packClass("List", "cascade")}`} label={t("meta.inbox.messages")}>
                       <For each={(props.messages ?? [])}>
                         {(message) => (
-                        <View>
-                          <Button variant="ghost" class="gap-1 group/row rounded-card bg-layer-2 text-fg transition duration-control w-full text-start py-2 px-3 hover:bg-surface-hover data-selected:bg-layer-4 data-selected:text-fg disabled:text-fg-subtle" pressed={message().id === props.selected} disabled={(props.busy ?? false)} onPress={(e) => props.onChoose?.(e, message().id)} data-not-unread={!(message().unread)} data-unread={message().unread} data-selected={message().id === props.selected}>
-                            <View class="items-start w-full gap-2">
+                        <View class={packClass("List", "item")}>
+                          <Button variant="ghost" class={`gap-1 text-fg transition duration-control w-full text-start py-2 px-3 hover:bg-surface-hover disabled:text-fg-subtle ${message().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")}`} pressed={message().id === props.selected} disabled={(props.busy ?? false)} onPress={(e) => props.onChoose?.(e, message().id)}>
+                            <View class="items-start w-full gap-1.5">
                               <Text class={`text-caption text-fg-muted`}>
                                 {message().sender}
                               </Text>
-                              <Text class={`font-bold text-lg text-fg w-full line-clamp-1 text-ellipsis group-data-not-unread/row:text-fg-muted`} label={message().subject}>
+                              <Text class={`font-bold text-lg w-full line-clamp-1 text-ellipsis ${message().unread ? "text-fg" : "text-fg-muted"}`} label={message().subject}>
                                 {message().subject}
                               </Text>
                               <Text class={`text-caption text-fg-muted`}>
                                 {message().preview}
                               </Text>
                               <View class="flex-row flex-wrap items-center gap-2">
-                                <Text class={`text-caption text-fg-muted `}>
+                                <Text class={`text-caption text-fg-muted`}>
                                   {message().date}
                                 </Text>
-                                <Text class={`font-bold text-caption tabular-nums bg-raised-lo inset-ring-hairline inset-ring-border text-fg-subtle transition duration-control tracking-label uppercase py-0 px-2 rounded-capsule group-data-unread/row:text-gold `}>
+                                <Badge tone={message().unread ? "gold" : "neutral"} variant="soft">
                                   {message().unread ? t("meta.inbox.unread") : t("meta.inbox.read")}
-                                </Text>
+                                </Badge>
                                 <Show when={message().hasAttachments}>
                                   <Icon class={`text-gold size-icon-sm`} name="bag" />
                                 </Show>
@@ -87,11 +88,9 @@ export function Inbox(props: InboxProps) {
                         )}
                       </For>
                     </Scroll>
-                    <View class="@Layout.viewport overflow-y-auto bg-glass inset-shadow-lit inset-ring-hairline inset-ring-border py-3 px-4 rounded-card">
+                    <Scroll class={`@Layout.viewport mask-scroll-y py-3 px-4 ${packClass("Well", "frame")}`} contentClass="gap-2">
                       <Show when={!props.selected}>
-                        <Text class={`text-caption text-fg-muted`}>
-                          {t("meta.inbox.select")}
-                        </Text>
+                        <EmptyState icon="star" title={t("meta.inbox.select")} />
                       </Show>
                       <For each={(props.messages ?? [])}>
                         {(message) => (
@@ -112,15 +111,15 @@ export function Inbox(props: InboxProps) {
                               {message().body}
                             </Text>
                             <Show when={message().hasAttachments}>
-                              <View class={`w-full gap-1`} label={t("meta.inbox.attachments")}>
+                              <View class={`w-full gap-1.5`} label={t("meta.inbox.attachments")}>
                                 <Text class="font-bold text-caption tracking-label uppercase text-fg-muted">
                                   {t("meta.inbox.attachments")}
                                 </Text>
-                                <View class="flex-row flex-wrap p-0 gap-1">
+                                <View class="flex-row flex-wrap p-0 gap-1.5">
                                   <For each={(props.attachments ?? [])}>
                                     {(attachment) => (
                                     <Show when={attachment().message === message().id}>
-                                      <View class={`flex-row items-center gap-2  ${packClass("Chip", "frame")}`}>
+                                      <View class={`flex-row items-center gap-2 ${packClass("Plate", "frame", "tag")}`}>
                                         <Icon class={`text-gold size-icon-sm`} name={attachment().icon} />
                                         <View class={``}>
                                           <Text>{attachment().name}</Text>
@@ -133,9 +132,9 @@ export function Inbox(props: InboxProps) {
                                     )}
                                   </For>
                                 </View>
-                                <Text class={`text-caption text-fg-muted data-state-expired:text-danger data-state-claimed:text-success`} data-state-claimed={(message().expired ? 'expired' : message().claimed ? 'claimed' : 'available') === 'claimed'} data-state-expired={(message().expired ? 'expired' : message().claimed ? 'claimed' : 'available') === 'expired'}>
+                                <Badge tone={message().expired ? "danger" : message().claimed ? "success" : "neutral"} variant="soft" class="self-start">
                                   {message().expired ? t("meta.inbox.expired") : message().claimed ? t("meta.claimed") : t("meta.available")}
-                                </Text>
+                                </Badge>
                               </View>
                             </Show>
                             <View class={`flex-row flex-wrap items-center gap-2 pt-1`}>
@@ -154,7 +153,7 @@ export function Inbox(props: InboxProps) {
                         </Show>
                         )}
                       </For>
-                    </View>
+                    </Scroll>
                   </View>
               }>
                 <EmptyState title={t("meta.inbox.empty")} icon="bag" />
