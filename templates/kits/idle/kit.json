@@ -1,1 +1,8 @@
-{ "name": "idle", "forms": ["2d"], "summary": "Build an automated workshop: earn coins, invest in generators and reach 100 coins.", "controls": "E earns one coin; Space buys a generator at the displayed price." }
+{
+  "name": "idle",
+  "forms": ["2d", "2.5d", "3d"],
+  "views": ["top-down-2d", "isometric-2.5d", "third-person-3d"],
+  "schemas": ["src/schema/economy.ts"],
+  "summary": "Multi-form incremental workshop diorama across top-down 2D, isometric 2.5D and 3D orbit showcase with data-driven generator/upgrade tables, engine-computed og.Stat/og.Modifier income, active Overdrive og.Ability + periodic og.Status burst, visible world structures that activate and animate on purchase, and milestone results with endless continuation.",
+  "controls": "Space/E (or click Harvest) harvests coins from the central Forge; 1-3 buy Windmill, Extractor, and Aether Conduit structures; 4-6 buy Hammer, Turbine Gears, and Aether Prism upgrades; Q triggers Overdrive (x2 production & harvest burst)."
+}
