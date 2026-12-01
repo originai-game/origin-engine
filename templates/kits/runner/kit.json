@@ -1,0 +1,9 @@
+{
+  "name": "runner",
+  "forms": ["2d", "2.5d", "3d"],
+  "views": ["side-2d", "isometric-2.5d", "third-person-3d"],
+  "rigs": true,
+  "schemas": ["src/schema/items.ts"],
+  "summary": "Auto-runner across side-scrolling 2D (PlatformerController) and 3-lane 3D/isometric 2.5D (CharacterController) with escalating speed, double-jump and slide avoidance, checked pickup tables (coins, energy orbs, shield status), sprint-boost og.Ability with cooldown, hazard damage/i-frames, finish gate and outcome screens.",
+  "controls": "Side 2D: Space/W jumps (double-jump in air), S/Down/C slides under beams, Shift/E activates Sprint Boost. 3D/2.5D: A/D or Left/Right switches lanes, Space/W jumps hurdles, S/Down/C slides under gates, Shift/E activates Sprint Boost."
+}
