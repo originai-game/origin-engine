@@ -113,8 +113,8 @@ export function packs(game?: string): string[] {
 }
 
 /** Every key the built-in components' string tables hold. */
-export function tableKeys(og?: string): Set<string> {
-  return new Set(readStringTables(repo, true, og).flatMap(t => Object.keys(t.entries)));
+export function tableKeys(root: string, og?: string): Set<string> {
+  return new Set(readStringTables(root, true, og).flatMap(t => Object.keys(t.entries)));
 }
 
 /** The string keys a UI dump's drawn text or names show as written: the table's key, not its words. */
@@ -257,6 +257,9 @@ export default og.game({
   // label, a speech bubble): at the default camera's own place they are behind nothing and on no
   // screen, and only an edge-clamped one draws. Stay inside prompts' six-unit range.
   start: (world) => {
+    // A warm headless session reuses this module across worlds: reset per-world mount handles.
+    shown.set(null);
+    staged.set(false);
     const camera = world.resource(og.Camera);
     if (!camera.ok) throw new Error(\`og.Camera: \${camera.reason}\`);
     camera.value.position = { x: 0, y: 1, z: 4 };
@@ -457,7 +460,7 @@ export function contrast(a: readonly number[], b: readonly number[]): number {
   return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
 }
 
-interface TextElement { id?: string; parent?: string; text?: string; disabled?: boolean; ink?: number[]; fontSize?: number; textLines?: number[][]; textTransform?: number[]; clip?: number[] }
+interface TextElement { id?: string; parent?: string; class?: string; text?: string; disabled?: boolean; ink?: number[]; fontSize?: number; textLines?: number[][]; textTransform?: number[]; clip?: number[] }
 
 /**
  * The texts of a UI dump below WCAG AA contrast (4.5:1, 3:1 over 24 px;
@@ -468,16 +471,27 @@ interface TextElement { id?: string; parent?: string; text?: string; disabled?: 
  * of them is what is read. A transformed text (a card fanned in a hand) is read inside each line's
  * quad, its box through `textTransform`, not the upright box round it. Only what its ancestors' overflow
  * leaves on screen is read (`clip`, the screen box a scroller or overflow cuts it to): a line cut away
- * entirely is not drawn and not read. `scale`: frame px per CSS px.
+ * entirely (or attenuated inside an ancestor's `mask-scroll-x`/`mask-scroll-y` edge fade) is not read.
+ * `scale`: frame px per CSS px.
  */
-export function lowContrast(dump: { elements?: TextElement[] }, frame: { width: number; height: number; rgba: Uint8Array }, scale: number): string[] {
+export function lowContrast(dump: { elements?: TextElement[] }, frame: { width: number; height: number; rgba: Uint8Array }, scale: number, caption?: string): string[] {
   const els = dump.elements ?? [];
   const byId = new Map(els.map((e) => [e.id ?? "", e]));
   const disabled = (e: TextElement | undefined): boolean => !!e && (e.disabled === true || (!!e.parent && disabled(byId.get(e.parent))));
+  const scrollMask = (e: TextElement | undefined): { x: boolean; y: boolean } => {
+    let x = false, y = false;
+    for (let cur = e; cur; cur = cur.parent ? byId.get(cur.parent) : undefined) {
+      const cls = cur.class ?? "";
+      if (/\bmask-scroll-x\b/.test(cls)) x = true;
+      if (/\bmask-scroll-y\b/.test(cls)) y = true;
+    }
+    return { x, y };
+  };
   const out: string[] = [];
   for (const e of els) {
     const ink = e.ink, lines = e.textLines;
-    if (!ink || !lines?.length || ink[3]! < 0.05 || disabled(e)) continue;
+    if (!ink || !lines?.length || ink[3]! < 0.05 || disabled(e) || (caption !== undefined && e.text === caption)) continue;
+    const fade = scrollMask(e);
     const ratios: number[] = [];
     let ground = [0, 0, 0];
     // A point on screen (CSS px) back in the lines' own space, and the screen box round a line.
@@ -490,10 +504,14 @@ export function lowContrast(dump: { elements?: TextElement[] }, frame: { width: 
       const [lx, ly, lw, lh] = [bx! - pad, by! - pad, bw! + 2 * pad, bh! + 2 * pad];
       const corners = [[lx!, ly!], [lx! + lw!, ly!], [lx!, ly! + lh!], [lx! + lw!, ly! + lh!]].map(([x, y]) => [a! * x! + c! * y! + tx!, b! * x! + d! * y! + ty!]);
       // The screen box round the line, cut to what its ancestors leave on screen; a line whose
-      // glyphs lie wholly outside that cut is not drawn.
+      // glyphs lie wholly outside that cut (or cross a scroll-mask fade edge) is not read at full ink.
       const [cx, cy, cw, ch] = e.clip ?? [0, 0, Infinity, Infinity];
       const glyphs = [[bx!, by!], [bx! + bw!, by!], [bx!, by! + bh!], [bx! + bw!, by! + bh!]].map(([x, y]) => [a! * x! + c! * y! + tx!, b! * x! + d! * y! + ty!]);
-      if (Math.max(...glyphs.map((p) => p[0]!)) <= cx! || Math.min(...glyphs.map((p) => p[0]!)) >= cx! + cw! || Math.max(...glyphs.map((p) => p[1]!)) <= cy! || Math.min(...glyphs.map((p) => p[1]!)) >= cy! + ch!) continue;
+      const [gx0, gx1] = [Math.min(...glyphs.map((p) => p[0]!)), Math.max(...glyphs.map((p) => p[0]!))];
+      const [gy0, gy1] = [Math.min(...glyphs.map((p) => p[1]!)), Math.max(...glyphs.map((p) => p[1]!))];
+      if (gx1 <= cx! || gx0 >= cx! + cw! || gy1 <= cy! || gy0 >= cy! + ch!) continue;
+      if (fade.x && cw! < Infinity && gx1 >= cx! + cw! - Math.min(48, cw! * 0.15)) continue;
+      if (fade.y && ch! < Infinity && gy1 >= cy! + ch! - Math.min(48, ch! * 0.15)) continue;
       const x0 = Math.max(0, Math.floor(Math.max(cx!, Math.min(...corners.map((p) => p[0]!))) * scale)), y0 = Math.max(0, Math.floor(Math.max(cy!, Math.min(...corners.map((p) => p[1]!))) * scale));
       const x1 = Math.min(frame.width, Math.ceil(Math.min(cx! + cw!, Math.max(...corners.map((p) => p[0]!))) * scale)), y1 = Math.min(frame.height, Math.ceil(Math.min(cy! + ch!, Math.max(...corners.map((p) => p[1]!))) * scale));
       const px: number[][] = [];
@@ -573,10 +591,10 @@ async function main(): Promise<number> {
     const [o, e] = await Promise.all([keep(p.stdout, process.stdout), keep(p.stderr, process.stderr)]);
     return { ok: (await p.exited) === 0, log: o + e };
   };
-  const keys = tableKeys(arg("--og"));
+  const keys = tableKeys(project, og);
   const size = arg("--size") ?? "1280x720";
   const width = Number(size.split("x")[0]);
-  /** The hard defects, by fixture: a mount that threw, a character no face draws, a raw string key drawn, a word broken across lines, text under the contrast bar on its drawn ground. */
+  /** The hard defects, by fixture: a mount that threw, a character no face draws, a filter-budget warning, a raw string key drawn, a word broken across lines, overlaps/warnings from dump_ui, or text under the contrast bar on its drawn ground. */
   const defects: string[] = [];
   // 2, not 1: a cook failure is a broken run, never a lane finding.
   if (!(await run(["cook", "."])).ok) return 2;
@@ -617,6 +635,23 @@ async function main(): Promise<number> {
         const n = pages[Math.floor((Number(m[1]) - LEAD) / step)];
         if (n !== undefined && !tofu.has(n)) tofu.set(n, m[2]!);
       }
+      // Offscreen filter-budget overflows (16 layers / 1.5 screens): a node drew without its blur, drop-shadow or subtree material.
+      const budget = new Map<number, string[]>();
+      const seenColumnBudget = new Set<string>();
+      for (const m of r.log.matchAll(/(?:WARN tick (\d+): )?([^\n]*?(?:draws without its subtree|\b\d+ layers or [\d.]+ screens\b)[^\n]*)/g)) {
+        const msg = m[2]!.trim();
+        const tick = m[1] !== undefined ? Number(m[1]) : undefined;
+        const idx = tick !== undefined ? Math.floor((tick - LEAD) / step) : -1;
+        const n = idx >= 0 ? pages[idx] : undefined;
+        if (n !== undefined) {
+          const prev = budget.get(n) ?? [];
+          if (!prev.includes(msg)) prev.push(msg);
+          budget.set(n, prev);
+        } else if (!seenColumnBudget.has(msg)) {
+          seenColumnBudget.add(msg);
+          defects.push(`${key}: filter budget warning: ${msg}`);
+        }
+      }
       const frames = readdirSync(dir).filter((f) => /^screenshot-\d+\.png$/.test(f)).sort();
       const dumps = readdirSync(dir).filter((f) => /^dump_ui-\d+\.json$/.test(f)).sort();
       if (frames.length !== pages.length || dumps.length !== pages.length) {
@@ -626,7 +661,7 @@ async function main(): Promise<number> {
       return new Map(pages.map((n, i) => {
         const dump = JSON.parse(readFileSync(join(dir, dumps[i]!), "utf8"));
         rmSync(join(dir, dumps[i]!));
-        return [n, { frame: join(dir, frames[i]!), dump, threw: threw.get(n), tofu: tofu.get(n) }] as const;
+        return [n, { frame: join(dir, frames[i]!), dump, threw: threw.get(n), tofu: tofu.get(n), budget: budget.get(n) }] as const;
       }));
     };
     console.log(`${key}: ${list.length} fixtures`);
@@ -649,16 +684,26 @@ async function main(): Promise<number> {
       const where = `${key} ${list[n]!.name} · ${list[n]!.fixture}`;
       if (s.threw) defects.push(`${where}: threw at mount: ${s.threw}`);
       if (s.tofu) defects.push(`${where}: draws no glyph for ${s.tofu}`);
+      if (s.budget?.length) {
+        for (const msg of s.budget) defects.push(`${where}: filter budget warning: ${msg}`);
+      }
       if (!s.threw) {
         const dump = s.dump;
         const raw = rawKeys(dump, keys);
         if (raw.length) defects.push(`${where}: draws raw string keys ${raw.join(", ")}`);
         const broken = brokenWords(dump);
         if (broken.length) defects.push(`${where}: breaks inside a word ${broken.join(", ")}`);
+        if (Array.isArray(dump.overlaps) && dump.overlaps.length > 0) {
+          defects.push(`${where}: ${dump.overlaps.length} element overlap(s)`);
+        }
+        if (Array.isArray(dump.warnings) && dump.warnings.length > 0) {
+          for (const w of dump.warnings) defects.push(`${where}: warning: ${typeof w === "string" ? w : JSON.stringify(w)}`);
+        }
         const frame = decodePng(readFileSync(s.frame));
-        const box = fixtureBox(dump, `${list[n]!.name} · ${list[n]!.fixture}`, [sw, sh], frame.width / width, list[n]!.place === "panel");
+        const caption = `${list[n]!.name} · ${list[n]!.fixture}`;
+        const box = fixtureBox(dump, caption, [sw, sh], frame.width / width, list[n]!.place === "panel");
         if (box) boxes.set(n, box);
-        for (const low of lowContrast(dump, frame, frame.width / width)) defects.push(`${where}: reads under the contrast bar: ${low}`);
+        for (const low of lowContrast(dump, frame, frame.width / width, caption)) defects.push(`${where}: reads under the contrast bar: ${low}`);
       }
       renameSync(s.frame, join(shots, `${String(n).padStart(4, "0")}.png`));
     }
