@@ -1,29 +1,171 @@
 import type { World } from "@origingame/engine";
-import { For, Text, View } from "@origingame/engine/ui";
+import { Text, View, t, useStore } from "@origingame/engine/ui";
 import { HudDock } from "@origingame/engine/ui/layout/hud-stage.tsx";
-import { StrategyResources } from "@origingame/engine/ui/components";
-import { HudHint, HudMeter, HudOutcome, playingHud } from "./kit-hud-layout.tsx";
-import { strategyHud, type StrategyPresentation } from "./hud-state.ts";
+import {
+  DamageNumbers,
+  StrategyCommands,
+  StrategyResources,
+  StrategyWave,
+  TouchControls,
+} from "@origingame/engine/ui/components";
+import { shellConfig } from "./shell-config.ts";
+import { tdHud, type TdPresentation } from "./hud-state.ts";
+import { sendTdUi } from "./kit.ts";
 
-export function StrategyHud(props: { state: () => StrategyPresentation; class?: string }) {
-  return <View class={`@container text-fg ${props.class ?? ""}`}>
-    <HudDock slot="resources" fallbackZone="top-start" class="max-w-pane-xs"><View class="@container">
-      <StrategyResources tier={`Turn ${props.state().turn}`} resources={[{ id: "gold", name: "Gold", icon: 0, glyph: "coin", amount: String(props.state().gold), cap: "", rate: "+3 / turn", trend: "gain", note: "", warn: props.state().gold < 2 }]} />
-    </View></HudDock>
-    <HudDock slot="fronts" fallbackZone="top-end" class="w-full max-w-pane-xs"><View class="@container w-full p-3 gap-y-3 bg-surface rounded-panel" label="Battlefronts">
-      <For each={props.state().lanes} key={(lane) => lane.id}>{(lane, i) =>
-        <View class="p-2 gap-y-1 rounded-control bg-well data-selected:bg-tile-pressed" data-selected={i() === props.state().lane}>
-          <Text class="font-bold">{i() === props.state().lane ? "▶ " : ""}{lane().id} · Reserves {lane().reserves}</Text>
-          <HudMeter label={`Front ${lane().front} / 6`} value={lane().front} max={6} />
+export function StrategyTdHud(props: { world: World; state: () => TdPresentation; class?: string }) {
+  const s = props.state;
+  const padLabel = () =>
+    s().selectedTowerNameKey
+      ? t("kit.td.pad.occupied", {
+          n: s().selectedPad + 1,
+          name: t(s().selectedTowerNameKey),
+          tier: s().selectedTowerTier,
+        })
+      : t("kit.td.pad.empty", { n: s().selectedPad + 1 });
+
+  return (
+    <View class={`absolute inset-0 pointer-events-none @container text-fg ${props.class ?? ""}`}>
+      <HudDock slot="resources" fallbackZone="top-start" class="max-w-pane-sm">
+        <StrategyResources
+          tier={t("kit.td.tier", { n: s().selectedPad + 1 })}
+          resources={[
+            {
+              id: "gold",
+              name: t("kit.td.gold"),
+              icon: 0,
+              glyph: "coin",
+              amount: String(s().gold),
+              cap: "",
+              rate: "",
+              trend: "gain",
+              note: "",
+              warn: s().gold < 50,
+            },
+            {
+              id: "keep",
+              name: t("kit.td.keep"),
+              icon: 0,
+              glyph: "heart",
+              amount: String(s().keepHp),
+              cap: String(s().keepMax),
+              rate: "",
+              trend: s().keepHp <= 3 ? "loss" : "none",
+              note: "",
+              warn: s().keepHp <= 3,
+            },
+            {
+              id: "kills",
+              name: t("kit.td.kills"),
+              icon: 0,
+              glyph: "skull",
+              amount: String(s().kills),
+              cap: "",
+              rate: "",
+              trend: "none",
+              note: "",
+              warn: false,
+            },
+          ]}
+        />
+      </HudDock>
+
+      <HudDock slot="waves" fallbackZone="top-end" class="max-w-pane-xs">
+        <StrategyWave
+          wave={s().wave}
+          waves={s().waves}
+          name={t(s().waveNameKey)}
+          icon={0}
+          phase={s().phase}
+          next={s().phase === "countdown" ? s().countdownSec : -1}
+          nextTotal={s().countdownTotal}
+          warnAt={3}
+          finalWave={s().wave >= s().waves}
+          enemies={[
+            {
+              id: "main",
+              name: t(s().waveEnemyKey),
+              icon: s().waveBoss ? "crown" : "skull",
+              count: s().waveEnemyCount,
+              boss: s().waveBoss,
+              scouted: true,
+            },
+          ]}
+          canCallEarly={s().canCallEarly}
+          reward={t("kit.td.bonus", { gold: s().earlyBonus })}
+          onCallEarly={() => sendTdUi(props.world, "send-wave")}
+        />
+      </HudDock>
+
+      <DamageNumbers hits={s().hits} />
+
+      <HudDock slot="commands" fallbackZone="bottom-end" class="w-pane-xs max-w-full">
+        <View class="w-full flex-col items-end gap-y-1">
+          <View class="px-2.5 py-1 bg-surface rounded-panel">
+            <Text class="text-caption font-semibold text-fg whitespace-nowrap">{padLabel()}</Text>
+          </View>
+          <StrategyCommands
+            class="w-full"
+            focused=""
+            commands={s().commands.map((c) => ({
+              id: c.id,
+              name: t(c.nameKey),
+              icon: 0,
+              glyph: c.glyph,
+              key: c.key,
+              action: "",
+              enabled: c.enabled,
+              affordable: c.affordable,
+              cost: c.cost,
+              costIcon: 0,
+              cooldown: 0,
+              time: "",
+              active: c.active,
+              detail: c.detailKey ? t(c.detailKey) : "",
+              cooldownText: "",
+              readyText: "",
+              reason: c.reasonKey
+                ? c.reasonKey === "kit.td.reason.gold"
+                  ? t(c.reasonKey, { cost: c.reasonCost })
+                  : t(c.reasonKey)
+                : "",
+            }))}
+            onCommand={(_, id) => sendTdUi(props.world, id)}
+          />
         </View>
-      }</For>
-      <Text class="text-caption">{props.state().gold >= 2 ? "E · Recruit for 2 gold" : "Need 2 gold to recruit"}</Text>
-    </View></HudDock>
-    <HudHint>W/S select lane · E recruit · Space advance (+3 gold). Reach front 6; no front may reach 0.</HudHint>
-    <HudOutcome text={props.state().ended === 1 ? "Enemy fortress captured!" : props.state().ended === 2 ? "A lane fell" : ""} />
-  </View>;
+      </HudDock>
+    </View>
+  );
 }
 
 export function renderKitHud(world: World) {
-  return playingHud(strategyHud(world), (state) => <StrategyHud state={state} />);
+  const state = useStore(tdHud(world));
+  return <StrategyTdHud world={world} state={state} />;
+}
+
+export function renderKitTouch(world: World) {
+  const state = useStore(tdHud(world));
+  return (
+    <TouchControls
+      id="kit-touch"
+      move="kit.pan"
+      actions={[
+        {
+          id: "wave",
+          action: "kit.sendWave",
+          label: t("kit.td.touch.wave"),
+          icon: "play",
+          role: "primary",
+          disabled: !state().canCallEarly,
+        },
+        {
+          id: "nextPad",
+          action: "kit.padNext",
+          label: t("kit.td.touch.nextPad"),
+          icon: "chevronRight",
+          role: "quick",
+        },
+      ]}
+      always={shellConfig.input === "touch"}
+    />
+  );
 }

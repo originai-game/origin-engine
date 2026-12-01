@@ -1,1 +1,8 @@
-{ "name": "strategy-tower-defense", "forms": ["2d"], "summary": "Recruit a lane army, advance turns and capture the enemy fortress before raiders overwhelm yours.", "controls": "W/S selects a lane; E recruits for two gold; Space advances one turn." }
+{
+  "name": "strategy-tower-defense",
+  "forms": ["2.5d", "2d", "3d"],
+  "views": ["isometric-2.5d", "top-down-2d", "third-person-3d"],
+  "schemas": ["src/schema/towers.ts", "src/schema/waves.ts"],
+  "summary": "Multi-form white-box tower defense across isometric 2.5D, top-down 2D and 3D overlook with PanCamera navigation, PathFollower creep waves, table-driven Arrow/Cannon/Frost towers with TableRow upgrades, Projectile combat, splash damage, Status chill slows, Keep Health and outcome screens.",
+  "controls": "WASD/Arrows or right-drag pans camera; wheel or Z/X zooms; click a build pad or Q/E cycles pads; 1 Arrow, 2 Cannon, 3 Frost builds; U upgrades; R sells; Space sends the next wave early."
+}
