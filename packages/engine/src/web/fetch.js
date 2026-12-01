@@ -159,7 +159,7 @@ export async function fetchResourceStream(url, init = {}, progress) {
       const remaining = deadline - Date.now();
       if (remaining <= 0) throw failure(url, status, attempt, "deadline exceeded");
       const signal = outer ? AbortSignal.any([outer, AbortSignal.timeout(remaining)]) : AbortSignal.timeout(remaining);
-      await waitSlot(signal);
+      while (!enter(false)) await pause(10, signal);
       let retryAfter = null;
       let response;
       let handedOff = false;
