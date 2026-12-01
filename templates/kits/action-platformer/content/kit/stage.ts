@@ -2,6 +2,17 @@ import { file, ref } from "@origingame/engine/author";
 
 export default file.scene({
   name: "Action Platformer Course",
+  paths: {
+    "moving-platform": {
+      points: [
+        [3.2, -0.8, 0],
+        [4.1, -0.8, 0],
+        [2.3, -0.8, 0],
+      ],
+      kind: "linear",
+      closed: true,
+    },
+  },
   entities: [
     { name: "kit-backdrop", prefab: ref("base/kit/backdrop") },
     {
@@ -20,6 +31,7 @@ export default file.scene({
       components: {
         "og.Transform": { position: [3.2, -0.8, 0] },
         "og.RigidBody": { kind: "kinematic" },
+        "og.PathFollower": { speed: 1.6, loop: true, playing: true },
       },
     },
     { name: "ledge-2", prefab: ref("base/kit/ledge"), components: { "og.Transform": { position: [7.8, -0.4, 0] } } },
