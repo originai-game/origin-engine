@@ -1,0 +1,135 @@
+use super::*;
+
+/// A district's lots take building rules as a buildings asset's plots do:
+/// one entity per building, its storeys streamed with its cell, imported
+/// rule parameters invalidating warm cooks.
+#[test]
+fn district_buildings_cook_from_building_rules() {
+    let root = crate::temp::TempDir::new("district-buildings");
+    crate::init_project(&root);
+    let write = |file: &str, text: &str| {
+        let path = root.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write(
+        "project.ts",
+        "import {defineProject} from '@origingame/engine/author';export default defineProject({name:'district',id:'district',entry:'src/main.ts',modules:[{id:'north',root:'modules/north',dependsOn:['base']}]});",
+    );
+    write(
+        "content/materials.ts",
+        "import {file} from '@origingame/engine/author';export default file.materials({materials:[{name:'stone',labels:['wall','interior','reveal','floor','ceiling','foundation','roof','gable','eave','fascia','steps','road','pavement','ground','kerb'],surface:{color:[0.2,0.4,0.7],map:'surface.png'}}]});",
+    );
+    std::fs::create_dir_all(root.join("assets")).unwrap();
+    image::RgbaImage::from_pixel(2, 3, image::Rgba([17, 89, 231, 255]))
+        .save(root.join("assets/surface.png"))
+        .unwrap();
+    crate::declare_import(&root, "surface", "texture", "assets/surface.png");
+    let district = "import {file,ref} from '@origingame/engine/author';import {building} from '../lib/building.ts';export default file.district({seed:7,region:{kind:'along',street:{points:[[0,0],[0,24]],width:4,sidewalk:1},depth:10},lots:{width:[6,6],depth:[8,8]},buildings:{density:1,rules:[{building}]},materials:ref('base/materials')});";
+    write("modules/north/content/town.ts", district);
+    let building = |height: u32| {
+        format!(
+            "export const building={{foundation:{{level:'lowest',height:0,plinth:0,depth:0.5}},storeys:[{{height:{height},inset:0,slab:0}}],openings:[],facades:[],uses:[],roof:{{kind:'flat',angle:0,upper:0,rise:0,overhang:0,thickness:0,parapet:0,coping:0}},steps:{{riser:0,tread:0.3,margin:0}},courses:[]}};"
+        )
+    };
+    let mut options = CookOptions {
+        schemas: og_cook::cook::engine_schemas(),
+        ..Default::default()
+    };
+    let mut previous = None;
+    for height in [3, 5] {
+        write("modules/north/lib/building.ts", &building(height));
+        for threads in [1, 3] {
+            options.threads = threads;
+            let report = cook_project(&root, &options).unwrap();
+            assert!(report.ok(), "{:?}", report.errors());
+            let bundle = Bundle::open(&root.join("cooked")).unwrap();
+            let scene = bundle.load_scene("north/town").unwrap();
+            let houses: Vec<_> = scene
+                .entities
+                .iter()
+                .filter(|e| e.name.starts_with("north/town/building-"))
+                .collect();
+            assert!(!houses.is_empty(), "no lot took a building");
+            let storey = scene
+                .entities
+                .iter()
+                .filter_map(|e| e.instance.as_deref())
+                .find(|m| m.contains("#building-") && m.contains("#storey-0"))
+                .expect("a building's storey model");
+            let model = bundle.load_model(storey).unwrap();
+            assert!(
+                (model.max.y - height as f32).abs() < 1e-3,
+                "imported building parameter was stale: {}",
+                model.max.y
+            );
+            let bytes = bundle.read(storey).unwrap().to_vec();
+            if threads == 3 {
+                assert_eq!(
+                    previous.as_ref().unwrap(),
+                    &bytes,
+                    "warm or parallel cook changed geometry"
+                );
+            } else if let Some(old) = &previous {
+                assert_ne!(old, &bytes, "changed parameter reused old model bytes");
+            }
+            previous = Some(bytes);
+        }
+    }
+    // Streamed outputs must be discovered before authored scenes bind their
+    // references; a cell streams its buildings' models with its own.
+    write(
+        "modules/north/content/town.ts",
+        &district.replace("seed:7", "seed:7,cells:{size:16,load:37}"),
+    );
+    let report = cook_project(&root, &options).unwrap();
+    assert!(report.ok(), "{:?}", report.errors());
+    let bundle = Bundle::open(&root.join("cooked")).unwrap();
+    let scene = bundle.load_scene("north/town").unwrap();
+    let cells: Vec<_> = scene
+        .entities
+        .iter()
+        .filter_map(|e| e.subscene.as_deref())
+        .collect();
+    assert!(cells.len() > 1, "district did not stream across cells");
+    let mut generated = 0;
+    for id in cells {
+        assert!(id.starts_with("north/town#cell-"), "{id}");
+        let cell = bundle.load_scene(id).unwrap();
+        for model in cell
+            .entities
+            .iter()
+            .filter_map(|e| e.instance.as_deref())
+            .filter(|id| id.starts_with("north/town#"))
+        {
+            assert!(bundle.load_model(model).is_ok(), "{model}");
+            generated += 1;
+        }
+    }
+    assert!(generated > 1);
+    for (from, to, expected) in [
+        ("width:[6,6]", "width:[8,4]", "width"),
+        ("density:1,rules:[{building}]", "density:1", "building rule"),
+        (
+            "ref('base/materials')",
+            "ref('base/surface')",
+            "material library",
+        ),
+    ] {
+        write("modules/north/content/town.ts", &district.replace(from, to));
+        let error = match cook_project(&root, &options) {
+            Err(e) => e.to_string(),
+            Ok(r) => format!("{:?}", r.errors()),
+        };
+        assert!(
+            error.contains(expected) && error.contains("content/town.ts:"),
+            "{error}"
+        );
+    }
+    write("modules/north/content/town.ts", district);
+    write("assets/old.ogt", "type district\n---\n");
+    assert!(
+        !cook_project(&root, &options).unwrap().ok(),
+        "old author input was accepted"
+    );
+}
