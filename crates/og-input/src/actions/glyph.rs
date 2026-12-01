@@ -59,3 +59,17 @@ pub fn combined_glyph(parts: &[(Glyph, String)], device: Device) -> Option<Glyph
         }
     }
 }
+
+impl ActionMap {
+    // ── glyphs ──────────────────────────────────────────────────────────
+
+    /// The glyphs of an action's first binding on `device` (the device
+    /// used last when `None`), one per control: a composite's parts in
+    /// prompt order (up, left, down, right; negative, positive). `None`
+    /// for an unknown action; empty when it has no binding there.
+    pub fn glyphs(&self, action: &str, device: Option<Device>) -> Option<Vec<(Glyph, String)>> {
+        let i = self.find(action)?;
+        let device = device.unwrap_or(self.device);
+        Some(binding_glyphs(self.actions[i].bindings(), device))
+    }
+}
