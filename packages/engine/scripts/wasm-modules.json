@@ -46,6 +46,8 @@
     "shape": [
       "^og_shape::(?!generators::earcut::)",
       "^og_shape_formats::",
+      "^og_generation::",
+      "^og_worldgen::(?!spline::|place::skewed)",
       "^i_overlay::",
       "^og_runtime::bind::procgen::",
       "^og_runtime::present::geometry::build::og_render_(shape|extrude|lathe|polyhedron|icosahedron|dodecahedron|octahedron|tetrahedron|sweep|csg)_geometry$",
