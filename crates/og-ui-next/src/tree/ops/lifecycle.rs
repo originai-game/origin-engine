@@ -259,7 +259,10 @@ impl Tree {
             para: None,
             queued: false,
             ruby: Box::default(),
+            scroller: false,
             container_w: -1.0,
+            container_h: -1.0,
+            pending_scroll: [None; 2],
         };
         let e = if let Some(slot) = self.free_els.pop() {
             self.els[slot as usize] = fresh;
@@ -400,9 +403,15 @@ impl Tree {
         self.set_parent(e, NONE, None);
         let el = &mut self.els[e as usize];
         el.dead = true;
-        let (node, leaf, js, class) = (el.node, el.leaf.take(), el.js, el.class);
+        if el.record.fixed {
+            self.fixed_count = self.fixed_count.saturating_sub(1);
+        }
+        let (node, leaf, js, class, data) = (el.node, el.leaf.take(), el.js, el.class, el.data);
         el.js = NONE;
         el.arena_parent = NONE;
+        el.data = 0;
+        el.scroller = false;
+        el.pending_scroll = [None; 2];
         el.text.clear();
         el.attrs.clear();
         el.line = None;
@@ -411,6 +420,7 @@ impl Tree {
         el.image = None;
         el.para = None;
         self.classes.release(class);
+        self.classes.release_data(data);
         if let Some(leaf) = leaf {
             self.texts.release(leaf);
             self.arena.release(leaf);
@@ -448,6 +458,49 @@ impl Tree {
         self.free_els.push(e);
     }
 
+    /// Attaches (`attach = true`) or detaches (`attach = false`) any
+    /// `position: fixed` descendants under `root` from viewport root `0`.
+    /// Because fixed nodes live directly under arena root `0` while keeping
+    /// their logical `parent`, removing or re-inserting an ancestor must keep
+    /// their arena attachment in sync.
+    pub(super) fn sync_fixed_subtree(&mut self, root: u32, attach: bool) {
+        if self.fixed_count == 0 || self.els[root as usize].children.is_empty() {
+            return;
+        }
+        let mut stack: Vec<u32> = self.els[root as usize].children.clone();
+        while let Some(d) = stack.pop() {
+            let el = &self.els[d as usize];
+            if el.dead {
+                continue;
+            }
+            let node = el.node;
+            let fixed = el.record.fixed;
+            stack.extend_from_slice(&el.children);
+            if fixed {
+                if attach {
+                    self.arena.attach(node, 0, None);
+                } else {
+                    self.arena.detach(node);
+                }
+                self.els[d as usize].arena_parent = NONE;
+                self.ordered = false;
+            }
+        }
+    }
+
+    /// Finds the arena node of the first non-fixed sibling after `child`
+    /// under logical parent `parent`, so a node re-attaching into `parent`
+    /// preserves logical document order even alongside `position: fixed`
+    /// siblings.
+    pub(super) fn arena_before(&self, parent: u32, child: u32) -> Option<Id> {
+        let children = &self.els[parent as usize].children;
+        let pos = children.iter().position(|&c| c == child)?;
+        children[pos + 1..].iter().find_map(|&s| {
+            let el = &self.els[s as usize];
+            (!el.dead && el.arena_parent == parent).then_some(el.node)
+        })
+    }
+
     /// The exits that settled in this frame's motion tick: a removed
     /// element leaves its parent, a released one is freed, and what was
     /// released inside it goes with it.
@@ -467,6 +520,7 @@ impl Tree {
                 self.free(e);
             } else {
                 self.arena.detach(node);
+                self.sync_fixed_subtree(e, false);
                 self.set_parent(e, NONE, None);
                 self.els[e as usize].arena_parent = NONE;
             }
@@ -491,6 +545,7 @@ impl Tree {
             } else {
                 self.leaving.swap_remove(k);
                 self.arena.detach(node);
+                self.sync_fixed_subtree(e, false);
                 self.set_parent(e, NONE, None);
                 self.els[e as usize].arena_parent = NONE;
                 self.ordered = false;

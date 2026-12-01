@@ -1,4 +1,5 @@
-//! Scroll containers (`Scroll`), wheel scrolling, scroll clamping, and
+//! Scroll containers (`Scroll`), wheel scrolling, scroll clamping, sticky
+//! positioning, descendant overflow extents, RTL/negative scroll offsets, and
 //! focus scroll-into-view.
 
 use super::*;
@@ -23,6 +24,12 @@ impl Tree {
         let pb = self.arena.box_of(self.els[parent as usize].node);
         let (sx, sy, ..) = self.abs[scroll as usize];
         let (px, py, ..) = self.abs[parent as usize];
+        let scroll_off = self.scroll_of(scroll);
+        let (min_off, max_off) = if parent == scroll {
+            self.scroll_bounds(scroll)
+        } else {
+            ([0.0; 2], [0.0; 2])
+        };
         let inset = taffy::Style::from(&el.record.layout).inset;
         let starts = [inset.left, inset.top];
         let ends = [inset.right, inset.bottom];
@@ -30,13 +37,12 @@ impl Tree {
         for k in 0..2 {
             let span = [sb.w, sb.h][k];
             let view = [sx, sy][k];
-            let from = [px, py][k] + pb.inset[k];
-            let to = [px + pb.w, py + pb.h][k] - pb.inset[k + 2]
-                + if parent == scroll {
-                    self.extent(scroll)[k]
-                } else {
-                    0.0
-                };
+            // When `parent == scroll`, `self.abs[parent]` has NOT subtracted
+            // the scroller's own offset; shift the parent's content bounds by
+            // `-scroll_off[k]` so direct children stick and unstick cleanly.
+            let delta = if parent == scroll { scroll_off[k] } else { 0.0 };
+            let from = [px, py][k] + pb.inset[k] + min_off[k] - delta;
+            let to = [px + pb.w, py + pb.h][k] - pb.inset[k + 2] + max_off[k] - delta;
             if let Some(end) = ends[k].resolve_to_option(span, rune_taffy::calc::resolve) {
                 out[k] = out[k]
                     .min(view + span - sb.inset[k + 2] - end - size[k])
@@ -51,9 +57,10 @@ impl Tree {
         out
     }
 
-    /// How far a scroller's children may move it: what runs past its box,
-    /// right and down.
-    pub(in crate::tree) fn extent(&self, e: u32) -> [f32; 2] {
+    /// Scrollable offset range `(min_offset, max_offset)` for scroller `e`
+    /// along X and Y, including overflowing descendants and negative/RTL
+    /// overflow past the start edge (`min_offset <= [0, 0] <= max_offset`).
+    pub(in crate::tree) fn scroll_bounds(&self, e: u32) -> ([f32; 2], [f32; 2]) {
         let node = self.els[e as usize].node;
         let b = self.arena.box_of(node);
         if self.input.per(e).is_some_and(|p| p.input && p.multiline) {
@@ -61,36 +68,112 @@ impl Tree {
                 .leaf
                 .and_then(|l| self.texts.leaf(l))
                 .map_or(0.0, |l| l.height());
-            return [
-                0.0,
-                (height - (b.h - b.inset[1] - b.inset[3]).max(0.0)).max(0.0),
-            ];
+            return (
+                [0.0, 0.0],
+                [
+                    0.0,
+                    (height - (b.h - b.inset[1] - b.inset[3]).max(0.0)).max(0.0),
+                ],
+            );
         }
-        let (mut right, mut bottom) = (0.0f32, 0.0f32);
+        let inner_w = (b.w - b.inset[0] - b.inset[2]).max(0.0);
+        let mut min_x = b.inset[0];
+        let mut min_y = b.inset[1];
+        let mut max_x = b.w - b.inset[2];
+        let mut max_y = b.h - b.inset[3];
+
+        // Walk direct children and unclipped descendants so overflow inside
+        // intermediate wrappers (such as `<Scroll>`'s `@Layout.document`) is
+        // accurately accounted for on both axes and in RTL.
+        let mut stack: Vec<(Id, f32, f32, bool, bool, bool)> = Vec::new();
         for &c in self.arena.children(node) {
-            // What stays put (a built-in scroll bar) runs over nothing.
-            if self.pinned_node(c) {
+            if self.pinned_node(c) || !self.arena.shown(c) {
                 continue;
             }
-            let k = self.arena.box_of(c);
-            let m = self
-                .arena
-                .margin_of(c, (b.w - b.inset[0] - b.inset[2]).max(0.0));
-            right = right.max(k.x + k.w + m[2]);
-            bottom = bottom.max(k.y + k.h + m[3]);
+            stack.push((c, 0.0, 0.0, true, true, true));
+        }
+        while let Some((n, ox, oy, direct, track_x, track_y)) = stack.pop() {
+            if !self.arena.shown(n) {
+                continue;
+            }
+            let el_idx = self.el_of.get(n as usize).copied().unwrap_or(NONE);
+            if el_idx != NONE {
+                let el = &self.els[el_idx as usize];
+                if el.dead || el.hidden > 0 || el.record.hidden || el.anchored().is_some() {
+                    continue;
+                }
+            }
+            let k = self.arena.box_of(n);
+            let cx = ox + k.x;
+            let cy = oy + k.y;
+            let m = if direct {
+                self.arena.margin_of(n, inner_w)
+            } else {
+                [0.0; 4]
+            };
+            if track_x {
+                min_x = min_x.min(cx - m[0]);
+                max_x = max_x.max(cx + k.w + m[2]);
+            }
+            if track_y {
+                min_y = min_y.min(cy - m[1]);
+                max_y = max_y.max(cy + k.h + m[3]);
+            }
+            // Stop descending along an axis once an intermediate node clips or scrolls it.
+            let (child_x, child_y) = if el_idx != NONE {
+                let el = &self.els[el_idx as usize];
+                let o = taffy::CoreStyle::overflow(&el.record.layout);
+                let sub_scroller = self.scroll_axes(el_idx) != [false; 2];
+                (
+                    track_x && !sub_scroller && o.x == taffy::Overflow::Visible,
+                    track_y && !sub_scroller && o.y == taffy::Overflow::Visible,
+                )
+            } else {
+                (track_x, track_y)
+            };
+            if child_x || child_y {
+                for &gc in self.arena.children(n) {
+                    if self.pinned_node(gc) || !self.arena.shown(gc) {
+                        continue;
+                    }
+                    stack.push((gc, cx, cy, false, child_x, child_y));
+                }
+            }
         }
         let [x, y] = self.scroll_axes(e);
-        [
+        let min_off = [
             if x {
-                (right + b.inset[2] - b.w).max(0.0)
+                (min_x - b.inset[0]).min(0.0)
             } else {
                 0.0
             },
             if y {
-                (bottom + b.inset[3] - b.h).max(0.0)
+                (min_y - b.inset[1]).min(0.0)
             } else {
                 0.0
             },
+        ];
+        let max_off = [
+            if x {
+                (max_x + b.inset[2] - b.w).max(0.0)
+            } else {
+                0.0
+            },
+            if y {
+                (max_y + b.inset[3] - b.h).max(0.0)
+            } else {
+                0.0
+            },
+        ];
+        (min_off, max_off)
+    }
+
+    /// Total scrollable travel along each axis (`max_offset - min_offset`).
+    pub(in crate::tree) fn extent(&self, e: u32) -> [f32; 2] {
+        let (min_off, max_off) = self.scroll_bounds(e);
+        [
+            (max_off[0] - min_off[0]).max(0.0),
+            (max_off[1] - min_off[1]).max(0.0),
         ]
     }
 
@@ -150,11 +233,12 @@ impl Tree {
         self.scroll_of(e)[usize::from(!horizontal)]
     }
 
-    /// Sets scroller `e`'s offset along an axis, within its extent;
-    /// whether it moved.
+    /// Sets scroller `e`'s offset along an axis, within its `[min, max]`
+    /// bounds (supporting negative RTL offsets); whether it moved.
     pub(in crate::tree) fn scroll_to(&mut self, e: u32, horizontal: bool, to: f32) -> bool {
         let k = usize::from(!horizontal);
-        let to = to.clamp(0.0, self.extent(e)[k]);
+        let (min_off, max_off) = self.scroll_bounds(e);
+        let to = to.clamp(min_off[k], max_off[k]);
         let p = &mut self.input.per[e as usize];
         if p.input && p.multiline {
             if k == 0 || p.scroll_y == to {
@@ -176,13 +260,18 @@ impl Tree {
         true
     }
 
-    /// After a layout: each scroller's offset stays within its extent.
+    /// After a layout: apply any pending programmatic scroll requests and keep
+    /// each scroller's offset within its bounds.
     pub(in crate::tree) fn clamp_scrolls(&mut self) {
+        self.order();
         for e in 0..self.input.per.len() as u32 {
             if self.scroller(e) {
-                let [x, y] = self.scroll_of(e);
-                self.scroll_to(e, true, x);
-                self.scroll_to(e, false, y);
+                let pending = std::mem::take(&mut self.els[e as usize].pending_scroll);
+                let [cur_x, cur_y] = self.scroll_of(e);
+                let target_x = pending[0].unwrap_or(cur_x);
+                let target_y = pending[1].unwrap_or(cur_y);
+                self.scroll_to(e, true, target_x);
+                self.scroll_to(e, false, target_y);
             }
         }
         self.note_resized();
@@ -198,6 +287,7 @@ impl Tree {
         if dx == 0.0 && dy == 0.0 {
             return;
         }
+        self.order();
         self.chain_at(x, y);
         let chain = std::mem::take(&mut self.input.chain);
         let heard = nsh::wheel_listener(
@@ -245,9 +335,11 @@ impl Tree {
                 |&e| scroll_axis(self, e),
                 |&e| {
                     let h = scroll_axis(self, e) == Some(true);
-                    let (at, max) = (self.scroll_at(e, h), self.extent(e)[usize::from(!h)]);
+                    let k = usize::from(!h);
+                    let (min_off, max_off) = self.scroll_bounds(e);
+                    let at = self.scroll_at(e, h);
                     let d = delta(h);
-                    (d > 0.0 && at < max) || (d < 0.0 && at > 0.0)
+                    (d > 0.0 && at < max_off[k]) || (d < 0.0 && at > min_off[k])
                 },
             ),
         };
@@ -268,6 +360,7 @@ impl Tree {
     /// Scrolls the scrollers around op element `e` so its box shows, as
     /// focus moved by the keys does (CSS's `scrollIntoView` nearest).
     pub(super) fn reveal(&mut self, e: u32) {
+        self.order();
         let Some(&(mut ex, mut ey, ..)) = self.abs.get(e as usize) else {
             return;
         };

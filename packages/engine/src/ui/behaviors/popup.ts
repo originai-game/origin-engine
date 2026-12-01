@@ -2,34 +2,45 @@
 // packages/core/src/foundation/popups/{create-popup,dismissal,hover,presentation,sheet}.ts,
 // disclosure/disclosure.ts and components/toast. The DOM's portals, top layer
 // and positioning are og-ui-next's: a popup anchors to its trigger by `name`
-// (`anchor`, `lift`, `clamp`), a modal one traps focus (`modal`), `spotlight`
-// takes presses outside it, and `exitSound`/`exit:` classes run its leaving.
+// with native Floating UI middleware (`anchorPlacement`, `anchorOffset`,
+// `anchorFlip`, `anchorMatchWidth`, `anchorConstrainSize`, 4-sided `clampMargin`
+// + `safe_insets`), a modal one traps focus (`modal`), `spotlight` takes presses
+// outside it, and `exitSound`/`exit:` classes run its leaving.
 
-import type { UiEvent } from "../types.ts";
+import type { HostProps, UiEvent } from "../types.ts";
 import type { ChangeOptions } from "./change.ts";
 import type { SlotPiece } from "./primitive.ts";
 
 type Why = ChangeOptions<string>;
 
-/** Where a popup opens by its trigger. */
-export type Placement = "bottom" | "top" | "left" | "right" | "bottom-end" | "top-end";
+/**
+ * Where a popup opens relative to its trigger.
+ * Bare sides (`top`, `bottom`, `left`, `right`, `start`, `end`) center on the
+ * cross axis; `-start` and `-end` align to logical inline/block edges (RTL-aware).
+ */
+export type Placement =
+  | "top"
+  | "top-start"
+  | "top-end"
+  | "bottom"
+  | "bottom-start"
+  | "bottom-end"
+  | "left"
+  | "left-start"
+  | "left-end"
+  | "right"
+  | "right-start"
+  | "right-end"
+  | "start"
+  | "start-start"
+  | "start-end"
+  | "end"
+  | "end-start"
+  | "end-end";
 
-const LIFT: Record<Placement, readonly [number, number, number]> = {
-  bottom: [0, 1, 0],
-  top: [0, 0, 0],
-  left: [0, 0, 0],
-  right: [1, 0, 0],
-  "bottom-end": [1, 1, 0],
-  "top-end": [1, 0, 0],
-};
-const SHIFT: Record<Placement, string> = {
-  bottom: "mt-1",
-  top: "-translate-y-full -mt-1",
-  left: "-translate-x-full -ml-1",
-  right: "ml-1",
-  "bottom-end": "-translate-x-full mt-1",
-  "top-end": "-translate-x-full -translate-y-full -mt-1",
-};
+function formatMargin(m: number | readonly [number, number, number, number]): string {
+  return typeof m === "number" ? String(m) : `${m[0]} ${m[1]} ${m[2]} ${m[3]}`;
+}
 
 /** Options of `createPopup`. */
 export interface PopupOptions {
@@ -41,7 +52,20 @@ export interface PopupOptions {
   setOpen: (open: boolean, why: Why) => boolean;
   /** It takes the focus and traps it while open (a menu, a select, a dialog); a tooltip does not. */
   modal?: (() => boolean) | undefined;
+  /** Preferred side and cross-axis alignment relative to trigger (default `"bottom-start"`). */
   placement?: (() => Placement) | undefined;
+  /** Main-axis gap between trigger and popup in CSS px (default `4`). */
+  offset?: (() => number) | undefined;
+  /** Automatically flip to the opposite side when space runs out (default `true`). */
+  flip?: (() => boolean) | undefined;
+  /** Shift along the cross axis to stay inside the 4-sided safe area (default `true`). */
+  shift?: (() => boolean) | undefined;
+  /** Match the popup's minimum width to its trigger's drawn width (default `false`). */
+  matchWidth?: (() => boolean) | undefined;
+  /** Constrain the popup's max width & height to the chosen side's available space so it scrolls instead of covering its trigger (default `true`). */
+  constrainSize?: (() => boolean) | undefined;
+  /** Extra 1- or 4-sided `[top, right, bottom, left]` margin inside `safe_insets` (default `8`). */
+  margin?: (() => number | readonly [number, number, number, number]) | undefined;
   /** A press outside closes it (true). */
   dismissOutside?: (() => boolean) | undefined;
   /** `back` and Escape close it (true). */
@@ -56,15 +80,16 @@ export interface PopupOptions {
  * Anything that opens by a trigger (ui-sdk's `createPopup`): a menu, a
  * select's list, a popover, a tooltip, a context menu. It gives three
  * pieces: `trigger` (a press toggles it; it says it is expanded; it is
- * what the content anchors to), `content` (anchored, kept inside the
- * screen, modal when asked, closed by `back`), and `outside` (a
- * spotlight under it that takes the presses outside and closes it).
- * Closing returns the focus to the trigger (og-ui-next's modal stack).
+ * what the content anchors to), `content` (anchored with native Rust
+ * `autoFlip` + cross-axis `shift` + `availableSize` + `matchTriggerWidth`
+ * inside 4-sided safe-area insets, modal when asked, closed by `back`),
+ * and `outside` (a spotlight under it that takes presses outside and
+ * closes it). Closing returns focus to the trigger via og-ui-next's modal stack.
  */
 export function createPopup(options: PopupOptions) {
   const trigger = `${options.id}-trigger`;
   const content = `${options.id}-content`;
-  const placement = () => options.placement?.() ?? "bottom";
+  const placement = () => options.placement?.() ?? "bottom-start";
   const close = (reason: string, e?: UiEvent) => options.setOpen(false, { reason, event: e });
   let hoverAt: number | null = null;
   let leaveAt: number | null = null;
@@ -95,19 +120,31 @@ export function createPopup(options: PopupOptions) {
   const contentPiece: SlotPiece<object, unknown, unknown> = {
     host: () => {
       const modal = options.modal?.() ?? true;
+      const shift = options.shift?.() ?? true;
+      const flip = options.flip?.() ?? true;
+      const constrainSize = options.constrainSize?.() ?? true;
+      const matchWidth = options.matchWidth?.() ?? false;
+      const offset = options.offset?.() ?? 4;
+      const margin = options.margin?.() ?? 8;
+      const p = placement();
       return {
         name: content,
         anchor: trigger,
-        lift: LIFT[placement()],
-        clamp: "edge",
-        clampMargin: 8,
+        anchorPlacement: p,
+        anchorOffset: offset,
+        anchorFlip: flip,
+        anchorMatchWidth: matchWidth,
+        anchorConstrainSize: constrainSize,
+        anchorSafeArea: "safe",
+        clamp: shift ? "edge" : "none",
+        clampMargin: formatMargin(margin),
         modal,
         focusGroup: modal ? "wrap" : undefined,
         sound: modal ? "open" : undefined,
         exitSound: modal ? "close" : undefined,
-        "data-placement": placement(),
-        class: SHIFT[placement()],
-      };
+        "data-placement": p,
+        class: "pointer-events-auto",
+      } as unknown as Partial<HostProps>;
     },
     on: {
       pointerEnter: () => { if (options.hover) leaveAt = null; },
@@ -122,7 +159,7 @@ export function createPopup(options: PopupOptions) {
     },
   };
   const outsidePiece: SlotPiece<object, unknown, unknown> = {
-    host: () => ({ spotlight: content, class: "absolute" }),
+    host: () => ({ spotlight: content, class: "absolute pointer-events-auto" }),
     on: {
       press: (e) => {
         if (options.dismissOutside?.() === false) return;

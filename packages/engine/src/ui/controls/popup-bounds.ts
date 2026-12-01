@@ -1,26 +1,43 @@
-import { useViewport, type SlotPiece } from "@origingame/engine/ui";
+import { useViewport, type HostProps, type SlotPiece } from "@origingame/engine/ui";
+
+export interface PopupBoundsOptions {
+  /** Extra margin inside the 4-sided safe/HUD area: scalar px or `[top, right, bottom, left]` (default `8`). */
+  margin?: number | readonly [number, number, number, number] | undefined;
+  /** Which viewport inset band to clamp within (default `"safe"`). */
+  safeArea?: "safe" | "hud" | "none" | undefined;
+}
 
 /**
- * Device geometry shared by anchored controls. The host anchor clamps with
- * one symmetric margin, so use the largest unsafe edge on both axes. These
- * are surface coordinates, not theme measures: packs still own popup width,
- * padding and preferred height, within this hard device bound.
+ * 4-sided device safe-area bounds shared by anchored popups. Uses asymmetric
+ * per-side insets (`safeArea.top / right / bottom / left`) + native Rust
+ * `anchorSafeArea` & `anchorConstrainSize`, eliminating worst-edge symmetric
+ * margin waste on notched phones while keeping every popup inside the screen.
  */
-export function popupBounds(): SlotPiece<object, unknown, unknown> {
+export function popupBounds(options?: PopupBoundsOptions): SlotPiece<object, unknown, unknown> {
   const viewport = useViewport();
   return {
     host: () => {
       const v = viewport();
-      const margin = Math.max(0, v.safeArea.left, v.safeArea.right, v.safeArea.top, v.safeArea.bottom);
+      const m = options?.margin ?? 8;
+      const [mt, mr, mb, ml] = typeof m === "number" ? [m, m, m, m] : m;
+      const safe = options?.safeArea ?? "safe";
+      const insetTop = safe === "none" ? 0 : v.safeArea.top;
+      const insetRight = safe === "none" ? 0 : v.safeArea.right;
+      const insetBottom = safe === "none" ? 0 : v.safeArea.bottom;
+      const insetLeft = safe === "none" ? 0 : v.safeArea.left;
+      const maxW = Math.max(0, v.width - insetLeft - insetRight - ml - mr);
+      const maxH = Math.max(0, v.height - insetTop - insetBottom - mt - mb);
       return {
         clamp: "edge",
-        clampMargin: margin,
+        clampMargin: `${mt} ${mr} ${mb} ${ml}`,
+        anchorSafeArea: safe,
+        anchorConstrainSize: true,
         style: {
           minWidth: 0,
-          maxWidth: `${Math.max(0, v.width - margin * 2)}px`,
-          maxHeight: `${Math.max(0, v.height - margin * 2)}px`,
+          maxWidth: `${maxW}px`,
+          maxHeight: `${maxH}px`,
         },
-      };
+      } as unknown as Partial<HostProps>;
     },
   };
 }

@@ -18,7 +18,6 @@ export default file.layout({
       abilities: { zone: 'bottom-center', order: 0, align: 'center', direction: 'row' },
       ammo: { zone: 'bottom-end', order: 0, align: 'end', direction: 'column' },
       prompt: { zone: 'center', order: 0, align: 'center', direction: 'column' },
-      touch: { zone: 'bottom-center', order: 100, align: 'stretch', direction: 'row' },
     },
   },
   screens: {

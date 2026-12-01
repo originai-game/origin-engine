@@ -88,11 +88,13 @@ pub struct RichBox {
     pub id: u32,
 }
 
-/// Calls `f` with `rich`'s spans and boxes as og-text takes them.
-fn with_rich<R>(rich: &Rich, f: impl FnOnce(&[Span<'_>], &[Inline]) -> R) -> R {
+/// Calls `f` with `rich`'s spans and boxes as og-text takes them, mapping
+/// raw byte offsets into `shaped_text` byte offsets when `map` is non-empty.
+fn with_rich<R>(rich: &Rich, map: &[(u32, u32)], f: impl FnOnce(&[Span<'_>], &[Inline]) -> R) -> R {
     if rich.spans.is_empty() && rich.boxes.is_empty() {
         return f(&[], &[]);
     }
+    let map_off = |raw: u32| map_raw_to_shaped(map, raw as usize);
     let names: Vec<Option<std::sync::Arc<str>>> = rich
         .spans
         .iter()
@@ -103,8 +105,8 @@ fn with_rich<R>(rich: &Rich, f: impl FnOnce(&[Span<'_>], &[Inline]) -> R) -> R {
         .iter()
         .zip(&names)
         .map(|(s, name)| Span {
-            start: s.start as usize,
-            end: s.end as usize,
+            start: map_off(s.start),
+            end: map_off(s.end),
             family: name.as_deref().unwrap_or(SANS),
             size: s.run.size,
             weight: f32::from(s.run.weight),
@@ -122,13 +124,37 @@ fn with_rich<R>(rich: &Rich, f: impl FnOnce(&[Span<'_>], &[Inline]) -> R) -> R {
         .boxes
         .iter()
         .map(|b| Inline {
-            at: b.at as usize,
+            at: map_off(b.at),
             width: b.w,
             height: b.h,
             id: u64::from(b.id),
         })
         .collect();
     f(&spans, &boxes)
+}
+
+fn map_raw_to_shaped(map: &[(u32, u32)], raw: usize) -> usize {
+    if map.is_empty() {
+        return raw;
+    }
+    let key = raw as u32;
+    match map.binary_search_by_key(&key, |&(r, _)| r) {
+        Ok(i) => map[i].1 as usize,
+        Err(0) => 0,
+        Err(i) => map[i - 1].1 as usize,
+    }
+}
+
+fn map_shaped_to_raw(map: &[(u32, u32)], shaped: usize) -> usize {
+    if map.is_empty() {
+        return shaped;
+    }
+    let key = shaped as u32;
+    match map.binary_search_by_key(&key, |&(_, s)| s) {
+        Ok(i) => map[i].0 as usize,
+        Err(0) => 0,
+        Err(i) => map[i - 1].0 as usize,
+    }
 }
 
 /// One text leaf: its layout and its quads.
@@ -138,6 +164,9 @@ pub struct Leaf {
     pub text: String,
     /// Transformed text actually shaped when `run.transform != 0` (empty when identity).
     shaped_text: String,
+    /// Char-boundary `(raw_byte, shaped_byte)` pairs populated only when
+    /// `apply_transform` changed UTF-8 byte lengths (e.g. `ß` -> `SS`, `ﬁ` -> `FI`).
+    raw_to_shaped: Vec<(u32, u32)>,
     run: Option<Run>,
     /// The collection's and the writing's revisions it was shaped at.
     shaped: (u64, u64),
@@ -178,31 +207,58 @@ pub struct Leaf {
 
 /// Applies CSS `text-transform` (`1` uppercase, `2` lowercase, `3` capitalize)
 /// into `out`; returns `true` if `out` was populated (non-identity).
-fn apply_transform(text: &str, mode: u8, out: &mut String) -> bool {
+pub(crate) fn apply_transform(text: &str, mode: u8, out: &mut String) -> bool {
+    let mut unused = Vec::new();
+    apply_transform_mapped(text, mode, out, &mut unused)
+}
+
+/// Applies CSS `text-transform` into `out` and records `(raw_byte, shaped_byte)`
+/// pairs in `map` whenever any character changes UTF-8 byte length.
+fn apply_transform_mapped(
+    text: &str,
+    mode: u8,
+    out: &mut String,
+    map: &mut Vec<(u32, u32)>,
+) -> bool {
     out.clear();
+    map.clear();
+    let mut diverged = false;
     match mode {
         1 => {
             out.reserve(text.len());
-            for c in text.chars() {
+            for (raw_idx, c) in text.char_indices() {
+                let shaped_idx = out.len();
+                if raw_idx != shaped_idx {
+                    diverged = true;
+                }
+                map.push((raw_idx as u32, shaped_idx as u32));
                 for u in c.to_uppercase() {
                     out.push(u);
                 }
             }
-            true
         }
         2 => {
             out.reserve(text.len());
-            for c in text.chars() {
+            for (raw_idx, c) in text.char_indices() {
+                let shaped_idx = out.len();
+                if raw_idx != shaped_idx {
+                    diverged = true;
+                }
+                map.push((raw_idx as u32, shaped_idx as u32));
                 for l in c.to_lowercase() {
                     out.push(l);
                 }
             }
-            true
         }
         3 => {
             out.reserve(text.len());
             let mut start = true;
-            for c in text.chars() {
+            for (raw_idx, c) in text.char_indices() {
+                let shaped_idx = out.len();
+                if raw_idx != shaped_idx {
+                    diverged = true;
+                }
+                map.push((raw_idx as u32, shaped_idx as u32));
                 if c.is_alphanumeric() {
                     if start {
                         for u in c.to_uppercase() {
@@ -217,10 +273,18 @@ fn apply_transform(text: &str, mode: u8, out: &mut String) -> bool {
                     start = true;
                 }
             }
-            true
         }
-        _ => false,
+        _ => return false,
     }
+    if text.len() != out.len() {
+        diverged = true;
+    }
+    if diverged {
+        map.push((text.len() as u32, out.len() as u32));
+    } else {
+        map.clear();
+    }
+    true
 }
 
 impl Leaf {
@@ -245,14 +309,16 @@ impl Leaf {
     }
 
     pub fn selection(&self, range: std::ops::Range<usize>, f: impl FnMut([f32; 4])) {
-        self.layout.selection(range, f);
+        let start = map_raw_to_shaped(&self.raw_to_shaped, range.start);
+        let end = map_raw_to_shaped(&self.raw_to_shaped, range.end);
+        self.layout.selection(start..end, f);
     }
 
-    /// The caret offset (a byte of its laid-out text) nearest (x, y) from
+    /// The caret offset (a byte of its raw text) nearest (x, y) from
     /// its left and top, the word there, and the offset `lines` lines from
     /// `at` (og-text's [`Text::hit`], [`Text::word_at`], [`Text::line_step`]).
     pub fn hit(&self, x: f32, y: f32) -> usize {
-        self.layout.hit(x, y)
+        map_shaped_to_raw(&self.raw_to_shaped, self.layout.hit(x, y))
     }
     /// Its widest line, CSS px.
     pub fn width(&self) -> f32 {
@@ -263,16 +329,30 @@ impl Leaf {
         self.layout.height()
     }
     pub fn word_at(&self, x: f32, y: f32) -> std::ops::Range<usize> {
-        self.layout.word_at(x, y)
+        let r = self.layout.word_at(x, y);
+        map_shaped_to_raw(&self.raw_to_shaped, r.start)
+            ..map_shaped_to_raw(&self.raw_to_shaped, r.end)
     }
     /// The text it laid out: its text, or that cut to an ellipsis.
     pub fn laid(&self) -> &str {
         self.layout.laid(self.drawn_str())
     }
     pub fn line_step(&self, at: usize, lines: isize) -> usize {
-        self.layout.line_step(at, lines)
+        let shaped_at = map_raw_to_shaped(&self.raw_to_shaped, at);
+        map_shaped_to_raw(&self.raw_to_shaped, self.layout.line_step(shaped_at, lines))
     }
 }
+
+/// Cached empty-line height entry (for measuring `""` under `line-height: normal`
+/// without mutating a leaf's text and thrashing reshapes).
+type EmptyLineKey = (
+    u64,
+    u64,
+    u32,
+    Option<nsh_tailwind::style::FontFamily>,
+    u16,
+    bool,
+);
 
 /// Every text leaf's layout, by arena node.
 pub struct Texts {
@@ -289,6 +369,9 @@ pub struct Texts {
     locale: String,
     writing: u64,
     features: Vec<FontFeature>,
+    /// Scratch layout + cache for measuring empty text height without mutating leaves.
+    empty_scratch: Text,
+    empty_cache: Option<(EmptyLineKey, f32)>,
 }
 
 impl Default for Texts {
@@ -301,6 +384,8 @@ impl Default for Texts {
             locale: String::new(),
             writing: 0,
             features: Vec::new(),
+            empty_scratch: Text::default(),
+            empty_cache: None,
         }
     }
 }
@@ -367,6 +452,35 @@ fn features_of(variant: u8, out: &mut Vec<FontFeature>) {
     }
 }
 
+/// Forwards per-span `font-variant-*` (numeric features), `overflow-wrap`,
+/// and `hyphens` into the paragraph's effective `Run` when spans declare them
+/// over a default root `Run`.
+fn effective_rich_run(root: &Run, rich: &Rich) -> Run {
+    if rich.spans.is_empty() {
+        return *root;
+    }
+    let mut out = *root;
+    use nsh_tailwind::style::FontVariant as V;
+    let numeric_mask = V::TABULAR_NUMS | V::LINING_NUMS | V::OLDSTYLE_NUMS | V::PROPORTIONAL_NUMS;
+    let all_small_caps = rich
+        .spans
+        .iter()
+        .all(|s| s.run.variant & V::SMALL_CAPS != 0);
+    if all_small_caps {
+        out.variant |= V::SMALL_CAPS;
+    }
+    for s in &rich.spans {
+        out.variant |= s.run.variant & numeric_mask;
+        out.wrap = out.wrap.max(s.run.wrap);
+        if s.run.hyphens == og_text::layout::Hyphens::Auto
+            && out.hyphens == og_text::layout::Hyphens::Manual
+        {
+            out.hyphens = og_text::layout::Hyphens::Auto;
+        }
+    }
+    out
+}
+
 /// The theme's sans, what a text with no `font-family` runs in.
 const SANS: &str = "sans-serif";
 
@@ -427,13 +541,27 @@ impl Texts {
         if leaf.run != Some(*run) || leaf.shaped != at || *leaf.text != *text {
             leaf.text.clear();
             leaf.text.push_str(text);
-            apply_transform(text, run.transform, &mut leaf.shaped_text);
+            // Rich paragraphs already transform each span with its own
+            // `text-transform` in `para::gather`; single-run leaves apply
+            // `run.transform` here with UTF-8 byte-offset mapping.
+            if leaf.rich.spans.is_empty() {
+                apply_transform_mapped(
+                    text,
+                    run.transform,
+                    &mut leaf.shaped_text,
+                    &mut leaf.raw_to_shaped,
+                );
+            } else {
+                leaf.shaped_text.clear();
+                leaf.raw_to_shaped.clear();
+            }
             leaf.run = Some(*run);
             leaf.shaped = at;
-            let family = run.family.map(|f| f.name());
-            features_of(run.variant, &mut self.features);
+            let eff_run = effective_rich_run(run, &leaf.rich);
+            let family = eff_run.family.map(|f| f.name());
+            features_of(eff_run.variant, &mut self.features);
             let s = style(
-                run,
+                &eff_run,
                 family.as_deref().unwrap_or(SANS),
                 &self.features,
                 self.direction,
@@ -446,7 +574,8 @@ impl Texts {
                 &leaf.shaped_text
             };
             let layout = &mut leaf.layout;
-            with_rich(&leaf.rich, |spans, boxes| {
+            let map = &leaf.raw_to_shaped;
+            with_rich(&leaf.rich, map, |spans, boxes| {
                 layout.shape(fonts, drawn, &Style { spans, boxes, ..s })
             });
             leaf.broken = None;
@@ -472,10 +601,11 @@ impl Texts {
         let leaf = self.leaves[id as usize].as_deref_mut().expect("shaped");
         let key = (avail.key(), ellipsis);
         if leaf.broken != Some(key) {
-            let family = run.family.map(|f| f.name());
-            features_of(run.variant, &mut self.features);
+            let eff_run = effective_rich_run(run, &leaf.rich);
+            let family = eff_run.family.map(|f| f.name());
+            features_of(eff_run.variant, &mut self.features);
             let s = style(
-                run,
+                &eff_run,
                 family.as_deref().unwrap_or(SANS),
                 &self.features,
                 direction,
@@ -496,7 +626,8 @@ impl Texts {
                 &leaf.shaped_text
             };
             let layout = &mut leaf.layout;
-            with_rich(&leaf.rich, |spans, boxes| {
+            let map = &leaf.raw_to_shaped;
+            with_rich(&leaf.rich, map, |spans, boxes| {
                 layout.break_at(fonts, drawn, &Style { spans, boxes, ..s }, width)
             });
             leaf.broken = Some(key);
@@ -517,18 +648,40 @@ impl Texts {
         avail: Avail,
     ) -> (f32, f32) {
         // An empty text keeps a line, so an empty `Input` keeps its height:
-        // its line height, or under `normal` what a space's line takes.
+        // its line height, or under `normal` what a space's line takes —
+        // measured via `empty_scratch` without mutating `leaves[id]`.
         let boxed = self.leaf(id).is_some_and(|l| !l.rich.boxes.is_empty());
         if text.is_empty() && !boxed {
             if run.line >= 0.0 {
                 return (0.0, run.line);
             }
-            return (
-                0.0,
-                self.broken(fonts, id, " ", run, avail, false)
-                    .layout
-                    .height(),
+            let key: EmptyLineKey = (
+                fonts.revision(),
+                self.writing,
+                run.size.to_bits(),
+                run.family,
+                run.weight,
+                run.italic,
             );
+            if let Some((cached, h)) = self.empty_cache
+                && cached == key
+            {
+                return (0.0, h);
+            }
+            let family = run.family.map(|f| f.name());
+            let s = style(
+                run,
+                family.as_deref().unwrap_or(SANS),
+                &[],
+                self.direction,
+                &self.locale,
+                false,
+            );
+            self.empty_scratch.shape(fonts, " ", &s);
+            self.empty_scratch.break_at(fonts, " ", &s, None);
+            let h = self.empty_scratch.height();
+            self.empty_cache = Some((key, h));
+            return (0.0, h);
         }
         let leaf = self.broken(fonts, id, text, run, avail, false);
         let width = match avail {
@@ -538,7 +691,7 @@ impl Texts {
         (width, leaf.layout.height())
     }
 
-    /// Where the caret before byte `at` of leaf `id`'s text stands, as
+    /// Where the caret before byte `at` of leaf `id`'s raw text stands, as
     /// paint laid it out: x from the leaf's left, its top and its height.
     pub fn caret(&self, id: Id, at: usize) -> Option<[f32; 3]> {
         let leaf = self.leaf(id)?;
@@ -548,7 +701,7 @@ impl Texts {
             &leaf.shaped_text
         };
         let laid = leaf.layout.laid(drawn);
-        let mut at = at.min(laid.len());
+        let mut at = map_raw_to_shaped(&leaf.raw_to_shaped, at).min(laid.len());
         while !laid.is_char_boundary(at) {
             at -= 1;
         }
@@ -742,7 +895,15 @@ impl Texts {
                                     Form::Stroke(_) => (bold + 0.5 * look.stroke, 0.0),
                                     Form::Shadow(r) => (bold, r / scale),
                                 };
-                                let p = [grow, blur, og_text::sdf::RANGE, 0.0];
+                                // Expand MSDF/SDF draw quad in `ui_paint.wgsl` by
+                                // `grow + 3σ` (`σ = 0.5 * blur`) + 1 device px AA
+                                // so large strokes and neon glows never clip.
+                                let pad = if grow > 0.0 || blur > 0.0 {
+                                    grow + 1.5 * blur + 1.0 / scale
+                                } else {
+                                    0.0
+                                };
+                                let p = [grow, blur, og_text::sdf::RANGE, pad];
                                 (rect, GlyphTier::Field, p)
                             }
                             None => {

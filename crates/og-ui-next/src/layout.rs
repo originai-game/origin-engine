@@ -45,6 +45,18 @@ impl LayoutDensity {
             Self::Pad => Some("pad"),
         }
     }
+
+    /// Resolves `Auto` against the active input modality: gamepad selects
+    /// `Pad`, coarse pointer (touch) selects `Touch`, and fine pointer selects
+    /// `Comfortable`. Explicit densities stay unchanged.
+    pub fn resolve(self, coarse_pointer: bool, gamepad: bool) -> Self {
+        match self {
+            Self::Auto if gamepad => Self::Pad,
+            Self::Auto if coarse_pointer => Self::Touch,
+            Self::Auto => Self::Comfortable,
+            explicit => explicit,
+        }
+    }
 }
 
 /// Semantic docking region inside a `<HudStage>` or anchor for a HUD region.
@@ -204,6 +216,9 @@ pub struct BreakpointOverrides<T> {
 )]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct HudSlotPatch {
+    /// When `true` inside a breakpoint override, clears inherited override
+    /// fields from parent layouts before applying the rest of this patch.
+    pub reset: Option<bool>,
     pub zone: Option<HudZone>,
     pub order: Option<i32>,
     #[cfg_attr(feature = "source", schemars(range(min = 0), extend("x-og-unit" = "px")))]
@@ -220,7 +235,14 @@ pub struct HudSlotPatch {
 
 impl HudSlotPatch {
     fn overlay(&self, over: &Self) -> Self {
+        if over.reset == Some(true) {
+            return Self {
+                reset: None,
+                ..over.clone()
+            };
+        }
         Self {
+            reset: None,
             zone: over.zone.or(self.zone),
             order: over.order.or(self.order),
             gap: over.gap.or(self.gap),
@@ -274,12 +296,16 @@ pub struct HudSlotSpec {
     #[cfg_attr(feature = "source", schemars(range(min = 0.0, max = 1.0)))]
     pub opacity: Option<f32>,
     pub hidden: Option<bool>,
+    /// When `true`, clears all inherited breakpoint overrides from parent
+    /// layouts before applying this slot's own `overrides`.
+    pub clear_overrides: Option<bool>,
     pub overrides: Option<BreakpointOverrides<HudSlotPatch>>,
 }
 
 impl HudSlotSpec {
     fn base_patch(&self) -> HudSlotPatch {
         HudSlotPatch {
+            reset: None,
             zone: self.zone,
             order: self.order,
             gap: self.gap,
@@ -293,7 +319,12 @@ impl HudSlotSpec {
     }
 
     fn overlay(&self, over: &Self) -> Self {
-        let overrides = match (&self.overrides, &over.overrides) {
+        let base_overrides = if over.clear_overrides == Some(true) {
+            None
+        } else {
+            self.overrides.as_ref()
+        };
+        let overrides = match (base_overrides, &over.overrides) {
             (None, None) => None,
             (Some(a), None) => Some(a.clone()),
             (None, Some(b)) => Some(b.clone()),
@@ -323,6 +354,7 @@ impl HudSlotSpec {
             scale: over.scale.or(self.scale),
             opacity: over.opacity.or(self.opacity),
             hidden: over.hidden.or(self.hidden),
+            clear_overrides: None,
             overrides,
         }
     }
@@ -454,6 +486,9 @@ impl HudLayoutSpec {
 )]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ScreenRulePatch {
+    /// When `true` inside a breakpoint override, clears inherited override
+    /// fields from parent layouts before applying the rest of this patch.
+    pub reset: Option<bool>,
     pub arrangement: Option<ScreenArrangement>,
     pub measure: Option<LayoutMeasure>,
     #[cfg_attr(feature = "source", schemars(range(min = 0), extend("x-og-unit" = "px")))]
@@ -466,7 +501,14 @@ pub struct ScreenRulePatch {
 
 impl ScreenRulePatch {
     fn overlay(&self, over: &Self) -> Self {
+        if over.reset == Some(true) {
+            return Self {
+                reset: None,
+                ..over.clone()
+            };
+        }
         Self {
+            reset: None,
             arrangement: over.arrangement.or(self.arrangement),
             measure: over.measure.or(self.measure),
             padding: over.padding.or(self.padding),
@@ -508,12 +550,16 @@ pub struct ScreenRuleSpec {
     pub gap: Option<f32>,
     pub show_aside: Option<bool>,
     pub show_footer: Option<bool>,
+    /// When `true`, clears all inherited breakpoint overrides from parent
+    /// layouts before applying this screen's own `overrides`.
+    pub clear_overrides: Option<bool>,
     pub overrides: Option<BreakpointOverrides<ScreenRulePatch>>,
 }
 
 impl ScreenRuleSpec {
     fn base_patch(&self) -> ScreenRulePatch {
         ScreenRulePatch {
+            reset: None,
             arrangement: self.arrangement,
             measure: self.measure,
             padding: self.padding,
@@ -524,7 +570,12 @@ impl ScreenRuleSpec {
     }
 
     fn overlay(&self, over: &Self) -> Self {
-        let overrides = match (&self.overrides, &over.overrides) {
+        let base_overrides = if over.clear_overrides == Some(true) {
+            None
+        } else {
+            self.overrides.as_ref()
+        };
+        let overrides = match (base_overrides, &over.overrides) {
             (None, None) => None,
             (Some(a), None) => Some(a.clone()),
             (None, Some(b)) => Some(b.clone()),
@@ -551,6 +602,7 @@ impl ScreenRuleSpec {
             gap: over.gap.or(self.gap),
             show_aside: over.show_aside.or(self.show_aside),
             show_footer: over.show_footer.or(self.show_footer),
+            clear_overrides: None,
             overrides,
         }
     }
@@ -776,35 +828,6 @@ impl Layout {
         slots.insert("vitals".into(), slot(HudZone::BottomStart, 0, true));
         slots.insert("abilities".into(), slot(HudZone::BottomCenter, 0, true));
         slots.insert("ammo".into(), slot(HudZone::BottomEnd, 0, true));
-        // A short landscape phone has only one HUD row above the measured
-        // touch band. Keep every readout, using the free leading/centre space
-        // instead of a second row below Pause and the radar.
-        for (name, zone, order, align) in [
-            ("vitals", HudZone::TopStart, 0, LayoutAlign::Start),
-            ("abilities", HudZone::TopStart, 1, LayoutAlign::Start),
-            ("ammo", HudZone::TopCenter, 1, LayoutAlign::Center),
-        ] {
-            let landscape = slots
-                .get_mut(name)
-                .unwrap()
-                .overrides
-                .get_or_insert_default()
-                .phone_landscape
-                .get_or_insert_default();
-            landscape.zone = Some(zone);
-            landscape.order = Some(order);
-            landscape.align = Some(align);
-        }
-        slots.insert(
-            "touch".into(),
-            HudSlotSpec {
-                zone: Some(HudZone::BottomCenter),
-                order: Some(100),
-                align: Some(LayoutAlign::Stretch),
-                direction: Some(LayoutFlowDirection::Row),
-                ..Default::default()
-            },
-        );
 
         let screen =
             |arrangement: ScreenArrangement,
@@ -820,6 +843,7 @@ impl Layout {
                 gap: Some(gap),
                 show_aside: Some(show_aside),
                 show_footer: Some(true),
+                clear_overrides: None,
                 overrides: (phone_portrait.is_some() || phone_landscape.is_some()).then_some(
                     BreakpointOverrides {
                         phone_portrait,
@@ -1086,6 +1110,20 @@ impl Layout {
 
     /// Resolve concrete values for the active viewport size class.
     pub fn resolve(&self, id: String, bp: Breakpoint, ultrawide: bool) -> ResolvedLayout {
+        self.resolve_for(id, bp, ultrawide, false, false)
+    }
+
+    /// Resolve concrete values for the active viewport size class and input
+    /// modality (auto-selecting `Pad` density on gamepad and `Touch` on coarse
+    /// pointer when `density` is `Auto`).
+    pub fn resolve_for(
+        &self,
+        id: String,
+        bp: Breakpoint,
+        ultrawide: bool,
+        coarse_pointer: bool,
+        gamepad: bool,
+    ) -> ResolvedLayout {
         let default_gap = self.hud.gap.unwrap_or(12.0);
         let slots = self
             .hud
@@ -1098,9 +1136,15 @@ impl Layout {
             .iter()
             .map(|(k, v)| (k.clone(), v.resolve(bp, ultrawide)))
             .collect();
+        let raw_density = self.density.unwrap_or(LayoutDensity::Auto);
+        let density = if gamepad || coarse_pointer {
+            raw_density.resolve(coarse_pointer, gamepad)
+        } else {
+            raw_density
+        };
         ResolvedLayout {
             id,
-            density: self.density.unwrap_or(LayoutDensity::Auto),
+            density,
             hud: ResolvedHudLayout {
                 max_aspect: self.hud.max_aspect.unwrap_or(og_ui_model::HUD_MAX_ASPECT),
                 margin: self.hud.margin.unwrap_or(16.0),

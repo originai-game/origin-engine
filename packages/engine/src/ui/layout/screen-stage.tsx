@@ -2,12 +2,14 @@ import type { Texture, UiLayoutMeasure, UiScreenArrangement, UiScreenRule } from
 import { Show, View, createMemo, packClass, useLayout, type HostProps, type UiChild } from "@origingame/engine/ui";
 import { Backdrop } from "../controls/backdrop";
 
+export type ScreenMood = "neutral" | "victory" | "defeat" | "accent";
+
 export interface ScreenStageProps {
   /** Screen role key read from the active layout's `screens` table (e.g. `"main-menu"`, `"pause"`, `"settings"`). */
   screen: string;
   /** Override the resolved layout rule's spatial arrangement. */
   arrangement?: UiScreenArrangement | undefined;
-  /** Override the resolved layout rule's shared header, body and footer width measure. */
+  /** Override the resolved layout rule's primary content column width measure. */
   measure?: UiLayoutMeasure | undefined;
   /** Override whether the secondary `aside` rail shows at the active breakpoint. */
   showAside?: boolean | undefined;
@@ -17,8 +19,10 @@ export interface ScreenStageProps {
   keyArt?: Texture | 0 | undefined;
   /** Veil treatment drawn over key art or the paused game (`"none"`, `"full"`, `"side"`, `"foot"`). */
   veil?: "none" | "full" | "side" | "foot" | undefined;
-  /** Draw a smoked glass backdrop wash behind the stage instead of a key-art veil. */
+  /** Draw a frosted glass backdrop wash (`bg-glass backdrop-blur-regular`) behind the stage. */
   glass?: boolean | undefined;
+  /** Atmospheric mood wash (`Screen.mood.*`) rendered behind stage content (`"neutral"`, `"victory"`, `"defeat"`, `"accent"`). */
+  mood?: ScreenMood | undefined;
   /** Force a colour scheme on this screen (`"dark"` over key art or dimmed gameplay). */
   scheme?: "dark" | "light" | undefined;
   /** Custom background layer rendered between key art and veil. */
@@ -78,29 +82,32 @@ const MEASURE_CLASS: Record<UiLayoutMeasure, string> = {
 };
 
 const BODY_CLASS: Record<UiScreenArrangement, string> = {
-  "rail-start": "flex-row items-center justify-start",
-  "rail-end": "flex-row-reverse items-center justify-start",
-  center: "flex-col items-center justify-center",
+  "rail-start": "flex-row items-center justify-between",
+  "rail-end": "flex-row-reverse items-center justify-between",
+  center: "flex-col items-center justify-center-safe overflow-y-auto",
   split: "flex-row items-stretch justify-center",
   "bottom-stack": "flex-col items-stretch justify-end",
   sheet: "flex-col items-stretch justify-end",
 };
 
 const ASIDE_CLASS: Record<UiScreenArrangement, string> = {
-  "rail-start": "@Layout.fill flex-col items-end justify-end",
-  "rail-end": "@Layout.fill flex-col items-start justify-end",
+  "rail-start": "@Layout.fill min-w-0 flex-col items-end justify-end",
+  "rail-end": "@Layout.fill min-w-0 flex-col items-start justify-end",
   center: "w-full @Layout.content flex-col items-center",
-  split: "@Layout.fill flex-col",
+  split: "@Layout.fill min-w-0 flex-col",
   "bottom-stack": "w-full @Layout.content flex-col",
   sheet: "w-full @Layout.content flex-col",
 };
 
+const CONTAINER_RE = /(?:^|\s)@container(?:\/|\s|$)/;
+
 /**
  * Responsive screen shell driven by the active UI layout (`useLayout().screens[screen]`).
  * Applies `p-hud` safe-area and ultrawide HUD-band padding on every breakpoint,
- * adapts its spatial arrangement (`rail-start`, `rail-end`, `center`, `split`,
- * `bottom-stack`, `sheet`), and keeps `header` and `footer` (`HintBar`, actions)
- * in normal document flow so overlays never collide with content.
+ * lets `Screen.body` fill the full HUD band while `measure` caps only `Screen.main`
+ * (so `rail-start`, `rail-end` and `split` aside rails breathe freely), supports
+ * frosted `glass`, atmospheric `mood` washes, bottom-sheet presentation, and
+ * `justify-center-safe` short-viewport overflow safety.
  */
 export function ScreenStage(props: ScreenStageProps) {
   const layout = useLayout();
@@ -110,21 +117,36 @@ export function ScreenStage(props: ScreenStageProps) {
   const hasAside = () => Boolean(props.aside) && (props.showAside ?? rule().showAside);
   const hasFooter = () => Boolean(props.footer) && (props.showFooter ?? rule().showFooter);
   const schemeClass = () => (props.scheme === "dark" ? "scheme-dark" : props.scheme === "light" ? "scheme-light" : "");
-  const measured = () => `w-full ${MEASURE_CLASS[measure()]} mx-auto`;
+  const isTwoRegion = () => {
+    const arr = arrangement();
+    return arr === "rail-start" || arr === "rail-end" || arr === "split";
+  };
+  // Full HUD width for two-region layouts (`rail-start`, `rail-end`, `split`);
+  // centered measure cap for single-column chrome (`center`, `bottom-stack`).
+  const chromeWidth = () =>
+    isTwoRegion() || arrangement() === "sheet"
+      ? "w-full"
+      : `w-full ${MEASURE_CLASS[measure()]} mx-auto`;
+  const stageContainer = () => (props.stageClass && CONTAINER_RE.test(props.stageClass) ? "" : "@container");
 
   const mainClass = () => {
     const arr = arrangement();
     const cap = MEASURE_CLASS[measure()];
-    if (arr === "split" && hasAside()) {
-      return `@Layout.fill max-h-full flex-col ${packClass("Screen", "main")} ${props.mainClass ?? ""}`;
+    if (arr === "split") {
+      return hasAside()
+        ? `@Layout.fill min-w-0 ${cap} max-h-full flex-col ${packClass("Screen", "main")} ${props.mainClass ?? ""}`
+        : `w-full ${cap} mx-auto @Layout.fill min-w-0 max-h-full flex-col ${packClass("Screen", "main")} ${props.mainClass ?? ""}`;
+    }
+    if (arr === "rail-start" || arr === "rail-end") {
+      return `w-full ${cap} @Layout.pane max-h-full flex-col ${packClass("Screen", "main")} ${props.mainClass ?? ""}`;
     }
     if (arr === "bottom-stack") {
       return `w-full ${cap} mx-auto @Layout.pane max-h-full flex-col ${packClass("Screen", "main")} ${props.mainClass ?? ""}`;
     }
     if (arr === "sheet") {
-      return `w-full @Layout.pane max-h-full flex-col ${packClass("Screen", "main")} ${props.mainClass ?? ""}`;
+      return `w-full @Layout.pane max-h-[85%] overflow-hidden rounded-t-panel bg-surface-raised border-t border-rim shadow-overlay flex-col ${packClass("Sheet", "frame")} ${packClass("Screen", "main")} ${props.mainClass ?? ""}`;
     }
-    return `w-full ${cap} @Layout.pane max-h-full flex-col ${packClass("Screen", "main")} ${props.mainClass ?? ""}`;
+    return `w-full ${cap} mx-auto @Layout.pane max-h-full flex-col ${packClass("Screen", "main")} ${props.mainClass ?? ""}`;
   };
 
   return (
@@ -132,6 +154,7 @@ export function ScreenStage(props: ScreenStageProps) {
       class={`absolute inset-0 overflow-hidden text-fg ${schemeClass()} ${packClass("Screen", "frame")} ${props.class ?? ""}`}
       data-screen={props.screen}
       data-arrangement={arrangement()}
+      data-mood={props.mood}
       agentId={props.id}
       role={props.role}
       label={props.label}
@@ -150,20 +173,23 @@ export function ScreenStage(props: ScreenStageProps) {
         <Backdrop art={0} over veil={props.veil} />
       </Show>
       <Show when={props.glass}>
-        <View class="absolute inset-0 bg-glass" />
+        <View class="absolute inset-0 pointer-events-none bg-glass backdrop-blur-regular" />
+      </Show>
+      <Show when={props.mood !== undefined}>
+        <View class={`absolute inset-0 pointer-events-none ${packClass("Screen", "mood", props.mood)}`} />
       </Show>
       <View class="absolute inset-0 p-hud">
         <View
-          class={`relative size-full flex-col @Layout.pane @container ${packClass("Screen", "stage")} ${props.stageClass ?? ""}`}
+          class={`relative size-full flex-col @Layout.pane ${stageContainer()} ${packClass("Screen", "stage")} ${props.stageClass ?? ""}`}
           style={{ padding: rule().padding, gap: rule().gap }}
         >
           <Show when={props.header}>
-            <View class={`@Layout.content ${measured()} ${packClass("Screen", "header")} ${props.headerClass ?? ""}`}>
+            <View class={`@Layout.content ${chromeWidth()} ${packClass("Screen", "header")} ${props.headerClass ?? ""}`}>
               {props.header?.()}
             </View>
           </Show>
           <View
-            class={`@Layout.fill ${measured()} ${BODY_CLASS[arrangement()]} ${packClass("Screen", "body")}`}
+            class={`@Layout.fill w-full min-h-0 ${BODY_CLASS[arrangement()]} ${packClass("Screen", "body")}`}
             style={{ gap: rule().gap }}
           >
             <View class={mainClass()}>{props.children}</View>
@@ -174,7 +200,7 @@ export function ScreenStage(props: ScreenStageProps) {
             </Show>
           </View>
           <Show when={hasFooter()}>
-            <View class={`@Layout.content ${measured()} ${packClass("Screen", "footer")} ${props.footerClass ?? ""}`}>
+            <View class={`@Layout.content ${chromeWidth()} ${packClass("Screen", "footer")} ${props.footerClass ?? ""}`}>
               {props.footer?.()}
             </View>
           </Show>

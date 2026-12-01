@@ -320,12 +320,12 @@ export function readUiState(ui: Renderer, world: number): void {
 /** The UI layers a mount may be on. */
 export type UiLayer = "hud" | "menu" | "modal" | "popover" | "toast" | "tooltip" | "system";
 
-/** Mounts children at the surface layer, retaining their reactive context and lifetime. */
-export function Portal(props: { layer: UiLayer; children: UiChild }): UiChild {
+/** Mounts children at the surface layer, retaining their reactive context and lifetime. Defaults its full-screen wrapper to `pointer-events-none` so portaled overlays never block clicks outside their own content. */
+export function Portal(props: { layer: UiLayer; class?: string | undefined; children: UiChild }): UiChild {
   const ui = useContext(RendererContext);
   if (!ui) throw new Error("og.ui: Portal is used inside a mount");
   const root = ui.element("view");
-  ui.setClass(root, "absolute inset-0 grid grid-cols-1 grid-rows-1");
+  ui.setClass(root, `absolute inset-0 grid grid-cols-1 grid-rows-1 pointer-events-none ${props.class ?? ""}`);
   spread(root, { get layer() { return props.layer; } });
   insert(root, () => props.children);
   ui.insert(0, root, null);

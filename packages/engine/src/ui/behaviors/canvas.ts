@@ -212,18 +212,21 @@ export function createConnect(options: { edges: () => readonly Edge[]; center: (
  * and `range()` answers the items to make, with `overscan` rows either
  * side, and the px to leave before and after them (`padStart`, `padEnd`).
  *
- * Rows are `size` px each. A list whose rows take their size from their
- * classes is measured instead: give each made item's root
- * `onLayout={virtual.measure(index)}`, and `size` is only the estimate of
- * a row not laid out yet. A measured list may be a grid: the items that
- * share the first row are its `lanes()`, and `range()` starts on a row.
- * `offset(name)` is the `onLayout` of an element between the scroller and
- * the items' parent, whose place moves the list down the scrolled content;
- * `lead` is the `onLayout` of the space left before the made items.
+ * Uses a Fenwick tree (Binary Indexed Tree) for O(log N) `rowStart` and
+ * `rowAt` lookups even with variable measured row heights. Pass `datasetKey`
+ * (or call `reset()`) when replacing the backing dataset so stale heights are
+ * cleanly invalidated. Call `scrollToIndex(index, align)` to jump to any item.
  */
-export function createVirtualizer(options: { count: () => number; size: number; overscan?: number | undefined }) {
+export function createVirtualizer(options: {
+  count: () => number;
+  size: number;
+  overscan?: number | undefined;
+  /** Reactive key identifying the current dataset; changing it clears cached row heights. */
+  datasetKey?: (() => unknown) | undefined;
+}) {
   const offset = createSignal(0);
   const viewport = createSignal(0);
+  const scrollTarget = createSignal<number | undefined>(undefined);
   // What the made items measured: plain tables `rows` reads into lanes and row heights as `measured` counts up.
   const measured = createSignal(0);
   const boxes = new Map<number, { y: number; height: number }>();
@@ -232,43 +235,151 @@ export function createVirtualizer(options: { count: () => number; size: number; 
   let lanes = 1;
   let gap = 0;
   let top = 0;
-  // A row not laid out yet: `size`, then the mean of the first rows that were. It stays once taken, so
-  // measuring a row moves only the rows after it and the range it made is the range it needs.
+  // A row not laid out yet: `size`, then the mean of the first rows that were.
   let mean: number | undefined;
   let made = { start: 0, end: 0 };
-  // Layout answers in device px over the scale: a measure moves by less than this from one pass to the next.
-  const moved = (a: number | undefined, b: number) => a === undefined || Math.abs(a - b) > 0.01;
+  let lastDatasetKey: unknown = options.datasetKey ? options.datasetKey() : undefined;
+  let lastRowCount = 0;
+
+  // Fenwick tree (1-indexed) storing `heights.get(r) - estimate()` for each
+  // measured row `r`, giving O(log N) prefix sums and O(log N) binary-lifted `rowAt`.
+  let bit: number[] = [0];
+  let bitCap = 0;
+
   const estimate = () => mean ?? options.size;
   const rowCount = () => Math.ceil(options.count() / lanes);
-  /** Where row `row` starts, from the first row's top. */
-  const rowStart = (row: number) => {
+  // Layout answers in device px over the scale: sub-half-px jitter is ignored.
+  const moved = (a: number | undefined, b: number) => a === undefined || Math.abs(a - b) > 0.01;
+  const LANE_EPSILON = 0.5;
+
+  const nextPow2 = (n: number) => {
+    let p = 1;
+    while (p < n) p <<= 1;
+    return p;
+  };
+
+  const bitAdd = (row: number, delta: number) => {
+    for (let i = row + 1; i <= bitCap; i += i & -i) {
+      bit[i] = (bit[i] ?? 0) + delta;
+    }
+  };
+
+  const rebuildBit = (minCap = 0) => {
     const each = estimate();
-    let at = row * (each + gap);
-    for (const [r, h] of heights) if (r < row) at += h - each;
-    return at;
+    let maxRow = Math.max(minCap, rowCount());
+    for (const r of heights.keys()) if (r + 1 > maxRow) maxRow = r + 1;
+    bitCap = maxRow > 0 ? nextPow2(maxRow) : 0;
+    bit = new Array<number>(bitCap + 1).fill(0);
+    for (const [r, h] of heights) {
+      if (r < bitCap) bitAdd(r, h - each);
+    }
   };
+
+  const setRowHeight = (row: number, height: number) => {
+    const each = estimate();
+    const prev = heights.get(row);
+    heights.set(row, height);
+    if (row >= bitCap) {
+      rebuildBit(row + 1);
+    } else {
+      const oldDelta = prev === undefined ? 0 : prev - each;
+      const newDelta = height - each;
+      if (newDelta !== oldDelta) bitAdd(row, newDelta - oldDelta);
+    }
+  };
+
+  const bitSum = (count: number) => {
+    let sum = 0;
+    let i = Math.min(count, bitCap);
+    while (i > 0) {
+      sum += bit[i] ?? 0;
+      i -= i & -i;
+    }
+    return sum;
+  };
+
+  const clearHeights = () => {
+    heights.clear();
+    boxes.clear();
+    mean = undefined;
+    bit = [0];
+    bitCap = 0;
+  };
+
+  /** Where row `row` starts, from the first row's top, in O(log N). */
+  const rowStart = (row: number) => {
+    if (row <= 0) return 0;
+    const each = estimate();
+    return row * (each + gap) + bitSum(row);
+  };
+
+  /** Row index covering vertical offset `y`, in O(log N) via BIT binary lifting. */
   const rowAt = (y: number) => {
-    let lo = 0, hi = rowCount();
-    while (lo < hi) { const mid = (lo + hi) >>> 1; if (rowStart(mid + 1) <= y) lo = mid + 1; else hi = mid; }
-    return lo;
+    const count = rowCount();
+    if (y <= 0 || count <= 0) return 0;
+    const step = estimate() + gap;
+    let pos = 0;
+    let acc = 0;
+    let stepBit = 1;
+    while ((stepBit << 1) <= count) stepBit <<= 1;
+    for (let k = stepBit; k > 0; k >>= 1) {
+      const next = pos + k;
+      if (next <= count) {
+        const block = k * step + (next <= bitCap ? (bit[next] ?? 0) : 0);
+        if (acc + block <= y) {
+          pos = next;
+          acc += block;
+        }
+      }
+    }
+    return pos;
   };
+
   /** Reads the made items' boxes into lanes, row heights, the gap and the list's top; whether one changed. */
   const settle = () => {
+    let changed = false;
+    if (options.datasetKey) {
+      const nextKey = options.datasetKey();
+      if (!Object.is(nextKey, lastDatasetKey)) {
+        lastDatasetKey = nextKey;
+        clearHeights();
+        changed = true;
+      }
+    }
+    const curRows = rowCount();
+    if (curRows < lastRowCount) {
+      let pruned = false;
+      for (const r of heights.keys()) {
+        if (r >= curRows) {
+          heights.delete(r);
+          pruned = true;
+        }
+      }
+      if (pruned) {
+        rebuildBit(curRows);
+        changed = true;
+      }
+    }
+    lastRowCount = curRows;
+
     const { start, end } = made;
     for (const i of boxes.keys()) if (i < start || i >= end) boxes.delete(i);
     const first = boxes.get(start);
-    if (!first) return false;
-    let changed = false;
-    // The made items start a row, and those that share the first one's top are across it. The row is
-    // whole once an item under it is measured; until then they are the fewest it holds, and making
-    // that many to a row finds where it ends.
+    if (!first) return changed;
+    // The made items start a row; items within `LANE_EPSILON` of the first's y share the row.
     let across = 1;
-    while (start + across < end && boxes.get(start + across)?.y === first.y) across++;
+    while (start + across < end) {
+      const b = boxes.get(start + across);
+      if (!b || Math.abs(b.y - first.y) > LANE_EPSILON) break;
+      across++;
+    }
     const whole = boxes.has(start + across);
     if ((start === 0 || start + across < options.count()) && (whole ? across !== lanes : across > lanes)) {
       lanes = across;
       heights.clear();
       mean = undefined;
+      bit = [0];
+      bitCap = 0;
       changed = true;
     }
     if (start === 0 && moved(top, first.y)) { top = first.y; changed = true; }
@@ -279,7 +390,7 @@ export function createVirtualizer(options: { count: () => number; size: number; 
       let height = box.height;
       for (let k = 1; k < lanes; k++) height = Math.max(height, boxes.get(i + k)?.height ?? 0);
       const row = firstRow + (i - start) / lanes;
-      if (moved(heights.get(row), height)) { heights.set(row, height); changed = true; }
+      if (moved(heights.get(row), height)) { setRowHeight(row, height); changed = true; }
       const next = boxes.get(i + lanes);
       if (next && next.y > box.y && moved(gap, next.y - box.y - height)) { gap = next.y - box.y - height; changed = true; }
     }
@@ -287,14 +398,24 @@ export function createVirtualizer(options: { count: () => number; size: number; 
       let sum = 0;
       for (const h of heights.values()) sum += h;
       mean = sum / heights.size;
+      rebuildBit();
       changed = true;
     }
     return changed;
   };
   // Counts the changes of what was measured: one read of every box a layout pass reported.
-  const rows = createMemo<number>((n) => { measured(); return settle() ? n! + 1 : n!; }, 0);
+  const rows = createMemo<number>((n) => {
+    measured();
+    options.count();
+    options.datasetKey?.();
+    return settle() ? n! + 1 : n!;
+  }, 0);
   const startOf = (i: number) => { rows(); return rowStart(Math.floor(i / lanes)); };
-  const total = () => { rows(); return Math.max(0, rowStart(rowCount()) - gap); };
+  const total = () => {
+    rows();
+    const count = rowCount();
+    return count > 0 ? Math.max(0, rowStart(count) - gap) : 0;
+  };
   const range = createMemo(() => {
     rows();
     const count = rowCount();
@@ -305,12 +426,18 @@ export function createVirtualizer(options: { count: () => number; size: number; 
     const s = Math.max(0, Math.min(count, rowAt(from)) - over);
     const e = Math.min(count, rowAt(from + viewport()) + 1 + over);
     made = { start: s * lanes, end: Math.min(options.count(), e * lanes) };
-    return {
-      ...made,
-      // The space before stands in for rows 0..s and the gap after them; the made rows' own gaps follow it.
-      padStart: s > 0 ? Math.max(0, rowStart(s) - gap) : 0,
-      padEnd: e < count ? Math.max(0, rowStart(count) - gap - rowStart(e)) : 0,
-    };
+    const totalHeight = count > 0 ? Math.max(0, rowStart(count) - gap) : 0;
+    const hasMade = made.end > made.start;
+    const padStart = s > 0 ? Math.max(0, rowStart(s) - gap) : 0;
+    // When rows are rendered before the trailing spacer, the container's own
+    // `gap` separates the last rendered row from the trailing spacer, so
+    // `rowStart(e)` already includes that gap; when 0 rows are rendered and
+    // `padStart === 0`, no extra gap precedes the trailing spacer.
+    const padEnd =
+      e < count
+        ? Math.max(0, totalHeight - (hasMade || padStart > 0 ? rowStart(e) : Math.max(0, rowStart(e) - gap)))
+        : 0;
+    return { ...made, padStart, padEnd };
     // The first run has no range before it to compare with.
   }, undefined, { equals: (a, b) => a !== undefined && a.start === b.start && a.end === b.end && a.padStart === b.padStart && a.padEnd === b.padEnd });
   const listeners = new Set<() => void>();
@@ -318,10 +445,52 @@ export function createVirtualizer(options: { count: () => number; size: number; 
     batch(() => {
       offset.set(e.y);
       viewport.set(e.scroll?.height ?? viewport());
+      scrollTarget.set(undefined);
     });
     listeners.forEach((l) => l());
   };
+  const scrollToIndex = (index: number, align: "start" | "center" | "end" | "nearest" = "nearest"): number => {
+    rows();
+    const totalItems = options.count();
+    if (totalItems <= 0) return 0;
+    const clamped = Math.max(0, Math.min(totalItems - 1, Math.floor(index)));
+    const row = Math.floor(clamped / lanes);
+    let listTop = top;
+    for (const y of offsets.values()) listTop += y;
+    const itemTop = listTop + rowStart(row);
+    const itemHeight = heights.get(row) ?? estimate();
+    const itemBottom = itemTop + itemHeight;
+    const view = viewport();
+    const cur = offset();
+    let target = cur;
+    if (align === "start") {
+      target = itemTop;
+    } else if (align === "end") {
+      target = Math.max(0, itemBottom - view);
+    } else if (align === "center") {
+      target = Math.max(0, itemTop - Math.max(0, (view - itemHeight) * 0.5));
+    } else {
+      if (itemTop < cur) target = itemTop;
+      else if (itemBottom > cur + view) target = Math.max(0, itemBottom - view);
+    }
+    const maxScroll = Math.max(0, listTop + total() - view);
+    target = Math.max(0, Math.min(maxScroll, target));
+    batch(() => {
+      offset.set(target);
+      scrollTarget.set(target);
+    });
+    listeners.forEach((l) => l());
+    return target;
+  };
+  const reset = () => {
+    clearHeights();
+    measured.update((n) => n + 1);
+  };
   const scroller: SlotPiece<object, unknown, unknown> = {
+    host: () => {
+      const target = scrollTarget();
+      return (target !== undefined ? { scrollTop: target } : {}) as unknown as Record<never, never>;
+    },
     on: { scroll: onScroll },
   };
   return {
@@ -330,6 +499,9 @@ export function createVirtualizer(options: { count: () => number; size: number; 
     range,
     total,
     startOf,
+    scrollToIndex,
+    scrollTarget,
+    reset,
     /** How many items share a row: 1 until a measured grid's first row is laid out. */
     lanes: () => { rows(); return lanes; },
     /** Whether the list has scrolled: rows made after it are made by scrolling, not with the list. */

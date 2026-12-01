@@ -1,5 +1,6 @@
-//! World-space and UI-node anchors, edge clamping, decluttering, and
-//! tutorial spotlight cutouts.
+//! World-space and UI-node anchors, floating popup middleware (`placement`,
+//! `autoFlip`, `shift`, `availableSize`, `matchTriggerWidth`), 4-sided
+//! safe-area edge clamping, decluttering, and tutorial spotlight cutouts.
 
 use super::paint::{affine, radii};
 use super::{El, NONE, Tree};
@@ -48,10 +49,77 @@ pub(crate) enum Occlusion {
 pub(crate) enum Declutter {
     #[default]
     None,
-    /// Moved straight up clear of what it overlaps (nameplates over a crowd).
+    /// Moved up (falling back downward if hitting top safe area) clear of
+    /// what it overlaps (nameplates over a crowd).
     Stack,
     /// Hidden while it overlaps.
     Hide,
+}
+
+/// Which surface inset band an anchored node clamps within.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum SafeArea {
+    /// Device safe-area insets (`Tree::safe_insets`) + `clampMargin`.
+    #[default]
+    Safe,
+    /// HUD band insets (`Tree::hud_insets`) + `clampMargin`.
+    Hud,
+    /// Raw viewport edges + `clampMargin` only.
+    None,
+}
+
+/// Preferred side for a UI-node anchored popup (`anchorPlacement`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PlacementSide {
+    Top,
+    Bottom,
+    Left,
+    Right,
+    /// Logical inline start (`Left` in LTR, `Right` in RTL).
+    Start,
+    /// Logical inline end (`Right` in LTR, `Left` in RTL).
+    End,
+}
+
+/// Cross-axis alignment along the chosen side (`anchorPlacement`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PlacementAlign {
+    Center,
+    Start,
+    End,
+}
+
+/// Floating UI placement (`<side>` or `<side>-<align>`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Placement {
+    pub(crate) side: PlacementSide,
+    pub(crate) align: PlacementAlign,
+}
+
+impl Placement {
+    pub(crate) fn parse(s: &str) -> Option<Placement> {
+        let s = s.trim();
+        if s.is_empty() {
+            return None;
+        }
+        let (side_str, align_str) = s.split_once('-').unwrap_or((s, ""));
+        let side = match side_str {
+            "top" => PlacementSide::Top,
+            "bottom" => PlacementSide::Bottom,
+            "left" => PlacementSide::Left,
+            "right" => PlacementSide::Right,
+            "start" => PlacementSide::Start,
+            "end" => PlacementSide::End,
+            _ => return None,
+        };
+        let align = match align_str {
+            "" | "center" => PlacementAlign::Center,
+            "start" => PlacementAlign::Start,
+            "end" => PlacementAlign::End,
+            _ => return None,
+        };
+        Some(Placement { side, align })
+    }
 }
 
 /// An occluded node's opacity under `occlusion="fade"` (Unreal's and the
@@ -76,10 +144,23 @@ pub(crate) struct Anchor {
     pub(crate) declutter: Declutter,
     /// Higher keeps its place over lower when decluttering.
     pub(crate) priority: f32,
-    /// `clamp="edge"`: pinned inside the surface off it.
+    /// `clamp="edge"`: pinned inside the surface off it (or shifted for popups).
     pub(crate) clamp: bool,
-    /// `clampMargin`: how far inside the surface's edge, CSS px.
-    pub(crate) margin: f32,
+    /// `clampMargin`: 4-sided insets `[top, right, bottom, left]`, CSS px.
+    pub(crate) margin: [f32; 4],
+    /// Which viewport inset band (`safe` / `hud` / `none`) adds to `margin`.
+    pub(crate) safe_area: SafeArea,
+    /// Floating placement for `AnchorTarget::Node` popups (`None` = legacy `lift`).
+    pub(crate) placement: Option<Placement>,
+    /// Main-axis gap between trigger and popup, CSS px (default 4).
+    pub(crate) offset: f32,
+    /// Flip to opposite side when preferred side overflows (`anchorFlip`).
+    pub(crate) flip: bool,
+    /// Match popup `min-width` to trigger's drawn width (`anchorMatchWidth`).
+    pub(crate) match_width: bool,
+    /// Constrain popup `max-width`/`max-height` to available space on the
+    /// chosen side (`anchorConstrainSize`).
+    pub(crate) constrain_size: bool,
     /// `scaleAt`: world distance where scale is 1.0 (0: disabled).
     pub(crate) scale_at: f32,
     /// `scaleMin` / `scaleMax`: distance-scaling clamp bounds.
@@ -95,6 +176,8 @@ pub(crate) struct Anchor {
     /// Pinned to the surface's edge: its side (0 top, 1 right, 2 bottom,
     /// 3 left).
     pub(crate) edge: Option<u8>,
+    /// Resolved physical side after `autoFlip` for `Node` popups (0 top, 1 right, 2 bottom, 3 left).
+    pub(crate) side: Option<u8>,
     /// Behind geometry at the last tick.
     pub(crate) occluded: bool,
     pub(crate) at: [f32; 2],
@@ -103,6 +186,8 @@ pub(crate) struct Anchor {
     pub(crate) ticked: bool,
     /// Last distance scale applied at settle/paint, to detect scale-only changes.
     pub(crate) last_scale: f32,
+    /// Last applied floating layout constraints `(min_w, max_w, max_h)`.
+    pub(crate) last_constraints: [Option<f32>; 3],
 }
 
 impl El {
@@ -121,7 +206,13 @@ impl Anchor {
             declutter: Declutter::None,
             priority: 0.0,
             clamp: false,
-            margin: CLAMP_MARGIN,
+            margin: [CLAMP_MARGIN; 4],
+            safe_area: SafeArea::Safe,
+            placement: None,
+            offset: 4.0,
+            flip: true,
+            match_width: false,
+            constrain_size: false,
             scale_at: 0.0,
             scale_min: 0.5,
             scale_max: 1.5,
@@ -129,12 +220,30 @@ impl Anchor {
             lod: [0.0; 2],
             seen: None,
             edge: None,
+            side: None,
             occluded: false,
             at: [0.0; 2],
             shown: false,
             ticked: false,
             last_scale: 1.0,
+            last_constraints: [None; 3],
         }
+    }
+
+    /// Combined 4-sided `[top, right, bottom, left]` clamping margins including
+    /// the configured safe-area or HUD-band insets.
+    pub(crate) fn effective_margins(&self, safe: [f32; 4], hud: [f32; 4]) -> [f32; 4] {
+        let base = match self.safe_area {
+            SafeArea::Safe => safe,
+            SafeArea::Hud => hud,
+            SafeArea::None => [0.0; 4],
+        };
+        [
+            base[0] + self.margin[0],
+            base[1] + self.margin[1],
+            base[2] + self.margin[2],
+            base[3] + self.margin[3],
+        ]
     }
 
     /// Its opacity over what it inherits.
@@ -214,20 +323,30 @@ impl Tree {
             let seen = project(target, a.lift, ask);
             let in_range = seen.is_some_and(|s| a.max_distance <= 0.0 || s.depth <= a.max_distance);
             let seen = seen.filter(|_| in_range);
-            // The last layout's drawn box (none before the first), for
-            // whether it stays inside the clamp's margin; the settle
-            // places it with this frame's.
-            let drawn = if a.clamp && self.paints > 0 {
+            // Measure the drawn box for ALL world anchors (when laid out) so
+            // unclamped anchors cull by bounding box rather than center point.
+            let drawn = if self.paints > 0 {
                 self.anchor_box(e)
             } else {
                 [0.0; 4]
             };
+            let [ox, oy, bw, bh] = drawn;
             let on = seen.is_some_and(|s| {
-                !s.behind && s.at[0] >= 0.0 && s.at[1] >= 0.0 && s.at[0] <= w && s.at[1] <= h
+                if s.behind {
+                    return false;
+                }
+                if bw > 0.0 && bh > 0.0 {
+                    let x0 = s.at[0] + ox;
+                    let y0 = s.at[1] + oy;
+                    x0 + bw > 0.0 && x0 < w && y0 + bh > 0.0 && y0 < h
+                } else {
+                    s.at[0] >= 0.0 && s.at[1] >= 0.0 && s.at[0] <= w && s.at[1] <= h
+                }
             });
+            let eff_margins = a.effective_margins(self.safe_insets, self.hud_insets);
             let edge = seen
                 .filter(|_| a.clamp)
-                .and_then(|s| clamp_edge(s, drawn, a.margin, w, h));
+                .and_then(|s| clamp_edge(s, drawn, eff_margins, w, h));
             let occluded = if tick {
                 ask && edge.is_none() && seen.is_some_and(|s| s.occluded)
             } else {
@@ -267,15 +386,16 @@ impl Tree {
         self.refresh_data();
     }
 
-    /// Turns `e`'s engine-set `data-<name>` on or off.
-    pub(super) fn mark(&mut self, e: u32, name: &str, on: bool) {
+    /// Turns `e`'s engine-set `data-<name>` on or off. Returns `true` if changed.
+    pub(super) fn mark(&mut self, e: u32, name: &str, on: bool) -> bool {
         let attrs = &mut self.els[e as usize].attrs;
         match (attrs.binary_search_by(|a| (**a).cmp(name)), on) {
             (Err(at), true) => attrs.insert(at, name.into()),
             (Ok(at), false) => drop(attrs.remove(at)),
-            _ => return,
+            _ => return false,
         }
-        self.data_dirty = true;
+        self.mark_data_smart(e);
+        true
     }
 
     /// Anchored `e`'s drawn box from its top left, as its transform
@@ -301,38 +421,71 @@ impl Tree {
         [r[0], r[1], r[2] - r[0], r[3] - r[1]]
     }
 
-    /// Where each anchored node lands this frame, after layout: an
-    /// edge-clamped one pinned inside the margin on the line from the
-    /// surface's centre toward its target, the decluttering ones taken by
-    /// priority (higher first), then depth (nearer first), each moved up
-    /// clear of those placed before it or hidden (MapLibre's collision
-    /// pass, one direction). Repaints and moves the accessibility nodes
-    /// of what changed.
-    pub(super) fn settle_anchors(&mut self) {
-        // A node anchored to a UI node sits where that node's box is now,
-        // `lift` its x and y as fractions of that box's size.
-        for k in 0..self.anchored.len() {
-            let e = self.anchored[k];
-            let Some(&Anchor {
-                target: Some(AnchorTarget::Node(n)),
-                lift,
-                ..
-            }) = self.els[e as usize].anchored()
-            else {
-                continue;
-            };
-            let seen = self
-                .named(&self.names[n as usize])
-                .filter(|&t| t != e)
-                .and_then(|t| self.laid_box(t))
-                .map(|[x, y, bw, bh]| Sighting {
-                    at: [x + lift[0] * bw, y + lift[1] * bh],
-                    ..Sighting::default()
-                });
-            let a = self.els[e as usize].anchor.as_mut().expect("anchored");
-            (a.seen, a.edge, a.occluded, a.ticked) = (seen, None, false, seen.is_some());
+    /// Applies floating layout constraints (`matchTriggerWidth` and
+    /// `availableSize` max-width/max-height) onto an anchored popup's Taffy
+    /// style when they change.
+    fn apply_anchor_constraints(
+        &mut self,
+        e: u32,
+        min_w: Option<f32>,
+        max_w: Option<f32>,
+        max_h: Option<f32>,
+    ) {
+        let next = [min_w, max_w, max_h];
+        let prev = self.els[e as usize]
+            .anchor
+            .as_deref()
+            .map_or([None; 3], |a| a.last_constraints);
+        let close = |a: Option<f32>, b: Option<f32>| match (a, b) {
+            (None, None) => true,
+            (Some(x), Some(y)) => (x - y).abs() < 0.5,
+            _ => false,
+        };
+        if close(prev[0], next[0]) && close(prev[1], next[1]) && close(prev[2], next[2]) {
+            return;
         }
+        if let Some(a) = self.els[e as usize].anchor.as_deref_mut() {
+            a.last_constraints = next;
+        }
+        let el = &self.els[e as usize];
+        let mut s = taffy::Style::from(&el.record.layout_in(self.safe_insets, self.hud_insets));
+        s.position = taffy::Position::Absolute;
+        if el.hidden > 0 {
+            s.display = taffy::Display::None;
+        }
+        let raw_len = |v: taffy::LengthPercentageAuto| -> Option<f32> {
+            let raw = v.into_raw();
+            (raw.tag() == taffy::CompactLength::LENGTH_TAG).then(|| raw.value())
+        };
+        if let Some(mw) = min_w {
+            let cur = raw_len(s.min_size.width).unwrap_or(0.0);
+            s.min_size.width = taffy::LengthPercentageAuto::length(cur.max(mw));
+        }
+        if let Some(xw) = max_w {
+            let cur = raw_len(s.max_size.width).unwrap_or(f32::INFINITY);
+            s.max_size.width = taffy::LengthPercentageAuto::length(cur.min(xw).max(0.0));
+        }
+        if let Some(xh) = max_h {
+            let cur = raw_len(s.max_size.height).unwrap_or(f32::INFINITY);
+            s.max_size.height = taffy::LengthPercentageAuto::length(cur.min(xh).max(0.0));
+        }
+        self.arena
+            .set_style(el.node, rune_taffy::CompactStyle::from(&s));
+    }
+
+    /// Where each anchored node lands this frame, after layout:
+    /// - UI-node popups (`AnchorTarget::Node`) run native Floating middleware
+    ///   (`placement` + `autoFlip` + cross-axis `shift` + `availableSize` +
+    ///   `matchTriggerWidth`) against the trigger's transformed screen bounds
+    ///   (`drawn_box`) and 4-sided safe/HUD margins, never sliding over their
+    ///   own trigger.
+    /// - Edge-clamped world anchors pin inside 4-sided safe margins on the ray
+    ///   from the safe box center toward the target.
+    /// - Decluttering world anchors stack upward (falling back downward if
+    ///   hitting the top safe inset) or hide when no space fits.
+    pub(super) fn settle_anchors(&mut self) {
         let (w, h) = self.size;
+        let rtl = self.rtl;
         let mut order = std::mem::take(&mut self.anchor_order);
         let mut placed = std::mem::take(&mut self.anchor_placed);
         order.clear();
@@ -347,13 +500,39 @@ impl Tree {
             {
                 return None;
             }
-            self.laid_box(e as u32).filter(|r| r[2] > 0.0 && r[3] > 0.0)
+            self.drawn_box(e as u32)
+                .filter(|r| r[2] > 0.0 && r[3] > 0.0)
         }));
         let keepouts = placed.len();
         order.extend(self.anchored.iter().copied().filter(|&e| {
             let el = &self.els[e as usize];
             !el.dead && el.anchored().is_some()
         }));
+
+        // Refresh UI-node anchor trigger boxes from live transformed screen bounds.
+        let mut trigger_boxes: Vec<(u32, Option<[f32; 4]>)> = Vec::new();
+        for &e in &order {
+            let Some(&Anchor {
+                target: Some(AnchorTarget::Node(n)),
+                lift,
+                ..
+            }) = self.els[e as usize].anchored()
+            else {
+                continue;
+            };
+            let tbox = self
+                .named(&self.names[n as usize])
+                .filter(|&t| t != e)
+                .and_then(|t| self.drawn_box(t));
+            trigger_boxes.push((e, tbox));
+            let seen = tbox.map(|[x, y, bw, bh]| Sighting {
+                at: [x + lift[0] * bw, y + lift[1] * bh],
+                ..Sighting::default()
+            });
+            let a = self.els[e as usize].anchor.as_mut().expect("anchored");
+            (a.seen, a.edge, a.occluded, a.ticked) = (seen, None, false, seen.is_some());
+        }
+
         let key = |e: u32| {
             let a = self.els[e as usize].anchor.as_deref().expect("anchored");
             (a.priority, a.seen.map_or(f32::MAX, |s| s.depth))
@@ -362,23 +541,168 @@ impl Tree {
             let ((px, dx), (py, dy)) = (key(x), key(y));
             py.total_cmp(&px).then(dx.total_cmp(&dy)).then(x.cmp(&y))
         });
+
         for &e in &order {
             let [ox, oy, bw, bh] = self.anchor_box(e);
             let a = *self.els[e as usize].anchor.as_deref().expect("anchored");
+            let eff_margins = a.effective_margins(self.safe_insets, self.hud_insets);
+            let [mt, mr, mb, ml] = eff_margins;
             let mut shown = a.seen.is_some() && !(a.occluded && a.occlusion == Occlusion::Hide);
             let mut at = a.seen.map_or(a.at, |s| s.at);
-            if let Some(s) = a.seen.filter(|_| a.edge.is_some()) {
-                at = clamped(s, [ox, oy, bw, bh], a.margin, w, h);
-            } else if shown && a.clamp && matches!(a.target, Some(AnchorTarget::Node(_))) {
-                // A popup on a UI node: its drawn box shifts along each
-                // axis to stay inside the surface less the margin
-                // (Floating UI's `shift`); one wider than that keeps its
-                // start at the margin.
-                let shift =
-                    |x: f32, size: f32, extent: f32| x.min(extent - a.margin - size).max(a.margin);
-                at = [shift(at[0] + ox, bw, w) - ox, shift(at[1] + oy, bh, h) - oy];
+            let mut resolved_side: Option<u8> = None;
+
+            if matches!(a.target, Some(AnchorTarget::Node(_))) {
+                let tbox = trigger_boxes
+                    .iter()
+                    .find_map(|&(id, tb)| (id == e).then_some(tb))
+                    .flatten();
+                if shown && let (Some(placement), Some([tx, ty, tw, th])) = (a.placement, tbox) {
+                    let left = ml;
+                    let top = mt;
+                    let right = (w - mr).max(left);
+                    let bottom = (h - mb).max(top);
+                    let offset = a.offset;
+
+                    // Resolve logical Start/End to physical Left/Right.
+                    let pref_side = match placement.side {
+                        PlacementSide::Start => {
+                            if rtl {
+                                PlacementSide::Right
+                            } else {
+                                PlacementSide::Left
+                            }
+                        }
+                        PlacementSide::End => {
+                            if rtl {
+                                PlacementSide::Left
+                            } else {
+                                PlacementSide::Right
+                            }
+                        }
+                        other => other,
+                    };
+
+                    let avail_bottom = (bottom - (ty + th + offset)).max(0.0);
+                    let avail_top = ((ty - offset) - top).max(0.0);
+                    let avail_right = (right - (tx + tw + offset)).max(0.0);
+                    let avail_left = ((tx - offset) - left).max(0.0);
+
+                    // Native `autoFlip`: flip to opposite side if preferred side
+                    // overflows and the opposite side has strictly more room.
+                    let side = if a.flip {
+                        match pref_side {
+                            PlacementSide::Bottom
+                                if bh > avail_bottom && avail_top > avail_bottom =>
+                            {
+                                PlacementSide::Top
+                            }
+                            PlacementSide::Top if bh > avail_top && avail_bottom > avail_top => {
+                                PlacementSide::Bottom
+                            }
+                            PlacementSide::Right
+                                if bw > avail_right && avail_left > avail_right =>
+                            {
+                                PlacementSide::Left
+                            }
+                            PlacementSide::Left if bw > avail_left && avail_right > avail_left => {
+                                PlacementSide::Right
+                            }
+                            other => other,
+                        }
+                    } else {
+                        pref_side
+                    };
+
+                    resolved_side = Some(match side {
+                        PlacementSide::Top => 0,
+                        PlacementSide::Right => 1,
+                        PlacementSide::Bottom => 2,
+                        PlacementSide::Left => 3,
+                        _ => 2,
+                    });
+
+                    // Available size along chosen side (never encroaching on trigger).
+                    let (avail_w, avail_h) = match side {
+                        PlacementSide::Bottom => ((right - left).max(0.0), avail_bottom),
+                        PlacementSide::Top => ((right - left).max(0.0), avail_top),
+                        PlacementSide::Right => (avail_right, (bottom - top).max(0.0)),
+                        PlacementSide::Left => (avail_left, (bottom - top).max(0.0)),
+                        _ => ((right - left).max(0.0), (bottom - top).max(0.0)),
+                    };
+
+                    if a.match_width || a.constrain_size {
+                        let min_w = a.match_width.then_some(tw.min(avail_w));
+                        let max_w = a.constrain_size.then_some(avail_w);
+                        let max_h = a.constrain_size.then_some(avail_h);
+                        self.apply_anchor_constraints(e, min_w, max_w, max_h);
+                    }
+
+                    // Cross-axis alignment (RTL-aware for horizontal cross-axis) + shift.
+                    let align_h = |align: PlacementAlign| -> f32 {
+                        let physical = match align {
+                            PlacementAlign::Start if rtl => PlacementAlign::End,
+                            PlacementAlign::End if rtl => PlacementAlign::Start,
+                            other => other,
+                        };
+                        match physical {
+                            PlacementAlign::Start => tx,
+                            PlacementAlign::End => tx + tw - bw,
+                            PlacementAlign::Center => tx + (tw - bw) * 0.5,
+                        }
+                    };
+                    let align_v = |align: PlacementAlign| -> f32 {
+                        match align {
+                            PlacementAlign::Start => ty,
+                            PlacementAlign::End => ty + th - bh,
+                            PlacementAlign::Center => ty + (th - bh) * 0.5,
+                        }
+                    };
+                    let shift_axis = |pos: f32, size: f32, lo: f32, hi: f32| -> f32 {
+                        if a.clamp {
+                            pos.min(hi - size).max(lo)
+                        } else {
+                            pos
+                        }
+                    };
+
+                    // Place on the chosen side; shift ONLY along the cross axis so
+                    // popups NEVER slide back over their own trigger!
+                    let (px, py) = match side {
+                        PlacementSide::Bottom => (
+                            shift_axis(align_h(placement.align), bw, left, right),
+                            ty + th + offset,
+                        ),
+                        PlacementSide::Top => (
+                            shift_axis(align_h(placement.align), bw, left, right),
+                            ty - offset - bh,
+                        ),
+                        PlacementSide::Right => (
+                            tx + tw + offset,
+                            shift_axis(align_v(placement.align), bh, top, bottom),
+                        ),
+                        PlacementSide::Left => (
+                            tx - offset - bw,
+                            shift_axis(align_v(placement.align), bh, top, bottom),
+                        ),
+                        _ => (tx, ty + th + offset),
+                    };
+                    at = [px - ox, py - oy];
+                } else if shown && a.clamp {
+                    // Legacy lift-based UI-node anchor with 4-sided safe clamping.
+                    let shift = |x: f32, size: f32, lo: f32, hi: f32| x.min(hi - size).max(lo);
+                    at = [
+                        shift(at[0] + ox, bw, ml, w - mr) - ox,
+                        shift(at[1] + oy, bh, mt, h - mb) - oy,
+                    ];
+                }
+            } else if let Some(s) = a.seen.filter(|_| a.edge.is_some()) {
+                at = clamped(s, [ox, oy, bw, bh], eff_margins, w, h);
             } else if shown && a.declutter != Declutter::None {
-                let mut r = [at[0] + ox, at[1] + oy, bw, bh];
+                let top_bound = self.safe_insets[0];
+                let bottom_bound = (h - self.safe_insets[2]).max(top_bound);
+                let orig = [at[0] + ox, at[1] + oy, bw, bh];
+                let mut r = orig;
+                // Pass 1: stack upward (respecting top safe area).
                 for _ in keepouts..=placed.len() {
                     let Some(p) = placed[keepouts..]
                         .iter()
@@ -392,18 +716,40 @@ impl Tree {
                     }
                     r[1] = p[1] - DECLUTTER_GAP - bh;
                 }
-                // Nothing clear on the screen: hidden.
-                if r[1] < 0.0
-                    || placed[keepouts..]
+                let up_ok = shown
+                    && r[1] >= top_bound
+                    && !placed[keepouts..]
                         .iter()
-                        .any(|p| overlaps(p, &r, DECLUTTER_GAP))
-                {
+                        .any(|p| overlaps(p, &r, DECLUTTER_GAP));
+                if !up_ok && shown && a.declutter == Declutter::Stack {
+                    // Pass 2: downward fallback when top safe area blocks stacking up.
+                    let mut down = orig;
+                    for _ in keepouts..=placed.len() {
+                        let Some(p) = placed[keepouts..]
+                            .iter()
+                            .find(|p| overlaps(p, &down, DECLUTTER_GAP))
+                        else {
+                            break;
+                        };
+                        down[1] = p[1] + p[3] + DECLUTTER_GAP;
+                    }
+                    if down[1] + bh <= bottom_bound
+                        && !placed[keepouts..]
+                            .iter()
+                            .any(|p| overlaps(p, &down, DECLUTTER_GAP))
+                    {
+                        r = down;
+                    } else {
+                        shown = false;
+                    }
+                } else if !up_ok {
                     shown = false;
                 }
                 if shown {
                     at[1] = r[1] - oy;
                 }
             }
+
             if shown && !matches!(a.target, Some(AnchorTarget::Node(_))) {
                 let count = if a.declutter == Declutter::None {
                     keepouts
@@ -415,14 +761,12 @@ impl Tree {
                     .iter()
                     .any(|p| overlaps(p, &r, DECLUTTER_GAP))
                 {
-                    let [top, right, bottom, left] = self.safe_insets;
-                    let margin = if a.clamp { a.margin } else { 0.0 };
-                    let bounds = [
-                        left.max(margin),
-                        top.max(margin),
-                        w - right.max(margin),
-                        h - bottom.max(margin),
-                    ];
+                    let [st, sr, sb, sl] = if a.clamp {
+                        eff_margins
+                    } else {
+                        self.safe_insets
+                    };
+                    let bounds = [sl, st, w - sr, h - sb];
                     if let Some(r) = nearest_free(r, bounds, &placed[..count]) {
                         at = [r[0] - ox, r[1] - oy];
                     } else {
@@ -433,6 +777,7 @@ impl Tree {
                     placed.push([at[0] + ox, at[1] + oy, bw, bh]);
                 }
             }
+
             let el = &mut self.els[e as usize];
             let a = el.anchor.as_deref_mut().expect("anchored");
             let ds = a.dist_scale();
@@ -441,8 +786,21 @@ impl Tree {
                 self.sem.place(el.node, shown.then_some(at));
                 self.paint = true;
             }
+            if resolved_side != a.side {
+                a.side = resolved_side;
+                for (side_idx, name) in ["side-top", "side-right", "side-bottom", "side-left"]
+                    .into_iter()
+                    .enumerate()
+                {
+                    self.mark(e, name, resolved_side == Some(side_idx as u8));
+                }
+            }
             // An obstacle may push a clamped label past its target. Its
             // arrow follows the final placement, not the pre-avoidance edge.
+            let a = self.els[e as usize]
+                .anchor
+                .as_deref_mut()
+                .expect("anchored");
             if a.edge.is_some()
                 && let Some(s) = a.seen
             {
@@ -499,19 +857,18 @@ impl Tree {
             .map(|e| e as u32)
     }
 
-    /// `e`'s box on the surface as laid out now (x, y, width, height: its
-    /// layout transition's box, its parents' scrolls, an anchored
-    /// ancestor's place; not its transform), `None` while it or an
-    /// ancestor does not show.
-    pub(super) fn laid_box(&self, e: u32) -> Option<[f32; 4]> {
+    /// `e`'s transformed screen-space bounding box `[x, y, w, h]`, composing
+    /// its own and every ancestor's live `transform` (including motion) on
+    /// top of its laid-out position BEFORE paint (zero 1-frame lag).
+    pub(super) fn drawn_box(&self, e: u32) -> Option<[f32; 4]> {
         let size = |c: u32| {
             let n = self.els[c as usize].node;
             self.motion
                 .box_of(n)
                 .unwrap_or_else(|| self.arena.box_of(n))
         };
-        let own = size(e);
-        let (mut x, mut y) = (0.0, 0.0);
+        // Collect visible chain from root/anchor down to `e`.
+        let mut chain: Vec<u32> = Vec::new();
         let mut c = e;
         loop {
             let el = &self.els[c as usize];
@@ -524,19 +881,61 @@ impl Tree {
             }
             if let Some(a) = el.anchored() {
                 a.shown.then_some(())?;
-                (x, y) = (x + a.at[0], y + a.at[1]);
+                chain.push(c);
                 break;
             }
-            let b = size(c);
-            (x, y) = (x + b.x, y + b.y);
+            chain.push(c);
             if el.arena_parent == NONE {
                 break;
             }
-            let [sx, sy] = self.moved_by(c);
-            (x, y) = (x - sx, y - sy);
             c = el.arena_parent;
         }
-        Some([x, y, own.w, own.h])
+        // Walk top-down accumulating layout origin and composed 2D affine.
+        let mut m = [1.0f32, 0.0, 0.0, 1.0, 0.0, 0.0];
+        let mut has_xf = false;
+        let (mut x, mut y) = (0.0f32, 0.0f32);
+        let mut last_b = size(e);
+        for &node_e in chain.iter().rev() {
+            let el = &self.els[node_e as usize];
+            let b = size(node_e);
+            if let Some(a) = el.anchored() {
+                x = a.at[0];
+                y = a.at[1];
+            } else if el.arena_parent == NONE {
+                x = b.x;
+                y = b.y;
+            } else {
+                let [sx, sy] = self.moved_by(node_e);
+                x += b.x - sx;
+                y += b.y - sy;
+            }
+            let mut t = self.motion.skin(el.node, &el.record.skin).transform;
+            if let Some(a) = el.anchored() {
+                let ds = a.dist_scale();
+                t.scale = [t.scale[0] * ds, t.scale[1] * ds];
+            }
+            if !t.is_identity() {
+                let local = affine(&t, [x, y, b.w, b.h]);
+                m = mul_affine(m, local);
+                has_xf = true;
+            }
+            last_b = b;
+        }
+        if !has_xf {
+            return Some([x, y, last_b.w, last_b.h]);
+        }
+        let [a, b2, c2, d, tx, ty] = m;
+        let mut r = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+        for [px, py] in [
+            [x, y],
+            [x + last_b.w, y],
+            [x, y + last_b.h],
+            [x + last_b.w, y + last_b.h],
+        ] {
+            let (sx, sy) = (a * px + c2 * py + tx, b2 * px + d * py + ty);
+            r = [r[0].min(sx), r[1].min(sy), r[2].max(sx), r[3].max(sy)];
+        }
+        Some([r[0], r[1], r[2] - r[0], r[3] - r[1]])
     }
 
     /// Turns each spotlight's `data-lit` on while the node it names shows,
@@ -546,15 +945,12 @@ impl Tree {
         self.spotlights.retain(|&e| {
             !els[e as usize].dead && per.get(e as usize).is_some_and(|p| !p.spotlight.is_empty())
         });
-        let was = self.data_dirty;
-        self.data_dirty = false;
+        let mut changed = false;
         for k in 0..self.spotlights.len() {
             let e = self.spotlights[k];
             let lit = self.hole(e).is_some();
-            self.mark(e, "lit", lit);
+            changed |= self.mark(e, "lit", lit);
         }
-        let changed = self.data_dirty;
-        self.data_dirty |= was;
         changed
     }
 
@@ -564,7 +960,7 @@ impl Tree {
     pub(super) fn hole(&self, e: u32) -> Option<([f32; 4], [f32; 4])> {
         let name = &self.input.per.get(e as usize)?.spotlight;
         let t = self.named(name).filter(|&t| t != e)?;
-        let b = self.laid_box(t)?;
+        let b = self.drawn_box(t)?;
         let node = self.els[t as usize].node;
         let skin = self.motion.skin(node, &self.els[t as usize].record.skin);
         Some((b, radii(skin.radius, b[2], b[3])))
@@ -578,6 +974,20 @@ impl Tree {
         let at = [x - hx - hw / 2.0, y - hy - hh / 2.0];
         Some(og_draw::paint::round_box_distance(at, [hw / 2.0, hh / 2.0], r) < 0.0)
     }
+}
+
+/// Compose two 2D affine matrices `m1 * m2`, each `[a, b, c, d, tx, ty]`.
+fn mul_affine(m1: [f32; 6], m2: [f32; 6]) -> [f32; 6] {
+    let [a1, b1, c1, d1, tx1, ty1] = m1;
+    let [a2, b2, c2, d2, tx2, ty2] = m2;
+    [
+        a1 * a2 + c1 * b2,
+        b1 * a2 + d1 * b2,
+        a1 * c2 + c1 * d2,
+        b1 * c2 + d1 * d2,
+        a1 * tx2 + c1 * ty2 + tx1,
+        b1 * tx2 + d1 * ty2 + ty1,
+    ]
 }
 
 /// Whether `a` and `b` (x, y, w, h) come nearer than `gap`.
@@ -645,40 +1055,47 @@ fn nearest_free(r: [f32; 4], bounds: [f32; 4], occupied: &[[f32; 4]]) -> Option<
     best
 }
 
-/// An edge-clamped node's box centre as its sighting puts it, the screen
-/// centre, the line between them and how far along it the centre may go
-/// (the half room inside the margin on each axis over the line's run).
+/// An edge-clamped node's ray from the 4-sided safe area center toward its
+/// sighting's box center, returning `(center, dir, tx, ty)` where `tx`/`ty`
+/// are the positive ray fractions to the safe inner box edges.
 fn clamp_line(
     s: Sighting,
     drawn: [f32; 4],
-    m: f32,
+    margins: [f32; 4],
     w: f32,
     h: f32,
 ) -> ([f32; 2], [f32; 2], f32, f32) {
     let [ox, oy, bw, bh] = drawn;
-    let c = [w / 2.0, h / 2.0];
+    let [mt, mr, mb, ml] = margins;
+    let left = ml + bw * 0.5;
+    let right = (w - mr - bw * 0.5).max(left);
+    let top = mt + bh * 0.5;
+    let bottom = (h - mb - bh * 0.5).max(top);
+    let c = [(left + right) * 0.5, (top + bottom) * 0.5];
+    let hx = (right - left) * 0.5;
+    let hy = (bottom - top) * 0.5;
     let mut d = [
-        s.at[0] + ox + bw / 2.0 - c[0],
-        s.at[1] + oy + bh / 2.0 - c[1],
+        s.at[0] + ox + bw * 0.5 - c[0],
+        s.at[1] + oy + bh * 0.5 - c[1],
     ];
     if d == [0.0, 0.0] {
         d = [0.0, 1.0];
     }
-    let room = |half: f32, size: f32, run: f32| {
+    let room = |half: f32, run: f32| {
         if run == 0.0 {
             f32::INFINITY
         } else {
-            (half - m - size / 2.0).max(0.0) / run.abs()
+            half.max(0.0) / run.abs()
         }
     };
-    (c, d, room(c[0], bw, d[0]), room(c[1], bh, d[1]))
+    (c, d, room(hx, d[0]), room(hy, d[1]))
 }
 
 /// The side of the surface (0 top, 1 right, 2 bottom, 3 left) an
-/// edge-clamped node with margin `m` pins to, or `None` while its drawn
-/// box stays inside the margin.
-fn clamp_edge(s: Sighting, drawn: [f32; 4], m: f32, w: f32, h: f32) -> Option<u8> {
-    let (_, d, tx, ty) = clamp_line(s, drawn, m, w, h);
+/// edge-clamped node with 4-sided margins `[t, r, b, l]` pins to, or `None`
+/// while its drawn box stays inside the margins.
+fn clamp_edge(s: Sighting, drawn: [f32; 4], margins: [f32; 4], w: f32, h: f32) -> Option<u8> {
+    let (_, d, tx, ty) = clamp_line(s, drawn, margins, w, h);
     if !s.behind && tx >= 1.0 && ty >= 1.0 {
         return None;
     }
@@ -691,10 +1108,10 @@ fn clamp_edge(s: Sighting, drawn: [f32; 4], m: f32, w: f32, h: f32) -> Option<u8
 }
 
 /// An edge-clamped node's top left: its box centre on the line from the
-/// surface's centre toward its target, where the line leaves the margin
-/// (as a waypoint pins in Unreal's and Unity's HUD guides).
-fn clamped(s: Sighting, drawn: [f32; 4], m: f32, w: f32, h: f32) -> [f32; 2] {
-    let (c, d, tx, ty) = clamp_line(s, drawn, m, w, h);
+/// 4-sided safe area centre toward its target, where the line leaves the
+/// margins (as a waypoint pins in Unreal's and Unity's HUD guides).
+fn clamped(s: Sighting, drawn: [f32; 4], margins: [f32; 4], w: f32, h: f32) -> [f32; 2] {
+    let (c, d, tx, ty) = clamp_line(s, drawn, margins, w, h);
     let t = if s.behind {
         tx.min(ty)
     } else {

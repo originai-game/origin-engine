@@ -20,7 +20,6 @@ export default file.layout({
       ammo: { zone: 'bottom-end', order: 1, align: 'end', direction: 'column' },
       banner: { zone: 'top-center', order: 0, align: 'center', direction: 'column' },
       prompt: { zone: 'center', order: 0, align: 'center', direction: 'column' },
-      touch: { zone: 'bottom-center', order: 100, align: 'stretch', direction: 'row' },
     },
   },
   screens: {

@@ -117,9 +117,15 @@ struct El {
     queued: bool,
     /// A span's `ruby`: the annotation drawn over it, its leaf's text.
     ruby: Box<str>,
-    /// Last quantized inline width for `@container` / `@container/<name>`
-    /// elements (`< 0.0` until first measured).
+    /// Whether this element is a `<Scroll>` host element (establishes a
+    /// stacking context so scrollbar `z-10` tracks never leak outside).
+    scroller: bool,
+    /// Last quantized content-box inline width and block height for
+    /// `@container` / `@container/<name>` elements (`< 0.0` until first measured).
     container_w: f32,
+    container_h: f32,
+    /// Pending programmatic scroll target `[left, top]` applied on next clamp/paint.
+    pending_scroll: [Option<f32>; 2],
 }
 
 /// What a frame did: whether it laid out and painted.
@@ -158,6 +164,12 @@ pub struct Tree {
     /// Optional tree-wide density mode (`"compact"`, `"comfortable"`, `"touch"`,
     /// `"pad"`), exposed to `data-density-<name>:` variants.
     density: Option<Box<str>>,
+    /// Active gamepad input detected while `density` is `Auto` (`None`):
+    /// automatically exposes `data-density-pad:` until keyboard/pointer takes over.
+    auto_pad: bool,
+    /// Number of live `position: fixed` elements (fast-paths fixed subtree sync
+    /// to zero allocations when 0).
+    fixed_count: u32,
     /// What it paints (og-draw's arena, drawn by og-render's paint
     /// pass), refilled in place: its generation moves each repaint.
     pub drawn: Paint,
@@ -261,8 +273,13 @@ pub struct Tree {
     classes: ops::Classes,
     pub events: Vec<ops::Fired>,
     /// A batch changed a `data-*` prop, a class or the op tree's shape:
-    /// the data contexts are worked out again after it.
+    /// the data contexts are worked out again after it (`true` = full-tree
+    /// top-down refresh; targeted updates use `data_dirty_nodes`/`subtrees`).
     data_dirty: bool,
+    data_dirty_nodes: Vec<u32>,
+    data_dirty_subtrees: Vec<u32>,
+    /// Current paragraph base writing direction is right-to-left.
+    rtl: bool,
     /// The scheme the page's records are resolved in ([`Tree::set_resolver`]).
     page_dark: bool,
     /// The string tables op batches named (op 12), for the host to
@@ -337,7 +354,7 @@ mod particles;
 mod stacking;
 mod thumb;
 mod vcursor;
-pub(crate) use anchors::{Anchor, CLAMP_MARGIN, Declutter, Occlusion};
+pub(crate) use anchors::{Anchor, CLAMP_MARGIN, Declutter, Occlusion, Placement, SafeArea};
 pub use anchors::{AnchorTarget, Sighting};
 pub use checkpoint::{InputFieldState, TreeCheckpoint, VirtualCursorCheckpoint};
 use count::Count;
@@ -427,6 +444,8 @@ impl Tree {
             containers: Vec::new(),
             container_thresholds: std::rc::Rc::default(),
             density: None,
+            auto_pad: false,
+            fixed_count: 0,
             drawn: Paint::default(),
             sem: crate::a11y::Semantics::default(),
             abs: Vec::new(),
@@ -459,6 +478,9 @@ impl Tree {
             classes: ops::Classes::default(),
             events: Vec::new(),
             data_dirty: false,
+            data_dirty_nodes: Vec::new(),
+            data_dirty_subtrees: Vec::new(),
+            rtl: false,
             page_dark: false,
             strings: Vec::new(),
             motion: crate::motion::Motion::new(),
@@ -550,6 +572,20 @@ impl Tree {
         self.paint = true;
     }
 
+    /// Updates whether the player is currently navigating with a gamepad. When
+    /// `density` is `Auto` (`None`), gamepad input automatically activates
+    /// `data-density-pad:` across the tree.
+    pub fn set_gamepad(&mut self, pad: bool) {
+        if self.auto_pad == pad {
+            return;
+        }
+        self.auto_pad = pad;
+        if self.density.is_none() {
+            self.data_dirty = true;
+            self.paint = true;
+        }
+    }
+
     /// Shares the resolver's dynamic container-query breakpoints so `@container`
     /// widths quantize cleanly to exact query thresholds.
     pub fn set_container_thresholds(
@@ -582,9 +618,11 @@ impl Tree {
         best
     }
 
-    /// Updates quantized widths of live `@container` nodes after layout.
-    /// Returns `true` when any container crossed a breakpoint threshold.
-    fn sync_containers(&mut self) -> bool {
+    /// Updates quantized content-box widths and heights of live `@container`
+    /// nodes after layout. Returns `true` when any container crossed a
+    /// breakpoint threshold without oscillating back to a previously visited
+    /// size in the same measure pass.
+    fn sync_containers(&mut self, visited: &mut Vec<(u32, f32, f32)>) -> bool {
         let mut changed = false;
         let mut i = 0;
         while i < self.containers.len() {
@@ -594,10 +632,28 @@ impl Tree {
                 self.containers.swap_remove(i);
                 continue;
             }
-            let w = self.arena.box_of(el.node).w;
-            let q = self.quantize_container(w);
-            if self.els[e as usize].container_w != q {
-                self.els[e as usize].container_w = q;
+            let b = self.arena.box_of(el.node);
+            let content_w = (b.w - b.inset[0] - b.inset[2]).max(0.0);
+            let content_h = (b.h - b.inset[1] - b.inset[3]).max(0.0);
+            let qw = self.quantize_container(content_w);
+            let qh = self.quantize_container(content_h);
+            let prev_w = self.els[e as usize].container_w;
+            let prev_h = self.els[e as usize].container_h;
+            if prev_w != qw || prev_h != qh {
+                // Guard against cyclic `w-fit` author rules oscillating between two sizes.
+                if visited
+                    .iter()
+                    .any(|&(id, vw, vh)| id == e && vw == qw && vh == qh)
+                {
+                    i += 1;
+                    continue;
+                }
+                if prev_w >= 0.0 {
+                    visited.push((e, prev_w, prev_h));
+                }
+                self.els[e as usize].container_w = qw;
+                self.els[e as usize].container_h = qh;
+                self.mark_data_subtree(e);
                 changed = true;
             }
             i += 1;
@@ -662,6 +718,7 @@ impl Tree {
     /// in: the base direction of each, its `locl` forms and the faces its
     /// characters fall back to. A change lays every text out again.
     pub fn set_writing(&mut self, direction: Direction, locale: &str) {
+        self.rtl = direction == Direction::Rtl;
         if self.texts.set_writing(direction, locale) {
             self.arena.remeasure();
             self.paint = true;
@@ -702,11 +759,11 @@ impl Tree {
         // A parent query can resize a nested query container. Settle all
         // levels before paint, bounded by the number of query containers;
         // cyclic author rules cannot spin forever.
+        let mut visited_containers = Vec::new();
         for _ in 0..self.containers.len() {
-            if !laid_out || !self.sync_containers() {
+            if !laid_out || !self.sync_containers(&mut visited_containers) {
                 break;
             }
-            self.data_dirty = true;
             self.refresh_data();
             self.compose_paras();
             let texts = &mut self.texts;
@@ -734,6 +791,45 @@ impl Tree {
         laid_out
     }
 
+    /// Settles anchors, flushes any `data-edge-*` / `data-side-*` changes
+    /// before paint (zero 1-frame arrow lag), and runs at most one bounded
+    /// layout pass when floating constraints (`matchTriggerWidth` /
+    /// `availableSize`) or edge-arrow styles resize an anchored node.
+    fn settle_and_refresh_anchors(&mut self, fonts: &mut Collection) -> bool {
+        self.settle_anchors();
+        let mut relaid = false;
+        if self.has_data_dirty() {
+            self.refresh_data();
+            self.paint = true;
+        }
+        if self.arena.is_dirty() {
+            let (w, h) = self.size;
+            self.compose_paras();
+            let texts = &mut self.texts;
+            if self.arena.layout(w, h, &mut |id, t, run, avail| {
+                texts.measure(fonts, id, t, run, avail)
+            }) {
+                self.clamp_scrolls();
+                if self.fit_thumbs() {
+                    let texts = &mut self.texts;
+                    self.arena.layout(w, h, &mut |id, t, run, avail| {
+                        texts.measure(fonts, id, t, run, avail)
+                    });
+                    self.clamp_scrolls();
+                }
+                let arena = &self.arena;
+                self.motion.relayout(|n| arena.box_of(n));
+                self.settle_anchors();
+                if self.has_data_dirty() {
+                    self.refresh_data();
+                }
+                self.paint = true;
+                relaid = true;
+            }
+        }
+        relaid
+    }
+
     /// Samples motion at the tick's time, lays out what is dirty and paints
     /// again when anything changed or moves: whether it laid out, and
     /// whether it painted.
@@ -751,13 +847,20 @@ impl Tree {
         let moving = self.motion.tick_at(self.time) | !self.counts.is_empty();
         self.roll();
         self.settle_exits();
-        let laid_out = self.measure(fonts);
+        let mut laid_out = self.measure(fonts);
+        if !laid_out
+            && self.els.iter().any(|el| {
+                !el.dead && (el.pending_scroll[0].is_some() || el.pending_scroll[1].is_some())
+            })
+        {
+            self.clamp_scrolls();
+        }
         let (w, h) = self.size;
         // A box that moved slides there when it transitions its layout.
         let arena = &self.arena;
         self.motion.relayout(|n| arena.box_of(n));
         if !self.anchored.is_empty() {
-            self.settle_anchors();
+            laid_out |= self.settle_and_refresh_anchors(fonts);
         }
         // A spotlight's `data-lit` follows whether its node shows; what
         // its classes and its group's read of it change lays out again.
@@ -768,11 +871,12 @@ impl Tree {
                 texts.measure(fonts, id, t, run, avail)
             }) {
                 self.clamp_scrolls();
+                laid_out = true;
             }
             let arena = &self.arena;
             self.motion.relayout(|n| arena.box_of(n));
             if !self.anchored.is_empty() {
-                self.settle_anchors();
+                laid_out |= self.settle_and_refresh_anchors(fonts);
             }
             self.paint = true;
         }

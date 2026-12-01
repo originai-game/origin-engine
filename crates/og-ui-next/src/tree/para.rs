@@ -264,8 +264,28 @@ impl Tree {
                     else {
                         continue;
                     };
-                    text.push_str(drawn);
                     let mut run = *run;
+                    // Apply per-span `text-transform` and `whitespace-nowrap`
+                    // (converting spaces/hyphens to non-breaking equivalents so
+                    // `nowrap` spans stay intact inside wrapping paragraphs).
+                    let mut transformed = String::new();
+                    let span_text: &str =
+                        if crate::text::apply_transform(drawn, run.transform, &mut transformed) {
+                            &transformed
+                        } else {
+                            drawn
+                        };
+                    if run.nowrap {
+                        for ch in span_text.chars() {
+                            match ch {
+                                ' ' => text.push('\u{00A0}'),
+                                '-' => text.push('\u{2011}'),
+                                c => text.push(c),
+                            }
+                        }
+                    } else {
+                        text.push_str(span_text);
+                    }
                     // Under a ruby its line is taller by the annotation
                     // above it and as much below, so it sits centred.
                     if ruby {

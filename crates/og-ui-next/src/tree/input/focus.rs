@@ -275,6 +275,11 @@ impl Tree {
     /// With nothing focused it lands on the first stop. Whether a stop
     /// took it.
     pub fn nav(&mut self, dir: og_input::frame::Nav) -> bool {
+        self.set_gamepad(true);
+        self.nav_step(dir)
+    }
+
+    fn nav_step(&mut self, dir: og_input::frame::Nav) -> bool {
         self.sync_modals();
         self.settle_autofocus();
         self.tab_stops();
@@ -397,6 +402,7 @@ impl Tree {
     /// nearest around it that listens, hears `key` with the code. Whether
     /// an op node took it.
     pub fn key(&mut self, code: &str, shift: bool, ctrl: bool, alt: bool, meta: bool) -> bool {
+        self.set_gamepad(false);
         self.sync_modals();
         self.settle_autofocus();
         if code == "Tab" && !(ctrl || alt || meta) {
@@ -489,7 +495,7 @@ impl Tree {
             && !own
             && !(shift || ctrl || alt || meta)
         {
-            return self.nav(dir);
+            return self.nav_step(dir);
         }
         let f = self.input.focus;
         if f == NONE {
@@ -557,6 +563,9 @@ impl Tree {
     /// no one around lists presses it, unless its key did this frame.
     /// Whether an op node took it.
     pub fn action(&mut self, name: &str) -> bool {
+        if !self.input.keyed {
+            self.set_gamepad(true);
+        }
         self.sync_modals();
         self.settle_autofocus();
         // `confirm` picks the focused draggable up or puts a carried node

@@ -10,6 +10,9 @@ impl Tree {
     /// that hears `onSwipe` swipes it (NSH's `VelocityTracker`). Each
     /// pointer keeps the element it went down on.
     pub fn touches(&mut self, pointers: &og_input::Pointers) {
+        if pointers.pressed != 0 {
+            self.set_gamepad(false);
+        }
         let hears: u32 = OpEvent::Pinch.bit() | OpEvent::Rotate.bit() | OpEvent::Swipe.bit();
         let ms = self.time * 1000.0;
         let at = |id: u32| {

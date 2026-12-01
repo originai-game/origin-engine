@@ -91,8 +91,8 @@ export class Renderer {
   private readonly listClass = new Map<number, string>();
   /** Each node's children as the renderer put them, to free their ids with it. */
   private readonly kids = new Map<number, Set<number>>();
-  /** Each `Scroll`'s built-in bar track. */
-  private readonly bars = new Map<number, number>();
+  /** Each `Scroll`'s built-in vertical & horizontal bar tracks `[verticalId, horizontalId]`. */
+  private readonly bars = new Map<number, [number, number]>();
   /** A viewport's intrinsic document; only the viewport participates in its parent's flex sizing. */
   private readonly documents = new Map<number, UiNode>();
   private readonly parents = new Map<number, number>();
@@ -174,31 +174,51 @@ export class Renderer {
     }
     return node;
   }
+  private static readonly VBAR_CLASS = "@Scrollbar.track";
+  private static readonly HBAR_CLASS = "@Scrollbar.track top-auto bottom-0.5 start-1 end-1 w-auto h-2.5 pointer-coarse:h-1.5 flex-row items-center";
+
   /**
-   * A `Scroll`'s own bar (NSH base's built-in bars): a track pinned over
-   * its edge, drawn by the pack (`Scrollbar.track`, `Scrollbar.thumb`),
-   * whose thumb the tree sizes and moves with the scroll; `scrollbar={false}`
-   * hides it.
+   * A `Scroll`'s own dual-axis bars (vertical + horizontal): each track sits
+   * pinned over its edge (`Scrollbar.track`, `Scrollbar.thumb`), whose thumb
+   * the tree sizes and moves along that axis and automatically hides while
+   * that axis has no overflow. `scrollbar={false}` hides both; `"x"` or `"y"`
+   * shows only one axis.
    */
   private scrollbar(scroll: UiNode): void {
-    const track = this.alloc();
-    const thumb = this.alloc();
-    this.bars.set(scroll.id, track.id);
+    const vTrack = this.alloc();
+    const vThumb = this.alloc();
+    const hTrack = this.alloc();
+    const hThumb = this.alloc();
+    this.bars.set(scroll.id, [vTrack.id, hTrack.id]);
     this.ops.push(
-      { op: "create", id: track.id, tag: "view" },
-      { op: "setClass", id: track.id, text: "@Scrollbar.track" },
-      { op: "setProp", id: track.id, name: "pinned", value: "true" },
-      { op: "setProp", id: track.id, name: "role", value: "scrollbar" },
-      { op: "create", id: thumb.id, tag: "view" },
-      { op: "setClass", id: thumb.id, text: "@Scrollbar.thumb" },
-      { op: "setProp", id: thumb.id, name: "thumb", value: "." },
-      { op: "insert", parent: track.id, child: thumb.id, before: APPEND },
-      { op: "insert", parent: scroll.id, child: track.id, before: APPEND },
+      { op: "create", id: vTrack.id, tag: "view" },
+      { op: "setClass", id: vTrack.id, text: Renderer.VBAR_CLASS },
+      { op: "setProp", id: vTrack.id, name: "pinned", value: "true" },
+      { op: "setProp", id: vTrack.id, name: "role", value: "scrollbar" },
+      { op: "setProp", id: vTrack.id, name: "data-axis", value: "y" },
+      { op: "create", id: vThumb.id, tag: "view" },
+      { op: "setClass", id: vThumb.id, text: "@Scrollbar.thumb" },
+      { op: "setProp", id: vThumb.id, name: "thumb", value: "." },
+      { op: "insert", parent: vTrack.id, child: vThumb.id, before: APPEND },
+      { op: "insert", parent: scroll.id, child: vTrack.id, before: APPEND },
+      { op: "create", id: hTrack.id, tag: "view" },
+      { op: "setClass", id: hTrack.id, text: Renderer.HBAR_CLASS },
+      { op: "setProp", id: hTrack.id, name: "pinned", value: "true" },
+      { op: "setProp", id: hTrack.id, name: "role", value: "scrollbar" },
+      { op: "setProp", id: hTrack.id, name: "data-axis", value: "x" },
+      { op: "create", id: hThumb.id, tag: "view" },
+      { op: "setClass", id: hThumb.id, text: "@Scrollbar.thumb" },
+      { op: "setProp", id: hThumb.id, name: "thumb", value: "." },
+      { op: "insert", parent: hTrack.id, child: hThumb.id, before: APPEND },
+      { op: "insert", parent: scroll.id, child: hTrack.id, before: APPEND },
     );
-    this.parents.set(thumb.id, track.id);
-    this.parents.set(track.id, scroll.id);
-    this.kids.set(track.id, new Set([thumb.id]));
-    this.kids.set(scroll.id, new Set([track.id]));
+    this.parents.set(vThumb.id, vTrack.id);
+    this.parents.set(vTrack.id, scroll.id);
+    this.parents.set(hThumb.id, hTrack.id);
+    this.parents.set(hTrack.id, scroll.id);
+    this.kids.set(vTrack.id, new Set([vThumb.id]));
+    this.kids.set(hTrack.id, new Set([hThumb.id]));
+    this.kids.set(scroll.id, new Set([vTrack.id, hTrack.id]));
   }
   text(value: string): UiNode {
     const node = this.alloc();
@@ -252,7 +272,13 @@ export class Renderer {
     }
     const bar = name === "scrollbar" ? this.bars.get(node.id) : undefined;
     if (bar !== undefined) {
-      this.ops.push({ op: "setClass", id: bar, text: value === "false" ? "@Scrollbar.track hidden" : "@Scrollbar.track" });
+      const [vBar, hBar] = bar;
+      const showV = value !== "false" && value !== "x";
+      const showH = value !== "false" && value !== "y";
+      this.ops.push(
+        { op: "setClass", id: vBar, text: showV ? Renderer.VBAR_CLASS : `${Renderer.VBAR_CLASS} hidden` },
+        { op: "setClass", id: hBar, text: showH ? Renderer.HBAR_CLASS : `${Renderer.HBAR_CLASS} hidden` },
+      );
       return;
     }
     this.ops.push({ op: "setProp", id: node.id, name, value });

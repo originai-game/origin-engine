@@ -25,7 +25,7 @@ export default file.layout({
         direction: 'column',
         overrides: {
           phonePortrait: { compact: true },
-          phoneLandscape: { compact: true },
+          phoneLandscape: { zone: 'top-start', order: 0, align: 'start', compact: true },
         },
       },
       abilities: {
@@ -35,7 +35,7 @@ export default file.layout({
         direction: 'row',
         overrides: {
           phonePortrait: { compact: true },
-          phoneLandscape: { compact: true },
+          phoneLandscape: { zone: 'top-start', order: 1, align: 'start', compact: true },
         },
       },
       ammo: {
@@ -45,10 +45,9 @@ export default file.layout({
         direction: 'column',
         overrides: {
           phonePortrait: { compact: true },
-          phoneLandscape: { compact: true },
+          phoneLandscape: { zone: 'top-center', order: 1, align: 'center', compact: true },
         },
       },
-      touch: { zone: 'bottom-center', order: 100, align: 'stretch', direction: 'row' },
     },
   },
   screens: {

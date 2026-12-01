@@ -22,20 +22,24 @@ struct Node {
     space: crate::record::Spacing,
     /// Its `orbit-*`: where its children sit ([`Arena::set_orbit`]).
     orbit: Option<[f32; 3]>,
+    /// Whether this node is a `@container` / `@container/<name>` query container
+    /// (applies Taffy layout containment and zero auto min-inline-size).
+    container: bool,
     /// A text leaf's text and how it runs.
     text: Option<(String, Run)>,
-    /// A text leaf's last three measures (min, max and constrained), by the width given
-    /// ([`Avail::key`]; `EMPTY`: unused): layout asks the same sizes many
-    /// times, and a measure breaks lines. Cleared when its text or run
+    /// A text leaf's recent measures (min, max and constrained widths), by the
+    /// width given ([`Avail::key`]; `EMPTY`: unused): layout asks the same sizes
+    /// many times, and a measure breaks lines. Cleared when its text or run
     /// changes.
-    memo: std::cell::Cell<[(u32, f32, f32); 3]>,
+    memo: std::cell::Cell<[(u32, f32, f32); MEMO_SLOTS]>,
     slot: SlotId,
     /// Released back to [`Arena::free`], awaiting reuse.
     dead: bool,
 }
 
 const EMPTY: u32 = u32::MAX - 1;
-const NO_MEMO: [(u32, f32, f32); 3] = [(EMPTY, 0.0, 0.0); 3];
+const MEMO_SLOTS: usize = 8;
+const NO_MEMO: [(u32, f32, f32); MEMO_SLOTS] = [(EMPTY, 0.0, 0.0); MEMO_SLOTS];
 
 /// How a text leaf's text runs: what its layout is made from, resolved
 /// from its element's record ([`crate::record::Text`]).
@@ -215,6 +219,7 @@ impl Arena {
             n.style = CompactStyle::default();
             n.space = crate::record::Spacing::default();
             n.orbit = None;
+            n.container = false;
             n.text = None;
             n.memo.set(NO_MEMO);
             n.slot = DETACHED;
@@ -229,6 +234,7 @@ impl Arena {
                 style: CompactStyle::default(),
                 space: crate::record::Spacing::default(),
                 orbit: None,
+                container: false,
                 text: None,
                 memo: std::cell::Cell::new(NO_MEMO),
                 // Not laid out yet: an empty box until a reconcile reaches it.
@@ -360,6 +366,16 @@ impl Arena {
         }
     }
 
+    /// Marks whether `id` is a CSS `@container` query container (enables Taffy
+    /// layout containment and inline-size containment clamping so descendants
+    /// cannot oscillate the container's own width across multi-pass queries).
+    pub fn set_container(&mut self, id: Id, container: bool) {
+        if self.nodes[id as usize].container != container {
+            self.nodes[id as usize].container = container;
+            self.touch(id, true);
+        }
+    }
+
     /// Sets a text leaf's text; the same text marks nothing.
     pub fn set_text(&mut self, id: Id, text: &str) {
         let n = &mut self.nodes[id as usize];
@@ -446,6 +462,8 @@ impl Arena {
         n.memo.set(NO_MEMO);
         n.style = CompactStyle::default();
         n.space = crate::record::Spacing::default();
+        n.orbit = None;
+        n.container = false;
         self.free.push(id);
         self.dirty = true;
         self.structure = true;
@@ -566,11 +584,20 @@ impl Arena {
                         let n = &nodes[i];
                         let key = avail.key();
                         let mut memo = n.memo.get();
-                        let (w, h) = match memo.iter().find(|m| m.0 == key) {
-                            Some(&(_, w, h)) => (w, h),
+                        let (w, h) = match memo.iter().position(|m| m.0 == key) {
+                            Some(pos) => {
+                                let entry = memo[pos];
+                                if pos > 0 {
+                                    memo.copy_within(0..pos, 1);
+                                    memo[0] = entry;
+                                    n.memo.set(memo);
+                                }
+                                (entry.1, entry.2)
+                            }
                             None => {
                                 let (w, h) = measure(i as Id, text, run, avail);
-                                memo = [(key, w, h), memo[0], memo[1]];
+                                memo.copy_within(0..MEMO_SLOTS - 1, 1);
+                                memo[0] = (key, w, h);
                                 n.memo.set(memo);
                                 (w, h)
                             }
@@ -669,30 +696,39 @@ impl Arena {
 /// The slot of a node the last reconcile did not reach.
 const DETACHED: SlotId = SlotId(u32::MAX);
 
-/// `i`'s style with the margin its parent's `space-*` gives it: every
-/// child but the last, on a side its own margin leaves at 0.
+/// `i`'s style with the margin its parent's `space-*` gives it (every child
+/// but the last, on a side its own margin leaves at 0) and `@container`
+/// inline-size/layout containment when `n.container` is set.
 fn spaced(nodes: &[Node], i: Id) -> CompactStyle {
     let n = &nodes[i as usize];
-    let Some(p) = nodes.get(n.parent as usize) else {
-        return n.style.clone();
-    };
-    let space = p.space;
-    if space == crate::record::Spacing::default() || p.children.last() == Some(&i) {
+    let p_space = nodes
+        .get(n.parent as usize)
+        .filter(|p| p.space != crate::record::Spacing::default() && p.children.last() != Some(&i))
+        .map(|p| p.space);
+    if p_space.is_none() && !n.container {
         return n.style.clone();
     }
     let mut s = taffy::Style::from(&n.style);
-    let zero = taffy::LengthPercentageAuto::length(0.0);
-    let m = &mut s.margin;
-    if let Some((v, left)) = space.x {
-        let side = if left { &mut m.left } else { &mut m.right };
-        if *side == zero {
-            *side = v;
+    if let Some(space) = p_space {
+        let zero = taffy::LengthPercentageAuto::length(0.0);
+        let m = &mut s.margin;
+        if let Some((v, left)) = space.x {
+            let side = if left { &mut m.left } else { &mut m.right };
+            if *side == zero {
+                *side = v;
+            }
+        }
+        if let Some((v, top)) = space.y {
+            let side = if top { &mut m.top } else { &mut m.bottom };
+            if *side == zero {
+                *side = v;
+            }
         }
     }
-    if let Some((v, top)) = space.y {
-        let side = if top { &mut m.top } else { &mut m.bottom };
-        if *side == zero {
-            *side = v;
+    if n.container {
+        s.contain = s.contain.union(taffy::Contain::LAYOUT);
+        if s.min_size.width.is_auto() {
+            s.min_size.width = taffy::LengthPercentageAuto::length(0.0);
         }
     }
     CompactStyle::from(&s)

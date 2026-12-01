@@ -86,6 +86,7 @@ impl Tree {
                     // An `Input` shows its text in a text leaf of its own.
                     let e = self.create(id, kind, tag == UiHostTag::Input)?;
                     self.input.per[e as usize].scroller = tag == UiHostTag::Scroll;
+                    self.els[e as usize].scroller = tag == UiHostTag::Scroll;
                     if tag == UiHostTag::Line {
                         self.els[e as usize].line = Some(Box::default());
                     }
@@ -125,6 +126,10 @@ impl Tree {
                         continue;
                     }
                     let old = self.els[e as usize].class;
+                    let old_desc = class
+                        && (self.classes.has_container(old)
+                            || self.classes.groups(old).next().is_some()
+                            || self.els[e as usize].record.scheme.is_some());
                     let new = self.classes.with(old, class, text);
                     self.swap_class(e, new);
                     if class {
@@ -136,8 +141,14 @@ impl Tree {
                             per.slot = slot.unwrap_or("").into();
                         }
                     }
-                    self.data_dirty |= class;
                     self.restyle(e);
+                    if class {
+                        if old_desc {
+                            self.mark_data_subtree(e);
+                        } else {
+                            self.mark_data_smart(e);
+                        }
+                    }
                 }
                 // setProp
                 UiOp::SetProp(op) => {
@@ -445,6 +456,10 @@ impl Tree {
                                         "edge-right",
                                         "edge-bottom",
                                         "edge-left",
+                                        "side-top",
+                                        "side-right",
+                                        "side-bottom",
+                                        "side-left",
                                         "occluded",
                                         "lod-near",
                                         "lod-mid",
@@ -458,16 +473,43 @@ impl Tree {
                             }
                             self.paint = true;
                         }
+                        // Programmatic scroll positioning (`scrollTop` / `scrollLeft`),
+                        // e.g. from `createVirtualizer.scrollToIndex`.
+                        "scrollTop" | "scrollLeft" => {
+                            let axis = usize::from(name == "scrollTop");
+                            let v = value.trim().parse::<f32>().ok().filter(|n| n.is_finite());
+                            self.els[e as usize].pending_scroll[axis] = v;
+                            if v.is_some() {
+                                self.paint = true;
+                            }
+                        }
                         // How the host places it (§2.2): `lift` a world
                         // offset, `occlusion` none, fade or hide behind
                         // geometry, `declutter` none, stack or hide over
                         // another, `priority` which keeps its place,
                         // `clamp` edge pins it inside the screen,
-                        // `clampMargin` px from its edge, `scaleAt` /
-                        // `scaleMin` / `scaleMax` distance scaling,
+                        // `clampMargin` 1/2/4-sided px from its edge,
+                        // `anchorPlacement`/`anchorOffset`/`anchorFlip`/
+                        // `anchorMatchWidth`/`anchorConstrainSize`/
+                        // `anchorSafeArea` floating positioning middleware,
+                        // `scaleAt` / `scaleMin` / `scaleMax` distance scaling,
                         // `maxDistance` depth culling, `lod` `[near, far]`.
-                        "lift" | "occlusion" | "declutter" | "priority" | "clamp"
-                        | "clampMargin" | "scaleAt" | "scaleMin" | "scaleMax" | "maxDistance"
+                        "lift"
+                        | "occlusion"
+                        | "declutter"
+                        | "priority"
+                        | "clamp"
+                        | "clampMargin"
+                        | "anchorPlacement"
+                        | "anchorOffset"
+                        | "anchorFlip"
+                        | "anchorMatchWidth"
+                        | "anchorConstrainSize"
+                        | "anchorSafeArea"
+                        | "scaleAt"
+                        | "scaleMin"
+                        | "scaleMax"
+                        | "maxDistance"
                         | "lod" => {
                             let a = self.els[e as usize]
                                 .anchor
@@ -501,7 +543,45 @@ impl Tree {
                                 "priority" => a.priority = v.parse().unwrap_or(0.0),
                                 "clamp" => a.clamp = v == "edge",
                                 "clampMargin" => {
-                                    a.margin = v.parse().unwrap_or(super::CLAMP_MARGIN)
+                                    let vals: Vec<f32> = v
+                                        .split([',', ' '])
+                                        .filter(|t| !t.is_empty())
+                                        .filter_map(|t| {
+                                            t.parse::<f32>().ok().filter(|n| n.is_finite())
+                                        })
+                                        .collect();
+                                    a.margin = match vals.as_slice() {
+                                        [all] => [*all; 4],
+                                        [vert, horiz] => [*vert, *horiz, *vert, *horiz],
+                                        [t, r, b, l, ..] => [*t, *r, *b, *l],
+                                        _ => [super::CLAMP_MARGIN; 4],
+                                    };
+                                }
+                                "anchorPlacement" => {
+                                    a.placement = super::Placement::parse(v);
+                                }
+                                "anchorOffset" => {
+                                    a.offset = v
+                                        .parse::<f32>()
+                                        .ok()
+                                        .filter(|n| n.is_finite())
+                                        .unwrap_or(4.0);
+                                }
+                                "anchorFlip" => {
+                                    a.flip = !matches!(v, "false" | "0" | "none");
+                                }
+                                "anchorMatchWidth" => {
+                                    a.match_width = !matches!(v, "" | "false" | "0" | "null");
+                                }
+                                "anchorConstrainSize" => {
+                                    a.constrain_size = !matches!(v, "" | "false" | "0" | "null");
+                                }
+                                "anchorSafeArea" => {
+                                    a.safe_area = match v {
+                                        "hud" => super::SafeArea::Hud,
+                                        "none" => super::SafeArea::None,
+                                        _ => super::SafeArea::Safe,
+                                    };
                                 }
                                 "scaleAt" => {
                                     a.scale_at = v
@@ -650,7 +730,7 @@ impl Tree {
                                 let at = attrs.binary_search(&equality).unwrap_or_else(|at| at);
                                 attrs.insert(at, equality);
                             }
-                            self.data_dirty = true;
+                            self.mark_data_smart(e);
                         }
                         // Mount layer rank (`hud` .. `system`), read by `Tree::order` on root mounts.
                         "layer" => {
@@ -740,12 +820,23 @@ impl Tree {
                     let before = sibling.map(|e| self.els[e as usize].node);
                     // The paragraph it leaves and the one it joins lay out again.
                     self.para_touch(self.els[child as usize].parent);
-                    self.arena
-                        .attach(self.els[child as usize].node, pnode, before);
                     self.set_parent(child, p, sibling);
-                    self.els[child as usize].arena_parent = p;
+                    if self.els[child as usize].record.fixed {
+                        self.arena.attach(self.els[child as usize].node, 0, None);
+                        self.els[child as usize].arena_parent = NONE;
+                    } else {
+                        let arena_before = if p == NONE {
+                            before
+                        } else {
+                            self.arena_before(p, child)
+                        };
+                        self.arena
+                            .attach(self.els[child as usize].node, pnode, arena_before);
+                        self.els[child as usize].arena_parent = p;
+                    }
+                    self.sync_fixed_subtree(child, true);
                     self.para_touch(child);
-                    self.data_dirty = true;
+                    self.mark_data_subtree(child);
                     let held = self.leaving.iter().any(|l| l.0 == child)
                         && !self.motion.exiting(self.els[child as usize].node);
                     self.leaving.retain(|l| l.0 != child);
@@ -867,6 +958,7 @@ impl Tree {
                         continue;
                     }
                     self.arena.detach(self.els[child as usize].node);
+                    self.sync_fixed_subtree(child, false);
                     self.set_parent(child, NONE, None);
                     self.els[child as usize].arena_parent = NONE;
                     self.ordered = false;

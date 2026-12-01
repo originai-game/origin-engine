@@ -24,6 +24,7 @@ interface DockEntry {
   readonly id: number;
   readonly slot: () => string;
   readonly resolved: Accessor<UiHudSlot>;
+  readonly asSheet: () => boolean;
   readonly class: () => string | undefined;
   readonly label: () => string | undefined;
   readonly onClose: () => ((e: UiEvent) => void) | undefined;
@@ -63,14 +64,28 @@ const ALIGN_CLASS: Record<UiLayoutAlign, string> = {
 const ZONE_BASE: Record<UiHudZone, string> = {
   "top-start": "flex-col items-start justify-start @Layout.text col-start-1",
   "top-center": "flex-col items-center justify-start @Layout.text col-start-2 justify-self-center",
-  "top-end": "flex-col items-end justify-start @Layout.text col-start-3 justify-self-end ms-auto",
+  "top-end": "flex-col items-end justify-start @Layout.text col-start-3 justify-self-end",
   "center-start": "flex-col items-start justify-center @Layout.text col-start-1",
   center: "flex-col items-center justify-center @Layout.text col-start-2 justify-self-center",
-  "center-end": "flex-col items-end justify-center @Layout.text col-start-3 justify-self-end ms-auto",
+  "center-end": "flex-col items-end justify-center @Layout.text col-start-3 justify-self-end",
   "bottom-start": "flex-col items-start justify-end @Layout.text col-start-1",
   "bottom-center": "flex-col items-center justify-end @Layout.text col-start-2 justify-self-center",
-  "bottom-end": "flex-col items-end justify-end @Layout.text col-start-3 justify-self-end ms-auto",
+  "bottom-end": "flex-col items-end justify-end @Layout.text col-start-3 justify-self-end",
   floating: "absolute inset-0 pointer-events-none",
+};
+
+/** Corner-anchored `transform-origin` per zone so scaled docks stay pinned to their edge. */
+const ZONE_ORIGIN: Record<UiHudZone, string> = {
+  "top-start": "0% 0%",
+  "top-center": "50% 0%",
+  "top-end": "100% 0%",
+  "center-start": "0% 50%",
+  center: "50% 50%",
+  "center-end": "100% 50%",
+  "bottom-start": "0% 100%",
+  "bottom-center": "50% 100%",
+  "bottom-end": "100% 100%",
+  floating: "50% 50%",
 };
 
 export interface HudDockProps {
@@ -82,11 +97,13 @@ export interface HudDockProps {
   fallbackZone?: UiHudZone | undefined;
   /** Override the sort order within the docking zone. */
   order?: number | undefined;
+  /** Opt-in: present this dock as a modal bottom sheet on short landscape phones (`phoneLandscape`). Default `false` so non-modal HUD prompts are never hijacked. */
+  asSheet?: boolean | undefined;
   /** Extra classes applied to the docked wrapper. */
   class?: string | undefined;
-  /** Accessible name when a centre panel is presented as a sheet. */
+  /** Accessible name when presented as a sheet. */
   label?: string | undefined;
-  /** Dismiss a centre panel when the short-phone stage presents it as a sheet. The game owns its visibility. */
+  /** Dismiss a sheet-presented dock on `phoneLandscape`. The game owns its visibility. */
   onClose?: ((e: UiEvent) => void) | undefined;
   /** HUD content, or a render callback receiving the reactive resolved `UiHudSlot`. */
   children?: UiChild | ((slot: Accessor<UiHudSlot>) => UiChild);
@@ -126,6 +143,7 @@ export function HudDock(props: HudDockProps): UiChild {
             gap: resolved().gap,
             opacity: resolved().opacity < 1 ? resolved().opacity : undefined,
             transform: resolved().scale !== 1 ? `scale(${resolved().scale})` : undefined,
+            transformOrigin: resolved().scale !== 1 ? ZONE_ORIGIN[resolved().zone] : undefined,
           }}
         >
           {render()}
@@ -142,6 +160,7 @@ export function HudDock(props: HudDockProps): UiChild {
       id,
       slot: () => props.slot,
       resolved,
+      asSheet: () => props.asSheet === true,
       class: () => props.class,
       label: () => props.label,
       onClose: () => props.onClose,
@@ -156,7 +175,7 @@ export interface HudStageProps {
   class?: string | undefined;
   /** Extra classes on the layout-rule padded stage, after pack/layout variants. */
   stageClass?: string | undefined;
-  /** Optional on-screen touch controls (`<TouchControls ... />`), over the whole HUD band; bottom zones clear them by `useLayout().hud.touchClearance`. */
+  /** Optional on-screen touch controls (`<TouchControls ... />`), over the whole HUD band; bottom zones clear them dynamically by `useLayout().hud.touchClearance`. */
   touch?: (() => UiChild) | undefined;
   /** `<HudDock slot="...">` entries plus any full-screen playfield overlays (crosshairs, hit indicators). */
   children?: UiChild;
@@ -165,19 +184,23 @@ export interface HudStageProps {
 /**
  * Layout-driven HUD stage inside the safe/ultrawide HUD band (`p-hud`).
  * Organises `<HudDock slot="...">` children into nine semantic docking zones
- * plus a `floating` layer and automatically clears on-screen `touch` controls
- * according to `useLayout().hud.touchClearance` (`stack`, `inset`, `overlay`).
+ * using stable `minmax(0,1fr)_auto_minmax(0,1fr)` tracks (preventing layout
+ * snaps or crushed corner slots when center banners mount), supports explicit
+ * per-dock `asSheet` on short landscape phones, and dynamically measures the
+ * mounted touch-control clearance band for `stack` vs `inset` vs `overlay`.
  */
 export function HudStage(props: HudStageProps) {
   const layout = useLayout();
   const viewport = useViewport();
   const hud = () => layout().hud;
   const entries = createSignal<readonly DockEntry[]>([], { equals: false });
-  // Centre panels need the playfield's height on a short phone, not the
-  // sliver left between its HUD and touch bands. Keep that policy here so
-  // inventory, dialogue and other kit panels all get the same presentation.
-  const asSheet = (entry: DockEntry) =>
-    viewport().breakpoint === "phoneLandscape" && entry.resolved().zone.startsWith("center");
+  // Dynamically measured touch band height when `<TouchControls>` is active.
+  const touchBandHeight = createSignal(0);
+
+  // Sheet presentation on short landscape phones is strictly opt-in per dock
+  // (`<HudDock asSheet ...>`), so non-modal center prompts stay inline.
+  const isSheet = (entry: DockEntry) =>
+    viewport().breakpoint === "phoneLandscape" && entry.asSheet();
 
   const registry: HudStageRegistry = {
     register(entry) {
@@ -191,7 +214,7 @@ export function HudStage(props: HudStageProps) {
   const inZone = (zone: UiHudZone) =>
     createMemo(() =>
       entries()
-        .filter((e) => !e.resolved().hidden && !asSheet(e) && e.resolved().zone === zone)
+        .filter((e) => !e.resolved().hidden && !isSheet(e) && e.resolved().zone === zone)
         .sort((a, b) => a.resolved().order - b.resolved().order || a.id - b.id),
     );
 
@@ -207,6 +230,7 @@ export function HudStage(props: HudStageProps) {
           gap: s().gap,
           opacity: s().opacity < 1 ? s().opacity : undefined,
           transform: s().scale !== 1 ? `scale(${s().scale})` : undefined,
+          transformOrigin: s().scale !== 1 ? ZONE_ORIGIN[s().zone] : undefined,
         }}
       >
         {entry.render()}
@@ -231,22 +255,25 @@ export function HudStage(props: HudStageProps) {
     );
   };
 
-  const topCenter = inZone("top-center");
-  const middleCenter = inZone("center");
-  const bottomCenter = inZone("bottom-center");
   const floating = inZone("floating");
   const sheets = createMemo(() =>
     entries()
-      .filter((e) => !e.resolved().hidden && asSheet(e))
+      .filter((e) => !e.resolved().hidden && isSheet(e))
       .sort((a, b) => a.resolved().order - b.resolved().order || a.id - b.id),
   );
 
-  const bandClass = (hasCenter: boolean, align: string, stackPortrait = true) =>
+  // Stable 3-column grid `minmax(0,1fr) auto minmax(0,1fr)` across landscape/
+  // tablet/desktop: empty center collapses to 0px with zero reflow jump, and a
+  // mounted banner takes only its intrinsic width instead of crushing corners.
+  const bandClass = (align: string, stackPortrait = true) =>
     viewport().breakpoint === "phonePortrait"
       ? `${stackPortrait ? "flex-col items-stretch" : "flex-row flex-wrap items-start justify-between"} w-full @Layout.text pointer-events-none`
-      : hasCenter
-        ? `@Layout.grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)_minmax(0,1fr)] ${align} w-full @Layout.text pointer-events-none`
-        : `flex-row ${align} justify-between w-full @Layout.text pointer-events-none`;
+      : `@Layout.grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] ${align} w-full @Layout.text pointer-events-none`;
+
+  const onTouchBandLayout = (e: UiEvent) => {
+    const h = e.bounds?.height ?? 0;
+    if (Math.abs(h - touchBandHeight()) > 0.5) touchBandHeight.set(h);
+  };
 
   return provide(HudStageContext, registry, () => (
     <View
@@ -263,24 +290,30 @@ export function HudStage(props: HudStageProps) {
             class={`@Layout.fill w-full flex-col justify-between pointer-events-none ${packClass("Hud", "body")}`}
             style={{ gap: hud().gap }}
           >
-            <View class={`@Layout.content ${bandClass(topCenter().length > 0, "items-start", false)} ${packClass("Hud", "band")}`} style={{ gap: hud().gap }} data-anchor-obstacle>
+            <View class={`@Layout.content ${bandClass("items-start", false)} ${packClass("Hud", "band")}`} style={{ gap: hud().gap }} data-anchor-obstacle>
               <Zone zone="top-start" />
               <Zone zone="top-center" />
               <Zone zone="top-end" />
             </View>
-            <View class={`@Layout.fill ${bandClass(middleCenter().length > 0, "items-center")} ${packClass("Hud", "band")}`} style={{ gap: hud().gap }}>
+            <View class={`@Layout.fill ${bandClass("items-center")} ${packClass("Hud", "band")}`} style={{ gap: hud().gap }}>
               <Zone zone="center-start" />
               <Zone zone="center" />
               <Zone zone="center-end" />
             </View>
-            <View class={`@Layout.content ${bandClass(bottomCenter().length > 0, "items-end")} ${packClass("Hud", "band")}`} style={{ gap: hud().gap }} data-anchor-obstacle>
+            <View
+              class={`@Layout.content ${bandClass("items-end")} ${packClass("Hud", "band")}`}
+              style={{
+                gap: hud().gap,
+                // In `inset` mode, only the bottom band receives measured bottom
+                // clearance while the center playfield keeps its full height.
+                paddingBottom: props.touch && hud().touchClearance === "inset" && touchBandHeight() > 0 ? touchBandHeight() : undefined,
+              }}
+              data-anchor-obstacle
+            >
               <Zone zone="bottom-start" />
               <Zone zone="bottom-center" />
               <Zone zone="bottom-end" />
             </View>
-            <Show when={props.touch && hud().touchClearance === "inset"}>
-              <View class={`pointer-events-none ${packClass("Hud", "touch-band")}`} data-anchor-obstacle />
-            </Show>
           </View>
           <Show when={floating().length > 0}>
             <View class="absolute inset-0 pointer-events-none" data-zone="floating">
@@ -289,8 +322,13 @@ export function HudStage(props: HudStageProps) {
               </For>
             </View>
           </Show>
+          {/* In `stack` mode, the measured touch band sits below the entire HUD body. */}
           <Show when={props.touch && hud().touchClearance === "stack"}>
-            <View class={`pointer-events-none ${packClass("Hud", "touch-band")}`} data-anchor-obstacle />
+            <View class={`pointer-events-none ${packClass("Hud", "touch-band")}`} onLayout={onTouchBandLayout} data-anchor-obstacle />
+          </Show>
+          {/* In `inset` mode, measure the pack's touch-band height off-flow without taking body height. */}
+          <Show when={props.touch && hud().touchClearance === "inset"}>
+            <View class={`absolute inset-x-0 bottom-0 pointer-events-none ${packClass("Hud", "touch-band")}`} onLayout={onTouchBandLayout} />
           </Show>
           <Show when={props.touch}>
             <View class="absolute inset-0 pointer-events-none">{props.touch?.()}</View>

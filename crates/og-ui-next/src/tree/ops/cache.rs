@@ -51,6 +51,10 @@ struct ClassMeta {
 /// orphaned ones are evicted and their slot ids recycled.
 const INLINE_ORPHAN_CAP: usize = 64;
 
+/// How many unreferenced `data-*` / `@container` context strings may remain
+/// cached before orphaned ones are evicted and their slot ids recycled.
+const DATA_ORPHAN_CAP: usize = 128;
+
 /// The records of the class and style pairs the op nodes use, each
 /// resolved once; an entry's key is `class\0style`. `presence` holds an
 /// entry's `starting:` and `exit:` records where they differ from its own.
@@ -71,9 +75,13 @@ pub struct Classes {
     orphan_styled: Vec<u32>,
     class_meta: FxHashMap<Box<str>, ClassMeta>,
     stated: FxHashMap<(u32, u16, u32), Record>,
-    /// The data contexts met, by id less one (0: none).
+    /// The data contexts met, by id less one (0: none), reference-counted
+    /// and bounded via [`DATA_ORPHAN_CAP`].
     datas: Vec<Box<str>>,
     data_index: FxHashMap<Box<str>, u32>,
+    data_refs: Vec<u32>,
+    data_free: Vec<u32>,
+    orphan_datas: Vec<u32>,
     buf: String,
     resolve: Option<Resolve>,
 }
@@ -184,7 +192,8 @@ impl Classes {
         })
     }
 
-    /// The id of data context `data` (0 for none), interned.
+    /// The id of data context `data` (0 for none), interned and recycled via
+    /// reference counting so dynamic `data-*` / `@container` keys never leak.
     pub(in crate::tree) fn data_id(&mut self, data: &str) -> u32 {
         if data.is_empty() {
             return 0;
@@ -192,10 +201,62 @@ impl Classes {
         if let Some(&i) = self.data_index.get(data) {
             return i;
         }
-        self.datas.push(data.into());
-        let i = self.datas.len() as u32;
-        self.data_index.insert(data.into(), i);
-        i
+        let boxed: Box<str> = data.into();
+        if let Some(id) = self.data_free.pop() {
+            let slot = (id - 1) as usize;
+            self.datas[slot] = boxed.clone();
+            self.data_refs[slot] = 0;
+            self.data_index.insert(boxed, id);
+            id
+        } else {
+            self.datas.push(boxed.clone());
+            self.data_refs.push(0);
+            let id = self.datas.len() as u32;
+            self.data_index.insert(boxed, id);
+            id
+        }
+    }
+
+    pub(in crate::tree) fn acquire_data(&mut self, id: u32) {
+        if let Some(slot) = id.checked_sub(1)
+            && let Some(r) = self.data_refs.get_mut(slot as usize)
+        {
+            *r = r.saturating_add(1);
+        }
+    }
+
+    pub(in crate::tree) fn release_data(&mut self, id: u32) {
+        let Some(slot) = id.checked_sub(1) else {
+            return;
+        };
+        let Some(r) = self.data_refs.get_mut(slot as usize) else {
+            return;
+        };
+        *r = r.saturating_sub(1);
+        if *r == 0 && !self.datas[slot as usize].is_empty() {
+            self.orphan_datas.push(id);
+            if self.orphan_datas.len() > DATA_ORPHAN_CAP {
+                self.evict_orphan_datas();
+            }
+        }
+    }
+
+    fn evict_orphan_datas(&mut self) {
+        let keep = DATA_ORPHAN_CAP / 2;
+        let drain_end = self.orphan_datas.len().saturating_sub(keep);
+        let mut evicted: Vec<u32> = Vec::new();
+        for id in self.orphan_datas.drain(..drain_end) {
+            let slot = (id - 1) as usize;
+            if self.data_refs[slot] == 0 && !self.datas[slot].is_empty() {
+                let key = std::mem::take(&mut self.datas[slot]);
+                self.data_index.remove(&key);
+                self.data_free.push(id);
+                evicted.push(id);
+            }
+        }
+        if !evicted.is_empty() {
+            self.stated.retain(|&(_, _, d), _| !evicted.contains(&d));
+        }
     }
 
     /// The groups entry `i`'s classes make it (`group`: `""`,
@@ -556,6 +617,33 @@ impl Tree {
             // The new record's transition runs the change; a node not
             // drawn since it was made or inserted enters again with it.
             let old = std::mem::replace(&mut self.els[e as usize].record, record.clone());
+            if old.scheme != self.els[e as usize].record.scheme {
+                self.mark_data_subtree(e);
+            }
+            // Dynamic `position: fixed` toggling reparents the arena node
+            // between viewport root `0` and its logical parent while keeping
+            // logical `parent` intact for events and style inheritance.
+            if old.fixed != self.els[e as usize].record.fixed {
+                let node = self.els[e as usize].node;
+                let logical_parent = self.els[e as usize].parent;
+                if self.els[e as usize].record.fixed {
+                    self.fixed_count = self.fixed_count.saturating_add(1);
+                    if self.arena.parent(node).is_some() {
+                        self.arena.attach(node, 0, None);
+                        self.els[e as usize].arena_parent = NONE;
+                        self.ordered = false;
+                    }
+                } else {
+                    self.fixed_count = self.fixed_count.saturating_sub(1);
+                    if logical_parent != NONE && self.arena.parent(node) == Some(0) {
+                        let pnode = self.els[logical_parent as usize].node;
+                        let before = self.arena_before(logical_parent, e);
+                        self.arena.attach(node, pnode, before);
+                        self.els[e as usize].arena_parent = logical_parent;
+                        self.ordered = false;
+                    }
+                }
+            }
             let el = &self.els[e as usize];
             match el.entering {
                 Some(shown) => {
@@ -582,11 +670,15 @@ impl Tree {
             self.els[e as usize].class = new;
             if is_container && !was_container {
                 self.els[e as usize].container_w = -1.0;
+                self.els[e as usize].container_h = -1.0;
+                self.arena.set_container(self.els[e as usize].node, true);
                 if !self.containers.contains(&e) {
                     self.containers.push(e);
                 }
             } else if !is_container && was_container {
                 self.els[e as usize].container_w = -1.0;
+                self.els[e as usize].container_h = -1.0;
+                self.arena.set_container(self.els[e as usize].node, false);
                 self.containers.retain(|&c| c != e);
             }
         }
@@ -615,7 +707,7 @@ impl Tree {
             .split_whitespace()
             .find_map(crate::classes::is_pack_slot);
         self.input.per[e as usize].slot = slot.unwrap_or("").into();
-        self.data_dirty = true;
+        self.mark_data_subtree(e);
         self.restyle(e);
     }
 
@@ -627,77 +719,376 @@ impl Tree {
                 .is_some_and(|p| matches!(p.zone, Some((og_input::ZoneKind::Button, _))))
     }
 
-    /// Works out each op node's data context again when a batch changed a
-    /// `data-*` prop, a class, container width, density, or the tree's shape:
-    /// its own `data-*` names, tree-wide `density-*`, nearest ancestor groups'
-    /// `group/name` and `group/@states`, and nearest ancestor `@container`
-    /// widths `name/#width`, restyling nodes whose context changed.
-    pub(in crate::tree) fn refresh_data(&mut self) {
-        if !std::mem::take(&mut self.data_dirty) {
+    /// Whether any node or subtree needs its `data-*` / group / `@container`
+    /// context refreshed.
+    pub(in crate::tree) fn has_data_dirty(&self) -> bool {
+        self.data_dirty || !self.data_dirty_nodes.is_empty() || !self.data_dirty_subtrees.is_empty()
+    }
+
+    /// Marks only `e` (not its descendants) for `refresh_data()`.
+    pub(in crate::tree) fn mark_data_node(&mut self, e: u32) {
+        if !self.data_dirty && !self.data_dirty_nodes.contains(&e) {
+            self.data_dirty_nodes.push(e);
+        }
+    }
+
+    /// Marks `e` and its logical subtree for `refresh_data()`.
+    pub(in crate::tree) fn mark_data_subtree(&mut self, e: u32) {
+        if !self.data_dirty && !self.data_dirty_subtrees.contains(&e) {
+            self.data_dirty_subtrees.push(e);
+        }
+    }
+
+    /// Marks `e` as dirty — expanding to its whole subtree if `e` defines a
+    /// `group`, a `@container`, or a `scheme-*` that descendants inherit.
+    pub(in crate::tree) fn mark_data_smart(&mut self, e: u32) {
+        if self.data_dirty {
             return;
         }
-        let mut data = String::new();
-        // The group and container names met, nearest first: a farther one of
-        // the same name is shadowed.
-        let mut seen: Vec<String> = Vec::new();
-        let mut seen_containers: Vec<String> = Vec::new();
+        let el = &self.els[e as usize];
+        let affects_descendants = !el.record.groups.is_empty()
+            || !el.record.containers.is_empty()
+            || el.record.scheme.is_some()
+            || self.classes.has_container(el.class)
+            || self.classes.groups(el.class).next().is_some()
+            || self.classes.records[el.class as usize].scheme.is_some();
+        if affects_descendants {
+            self.mark_data_subtree(e);
+        } else {
+            self.mark_data_node(e);
+        }
+    }
+
+    /// Works out op nodes' data contexts using O(N) top-down propagation on
+    /// full refreshes and targeted dirty-subtree propagation otherwise.
+    ///
+    /// Emits:
+    /// - tree-wide `density-<name>`
+    /// - node's own `data-*` attrs
+    /// - nearest ancestor groups' `{group}/@{states}` and `{group}/{attr}`
+    /// - nearest ancestor `@container` content-box widths `{name}/#{w}` and
+    ///   heights `{name}/h#{h}`, where named `@container/<name>` ALSO satisfies
+    ///   unnamed `@sm:` queries (`/#{w}` and `/h#{h}`).
+    pub(in crate::tree) fn refresh_data(&mut self) {
+        if !self.has_data_dirty() {
+            return;
+        }
+        let mut full = std::mem::take(&mut self.data_dirty);
+        let subtrees = std::mem::take(&mut self.data_dirty_subtrees);
+        let nodes = std::mem::take(&mut self.data_dirty_nodes);
+        if subtrees.len() + nodes.len() > 32 {
+            full = true;
+        }
         let has_containers = !self.containers.is_empty();
-        for e in 0..self.els.len() as u32 {
-            let el = &self.els[e as usize];
-            if el.js == NONE || el.dead {
+        let mut buf = String::new();
+        let mut ctx = AncestorCtx::default();
+
+        if full {
+            let n = self.els.len() as u32;
+            for r in 0..n {
+                if !self.els[r as usize].dead && self.els[r as usize].parent == NONE {
+                    self.propagate_data_subtree(r, &mut ctx, has_containers, &mut buf);
+                }
+            }
+            return;
+        }
+
+        // Targeted propagation for dirty subtrees, avoiding duplicate work when
+        // both an ancestor and descendant were queued.
+        let mut visited: Vec<u32> = Vec::new();
+        let mut chain: Vec<u32> = Vec::new();
+        for &r in &subtrees {
+            if self.els.get(r as usize).is_none_or(|el| el.dead) {
                 continue;
             }
-            data.clear();
-            seen.clear();
-            seen_containers.clear();
-            if let Some(density) = &self.density {
-                data.push_str("density-");
-                data.push_str(density);
-                data.push(' ');
-            }
-            for a in &el.attrs {
-                data.push_str(a);
-                data.push(' ');
-            }
-            let mut p = el.parent;
-            while p != NONE {
-                let pe = &self.els[p as usize];
-                for g in self.classes.groups(pe.class) {
-                    if seen.iter().any(|s| s == g) {
-                        continue;
-                    }
-                    seen.push(g.to_owned());
-                    // Its states, which `group-<state>:` reads.
-                    let st = self.input.per(p).map_or(0, |pp| pp.states) & GROUP_STATES;
-                    if st != 0 {
-                        use std::fmt::Write;
-                        let _ = write!(data, "{g}/@{st} ");
-                    }
-                    for a in &pe.attrs {
-                        data.push_str(g);
-                        data.push('/');
-                        data.push_str(a);
-                        data.push(' ');
-                    }
+            // Skip if an ancestor is also in `subtrees`.
+            let mut anc = self.els[r as usize].parent;
+            let mut covered = false;
+            while anc != NONE {
+                if subtrees.contains(&anc) {
+                    covered = true;
+                    break;
                 }
-                if has_containers && pe.container_w >= 0.0 {
-                    for cname in self.classes.containers(pe.class) {
-                        if seen_containers.iter().any(|s| s == cname) {
-                            continue;
-                        }
-                        seen_containers.push(cname.to_owned());
-                        use std::fmt::Write;
-                        let _ = write!(data, "{cname}/#{} ", pe.container_w);
-                    }
-                }
-                p = pe.parent;
+                anc = self.els[anc as usize].parent;
             }
-            let id = self.classes.data_id(data.trim_end());
-            let other = self.other_scheme(e);
-            let el = &mut self.els[e as usize];
-            if id != el.data || other != el.other {
-                (el.data, el.other) = (id, other);
-                self.restyle(e);
+            if covered {
+                continue;
+            }
+            self.fill_ancestor_ctx(
+                self.els[r as usize].parent,
+                has_containers,
+                &mut ctx,
+                &mut chain,
+            );
+            self.propagate_data_subtree_tracking(
+                r,
+                &mut ctx,
+                has_containers,
+                &mut buf,
+                &mut visited,
+            );
+        }
+
+        // Targeted single-node updates for non-group/non-container `data-*` edits.
+        for &e in &nodes {
+            if visited.contains(&e) || self.els.get(e as usize).is_none_or(|el| el.dead) {
+                continue;
+            }
+            self.fill_ancestor_ctx(
+                self.els[e as usize].parent,
+                has_containers,
+                &mut ctx,
+                &mut chain,
+            );
+            self.apply_data_ctx(e, &ctx, &mut buf);
+        }
+    }
+
+    fn fill_ancestor_ctx(
+        &self,
+        start: u32,
+        has_containers: bool,
+        ctx: &mut AncestorCtx,
+        chain: &mut Vec<u32>,
+    ) {
+        ctx.clear();
+        chain.clear();
+        let mut p = start;
+        while p != NONE {
+            chain.push(p);
+            p = self.els[p as usize].parent;
+        }
+        for &a in chain.iter().rev() {
+            let _ = ctx.push(self, a, has_containers);
+        }
+    }
+
+    fn propagate_data_subtree(
+        &mut self,
+        e: u32,
+        ctx: &mut AncestorCtx,
+        has_containers: bool,
+        buf: &mut String,
+    ) {
+        if self.els[e as usize].dead {
+            return;
+        }
+        self.apply_data_ctx(e, ctx, buf);
+        let kids_len = self.els[e as usize].children.len();
+        if kids_len == 0 {
+            return;
+        }
+        let saved = ctx.push(self, e, has_containers);
+        for k in 0..kids_len {
+            let c = self.els[e as usize].children[k];
+            self.propagate_data_subtree(c, ctx, has_containers, buf);
+        }
+        ctx.pop(saved);
+    }
+
+    fn propagate_data_subtree_tracking(
+        &mut self,
+        e: u32,
+        ctx: &mut AncestorCtx,
+        has_containers: bool,
+        buf: &mut String,
+        visited: &mut Vec<u32>,
+    ) {
+        if self.els[e as usize].dead {
+            return;
+        }
+        visited.push(e);
+        self.apply_data_ctx(e, ctx, buf);
+        let kids_len = self.els[e as usize].children.len();
+        if kids_len == 0 {
+            return;
+        }
+        let saved = ctx.push(self, e, has_containers);
+        for k in 0..kids_len {
+            let c = self.els[e as usize].children[k];
+            self.propagate_data_subtree_tracking(c, ctx, has_containers, buf, visited);
+        }
+        ctx.pop(saved);
+    }
+
+    fn apply_data_ctx(&mut self, e: u32, ctx: &AncestorCtx, buf: &mut String) {
+        let el = &self.els[e as usize];
+        if el.js == NONE || el.dead {
+            return;
+        }
+        buf.clear();
+        if let Some(density) = self
+            .density
+            .as_deref()
+            .or_else(|| self.auto_pad.then_some("pad"))
+        {
+            buf.push_str("density-");
+            buf.push_str(density);
+            buf.push(' ');
+        }
+        for a in &el.attrs {
+            buf.push_str(a);
+            buf.push(' ');
+        }
+        for (g, p) in &ctx.groups {
+            let st = self.input.per(*p).map_or(0, |pp| pp.states) & GROUP_STATES;
+            if st != 0 {
+                use std::fmt::Write;
+                let _ = write!(buf, "{g}/@{st} ");
+            }
+            for a in &self.els[*p as usize].attrs {
+                buf.push_str(g);
+                buf.push('/');
+                buf.push_str(a);
+                buf.push(' ');
+            }
+        }
+        for (cname, cw, ch) in &ctx.containers {
+            use std::fmt::Write;
+            let _ = write!(buf, "{cname}/#{cw} {cname}/h#{ch} ");
+        }
+        let id = self.classes.data_id(buf.trim_end());
+        let other = self.els[e as usize]
+            .record
+            .scheme
+            .map_or(ctx.other, |dark| dark != self.page_dark);
+        let old_data = self.els[e as usize].data;
+        let old_other = self.els[e as usize].other;
+        if id != old_data || other != old_other {
+            if id != old_data {
+                self.classes.acquire_data(id);
+                self.classes.release_data(old_data);
+                self.els[e as usize].data = id;
+            }
+            self.els[e as usize].other = other;
+            self.restyle(e);
+        }
+    }
+}
+
+/// Inherited ancestor group, `@container`, and `scheme-*` stack carried
+/// top-down during `refresh_data()`, with flat rollback stacks so recursion
+/// performs zero heap allocations on steady-state frames.
+#[derive(Default)]
+struct AncestorCtx {
+    /// Active `(group_name, ancestor_el)` bindings; nearer ancestors replace
+    /// farther ones in place.
+    groups: Vec<(Box<str>, u32)>,
+    /// Active `(container_name, content_w, content_h)` bindings; named
+    /// containers ALSO update `""` so unnamed `@sm:` queries match them.
+    containers: Vec<(Box<str>, f32, f32)>,
+    group_undo: Vec<(usize, Option<u32>)>,
+    container_undo: Vec<(usize, Option<(f32, f32)>)>,
+    /// Whether the nearest `scheme-*` ancestor differs from `page_dark`.
+    other: bool,
+}
+
+#[derive(Clone, Copy)]
+struct SavedCtx {
+    prev_other: bool,
+    group_mark: usize,
+    container_mark: usize,
+}
+
+impl AncestorCtx {
+    fn clear(&mut self) {
+        self.groups.clear();
+        self.containers.clear();
+        self.group_undo.clear();
+        self.container_undo.clear();
+        self.other = false;
+    }
+
+    fn push(&mut self, tree: &Tree, e: u32, has_containers: bool) -> SavedCtx {
+        let el = &tree.els[e as usize];
+        let prev_other = self.other;
+        let group_mark = self.group_undo.len();
+        let container_mark = self.container_undo.len();
+        if let Some(dark) = el.record.scheme {
+            self.other = dark != tree.page_dark;
+        }
+        for g in tree.classes.groups(el.class) {
+            if let Some(pos) = self.groups.iter().position(|(name, _)| &**name == g) {
+                let old = self.groups[pos].1;
+                self.groups[pos].1 = e;
+                self.group_undo.push((pos, Some(old)));
+            } else {
+                let pos = self.groups.len();
+                self.groups.push((g.into(), e));
+                self.group_undo.push((pos, None));
+            }
+        }
+        if has_containers && el.container_w >= 0.0 {
+            let mut set_unnamed = false;
+            let cw = el.container_w;
+            let ch = el.container_h;
+            for cname in tree.classes.containers(el.class) {
+                if cname.is_empty() {
+                    set_unnamed = true;
+                }
+                Self::set_container_entry(
+                    &mut self.containers,
+                    &mut self.container_undo,
+                    cname,
+                    cw,
+                    ch,
+                );
+            }
+            // Per CSS Containment Level 3, any named `@container/<name>` ALSO
+            // satisfies unnamed container queries (`@sm:`, `@max-md:`, etc.).
+            if !set_unnamed && tree.classes.has_container(el.class) {
+                Self::set_container_entry(
+                    &mut self.containers,
+                    &mut self.container_undo,
+                    "",
+                    cw,
+                    ch,
+                );
+            }
+        }
+        SavedCtx {
+            prev_other,
+            group_mark,
+            container_mark,
+        }
+    }
+
+    fn set_container_entry(
+        containers: &mut Vec<(Box<str>, f32, f32)>,
+        undo: &mut Vec<(usize, Option<(f32, f32)>)>,
+        cname: &str,
+        cw: f32,
+        ch: f32,
+    ) {
+        if let Some(pos) = containers.iter().position(|(name, _, _)| &**name == cname) {
+            let old = (containers[pos].1, containers[pos].2);
+            containers[pos].1 = cw;
+            containers[pos].2 = ch;
+            undo.push((pos, Some(old)));
+        } else {
+            let pos = containers.len();
+            containers.push((cname.into(), cw, ch));
+            undo.push((pos, None));
+        }
+    }
+
+    fn pop(&mut self, saved: SavedCtx) {
+        self.other = saved.prev_other;
+        while self.group_undo.len() > saved.group_mark {
+            let (pos, old) = self.group_undo.pop().expect("group_undo");
+            match old {
+                Some(prev) => self.groups[pos].1 = prev,
+                None => self.groups.truncate(pos),
+            }
+        }
+        while self.container_undo.len() > saved.container_mark {
+            let (pos, old) = self.container_undo.pop().expect("container_undo");
+            match old {
+                Some((w, h)) => {
+                    self.containers[pos].1 = w;
+                    self.containers[pos].2 = h;
+                }
+                None => self.containers.truncate(pos),
             }
         }
     }

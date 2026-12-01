@@ -4,10 +4,10 @@
 
 use crate::{Insets, Rect};
 
-/// The widest the HUD band is by default, over its height: 21:9, so a
-/// 32:9 surface's HUD corners sit where a 21:9 one's do, centred
-/// ([`Ui::hud_area`]).
-pub const HUD_MAX_ASPECT: f32 = 21.0 / 9.0;
+/// The widest the HUD band is by default, over its height: 16:9, matching the
+/// built-in layout defaults so ultrawide HUD corners sit centred in a 16:9 band
+/// ([`Viewport::hud_insets`], [`Viewport::hud_rect`]).
+pub const HUD_MAX_ASPECT: f32 = 16.0 / 9.0;
 
 /// The play surface the UI lays out in, in CSS pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -207,23 +207,17 @@ impl Viewport {
         )
     }
 
-    /// The HUD band ([`Ui::hud_area`]): the safe area at most `max_aspect`
-    /// times its height wide, centred; the whole safe area where it is no
+    /// The HUD band ([`Viewport::hud_insets`]): the safe area (with `covered`
+    /// folded in identically to [`Viewport::hud_insets`]) at most `max_aspect`
+    /// times its height wide, centred; the whole env-inset area where it is no
     /// wider, or for a `max_aspect` of 0 (or not finite).
     pub fn hud_rect(&self, max_aspect: f32) -> Rect {
-        let safe = self.safe_rect();
-        if !(max_aspect.is_finite() && max_aspect > 0.0) {
-            return safe;
-        }
-        let widest = max_aspect * safe.height;
-        if safe.width <= widest {
-            return safe;
-        }
+        let s = self.hud_insets(max_aspect);
         Rect::new(
-            safe.x + (safe.width - widest) / 2.0,
-            safe.y,
-            widest,
-            safe.height,
+            s.left,
+            s.top,
+            (self.width - s.horizontal()).max(0.0),
+            (self.height - s.vertical()).max(0.0),
         )
     }
 
