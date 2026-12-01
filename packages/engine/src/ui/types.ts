@@ -12,7 +12,29 @@ declare global {
     interface IntrinsicElements {}
     interface ElementChildrenAttribute { children: {} }
   }
+  namespace OgUi {
+    /**
+     * The style pack slots `packClass` may name, one member per token:
+     * `"Button.plate"`, `"Button.plate.primary"`. `og api gen` declares the
+     * default pack's and `og check` the project pack's; a slot from a pack
+     * loaded another way is declared the same way, in a `.d.ts` of the game:
+     * `declare namespace OgUi { interface PackSlots { "Hud.frame": true } }`.
+     */
+    interface PackSlots {}
+  }
 }
+
+type PackToken = keyof OgUi.PackSlots & string;
+// Each takes the tokens as a type parameter so the conditional distributes over them.
+type ComponentOf<T> = T extends `${infer C}.${string}` ? C : never;
+type SlotOf<T, C extends string> = T extends `${C}.${infer S}` ? (S extends `${infer Slot}.${string}` ? Slot : S) : never;
+type VariantOf<T, C extends string, S extends string> = T extends `${C}.${S}.${infer V}` ? V : never;
+/** A component a style pack dresses (`Button` of `Button.plate`). */
+export type PackComponent = ComponentOf<PackToken>;
+/** A slot of pack component `C` (`plate` of `Button.plate`). */
+export type PackSlot<C extends string> = SlotOf<PackToken, C>;
+/** A variant of slot `S` of pack component `C` (`primary` of `Button.plate.primary`). */
+export type PackVariant<C extends string, S extends string> = VariantOf<PackToken, C, S>;
 
 /** A node the renderer made: a handle on the UI tree's node `id`. */
 export interface UiNode { readonly id: number }

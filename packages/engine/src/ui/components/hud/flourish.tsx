@@ -55,7 +55,11 @@ export function Flourish(props: FlourishProps) {
   const ink = () => packClass("Flourish", "glow", rarity());
   const shots = () => (kind() == "highlight" ? [] : (props.shots ?? []));
   /** The target's motion per play: a reveal's charge and pop, a purchase's pop; it replays with each new shot. */
-  const pose = () => packClass("Flourish", "pose", kind());
+  const pose = () => {
+    // The pack poses a purchase and a reveal; the other kinds take the slot's own.
+    const variant: string = kind();
+    return packClass("Flourish", "pose", variant);
+  };
   const latest = () => {
     const all = shots();
     return (kind() == "reveal" || kind() == "purchase") && all.length ? [all[all.length - 1]!] : [];

@@ -147,7 +147,13 @@ match (OG91xx).
 Built-in components use named theme steps and roles for colour, type,
 spacing, shape, shadow, motion, sound and haptics, never raw lengths.
 `packClass(component, slot, variant?)` adds pack art and feedback after
-structural classes. A slot that paints a ground owns its paired ink; small
+structural classes. Its component and slot, and a variant written as a
+literal, are type-checked against `OgUi.PackSlots`: `og api gen` declares
+the default pack's slots (`types/ui/pack-slots.d.ts`) and a project check
+adds those of the project's packs and themes
+(`.og/types/author/pack-slots.d.ts`). A variant computed at run time is a
+`string` and is not checked; one the pack does not declare takes the slot's
+own dressing. A slot that paints a ground owns its paired ink; small
 text over the scene needs a plate; an art frame owns its edge and gets no
 second border.
 

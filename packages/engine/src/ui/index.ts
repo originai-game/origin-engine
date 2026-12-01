@@ -13,8 +13,8 @@ import { type Accessor, batch, catchError, createContext, createMemo, createRoot
 export { batch, createContext, createEffect, createMemo, createRenderEffect, createRoot, createSignal, onCleanup, provide, untrack, useContext } from "./signals.ts";
 export { merge } from "./rt.ts";
 export type { Accessor, Context, Signal } from "./signals.ts";
-import type { HostProps, UiChild, UiNode } from "./types.ts";
-export type { HostProps, UiChild, UiEvent, UiMaterialBinding, UiNode } from "./types.ts";
+import type { HostProps, PackComponent, PackSlot, PackVariant, UiChild, UiNode } from "./types.ts";
+export type { HostProps, PackComponent, PackSlot, PackVariant, UiChild, UiEvent, UiMaterialBinding, UiNode } from "./types.ts";
 export * from "./behaviors/index.ts";
 
 
@@ -157,7 +157,15 @@ export function ErrorBoundary(props: { fallback: UiChild | ((error: unknown, res
  * in the slot's `class`. It answers a `@Component.slot[.variant]` token that
  * the UI's class resolver replaces with the pack's strings; the cook folds a
  * call with literal arguments into the strings themselves.
+ *
+ * The component and slot are checked against `OgUi.PackSlots`, the slots the
+ * default pack and the project's pack declare, and so is a variant written
+ * as a literal. A variant computed at run time (a `string`: a tone or rarity
+ * from game data) is not checked: one the pack does not declare takes the
+ * slot's own dressing.
  */
+export function packClass<C extends PackComponent, S extends PackSlot<C>, V extends string>(component: C, slot: S, variant: (V & (string extends V ? unknown : never)) | undefined): string;
+export function packClass<C extends PackComponent, S extends PackSlot<C>>(component: C, slot: S, variant?: PackVariant<C, S> | undefined): string;
 export function packClass(component: string, slot: string, variant?: string | undefined): string {
   return variant ? `@${component}.${slot}.${variant}` : `@${component}.${slot}`;
 }

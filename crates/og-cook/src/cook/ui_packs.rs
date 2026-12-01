@@ -339,6 +339,24 @@ pub fn project_styles(root: &Path) -> Result<BTreeMap<String, Style>, String> {
     project(root, &source, &mut content, std::iter::empty()).map_err(|e| e.to_string())
 }
 
+/// `OgUi.PackSlots` for the slot tokens `layers` declare: what `packClass`
+/// checks its component, slot and variant against. Each token is one member,
+/// so a project's pack adds to the engine's by interface merging.
+pub fn slot_declarations<'a>(layers: impl IntoIterator<Item = &'a Layer>) -> String {
+    let tokens: std::collections::BTreeSet<&str> = layers
+        .into_iter()
+        .flat_map(|layer| layer.variants.keys().map(String::as_str))
+        .collect();
+    let mut out = String::from(
+        "// Generated from style pack slots. Do not edit.\ndeclare namespace OgUi {\n  interface PackSlots {\n",
+    );
+    for token in tokens {
+        out.push_str(&format!("    {token:?}: true;\n"));
+    }
+    out.push_str("  }\n}\n");
+    out
+}
+
 pub(crate) struct Sources {
     pub(crate) sources: Vec<Source>,
     pub(crate) inputs: Vec<std::path::PathBuf>,

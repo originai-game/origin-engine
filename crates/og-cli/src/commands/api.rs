@@ -233,7 +233,9 @@ fn api_gen(root: &Path, wiki: bool) -> ExitCode {
 fn ui_declarations(root: &Path) -> Result<Vec<og_idl::Generated>, String> {
     let tsrs = crate::commands::check::locate_tsrs(Some(&root.join("packages/engine")))?
         .ok_or_else(|| crate::commands::check::NO_TSRS.to_string())?;
-    og_idl::ui_declarations(root, &tsrs.path)
+    let pack_slots =
+        og_cook::cook::ui_packs::slot_declarations([&og_ui_next::pack::Layer::default_pack()]);
+    og_idl::ui_declarations(root, &tsrs.path, &pack_slots)
 }
 
 /// Where `og api gen` writes the flattened look presets: the knowledge

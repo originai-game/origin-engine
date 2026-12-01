@@ -1,5 +1,6 @@
 //! Project-local author types and isolated per-module checker configurations.
-//! This stage evaluates metadata/schema declarations, never content or game code.
+//! This stage evaluates metadata/schema declarations and the project's style
+//! packs (for their slot names), never other content or game code.
 use crate::commands::check::Target;
 use og_cook::cook::{
     source_index::Index, source_project::Project, source_records::Records, source_server,
@@ -47,6 +48,16 @@ pub fn ensure(root: &Path) -> Result<Vec<Target>, String> {
     // must not leave a mixture of old/new roles for the checker to consume.
     let documents = source_types::declarations(&project, &index, &records)?;
     let path = |path: &Path| crate::project::typescript_path(path);
+    // The slots the project's own packs and themes add to the default pack's,
+    // which `packClass` is checked against. Styles that do not evaluate
+    // declare none here: the content check and the cook report them.
+    let styles = og_cook::cook::ui_packs::project_styles(&root).unwrap_or_default();
+    let pack_slots = work.join("pack-slots.d.ts");
+    replace(
+        &pack_slots,
+        &og_cook::cook::ui_packs::slot_declarations(styles.values().map(|style| &style.layer)),
+    )
+    .map_err(|e| e.to_string())?;
     let server_dts = if let Some(server_types) = &server_types {
         let server_dir = directory(&root, ".og/types/server").map_err(|e| e.to_string())?;
         let dts = server_dir.join("index.d.ts");
@@ -96,7 +107,7 @@ pub fn ensure(root: &Path) -> Result<Vec<Target>, String> {
                 exclude.push(path(&other));
             }
         }
-        let mut files = vec!["index.d.ts".to_string()];
+        let mut files = vec!["index.d.ts".to_string(), path(&pack_slots)];
         if let Some((_, dts)) = &server_dts {
             files.push(path(dts));
         }

@@ -121,6 +121,8 @@ export interface NotificationProps extends NotificationItem {
 /** Shared card, mark, body and dismissal; presentation differences belong to the pack. */
 export function Notification(props: NotificationProps): UiChild {
   const presentation = () => props.presentation ?? "toast";
+  /** The presentation as a pack variant: the pack dresses some presentations of each slot, and the others take the slot's own. */
+  const dress = (): string => presentation();
   const ink = () => packClass("Notification", "ink", props.tone ?? "neutral");
   return (
     <NotificationPrimitive.Toast
@@ -133,26 +135,26 @@ export function Notification(props: NotificationProps): UiChild {
         <View class={packClass("Notification", "rail", props.tone ?? "info")} />
       </Show>
       <Show when={props.icon || props.glyph || presentation() === "banner"}>
-        <View class={`${packClass("Notification", "socket", presentation())} ${ink()}`}>
+        <View class={`${packClass("Notification", "socket", dress())} ${ink()}`}>
           <Show when={props.icon} fallback={
             <Show when={props.glyph}>
-              <Icon name={props.glyph} class={packClass("Notification", "mark", presentation())} />
+              <Icon name={props.glyph} class={packClass("Notification", "mark", dress())} />
             </Show>
           }>
-            <Image src={props.icon as Texture} class={packClass("Notification", "image", presentation())} />
+            <Image src={props.icon as Texture} class={packClass("Notification", "image", dress())} />
           </Show>
         </View>
       </Show>
-      <View class={packClass("Notification", "body", presentation())}>
+      <View class={packClass("Notification", "body", dress())}>
         <Show when={props.kicker}>
-          <Text class={`${packClass("Notification", "kicker", presentation())} ${ink()}`}>{props.kicker}</Text>
+          <Text class={`${packClass("Notification", "kicker", dress())} ${ink()}`}>{props.kicker}</Text>
         </Show>
-        <Text class={`${packClass("Notification", "title", presentation())} ${presentation() === "notice" ? ink() : ""}`}>{props.title}</Text>
+        <Text class={`${packClass("Notification", "title", dress())} ${presentation() === "notice" ? ink() : ""}`}>{props.title}</Text>
         <Show when={presentation() === "announcement"}>
           <View class={packClass("Notification", "rule")} />
         </Show>
         <Show when={props.description}>
-          <Text class={packClass("Notification", "description", presentation())}>{props.description}</Text>
+          <Text class={packClass("Notification", "description", dress())}>{props.description}</Text>
         </Show>
       </View>
       <Show when={props.dismissal === "press"}>

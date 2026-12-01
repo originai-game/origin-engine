@@ -10,6 +10,7 @@
     "customConditions": ["og-source"]
   },
   "include": [
+    "types/ui/pack-slots.d.ts",
     "src/**/*.ts",
     "src/ui/inspector.tsx",
     "extensions/**/*.ts",
