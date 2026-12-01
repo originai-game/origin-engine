@@ -158,10 +158,7 @@ fn load(eng: &Engine, world: &mut World, column: &str, value: &Value) -> Result<
             .as_str()
             .ok_or("table row needs a table reference")?;
         let row = value["row"].as_str().ok_or("table row needs a row id")?;
-        return Ok(Value::from(og_core::table::row_handle(
-            og_bundle::runtime::asset_id(path),
-            row,
-        )));
+        return Ok(Value::from(bind::table::bind_row(eng, world, path, row)?));
     }
     let path = value["$ogRef"]
         .as_str()
