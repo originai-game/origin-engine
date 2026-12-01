@@ -301,10 +301,21 @@ refused operation stops its batch after the operations already applied. Mount
 builds the tree before its first painted frame; strings are registered before
 the first translated read.
 
-The compiler also builds as a module of its own, beside the engine's wasm
-and never part of it: `@origingame/engine/jsx` (`crates/og-jsx-wasm`,
-`scripts/build-jsx.sh`) is the addon's compile with the addon's OGWire
-reply, for a browser, a Worker or a bundler plugin.
+The compiler and the retained UI also build as modules of their own, beside
+the engine's wasm and never part of it. `@origingame/engine/jsx`
+(`crates/og-jsx-wasm`, `scripts/build-jsx.sh`) is the addon's compile with
+the addon's OGWire reply, for a browser, a Worker or a bundler plugin.
+`@origingame/engine/ui/preview` (`crates/og-ui-preview`,
+`scripts/build-ui-preview.sh`) is the retained tree, the text stack and the
+renderer's paint pass with no world: it binds as the UI's host, so `mount`
+and compiled components run unchanged, answers `og_engine_ui_patch`,
+`og_ui_viewport`, `og_ui_layout` and `og_i18n_locale`, and refuses every
+other host call by name (translations, world reads, loaded art). Its page
+gives it fonts, an optional cooked pack, the surface, input and each frame's
+time; it draws on a hardware WebGPU canvas and, without one, still lays
+out, takes input and fires events. Every host makes its class resolver in
+`og_ui_next::resolver` and its viewport and layout answers in
+`og_ui_next::wire`.
 
 Stores and TSX share [`signals.ts`](../packages/engine/src/ui/signals.ts):
 values, memos and subscriber lifetimes stay in TypeScript, and source values

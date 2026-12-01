@@ -96,6 +96,7 @@ const LAYERS: &[(&str, &[&str])] = &[
             "og-tests",
             "og-tests-cooked",
             "og-tests-web",
+            "og-ui-preview",
         ],
     ),
 ];

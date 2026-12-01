@@ -232,6 +232,8 @@ if [ -f "$gate_wasm/bindgen/og_host_web/origin-engine_bg.wasm" ] \
   [ "${OG_GATE:-}" = 1 ] || sh "$here/scripts/build-av1.sh"
   # The JSX compiler for hosts without the native addon, its own module.
   [ "${OG_GATE:-}" = 1 ] || sh "$here/scripts/build-jsx.sh"
+  # The UI without the game runtime, its own module too.
+  [ "${OG_GATE:-}" = 1 ] || sh "$here/scripts/build-ui-preview.sh"
   exit 0
 fi
 echo "build.sh: incomplete wasm in $gate_modules; run scripts/check.sh --only wasm-bindgen (development) or bash scripts/release-wasm.sh (release)" >&2

@@ -1,0 +1,34 @@
+[package]
+name = "og-ui-preview"
+version = "0.9.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Origin Engine's UI without the game runtime: og-ui-next's retained tree, og-text and og-render's paint pass behind the UI's op transport, as a wasm-bindgen module a page draws on a canvas (packages/engine/src/ui/preview.ts)."
+publish = false
+
+# Built by packages/engine/scripts/build-ui-preview.sh into dist/ui-preview
+# (og-ui-preview.js and og-ui-preview_bg.wasm); never part of the engine's
+# own wasm. No world, simulation, bundle or cook: its host hands it fonts
+# and a cooked pack, and sends the TSX renderer's op batches.
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+og-api = { path = "../og-api" }
+og-draw = { path = "../og-draw" }
+og-i18n = { path = "../og-i18n" }
+og-text = { path = "../og-text" }
+og-ui-model = { path = "../og-ui-model" }
+og-ui-next = { path = "../og-ui-next" }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+# The canvas's draw: the engine's renderer, its scene holding only the UI's paint.
+og-render = { path = "../og-render" }
+wgpu = { workspace = true }
+wasm-bindgen = "=0.2.129"
+wasm-bindgen-futures = "=0.4.79"
+web-sys = { version = "=0.3.106", features = ["OffscreenCanvas"] }
+# No logger is installed, as in the web host: wgpu's and naga's records are
+# not formatted.
+log = { workspace = true, features = ["max_level_off"] }

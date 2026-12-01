@@ -4125,6 +4125,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "og-ui-preview"
+version = "0.9.0"
+dependencies = [
+ "log",
+ "og-api",
+ "og-draw",
+ "og-i18n",
+ "og-render",
+ "og-text",
+ "og-ui-model",
+ "og-ui-next",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+ "wgpu",
+]
+
+[[package]]
 name = "og-video"
 version = "0.9.0"
 dependencies = [

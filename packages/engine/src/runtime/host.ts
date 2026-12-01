@@ -111,6 +111,23 @@ export function bindHost(binding: HostBinding): void {
   for (const declare of queue.splice(0)) declare(binding.abi);
 }
 
+/**
+ * Bind a host that answers only the calls it implements (the UI preview
+ * module, which has no world): any other call throws naming itself.
+ */
+export function bindUiHost(name: string, calls: Partial<HostAbi<unknown>>): void {
+  const abi = new Proxy(calls as HostAbi<unknown>, {
+    get(target, property, receiver) {
+      if (typeof property !== "string" || property in target) return Reflect.get(target, property, receiver);
+      return () => { throw new Error(`${property} needs the engine: the ${name} host has no world`); };
+    },
+  });
+  rt.host = { name, abi, columns: () => null, shared: () => ({ buffer: new ArrayBuffer(SHARED_BYTES), offset: 0 }) };
+  rt.publishBuild = null;
+  rt.sharedWords = new Uint32Array(0);
+  forgetComponents();
+}
+
 /** The bound host, for loaders. */
 export function boundHost(): HostBinding | null {
   return rt.host;

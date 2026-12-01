@@ -63,6 +63,7 @@
       "default": "./src/ui/rt.ts"
     },
     "./ui/hot": "./src/ui/hot.ts",
+    "./ui/preview": "./src/ui/preview.ts",
     "./ui/workbench": {
       "types": "./types/ui/workbench.d.ts",
       "default": "./src/ui/workbench.ts"
@@ -89,6 +90,7 @@
     "dist/web-publish",
     "dist/av1",
     "dist/jsx",
+    "dist/ui-preview",
     "dist/build-facts.json",
     "vendor",
     "knowledge",
