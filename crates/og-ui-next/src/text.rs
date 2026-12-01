@@ -88,9 +88,67 @@ pub struct RichBox {
     pub id: u32,
 }
 
+/// Whether `text` contains CJK ideographs, kana, Hangul, or CJK punctuation
+/// whose glyphs fill the full em box and require zero negative tracking and
+/// breathable CJK line heights (matching `packages/design/tokens/type.css`).
+fn has_cjk(text: &str) -> bool {
+    text.chars().any(|c| {
+        matches!(
+            c as u32,
+            0x3000..=0x30FF // CJK symbols/punctuation, Hiragana, Katakana
+                | 0x3400..=0x4DBF // CJK Extension A
+                | 0x4E00..=0x9FFF // CJK Unified Ideographs
+                | 0xAC00..=0xD7AF // Hangul Syllables
+                | 0xF900..=0xFAFF // CJK Compatibility Ideographs
+                | 0xFF00..=0xFFEF // Halfwidth and Fullwidth Forms
+                | 0x20000..=0x2EBEF // CJK Extensions B–F
+        )
+    })
+}
+
+/// Adjusts explicit line height and letter spacing for CJK text: clamps
+/// negative Latin display tightening (`-0.02em` / `-0.035em`) to `0.0` and
+/// enforces CJK line-height floors (`1.15×` single-line, `1.25×` wrapping
+/// display, `1.40×` wrapping body) so ideographs never touch or clip.
+fn cjk_metrics(
+    size: f32,
+    line: f32,
+    tracking: f32,
+    nowrap: bool,
+    is_cjk: bool,
+) -> (LineHeight, f32) {
+    if !is_cjk {
+        let lh = if line < 0.0 {
+            LineHeight::NORMAL
+        } else {
+            LineHeight::Absolute(line)
+        };
+        return (lh, tracking);
+    }
+    let tracking = tracking.max(0.0);
+    let lh = if line < 0.0 {
+        LineHeight::NORMAL
+    } else {
+        let floor = if nowrap {
+            size * 1.15
+        } else if size >= 28.0 {
+            size * 1.25
+        } else {
+            size * 1.40
+        };
+        LineHeight::Absolute(line.max(floor))
+    };
+    (lh, tracking)
+}
+
 /// Calls `f` with `rich`'s spans and boxes as og-text takes them, mapping
 /// raw byte offsets into `shaped_text` byte offsets when `map` is non-empty.
-fn with_rich<R>(rich: &Rich, map: &[(u32, u32)], f: impl FnOnce(&[Span<'_>], &[Inline]) -> R) -> R {
+fn with_rich<R>(
+    drawn: &str,
+    rich: &Rich,
+    map: &[(u32, u32)],
+    f: impl FnOnce(&[Span<'_>], &[Inline]) -> R,
+) -> R {
     if rich.spans.is_empty() && rich.boxes.is_empty() {
         return f(&[], &[]);
     }
@@ -104,20 +162,28 @@ fn with_rich<R>(rich: &Rich, map: &[(u32, u32)], f: impl FnOnce(&[Span<'_>], &[I
         .spans
         .iter()
         .zip(&names)
-        .map(|(s, name)| Span {
-            start: map_off(s.start),
-            end: map_off(s.end),
-            family: name.as_deref().unwrap_or(SANS),
-            size: s.run.size,
-            weight: f32::from(s.run.weight),
-            italic: s.run.italic,
-            letter_spacing: s.run.tracking,
-            line_height: if s.run.line < 0.0 {
-                LineHeight::NORMAL
-            } else {
-                LineHeight::Absolute(s.run.line)
-            },
-            ink: s.ink,
+        .map(|(s, name)| {
+            let start = map_off(s.start);
+            let end = map_off(s.end);
+            let slice = drawn.get(start..end).unwrap_or("");
+            let (line_height, letter_spacing) = cjk_metrics(
+                s.run.size,
+                s.run.line,
+                s.run.tracking,
+                s.run.nowrap,
+                has_cjk(slice),
+            );
+            Span {
+                start,
+                end,
+                family: name.as_deref().unwrap_or(SANS),
+                size: s.run.size,
+                weight: f32::from(s.run.weight),
+                italic: s.run.italic,
+                letter_spacing,
+                line_height,
+                ink: s.ink,
+            }
         })
         .collect();
     let boxes: Vec<Inline> = rich
@@ -398,18 +464,17 @@ fn style<'a>(
     direction: Direction,
     locale: &'a str,
     ellipsis: bool,
+    is_cjk: bool,
 ) -> Style<'a> {
+    let (line_height, letter_spacing) =
+        cjk_metrics(run.size, run.line, run.tracking, run.nowrap, is_cjk);
     Style {
         family,
         size: run.size,
         weight: f32::from(run.weight),
         italic: run.italic,
-        letter_spacing: run.tracking,
-        line_height: if run.line < 0.0 {
-            LineHeight::NORMAL
-        } else {
-            LineHeight::Absolute(run.line)
-        },
+        letter_spacing,
+        line_height,
         features,
         locale: (!locale.is_empty()).then_some(locale),
         direction,
@@ -560,6 +625,11 @@ impl Texts {
             let eff_run = effective_rich_run(run, &leaf.rich);
             let family = eff_run.family.map(|f| f.name());
             features_of(eff_run.variant, &mut self.features);
+            let drawn: &str = if leaf.shaped_text.is_empty() {
+                &leaf.text
+            } else {
+                &leaf.shaped_text
+            };
             let s = style(
                 &eff_run,
                 family.as_deref().unwrap_or(SANS),
@@ -567,15 +637,11 @@ impl Texts {
                 self.direction,
                 &self.locale,
                 false,
+                has_cjk(drawn),
             );
-            let drawn: &str = if leaf.shaped_text.is_empty() {
-                &leaf.text
-            } else {
-                &leaf.shaped_text
-            };
             let layout = &mut leaf.layout;
             let map = &leaf.raw_to_shaped;
-            with_rich(&leaf.rich, map, |spans, boxes| {
+            with_rich(drawn, &leaf.rich, map, |spans, boxes| {
                 layout.shape(fonts, drawn, &Style { spans, boxes, ..s })
             });
             leaf.broken = None;
@@ -604,6 +670,11 @@ impl Texts {
             let eff_run = effective_rich_run(run, &leaf.rich);
             let family = eff_run.family.map(|f| f.name());
             features_of(eff_run.variant, &mut self.features);
+            let drawn: &str = if leaf.shaped_text.is_empty() {
+                &leaf.text
+            } else {
+                &leaf.shaped_text
+            };
             let s = style(
                 &eff_run,
                 family.as_deref().unwrap_or(SANS),
@@ -611,6 +682,7 @@ impl Texts {
                 direction,
                 writing,
                 ellipsis,
+                has_cjk(drawn),
             );
             let width = match avail {
                 Avail::Max => None,
@@ -620,14 +692,9 @@ impl Texts {
                 // keeps its lines, as a flex line keeps its items.
                 Avail::Width(w) => Some(w + taffy::LAYOUT_SLACK),
             };
-            let drawn: &str = if leaf.shaped_text.is_empty() {
-                &leaf.text
-            } else {
-                &leaf.shaped_text
-            };
             let layout = &mut leaf.layout;
             let map = &leaf.raw_to_shaped;
-            with_rich(&leaf.rich, map, |spans, boxes| {
+            with_rich(drawn, &leaf.rich, map, |spans, boxes| {
                 layout.break_at(fonts, drawn, &Style { spans, boxes, ..s }, width)
             });
             leaf.broken = Some(key);
@@ -675,6 +742,7 @@ impl Texts {
                 &[],
                 self.direction,
                 &self.locale,
+                false,
                 false,
             );
             self.empty_scratch.shape(fonts, " ", &s);
@@ -729,6 +797,7 @@ impl Texts {
                 &[],
                 direction,
                 locale,
+                false,
                 false,
             );
             og_text::layout::decorations(fonts, &s)

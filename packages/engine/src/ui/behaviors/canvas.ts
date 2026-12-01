@@ -359,6 +359,8 @@ export function createVirtualizer(options: {
         rebuildBit(curRows);
         changed = true;
       }
+    } else if (heights.size > 0 && curRows > bitCap) {
+      rebuildBit(curRows);
     }
     lastRowCount = curRows;
 

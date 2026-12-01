@@ -318,13 +318,13 @@ export function ResultsStage(props: ResultsStageProps) {
       </Scroll>
       <View
         name="Footer"
-        class={`@Layout.content flex-row flex-wrap justify-end gap-sm @max-reflow/results-stage:flex-nowrap ${packClass("Results", "actions")}`}
+        class={`@Layout.content flex-row flex-wrap justify-end gap-sm ${props.actions.length <= 2 ? "@max-reflow/results-stage:flex-nowrap" : ""} ${packClass("Results", "actions")}`}
       >
         <For each={props.actions} key={(action) => action.id}>
           {(action) => (
             <Button
               {...action()}
-              class={`@Layout.text @max-reflow/results-stage:flex-1 @max-reflow/results-stage:min-w-0 ${action().class ?? ""}`}
+              class={`@Layout.text ${props.actions.length <= 2 ? "@max-reflow/results-stage:flex-1 @max-reflow/results-stage:min-w-0" : ""} ${action().class ?? ""}`}
             >
               <Show when={action().hint}>
                 <Text class="@Layout.content pointer-coarse:hidden text-title" glyph={action().hint} />

@@ -703,12 +703,21 @@ impl Tree {
         }
         self.text_scale = scale;
         for e in 0..self.els.len() as u32 {
-            if !self.els[e as usize].dead && self.els[e as usize].leaf.is_some() {
+            if self.els[e as usize].dead {
+                continue;
+            }
+            let has_leaf = self.els[e as usize].leaf.is_some();
+            let inline = self.els[e as usize].inline != NONE;
+            let has_glyph = self
+                .input
+                .per(e)
+                .is_some_and(|p| p.art != 0 && !p.glyph.is_empty());
+            if has_leaf || has_glyph {
                 self.inherit(e);
-                // A paragraph's spans are its runs' sizes.
-                if self.els[e as usize].inline != NONE {
-                    self.para_touch(e);
-                }
+            }
+            if inline {
+                // A paragraph's spans and inline icon/image em-squares depend on text_scale.
+                self.para_touch(e);
             }
         }
         self.paint = true;
