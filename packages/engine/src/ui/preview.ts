@@ -1,6 +1,6 @@
 // The UI without the game runtime (`@origingame/engine/ui/preview`,
 // docs/ui.md §7): crates/og-ui-preview, the retained tree, the text stack
-// and the renderer's paint pass as a wasm module, behind the transport the
+// and the paint pass (no renderer) as a wasm module, behind the transport the
 // TSX renderer already speaks. `mount` is the engine's; what it sends goes
 // to the module instead of an engine.
 //
@@ -12,8 +12,10 @@
 //   ui.mount(Hud, { hp: 8, maxHp: 100 });
 //   requestAnimationFrame(function draw(ms) { ui.frame(ms / 1000); requestAnimationFrame(draw); });
 //
-// The module has no world: a component that reads one (`og.*`), translates
-// (`t`, the format functions) or loads art is refused by name. One module
+// The module has no world: a component that reads one (`og.*`) or loads
+// art is refused by name. `t` and the format functions answer from the
+// cooked string tables the page gives (`bundle`, then `strings`), in the
+// locale `settings` sets. One module
 // instance is one UI; the module is `dist/ui-preview/og-ui-preview_bg.wasm`
 // beside its wasm-bindgen glue (`scripts/build-ui-preview.sh`).
 
@@ -65,6 +67,10 @@ export interface UiPreview {
   pack(bytes: Uint8Array | null): Result<void>;
   /** A font file texts draw from, in the order given. */
   font(bytes: Uint8Array): Result<void>;
+  /** The manifest (`cooked/bundle.ogb`) of the bundle string tables come from. */
+  bundle(manifest: Uint8Array): Result<void>;
+  /** The cooked string table `id` (`@ui/...` for a built-in component's), before the mounts that translate with it. */
+  strings(id: string, bytes: Uint8Array): Result<void>;
   /** `Component(props)` on the surface; the unmount. */
   mount<P>(Component: (props: P) => UiChild, props: P): () => void;
   /** The pointer on the surface, CSS px; `inside` false once it left. */
@@ -94,6 +100,16 @@ interface Glue {
   og_ui_preview_viewport(): Uint8Array;
   og_ui_preview_layout(): Uint8Array;
   og_ui_preview_locale(): Uint8Array;
+  og_ui_preview_bundle(manifest: Uint8Array): Uint8Array;
+  og_ui_preview_strings(id: string, bytes: Uint8Array): Uint8Array;
+  og_ui_preview_t(key: string, args?: Uint8Array | null): string;
+  og_ui_preview_has(key: string): boolean;
+  og_ui_preview_format_number(value: number, format?: Uint8Array | null): string;
+  og_ui_preview_format_compact(value: number, decimals?: number | null): string;
+  og_ui_preview_format_currency(amount: number, currency: string): string;
+  og_ui_preview_format_date(timeMs: number, format?: Uint8Array | null): string;
+  og_ui_preview_format_time(timeMs: number, format?: Uint8Array | null): string;
+  og_ui_preview_format_duration(seconds: number, style?: string | null): string;
   og_ui_preview_pointer(x: number, y: number, inside: boolean, pressed: boolean, released: boolean): void;
   og_ui_preview_wheel(dx: number, dy: number): void;
   og_ui_preview_key(code: string, shift: boolean, ctrl: boolean, alt: boolean, meta: boolean): void;
@@ -115,6 +131,14 @@ export async function loadUiPreview(wasm?: UiPreviewWasm): Promise<UiPreview> {
     og_ui_viewport: () => glue.og_ui_preview_viewport(),
     og_ui_layout: () => glue.og_ui_preview_layout(),
     og_i18n_locale: () => glue.og_ui_preview_locale(),
+    og_i18n_t: (_world: number, key: string, args?: Uint8Array | null) => glue.og_ui_preview_t(key, args),
+    og_i18n_has: (_world: number, key: string) => glue.og_ui_preview_has(key),
+    og_i18n_format_number: (_world: number, value: number, format?: Uint8Array | null) => glue.og_ui_preview_format_number(value, format),
+    og_i18n_format_compact: (_world: number, value: number, decimals?: number | null) => glue.og_ui_preview_format_compact(value, decimals),
+    og_i18n_format_currency: (_world: number, amount: number, currency: string) => glue.og_ui_preview_format_currency(amount, currency),
+    og_i18n_format_date: (_world: number, timeMs: number, format?: Uint8Array | null) => glue.og_ui_preview_format_date(timeMs, format),
+    og_i18n_format_time: (_world: number, timeMs: number, format?: Uint8Array | null) => glue.og_ui_preview_format_time(timeMs, format),
+    og_i18n_format_duration: (_world: number, seconds: number, style?: string | null) => glue.og_ui_preview_format_duration(seconds, style),
   });
   const world = worldFor(WORLD) as unknown as World;
   let surface: Required<UiPreviewSurface> = { width: 1280, height: 720, dpr: 1, safeArea: { top: 0, right: 0, bottom: 0, left: 0 } };
@@ -142,6 +166,8 @@ export async function loadUiPreview(wasm?: UiPreviewWasm): Promise<UiPreview> {
     },
     pack: (bytes) => decodeWire<Result<void>>(glue.og_ui_preview_pack(bytes)),
     font: (bytes) => decodeWire<Result<void>>(glue.og_ui_preview_font(bytes)),
+    bundle: (manifest) => decodeWire<Result<void>>(glue.og_ui_preview_bundle(manifest)),
+    strings: (id, bytes) => decodeWire<Result<void>>(glue.og_ui_preview_strings(id, bytes)),
     mount: (Component, props) => mount(world, Component, props),
     pointer: (x, y, state = {}) => glue.og_ui_preview_pointer(x, y, state.inside ?? true, state.pressed ?? false, state.released ?? false),
     wheel: (deltaX, deltaY) => glue.og_ui_preview_wheel(deltaX, deltaY),

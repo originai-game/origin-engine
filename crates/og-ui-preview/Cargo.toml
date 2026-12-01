@@ -16,6 +16,8 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 og-api = { path = "../og-api" }
+# The cooked string tables its page gives it (its manifest checks them).
+og-bundle = { path = "../og-bundle" }
 og-draw = { path = "../og-draw" }
 og-i18n = { path = "../og-i18n" }
 og-text = { path = "../og-text" }

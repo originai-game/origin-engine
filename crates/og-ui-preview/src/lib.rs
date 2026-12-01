@@ -4,14 +4,16 @@
 //! which og-ui-paint's paint pass draws on a canvas ([`web`]).
 //!
 //! [`Preview`] is the host: it answers the surface, the resolved layout and
-//! the locale as the engine does (`og_ui_viewport`, `og_ui_layout`,
-//! `og_i18n_locale`), takes pointer,
-//! wheel, key and text input, and presents a frame at a time its page
-//! gives. It has no world: no stores, anchors, emitters, sounds, textures
-//! or string tables. Its classes resolve through the engine's resolver
+//! the localization as the engine does (`og_ui_viewport`, `og_ui_layout`,
+//! `og_i18n_locale`, `t` and the formatters, over the cooked string tables
+//! its page gives it), takes pointer, wheel, key and text input, and
+//! presents a frame at a time its page gives. It has no world: no stores,
+//! anchors, emitters, sounds or textures. Its classes resolve through the engine's resolver
 //! ([`og_ui_next::resolver`]) over the default pack and a cooked one.
 
 use og_api::wire::{self, UiPatch, UiPatchReply};
+use og_bundle::runtime::Bundle;
+use og_i18n::{BundleStrings, Localization};
 use og_draw::glyphs::SharedAtlas;
 use og_draw::paint::Paint;
 use og_text::fonts::{Collection, FaceId, GenericFamily};
@@ -91,6 +93,10 @@ pub struct Preview {
     /// What the tree last painted, and its generation.
     paint: Paint,
     generation: u64,
+    /// The string tables given and the locale the page set.
+    l: Localization,
+    /// The manifest the tables are checked against.
+    bundle: Option<Bundle>,
 }
 
 impl Default for Preview {
@@ -123,6 +129,8 @@ impl Preview {
             input: Input::default(),
             paint: Paint::default(),
             generation: 0,
+            l: Localization::default(),
+            bundle: None,
         }
     }
 
@@ -138,7 +146,41 @@ impl Preview {
     }
 
     pub fn set_settings(&mut self, settings: Settings) {
+        if settings.language != self.settings.language {
+            self.l.catalog.request(&[&settings.language]);
+        }
         self.settings = settings;
+    }
+
+    /// The manifest of the bundle the string tables come from
+    /// (`cooked/bundle.ogb`).
+    pub fn set_bundle(&mut self, manifest: &[u8]) -> Result<(), String> {
+        self.bundle = Some(Bundle::from_manifest(manifest).map_err(|e| e.to_string())?);
+        Ok(())
+    }
+
+    /// The cooked string table `id` (a component's, `@ui/...` for the
+    /// engine's own): `t` reads it as the engine reads a component's.
+    pub fn add_strings(&mut self, id: &str, bytes: &[u8]) -> Result<(), String> {
+        let bundle = self
+            .bundle
+            .as_ref()
+            .ok_or("no bundle: give its manifest before its string tables")?;
+        let table = bundle.strings(id, bytes).map_err(|e| e.to_string())?;
+        self.l.component_table(id, table)?;
+        Ok(())
+    }
+
+    /// `og_i18n_t`: `key` translated with OGWire `args`; the key itself
+    /// where no table has it.
+    pub fn t(&self, key: String, args: Option<&[u8]>) -> String {
+        let args = og_ui_next::wire::t_args(args);
+        self.l.t(&key, &args).unwrap_or_else(|| self.l.shown(key))
+    }
+
+    /// The localization `t` and the formatters read.
+    pub fn localization(&self) -> &Localization {
+        &self.l
     }
 
     /// A cooked pack's data ([`Layer::to_bytes`]) over the default pack;
@@ -222,14 +264,17 @@ impl Preview {
         )))
     }
 
-    /// `og_i18n_locale`'s answer: OGWire `LocaleInfo`, the locale the page
-    /// set with no table loaded.
+    /// `og_i18n_locale`'s answer: OGWire `LocaleInfo`. The page's writing
+    /// direction stands while no table of its locale is active.
     pub fn locale_wire(&self) -> Vec<u8> {
-        wire::encode_value(&wire::LocaleInfo {
-            requested: self.settings.language.clone(),
-            direction: if self.settings.rtl { "rtl" } else { "ltr" }.into(),
-            ..Default::default()
-        })
+        let mut info = og_ui_next::wire::locale_info(&self.l, Vec::new());
+        if info.requested.is_empty() {
+            info.requested = self.settings.language.clone();
+        }
+        if info.active.is_empty() {
+            info.direction = if self.settings.rtl { "rtl" } else { "ltr" }.into();
+        }
+        wire::encode_value(&info)
     }
 
     /// Gives the tree the class resolver of the pack, the scheme and the

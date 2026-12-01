@@ -20,6 +20,7 @@ pub mod font_pack;
 pub mod format;
 pub mod hyphenation;
 pub mod locale;
+pub mod localization;
 pub mod message;
 pub mod plural;
 pub mod segmenter;
@@ -34,6 +35,7 @@ pub use format::{
     format_duration, format_locales, format_time, is_pseudo_locale, pseudo_text,
 };
 pub use locale::{Direction, direction_of_locale, negotiate};
+pub use localization::{Authored, Localization};
 pub use message::{Arg, Message, MessageError};
 pub use plural::{PluralCategory, format_ordinal, plural_category};
 pub use table::{Catalog, MissingKey, StringTable, base_table, check_tables};

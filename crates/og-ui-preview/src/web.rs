@@ -260,6 +260,58 @@ pub fn og_ui_preview_text(text: &str) {
     with(|s| s.preview.text(text));
 }
 
+/// The manifest of the bundle string tables come from. OGWire `Result<void>`.
+#[wasm_bindgen]
+pub fn og_ui_preview_bundle(manifest: &[u8]) -> Vec<u8> {
+    wire::encode_result(with(|s| s.preview.set_bundle(manifest)))
+}
+
+/// The cooked string table `id`. OGWire `Result<void>`.
+#[wasm_bindgen]
+pub fn og_ui_preview_strings(id: &str, bytes: &[u8]) -> Vec<u8> {
+    wire::encode_result(with(|s| s.preview.add_strings(id, bytes)))
+}
+
+#[wasm_bindgen]
+pub fn og_ui_preview_t(key: String, args: Option<Vec<u8>>) -> String {
+    with(|s| s.preview.t(key, args.as_deref()))
+}
+
+#[wasm_bindgen]
+pub fn og_ui_preview_has(key: &str) -> bool {
+    with(|s| s.preview.localization().catalog.has(key))
+}
+
+#[wasm_bindgen]
+pub fn og_ui_preview_format_number(value: f64, format: Option<Vec<u8>>) -> String {
+    with(|s| og_ui_next::wire::format_number(s.preview.localization(), value, format.as_deref()))
+}
+
+#[wasm_bindgen]
+pub fn og_ui_preview_format_compact(value: f64, decimals: Option<u32>) -> String {
+    with(|s| og_ui_next::wire::format_compact(s.preview.localization(), value, decimals))
+}
+
+#[wasm_bindgen]
+pub fn og_ui_preview_format_currency(amount: f64, currency: &str) -> String {
+    with(|s| og_ui_next::wire::format_currency(s.preview.localization(), amount, currency))
+}
+
+#[wasm_bindgen]
+pub fn og_ui_preview_format_date(time_ms: f64, format: Option<Vec<u8>>) -> String {
+    with(|s| og_ui_next::wire::format_date(s.preview.localization(), time_ms, format.as_deref()))
+}
+
+#[wasm_bindgen]
+pub fn og_ui_preview_format_time(time_ms: f64, format: Option<Vec<u8>>) -> String {
+    with(|s| og_ui_next::wire::format_time(s.preview.localization(), time_ms, format.as_deref()))
+}
+
+#[wasm_bindgen]
+pub fn og_ui_preview_format_duration(seconds: f64, style: Option<String>) -> String {
+    with(|s| og_ui_next::wire::format_duration(s.preview.localization(), seconds, style.as_deref()))
+}
+
 /// `og_i18n_locale`'s answer: OGWire `LocaleInfo`.
 #[wasm_bindgen]
 pub fn og_ui_preview_locale() -> Vec<u8> {

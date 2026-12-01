@@ -310,12 +310,14 @@ the addon's OGWire reply, for a browser, a Worker or a bundler plugin.
 paint pass (`crates/og-ui-paint`, which og-render draws in a frame) with no
 renderer and no world: it binds as the UI's host, so `mount`
 and compiled components run unchanged, answers `og_engine_ui_patch`,
-`og_ui_viewport`, `og_ui_layout` and `og_i18n_locale`, and refuses every
-other host call by name (translations, world reads, loaded art). Its page
-gives it fonts, an optional cooked pack, the surface, input and each frame's
-time; it draws on a hardware WebGPU canvas and, without one, still lays
+`og_ui_viewport`, `og_ui_layout` and `og.i18n`'s `locale`, `t`, `has` and
+formatters, and refuses every other host call by name (world reads, loaded
+art). Its page gives it fonts, an optional cooked pack, a bundle manifest
+and the cooked string tables its components import, the surface, input and
+each frame's time; it draws on a hardware WebGPU canvas and, without one, still lays
 out, takes input and fires events. Every host makes its class resolver in
-`og_ui_next::resolver` and its viewport and layout answers in
+`og_ui_next::resolver`, keeps its localization in `og_i18n::Localization`,
+and makes its viewport, layout and localization answers in
 `og_ui_next::wire`.
 
 Stores and TSX share [`signals.ts`](../packages/engine/src/ui/signals.ts):

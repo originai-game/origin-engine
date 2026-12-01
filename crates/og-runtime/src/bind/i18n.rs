@@ -4,17 +4,17 @@
 
 use crate::engine::{Engine, engine};
 use crate::host::wire::LocaleInfo;
-use og_i18n::{Arg, BundleFontPacks, BundleStrings, Catalog, StringTable};
+use og_i18n::{Authored, BundleFontPacks, BundleStrings, Catalog, Localization, StringTable};
 use serde_json::json;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Default)]
 pub(crate) struct State {
-    catalog: Catalog,
+    /// The catalog and what `t` and the formatters read of it.
+    l: Localization,
     tables: BTreeSet<String>,
     components: BTreeSet<String>,
-    generation: u32,
     base: BTreeMap<String, BTreeMap<String, String>>,
     /// Font paths of the active chain, as last applied to the UI.
     fonts: Vec<String>,
@@ -68,17 +68,6 @@ pub(crate) fn base_strings(
     authored(eng, locale, strings, Authored::Base)
 }
 
-/// What authored strings are to the catalog.
-#[derive(Clone, Copy)]
-enum Authored {
-    /// The game's base language.
-    Base,
-    /// A translation of it: a component's table of another locale.
-    Translation,
-    /// The engine's own UI (`@ui/...`): no language of the game.
-    Ui,
-}
-
 /// Authored strings of `locale` into the catalog, as `kind` says.
 fn authored(
     eng: &Engine,
@@ -86,17 +75,7 @@ fn authored(
     strings: &BTreeMap<String, String>,
     kind: Authored,
 ) -> Result<(), String> {
-    let active = |s: &mut State| s.catalog.active().map(|t| t.locale.clone());
-    let moved = with(eng.id, |s| -> Result<bool, String> {
-        let before = active(s);
-        match kind {
-            Authored::Base => s.catalog.extend_base(locale, strings)?,
-            Authored::Translation => s.catalog.extend_translation(locale, strings)?,
-            Authored::Ui => s.catalog.extend_ui(locale, strings)?,
-        }
-        Ok(before.is_some() && active(s) != before)
-    })?;
-    if moved {
+    if with(eng.id, |s| s.l.author(locale, strings, kind))? {
         apply(eng)?;
     }
     Ok(())
@@ -109,31 +88,13 @@ pub(crate) fn read_table(eng: &Engine, id: &str) -> Result<StringTable, String> 
     bundle.strings(id, bytes.bytes()).map_err(|e| e.to_string())
 }
 
-/// A UI's string table `id` as authored strings of its locale, beside the
-/// game's tables (a document's, a TSX component's): a game's table of the
-/// same locale keeps its own entries. The engine's own (`@ui/...`) are no
-/// language of the game; of the game's, English is the base and a table of
-/// another locale is a translation of it, unless it says `base true`.
+/// A UI's string table `id` as authored strings of its locale
+/// ([`Localization::component_table`]).
 fn add_base(eng: &Engine, id: &str, table: StringTable) -> Result<(), String> {
-    let kind = if id.starts_with("@ui/") {
-        Authored::Ui
-    } else if table.base
-        || table
-            .locale
-            .split(['-', '_'])
-            .next()
-            .is_some_and(|l| l.eq_ignore_ascii_case("en"))
-    {
-        Authored::Base
-    } else {
-        Authored::Translation
-    };
-    let strings = table
-        .entries
-        .into_iter()
-        .map(|(key, (text, _))| (key, text))
-        .collect();
-    authored(eng, &table.locale, &strings, kind)
+    if with(eng.id, |s| s.l.component_table(id, table))? {
+        apply(eng)?;
+    }
+    Ok(())
 }
 
 /// The string tables a world's TSX components import (op 12 of the UI's
@@ -156,7 +117,7 @@ pub(crate) fn refresh(eng: &Engine) -> Result<(), String> {
         (
             s.tables.clone(),
             s.components.clone(),
-            s.catalog.requested().map(str::to_owned),
+            s.l.catalog.requested().map(str::to_owned),
             s.base.clone(),
         )
     });
@@ -179,10 +140,10 @@ pub(crate) fn refresh(eng: &Engine) -> Result<(), String> {
         catalog.request(&[&requested]);
     }
     with(eng.id, |s| {
-        s.catalog = catalog;
+        s.l.catalog = catalog;
         s.packs = None;
         s.warned.clear();
-        s.generation = s.generation.wrapping_add(1);
+        s.l.generation = s.l.generation.wrapping_add(1);
     });
     for (id, table) in authored {
         add_base(eng, &id, table)?;
@@ -191,45 +152,12 @@ pub(crate) fn refresh(eng: &Engine) -> Result<(), String> {
 }
 
 fn info(engine: u32) -> LocaleInfo {
-    with(engine, |s| {
-        let active = s.catalog.active();
-        LocaleInfo {
-            requested: s.catalog.requested().unwrap_or("").to_string(),
-            active: active.map_or("", |t| t.locale.as_str()).to_string(),
-            direction: s.catalog.direction().as_str().to_string(),
-            locales: s.catalog.locales(),
-            fonts: s.fonts.clone(),
-            generation: s.generation,
-        }
-    })
+    with(engine, |s| og_ui_next::wire::locale_info(&s.l, s.fonts.clone()))
 }
 
-/// The full formatting locale for documents; plural rules derive their
-/// language themselves, while Chinese scripts and pseudo tags must survive.
+/// The full formatting locale for documents ([`Localization::language`]).
 pub(crate) fn language(engine: u32) -> String {
-    let locale = tag(engine);
-    if locale.is_empty() {
-        "en".into()
-    } else {
-        locale
-    }
-}
-
-/// The active table's locale, else the requested one (empty: none): what
-/// og.i18n's format functions write in.
-fn tag(engine: u32) -> String {
-    with(engine, |s| {
-        if let Some(requested) = s.catalog.requested()
-            && og_i18n::is_pseudo_locale(requested)
-        {
-            return requested.to_string();
-        }
-        s.catalog
-            .active()
-            .map(|t| t.locale.clone())
-            .or_else(|| s.catalog.requested().map(str::to_string))
-            .unwrap_or_default()
-    })
+    with(engine, |s| s.l.language())
 }
 
 /// The active locale writes right to left (og.ui.frameDirection).
@@ -240,13 +168,13 @@ pub(crate) fn rtl(engine: u32) -> bool {
 /// The active locale's writing direction, which text without a direction
 /// of its own takes.
 pub(crate) fn direction(engine: u32) -> og_i18n::Direction {
-    with(engine, |s| s.catalog.direction())
+    with(engine, |s| s.l.catalog.direction())
 }
 
 /// The host's locale at creation (`og run --locale`, the browser's language).
 pub(crate) fn request(eng: &Engine, locale: &str) {
     if !locale.trim().is_empty() {
-        eng.modules.i18n.borrow_mut().catalog.request(&[locale]);
+        eng.modules.i18n.borrow_mut().l.catalog.request(&[locale]);
     }
 }
 
@@ -256,6 +184,7 @@ pub(crate) fn apply(eng: &Engine) -> Result<(), String> {
     let locale = language(eng.id);
     let (mut paths, _) = with(eng.id, |s| {
         let mut paths: Vec<String> = s
+            .l
             .catalog
             .active()
             .map(|t| t.fonts.clone())
@@ -273,8 +202,8 @@ pub(crate) fn apply(eng: &Engine) -> Result<(), String> {
                 }
             }
         }
-        for l in s.catalog.locales() {
-            let mut c = s.catalog.clone();
+        for l in s.l.catalog.locales() {
+            let mut c = s.l.catalog.clone();
             c.request(&[&l]);
             if let Some(t) = c.active() {
                 for f in &t.fonts {
@@ -284,7 +213,7 @@ pub(crate) fn apply(eng: &Engine) -> Result<(), String> {
                 }
             }
         }
-        (paths, s.catalog.direction())
+        (paths, s.l.catalog.direction())
     });
     // The default face draws a role the game gave no font.
     if eng.state.borrow().ui_desc.font.is_none()
@@ -612,7 +541,7 @@ pub fn og_i18n_load(world: u32, path: String) -> Result<crate::host::wire::Local
         };
         with(world, |s| {
             s.tables.insert(id);
-            s.catalog.insert(table);
+            s.l.catalog.insert(table);
         });
         apply(&eng)?;
         Ok(info(world))
@@ -620,7 +549,7 @@ pub fn og_i18n_load(world: u32, path: String) -> Result<crate::host::wire::Local
 }
 
 pub fn og_i18n_set_locale(world: u32, locale: String) -> crate::host::wire::LocaleInfo {
-    with(world, |s| s.catalog.request(&[&locale]));
+    with(world, |s| s.l.catalog.request(&[&locale]));
     if let Ok(eng) = engine(world)
         && let Err(e) = apply(&eng)
     {
@@ -645,23 +574,9 @@ fn note(world: u32, text: String) {
 }
 
 pub fn og_i18n_t(world: u32, key: String, args: Option<&[u8]>) -> String {
-    use crate::host::wire::{self, ToJson};
-    let args: BTreeMap<String, Arg> =
-        wire::decode::<BTreeMap<String, wire::WireValue>>(args, "args")
-            .map(|o| {
-                og_core::sort::map(o.into_iter().map(|(k, v)| {
-                    let a = match v {
-                        wire::WireValue::Number(n) => Arg::Num(n),
-                        wire::WireValue::String(s) => Arg::Str(s),
-                        wire::WireValue::Bool(b) => Arg::Str(b.to_string()),
-                        other => Arg::Str(other.to_json().to_string()),
-                    };
-                    (k, a)
-                }))
-            })
-            .unwrap_or_default();
-    match with(world, |s| s.catalog.t(&key, &args)) {
-        Some(text) => shown(world, text),
+    let args = og_ui_next::wire::t_args(args);
+    match with(world, |s| s.l.t(&key, &args)) {
+        Some(text) => text,
         None => {
             note(
                 world,
@@ -669,72 +584,41 @@ pub fn og_i18n_t(world: u32, key: String, args: Option<&[u8]>) -> String {
                     "og.i18n.t: no table has '{key}': add `string \"{key}\" \"...\"` to the base table"
                 ),
             );
-            shown(world, key)
+            with(world, |s| s.l.shown(key))
         }
     }
 }
 
-/// The pseudo-locale lengthens the text, as a document's t() does.
-fn shown(world: u32, text: String) -> String {
-    if og_i18n::is_pseudo_locale(&tag(world)) {
-        og_i18n::pseudo_text(&text)
-    } else {
-        text
-    }
-}
-
-/// A label written either as a key or as the text itself (a flow node's
-/// `og-flow-title`): its translation when a table has it, else the text as
-/// written, without a warning.
+/// A label written either as a key or as the text itself
+/// ([`Localization::label`]), without a warning.
 pub(crate) fn label(world: u32, text: &str) -> String {
-    let found = with(world, |s| s.catalog.t(text, &BTreeMap::new()));
-    shown(world, found.unwrap_or_else(|| text.to_string()))
+    with(world, |s| s.l.label(text))
 }
 
 pub fn og_i18n_has(world: u32, key: String) -> bool {
-    with(world, |s| s.catalog.has(&key))
+    with(world, |s| s.l.catalog.has(&key))
 }
 
 pub fn og_i18n_format_number(world: u32, value: f64, format: Option<&[u8]>) -> String {
-    let f: crate::host::wire::DecimalFormat =
-        crate::host::wire::decode(format, "format").unwrap_or_default();
-    let decimals = f.decimals.map(|n| n.min(20) as u8);
-    let grouping = f.grouping.unwrap_or(true);
-    og_i18n::format_decimal(value, decimals, grouping, &tag(world))
+    with(world, |s| og_ui_next::wire::format_number(&s.l, value, format))
 }
 
 pub fn og_i18n_format_compact(world: u32, value: f64, decimals: Option<u32>) -> String {
-    og_i18n::format::format_compact_with_precision(
-        value,
-        decimals.map(|n| n.min(20) as u8),
-        &tag(world),
-    )
+    with(world, |s| og_ui_next::wire::format_compact(&s.l, value, decimals))
 }
 
 pub fn og_i18n_format_currency(world: u32, amount: f64, currency: String) -> String {
-    og_i18n::format_currency(amount, &currency, &tag(world))
+    with(world, |s| og_ui_next::wire::format_currency(&s.l, amount, &currency))
 }
 
 pub fn og_i18n_format_date(world: u32, time_ms: f64, format: Option<&[u8]>) -> String {
-    let f: crate::host::wire::DateFormat =
-        crate::host::wire::decode(format, "format").unwrap_or_default();
-    let style = og_i18n::DateStyle::named(f.style.as_str()).unwrap_or(og_i18n::DateStyle::Medium);
-    let offset = f.offset_minutes.clamp(-1440, 1440);
-    og_i18n::format_date(time_ms, offset, style, &tag(world))
+    with(world, |s| og_ui_next::wire::format_date(&s.l, time_ms, format))
 }
 
 pub fn og_i18n_format_time(world: u32, time_ms: f64, format: Option<&[u8]>) -> String {
-    let f: crate::host::wire::TimeFormat =
-        crate::host::wire::decode(format, "format").unwrap_or_default();
-    let style = og_i18n::TimeStyle::named(f.style.as_str()).unwrap_or(og_i18n::TimeStyle::Short);
-    let offset = f.offset_minutes.clamp(-1440, 1440);
-    og_i18n::format_time(time_ms, offset, style, &tag(world))
+    with(world, |s| og_ui_next::wire::format_time(&s.l, time_ms, format))
 }
 
 pub fn og_i18n_format_duration(world: u32, seconds: f64, style: Option<String>) -> String {
-    if style.as_deref() == Some("short") {
-        og_i18n::format::format_duration_short(seconds, &tag(world))
-    } else {
-        og_i18n::format_duration(seconds, &tag(world))
-    }
+    with(world, |s| og_ui_next::wire::format_duration(&s.l, seconds, style.as_deref()))
 }

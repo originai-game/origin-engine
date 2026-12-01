@@ -4156,6 +4156,7 @@ version = "0.9.0"
 dependencies = [
  "log",
  "og-api",
+ "og-bundle",
  "og-draw",
  "og-gpu",
  "og-i18n",
