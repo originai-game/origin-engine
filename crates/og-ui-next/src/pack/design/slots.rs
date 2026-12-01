@@ -783,7 +783,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Title.wordmark",
         "a game's name set in type where it has no logo (a title or main menu's wordmark): the pack's display face, size and treatment",
-        "font-display text-display-3xl leading-none font-bold tracking-tight text-fg text-shadow-soft text-shadow-bg",
+        "font-display text-display-3xl leading-tight font-bold tracking-tight text-fg bg-linear-to-b from-fg via-fg to-fg-muted bg-clip-text text-shadow-soft text-shadow-bg",
     ),
     (
         "Screen.veil",
@@ -942,18 +942,18 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Card.rarity.epic",
-        "an epic card's frame: a rim and a glow in the rarity's colour",
-        "inset-ring-2 inset-ring-epic shadow-glow shadow-epic/70",
+        "an epic card's frame: a metallic gradient rim and glow in the rarity's colour",
+        "border-regular border-gradient-[linear-gradient(135deg,#e5a6ff,#af52de,#6d28d9)] shadow-glow shadow-epic/70",
     ),
     (
         "Card.rarity.legendary",
-        "a legendary card's frame: a rim and a glow in the rarity's colour",
-        "inset-ring-2 inset-ring-legendary shadow-glow shadow-legendary/70",
+        "a legendary card's frame: a burnished gold metallic gradient rim and glow",
+        "border-regular border-gradient-[linear-gradient(135deg,#ffe680,#f5b800,#9e6c00)] shadow-glow shadow-legendary/70",
     ),
     (
         "Card.rarity.mythic",
-        "a mythic card's frame: a rim and a glow in the rarity's colour",
-        "inset-ring-2 inset-ring-mythic shadow-glow shadow-mythic/70",
+        "a mythic card's frame: a prismatic crimson metallic gradient rim and glow",
+        "border-regular border-gradient-[linear-gradient(135deg,#ff80a8,#ff3b73,#b31240)] shadow-glow shadow-mythic/70",
     ),
     (
         "MenuList.frame",

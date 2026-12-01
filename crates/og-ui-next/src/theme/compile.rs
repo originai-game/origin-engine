@@ -323,10 +323,10 @@ impl SurfaceRecipe {
             self.frame,
             self.material,
         ) {
-            // Cyberpunk Luminous Lines (Neon): dark/ice translucent glass + crisp scanlines + glowing accent lines
+            // Cyberpunk Luminous Lines (Neon): dark/ice translucent glass + crisp scanlines + cyan-to-magenta gradient rim
             (FrameKind::Line, _) => (
                 format!(
-                    "{cp} rounded-panel bg-linear-to-b from-glass-hi to-glass-lo backdrop-blur-regular backdrop-saturate-150 surface-rim surface-scanlines text-fg shadow-panel inset-ring-regular inset-ring-accent"
+                    "{cp} rounded-panel bg-linear-to-b from-glass-hi to-glass-lo backdrop-blur-regular backdrop-saturate-150 surface-rim surface-scanlines text-fg shadow-panel border-regular border-gradient-[linear-gradient(135deg,var(--color-accent),var(--color-focus)/85)]"
                 ),
                 format!(
                     "{c} rounded-card bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin surface-rim text-fg shadow-plate inset-ring-hairline inset-ring-accent/75"
@@ -353,25 +353,25 @@ impl SurfaceRecipe {
                     "{c} rounded-card bg-tile surface-bevel text-fg shadow-sunk inset-ring-regular inset-ring-border {step_t} hover:inset-ring-accent hover:scale-105 active:bg-tile-pressed selected:inset-ring-regular selected:inset-ring-accent selected:shadow-slot-selected"
                 ),
             ),
-            // Chunky Comic (Cartoon): bold crisp outlines + tactile comic lip
+            // Chunky Comic (Cartoon): bold ink-black comic outlines (`border-border-strong`), subtle halftone shading, tactile comic lip
             (FrameKind::Lipped, _) => (
                 format!(
-                    "{cp} rounded-panel bg-linear-to-b from-surface-raised to-surface surface-lip text-fg border-thick border-fg shadow-panel"
+                    "{cp} rounded-panel bg-linear-to-b from-surface-raised to-surface surface-lip surface-halftone text-fg border-thick border-border-strong inset-ring-hairline inset-ring-lit shadow-panel"
                 ),
                 format!(
-                    "{c} rounded-card bg-surface-raised surface-lip text-fg border-regular border-fg shadow-plate"
+                    "{c} rounded-card bg-surface-raised surface-lip text-fg border-regular border-border-strong inset-ring-hairline inset-ring-lit shadow-plate"
                 ),
                 format!(
                     "{c} rounded-card bg-well text-fg border-regular border-border-strong shadow-sunk"
                 ),
                 format!(
-                    "{c} rounded-card bg-tile surface-bevel text-fg inset-ring-regular inset-ring-fg/80 shadow-sunk {step_t} hover:inset-ring-accent hover:scale-105 active:bg-tile-pressed selected:inset-ring-thick selected:inset-ring-accent"
+                    "{c} rounded-card bg-tile surface-bevel text-fg inset-ring-regular inset-ring-border-strong shadow-sunk {step_t} hover:inset-ring-accent hover:scale-105 active:bg-tile-pressed selected:inset-ring-thick selected:inset-ring-accent"
                 ),
             ),
-            // High Fantasy Carved Walnut & Burnished Gold
+            // High Fantasy Carved Walnut & Burnished Gold (scheme-adaptive metallic gold gradient bezel!)
             (_, MaterialKind::Wood) => (
                 format!(
-                    "{cp} rounded-panel bg-linear-to-b from-surface-raised to-surface surface-wood surface-bevel surface-rim text-fg border-regular border-gold/65 shadow-panel inset-ring-hairline inset-ring-gold/30"
+                    "{cp} rounded-panel bg-linear-to-b from-surface-raised to-surface surface-wood surface-bevel surface-rim text-fg border-regular border-gradient-[linear-gradient(135deg,var(--color-gold-hi),var(--color-gold),var(--color-gold)/65)] shadow-panel inset-ring-hairline inset-ring-gold/30"
                 ),
                 format!(
                     "{c} rounded-card bg-linear-to-b from-surface-raised to-layer-2 surface-wood surface-bevel text-fg border-hairline border-gold/55 shadow-plate"
@@ -399,10 +399,10 @@ impl SurfaceRecipe {
                     "{c} rounded-card bg-tile surface-bevel text-fg shadow-sunk inset-ring-regular inset-ring-border-strong {step_t} hover:inset-ring-accent active:bg-tile-pressed selected:inset-ring-regular selected:inset-ring-gold"
                 ),
             ),
-            // Anime Dusk-Violet Chamfered Glass (Honkai / Genshin / Persona): luminous gold-hairline glass
+            // Anime Dusk-Violet Chamfered Glass (Honkai / Genshin / Persona): luminous gold-to-coral gradient rim
             _ if is_anime => (
                 format!(
-                    "{cp} rounded-panel bg-linear-to-b from-glass-hi to-glass-lo backdrop-blur-regular backdrop-saturate-150 surface-rim text-fg shadow-panel inset-ring-hairline inset-ring-gold/35"
+                    "{cp} rounded-panel bg-linear-to-b from-glass-hi to-glass-lo backdrop-blur-regular backdrop-saturate-150 surface-rim text-fg shadow-panel border-hairline border-gradient-[linear-gradient(135deg,var(--color-gold)/65,var(--color-accent)/55)]"
                 ),
                 format!(
                     "{c} rounded-card bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin surface-rim text-fg shadow-plate inset-ring-hairline inset-ring-accent/35"
@@ -582,7 +582,7 @@ impl SurfaceRecipe {
                     "size-2 rotate-45 bg-plate-lo inset-ring-hairline inset-ring-accent/75".into()
                 }
                 (FrameKind::Lipped, MaterialKind::Flat) => {
-                    "size-2 rotate-45 bg-surface-raised border-hairline border-fg".into()
+                    "size-2 rotate-45 bg-surface-raised border-hairline border-border-strong".into()
                 }
                 (FrameKind::Lipped, MaterialKind::Plastic) => {
                     "size-2 rotate-45 bg-surface-raised inset-ring-hairline inset-ring-border"
@@ -630,16 +630,16 @@ impl SurfaceRecipe {
             ),
             (FrameKind::Lipped, _) => (
                 format!(
-                    "{c} {btn_radius} {label_type} text-fg bg-linear-to-b from-raised-hi to-raised-lo surface-lip border-thick border-fg shadow-raise {step_t} hover:brightness-105 hover:scale-105 active:translate-y-0.5 active:shadow-none aria-pressed:bg-accent-surface selected:bg-accent-surface disabled:text-fg-subtle disabled:opacity-50 aria-busy:opacity-80"
+                    "{c} {btn_radius} {label_type} text-fg bg-linear-to-b from-raised-hi to-raised-lo surface-lip border-thick border-border-strong inset-ring-hairline inset-ring-lit shadow-raise {step_t} hover:brightness-105 hover:scale-105 active:translate-y-0.5 active:shadow-none aria-pressed:bg-accent-surface selected:bg-accent-surface disabled:text-fg-subtle disabled:opacity-50 aria-busy:opacity-80"
                 ),
                 format!(
-                    "{c} {btn_radius} {label_type} text-accent-fill-fg bg-linear-to-b from-accent-hi to-accent-lo surface-lip border-thick border-fg shadow-raise hover:brightness-110 hover:scale-105 active:translate-y-0.5 active:shadow-none"
+                    "{c} {btn_radius} {label_type} text-accent-fill-fg bg-linear-to-b from-accent-hi to-accent-lo surface-lip border-thick border-border-strong inset-ring-hairline inset-ring-lit shadow-raise hover:brightness-110 hover:scale-105 active:translate-y-0.5 active:shadow-none"
                 ),
                 format!(
-                    "{c} {btn_radius} {label_type} text-danger-fill-fg bg-linear-to-b from-danger-hi to-danger-lo surface-lip border-thick border-fg shadow-raise hover:brightness-110 hover:scale-105 active:translate-y-0.5 active:shadow-none"
+                    "{c} {btn_radius} {label_type} text-danger-fill-fg bg-linear-to-b from-danger-hi to-danger-lo surface-lip border-thick border-border-strong inset-ring-hairline inset-ring-lit shadow-raise hover:brightness-110 hover:scale-105 active:translate-y-0.5 active:shadow-none"
                 ),
                 format!(
-                    "{c} {btn_radius} {label_type} text-warn-fg bg-linear-to-b from-warn-hi to-warn-lo surface-lip border-thick border-fg shadow-raise hover:brightness-110 hover:scale-105 active:translate-y-0.5 active:shadow-none"
+                    "{c} {btn_radius} {label_type} text-warn-fg bg-linear-to-b from-warn-hi to-warn-lo surface-lip border-thick border-border-strong inset-ring-hairline inset-ring-lit shadow-raise hover:brightness-110 hover:scale-105 active:translate-y-0.5 active:shadow-none"
                 ),
             ),
             (_, MaterialKind::Wood) => (
@@ -747,7 +747,7 @@ impl SurfaceRecipe {
                 "{c} rounded-field bg-well text-fg border-regular border-border-strong focus:border-accent aria-invalid:border-danger"
             ),
             (FrameKind::Lipped, MaterialKind::Flat) => format!(
-                "{c} rounded-field bg-well text-fg border-regular border-fg focus:border-accent aria-invalid:border-danger"
+                "{c} rounded-field bg-well text-fg border-regular border-border-strong focus:border-accent aria-invalid:border-danger"
             ),
             _ => format!(
                 "{c} rounded-field bg-well text-fg inset-ring-hairline inset-ring-well-rim focus:inset-ring-regular focus:inset-ring-accent aria-invalid:inset-ring-danger"
@@ -801,7 +801,7 @@ impl SurfaceRecipe {
             "Switch.track",
             match (self.frame, self.material) {
                 (FrameKind::Lipped, MaterialKind::Flat) => format!(
-                    "relative h-6 w-11 shrink-0 {switch_shape} bg-fill-strong shadow-sunk border-regular border-fg {step_t} group-hover/switch:border-accent group-active/switch:scale-press disabled:opacity-50"
+                    "relative h-6 w-11 shrink-0 {switch_shape} bg-fill-strong shadow-sunk border-regular border-border-strong {step_t} group-hover/switch:border-accent group-active/switch:scale-press disabled:opacity-50"
                 ),
                 (_, MaterialKind::Pixel) => format!(
                     "relative h-6 w-11 shrink-0 {switch_shape} bg-fill-strong shadow-sunk border-regular border-border-strong {step_t} group-hover/switch:border-accent disabled:opacity-50"
@@ -833,7 +833,7 @@ impl SurfaceRecipe {
             "Checkbox.indicator",
             match (self.frame, self.material) {
                 (FrameKind::Lipped, MaterialKind::Flat) => format!(
-                    "flex items-center justify-center size-5 shrink-0 {c} rounded-control bg-fill-strong border-regular border-fg text-accent-fg {step_t} group-hover/checkbox:border-accent group-active/checkbox:scale-press checked:bg-accent indeterminate:bg-accent aria-invalid:border-danger disabled:opacity-50"
+                    "flex items-center justify-center size-5 shrink-0 {c} rounded-control bg-fill-strong border-regular border-border-strong text-accent-fg {step_t} group-hover/checkbox:border-accent group-active/checkbox:scale-press checked:bg-accent indeterminate:bg-accent aria-invalid:border-danger disabled:opacity-50"
                 ),
                 (_, MaterialKind::Pixel) => format!(
                     "flex items-center justify-center size-5 shrink-0 {c} rounded-control bg-fill-strong border-regular border-border-strong text-accent-fg {step_t} group-hover/checkbox:border-accent checked:bg-accent checked:border-accent indeterminate:bg-accent aria-invalid:border-danger disabled:opacity-50"
@@ -847,7 +847,7 @@ impl SurfaceRecipe {
             "Radio.indicator",
             match (self.frame, self.material) {
                 (FrameKind::Lipped, MaterialKind::Flat) => format!(
-                    "flex items-center justify-center size-5 shrink-0 rounded-capsule bg-fill-strong border-regular border-fg {step_t} group-hover/radio:border-accent group-active/radio:scale-press checked:border-accent disabled:opacity-50"
+                    "flex items-center justify-center size-5 shrink-0 rounded-capsule bg-fill-strong border-regular border-border-strong {step_t} group-hover/radio:border-accent group-active/radio:scale-press checked:border-accent disabled:opacity-50"
                 ),
                 (_, MaterialKind::Pixel) => format!(
                     "flex items-center justify-center size-5 shrink-0 {c} rounded-control bg-fill-strong border-regular border-border-strong {step_t} group-hover/radio:border-accent checked:border-accent disabled:opacity-50"
@@ -930,7 +930,7 @@ impl SurfaceRecipe {
             "Tab.list.pills",
             match (self.frame, self.material) {
                 (FrameKind::Lipped, MaterialKind::Flat) => format!(
-                    "flex-row items-center gap-1 p-1 {c} {chip_radius} bg-layer-2 border-regular border-fg"
+                    "flex-row items-center gap-1 p-1 {c} {chip_radius} bg-layer-2 border-regular border-border-strong"
                 ),
                 (_, MaterialKind::Pixel) => format!(
                     "flex-row items-center gap-1 p-1 {c} {chip_radius} bg-layer-2 border-regular border-border-strong"
@@ -998,7 +998,7 @@ impl SurfaceRecipe {
             format!("flex-row items-center gap-1 p-1 {plate_surface} rounded-field"),
         );
         let track_edge = match (self.frame, self.material) {
-            (FrameKind::Lipped, MaterialKind::Flat) => "border-regular border-fg",
+            (FrameKind::Lipped, MaterialKind::Flat) => "border-regular border-border-strong",
             (_, MaterialKind::Pixel) => "border-regular border-border-strong",
             (FrameKind::Line, _) => "inset-ring-hairline inset-ring-accent/50",
             (_, MaterialKind::Wood) => "inset-ring-hairline inset-ring-gold/45",
@@ -1036,7 +1036,7 @@ impl SurfaceRecipe {
             match (self.frame, self.material) {
                 (FrameKind::Lipped, MaterialKind::Flat) => {
                     format!(
-                        "h-meter overflow-hidden {c} {chip_radius} bg-track shadow-plate border-regular border-fg"
+                        "h-meter overflow-hidden {c} {chip_radius} bg-track shadow-plate border-regular border-border-strong"
                     )
                 }
                 (_, MaterialKind::Pixel) => {
@@ -1049,6 +1049,12 @@ impl SurfaceRecipe {
                 ),
             },
         );
+        if self.is_pixel {
+            set(
+                "Bar.value",
+                "text-2xs font-bold leading-none tabular-nums text-fg bg-well px-1 py-0 rounded-control".into(),
+            );
+        }
 
         // 5. Rows, Chips, Badges, Tiles, Cards, Radial, Abilities
         set(
@@ -1070,7 +1076,7 @@ impl SurfaceRecipe {
             match (self.frame, self.material) {
                 (FrameKind::Lipped, MaterialKind::Flat) => {
                     format!(
-                        "px-2 py-0.5 {c} {chip_radius} bg-layer-3 text-fg border-hairline border-fg"
+                        "px-2 py-0.5 {c} {chip_radius} bg-layer-3 text-fg border-hairline border-border-strong"
                     )
                 }
                 (_, MaterialKind::Pixel) => {
@@ -1088,7 +1094,7 @@ impl SurfaceRecipe {
             "Badge.frame",
             match (self.frame, self.material) {
                 (FrameKind::Lipped, MaterialKind::Flat) => format!(
-                    "min-w-5 h-5 px-1.5 {c} {chip_radius} text-2xs font-bold uppercase tracking-label whitespace-nowrap bg-layer-3 text-fg border-hairline border-fg"
+                    "min-w-5 h-5 px-1.5 {c} {chip_radius} text-2xs font-bold uppercase tracking-label whitespace-nowrap bg-layer-3 text-fg border-hairline border-border-strong"
                 ),
                 (_, MaterialKind::Pixel) => format!(
                     "min-w-5 h-5 px-1.5 {c} rounded-control text-2xs font-display font-bold uppercase whitespace-nowrap bg-layer-3 text-fg border-hairline border-border-strong"
@@ -1121,19 +1127,19 @@ impl SurfaceRecipe {
                     "flex-col overflow-hidden {c} rounded-card bg-linear-to-b from-surface-raised to-surface surface-rim surface-scanlines text-fg shadow-float inset-ring-hairline inset-ring-accent/75"
                 ),
                 (FrameKind::Lipped, MaterialKind::Flat) => format!(
-                    "flex-col overflow-hidden {c} rounded-card bg-surface-raised surface-lip text-fg border-regular border-fg shadow-float"
+                    "flex-col overflow-hidden {c} rounded-card bg-surface-raised surface-lip surface-halftone text-fg border-regular border-border-strong inset-ring-hairline inset-ring-lit shadow-float"
                 ),
                 (FrameKind::Lipped, MaterialKind::Plastic) => format!(
                     "flex-col overflow-hidden {c} rounded-card bg-linear-to-b from-surface-raised to-surface surface-lip surface-rim text-fg shadow-float inset-ring-regular inset-ring-border"
                 ),
                 (_, MaterialKind::Wood) => format!(
-                    "flex-col overflow-hidden {c} rounded-card bg-linear-to-b from-surface-raised to-surface surface-wood surface-bevel text-fg border-hairline border-gold/55 shadow-float"
+                    "flex-col overflow-hidden {c} rounded-card bg-linear-to-b from-surface-raised to-surface surface-wood surface-bevel text-fg border-hairline border-gradient-[linear-gradient(135deg,var(--color-gold-hi),var(--color-gold),var(--color-gold)/65)] shadow-float"
                 ),
                 (_, MaterialKind::Pixel) => format!(
                     "flex-col overflow-hidden {c} rounded-card bg-surface-raised surface-bevel text-fg border-regular border-border-strong shadow-float"
                 ),
                 _ if is_anime => format!(
-                    "flex-col overflow-hidden {c} rounded-card bg-linear-to-b from-surface-raised to-surface surface-rim text-fg shadow-float inset-ring-hairline inset-ring-gold/35"
+                    "flex-col overflow-hidden {c} rounded-card bg-linear-to-b from-surface-raised to-surface surface-rim text-fg shadow-float border-hairline border-gradient-[linear-gradient(135deg,var(--color-gold)/55,var(--color-accent)/45)]"
                 ),
                 _ => format!(
                     "flex-col overflow-hidden {c} rounded-card bg-linear-to-b from-surface-raised to-surface surface-rim text-fg shadow-float inset-ring-hairline inset-ring-border"
@@ -1184,7 +1190,7 @@ impl SurfaceRecipe {
                     "corner-round rounded-full bg-surface surface-bevel text-fg border-regular border-border-strong shadow-overlay".into()
                 }
                 (FrameKind::Lipped, MaterialKind::Flat) => {
-                    "corner-round rounded-full bg-surface-raised surface-lip text-fg border-regular border-fg shadow-overlay".into()
+                    "corner-round rounded-full bg-surface-raised surface-lip text-fg border-regular border-border-strong shadow-overlay".into()
                 }
                 (FrameKind::Lipped, MaterialKind::Plastic) => {
                     "corner-round rounded-full bg-linear-to-b from-surface-raised to-layer-2 surface-lip surface-rim text-fg inset-ring-regular inset-ring-border shadow-overlay".into()
@@ -1215,7 +1221,7 @@ impl SurfaceRecipe {
                     "corner-round rounded-full bg-surface-raised surface-bevel text-fg border-regular border-border-strong shadow-float".into()
                 }
                 (FrameKind::Lipped, MaterialKind::Flat) => {
-                    "corner-round rounded-full bg-surface-raised surface-lip text-fg border-regular border-fg shadow-float".into()
+                    "corner-round rounded-full bg-surface-raised surface-lip text-fg border-regular border-border-strong shadow-float".into()
                 }
                 (FrameKind::Lipped, MaterialKind::Plastic) => {
                     "corner-round rounded-full bg-linear-to-b from-surface-raised to-layer-2 surface-lip surface-rim text-fg inset-ring-regular inset-ring-border shadow-float".into()
@@ -1238,7 +1244,7 @@ impl SurfaceRecipe {
                 "flex-row flex-wrap items-center gap-x-5 gap-y-1 w-fit max-w-full px-4 py-1.5 {c} rounded-card bg-surface surface-bevel border-regular border-border-strong shadow-plate text-sm font-display text-fg"
             ),
             (FrameKind::Lipped, MaterialKind::Flat) => format!(
-                "flex-row flex-wrap items-center gap-x-5 gap-y-1 w-fit max-w-full px-4 py-1.5 {c} rounded-card bg-surface-raised surface-lip border-regular border-fg shadow-plate text-sm font-display font-bold text-fg"
+                "flex-row flex-wrap items-center gap-x-5 gap-y-1 w-fit max-w-full px-4 py-1.5 {c} rounded-card bg-surface-raised surface-lip border-regular border-border-strong inset-ring-hairline inset-ring-lit shadow-plate text-sm font-display font-bold text-fg"
             ),
             (FrameKind::Lipped, MaterialKind::Plastic) => format!(
                 "flex-row flex-wrap items-center gap-x-5 gap-y-1 w-fit max-w-full px-4 py-1.5 {c} rounded-capsule bg-linear-to-b from-surface-raised to-layer-2 surface-lip surface-rim inset-ring-regular inset-ring-border shadow-plate text-sm font-display font-bold text-fg"
@@ -1261,7 +1267,7 @@ impl SurfaceRecipe {
                 "{c} px-2 py-0.5 rounded-control bg-key-lo surface-bevel text-key-fg border-regular border-border-strong shadow-key font-display font-bold"
             ),
             (FrameKind::Lipped, MaterialKind::Flat) => format!(
-                "{c} px-2 py-0.5 rounded-control bg-gold text-gold-fg border-regular border-fg shadow-key font-display font-bold"
+                "{c} px-2 py-0.5 rounded-control bg-gold text-gold-fg border-regular border-border-strong shadow-key font-display font-bold"
             ),
             (FrameKind::Lipped, MaterialKind::Plastic) => format!(
                 "{c} px-2 py-0.5 rounded-capsule bg-linear-to-b from-surface-raised to-layer-3 surface-lip text-fg inset-ring-hairline inset-ring-border-strong shadow-key font-display font-bold"
@@ -1462,7 +1468,7 @@ impl SurfaceRecipe {
             SelectionKind::Default => {}
         }
 
-        // 9. Heading dimension (clean, high-contrast in both light & dark)
+        // 9. Heading dimension (clean, high-contrast metallic/luminous gradients in both light & dark, CJK-safe leading)
         match self.heading {
             HeadingKind::Slant => {
                 set(
@@ -1471,7 +1477,7 @@ impl SurfaceRecipe {
                 );
                 set(
                     "Title.wordmark",
-                    "font-display italic font-black text-display-3xl leading-none tracking-display-3xl text-fg text-shadow-soft text-shadow-accent".into(),
+                    "font-display italic font-black text-display-3xl leading-tight tracking-display-3xl text-fg bg-linear-to-b from-fg via-fg to-accent bg-clip-text text-shadow-soft text-shadow-accent".into(),
                 );
             }
             HeadingKind::Drop => {
@@ -1481,27 +1487,27 @@ impl SurfaceRecipe {
                 );
                 set(
                     "Title.wordmark",
-                    "font-display font-black text-display-3xl leading-none text-fg text-shadow-soft".into(),
+                    "font-display font-black text-display-3xl leading-tight text-fg text-shadow-soft".into(),
                 );
             }
             HeadingKind::Engraved => {
                 set(
                     "Screen.heading",
-                    "font-display font-bold text-display-lg leading-tight uppercase tracking-wide text-gold text-shadow-soft text-shadow-bg".into(),
+                    "font-display font-bold text-display-lg leading-tight uppercase tracking-wide text-gold bg-linear-to-b from-gold-hi via-gold to-gold bg-clip-text text-shadow-soft text-shadow-bg".into(),
                 );
                 set(
                     "Title.wordmark",
-                    "font-display font-bold text-display-3xl leading-none uppercase tracking-wide text-gold text-shadow-soft text-shadow-bg".into(),
+                    "font-display font-bold text-display-3xl leading-tight uppercase tracking-wide text-gold bg-linear-to-b from-gold-hi via-gold to-gold bg-clip-text text-shadow-soft text-shadow-bg".into(),
                 );
             }
             HeadingKind::Glow => {
                 set(
                     "Screen.heading",
-                    "font-display font-black text-display-lg leading-tight uppercase tracking-label text-fg text-shadow-glow".into(),
+                    "font-display font-black text-display-lg leading-tight uppercase tracking-label text-fg bg-linear-to-b from-fg via-accent-ink to-accent bg-clip-text text-shadow-glow".into(),
                 );
                 set(
                     "Title.wordmark",
-                    "font-display font-black text-display-3xl leading-none uppercase tracking-label text-fg text-shadow-glow".into(),
+                    "font-display font-black text-display-3xl leading-tight uppercase tracking-label text-fg bg-linear-to-b from-fg via-accent-ink to-accent bg-clip-text text-shadow-glow".into(),
                 );
                 set(
                     "Screen.note",
@@ -1515,7 +1521,7 @@ impl SurfaceRecipe {
                 );
                 set(
                     "Title.wordmark",
-                    "font-display font-bold text-display-3xl leading-none uppercase text-fg text-shadow-lift".into(),
+                    "font-display font-bold text-display-3xl leading-tight uppercase text-fg text-shadow-lift".into(),
                 );
             }
             HeadingKind::Default => {}
