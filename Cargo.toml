@@ -53,16 +53,21 @@ debug-assertions = false
 opt-level = 3
 
 # Native shipping. Development parallelism never changes these settings.
+# Without the symbol table: og and the addon print panics by message and
+# source location, never by symbol.
 [profile.release]
 opt-level = 3
 lto = "thin"
 codegen-units = 1
+strip = "symbols"
 
+# Profilers read the symbol table.
 [profile.perf]
 inherits = "release"
 lto = "thin"
 codegen-units = 1
 incremental = false
+strip = "none"
 
 # Functional wasm: no shipping-size work, no debug info or assertions.
 # Level 1 keeps frame and physics loops within browser test timeouts.
@@ -73,6 +78,8 @@ lto = false
 codegen-units = 16
 incremental = true
 debug = false
+# The split reads the name section (packages/engine/scripts/wasm-split.ts).
+strip = "none"
 [profile.wasm-test.package.og-anim]
 opt-level = 3
 
@@ -91,6 +98,8 @@ opt-level = 3
 [profile.wasm]
 inherits = "release"
 opt-level = "s"
+# The split reads the name section; pack moves it to the symbols archive.
+strip = "none"
 [profile.wasm.package.rapier3d]
 opt-level = 3
 [profile.wasm.package.rapier2d]
