@@ -1,5 +1,6 @@
-import {For, Icon, Input, Scroll, Show, Text, packClass, type UiEvent, View, formatNumber, t} from "@origingame/engine/ui";
+import {For, Icon, Input, Scroll, Show, Text, packClass, type UiEvent, View, createVirtualizer, formatNumber, t} from "@origingame/engine/ui";
 import { Button } from "../../controls/button";
+import { ListWindow } from "../../controls/list";
 import { Tab, Tabs } from "../../controls/tabs";
 import "./general.en.strings.ts";
 
@@ -36,9 +37,10 @@ export interface ChatProps {
  * choosetab (a channel's key), send
  * (the Send button) and onDraft (the field's text, trimmed to maxLength).
  * The log fills the height it is given and scrolls inside it, newest at
- * the foot.
+ * the foot; only the messages near its view are made.
  */
 export function Chat(props: ChatProps) {
+  const virtual = createVirtualizer({ count: () => props.messages.length, size: 48, overscan: 6 });
   return (
     <View class={`@container/chat-body @Layout.fill gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={t("general.chat.name")}>
       <Show when={props.channels.length}>
@@ -66,14 +68,14 @@ export function Chat(props: ChatProps) {
         </View>
       </Show>
       <View class={`@Layout.fill rounded-card bg-well shadow-sunk inset-ring-hairline inset-ring-border w-full py-1 px-0.5 gap-0`}>
-        <Scroll class={`w-full`} contentClass="flex-col-reverse gap-0" role="log" label={t("general.chat.messages")} live="polite">
+        <Scroll class={`w-full`} contentClass="flex-col-reverse gap-0" role="log" label={t("general.chat.messages")} live="polite" onScroll={virtual.onScroll}>
           <Show when={props.messages.length} fallback={
               <Text class="text-center text-fg-muted p-4" role="status">{t("general.chat.empty")}</Text>
           }>
             <View class="w-full p-2 gap-1">
-              <For each={props.messages}>
-                {(m) => (
-                <View class={`group/message w-full py-0.5 px-0 gap-0.5 data-kind-own:items-end`} data-kind-own={(m().kind) === 'own'} data-kind-system={(m().kind) === 'system'}>
+              <ListWindow each={props.messages} virtual={virtual} key={(m) => m.id}>
+                {(m, _i, measure) => (
+                <View class={`group/message w-full py-0.5 px-0 gap-0.5 data-kind-own:items-end`} data-kind-own={(m().kind) === 'own'} data-kind-system={(m().kind) === 'system'} onLayout={measure}>
                   <Show when={m().kind !== 'system'} fallback={
                       <View class="flex-row items-baseline w-full gap-2 group-data-kind-own/message:justify-end">
                         <Icon class="text-gold size-icon-sm" name="bolt" />
@@ -99,7 +101,7 @@ export function Chat(props: ChatProps) {
                   </Text>
                 </View>
                 )}
-              </For>
+              </ListWindow>
             </View>
           </Show>
         </Scroll>

@@ -65,8 +65,8 @@ renders that range in place of a `For`, inside the list's own column or
 grid, with a space of the measured height before and after. Rows take their
 size from their classes and are measured through `onLayout`; a grid's lanes
 are read from its first row. `List` is the fixed-row form.
-`LeaderboardScreen`, `DataGrid`, `RpgBackpack` and the Inspector's tree use
-it.
+`LeaderboardScreen`, `DataGrid`, `RpgBackpack`, `Chat`'s log and the
+Inspector's tree use it.
 
 Interactive components that change a value (`SplitView`, `HudLayout`,
 `HudPlace`, `ViewportPrimitive` users such as `NodeGraph`, `RpgWorldMap` and
