@@ -48,6 +48,7 @@ pub(super) fn camera_system(
     let (cid, layout) = &r.camera;
     let ops = std::mem::take(&mut lock(shared).camera_ops);
     let dt = ctx.time().dt();
+    let scaled_dt = ctx.scaled_dt();
     let bytes = ctx.resource_bytes(*cid)?;
     let mut cam = layout.decode(&bytes);
     // The camera as the tick found it: what follows writes only trauma,
@@ -80,7 +81,7 @@ pub(super) fn camera_system(
     cam["trauma"] = json!(trauma);
     cam["punch"] = json!(punch);
     cam["kick"] = json!({ "x": kick.x, "y": kick.y, "z": kick.z });
-    camera_zone(ctx, r, &mut cam, &row, dt)?;
+    camera_zone(ctx, r, &mut cam, &row, scaled_dt)?;
     // A rail: the camera eases to the rail point nearest the entity.
     let mut rail: Option<(record::CameraRail, Vec3)> = None;
     for a in ctx.query(0)? {
@@ -100,37 +101,39 @@ pub(super) fn camera_system(
         }
     }
     if let Some((rail, target)) = rail {
-        // A path handle (og.path) replaces the inline points.
-        let path = rail.path;
-        let goal = match crate::bind::timeline::path_of(engine_id, path).filter(|_| path != 0) {
-            Some(p) => p.nearest(target).position,
-            None => {
-                let n = (rail.points as usize).clamp(2, 8);
-                let all = [
-                    rail.p0, rail.p1, rail.p2, rail.p3, rail.p4, rail.p5, rail.p6, rail.p7,
-                ];
-                rail_nearest(&all[..n], target)
-            }
-        };
-        let pos = row.position;
         let smooth = rail.smooth_time;
-        let k = if smooth > 0.0 {
-            (dt / smooth).min(1.0)
-        } else {
-            1.0
-        };
-        let ortho = row.orthographic;
-        let mut next = pos + (goal - pos) * k;
-        if ortho {
-            next.z = pos.z;
-        }
-        cam["position"] = json!({ "x": next.x, "y": next.y, "z": next.z });
-        if !ortho {
-            let q = og_core::facing::camera_look(next, target, og_core::facing::UP);
-            cam["quaternion"] = json!({ "x": q.x, "y": q.y, "z": q.z, "w": q.w });
+        if scaled_dt > 0.0 || smooth <= 0.0 {
+            // A path handle (og.path) replaces the inline points.
+            let path = rail.path;
+            let goal = match crate::bind::timeline::path_of(engine_id, path).filter(|_| path != 0) {
+                Some(p) => p.nearest(target).position,
+                None => {
+                    let n = (rail.points as usize).clamp(2, 8);
+                    let all = [
+                        rail.p0, rail.p1, rail.p2, rail.p3, rail.p4, rail.p5, rail.p6, rail.p7,
+                    ];
+                    rail_nearest(&all[..n], target)
+                }
+            };
+            let pos = row.position;
+            let k = if smooth > 0.0 {
+                (scaled_dt / smooth).min(1.0)
+            } else {
+                1.0
+            };
+            let ortho = row.orthographic;
+            let mut next = pos + (goal - pos) * k;
+            if ortho {
+                next.z = pos.z;
+            }
+            cam["position"] = json!({ "x": next.x, "y": next.y, "z": next.z });
+            if !ortho {
+                let q = og_core::facing::camera_look(next, target, og_core::facing::UP);
+                cam["quaternion"] = json!({ "x": q.x, "y": q.y, "z": q.z, "w": q.w });
+            }
         }
     }
-    vcam::brain(ctx, engine_id, r, physics, &mut cam, dt)?;
+    vcam::brain(ctx, engine_id, r, physics, &mut cam, scaled_dt)?;
     let lens: record::Camera = layout
         .read(&layout.encode(Some(&bytes), Some(&cam)).map_err(invalid)?)
         .map_err(invalid)?;
@@ -324,4 +327,184 @@ impl StateBlock for CameraBlock {
 
     /// Shakes, punches and kicks are offsets: nothing in the world.
     fn shift(&mut self, _: &og_ecs::Shift) {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::host::wire::{ToJson, WireValue, encode_value};
+    use crate::{
+        Dispatch, Fetch, Hooks, og_engine_advance, og_engine_create, og_engine_destroy,
+        og_game_game, og_host_begin_bundle, og_time_set_scale, og_world_insert, og_world_resource,
+        og_world_set, og_world_spawn, set_hooks,
+    };
+    use std::rc::Rc;
+
+    struct NoHooks;
+    impl Hooks for NoHooks {
+        fn dispatch(&self, _: &Dispatch) -> Result<Value, String> {
+            Ok(Value::Null)
+        }
+        fn read_asset(&self, path: &str) -> Fetch<Vec<u8>> {
+            Fetch::Failed(path.into())
+        }
+    }
+
+    fn wire(v: Value) -> Vec<u8> {
+        encode_value(&WireValue::from(v))
+    }
+
+    fn res_json(engine: u32, name: &str) -> Value {
+        og_world_resource(engine, name.into()).unwrap().to_json()
+    }
+
+    #[test]
+    fn paused_time_freezes_rail_zone_and_vcam_while_shake_decays() {
+        set_hooks(Rc::new(NoHooks));
+        og_host_begin_bundle();
+        let game = og_game_game(Some(&wire(json!({ "seed": 1 }))));
+        let engine = og_engine_create(game, &wire(json!({}))).unwrap();
+
+        // Spawn a Follow2D target inside zone A, with zone B adjacent (scrollTime = 1s).
+        let target = og_world_spawn(
+            engine,
+            Some(&wire(
+                json!({ "position": { "x": 5.0, "y": 5.0, "z": 0.0 } }),
+            )),
+        )
+        .unwrap() as f64;
+        og_world_insert(engine, target, "og.Follow2D".into(), Some(&wire(json!({})))).unwrap();
+        let zone_a = og_world_spawn(engine, None).unwrap() as f64;
+        og_world_insert(
+            engine,
+            zone_a,
+            "og.CameraZone".into(),
+            Some(&wire(json!({
+                "min": { "x": 0.0, "y": 0.0 },
+                "max": { "x": 10.0, "y": 10.0 },
+                "scrollTime": 1.0
+            }))),
+        )
+        .unwrap();
+        let zone_b = og_world_spawn(engine, None).unwrap() as f64;
+        og_world_insert(
+            engine,
+            zone_b,
+            "og.CameraZone".into(),
+            Some(&wire(json!({
+                "min": { "x": 10.0, "y": 0.0 },
+                "max": { "x": 20.0, "y": 10.0 },
+                "scrollTime": 1.0
+            }))),
+        )
+        .unwrap();
+
+        // Spawn a CameraRail entity and two VirtualCameras to test rail + brain blend.
+        let rail_ent = og_world_spawn(
+            engine,
+            Some(&wire(
+                json!({ "position": { "x": 10.0, "y": 0.0, "z": 0.0 } }),
+            )),
+        )
+        .unwrap() as f64;
+        og_world_insert(
+            engine,
+            rail_ent,
+            "og.CameraRail".into(),
+            Some(&wire(json!({
+                "points": 2,
+                "p0": { "x": 0.0, "y": 0.0, "z": 0.0 },
+                "p1": { "x": 10.0, "y": 0.0, "z": 0.0 },
+                "smoothTime": 1.0
+            }))),
+        )
+        .unwrap();
+
+        let vcam_a = og_world_spawn(
+            engine,
+            Some(&wire(
+                json!({ "position": { "x": 0.0, "y": 2.0, "z": 5.0 } }),
+            )),
+        )
+        .unwrap() as f64;
+        og_world_insert(
+            engine,
+            vcam_a,
+            "og.VirtualCamera".into(),
+            Some(&wire(json!({ "priority": 10, "blendTime": 1.0 }))),
+        )
+        .unwrap();
+        let vcam_b = og_world_spawn(
+            engine,
+            Some(&wire(
+                json!({ "position": { "x": 10.0, "y": 2.0, "z": 5.0 } }),
+            )),
+        )
+        .unwrap() as f64;
+        og_world_insert(
+            engine,
+            vcam_b,
+            "og.VirtualCamera".into(),
+            Some(&wire(json!({ "priority": 5, "blendTime": 1.0 }))),
+        )
+        .unwrap();
+
+        // Prime tick 0: enter zone A, cut to vcam_a.
+        assert!(og_engine_advance(engine, 1).ok);
+
+        // Trigger zone A -> zone B scroll, vcam_a -> vcam_b blend, and shake trauma.
+        og_world_set(
+            engine,
+            target,
+            "og.Transform".into(),
+            &wire(json!({ "position": { "x": 15.0, "y": 5.0, "z": 0.0 } })),
+        )
+        .unwrap();
+        og_world_set(
+            engine,
+            vcam_b,
+            "og.VirtualCamera".into(),
+            &wire(json!({ "priority": 20 })),
+        )
+        .unwrap();
+        og_camera_shake(engine, 1.0).unwrap();
+        assert!(og_engine_advance(engine, 1).ok);
+
+        let cam_before = res_json(engine, "og.Camera");
+        let brain_before = res_json(engine, "og.CameraBrain");
+        let scroll_before = cam_before["zoneScroll"].as_f64().unwrap();
+        let blend_before = brain_before["blend"].as_f64().unwrap();
+        let pos_x_before = cam_before["position"]["x"].as_f64().unwrap();
+        let trauma_before = cam_before["trauma"].as_f64().unwrap();
+        assert!(trauma_before > 0.99);
+        assert!(scroll_before < 0.01);
+        assert!(blend_before < 0.01);
+
+        // Pause simulation (timeScale = 0) and advance 20 ticks:
+        // shake must still decay (unscaled dt), while zoneScroll, brain blend and rail freeze.
+        og_time_set_scale(engine, 0.0).unwrap();
+        assert!(og_engine_advance(engine, 20).ok);
+
+        let cam_paused = res_json(engine, "og.Camera");
+        let brain_paused = res_json(engine, "og.CameraBrain");
+        assert!(
+            cam_paused["trauma"].as_f64().unwrap() < trauma_before - 0.3,
+            "shake should decay during pause/hitstop"
+        );
+        assert_eq!(cam_paused["zoneScroll"].as_f64().unwrap(), scroll_before);
+        assert_eq!(brain_paused["blend"].as_f64().unwrap(), blend_before);
+        assert_eq!(cam_paused["position"]["x"].as_f64().unwrap(), pos_x_before);
+
+        // Unpause: zoneScroll, brain blend and camera position resume advancing.
+        og_time_set_scale(engine, 1.0).unwrap();
+        assert!(og_engine_advance(engine, 15).ok);
+
+        let cam_resumed = res_json(engine, "og.Camera");
+        let brain_resumed = res_json(engine, "og.CameraBrain");
+        assert!(cam_resumed["zoneScroll"].as_f64().unwrap() > 0.15);
+        assert!(brain_resumed["blend"].as_f64().unwrap() > 0.15);
+        assert!(cam_resumed["position"]["x"].as_f64().unwrap() > pos_x_before + 0.5);
+
+        let _ = og_engine_destroy(engine);
+    }
 }
