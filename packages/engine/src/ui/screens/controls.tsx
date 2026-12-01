@@ -83,7 +83,6 @@ export function ControlsScreen(props: ControlsScreenProps) {
           size="sm"
           variant={listening() ? "primary" : "ghost"}
           disabled={b.locked === true}
-          selected={listening()}
           label={t("screen.controls.rebind", { action: b.label, device: device === "key" ? t("screen.controls.keyboard") : t("screen.controls.gamepad") })}
           onPress={(e) => props.onRebind?.(e, b.id, device)}
         >
@@ -137,9 +136,9 @@ export function ControlsScreen(props: ControlsScreenProps) {
           value={props.category || ALL_TAB}
           onValueChange={(v, d) => props.onCategory?.(d.event!, v === ALL_TAB ? "" : v)}
         >
-          <Tab value={ALL_TAB}>{t("screen.controls.all")}</Tab>
+          <Tab value={ALL_TAB}><Text>{t("screen.controls.all")}</Text></Tab>
           <For each={categories()}>
-            {(c) => <Tab value={c()}>{c()}</Tab>}
+            {(c) => <Tab value={c()}><Text>{c()}</Text></Tab>}
           </For>
         </Tabs>
         <View class="@Layout.viewport" />

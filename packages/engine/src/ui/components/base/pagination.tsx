@@ -1,4 +1,4 @@
-import {For, Icon, Show, Text, type UiEvent, View} from "@origingame/engine/ui";
+import { For, Icon, Show, Text, View, packClass, type UiEvent } from "@origingame/engine/ui";
 import { Button } from "../../controls/button";
 
 export interface PaginationProps {
@@ -37,8 +37,8 @@ export function Pagination(props: PaginationProps) {
           {(p) => (
           <View class="">
             <Show when={p().gap}>
-              <View class="min-w-control min-h-control items-center justify-center rounded-control" hidden>
-                <Text class="font-bold text-fg-muted">{p().label}</Text>
+              <View class={`${packClass("Well", "frame")} p-0 min-w-control min-h-control items-center justify-center rounded-control`} hidden>
+                <Text class="font-bold text-fg">{p().label}</Text>
               </View>
             </Show>
             <Show when={!p().gap}>

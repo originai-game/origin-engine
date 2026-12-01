@@ -135,18 +135,18 @@ export function Reveal(props: RevealProps) {
           <Show when={(props.state ?? "sealed") === 'sealed'} fallback={
               <Show when={(props.state ?? "sealed") === 'revealing' && (props.canSkip ?? true)} fallback={
                   <Show when={(props.state ?? "sealed") === 'revealed'}>
-                    <Button variant="primary" size="lg" class="w-action max-w-full @max-reflow/reveal-body:@Layout.action.intrinsic" disabled={(props.disabled ?? false)} label={props.continueLabel || t("meta.continue")} onPress={(e) => props.onContinue?.(e)}>
-                      <Text class="whitespace-normal">{props.continueLabel || t("meta.continue")}</Text>
+                    <Button variant="primary" size="lg" class="min-w-action px-6 max-w-full @max-reflow/reveal-body:@Layout.action.intrinsic" disabled={(props.disabled ?? false)} label={props.continueLabel || t("meta.continue")} onPress={(e) => props.onContinue?.(e)}>
+                      <Text class="whitespace-nowrap">{props.continueLabel || t("meta.continue")}</Text>
                     </Button>
                   </Show>
               }>
-                <Button size="lg" class="w-action max-w-full @max-reflow/reveal-body:@Layout.action.intrinsic" disabled={(props.disabled ?? false)} label={t("meta.reveal.skip")} onPress={(e) => props.onSkip?.(e)}>
-                  <Text class="whitespace-normal">{t("meta.reveal.skip")}</Text>
+                <Button size="lg" class="min-w-action px-6 max-w-full @max-reflow/reveal-body:@Layout.action.intrinsic" disabled={(props.disabled ?? false)} label={t("meta.reveal.skip")} onPress={(e) => props.onSkip?.(e)}>
+                  <Text class="whitespace-nowrap">{t("meta.reveal.skip")}</Text>
                 </Button>
               </Show>
           }>
-            <Button variant="primary" size="lg" class="w-action max-w-full @max-reflow/reveal-body:@Layout.action.intrinsic" disabled={(props.disabled ?? false)} label={t("meta.reveal.open")} onPress={(e) => props.onOpen?.(e)}>
-              <Text class="whitespace-normal">{t("meta.reveal.open")}</Text>
+            <Button variant="primary" size="lg" class="min-w-action px-6 max-w-full @max-reflow/reveal-body:@Layout.action.intrinsic" disabled={(props.disabled ?? false)} label={t("meta.reveal.open")} onPress={(e) => props.onOpen?.(e)}>
+              <Text class="whitespace-nowrap">{t("meta.reveal.open")}</Text>
             </Button>
           </Show>
         </View>
