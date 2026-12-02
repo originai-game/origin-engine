@@ -5,7 +5,7 @@ export default file.prefab({
     name: "enemy",
     model: ref("base/kit/enemy-model"),
     components: {
-      "og.Health": { value: 2, max: 2 },
+      "og.Health": { value: 3, max: 3 },
       "og.HurtVolume": { shape: "box", size: [0.95, 1.0, 0.95], team: 2 },
       "og.AiAgent": { behaviour: ref("base/kit/sentinel-ai"), active: true },
       "og.Perception": { sight: 4.5, fov: 360, eyeHeight: 0.25, occlude: true, team: 2, memory: 0.6 },

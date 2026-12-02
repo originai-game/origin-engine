@@ -11,7 +11,7 @@ export default file.model({
           kind: "part",
           desc: {
             material: "iron",
-            geometry: { kind: "boxGeometry", desc: { width: 0.45, height: 2.2, depth: 2.6 } },
+            geometry: { kind: "boxGeometry", desc: { width: 0.45, height: 2.2, depth: 3.2 } },
           },
         },
       },

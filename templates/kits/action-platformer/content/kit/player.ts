@@ -7,15 +7,15 @@ export default file.prefab({
     components: {
       "og.Collider": { shape: "capsule", radius: 0.3, height: 0.65 },
       "og.CharacterController": {
-        jumpSpeed: 9.2,
-        gravityScale: 2.2,
-        coyoteTime: 0.14,
-        jumpBuffer: 0.14,
+        jumpSpeed: 13.0,
+        gravityScale: 3.1,
+        coyoteTime: 0.15,
+        jumpBuffer: 0.15,
         stepHeight: 0.25,
         snapDistance: 0.1,
         pushBodies: false,
       },
-      "og.Health": { value: 4, max: 4 },
+      "og.Health": { value: 5, max: 5 },
       "og.Hurt": { invulnerableTicks: 40 },
       "og.HurtVolume": { shape: "box", size: [0.65, 1.25, 0.65], team: 1 },
       "og.Perceivable": { team: 1, eyeHeight: 0.3 },
@@ -30,8 +30,21 @@ export default file.prefab({
       {
         name: "blade",
         components: {
-          "og.Transform": { position: [0.85, 0.05, 0] },
-          "og.HitVolume": { shape: "box", size: [1.2, 1.0, 1.4], team: 1 },
+          // Local +Z is the hero's facing direction; rotating kit-player rotates the hitbox with it.
+          "og.Transform": { position: [0, 0.05, 0.85] },
+          "og.HitVolume": { shape: "box", size: [1.3, 1.0, 1.4], team: 1 },
+        },
+      },
+      {
+        name: "ability-dash",
+        components: {
+          "og.Ability": {
+            action: "kit.dash",
+            maxCharges: 1,
+            charges: 1,
+            rechargeTicks: 54,
+            lockTicks: 14,
+          },
         },
       },
       {

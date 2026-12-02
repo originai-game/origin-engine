@@ -1,6 +1,7 @@
 import { og, type World } from "@origingame/engine";
-import type { DamageHit } from "@origingame/engine/ui/components/hud/damage-numbers.tsx";
+import type { OverheadBar } from "@origingame/engine/ui/components/world/overhead-bars.tsx";
 import type { RpgVitalsProps } from "@origingame/engine/ui/components/rpg/vitals.tsx";
+import type { FloatingNumber } from "./kit-support.ts";
 
 export interface RpgBagItem {
   readonly id: string;
@@ -47,17 +48,39 @@ export interface RpgTouchCooldown {
   readonly disabled: boolean;
 }
 
+export interface RpgBuffState {
+  readonly id: string;
+  readonly icon: string;
+  readonly nameKey: string;
+  readonly stacks: number;
+  readonly remaining: number;
+  readonly duration: number;
+  readonly expiring: boolean;
+}
+
+export interface RpgConversationReply {
+  readonly id: string;
+  readonly number: number;
+  readonly text: string;
+  readonly used: boolean;
+}
+
 export interface RpgHudState {
   readonly vitals: RpgVitalsProps;
   readonly skillSlots: readonly RpgSkillSlotState[];
   readonly cleaveTouch: RpgTouchCooldown;
   readonly wardTouch: RpgTouchCooldown;
+  readonly healTouch: RpgTouchCooldown;
+  readonly buffs: readonly RpgBuffState[];
+  readonly overheadBars: readonly OverheadBar[];
   readonly questNameKey: string;
   readonly questSteps: readonly RpgQuestStep[];
   readonly conversation: {
     readonly open: boolean;
     readonly speakerKey: string;
     readonly line: string;
+    readonly replies: readonly RpgConversationReply[];
+    readonly selected: string;
   };
   readonly prompt: {
     readonly visible: boolean;
@@ -67,7 +90,7 @@ export interface RpgHudState {
   };
   readonly bagOpen: boolean;
   readonly bagItems: readonly RpgBagItem[];
-  readonly hits: readonly DamageHit[];
+  readonly hits: readonly FloatingNumber[];
 }
 
 export function rpgHud(world: World) {
@@ -76,9 +99,12 @@ export function rpgHud(world: World) {
     skillSlots: [],
     cleaveTouch: { left: 0, total: 3, charges: 2, max: 2, disabled: false },
     wardTouch: { left: 0, total: 4, charges: 1, max: 1, disabled: false },
+    healTouch: { left: 0, total: 0, charges: 0, max: 0, disabled: true },
+    buffs: [],
+    overheadBars: [],
     questNameKey: "kit.rpg.quest.title",
     questSteps: [{ id: "talk", textKey: "kit.rpg.quest.talk", done: false, tag: "" }],
-    conversation: { open: false, speakerKey: "kit.rpg.healer.name", line: "" },
+    conversation: { open: false, speakerKey: "kit.rpg.healer.name", line: "", replies: [], selected: "" },
     prompt: { visible: false, entity: 0, verbKey: "kit.rpg.prompt.talk", nameKey: "kit.rpg.healer.name" },
     bagOpen: false,
     bagItems: [],

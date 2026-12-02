@@ -12,7 +12,7 @@ export default file.model({
           kind: "part",
           desc: {
             material: "stone",
-            geometry: { kind: "boxGeometry", desc: { width: 4.2, height: 0.7, depth: 2.8 } },
+            geometry: { kind: "boxGeometry", desc: { width: 4.2, height: 0.7, depth: 3.4 } },
             placements: [{ transform: { position: [0, -0.05, 0] } }],
           },
         },
@@ -23,7 +23,7 @@ export default file.model({
           kind: "part",
           desc: {
             material: "top",
-            geometry: { kind: "boxGeometry", desc: { width: 4.26, height: 0.14, depth: 2.86 } },
+            geometry: { kind: "boxGeometry", desc: { width: 4.26, height: 0.14, depth: 3.46 } },
             placements: [{ transform: { position: [0, 0.34, 0] } }],
           },
         },

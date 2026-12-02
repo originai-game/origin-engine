@@ -5,7 +5,7 @@ export default file.prefab({
     name: "gate",
     model: ref("base/kit/gate-model"),
     components: {
-      "og.Collider": { shape: "box", size: [0.45, 2.2, 2.6] },
+      "og.Collider": { shape: "box", size: [0.45, 2.2, 3.2] },
     },
   },
 });

@@ -5,7 +5,7 @@ export default file.prefab({
     name: "enemy",
     components: {
       "og.Sprite": { width: 0.8, height: 0.85, color: [0.9, 0.25, 0.3] },
-      "og.Health": { value: 2, max: 2 },
+      "og.Health": { value: 3, max: 3 },
       "og.HurtVolume": { shape: "box", size: [0.9, 0.9, 1], team: 2 },
       "og.AiAgent": { behaviour: ref("base/kit/sentinel-ai"), active: true },
       "og.Perception": { sight: 4.5, fov: 360, eyeHeight: 0.25, occlude: true, team: 2, memory: 0.6 },

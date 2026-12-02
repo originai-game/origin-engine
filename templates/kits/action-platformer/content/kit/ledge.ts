@@ -5,7 +5,7 @@ export default file.prefab({
     name: "ledge",
     model: ref("base/kit/ledge-model"),
     components: {
-      "og.Collider": { shape: "box", size: [4.2, 0.8, 2.8] },
+      "og.Collider": { shape: "box", size: [4.2, 0.8, 3.4] },
     },
   },
 });

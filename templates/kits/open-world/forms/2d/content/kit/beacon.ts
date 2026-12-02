@@ -10,10 +10,17 @@ export default file.prefab({
     },
     children: [
       {
+        name: "glow",
+        components: {
+          "og.Transform": { position: [0, 0, 0.1], scale: [0.01, 0.01, 1] },
+          "og.Sprite": { width: 2.2, height: 2.2, color: [1.0, 0.72, 0.18], opacity: 0.42 },
+        },
+      },
+      {
         name: "flame",
         components: {
           "og.Transform": { position: [0, 0, 0.2], scale: [0.01, 0.01, 1] },
-          "og.Sprite": { width: 0.95, height: 0.95, color: [1.0, 0.84, 0.26] },
+          "og.Sprite": { width: 1.0, height: 1.0, color: [1.0, 0.88, 0.3] },
         },
       },
     ],

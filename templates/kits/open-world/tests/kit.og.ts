@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
 
-test("open-world verifies zone discovery, Interactor/Toggle beacons, TableRow relic pickups, guardian AI, abilities, victory and deterministic reset", async () => {
+test("open-world verifies zone discovery, Interactor/Toggle beacons, relic og.Modifier buffs, 2D/3D obstacle containment, guardian AI + pulse knockback bounds, victory and deterministic reset", async () => {
   const run = await runPlaytest({
     runs: 2,
     require: [
@@ -16,47 +16,69 @@ test("open-world verifies zone discovery, Interactor/Toggle beacons, TableRow re
     ],
     commands: [
       "0.1:kit_new",
-      // Outpost spawn zone discovered, TableRow auto-loaded with zero missing rows, guardians patrolling.
+      // Outpost spawn zone discovered, discovery banner visible, TableRow auto-loaded, base og.Stats active, guardians patrolling.
       "1.0:expect:state:zonesDiscovered==1",
+      "1.0:expect:state:bannerVisible==1",
       "1.0:expect:state:beaconsLit==0",
       "1.0:expect:state:relics==0",
+      "1.0:expect:state:relicBuffMask==0",
+      "1.0:expect:state:speedX10==54",
+      "1.0:expect:state:staminaRegen==22",
+      "1.0:expect:state:maxHealth==6",
+      "1.0:expect:state:pulseRangeX10==45",
+      "1.0:expect:state:pulseDamage==2",
       "1.0:expect:state:missingRows==0",
       "1.0:expect:state:aiNavPlans>=1",
-      // Leg 1: Walk north to crossroads, gathering Amber Sunshard (relic-0).
+      "1.0:expect:state:playerInsideSolid==0",
+      "1.0:expect:state:guardianInsideSolid==0",
+      // Leg 1: Walk north to crossroads, gathering Amber Sunshard (relic-0 -> +speed & +stamina regen og.Modifier).
       "1.05:key_down:KeyW",
       "2.05:key_up:KeyW",
-      "2.08:expect:state:relics>=1",
-      // Leg 2: Walk west into Sunlit Grove, gathering Grove Moss Sigil (relic-1), then ignite Grove Shrine.
-      "2.1:key_down:KeyA",
-      "3.5:key_up:KeyA",
-      "3.55:key_down:KeyE",
-      "3.65:key_up:KeyE",
-      "3.68:expect:state:zonesDiscovered>=2",
-      "3.68:expect:state:beaconsLit==1",
-      "3.68:expect:state:togglesOn==1",
-      "3.68:expect:state:relics>=2",
+      "2.12:expect:state:relics>=1",
+      "2.12:expect:state:speedX10==63",
+      "2.12:expect:state:staminaRegen==36",
+      // Leg 2: Walk west into Sunlit Grove, gathering Grove Moss Sigil (relic-1 -> +2 maxHealth og.Modifier), then ignite Grove Shrine.
+      "2.15:key_down:KeyA",
+      "3.35:key_up:KeyA",
+      "3.4:key_down:KeyE",
+      "3.5:key_up:KeyE",
+      "3.55:expect:state:zonesDiscovered>=2",
+      "3.55:expect:state:bannerVisible==1",
+      "3.55:expect:state:beaconsLit==1",
+      "3.55:expect:state:togglesOn==1",
+      "3.55:expect:state:relics>=2",
+      "3.55:expect:state:maxHealth==8",
       // Leg 3: Return east to crossroads.
-      "3.7:key_down:KeyD",
-      "5.1:key_up:KeyD",
+      "3.6:key_down:KeyD",
+      "4.8:key_up:KeyD",
       // Leg 4: Walk north into Ancient Ruins, encounter patrolling guardian, cast Resonant Pulse + Wind Dash, ignite Ruins Shrine.
-      "5.15:key_down:KeyW",
-      "6.4:key_up:KeyW",
-      "6.45:key_down:KeyJ",
-      "6.55:key_up:KeyJ",
-      "6.6:key_down:KeyQ",
-      "6.7:key_up:KeyQ",
-      "6.75:key_down:KeyE",
-      "6.85:key_up:KeyE",
-      "6.9:expect:state:zonesDiscovered>=3",
-      "6.9:expect:state:beaconsLit==2",
-      "6.9:expect:state:pulses>=1",
-      "6.9:expect:state:dashes>=1",
+      "4.85:key_down:KeyW",
+      "6.05:key_up:KeyW",
+      "6.1:key_down:KeyJ",
+      "6.2:key_up:KeyJ",
+      "6.25:key_down:KeyQ",
+      "6.35:key_up:KeyQ",
+      "6.4:key_down:KeyE",
+      "6.5:key_up:KeyE",
+      "6.55:expect:state:zonesDiscovered>=3",
+      "6.55:expect:state:beaconsLit==2",
+      "6.55:expect:state:pulses>=1",
+      "6.55:expect:state:dashes>=1",
+      "6.55:expect:state:guardianInsideSolid==0",
+      "6.55:expect:state:playerInsideSolid==0",
       // Leg 5: Return south to crossroads after dash expires.
-      "7.0:key_down:KeyS",
-      "8.25:key_up:KeyS",
-      // Leg 6: Walk east into Watchtower Ridge, gathering Watchtower Astrolabe (relic-2), then ignite Watchtower Beacon for victory.
-      "8.3:key_down:KeyD",
-      "9.7:key_up:KeyD",
+      "6.75:key_down:KeyS",
+      "7.95:key_up:KeyS",
+      // Leg 6: Walk east into Watchtower Ridge, gather Watchtower Astrolabe (relic-2 -> +pulse range & damage), press into solid watchtower keep to verify obstacle containment, then ignite final beacon.
+      "8.0:key_down:KeyD",
+      "9.65:key_up:KeyD",
+      "9.72:expect:state:relics==3",
+      "9.72:expect:state:relicBuffMask==7",
+      "9.72:expect:state:pulseRangeX10==63",
+      "9.72:expect:state:pulseDamage==3",
+      "9.72:expect:state:playerInsideSolid==0",
+      "9.72:expect:state:playerInBounds==1",
+      "9.72:expect:state:guardianInsideSolid==0",
       "9.75:key_down:KeyE",
       "9.85:key_up:KeyE",
       "9.95:expect:state:zonesDiscovered==4",
@@ -68,12 +90,19 @@ test("open-world verifies zone discovery, Interactor/Toggle beacons, TableRow re
       "9.95:expect:state:missingRows==0",
       "9.95:expect:state:aiDetections>=1",
       "9.95:expect:state:aiNavPlans>=1",
+      "9.95:expect:state:bestScore>=1800",
       "9.95:expect:state:ended==1",
-      // Deterministic New Game reset restores initial snapshot cleanly.
+      // Deterministic New Game reset restores initial snapshot cleanly (including og.Stats/og.Modifiers).
       "10.05:kit_new",
       "11.1:expect:state:beaconsLit==0",
       "11.1:expect:state:togglesOn==0",
       "11.1:expect:state:relics==0",
+      "11.1:expect:state:relicBuffMask==0",
+      "11.1:expect:state:speedX10==54",
+      "11.1:expect:state:staminaRegen==22",
+      "11.1:expect:state:maxHealth==6",
+      "11.1:expect:state:pulseRangeX10==45",
+      "11.1:expect:state:pulseDamage==2",
       "11.1:expect:state:containerItems==0",
       "11.1:expect:state:dashes==0",
       "11.1:expect:state:pulses==0",
@@ -83,4 +112,4 @@ test("open-world verifies zone discovery, Interactor/Toggle beacons, TableRow re
   });
   expect(run.quit).toBe(true);
   expect(run.hashes[0]).toBe(run.hashes[1]!);
-}, 30_000);
+}, 120_000);

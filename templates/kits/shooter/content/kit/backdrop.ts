@@ -33,6 +33,13 @@ export default file.prefab({
           "og.Collider": { shape: "box", size: [21.2, 1.4, 0.4], layers: 1 },
         },
       },
+      {
+        name: "wall-south",
+        components: {
+          "og.Transform": { position: [0, 0.7, 8.8] },
+          "og.Collider": { shape: "box", size: [21.2, 1.4, 0.4], layers: 1 },
+        },
+      },
     ],
   },
 });

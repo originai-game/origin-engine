@@ -23,6 +23,36 @@ export default file.prefab({
         },
       },
       {
+        name: "stat-speed",
+        components: {
+          "og.Stat": { base: 5.4 },
+        },
+      },
+      {
+        name: "stat-stamina-regen",
+        components: {
+          "og.Stat": { base: 22 },
+        },
+      },
+      {
+        name: "stat-max-health",
+        components: {
+          "og.Stat": { base: 6 },
+        },
+      },
+      {
+        name: "stat-pulse-range",
+        components: {
+          "og.Stat": { base: 4.5 },
+        },
+      },
+      {
+        name: "stat-pulse-damage",
+        components: {
+          "og.Stat": { base: 2 },
+        },
+      },
+      {
         name: "ability-dash",
         components: {
           "og.Ability": {

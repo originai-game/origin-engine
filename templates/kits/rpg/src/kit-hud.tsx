@@ -4,11 +4,14 @@ import { HudDock } from "@origingame/engine/ui/layout/hud-stage.tsx";
 import {
   DamageNumbers,
   InteractionPrompt,
+  OverheadBars,
+  Panel,
   RpgBackpack,
   RpgConversation,
   RpgQuestTracker,
   RpgSkills,
   RpgVitals,
+  StatusGrid,
 } from "@origingame/engine/ui/components";
 import { rpgHud } from "./hud-state.ts";
 import { sendRpgUi } from "./kit.ts";
@@ -31,6 +34,21 @@ export function renderKitHud(world: World) {
           distance=""
         />
       </HudDock>
+      <Show when={state().buffs.length > 0}>
+        <HudDock slot="status" class="max-w-pane-sm">
+          <StatusGrid
+            buffs={state().buffs.map((b) => ({
+              id: b.id,
+              icon: b.icon,
+              name: t(b.nameKey),
+              stacks: b.stacks,
+              remaining: b.remaining,
+              duration: b.duration,
+              expiring: b.expiring,
+            }))}
+          />
+        </HudDock>
+      </Show>
       <Show
         when={
           state().prompt.visible &&
@@ -46,11 +64,12 @@ export function renderKitHud(world: World) {
           name={t(state().prompt.nameKey)}
         />
       </Show>
+      <OverheadBars bars={state().overheadBars} height={1.65} />
       <DamageNumbers hits={state().hits} />
       <HudDock slot="vitals" class="max-w-pane-sm">
-        <View class="@container p-3 bg-surface rounded-panel">
+        <Panel variant="tight" class="@container">
           <RpgVitals {...state().vitals} name={t("kit.rpg.hero")} />
-        </View>
+        </Panel>
       </HudDock>
       <HudDock slot="abilities" class="max-w-pane-sm">
         <RpgSkills
@@ -77,6 +96,7 @@ export function renderKitHud(world: World) {
         <HudDock
           slot="dialogue"
           fallbackZone="center"
+          asSheet={true}
           class="w-full max-w-pane-lg pointer-events-auto"
           label={t(state().conversation.speakerKey)}
           onClose={() => sendRpgUi(world, "close-dialogue")}
@@ -85,9 +105,13 @@ export function renderKitHud(world: World) {
             speaker={t(state().conversation.speakerKey)}
             portrait={0}
             line={state().conversation.line}
-            replies={[]}
-            selected=""
-            onNext={() => sendRpgUi(world, "close-dialogue")}
+            rate={48}
+            replies={state().conversation.replies}
+            selected={state().conversation.selected}
+            onReply={(_, key) => {
+              if (key) sendRpgUi(world, "choose-reply", key);
+            }}
+            onNext={() => sendRpgUi(world, "advance-dialogue")}
           />
         </HudDock>
       </Show>
@@ -95,6 +119,7 @@ export function renderKitHud(world: World) {
         <HudDock
           slot="inventory"
           fallbackZone="center-end"
+          asSheet={true}
           class="w-full max-w-pane-sm pointer-events-auto"
           label={t("kit.rpg.bag.title")}
           onClose={() => sendRpgUi(world, "toggle-bag")}
@@ -133,6 +158,7 @@ export function renderKitTouch(world: World) {
   const state = useStore(rpgHud(world));
   const cleave = () => state().cleaveTouch;
   const ward = () => state().wardTouch;
+  const heal = () => state().healTouch;
   return (
     <RigTouchControls
       actions={[
@@ -158,6 +184,16 @@ export function renderKitTouch(world: World) {
           disabled: ward().disabled,
         },
         { id: "interact", action: "kit.interact", label: t("kit.touch.interact"), icon: "hand" },
+        {
+          id: "heal",
+          action: "kit.heal",
+          label: t("kit.touch.heal"),
+          icon: "potion",
+          role: "quick",
+          charges: heal().charges,
+          maxCharges: heal().max,
+          disabled: heal().disabled,
+        },
         { id: "bag", action: "kit.bag", label: t("kit.touch.bag"), icon: "bag", role: "quick" },
       ]}
       disabled={state().conversation.open || state().bagOpen}

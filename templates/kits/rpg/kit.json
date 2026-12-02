@@ -4,6 +4,6 @@
   "views": ["third-person-3d", "isometric-2.5d", "top-down-2d"],
   "rigs": true,
   "schemas": ["src/schema/items.ts"],
-  "summary": "Action RPG across 3D third-person, isometric 2.5D and top-down 2D with NPC dialogue, multi-stage quest tracker, world item pickups into a live backpack, equippable gear modifiers (og.Stat/og.Modifier), mana-driven abilities (og.Ability), periodic heal-over-time status effects, guardian combat and outcome screens.",
-  "controls": "WASD move; E speaks with the healer; J/Left Click strikes the guardian; Q casts Arcane Cleave; R casts Vital Ward; F/Space consumes a herb for periodic heal-over-time; I/Tab toggles the satchel to equip/unequip gear or use herbs."
+  "summary": "Action RPG across 3D third-person, isometric 2.5D and top-down 2D with branching NPC dialogue, multi-stage quest tracker, world item pickups into a live backpack, equippable gear modifiers (og.Stat/og.Modifier), mana-driven abilities (og.Ability), periodic heal-over-time status effects, AI-driven Stone Guardian boss with telegraph/strike, Sun Elixir drop and XP level-up.",
+  "controls": "WASD move; E speaks with the healer; J/Left Click strikes; Q casts Arcane Cleave; R casts Vital Ward; F/Space quick-heals with Sun Elixir or Silver Herb; I/Tab toggles the satchel to equip gear or drink potions."
 }

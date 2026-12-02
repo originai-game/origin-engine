@@ -1,34 +1,52 @@
 import type { World } from "@origingame/engine";
-import { useStore, Show, View, Text, t } from "@origingame/engine/ui";
+import { useStore, Show, View, t } from "@origingame/engine/ui";
 import { HudDock } from "@origingame/engine/ui/layout/hud-stage.tsx";
 import {
   AmmoCounter,
   Crosshair,
   DamageNumbers,
+  HitFeedback,
+  OverheadBars,
   ShooterAbilities,
+  ShooterPickups,
   ShooterRadar,
-  StatBar,
+  ShooterRound,
+  ShooterVitals,
 } from "@origingame/engine/ui/components";
 import { shooterHud } from "./hud-state.ts";
 import { RigTouchControls } from "./rig/touch.tsx";
 
 export function renderKitHud(world: World) {
   const state = useStore(shooterHud(world));
+  const reloadProgress = () => (state().reloading >= 0 ? state().reloading : undefined);
   return (
     <View class="absolute inset-0 pointer-events-none @container text-fg">
+      <HitFeedback
+        flash={state().hurtFlash}
+        critical={state().health > 0 && state().health <= 2}
+        hits={state().damageDirs}
+      />
+      <OverheadBars bars={state().enemyBars} height={0} />
+      <DamageNumbers hits={state().hits} />
       <HudDock slot="minimap" class="max-w-pane-xs">
         <ShooterRadar {...state().radar} />
       </HudDock>
-      <HudDock slot="banner" fallbackZone="top-center" class="max-w-pane-sm">
-        <View class="@container p-3 bg-surface rounded-panel">
-          <Text class="text-sm font-semibold text-fg">
-            {t("kit.shooter.status", {
-              wave: state().wave,
-              kills: state().kills,
-              total: state().total,
-            })}
-          </Text>
-        </View>
+      <HudDock slot="feed" class="max-w-pane-xs">
+        <ShooterPickups
+          items={state().pickups.map((p) => ({
+            ...p,
+            name: t(p.name),
+          }))}
+        />
+      </HudDock>
+      <HudDock slot="banner" class="max-w-pane-sm">
+        <ShooterRound
+          round={state().wave}
+          clock={state().clock}
+          ours={state().kills}
+          theirs={state().breaches}
+          urgent={state().breaches > 0}
+        />
       </HudDock>
       <Show when={state().reticle.centered}>
         <View class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
@@ -37,6 +55,7 @@ export function renderKitHud(world: World) {
             aimed={state().aimed}
             hit={state().hit}
             hitAt={state().hitAt}
+            reload={reloadProgress()}
           />
         </View>
       </Show>
@@ -53,35 +72,39 @@ export function renderKitHud(world: World) {
             aimed={state().aimed}
             hit={state().hit}
             hitAt={state().hitAt}
+            reload={reloadProgress()}
           />
         </View>
       </Show>
-      <DamageNumbers hits={state().hits} />
       <HudDock slot="vitals" class="w-full max-w-pane-xs">
-        <View class="@container w-full p-3 bg-surface rounded-panel">
-          <StatBar
-            value={state().health}
-            max={state().healthMax}
-            kind="health"
-            icon="heart"
-            showValue={true}
-          />
-        </View>
+        <ShooterVitals
+          health={state().health}
+          healthMax={state().healthMax}
+          ghost={state().healthGhost}
+          shieldMax={0}
+          low={0.4}
+        />
       </HudDock>
       <HudDock slot="abilities" class="max-w-pane-sm">
-        <ShooterAbilities slots={state().abilities} />
+        <ShooterAbilities
+          slots={state().abilities.map((a) => ({
+            ...a,
+            name: t(a.name),
+          }))}
+        />
       </HudDock>
       <HudDock slot="ammo" class="max-w-pane-xs">
-        <View class="@container p-3 bg-surface rounded-panel">
-          <AmmoCounter
-            weapon={t(state().weaponKey)}
-            mode={state().mode}
-            magazine={state().magazine}
-            capacity={state().capacity}
-            reserve={state().reserve}
-            reloading={state().reloading}
-          />
-        </View>
+        <AmmoCounter
+          weapon={t(state().weaponKey)}
+          mode={state().mode}
+          magazine={state().magazine}
+          capacity={state().capacity}
+          reserve={state().reserve}
+          reloading={state().reloading}
+          secondary={t(state().secondaryKey)}
+          secondaryAmmo={state().secondaryAmmo}
+          secondaryKey={state().secondarySwapKey}
+        />
       </HudDock>
     </View>
   );
@@ -91,6 +114,7 @@ export function renderKitTouch(world: World) {
   const state = useStore(shooterHud(world));
   return (
     <RigTouchControls
+      aimStick={true}
       actions={[
         { id: "fire", action: "kit.fire", label: t("kit.touch.fire"), icon: "target", role: "primary" },
         { id: "reload", action: "kit.reload", label: t("kit.touch.reload"), icon: "refresh" },

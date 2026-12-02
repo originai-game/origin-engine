@@ -33,13 +33,16 @@ export default file.model({
         },
       },
       {
-        name: "north-wall",
+        name: "end-walls",
         input: {
           kind: "part",
           desc: {
             material: "trim-mat",
             geometry: { kind: "boxGeometry", desc: { width: 21.2, height: 1.4, depth: 0.4 } },
-            placements: [{ transform: { position: [0, 0.7, -8.8] } }],
+            placements: [
+              { transform: { position: [0, 0.7, -8.8] } },
+              { transform: { position: [0, 0.7, 8.8] } },
+            ],
           },
         },
       },

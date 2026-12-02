@@ -13,6 +13,7 @@ export default file.model({
           desc: {
             material: "stone",
             geometry: { kind: "boxGeometry", desc: { width: 1.0, height: 1.45, depth: 1.0 } },
+            placements: [{ transform: { position: [0, 0.725, 0] } }],
           },
         },
       },
@@ -23,7 +24,7 @@ export default file.model({
           desc: {
             material: "core",
             geometry: { kind: "boxGeometry", desc: { width: 0.48, height: 0.24, depth: 0.2 } },
-            placements: [{ transform: { position: [0, 0.32, 0.48] } }],
+            placements: [{ transform: { position: [0, 1.05, 0.48] } }],
           },
         },
       },

@@ -23,7 +23,7 @@ export default file.table({
       id: "rail-carbine",
       values: {
         nameKey: "kit.shooter.weapon.rail",
-        mode: "semi",
+        mode: "single",
         damage: 2,
         fireTicks: 20,
         speed: 0,

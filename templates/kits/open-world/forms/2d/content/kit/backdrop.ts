@@ -9,6 +9,39 @@ export default file.prefab({
       "og.Sprite": { width: 32, height: 28, color: [0.22, 0.4, 0.24] },
     },
     children: [
+      // Valley perimeter ridge walls mirroring 3D cliff boundaries.
+      {
+        name: "wall-north",
+        components: {
+          "og.Transform": { position: [0, 13.6, 0.9] },
+          "og.Sprite": { width: 32, height: 0.8, color: [0.42, 0.41, 0.4] },
+          "og.Collider": { shape: "box", size: [32, 0.8, 1] },
+        },
+      },
+      {
+        name: "wall-south",
+        components: {
+          "og.Transform": { position: [0, -13.6, 0.9] },
+          "og.Sprite": { width: 32, height: 0.8, color: [0.42, 0.41, 0.4] },
+          "og.Collider": { shape: "box", size: [32, 0.8, 1] },
+        },
+      },
+      {
+        name: "wall-west",
+        components: {
+          "og.Transform": { position: [-15.6, 0, 0.9] },
+          "og.Sprite": { width: 0.8, height: 28, color: [0.42, 0.41, 0.4] },
+          "og.Collider": { shape: "box", size: [0.8, 28, 1] },
+        },
+      },
+      {
+        name: "wall-east",
+        components: {
+          "og.Transform": { position: [15.6, 0, 0.9] },
+          "og.Sprite": { width: 0.8, height: 28, color: [0.42, 0.41, 0.4] },
+          "og.Collider": { shape: "box", size: [0.8, 28, 1] },
+        },
+      },
       // Main trails.
       {
         name: "trail-ns",

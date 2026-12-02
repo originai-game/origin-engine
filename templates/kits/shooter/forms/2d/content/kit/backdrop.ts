@@ -36,6 +36,13 @@ export default file.prefab({
           "og.Collider": { shape: "box", size: [22, 0.4, 1], layers: 1 },
         },
       },
+      {
+        name: "breach-line",
+        components: {
+          "og.Transform": { position: [0, -6.3, 1.2] },
+          "og.Sprite": { width: 21.2, height: 0.14, color: [0.88, 0.24, 0.22] },
+        },
+      },
     ],
   },
 });
