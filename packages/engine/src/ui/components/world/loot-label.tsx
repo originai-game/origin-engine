@@ -87,6 +87,9 @@ export function LootLabel(props: LootLabelProps) {
         label={more() > 0 ? t("world.loot.moreName", { n: more() }) : name()}
         onPress={(e) => props.onPick?.(e)}
       >
+        <Show when={more() === 0 && (rarity() === "legendary" || rarity() === "mythic")}>
+          <View class={`absolute start-0 top-0 bottom-0 w-3/10 ${packClass("LootLabel", "shimmer")} pointer-events-none`} />
+        </Show>
         <View class={`absolute start-0 top-0 bottom-0 w-indicator ${packClass("LootLabel", "strip")}`} />
         <Show when={props.hovered && action() !== ""}>
           <Text class={`@Layout.content ${packClass("LootLabel", "key")}`} glyph={action()} />
@@ -101,9 +104,6 @@ export function LootLabel(props: LootLabelProps) {
           <Text class={`@Layout.text max-w-4xl truncate ${packClass("LootLabel", "name")}`}>{name()}</Text>
           <Show when={(props.count ?? 0) > 1}>
             <Text class={`@Layout.content ${packClass("LootLabel", "count")}`}>{t("world.loot.count", { count: props.count ?? 0 })}</Text>
-          </Show>
-          <Show when={rarity() === "legendary" || rarity() === "mythic"}>
-            <View class={`absolute start-0 top-0 bottom-0 w-3/10 ${packClass("LootLabel", "shimmer")} pointer-events-none`} />
           </Show>
         </Show>
       </Button>

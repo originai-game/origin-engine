@@ -195,8 +195,8 @@ impl Tree {
     }
 
     /// The layers the frame's shown elements ask for (a filter group's
-    /// and a backdrop's each), as their records say before motion moves
-    /// them: what a faded subtree's layer must leave them.
+    /// and a backdrop's each), as motion currently shows them: what a
+    /// faded subtree's layer must leave them.
     fn asked_layers(&self) -> usize {
         let shows = |e: u32| {
             let el = &self.els[e as usize];
@@ -204,16 +204,29 @@ impl Tree {
                 && el.hidden == 0
                 && !el.record.hidden
                 && el.record.layout.display() != taffy::Display::None
+                && el.anchored().is_none_or(|a| a.shown && a.alpha() > 0.0)
+        };
+        let opaque = |e: u32| {
+            let el = &self.els[e as usize];
+            let s = self.motion.skin(el.node, &el.record.skin);
+            s.opacity > 0.0 && el.anchored().is_none_or(|a| a.alpha() > 0.0)
         };
         let mut n = 0;
         for &e in &self.order {
             let el = &self.els[e as usize];
             let r = &el.record;
+            let s = self.motion.skin(el.node, &r.skin);
             let filter = r.effect_count > 0
                 || el.material.is_some()
                 || r.material.is_some()
-                || og_draw::paint::PaintBlend::is_programmable(r.skin.blend);
-            let backdrop = r.skin.backdrop_blur > 0.0 || r.backdrop_filter.is_some();
+                || og_draw::paint::PaintBlend::is_programmable(s.blend);
+            let backdrop = (s.backdrop_blur > 0.0 || r.backdrop_filter.is_some()) && {
+                let b = self
+                    .motion
+                    .box_of(el.node)
+                    .unwrap_or_else(|| self.arena.box_of(el.node));
+                b.w > 0.0 && b.h > 0.0
+            };
             if !(filter || backdrop) {
                 continue;
             }
@@ -221,11 +234,125 @@ impl Tree {
             while a != NONE && shows(a) {
                 a = self.els[a as usize].arena_parent;
             }
-            if a == NONE {
+            if a != NONE {
+                continue;
+            }
+            let mut p = e;
+            while p != NONE && opaque(p) {
+                p = self.els[p as usize].parent;
+            }
+            if p == NONE {
                 n += usize::from(filter) + usize::from(backdrop);
             }
         }
         n.min(og_draw::paint::GROUP_LAYERS)
+    }
+
+    /// Whether any visible arena descendant of `e` is world-anchored (and
+    /// thus resets clip to `screen` rather than inheriting `e`'s clip).
+    fn has_anchored_descendant(&self, e: usize) -> bool {
+        for &c in &self.els[e].children {
+            let ch = &self.els[c as usize];
+            if ch.arena_parent != e as u32
+                || ch.dead
+                || ch.hidden != 0
+                || ch.record.hidden
+                || ch.record.layout.display() == taffy::Display::None
+            {
+                continue;
+            }
+            if ch.anchor.is_some() || self.has_anchored_descendant(c as usize) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Whether `e` and every visible arena descendant inside its group lie
+    /// wholly outside `clip` (so opening a group layer would paint nothing).
+    fn subtree_outside_clip(
+        &self,
+        e: usize,
+        x: f32,
+        y: f32,
+        xf: u32,
+        clip: [f32; 4],
+        reach: f32,
+    ) -> bool {
+        if clip[0] >= clip[2] || clip[1] >= clip[3] {
+            return true;
+        }
+        let el = &self.els[e];
+        let r = &el.record;
+        let s = self.motion.skin(el.node, &r.skin);
+        let b = self
+            .motion
+            .box_of(el.node)
+            .unwrap_or_else(|| self.arena.box_of(el.node));
+        let mut pad = reach + 1.0 + s.outline.width.max(0.0) + s.outline.offset.max(0.0);
+        for sh in s.shadows[..usize::from(s.shadow_count)]
+            .iter()
+            .chain(r.extra_shadows.iter().map(|(sh, _)| sh))
+            .filter(|sh| !sh.inset)
+        {
+            let off = sh.offset[0].abs().max(sh.offset[1].abs());
+            pad = pad.max(reach + off + sh.spread.max(0.0) + 1.5 * sh.blur + 1.0);
+        }
+        let mut own = [x - pad, y - pad, x + b.w + pad, y + b.h + pad];
+        if let Some(leaf) = el.leaf
+            && let Some((_, run)) = self.arena.text_run(leaf).as_ref()
+        {
+            let lb = self.arena.box_of(leaf);
+            let m = reach + run.size + el.eff.text_stroke.width.max(0.0) + 4.0;
+            own = [
+                own[0].min(x + lb.x - m),
+                own[1].min(y + lb.y - m),
+                own[2].max(x + lb.x + lb.w + m),
+                own[3].max(y + lb.y + lb.h + m),
+            ];
+        }
+        if !outside(own, &self.drawn.transforms, xf, clip) {
+            return false;
+        }
+        let o = taffy::CoreStyle::overflow(&r.layout);
+        let s_axes = self.scroll_axes(e as u32);
+        let clips_both = (s_axes[0] || o.x != taffy::Overflow::Visible)
+            && (s_axes[1] || o.y != taffy::Overflow::Visible);
+        if clips_both {
+            return !self.has_anchored_descendant(e);
+        }
+        for &c in &el.children {
+            let ch = &self.els[c as usize];
+            if ch.arena_parent != e as u32
+                || ch.dead
+                || ch.hidden != 0
+                || ch.record.hidden
+                || ch.record.layout.display() == taffy::Display::None
+            {
+                continue;
+            }
+            if ch.anchor.is_some() || ch.inline != NONE {
+                return false;
+            }
+            let cs = self.motion.skin(ch.node, &ch.record.skin);
+            if cs.opacity <= 0.0 {
+                continue;
+            }
+            if !self.own_transform(c, cs).is_identity() {
+                return false;
+            }
+            let cb = self
+                .motion
+                .box_of(ch.node)
+                .unwrap_or_else(|| self.arena.box_of(ch.node));
+            let [sx, sy] = self.moved_by(c);
+            let [cx, cy] = self.sticky_at(c, [x - sx + cb.x, y - sy + cb.y], [cb.w, cb.h]);
+            let cr = reach.max(reach_of(ch.record.effects()));
+            if !self.subtree_outside_clip(c as usize, cx, cy, xf, clip, cr) {
+                return false;
+            }
+        }
+        true
     }
 
     pub(super) fn repaint(&mut self, fonts: &mut Collection, atlas: &mut Atlas, icons: &IconAtlas) {
@@ -289,12 +416,14 @@ impl Tree {
                 .is_some_and(|o| !descends(&self.els, e as u32, o.e))
             {
                 let o = open.pop().expect("open");
-                close_group(
+                if close_group(
                     &mut self.drawn,
                     &o,
                     screen,
                     (!self.stacking.reorders()).then_some(&mut members),
-                );
+                ) {
+                    room.refund();
+                }
             }
             while text_grad_len > 0
                 && !descends(&self.els, e as u32, text_grads[text_grad_len - 1].0)
@@ -439,14 +568,16 @@ impl Tree {
                 (false, false) => 0,
             };
             let t = self.own_transform(e as u32, s);
+            let xf = transformed(&mut self.drawn, pxf, &t, [x, y, b.w, b.h], scale);
+            self.xfs[e] = xf;
             let hole = self.hole(e as u32);
             // Its `blur-*`, `drop-shadow-*`, custom material, programmable blend
-            // (`overlay`/`soft-light`/`color-dodge`), or multi-child opacity draw
-            // through an offscreen layer. A node with `opacity < 1.0` and no
-            // more than itself to show draws its quads at its opacity, which
-            // draws the same. The asked-for layers come first
-            // (`GROUP_LAYERS` / `GROUP_SCREENS`); a faded subtree takes a
-            // layer they leave, whatever its size.
+            // (`overlay`/`soft-light`/`color-dodge`), multi-child opacity, or
+            // faded text with multi-layer shadows/stroke draw through an
+            // offscreen layer. A node with `opacity < 1.0` and no overlapping
+            // layers draws its quads at its opacity, which draws the same. The
+            // asked-for layers come first (`GROUP_LAYERS` / `GROUP_SCREENS`); a
+            // faded subtree takes a layer they leave, whatever its size.
             let material = el.material.as_ref().map(|b| b.1).or(r.material);
             let prog_blend = og_draw::paint::PaintBlend::is_programmable(s.blend);
             let has_visible_children = el.children.iter().any(|&c| {
@@ -477,12 +608,33 @@ impl Tree {
                 }
                 false
             }
-            let opacity_group = !hard_group
+            let layered_text = el.leaf.is_some()
+                && !el.text.is_empty()
+                && (text_shadows
+                    .each()
+                    .filter(|(l, _)| l.color[3] > 0.0)
+                    .count()
+                    > 1
+                    || (text_stroke.width > 0.0 && text_stroke.color[3] > 0.0));
+            let subtree_opacity_group = !hard_group
                 && s.opacity < 1.0
                 && has_visible_children
                 && !has_backdrop_descendant(&self.els, e);
+            let text_opacity_group = !hard_group
+                && !subtree_opacity_group
+                && outer_slot != 0
+                && layered_text
+                && !has_backdrop_descendant(&self.els, e);
+            let opacity_group = subtree_opacity_group || text_opacity_group;
+            let group_clipped = (hard_group || opacity_group)
+                && self.subtree_outside_clip(e, x, y, xf, clip, reach_of(r.effects()));
             let group_area = reached([x, y, b.w, b.h], r.effects(), screen);
-            let group = if hard_group {
+            let group = if group_clipped {
+                if hard_group {
+                    room.skip();
+                }
+                false
+            } else if hard_group {
                 room.take(group_area)
             } else if opacity_group {
                 room.fade()
@@ -490,15 +642,28 @@ impl Tree {
                 false
             };
             let wants_backdrop = s.backdrop_blur > 0.0 || r.backdrop_filter.is_some();
-            let has_backdrop = wants_backdrop && room.take(b.w * b.h);
+            let backdrop_empty = b.w <= 0.0 || b.h <= 0.0;
+            let backdrop_clipped = wants_backdrop
+                && (backdrop_empty
+                    || outside([x, y, x + b.w, y + b.h], &self.drawn.transforms, xf, clip));
+            let has_backdrop = if !wants_backdrop {
+                false
+            } else if backdrop_clipped {
+                if !backdrop_empty {
+                    room.skip();
+                }
+                false
+            } else {
+                room.take(b.w * b.h)
+            };
             // Each layer the budget refuses is reported, once a node.
-            let refused = if hard_group && !group {
+            let refused = if hard_group && !group && !group_clipped {
                 Some("its subtree material, blur and drop shadows")
-            } else if opacity_group && !group {
+            } else if subtree_opacity_group && !group && !group_clipped {
                 Some(
                     "its subtree faded as one (each child fades on its own, overlaps showing through)",
                 )
-            } else if wants_backdrop && !has_backdrop {
+            } else if wants_backdrop && !has_backdrop && !backdrop_clipped {
                 Some("its backdrop filter")
             } else {
                 None
@@ -645,8 +810,6 @@ impl Tree {
                 p.filters.push(m);
                 self.filters[e] = p.filters.len() as u32;
             }
-            let xf = transformed(p, pxf, &t, [x, y, b.w, b.h], scale);
-            self.xfs[e] = xf;
             // Under a transform that only moves it (or none), its box's
             // edges lie on device pixels: each edge rounded in its own
             // space, which such a transform moves by whole device pixels
@@ -905,7 +1068,7 @@ impl Tree {
                 xf,
                 shift: shift.is_some(),
                 rect: [x, y, b.w, b.h],
-                fixed: (xf != 0 && cuts) || !open.is_empty(),
+                fixed: (xf != 0 && cuts) || !open.is_empty() || group_clipped || backdrop_clipped,
                 culls,
                 area,
                 clip,
@@ -1829,12 +1992,14 @@ impl Tree {
             self.stacking.painted(e, start..self.drawn.quads.len());
         }
         while let Some(o) = open.pop() {
-            close_group(
+            if close_group(
                 &mut self.drawn,
                 &o,
                 screen,
                 (!self.stacking.reorders()).then_some(&mut members),
-            );
+            ) {
+                room.refund();
+            }
         }
         self.stacking
             .reorder(&mut self.drawn.quads, &mut self.drawn.groups);

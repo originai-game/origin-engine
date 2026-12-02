@@ -261,7 +261,7 @@ pub(crate) fn mount_back(
                     }
                 }
                 if !warnings.is_empty() {
-                    note_warnings(engine_id, warnings);
+                    note_warnings(engine_id, ctx.time().tick, warnings);
                 }
                 // The characters the frame's texts draw that their faces lack,
                 // found by the core on the CPU: the same with a renderer or none.
@@ -308,7 +308,7 @@ pub(crate) fn mount_back(
                     continue;
                 }
                 if let Err(reason) = link.play_feedback(ctx.time().tick, sound, volume, pitch) {
-                    note_warnings(engine_id, vec![reason]);
+                    note_warnings(engine_id, ctx.time().tick, vec![reason]);
                 }
             }
             Ok(())
@@ -340,16 +340,20 @@ pub(crate) fn end_of_ticks() {
     BUILDING.with(|b| b.set(None));
 }
 
-fn note_warnings(engine_id: u32, warnings: Vec<String>) {
+fn note_warnings(engine_id: u32, tick: u64, warnings: Vec<String>) {
     let Ok(eng) = engine(engine_id) else { return };
     let Ok(mut st) = eng.state.try_borrow_mut() else {
         return;
     };
     for w in warnings {
-        if st.ui_warned.insert(w.clone()) {
-            let tick = 0;
+        let text = if w.starts_with("og.ui: ") {
+            w
+        } else {
+            format!("og.ui: {w}")
+        };
+        if st.ui_warned.insert(text.clone()) {
             st.log
-                .push(json!({ "tick": tick, "warning": true, "text": format!("og.ui: {w}") }));
+                .push(json!({ "tick": tick, "warning": true, "text": text }));
         }
     }
 }

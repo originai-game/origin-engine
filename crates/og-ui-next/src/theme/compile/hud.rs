@@ -24,7 +24,7 @@ pub(super) fn hud(look: &Look, set: &mut impl FnMut(&str, String)) {
                 "{c} rounded-card {fade} from-plate-hi via-plate-lo to-hud-edge backdrop-blur-thin backdrop-saturate-150 surface-rim surface-brackets shadow-plate"
             ),
             format!(
-                "{c} rounded-control bg-linear-to-r from-hud-edge via-plate-hi to-hud-edge backdrop-blur-thin surface-brackets surface-ticks shadow-plate"
+                "{c} rounded-control bg-linear-to-r from-hud-edge via-plate-hi to-hud-edge surface-brackets surface-ticks shadow-plate"
             ),
             format!(
                 "{c} rounded-card {fade} from-plate-hi via-plate-hi/85 to-hud-edge backdrop-blur-thin surface-rim surface-brackets shadow-plate"

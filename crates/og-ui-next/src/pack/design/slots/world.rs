@@ -109,12 +109,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "LootLabel.name",
         "an item's name on its loot chip, in its tier's ink",
-        "opacity-soft group-data-uncommon:text-uncommon group-data-rare:text-rare group-data-epic:text-epic group-data-legendary:text-gold group-data-mythic:text-mythic",
+        "group-data-uncommon:text-uncommon group-data-rare:text-rare group-data-epic:text-epic group-data-legendary:text-gold group-data-mythic:text-mythic",
     ),
     (
         "LootLabel.shimmer",
         "the shimmer across a legendary or mythic loot chip",
-        "bg-linear-to-r from-transparent via-gold-hi to-transparent animate-shimmer",
+        "bg-linear-to-r from-transparent via-gold-hi/20 to-transparent animate-shimmer",
     ),
     (
         "LootLabel.beam",

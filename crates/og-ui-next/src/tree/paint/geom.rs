@@ -51,6 +51,18 @@ impl Room {
         self.layers += 1;
         true
     }
+
+    /// Refunds one layer slot when [`close_group`] merges a sibling group into
+    /// the previous one so they share a single offscreen layer.
+    pub(super) fn refund(&mut self) {
+        self.layers = self.layers.saturating_sub(1);
+    }
+
+    /// Releases an `asked` reservation for an asked-for layer skipped because
+    /// it lies wholly outside its clip.
+    pub(super) fn skip(&mut self) {
+        self.asked = self.asked.saturating_sub(1);
+    }
 }
 
 /// Whether transform `m` only moves (its linear part the identity, to
@@ -147,7 +159,7 @@ pub(super) fn close_group(
     o: &Open,
     screen: [f32; 4],
     members: Option<&mut Vec<[f32; 4]>>,
-) {
+) -> bool {
     let mut bounds = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
     for q in &p.quads[o.quad + 1..] {
         let [x, y, w, h] = q.rect;
@@ -264,7 +276,7 @@ pub(super) fn close_group(
             if let Some(g) = p.groups.last_mut() {
                 g.end = end;
             }
-            return;
+            return true;
         }
     }
     if let Some(members) = members {
@@ -285,6 +297,7 @@ pub(super) fn close_group(
         a: p.groups.len() as u32 - 1,
         ..o.composite
     };
+    false
 }
 
 /// An image of `size` texels showing `uv` of it, fitted into `rect` as

@@ -707,7 +707,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "RadialMenu.label",
         "an item's label",
-        "text-caption @max-xs/radial-menu:text-xs leading-none text-fg text-shadow-lift group-data-chosen/radialitem:text-accent-fg group-data-chosen/radialitem:font-bold group-data-disabled/radialitem:opacity-dim",
+        "text-caption @max-xs/radial-menu:text-xs leading-none text-fg group-data-chosen/radialitem:text-accent-fg group-data-chosen/radialitem:font-bold group-data-disabled/radialitem:opacity-dim",
     ),
     (
         "RadialMenu.cost-icon",
@@ -717,7 +717,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "RadialMenu.cost",
         "an item's cost",
-        "text-xs leading-none font-bold tabular-nums text-shadow-lift",
+        "text-xs leading-none font-bold tabular-nums",
     ),
     (
         "RadialMenu.cost-ink.short",
@@ -737,12 +737,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "RadialMenu.hub-label",
         "the chosen item's name in the hub",
-        "text-caption @max-xs/radial-menu:text-xs font-semibold text-fg text-shadow-lift",
+        "text-caption @max-xs/radial-menu:text-xs font-semibold text-fg",
     ),
     (
         "RadialMenu.hub-detail",
         "the chosen item's detail in the hub",
-        "text-caption @max-xs/radial-menu:text-xs text-fg-muted text-shadow-lift",
+        "text-caption @max-xs/radial-menu:text-xs text-fg-muted",
     ),
     (
         "RadialMeter.root",
@@ -2215,7 +2215,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "RacingStandings.row.player",
         "the player's row",
-        "bg-linear-to-r from-hud-accent to-hud-accent/70 text-hud-accent-fg shadow-glow-sm shadow-hud-accent",
+        "bg-linear-to-r from-hud-accent to-hud-accent/90 text-hud-accent-fg shadow-glow-sm shadow-hud-accent",
     ),
     (
         "RacingStandings.position",

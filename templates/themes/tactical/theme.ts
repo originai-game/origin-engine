@@ -60,7 +60,8 @@ export default file.theme({
         "danger-fill-fg": "#ffffff",
         "gold": "#ffc94a",
         "gold-fg": "#1c1200",
-        "hud-accent": "#ff6a28",
+        "hud-accent": "#ff7a33",
+        "hud-accent-fg": "#0a0602",
         "hud-accent-hi": "#ffd0b8",
         "hud-accent-ink": "#ff8a4d"
       }

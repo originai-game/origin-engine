@@ -69,7 +69,7 @@ export default file.theme({
         "danger-hi": "#d92b24",
         "danger-lo": "#ad1c17",
         "danger-fill-fg": "#ffffff",
-        "gold": "#855200",
+        "gold": "#754600",
         "gold-fg": "#ffffff",
         "focus": "#9c1068"
       },

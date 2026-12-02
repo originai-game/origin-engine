@@ -67,7 +67,7 @@ export default file.theme({
         "accent-lo": "#8f2e00",
         "accent-fill-fg": "#ffffff",
         "accent-ink": "#184ea6",
-        "gold": "#7a4c00",
+        "gold": "#6c4100",
         "gold-fg": "#ffffff"
       }
     }

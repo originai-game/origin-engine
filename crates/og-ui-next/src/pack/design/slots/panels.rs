@@ -798,7 +798,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "GameTile.tile-state",
         "the tile's selected, active, empty, locked and disabled looks over the pack's tile",
-        "data-selected:ring-regular data-selected:ring-accent data-active:ring-regular data-active:ring-accent data-empty:opacity-80 data-locked:opacity-75 disabled:opacity-60",
+        "data-selected:ring-regular data-selected:ring-accent data-active:ring-regular data-active:ring-accent data-empty:bg-well data-empty:shadow-sunk data-empty:inset-ring-hairline data-empty:inset-ring-border-muted data-empty:text-fg-subtle data-locked:opacity-75 disabled:opacity-60",
     ),
     (
         "Inbox.attachment",
@@ -1353,7 +1353,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "RpgBackpack.locked-slot",
         "an empty slot past the capacity",
-        "opacity-muted",
+        "text-fg-subtle bg-well/60 rounded-card",
     ),
     (
         "RpgBackpack.meter",
