@@ -239,7 +239,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Screen.veil.full",
         "the atmospheric translucent shade over the whole picture (a pause menu or modal screen over the running game)",
-        "bg-scrim backdrop-blur-thin",
+        "bg-veil backdrop-blur-thin",
     ),
     (
         "Screen.mood",
@@ -304,12 +304,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Screen.veil.side",
         "the shade behind a menu set down the leading third of the screen (a main menu over its key art); in portrait it rises from the foot",
-        "bg-linear-to-r from-bg via-scrim to-transparent portrait:bg-linear-to-t phone:bg-linear-to-t",
+        "bg-linear-to-r from-bg via-veil to-transparent portrait:bg-linear-to-t phone:bg-linear-to-t",
     ),
     (
         "Screen.veil.foot",
         "the shade under words set along the screen's foot (a loading screen's place and tip)",
-        "bg-linear-to-t from-bg via-scrim via-40% to-transparent",
+        "bg-linear-to-t from-bg via-veil via-40% to-transparent",
     ),
     (
         "Screen.figure",

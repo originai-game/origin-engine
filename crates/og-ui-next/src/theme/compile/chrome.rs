@@ -103,9 +103,9 @@ pub(super) fn chrome(look: &Look, set: &mut impl FnMut(&str, String)) {
     set(
         "Screen.veil.full",
         if look.is_pixel {
-            "bg-scrim".into()
+            "bg-veil".into()
         } else {
-            "bg-scrim backdrop-blur-thin".into()
+            "bg-veil backdrop-blur-thin".into()
         },
     );
     set(

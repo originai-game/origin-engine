@@ -88,6 +88,7 @@
   /* Atmospheric translucent scrims (let the live game scene breathe behind overlays) */
   --color-scrim: rgb(5 7 11 / 0.62);
   --color-scrim-heavy: rgb(5 7 11 / 0.76);
+  --color-veil: rgb(5 7 11 / 0.62);
   /* Game resource & award roles */
   --color-health: #127534;
   --color-mana: #1e64c8;

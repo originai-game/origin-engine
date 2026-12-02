@@ -241,7 +241,7 @@ export function HudStage(props: HudStageProps) {
     return (
       <Show when={items().length > 0}>
         <View
-          class={`pointer-events-none ${ZONE_BASE[zprops.zone]} min-h-0 max-h-full ${zprops.zone.startsWith("center") ? "h-full" : ""} ${viewport().breakpoint === "phonePortrait" && zprops.zone.startsWith("center") ? "ms-0 w-full items-stretch" : ""} ${packClass("Hud", "zone")}`}
+          class={`pointer-events-none ${ZONE_BASE[zprops.zone]} min-h-0 max-h-full ${zprops.zone.startsWith("center") ? "h-full" : ""} ${viewport().breakpoint === "phonePortrait" && zprops.zone.startsWith("center") ? "ms-0 w-full items-stretch" : ""} ${viewport().breakpoint === "phonePortrait" && zprops.zone === "top-center" ? "order-first w-full items-stretch" : ""} ${packClass("Hud", "zone")}`}
           style={{ gap: hud().gap }}
           data-zone={zprops.zone}
         >
@@ -260,6 +260,9 @@ export function HudStage(props: HudStageProps) {
       .sort((a, b) => a.resolved().order - b.resolved().order || a.id - b.id),
   );
 
+  // In portrait the top band wraps its corners into rows under a full-width
+  // centre readout (a boss bar), and the middle band keeps what does not fit
+  // inside its own height instead of drawing over the bands around it.
   // Stable 3-column grid across landscape/tablet/desktop: the corners keep at
   // least their content's width, an empty center collapses to 0px with zero
   // reflow jump, and a wide center readout (a boss bar) takes only what the
@@ -294,7 +297,7 @@ export function HudStage(props: HudStageProps) {
               <Zone zone="top-center" />
               <Zone zone="top-end" />
             </View>
-            <View class={`@Layout.fill ${bandClass("items-center")} ${packClass("Hud", "band")}`} style={{ gap: hud().gap }}>
+            <View class={`@Layout.fill ${bandClass("items-center")} ${viewport().breakpoint === "phonePortrait" ? "overflow-hidden" : ""} ${packClass("Hud", "band")}`} style={{ gap: hud().gap }}>
               <Zone zone="center-start" />
               <Zone zone="center" />
               <Zone zone="center-end" />

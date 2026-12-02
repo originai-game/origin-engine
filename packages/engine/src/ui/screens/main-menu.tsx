@@ -58,7 +58,7 @@ export function MainMenuScreen(props: MainMenuScreenProps) {
       veil="side"
       class={props.class}
       stageClass="@container/main-menu-stage"
-      mainClass="@container/main-menu-body justify-center gap-xxl transition duration-pulse ease-out starting:opacity-0 starting:-translate-x-xl phone-portrait:starting:translate-x-0 phone-portrait:starting:translate-y-xl phone-landscape:gap-3"
+      mainClass="@container/main-menu-body justify-center gap-xxl phone-landscape:justify-start phone-landscape:gap-xs transition duration-pulse ease-out starting:opacity-0 starting:-translate-x-xl phone-portrait:starting:translate-x-0 phone-portrait:starting:translate-y-xl phone-landscape:gap-3"
       aside={
         props.news !== ""
           ? () => (

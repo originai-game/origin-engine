@@ -224,13 +224,16 @@ export function useLayout(): Accessor<UiLayout> {
 /**
  * The resolved HUD slot placement rule for `name` at the active breakpoint
  * (zone, order, gap, align, direction, compact, scale, opacity, hidden).
- * Unknown slot names fall back to a visible default in `top-start`.
+ * Unknown slot names fall back to a visible default in `top-start`, compact
+ * on phones as the layout's own slots are.
  */
 export function useHudSlot(name: string | Accessor<string>): Accessor<UiHudSlot> {
   const layout = useLayout();
+  const viewport = useViewport();
   return createMemo(() => {
     const key = typeof name === "function" ? name() : name;
     const current = layout();
+    const phone = viewport().breakpoint === "phonePortrait" || viewport().breakpoint === "phoneLandscape";
     return (
       current.hud.slots[key] ?? {
         zone: "top-start",
@@ -238,7 +241,7 @@ export function useHudSlot(name: string | Accessor<string>): Accessor<UiHudSlot>
         gap: current.hud.gap,
         align: "start",
         direction: "column",
-        compact: false,
+        compact: phone,
         scale: 1,
         opacity: 1,
         hidden: false,

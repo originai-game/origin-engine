@@ -554,6 +554,9 @@ pub fn generate_palette(spec: &PaletteSpec, dark: bool) -> Map<String, Value> {
         put("material-control-hover", "#ffffff14".into());
         put("scrim", n_alpha(0.09, 0.8, 0.62));
         put("scrim-heavy", n_alpha(0.08, 0.8, 0.76));
+        // The shade a full-screen built-in's words stand on over the picture:
+        // as dark as the scrim on a dark palette.
+        put("veil", n_alpha(0.09, 0.8, 0.62));
         put("rim", n_at(0.42, 0.90));
         put("rim-soft", n_at(0.32, 0.85));
         put("rim-strong", n_at(0.58, 0.90));
@@ -600,6 +603,8 @@ pub fn generate_palette(spec: &PaletteSpec, dark: bool) -> Map<String, Value> {
         put("material-control-hover", n_alpha(0.48, 0.5, 0.09));
         put("scrim", n_alpha(0.14, 0.6, 0.42));
         put("scrim-heavy", n_alpha(0.14, 0.6, 0.62));
+        // On a light palette the words are dark: their shade is a light frost.
+        put("veil", n_alpha(0.97, 0.30, 0.74));
         put("rim", n_at(0.80, 0.68));
         put("rim-soft", n_at(0.88, 0.58));
         put("rim-strong", n_at(0.56, 0.70));
