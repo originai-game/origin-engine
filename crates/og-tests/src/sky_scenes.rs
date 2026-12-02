@@ -1,47 +1,22 @@
-//! The realism wave's sky and weather scenes (R4): the physical sky over
-//! the colonnade at noon, at sunset looking into the sun, in twilight after
-//! it has set, and on a hazy afternoon; clouds; wet ground with puddles,
-//! lying snow and a lightning strike; a canopy keeping the snow and the
-//! rain off the ground under it; the aurora on a clear night, and in a
-//! substorm behind broken cloud; a moonlit night at full and half moon,
-//! and without one.
+//! The physical sky's lighting the review scenes share, the clouds they
+//! set over it, and the weather scenes' market stall and storm: the
+//! colonnade under Earth's physical sky at an hour; a scene lit by the
+//! physical day-night look at an hour or under a sun; a low layer alone, a
+//! deck of stratocumulus, a scene under clouds; the stall whose roof keeps
+//! the rain and the snow off the ground under it; the colonnade in the rain
+//! at night as lightning strikes.
 
 use crate::atmo_scenes::{colonnade, colonnade_camera};
-use crate::stage::kit;
-use glam::{Mat4, Quat, Vec2, Vec3};
+use glam::{Mat4, Quat, Vec3};
 use og_render::{
-    Aurora, Background, Camera, CirrusLayer, CloudKind, CloudLayer, Clouds, Environment, Fog,
-    PhysicalAtmosphere, ProceduralSky, RenderScene, SurfaceWeather, day_night,
+    Background, CirrusLayer, CloudKind, CloudLayer, Clouds, Environment, PhysicalAtmosphere,
+    ProceduralSky, RenderScene, SurfaceWeather, day_night,
 };
 
-/// The scenes of this module, in `SCENES` order.
-pub const SKY_SCENES: &[&str] = &[
-    "sky-physical-noon",
-    "sky-physical-sunset",
-    "sky-physical-twilight",
-    "sky-physical-hazy",
-    "sky-physical-moon-full",
-    "sky-physical-moon-half",
-    "sky-physical-moon-none",
-    "clouds-fair",
-    "clouds-overcast",
-    "clouds-sunset",
-    "clouds-gradient",
-    "weather-wet",
-    "weather-snow-cover",
-    "weather-lightning",
-    "weather-shelter-snow",
-    "weather-shelter-rain",
-    "weather-shelter-meshlet",
-    "aurora-arcs",
-    "aurora-breakup",
-    "live-sky",
-];
-
 /// The colonnade at `hours` under the physical sky of `air`, lit by the
-/// day-night look made physical (`DayNightLook::with_atmosphere`), with a
-/// light fog of the sky's horizon colour. `into_sun`: the camera turns to
-/// face the sun's bearing.
+/// day-night look made physical (`DayNightLook::with_atmosphere`), the
+/// sky's own air fading the distance. `into_sun`: the camera turns to face
+/// the sun's bearing.
 pub fn physical_sky_scene(hours: f32, air: PhysicalAtmosphere, into_sun: bool) -> RenderScene {
     let mut scene = RenderScene::new();
     colonnade(&mut scene);
@@ -61,7 +36,7 @@ pub fn physical_sky_scene(hours: f32, air: PhysicalAtmosphere, into_sun: bool) -
 
 /// `scene` lit at `hours` under the physical sky of `air` as
 /// [`physical_sky_scene`] lights the colonnade: the light, the sky and its
-/// ambient, a light fog of the sky's colour, bloom. Returns the look.
+/// ambient. Returns the look.
 pub fn physical_light(
     scene: &mut RenderScene,
     hours: f32,
@@ -78,7 +53,9 @@ pub fn physical_light_under(scene: &mut RenderScene, sun: Vec3) -> og_render::Da
     physical_look(scene, look)
 }
 
-fn physical_look(
+/// `scene` lit by `look`: its key light, its sky drawn and lighting the
+/// land at its ambient, the eye's adaptation. Returns the look.
+pub(crate) fn physical_look(
     scene: &mut RenderScene,
     look: og_render::DayNightLook,
 ) -> og_render::DayNightLook {
@@ -97,18 +74,6 @@ fn physical_look(
         ..Environment::default()
     };
     scene.atmosphere.adaptation = look.adaptation;
-    scene.atmosphere.fog = Some(Fog {
-        color: look.fog_color,
-        sun_color: look.fog_sun.unwrap_or(Fog::default().sun_color),
-        // Light ground haze, not homogeneous fog up to the cloud layer:
-        // 0.0015/m over 1500m would hide almost 90% even looking straight up.
-        density: 0.0,
-        height_density: 0.0015,
-        height: 0.0,
-        falloff: 0.02, // 50m scale height
-        sky: 0.0,
-        ..Default::default()
-    });
     look
 }
 
@@ -149,49 +114,11 @@ pub(crate) fn clouded(mut scene: RenderScene, clouds: Clouds) -> RenderScene {
     scene
 }
 
-/// The grey overcast over the weathered colonnade.
-fn deck() -> Clouds {
-    deck_of(0.9, 900.0)
-}
-
-/// The weathered colonnade's camera, lowered to look along the ground.
-fn along_the_ground(scene: &mut RenderScene) {
-    scene.frame.camera.position = Vec3::new(1.5, 1.6, 4.0);
-    scene.frame.camera.target = Vec3::new(-1.0, 0.2, -30.0);
-}
-
-/// The colonnade under a grey overcast at `hours` with `lying` on its
-/// surfaces: what a weather left there (og.WeatherState), nothing falling.
-fn weathered(hours: f32, lying: SurfaceWeather) -> RenderScene {
-    let mut scene = clouded(
-        physical_sky_scene(hours, PhysicalAtmosphere::EARTH, false),
-        deck(),
-    );
-    scene.atmosphere.surface_weather = Some(lying);
-    along_the_ground(&mut scene);
-    scene
-}
-
-/// The same colonnade in the rain on `wind`, `lying` on its surfaces, as
-/// og.Weather and og.WeatherState compose: the rain in the air, the closed
-/// sky, the dimmed light, the drops on the puddles and the way the wind
-/// slants the rain past a roof all come from the one weather
-/// ([`crate::atmo_scenes::add_weather`]). Render
-/// [`crate::atmo_scenes::WEATHER_FRAMES`] frames so the rain fills the view.
-fn raining(hours: f32, lying: SurfaceWeather, wind: Vec3) -> RenderScene {
-    let mut scene = physical_sky_scene(hours, PhysicalAtmosphere::EARTH, false);
-    scene.atmosphere.clouds = Some(deck());
-    scene.atmosphere.surface_weather = Some(lying);
-    along_the_ground(&mut scene);
-    crate::atmo_scenes::add_weather(&mut scene, og_render::WEATHER_RAIN, 1.0, wind, 18.0);
-    scene
-}
-
 /// A market stall: its flat plank roof 8 m wide (x -4 to 4) and 6 m deep
 /// (z -9 to -3), its underside 3 m up, on four posts, striped canvas
 /// hung from its edges, a counter of produce along its back, crates and
-/// barrels by it: in front of the weathered camera, which sees the
-/// ground under it.
+/// barrels by it: in front of a camera low on the road at (1.5, 1.6, 4)
+/// looking down it, which sees the ground under it.
 /// `clustered`: its slab and posts are clustered meshes, drawn through
 /// the meshlet path (one level, a cluster per 64 triangles).
 pub fn canopy(scene: &mut RenderScene, clustered: bool) {
@@ -304,43 +231,39 @@ fn one_level(data: &og_render::MeshData) -> og_render::meshlet::MeshClusters {
     }
 }
 
-/// The wet colonnade in the rain at night, 0.03 s after a strike 300 m
-/// down the way (`strike`), or the same night without it.
-pub fn storm(strike: bool) -> RenderScene {
-    let mut scene = raining(
-        22.5,
-        SurfaceWeather {
-            wetness: 1.0,
-            puddles: 0.5,
-            ..SurfaceWeather::default()
-        },
-        Vec3::ZERO,
-    );
+/// The wet colonnade in the rain at 22:30 under a closed deck, as
+/// og.Weather and og.WeatherState compose it
+/// ([`crate::atmo_scenes::add_weather`]: the rain in the air, the dimmed
+/// light, the drops on the puddles over half the ground), the camera low on
+/// the road looking down the vista, 0.03 s after a strike 300 m down the
+/// way.
+pub fn storm() -> RenderScene {
+    let mut scene = physical_sky_scene(22.5, PhysicalAtmosphere::EARTH, false);
+    scene.atmosphere.clouds = Some(deck_of(0.9, 900.0));
+    scene.atmosphere.surface_weather = Some(SurfaceWeather {
+        wetness: 1.0,
+        puddles: 0.5,
+        ..SurfaceWeather::default()
+    });
+    scene.frame.camera.position = Vec3::new(1.5, 1.6, 4.0);
+    scene.frame.camera.target = Vec3::new(-1.0, 0.2, -30.0);
+    crate::atmo_scenes::add_weather(&mut scene, og_render::WEATHER_RAIN, 1.0, Vec3::ZERO, 18.0);
     scene.frame.camera.target = Vec3::new(-1.0, 8.0, -30.0);
-    // The storm's own night: a dim blue glow from its deck, so the
-    // colonnade reads between two strikes (under the deck alone the night
-    // is unlit, and the frames between them were black). A hemisphere
-    // light: it adds no reflection, and a strike's flash, which multiplies
-    // the sky's light, leaves it as it is.
-    scene.lighting.hemisphere = ([0.16, 0.26, 0.55], [0.04, 0.06, 0.10], 4.0);
-    if strike {
-        // 300 m down the way, over the arch at its end: near enough that
-        // the flash's light (its point light hangs over the root with a
-        // 600 m reach) falls on the colonnade's faces towards the camera,
-        // so the stone reads in the flash, and the bolt stands in the
-        // vista between the rows.
-        // The bolt is a ribbon in the scene: past the default 1 km far
-        // plane it would be clipped.
-        scene.frame.camera.far = 4000.0;
-        let _ = UNSTRUCK.set(Unstruck {
-            environment: scene.lighting.environment.intensity,
-            light: scene.lighting.light,
-            clouds: scene.atmosphere.clouds.as_ref().map(|c| c.flash),
-            lights: scene.lighting.lights.len(),
-            ribbons: scene.effects.ribbons.len(),
-        });
-        og_render::add_lightning(&mut scene, STRIKE_AT, STRIKE_TOP, 3, STRIKE_SECONDS);
-    }
+    // 300 m down the way, over the arch at its end: near enough that the
+    // flash's light (its point light hangs over the root with a 600 m
+    // reach) falls on the colonnade's faces towards the camera, so the
+    // stone reads in the flash, and the bolt stands in the vista between
+    // the rows. The bolt is a ribbon in the scene: past the default 1 km
+    // far plane it would be clipped.
+    scene.frame.camera.far = 4000.0;
+    let _ = UNSTRUCK.set(Unstruck {
+        environment: scene.lighting.environment.intensity,
+        light: scene.lighting.light,
+        clouds: scene.atmosphere.clouds.as_ref().map(|c| c.flash),
+        lights: scene.lighting.lights.len(),
+        ribbons: scene.effects.ribbons.len(),
+    });
+    og_render::add_lightning(&mut scene, STRIKE_AT, STRIKE_TOP, 3, STRIKE_SECONDS);
     scene
 }
 
@@ -392,221 +315,4 @@ pub fn storm_update(scene: &mut RenderScene, frame: u32) {
         3 + n as u32,
         t - n * STRIKE_EVERY,
     );
-}
-
-/// The colonnade on a clear moonless night under `aurora` (its arcs out
-/// along -z, where the camera looks down the road), the camera's target
-/// 44 m out raised by `lift` metres (9: 13° up, so the road, the arch at
-/// its end and the hills keep the frame's lower third). No moon stands in
-/// the sky and none lights the land: it lies in the light of the sky as
-/// drawn, the aurora's with it.
-fn auroral(aurora: Aurora, lift: f32) -> RenderScene {
-    let mut scene = physical_sky_scene(23.5, PhysicalAtmosphere::EARTH, false);
-    if let Some(look) = scene.lighting.environment.sky.look.as_mut() {
-        look.moon_size = 0.0;
-    }
-    scene.lighting.light.intensity = 0.0;
-    scene.atmosphere.aurora = Some(aurora);
-    scene.frame.camera.target += Vec3::Y * lift;
-    scene
-}
-
-/// `sky-physical-moon-*`: grass out to the kit's hills on a clear night
-/// under the physical sky, the sun 28° below the horizon and a moon of
-/// `size` degrees (0: none) at `phase` 28° up opposite it, a little right
-/// of the camera's view along -z, tilted 14° up so the hills lie low in
-/// the frame. A new moon gives no light. The moon lights the land and
-/// its light scatters in the air as the sun's does (Jensen et al. 2001):
-/// a dim blue sky, brightest round the moon, against the hills' line.
-pub fn moon_sky_scene(size: f32, phase: f32) -> RenderScene {
-    let mut scene = RenderScene::new();
-    let grass = kit::surface_tinted(&mut scene, "grass", [0.86, 1.0, 0.72]);
-    let ground = scene.add_mesh(kit::slab(Vec2::splat(-260.0), Vec2::splat(260.0), 0.0, 7.0));
-    scene.add_instance(ground, grass, Mat4::IDENTITY);
-    kit::hills(&mut scene, None);
-    let (elevation, bearing) = (28f32.to_radians(), 12f32.to_radians());
-    let moon = Vec3::new(
-        bearing.sin() * elevation.cos(),
-        elevation.sin(),
-        -bearing.cos() * elevation.cos(),
-    );
-    let look = og_render::day_night_under(-moon)
-        .with_moon(size, phase)
-        .with_atmosphere(&PhysicalAtmosphere::EARTH);
-    physical_look(&mut scene, look);
-    let eye = Vec3::new(0.0, 1.7, 0.0);
-    scene.frame.camera = Camera {
-        position: eye,
-        target: eye + Vec3::new(0.0, 40.0 * 14f32.to_radians().tan(), -40.0),
-        far: 3000.0,
-        ..Default::default()
-    };
-    scene
-}
-
-/// The scene called `name` of [`SKY_SCENES`].
-pub fn sky_scene(name: &str) -> RenderScene {
-    let earth = PhysicalAtmosphere::EARTH;
-    match name {
-        "live-sky" => crate::review::ibl::live_sky_scene(true),
-        // live-sky with its clouds cleared (no reference; the live-sky
-        // check compares against it).
-        "live-sky-clear" => crate::review::ibl::live_sky_scene(false),
-        "weather-wet" => raining(
-            11.0,
-            SurfaceWeather {
-                wetness: 1.0,
-                puddles: 0.7,
-                ..SurfaceWeather::default()
-            },
-            Vec3::ZERO,
-        ),
-        "weather-snow-cover" => weathered(
-            11.0,
-            SurfaceWeather {
-                snow: 0.6,
-                ..SurfaceWeather::default()
-            },
-        ),
-        "weather-lightning" => storm(true),
-        "weather-shelter-snow" => {
-            let mut scene = weathered(
-                11.0,
-                SurfaceWeather {
-                    snow: 0.8,
-                    ..SurfaceWeather::default()
-                },
-            );
-            canopy(&mut scene, false);
-            scene
-        }
-        // The snow's shelter under a canopy of clustered meshes (the
-        // meshlet path draws them into the weather map through a shadow
-        // view of its dispatch).
-        "weather-shelter-meshlet" => {
-            let mut scene = weathered(
-                11.0,
-                SurfaceWeather {
-                    snow: 0.8,
-                    ..SurfaceWeather::default()
-                },
-            );
-            canopy(&mut scene, true);
-            scene
-        }
-        "weather-shelter-rain" => {
-            // The rain on a 4 m/s wind from -x, which slants it 20
-            // degrees: the dry patch shifts downwind (+x) of the canopy.
-            let mut scene = raining(
-                11.0,
-                SurfaceWeather {
-                    wetness: 1.0,
-                    puddles: 0.8,
-                    ..SurfaceWeather::default()
-                },
-                Vec3::new(4.0, 0.0, 0.0),
-            );
-            canopy(&mut scene, false);
-            scene
-        }
-        // clouds-fair without its clouds (no reference; the cumulus check
-        // compares against it).
-        "clouds-fair-clear" => clouded(
-            physical_sky_scene(11.0, earth, false),
-            low_clouds(CloudLayer {
-                coverage: 0.0,
-                ..CloudLayer::default()
-            }),
-        ),
-        // 150 s into the wind's drift: the colonnade stands in a gap of
-        // the clouds' shadows there, sunlit under a half-covered sky (at
-        // tick 0 a cloud's shadow lies over the whole of it).
-        "clouds-fair" => {
-            let mut scene = clouded(
-                physical_sky_scene(11.0, earth, false),
-                Clouds {
-                    low: CloudLayer {
-                        coverage: 0.5,
-                        ..CloudLayer::default()
-                    },
-                    ..Clouds::default()
-                },
-            );
-            scene.frame.tick = 9000;
-            scene
-        }
-        "clouds-overcast" => clouded(physical_sky_scene(13.0, earth, false), {
-            deck_of(0.95, 900.0)
-        }),
-        "clouds-sunset" => clouded(
-            physical_sky_scene(17.7, earth, true),
-            Clouds {
-                low: CloudLayer {
-                    coverage: 0.5,
-                    ..CloudLayer::default()
-                },
-                high: CirrusLayer {
-                    coverage: 0.6,
-                    ..CirrusLayer::default()
-                },
-                ..Clouds::default()
-            },
-        ),
-        "clouds-gradient" => clouded(
-            crate::atmo_scenes::day_night_scene(10.5, false),
-            Clouds::default(),
-        ),
-        // Two quiet, faintly rayed arcs, 280 and 480 km out: far enough
-        // that a nearly level camera holds the nearer over the colonnade
-        // and the farther low over the hills. Opened half a stop more, for
-        // a quiet display's light on the land. And their night without
-        // them (no reference; the check compares against it).
-        "aurora-arcs" => auroral(
-            Aurora {
-                activity: 0.3,
-                intensity: 1.6,
-                curtains: 2,
-                distance: 280_000.0,
-                spread: 200_000.0,
-                ..Aurora::default()
-            },
-            9.0,
-        ),
-        "aurora-arcs-clear" => {
-            let mut scene = auroral(Aurora::default(), 9.0);
-            scene.atmosphere.aurora = None;
-            scene
-        }
-        // A substorm's breakup of soft electrons (red tops), 200 km out:
-        // seen from the side its curtains stand as rays over the hills,
-        // fold over each other and fill the sky above the colonnade, and
-        // their light is on the land.
-        "aurora-breakup" => auroral(
-            Aurora {
-                activity: 0.95,
-                energy: 0.9,
-                intensity: 1.5,
-                distance: 200_000.0,
-                ..Aurora::default()
-            },
-            14.0,
-        ),
-        "sky-physical-noon" => physical_sky_scene(12.5, earth, false),
-        "sky-physical-moon-full" => moon_sky_scene(1.6, 0.5),
-        "sky-physical-moon-half" => moon_sky_scene(1.6, 0.25),
-        "sky-physical-moon-none" => moon_sky_scene(0.0, 0.0),
-        // Into the setting sun, and in twilight (the sky's light ten stops
-        // below noon's).
-        "sky-physical-sunset" => physical_sky_scene(17.85, earth, true),
-        "sky-physical-twilight" => physical_sky_scene(18.45, earth, true),
-        _ => physical_sky_scene(
-            15.5,
-            PhysicalAtmosphere {
-                mie: earth.mie * 8.0,
-                mie_absorption: earth.mie_absorption * 8.0,
-                ..earth
-            },
-            true,
-        ),
-    }
 }

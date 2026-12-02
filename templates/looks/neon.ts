@@ -19,7 +19,9 @@ export default file.look({
     bloomThreshold: 0.6,
     bloomIntensity: 1.2,
     toneMapping: "agx",
-    environmentIntensity: 0.05,
+  },
+  Environment: {
+    intensity: 0.09,
   },
   // A black field: the sky drawn and lighting near black, so only the lines
   // and what the game makes emissive glow.

@@ -1,15 +1,15 @@
-//! The atmosphere scenes of the E5 round: fog with a procedural sky, the
-//! day-night cycle at dusk and at night, and weather presets.
+//! The colonnade the sky, cloud, weather and other review scenes stand
+//! in, its camera, and og.Weather applied to a scene as the runtime does.
 
 use crate::fx_scenes::hash2;
 use crate::stage::kit;
 use glam::{Mat4, Vec2, Vec3};
-use og_render::{Background, Camera, Environment, Fog, ProceduralSky, RenderScene, day_night};
+use og_render::{Camera, RenderScene};
 
-/// The bearing (xz) of the day-night look's setting sun at this module's
-/// tilt and azimuth (25°, 70°): where the hills round the colonnade stay
-/// low, so the sun sets on an open horizon.
-pub(crate) const WEST: Vec2 = Vec2::new(-0.934, -0.357);
+/// The bearing (xz) of the day-night look's setting sun on the colonnade
+/// scenes' sun path (tilted 25°, rising at 70°): where the hills round the
+/// colonnade stay low, so the sun sets on an open horizon.
+const WEST: Vec2 = Vec2::new(-0.934, -0.357);
 
 /// A ruined processional way, for fog to swallow and a sky to stand over:
 /// a cobbled road down -z between two rows of 8 m columns 9 m apart (14
@@ -121,48 +121,6 @@ pub(crate) fn colonnade_camera() -> Camera {
         target: Vec3::new(0.0, 3.4, -40.0),
         ..Default::default()
     }
-}
-
-/// The colonnade at `hours` with the day-night look, drawn over the
-/// procedural sky, with fog tinted to the horizon (`fog: false`: none).
-pub fn day_night_scene(hours: f32, fog: bool) -> RenderScene {
-    let mut scene = RenderScene::new();
-    colonnade(&mut scene);
-    let look = day_night(hours, 25.0, 70.0);
-    scene.lighting.light = look.key();
-    scene.lighting.environment = Environment {
-        sky: ProceduralSky {
-            sun_direction: look.sun_direction,
-            sun_color: look.sun_color,
-            look: Some(look.sky),
-        },
-        intensity: look.ambient,
-        background: Background::Procedural {
-            sun_direction: look.sun_direction,
-            sun_color: look.sun_color,
-        },
-        ..Environment::default()
-    };
-    scene.atmosphere.adaptation = look.adaptation;
-    if fog {
-        scene.atmosphere.fog = Some(Fog {
-            color: look.fog_color,
-            density: 0.012,
-            start: 8.0,
-            height_density: 0.05,
-            height: 0.0,
-            falloff: 0.8,
-            sky: 0.35,
-            ..Default::default()
-        });
-    }
-    scene.frame.camera = colonnade_camera();
-    scene
-}
-
-/// Distance and height fog over the colonnade in daylight.
-pub fn fog_scene() -> RenderScene {
-    day_night_scene(10.5, true)
 }
 
 /// Puts `scene` under weather `kind` (an og-render `WEATHER_*` preset) at

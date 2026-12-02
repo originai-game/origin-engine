@@ -467,6 +467,12 @@ fn lit_fragment(in: VertexOut) -> vec4<f32> {
   // The multi-scattering compensation (lighting.wgsl `multiscatter`): one
   // for the sun and every local light.
   let multi = surface_multiscatter(s, n, v);
+  // What the material's AO map keeps of the light around it (it darkens
+  // only that, and the direct light's grazing crevices: micro_shadow).
+  var ao = 1.0;
+  if (material.flags.y >= 0.0) {
+    ao = mix(1.0, ao_texel, material.flags.y);
+  }
 
   // The directional light; its shadow, as every light's, looked up along
   // the geometric normal.
@@ -492,7 +498,7 @@ fn lit_fragment(in: VertexOut) -> vec4<f32> {
   if (EFFECTS && OG_TOON && material.toon.x > 0.5) {
     color = toon_light(s, n, v, l, shadow) * sun_color;
   } else {
-    color = source_brdf_kept(s, n, v, l, l, SUN_RADIUS, 1.0, multi) * sun_color * shadow;
+    color = source_brdf_kept(s, n, geo_n, v, l, l, SUN_RADIUS, 1.0, multi) * sun_color * shadow * micro_shadow(ao, n_dot_l);
   }
   if (wrap > 0.0) {
     // Light wrapped past the terminator, as through a soft body or a
@@ -535,7 +541,7 @@ fn lit_fragment(in: VertexOut) -> vec4<f32> {
   // which has no clusters. One loop, so local_light is inlined once.
   let lights = frame_lights(in.clip.xy, in.world_pos);
   for (var k = 0u; k < lights.y; k++) {
-    color += local_light(frame_light(lights, k), s, in.world_pos, n, geo_n, v, in.clip.xy, receives, multi);
+    color += local_light(frame_light(lights, k), s, in.world_pos, n, geo_n, v, in.clip.xy, receives, multi, ao);
   }
 
   // The light around it (surface_shade.wgsl): every lit surface's one
@@ -557,11 +563,13 @@ fn lit_fragment(in: VertexOut) -> vec4<f32> {
   let r_base = normalize(mix(reflect(-v, facet), facet, s.roughness * s.roughness));
   around.specular *= specular_horizon_occlusion(r_base, geo_n);
   // A leaf lets the light around it through from behind, as it does the
-  // sun's (lighting.wgsl leaf_transmission): the sky and ground behind it,
-  // tinted by its colour.
+  // sun's (lighting.wgsl leaf_transmission): the light arriving on its back
+  // face, the probe GI's gather evaluated along it (its harmonics are
+  // linear in the direction) so a leaf indoors lets through the room's
+  // light, not the open sky's, tinted by its colour.
   if (material.coat.z > 0.0) {
     let back = -n;
-    let behind = ambient_irradiance(ambient_light_level(back, in.world_pos) * frame.params.x, in.world_pos, back) + hemi_irradiance(back);
+    let behind = ambient_irradiance(ambient_light_from(back, in.world_pos, around.gi), in.world_pos, back);
     around.diffuse += behind * s.albedo * s.translucency;
   }
   around = crown_ambient(around, s, clamp(dot(facet, v), 1e-4, 1.0), in.crown.x);
@@ -569,24 +577,25 @@ fn lit_fragment(in: VertexOut) -> vec4<f32> {
     // Toon ambient (frame.toon.y 0): one flat colour, the light from above
     // and below averaged (MToon's equalised ambient), and the environment's
     // reflection as its roughest, flat colour at f0, so the ramp's bands sit
-    // on flat colour instead of the PBR gradient that washed them out.
+    // on flat colour instead of the PBR gradient that washed them out. The
+    // light from above and below is the probe GI's where it reaches, so the
+    // flat colour keeps the room's occlusion.
     let up = vec3<f32>(0.0, 1.0, 0.0);
     // From above, then below, in one loop (one copy of the light
     // volumes' code: DXC inlines every call).
     var flat_sum = vec3<f32>(0.0);
     for (var j = 0u; j < 2u; j++) {
       let d = select(-up, up, j == 0u);
-      flat_sum += ambient_irradiance(ambient_light_level(d, in.world_pos) * frame.params.x, in.world_pos, d);
+      flat_sum += ambient_irradiance(ambient_light_from(d, in.world_pos, around.gi), in.world_pos, d);
     }
     let flat_irradiance = 0.5 * flat_sum;
-    let flat_hemi = 0.5 * (frame.hemi_sky.rgb + frame.hemi_ground.rgb) * frame.hemi_sky.w;
-    let flat_diffuse = (flat_irradiance + flat_hemi) * s.albedo;
+    let flat_diffuse = flat_irradiance * s.albedo;
     // A metal takes the flat ambient as a matte surface in f0 times its
     // reflection's bands (toon_metal_bands), not the reflection's colour:
     // the ambient's colour and brightness, the metal's hue.
     let flat_specular = mix(
       reflected_light(up, in.world_pos, frame.params.y) * s.f0 * frame.params.x,
-      (flat_irradiance + flat_hemi) * s.f0 * toon_metal_lit,
+      flat_irradiance * s.f0 * toon_metal_lit,
       s.metallic);
     around.diffuse = mix(flat_diffuse, around.diffuse, frame.toon.y);
     around.specular = mix(flat_specular, around.specular, frame.toon.y);
@@ -611,12 +620,8 @@ fn lit_fragment(in: VertexOut) -> vec4<f32> {
     around.specular = around.specular * (1.0 - coat_f)
       + coat_env * coat_f * coat_horizon * (coat_spec_ao / max(around.occlusion.ambient, 1e-4));
   }
-  // What the material's AO map keeps of the light around it (it darkens
-  // only that), with the style's shadow darkness.
-  var ao = 1.0;
-  if (material.flags.y >= 0.0) {
-    ao = mix(1.0, ao_texel, material.flags.y);
-  }
+  // What the material's AO map keeps of the light around it, with the
+  // style's shadow darkness.
   let kept = keep * clamp(surface_ao(hook, params, ao), 0.0, 1.0);
   var emissive_in = material.emissive.rgb;
   if ((mode & 512u) != 0u && any(emissive_in != vec3<f32>(0.0))) {

@@ -50,8 +50,8 @@ pub use lathe::{Lathe, lathe};
 pub use merge::{Mirror, Part, merge};
 pub use path2::{Path2, Shape};
 pub use plant::{
-    Flowers, Growth, LeafShape, Leaves, Level, PLANT_LEVELS, Plant, PlantMesh, TUFT_TEXELS, plant,
-    plant_chain, plant_level, tuft_texture,
+    Bark, BarkPattern, Canopy, Crown, CrownShape, CrownStats, Flowers, Growth, Kind, LeafKind,
+    LeafShape, Leaves, Level, Plant, PlantLook, PlantMesh, PlantModel, plant,
 };
 pub use polyhedron::{Polyhedron, dodecahedron, icosahedron, octahedron, polyhedron, tetrahedron};
 pub use rock::{Rock, rock};

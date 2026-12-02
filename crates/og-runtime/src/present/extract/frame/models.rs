@@ -34,7 +34,7 @@ pub(super) fn models(
     }
     // The models' parts and their lightmapped ones, lent to the rows until
     // the end of this read: a row borrows its model's parts and copies them
-    // only to change them (a variant's materials, wind copies), where every
+    // only to change them (a variant's materials), where every
     // row copied them each frame. Nothing below reads either through `rs`.
     let models = std::mem::take(&mut rs.models);
     let lightmapped_parts = std::mem::take(&mut rs.baked.overrides);
@@ -362,7 +362,7 @@ pub(super) fn models(
     // much of each is drawn, and whether it is the side fading out. Empty
     // when the proxies were copied (a frame with a fade never is).
     let crossing = std::mem::take(&mut rs.hlod.crossing);
-    for (i, mut parts) in parts_of.into_iter().enumerate() {
+    for (i, parts) in parts_of.into_iter().enumerate() {
         let r = build.rows()[i];
         let (e, asset, bias, sway, m) = (r.entity, r.asset, r.bias, r.sway, r.matrix);
         let mut look = r.look;
@@ -477,12 +477,11 @@ pub(super) fn models(
             levels[1] = (from, out);
             level_count = 2;
         }
-        // A swaying model's parts draw with their materials' wind copies.
-        if sway > 0.0
-            && let Some(&top) = rs.wind.tops.get(&asset)
-        {
-            for p in parts.to_mut().iter_mut() {
-                p.1 = rs.wind.material(&mut rs.scene, p.1, sway, top);
+        // A swaying model's parts bend on the meshlet path, each mesh
+        // with its foliage (a trunk's when it was made without).
+        if sway > 0.0 {
+            for &(mesh, _, _) in parts.iter() {
+                rs.sway.trunk(&mut rs.scene, mesh);
             }
         }
         for &(level, look) in &levels[..level_count] {
@@ -499,7 +498,7 @@ pub(super) fn models(
                     transform: m,
                     cast_shadows: look.cast,
                     sway,
-                    top: rs.wind.tops.get(&asset).copied().unwrap_or(0.0),
+                    top: rs.sway.tops.get(&asset).copied().unwrap_or(0.0),
                     reveal: look.fx.reveal,
                     fade_out: look.fx.fade_out,
                     foliage: parts.iter().map(|p| (p.0, p.1)).find(|&(m, _)| {
@@ -546,25 +545,16 @@ pub(super) fn models(
                 if shown.is_some_and(|s| !s[k]) {
                     continue;
                 }
-                let mut selected_material = model_lods
+                let material = model_lods
                     .get(&asset)
                     .map_or(material, |l| l.material(k, level, material));
-                if selected_material != material
-                    && sway > 0.0
-                    && let Some(&top) = rs.wind.tops.get(&asset)
-                {
-                    selected_material =
-                        rs.wind
-                            .material(&mut rs.scene, selected_material, sway, top);
-                }
-                let material = selected_material;
                 // A part with fewer levels than the model draws its
                 // coarsest. One the meshlet path draws keeps level 0's mesh
                 // and is told the level (`RenderScene::instance_levels`):
                 // its clusters hold every level, the same as the part's
-                // meshes. One partly hidden is drawn off that path
-                // (og-render's `batches.rs`), as its level's mesh.
-                let meshlet = look.fx.reveal >= 1.0 && rs.scene.meshlet_drawable(mesh, material);
+                // meshes, and its fade in or across levels is dithered
+                // there as anywhere (`InstanceFx::reveal`).
+                let meshlet = rs.scene.meshlet_drawable(mesh, material);
                 if meshlet {
                     let at = rs.scene.objects.instances.len();
                     rs.scene.objects.instance_levels.resize(at + 1, u8::MAX);
@@ -584,7 +574,7 @@ pub(super) fn models(
                     fx: look.fx,
                     cast_shadows: look.cast,
                     receive_shadows: look.receive,
-                    sway: 0.0,
+                    sway,
                 });
                 keys.push((e, k as u32));
             }

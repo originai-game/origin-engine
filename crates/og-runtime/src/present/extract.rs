@@ -20,7 +20,7 @@
 mod frame;
 mod hierarchy;
 mod kept;
-mod wind;
+mod sway;
 
 use crate::{
     author::review, bind::modules, bind::skeleton2d, bind::terrain, bind::video, present::art,
@@ -69,6 +69,16 @@ pub(crate) fn upscaler_setting(u: og_render::Upscaler) -> &'static str {
         og_render::Upscaler::Fsr3 => 1,
         og_render::Upscaler::Auto => 2,
     }]
+}
+
+/// The IDL `TerrainQualitySetting`'s variant for a terrain quality
+/// (RenderSettings.terrainQuality).
+pub(crate) fn terrain_quality_setting(q: og_render::TerrainQuality) -> &'static str {
+    match q {
+        og_render::TerrainQuality::Low => "low",
+        og_render::TerrainQuality::Medium => "medium",
+        og_render::TerrainQuality::High => "high",
+    }
 }
 
 /// RenderCapabilities.upscalers: the upscalers a device with `caps` draws

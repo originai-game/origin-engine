@@ -7,9 +7,10 @@
 // perspective, the fog). In the sky's module after clouds_shape.wgsl.
 
 // The clouds' baked maps (clouds/shadow.rs, cloud_shadow_bake.wgsl): over
-// the cloud field's period, the cloud along a ray as the moments of its
-// depth (sky.wgsl `cloud_slab`), the array's layers the low and the middle
-// layer's towards the key, then their columns straight up (their sky). A
+// the cloud field's period, the array's layers 0 and 1 the low and the
+// middle layer's Beer maps towards the key (their depth from each eighth of
+// their height, `cloud_beer_past`) with 4 and 5, 2 and 3 their columns
+// straight up as the moments of their depth (their sky, `cloud_slab`). A
 // texel of nothing until they are baked (frame.clouds[CLOUD_MARCH].x).
 @group(1) @binding(9) var cloud_light: texture_2d_array<f32>;
 
@@ -44,7 +45,7 @@ fn cloud_phases(cos_t: f32) -> vec4<f32> {
 // that light and of the cloud's extinction there. `od`: the optical depth
 // of cloud between the point and the sun; `near`: that of its first tens
 // of metres; `deep`: that of the cloud's envelope, the cloud without its
-// billows (cloud_slab); `phase`: cloud_phases; `inner`: the share
+// billows (cloud_key_depth); `phase`: cloud_phases; `inner`: the share
 // of the light scattered more than once that reaches the eye from there
 // (less at a cloud's skin, where half its directions are clear air, than
 // in its body: Schneider's in-scatter probability, which draws the dark
@@ -94,7 +95,7 @@ fn cloud_sunlit(od: f32, near: f32, deep: f32, phase: vec4<f32>, inner: f32, cos
 // longer, the last ending some 1.5 km out at the default scale), the first
 // two with the detail where `fine`, so the billows a few tens of metres
 // across shade each other; past the last, the layer's Beer shadow map
-// (cloud_slab), whose texels are wider than a billow. (Read past the first
+// (cloud_beer_past), whose texels are wider than a billow. (Read past the first
 // tens of metres alone, the map drew a heap's dome as one smooth shade and
 // no billow shadowed the next.)
 fn cloud_key_depth(layer: u32, ray: CloudRay, p: vec3<f32>, h: f32, to_light: vec3<f32>, fine: bool) -> vec3<f32> {
@@ -130,7 +131,7 @@ fn cloud_key_depth(layer: u32, ray: CloudRay, p: vec3<f32>, h: f32, to_light: ve
       let run = c[CLOUD_SHADOW].xy;
       // The ray's own length through a height over the baked ray's.
       let slant = min(1.0 / max(to_light.y, 0.05), 20.0) / sqrt(1.0 + dot(run, run));
-      let far = cloud_slab(cloud_baked(layer, cloud_field_at(layer, ray, q, q_h).xz - run * (q_h - base)), max(hf, 0.0), slant);
+      let far = cloud_beer_past(layer, cloud_field_at(layer, ray, q, q_h).xz - run * (q_h - base), max(hf, 0.0)) * slant;
       od += far.x;
       deep += far.y;
     }
@@ -208,21 +209,37 @@ fn cloud_under() -> f32 {
 }
 
 // The cloud past a point `hf` of the way up a layer (of its base to its
-// tops) along a baked ray, from the ray's moments `m` (cloud_shadow_bake.wgsl):
-// the slab of even density with the moments, and the share of it past the
-// point. x: of the cloud as it is drawn; y: of its envelope. `slant`: the
-// ray's own length over the baked one's.
-fn cloud_slab(m: vec4<f32>, hf: f32, slant: f32) -> vec2<f32> {
+// tops) along a column's moments `m` (cloud_shadow_bake.wgsl): the slab of
+// even density with the moments, and the share of it past the point. x: of
+// the cloud as it is drawn; y: of its envelope.
+fn cloud_slab(m: vec4<f32>, hf: f32) -> vec2<f32> {
   if (m.r <= 1e-3) { return vec2<f32>(0.0); }
   let mean = m.g / m.r;
   // An even slab's half height is the square root of three times its
   // spread; never thinner than a step of the bake.
   let half = sqrt(3.0 * max(m.b / m.r - mean * mean, 0.0)) + 0.01;
-  return vec2<f32>(m.r, m.a) * (clamp((mean + half - (hf - 0.5)) / (2.0 * half), 0.0, 1.0) * slant);
+  return vec2<f32>(m.r, m.a) * clamp((mean + half - (hf - 0.5)) / (2.0 * half), 0.0, 1.0);
 }
 
-// A baked map's moments at the field's point `xz` (cloud_shadow_bake.wgsl
-// light_out): layer `map` 0 and 1 the volumetric layers' sun, 2 and 3 their sky.
+// Volumetric layer `layer`'s cloud along its Beer map's ray (the key's,
+// baked) from `hf` of the way up it to its top, at the field's point `xz`
+// where that ray leaves its base: the depth at the eighths of its height
+// either side, mixed (none at its top). x: of the cloud as it is drawn; y:
+// of its envelope, the share of the envelope's whole depth the cloud's is.
+fn cloud_beer_past(layer: u32, xz: vec2<f32>, hf: f32) -> vec2<f32> {
+  let a = cloud_baked(layer, xz);
+  let b = cloud_baked(layer + 4u, xz);
+  if (a.r <= 1e-3) { return vec2<f32>(0.0); }
+  let x = clamp(hf, 0.0, 1.0) * 8.0;
+  var knots = array<f32, 9>(a.r, a.g, a.b, a.a, b.r, b.g, b.b, 0.5 * b.b, 0.0);
+  let i = min(u32(x), 7u);
+  let depth = mix(knots[i], knots[i + 1u], x - f32(i));
+  return vec2<f32>(depth, b.a * depth / a.r);
+}
+
+// A baked map at the field's point `xz` (cloud_shadow_bake.wgsl
+// light_out): layer `map` 0, 1, 4 and 5 the volumetric layers' Beer maps,
+// 2 and 3 their sky.
 fn cloud_baked(map: u32, xz: vec2<f32>) -> vec4<f32> {
   return textureSampleLevel(cloud_light, cloud_sampler, xz / cloud_period(), map, 0.0);
 }

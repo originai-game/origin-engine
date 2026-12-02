@@ -141,7 +141,7 @@ fn imp_surface_of(in: ImpostorOut, c: ImpCoverage, world: vec3<f32>) -> ImpSurfa
 }
 
 // The leaf of its tree's crown in its year that the card's surface `s`
-// draws (foliage.wgsl `crown_cell_leaf`) where it is a leaf (the material
+// draws (foliage_season.wgsl `crown_cell_leaf`) where it is a leaf (the material
 // atlas's translucency) of a plant with seasonal leaves (scatter.card_leaves,
 // their part's season and autumn colours); whole elsewhere. The caller cuts what has fallen by
 // the dither and turns the colour (`imp_leaf_surface`).
@@ -239,8 +239,8 @@ fn imp_frame_shadow(x: vec3<f32>, l: vec3<f32>, f: u32) -> f32 {
 // in one texel), as the mesh's own pixels average out: a share of them
 // along the mean normal `n`, lit as one surface, and the rest spread over
 // the hemisphere about it, whose mean cosine to the light is (1 + n·l) / 4
-// and to its far side (1 - n·l) / 4 (a leaf's transmission, lighting.wgsl
-// leaf_transmission). The mean's length `agree` is the share's: 1 for one
+// and to its far side (1 - n·l) / 4 (a leaf's transmission,
+// foliage_bsdf.wgsl). The mean's length `agree` is the share's: 1 for one
 // normal, a half for a hemisphere's. Its two parts take different shadows
 // (fs_impostor): what the faces reflect, and what passes through them.
 struct ImpDirect {
@@ -251,14 +251,15 @@ struct ImpDirect {
 fn imp_direct(s: Surface, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, agree: f32) -> ImpDirect {
   let c = dot(n, l);
   let w = (1.0 - agree) * (1.0 + sqrt(max(1.0 - c * c, 0.0)));
-  let k = s.albedo * (1.0 - s.metallic);
-  let through = s.translucency * (3.0 * leaf_forward(n, v, l) + 0.16);
+  let kd = vec3<f32>(1.0 - s.metallic);
+  let k = s.albedo * kd;
+  let through = clamp(s.translucency, 0.0, 1.0) * foliage_lobe(v, l);
   let one = clamp(2.0 * agree - 1.0, 0.0, 1.0);
   var opaque = s;
   opaque.translucency = 0.0;
   var d: ImpDirect;
   d.reflected = mix(k * imp_facing(agree * c, w) / PI, brdf(opaque, n, v, l), one);
-  d.transmitted = mix(k * through * imp_facing(-agree * c, w), leaf_transmission(s, n, v, l), one);
+  d.transmitted = mix(k * through * imp_facing(-agree * c, w), foliage_transmission(s.albedo, kd, s.translucency, n, v, l), one);
   return d;
 }
 
@@ -270,7 +271,7 @@ fn imp_facing(mu: f32, w: f32) -> f32 {
 }
 
 // How much of the light around the card's point `world` (normal `n`,
-// towards the sun `l`) its tree's own crown hides (foliage.wgsl
+// towards the sun `l`) its tree's own crown hides (foliage_canopy.wgsl
 // meshlet_crown's x): the point and directions taken into the model's
 // space, where the crown (scatter.card_crown) is; 0 without one.
 fn imp_crown(in: ImpostorOut, world: vec3<f32>, n: vec3<f32>, l: vec3<f32>) -> f32 {
@@ -389,9 +390,10 @@ fn imp_shade(in: ImpostorOut, surface: ImpSurface, alpha: f32) -> vec4<f32> {
   var n = surface.normal;
   if (dot(n, v) < 0.0) { n = normalize(n - v * dot(n, v) * 1.01); }
   // The decals over the card, then the rain, snow and dust on it, as on
-  // the model it stands for (scatter.wgsl); no water stands on a card.
+  // the model it stands for (scatter.wgsl `fs_scatter`: its cavity 0.5
+  // without an AO map, which the card's atlas does not carry).
   let decaled = surface_decals(s, n, n, in.clip.xy, surface.world, dpdxFine(in.world), dpdyFine(in.world));
-  let weathered = weather_surface_at(decaled.s, decaled.n, n, surface.world, 0.5, material.uv[3].w, WEATHER_RUNS_OFF);
+  let weathered = weather_surface_at(decaled.s, decaled.n, n, surface.world, 0.5, material.uv[3].w, WEATHER_STANDS);
   s = weathered.s;
   n = weathered.n;
   let l = normalize(frame.light_dir.xyz);
@@ -413,7 +415,9 @@ fn imp_shade(in: ImpostorOut, surface: ImpSurface, alpha: f32) -> vec4<f32> {
   let x = transpose(m3) * rel / in.root_extent.w;
   let own = imp_self_shadow(x, normalize(transpose(m3) * l));
   var outside = 1.0;
-  if (frame.light_dir.w > 0.5) { outside = cascade_shadow(surface.world + l * (max(leave, 0.0) + 0.5 * in.root_extent.w), n, max(n_dot_l, 0.05)); }
+  // The narrow lookup its mesh takes (scatter.wgsl): foliage is thinner
+  // than a texel.
+  if (frame.light_dir.w > 0.5) { outside = cascade_shadow_lookup(surface.world + l * (max(leave, 0.0) + 0.5 * in.root_extent.w), n, max(n_dot_l, 0.05), false); }
   if (n_dot_l > 0.0 || surface.agree < 1.0 || s.translucency > 0.0) { shadow = outside * own * mat.w; }
   // The light through the leaves takes no shadow of the card's own: the
   // depth atlas is a solid shell, so a face away from the sun always
@@ -474,7 +478,9 @@ fn fs_impostor_prepass(in: ImpostorOut) -> ImpostorPrepass {
   let prev = prev_clip.xy / max(prev_clip.w, 1e-6);
   var o: ImpostorPrepass;
   let unlit = (u32(material.flags.w) & 2u) != 0u;
-  var roughness = clamp(material.mr.y, 0.04, 1.0);
+  // The atlas's material, as the lit pass shades by (imp_shade).
+  let mat = imp_material(surface.coverage);
+  var roughness = clamp(mat.x, 0.04, 1.0);
   if (!unlit) {
     let wet = wet_decal_gloss(in.clip.xy, surface.world, n, n, roughness);
     n = wet.xyz;
@@ -482,7 +488,7 @@ fn fs_impostor_prepass(in: ImpostorOut) -> ImpostorPrepass {
   }
   o.gbuffer = vec4<f32>(oct_encode(n), (cur - prev) * vec2<f32>(0.5, -0.5));
   o.motion_depth = prev_clip.z / max(prev_clip.w, 1e-6);
-  let reflectivity = select(reflectivity_bits(roughness, material.mr.x), 0.0, unlit);
+  let reflectivity = select(reflectivity_bits(roughness, clamp(mat.z, 0.0, 1.0)), 0.0, unlit);
   o.depth = vec4<f32>(dot(surface.world - frame.view_pos.xyz, frame.view_forward.xyz), reflectivity, 0.0, 1.0);
   // The copy's outline as its mesh writes it (scatter.wgsl fs_prepass).
   var width = material.outline.w;
@@ -502,11 +508,15 @@ fn fs_impostor_prepass(in: ImpostorOut) -> ImpostorPrepass {
 // nearest point in it is the one along that axis, not the one towards the
 // eye: off the view's centre the two part, and the shell's points between
 // them failed the test, leaving the prepass's depth unshaded.
+//
+// The shell moves with the card's sway (o.world - o.rest, the offset the
+// prepass's surface took at this corner), so a copy leaning towards the
+// eye in a gale keeps its surface behind the front.
 @vertex
 fn vs_impostor_front(@builtin(vertex_index) vertex: u32, i: ScatterInstance) -> ImpostorOut {
   var o = imp_vertex(vertex, scatter_placed(i));
   let shell = o.root_extent.w * IMP_SHELL * (1.0 + IMP_KEPT_GIVE);
-  let front = mul_point(frame.view_proj, vec4<f32>(o.centre - frame.view_forward.xyz * shell, 1.0));
+  let front = mul_point(frame.view_proj, vec4<f32>(o.centre + (o.world - o.rest) - frame.view_forward.xyz * shell, 1.0));
   // At or behind the eye (perspective), the shell reaches the near plane.
   let z = select(clamp(front.z / max(front.w, 1e-6), 0.0, 1.0), 1.0, front.w <= 1e-6);
   if (o.clip.w > 0.0 && o.clip.z >= 0.0) { o.clip.z = z * o.clip.w; }

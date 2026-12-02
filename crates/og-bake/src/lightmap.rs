@@ -8,7 +8,12 @@
 //! A texel stores the irradiance from the scene over π (the renderer
 //! multiplies it by the albedo, as it does the environment's irradiance),
 //! its static lights' direct light included, in linear RGB, with alpha 1
-//! where a surface was traced.
+//! where a surface was traced; and beside it the direction that light
+//! arrives from: the mean of the arriving directions weighted by the
+//! luminance each brings, a vector of length 1 when it all comes from one
+//! direction and 0 when it comes evenly from the hemisphere. The renderer
+//! weighs the irradiance by it along a normal map's bumps (lightmap.wgsl),
+//! so a baked wall keeps its relief where only bounced light reaches it.
 
 use crate::atlas::Atlas;
 use crate::scene::Scene;
@@ -49,12 +54,23 @@ impl Default for TraceSettings {
     }
 }
 
-/// The traced pages: `width × height` texels each, row by row from the top.
+/// One traced page: `width × height` texels of each, row by row from the
+/// top.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LightmapPage {
+    /// Irradiance over π, linear RGB; alpha 1 traced, 0.5 dilated, 0 empty.
+    pub irradiance: Vec<[f32; 4]>,
+    /// The light's mean arriving direction (xyz, world space, length 0 to
+    /// 1), with the irradiance's alpha.
+    pub direction: Vec<[f32; 4]>,
+}
+
+/// The traced pages.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Lightmap {
     pub width: u32,
     pub height: u32,
-    pub pages: Vec<Vec<[f32; 4]>>,
+    pub pages: Vec<LightmapPage>,
     /// Samples every covered texel got.
     pub samples: u32,
     /// Texels traced (covered by some triangle).
@@ -189,6 +205,12 @@ fn rasterise(scene: &Scene, atlas: &Atlas, meshes: &[usize]) -> Vec<Texel> {
     slots.into_iter().flatten().collect()
 }
 
+/// Rec. 709 luminance of linear RGB: how much a sample's light counts
+/// towards the mean direction it arrives from.
+fn luminance(c: Vec3) -> f32 {
+    c.dot(Vec3::new(0.2126, 0.7152, 0.0722)).max(0.0)
+}
+
 fn closest_on_triangle(p: Vec2, t: [Vec2; 3]) -> Vec2 {
     let seg = |a: Vec2, b: Vec2| og_core::math::closest_on_segment(p, a, b);
     let cands = [seg(t[0], t[1]), seg(t[1], t[2]), seg(t[2], t[0])];
@@ -223,8 +245,10 @@ pub fn bake(
         settings.threads
     }
     .max(1);
-    // Per texel: the radiance sum, the samples that started inside geometry.
+    // Per texel: the radiance sum, its directions weighted by luminance and
+    // that luminance, the samples that started inside geometry.
     let mut sums = vec![Vec3::ZERO; n];
+    let mut along = vec![(Vec3::ZERO, 0.0f32); n];
     let mut inside = vec![0u32; n];
     let total = settings.samples.max(1);
     let pass = settings.pass.clamp(1, total);
@@ -233,14 +257,20 @@ pub fn bake(
         let count = pass.min(total - done);
         let chunk = n.div_ceil(threads).max(1);
         std::thread::scope(|s| {
-            for ((ts, sum), ins) in texels
+            for (((ts, sum), dir), ins) in texels
                 .chunks(chunk)
                 .zip(sums.chunks_mut(chunk))
+                .zip(along.chunks_mut(chunk))
                 .zip(inside.chunks_mut(chunk))
             {
                 let tracer = &tracer;
                 s.spawn(move || {
-                    for ((t, sum), ins) in ts.iter().zip(sum.iter_mut()).zip(ins.iter_mut()) {
+                    for (((t, sum), dir), ins) in ts
+                        .iter()
+                        .zip(sum.iter_mut())
+                        .zip(dir.iter_mut())
+                        .zip(ins.iter_mut())
+                    {
                         let seed = settings.seed ^ ((t.page as u64) << 40) ^ t.index as u64;
                         let mut rng = Rng::new(
                             seed.wrapping_mul(0x2545_F491_4F6C_DD1D)
@@ -257,11 +287,27 @@ pub fn bake(
                             let (l, back) = tracer.radiance(origin, d, &mut rng);
                             *sum += l;
                             *ins += back as u32;
+                            // A cosine-weighted sample's share of the
+                            // irradiance is its radiance.
+                            let lum = luminance(l);
+                            dir.0 += d * lum;
+                            dir.1 += lum;
                             // A static light's direct light is the bake's
                             // too (one sample of each rect light a pass).
                             if statics {
-                                *sum += tracer.direct(t.position, t.normal, t.face, &mut rng, true)
-                                    / std::f32::consts::PI;
+                                tracer.arriving(
+                                    origin,
+                                    Some(t.normal),
+                                    true,
+                                    &mut rng,
+                                    &mut |e, to| {
+                                        let e = e * t.normal.dot(to) / std::f32::consts::PI;
+                                        *sum += e;
+                                        let lum = luminance(e);
+                                        dir.0 += to * lum;
+                                        dir.1 += lum;
+                                    },
+                                );
                             }
                         }
                     }
@@ -277,6 +323,7 @@ pub fn bake(
     }
     let (w, h) = (atlas.width as usize, atlas.height as usize);
     let mut pages = vec![vec![[0.0f32; 4]; w * h]; atlas.pages as usize];
+    let mut directions = vec![vec![[0.0f32; 4]; w * h]; atlas.pages as usize];
     // Normals and chart IDs per texel for the filter, and which texels are valid.
     let mut normals = vec![vec![Vec3::ZERO; w * h]; atlas.pages as usize];
     let mut charts = vec![vec![0u32; w * h]; atlas.pages as usize];
@@ -289,21 +336,43 @@ pub fn bake(
         }
         let e = sums[i] / done.max(1) as f32;
         pages[t.page as usize][t.index as usize] = [e.x, e.y, e.z, 1.0];
+        let (sum, weight) = along[i];
+        let d = if weight > 0.0 {
+            sum / weight
+        } else {
+            Vec3::ZERO
+        };
+        directions[t.page as usize][t.index as usize] = [d.x, d.y, d.z, 1.0];
         normals[t.page as usize][t.index as usize] = t.normal;
         charts[t.page as usize][t.index as usize] = t.chart;
     }
+    // The directions take the irradiance's filter and dilation: the same
+    // texels traced, the same neighbours weighed.
     if settings.denoise {
-        for ((page, nrm), ch) in pages.iter_mut().zip(&normals).zip(&charts) {
+        for (((page, dir), nrm), ch) in pages
+            .iter_mut()
+            .zip(&mut directions)
+            .zip(&normals)
+            .zip(&charts)
+        {
             *page = filter(page, nrm, ch, w, h);
+            *dir = filter(dir, nrm, ch, w, h);
         }
     }
-    for page in &mut pages {
+    for page in pages.iter_mut().chain(&mut directions) {
         dilate(page, w, h, 8);
     }
     Lightmap {
         width: atlas.width,
         height: atlas.height,
-        pages,
+        pages: pages
+            .into_iter()
+            .zip(directions)
+            .map(|(irradiance, direction)| LightmapPage {
+                irradiance,
+                direction,
+            })
+            .collect(),
         samples: done,
         texels: n,
     }

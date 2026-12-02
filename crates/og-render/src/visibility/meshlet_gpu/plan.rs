@@ -3,9 +3,11 @@
 use super::*;
 
 /// Whether `b` draws through the meshlet path, given the scene and what
-/// only the renderer knows about its mesh (`lightmapped`). A run fading in
-/// does not: the rasteriser keeps one surface a pixel, and the dither
-/// shows what is behind the pixels it cuts.
+/// only the renderer knows about its mesh (`lightmapped`). A run fading in,
+/// or across levels, does too: every pull cuts the pixels its dither cuts
+/// (the rasteriser among them), so the level it fades against shows in the
+/// others, its shadow is cast by the larger share of the pair and it
+/// occludes nothing while it fades.
 pub(crate) fn takes(scene: &RenderScene, b: &Batch, clustered: bool, lightmapped: bool) -> bool {
     scene.objects.meshlets
         && clustered
@@ -14,7 +16,6 @@ pub(crate) fn takes(scene: &RenderScene, b: &Batch, clustered: bool, lightmapped
         && !b.physical
         && !b.array
         && !b.compact
-        && !b.reveal
         && !lightmapped
 }
 

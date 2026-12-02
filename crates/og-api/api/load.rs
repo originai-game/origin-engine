@@ -243,7 +243,7 @@ pub struct Model {
     /// Three.js layers of every mesh of the model, as Mesh.layers.
     #[og::default(1)]
     pub layers: u32,
-    /// How much og.Wind sways this instance, as it sways og.TerrainScatter copies: 0 still (the default), 1 as it blows. Each vertex above the model's origin moves downwind by its height; its shadow and depth move with it. Visual only: the simulation never reads it, and a tick sways the same on every run.
+    /// How much og.Wind sways this instance: 0 still (the default), 1 as it blows. Its trunk bends about the model's origin in the wind field every vegetation reads (gusts, og.WindMotor pushes, trampling), and its branches and leaves swing about the pivots and anchors its cook gave them at their own frequencies (a model made without them bends as one trunk, by its height over its top); its shadow and depth move with it. Drawn by the clustered (meshlet) path: where the device has no compute, or the model is unclustered, it keeps still. Visual only: the simulation never reads it, and a tick sways the same on every run.
     #[og::min(0)]
     #[og::max(2)]
     #[og::tunable]

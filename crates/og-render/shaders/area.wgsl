@@ -102,7 +102,7 @@ struct AreaShade {
 // without it a rect light sends nothing.
 override OG_AREA: bool = true;
 
-fn area_shade(light: LocalLight, s: Surface, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>) -> AreaShade {
+fn area_shade(light: LocalLight, s: Surface, p: vec3<f32>, n: vec3<f32>, geo: vec3<f32>, v: vec3<f32>) -> AreaShade {
   var o: AreaShade;
   o.diffuse = vec3<f32>(0.0);
   o.specular = vec3<f32>(0.0);
@@ -133,8 +133,11 @@ fn area_shade(light: LocalLight, s: Surface, p: vec3<f32>, n: vec3<f32>, v: vec3
   let fresnel = s.f0 * t.fresnel.x + (vec3<f32>(1.0) - s.f0) * t.fresnel.y;
   let identity = mat3x3<f32>(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(0.0, 0.0, 1.0));
   let radiance = light.color_kind.rgb * window;
-  o.specular = radiance * fresnel * ltc_evaluate(n, v, p, m_inv, rect);
-  o.diffuse = radiance * kept * s.albedo * (1.0 - s.metallic) * ltc_evaluate(n, v, p, identity, rect);
+  // What the face reflects takes the bumps' terminator (lighting.wgsl
+  // shadow_terminator) towards the rectangle's centre.
+  let front = radiance * shadow_terminator(n, geo, normalize(center - p));
+  o.specular = front * fresnel * ltc_evaluate(n, v, p, m_inv, rect);
+  o.diffuse = front * kept * s.albedo * (1.0 - s.metallic) * ltc_evaluate(n, v, p, identity, rect);
   if (s.translucency > 0.0) {
     // Integrate the thin leaf's rear diffuse hemisphere over the rectangle.
     o.diffuse += radiance * kept * s.albedo * (1.0 - s.metallic) * s.translucency * ltc_evaluate(-n, -v, p, identity, rect);
@@ -145,7 +148,7 @@ fn area_shade(light: LocalLight, s: Surface, p: vec3<f32>, n: vec3<f32>, v: vec3
 // A rect light shaded along `n`, its shadow looked up along the geometric
 // normal `geo` (an offset along a normal map's bumps shadowed the bumps).
 fn area_light(light: LocalLight, s: Surface, p: vec3<f32>, n: vec3<f32>, geo: vec3<f32>, v: vec3<f32>) -> vec3<f32> {
-  let o = area_shade(light, s, p, n, v);
+  let o = area_shade(light, s, p, n, geo, v);
   return (o.diffuse + o.specular) * rect_shadow(light, p, leaf_shadow_normal(s, geo, light.position_range.xyz - p));
 }
 
@@ -324,8 +327,8 @@ fn surface_local_light(light: LocalLight, s: Surface, p: vec3<f32>, n: vec3<f32>
   let r = local_reach(light, s.translucency, p, n);
   if (!r.lit) { return vec3<f32>(0.0); }
   let shadow = local_shadow(light, p, leaf_shadow_normal(s, geo, r.l));
-  if (styled) { return style_local(s, n, v, r.l, shadow, ms) * r.radiance * r.diffuse; }
-  return source_brdf_kept(s, n, v, r.l, light.position_range.xyz - p, light.source.x, r.diffuse, ms) * r.radiance * shadow;
+  if (styled) { return style_local(s, n, geo, v, r.l, shadow, ms) * r.radiance * r.diffuse; }
+  return source_brdf_kept(s, n, geo, v, r.l, light.position_range.xyz - p, light.source.x, r.diffuse, ms) * r.radiance * shadow;
 }
 
 // Every point, spot and rect light on a surface for those shaders: the

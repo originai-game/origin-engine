@@ -209,13 +209,9 @@ fn gi_trace(o: vec3<f32>, d: vec3<f32>, t_max: f32, any_hit: bool) -> GiHit {
 }
 
 // The sky along `d`: the environment's radiance, a little blurred (at
-// roughness 0.5), at its intensity, and the hemisphere light's (its sky
-// colour above the horizon, its ground colour below: the radiance whose
-// irradiance frame.wgsl `hemi_irradiance` gives), so the probes occlude
-// it as they do the sky's.
+// roughness 0.5), at its intensity, which the probes occlude.
 fn gi_sky(d: vec3<f32>) -> vec3<f32> {
-  let hemi = select(frame.hemi_ground.rgb, frame.hemi_sky.rgb, d.y >= 0.0) * frame.hemi_sky.w;
-  return textureSampleLevel(prefiltered_map, ibl_sampler, d, prefilter_lod(0.5)).rgb * frame.params.x + hemi;
+  return textureSampleLevel(prefiltered_map, ibl_sampler, d, prefilter_lod(0.5)).rgb * frame.params.x;
 }
 
 // Directional sun visibility at a hit point: samples the directional shadow
@@ -255,13 +251,17 @@ fn gi_shade(p: vec3<f32>, n: vec3<f32>, d: vec3<f32>, record: u32, seed: u32) ->
   let albedo = gi_bvh[record + 4u].rgb;
   let emissive = gi_bvh[record + 5u].rgb;
   let q = p + n * (0.002 + 0.01 * gp.grid0.w);
-  // The sun, via cascade shadow lookup inside cascades or BVH shadow ray outside.
+  // The sun, via cascade shadow lookup inside cascades or BVH shadow ray
+  // outside, under the clouds' shadow (frame.wgsl cloud_shadow) and as a
+  // surface over the cloud deck takes it (sun_cloud_restore), as the lit
+  // surfaces do: the bounce follows the clouds' shadows across the ground.
   var direct = vec3<f32>(0.0);
   let l = normalize(frame.light_dir.xyz);
   let n_dot_l = dot(n, l);
   if (n_dot_l > 0.0 && any(frame.light_color.rgb > vec3<f32>(0.0))) {
-    if (gi_sun_visible(p, n, l, n_dot_l, q)) {
-      direct += frame.light_color.rgb * n_dot_l;
+    let clouds = cloud_shadow(p);
+    if (clouds > 0.0 && gi_sun_visible(p, n, l, n_dot_l, q)) {
+      direct += sun_radiance_at(p) * n_dot_l * clouds;
     }
   }
   // Resampled Importance Sampling (RIS) over up to 8 candidate local lights
@@ -322,9 +322,9 @@ fn gi_shade(p: vec3<f32>, n: vec3<f32>, d: vec3<f32>, record: u32, seed: u32) ->
   }
   // The bounces before: the probes' light where the hit is, slightly less
   // than all of it so the feedback converges (Wicked's 0.95); past the
-  // probes, the environment's plus hemisphere fill.
+  // probes, the environment's.
   let bounce = gi_gather(p, n, -d, true);
-  let env = textureSampleLevel(irradiance_map, ibl_sampler, n, 0.0).rgb * frame.params.x + hemi_irradiance(n);
+  let env = textureSampleLevel(irradiance_map, ibl_sampler, n, 0.0).rgb * frame.params.x;
   let indirect = mix(env, gi_eval(bounce, n) * 0.95, bounce.w);
   let reflected = albedo * (direct / PI + indirect) * gp.trace.z;
   return reflected + emissive;

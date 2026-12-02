@@ -63,7 +63,7 @@ fn vs_lightmap_compact(v: CompactVertexIn, i: InstanceIn, k: InstanceFxIn, m: Li
 
 // The lit shading of a lightmapped fragment.
 fn lightmapped_fragment(in: LightmappedOut) -> vec4<f32> {
-  baked_lightmap = lightmap_texel(in.lightmap);
+  lightmap_texel(in.lightmap, in.normal * material_face(hook_front));
   var o: VertexOut;
   o.clip = in.clip;
   o.world_pos = in.world_pos;

@@ -741,8 +741,8 @@ pub(crate) fn placement(s: &Source, graph: &Graph) -> Result<Placement, String> 
 }
 
 /// Layer `l`'s density map over `ground`'s samples: at each, the copies
-/// per square metre the CPU would place there (its [`place::chance`] and
-/// [`place::radius_at`] through [`keep`]) as a share of the most (the
+/// per square metre the CPU would place there (its [`place::Kernel::chance`]
+/// and [`place::Kernel::radius_at`] through [`keep`]) as a share of the most (the
 /// second value, at a chance of 1 and the least radius); 0 where one of
 /// `edits` erases its kind.
 fn gpu_map(
@@ -758,6 +758,7 @@ fn gpu_map(
         1.0
     };
     let keep = keep(l.rounds, spread)?;
+    let kernel = place::Kernel::new(g, std::slice::from_ref(l))?;
     let most = lerp_at(&keep.chance, 1.0);
     let (columns, rows) = (ground.region.columns(), ground.region.rows());
     let [sx, sz] = ground.lattice.spacing;
@@ -765,8 +766,8 @@ fn gpu_map(
     for r in 0..rows {
         for c in 0..columns {
             let (x, z) = (c as f64 * sx, r as f64 * sz);
-            let wide = (f64::from(place::radius_at(g, l, x, z)) / r0) as f32;
-            let share = lerp_at(&keep.chance, place::chance(g, l, x, z)) / most
+            let wide = (f64::from(kernel.radius_at(0, x, z)) / r0) as f32;
+            let share = lerp_at(&keep.chance, kernel.chance(0, x, z)) / most
                 * lerp_at(&keep.radius, wide)
                 / keep.radius[0].1;
             let erased = edits.iter().any(|e| e.erases(l.kind, x, z));

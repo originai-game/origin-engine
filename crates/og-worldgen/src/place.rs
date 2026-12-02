@@ -1,41 +1,41 @@
 //! Place stages: instances over a region by the rules a game states, from
-//! its fields (slope, material, moisture, any mask).
+//! its fields (slope, material, moisture, any mask), placed by og-cover's
+//! kernel, the one ground cover grows by.
 //!
 //! - [`density`] turns fields into a 0..1 density field, the product of a
 //!   [`Band`] of each; [`ids`] makes a material id field a mask for it.
 //! - [`place`] places each [`Layer`] (a species), highest priority first,
-//!   by variable-radius Poisson-disk sampling: candidates no closer to
-//!   each other than the larger of their radii, kept with the probability
-//!   of the layer's density, inside its clusters, outside its exclusions
-//!   and clear of the layers placed before it by the larger footprint;
-//!   then aligns each to the ground.
+//!   by og-cover's Matérn grid: candidates no closer to each other than
+//!   the larger of their radii, kept with the chance of the layer's density
+//!   times its cluster's edge, outside its exclusions and clear of the
+//!   layers placed before it by the larger footprint; then stood on the
+//!   ground. A copy at a cluster's edge stands that share of the way along
+//!   its scale range.
 //! - [`pack`] stores them at 32 bytes each ([`Instance`]).
 //!
-//! **Seamless by construction.** Candidates stand on a grid fixed to the
-//! world, each drawn from a hash of its world cell, and the Poisson pass is
-//! rounds of Matérn's type II thinning (Matérn 1960; Wei 2008's
-//! parallel-dart framing): a round's candidate is kept when no candidate
-//! of the same round within the conflict distance outranks it and nothing
-//! kept before is too close. A decision therefore reads only what lies
-//! within [`reach`] of it, so a region whose halo covers the reach decides
-//! every instance of its interior exactly as its neighbours and any larger
-//! region do. Each region returns the instances it owns: its interior
-//! from its first sample up to, not including, its last (the next tile's
-//! first), so tiles together hold each instance once.
+//! **Seamless by construction**: the kernel's candidates stand on a grid
+//! fixed to the world and a decision reads only what lies within [`reach`]
+//! of it, so a region whose halo covers the reach decides every instance
+//! of its interior exactly as its neighbours and any larger region do.
+//! Each region returns the instances it owns: its interior from its first
+//! sample up to, not including, its last (the next tile's first), so tiles
+//! together hold each instance once.
 //!
-//! Integer hashes and f64 positions in the world frame, no threads, no
-//! transcendental functions: the same bits on every host.
+//! The kernel's integers (positions in 1/256 m, the fields in Q16) and
+//! hashes: the same bits on every host, and on the GPU where a renderer
+//! places the same rules.
 
 use crate::edit::Shape;
 use crate::region::{Field, Lattice, Region};
-use og_core::hash::{GOLDEN64, mix64, splitmix64_next, unit24_of64};
+use og_cover::fixed::{NONE, ONE, UNITS};
+use og_cover::grid::Area;
+use og_cover::raster::{FORMAT_HEIGHT, FORMAT_SHARE, Raster, Rasters, Texels, height_of};
+use og_cover::rules as cover;
 use og_render_data::instances::{Instance, InstanceSet};
 
-/// The most candidate cells one layer's grid spans over a haloed region.
-pub const MAX_CELLS: u64 = 1 << 24;
-
-/// A range of a field: 1 inside `[min, max]`, falling linearly to 0 over
-/// `fade` past either end (0: a hard edge).
+/// A range of a field: 1 inside `[min, max]`, falling to 0 over `fade`
+/// past either end along og-cover's fade curve (smoothstep; 0: a hard
+/// edge).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Band {
     pub min: f32,
@@ -56,7 +56,8 @@ impl Band {
         } else {
             v - self.max
         };
-        (1.0 - d / self.fade).max(0.0)
+        let t = (1.0 - d / self.fade).clamp(0.0, 1.0);
+        og_cover::fixed::smooth((t * ONE as f32) as u32) as f32 / ONE as f32
     }
 }
 
@@ -85,10 +86,9 @@ pub fn ids<T: Copy + Into<u32>>(field: &Field<T>, ids: &[u32]) -> Field<f32> {
     })
 }
 
-/// Patches a layer gathers into: a candidate is kept where a smooth noise
-/// of `scale`-metre patches (og-core's `value_fbm2`, the clusters of
-/// og.TerrainScatter, 0 to 1, about half of it past 0.5) rises past
-/// `threshold`, its edge thinning over a band of 0.08.
+/// Patches a layer gathers into: a candidate is kept where og-cover's
+/// value noise of `scale`-metre patches (0 to 1, about half of it past
+/// 0.5) rises past `threshold`, its edge thinning over a band of 0.1.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Cluster {
     pub scale: f32,
@@ -99,7 +99,7 @@ pub struct Cluster {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Exclusion {
     /// Where field `field` (an index into [`Ground::fields`]) is at least
-    /// `threshold`.
+    /// `threshold` (both read as 0 to 1).
     Mask { field: usize, threshold: f32 },
     /// Within `radius` of `centre`.
     Circle { centre: [f64; 2], radius: f64 },
@@ -123,7 +123,7 @@ pub struct Layer {
     pub density: Option<usize>,
     /// The least distance between two of its instances: `radius[0]` where
     /// `radius_field` is 0 (or with no field), `radius[1]` where it is 1;
-    /// two keep apart by the larger of theirs.
+    /// two keep apart by the larger of theirs. Up to 64 m.
     pub radius: [f32; 2],
     pub radius_field: Option<usize>,
     /// Poisson rounds: each fills the gaps the last left (more fill
@@ -133,7 +133,7 @@ pub struct Layer {
     /// their order.
     pub priority: u32,
     /// How far its instances keep from those of every layer placed before
-    /// it: the larger of the two footprints. 0: none.
+    /// it: the larger of the two footprints (up to 64 m). 0: none.
     pub footprint: f32,
     pub cluster: Option<Cluster>,
     pub exclude: Vec<Exclusion>,
@@ -142,7 +142,8 @@ pub struct Layer {
     pub align: f32,
     /// The range of its instances' uniform scale.
     pub scale: [f32; 2],
-    /// How their scales lean in that range ([`skewed`]): 0 evenly.
+    /// How their scales lean in that range (og-cover's `skewed`,
+    /// `t^(2^skew)`): 0 evenly.
     pub scale_skew: f32,
     /// The field (0 to 1) that grades their sizes: where it is 0 they
     /// stand at `scale[0]`'s end of the range, where it is 1 at
@@ -188,117 +189,289 @@ pub struct Placed {
     pub tags: u32,
 }
 
+/// Metres in the kernel's units.
+fn units(m: f64) -> i32 {
+    (m * f64::from(UNITS)).round() as i32
+}
+
+/// A 0..1 value as a Q16 share.
+fn share(v: f32) -> u32 {
+    (v.clamp(0.0, 1.0) * ONE as f32) as u32
+}
+
 /// How far from an instance its decision reads (metres): a region decides
 /// its interior exactly when its halo reaches this far.
 pub fn reach(layers: &[Layer]) -> f64 {
-    layers
-        .iter()
-        .map(|l| {
-            let r = f64::from(l.radius[0].max(l.radius[1]).max(0.0));
-            2.0 * f64::from(l.rounds) * (r + f64::from(l.footprint.max(0.0)))
-        })
-        .sum()
+    let rules: Vec<cover::Rule> = layers.iter().map(rule).collect();
+    f64::from(og_cover::grid::reach(&rules)) / f64::from(UNITS)
 }
 
-fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
-    let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
+/// `l` as og-cover's rule; its fields are rasters of the same index.
+fn rule(l: &Layer) -> cover::Rule {
+    let raster = |f: Option<usize>| f.map_or(NONE, |f| f as u32);
+    let pts = |p: &[[f64; 2]]| p.iter().map(|[x, z]| [units(*x), units(*z)]).collect();
+    cover::Rule {
+        kind: l.kind,
+        tags: l.tags,
+        seed: l.seed,
+        radius: l.radius.map(|r| units(f64::from(r)).max(0) as u32),
+        radius_raster: raster(l.radius_field),
+        rounds: l.rounds,
+        priority: l.priority,
+        footprint: units(f64::from(l.footprint)).max(0) as u32,
+        density: raster(l.density),
+        presence: None,
+        cluster: l.cluster.map(|c| cover::Cluster {
+            scale: units(f64::from(c.scale)).max(1) as u32,
+            threshold: share(c.threshold),
+            band: 6_554,
+        }),
+        masks: l
+            .exclude
+            .iter()
+            .filter_map(|e| match e {
+                // Rounded up: a threshold just above 0 holds wherever the
+                // field is above 0.
+                Exclusion::Mask { field, threshold } => Some(cover::Mask {
+                    raster: *field as u32,
+                    threshold: (threshold.clamp(0.0, 1.0) * ONE as f32).ceil() as u32,
+                }),
+                _ => None,
+            })
+            .collect(),
+        exclude: l
+            .exclude
+            .iter()
+            .filter_map(|e| match e {
+                Exclusion::Mask { .. } => None,
+                Exclusion::Circle { centre, radius } => Some(cover::Exclusion::Circle {
+                    centre: [units(centre[0]), units(centre[1])],
+                    radius: units(*radius).max(0) as u32,
+                }),
+                Exclusion::Polygon { points } => Some(cover::Exclusion::Polygon {
+                    points: pts(points),
+                }),
+                Exclusion::Path { points, width } => Some(cover::Exclusion::Path {
+                    points: pts(points),
+                    width: units(*width).max(0) as u32,
+                }),
+            })
+            .collect(),
+        avoid_water: None,
+        shape: cover::Shape {
+            scale: l.scale,
+            skew: (l.scale_skew * 256.0).round() as i32,
+            grade: raster(l.scale_field),
+            jitter: share(l.jitter),
+            align: l.align,
+            tilt: l.tilt,
+            sink: l.sink,
+        },
+    }
 }
 
-fn unit53(h: u64) -> f64 {
-    (h >> 11) as f64 / (1u64 << 53) as f64
+/// Layers ready to place over a ground: og-cover's rules, its rasters of
+/// the ground's fields (Q16, clamped to 0..1) and heights, and the area
+/// the region's samples span.
+pub struct Kernel<'a> {
+    ground: Ground<'a>,
+    layers: &'a [Layer],
+    rules: Vec<cover::Rule>,
+    table: Vec<Raster>,
+    texels: Vec<Vec<u32>>,
+    cover: cover::Ground,
 }
 
-impl Exclusion {
-    fn holds(&self, lattice: &Lattice, fields: &[&Field<f32>], x: f64, z: f64) -> bool {
-        match self {
-            Exclusion::Mask { field, threshold } => {
-                crate::ground::value(lattice, fields[*field], x, z)
-                    .is_some_and(|v| v.height >= *threshold)
-            }
-            Exclusion::Circle { centre, radius } => {
-                let (dx, dz) = (x - centre[0], z - centre[1]);
-                dx * dx + dz * dz <= radius * radius
-            }
-            Exclusion::Polygon { points } => {
-                let mut inside = false;
-                let n = points.len();
-                for k in 0..n {
-                    let [ax, az] = points[k];
-                    let [bx, bz] = points[(k + n - 1) % n];
-                    if (az > z) != (bz > z) && x < (bx - ax) * (z - az) / (bz - az) + ax {
-                        inside = !inside;
-                    }
+impl Texels for Kernel<'_> {
+    fn texel(&self, raster: u32, c: u32, r: u32) -> u32 {
+        let t = &self.table[raster as usize];
+        self.texels[raster as usize][(r * t.size[0] + c) as usize]
+    }
+}
+
+impl<'a> Kernel<'a> {
+    /// Checks `layers` against `ground` and readies them.
+    pub fn new(ground: &Ground<'a>, layers: &'a [Layer]) -> Result<Self, String> {
+        let Ground {
+            lattice,
+            region,
+            height,
+            fields,
+        } = *ground;
+        if !(lattice.spacing.iter().all(|s| s.is_finite() && *s > 0.0)) {
+            return Err("the lattice's spacing must be finite and above 0".into());
+        }
+        if region.columns() < 2 || region.rows() < 2 {
+            return Err("the region needs at least 2 × 2 samples".into());
+        }
+        if let Some(f) = height
+            .into_iter()
+            .chain(fields.iter().copied())
+            .find(|f| f.region != region)
+        {
+            return Err(format!(
+                "a field is over {:?}, not the region {region:?}",
+                f.region
+            ));
+        }
+        for (i, l) in layers.iter().enumerate() {
+            let field_ok = |f: Option<usize>| f.is_none_or(|f| f < fields.len());
+            let masks_ok = l.exclude.iter().all(|e| match e {
+                Exclusion::Mask { field, threshold } => {
+                    *field < fields.len() && threshold.is_finite()
                 }
-                inside
-            }
-            Exclusion::Path { points, width } => {
-                let half = width * 0.5;
-                points.windows(2).any(|s| {
-                    let ([ax, az], [bx, bz]) = (s[0], s[1]);
-                    let (ex, ez) = (bx - ax, bz - az);
-                    let len = ex * ex + ez * ez;
-                    let t = if len > 0.0 {
-                        (((x - ax) * ex + (z - az) * ez) / len).clamp(0.0, 1.0)
-                    } else {
-                        0.0
-                    };
-                    let (dx, dz) = (x - (ax + ex * t), z - (az + ez * t));
-                    dx * dx + dz * dz <= half * half
+                Exclusion::Polygon { points } => {
+                    points.len() >= 3 && points.iter().flatten().all(|v| v.is_finite())
+                }
+                Exclusion::Path { points, width } => {
+                    points.len() >= 2
+                        && width.is_finite()
+                        && points.iter().flatten().all(|v| v.is_finite())
+                }
+                Exclusion::Circle { centre, radius } => {
+                    radius.is_finite() && centre.iter().all(|v| v.is_finite())
+                }
+            });
+            let [r0, r1] = l.radius;
+            if !(r0.is_finite() && r1.is_finite() && r0 > 0.0 && r1 >= r0 && r1 <= 64.0)
+                || !(1..=64).contains(&l.rounds)
+                || !field_ok(l.density)
+                || !field_ok(l.radius_field)
+                || !field_ok(l.scale_field)
+                || !masks_ok
+                || !(l.footprint.is_finite() && (0.0..=64.0).contains(&l.footprint))
+                || !l.scale.iter().all(|s| s.is_finite() && *s >= 0.0)
+                || !(-4.0..=4.0).contains(&l.scale_skew)
+                || !((0.0..=1.0).contains(&l.jitter)
+                    && (0.0..=1.6).contains(&l.tilt)
+                    && (0.0..=1.0).contains(&l.sink))
+                || !l.align.is_finite()
+                || l.cluster.is_some_and(|c| {
+                    !(c.scale.is_finite() && c.scale > 0.0 && c.threshold.is_finite())
                 })
+            {
+                return Err(format!(
+                    "layer {i}: needs a finite radius above 0 and up to 64 m with radius[1] ≥ radius[0], 1 to 64 rounds, fields and masks among the ground's, polygons of 3 points, paths of 2, a footprint of 0 to 64 m, a finite scale and align, a scale skew of -4 to 4, a jitter and sink of 0 to 1, a tilt of 0 to 1.6 and a cluster scale above 0"
+                ));
             }
         }
+        let corners = [
+            lattice.position(region.index(0, 0)),
+            lattice.position(region.index(region.columns() - 1, region.rows() - 1)),
+        ];
+        let least = lattice.spacing[0].min(lattice.spacing[1]);
+        if corners
+            .iter()
+            .flatten()
+            .any(|v| v.abs() > 8.0e6 || v.abs() / least > 8.0e6)
+        {
+            return Err(
+                "the region must lie within 8,000 km of the world's origin and 8 million samples of it"
+                    .into(),
+            );
+        }
+        // Each field a raster over the region's samples, then the heights.
+        let first = region.index(0, 0).map(|v| v as i32);
+        let size = [region.columns() as u32, region.rows() as u32];
+        let raster = |format| Raster::new(first, size, lattice.spacing, [0.0; 2], format);
+        let mut table: Vec<Raster> = fields.iter().map(|_| raster(FORMAT_SHARE)).collect();
+        let mut texels: Vec<Vec<u32>> = fields
+            .iter()
+            .map(|f| f.data.iter().map(|v| share(*v)).collect())
+            .collect();
+        let height_raster = height.map(|h| {
+            table.push(raster(FORMAT_HEIGHT));
+            texels.push(h.data.iter().map(|v| height_of(*v) as u32).collect());
+            table.len() as u32 - 1
+        });
+        Ok(Kernel {
+            ground: *ground,
+            layers,
+            rules: layers.iter().map(rule).collect(),
+            table,
+            texels,
+            cover: cover::Ground {
+                height: height_raster,
+                ..cover::Ground::default()
+            },
+        })
     }
-}
 
-/// A layer's candidate grid over the haloed region, and what it kept.
-struct Grid {
-    cell: f64,
-    first: [i64; 2],
-    size: [usize; 2],
-    /// Per cell, the index of its kept point in `kept`, or `NONE`.
-    slots: Vec<u32>,
-    /// x, z, radius, and the cell's place in `slots`.
-    kept: Vec<(f64, f64, f32, usize)>,
-}
+    fn rasters(&self) -> Rasters<'_> {
+        Rasters {
+            table: &self.table,
+            texels: self,
+        }
+    }
 
-const NONE: u32 = u32::MAX;
-/// The half width, in cluster noise, of the band a cluster's edge thins out
-/// over: og.TerrainScatter's (og-render scatter/placement.rs `CLUSTER_BAND`).
-const CLUSTER_BAND: f32 = 0.1;
+    /// The share of layer `layer`'s candidates [`place`] keeps at world
+    /// `(x, z)` before spacing them: 0 in an exclusion, else its density
+    /// there times its cluster's edge. A density map of a layer placed
+    /// elsewhere (on the GPU) from it and [`intensity`] has the copies per
+    /// square metre `place` would.
+    pub fn chance(&self, layer: usize, x: f64, z: f64) -> f32 {
+        let r = &self.rules[layer];
+        let (ux, uz) = (units(x), units(z));
+        if r.exclude.iter().any(|e| e.holds(ux, uz)) {
+            return 0.0;
+        }
+        let prep = cover::prepare(r, &self.cover, &self.table);
+        let [keep, _] = cover::chance(r, &prep, &self.cover, &self.rasters(), ux, uz, 0);
+        keep as f32 / ONE as f32
+    }
 
-impl Grid {
-    /// The cells within `d` of `(x, z)`, as a range of columns and rows.
-    fn around(&self, x: f64, z: f64, d: f64) -> ([usize; 2], [usize; 2]) {
-        let span = |v: f64, k: usize| {
-            let lo = ((v - d) / self.cell).floor() as i64 - self.first[k];
-            let hi = ((v + d) / self.cell).floor() as i64 - self.first[k];
-            let n = self.size[k] as i64;
-            (lo.clamp(0, n) as usize, (hi + 1).clamp(0, n) as usize)
+    /// Layer `layer`'s least spacing at world `(x, z)` (metres): its
+    /// radius field between `radius[0]` and `radius[1]`.
+    pub fn radius_at(&self, layer: usize, x: f64, z: f64) -> f32 {
+        let r = &self.rules[layer];
+        let t = self.rasters().share(r.radius_raster, units(x), units(z), 0);
+        let units = r.radius[0] + og_cover::fixed::mul_shr(r.radius[1] - r.radius[0], t, 16);
+        units as f32 / UNITS as f32
+    }
+
+    /// The instances the region owns, layer by layer in placement order,
+    /// each layer's in the order of its world cells (rows from -z, then
+    /// columns from -x).
+    pub fn place(&self) -> Result<Vec<Placed>, String> {
+        let Ground {
+            lattice, region, ..
+        } = self.ground;
+        let lo = lattice.position(region.index(0, 0));
+        let hi = lattice.position(region.index(region.columns() - 1, region.rows() - 1));
+        let own_lo = lattice.position(region.start);
+        let own_hi = lattice.position([
+            region.start[0] + i64::from(region.size[0]) - 1,
+            region.start[1] + i64::from(region.size[1]) - 1,
+        ]);
+        let area = Area {
+            lo: lo.map(units),
+            hi: hi.map(|v| units(v) + 1),
         };
-        let (c0, c1) = span(x, 0);
-        let (r0, r1) = span(z, 1);
-        ([c0, c1], [r0, r1])
-    }
-
-    /// Whether a kept point stands closer to `(x, z)` than `gap(its radius)`.
-    fn near(&self, x: f64, z: f64, reach: f64, gap: impl Fn(f32) -> f64) -> bool {
-        let ([c0, c1], [r0, r1]) = self.around(x, z, reach);
-        for r in r0..r1 {
-            for c in c0..c1 {
-                let k = self.slots[r * self.size[0] + c];
-                if k == NONE {
-                    continue;
+        let own = Area {
+            lo: own_lo.map(units),
+            hi: own_hi.map(units),
+        };
+        let rasters = self.rasters();
+        let copies = og_cover::grid::place(&self.cover, &self.rules, &rasters, area, own)?;
+        Ok(copies
+            .iter()
+            .map(|c| {
+                let rule = &self.rules[c.rule as usize];
+                let s = og_cover::copy::shape(rule, &self.cover, &rasters, c);
+                let l = &self.layers[c.rule as usize];
+                Placed {
+                    at: [
+                        f64::from(c.x) / f64::from(UNITS),
+                        f64::from(s.y),
+                        f64::from(c.z) / f64::from(UNITS),
+                    ],
+                    rotation: s.rotation,
+                    scale: s.scale,
+                    kind: l.kind,
+                    tags: l.tags,
                 }
-                let (kx, kz, kr, _) = self.kept[k as usize];
-                let (dx, dz) = (x - kx, z - kz);
-                let g = gap(kr);
-                if dx * dx + dz * dz < g * g {
-                    return true;
-                }
-            }
-        }
-        false
+            })
+            .collect())
     }
 }
 
@@ -306,209 +479,7 @@ impl Grid {
 /// region owns, layer by layer in placement order, each layer's in the
 /// order of its world cells (rows from -z, then columns from -x).
 pub fn place(ground: &Ground, layers: &[Layer]) -> Result<Vec<Placed>, String> {
-    let Ground {
-        lattice,
-        region,
-        height,
-        fields,
-    } = *ground;
-    if !(lattice.spacing.iter().all(|s| s.is_finite() && *s > 0.0)) {
-        return Err("the lattice's spacing must be finite and above 0".into());
-    }
-    if region.columns() < 2 || region.rows() < 2 {
-        return Err("the region needs at least 2 × 2 samples".into());
-    }
-    if let Some(f) = height
-        .into_iter()
-        .chain(fields.iter().copied())
-        .find(|f| f.region != region)
-    {
-        return Err(format!(
-            "a field is over {:?}, not the region {region:?}",
-            f.region
-        ));
-    }
-    for (i, l) in layers.iter().enumerate() {
-        let field_ok = |f: Option<usize>| f.is_none_or(|f| f < fields.len());
-        let masks_ok = l.exclude.iter().all(|e| match e {
-            Exclusion::Mask { field, .. } => *field < fields.len(),
-            Exclusion::Polygon { points } => points.len() >= 3,
-            Exclusion::Path { points, width } => points.len() >= 2 && width.is_finite(),
-            Exclusion::Circle { radius, .. } => radius.is_finite(),
-        });
-        let [r0, r1] = l.radius;
-        if !(r0.is_finite() && r1.is_finite() && r0 > 0.0 && r1 >= r0)
-            || !(1..=64).contains(&l.rounds)
-            || !field_ok(l.density)
-            || !field_ok(l.radius_field)
-            || !field_ok(l.scale_field)
-            || !masks_ok
-            || !(l.footprint.is_finite() && l.footprint >= 0.0)
-            || !l.scale.iter().all(|s| s.is_finite() && *s >= 0.0)
-            || !(-4.0..=4.0).contains(&l.scale_skew)
-            || !((0.0..=1.0).contains(&l.jitter)
-                && (0.0..=1.6).contains(&l.tilt)
-                && (0.0..=1.0).contains(&l.sink))
-            || !l.align.is_finite()
-            || l.cluster
-                .is_some_and(|c| !(c.scale.is_finite() && c.scale > 0.0))
-        {
-            return Err(format!(
-                "layer {i}: needs a finite radius above 0 with radius[1] ≥ radius[0], 1 to 64 rounds, fields and masks among the ground's, polygons of 3 points, paths of 2, a finite footprint, scale and align, a scale skew of -4 to 4, a jitter and sink of 0 to 1, a tilt of 0 to 1.6 and a cluster scale above 0"
-            ));
-        }
-    }
-    let mut order: Vec<usize> = (0..layers.len()).collect();
-    og_core::sort::sort_by(&mut order, |a, b| {
-        layers[*b].priority.cmp(&layers[*a].priority).then(a.cmp(b))
-    });
-    // The haloed extent the fields cover, and the interior the region owns.
-    let lo = lattice.position(region.index(0, 0));
-    let hi = lattice.position(region.index(region.columns() - 1, region.rows() - 1));
-    let own_lo = lattice.position(region.start);
-    let own_hi = lattice.position([
-        region.start[0] + i64::from(region.size[0]) - 1,
-        region.start[1] + i64::from(region.size[1]) - 1,
-    ]);
-    let mut grids: Vec<(usize, Grid)> = Vec::new();
-    let mut out = Vec::new();
-    for &li in &order {
-        let l = &layers[li];
-        let cell = f64::from(l.radius[0]) / std::f64::consts::SQRT_2;
-        let first = [(lo[0] / cell).floor() as i64, (lo[1] / cell).floor() as i64];
-        let last = [(hi[0] / cell).floor() as i64, (hi[1] / cell).floor() as i64];
-        let size = [
-            (last[0] - first[0] + 1) as usize,
-            (last[1] - first[1] + 1) as usize,
-        ];
-        if size[0] as u64 * size[1] as u64 > MAX_CELLS {
-            return Err(format!(
-                "layer {li}: a radius of {} m needs {} × {} candidate cells over this region, past {MAX_CELLS}",
-                l.radius[0], size[0], size[1]
-            ));
-        }
-        let mut grid = Grid {
-            cell,
-            first,
-            size,
-            slots: vec![NONE; size[0] * size[1]],
-            kept: Vec::new(),
-        };
-        let seed = layer_seed(l);
-        let r_max = f64::from(l.radius[1]);
-        let radius_at = |x: f64, z: f64| match l.radius_field {
-            None => l.radius[0],
-            Some(f) => {
-                let t = crate::ground::value(&lattice, fields[f], x, z)
-                    .map_or(0.0, |s| s.height.clamp(0.0, 1.0));
-                l.radius[0] + (l.radius[1] - l.radius[0]) * t
-            }
-        };
-        let cluster_seed = (seed >> 32) as u32;
-        // (x, z, radius, rank, cell)
-        let mut darts: Vec<(f64, f64, f32, u64, usize)> = Vec::new();
-        let mut dart_slots = vec![NONE; size[0] * size[1]];
-        for round in 0..l.rounds {
-            darts.clear();
-            dart_slots.fill(NONE);
-            for r in 0..size[1] {
-                for c in 0..size[0] {
-                    let slot = r * size[0] + c;
-                    // A kept point in the cell is nearer than any radius.
-                    if grid.slots[slot] != NONE {
-                        continue;
-                    }
-                    let (ci, cj) = (first[0] + c as i64, first[1] + r as i64);
-                    let mut h =
-                        mix64(mix64(mix64(seed ^ ci as u64) ^ cj as u64) ^ u64::from(round));
-                    let x = (ci as f64 + unit53(splitmix64_next(&mut h))) * cell;
-                    let z = (cj as f64 + unit53(splitmix64_next(&mut h))) * cell;
-                    let keep = unit24_of64(splitmix64_next(&mut h));
-                    let patch = unit24_of64(splitmix64_next(&mut h));
-                    let rank = splitmix64_next(&mut h);
-                    if x < lo[0] || x > hi[0] || z < lo[1] || z > hi[1] {
-                        continue;
-                    }
-                    if l.exclude.iter().any(|e| e.holds(&lattice, fields, x, z)) {
-                        continue;
-                    }
-                    if let Some(f) = l.density {
-                        let d = crate::ground::value(&lattice, fields[f], x, z)
-                            .map_or(0.0, |s| s.height);
-                        if keep >= d {
-                            continue;
-                        }
-                    }
-                    if let Some(k) = l.cluster {
-                        let s = f64::from(k.scale);
-                        let p = og_core::glam::Vec2::new((x / s) as f32, (z / s) as f32);
-                        let n = og_core::noise::value_fbm2(cluster_seed, p);
-                        if patch
-                            >= smoothstep(k.threshold - CLUSTER_BAND, k.threshold + CLUSTER_BAND, n)
-                        {
-                            continue;
-                        }
-                    }
-                    let fp = f64::from(l.footprint);
-                    if grids.iter().any(|(e, g)| {
-                        let d = fp.max(f64::from(layers[*e].footprint));
-                        d > 0.0 && g.near(x, z, d, |_| d)
-                    }) {
-                        continue;
-                    }
-                    let radius = radius_at(x, z);
-                    if grid.near(x, z, r_max, |kr| f64::from(radius.max(kr))) {
-                        continue;
-                    }
-                    dart_slots[slot] = darts.len() as u32;
-                    darts.push((x, z, radius, rank, slot));
-                }
-            }
-            // Matérn II: a dart outranked by a conflicting one of its round goes.
-            let mut won = Vec::new();
-            for &(x, z, radius, rank, slot) in &darts {
-                let ([c0, c1], [r0, r1]) = grid.around(x, z, r_max);
-                let beaten = (r0..r1).any(|r| {
-                    (c0..c1).any(|c| {
-                        let k = dart_slots[r * size[0] + c];
-                        if k == NONE {
-                            return false;
-                        }
-                        let (ox, oz, oradius, orank, oslot) = darts[k as usize];
-                        let (dx, dz) = (x - ox, z - oz);
-                        let g = f64::from(radius.max(oradius));
-                        oslot != slot && dx * dx + dz * dz < g * g && (orank, oslot) > (rank, slot)
-                    })
-                });
-                if !beaten {
-                    won.push((x, z, radius, slot));
-                }
-            }
-            for p in won {
-                grid.slots[p.3] = grid.kept.len() as u32;
-                grid.kept.push(p);
-            }
-        }
-        // Aligned and stored where the region owns them, in cell order.
-        for &k in grid.slots.iter().filter(|k| **k != NONE) {
-            let (x, z, _, slot) = grid.kept[k as usize];
-            if x < own_lo[0] || x >= own_hi[0] || z < own_lo[1] || z >= own_hi[1] {
-                continue;
-            }
-            let (ci, cj) = (
-                first[0] + (slot % size[0]) as i64,
-                first[1] + (slot / size[0]) as i64,
-            );
-            let mut h = mix64(mix64(mix64(seed ^ GOLDEN64 ^ ci as u64) ^ cj as u64) ^ 0x5eed);
-            let grade = l.scale_field.map(|f| {
-                crate::ground::value(&ground.lattice, ground.fields[f], x, z)
-                    .map_or(0.0, |s| s.height.clamp(0.0, 1.0))
-            });
-            out.push(align(&lattice, height, l, x, z, grade, &mut h));
-        }
-        grids.push((li, grid));
-    }
-    Ok(out)
+    Kernel::new(ground, layers)?.place()
 }
 
 /// A hand edit over placed copies, applied after every layer is placed and
@@ -692,55 +663,14 @@ pub fn edit(
     Ok(placed)
 }
 
-/// The hash a layer's candidates are drawn from; its high half seeds its
-/// clusters.
-fn layer_seed(l: &Layer) -> u64 {
-    mix64((u64::from(l.seed) << 16 ^ u64::from(l.kind)) ^ GOLDEN64)
-}
-
-/// The share of `l`'s candidates [`place`] keeps at world `(x, z)` before
-/// spacing them: 0 in an exclusion, else the density field there times
-/// the cluster's edge (with the same noise and seed). A density map of a
-/// layer placed elsewhere (on the GPU) from it and [`intensity`] has the
-/// copies per square metre `place` would.
-pub fn chance(ground: &Ground, l: &Layer, x: f64, z: f64) -> f32 {
-    let (lattice, fields) = (&ground.lattice, ground.fields);
-    if l.exclude.iter().any(|e| e.holds(lattice, fields, x, z)) {
-        return 0.0;
-    }
-    let d = l.density.map_or(1.0, |f| {
-        crate::ground::value(lattice, fields[f], x, z).map_or(0.0, |s| s.height.clamp(0.0, 1.0))
-    });
-    let edge = l.cluster.map_or(1.0, |k| {
-        let s = f64::from(k.scale);
-        let p = og_core::glam::Vec2::new((x / s) as f32, (z / s) as f32);
-        let n = og_core::noise::value_fbm2((layer_seed(l) >> 32) as u32, p);
-        smoothstep(k.threshold - CLUSTER_BAND, k.threshold + CLUSTER_BAND, n)
-    });
-    d * edge
-}
-
-/// `l`'s least spacing at world `(x, z)`: its radius field between
-/// `radius[0]` and `radius[1]`.
-pub fn radius_at(ground: &Ground, l: &Layer, x: f64, z: f64) -> f32 {
-    match l.radius_field {
-        None => l.radius[0],
-        Some(f) => {
-            let t = crate::ground::value(&ground.lattice, ground.fields[f], x, z)
-                .map_or(0.0, |s| s.height.clamp(0.0, 1.0));
-            l.radius[0] + (l.radius[1] - l.radius[0]) * t
-        }
-    }
-}
-
 /// Copies per square metre [`place`] keeps of a layer whose least radius
 /// is 1 m, at `radius` m (1 or more: its radius field at 1), with `rounds`
-/// rounds, where every candidate's [`chance`] is `chance`: counted over a
-/// flat 128 m square whose halo covers the [`reach`], so no edge thins or
-/// crowds it (about 10,000 copies at a radius and chance of 1, a count
-/// good to about 1 %). A least radius `r` has 1 / r² of it. Neither is
-/// linear: a round's gaps refill in the next, so half the candidates keep
-/// far more than half the copies, and candidates stand on the least
+/// rounds, where every candidate's [`Kernel::chance`] is `chance`: counted
+/// over a flat 128 m square whose halo covers the [`reach`], so no edge
+/// thins or crowds it (about 10,000 copies at a radius and chance of 1, a
+/// count good to about 1 %). A least radius `r` has 1 / r² of it. Neither
+/// is linear: a round's gaps refill in the next, so half the candidates
+/// keep far more than half the copies, and candidates stand on the least
 /// radius's grid, so a wider radius keeps more than its square says.
 pub fn intensity(rounds: u32, radius: f32, chance: f32) -> Result<f64, String> {
     const SIDE: u32 = 128;
@@ -772,92 +702,12 @@ pub fn intensity(rounds: u32, radius: f32, chance: f32) -> Result<f64, String> {
 }
 
 /// A uniform draw `t` (0..1) as its share of a scale range, leant by
-/// `skew`: `t^(2^skew)`, so the median instance stands `0.5^(2^skew)` of
-/// the way, at a skew of 1 a quarter (a wood's many young trees under few
-/// old ones); below 0 most stand near the top. 0 keeps `t` exactly.
-/// og-render's scatter placement and `scatter_place.wgsl` draw the same.
+/// `skew`: og-cover's `skewed` (`t^(2^skew)` between whole powers of two),
+/// so the median instance stands `0.5^(2^skew)` of the way, at a skew of 1
+/// a quarter; below 0 most stand near the top. 0 keeps `t`.
 pub fn skewed(t: f32, skew: f32) -> f32 {
-    if skew == 0.0 {
-        return t;
-    }
-    og_core::math::double::pow(
-        f64::from(t),
-        og_core::math::double::pow(2.0, f64::from(skew)),
-    ) as f32
-}
-
-/// Stands a kept point on the ground: its height, a turn about y, up along
-/// the normal by `align`, and its scale.
-fn align(
-    lattice: &Lattice,
-    height: Option<&Field<f32>>,
-    l: &Layer,
-    x: f64,
-    z: f64,
-    grade: Option<f32>,
-    h: &mut u64,
-) -> Placed {
-    let (y, [dx, dz]) = height
-        .and_then(|f| crate::ground::value(lattice, f, x, z))
-        .map_or((0.0, [0.0; 2]), |a| (a.height, a.slope));
-    // The ground's normal (-dx, 1, -dz), leant towards by `align`.
-    let a = l.align.clamp(0.0, 1.0);
-    let n_len = (dx * dx + 1.0 + dz * dz).sqrt();
-    let (nx, ny, nz) = (-dx / n_len, 1.0 / n_len, -dz / n_len);
-    let (ux, uy, uz) = (nx * a, 1.0 + (ny - 1.0) * a, nz * a);
-    let u_len = (ux * ux + uy * uy + uz * uz).sqrt();
-    let (ux, uy, uz) = (ux / u_len, uy / u_len, uz / u_len);
-    // From +y to up: (cross(y, up), 1 + dot(y, up)), normalised.
-    let (qx, qz, qw) = (uz, -ux, 1.0 + uy);
-    let q_len = (qx * qx + qz * qz + qw * qw).sqrt();
-    let (qx, qz, qw) = (qx / q_len, qz / q_len, qw / q_len);
-    // A uniform turn about y: its half angle's (sin, cos) a uniform point
-    // on the circle, drawn inside the unit disc and projected out.
-    let (mut s, mut c) = (0.0f32, 1.0f32);
-    for _ in 0..16 {
-        let a = unit24_of64(splitmix64_next(h)) * 2.0 - 1.0;
-        let b = unit24_of64(splitmix64_next(h)) * 2.0 - 1.0;
-        let d = a * a + b * b;
-        if d > 1e-4 && d <= 1.0 {
-            let len = d.sqrt();
-            (s, c) = (a / len, b / len);
-            break;
-        }
-    }
-    // up · turn, with the up rotation's y 0 and the turn (0, s, 0, c).
-    let rotation = [qx * c - qz * s, qw * s, qz * c + qx * s, qw * c];
-    let t = unit24_of64(splitmix64_next(h));
-    let draw = skewed(t, l.scale_skew);
-    let share = grade.map_or(draw, |g| 0.75 * g + 0.25 * draw);
-    let uniform = l.scale[0] + (l.scale[1] - l.scale[0]) * share;
-    let mut scale = [uniform; 3];
-    if l.jitter > 0.0 {
-        for s in &mut scale {
-            *s *= 1.0 + l.jitter * (unit24_of64(splitmix64_next(h)) * 2.0 - 1.0);
-        }
-    }
-    let rotation = if l.tilt > 0.0 {
-        // A lean about a level axis at a random bearing, by up to `tilt`,
-        // taken after the alignment.
-        let bearing = unit24_of64(splitmix64_next(h)) * std::f32::consts::TAU;
-        let half = 0.5 * l.tilt * unit24_of64(splitmix64_next(h));
-        let (az, ax) = og_core::math::sin_cos(bearing);
-        let (s, c) = og_core::math::sin_cos(half);
-        let lean = og_core::glam::Quat::from_xyzw(ax * s, 0.0, az * s, c);
-        (lean * og_core::glam::Quat::from_array(rotation))
-            .normalize()
-            .to_array()
-    } else {
-        rotation
-    };
-    let y = y - l.sink * scale[1] * (1.0 + (dx * dx + dz * dz).sqrt());
-    Placed {
-        at: [x, f64::from(y), z],
-        rotation,
-        scale,
-        kind: l.kind,
-        tags: l.tags,
-    }
+    let q = og_cover::fixed::skewed(share(t), (skew * 256.0).round() as i32);
+    q as f32 / ONE as f32
 }
 
 /// `placed` stored about `origin` (metres), 32 bytes each.

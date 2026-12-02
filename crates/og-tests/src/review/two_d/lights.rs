@@ -284,10 +284,10 @@ pub(super) fn lights(g: &mut GfxScene) -> Result<(), String> {
         4,
         0,
     ));
+    // A dark cave: little light but the lights'. Every layer up to the
+    // default top of the lit range (99) is lit; the label's is above it.
     scene.sprite.lighting_2d = Some(Lighting2d {
         ambient: Vec3::splat(0.04),
-        min_layer: -30,
-        max_layer: 50,
         ..Default::default()
     });
     scene.sprite.lights_2d = vec![

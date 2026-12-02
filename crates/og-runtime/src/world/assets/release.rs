@@ -394,7 +394,7 @@ fn close_bundle(eng: &Engine, bundle: usize) -> Result<(), String> {
             if let Some(ms) = rs.fx.model_materials.remove(&key) {
                 render_materials.extend(ms);
             }
-            rs.wind.tops.remove(&key);
+            rs.sway.tops.remove(&key);
         }
 
         // Scrub unreferenced FX caches that belonged to or pointed into the

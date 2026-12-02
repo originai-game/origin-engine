@@ -179,8 +179,14 @@ impl TerrainData {
     }
 }
 
-/// One material layer of a [`Terrain`]. The zero value is a plain grey
-/// layer everywhere.
+/// The height blend (the layers' heights sharpening their transitions,
+/// `blend_weights` in terrain_layers.wgsl) a terrain takes when it names
+/// none: a cooked terrain's, og.terrain.create's and a render-only one's.
+pub const DEFAULT_HEIGHT_BLEND: f32 = 0.15;
+
+/// One material layer of a [`Terrain`]. The default is a white layer
+/// everywhere (its colour multiplies its maps; [`TerrainLayer::defaults`]
+/// is the ground a terrain without layers takes).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TerrainLayer {
     /// The colour texture (sRGB; its alpha is the layer's height for
@@ -217,15 +223,19 @@ pub struct TerrainLayer {
     /// the other layers' (0 to 1): a cover such as snow fills their
     /// hollows first where it is partly there.
     pub cover: f32,
-    /// Low-frequency drift over the ground, 0 to 1: brightness by up to
-    /// ±30 %, and patches leaning towards [`TerrainLayer::macro_color`];
-    /// on slopes, also the share of the macro relief (gullies and spurs
-    /// of 3 to 96 m, each in while it spans a few pixels; terrain_lit.wgsl
-    /// `macro_relief`).
-    pub macro_variation: f32,
-    /// What the drift's patches multiply the colour by at full drift
+    /// A slow drift of tone over the ground, 0 to 1: brightness by up to
+    /// ±30 % over 5 to 16 of its repeats, and patches over 40 of them
+    /// leaning towards [`TerrainLayer::macro_color`] (terrain_macro.wgsl
+    /// `macro_tint`).
+    pub macro_tint: f32,
+    /// What the tint's patches multiply the colour by at full tint
     /// (linear; white: brightness alone).
     pub macro_color: Vec3,
+    /// How much macro relief the layer lays over slopes, 0 to 1: gullies
+    /// and spurs of 3 to 96 m bending the normal and shading the colour,
+    /// each in while it spans a few pixels (terrain_macro.wgsl
+    /// `macro_relief`; its octaves by `RenderQuality::terrain`).
+    pub macro_relief: f32,
     /// Metres the drawn ground moves up and down by the layer's height
     /// (its albedo's alpha, about its middle) within
     /// [`Terrain::displacement_distance`] of the camera (0: flat).
@@ -247,12 +257,6 @@ pub struct TerrainLayer {
     pub detail: f32,
     /// How strongly the detail read bends the surface (0: not read).
     pub detail_strength: f32,
-    /// How many times coarser its albedo is read again with distance and
-    /// half blended in (a distance blend; 0: 4, 1: none).
-    pub far: f32,
-    /// Metres from the camera where the coarse read has blended in,
-    /// starting from half of that (0: 16 repeats).
-    pub far_distance: f32,
 }
 
 impl Default for TerrainLayer {
@@ -260,7 +264,7 @@ impl Default for TerrainLayer {
         TerrainLayer {
             albedo: None,
             normal: None,
-            color: Vec3::splat(0.5),
+            color: Vec3::ONE,
             roughness: 0.9,
             tile: 4.0,
             triplanar: false,
@@ -272,16 +276,55 @@ impl Default for TerrainLayer {
             anti_tiling: 0.7,
             height_contrast: 0.0,
             cover: 0.0,
-            macro_variation: 0.35,
+            macro_tint: 0.35,
             macro_color: Vec3::ONE,
+            macro_relief: 0.35,
             displacement: 0.0,
             cell_variation: 0.0,
             surface_only: false,
             detail: 0.0,
             detail_strength: 0.0,
-            far: 0.0,
-            far_distance: 0.0,
         }
+    }
+}
+
+impl TerrainLayer {
+    /// The ground a terrain without layers is drawn with: turf on gentle
+    /// ground, bare earth from about 25°, rock from about 40°, each its
+    /// own colour under its grain (a layer without maps,
+    /// terrain_macro.wgsl `layer_grain`), the turf's patches drier.
+    pub fn defaults() -> Vec<TerrainLayer> {
+        let base = TerrainLayer {
+            roughness: 0.95,
+            tile: 3.0,
+            slope_fade: 6.0,
+            ..TerrainLayer::default()
+        };
+        vec![
+            TerrainLayer {
+                color: Vec3::new(0.105, 0.13, 0.055),
+                slope: [0.0, 26.0],
+                macro_tint: 0.6,
+                macro_color: Vec3::new(1.45, 1.2, 0.75),
+                ..base
+            },
+            TerrainLayer {
+                color: Vec3::new(0.19, 0.15, 0.1),
+                slope: [24.0, 42.0],
+                macro_tint: 0.45,
+                macro_color: Vec3::new(0.8, 0.85, 0.9),
+                ..base
+            },
+            TerrainLayer {
+                color: Vec3::new(0.27, 0.26, 0.24),
+                roughness: 0.85,
+                tile: 7.0,
+                slope: [38.0, 90.0],
+                macro_relief: 0.6,
+                macro_color: Vec3::new(1.1, 1.0, 0.88),
+                ..base
+            },
+        ]
     }
 }
 

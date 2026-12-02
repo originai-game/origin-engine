@@ -152,7 +152,11 @@ fn vs_prepass_meshlet(@builtin(vertex_index) vi: u32, @builtin(instance_index) i
     let f = meshlet_rows(p.region, p.index);
     before += meshlet_sway(p.rest, f[0], f[1], f[2], prev, meshlet_draw.wind[1], foliage_sway(meshlet_previous[q + 3u].x), true);
   }
-  return prepass_vertex_from(p.model, prev, p.v, before);
+  var o = prepass_vertex_from(p.model, prev, p.v, before);
+  // Its outline group and how much of it a fade hides, as every prepass
+  // (pbr_prepass.wgsl cuts the same pixels the lit pass does).
+  o.object = outline_object(p.model[0].xyz, p.model[1].xyz, p.model[2].xyz, p.model[3].xyz, p.look);
+  return o;
 }
 
 // ── Tile-classified visibility-buffer resolve ──────────────────────────────
@@ -261,6 +265,9 @@ fn vis_pull(pos: vec4<f32>, row: u32) -> VisPull {
   let q = e.x * 4u;
   let model = meshlet_transform(meshlet_instances[q], meshlet_instances[q + 1u], meshlet_instances[q + 2u]);
   var look = meshlet_instances[q + 3u];
+  // The rasteriser already dithered a fading instance's pixels
+  // (meshlet_raster.wgsl `cover`): the one it kept here is drawn whole.
+  look.y -= 512.0 * f32(look_hidden_steps(look));
   let sway_val = foliage_sway(look.x);
   let size = vec2<f32>(f32(w), f32(h));
   let ndc = vec2<f32>((f32(px) + 0.5) / size.x * 2.0 - 1.0, 1.0 - (f32(py) + 0.5) / size.y * 2.0);

@@ -218,7 +218,8 @@ pub fn river(g: &mut GfxScene) -> Result<(), String> {
                 slope_fade: 6.0,
                 altitude: [-1.0e6, 1.0e6],
                 anti_tiling: 1.0,
-                macro_variation: 0.9,
+                macro_tint: 0.9,
+                macro_relief: 0.9,
                 height_contrast: 0.4,
                 ..Default::default()
             },
@@ -235,7 +236,8 @@ pub fn river(g: &mut GfxScene) -> Result<(), String> {
                 slope_fade: 6.0,
                 altitude: [-1.0e6, 1.0e6],
                 anti_tiling: 0.5,
-                macro_variation: 0.4,
+                macro_tint: 0.4,
+                macro_relief: 0.4,
                 ..Default::default()
             },
             TerrainLayer {
@@ -249,7 +251,8 @@ pub fn river(g: &mut GfxScene) -> Result<(), String> {
                 slope_fade: 6.0,
                 altitude: [-1.0e6, 1.0e6],
                 anti_tiling: 1.0,
-                macro_variation: 0.6,
+                macro_tint: 0.6,
+                macro_relief: 0.6,
                 ..Default::default()
             },
         ],

@@ -3,17 +3,22 @@
 use super::*;
 use crate::gpu::bundle::Encode;
 
-/// Fills each terrain's corner cache for this frame (`terrain_corners.wgsl`):
+/// Bakes the far albedo of the tiles that need it ([`encode_far`]) and
+/// fills each terrain's corner cache for this frame (`terrain_corners.wgsl`):
 /// every level's corners, before any pass draws them. Terrains whose inputs
 /// did not change since the last frame keep their cached corners.
 pub(crate) fn encode_corners(encoder: &mut crate::Encoder, draws: &[TerrainDraw]) {
-    if !draws.iter().any(|d| d.corners_dirty) {
+    if !draws
+        .iter()
+        .any(|d| d.corners_dirty || d.far_bake.is_some())
+    {
         return;
     }
     let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
         label: Some("terrain corners"),
         timestamp_writes: None,
     });
+    encode_far(&mut pass, draws);
     for d in draws {
         if !d.corners_dirty {
             continue;

@@ -8,8 +8,8 @@ use crate::fx_scenes::{smooth, tiling_fbm};
 use crate::scenes::texture;
 use glam::{Vec2, Vec3};
 use og_render::{
-    Background, ColorSpace, DirectionalLight, Environment, Fog, MeshData, ProceduralSky,
-    RenderScene, TerrainControl, TerrainData, TerrainLayer, TerrainScatter, Vertex,
+    Background, ColorSpace, DirectionalLight, Environment, MeshData, ProceduralSky, RenderScene,
+    TerrainControl, TerrainData, TerrainLayer, TerrainScatter, Vertex,
 };
 use std::sync::{Arc, OnceLock};
 
@@ -278,7 +278,8 @@ pub fn island_layers(scene: &mut RenderScene) -> Vec<TerrainLayer> {
             roughness: 0.95,
             tile: 6.0,
             anti_tiling: 1.0,
-            macro_variation: 0.6,
+            macro_tint: 0.6,
+            macro_relief: 0.6,
             height_contrast: 0.4,
             ..Default::default()
         },
@@ -290,7 +291,8 @@ pub fn island_layers(scene: &mut RenderScene) -> Vec<TerrainLayer> {
             tile: 14.0,
             triplanar: true,
             anti_tiling: 0.5,
-            macro_variation: 0.4,
+            macro_tint: 0.4,
+            macro_relief: 0.4,
             ..Default::default()
         },
         TerrainLayer {
@@ -299,7 +301,8 @@ pub fn island_layers(scene: &mut RenderScene) -> Vec<TerrainLayer> {
             roughness: 0.9,
             tile: 5.0,
             anti_tiling: 1.0,
-            macro_variation: 0.4,
+            macro_tint: 0.4,
+            macro_relief: 0.4,
             ..Default::default()
         },
         TerrainLayer {
@@ -316,8 +319,7 @@ pub fn island_layers(scene: &mut RenderScene) -> Vec<TerrainLayer> {
 
 /// The physical sky over the scene's sun, left where it stands: its light
 /// and the sky's the colours Earth's air gives the sun at `hours` (6 at
-/// the horizon, 15° higher each hour), the scene's haze in the horizon's
-/// colour, and fair-weather cumulus with their shadows on the land. The
+/// the horizon, 15° higher each hour), and fair-weather cumulus with their shadows on the land. The
 /// sky is drawn per pixel, which the clouds need.
 pub fn fair_sky(scene: &mut RenderScene, hours: f32) {
     let sun = scene.lighting.light.direction_to_light;
@@ -341,10 +343,6 @@ pub fn fair_sky(scene: &mut RenderScene, hours: f32) {
         ..Environment::default()
     };
     scene.atmosphere.adaptation = look.adaptation;
-    if let Some(fog) = &mut scene.atmosphere.fog {
-        fog.color = look.fog_color;
-        fog.sun_color = look.fog_sun.unwrap_or(fog.sun_color);
-    }
     let clouds = og_render::Clouds {
         low: og_render::CloudLayer {
             coverage: 0.4,
@@ -364,8 +362,7 @@ pub fn fair_sky(scene: &mut RenderScene, hours: f32) {
     scene.frame.tick = 9000;
 }
 
-/// The island's afternoon: the sun, the sky lighting the scene and a
-/// light haze.
+/// The island's afternoon: the sun and the sky lighting the scene.
 pub fn afternoon(scene: &mut RenderScene) {
     let sun = Vec3::new(0.62, 0.45, 0.4);
     scene.lighting.light = DirectionalLight {
@@ -385,16 +382,6 @@ pub fn afternoon(scene: &mut RenderScene) {
         background: Background::Sky,
         ..Environment::default()
     };
-    scene.atmosphere.fog = Some(Fog {
-        color: Vec3::new(0.62, 0.7, 0.8),
-        density: 0.00018,
-        start: 150.0,
-        height_density: 0.0006,
-        height: 0.0,
-        falloff: 0.01,
-        sky: 0.2,
-        ..Default::default()
-    });
 }
 
 /// A clump of fourteen grass blades up to 0.55 m tall, their roots spread

@@ -103,7 +103,7 @@ pub struct TerrainStamp {
     pub data: TerrainData,
     /// The mesh.
     pub geometry: Geometry,
-    /// Metres from the ground's surface over which the mesh fades into the ground's look: wholly the ground within a third of it, then fading to the mesh's own (0: a hard edge).
+    /// Metres from the ground's surface over which the mesh fades into the ground's look: wholly the ground within about a third of it, then fading to the mesh's own, the band's top wandering by a quarter either way along the foot (0: a hard edge). In the band the layers the ground's rules give are blended with those the mesh's own faces take, never the slopes between; a face lying along the ground takes its normal, a wall keeps its own.
     #[og::default(1)]
     #[og::min(0)]
     #[og::max(64)]
@@ -683,7 +683,7 @@ pub struct TerrainStampDesc {
 /// One material layer of a terrain: its look and the rules that place it. A layer shows where its control-map channel (1 without a map) times its slope band times its altitude band is high; the layers' weights are normalised.
 #[og::desc]
 pub struct TerrainLayerDesc {
-    /// Multiplies the layer's texture (linear).
+    /// Multiplies the layer's texture (linear). A layer without textures is this colour under a procedural grain (clods and grit at its `tile`'s scale, shading the colour and bending the normal), so it never reads as flat paint.
     #[og::default(1, 1, 1)]
     pub color: Color,
     /// Its roughness.
@@ -715,24 +715,21 @@ pub struct TerrainLayerDesc {
     #[og::max(1)]
     #[og::unit(ratio)]
     pub cover: f32,
-    /// A slow drift over the ground, over 16 to 120 of its repeats, so a field of one layer does not read as one tint: its brightness moves by up to 30 % either way, and its patches lean towards `macroColor` by as much. On slopes it also lays gullies and spurs of 3 to 96 m over the ground (its normal bent and its shade lighter on the spurs, darker in the gullies, by this share), each size coming in as it spans a few pixels, so a mountain far off keeps its relief where the layer's own maps have filtered down to their mean. 0: none. On by default, for the same reason as antiTiling.
+    /// A slow drift of tone over the ground, so a field of one layer does not read as one tint: its brightness moves by up to 30 % either way over 5 to 16 of its repeats, and patches over 40 of them lean towards `macroColor` by as much. Read across a steep face along the face, not stretched down it. 0: none. On by default, for the same reason as antiTiling.
     #[og::default(0.35)]
     #[og::min(0)]
     #[og::max(1)]
     #[og::unit(ratio)]
-    pub macroVariation: f32,
-    /// What the macro drift's patches multiply the layer's colour by (linear), at full drift: such as a drier, yellower grass among green. White: brightness alone.
+    pub macroTint: f32,
+    /// What the macro tint's patches multiply the layer's colour by (linear), at full tint: such as a drier, yellower grass among green. White: brightness alone.
     #[og::default(1, 1, 1)]
     pub macroColor: Color,
-    /// With distance its albedo is read again this many times coarser, turned off its own axes, and half blended in (a distance blend), so its repeat does not show at mid range and a field of it far off keeps a pattern instead of its maps' mean colour. 0: 4, on by default for the same reason as antiTiling. 1: none.
+    /// Gullies and spurs of 3 to 96 m laid over the layer where it lies on a slope (its normal bent and its shade lighter on the spurs, darker in the gullies, by this share), each size coming in as it spans a few pixels, so a mountain far off keeps its relief where the layer's own maps have filtered down to their mean. None on level ground. RenderSettings.terrainQuality sets how many sizes are drawn. 0: none.
+    #[og::default(0.35)]
     #[og::min(0)]
-    #[og::max(64)]
-    pub far: f32,
-    /// Metres from the camera where the coarse read (`far`) has blended in, starting from half of that. 0: 16 of its repeats.
-    #[og::min(0)]
-    #[og::max(100000)]
-    #[og::unit(m)]
-    pub farDistance: f32,
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub macroRelief: f32,
     /// Metres the drawn ground moves along its normal by the layer's height map (its albedo's alpha, about its middle) within og.Terrain's `displacementDistance`, where the layer shows, cliffs included. Only drawn: collision, og.terrain.sample and picking keep the height field. 0: flat.
     #[og::min(0)]
     #[og::max(4)]
@@ -819,7 +816,7 @@ pub struct TerrainCreateDesc {
     pub controlHeight: u32,
     /// Optional per-cell hole mask (`(columns - 1) * (rows - 1)` bytes; non-zero cuts a hole).
     pub holes: Option<Uint8Array>,
-    /// Material layers (up to 16; empty creates one default neutral layer).
+    /// Material layers (up to 16; empty draws the engine's default ground: turf on gentle slopes, bare earth from about 25°, rock from about 40°).
     pub layers: List<TerrainLayerDesc>,
     /// Height-blend transition window between layers (0: linear weights).
     #[og::default(0.15)]

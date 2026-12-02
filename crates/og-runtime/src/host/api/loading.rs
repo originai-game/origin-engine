@@ -162,6 +162,7 @@ pub fn og_render_apply_quality(world: u32, preset: String) -> Result<(), String>
         "cloudLayers": q.cloud_layers,
         "cloudDetail": q.cloud_detail,
         "airStepScale": q.air_step_scale,
+        "terrainQuality": crate::present::extract::terrain_quality_setting(q.terrain),
     });
     engine(world).and_then(|eng| {
         super::engine::write_resource_value(eng.id, "og.RenderSettings", &fields)?;

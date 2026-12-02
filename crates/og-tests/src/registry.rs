@@ -198,7 +198,17 @@ pub fn scenes() -> impl Iterator<Item = &'static SceneDef> {
         .iter()
         .chain(crate::review::NATIVE)
         .chain(std::iter::once(&crate::perf::SCENES))
+        .chain(std::iter::once(&crate::dev_clouds::SCENES))
+        .chain(dev_trees())
         .flat_map(|list| list.iter())
+}
+
+/// TEMPORARY (tree work): `trees-dev`, native only.
+fn dev_trees() -> impl Iterator<Item = &'static &'static [SceneDef]> {
+    #[cfg(not(target_arch = "wasm32"))]
+    return std::iter::once(&crate::dev_trees::SCENES);
+    #[cfg(target_arch = "wasm32")]
+    std::iter::empty()
 }
 
 /// The scene called `name`.

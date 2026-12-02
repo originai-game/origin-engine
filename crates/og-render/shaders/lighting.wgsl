@@ -241,15 +241,19 @@ fn pcss(uv: vec2<f32>, c: u32, ref_depth: f32, bias: vec4<f32>, tan_l: f32) -> f
   return mix(lit, 1.0, fill * open / f32(PCSS_DIFFUSION_TAPS));
 }
 
+// Whether a pipeline has the sun's soft shadows (pipeline_features.rs).
+override OG_PCSS: bool = true;
+
 // One cascade's shadow at p (-1: beyond its depth, lit). The bias is in
 // world units scaled by the cascade's texel size (a normal offset growing
 // with the light's angle to the surface, plus a depth bias converted to the
 // cascade's normalized depth), so it holds at any scene scale.
-// `wide` filters with the tent (over the receiver plane for an open
-// receiver; [`shadow_closed`]); the volumetric march takes the 2x2 PCF,
-// as it averages many samples anyway.
-// Whether a pipeline has the sun's soft shadows (pipeline_features.rs).
-override OG_PCSS: bool = true;
+// `wide` filters a lit surface's shadow: the sun's soft shadows (PCSS)
+// where the frame has them, else the tent (over the receiver plane for an
+// open receiver; [`shadow_closed`]). Without it, one bilinear 2x2 PCF:
+// what averages many lookups anyway (the volumetric march, a particle, a
+// probe's ray) or is too small to show a penumbra (a blade, a scattered
+// card).
 
 fn cascade_sample(c: u32, p: vec3<f32>, n: vec3<f32>, n_dot_l: f32, wide: bool) -> f32 {
   let bias = frame.cascade_bias[c];
@@ -261,13 +265,13 @@ fn cascade_sample(c: u32, p: vec3<f32>, n: vec3<f32>, n_dot_l: f32, wide: bool) 
   // inFrustum does; the PCF taps clamp to the edge texel and would otherwise
   // extend whatever caster sits on the border across everything beyond it.
   if (sp.z > 1.0 || any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0))) { return -1.0; }
+  if (!wide) { return pcf(uv, c, sp.z - bias.y, vec2<f32>(0.0)); }
   // Nested, so a pipeline without soft shadows folds the search away.
   if (OG_PCSS) {
     if (frame.shadow.x > 0.0) {
       return pcss(uv, c, sp.z - bias.y, bias, sin_l / max(n_dot_l, 0.05));
     }
   }
-  if (!wide) { return pcf(uv, c, sp.z - bias.y, vec2<f32>(0.0)); }
   // A closed receiver: a quarter texel past its own depth, flat. Else
   // along the receiver plane, a texel along each tangent (orthographic:
   // exact). A fixed box (bias.w < 0) always compares towards the light
@@ -303,43 +307,6 @@ fn cascade_shadow(p: vec3<f32>, n: vec3<f32>, n_dot_l: f32) -> f32 {
 
 fn cascade_shadow_lookup(p: vec3<f32>, n: vec3<f32>, n_dot_l: f32, wide: bool) -> f32 {
   return cloud_shadow(p) * cascade_occlusion(p, n, n_dot_l, wide);
-}
-
-// How much of the sun's beam the clouds over `p` (frame coordinates) let
-// through: each layer's map of one period of the cloud field
-// (cloud_shadow_bake.wgsl), read where the ray from `p` to the sun leaves
-// that layer's base (frame.wgsl `cloud_through`), their product. The
-// clouds stand over the world and go with the wind, and so do their
-// shadows: `p`'s place in the world and the layer's drift (its wind) are
-// its place in the layer's field (clouds_shape.wgsl), the same from every
-// camera. CLOUD_SHADOW: the ray's run per metre it rises, the maps' side
-// (0: no shadow on the world) and how much of the shadow falls
-// (Clouds::shadows), its transmittance on the scene's sun as Clouds::light
-// has dimmed it by what a closing deck hides. Past the cascades as within
-// them: a cloud's shadow reaches the horizon.
-fn cloud_shadow(p: vec3<f32>) -> f32 {
-  let c = frame.clouds;
-  let row = c[CLOUD_SHADOW];
-  if (row.z < 0.5) { return 1.0; }
-  let y = p.y + frame.origin.y;
-  let world = p.xz + frame.origin.xz;
-  var through = 1.0;
-  for (var l = 0u; l < 3u; l++) {
-    if (!cloud_layer_on(l)) { continue; }
-    var base = c[CLOUD_HIGH].z;
-    var top = base + 1.0;
-    var drift = c[CLOUD_HIGH + 1u].zw;
-    if (l < 2u) {
-      base = cloud_row(l, 0u).z;
-      top = cloud_row(l, 3u).x;
-      drift = cloud_row(l, 1u).zw;
-    }
-    if (y >= top) { continue; }
-    // Nothing shades what stands above a layer's top.
-    let under = 1.0 - smoothstep(base, top, y);
-    through *= mix(1.0, cloud_through(l, world + drift + row.xy * max(base - y, 0.0)), under);
-  }
-  return 1.0 - row.w * (1.0 - through);
 }
 
 fn cascade_occlusion(p: vec3<f32>, n: vec3<f32>, n_dot_l: f32, wide: bool) -> f32 {
@@ -659,17 +626,49 @@ fn sphere_energy(roughness: f32, radius: f32, distance: f32) -> f32 {
   return ratio * ratio;
 }
 
+// The shadow terminator of a bumped surface (Chiang, Li and Burley,
+// "Taming the Shadow Terminator", SIGGRAPH 2019 talks): how much of the
+// light along `l` reaches a shading normal `n` (a normal map's, a
+// procedural bump's) tilted from the surface it stands on, `geo` (the
+// interpolated normal). A bump facing the light on a face turned away from
+// it, or grazed by it, lies in the face's own shadow, which the shadow map
+// (looked up along `geo`) cannot hold: G = min(1, geo·l / (n·l geo·n)),
+// smoothed as -G³ + G² + G, falls to 0 as the face turns from the light and
+// is 1 wherever `n` is `geo` (no bump) and the face is lit.
+fn shadow_terminator(n: vec3<f32>, geo: vec3<f32>, l: vec3<f32>) -> f32 {
+  let g_l = dot(geo, l);
+  if (g_l <= 0.0) { return 0.0; }
+  let n_l = dot(n, l);
+  let n_g = dot(n, geo);
+  if (n_l <= 0.0 || n_g <= 0.0) { return 1.0; }
+  let g = min(1.0, g_l / (n_l * n_g));
+  return g * (1.0 + g * (1.0 - g));
+}
+
+// The light a surface's own crevices hide from a light along a direction
+// at `n_dot_l` to its normal (Chan, "Material Advances in Call of Duty:
+// WWII", SIGGRAPH 2018): its material's ambient occlusion `ao` read as a
+// cone of open directions, aperture 2 ao², so a crevice lit at a grazing
+// angle darkens and one facing the light does not.
+fn micro_shadow(ao: f32, n_dot_l: f32) -> f32 {
+  return saturate(abs(n_dot_l) + 2.0 * ao * ao - 1.0);
+}
+
 // A spherical source of `radius` at `to_light` (its centre from the
-// surface; `l` towards it) on `s`: its highlight from the representative
-// point with Karis's normalization, a point light's at radius 0.
-fn source_brdf(s: Surface, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, to_light: vec3<f32>, radius: f32) -> vec3<f32> {
-  return source_brdf_kept(s, n, v, l, to_light, radius, 1.0, surface_multiscatter(s, n, v));
+// surface; `l` towards it) on `s`, shaded along `n` on a surface whose own
+// normal is `geo` ([`shadow_terminator`]): its highlight from the
+// representative point with Karis's normalization, a point light's at
+// radius 0.
+fn source_brdf(s: Surface, n: vec3<f32>, geo: vec3<f32>, v: vec3<f32>, l: vec3<f32>, to_light: vec3<f32>, radius: f32) -> vec3<f32> {
+  return source_brdf_kept(s, n, geo, v, l, to_light, radius, 1.0, surface_multiscatter(s, n, v));
 }
 
 // source_brdf with `kept` of its diffuse light (and what passes through a
 // leaf): a static light's past its reach is the far field's
-// (static_far.wgsl). `ms`: the surface's [`multiscatter`] along `n`.
-fn source_brdf_kept(s: Surface, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, to_light: vec3<f32>, radius: f32, kept: f32, ms: vec3<f32>) -> vec3<f32> {
+// (static_far.wgsl). `ms`: the surface's [`multiscatter`] along `n`. What
+// the surface reflects takes the terminator; what a leaf lets through
+// from behind does not.
+fn source_brdf_kept(s: Surface, n: vec3<f32>, geo: vec3<f32>, v: vec3<f32>, l: vec3<f32>, to_light: vec3<f32>, radius: f32, kept: f32, ms: vec3<f32>) -> vec3<f32> {
   var ls = l;
   var energy = 1.0;
   if (radius > 0.0) {
@@ -687,9 +686,10 @@ fn source_brdf_kept(s: Surface, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, to_lig
   let f = f_schlick(h_dot_v, s.f0);
   let spec = d * v_ggx(n_dot_v, n_dot_ls, a) * f * ms * energy;
   let kd = (vec3<f32>(1.0) - f) * (1.0 - s.metallic);
-  var base = (kd * s.albedo / PI * kept + spec) * n_dot_l + leaf_transmission(s, n, v, l) * kept;
+  let terminator = shadow_terminator(n, geo, l);
+  var base = (kd * s.albedo / PI * kept + spec) * n_dot_l * terminator + leaf_transmission(s, n, v, l) * kept;
   if (radius > 0.0) {
-    base = kd * s.albedo / PI * n_dot_l * kept + spec * n_dot_ls + leaf_transmission(s, n, v, l) * kept;
+    base = (kd * s.albedo / PI * n_dot_l * kept + spec * n_dot_ls) * terminator + leaf_transmission(s, n, v, l) * kept;
   }
   if (s.coat <= 0.0) { return base; }
   // The coat: GGX with 4% dielectric reflectance and height-correlated
@@ -713,9 +713,11 @@ fn source_brdf_kept(s: Surface, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, to_lig
   return base * (1.0 - fc) + vec3<f32>(dc * vc * fc * c_dot_l * coat_energy);
 }
 
-// The sun on `s` (`l` towards it): its disc, [`SUN_RADIUS`].
+// The sun on `s` (`l` towards it): its disc, [`SUN_RADIUS`], on a surface
+// shaded along its own normal `n` (a bumped one takes [`source_brdf`] with
+// its geometric normal).
 fn brdf(s: Surface, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>) -> vec3<f32> {
-  return source_brdf(s, n, v, l, l, SUN_RADIUS);
+  return source_brdf(s, n, n, v, l, l, SUN_RADIUS);
 }
 
 // The frame's material style (og.MaterialStyle; frame.toon,
@@ -841,20 +843,22 @@ fn style_sun_of(sunlit: vec3<f32>, s: Surface, n: vec3<f32>, l: vec3<f32>, shado
 // surface's own `irradiance` along its normal: under toon mixed towards one
 // flat colour, the light from above and below averaged (MToon's equalised
 // ambient; frame.toon.y 0 flat, 1 as given), so the bands sit on flat
-// colour. No screen derivatives.
-fn style_irradiance(irradiance: vec3<f32>, p: vec3<f32>) -> vec3<f32> {
+// colour; both from the probe GI's gather `gi` at the point where it
+// reaches (frame.wgsl ambient_light_from), so a toon room stays as dark as
+// its walls make it. No screen derivatives.
+fn style_irradiance(irradiance: vec3<f32>, p: vec3<f32>, gi: GiSample) -> vec3<f32> {
   if (!style_toon() || frame.toon.y >= 1.0) { return irradiance; }
   let up = vec3<f32>(0.0, 1.0, 0.0);
-  let flat_env = 0.5 * (ambient_light_level(up, p) + ambient_light_level(-up, p));
-  let flat_hemi = 0.5 * (frame.hemi_sky.rgb + frame.hemi_ground.rgb) * frame.hemi_sky.w;
-  return mix(flat_env * frame.params.x + flat_hemi, irradiance, frame.toon.y);
+  let flat_env = 0.5 * (ambient_light_from(up, p, gi) + ambient_light_from(-up, p, gi));
+  return mix(flat_env, irradiance, frame.toon.y);
 }
 
 // A point or spot light's light along `l` under the style: the BRDF (`ms`
-// the surface's [`multiscatter`]), or under toon the bands, hard-edged.
-fn style_local(s: Surface, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, shadow: f32, ms: vec3<f32>) -> vec3<f32> {
+// the surface's [`multiscatter`], `geo` its geometric normal), or under
+// toon the bands, hard-edged.
+fn style_local(s: Surface, n: vec3<f32>, geo: vec3<f32>, v: vec3<f32>, l: vec3<f32>, shadow: f32, ms: vec3<f32>) -> vec3<f32> {
   if (style_toon()) {
     return mix(s.albedo, s.f0, s.metallic) / PI * style_bands(max(dot(n, l), 0.0) * shadow, 0.0);
   }
-  return source_brdf_kept(s, n, v, l, l, 0.0, 1.0, ms) * shadow;
+  return source_brdf_kept(s, n, geo, v, l, l, 0.0, 1.0, ms) * shadow;
 }

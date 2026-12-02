@@ -1,0 +1,425 @@
+//! What a plant is grown from: its levels of branches, its crown, its bark,
+//! its leaves and flowers, an optional authored skeleton, and the one set
+//! of limits every caller (the cook's `file.model` plant, og.procgen.plant)
+//! is checked against ([`Plant::check`]).
+
+use crate::generators::Mesh;
+
+use glam::DVec3;
+
+/// The trunk and three levels of branches.
+pub const LEVELS: usize = 4;
+
+/// What one ez-tree unit is in metres: its presets (a trunk 37 long and
+/// 1.4 thick for a medium oak) are about this scale, and the two rules
+/// that read a radius (`gnarliness` and `force`) read it in these units.
+pub const UNIT: f64 = 0.2;
+
+/// The most branches and leaves a plant grows.
+pub const MAX_BRANCHES: u64 = 20_000;
+pub const MAX_LEAVES: u64 = 120_000;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Growth {
+    /// Every branch continues from its own end, a level deeper.
+    Deciduous,
+    /// Branches end in a point and are shorter the higher they leave
+    /// their parent: a conifer's cone.
+    Evergreen,
+}
+
+/// One level of branches: 0 the trunk.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Level {
+    /// Its length (m).
+    pub length: f64,
+    /// The trunk's radius at its foot (m); a branch's as a share of its
+    /// parent's radius where it leaves it.
+    pub radius: f64,
+    /// Sections along it and sides round it.
+    pub sections: u32,
+    pub segments: u32,
+    /// How much of its radius is gone by its end (0..1).
+    pub taper: f64,
+    /// How far each section wanders from the last (radians, more on thin
+    /// branches).
+    pub gnarliness: f64,
+    /// The turn round its own axis each section (radians).
+    pub twist: f64,
+    /// The branches a branch of this level grows (unused at the last level).
+    pub children: u32,
+    /// Its angle from its parent (degrees; unused for the trunk).
+    pub angle: f64,
+    /// Where along its parent the first of them may grow (0..1; unused
+    /// for the trunk).
+    pub start: f64,
+}
+
+/// The volume a crown fills: its limbs bend back into it and stop past it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CrownShape {
+    /// Round to oval: most broadleaves.
+    Ellipsoid,
+    /// Widest at its foot, to a point: a conifer.
+    Cone,
+    /// As wide from foot to top: a poplar, a cypress.
+    Column,
+    /// Wide and flat on top: an acacia, a stone pine.
+    Umbrella,
+    /// Round on top, its sides hanging below the crown's foot: a willow.
+    Weeping,
+}
+
+/// How a crown fills its volume.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Crown {
+    /// Its shape; `None`: a cone for an evergreen, else an ellipsoid.
+    pub shape: Option<CrownShape>,
+    /// How deep its leaves reach in from its surface (0..1): 0 a thin
+    /// shell of leaves round a bare inside, 1 leafy through.
+    pub density: f64,
+    /// How strongly limbs compete for space and light (0..1): 0 they
+    /// grow as their levels say; above it each grows towards the
+    /// emptier, brighter side, bends back into the crown, and the shaded
+    /// inside keeps fewer leaves.
+    pub competition: f64,
+}
+
+/// The pattern a bark's texture draws.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BarkPattern {
+    /// Fine streaks: a beech, a young stem.
+    Smooth,
+    /// Deep ridges along the stem: an oak, a pine's lower trunk.
+    Furrowed,
+    /// Scales parted by cracks: a pine, a spruce.
+    Plates,
+    /// Pale bark peeling in bands round the stem: a birch, a plane.
+    Peeling,
+    /// Rings round the stem: a bamboo, a palm, a cherry.
+    Ringed,
+}
+
+/// The wood's surface.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Bark {
+    /// Linear colour the texture is tinted by.
+    pub color: [f32; 3],
+    pub roughness: f32,
+    pub pattern: BarkPattern,
+}
+
+/// How the crown's leaves are drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Canopy {
+    /// Each leaf near, leaf-cluster cards farther (a realistic look).
+    Leaves,
+    /// Solid flat-shaded masses of the leaves' extent (a faceted look).
+    Masses,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LeafShape {
+    /// A pointed leaf cupped along its midrib: six vertices, no texture.
+    Blade,
+    /// A conifer's tuft: four thin needles fanned in a cone round the
+    /// leaf's stem (the cone's half-width a share of their length,
+    /// `width`), sharing one root vertex: four triangles, no texture.
+    Needles,
+    /// A conifer's needle cluster as two crossed cards, the first facing
+    /// as the leaf faces, for an alpha texture of a branchlet's needles
+    /// ([`super::tuft_texture`]; uv 0..1, the twig's foot at the bottom).
+    Tuft,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Leaves {
+    pub shape: LeafShape,
+    /// Leaves along each last-level branch (a deciduous one adds one at
+    /// its end, where they grow that far).
+    pub count: u32,
+    /// The part of the branch they grow along (0..1 each): 0 to 0.2 is a
+    /// rosette at a stem's foot, 0.5 to 1 leaves a bough's inner half bare.
+    pub start: f64,
+    pub end: f64,
+    /// Their angle from the branch (degrees).
+    pub angle: f64,
+    /// How far a leaf's face turns from the branch's side towards the
+    /// sky (0..1): 0 as it grows, 1 flat to the light, as most broadleaves
+    /// hold theirs.
+    pub facing: f64,
+    /// The rows the leaves stand in round the branch: 0 anywhere round
+    /// it; 2 in two rows, one to each side of it and level with the
+    /// ground (a palm's or a fern's frond, a conifer's flat spray); more
+    /// are spaced evenly round it from there.
+    pub rows: u32,
+    /// A leaf's length (m) and its width as a share of it.
+    pub size: f64,
+    pub width: f64,
+    /// Each leaf's size varies by this share either way (0..1).
+    pub size_variance: f64,
+    /// Linear colours: each leaf takes one between the two, lighter or
+    /// darker by `color_variation` (0..1).
+    pub color: [f32; 3],
+    pub color2: [f32; 3],
+    pub color_variation: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Flowers {
+    /// The share of last-level branch ends that flower (0..1).
+    pub share: f64,
+    /// More flowers along each last-level branch.
+    pub count: u32,
+    pub petals: u32,
+    /// A petal's length (m) and its width as a share of it.
+    pub size: f64,
+    pub width: f64,
+    /// How far the petals lift from flat (degrees: 0 a daisy, 60 a tulip).
+    pub cup: f64,
+    /// Linear colours: each flower takes one between the two.
+    pub color: [f32; 3],
+    pub color2: [f32; 3],
+    pub center_color: [f32; 3],
+}
+
+/// An authored limb, parent before child. Radii and centres share ring indices.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Branch {
+    pub parent: i32,
+    pub path: Vec<DVec3>,
+    pub radii: Vec<f64>,
+    pub segments: u32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Plant {
+    pub seed: u32,
+    pub growth: Growth,
+    /// Levels of branches past the trunk, 0 to 3.
+    pub levels: u32,
+    pub level: [Level; LEVELS],
+    /// The direction branches bend towards (away, with a negative
+    /// strength: a conifer's drooping boughs) and how fast.
+    pub force_direction: DVec3,
+    pub force_strength: f64,
+    pub crown: Crown,
+    pub bark: Bark,
+    pub canopy: Canopy,
+    pub leaves: Option<Leaves>,
+    pub flowers: Option<Flowers>,
+    /// Authored trunk ring centres in metres; children grow from this
+    /// curve instead of a wandering trunk. Empty uses procedural growth.
+    pub path: Vec<DVec3>,
+    /// Complete authored skeleton, exclusive with `path` and procedural growth.
+    pub branches: Vec<Branch>,
+    /// Optional box that keeps centreline rings; foliage can extend beyond it.
+    pub bounds: Option<[DVec3; 2]>,
+    /// Unit foliage pieces: x across, y along, z facing; transformed by
+    /// each leaf/flower's declared length and width. Wind stays generated.
+    pub leaf_mesh: Option<Mesh>,
+    pub flower_mesh: Option<Mesh>,
+}
+
+impl Default for Level {
+    fn default() -> Self {
+        Level {
+            length: 1.0,
+            radius: 0.6,
+            sections: 4,
+            segments: 4,
+            taper: 0.6,
+            gnarliness: 0.1,
+            twist: 0.0,
+            children: 3,
+            angle: 50.0,
+            start: 0.3,
+        }
+    }
+}
+
+impl Default for Crown {
+    fn default() -> Self {
+        Crown {
+            shape: None,
+            density: 0.5,
+            competition: 0.6,
+        }
+    }
+}
+
+impl Default for Bark {
+    fn default() -> Self {
+        Bark {
+            color: [0.16, 0.115, 0.08],
+            roughness: 0.9,
+            pattern: BarkPattern::Furrowed,
+        }
+    }
+}
+
+impl Default for Leaves {
+    fn default() -> Self {
+        Leaves {
+            shape: LeafShape::Blade,
+            count: 24,
+            start: 0.1,
+            end: 1.0,
+            angle: 45.0,
+            facing: 0.7,
+            rows: 0,
+            size: 0.22,
+            width: 0.55,
+            size_variance: 0.35,
+            color: [0.07, 0.17, 0.035],
+            color2: [0.13, 0.25, 0.05],
+            color_variation: 0.3,
+        }
+    }
+}
+
+impl Default for Flowers {
+    fn default() -> Self {
+        Flowers {
+            share: 1.0,
+            count: 0,
+            petals: 5,
+            size: 0.04,
+            width: 0.6,
+            cup: 20.0,
+            color: [1.0, 1.0, 1.0],
+            color2: [1.0, 1.0, 1.0],
+            center_color: [1.0, 0.7, 0.05],
+        }
+    }
+}
+
+impl Default for Plant {
+    /// A broadleaf tree about 8 m tall with a round crown.
+    fn default() -> Self {
+        let level =
+            |length, radius, sections, segments, gnarliness, children, angle, start| Level {
+                length,
+                radius,
+                sections,
+                segments,
+                gnarliness,
+                children,
+                angle,
+                start,
+                ..Level::default()
+            };
+        Plant {
+            seed: 1,
+            growth: Growth::Deciduous,
+            levels: 3,
+            level: [
+                level(4.2, 0.2, 8, 8, 0.05, 6, 0.0, 0.0),
+                level(2.4, 0.7, 6, 6, 0.12, 4, 52.0, 0.45),
+                level(1.6, 0.65, 4, 4, 0.14, 3, 48.0, 0.2),
+                level(0.9, 0.7, 2, 3, 0.12, 0, 40.0, 0.15),
+            ],
+            force_direction: DVec3::Y,
+            force_strength: 0.015,
+            crown: Crown::default(),
+            bark: Bark::default(),
+            canopy: Canopy::Leaves,
+            leaves: Some(Leaves::default()),
+            flowers: None,
+            path: Vec::new(),
+            branches: Vec::new(),
+            bounds: None,
+            leaf_mesh: None,
+            flower_mesh: None,
+        }
+    }
+}
+
+impl Plant {
+    /// Its crown's shape, its growth's when it names none.
+    pub fn crown_shape(&self) -> CrownShape {
+        self.crown.shape.unwrap_or(match self.growth {
+            Growth::Evergreen => CrownShape::Cone,
+            Growth::Deciduous => CrownShape::Ellipsoid,
+        })
+    }
+
+    /// The limits every plant is held to, whoever describes it: refuses
+    /// the first number outside them, naming it.
+    pub fn check(&self) -> Result<(), String> {
+        let range = |name: &str, v: f64, lo: f64, hi: f64| {
+            if v.is_finite() && v >= lo && v <= hi {
+                Ok(())
+            } else {
+                Err(format!("plant {name} must be {lo} to {hi}, not {v}"))
+            }
+        };
+        let colour = |name: &str, c: [f32; 3]| {
+            if c.iter().all(|v| v.is_finite() && *v >= 0.0) {
+                Ok(())
+            } else {
+                Err(format!("plant {name} must be finite and nonnegative"))
+            }
+        };
+        if self.levels > 3 {
+            return Err(format!("plant levels must be 0 to 3, not {}", self.levels));
+        }
+        for (i, l) in self.level.iter().enumerate() {
+            let at = |f: &str| format!("level {i} {f}");
+            range(&at("length"), l.length, 0.0, 200.0)?;
+            range(&at("radius"), l.radius, 0.0, 20.0)?;
+            range(&at("sections"), f64::from(l.sections), 1.0, 64.0)?;
+            range(&at("segments"), f64::from(l.segments), 3.0, 32.0)?;
+            range(&at("taper"), l.taper, 0.0, 1.0)?;
+            range(&at("gnarliness"), l.gnarliness, -2.0, 2.0)?;
+            range(
+                &at("twist"),
+                l.twist,
+                -std::f64::consts::PI,
+                std::f64::consts::PI,
+            )?;
+            range(&at("children"), f64::from(l.children), 0.0, 400.0)?;
+            range(&at("angle"), l.angle, 0.0, 175.0)?;
+            range(&at("start"), l.start, 0.0, 1.0)?;
+        }
+        if !self.force_direction.is_finite() {
+            return Err("plant force direction must be finite".into());
+        }
+        range("force strength", self.force_strength, -2.0, 2.0)?;
+        range("crown density", self.crown.density, 0.0, 1.0)?;
+        range("crown competition", self.crown.competition, 0.0, 1.0)?;
+        colour("bark colour", self.bark.color)?;
+        range("bark roughness", f64::from(self.bark.roughness), 0.0, 1.0)?;
+        if let Some(l) = &self.leaves {
+            range("leaves count", f64::from(l.count), 0.0, 2000.0)?;
+            range("leaves start", l.start, 0.0, 1.0)?;
+            range("leaves end", l.end, l.start, 1.0)?;
+            range("leaves angle", l.angle, 0.0, 175.0)?;
+            range("leaves facing", l.facing, 0.0, 1.0)?;
+            range("leaves rows", f64::from(l.rows), 0.0, 16.0)?;
+            range("leaves size", l.size, 0.001, 20.0)?;
+            range("leaves width", l.width, 0.02, 4.0)?;
+            range("leaves size variance", l.size_variance, 0.0, 1.0)?;
+            colour("leaves colour", l.color)?;
+            colour("leaves colour2", l.color2)?;
+            range(
+                "leaves colour variation",
+                f64::from(l.color_variation),
+                0.0,
+                1.0,
+            )?;
+        }
+        if let Some(f) = &self.flowers {
+            range("flowers share", f.share, 0.0, 1.0)?;
+            range("flowers count", f64::from(f.count), 0.0, 200.0)?;
+            range("flowers petals", f64::from(f.petals), 1.0, 32.0)?;
+            range("flowers size", f.size, 0.001, 5.0)?;
+            range("flowers width", f.width, 0.02, 4.0)?;
+            range("flowers cup", f.cup, 0.0, 90.0)?;
+            colour("flowers colour", f.color)?;
+            colour("flowers colour2", f.color2)?;
+            colour("flowers centre colour", f.center_color)?;
+        }
+        Ok(())
+    }
+}

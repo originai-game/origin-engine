@@ -1,0 +1,193 @@
+
+// ── Terrain stamps ──────────────────────────────────────────────────────
+// A mesh drawn as part of the terrain (terrain.rs TerrainStampDraw): its
+// own geometry, shaded by `terrain_look` at its world point with its own
+// normal choosing the layers (the slope rules put rock on its faces and
+// the ground's layers on its top), the control map read at the point's
+// xz. Within `blend` metres above the ground under it the normal turns
+// to the ground's, and the far grass tint comes in, so where it meets the
+// terrain both are the same function of the same inputs: no seam (the
+// runtime-virtual-texture blend without the texture). Never cut by the
+// terrain's holes (a hole stamp cuts them under it).
+
+@group(2) @binding(0) var<uniform> stamp: TerrainStampUniform;
+
+struct StampIn {
+  @location(0) position: vec3<f32>,
+  @location(1) normal: vec3<f32>,
+};
+
+struct StampOut {
+  @builtin(position) clip: vec4<f32>,
+  @location(0) world: vec3<f32>,
+  @location(1) normal: vec3<f32>,
+  @location(2) cur_clip: vec4<f32>,
+  @location(3) prev_clip: vec4<f32>,
+};
+
+@vertex
+fn vs_stamp(v: StampIn) -> StampOut {
+  let p = (stamp.model * vec4<f32>(v.position, 1.0)).xyz;
+  var o: StampOut;
+  o.clip = frame.view_proj * vec4<f32>(p, 1.0);
+  o.world = p;
+  o.normal = stamp.normal * v.normal;
+  o.cur_clip = terrain.view_proj * vec4<f32>(p, 1.0);
+  o.prev_clip = terrain.prev_view_proj * vec4<f32>(p, 1.0);
+  return o;
+}
+
+// The ground under a stamp's fragment: the layer rule its blend takes
+// (the ground's and the face's own, `Rule`), the normal it is shaded and
+// weathered by, and the blend's share.
+struct StampGround {
+  rule: Rule,
+  // The face's normal turned towards the ground's within the band, as far
+  // as the face already lies along the ground: a level foot meets the
+  // ground without a seam, a wall keeps its own facing (turned up, the
+  // band's strip of wall caught the sun like the ground).
+  normal: vec3<f32>,
+  ground: f32,
+  // How much of the fragment is a face under the ground's surface (a
+  // cave's): surface-only layers do not show there (`Lay.under`).
+  under: f32,
+  local: vec3<f32>,
+  // The ground's point it reads (the terrain's space).
+  reads: vec3<f32>,
+};
+
+// The ground it meets is read a cell and a half outwards along the mesh's
+// normal across the terrain: under a wall's foot the field is carved
+// below the mesh (og.terrain.stamp's depth), and the ground the eye sees
+// meeting the wall is the uncarved ground just outside it. A face turned
+// up reads the ground straight under it.
+fn stamp_ground(p: vec3<f32>, n_mesh: vec3<f32>) -> StampGround {
+  let local = (stamp.to_terrain * vec4<f32>(p, 1.0)).xyz;
+  let n_local = (stamp.to_terrain * vec4<f32>(n_mesh, 0.0)).xyz;
+  let out = n_local.xz / max(length(n_local), 1e-6) * 1.5 * terrain_cell();
+  let s = (local.xz + out - terrain_min()) / terrain_cell();
+  let m = terrain_maps_from(resident_from(0u, s), s, dpdxFine(s), dpdyFine(s), true);
+  let above = (local.y - m.height) * stamp.params.y;
+  let n_ground = normalize(terrain.normal * m.normal);
+  var o: StampGround;
+  // Wholly the ground within a third of the band from the ground's
+  // surface, so its foot is the ground it meets; then the mesh's own look
+  // takes over smoothly up to the band's top, above it and below it
+  // alike: a cave's walls under the terrain's holes
+  // (og.procgen.terrainVolume) are rock, not the ground over them. The
+  // top wanders between three quarters of the band and a quarter more
+  // over patches a metre or two along the foot (the terrain's own
+  // metres), so the ground climbs the mesh unevenly instead of standing
+  // round it as a level skirt.
+  let band = stamp.params.x;
+  let top = band * (0.75 + 0.5 * value_noise(local.xz * (1.0 / 1.6) + vec2<f32>(31.7, 7.3)));
+  o.ground = select(0.0, 1.0 - smoothstep(top / 3.0, top, abs(above)), band > 0.0);
+  let along = smoothstep(0.5, 0.9, dot(n_mesh, n_ground));
+  o.normal = normalize(mix(n_mesh, n_ground, o.ground * along));
+  // Past the band: the stamp's own layer alone where it names one (a
+  // cliff's rock, whatever the slope rules lay at that normal), else all
+  // channels open; within it the ground's rule, its weights blended in.
+  let own = i32(stamp.params.z) - 1;
+  var past: array<vec4<f32>, 4>;
+  for (var k = 0u; k < 4u; k++) {
+    past[k] = vec4<f32>(1.0);
+    if (own >= 0) {
+      past[k] = select(vec4<f32>(0.0), vec4<f32>(1.0), vec4<i32>(i32(k) * 4) + vec4<i32>(0, 1, 2, 3) == vec4<i32>(own));
+    }
+  }
+  o.rule = Rule(n_mesh, past, n_ground, m.control, o.ground);
+  o.under = select(0.0, 1.0 - o.ground, above < 0.0);
+  o.local = local;
+  o.reads = vec3<f32>(local.x + out.x, local.y, local.z + out.y);
+  return o;
+}
+
+// How a stamp lays the layers on its mesh: by the mesh's own normal,
+// whichever layers the blend picks (the ground's layer laid by the
+// ground's normal would be read from above onto a wall: one texel's
+// column streaked up the band).
+fn stamp_lay(n_mesh: vec3<f32>, under: f32) -> Lay {
+  return Lay(normalize(n_mesh), under);
+}
+
+// The share of the sky a stamp's fragment sees past the height field
+// around it (`local`, the terrain's space): per azimuth of eight (four at
+// RenderQuality.terrain low), the steepest rise of the ground over it at
+// 1, 2, 4, 8, 16 and 32 cells out (the first three at low),
+// the slice open from that elevation up, cosine weighted (cos² of it), as
+// the horizon map's `horizon_occlusion` reads the ground's. A hole's cell
+// counts at the height it was cut from: the hole mask covers the cave's
+// roof as well as its openings (the volume replaces the ground in a band
+// round it), so under a hill every slice is shut and a cave's interior
+// sees the sky only where the ground around falls away, as at its mouth.
+// The sun into it is the cascades' shadow.
+fn stamp_sky(local: vec3<f32>) -> f32 {
+  let cell = terrain_cell();
+  let at = (local.xz - terrain_min()) / cell;
+  var open = 0.0;
+  let azimuths = u32(terrain.quality.w);
+  let steps = azimuths * 3u / 4u;
+  for (var k = 0u; k < azimuths; k++) {
+    let a = f32(k) * (2.0 * PI / f32(azimuths));
+    let dir = vec2<f32>(cos(a), sin(a));
+    var rise = 0.0;
+    var d = 1.0;
+    for (var j = 0u; j < steps; j++) {
+      let s = at + dir * d;
+      let h = terrain_height_from(resident_from(0u, s), s);
+      rise = max(rise, (h - local.y) / (d * length(dir * cell)));
+      d *= 2.0;
+    }
+    open += 1.0 / (1.0 + rise * rise);
+  }
+  return open / f32(azimuths);
+}
+
+// The tone of a stamp's own rock at `local` (the terrain's space), past its
+// blend (`k`): bands every `params.w` metres up it, each its own shade and
+// waving along the face as its beds do, over patches metres wide, so a cliff
+// of one layer reads as strata at any distance instead of one grey.
+fn stamp_strata(local: vec3<f32>, k: f32) -> vec3<f32> {
+  let band = stamp.params.w;
+  if (band <= 0.0 || k <= 0.0) { return vec3<f32>(1.0); }
+  let along = (local.x + local.z) * 0.7071;
+  let b = (local.y + band * 0.45 * (value_noise(vec2<f32>(along / 13.0, 3.5)) - 0.5)) / band;
+  let i = floor(b);
+  let h0 = hex_hash(vec2<i32>(i32(i), 911));
+  let h1 = hex_hash(vec2<i32>(i32(i) + 1, 911));
+  let edge = smoothstep(0.85, 1.0, b - i);
+  let shade = mix(h0.x, h1.x, edge);
+  let warm = mix(h0.y, h1.y, edge);
+  let tone = vec3<f32>(0.8, 0.79, 0.77) + vec3<f32>(0.34, 0.32, 0.28) * shade + vec3<f32>(0.06, 0.02, -0.04) * (warm - 0.5);
+  let blotch = 0.86 + 0.28 * value_noise(vec2<f32>(along / 9.0, local.y / 11.0));
+  return mix(vec3<f32>(1.0), tone * blotch, k);
+}
+
+@fragment
+fn fs_stamp(in: StampOut) -> @location(0) vec4<f32> {
+  let p = in.world;
+  let dpx = dpdxFine(p);
+  let dpy = dpdyFine(p);
+  let g = stamp_ground(p, normalize(in.normal));
+  var look = terrain_look(p, g.normal, g.rule, stamp_lay(in.normal, g.under), g.normal, 0.0, dpx, dpy);
+  look.albedo *= stamp_strata(g.local, 1.0 - g.ground);
+  // The field's blades stand only at the very foot: their tint fades
+  // out over the blend's lower part, the ground's own layers on above it.
+  let lush = g.ground * g.ground;
+  var grass = grass_far(look.albedo, p, g.local, g.normal, g.rule.ground_control, max(length(dpx), length(dpy)));
+  grass.albedo = mix(look.albedo, grass.albedo, lush);
+  grass.light = mix(vec2<f32>(1.0), grass.light, lush);
+  grass.through *= lush;
+  // Its own faces see the sky the height field leaves them (`stamp_sky`;
+  // within the band the ground's horizon map, terrain_shade).
+  let open = mix(stamp_sky(g.local), 1.0, g.ground);
+  return terrain_shade(in.clip.xy, p, resident_from(0u, (g.reads.xz - terrain_min()) / terrain_cell()), g.ground, grass, look.normal, look.roughness, g.normal, normalize(in.normal), look.height, open);
+}
+
+@fragment
+fn fs_stamp_prepass(in: StampOut) -> TerrainPrepass {
+  let p = in.world;
+  let g = stamp_ground(p, normalize(in.normal));
+  let roughness = terrain_roughness(p, g.rule, stamp_lay(in.normal, g.under), dpdxFine(p), dpdyFine(p));
+  return terrain_prepass_out(in.clip.xy, p, g.normal, g.normal, roughness, in.cur_clip, in.prev_clip);
+}

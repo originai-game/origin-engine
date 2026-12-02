@@ -1,0 +1,579 @@
+//! A plant's skeleton: its limbs, and where its leaves and flowers grow.
+//!
+//! The growth rules are ez-tree's (MIT, Daniel Greenheck 2024;
+//! third_party/vegetation/ez-tree.LICENSE): each branch is a run of
+//! sections that wander (`gnarliness`), turn (`twist`) and bend towards a
+//! direction (`force`), and grows children at stratified places and turns
+//! round it; a deciduous branch also continues from its own end, an
+//! evergreen's children shorten towards its top. Rewritten here in metres,
+//! on quaternions, with the engine's seeded [`Rng`] and `double` maths, so
+//! a seed grows the same plant on every host.
+//!
+//! On top of them the crown competes for space and light (the crown's
+//! `competition` above 0, a procedural plant): the plant grows once as
+//! its levels say, the crown's envelope is fitted to where that growth
+//! reached ([`Envelope::fit`]), and it grows again inside it, each child
+//! leaving its parent at the brighter, emptier of a few turns round it,
+//! each limb bending back in where it would leave the envelope and ending
+//! past it, and each leaf kept with the light that reaches it, so the
+//! crown fills its volume, dense outside and sparse within (Runions,
+//! Lane and Prusinkiewicz 2007's space colonisation, as a steer on the
+//! ez-tree rules rather than a replacement of them).
+
+use super::crown::{Envelope, Space};
+use super::desc::{Growth, LEVELS, MAX_BRANCHES, MAX_LEAVES, Plant, UNIT};
+use super::skeleton::{Topology, inside};
+
+use glam::{DQuat, DVec3};
+use og_core::math::double;
+use og_core::rng::Rng;
+
+pub(super) struct Section {
+    pub origin: DVec3,
+    pub q: DQuat,
+    pub radius: f64,
+}
+
+/// What a limb and everything on it sways about.
+#[derive(Clone, Copy)]
+pub(super) struct Sway {
+    pub pivot: DVec3,
+    pub stiffness: f64,
+}
+
+pub(super) struct Limb {
+    pub sections: Vec<Section>,
+    pub segments: u32,
+    pub base_radius: f64,
+    pub sway: Sway,
+    pub level: usize,
+    /// The limb it leaves and that limb's radius where it leaves it
+    /// (`None` for the trunk).
+    pub parent: Option<(usize, f64)>,
+}
+
+/// A leaf or a flower: where it grows, its orientation and size, what it
+/// sways with, the limb it grows on and how far along, and the light that
+/// reaches it in the crown (0..1).
+pub(super) struct Leaf {
+    pub origin: DVec3,
+    pub q: DQuat,
+    pub size: f64,
+    pub sway: Sway,
+    pub limb: usize,
+    pub at: f64,
+    pub exposure: f64,
+}
+
+pub(super) struct Skeleton {
+    pub limbs: Vec<Limb>,
+    pub leaves: Vec<Leaf>,
+    pub flowers: Vec<Leaf>,
+    pub envelope: Option<Envelope>,
+}
+
+struct Bud {
+    origin: DVec3,
+    q: DQuat,
+    length: f64,
+    radius: f64,
+    level: usize,
+    sections: u32,
+    segments: u32,
+    sway: Sway,
+    authored: Option<usize>,
+    parent: Option<(usize, f64)>,
+}
+
+/// A turn of `angle` round the unit `axis`.
+pub(super) fn turn(axis: DVec3, angle: f64) -> DQuat {
+    let (s, c) = double::sin_cos(0.5 * angle);
+    DQuat::from_xyzw(axis.x * s, axis.y * s, axis.z * s, c)
+}
+
+/// The turn taking unit `a` to unit `b` (the identity when they agree,
+/// a half turn round x when they oppose).
+pub(super) fn arc(a: DVec3, b: DVec3) -> DQuat {
+    let axis = a.cross(b);
+    let s = axis.length();
+    if s < 1e-12 {
+        return if a.dot(b) >= 0.0 {
+            DQuat::IDENTITY
+        } else {
+            turn(DVec3::X, double::PI)
+        };
+    }
+    turn(axis / s, double::atan2(s, a.dot(b)))
+}
+
+/// Between two orientations, without a transcendental.
+fn between(a: DQuat, b: DQuat, t: f64) -> DQuat {
+    let b = if a.dot(b) < 0.0 { -b } else { b };
+    (a * (1.0 - t) + b * t).normalize()
+}
+
+/// A place `at` (0..1) along a branch's sections.
+fn along(sections: &[Section], at: f64) -> Section {
+    let last = sections.len() - 1;
+    let f = at.clamp(0.0, 1.0) * last as f64;
+    let i = (f.floor() as usize).min(last);
+    let (a, b) = (&sections[i], &sections[(i + 1).min(last)]);
+    let t = f - i as f64;
+    Section {
+        origin: a.origin.lerp(b.origin, t),
+        q: between(a.q, b.q, t),
+        radius: a.radius + (b.radius - a.radius) * t,
+    }
+}
+
+/// `0..count` shuffled (Fisher-Yates).
+fn shuffled(count: usize, rng: &mut Rng) -> Vec<usize> {
+    let mut v: Vec<usize> = (0..count).collect();
+    for k in (1..count).rev() {
+        let r = ((rng.next_f64() * (k + 1) as f64).floor() as usize).min(k);
+        v.swap(k, r);
+    }
+    v
+}
+
+/// The orientation of something leaving a branch whose own is `q`, turned
+/// `round` radians round it and `angle` degrees from it.
+fn leaving(q: DQuat, round: f64, angle: f64) -> DQuat {
+    (q * turn(DVec3::Y, round) * turn(DVec3::X, angle * double::PI / 180.0)).normalize()
+}
+
+/// `count` places along a branch from `start` to `end` and turns round it,
+/// both stratified (a slot each, jittered) and paired at random, so they
+/// are spread without a spiral: each as (where along, the branch there,
+/// the turn round it).
+fn spread(
+    sections: &[Section],
+    count: u32,
+    (start, end): (f64, f64),
+    rows: u32,
+    rng: &mut Rng,
+) -> Vec<(f64, Section, f64)> {
+    let count = count as usize;
+    let offset = rng.next_f64();
+    let start = start.clamp(0.0, 1.0);
+    let step = (end.clamp(start, 1.0) - start) / count.max(1) as f64;
+    let slots = shuffled(count, rng);
+    (0..count)
+        .map(|i| {
+            let at = start + (i as f64 + rng.next_f64()) * step;
+            let s = along(sections, at);
+            let jitter = rng.range(-0.5, 0.5);
+            let round = if rows == 0 {
+                double::TAU * (offset + (slots[i] as f64 + jitter) / count as f64)
+            } else {
+                // In rows, taken in turn along the branch: the first to
+                // its side, where the ground's level crosses it (anywhere
+                // round a branch that stands upright).
+                let side = (s.q * DVec3::Y).cross(DVec3::Y);
+                let first = if side.length_squared() < 1e-6 {
+                    double::TAU * offset
+                } else {
+                    let local = s.q.inverse() * side.normalize();
+                    double::atan2(local.x, local.z)
+                };
+                first + double::TAU * (i as u32 % rows) as f64 / f64::from(rows) + 0.3 * jitter
+            };
+            (at, s, round)
+        })
+        .collect()
+}
+
+/// How many branches and leaves `p` grows at most.
+fn counts(p: &Plant, topo: &Topology) -> (u64, u64) {
+    let levels = (p.levels as usize).min(LEVELS - 1);
+    let own = u64::from(p.growth == Growth::Deciduous);
+    let (mut at, mut branches) = (1u64, 1u64);
+    for level in p.level.iter().take(levels) {
+        at = at.saturating_mul(u64::from(level.children) + own);
+        branches = branches.saturating_add(at);
+    }
+    let per = p.leaves.map_or(0, |l| u64::from(l.count) + own)
+        + p.flowers
+            .map_or(0, |f| (u64::from(f.count) + 1) * (u64::from(f.petals) + 1));
+    if !p.branches.is_empty() {
+        let terminal = topo.children.iter().filter(|c| c.is_empty()).count() as u64;
+        return (p.branches.len() as u64, terminal * per);
+    }
+    (branches, at.saturating_mul(per))
+}
+
+/// Grows `p`'s skeleton (see the module's doc).
+pub(super) fn grow(p: &Plant, topo: &Topology) -> Result<Skeleton, String> {
+    let (branches, leaves) = counts(p, topo);
+    if branches > MAX_BRANCHES || leaves > MAX_LEAVES {
+        return Err(format!(
+            "grows {branches} branches and {leaves} leaves and petals (at most {MAX_BRANCHES} and {MAX_LEAVES}): fewer children, levels or leaves"
+        ));
+    }
+    let free = run(p, topo, None);
+    // The crown: where the limbs past the trunk and the leaves reached,
+    // from the foot of the lowest limb that leaves the trunk.
+    let trunk_foot = free.limbs[0].sections[0].origin;
+    let base = free
+        .limbs
+        .iter()
+        .filter(|l| l.level == 1)
+        .map(|l| l.sections[0].origin.y)
+        .fold(f64::INFINITY, f64::min);
+    let points: Vec<DVec3> = free
+        .limbs
+        .iter()
+        .filter(|l| l.level >= 1)
+        .flat_map(|l| l.sections.iter().map(|s| s.origin))
+        .chain(free.leaves.iter().map(|l| l.origin))
+        .collect();
+    let envelope = base
+        .is_finite()
+        .then(|| Envelope::fit(p.crown_shape(), &points, [trunk_foot.x, trunk_foot.z], base));
+    let Some(Some(env)) = envelope else {
+        return Ok(free);
+    };
+    let procedural = p.branches.is_empty();
+    if procedural && p.crown.competition > 0.0 {
+        Ok(run(p, topo, Some(&env)))
+    } else {
+        let mut s = free;
+        let shell = 0.25 + 0.75 * p.crown.density;
+        for l in s.leaves.iter_mut().chain(s.flowers.iter_mut()) {
+            l.exposure = env.exposure(l.origin, shell);
+        }
+        s.envelope = Some(env);
+        Ok(s)
+    }
+}
+
+/// Turns a child of `parent_q` tried round its parent when it competes.
+const TRIES: u32 = 5;
+
+/// One growth of `p`: as its levels say, or inside `env` competing for
+/// space ([`grow`]).
+fn run(p: &Plant, topo: &Topology, env: Option<&Envelope>) -> Skeleton {
+    let levels = (p.levels as usize).min(LEVELS - 1);
+    let competition = p.crown.competition.clamp(0.0, 1.0);
+    let shell = 0.25 + 0.75 * p.crown.density.clamp(0.0, 1.0);
+    let mut space = env.map(Space::new);
+    let mut rng = Rng::new(p.seed);
+    // Colours, flowers and the shade's pruning draw from their own
+    // sequences, so changing one leaves the plant's shape alone.
+    let mut flowering = rng.fork("plant flowers");
+    let mut shading = rng.fork("plant shade");
+    let target = p.force_direction.normalize_or(DVec3::Y);
+    let trunk = p.level[0];
+    let authored = p.branches.first();
+    let root = authored.map_or_else(
+        || p.path.first().copied().unwrap_or(DVec3::ZERO),
+        |b| b.path[0],
+    );
+    let mut queue = std::collections::VecDeque::new();
+    queue.push_back(Bud {
+        origin: root,
+        q: DQuat::IDENTITY,
+        length: trunk.length.max(0.0),
+        radius: authored.map_or(trunk.radius.max(1e-4), |b| b.radii[0]),
+        level: 0,
+        sections: if let Some(b) = authored {
+            b.path.len() as u32 - 1
+        } else if p.path.is_empty() {
+            trunk.sections.max(1)
+        } else {
+            p.path.len() as u32 - 1
+        },
+        segments: authored.map_or(trunk.segments.max(3), |b| b.segments),
+        sway: Sway {
+            pivot: root,
+            stiffness: 1.0,
+        },
+        authored: authored.map(|_| 0),
+        parent: None,
+    });
+    let mut limbs: Vec<Limb> = Vec::new();
+    let mut leaves: Vec<Leaf> = Vec::new();
+    let mut flowers: Vec<Leaf> = Vec::new();
+    while let Some(bud) = queue.pop_front() {
+        let l = p.level[bud.level.min(LEVELS - 1)];
+        let authored = bud.authored.map(|i| &p.branches[i]);
+        let path = authored.map_or(
+            if bud.level == 0 {
+                p.path.as_slice()
+            } else {
+                &[]
+            },
+            |b| b.path.as_slice(),
+        );
+        let last_level = bud
+            .authored
+            .map_or(bud.level == levels, |i| topo.children[i].is_empty());
+        let step = bud.length / bud.sections as f64;
+        let mut sections = Vec::with_capacity(bud.sections as usize + 1);
+        let (mut origin, mut q) = (bud.origin, bud.q);
+        // A limb past the trunk that leaves the crown far behind stops.
+        let mut outside = false;
+        for i in 0..=bud.sections {
+            let t = i as f64 / bud.sections as f64;
+            let guided = !path.is_empty();
+            if guided {
+                origin = path[i as usize];
+                let k = (i as usize).min(path.len() - 2);
+                q = arc(DVec3::Y, (path[k + 1] - path[k]).normalize());
+            }
+            let radius = if let Some(b) = authored {
+                b.radii[i as usize]
+            } else if i == bud.sections && last_level {
+                1e-4
+            } else {
+                bud.radius * (1.0 - l.taper.clamp(0.0, 1.0) * t)
+            }
+            .max(1e-4);
+            sections.push(Section { origin, q, radius });
+            if guided {
+                continue;
+            }
+            if let Some(env) = env
+                && bud.level > 0
+                && env.depth(origin) > 1.3
+            {
+                outside = true;
+                break;
+            }
+            origin += q * DVec3::Y * step;
+            // Thin branches wander more (at most four times as much).
+            let units = radius / UNIT;
+            let g = (1.0 / units.sqrt()).clamp(1.0, 4.0) * l.gnarliness;
+            let (gx, gz) = (rng.range(-g, g), rng.range(-g, g));
+            q = q * turn(DVec3::X, gx) * turn(DVec3::Z, gz) * turn(DVec3::Y, l.twist);
+            // Towards the force's direction (up to `full`), or away from it
+            // when negative (up to `PI - full` toward `-target`), never past.
+            let up = q * DVec3::Y;
+            let axis = up.cross(target);
+            let sin_full = axis.length();
+            if sin_full > 1e-6 && p.force_strength != 0.0 {
+                let full = double::atan2(sin_full, up.dot(target));
+                let by = (p.force_strength / units).clamp(-(std::f64::consts::PI - full), full);
+                q = turn(axis / sin_full, by) * q;
+            }
+            // Back into the crown where the next section would leave it.
+            if let Some(env) = env
+                && bud.level > 0
+            {
+                let next = origin + q * DVec3::Y * step;
+                let over = env.depth(next) - 1.0;
+                if over > 0.0 {
+                    let dir = q * DVec3::Y;
+                    let to = arc(dir, env.inward(origin));
+                    let bend = (competition * 3.0 * over).clamp(0.0, 1.0);
+                    q = between(DQuat::IDENTITY, to, bend) * q;
+                }
+            }
+            q = q.normalize();
+        }
+        let kept = sections
+            .iter()
+            .position(|s| !inside(p, s.origin))
+            .unwrap_or(sections.len());
+        let clipped = kept != sections.len() || outside;
+        sections.truncate(kept);
+        if sections.len() < 2 {
+            continue;
+        }
+        if clipped && let Some(s) = sections.last_mut() {
+            s.radius = 1e-4;
+        }
+        let last_level = last_level || clipped;
+        let me = limbs.len();
+        if let Some(space) = &mut space {
+            for w in sections.windows(2) {
+                space.add_segment(w[0].origin, w[1].origin, 1.0);
+            }
+        }
+        let end = sections
+            .last()
+            .map(|s| (s.origin, s.q, s.radius))
+            .expect("a section");
+        // A limb leaving the trunk sways about where it leaves it, stiffer
+        // the thicker it is; everything on it sways with it.
+        let child_sway = |origin: DVec3, radius: f64| {
+            if bud.level == 0 {
+                Sway {
+                    pivot: origin,
+                    stiffness: (0.3 + 0.6 * radius / bud.radius.max(1e-4)).clamp(0.3, 0.9),
+                }
+            } else {
+                bud.sway
+            }
+        };
+        let exposure = |o: DVec3| env.map_or(1.0, |e| e.exposure(o, shell));
+        // A leaf in the crown's shade is kept with the light reaching it.
+        let lit = |o: DVec3, shading: &mut Rng| {
+            let keep = 1.0 - competition * 0.9 * (1.0 - exposure(o));
+            env.is_none() || shading.next_f64() < keep
+        };
+        if p.growth == Growth::Deciduous {
+            if !last_level && authored.is_none() {
+                queue.push_back(Bud {
+                    origin: end.0,
+                    q: end.1,
+                    length: p.level[bud.level + 1].length.max(0.0),
+                    radius: end.2,
+                    level: bud.level + 1,
+                    // Its parent's counts: it grows from its end ring.
+                    sections: bud.sections,
+                    segments: bud.segments,
+                    sway: child_sway(end.0, end.2),
+                    authored: None,
+                    parent: Some((me, end.2)),
+                });
+            } else if last_level && let Some(lv) = p.leaves.as_ref().filter(|lv| lv.end >= 1.0) {
+                let v = lv.size_variance.clamp(0.0, 1.0);
+                let size = lv.size * (1.0 + rng.range(-v, v));
+                if lit(end.0, &mut shading) {
+                    leaves.push(Leaf {
+                        origin: end.0,
+                        q: end.1,
+                        size,
+                        sway: bud.sway,
+                        limb: me,
+                        at: 1.0,
+                        exposure: exposure(end.0),
+                    });
+                }
+            }
+        }
+        if last_level {
+            if let Some(lv) = &p.leaves {
+                let v = lv.size_variance.clamp(0.0, 1.0);
+                for (at, s, round) in
+                    spread(&sections, lv.count, (lv.start, lv.end), lv.rows, &mut rng)
+                {
+                    let size = lv.size * (1.0 + rng.range(-v, v));
+                    if lit(s.origin, &mut shading) {
+                        leaves.push(Leaf {
+                            origin: s.origin,
+                            q: leaving(s.q, round, lv.angle),
+                            size,
+                            sway: bud.sway,
+                            limb: me,
+                            at,
+                            exposure: exposure(s.origin),
+                        });
+                    }
+                }
+            }
+            if let Some(f) = &p.flowers {
+                if flowering.next_f64() < f.share {
+                    flowers.push(Leaf {
+                        origin: end.0,
+                        q: end.1,
+                        size: f.size,
+                        sway: bud.sway,
+                        limb: me,
+                        at: 1.0,
+                        exposure: exposure(end.0),
+                    });
+                }
+                for (at, s, round) in spread(&sections, f.count, (0.2, 1.0), 0, &mut flowering) {
+                    flowers.push(Leaf {
+                        origin: s.origin,
+                        q: leaving(s.q, round, 70.0),
+                        size: f.size,
+                        sway: bud.sway,
+                        limb: me,
+                        at,
+                        exposure: exposure(s.origin),
+                    });
+                }
+            }
+        } else if let Some(i) = bud.authored {
+            for &child in &topo.children[i] {
+                let b = &p.branches[child];
+                let at_parent = nearest_radius(&sections, b.path[0]);
+                queue.push_back(Bud {
+                    origin: b.path[0],
+                    q: DQuat::IDENTITY,
+                    length: 0.0,
+                    radius: b.radii[0],
+                    level: topo.depths[child],
+                    sections: b.path.len() as u32 - 1,
+                    segments: b.segments,
+                    sway: child_sway(b.path[0], b.radii[0]),
+                    authored: Some(child),
+                    parent: Some((me, at_parent)),
+                });
+            }
+        } else {
+            let c = p.level[bud.level + 1];
+            for (at, s, round) in spread(&sections, l.children, (c.start, 1.0), 0, &mut rng) {
+                let radius = (c.radius * s.radius).max(1e-4);
+                let length = c.length.max(0.0)
+                    * if p.growth == Growth::Evergreen {
+                        1.0 - at
+                    } else {
+                        1.0
+                    };
+                // Competing, the child leaves at the best of a few turns
+                // round its parent: towards light and away from limbs
+                // already there.
+                let q = match (env, &mut space) {
+                    (Some(env), Some(space)) => {
+                        let mut best = (f64::NEG_INFINITY, leaving(s.q, round, c.angle));
+                        for k in 0..TRIES {
+                            let r = round + double::TAU * f64::from(k) / f64::from(TRIES);
+                            let q = leaving(s.q, r, c.angle);
+                            let to = s.origin + q * DVec3::Y * length;
+                            let score = space.score(env, s.origin, to, competition);
+                            if score > best.0 {
+                                best = (score, q);
+                            }
+                        }
+                        let to = s.origin + best.1 * DVec3::Y * length;
+                        space.add_segment(s.origin, to, 0.5);
+                        best.1
+                    }
+                    _ => leaving(s.q, round, c.angle),
+                };
+                queue.push_back(Bud {
+                    origin: s.origin,
+                    q,
+                    length,
+                    radius,
+                    level: bud.level + 1,
+                    sections: c.sections.max(1),
+                    segments: c.segments.max(3),
+                    sway: child_sway(s.origin, radius),
+                    authored: None,
+                    parent: Some((me, s.radius)),
+                });
+            }
+        }
+        limbs.push(Limb {
+            sections,
+            segments: bud.segments,
+            base_radius: bud.radius,
+            sway: bud.sway,
+            level: bud.level,
+            parent: bud.parent,
+        });
+    }
+    Skeleton {
+        limbs,
+        leaves,
+        flowers,
+        envelope: env.copied(),
+    }
+}
+
+/// The radius of the section of `sections` nearest `at`.
+fn nearest_radius(sections: &[Section], at: DVec3) -> f64 {
+    sections
+        .iter()
+        .min_by(|a, b| {
+            a.origin
+                .distance_squared(at)
+                .total_cmp(&b.origin.distance_squared(at))
+        })
+        .map_or(0.0, |s| s.radius)
+}

@@ -239,7 +239,7 @@ fn schlick_to_f0(f: vec3<f32>, cos_theta: f32) -> vec3<f32> {
 // One light's shading: the GGX lobe (anisotropic, with the film's Fresnel)
 // and the diffuse base, or hair's lobes in their place, the sheen over
 // them and the coat over all.
-fn physical_source_brdf(s: Surface, k: Lobes, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, to_light: vec3<f32>, radius: f32) -> Shade {
+fn physical_source_brdf(s: Surface, k: Lobes, n: vec3<f32>, geo: vec3<f32>, v: vec3<f32>, l: vec3<f32>, to_light: vec3<f32>, radius: f32) -> Shade {
   var ls = l;
   var energy = 1.0;
   if (radius > 0.0) {
@@ -270,14 +270,16 @@ fn physical_source_brdf(s: Surface, k: Lobes, n: vec3<f32>, v: vec3<f32>, l: vec
   }
   spec *= k.multiscatter;
   var o: Shade;
-  // The light's falloff: the cosine, spread past the terminator where the
-  // light scatters under the surface.
-  var falloff = vec3<f32>(n_dot_l);
+  // The light's falloff: the cosine past the bumps' own terminator
+  // (lighting.wgsl shadow_terminator), spread past the surface's where the
+  // light scatters under it.
+  let terminator = shadow_terminator(n, geo, l);
+  var falloff = vec3<f32>(n_dot_l * terminator);
   if (k.subsurface > 0.0) {
     falloff = mix(falloff, subsurface_cosine(dot(n, l), k.curvature, k.scatter), k.subsurface);
   }
   o.diffuse = (vec3<f32>(1.0) - f) * (1.0 - s.metallic) * s.albedo / PI * falloff + leaf_transmission(s, n, v, l);
-  o.specular = spec * n_dot_ls * energy;
+  o.specular = spec * n_dot_ls * energy * terminator;
   o.through = vec3<f32>(0.0);
   o.enters = k.thickness + subsurface_reach(k);
   if (k.subsurface > 0.0 && k.thickness > 0.0) { o.through = subsurface_transmitted(s, k, n, l); }
@@ -324,9 +326,9 @@ fn physical_source_brdf(s: Surface, k: Lobes, n: vec3<f32>, v: vec3<f32>, l: vec
   return o;
 }
 
-// The sun's disc (lighting.wgsl SUN_RADIUS), as lighting.wgsl's brdf.
-fn physical_brdf(s: Surface, k: Lobes, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>) -> Shade {
-  return physical_source_brdf(s, k, n, v, l, l, SUN_RADIUS);
+// The sun's disc (lighting.wgsl SUN_RADIUS), as lighting.wgsl's source_brdf.
+fn physical_brdf(s: Surface, k: Lobes, n: vec3<f32>, geo: vec3<f32>, v: vec3<f32>, l: vec3<f32>) -> Shade {
+  return physical_source_brdf(s, k, n, geo, v, l, l, SUN_RADIUS);
 }
 
 // A point or spot light, as pbr.wgsl's local_light: shaded along `n`, its
@@ -337,7 +339,7 @@ fn physical_local(light: LocalLight, s: Surface, k: Lobes, p: vec3<f32>, n: vec3
   o.specular = vec3<f32>(0.0);
   if (light.color_kind.w < -0.5) {
     // A rect light (area.wgsl) on the base lobes.
-    let a = area_shade(light, s, p, n, v);
+    let a = area_shade(light, s, p, n, geo, v);
     let shadow = select(1.0, rect_shadow(light, p, leaf_shadow_normal(s, geo, light.position_range.xyz - p)), receives);
     o.diffuse = a.diffuse * shadow;
     o.specular = a.specular * shadow;
@@ -351,7 +353,7 @@ fn physical_local(light: LocalLight, s: Surface, k: Lobes, p: vec3<f32>, n: vec3
     // The screen's contact shadow is the surface's own past the terminator.
     if (max(k.subsurface, k.hair) <= 0.0 || dot(n, r.l) > 0.0) { radiance *= contact_shadow(light, frag); }
   }
-  let b = physical_source_brdf(s, k, n, v, r.l, light.position_range.xyz - p, light.source.x);
+  let b = physical_source_brdf(s, k, n, geo, v, r.l, light.position_range.xyz - p, light.source.x);
   o.diffuse = b.diffuse * radiance * r.diffuse;
   o.specular = b.specular * radiance;
   if (any(b.through > vec3<f32>(0.0))) {
@@ -890,7 +892,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
     shadow = cascade_shadow(in.world_pos + l * subsurface_reach(k), leaf_shadow_normal(s, geo_n, l), abs(dot(geo_n, l)));
     if (n_dot_l > 0.0) { shadow *= sun_contact(in.clip.xy); }
   }
-  let sun = physical_brdf(s, k, n, v, l);
+  let sun = physical_brdf(s, k, n, geo_n, v, l);
   let band_aa = style_edge(n_dot_l * shadow);
   let styled = (mode & 8u) == 0u;
   let restore = sun_cloud_restore(in.world_pos);

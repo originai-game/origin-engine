@@ -283,7 +283,8 @@ impl TerrainLayout {
     }
 
     /// The GPU bytes one resident tile takes (heights, horizon and hole
-    /// mask, normals and control with their mips).
+    /// mask, normals, the far albedo baked for it and control, with their
+    /// mips).
     pub fn slot_bytes(&self) -> u64 {
         let h = self.heights_side() as u64;
         let rows = self.heights_rows() as u64;
@@ -293,7 +294,7 @@ impl TerrainLayout {
         } else {
             mip_texels(self.control_side()) * self.pages.max(1) as u64
         };
-        h * rows * 4 + n * 4 + c * 4
+        h * rows * 4 + n * 4 * 2 + c * 4
     }
 }
 

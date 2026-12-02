@@ -62,16 +62,12 @@ override OG_STATIC_FAR: bool = true;
 // probe GI's gather `gi` there.
 fn surface_irradiance(at: ShadeAt, ambient_n: vec3<f32>, gi: GiSample) -> vec3<f32> {
   // The baked lightmap or the light volumes where there are; sky env is
-  // already scaled by frame.params.x inside ambient_light_from. The
-  // hemisphere light is sky light: where the probe GI gathers, its probes
-  // saw it in their sky (gi_trace.wgsl `gi_sky`) and their light holds it,
-  // occluded; elsewhere it adds at its own intensity.
-  var irradiance = ambient_irradiance(ambient_light_from(ambient_n, at.p, gi), at.p, at.n)
-    + hemi_irradiance(at.n) * (1.0 - clamp(gi.w, 0.0, 1.0));
+  // already scaled by frame.params.x inside ambient_light_from.
+  var irradiance = ambient_irradiance(ambient_light_from(ambient_n, at.p, gi), at.p, at.n);
   // The static lights' far field, here alone, so the lit shaders carry
   // one copy of its gather.
   if (OG_STATIC_FAR) { irradiance += static_far_irradiance(at.p, at.n); }
-  if (at.styled) { return style_irradiance(irradiance, at.p); }
+  if (at.styled) { return style_irradiance(irradiance, at.p, gi); }
   return irradiance;
 }
 

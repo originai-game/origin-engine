@@ -11,25 +11,30 @@
 //       - shadow_out, how much of the sun's beam the layer lets through to
 //         what is under it: the world (lighting.wgsl `cloud_shadow`) and
 //         the layers under it (sky.wgsl);
-//       - light_out's layer, the clouds' own shadow on themselves, a Beer
-//         shadow map (Hillaire, "Physically Based and Scalable
+//       - two of light_out's layers, the clouds' own shadow on themselves,
+//         a Beer shadow map (Hillaire, "Physically Based and Scalable
 //         Atmospheres in Unreal Engine", SIGGRAPH 2020;
-//         third_party/nubis-clouds.md): the cloud along the ray as its
-//         moments over the layer's height, r its optical depth, g and b
-//         that depth's first and second moments about the layer's middle;
-//         a the optical depth of the cloud's envelope, the cloud without
+//         third_party/nubis-clouds.md): the optical depth of the cloud
+//         along the ray from each eighth of the layer's height up to its
+//         top, from its base to three quarters up (`CloudBeer`), and the
+//         depth of the cloud's envelope from its base, the cloud without
 //         its billows, which the light scattered many times crosses
 //         (sky.wgsl `cloud_sunlit`);
-//   - the column straight up through the layer, as the same moments, into
-//     light_out's layer two on: its sky, how much cloud stands over a point
-//     of it and under it, which the sky's light and the ground's cross to
-//     reach it (sky.wgsl `cloud_skylit`): a thick core's base is dark, a
-//     thin cloud's and a gap's edge light.
-// The march reads them between texels and makes of them one slab of even
-// density, the one with the ray's density's mean height and spread
-// (sky.wgsl `cloud_slab`): moments blend as the cloud does, so the shadow
-// of a cloud's edge is half the cloud's, and a wisp above a cloud does not
-// start its shadow there.
+//   - the column straight up through the layer, as moments of its depth
+//     (the depth, its first and second moments about the layer's middle,
+//     the envelope's depth), into light_out's layers two and three: its
+//     sky, how much cloud stands over a point of it and under it, which the
+//     sky's light and the ground's cross to reach it (sky.wgsl
+//     `cloud_skylit`): a thick core's base is dark, a thin cloud's and a
+//     gap's edge light. The march reads them between texels and makes of
+//     them one slab of even density, the one with the column's density's
+//     mean height and spread (sky.wgsl `cloud_slab`).
+// The march reads the Beer map between its texels and its heights: the
+// depth past a point is the depth at the eighths round it, mixed. (As
+// moments made into one slab, a ray that crossed a tower and then an anvil
+// or a second tower over it took the slab's even depth between them, so a
+// tower's sunlit face lay in a shadow it was over, banded across where the
+// rays from it met the next cloud or missed it.)
 // The high layer's sheet has no depth to march: its shadow_out is the beam
 // through its optical depth along the slanted ray.
 // Baked again only when the sun or the clouds' life move a step, never
@@ -37,7 +42,7 @@
 
 struct CloudShadowBake {
   // x, z: the ray's run per metre it rises; y: the clouds' life phase; w:
-  // the steps. Each is rounded (shadow.rs `Bake::of`): the maps are baked
+  // the steps (a whole number of eighths). Each is rounded (shadow.rs `Bake::of`): the maps are baked
   // again when one moves a step, never every frame.
   ray: vec4<f32>,
 };
@@ -70,10 +75,9 @@ fn edge_cover(below: f32, above: f32) -> f32 {
   return clamp(below, 0.0, 1.0);
 }
 
-// The moments of layer `layer`'s cloud along the ray from its base at the
-// field's point `base` rising `run` metres a metre, in `steps`: its depth,
-// that depth's first and second moments about the layer's middle (of its
-// height) and its envelope's depth.
+// The cloud of layer `layer` over a step of the ray from `below` to
+// `above` (cloud_edge_in at its two ends), `ds` metres long: its optical
+// depth and its envelope's.
 //
 // A step's cloud is the mean over it of the density, rising evenly over
 // the cloud's edge, of the edge's depth taken to run evenly between the
@@ -82,33 +86,72 @@ fn edge_cover(below: f32, above: f32) -> f32 {
 // cloud's depth went up a whole step's at a time as its surface passed
 // each sample's height, and its light showed the steps as contour lines
 // across its base.
-fn cloud_moments(layer: u32, base: vec2<f32>, run: vec2<f32>, steps: u32, texel: f32) -> vec4<f32> {
+fn cloud_step(layer: u32, below: vec3<f32>, above: vec3<f32>, ds: f32) -> vec2<f32> {
+  let thin = 0.5 * (below.z + above.z) * cloud_row(layer, 0u).y * ds;
+  return vec2<f32>(edge_cover(below.x, above.x), edge_cover(below.y, above.y)) * thin;
+}
+
+// The moments of layer `layer`'s cloud straight up from its base at the
+// field's point `base`, in `steps`: its depth, that depth's first and
+// second moments about the layer's middle (of its height) and its
+// envelope's depth.
+fn cloud_moments(layer: u32, base: vec2<f32>, steps: u32, texel: f32) -> vec4<f32> {
   let l0 = cloud_row(layer, 0u);
   let height = max(cloud_row(layer, 3u).x - l0.z, 1.0);
-  let ds = height / f32(steps) * sqrt(1.0 + dot(run, run));
-  let density = l0.y;
+  let ds = height / f32(steps);
+  let read = max(texel, ds);
   var m = vec4<f32>(0.0);
-  var below = cloud_edge_in(layer, vec3<f32>(base.x, l0.z, base.y), texel);
+  var below = cloud_edge_in(layer, vec3<f32>(base.x, l0.z, base.y), read);
   for (var i = 0u; i < steps; i++) {
     let hf = (f32(i) + 0.5) / f32(steps);
-    let rise = (f32(i) + 1.0) / f32(steps) * height;
-    let at = vec3<f32>(base.x + run.x * rise, l0.z + rise, base.y + run.y * rise);
-    let above = cloud_edge_in(layer, at, texel);
-    let thin = 0.5 * (below.z + above.z);
-    let d = density * thin * edge_cover(below.x, above.x) * ds;
-    m.a += density * thin * edge_cover(below.y, above.y) * ds;
+    let above = cloud_edge_in(layer, vec3<f32>(base.x, l0.z + (f32(i) + 1.0) * ds, base.y), read);
+    let d = cloud_step(layer, below, above, ds);
     below = above;
-    m.r += d;
-    m.g += d * (hf - 0.5);
-    m.b += d * (hf - 0.5) * (hf - 0.5);
+    m += vec4<f32>(d.x, d.x * (hf - 0.5), d.x * (hf - 0.5) * (hf - 0.5), d.y);
   }
   return m;
 }
 
+// The Beer map of layer `layer` along the ray from its base at the field's
+// point `base` rising `run` metres a metre, in `steps` (a whole number of
+// eighths): the optical depth from each of the first seven eighths of the
+// layer's height up to its top (a: 0 to 3, b's rgb: 4 to 6), and the
+// envelope's depth from its base (b's a).
+struct CloudBeer {
+  a: vec4<f32>,
+  b: vec4<f32>,
+};
+
+fn cloud_beer(layer: u32, base: vec2<f32>, run: vec2<f32>, steps: u32, texel: f32) -> CloudBeer {
+  let l0 = cloud_row(layer, 0u);
+  let height = max(cloud_row(layer, 3u).x - l0.z, 1.0);
+  let ds = height / f32(steps) * sqrt(1.0 + dot(run, run));
+  let eighth = steps / 8u;
+  let read = max(texel, ds);
+  // The depth from the base up to each eighth, then the whole.
+  var up: array<f32, 8>;
+  var depth = vec2<f32>(0.0);
+  var below = cloud_edge_in(layer, vec3<f32>(base.x, l0.z, base.y), read);
+  for (var i = 0u; i < steps; i++) {
+    if (i % eighth == 0u) { up[i / eighth] = depth.x; }
+    let rise = (f32(i) + 1.0) / f32(steps) * height;
+    let above = cloud_edge_in(layer, vec3<f32>(base.x + run.x * rise, l0.z + rise, base.y + run.y * rise), read);
+    depth += cloud_step(layer, below, above, ds);
+    below = above;
+  }
+  let to_top = vec4<f32>(depth.x) - vec4<f32>(up[0], up[1], up[2], up[3]);
+  let to_top_b = vec3<f32>(depth.x) - vec3<f32>(up[4], up[5], up[6]);
+  return CloudBeer(min(to_top, vec4<f32>(CLOUD_KEPT)), vec4<f32>(min(to_top_b, vec3<f32>(CLOUD_KEPT)), min(depth.y, CLOUD_KEPT)));
+}
+
+// The most optical depth the maps hold (a half float holds more; the sun
+// through it is nothing).
+const CLOUD_KEPT: f32 = 2000.0;
+
 // Moments held to what a half float keeps.
 fn cloud_kept(m: vec4<f32>) -> vec4<f32> {
-  let kept = min(1.0, 2000.0 / max(m.r, 1e-6));
-  return vec4<f32>(m.rgb * kept, min(m.a, 2000.0));
+  let kept = min(1.0, CLOUD_KEPT / max(m.r, 1e-6));
+  return vec4<f32>(m.rgb * kept, min(m.a, CLOUD_KEPT));
 }
 
 @compute @workgroup_size(8, 8, 1)
@@ -130,11 +173,13 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     textureStore(shadow_out, at, layer, vec4<f32>(1.0, 0.0, 0.0, 1.0));
     textureStore(light_out, at, layer, vec4<f32>(0.0));
     textureStore(light_out, at, layer + 2u, vec4<f32>(0.0));
+    textureStore(light_out, at, layer + 4u, vec4<f32>(0.0));
     return;
   }
-  let sun = cloud_moments(layer, base, run, min(u32(bake.ray.w), CLOUD_SHADOW_STEPS), texel);
-  let sky = cloud_moments(layer, base, vec2<f32>(0.0), CLOUD_SKY_STEPS, texel);
-  textureStore(shadow_out, at, layer, vec4<f32>(exp(-sun.r), 0.0, 0.0, 1.0));
-  textureStore(light_out, at, layer, cloud_kept(sun));
+  let sun = cloud_beer(layer, base, run, min(u32(bake.ray.w), CLOUD_SHADOW_STEPS), texel);
+  let sky = cloud_moments(layer, base, CLOUD_SKY_STEPS, texel);
+  textureStore(shadow_out, at, layer, vec4<f32>(exp(-sun.a.r), 0.0, 0.0, 1.0));
+  textureStore(light_out, at, layer, sun.a);
+  textureStore(light_out, at, layer + 4u, sun.b);
   textureStore(light_out, at, layer + 2u, cloud_kept(sky));
 }

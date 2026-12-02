@@ -4,7 +4,9 @@ export default file.look({
   // Dark: less light, deeper and cooler shadows, muted colour, closed edges.
   RenderSettings: {
     exposure: 0.72,
-    environmentIntensity: 0.35,
+  },
+  Environment: {
+    intensity: 0.65,
   },
   PostEffects: {
     temperature: -0.06,

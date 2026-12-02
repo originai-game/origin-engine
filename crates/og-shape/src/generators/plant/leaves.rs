@@ -1,0 +1,333 @@
+//! Leaves and flowers as geometry: blades, needle tufts, needle-cluster
+//! cards and custom pieces, each turned towards the sky as its `facing`
+//! says, its normal bent towards the crown's dome (out from its heart
+//! through the leaf and up, so the crown lights as one volume rather than
+//! as scattered cards) and its colour darkened by the crown's shade.
+
+use super::crown::Envelope;
+use super::desc::{LeafShape, Plant};
+use super::grow::{Leaf, Skeleton, turn};
+use super::wood::shade_at;
+use super::{PlantMesh, wind_of};
+use crate::generators::Mesh;
+
+use glam::{DQuat, DVec3};
+use og_core::math::double;
+use og_core::rng::Rng;
+
+/// How far a leaf's normal bends to its crown's dome.
+pub(super) const DOME: f64 = 0.55;
+
+/// Where one leaf's geometry lies in the leaves mesh: its vertices and its
+/// triangles' indices.
+#[derive(Clone, Debug)]
+pub(super) struct Span {
+    pub vertices: std::ops::Range<u32>,
+    pub indices: std::ops::Range<usize>,
+    /// The leaf's colour, before the crown's shade.
+    pub color: [f32; 3],
+}
+
+/// What a leaf piece is drawn with: the leaf's own orientation and the
+/// dome it bends to.
+struct Frame {
+    origin: DVec3,
+    q: DQuat,
+    dome: Option<DVec3>,
+    shade: f32,
+}
+
+/// Every leaf and flower of `sk` at full detail into `out`; answers each
+/// leaf's span (flowers have none).
+pub(super) fn grow_leaves(out: &mut PlantMesh, p: &Plant, sk: &Skeleton) -> Vec<Span> {
+    let rng = Rng::new(p.seed);
+    let mut colour = rng.fork("plant colour");
+    let mut rolling = rng.fork("plant leaf roll");
+    let env = sk.envelope.as_ref();
+    let mut spans = Vec::new();
+    if let Some(lv) = &p.leaves {
+        for leaf in &sk.leaves {
+            let u = colour.next_f64() as f32;
+            let shade =
+                1.0 + lv.color_variation.clamp(0.0, 1.0) * (colour.next_f64() as f32 - 0.5) * 0.6;
+            let c: [f32; 3] =
+                std::array::from_fn(|k| (lv.color[k] + (lv.color2[k] - lv.color[k]) * u) * shade);
+            let wind = wind_of(leaf.sway, leaf.origin, 1.0);
+            let (len, width) = (leaf.size, leaf.size * lv.width);
+            let f = frame(
+                env,
+                leaf,
+                skyward(leaf.q, lv.facing, rolling.range(-0.5, 0.5)),
+            );
+            let (v0, i0) = (out.leaves.positions.len() as u32, out.leaves.indices.len());
+            if let Some(mesh) = &p.leaf_mesh {
+                custom_piece(out, mesh, &f, [width, len, width], c, wind);
+            } else {
+                match lv.shape {
+                    LeafShape::Blade => blade(out, &f, len, width, LEAF, c, wind),
+                    LeafShape::Needles => needles(out, &f, len, width, c, wind),
+                    LeafShape::Tuft => {
+                        card(out, &f, len, width, c, wind);
+                        let crossed = Frame {
+                            q: f.q * turn(DVec3::Y, 0.5 * double::PI),
+                            ..f
+                        };
+                        card(out, &crossed, len, width, c, wind);
+                    }
+                }
+            }
+            out.leaf_count += 1;
+            spans.push(Span {
+                vertices: v0..out.leaves.positions.len() as u32,
+                indices: i0..out.leaves.indices.len(),
+                color: c,
+            });
+        }
+    }
+    if let Some(fl) = &p.flowers {
+        let petals = fl.petals.clamp(1, 32);
+        let lift = -(0.5 * double::PI - fl.cup.clamp(0.0, 90.0) * double::PI / 180.0);
+        for flower in &sk.flowers {
+            let u = colour.next_f64() as f32;
+            let c: [f32; 3] =
+                std::array::from_fn(|k| fl.color[k] + (fl.color2[k] - fl.color[k]) * u);
+            let wind = wind_of(flower.sway, flower.origin, 0.6);
+            let f = frame(None, flower, flower.q);
+            if let Some(mesh) = &p.flower_mesh {
+                let scale = [flower.size * fl.width, flower.size, flower.size * fl.width];
+                custom_piece(out, mesh, &f, scale, c, wind);
+                out.flower_count += 1;
+                continue;
+            }
+            let offset = double::TAU * colour.next_f64();
+            for k in 0..petals {
+                let round = offset + double::TAU * f64::from(k) / f64::from(petals);
+                let petal = Frame {
+                    q: flower.q * turn(DVec3::Y, round) * turn(DVec3::X, lift),
+                    ..f
+                };
+                blade(
+                    out,
+                    &petal,
+                    flower.size,
+                    flower.size * fl.width,
+                    PETAL,
+                    c,
+                    wind,
+                );
+            }
+            centre(out, &f, flower.size, fl.center_color, wind);
+            out.flower_count += 1;
+        }
+    }
+    spans
+}
+
+fn frame(env: Option<&Envelope>, leaf: &Leaf, q: DQuat) -> Frame {
+    Frame {
+        origin: leaf.origin,
+        q,
+        dome: env.map(|e| e.outward(leaf.origin)),
+        shade: shade_at(env, leaf.origin) as f32,
+    }
+}
+
+/// `q` rolled about its own length so its face turns `facing` (0..1) of
+/// the way to the sky, and `jitter` radians past that.
+pub(super) fn skyward(q: DQuat, facing: f64, jitter: f64) -> DQuat {
+    let (y, z) = (q * DVec3::Y, q * DVec3::Z);
+    // The sky's direction in the plane the face can turn in.
+    let flat = DVec3::Y - y * y.y;
+    let facing = facing.clamp(0.0, 1.0);
+    if flat.length_squared() < 1e-8 || facing == 0.0 {
+        return q;
+    }
+    let flat = flat.normalize();
+    let roll = double::atan2(z.cross(flat).dot(y), z.dot(flat));
+    (turn(y, roll * facing + jitter * facing) * q).normalize()
+}
+
+/// Vertices of a leaf-like piece in `f`'s frame: x across it, y along it,
+/// z its face.
+fn piece(
+    out: &mut PlantMesh,
+    f: &Frame,
+    verts: &[(DVec3, DVec3, [f32; 2], f32)],
+    tris: &[u32],
+    color: [f32; 3],
+    wind: [f32; 8],
+) {
+    let m = &mut out.leaves;
+    let first = m.positions.len() as u32;
+    for (p, n, uv, shade) in verts {
+        let n = (f.q * *n).normalize_or(DVec3::Y);
+        let n = match f.dome {
+            // Bent towards the dome, keeping the side the piece faces.
+            Some(d) => {
+                let d = if d.dot(n) < 0.0 { -d } else { d };
+                n.lerp(d, DOME).normalize_or(n)
+            }
+            None => n,
+        };
+        m.positions.push((f.origin + f.q * *p).as_vec3().to_array());
+        m.normals.push(n.as_vec3().to_array());
+        m.uvs.push(*uv);
+        let s = shade * f.shade;
+        m.colors
+            .push([color[0] * s, color[1] * s, color[2] * s, 1.0]);
+        out.leaf_wind.push(wind);
+    }
+    m.indices.extend(tris.iter().map(|i| first + i));
+}
+
+fn custom_piece(
+    out: &mut PlantMesh,
+    mesh: &Mesh,
+    f: &Frame,
+    scale: [f64; 3],
+    color: [f32; 3],
+    wind: [f32; 8],
+) {
+    let scale = DVec3::from(scale).max(DVec3::splat(1e-8));
+    let verts: Vec<_> = mesh
+        .positions
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            (
+                DVec3::from(p.map(f64::from)) * scale,
+                (DVec3::from(mesh.normals[i].map(f64::from)) / scale).normalize_or(DVec3::Y),
+                mesh.uvs[i],
+                1.0,
+            )
+        })
+        .collect();
+    let first = out.leaves.positions.len();
+    piece(out, f, &verts, &mesh.indices, color, wind);
+    for (i, c) in mesh.colors.iter().enumerate() {
+        for (v, c) in out.leaves.colors[first + i].iter_mut().zip(c) {
+            *v *= c;
+        }
+    }
+}
+
+/// A blade's edge at two heights, as (along, across, shade), and how far
+/// along its tip is.
+type Outline = ([(f64, f64, f32); 2], f64);
+/// A leaf: widest under its middle, a pointed tip.
+const LEAF: Outline = ([(0.3, 0.92, 0.95), (0.68, 0.74, 1.05)], 1.0);
+/// A petal: widest near its end, which is blunt.
+const PETAL: Outline = ([(0.45, 0.62, 0.95), (0.84, 1.0, 1.03)], 1.0);
+
+/// A leaf or petal cupped along its midrib, darker at its stem: six
+/// vertices, four triangles.
+fn blade(
+    out: &mut PlantMesh,
+    f: &Frame,
+    length: f64,
+    width: f64,
+    (rows, tip): Outline,
+    color: [f32; 3],
+    wind: [f32; 8],
+) {
+    let (w, cup) = (0.5 * width, 0.12 * width);
+    let mut verts = vec![(DVec3::ZERO, DVec3::Z, [0.5, 1.0], 0.7)];
+    for (along, across, shade) in rows {
+        for side in [-1.0, 1.0] {
+            verts.push((
+                DVec3::new(side * across * w, along * length, cup * across),
+                DVec3::new(-side * 0.35, 0.0, 1.0),
+                [0.5 + 0.5 * (side * across) as f32, 1.0 - along as f32],
+                shade,
+            ));
+        }
+    }
+    verts.push((
+        DVec3::new(0.0, tip * length, -cup),
+        DVec3::new(0.0, 0.2, 1.0),
+        [0.5, 0.0],
+        1.12,
+    ));
+    piece(
+        out,
+        f,
+        &verts,
+        &[0, 2, 1, 1, 2, 4, 1, 4, 3, 3, 4, 5],
+        color,
+        wind,
+    );
+}
+
+/// How many needles a tuft holds, and each one's width as a share of its
+/// length (a pine needle is about 1.5 mm across and 10 cm long).
+const NEEDLES: u32 = 4;
+const NEEDLE_WIDTH: f64 = 0.04;
+
+/// A tuft of [`NEEDLES`] needles from the frame's origin, each `length`
+/// long, fanned round the tuft's stem (y) in a cone whose half-width at
+/// their tips is `spread` of their length, the first along the face (z):
+/// each a sliver from the shared root to its tip, widest a little short of
+/// it. Normals lean out of the cone and up the face, as a needle lit from
+/// either side.
+fn needles(
+    out: &mut PlantMesh,
+    f: &Frame,
+    length: f64,
+    spread: f64,
+    color: [f32; 3],
+    wind: [f32; 8],
+) {
+    let mut verts = vec![(DVec3::ZERO, DVec3::Z, [0.5, 1.0], 0.75)];
+    let mut tris = Vec::new();
+    let w = 0.5 * NEEDLE_WIDTH * length;
+    for k in 0..NEEDLES {
+        let (sin, cos) = double::sin_cos(double::TAU * f64::from(k) / f64::from(NEEDLES));
+        let out_dir = DVec3::new(sin, 0.0, cos);
+        let tip = (DVec3::Y + out_dir * spread.clamp(0.0, 2.0)).normalize() * length;
+        let side = DVec3::Y.cross(out_dir);
+        let normal = (out_dir + DVec3::Z * 0.5).normalize();
+        let first = verts.len() as u32;
+        verts.push((tip * 0.85 + side * w, normal, [1.0, 0.15], 1.0));
+        verts.push((tip, normal, [0.5, 0.0], 1.1));
+        tris.extend([0, first, first + 1]);
+    }
+    piece(out, f, &verts, &tris, color, wind);
+}
+
+/// A quad for the needle-cluster texture, its stem at the bottom of the
+/// image.
+fn card(out: &mut PlantMesh, f: &Frame, length: f64, width: f64, color: [f32; 3], wind: [f32; 8]) {
+    let w = 0.5 * width;
+    piece(
+        out,
+        f,
+        &[
+            (DVec3::new(-w, length, 0.0), DVec3::Z, [0.0, 0.0], 1.0),
+            (DVec3::new(-w, 0.0, 0.0), DVec3::Z, [0.0, 1.0], 1.0),
+            (DVec3::new(w, 0.0, 0.0), DVec3::Z, [1.0, 1.0], 1.0),
+            (DVec3::new(w, length, 0.0), DVec3::Z, [1.0, 0.0], 1.0),
+        ],
+        &[0, 1, 2, 0, 2, 3],
+        color,
+        wind,
+    );
+}
+
+/// A flower's centre: a hexagon facing along its stem, a little above
+/// the petals' roots.
+fn centre(out: &mut PlantMesh, f: &Frame, size: f64, color: [f32; 3], wind: [f32; 8]) {
+    let (r, lift) = (0.22 * size, 0.06 * size);
+    let mut verts = vec![(DVec3::new(0.0, lift * 1.5, 0.0), DVec3::Y, [0.5, 0.5], 1.0)];
+    let mut tris = Vec::new();
+    for k in 0..6u32 {
+        let (sin, cos) = double::sin_cos(double::TAU * f64::from(k) / 6.0);
+        verts.push((
+            DVec3::new(cos * r, lift, sin * r),
+            DVec3::new(0.4 * cos, 1.0, 0.4 * sin),
+            [0.5 + 0.5 * cos as f32, 0.5 + 0.5 * sin as f32],
+            0.85,
+        ));
+        tris.extend([0, 1 + (k + 1) % 6, 1 + k]);
+    }
+    piece(out, f, &verts, &tris, color, wind);
+}

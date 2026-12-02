@@ -339,7 +339,14 @@ fn bake_parts(
     let pages = Arc::new(LightmapPages {
         width: lightmap.width,
         height: lightmap.height,
-        pages: lightmap.pages,
+        pages: lightmap
+            .pages
+            .into_iter()
+            .map(|p| og_render::LightmapPage {
+                irradiance: p.irradiance,
+                direction: p.direction,
+            })
+            .collect(),
     });
     for (i, ((mesh, color), a)) in parts.into_iter().zip(&atlas.meshes).enumerate() {
         let lit = MeshData {

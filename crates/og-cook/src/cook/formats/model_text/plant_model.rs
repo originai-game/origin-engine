@@ -1,0 +1,215 @@
+//! A `file.model` plant as glTF: og-shape grows it, and this writes its
+//! levels (`MSFT_lod`), its materials and the textures it paints: the
+//! bark's colour and normal maps, a tuft's needles, the leaf-cluster
+//! cards' atlas. The crown is drawn as leaves (and cards farther), or as
+//! solid masses when the project's look is faceted ([`Canopy`]).
+use super::*;
+use crate::cook::formats::geometry;
+use crate::cook::source_schemas::world::model::plant as input;
+use og_shape::generators::{Canopy, LeafKind, LeafShape, PlantMesh, plant};
+
+/// Where a texture the cook painted goes: its PNG's buffer view, the
+/// material it is set on and in which slot.
+pub(super) struct Embedded {
+    pub view: usize,
+    pub material: usize,
+    pub normal: bool,
+}
+
+/// What the plant writes into the model being built.
+pub(super) struct Out<'a> {
+    pub bin: &'a mut Bin,
+    pub materials: &'a mut Vec<serde_json::Value>,
+    pub meshes: &'a mut Vec<serde_json::Value>,
+    pub nodes: &'a mut Vec<serde_json::Value>,
+    pub children: &'a mut Vec<Vec<usize>>,
+    pub embedded: &'a mut Vec<Embedded>,
+}
+
+fn png(bin: &mut Bin, rgba: &[u8], side: u32, what: &str) -> Result<usize, String> {
+    use image::ImageEncoder;
+    let mut png = Vec::new();
+    image::codecs::png::PngEncoder::new(&mut png)
+        .write_image(rgba, side, side, image::ExtendedColorType::Rgba8)
+        .map_err(|e| format!("the {what} texture: {e}"))?;
+    Ok(bin.view(&png))
+}
+
+/// Cooks plant `name` (described by `p`, materials by name in
+/// `material_index`) at `detail`, its crown as `canopy`: answers its root
+/// node (its levels its `MSFT_lod`) and the triangles it draws.
+pub(super) fn cook(
+    name: &str,
+    p: &input::Plant,
+    models: &geometry::Models<'_>,
+    material_index: &BTreeMap<String, usize>,
+    detail: f64,
+    canopy: Canopy,
+    mut out: Out<'_>,
+) -> Result<(serde_json::Value, usize), String> {
+    let (mut desc, look) = super::plant_input::plant(p, models)?;
+    desc.canopy = canopy;
+    let grown = plant(&desc, detail).map_err(|e| format!("plant '{name}': {e}"))?;
+    let named = |m: &Option<String>| -> Result<Option<usize>, String> {
+        m.as_ref()
+            .map(|m| {
+                material_index
+                    .get(m)
+                    .copied()
+                    .ok_or_else(|| format!("'{m}' is not a material defined above plant '{name}'"))
+            })
+            .transpose()
+    };
+    // The bark: its painted colour and normal maps, the wood's vertex
+    // colours (the crown's shade) over them.
+    let wood = match named(&look.wood)? {
+        Some(m) => m,
+        None => {
+            out.materials.push(serde_json::json!({
+                "name": format!("{name} bark"),
+                "pbrMetallicRoughness": {"baseColorFactor": [1.0, 1.0, 1.0, 1.0], "metallicFactor": 0.0, "roughnessFactor": desc.bark.roughness}
+            }));
+            let m = out.materials.len() - 1;
+            let (colour, normal) = og_shape::generators::plant::bark_texture(&desc.bark);
+            let side = og_shape::generators::plant::BARK_TEXELS;
+            out.embedded.push(Embedded {
+                view: png(out.bin, &colour, side, "bark")?,
+                material: m,
+                normal: false,
+            });
+            out.embedded.push(Embedded {
+                view: png(out.bin, &normal, side, "bark normal")?,
+                material: m,
+                normal: true,
+            });
+            m
+        }
+    };
+    // The leaves: vertex colours on white, lit through from behind,
+    // following the year; a tuft's cut from its needles' texture.
+    let leafy = |kind: LeafKind| {
+        std::iter::once(&grown.full)
+            .chain(&grown.levels)
+            .any(|l| l.leaf_kind == kind && !l.leaves.indices.is_empty())
+    };
+    let leaf = if leafy(LeafKind::Leaves) || leafy(LeafKind::Cards) {
+        Some(match named(&look.leaf)? {
+            Some(m) => m,
+            None => {
+                let mut own = serde_json::json!({"name":format!("{name} leaves"), "pbrMetallicRoughness":{"baseColorFactor":[1.0,1.0,1.0,1.0],"metallicFactor":0.0,"roughnessFactor":0.6},"doubleSided":true});
+                if look.translucency > 0.0 {
+                    own["extensions"] = serde_json::json!({ DIFFUSE_TRANSMISSION: {"diffuseTransmissionFactor":look.translucency} });
+                }
+                // Its normals are bent to the crown's dome as grown.
+                if let Some(extras) = foliage_extras(0.0, &look.season) {
+                    own["extras"] = extras;
+                }
+                out.materials.push(own);
+                out.materials.len() - 1
+            }
+        })
+    } else {
+        None
+    };
+    let tufts = look.leaf.is_none()
+        && desc.leaf_mesh.is_none()
+        && desc.leaves.is_some_and(|l| l.shape == LeafShape::Tuft);
+    let full_leaf = match (leaf, tufts && leafy(LeafKind::Leaves)) {
+        (Some(m), true) => {
+            let mut tuft = out.materials[m].clone();
+            tuft["name"] = format!("{name} needles").into();
+            tuft["alphaMode"] = "MASK".into();
+            tuft["alphaCutoff"] = 0.5.into();
+            out.materials.push(tuft);
+            let t = out.materials.len() - 1;
+            let side = og_shape::generators::plant::TUFT_TEXELS;
+            out.embedded.push(Embedded {
+                view: png(
+                    out.bin,
+                    &og_shape::generators::plant::tuft_texture(),
+                    side,
+                    "needle",
+                )?,
+                material: t,
+                normal: false,
+            });
+            Some(t)
+        }
+        (m, _) => m,
+    };
+    // The cards: the leaves' material reading the atlas, cut at half
+    // coverage.
+    let cards = match (leaf, &grown.atlas) {
+        (Some(m), Some(atlas)) => {
+            let mut c = out.materials[m].clone();
+            c["name"] = format!("{name} leaf cards").into();
+            c["alphaMode"] = "MASK".into();
+            c["alphaCutoff"] = 0.5.into();
+            c["doubleSided"] = true.into();
+            out.materials.push(c);
+            let at = out.materials.len() - 1;
+            out.embedded.push(Embedded {
+                view: png(
+                    out.bin,
+                    atlas,
+                    og_shape::generators::plant::ATLAS_TEXELS,
+                    "leaf card",
+                )?,
+                material: at,
+                normal: false,
+            });
+            Some(at)
+        }
+        _ => None,
+    };
+    // The masses: solid, one side, no light through them.
+    let masses = leafy(LeafKind::Masses).then(|| {
+        out.materials.push(serde_json::json!({"name":format!("{name} canopy"), "pbrMetallicRoughness":{"baseColorFactor":[1.0,1.0,1.0,1.0],"metallicFactor":0.0,"roughnessFactor":0.85}}));
+        out.materials.len() - 1
+    });
+    let level = |label: &str, l: &PlantMesh, out: &mut Out<'_>| -> usize {
+        let mut prims = vec![write_primitive(
+            out.bin,
+            &l.wood,
+            wood,
+            Some((&l.wood_wind, false)),
+        )];
+        let material = match l.leaf_kind {
+            LeafKind::Leaves => full_leaf,
+            LeafKind::Cards => cards,
+            LeafKind::Masses => masses,
+        };
+        if let Some(material) = material.filter(|_| !l.leaves.indices.is_empty()) {
+            let leaves = l.leaf_kind != LeafKind::Masses;
+            prims.push(write_primitive(
+                out.bin,
+                &l.leaves,
+                material,
+                Some((&l.leaf_wind, leaves)),
+            ));
+        }
+        out.meshes
+            .push(serde_json::json!({"name":label,"primitives":prims}));
+        out.meshes.len() - 1
+    };
+    let tris = |l: &PlantMesh| l.wood.triangle_count() + l.leaves.triangle_count();
+    let mut n = node(name, &Placement::default());
+    n["mesh"] = level(name, &grown.full, &mut out).into();
+    // Its coarser levels (MSFT_lod, in order): leaf-cluster cards on
+    // fewer limbs, then far cards on the trunk and its limbs (masses
+    // with fewer faces for a faceted crown).
+    let mut ids = Vec::new();
+    for l in &grown.levels {
+        let label = format!("{name} lod {}", ids.len() + 1);
+        let mesh = level(&label, l, &mut out);
+        let mut node = node(&label, &Placement::default());
+        node["mesh"] = mesh.into();
+        out.nodes.push(node);
+        out.children.push(Vec::new());
+        ids.push(out.nodes.len() - 1);
+    }
+    if !ids.is_empty() {
+        n["extensions"] = serde_json::json!({ MSFT_LOD: {"ids": ids} });
+    }
+    Ok((n, tris(&grown.full)))
+}

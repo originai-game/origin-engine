@@ -319,7 +319,7 @@ impl RenderScene {
 
     /// Changes whenever an answer of [`RenderScene::meshlet_drawable`]
     /// can: a mesh's slot or clusters, or a material other than its
-    /// shader's parameters (a wind copy's are written every tick).
+    /// shader's parameters.
     /// Extraction keeps what it built while this holds.
     pub fn meshlet_serial(&self) -> u64 {
         self.drawable_serial

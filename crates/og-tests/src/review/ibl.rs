@@ -313,11 +313,8 @@ fn ibl_sun(g: &mut GfxScene) -> Result<(), String> {
 /// faces the sky over and behind the camera, out of the frame, where no
 /// screen-space ray finds anything and no probe is placed: only the live
 /// capture brings those clouds, in their tint, into it (its rim shows the
-/// capture's ground). The air is lit from below by the road the orb lies
-/// in (its cobbles' mean colour), not Earth's mean grey, so the orb's
-/// lower half shows a ground like the one round it. 150 s into the
-/// wind's drift. `clouds` false draws the same layer at no coverage.
-pub fn live_sky_scene(clouds: bool) -> RenderScene {
+/// capture's ground).
+fn live_sky_scene() -> RenderScene {
     let mut scene = RenderScene::new();
     colonnade(&mut scene);
     physical_light(&mut scene, 14.0, PhysicalAtmosphere::EARTH);
@@ -340,7 +337,7 @@ pub fn live_sky_scene(clouds: bool) -> RenderScene {
     let cover = Clouds {
         color: Vec3::new(1.0, 0.6, 0.62),
         ..low_clouds(CloudLayer {
-            coverage: if clouds { 0.55 } else { 0.0 },
+            coverage: 0.55,
             ..CloudLayer::default()
         })
     };
@@ -349,8 +346,8 @@ pub fn live_sky_scene(clouds: bool) -> RenderScene {
     scene
 }
 
-/// [`live_sky_scene`] under its clouds.
+/// `ibl-live-sky`: [`live_sky_scene`].
 fn ibl_live_sky(g: &mut GfxScene) -> Result<(), String> {
-    g.scene = live_sky_scene(true);
+    g.scene = live_sky_scene();
     Ok(())
 }

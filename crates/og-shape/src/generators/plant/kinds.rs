@@ -1,0 +1,473 @@
+//! The named kinds: a plant each, grown from these numbers unless the
+//! description says otherwise, with how its leaves look (their light
+//! through them and their year), so the cook's `file.model` plant and
+//! og.procgen.plant grow the same oak.
+
+use super::desc::{
+    Bark, BarkPattern, Crown, CrownShape, Flowers, Growth, LeafShape, Leaves, Level, Plant,
+};
+
+use glam::DVec3;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Oak,
+    Birch,
+    Willow,
+    Pine,
+    Palm,
+    Bamboo,
+    Cactus,
+    Shrub,
+    Fern,
+    Reed,
+    Daisy,
+    Tulip,
+}
+
+/// How a kind's leaves look: the light they let through (0..1) and how
+/// they follow the year (0 evergreen, 1 deciduous), their autumn colours
+/// (linear; `None`: the renderer's default orange and deep red) and the
+/// days they run early (negative) or late.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PlantLook {
+    pub translucency: f32,
+    pub season: f32,
+    pub autumn_color: Option<[f32; 3]>,
+    pub autumn_color2: Option<[f32; 3]>,
+    pub season_shift: f32,
+}
+
+impl Default for PlantLook {
+    fn default() -> Self {
+        PlantLook {
+            translucency: 0.5,
+            season: 0.0,
+            autumn_color: None,
+            autumn_color2: None,
+            season_shift: 0.0,
+        }
+    }
+}
+
+/// A level: length, radius, sections, segments, taper, gnarliness, twist,
+/// children, angle, start.
+#[allow(clippy::too_many_arguments)]
+fn lv(
+    length: f64,
+    radius: f64,
+    sections: u32,
+    segments: u32,
+    taper: f64,
+    gnarliness: f64,
+    twist: f64,
+    children: u32,
+    angle: f64,
+    start: f64,
+) -> Level {
+    Level {
+        length,
+        radius,
+        sections,
+        segments,
+        taper,
+        gnarliness,
+        twist,
+        children,
+        angle,
+        start,
+    }
+}
+
+fn bark(color: [f32; 3], pattern: BarkPattern) -> Bark {
+    Bark {
+        color,
+        pattern,
+        ..Bark::default()
+    }
+}
+
+/// No competition: a plant too small or too regular for a crown.
+const OPEN: Crown = Crown {
+    shape: None,
+    density: 0.5,
+    competition: 0.0,
+};
+
+/// The unused fourth level.
+fn twig() -> Level {
+    lv(0.6, 0.6, 2, 3, 0.6, 0.1, 0.0, 0, 45.0, 0.2)
+}
+
+fn leaves(count: u32, size: f64, width: f64, color: [f32; 3], color2: [f32; 3]) -> Leaves {
+    Leaves {
+        shape: LeafShape::Blade,
+        count,
+        start: 0.1,
+        end: 1.0,
+        angle: 45.0,
+        facing: 0.8,
+        rows: 0,
+        size,
+        width,
+        size_variance: 0.4,
+        color,
+        color2,
+        color_variation: 0.3,
+    }
+}
+
+fn base(seed: u32, levels: u32, force: f64, bark: Bark, level: [Level; 4]) -> Plant {
+    Plant {
+        seed,
+        levels,
+        level,
+        force_direction: DVec3::Y,
+        force_strength: force,
+        bark,
+        leaves: None,
+        flowers: None,
+        ..Plant::default()
+    }
+}
+
+impl Kind {
+    /// The kind's plant and its leaves' look.
+    pub fn plant(self) -> (Plant, PlantLook) {
+        let deciduous = |season_shift, autumn: Option<([f32; 3], [f32; 3])>| PlantLook {
+            season: 1.0,
+            autumn_color: autumn.map(|a| a.0),
+            autumn_color2: autumn.map(|a| a.1),
+            season_shift,
+            ..PlantLook::default()
+        };
+        match self {
+            Kind::Oak => {
+                let mut p = base(
+                    7,
+                    3,
+                    0.02,
+                    bark([0.14, 0.1, 0.07], BarkPattern::Furrowed),
+                    [
+                        lv(7.4, 0.3, 10, 9, 0.73, 0.0, -0.23, 6, 0.0, 0.0),
+                        lv(2.6, 0.85, 6, 6, 0.42, -0.1, 0.42, 4, 54.0, 0.45),
+                        lv(2.3, 0.69, 4, 4, 0.69, -0.15, 0.0, 3, 58.0, 0.06),
+                        lv(1.3, 1.0, 2, 3, 0.75, 0.09, 0.0, 0, 34.0, 0.1),
+                    ],
+                );
+                p.leaves = Some(Leaves {
+                    angle: 50.0,
+                    facing: 0.7,
+                    size_variance: 0.45,
+                    ..leaves(70, 0.17, 0.62, [0.075, 0.18, 0.035], [0.14, 0.26, 0.05])
+                });
+                (
+                    p,
+                    deciduous(10.0, Some(([0.3, 0.12, 0.025], [0.18, 0.07, 0.02]))),
+                )
+            }
+            Kind::Birch => {
+                let mut p = base(
+                    7,
+                    3,
+                    -0.006,
+                    bark([0.62, 0.6, 0.55], BarkPattern::Peeling),
+                    [
+                        lv(6.5, 0.11, 10, 6, 0.5, 0.02, 0.0, 11, 0.0, 0.0),
+                        lv(2.2, 0.45, 5, 3, 0.6, 0.08, 0.0, 3, 38.0, 0.35),
+                        lv(1.2, 0.55, 4, 3, 0.6, 0.1, 0.0, 2, 45.0, 0.3),
+                        lv(0.7, 0.6, 3, 3, 0.6, 0.1, 0.0, 0, 40.0, 0.2),
+                    ],
+                );
+                p.crown.shape = Some(CrownShape::Column);
+                p.leaves = Some(leaves(20, 0.14, 0.7, [0.16, 0.3, 0.04], [0.3, 0.4, 0.05]));
+                (
+                    p,
+                    deciduous(-5.0, Some(([0.5, 0.36, 0.03], [0.42, 0.24, 0.02]))),
+                )
+            }
+            Kind::Willow => {
+                let mut p = base(
+                    3,
+                    3,
+                    -0.035,
+                    bark([0.12, 0.1, 0.07], BarkPattern::Furrowed),
+                    [
+                        lv(3.4, 0.3, 6, 7, 0.6, 0.05, 0.0, 6, 0.0, 0.0),
+                        lv(2.6, 0.5, 5, 4, 0.6, 0.1, 0.0, 5, 55.0, 0.6),
+                        lv(2.0, 0.4, 5, 3, 0.6, 0.08, 0.0, 5, 50.0, 0.3),
+                        lv(3.2, 0.35, 8, 3, 0.6, 0.03, 0.0, 0, 40.0, 0.2),
+                    ],
+                );
+                p.crown.shape = Some(CrownShape::Weeping);
+                p.leaves = Some(Leaves {
+                    rows: 2,
+                    angle: 35.0,
+                    facing: 0.3,
+                    ..leaves(26, 0.2, 0.18, [0.12, 0.26, 0.05], [0.2, 0.36, 0.08])
+                });
+                (
+                    p,
+                    deciduous(-10.0, Some(([0.42, 0.36, 0.06], [0.3, 0.26, 0.05]))),
+                )
+            }
+            Kind::Pine => {
+                let mut p = base(
+                    3,
+                    2,
+                    -0.004,
+                    bark([0.11, 0.07, 0.05], BarkPattern::Plates),
+                    [
+                        lv(12.0, 0.24, 14, 9, 0.75, 0.012, 0.0, 64, 0.0, 0.0),
+                        lv(4.4, 0.36, 8, 5, 0.7, 0.06, 0.0, 10, 100.0, 0.2),
+                        lv(1.4, 0.6, 3, 3, 0.6, 0.05, 0.0, 2, 58.0, 0.12),
+                        twig(),
+                    ],
+                );
+                p.growth = Growth::Evergreen;
+                p.leaves = Some(Leaves {
+                    shape: LeafShape::Tuft,
+                    start: 0.05,
+                    angle: 40.0,
+                    facing: 0.6,
+                    size_variance: 0.25,
+                    ..leaves(12, 0.46, 0.8, [0.035, 0.12, 0.05], [0.06, 0.17, 0.065])
+                });
+                (p, PlantLook::default())
+            }
+            Kind::Palm => {
+                let mut p = base(
+                    4,
+                    1,
+                    -0.016,
+                    bark([0.2, 0.15, 0.1], BarkPattern::Ringed),
+                    [
+                        lv(7.0, 0.17, 10, 7, 0.3, 0.025, 0.0, 17, 0.0, 0.0),
+                        lv(3.3, 0.22, 8, 3, 0.8, 0.02, 0.0, 3, 62.0, 0.97),
+                        lv(1.2, 0.6, 3, 3, 0.6, 0.12, 0.0, 2, 50.0, 0.3),
+                        twig(),
+                    ],
+                );
+                p.crown = OPEN;
+                p.leaves = Some(Leaves {
+                    rows: 2,
+                    start: 0.12,
+                    angle: 62.0,
+                    facing: 0.7,
+                    size_variance: 0.15,
+                    ..leaves(44, 0.7, 0.13, [0.06, 0.2, 0.04], [0.12, 0.3, 0.06])
+                });
+                (p, PlantLook::default())
+            }
+            Kind::Bamboo => {
+                let mut p = base(
+                    6,
+                    2,
+                    -0.004,
+                    bark([0.2, 0.32, 0.08], BarkPattern::Ringed),
+                    [
+                        lv(7.0, 0.035, 12, 6, 0.35, 0.006, 0.0, 16, 0.0, 0.0),
+                        lv(0.8, 0.3, 3, 3, 0.6, 0.05, 0.0, 2, 55.0, 0.35),
+                        lv(0.45, 0.6, 2, 3, 0.6, 0.12, 0.0, 2, 40.0, 0.3),
+                        twig(),
+                    ],
+                );
+                p.crown = OPEN;
+                p.leaves = Some(Leaves {
+                    angle: 30.0,
+                    facing: 0.5,
+                    ..leaves(7, 0.22, 0.16, [0.1, 0.3, 0.04], [0.2, 0.42, 0.08])
+                });
+                (p, PlantLook::default())
+            }
+            Kind::Cactus => {
+                let mut p = base(
+                    2,
+                    1,
+                    0.12,
+                    bark([0.09, 0.24, 0.07], BarkPattern::Smooth),
+                    [
+                        lv(2.6, 0.17, 14, 10, 0.12, 0.008, 0.0, 3, 0.0, 0.0),
+                        lv(1.2, 0.62, 12, 8, 0.12, 0.01, 0.0, 3, 88.0, 0.35),
+                        lv(1.2, 0.6, 3, 3, 0.6, 0.12, 0.0, 2, 50.0, 0.3),
+                        twig(),
+                    ],
+                );
+                p.crown = OPEN;
+                p.flowers = Some(Flowers {
+                    share: 0.8,
+                    petals: 9,
+                    size: 0.07,
+                    width: 0.4,
+                    cup: 35.0,
+                    color: [0.9, 0.15, 0.35],
+                    color2: [0.9, 0.15, 0.35],
+                    center_color: [1.0, 0.8, 0.1],
+                    ..Flowers::default()
+                });
+                (p, PlantLook::default())
+            }
+            Kind::Shrub => {
+                let mut p = base(
+                    11,
+                    3,
+                    0.0,
+                    bark([0.16, 0.115, 0.08], BarkPattern::Smooth),
+                    [
+                        lv(0.05, 0.11, 2, 4, 0.6, 0.11, 0.3, 7, 0.0, 0.0),
+                        lv(1.5, 0.5, 6, 4, 0.6, 0.09, 0.0, 3, 21.5, 0.53),
+                        lv(0.56, 0.76, 4, 3, 0.6, 0.05, 0.0, 2, 62.6, 0.33),
+                        lv(0.46, 0.7, 3, 3, 0.6, 0.09, 0.0, 0, 60.0, 0.0),
+                    ],
+                );
+                p.leaves = Some(Leaves {
+                    start: 0.0,
+                    angle: 55.0,
+                    size_variance: 0.5,
+                    ..leaves(30, 0.15, 0.6, [0.1, 0.2, 0.03], [0.2, 0.3, 0.05])
+                });
+                p.flowers = Some(Flowers {
+                    share: 0.8,
+                    count: 1,
+                    petals: 5,
+                    size: 0.085,
+                    width: 0.75,
+                    cup: 25.0,
+                    color: [0.9, 0.25, 0.4],
+                    color2: [1.0, 0.6, 0.7],
+                    ..Flowers::default()
+                });
+                (p, deciduous(0.0, None))
+            }
+            Kind::Fern => {
+                let mut p = base(
+                    2,
+                    1,
+                    -0.0012,
+                    bark([0.08, 0.2, 0.04], BarkPattern::Smooth),
+                    [
+                        lv(0.04, 0.02, 1, 3, 0.6, 0.04, 0.0, 11, 0.0, 0.0),
+                        lv(0.75, 0.3, 7, 3, 0.9, 0.03, 0.0, 3, 34.0, 0.2),
+                        lv(1.2, 0.6, 3, 3, 0.6, 0.12, 0.0, 2, 50.0, 0.3),
+                        twig(),
+                    ],
+                );
+                p.crown = OPEN;
+                p.leaves = Some(Leaves {
+                    rows: 2,
+                    start: 0.12,
+                    angle: 72.0,
+                    facing: 1.0,
+                    size_variance: 0.1,
+                    ..leaves(30, 0.11, 0.3, [0.05, 0.2, 0.03], [0.1, 0.3, 0.05])
+                });
+                (
+                    p,
+                    deciduous(0.0, Some(([0.28, 0.15, 0.04], [0.18, 0.09, 0.03]))),
+                )
+            }
+            Kind::Reed => {
+                let mut p = base(
+                    9,
+                    1,
+                    -0.0004,
+                    bark([0.25, 0.32, 0.1], BarkPattern::Smooth),
+                    [
+                        lv(0.03, 0.012, 1, 3, 0.6, 0.04, 0.0, 7, 0.0, 0.0),
+                        lv(1.5, 0.4, 6, 3, 0.6, 0.015, 0.0, 3, 7.0, 0.0),
+                        lv(1.2, 0.6, 3, 3, 0.6, 0.12, 0.0, 2, 50.0, 0.3),
+                        twig(),
+                    ],
+                );
+                p.crown = OPEN;
+                p.leaves = Some(Leaves {
+                    rows: 2,
+                    end: 0.7,
+                    angle: 18.0,
+                    facing: 0.2,
+                    size_variance: 0.3,
+                    ..leaves(4, 0.55, 0.05, [0.14, 0.3, 0.05], [0.3, 0.4, 0.1])
+                });
+                p.flowers = Some(Flowers {
+                    share: 0.7,
+                    petals: 9,
+                    size: 0.13,
+                    width: 0.2,
+                    cup: 82.0,
+                    color: [0.35, 0.24, 0.12],
+                    color2: [0.5, 0.4, 0.22],
+                    center_color: [0.3, 0.2, 0.1],
+                    ..Flowers::default()
+                });
+                (
+                    p,
+                    deciduous(0.0, Some(([0.42, 0.33, 0.16], [0.3, 0.22, 0.1]))),
+                )
+            }
+            Kind::Daisy => {
+                let mut p = base(
+                    5,
+                    0,
+                    0.0,
+                    bark([0.1, 0.25, 0.05], BarkPattern::Smooth),
+                    [
+                        lv(0.4, 0.006, 4, 3, 0.3, 0.02, 0.0, 5, 0.0, 0.0),
+                        lv(2.0, 0.6, 5, 4, 0.6, 0.1, 0.0, 3, 55.0, 0.45),
+                        lv(1.2, 0.6, 3, 3, 0.6, 0.12, 0.0, 2, 50.0, 0.3),
+                        twig(),
+                    ],
+                );
+                p.crown = OPEN;
+                p.leaves = Some(Leaves {
+                    start: 0.0,
+                    end: 0.3,
+                    angle: 65.0,
+                    facing: 1.0,
+                    ..leaves(7, 0.09, 0.38, [0.09, 0.24, 0.04], [0.17, 0.33, 0.06])
+                });
+                p.flowers = Some(Flowers {
+                    petals: 14,
+                    size: 0.055,
+                    width: 0.3,
+                    cup: 8.0,
+                    ..Flowers::default()
+                });
+                (p, PlantLook::default())
+            }
+            Kind::Tulip => {
+                let mut p = base(
+                    8,
+                    0,
+                    0.0,
+                    bark([0.1, 0.26, 0.05], BarkPattern::Smooth),
+                    [
+                        lv(0.38, 0.007, 4, 3, 0.2, 0.015, 0.0, 5, 0.0, 0.0),
+                        lv(2.0, 0.6, 5, 4, 0.6, 0.1, 0.0, 3, 55.0, 0.45),
+                        lv(1.2, 0.6, 3, 3, 0.6, 0.12, 0.0, 2, 50.0, 0.3),
+                        twig(),
+                    ],
+                );
+                p.crown = OPEN;
+                p.leaves = Some(Leaves {
+                    rows: 2,
+                    start: 0.0,
+                    end: 0.15,
+                    angle: 18.0,
+                    facing: 0.2,
+                    ..leaves(3, 0.26, 0.22, [0.07, 0.24, 0.06], [0.07, 0.24, 0.06])
+                });
+                p.flowers = Some(Flowers {
+                    petals: 6,
+                    size: 0.06,
+                    width: 0.62,
+                    cup: 68.0,
+                    color: [0.85, 0.05, 0.06],
+                    color2: [0.95, 0.3, 0.05],
+                    center_color: [0.1, 0.08, 0.02],
+                    ..Flowers::default()
+                });
+                (p, PlantLook::default())
+            }
+        }
+    }
+}

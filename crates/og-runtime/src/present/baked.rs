@@ -18,7 +18,9 @@ use crate::present::extract::Parts;
 use glam::Vec3;
 use og_bundle::runtime::SceneDesc;
 use og_core::IdMap;
-use og_render::{BakedLighting, BakedMesh, LightmapPages, LightmapUvs, MeshData, ProbeVolume};
+use og_render::{
+    BakedLighting, BakedMesh, LightmapPage, LightmapPages, LightmapUvs, MeshData, ProbeVolume,
+};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -101,6 +103,21 @@ impl BakedState {
 }
 
 /// A light record's mobility as the renderer's.
+/// Page `page` of a cooked lightmap's array layers (half floats, RGBA):
+/// its irradiance and direction layers (og-bundle's `page_layers`).
+pub(crate) fn lightmap_page(layers: &[Vec<u16>], page: usize) -> LightmapPage {
+    let to_f32 = og_bundle::lightmap::f16_to_f32;
+    let [irradiance, direction] = og_bundle::lightmap::page_layers(page).map(|l| {
+        layers.get(l).map_or_else(Vec::new, |t| {
+            t.as_chunks::<4>().0.iter().map(|t| t.map(to_f32)).collect()
+        })
+    });
+    LightmapPage {
+        irradiance,
+        direction,
+    }
+}
+
 pub(crate) fn mobility(m: crate::host::wire::LightMobility) -> og_render::LightMobility {
     use crate::host::wire::LightMobility as W;
     match m {
@@ -295,20 +312,11 @@ pub(crate) fn scene_spawned(
         }
         overrides.push((entity.to_bits(), baked_parts));
     }
-    let to_f32 = og_bundle::lightmap::f16_to_f32;
     let pages = Arc::new(LightmapPages {
         width: lm.width,
         height: lm.height,
-        pages: lm
-            .pages
-            .iter()
-            .map(|p| {
-                p.as_chunks::<4>()
-                    .0
-                    .iter()
-                    .map(|t| [to_f32(t[0]), to_f32(t[1]), to_f32(t[2]), to_f32(t[3])])
-                    .collect()
-            })
+        pages: (0..lm.pages.len() / 2)
+            .map(|p| lightmap_page(&lm.pages, p))
             .collect(),
     });
     let volumes: Vec<ProbeVolume> = lm

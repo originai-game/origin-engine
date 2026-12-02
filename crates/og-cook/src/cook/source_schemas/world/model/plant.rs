@@ -15,8 +15,8 @@ input!(Plant {
     branch3: Option<Level>,
     /// Direction xyz and bending strength.
     force: Option<[f64; 4]>,
-    #[schemars(inner(range(min = 0)))]
-    bark_color: Option<[f64; 3]>,
+    crown: Option<Crown>,
+    bark: Option<Bark>,
     material: Option<String>,
     leaves: Option<Leaves>,
     flowers: Option<Flowers>,
@@ -82,6 +82,44 @@ input!(Level {
     start: Option<f64>,
 });
 
+input!(Crown {
+    shape: Option<CrownShape>,
+    #[schemars(range(min = 0, max = 1))]
+    density: Option<f64>,
+    #[schemars(range(min = 0, max = 1))]
+    competition: Option<f64>,
+});
+
+#[derive(Deserialize, JsonSchema)]
+#[schemars(crate = "og_core::reflect::source::schemars")]
+#[serde(rename_all = "lowercase")]
+pub enum CrownShape {
+    Ellipsoid,
+    Cone,
+    Column,
+    Umbrella,
+    Weeping,
+}
+
+input!(Bark {
+    #[schemars(inner(range(min = 0)))]
+    color: Option<[f32; 3]>,
+    #[schemars(range(min = 0, max = 1))]
+    roughness: Option<f32>,
+    pattern: Option<BarkPattern>,
+});
+
+#[derive(Deserialize, JsonSchema)]
+#[schemars(crate = "og_core::reflect::source::schemars")]
+#[serde(rename_all = "lowercase")]
+pub enum BarkPattern {
+    Smooth,
+    Furrowed,
+    Plates,
+    Peeling,
+    Ringed,
+}
+
 input!(Leaves {
     shape: Option<LeafShape>,
     #[schemars(range(max = 2000))]
@@ -113,8 +151,6 @@ input!(Leaves {
     #[schemars(range(min = 0, max = 1))]
     translucency: Option<f64>,
     #[schemars(range(min = 0, max = 1))]
-    dome_normals: Option<f64>,
-    #[schemars(range(min = 0, max = 1))]
     season: Option<f32>,
     #[schemars(inner(range(min = 0)))]
     autumn_color: Option<[f32; 3]>,
@@ -129,8 +165,6 @@ input!(Leaves {
 #[serde(rename_all = "lowercase")]
 pub enum LeafShape {
     Blade,
-    Card,
-    Cross,
     Needles,
     Tuft,
 }

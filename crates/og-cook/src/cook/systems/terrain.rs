@@ -409,14 +409,13 @@ pub(crate) fn declaration(
             anti_tiling,
             height_contrast,
             cover,
-            macro_variation,
+            macro_tint,
+            macro_relief,
             displacement,
             cell_variation,
             surface_only,
             detail,
-            detail_strength,
-            far,
-            far_distance
+            detail_strength
         );
         layers.push((v.albedo.map(|r| r.id), v.normal.map(|r| r.id), layer));
     }
@@ -462,7 +461,9 @@ pub(crate) fn declaration(
         preserve,
         size: input.size,
         tile,
-        height_blend: input.height_blend.unwrap_or(0.0),
+        height_blend: input
+            .height_blend
+            .unwrap_or(og_render_data::terrain::DEFAULT_HEIGHT_BLEND),
         cast_shadows: input.cast_shadows.unwrap_or(true),
         collision: input.collision.unwrap_or(true),
         control,
@@ -1579,17 +1580,16 @@ pub(crate) fn cook_terrain(
                 anti_tiling: l.anti_tiling,
                 height_contrast: l.height_contrast,
                 cover: l.cover,
-                macro_variation: l.macro_variation,
+                macro_tint: l.macro_tint,
                 macro_r: l.macro_color.x,
                 macro_g: l.macro_color.y,
                 macro_b: l.macro_color.z,
+                macro_relief: l.macro_relief,
                 displacement: l.displacement,
                 cell_variation: l.cell_variation,
                 surface_only: u32::from(l.surface_only),
                 detail: l.detail,
                 detail_strength: l.detail_strength,
-                far: l.far,
-                far_distance: l.far_distance,
             }
         })
         .collect();

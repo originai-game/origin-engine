@@ -249,14 +249,15 @@ fn particle_surface(n: vec3<f32>) -> Surface {
 }
 
 // The light a particle at `p` with normal `n` receives (emitter.look.x),
-// sent out along `v`: the sun with its cascades, the image-based light,
-// the cluster's local lights, on a rough white surface.
+// sent out along `v`: the sun with its cascades (one bilinear lookup: a
+// particle's penumbra is its own softness), the image-based light, the
+// cluster's local lights, on a rough white surface.
 fn particle_light(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>) -> vec3<f32> {
   let s = particle_surface(n);
   let l = normalize(frame.light_dir.xyz);
   let n_dot_l = max(dot(n, l), 0.0);
   var shadow = 1.0;
-  if (frame.light_dir.w > 0.5) { shadow = cascade_shadow(p, n, n_dot_l); }
+  if (frame.light_dir.w > 0.5) { shadow = cascade_shadow_lookup(p, n, n_dot_l, false); }
   // The caustics, the local lights and the diffuse light around it, as
   // every lit surface's (surface_shade.wgsl).
   let at = ShadeAt(p, n, n, v, frag, false, false, false);
@@ -288,9 +289,9 @@ fn puff_shadow(p: vec3<f32>, n: vec3<f32>, n_dot_l: f32, l: vec3<f32>, r: f32) -
   let across = cross(l, up);
   // cos and sin of 90°, 210° and 330°.
   let side = 0.8660254;
-  return (cascade_shadow(p + up, n, n_dot_l)
-    + cascade_shadow(p - 0.5 * up - side * across, n, n_dot_l)
-    + cascade_shadow(p - 0.5 * up + side * across, n, n_dot_l)) / 3.0;
+  return (cascade_shadow_lookup(p + up, n, n_dot_l, false)
+    + cascade_shadow_lookup(p - 0.5 * up - side * across, n, n_dot_l, false)
+    + cascade_shadow_lookup(p - 0.5 * up + side * across, n, n_dot_l, false)) / 3.0;
 }
 
 // The light a lit puff (a billboard that is not a streak) sends to the
@@ -341,7 +342,7 @@ fn particle_gloss(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, c: vec4<f32>, rou
   let l = normalize(frame.light_dir.xyz);
   let n_dot_l = max(dot(n, l), 0.0);
   var shadow = 1.0;
-  if (frame.light_dir.w > 0.5) { shadow = cascade_shadow(p, n, n_dot_l); }
+  if (frame.light_dir.w > 0.5) { shadow = cascade_shadow_lookup(p, n, n_dot_l, false); }
   let at = ShadeAt(p, n, n, v, frag, false, false, false);
   let sun_total = brdf(s, n, v, l) * frame.light_color.rgb * shadow;
   let lit = surface_shade(s, at, StyleSun(sun_total, 1.0), n_dot_l * shadow, vec3<f32>(0.0), 1.0, 1.0);

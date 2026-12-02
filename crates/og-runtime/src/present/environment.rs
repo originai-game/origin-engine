@@ -103,13 +103,13 @@ pub(crate) fn resolve(eng: &Engine) {
     }
 }
 
-/// og.Environment into the frame: the map (and its light's strength, which
-/// replaces RenderSettings.environmentIntensity), its turn, and the
-/// background when asked. Runs after the sky, the day-night cycle and the
-/// camera's background, which a map's background replaces.
+/// og.Environment into the frame: the sky light's strength (1 without the
+/// resource; the day-night cycle and the clouds scale it after), the map,
+/// its turn, and the background when asked. Runs after the camera's
+/// background, which a map's background replaces.
 pub(crate) fn extract(world: &World, rs: &mut RenderState) {
+    rs.scene.lighting.environment.intensity = 1.0;
     rs.scene.lighting.environment_map = None;
-    rs.scene.lighting.hemisphere = ([0.0; 3], [0.0; 3], 0.0);
     rs.scene.lighting.environment.background_blurriness = 0.0;
     rs.scene.lighting.environment.ground = None;
     let Some(v) = crate::present::extract::read_resource::<record::Environment>(
@@ -118,6 +118,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState) {
     ) else {
         return;
     };
+    rs.scene.lighting.environment.intensity = v.intensity.max(0.0);
     rs.scene.lighting.environment.background_blurriness = v.background_blurriness.clamp(0.0, 1.0);
     let height = v.ground_height;
     if height > 0.0 {
@@ -127,11 +128,6 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState) {
             center: v.ground_center,
             shadows: v.ground_shadows.clamp(0.0, 1.0),
         });
-    }
-    let hi = v.hemi_intensity.max(0.0);
-    if hi > 0.0 {
-        let (s, g) = (v.hemi_sky, v.hemi_ground);
-        rs.scene.lighting.hemisphere = ([s.r, s.g, s.b], [g.r, g.g, g.b], hi);
     }
     let live = |h: u64| {
         crate::world::assets::index_of(h as f64)
@@ -146,7 +142,6 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState) {
         to,
         weight: v.blend_weight,
     });
-    rs.scene.lighting.environment.intensity = v.intensity.max(0.0);
     rs.scene.lighting.environment_map = Some(og_render::EnvironmentMap {
         map,
         rotation: v.rotation,

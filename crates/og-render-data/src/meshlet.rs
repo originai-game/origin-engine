@@ -11,9 +11,10 @@
 //! bounding sphere and its normal cone (`meshopt_computeMeshletBounds`).
 //!
 //! Per frame and per instance the level is the coarsest whose error, seen
-//! at the instance's distance, stays under a pixel ([`crate::lod::select`]
-//! without hysteresis: the GPU keeps no level from frame to frame); then
-//! each of the level's clusters is tested on its own:
+//! at the instance's distance, stays under a pixel ([`crate::lod::select`]:
+//! the camera's view keeps each instance's level from the frame before,
+//! so a level near its boundary holds); then each of the level's clusters
+//! is tested on its own:
 //!
 //! - **frustum**: its sphere against the view's planes ([`outside`]);
 //! - **normal cone**: every triangle faces away from the eye
@@ -156,7 +157,7 @@ impl MeshClusters {
 /// ([`crate::foliage::FoliageVertex`]), in the mesh's vertex order, and
 /// what the whole model shares, so every primitive of one tree (bark and
 /// leaves) bends as one. On the meshlet path every pull of the mesh's
-/// vertices moves them by `foliage_offset` (foliage.wgsl): the lit
+/// vertices moves them by `foliage_offset` (foliage_sway.wgsl): the lit
 /// pass, the prepass (and its previous position, from the last drawn
 /// frame's wind), the occluders' depth, the shadow casters and the
 /// visibility buffer's rasteriser; the cull widens the mesh's and its
@@ -179,7 +180,7 @@ pub struct MeshFoliage {
     /// grows and falls with it.
     pub season: crate::foliage::LeafSeason,
     /// The crown its leaves fill, for the sky they hide from each other
-    /// (foliage.wgsl `meshlet_crown`): the half-extents of an
+    /// (foliage_canopy.wgsl `meshlet_crown`): the half-extents of an
     /// ellipsoid about [`Self::canopy_center`] (zero: no crown), and its
     /// leaves' extinction, half their one-sided area per unit of the
     /// ellipsoid's volume (randomly oriented leaves, Ross's G of 1/2), both
@@ -206,6 +207,18 @@ pub const FOLIAGE_LEVEL_SCALES: usize = 8;
 pub const FOLIAGE_HEADER_ROWS: u32 = 7;
 
 impl MeshFoliage {
+    /// A trunk's foliage for a mesh of `vertex_count` vertices made
+    /// without any (no pivots, no leaves): every vertex bends about the
+    /// root by its height over `top` (the mesh's highest point), the
+    /// trunk's part of the one response every foliage mesh sways by.
+    pub fn trunk(vertex_count: usize, top: f32) -> MeshFoliage {
+        MeshFoliage {
+            vertices: vec![crate::foliage::FoliageVertex::default(); vertex_count],
+            top,
+            ..MeshFoliage::default()
+        }
+    }
+
     /// Whether it describes a mesh of `vertex_count` vertices: one entry a
     /// vertex, every value finite, stiffness and flutter within 0..1 and a
     /// positive top. A mesh that fails keeps still.

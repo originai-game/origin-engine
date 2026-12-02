@@ -2,8 +2,8 @@ import { file } from "@origingame/engine/author";
 
 export default file.look({
   // High contrast: spread tones, saturated colour, deep shadows, darkened edges.
-  RenderSettings: {
-    environmentIntensity: 0.3,
+  Environment: {
+    intensity: 0.55,
   },
   PostEffects: {
     contrast: 0.25,

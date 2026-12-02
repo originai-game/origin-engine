@@ -229,7 +229,6 @@ fn settings(world: &World, rs: &mut RenderState, b: &Begun, exposure: f32) {
     // RenderSettings.exposure scales every camera's, as three.js
     // toneMappingExposure does the whole frame's.
     exposure *= s.exposure.max(0.0);
-    scene.lighting.environment.intensity = s.environment_intensity;
     scene.lighting.static_reach = s.static_light_reach.max(0.0);
     if s.sky {
         scene.lighting.environment.background = og_render::Background::Sky;
@@ -318,6 +317,11 @@ fn settings(world: &World, rs: &mut RenderState, b: &Begun, exposure: f32) {
         cloud_layers: s.cloud_layers.clamp(1, 2),
         cloud_detail: s.cloud_detail,
         air_step_scale: s.air_step_scale,
+        terrain: match s.terrain_quality {
+            crate::host::wire::TerrainQualitySetting::Low => og_render::TerrainQuality::Low,
+            crate::host::wire::TerrainQualitySetting::Medium => og_render::TerrainQuality::Medium,
+            crate::host::wire::TerrainQualitySetting::High => og_render::TerrainQuality::High,
+        },
     };
 }
 
@@ -361,13 +365,6 @@ fn effects(
     // The fog of war, as this tick's start cast it.
     rs.scene.look.fog_of_war =
         crate::bind::sight::extract(world, rs.draw.engine, rs.draw.sight.as_ref());
-    // The wind copies' parameters, from the og.Wind just read.
-    let (wind, tick, rate) = (
-        rs.scene.atmosphere.wind,
-        rs.scene.frame.tick,
-        rs.scene.frame.tick_rate,
-    );
-    rs.wind.present(&mut rs.scene, wind, tick, rate);
     super::probes::extract(world, rs, h);
     super::probes::extract_light_volumes(world, rs, h);
     // Scattered copies are instances too, keyed by their terrain cell. A

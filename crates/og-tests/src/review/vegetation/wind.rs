@@ -1,5 +1,6 @@
-//! Wind on placed models and grass (og-render's `wind_shader`, og-runtime's
-//! `og.Model.sway`, og.Grass in og.Wind): `vegetation-wind`.
+//! Wind on placed models and grass (a trunk's foliage with
+//! `Instance.sway`, as og-runtime's `og.Model.sway` sways a model made
+//! without foliage; og.Grass in og.Wind): `vegetation-wind`.
 
 use crate::registry::GfxScene;
 use crate::stage::kit;
@@ -39,32 +40,21 @@ fn hill(x: f32, z: f32) -> f32 {
 }
 
 /// The kit's pine `height` metres tall with its root at its origin, the
-/// size in its vertices: the wind hook leans a model by its own units
-/// (`og.Wind.strength` a metre of height), so a model that sways is one
-/// made in metres. Its material is a copy running the wind shader, its
-/// parameters `w`'s at `tick` and the pine's top.
-fn swaying_pine(
-    scene: &mut RenderScene,
-    height: f32,
-    w: &Wind,
-    tick: u64,
-) -> (MeshHandle, MaterialHandle) {
+/// size in its vertices, given a trunk's foliage (`MeshFoliage::trunk`):
+/// it bends about its root by its height over its top.
+fn swaying_pine(scene: &mut RenderScene, height: f32) -> (MeshHandle, MaterialHandle) {
     let pine = kit::prop(scene, "pine");
     let (mesh, material) = pine.rooted(scene, height);
-    let look = scene.material(material).expect("the pine's bark").clone();
-    let material = scene.add_material(look);
-    let shader = scene.add_shader(og_render::wind_shader());
-    scene.set_material_shader(material, Some(shader));
-    let phase = og_render::wind_phases(w, tick, 60.0);
-    let k = std::f32::consts::TAU / og_render::WIND_WAVELENGTH;
-    scene.set_shader_param(material, "wind", &[1.0, 0.0, w.strength * SWAY, w.gust]);
-    scene.set_shader_param(material, "wave", &[phase[0], phase[1], k, height]);
+    let vertices = scene.mesh(mesh).map_or(0, |m| m.vertices.len());
+    scene.set_mesh_foliage(
+        mesh,
+        Some(og_render::meshlet::MeshFoliage::trunk(vertices, height)),
+    );
     (mesh, material)
 }
 
-/// `vegetation-wind`: og.Wind bending placed models through their
-/// material's wind hook (`og_render::wind_shader`, the parameters
-/// `og.Model.sway` sets: `wind_phases` at the tick) and og.Grass with them.
+/// `vegetation-wind`: og.Wind bending placed models (their instances'
+/// sway, `og.Model.sway`) and og.Grass with them.
 /// A hilltop meadow in a gale along +x 1.5 s in: pines leaning downwind (to
 /// the right), their tops about two metres over, the grass leaning with
 /// them, a ruin's column, arch and stones upright among them; the pines'
@@ -98,7 +88,8 @@ pub fn wind(g: &mut GfxScene) -> Result<(), String> {
             roughness: 0.95,
             tile: 3.5,
             anti_tiling: 0.5,
-            macro_variation: 0.5,
+            macro_tint: 0.5,
+            macro_relief: 0.5,
             ..Default::default()
         }],
         ..Terrain::new(terrain)
@@ -116,9 +107,10 @@ pub fn wind(g: &mut GfxScene) -> Result<(), String> {
 
     let column = kit::prop(scene, "column");
     column.place(scene, ground(STILL_AT), 0.4, 6.0);
-    let (tall, tall_bark) = swaying_pine(scene, PINE, &w, TICK);
+    let (tall, tall_bark) = swaying_pine(scene, PINE);
     scene.add_instance(tall, tall_bark, Mat4::from_translation(ground(SWAYING_AT)));
-    let (short, short_bark) = swaying_pine(scene, 8.5, &w, TICK);
+    scene.objects.instances.last_mut().expect("added").sway = SWAY;
+    let (short, short_bark) = swaying_pine(scene, 8.5);
     for (at, yaw, mesh, bark) in [
         (Vec3::new(-11.5, 0.0, -6.0), 2.1f32, short, short_bark),
         (Vec3::new(1.5, 0.0, -11.0), 4.0, tall, tall_bark),
@@ -132,6 +124,7 @@ pub fn wind(g: &mut GfxScene) -> Result<(), String> {
             bark,
             Mat4::from_translation(ground(at)) * Mat4::from_rotation_y(yaw),
         );
+        scene.objects.instances.last_mut().expect("added").sway = SWAY;
     }
     // What is left of the ruin: stones the wind does not move.
     let arch = kit::prop(scene, "arch");

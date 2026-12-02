@@ -73,7 +73,8 @@ pub fn horizon(g: &mut GfxScene) -> Result<(), String> {
                 roughness: 0.95,
                 tile: 3.5,
                 anti_tiling: 0.5,
-                macro_variation: 0.6,
+                macro_tint: 0.6,
+                macro_relief: 0.6,
                 slope: [0.0, 30.0],
                 slope_fade: 8.0,
                 ..Default::default()
@@ -86,7 +87,8 @@ pub fn horizon(g: &mut GfxScene) -> Result<(), String> {
                 tile: 18.0,
                 triplanar: true,
                 anti_tiling: 0.5,
-                macro_variation: 0.4,
+                macro_tint: 0.4,
+                macro_relief: 0.4,
                 slope: [24.0, 90.0],
                 slope_fade: 8.0,
                 ..Default::default()
@@ -137,11 +139,7 @@ pub fn horizon(g: &mut GfxScene) -> Result<(), String> {
     scene.lighting.light.direction_to_light = Vec3::new(e.cos(), e.sin(), 0.0);
     fair_sky(&mut scene, 6.0 + HORIZON_SUN / 15.0);
     // A clear evening, so the horizon map's shade is what darkens the plain:
-    // thin haze, and no cloud's shadow on it.
-    if let Some(fog) = &mut scene.atmosphere.fog {
-        fog.density = 0.00003;
-        fog.height_density = 0.0001;
-    }
+    // no cloud's shadow on it.
     if let Some(clouds) = &mut scene.atmosphere.clouds {
         clouds.low.coverage = 0.3;
         clouds.shadows = 0.0;

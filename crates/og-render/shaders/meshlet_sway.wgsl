@@ -1,5 +1,5 @@
 // The meshlet path's foliage sway (meshlet.rs `MeshFoliage`), after
-// grass_common.wgsl and foliage.wgsl (the vegetation's
+// foliage_sway.wgsl, foliage_season.wgsl and foliage_canopy.wgsl (the vegetation's
 // deformation). No bindings: each pull (meshlet.wgsl, meshlet_depth.wgsl,
 // meshlet_shadow.wgsl, meshlet_raster.wgsl) reads the vertex pool's
 // foliage region itself and passes the rows here, so every pass moves a
@@ -16,7 +16,7 @@
 
 // The draw uniform (meshlet_gpu.rs `DrawParams`): x of flags 1 colours
 // each instance by its level; this frame's wind and the last drawn's;
-// the leaves' year (foliage.wgsl `LeafYear`).
+// the leaves' year (foliage_season.wgsl `LeafYear`).
 struct MeshletDraw {
   flags: vec4<u32>,
   wind: array<FoliageWind, 2>,

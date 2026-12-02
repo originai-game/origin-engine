@@ -827,11 +827,12 @@ row!(
         anti_tiling: f32,
         height_contrast: f32,
         cover: f32,
-        macro_variation: f32,
+        macro_tint: f32,
         /// og-render's `TerrainLayer::macro_color`.
         macro_r: f32,
         macro_g: f32,
         macro_b: f32,
+        macro_relief: f32,
         /// Metres the drawn ground moves by the layer's height (og-render's
         /// `TerrainLayer::displacement`).
         displacement: f32,
@@ -842,9 +843,6 @@ row!(
         /// og-render's `TerrainLayer::detail` and `detail_strength`.
         detail: f32,
         detail_strength: f32,
-        /// og-render's `TerrainLayer::far` and `far_distance`.
-        far: f32,
-        far_distance: f32,
     }
 );
 

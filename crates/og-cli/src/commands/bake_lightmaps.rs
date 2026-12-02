@@ -23,7 +23,9 @@
 //! (a cooker revision, the raycast BVH, a texture option) keeps the bake.
 
 use glam::{Mat4, Quat, Vec2, Vec3};
-use og_bake::{Material, Mesh, PackSettings, Scene, TraceSettings, UnwrapMesh, VolumeDesc};
+use og_bake::{
+    LightmapPage, Material, Mesh, PackSettings, Scene, TraceSettings, UnwrapMesh, VolumeDesc,
+};
 use og_cook::lightmap::{BakedModel, BakedPart, BakedVolume, LightmapFile};
 use og_cook::runtime::{Bundle, ComponentTable, SceneDesc};
 use og_render_data::light::{DirectionalLight, LightDesc, LightKind, LightMobility};
@@ -493,12 +495,18 @@ fn bake_scene(
         width = groups.iter().map(|g| g.0).max().unwrap_or(1);
         height = groups.iter().map(|g| g.1).max().unwrap_or(1);
         let scale = |w: u32, h: u32| [w as f32 / width as f32, h as f32 / height as f32];
+        // Each page's two layers (og_cook::lightmap::page_layers): its
+        // irradiance, then its light's direction.
         pages_out = groups
             .iter()
-            .flat_map(|(w, h, pages)| pages.iter().map(|p| padded(p, *w, *h, width, height)))
+            .flat_map(|(w, h, pages)| {
+                pages.iter().flat_map(move |p| {
+                    [&p.irradiance, &p.direction].map(|l| padded(l, *w, *h, width, height))
+                })
+            })
             .map(|p| {
                 p.iter()
-                    .flat_map(|t| [t[0], t[1], t[2], 1.0].map(og_cook::lightmap::f32_to_f16))
+                    .flat_map(|t| t.map(og_cook::lightmap::f32_to_f16))
                     .collect()
             })
             .collect();
@@ -597,14 +605,18 @@ fn bake_scene(
     }
     file.seconds = (started.elapsed().as_secs_f32() * 10.0).round() / 10.0;
     if pages_out.is_empty() {
-        pages_out.push(vec![0; 4]);
+        pages_out = vec![vec![0; 4]; 2];
     }
     let ktx2 = og_cook::lightmap::pages_to_ktx2(width, height, &pages_out);
     let text_path = write_source(root, bundle, &file, &ktx2, sources)?;
     println!(
         "{id}: {} static model(s), {} page(s) of {width}x{height}, {} volume(s), {} samples, {:.1} s -> {}",
         file.models.len(),
-        if lit.is_empty() { 0 } else { pages_out.len() },
+        if lit.is_empty() {
+            0
+        } else {
+            pages_out.len() / 2
+        },
         file.volumes.len(),
         file.samples,
         file.seconds,
@@ -704,7 +716,9 @@ fn write_source(
                 .collect()
         })
         .unwrap_or_default();
-    file.validate(og_cook::lightmap::pages_from_ktx2(pages)?.2.len())?;
+    file.validate(og_cook::lightmap::page_count(
+        og_cook::lightmap::pages_from_ktx2(pages)?.2.len(),
+    )?)?;
     // Dense buffers must not consume the TS source/node budgets of a large
     // region. Explicit little-endian reads keep the generated source portable.
     let mut data = Vec::new();
@@ -823,7 +837,7 @@ struct ProxyMesh {
 struct LitProxies {
     width: u32,
     height: u32,
-    pages: Vec<Vec<[f32; 4]>>,
+    pages: Vec<LightmapPage>,
     models: Vec<BakedModel>,
 }
 
@@ -832,7 +846,9 @@ struct LitProxies {
 /// [`PROXY_TEXEL_ERRORS`] of the level's error a texel, and each texel
 /// takes the irradiance the models' lightmap holds where the proxy stands
 /// for them (og-bake's `transfer`, reading the pages as a base colour map
-/// through the models' lightmap uvs). Each proxy is an entry keyed by its
+/// through the models' lightmap uvs) and the direction it arrives from (the
+/// direction layers, read as an emissive map: signed, linear). Each proxy
+/// is an entry keyed by its
 /// asset (`<scene>#hlod-<n>`, no entity), with its geometry hash, which
 /// og-runtime's HLOD reads.
 fn light_proxies(
@@ -841,7 +857,7 @@ fn light_proxies(
     scene: &Scene,
     lit: &[usize],
     atlas: &og_bake::Atlas,
-    pages: &[Vec<[f32; 4]>],
+    pages: &[LightmapPage],
 ) -> Result<Vec<LitProxies>, String> {
     use og_bake::transfer::{Mips, Source, Surface, Target, TransferSettings, transfer};
     let tree_id = og_cook::hlod::hlod_id(id);
@@ -852,20 +868,25 @@ fn light_proxies(
         .hlod(&tree_id, &bytes)
         .map_err(|e| format!("{tree_id}: {e}"))?;
     // The models as the transfer reads them: per lit mesh and page, its
-    // triangles with their lightmap uvs, a surface per page.
+    // triangles with their lightmap uvs, a surface per page: the
+    // irradiance its base colour, the direction its emission.
+    let image = |layer: &[[f32; 4]]| {
+        Mips::new(og_bake::Image {
+            width: atlas.width,
+            height: atlas.height,
+            texels: layer.iter().map(|t| [t[0], t[1], t[2], 1.0]).collect(),
+        })
+    };
     let images: Vec<Mips> = pages
         .iter()
-        .map(|p| {
-            Mips::new(og_bake::Image {
-                width: atlas.width,
-                height: atlas.height,
-                texels: p.iter().map(|t| [t[0], t[1], t[2], 1.0]).collect(),
-            })
-        })
+        .map(|p| image(&p.irradiance))
+        .chain(pages.iter().map(|p| image(&p.direction)))
         .collect();
     let surfaces: Vec<Surface> = (0..pages.len())
         .map(|p| Surface {
             base_map: Some(p),
+            emissive: Vec3::ONE,
+            emissive_map: Some(pages.len() + p),
             ..Default::default()
         })
         .collect();
@@ -1015,7 +1036,10 @@ fn light_proxies(
                     texel,
                 },
             );
-            lit_pages.push(drawn.base);
+            lit_pages.push(LightmapPage {
+                irradiance: drawn.base,
+                direction: drawn.emissive,
+            });
         }
         let models = meshes
             .iter()

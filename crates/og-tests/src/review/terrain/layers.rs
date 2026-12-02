@@ -187,7 +187,8 @@ pub fn layers(g: &mut GfxScene) -> Result<(), String> {
             color: Vec3::from(tint),
             roughness: 0.9,
             tile,
-            macro_variation: 0.5,
+            macro_tint: 0.5,
+            macro_relief: 0.5,
             ..grass
         });
     }

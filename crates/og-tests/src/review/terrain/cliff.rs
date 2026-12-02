@@ -197,7 +197,8 @@ fn cliff_scene(blend: f32, view: CliffView) -> RenderScene {
         normal: Some(rock_normal),
         roughness: 0.85,
         anti_tiling: 0.6,
-        macro_variation: 0.5,
+        macro_tint: 0.5,
+        macro_relief: 0.5,
         slope_fade: 6.0,
         ..Default::default()
     };
@@ -210,7 +211,8 @@ fn cliff_scene(blend: f32, view: CliffView) -> RenderScene {
                 roughness: 0.95,
                 tile: 3.5,
                 anti_tiling: 0.5,
-                macro_variation: 0.5,
+                macro_tint: 0.5,
+                macro_relief: 0.5,
                 slope: [0.0, 26.0],
                 slope_fade: 6.0,
                 ..Default::default()

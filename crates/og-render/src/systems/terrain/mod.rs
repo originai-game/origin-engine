@@ -37,13 +37,22 @@
 //! from above alone on gentle ground: a steep face does not streak), with an optional
 //! normal map; `anti_tiling` hex-tiles each projection (Mikkelsen 2022,
 //! the lattice placed in f64 from the world's zero so it does not move
-//! with the render origin), `macro_variation` drifts its brightness and
-//! leans patches towards its `macro_color` and, on slopes, lays a
-//! distance-adaptive macro relief over them (gullies and spurs whose
-//! octaves come in as they span a few pixels), `far` blends in a coarser
-//! repeat far off, and `height_contrast`
-//! narrows its height-blend window. The prepass reads only the layers'
-//! weights and heights for its roughness, never their normal maps.
+//! with the render origin), `macro_tint` drifts its brightness and leans
+//! patches towards its `macro_color`, `macro_relief` lays a
+//! distance-adaptive relief over slopes (gullies and spurs whose octaves
+//! come in as they span a few pixels), and `height_contrast` narrows its
+//! height-blend window. A layer without maps takes a procedural grain.
+//! The prepass reads only the layers' weights and heights for its
+//! roughness, never their normal maps.
+//!
+//! **Far albedo.** Each resident tile's slot has a baked albedo and
+//! roughness of its layers blended at its samples, every mip baked over
+//! its own footprint (`renderer/far.rs`, `terrain_far_bake.wgsl`), made
+//! when the tile arrives or the layers change. Where a pixel spans a
+//! texel of the finest resident tile or more, the lit pass and the
+//! prepass read it once instead of the layers (`terrain_far.wgsl`).
+//! `RenderQuality::terrain` decides the hex-tiling, the macro relief's
+//! octaves, the detail normals and a stamp's sky reads.
 //!
 //! **Holes.** [`TerrainData::holes`] cuts cells out (a cave mouth, a
 //! pit): every tile carries its hole mask, a byte per cell at its samples
@@ -124,21 +133,21 @@ struct LayerGpu {
     /// (`origin.rs`): the layers' patterns stay put when it moves; w its
     /// displacement in world metres.
     offset: [f32; 4],
-    /// Anti-tiling, height contrast, cover, macro variation.
+    /// Anti-tiling, height contrast, cover, macro tint.
     look: [f32; 4],
     /// The hex-tiling lattice at the scene's origin per plane ([`hex_lattice`]).
     hex: [[f32; 4]; 3],
     hex_base: [[i32; 4]; 2],
-    /// xyz: the uv at the scene's origin at a quarter of the frequency,
-    /// w: the cell variation.
-    coarse: [f32; 4],
     /// xyz: the detail read's uv at the scene's origin, whole repeats
     /// dropped; w: its strength (0: not read).
     detail: [f32; 4],
-    /// x: how many times finer than the layer's repeat the detail read is.
-    fine: [f32; 4],
-    /// rgb: the colour the macro drift's patches lean towards.
-    tint: [f32; 4],
+    /// rgb: the colour the macro tint's patches lean towards, w: the macro
+    /// relief.
+    macro_color: [f32; 4],
+    /// How many times finer than the layer's repeat the detail read is,
+    /// and the cell variation (then the struct's padding to 16 bytes).
+    shape: [f32; 2],
+    pad: [f32; 2],
 }
 
 /// `TerrainUniform` in terrain.wgsl.
@@ -163,6 +172,13 @@ struct TerrainGpu {
     prev_view_proj: [[f32; 4]; 4],
     pyramid: [[f32; 4]; MAX_TERRAIN_PYRAMID as usize],
     layers: [LayerGpu; MAX_TERRAIN_LAYERS],
+    /// `RenderQuality::terrain` ([`crate::TerrainQuality::uniform`]).
+    quality: [f32; 4],
+    /// The far albedo's read (terrain_far.wgsl): x the layers' mean macro
+    /// relief, y world metres per unit of the terrain's x and z (then the
+    /// padding to the next 16 bytes).
+    far: [f32; 2],
+    far_pad: [f32; 2],
     /// The far colour of the og.Grass field on it (`grass.rs`).
     grass: FarGpu,
     /// x: the standing water's level in the layers' relief ([`flood`]).
@@ -248,6 +264,8 @@ pub(crate) struct TerrainDraw {
     pub mirrored: bool,
     /// Its index in [`crate::RenderScene::terrains`].
     pub terrain: usize,
+    /// The slots of its far albedo baked this frame ([`encode_corners`]).
+    pub far_bake: Option<FarBake>,
     /// Its stamps this frame and their group (the stamp uniforms).
     pub stamps: Vec<StampDraw>,
     pub stamp_group: Option<wgpu::BindGroup>,
@@ -394,6 +412,8 @@ struct Slot {
     corners: Option<(CornersBacking, wgpu::BindGroup, wgpu::BindGroup)>,
     /// Fingerprint of the last inputs written into `corners`.
     corners_key: Option<u64>,
+    /// Its far albedo over its data's slots.
+    far: Option<FarAlbedo>,
 }
 
 type GroupKey = (usize, u64, MapsKey);
@@ -402,6 +422,8 @@ type GroupKey = (usize, u64, MapsKey);
 /// level buffer per drawn terrain, kept across frames.
 pub(crate) struct TerrainRenderer {
     layout: wgpu::BindGroupLayout,
+    /// Bakes the drawn terrains' far albedo (`renderer/far.rs`).
+    far: FarBaker,
     passes: TerrainPasses,
     /// The effect group's layout ([`fx::TerrainFx`], which the renderer
     /// holds: every frame binds it, terrain or not).
@@ -579,6 +601,10 @@ pub(crate) fn shader_sources(add: &mut dyn FnMut(&str, String)) {
     add(
         "terrain pack",
         crate::terrain::TERRAIN_PACK_WGSL.to_string(),
+    );
+    add(
+        "terrain far bake",
+        crate::terrain::terrain_far_bake_source(),
     );
 }
 

@@ -170,7 +170,13 @@ impl Prepared {
             .ok_or_else(|| format!("{file}: not a captured model input"))
     }
 
-    pub fn glb(&self, budget: u32) -> Result<(Vec<u8>, f64), String> {
+    /// The model as a glTF binary within `budget` triangles (0: as written),
+    /// a plant's crown drawn as `canopy`.
+    pub fn glb(
+        &self,
+        budget: u32,
+        canopy: og_shape::generators::Canopy,
+    ) -> Result<(Vec<u8>, f64), String> {
         let input::ModelInput::Geometry(input) = &self.input else {
             return self
                 .program
@@ -186,21 +192,23 @@ impl Prepared {
                 .cloned()
                 .ok_or_else(|| format!("{id}: modelGeometry has no imported operand"))
         };
-        let b = native::build(input, 1.0, &models)?;
+        let b = native::build(input, 1.0, canopy, &models)?;
         if budget == 0 || b.drawn <= budget as usize {
             return Ok((b.bin.finish(b.json)?, 1.0));
         }
         let (mut lo, mut hi) = (0u32, 256u32);
         while hi - lo > 1 {
             let mid = (lo + hi) / 2;
-            if native::build(input, f64::from(mid) / 256.0, &models)?.drawn <= budget as usize {
+            if native::build(input, f64::from(mid) / 256.0, canopy, &models)?.drawn
+                <= budget as usize
+            {
                 lo = mid;
             } else {
                 hi = mid;
             }
         }
         let detail = f64::from(lo) / 256.0;
-        let b = native::build(input, detail, &models)?;
+        let b = native::build(input, detail, canopy, &models)?;
         Ok((b.bin.finish(b.json)?, detail))
     }
 }

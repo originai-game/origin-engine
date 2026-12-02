@@ -161,9 +161,9 @@ pub(crate) struct RenderState {
     /// reaches ([`crate::present::loading::warm_tick`]), done after the
     /// next frame.
     pub warm_tick: bool,
-    /// The models' wind (og.Model.sway): their tops and the wind copies
-    /// of their materials (`wind.rs`).
-    pub wind: wind::WindModels,
+    /// The swaying models (og.Model.sway, `sway.rs`): their tops and the
+    /// meshes given a trunk's foliage.
+    pub sway: sway::SwayModels,
     /// The baked reflection probes' captures tried (`crate::present::probes`).
     pub probe_bakes: crate::present::probes::ProbeBakes,
     /// Text queued during the current tick, and that tick.
@@ -315,7 +315,7 @@ impl RenderState {
             reveal: Default::default(),
             compile: false,
             warm_tick: false,
-            wind: Default::default(),
+            sway: Default::default(),
             probe_bakes: Default::default(),
             texts: Vec::new(),
             texts_tick: 0,

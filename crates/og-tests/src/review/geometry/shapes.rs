@@ -335,7 +335,7 @@ pub(super) fn shapes(g: &mut GfxScene) -> Result<(), String> {
         &mut scene,
         terrain_patch(48, 2.6),
         colour(1.0, 1.0, 1.0),
-        front(4.0, 0.8),
+        front(3.75, 0.8),
     );
     crate::sky_scenes::physical_light_under(&mut scene, Vec3::new(-0.5, 0.75, 0.45));
     scene.lighting.light.cast_shadows = true;

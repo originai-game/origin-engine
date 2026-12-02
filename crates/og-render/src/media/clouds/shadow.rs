@@ -7,14 +7,15 @@
 //!   `cloud_shadow_map`: their product) and by the sky's march for the
 //!   layers under it (sky.wgsl `cloud_over_through`);
 //! - each volumetric layer's shadow on itself, a Beer shadow map (Hillaire
-//!   2020; `third_party/nubis-clouds.md`): the moments of the cloud along
-//!   the ray towards the sun, which the march reads for the cloud between a
-//!   sample and the sun past its own near samples;
+//!   2020; `third_party/nubis-clouds.md`): the depth of the cloud along the
+//!   ray towards the sun from each eighth of the layer's height to its top,
+//!   which the march reads for the cloud between a sample and the sun past
+//!   its own near samples (sky.wgsl `cloud_beer_past`);
 //! - each volumetric layer's sky: the moments of its cloud straight up,
 //!   which the march reads for the cloud over and under a sample that the
 //!   sky's and the ground's light cross (sky.wgsl `cloud_slab`; the Beer
-//!   maps and the skies are the four layers of the sky group's
-//!   `cloud_light`).
+//!   maps, two layers each, and the skies are the six layers of the sky
+//!   group's `cloud_light`).
 //!
 //! The field repeats every four tiles of the scale, so the maps tile over
 //! the world: the wind's drift and the eye's place only shift where they
@@ -37,8 +38,8 @@ const RUN: f32 = 6.0;
 
 /// The layers' shadows: the low, the middle and the high.
 const SHADOWS: u32 = 3;
-/// The volumetric layers' Beer shadow maps and skies.
-const LIGHTS: u32 = 4;
+/// The volumetric layers' Beer shadow maps (two layers each) and skies.
+const LIGHTS: u32 = 6;
 /// The steps of the clouds' life the maps are baked at.
 const LIFE_STEPS: f64 = 512.0;
 
@@ -96,9 +97,8 @@ impl Bake {
         let run = (run / step).round() * step;
         let life =
             ((clouds.phase(seconds) * LIFE_STEPS).round() / LIFE_STEPS).rem_euclid(1.0) as f32;
-        let steps = (12.0 * (1.0 + run.length_squared()).sqrt())
-            .ceil()
-            .clamp(12.0, 64.0);
+        // A whole number of eighths of the height (the Beer map's depths).
+        let steps = ((1.5 * (1.0 + run.length_squared()).sqrt()).ceil() * 8.0).clamp(16.0, 64.0);
         let mut block = clouds.gpu(0.0, 0.0, glam::DVec2::ZERO, quality);
         super::block::still(&mut block);
         block[super::block::ROW_FLASH] = [0.0; 4];

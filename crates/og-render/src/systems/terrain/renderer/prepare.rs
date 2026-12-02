@@ -97,6 +97,7 @@ impl TerrainRenderer {
                 maps: None,
                 corners: None,
                 corners_key: None,
+                far: None,
             });
         }
         let mut draws = Vec::with_capacity(scene.world.terrains.len());
@@ -124,10 +125,18 @@ impl TerrainRenderer {
                 // A streamed terrain whose top level has not arrived: nothing to draw yet.
                 continue;
             }
+            // Its layers, or the default ground's for none.
+            let defaults;
+            let tlayers: &[crate::TerrainLayer] = if t.layers.is_empty() {
+                defaults = crate::TerrainLayer::defaults();
+                &defaults
+            } else {
+                &t.layers
+            };
             // The layers' maps, packed again when one changed.
-            let count = t.layers.len().min(MAX_TERRAIN_LAYERS);
+            let count = tlayers.len().min(MAX_TERRAIN_LAYERS);
             let mut maps: MapsKey = [None; 2 * MAX_TERRAIN_LAYERS];
-            for (i, l) in t.layers.iter().take(MAX_TERRAIN_LAYERS).enumerate() {
+            for (i, l) in tlayers.iter().take(MAX_TERRAIN_LAYERS).enumerate() {
                 for (k, h) in [(i, l.albedo), (MAX_TERRAIN_LAYERS + i, l.normal)] {
                     if let Some(h) = h {
                         let Some((_, revision, _)) = textures(h) else {
@@ -148,7 +157,7 @@ impl TerrainRenderer {
             }
             let packed = slot.maps.as_ref().expect("packed above");
             let mut layers = [LayerGpu::default(); MAX_TERRAIN_LAYERS];
-            for (i, l) in t.layers.iter().take(MAX_TERRAIN_LAYERS).enumerate() {
+            for (i, l) in tlayers.iter().take(MAX_TERRAIN_LAYERS).enumerate() {
                 // Its slices of the arrays in slope.w and altitude.w.
                 let slices = packed.layers[i];
                 let bits = layer_bits(
@@ -233,6 +242,17 @@ impl TerrainRenderer {
                 prev_view_proj: prev_view_proj.to_cols_array_2d(),
                 pyramid,
                 layers,
+                quality: scene.frame.quality.terrain.uniform(),
+                far: [
+                    tlayers
+                        .iter()
+                        .take(MAX_TERRAIN_LAYERS)
+                        .map(|l| l.macro_relief.clamp(0.0, 1.0))
+                        .sum::<f32>()
+                        / count.max(1) as f32,
+                    horizontal_scale(model),
+                ],
+                far_pad: [0.0; 2],
                 grass: far_cover(ti),
                 water: {
                     let weather = !self
@@ -408,44 +428,75 @@ impl TerrainRenderer {
                 slot.corners = Some((backing, read, write));
             }
             let key: GroupKey = (di, data.generation, maps);
+            self.far.albedo(device, di, data, &mut slot.far);
+            let far = slot.far.as_mut().expect("made above");
+            let packed = slot.maps.as_ref().expect("packed above");
+            let control = data.control.as_ref().map_or(&self.white_array, |c| &c.1);
+            let level = wgpu::BufferBinding {
+                buffer: &slot.levels,
+                offset: 0,
+                size: wgpu::BufferSize::new(std::mem::size_of::<LevelGpu>() as u64),
+            };
+            let entries = [
+                (0, slot.uniform.as_entire_binding()),
+                (1, wgpu::BindingResource::Buffer(level)),
+                (2, data.heights.as_entire_binding()),
+                (3, wgpu::BindingResource::TextureView(&data.normals_view)),
+                (4, wgpu::BindingResource::TextureView(control)),
+                (5, wgpu::BindingResource::TextureView(&packed.albedo)),
+                (6, wgpu::BindingResource::TextureView(&packed.normal)),
+                (7, wgpu::BindingResource::Sampler(&self.layer_sampler)),
+                (8, wgpu::BindingResource::Sampler(&self.map_sampler)),
+                (9, data.table.as_entire_binding()),
+            ]
+            .map(|(binding, resource)| wgpu::BindGroupEntry { binding, resource });
             let group_changed = slot.group.as_ref().is_none_or(|(k, _)| *k != key);
             if group_changed {
-                let packed = slot.maps.as_ref().expect("packed above");
-                let control = data.control.as_ref().map_or(&self.white_array, |c| &c.1);
-                let level = wgpu::BufferBinding {
-                    buffer: &slot.levels,
-                    offset: 0,
-                    size: wgpu::BufferSize::new(std::mem::size_of::<LevelGpu>() as u64),
-                };
-                let entries = [
-                    (0, slot.uniform.as_entire_binding()),
-                    (1, wgpu::BindingResource::Buffer(level)),
-                    (2, data.heights.as_entire_binding()),
-                    (3, wgpu::BindingResource::TextureView(&data.normals_view)),
-                    (4, wgpu::BindingResource::TextureView(control)),
-                    (5, wgpu::BindingResource::TextureView(&packed.albedo)),
-                    (6, wgpu::BindingResource::TextureView(&packed.normal)),
-                    (7, wgpu::BindingResource::Sampler(&self.layer_sampler)),
-                    (8, wgpu::BindingResource::Sampler(&self.map_sampler)),
-                    (9, data.table.as_entire_binding()),
-                ]
-                .map(|(binding, resource)| wgpu::BindGroupEntry { binding, resource });
+                let mut all = entries.to_vec();
+                all.push(wgpu::BindGroupEntry {
+                    binding: 10,
+                    resource: wgpu::BindingResource::TextureView(&far.view),
+                });
                 let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("terrain"),
                     layout: &self.layout,
-                    entries: &entries,
+                    entries: &all,
                 });
                 slot.group = Some((key, group));
             }
             let passes = holed.unwrap_or_else(|| self.passes.clone());
-            // Every pass draws its levels from the corner cache the frame
-            // fills first: while the filling pipeline is not ready the
-            // terrain is left out, so no pass draws from an unfilled cache
-            // (gpu/deferred.rs).
-            if passes.corners.ready().is_none() {
+            // Every pass draws its levels from the corner cache and the far
+            // albedo the frame fills first: while their pipelines are not
+            // ready the terrain is left out, so no pass draws from an
+            // unfilled cache (gpu/deferred.rs).
+            if passes.corners.ready().is_none() || !self.far.ready() {
                 slot.corners_key = None;
                 continue;
             }
+            // What the far albedo's blend reads beyond each tile: the
+            // layers' look and maps, the height blend, the quality, the
+            // transform.
+            let look = {
+                use std::hash::{Hash, Hasher};
+                let mut h = std::hash::DefaultHasher::new();
+                bytemuck::bytes_of(&gpu.layers).hash(&mut h);
+                bytemuck::bytes_of(&gpu.params).hash(&mut h);
+                bytemuck::bytes_of(&gpu.quality).hash(&mut h);
+                bytemuck::bytes_of(&gpu.far).hash(&mut h);
+                bytemuck::bytes_of(&gpu.model).hash(&mut h);
+                maps.hash(&mut h);
+                h.finish()
+            };
+            let far_bake = self.far.bake(
+                device,
+                queue,
+                data,
+                far,
+                look,
+                scene.frame.origin,
+                key,
+                &entries,
+            );
             // Fingerprint the terrain's content: everything
             // `terrain_corners.wgsl` reads but its levels (and not
             // view_proj/prev_view_proj/grass, so camera rotation alone does
@@ -470,6 +521,7 @@ impl TerrainRenderer {
                 bytemuck::bytes_of(&gpu.displace).hash(&mut h);
                 bytemuck::bytes_of(&gpu.pyramid).hash(&mut h);
                 bytemuck::bytes_of(&gpu.layers).hash(&mut h);
+                bytemuck::bytes_of(&gpu.quality).hash(&mut h);
                 bytemuck::bytes_of(&gpu.water).hash(&mut h);
                 h.finish()
             };
@@ -511,6 +563,7 @@ impl TerrainRenderer {
                 content,
                 mirrored: crate::mirrors(&t.transform),
                 terrain: ti,
+                far_bake,
                 stamps: Vec::new(),
                 stamp_group: None,
             });

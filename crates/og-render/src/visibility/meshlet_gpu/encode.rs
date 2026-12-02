@@ -57,6 +57,7 @@ impl MeshletGpu {
         previous: &wgpu::Buffer,
         levels: &[u8],
         winds: ([crate::Wind; 2], [crate::foliage::FoliageWind; 2], f32),
+        dither: u32,
         vertices: impl Fn(usize) -> wgpu::BufferBinding<'a>,
         occluder: impl Fn(&Batch) -> bool,
     ) -> Option<wgpu::CommandBuffer> {
@@ -486,6 +487,7 @@ impl MeshletGpu {
                     indices: &pools.indices,
                     vertices: &pools.vertices,
                     stylise: crate::Retro3d::uniform(scene.look.stylise.retro, width, height),
+                    dither,
                     wind: winds.1,
                     leaf_year: crate::foliage::LeafCalendar::gpu(scene.atmosphere.leaves),
                     max_binding: self.max_binding,

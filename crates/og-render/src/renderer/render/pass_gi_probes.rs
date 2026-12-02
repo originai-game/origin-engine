@@ -44,6 +44,7 @@ impl Pass for GiProbesPass {
             &ibl.sampler,
             &r.lights.light_tables,
             &r.lights.lightmaps.probe_buffer,
+            &r.sky.cloud_shadow.view,
         );
     }
 }

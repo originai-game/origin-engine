@@ -9,6 +9,8 @@ autotests = false
 
 [dependencies]
 og-core = { path = "../og-core" }
+# Placement is its kernel (place.rs).
+og-cover = { path = "../og-cover" }
 og-lanes = { path = "../og-lanes" }
 # Splines are its arc-length paths.
 og-timeline = { path = "../og-timeline" }

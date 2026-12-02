@@ -86,7 +86,7 @@ impl LightmapFile {
     /// Encode native rows with the exact captured pages, never author text.
     pub fn to_blob(&self, pages: &[u8], stamp: u64) -> Result<Vec<u8>, String> {
         let (width, height, layers) = pages_from_ktx2(pages)?;
-        self.validate(layers.len())?;
+        self.validate(page_count(layers.len())?)?;
         let mut strings = Vec::new();
         let mut string = |s: &str| {
             let start = strings.len() as u32;
@@ -289,7 +289,8 @@ pub(crate) fn decode(blob: &Blob<'_>) -> Result<CookedLightmap, LoadError> {
     if (width, height, pages.len()) != (meta.width, meta.height, meta.pages as usize) {
         return Err(invalid(blob, "lightmap page dimensions differ"));
     }
-    file.validate(pages.len()).map_err(|e| invalid(blob, e))?;
+    file.validate(page_count(pages.len()).map_err(|e| invalid(blob, e))?)
+        .map_err(|e| invalid(blob, e))?;
     Ok(CookedLightmap {
         file,
         width,

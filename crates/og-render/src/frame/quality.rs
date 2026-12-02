@@ -138,6 +138,40 @@ pub struct RenderQuality {
     /// (6 at 1, within 2 to 16), times this. Changing the slices makes the
     /// volume again at the next frame.
     pub air_step_scale: f32,
+    /// What the terrain's shading spends ([`TerrainQuality`]).
+    pub terrain: TerrainQuality,
+}
+
+/// What the terrain's shading may cost (`RenderQuality::terrain`, the
+/// API's RenderSettings.terrainQuality), cheapest first. Past where a
+/// pixel spans a tile's texel the ground reads its baked far albedo
+/// whatever this says.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum TerrainQuality {
+    /// One read per projection (no hex-tiling), no macro relief, no
+    /// detail normals; a stamp's sky read in four azimuths of three steps.
+    Low,
+    /// Hex-tiling pruned to the hexagons' seams (most of each hexagon one
+    /// read), the macro relief's three coarsest octaves (96 to 24 m), no
+    /// detail normals; a stamp's sky in eight azimuths of six steps.
+    Medium,
+    /// Whole hex-tiling, the macro relief's six octaves (96 to 3 m) and
+    /// the layers' detail normals.
+    #[default]
+    High,
+}
+
+impl TerrainQuality {
+    /// `TerrainUniform.quality` (terrain.wgsl): the hex-tiling (0 none, 1
+    /// pruned, 2 whole), the macro relief's octaves, 1 with detail normals,
+    /// a stamp's sky's azimuths.
+    pub(crate) fn uniform(self) -> [f32; 4] {
+        match self {
+            TerrainQuality::Low => [0.0, 0.0, 0.0, 4.0],
+            TerrainQuality::Medium => [1.0, 3.0, 0.0, 8.0],
+            TerrainQuality::High => [2.0, 6.0, 1.0, 8.0],
+        }
+    }
 }
 
 impl Default for RenderQuality {
@@ -169,6 +203,7 @@ impl Default for RenderQuality {
             cloud_layers: 2,
             cloud_detail: true,
             air_step_scale: 1.0,
+            terrain: TerrainQuality::High,
         }
     }
 }
@@ -183,7 +218,7 @@ pub enum QualityPreset {
     /// reflections, ambient occlusion or global illumination, one sample per pixel,
     /// 4× anisotropic filtering, the clouds at half their steps with one
     /// volumetric layer and none of their fine work, the air in half its
-    /// slices and samples; and, for a
+    /// slices and samples, the terrain's low shading; and, for a
     /// game that turns one of those back on, ambient occlusion at half
     /// resolution and half the reflection and fog steps.
     Low,
@@ -230,6 +265,7 @@ impl RenderQuality {
                 cloud_layers: 1,
                 cloud_detail: false,
                 air_step_scale: 0.5,
+                terrain: TerrainQuality::Low,
             },
             QualityPreset::Medium => RenderQuality::default(),
             QualityPreset::High => RenderQuality {
@@ -296,6 +332,7 @@ impl RenderQuality {
             cloud_layers: self.cloud_layers.min(row.cloud_layers),
             cloud_detail: self.cloud_detail && row.cloud_detail,
             air_step_scale: self.air_step_scale.min(row.air_step_scale),
+            terrain: self.terrain.min(row.terrain),
         }
     }
 

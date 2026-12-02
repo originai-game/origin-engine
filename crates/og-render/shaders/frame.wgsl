@@ -121,8 +121,6 @@ struct Frame {
   // group they are drawn with (sprite.wgsl face_axes).
   view_right: vec4<f32>,      // xyz: right
   view_up: vec4<f32>,         // xyz: up, w: 1 - the background's scale (a probe face: the environment's intensity; 0 elsewhere)
-  hemi_sky: vec4<f32>,        // rgb: the hemisphere light's sky colour, w: intensity / pi (0: off)
-  hemi_ground: vec4<f32>,     // rgb: its ground colour
   material_surface: vec4<f32>,  // the material style's surface: x 0 none, 1 clay, 2 paper, 3 plastic; y strength; z scale (m)
   origin: vec4<f32>,          // xyz: where the zero of the frame's coordinates is in the world (origin.rs)
   // The grounded dome (GroundProjection::gpu): [0] xyz its centre, w its height above the ground (0: none); [1].x its
@@ -136,7 +134,7 @@ struct Frame {
   toon: vec4<f32>,
   ssr: vec4<f32>,             // screen-space reflections (ssr.rs): x 1 when ssr_tex holds this camera's, y intensity
   drawn: vec4<u32>,           // x: the renderer's frames drawn before this one (it counts on while the clock is paused), y: 1 when a view tints clustered instances by level (View::lod_debug), z: 1 in a cube face (probes.rs face_uniform), w: the frames drawn since the last capture (common.wgsl dither_cut's turn)
-  // The year the seasonal leaves are drawn in: foliage.wgsl's
+  // The year the seasonal leaves are drawn in: foliage_season.wgsl's
   // LeafYear (foliage.rs LeafCalendar::gpu; zero: every leaf as modelled).
   leaf_year: array<vec4<f32>, 2>,
   // The view ray through a pixel (frame/mod.rs `view_rays`, `pixel_ray` below): its world direction at ndc (x, y) is
@@ -179,13 +177,6 @@ fn pixel_ray(ndc: vec2<f32>) -> vec3<f32> {
 // (every ray parallel). One copy for every lit surface.
 fn toward_eye(p: vec3<f32>) -> vec3<f32> {
   return select(normalize(frame.view_pos.xyz - p), -frame.view_forward.xyz, frame.view_pos.w > 0.5);
-}
-
-// The hemisphere light (three.js HemisphereLight) as irradiance in the IBL's units: added beside the environment's
-// irradiance at its own strength (not the environment's intensity), so it reaches only the diffuse term (no
-// reflection) and is scaled, like it, by AO and the material's envMapIntensity.
-fn hemi_irradiance(n: vec3<f32>) -> vec3<f32> {
-  return mix(frame.hemi_ground.rgb, frame.hemi_sky.rgb, 0.5 * n.y + 0.5) * frame.hemi_sky.w;
 }
 
 @group(0) @binding(0) var<uniform> frame: Frame;
@@ -481,6 +472,43 @@ fn cloud_through(layer: u32, at: vec2<f32>) -> f32 {
     mix(textureLoad(cloud_shadow_map, a, layer).r, textureLoad(cloud_shadow_map, vec2<i32>(b.x, a.y), layer).r, f.x),
     mix(textureLoad(cloud_shadow_map, vec2<i32>(a.x, b.y), layer).r, textureLoad(cloud_shadow_map, b, layer).r, f.x),
     f.y);
+}
+
+// How much of the sun's beam the clouds over `p` (frame coordinates) let
+// through: each layer's map of one period of the cloud field
+// (cloud_shadow_bake.wgsl), read where the ray from `p` to the sun leaves
+// that layer's base (frame.wgsl `cloud_through`), their product. The
+// clouds stand over the world and go with the wind, and so do their
+// shadows: `p`'s place in the world and the layer's drift (its wind) are
+// its place in the layer's field (clouds_shape.wgsl), the same from every
+// camera. CLOUD_SHADOW: the ray's run per metre it rises, the maps' side
+// (0: no shadow on the world) and how much of the shadow falls
+// (Clouds::shadows), its transmittance on the scene's sun as Clouds::light
+// has dimmed it by what a closing deck hides. Past the cascades as within
+// them: a cloud's shadow reaches the horizon.
+fn cloud_shadow(p: vec3<f32>) -> f32 {
+  let c = frame.clouds;
+  let row = c[CLOUD_SHADOW];
+  if (row.z < 0.5) { return 1.0; }
+  let y = p.y + frame.origin.y;
+  let world = p.xz + frame.origin.xz;
+  var through = 1.0;
+  for (var l = 0u; l < 3u; l++) {
+    if (!cloud_layer_on(l)) { continue; }
+    var base = c[CLOUD_HIGH].z;
+    var top = base + 1.0;
+    var drift = c[CLOUD_HIGH + 1u].zw;
+    if (l < 2u) {
+      base = cloud_row(l, 0u).z;
+      top = cloud_row(l, 3u).x;
+      drift = cloud_row(l, 1u).zw;
+    }
+    if (y >= top) { continue; }
+    // Nothing shades what stands above a layer's top.
+    let under = 1.0 - smoothstep(base, top, y);
+    through *= mix(1.0, cloud_through(l, world + drift + row.xy * max(base - y, 0.0)), under);
+  }
+  return 1.0 - row.w * (1.0 - through);
 }
 
 fn sun_radiance_at(p: vec3<f32>) -> vec3<f32> {

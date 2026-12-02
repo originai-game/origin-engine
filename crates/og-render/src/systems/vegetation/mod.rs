@@ -17,10 +17,6 @@ pub(crate) fn features(scene: &crate::RenderScene) -> crate::pipeline_features::
 pub(crate) fn shader_sources(add: &mut dyn FnMut(&str, String)) {
     add("scatter cull", crate::scatter_cull::source());
     add("scatter place", crate::scatter_place::source());
-    // Wind on placed models (R6): the lit and shadow modules with its hook.
-    let wind = crate::wind_shader().hooks_wgsl();
-    add("wind", crate::lit_source_with(&wind, false));
-    add("wind shadow", crate::shadow_source(&wind));
     add(
         "scatter",
         crate::scatter_lit_source(&crate::hooks::default_hooks(), false),

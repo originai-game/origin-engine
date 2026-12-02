@@ -1,7 +1,7 @@
 //! og.Wind's field: what every presentation-only wind (og.Grass, the
 //! trees) reads to bend in the same gusts (shaders/wind_common.wgsl): its
 //! direction, strength and gust, its travelling wave's phases
-//! ([`wind_phases`]), how far the gust patches have scrolled
+//! ([`wind_phases_at`]), how far the gust patches have scrolled
 //! downwind, and a clock, each at the tick drawn and the one before it
 //! (motion vectors), all reduced in f64 from the tick so frames reproduce
 //! and a long session moves as its first minute. Never read by the tick.
@@ -162,12 +162,6 @@ pub fn wind_phases_at(wind: &Wind, time_s: f64) -> [f32; 2] {
     let k = std::f64::consts::TAU / f64::from(WIND_WAVELENGTH);
     let first = k * f64::from(wind.speed) * time_s;
     [first, first * WIND_OCTAVE].map(|p| p.rem_euclid(std::f64::consts::TAU) as f32)
-}
-
-/// The wind's two time phases at `tick` (radians, reduced in f64): the
-/// first octave's `k speed t` and the second's.
-pub fn wind_phases(wind: &Wind, tick: u64, tick_rate: f32) -> [f32; 2] {
-    wind_phases_at(wind, tick as f64 / f64::from(tick_rate.max(1e-3)))
 }
 
 /// wind_common.wgsl `wind_noise` on the CPU: value noise in [0, 1],

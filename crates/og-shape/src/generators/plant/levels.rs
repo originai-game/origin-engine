@@ -1,0 +1,100 @@
+//! A plant's levels of detail, finest first, each kept only when it draws
+//! fewer triangles than the one before:
+//!
+//! - a realistic crown ([`Canopy::Leaves`]): every leaf; then near
+//!   leaf-cluster cards on the wood without its last level of twigs, at
+//!   half its sections and sides; then far cards on the trunk and its
+//!   limbs alone, at a quarter. The cook bakes the impostor past them.
+//! - a faceted crown ([`Canopy::Masses`]): masses of up to 40 hull points
+//!   on the wood to its first level of limbs; then masses of up to 14 on
+//!   the trunk and its limbs at half their sides.
+
+use super::PlantMesh;
+use super::clusters::cards;
+use super::desc::{Canopy, LeafShape, Plant};
+use super::grow::Skeleton;
+use super::leaves::Span;
+use super::masses::masses;
+use super::textures::{TUFT_TEXELS, tuft_texture};
+use super::wood::wood;
+use crate::generators::Mesh;
+
+/// The wood of the limbs `keep` takes, every `stride`th section at
+/// `detail` of its sides.
+pub(super) fn wood_of(
+    sk: &Skeleton,
+    keep: impl Fn(usize) -> bool,
+    stride: usize,
+    detail: f64,
+) -> PlantMesh {
+    let mut out = PlantMesh::default();
+    for limb in sk.limbs.iter().filter(|l| keep(l.level)) {
+        let parent_end = limb
+            .parent
+            .map(|(p, _)| sk.limbs[p].sections.last().expect("a section").origin);
+        wood(
+            &mut out,
+            limb,
+            parent_end,
+            stride,
+            detail,
+            sk.envelope.as_ref(),
+        );
+    }
+    out.branches = sk.limbs.iter().filter(|l| keep(l.level)).count();
+    out
+}
+
+/// The coarser levels and, for cards, their atlas (see the module's doc).
+/// `full` is the full level; `leaves` every leaf as grown, each one's
+/// place in it `spans`.
+pub(super) fn chain(
+    p: &Plant,
+    sk: &Skeleton,
+    full: &PlantMesh,
+    leaves: &Mesh,
+    spans: &[Span],
+) -> (Vec<PlantMesh>, Option<Vec<u8>>) {
+    let deepest = sk.limbs.iter().map(|l| l.level).max().unwrap_or(0);
+    let tris = |m: &PlantMesh| m.wood.triangle_count() + m.leaves.triangle_count();
+    let mut levels = Vec::new();
+    let mut atlas = None;
+    match p.canopy {
+        Canopy::Leaves => {
+            let tuft =
+                p.leaf_mesh.is_none() && p.leaves.is_some_and(|l| l.shape == LeafShape::Tuft);
+            let texture = tuft.then(tuft_texture);
+            let cut = texture.as_deref().map(|t| (t, TUFT_TEXELS as usize));
+            if let Some(c) = cards(sk, spans, leaves, cut) {
+                let twigs = deepest.max(1);
+                let mut near = wood_of(sk, |l| l < twigs, 2, 0.5);
+                near.take_leaves(c.near);
+                let mut far = wood_of(sk, |l| l <= 1, 4, 0.25);
+                far.take_leaves(c.far);
+                levels.extend([near, far]);
+                atlas = Some(c.atlas);
+            } else {
+                levels.push(wood_of(sk, |_| true, 2, 0.5));
+            }
+        }
+        Canopy::Masses => {
+            let mut coarse = wood_of(sk, |l| l <= 1, 2, 0.5);
+            let count = (sk.leaves.len() / 600).clamp(2, 10);
+            coarse.take_leaves(masses(sk, spans, leaves, count, 14));
+            levels.push(coarse);
+        }
+    }
+    let mut drawn = tris(full);
+    let leafy = !full.leaves.indices.is_empty();
+    let kept = levels
+        .into_iter()
+        .filter(|l| {
+            let keep = tris(l) < drawn && (!leafy || !l.leaves.indices.is_empty());
+            if keep {
+                drawn = tris(l);
+            }
+            keep
+        })
+        .collect();
+    (kept, atlas)
+}

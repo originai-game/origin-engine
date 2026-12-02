@@ -249,7 +249,6 @@ mod web {
                 // Isolate background leakage from the sphere's specular light.
                 scene.lighting.light.intensity = 0.0;
                 scene.lighting.environment.intensity = 0.0;
-                scene.lighting.hemisphere.2 = 0.0;
             }
             scene.look.post.tonemap = Tonemap::None;
             // AO requests the real depth/velocity prepass. The emissive

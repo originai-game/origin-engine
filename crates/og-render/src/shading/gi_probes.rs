@@ -469,7 +469,7 @@ pub(crate) fn blend_source() -> String {
 
 /// The probe GI's GPU side.
 pub(crate) struct GiProbes {
-    /// The frame group's bindings the trace reads (0, 3, 4, 6, 7, 10),
+    /// The frame group's bindings the trace reads (0, 1, 3, 4, 6, 7, 8, 12),
     /// visible to compute.
     pub frame_layout: wgpu::BindGroupLayout,
     trace_layout: wgpu::BindGroupLayout,
@@ -507,6 +507,7 @@ type GiFrameBindKey = (
     wgpu::TextureView,
     wgpu::Buffer,
     wgpu::Buffer,
+    wgpu::TextureView,
 );
 
 /// Probe records, estimator and rotation phase kept across a capture or
@@ -601,6 +602,7 @@ impl GiProbes {
                 ),
                 entry(7, storage(true)),
                 entry(8, storage(true)),
+                crate::clouds::CloudShadow::layout_entry(12, compute),
             ],
         });
         let trace_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -863,7 +865,8 @@ impl GiProbes {
     }
 
     /// Records this frame's trace and blend, caching the frame bind group
-    /// over the frame uniform, cascades, IBL cubes, light tables and probe buffer.
+    /// over the frame uniform, cascades, IBL cubes, light tables, probe
+    /// buffer and the clouds' shadow.
     // A guarded entry into the engine's `render3d` module (wasm-modules.json).
     #[allow(clippy::too_many_arguments)]
     #[inline(never)]
@@ -878,6 +881,7 @@ impl GiProbes {
         ibl_sampler: &wgpu::Sampler,
         light_tables: &wgpu::Buffer,
         probes: &wgpu::Buffer,
+        cloud_shadow: &wgpu::TextureView,
     ) {
         let mut frame_cache = self.frame_bind.borrow_mut();
         let frame = frame_cache.get_or_insert_with(
@@ -888,6 +892,7 @@ impl GiProbes {
                 prefiltered.clone(),
                 light_tables.clone(),
                 probes.clone(),
+                cloud_shadow.clone(),
             ),
             || {
                 crate::volumetric::bind_at(
@@ -902,6 +907,7 @@ impl GiProbes {
                         (6, wgpu::BindingResource::Sampler(ibl_sampler)),
                         (7, light_tables.as_entire_binding()),
                         (8, probes.as_entire_binding()),
+                        (12, wgpu::BindingResource::TextureView(cloud_shadow)),
                     ],
                 )
             },

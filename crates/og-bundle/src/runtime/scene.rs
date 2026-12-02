@@ -62,7 +62,8 @@ pub struct CookedLightmap {
     pub file: crate::lightmap::LightmapFile,
     pub width: u32,
     pub height: u32,
-    /// Per page, RGBA f16 bits, rows top to bottom.
+    /// Per array layer, RGBA f16 bits, rows top to bottom: each page's
+    /// irradiance and direction layers (`lightmap::page_layers`).
     pub pages: Vec<Vec<u16>>,
 }
 

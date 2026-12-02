@@ -475,8 +475,12 @@ fn manual_class(name: &str) -> Option<(&'static str, &'static str)> {
                 S_GAPS,
             )
         }
-        "AmbientLight" | "HemisphereLight" => (
-            "the sky lights every surface: RenderSettings.environmentIntensity, or an og.Environment map",
+        "AmbientLight" => (
+            "the sky lights every surface: og.Environment.intensity, or an og.Environment map",
+            S_LIGHT,
+        ),
+        "HemisphereLight" => (
+            "the sky lights every surface: og.Sky's zenith, horizon and ground colours are its two hemispheres",
             S_LIGHT,
         ),
         "Fog" | "FogExp2" => (

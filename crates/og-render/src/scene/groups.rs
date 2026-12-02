@@ -122,11 +122,6 @@ pub struct SceneLighting {
     /// Reflection probes: boxes reflecting a cube captured inside them
     /// instead of the environment (the first [`crate::MAX_REFLECTION_PROBES`]).
     pub reflection_probes: Vec<crate::ReflectionProbe>,
-    /// A hemisphere light, as three.js `HemisphereLight`: diffuse-only
-    /// ambient irradiance `mix(ground, sky, 0.5 n.y + 0.5) * intensity`
-    /// (sky, ground linear RGB; intensity 0: off). Unlike light baked into
-    /// the environment map it adds no reflection.
-    pub hemisphere: ([f32; 3], [f32; 3], f32),
     pub environment: Environment,
     /// A cooked environment map lighting the scene instead of
     /// [`Environment::sky`] (three.js `scene.environment`), drawn as the

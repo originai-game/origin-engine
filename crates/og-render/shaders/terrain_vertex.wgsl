@@ -189,7 +189,7 @@ fn terrain_relief(c: vec2<f32>, h: f32, step: f32, fade: f32, maps: TerrainMaps)
   let n = normalize(terrain.normal * maps.normal);
   let local = vec3<f32>(terrain_min().x + c.x * unit, h, terrain_min().y + c.y * unit);
   let p = terrain_world(local);
-  let pick = pick_layers(p, n, maps.control, 0.0);
+  let pick = pick_layers(p, ground_rule(n, maps.control), 0.0);
   var any = false;
   for (var k = 0u; k < 4u; k++) {
     if (k < pick.n && pick.w[k] > 0.0 && terrain.layers[pick.ids[k]].offset.w != 0.0) { any = true; }

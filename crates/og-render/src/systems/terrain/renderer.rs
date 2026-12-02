@@ -4,12 +4,14 @@ use super::*;
 
 mod data;
 mod draw;
+mod far;
 mod pack;
 mod pipelines;
 mod prepare;
 mod stamps;
 
 pub(crate) use draw::*;
+pub(crate) use far::{FarAlbedo, FarBake, FarBaker, encode_far};
 pub(crate) use pack::TERRAIN_PACK_WGSL;
 pub(super) use pack::{LayerMaps, LayerPacker, MapsKey};
 pub(crate) use prepare::*;
@@ -66,6 +68,7 @@ impl TerrainRenderer {
             p.prepass[0].full(),
             &*p.shadow,
             &*p.corners,
+            &*self.far.pipeline,
         ])
     }
 

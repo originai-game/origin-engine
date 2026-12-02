@@ -291,7 +291,7 @@ fn asset_stats(bundle: &Bundle, outputs: &[(String, String, u64)]) -> Value {
                 lightmap = json!({
                     "scene": l.file.scene,
                     "models": l.file.models.len(),
-                    "pages": l.pages.len(),
+                    "pages": l.pages.len() / 2,
                     "width": l.width,
                     "height": l.height,
                     "format": "rgba16f",

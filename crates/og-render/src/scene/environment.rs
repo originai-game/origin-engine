@@ -614,7 +614,7 @@ impl Default for Environment {
     fn default() -> Self {
         Environment {
             sky: ProceduralSky::default(),
-            intensity: 0.55,
+            intensity: 1.0,
             background: Background::Sky,
             background_blurriness: 0.0,
             ground: None,

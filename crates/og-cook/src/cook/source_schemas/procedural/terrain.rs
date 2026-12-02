@@ -115,8 +115,10 @@ input! {
         #[schemars(range(min = 0, max = 1))]
         cover: Option<f32>,
         #[schemars(range(min = 0, max = 1))]
-        macro_variation: Option<f32>,
+        macro_tint: Option<f32>,
         macro_color: Option<[f32; 3]>,
+        #[schemars(range(min = 0, max = 1))]
+        macro_relief: Option<f32>,
         #[schemars(range(min = 0, max = 4), extend("x-og-unit" = "m"))]
         displacement: Option<f32>,
         #[schemars(range(min = 0, max = 1))]
@@ -126,9 +128,5 @@ input! {
         detail: Option<f32>,
         #[schemars(range(min = 0, max = 4))]
         detail_strength: Option<f32>,
-        #[schemars(range(min = 0, max = 64))]
-        far: Option<f32>,
-        #[schemars(range(min = 0, max = 100000), extend("x-og-unit" = "m"))]
-        far_distance: Option<f32>,
     }
 }

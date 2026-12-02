@@ -26,6 +26,6 @@ pub mod transfer;
 pub mod volume;
 
 pub use atlas::{Atlas, AtlasMesh, AtlasVertex, PackSettings, UnwrapMesh, unwrap};
-pub use lightmap::{Lightmap, TraceSettings};
+pub use lightmap::{Lightmap, LightmapPage, TraceSettings};
 pub use scene::{Image, Material, Mesh, Scene};
 pub use volume::{Volume, VolumeDesc};

@@ -364,7 +364,8 @@ pub use id_pass::{
 };
 pub use impostor::{CardTrim, Impostor, ImpostorDraw, MAX_IMPOSTOR_GRID};
 pub use lightmap::{
-    BakedLighting, BakedMesh, LightmapPages, LightmapUvs, PROBE_VOLUMES, Probe, ProbeVolume,
+    BakedLighting, BakedMesh, LightmapPage, LightmapPages, LightmapUvs, PROBE_VOLUMES, Probe,
+    ProbeVolume,
 };
 pub use lines::{LineLayer, LineMode, Lines, wire_edges};
 pub use material::{PhysicalExtensions, Side, StandardMaterial, UvTransform};
@@ -383,11 +384,11 @@ pub use particles::{
 };
 pub use points::Points;
 pub use post_custom::{MAX_CUSTOM_POSTS, PostHandle, PostShader, example_crt, post_module_source};
-pub use quality::{QualityPreset, RenderQuality};
+pub use quality::{QualityPreset, RenderQuality, TerrainQuality};
 pub use ribbons::{Beam, Ribbon, RibbonPoint, RibbonUv, Trail, TrailStyle, TrailStyleHandle};
-pub use scatter::{ScatterClearing, ScatterContext, ScatterDraw, ScatterInstances, wind_shader};
+pub use scatter::{ScatterClearing, ScatterContext, ScatterDraw, ScatterInstances};
 pub use sprites::face_axes;
-pub use wind::{WIND_WAVELENGTH, Wind, wind_phases};
+pub use wind::{WIND_WAVELENGTH, Wind};
 /// The octahedral impostors' frame layout, shared with the cook's bake.
 pub mod impostors {
     pub use crate::impostor::{
@@ -398,8 +399,9 @@ pub use crowd::{
     Crowd, CrowdImpostor, CrowdMember, CrowdPart, MAX_CROWD_LEVELS, drawn_level, member_level,
 };
 pub use ground::{
-    DEFAULT_TERRAIN_BUDGET, MAX_TERRAIN_LAYERS, MAX_TERRAIN_LEVELS, Terrain, TerrainClipmap,
-    TerrainControl, TerrainData, TerrainLayer, TerrainLevel, TerrainLod, TerrainSampler,
+    DEFAULT_HEIGHT_BLEND, DEFAULT_TERRAIN_BUDGET, MAX_TERRAIN_LAYERS, MAX_TERRAIN_LEVELS, Terrain,
+    TerrainClipmap, TerrainControl, TerrainData, TerrainLayer, TerrainLevel, TerrainLod,
+    TerrainSampler,
 };
 pub use scatter::{MAX_SCATTER_INSTANCES, TerrainScatter};
 pub use scene::*;

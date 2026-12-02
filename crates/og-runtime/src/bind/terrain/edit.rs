@@ -232,19 +232,18 @@ fn layer_desc(l: &TerrainLayer) -> TerrainLayerDesc {
         anti_tiling: l.anti_tiling,
         height_contrast: l.height_contrast,
         cover: l.cover,
-        macro_variation: l.macro_variation,
+        macro_tint: l.macro_tint,
         macro_color: Color {
             r: l.macro_color.x,
             g: l.macro_color.y,
             b: l.macro_color.z,
         },
+        macro_relief: l.macro_relief,
         displacement: l.displacement,
         cell_variation: l.cell_variation,
         surface_only: l.surface_only,
         detail: l.detail,
         detail_strength: l.detail_strength,
-        far: l.far,
-        far_distance: l.far_distance,
     }
 }
 
@@ -282,30 +281,11 @@ pub fn og_terrain_set_layer(
             .layers
             .get_mut(index as usize)
             .ok_or_else(|| format!("layer {index}: the terrain has {count} layer(s)"))?;
+        // Its textures stay.
         *l = TerrainLayer {
             albedo: l.albedo,
             normal: l.normal,
-            color: Vec3::new(v.color.r, v.color.g, v.color.b),
-            roughness: v.roughness.clamp(0.04, 1.0),
-            tile: v.tile.max(0.01),
-            triplanar: v.triplanar,
-            normal_strength: v.normal_strength,
-            slope: [v.slope_min, v.slope_max],
-            slope_fade: v.slope_fade.max(0.0),
-            altitude: [v.altitude_min, v.altitude_max],
-            altitude_fade: v.altitude_fade.max(0.0),
-            anti_tiling: v.anti_tiling.clamp(0.0, 1.0),
-            height_contrast: v.height_contrast.clamp(0.0, 1.0),
-            cover: v.cover.clamp(0.0, 1.0),
-            macro_variation: v.macro_variation.clamp(0.0, 1.0),
-            macro_color: Vec3::new(v.macro_color.r, v.macro_color.g, v.macro_color.b),
-            displacement: v.displacement.clamp(0.0, 4.0),
-            cell_variation: v.cell_variation.clamp(0.0, 1.0),
-            surface_only: v.surface_only,
-            detail: v.detail.clamp(0.0, 64.0),
-            detail_strength: v.detail_strength.clamp(0.0, 4.0),
-            far: v.far.clamp(0.0, 64.0),
-            far_distance: v.far_distance.clamp(0.0, 100000.0),
+            ..super::layer_from_desc(&v)
         };
         Ok(())
     })() {

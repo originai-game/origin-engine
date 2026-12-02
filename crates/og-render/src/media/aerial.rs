@@ -43,17 +43,11 @@ pub(crate) const AIR_ACROSS: u32 = 32;
 /// The volume's format: the air's light, and what it lets through.
 const AIR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
-/// Whether the air is drawn at all. Off: the volume's apply is not yet
-/// verified on a GPU, so no view has the air and every surface keeps the
-/// fog alone.
-const DRAWN: bool = false;
-
 /// Whether the scene's view has the physical sky's air: a procedural
 /// background drawn with a physical look, in a frame that draws no
 /// diagnostic view.
 pub(crate) fn wanted(scene: &RenderScene) -> bool {
-    DRAWN
-        && matches!(scene.lighting.background(), Background::Procedural { .. })
+    matches!(scene.lighting.background(), Background::Procedural { .. })
         && scene
             .lighting
             .environment

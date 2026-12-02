@@ -1,0 +1,22 @@
+[package]
+name = "og-cover"
+version = "0.9.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Origin Engine's placement kernel: where ground cover and world-generated copies grow, by one set of rules in integer fixed point, the same bits on the CPU (Rust) and the GPU (its WGSL). og-worldgen places gameplay copies with it, og-render places and fields its visual cover."
+publish = false
+autotests = false
+
+[dependencies]
+bytemuck = { workspace = true }
+
+[dev-dependencies]
+pollster = { workspace = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+wgpu = { workspace = true, features = ["metal", "vulkan", "dx12"] }
+
+[[test]]
+name = "tests"
+path = "tests/main.rs"

@@ -20,22 +20,21 @@
 
 struct TerrainLayerGpu {
   color: vec4<f32>,     // rgb: tint (linear), w: roughness
-  mapping: vec4<f32>,   // x: repeats per metre, y: 1 triplanar, z: normal strength, w: bits (1 albedo map, 2 normal map, 4 the normal map holds x and y alone, 8 surface only)
+  mapping: vec4<f32>,   // x: repeats per metre, y: 1 triplanar, z: normal strength, w: bits (1 albedo map, 2 normal map, 4 the normal map holds x and y alone, 8 surface only, 16 x in red and y in alpha)
   slope: vec4<f32>,     // x: min (deg), y: max (deg), z: fade (deg), w: the albedo's slice of albedo_array
   altitude: vec4<f32>,  // x: min (m), y: max (m), z: fade (m), w: the normal map's slice of normal_array
   offset: vec4<f32>,    // xyz: the layer's uv at the frame's origin, whole repeats dropped (origin.rs), w: displacement (world m)
-  look: vec4<f32>,      // x: anti-tiling, y: height contrast, z: biplanar past this slope (deg, 0 none), w: macro variation
+  look: vec4<f32>,      // x: anti-tiling, y: height contrast, z: cover, w: macro tint
   // The hex-tiling lattice at the frame's origin, per projection plane
   // (xz, zy, xy): xy the origin's place in its skewed cell, zw the
-  // origin cell's centre in uv, whole repeats dropped (terrain_lit.wgsl
+  // origin cell's centre in uv, whole repeats dropped (terrain_layers.wgsl
   // plane_taps); computed in f64 on the CPU so the tiles stay put when
   // the origin moves.
   hex: array<vec4<f32>, 3>,
   hex_base: array<vec4<i32>, 2>,  // the origin cell's ids: xz.xy, zy.xy | xy.xy, -, -
-  coarse: vec4<f32>,    // xyz: the uv at the frame's origin at a quarter of the frequency, whole repeats dropped, w: cell variation
   detail: vec4<f32>,    // xyz: the detail read's uv at the frame's origin, whole repeats dropped, w: its strength (0: none)
-  fine: vec4<f32>,      // x: how many times finer than the layer's repeat the detail read is; y: how many times coarser the distant read is (`far`, 0 or 1: none); z: metres where it has blended in
-  tint: vec4<f32>,      // rgb: the colour the macro drift's patches lean towards (macroColor)
+  macro_color: vec4<f32>,  // rgb: the colour the macro tint's patches lean towards (macroColor), w: macro relief
+  shape: vec2<f32>,     // x: how many times finer than the layer's repeat the detail read is, y: cell variation
 };
 
 struct TerrainUniform {
@@ -50,6 +49,13 @@ struct TerrainUniform {
   prev_view_proj: mat4x4<f32>,
   pyramid: array<vec4<f32>, 16>,  // per level: x its first tile, y tiles along x, z along z
   layers: array<TerrainLayerGpu, 16>,
+  // RenderQuality.terrain: x the hex-tiling (0 none, 1 pruned to the
+  // seams, 2 whole), y the macro relief's octaves, z 1 with detail
+  // normals, w the azimuths a stamp's sky is read in (terrain_stamp.wgsl).
+  quality: vec4<f32>,
+  // The far albedo's read (terrain_far.wgsl): x the layers' mean macro
+  // relief, y world metres per unit of the terrain's x and z.
+  far: vec2<f32>,
   grass: TerrainGrass,  // the far grass (terrain_lit.wgsl grass_far)
   water: vec4<f32>,     // x: the standing water's level in the layers' relief (0..1, weather_surface.wgsl weather_flood; 0: none)
 };
@@ -328,7 +334,12 @@ fn tile_maps(lvl: u32, r: TileRef, u: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>) -
   m.height = 0.0;
   if (terrain.params.y > 0.5) {
     let c = terrain.tiles.y;
-    let ck = c / (t * step * (c + 2.0));
+    // Read over a footprint widened by the slope's stretch (1 / the
+    // normal's up, at most 5): the map is laid over x and z, and a steep
+    // face spans few of its texels, so read as sharply as level ground it
+    // streaked down the face in columns.
+    let stretch = 1.0 / clamp(m.normal.y, 0.2, 1.0);
+    let ck = c / (t * step * (c + 2.0)) * stretch;
     let uv = (l / t * c + 1.0) / (c + 2.0);
     // Page p of slot s is layer s · pages + p; only the pages the layers use.
     let pages = u32(terrain.tiles.w);
@@ -421,12 +432,8 @@ struct Horizon {
   ok: bool,
 };
 
-// The horizon at field coordinates `s`, from the finest resident tile.
-fn terrain_horizon(s: vec2<f32>) -> Horizon {
-  return terrain_horizon_from(resident_from(0u, s));
-}
-
-// `terrain_horizon` from the resident tile `o` already looked up there.
+// The horizon at the resident tile `o` looked up at a point
+// (`resident_from`).
 fn terrain_horizon_from(o: Resident) -> Horizon {
   var h: Horizon;
   if (o.r.slot < 0.0) { return h; }

@@ -347,7 +347,7 @@ fn cloud_layer_march(layer: u32, ray: CloudRay, start: f32, end: f32, lit: Cloud
       let far_y = h - far_col.low;
       let far_profile = cloud_profile(far_col, far_y);
       let stride = min(max(t * grow, least), max_stride);
-      if (far_profile <= 0.0 || far_profile <= cloud_coarse(far_col, at, cloud_up(far_col, far_y), stride * 0.5, cloud_waves(layer, at.xz))) {
+      if (far_profile <= 0.0 || far_profile <= cloud_coarse(far_col, at, cloud_up(far_col, far_y), stride * 0.5, CLOUD_COARSE_MIP, cloud_waves(layer, at.xz))) {
         t += stride;
         strode = true;
         continue;
@@ -410,7 +410,7 @@ fn cloud_layer_march(layer: u32, ray: CloudRay, start: f32, end: f32, lit: Cloud
       var column_depth = 0.0;
       if (mapped) {
         let sky = cloud_baked_soft(layer + 2u, at.xz, 0.012 * frame.clouds[CLOUD_FIELD].x);
-        tau_up = cloud_slab(sky, hf, 1.0).x;
+        tau_up = cloud_slab(sky, hf).x;
         tau_down = max(sky.r - tau_up, 0.0);
         column_depth = sky.r;
         tau_up += cloud_others_depth(layer, ray, p, true);

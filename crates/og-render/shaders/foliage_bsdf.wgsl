@@ -1,0 +1,35 @@
+// The vegetation's thin-leaf BSDF: what a leaf, a needle or a grass blade
+// lit from behind lets through to the eye. A thin leaf transmits about as
+// much as it reflects (Baranoski and Rokne, "Light Interaction with
+// Plants", 2004: green leaves' transmittance near their reflectance), so
+// its transmittance is the diffuse albedo times `translucency` (0 opaque,
+// 1 as much as it reflects), what the surface's diffuse share `kd` lets
+// past its specular layer, spread over the far hemisphere by a lobe that
+// integrates to 1 there: half Lambertian, half a normalised cosine power
+// about the straight-through direction (leaves scatter forward). Direct
+// light only: the caller multiplies by the light, its shadow and cloud
+// shadow, and its own crown's share (foliage_canopy.wgsl `meshlet_crown`).
+// Binding-free, after common.wgsl (PI); before lighting.wgsl, which lights
+// a translucent material's back face with it.
+
+// The forward lobe's share of the transmission and its cosine power.
+const FOLIAGE_FORWARD: f32 = 0.5;
+const FOLIAGE_FORWARD_POWER: f32 = 4.0;
+
+// The transmission lobe, per steradian: to the eye along `v` of light
+// arriving along `l` (towards the light) through the leaf.
+fn foliage_lobe(v: vec3f, l: vec3f) -> f32 {
+  let through = max(dot(v, -l), 0.0);
+  let forward = (FOLIAGE_FORWARD_POWER + 2.0) / (2.0 * PI) * pow(through, FOLIAGE_FORWARD_POWER);
+  return (1.0 - FOLIAGE_FORWARD) / PI + FOLIAGE_FORWARD * forward;
+}
+
+// The light a leaf of `albedo` (diffuse), diffuse share `kd` and
+// `translucency` faced along `n` (towards the eye `v`) passes from a light
+// along `l` behind it, per unit of the light's irradiance: cosine-weighted
+// on the far face, 0 lit from the front.
+fn foliage_transmission(albedo: vec3f, kd: vec3f, translucency: f32, n: vec3f, v: vec3f, l: vec3f) -> vec3f {
+  let back = max(-dot(n, l), 0.0);
+  if (translucency <= 0.0 || back <= 0.0) { return vec3f(0.0); }
+  return kd * albedo * clamp(translucency, 0.0, 1.0) * foliage_lobe(v, l) * back;
+}

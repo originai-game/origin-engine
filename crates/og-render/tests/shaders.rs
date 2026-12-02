@@ -346,7 +346,9 @@ fn every_wgsl_file_is_validated() {
     // Fragments whose text is only used in `og-cook` or standalone stubs
     // rewritten before compile.
     const EXEMPT: &[&str] = &[
-        "foliage.wgsl", // validated in `every_module_validates_and_translates_to_msl_spirv_and_hlsl`
+        "foliage_sway.wgsl", // validated in `every_module_validates_and_translates_to_msl_spirv_and_hlsl`
+        "foliage_season.wgsl",
+        "foliage_canopy.wgsl",
     ];
     let mut uncovered = Vec::new();
     for entry in std::fs::read_dir(built).expect("the built shaders") {

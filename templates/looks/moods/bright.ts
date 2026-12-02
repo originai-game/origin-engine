@@ -4,7 +4,9 @@ export default file.look({
   // Bright: more light and livelier colour, open shadows, a touch warm.
   RenderSettings: {
     exposure: 1.12,
-    environmentIntensity: 0.7,
+  },
+  Environment: {
+    intensity: 1.25,
   },
   PostEffects: {
     temperature: 0.06,

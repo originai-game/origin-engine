@@ -7,6 +7,9 @@
 //! wasm32 too, where `crates/og-tests-web` renders them in a browser on
 //! WebGPU; those whose content the cook makes are native only.
 
+pub mod dev_clouds;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod dev_trees;
 pub mod harness;
 pub mod perf;
 pub mod registry;
@@ -22,7 +25,6 @@ pub const SSR_FRAMES: u32 = 16;
 // The builders below move into review/, perf and stage/ as their scenes do.
 pub mod atmo_scenes;
 pub mod blocks;
-pub mod cloud_scenes;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod cooked;
 pub mod fork_scenes;

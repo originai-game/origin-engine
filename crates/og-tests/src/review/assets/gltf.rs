@@ -245,7 +245,7 @@ impl Geometry {
     }
 }
 
-/// The 128 × 128 atlas of `gltf-uv-transform` (module docs).
+/// The 128 × 128 atlas of the `uv-transform` model (module docs).
 fn atlas() -> RgbaImage {
     const N: u32 = 128;
     let cells = [[220, 40, 40], [40, 180, 60], [40, 80, 220], [230, 200, 40]];

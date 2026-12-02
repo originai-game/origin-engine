@@ -1,14 +1,15 @@
-//! Native plant choices preserve the existing growth and foliage kernels.
+//! A `file.model` plant's description as og-shape's: a kind's numbers and
+//! look (og-shape's `Kind`), then what the item says over them.
 use super::*;
 use crate::cook::{formats::geometry, source_schemas::world::model::plant as input};
-use og_shape::generators::plant::{Branch, Flowers, Growth, LeafShape, Leaves, Level, Plant};
+use og_shape::generators::plant::{
+    Bark, BarkPattern, Branch, CrownShape, Flowers, Growth, Kind, LeafShape, Leaves, Level, Plant,
+};
 
 pub(super) struct Look {
     pub wood: Option<String>,
-    pub bark_color: DVec3,
     pub leaf: Option<String>,
     pub translucency: f64,
-    pub dome_normals: f64,
     pub season: og_render_data::foliage::LeafSeason,
 }
 
@@ -31,24 +32,36 @@ pub(super) fn plant(
 ) -> Result<(Plant, Look), String> {
     let (mut p, mut look) = match &d.kind {
         Some(kind) => {
-            let text = match kind {
-                input::PlantKind::Oak => include_str!("plants/oak.json"),
-                input::PlantKind::Birch => include_str!("plants/birch.json"),
-                input::PlantKind::Willow => include_str!("plants/willow.json"),
-                input::PlantKind::Pine => include_str!("plants/pine.json"),
-                input::PlantKind::Palm => include_str!("plants/palm.json"),
-                input::PlantKind::Bamboo => include_str!("plants/bamboo.json"),
-                input::PlantKind::Cactus => include_str!("plants/cactus.json"),
-                input::PlantKind::Shrub => include_str!("plants/shrub.json"),
-                input::PlantKind::Fern => include_str!("plants/fern.json"),
-                input::PlantKind::Reed => include_str!("plants/reed.json"),
-                input::PlantKind::Daisy => include_str!("plants/daisy.json"),
-                input::PlantKind::Tulip => include_str!("plants/tulip.json"),
-            };
-            plant(
-                &serde_json::from_str(text).expect("native plant defaults"),
-                models,
-            )?
+            let (p, l) = match kind {
+                input::PlantKind::Oak => Kind::Oak,
+                input::PlantKind::Birch => Kind::Birch,
+                input::PlantKind::Willow => Kind::Willow,
+                input::PlantKind::Pine => Kind::Pine,
+                input::PlantKind::Palm => Kind::Palm,
+                input::PlantKind::Bamboo => Kind::Bamboo,
+                input::PlantKind::Cactus => Kind::Cactus,
+                input::PlantKind::Shrub => Kind::Shrub,
+                input::PlantKind::Fern => Kind::Fern,
+                input::PlantKind::Reed => Kind::Reed,
+                input::PlantKind::Daisy => Kind::Daisy,
+                input::PlantKind::Tulip => Kind::Tulip,
+            }
+            .plant();
+            let e = og_render_data::foliage::LeafSeason::EVERGREEN;
+            (
+                p,
+                Look {
+                    wood: None,
+                    leaf: None,
+                    translucency: f64::from(l.translucency),
+                    season: og_render_data::foliage::LeafSeason {
+                        season: l.season,
+                        autumn_color: l.autumn_color.unwrap_or(e.autumn_color),
+                        autumn_color2: l.autumn_color2.unwrap_or(e.autumn_color2),
+                        shift: l.season_shift,
+                    },
+                },
+            )
         }
         None => (
             Plant {
@@ -58,10 +71,8 @@ pub(super) fn plant(
             },
             Look {
                 wood: None,
-                bark_color: DVec3::new(0.13, 0.085, 0.05),
                 leaf: None,
                 translucency: 0.5,
-                dome_normals: 0.6,
                 season: og_render_data::foliage::LeafSeason::EVERGREEN,
             },
         ),
@@ -83,11 +94,33 @@ pub(super) fn plant(
         p.force_direction = DVec3::new(x, y, z);
         p.force_strength = strength;
     }
-    if let Some(c) = d.bark_color {
-        look.bark_color = DVec3::from_array(c);
+    if let Some(c) = &d.crown {
+        p.crown.shape = c
+            .shape
+            .as_ref()
+            .map(|s| match s {
+                input::CrownShape::Ellipsoid => CrownShape::Ellipsoid,
+                input::CrownShape::Cone => CrownShape::Cone,
+                input::CrownShape::Column => CrownShape::Column,
+                input::CrownShape::Umbrella => CrownShape::Umbrella,
+                input::CrownShape::Weeping => CrownShape::Weeping,
+            })
+            .or(p.crown.shape);
+        p.crown.density = c.density.unwrap_or(p.crown.density);
+        p.crown.competition = c.competition.unwrap_or(p.crown.competition);
     }
-    if look.bark_color.min_element() < 0.0 {
-        return Err("plant.barkColor must be nonnegative".into());
+    if let Some(b) = &d.bark {
+        p.bark = Bark {
+            color: b.color.unwrap_or(p.bark.color),
+            roughness: b.roughness.unwrap_or(p.bark.roughness),
+            pattern: b.pattern.as_ref().map_or(p.bark.pattern, |b| match b {
+                input::BarkPattern::Smooth => BarkPattern::Smooth,
+                input::BarkPattern::Furrowed => BarkPattern::Furrowed,
+                input::BarkPattern::Plates => BarkPattern::Plates,
+                input::BarkPattern::Peeling => BarkPattern::Peeling,
+                input::BarkPattern::Ringed => BarkPattern::Ringed,
+            }),
+        };
     }
     look.wood = d.material.clone();
     if let Some(d) = &d.leaves {
@@ -95,18 +128,14 @@ pub(super) fn plant(
         look.leaf = d.material.clone();
         if look.leaf.is_some()
             && (d.translucency.is_some()
-                || d.dome_normals.is_some()
                 || d.season.is_some()
                 || d.autumn_color.is_some()
                 || d.autumn_color2.is_some()
                 || d.season_shift.is_some())
         {
-            return Err(
-                "named leaf materials own translucency, domeNormals and seasonal properties".into(),
-            );
+            return Err("named leaf materials own translucency and seasonal properties".into());
         }
         look.translucency = d.translucency.unwrap_or(look.translucency);
-        look.dome_normals = d.dome_normals.unwrap_or(look.dome_normals);
         look.season = og_render_data::foliage::LeafSeason {
             season: d.season.unwrap_or(look.season.season),
             autumn_color: d.autumn_color.unwrap_or(look.season.autumn_color),
@@ -120,8 +149,6 @@ pub(super) fn plant(
         }
         p.leaves = Some(Leaves {
             shape: match d.shape {
-                Some(input::LeafShape::Card) => LeafShape::Card,
-                Some(input::LeafShape::Cross) => LeafShape::Cross,
                 Some(input::LeafShape::Needles) => LeafShape::Needles,
                 Some(input::LeafShape::Tuft) => LeafShape::Tuft,
                 Some(input::LeafShape::Blade) => LeafShape::Blade,

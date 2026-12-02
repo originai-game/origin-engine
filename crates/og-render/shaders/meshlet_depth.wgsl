@@ -24,8 +24,10 @@ struct DepthView {
 fn vs_depth(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> @builtin(position) vec4<f32> {
   let item = meshlet_items[ii];
   let c = meshlet_clusters[item.y * 3u];
-  // A corner past the cluster's triangles: degenerate (w 0, clipped).
-  if (vi / 3u >= c.y) { return vec4<f32>(0.0); }
+  // A corner past the cluster's triangles: degenerate (w 0, clipped). An
+  // instance fading (instance.wgsl `look_hidden`) occludes nothing: what
+  // stands behind shows through the pixels its dither cuts.
+  if (vi / 3u >= c.y || look_hidden(meshlet_instances[item.x * 4u + 3u]) != 0.0) { return vec4<f32>(0.0); }
   let index = meshlet_indices[c.x + vi];
   let t0 = meshlet_instances[item.x * 4u];
   let t1 = meshlet_instances[item.x * 4u + 1u];

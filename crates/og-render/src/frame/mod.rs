@@ -85,11 +85,6 @@ pub(crate) struct FrameUniform {
     /// are drawn with, a view's or a probe face's included.
     pub view_right: [f32; 4],
     pub view_up: [f32; 4],
-    /// The hemisphere light (`RenderScene::hemisphere`): rgb sky colour,
-    /// w intensity over pi over the IBL intensity (the shaders add it to
-    /// the irradiance the IBL scale multiplies); rgb ground colour.
-    pub hemi_sky: [f32; 4],
-    pub hemi_ground: [f32; 4],
     /// `MaterialStyle`'s surface (`MaterialStyle::surface_uniform`): x the
     /// surface (0 none, 1 clay, 2 paper, 3 plastic), y its strength, z its
     /// scale in metres, w unused.
@@ -121,7 +116,7 @@ pub(crate) struct FrameUniform {
     /// not land far off (sky.wgsl `land_fog`); w: the frames drawn since
     /// the last capture, the dither's turn (common.wgsl `dither_cut`).
     pub drawn: [u32; 4],
-    /// The year the seasonal leaves are drawn in (foliage.wgsl
+    /// The year the seasonal leaves are drawn in (foliage_season.wgsl
     /// `LeafYear`, `LeafCalendar::gpu`; zero: as modelled).
     pub leaf_year: [[f32; 4]; 2],
     /// The view ray through a pixel ([`view_rays`], frame.wgsl `pixel_ray`).

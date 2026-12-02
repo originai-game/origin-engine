@@ -33,7 +33,7 @@ pub struct EnvironmentMap;
 pub struct Environment {
     /// The map from og.load.environment; 0 lights by the sky.
     pub map: EnvironmentMap,
-    /// The strength of the map's light on every surface, as three.js scene.environmentIntensity; while a map is set it replaces RenderSettings.environmentIntensity.
+    /// The strength of the sky's light on every surface (the map's, or without one the drawn sky's), as three.js scene.environmentIntensity: 1 is the light the sky gives, which the scene's own surfaces occlude and bounce (GlobalIllumination). The sky and its clouds are drawn as they are whatever it is.
     #[og::default(1)]
     #[og::min(0)]
     #[og::tunable]
@@ -84,17 +84,6 @@ pub struct Environment {
     #[og::max(1)]
     #[og::tunable]
     pub blendWeight: f32,
-    /// A hemisphere light's sky colour (linear), as three.js HemisphereLight.color: diffuse-only ambient light mix(hemiGround, hemiSky, 0.5 n.y + 0.5) * hemiIntensity, darkened by ambient occlusion like the map's light. Unlike light baked into the map it adds no reflection.
-    #[og::default(1, 1, 1)]
-    pub hemiSky: Color,
-    /// The hemisphere light's ground colour (linear), as three.js HemisphereLight.groundColor.
-    #[og::default(0, 0, 0)]
-    pub hemiGround: Color,
-    /// The hemisphere light's intensity, as three.js HemisphereLight.intensity; 0 (the default) is off.
-    #[og::default(0)]
-    #[og::min(0)]
-    #[og::tunable]
-    pub hemiIntensity: f32,
 }
 
 /// A ParticleEmitter handle field (0 is none).

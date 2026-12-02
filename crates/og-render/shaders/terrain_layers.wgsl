@@ -10,11 +10,6 @@ fn layer_albedo(i: u32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32
   return textureSampleGrad(albedo_array, layer_sampler, uv, i32(terrain.layers[i].slope.w), dx, dy);
 }
 
-// Every layer's albedo has the packed array's size.
-fn layer_dimensions(i: u32) -> vec2<f32> {
-  return vec2<f32>(textureDimensions(albedo_array));
-}
-
 // xyz: the tangent-space normal, w: the map's alpha (its cell's id,
 // `cell_tone`).
 fn layer_normal_map(i: u32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
@@ -194,7 +189,7 @@ fn turn2(v: vec2<f32>, c: vec2<f32>) -> vec2<f32> {
 }
 
 // The taps one plane takes of a layer's maps: one (plain) or three
-// (hex-tiling), with the uv `far` times coarser (the distance blend).
+// (hex-tiling).
 struct PlaneTaps {
   uv: array<vec2<f32>, 3>,
   dx: array<vec2<f32>, 3>,
@@ -203,9 +198,6 @@ struct PlaneTaps {
   seed: vec3<f32>,            // each tap's own number in [0, 1) (0 without hex-tiling)
   w: vec3<f32>,               // the barycentric weights (hex), or (1, 0, 0)
   n: u32,
-  coarse_uv: vec2<f32>,
-  coarse_dx: vec2<f32>,
-  coarse_dy: vec2<f32>,
 };
 
 struct HexTap {
@@ -220,10 +212,6 @@ struct HexTap {
 // 5°, so a layer's horizontal bedding, courses and strata stay level
 // across the face instead of breaking into a pinwheel of patches.
 const HEX_BEDDED_TURN: f32 = 0.08726646;
-
-// The coarse read's turn on the ground plane (cos, sin): 37°, off every
-// axis and diagonal of the fine read's square repeat.
-const COARSE_TURN: vec2<f32> = vec2<f32>(0.79863551, 0.60181502);
 
 // One hexagon's tap: `v` its vertex relative to the origin's cell,
 // `base` that cell's ids, `u` the point's uv from the origin, `mf` the
@@ -248,7 +236,13 @@ fn hex_tap(v: vec2<f32>, base: vec2<i32>, u: vec2<f32>, mf: vec2<f32>, c: vec2<f
   return o;
 }
 
-const HEX_PRUNE: f32 = 0.002;
+// Taps of a smaller normalized weight are skipped: under 0.5% of the
+// blend at RenderQuality.terrain high; at medium under 12%, which leaves
+// most of each hexagon to one tap and blends two or three only along its
+// seams.
+fn hex_prune() -> f32 {
+  return select(0.12, 0.002, terrain.quality.x > 1.5);
+}
 
 fn hex_pow7(w: vec3<f32>) -> vec3<f32> {
   let w2 = w * w;
@@ -261,16 +255,8 @@ fn plane_taps(li: u32, plane: u32, p: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>)
   let gx = plane_of(dpx, plane) * k;
   let gy = plane_of(dpy, plane) * k;
   var t: PlaneTaps;
-  let coarse = 1.0 / max(terrain.layers[li].fine.y, 1.0);
-  // On the ground plane the coarse read is turned off the fine one's
-  // axes: a whole multiple of the same period, unturned, its grain lay on
-  // the fine read's and the two repeated together. Side planes stay
-  // unturned so strata stay level.
-  let r = select(vec2<f32>(1.0, 0.0), COARSE_TURN, plane == 0u);
-  t.coarse_uv = turn2(u * coarse + plane_of(terrain.layers[li].coarse.xyz, plane), r);
-  t.coarse_dx = turn2(gx * coarse, r);
-  t.coarse_dy = turn2(gy * coarse, r);
-  if (terrain.layers[li].look.x <= 0.0) {
+  // Plain where the layer or RenderQuality.terrain asks for no hex-tiling.
+  if (terrain.layers[li].look.x <= 0.0 || terrain.quality.x < 0.5) {
     t.n = 1u;
     t.uv[0] = u + plane_of(terrain.layers[li].offset.xyz, plane);
     t.dx[0] = gx;
@@ -299,12 +285,12 @@ fn plane_taps(li: u32, plane: u32, p: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>)
   let mf = hex_centre(hf.xy);
   let strength = clamp(terrain.layers[li].look.x, 0.0, 1.0);
   // The three hexagons in one loop: one copy of the tap's code (DXC
-  // inlines every call, so three calls compiled three copies). Taps with
-  // normalized w^7 weight below HEX_PRUNE contribute < 0.5% even after
-  // luminance modulation and skip hex ALU and texture fetches altogether.
+  // inlines every call, so three calls compiled three copies). Taps under
+  // `hex_prune` skip the hex ALU and texture fetches altogether.
+  let prune = hex_prune();
   let cells = array<vec2<f32>, 3>(vec2<f32>(s, s), vec2<f32>(s, 1.0 - s), vec2<f32>(1.0 - s, s));
   for (var j = 0u; j < 3u; j++) {
-    if (w[j] < HEX_PRUNE) {
+    if (w[j] < prune) {
       w[j] = 0.0;
       t.uv[j] = vec2<f32>(0.0);
       t.dx[j] = vec2<f32>(0.0);
@@ -324,67 +310,50 @@ fn plane_taps(li: u32, plane: u32, p: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>)
   return t;
 }
 
-// The hexagons' weights from their barycentric ones alone (no albedo to
-// weigh by): already sharpened to w^7 and pruned in `plane_taps`.
-fn hex_weights(t: PlaneTaps) -> vec3<f32> {
-  return t.w;
-}
-
 struct TapsAlbedo {
   albedo: vec4<f32>,
   w: vec3<f32>,  // the hexagons' final weights, which the normal taps reuse
 };
 
-// A plane's albedo (and height in alpha): its taps blended, then the
-// coarse tap (`far`) mixed in by `coarse`.
-fn taps_albedo(i: u32, t: PlaneTaps, coarse: f32) -> TapsAlbedo {
-  // The taps' reads (up to 3, skipping pruned weights), then the
-  // coarse one (3, where `coarse` asks), in one loop (one copy
-  // of the read: DXC inlines every call).
-  var c: array<vec4<f32>, 4>;
+// A plane's albedo (and height in alpha): its taps blended, each
+// hexagon's weight leaning to the brighter tap (`plane_taps`' w are the
+// barycentric weights, already sharpened to w^7 and pruned).
+fn taps_albedo(i: u32, t: PlaneTaps) -> TapsAlbedo {
+  // The taps' reads (up to 3, skipping pruned weights) in one loop (one
+  // copy of the read: DXC inlines every call).
+  var c: array<vec4<f32>, 3>;
   let taps = select(3u, 1u, t.n == 1u);
-  for (var j = 0u; j < 4u; j++) {
-    if (j == 3u && coarse <= 0.0) { break; }
-    if (j >= taps && j < 3u) { continue; }
-    if (j < 3u && t.w[j] <= 0.0) {
+  for (var j = 0u; j < taps; j++) {
+    if (t.w[j] <= 0.0) {
       c[j] = vec4<f32>(0.0);
       continue;
     }
-    let k = min(j, 2u);
-    let far = j == 3u;
-    c[j] = layer_albedo(i, select(t.uv[k], t.coarse_uv, far), select(t.dx[k], t.coarse_dx, far), select(t.dy[k], t.coarse_dy, far));
+    c[j] = layer_albedo(i, t.uv[j], t.dx[j], t.dy[j]);
   }
   var o: TapsAlbedo;
   if (t.n == 1u) {
     o.albedo = c[0];
     o.w = vec3<f32>(1.0, 0.0, 0.0);
-  } else {
-    let c0 = c[0];
-    let c1 = c[1];
-    let c2 = c[2];
-    let lum = vec3<f32>(luma(c0.rgb), luma(c1.rgb), luma(c2.rgb));
-    var w = mix(vec3<f32>(1.0), lum, 0.6) * t.w;
-    w = w / max(w.x + w.y + w.z, 1e-12);
-    o.albedo = c0 * w.x + c1 * w.y + c2 * w.z;
-    o.w = w;
+    return o;
   }
-  if (coarse > 0.0) {
-    o.albedo = mix(o.albedo, c[3], 0.5 * coarse);
-  }
+  let lum = vec3<f32>(luma(c[0].rgb), luma(c[1].rgb), luma(c[2].rgb));
+  var w = mix(vec3<f32>(1.0), lum, 0.6) * t.w;
+  w = w / max(w.x + w.y + w.z, 1e-12);
+  o.albedo = c[0] * w.x + c[1] * w.y + c[2] * w.z;
+  o.w = w;
   return o;
 }
 
 // Layer `i`'s height (its albedo's alpha) at world point `p` of normal
 // `n`, over the footprint `dpx`, `dpy` (its projections and hexagons as
-// the lit pass samples them, without the distant quarter-frequency
-// blend, which depends on the eye); -1 without an albedo map.
+// the lit pass samples them); -1 without an albedo map.
 fn layer_height(i: u32, p: vec3<f32>, n: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) -> f32 {
   if ((u32(terrain.layers[i].mapping.w) & 1u) == 0u) { return -1.0; }
   let proj = layer_projection(i, ground_lay(n));
   var a = 0.0;
   for (var k = 0u; k < proj.count; k++) {
     let t = plane_taps(i, proj.planes[k], p, dpx, dpy);
-    a += taps_albedo(i, t, 0.0).albedo.a * proj.w[k];
+    a += taps_albedo(i, t).albedo.a * proj.w[k];
   }
   return a;
 }
@@ -415,7 +384,7 @@ struct TapsNormal {
 // hexagons and blended by `w`, and its cells' tones, each hexagon's id
 // moved by its own number (so the copies of one cell differ).
 fn taps_normal(i: u32, t: PlaneTaps, w: vec3<f32>) -> TapsNormal {
-  let s = clamp(terrain.layers[i].coarse.w, 0.0, 1.0);
+  let s = clamp(terrain.layers[i].shape.y, 0.0, 1.0);
   // The taps' reads (up to 3, skipping pruned weights) in one loop.
   var m: array<vec4<f32>, 3>;
   let taps = select(3u, 1u, t.n == 1u);
@@ -464,6 +433,33 @@ fn plane_normal(plane: u32, m: vec3<f32>, n: vec3<f32>, strength: f32) -> vec3<f
 }
 
 
+// What decides the layers' raw weights at a point: a normal (its slope
+// against each layer's slope rule) and the control map's channels. A
+// stamp's band (terrain_stamp.wgsl) blends the ground's rule with its
+// face's own by `ground`: the weights each gives are blended, never the
+// normals, so the band never sweeps through the slopes between the two
+// (a ledge of scree between a meadow and its cliff).
+struct Rule {
+  n: vec3<f32>,
+  control: array<vec4<f32>, 4>,
+  ground_n: vec3<f32>,
+  ground_control: array<vec4<f32>, 4>,
+  ground: f32,
+};
+
+// The rule of the height field itself (or any face alone).
+fn ground_rule(n: vec3<f32>, control: array<vec4<f32>, 4>) -> Rule {
+  return Rule(n, control, n, control, 0.0);
+}
+
+// A layer's slope (degrees) for a normal: a face turned past vertical (a
+// stamp's overhang, the underside of an arch) is as steep as a slope rule
+// can name, so it takes what a vertical face takes, never the fallback's
+// first layer.
+fn rule_angle(n: vec3<f32>) -> f32 {
+  return min(degrees(acos(clamp(n.y, -1.0, 1.0))), 90.0);
+}
+
 // The four layers a pixel blends: the strongest raw weights (control map
 // times the slope and altitude rules, a surface-only layer's times the
 // share of the point over the ground), ties to the lower layer, and those
@@ -477,12 +473,10 @@ struct LayerPick {
   fallback: bool,
 };
 
-fn pick_layers(p: vec3<f32>, n: vec3<f32>, c: array<vec4<f32>, 4>, under: f32) -> LayerPick {
+fn pick_layers(p: vec3<f32>, rule: Rule, under: f32) -> LayerPick {
   let count = min(u32(terrain.origin.w), 16u);
-  // A face turned past vertical (a stamp's overhang, the underside of an
-  // arch) is as steep as a slope rule can name: it takes what a vertical
-  // face takes, never the fallback's first layer.
-  let angle = min(degrees(acos(clamp(n.y, -1.0, 1.0))), 90.0);
+  let angle = rule_angle(rule.n);
+  let ground_angle = rule_angle(rule.ground_n);
   let altitude = p.y - terrain.origin.y;
   var pick: LayerPick;
   pick.ids = vec4<u32>(0u, 1u, 2u, 3u);
@@ -493,8 +487,12 @@ fn pick_layers(p: vec3<f32>, n: vec3<f32>, c: array<vec4<f32>, 4>, under: f32) -
     let slope = terrain.layers[i].slope;
     let alt = terrain.layers[i].altitude;
     let surface = (u32(terrain.layers[i].mapping.w) & 8u) != 0u;
-    let w = c[i / 4u][i % 4u] * band(angle, slope.x, slope.y, slope.z) * band(altitude, alt.x, alt.y, alt.z)
-      * select(1.0, 1.0 - under, surface);
+    var w = rule.control[i / 4u][i % 4u] * band(angle, slope.x, slope.y, slope.z);
+    if (rule.ground > 0.0) {
+      let g = rule.ground_control[i / 4u][i % 4u] * band(ground_angle, slope.x, slope.y, slope.z);
+      w = mix(w, g, rule.ground);
+    }
+    w *= band(altitude, alt.x, alt.y, alt.z) * select(1.0, 1.0 - under, surface);
     top = max(top, w);
     sum += w;
     // Insert below every weight at least as large (ties keep the lower layer first).
@@ -566,3 +564,15 @@ fn blend_weights(pick: LayerPick, heights_of: vec4<f32>) -> vec4<f32> {
   return w / sum;
 }
 
+// The picked layers' roughness under weights `w` (the lit pass, the
+// prepass and the far bake: their roughness is one function of the same
+// weights).
+fn blended_roughness(pick: LayerPick, w: vec4<f32>) -> f32 {
+  var roughness = 0.0;
+  for (var k = 0u; k < 4u; k++) {
+    if (k < pick.n && w[k] > 0.0) {
+      roughness += terrain.layers[pick.ids[k]].color.w * w[k];
+    }
+  }
+  return roughness;
+}

@@ -1,0 +1,397 @@
+//! What decides whether a copy may grow at a point: its rule's chance
+//! there (the terrain layer it grows on, a density, a cluster, masks) and
+//! what clears the ground of it (holes, clearings, water). One function,
+//! [`chance`], that the Matérn grid ([`crate::grid`]) and a blade field
+//! alike ask; `wgsl/rules.wgsl` `cover_chance` is the same to the bit.
+
+use crate::fixed::{NONE, ONE, band, draw16, hash, mix, mul_shr, qmul, ramp, smul_shr};
+use crate::noise::{self, Reciprocal};
+use crate::raster::{Raster, Rasters, steepness};
+
+/// One species: what it places and by which rules. Distances are in
+/// units ([`crate::fixed::UNITS`] per metre), heights in height units.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Rule {
+    /// Its copies' kind and tags, as stored.
+    pub kind: u16,
+    pub tags: u32,
+    pub seed: u32,
+    /// The least distance between two of its copies: `radius[0]` where the
+    /// radius raster is 0 (or with none), `radius[1]` where it is whole; two
+    /// keep apart by the larger of theirs. Up to [`MAX_DISTANCE`].
+    pub radius: [u32; 2],
+    pub radius_raster: u32,
+    /// Matérn rounds: each fills the gaps the last left (1 to 64).
+    pub rounds: u32,
+    /// Higher places first; equal in their order.
+    pub priority: u32,
+    /// How far its copies keep from those of every rule placed before it:
+    /// the larger of the two footprints (up to [`MAX_DISTANCE`]).
+    pub footprint: u32,
+    /// A share raster its chance is multiplied by ([`NONE`]: whole).
+    pub density: u32,
+    /// The terrain layer it grows on and how wide its edge is.
+    pub presence: Option<Presence>,
+    pub cluster: Option<Cluster>,
+    /// Share rasters it grows nowhere at or past the threshold of.
+    pub masks: Vec<Mask>,
+    /// Circles, polygons and paths it grows nowhere in (CPU only).
+    pub exclude: Vec<Exclusion>,
+    /// How far above every water surface its ground must stand (height
+    /// units); `None`: water does not clear it.
+    pub avoid_water: Option<i32>,
+    /// What shapes its copies ([`crate::copy`]).
+    pub shape: Shape,
+}
+
+/// The longest radius or footprint a rule keeps (units, 64 m).
+pub const MAX_DISTANCE: u32 = 64 * 256;
+
+/// A rule's terrain layer: it grows by `layer`'s lead over the ground's
+/// other layers ([`presence`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Presence {
+    pub layer: u32,
+    /// The width of its edge in its least radius, Q8 (0: as hard as the
+    /// layer's weights). The edge is at least two texels of the layer's
+    /// control raster wide.
+    pub edge: u32,
+}
+
+/// Patches it gathers into: a copy grows where a value noise of `scale`
+/// patches rises past `threshold`, its edge thinning over `band` either
+/// side of it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Cluster {
+    pub scale: u32,
+    pub threshold: u32,
+    pub band: u32,
+}
+
+/// A share raster that clears a rule where it is at least `threshold`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Mask {
+    pub raster: u32,
+    pub threshold: u32,
+}
+
+/// Where a rule grows nothing, in units of the world (CPU placements).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Exclusion {
+    Circle {
+        centre: [i32; 2],
+        radius: u32,
+    },
+    /// Even-odd.
+    Polygon {
+        points: Vec<[i32; 2]>,
+    },
+    /// Within `width / 2` of a polyline.
+    Path {
+        points: Vec<[i32; 2]>,
+        width: u32,
+    },
+}
+
+/// How a rule's copies are shaped ([`crate::copy::shape`]): continuous
+/// values the placement never reads.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shape {
+    /// The range of a copy's uniform scale.
+    pub scale: [f32; 2],
+    /// How the scales lean in it, Q8 (-4 to 4; [`crate::fixed::skewed`]).
+    pub skew: i32,
+    /// A share raster grading the scales: where whole a copy stands at the
+    /// top of the range, three quarters the raster and a quarter its draw.
+    pub grade: u32,
+    /// How far each axis strays from the uniform scale, either way (Q16).
+    pub jitter: u32,
+    /// How far up leans to the ground's normal: 0 upright, 1 along it.
+    pub align: f32,
+    /// The most a copy leans from its up (radians).
+    pub tilt: f32,
+    /// How deep it is set into the ground: a share of its height scale
+    /// times one plus the ground's gradient.
+    pub sink: f32,
+}
+
+impl Default for Shape {
+    fn default() -> Self {
+        Shape {
+            scale: [1.0, 1.0],
+            skew: 0,
+            grade: NONE,
+            jitter: 0,
+            align: 0.0,
+            tilt: 0.0,
+            sink: 0.0,
+        }
+    }
+}
+
+impl Default for Rule {
+    fn default() -> Self {
+        Rule {
+            kind: 0,
+            tags: 0,
+            seed: 0,
+            radius: [0, 0],
+            radius_raster: NONE,
+            rounds: 1,
+            priority: 0,
+            footprint: 0,
+            density: NONE,
+            presence: None,
+            cluster: None,
+            masks: Vec::new(),
+            exclude: Vec::new(),
+            avoid_water: None,
+            shape: Shape::default(),
+        }
+    }
+}
+
+/// A terrain layer as presence weighs it: its control raster (a share),
+/// its slope band (steepness, [`crate::raster::steepness_of_degrees`])
+/// and its altitude band (height units).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Layer {
+    pub control: u32,
+    pub slope: [i32; 4],
+    pub altitude: [i32; 4],
+}
+
+/// A box turned about y (a clearing, a water surface): its centre (units
+/// and height units), its turn (cos, sin, Q15) and half extents.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Box {
+    pub centre: [i32; 3],
+    pub turn: [i32; 2],
+    pub half: [i32; 3],
+}
+
+impl Box {
+    /// `(x, z)` in its own frame.
+    fn local(&self, x: i32, z: i32) -> [i32; 2] {
+        let (dx, dz) = (
+            x.wrapping_sub(self.centre[0]),
+            z.wrapping_sub(self.centre[2]),
+        );
+        let [c, s] = self.turn;
+        [
+            smul_shr(dx, c, 15) + smul_shr(dz, s, 15),
+            smul_shr(dz, c, 15) - smul_shr(dx, s, 15),
+        ]
+    }
+
+    /// Whether its footprint holds `(x, z)`.
+    pub fn covers(&self, x: i32, z: i32) -> bool {
+        let [lx, lz] = self.local(x, z);
+        lx.unsigned_abs() <= self.half[0] as u32 && lz.unsigned_abs() <= self.half[2] as u32
+    }
+}
+
+/// What every rule stands on: the height field, holes, the terrain's
+/// layers, clearings and water surfaces (a water box's `centre[1]` is its
+/// level; `half[1]` unused).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Ground {
+    pub height: Option<u32>,
+    pub hole: Option<u32>,
+    pub layers: Vec<Layer>,
+    pub clearings: Vec<Box>,
+    pub waters: Vec<Box>,
+}
+
+/// The most terrain layers, clearings and waters a ground holds.
+pub const MAX_LAYERS: usize = 16;
+pub const MAX_BOXES: usize = 16;
+
+/// How much `layer` holds the ground at `(x, z)` (Q16): each layer's
+/// control share times its slope and altitude bands, then `layer`'s lead
+/// over the strongest other as a share of their sum, from 0.45 behind to
+/// 0.25 ahead along the fade curve (the first layer where none shows).
+pub fn presence(ground: &Ground, r: &Rasters, layer: u32, x: i32, z: i32) -> u32 {
+    let count = ground.layers.len() as u32;
+    let (steep, altitude) = match ground.height {
+        Some(h) => (steepness(r.gradient(h, x, z)), r.sample(h, x, z)),
+        None => (0, 0),
+    };
+    let (mut mine, mut other, mut sum) = (0u32, 0u32, 0u32);
+    for (i, l) in ground.layers.iter().enumerate() {
+        let w = qmul(
+            qmul(r.share(l.control, x, z, ONE), band(steep, l.slope)),
+            band(altitude, l.altitude),
+        );
+        sum += w;
+        if i as u32 == layer {
+            mine = w;
+        } else {
+            other = other.max(w);
+        }
+    }
+    if sum < 8 {
+        return if layer == 0 { ONE } else { 0 };
+    }
+    if layer >= count {
+        return 0;
+    }
+    // (mine − other) / sum through 0.45 behind .. 0.25 ahead, the sums
+    // brought under 2^15 so the quotient's numerator fits.
+    let lead = mine as i32 - other as i32 + mul_shr(29_491, sum, 16) as i32;
+    let span = mul_shr(45_875, sum, 16);
+    if lead <= 0 {
+        return 0;
+    }
+    let k = (32 - span.leading_zeros()).saturating_sub(15);
+    let t = (((lead as u32).min(span) >> k) << 16) / (span >> k).max(1);
+    crate::fixed::smooth(t)
+}
+
+/// What a rule's chance derives from it and the ground once (the host's,
+/// uploaded as is): its seed's hash, its edge's width (units) and the
+/// patch sizes of its edge's wander and its cluster.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Prepared {
+    pub seed: u32,
+    pub width: u32,
+    pub warp: Reciprocal,
+    pub cluster: Reciprocal,
+}
+
+/// [`Prepared`] of `rule` on `ground`: its edge is its edge in least radii
+/// wide, at least two texels of its layer's control raster; it wanders in
+/// patches twice as wide.
+pub fn prepare(rule: &Rule, ground: &Ground, table: &[Raster]) -> Prepared {
+    let width = rule.presence.map_or(0, |p| {
+        let texel = ground
+            .layers
+            .get(p.layer as usize)
+            .filter(|l| l.control != NONE)
+            .map_or(0, |l| {
+                let s = table[l.control as usize].step;
+                2 * s[0].max(s[1])
+            });
+        ((rule.radius[0] * p.edge) >> 8).max(texel)
+    });
+    Prepared {
+        seed: hash(rule.seed ^ 0x9e37_79b9),
+        width,
+        warp: Reciprocal::of(2 * width),
+        cluster: Reciprocal::of(rule.cluster.map_or(1, |c| c.scale)),
+    }
+}
+
+/// A rule's chance at `(x, z)` and its edge there (Q16 both): zero in a
+/// hole, a mask, a clearing or the water; else its layer's presence (read
+/// at two points either side of where an edge noise moves it, as far as
+/// the edge is wide, `h` the copy's own hash) times its cluster's, times
+/// its density. The edge is the presence times the cluster: a copy there
+/// grows that share of the way along its scale range.
+pub fn chance(
+    rule: &Rule,
+    prep: &Prepared,
+    ground: &Ground,
+    r: &Rasters,
+    x: i32,
+    z: i32,
+    h: u32,
+) -> [u32; 2] {
+    if let Some(hole) = ground.hole
+        && r.nearest(hole, x, z) != 0
+    {
+        return [0, 0];
+    }
+    if rule
+        .masks
+        .iter()
+        .any(|m| r.share(m.raster, x, z, 0) >= m.threshold)
+    {
+        return [0, 0];
+    }
+    let y = ground.height.map_or(0, |id| r.sample(id, x, z));
+    if ground
+        .clearings
+        .iter()
+        .any(|b| b.covers(x, z) && (y - b.centre[1]).unsigned_abs() <= b.half[1] as u32)
+    {
+        return [0, 0];
+    }
+    if let Some(avoid) = rule.avoid_water
+        && ground
+            .waters
+            .iter()
+            .any(|b| b.covers(x, z) && y < b.centre[1] + avoid)
+    {
+        return [0, 0];
+    }
+    let mut edge = match rule.presence {
+        None => ONE,
+        Some(p) => {
+            let [wx, wz] = noise::warp(prep.seed, prep.warp, prep.width, x, z);
+            let half = (prep.width / 2).min(1 << 15) as i32;
+            let ox = ((draw16(h, 11) as i32 - 32768) * half) >> 15;
+            let oz = ((draw16(h, 12) as i32 - 32768) * half) >> 15;
+            let (cx, cz) = (x.wrapping_add(wx), z.wrapping_add(wz));
+            let a = presence(ground, r, p.layer, cx.wrapping_add(ox), cz.wrapping_add(oz));
+            let b = presence(ground, r, p.layer, cx.wrapping_sub(ox), cz.wrapping_sub(oz));
+            (a + b) >> 1
+        }
+    };
+    if let Some(c) = rule.cluster {
+        let n = noise::fbm(mix(prep.seed, 0x632b_e5ab), prep.cluster, x, z) as i32;
+        let t = c.threshold as i32;
+        edge = qmul(edge, ramp(n, t - c.band as i32, t + c.band as i32));
+    }
+    [qmul(edge, r.share(rule.density, x, z, ONE)), edge]
+}
+
+impl Exclusion {
+    /// Whether it holds `(x, z)`.
+    pub fn holds(&self, x: i32, z: i32) -> bool {
+        let (x, z) = (i64::from(x), i64::from(z));
+        match self {
+            Exclusion::Circle { centre, radius } => {
+                let (dx, dz) = (x - i64::from(centre[0]), z - i64::from(centre[1]));
+                dx * dx + dz * dz <= i64::from(*radius) * i64::from(*radius)
+            }
+            Exclusion::Polygon { points } => {
+                let mut inside = false;
+                let n = points.len();
+                let (x, z) = (i128::from(x), i128::from(z));
+                for k in 0..n {
+                    let [ax, az] = points[k].map(i128::from);
+                    let [bx, bz] = points[(k + n - 1) % n].map(i128::from);
+                    if (az > z) != (bz > z) {
+                        // x < (bx − ax)(z − az)/(bz − az) + ax, exactly.
+                        let lhs = (x - ax) * (bz - az);
+                        let rhs = (bx - ax) * (z - az);
+                        if (bz > az && lhs < rhs) || (bz < az && lhs > rhs) {
+                            inside = !inside;
+                        }
+                    }
+                }
+                inside
+            }
+            Exclusion::Path { points, width } => {
+                // In f64 about the segment's start: exact enough, and the
+                // same on every host (the CPU's alone).
+                let half = f64::from(*width) * 0.5;
+                points.windows(2).any(|s| {
+                    let [ax, az] = s[0].map(i64::from);
+                    let [bx, bz] = s[1].map(i64::from);
+                    let (ex, ez) = ((bx - ax) as f64, (bz - az) as f64);
+                    let (px, pz) = ((x - ax) as f64, (z - az) as f64);
+                    let len = ex * ex + ez * ez;
+                    let t = if len > 0.0 {
+                        ((px * ex + pz * ez) / len).clamp(0.0, 1.0)
+                    } else {
+                        0.0
+                    };
+                    let (dx, dz) = (px - ex * t, pz - ez * t);
+                    dx * dx + dz * dz <= half * half
+                })
+            }
+        }
+    }
+}

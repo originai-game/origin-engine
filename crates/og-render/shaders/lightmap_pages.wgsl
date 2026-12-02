@@ -12,9 +12,15 @@ struct LightmapIn {
   @location(9) lightmap: vec3<f32>,
 };
 
-// The baked texel at a lightmap coordinate (uv and page) as
-// `baked_lightmap` takes it: irradiance over π, a 1.
-fn lightmap_texel(l: vec3<f32>) -> vec4<f32> {
-  let page = i32(l.z + 0.5);
-  return vec4<f32>(textureSample(lightmap_pages, lightmap_sampler, l.xy, page).rgb, 1.0);
+// The baked light at a lightmap coordinate (uv and page) on a surface
+// whose interpolated normal is `geo` (the normal it was baked along), into
+// `baked_lightmap` (irradiance over π, a 1) and `baked_direction` (the
+// direction it arrives from, and what weighs it along `geo`), which
+// `ambient_irradiance` reads along the shading normal. A page is two
+// layers (og-bundle's `page_layers`): its irradiance, then its direction.
+fn lightmap_texel(l: vec3<f32>, geo: vec3<f32>) {
+  let page = 2 * i32(l.z + 0.5);
+  baked_lightmap = vec4<f32>(textureSample(lightmap_pages, lightmap_sampler, l.xy, page).rgb, 1.0);
+  let d = textureSample(lightmap_pages, lightmap_sampler, l.xy, page + 1).xyz;
+  baked_direction = vec4<f32>(d, lightmap_lean(d, normalize(geo)));
 }

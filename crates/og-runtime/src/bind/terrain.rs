@@ -620,15 +620,14 @@ fn layer_from_desc(v: &TerrainLayerDesc) -> TerrainLayer {
         anti_tiling: v.anti_tiling.clamp(0.0, 1.0),
         height_contrast: v.height_contrast.clamp(0.0, 1.0),
         cover: v.cover.clamp(0.0, 1.0),
-        macro_variation: v.macro_variation.clamp(0.0, 1.0),
+        macro_tint: v.macro_tint.clamp(0.0, 1.0),
         macro_color: Vec3::new(v.macro_color.r, v.macro_color.g, v.macro_color.b),
+        macro_relief: v.macro_relief.clamp(0.0, 1.0),
         displacement: v.displacement.clamp(0.0, 4.0),
         cell_variation: v.cell_variation.clamp(0.0, 1.0),
         surface_only: v.surface_only,
         detail: v.detail.clamp(0.0, 64.0),
         detail_strength: v.detail_strength.clamp(0.0, 4.0),
-        far: v.far.clamp(0.0, 64.0),
-        far_distance: v.far_distance.clamp(0.0, 100000.0),
     }
 }
 
@@ -726,7 +725,7 @@ pub fn og_terrain_create(
         }
     };
     let layers: Vec<TerrainLayer> = if d.layers.is_empty() {
-        vec![TerrainLayer::default()]
+        TerrainLayer::defaults()
     } else {
         d.layers.iter().map(layer_from_desc).collect()
     };
@@ -770,7 +769,7 @@ pub fn og_terrain_create(
         height_blend: if d.height_blend.is_finite() {
             d.height_blend.clamp(0.0, 1.0)
         } else {
-            0.15
+            og_render::DEFAULT_HEIGHT_BLEND
         },
         lod: TerrainLod::default(),
         cast_shadows: d.cast_shadows,

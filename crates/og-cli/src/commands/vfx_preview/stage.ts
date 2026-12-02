@@ -59,7 +59,7 @@ function stage(world: World, mode: string): void {
     cam.position = { x: 0, y: 0, z: 10 };
     return;
   }
-  rs.environmentIntensity = day ? 0.35 : show ? 0.15 : 0;
+  must(world.resource(og.Environment)).intensity = day ? 0.64 : show ? 0.27 : 0;
   if (ground !== null) world.despawn(ground);
   if (moon !== null) world.despawn(moon);
   const box = must(og.render.boxGeometry(world, {}));

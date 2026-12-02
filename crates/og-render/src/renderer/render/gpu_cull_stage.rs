@@ -136,6 +136,7 @@ impl Renderer {
             super::settings::gpu_serial(self.frame_index),
         );
         let mut commands = vec![commands];
+        let dither = self.phase() as u32;
         // The clustered batches' culling, after GPU culling's (it
         // reads the camera pass's survivors and the pyramid).
         if let Some(m) = self.visibility.meshlet.as_mut() {
@@ -185,6 +186,7 @@ impl Renderer {
                     );
                     (w, f, self.world.wind_field.lean_cap())
                 },
+                dither,
                 |mesh| meshes[mesh].vertex_binding(),
                 // No visibility buffer in a lean frame (`Visibility::lean`).
                 |b| !lean && materials[b.material].occluder,

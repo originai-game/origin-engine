@@ -156,7 +156,7 @@ fn medium_in(p: vec3<f32>, dir: vec3<f32>, frag: vec2<f32>, most: u32, width: f3
   return m.scatter * sun_in(p, dir) + locals_in(p, dir, frag, most, m.scatter, span, spots);
 }
 
-// The environment's and the hemisphere light's light from every side about p, as an even phase scatters it
+// The environment's light from every side about p, as an even phase scatters it
 // towards the eye: their mean radiance. The mean over every direction of an irradiance over π is the mean
 // radiance, and the six axes take that mean exactly for an irradiance's harmonics (bands 0 to 2: the first
 // band's terms cancel between opposite axes, the second's sum to zero over the six). The same light the lit
@@ -167,7 +167,7 @@ fn env_in(p: vec3<f32>) -> vec3<f32> {
   let z = vec3<f32>(0.0, 0.0, 1.0);
   let env = ambient_light_level(x, p) + ambient_light_level(-x, p) + ambient_light_level(y, p)
     + ambient_light_level(-y, p) + ambient_light_level(z, p) + ambient_light_level(-z, p);
-  return env * (frame.params.x / 6.0) + 0.5 * (frame.hemi_sky.rgb + frame.hemi_ground.rgb) * frame.hemi_sky.w;
+  return env * (frame.params.x / 6.0);
 }
 
 // The light from every side at p that a fog volume scatters evenly towards the eye: `env` (`env_in`) and, where
@@ -180,8 +180,7 @@ fn ambient_in(p: vec3<f32>, env: vec3<f32>) -> vec3<f32> {
   // A point in the air has no surface: no normal to weigh the probes by and no bias off it.
   let s = gi_gather(p, vec3<f32>(0.0), vec3<f32>(0.0), true);
   if (s.w <= 0.0) { return env; }
-  let hemi = 0.5 * (frame.hemi_sky.rgb + frame.hemi_ground.rgb) * frame.hemi_sky.w;
-  return mix(env - hemi, max(vec3<f32>(s.r.w, s.g.w, s.b.w), vec3<f32>(0.0)), s.w) + hemi;
+  return mix(env, max(vec3<f32>(s.r.w, s.g.w, s.b.w), vec3<f32>(0.0)), s.w);
 }
 
 // The height fog's extinction summed over a stretch of ray `len` metres long between the heights `ya` and `yb`

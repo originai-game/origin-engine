@@ -15,14 +15,14 @@ struct RasterParams {
   // x: width, y: height, z: soft_rows, w: max tile_list capacity in u32 words.
   size: vec4<u32>,
   // x: soft list's first item, y: capacity in clusters, z: count (copied from
-  // compaction), w: unused.
+  // compaction), w: the dither's turn (common.wgsl `dither_cut`, frame.drawn.w).
   soft: vec4<u32>,
   // Retro 3D (frame.wgsl `stylise`, stylise.rs `Retro3d::uniform`): the
   // snap grid in cells, the affine share, the depth bits.
   stylise: vec4<f32>,
   // The foliage's wind this frame and the last drawn (meshlet_sway.wgsl).
   wind: array<FoliageWind, 2>,
-  // The leaves' year (foliage.wgsl `LeafYear`).
+  // The leaves' year (foliage_season.wgsl `LeafYear`).
   leaf_year: LeafYear,
 };
 
@@ -95,6 +95,11 @@ struct Tri {
   p: array<vec3<f32>, 3>,
   lo: vec2<i32>,
   hi: vec2<i32>,
+  // How much of its instance is hidden (instance.wgsl `look_hidden`): an
+  // instance fading in, or across levels against its other level, covers
+  // the pixels the lit pass's dither keeps, so the level behind shows in
+  // the others.
+  hidden: f32,
 };
 
 fn soft_cluster(wg: vec3<u32>) -> u32 {
@@ -109,6 +114,7 @@ fn triangle(k: u32, tri: u32) -> Tri {
   let c = clusters[e.y * 3u];
   if (tri >= c.y) { return t; }
   let model = transform_at(e.x);
+  t.hidden = look_hidden(instances[e.x * 4u + 3u]);
   let size = vec2<f32>(raster.size.xy);
   for (var j = 0u; j < 3u; j++) {
     let local = indices[c.x + tri * 3u + j];
@@ -186,7 +192,7 @@ fn cover(t: Tri, id: u32) {
     let row_px = u32(y) * w;
     for (var x = t.lo.x; x <= t.hi.x; x++) {
       let eb = e + bias;
-      if ((eb.x | eb.y | eb.z) >= 0) {
+      if ((eb.x | eb.y | eb.z) >= 0 && !dither_cut(t.hidden, vec2<f32>(f32(x), f32(y)), raster.soft.w)) {
         let depth = (f32(e.x) * z.x + f32(e.y) * z.y + f32(e.z) * z.z) * inv_area;
         if (depth >= 0.0 && depth <= 1.0) {
           let word = bitcast<u32>(max(depth, 0.0));

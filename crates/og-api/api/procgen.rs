@@ -226,7 +226,7 @@ pub fn poissonDisk(
 ) -> Result<List<Vector2>> {
 }
 
-/// A band of one of PlaceDesc.fields: 1 from `min` to `max`, falling linearly to 0 over `fade` past either end.
+/// A band of one of PlaceDesc.fields: 1 from `min` to `max`, falling to 0 over `fade` past either end along a smoothstep (the curve every placement edge, in worldgen and in the renderer's ground cover, follows).
 #[og::desc]
 pub struct PlaceBand {
     /// The field: its index in PlaceDesc.fields.
@@ -285,10 +285,12 @@ pub struct PlaceLayer {
     /// The least distance between two of its instances (two keep apart by the larger of theirs).
     #[og::default(1)]
     #[og::min(0)]
+    #[og::max(64)]
     #[og::unit(m)]
     pub radius: f32,
     /// The least distance where radiusField is 1, radius where it is 0; 0: radius everywhere. At least radius.
     #[og::min(0)]
+    #[og::max(64)]
     #[og::unit(m)]
     pub maxRadius: f32,
     /// The field (its index in PlaceDesc.fields, 0 to 1) that moves the least distance from radius to maxRadius.
@@ -302,6 +304,7 @@ pub struct PlaceLayer {
     pub priority: u32,
     /// How far its instances keep from those of every layer placed before it: the larger of the two footprints (trees placed first keep rocks from their trunks).
     #[og::min(0)]
+    #[og::max(64)]
     #[og::unit(m)]
     pub footprint: f32,
     /// The size of the patches clusterThreshold gathers instances into.
@@ -309,7 +312,7 @@ pub struct PlaceLayer {
     #[og::min(0.1)]
     #[og::unit(m)]
     pub clusterScale: f32,
-    /// Gathers its instances into patches, as og.TerrainScatter.noiseThreshold does: kept only where a smooth noise of clusterScale patches (0 to 1, about half of it past 0.5) rises past this, thinning over a short band at the edge. 0: everywhere.
+    /// Gathers its instances into patches: kept only where a smooth noise of clusterScale patches (0 to 1, about half of it past 0.5) rises past this, thinning over a band of 0.1 either side of it, where the instances also stand nearer minScale. 0: everywhere.
     #[og::min(0)]
     #[og::max(1)]
     #[og::unit(ratio)]
@@ -456,12 +459,12 @@ pub struct PlaceResult {
     pub reach: f64,
 }
 
-/// Instances placed by rules (density from fields, variable-radius Poisson, species by priority and footprint, clusters, exclusions, alignment to the ground), seamless across tiles with a halo.
+/// Instances placed by rules (density from fields, variable-radius Poisson, species by priority and footprint, clusters, exclusions, alignment to the ground), seamless across tiles with a halo. The placement kernel the renderer's ground cover grows by: integer arithmetic, the same instances on every host.
 #[og::aliases(
     "place trees, scatter by rules, procedural placement, foliage placement, species, biome scatter, PCG, Houdini scatter, density map, exclusion zones, forest, erase trees, pin instance, hand placed, clearing"
 )]
 #[og::returns(
-    "Refused for a field or height array of the wrong size, a band, radius, scale or mask field naming none, a radius not above 0 or a maxRadius below it, a polygon under three points or a path under two, a pin not finite or with a zero quaternion, or a radius needing over 16,777,216 candidate cells."
+    "Refused for a field or height array of the wrong size, a band, radius, scale or mask field naming none, a radius not above 0, past 64 m or a maxRadius below it, a footprint past 64 m, a polygon under three points or a path under two, a pin not finite or with a zero quaternion, a region farther than 8,000 km (or 8 million samples) from the world's origin, or a radius needing over 16,777,216 candidate cells."
 )]
 pub fn place(
     /// The rectangle, its fields and the layers.
@@ -1382,7 +1385,7 @@ pub struct RoadCostDesc {
     pub bridgeCost: f32,
 }
 
-/// A band of one terrain measure for site scoring: 1 from `min` to `max`, falling to 0 over `fade` past either end.
+/// A band of one terrain measure for site scoring: 1 from `min` to `max`, falling to 0 over `fade` past either end along a smoothstep.
 pub struct SiteBand {
     /// Where the band starts.
     pub min: f32,
@@ -3401,18 +3404,124 @@ pub enum PlantGrowth {
     evergreen,
 }
 
-/// Geometry built for each leaf.
+/// Geometry built for each leaf. A custom leaf is `leafMesh`.
 pub enum PlantLeafShape {
     /// Six-vertex cupped pointed leaf blade (no texture required).
     blade,
-    /// Single UV-mapped quad for a leaf alpha card.
-    card,
-    /// Two crossed UV-mapped quads.
-    cross,
     /// A conifer's tuft: four thin needles fanned in a cone round the leaf's stem, `width` the cone's half-width as a share of their length.
     needles,
-    /// A conifer's needle cluster: two crossed UV-mapped cards for a branchlet's needle texture (one card at far levels). A `file.model` plant's tufts take a needle texture the cook draws; og.procgen.plant returns their cards only.
+    /// A conifer's needle cluster: two crossed UV-mapped cards for a branchlet's needle texture (PlantMeshResult.textures.needles; a `file.model` plant's take it as made).
     tuft,
+}
+
+/// A named plant: its growth, crown, bark, leaves, flowers and its leaves' look (translucency, how they follow the year), as a `file.model` plant's `kind` grows it.
+pub enum PlantKind {
+    /// A broadleaf about 12 m with a round crown and furrowed bark; turns and drops in autumn.
+    oak,
+    /// A slender broadleaf with a narrow crown and pale peeling bark; turns yellow early.
+    birch,
+    /// A broadleaf whose long shoots hang in a weeping crown.
+    willow,
+    /// A conifer about 14 m: a cone of whorled boughs of needle tufts, plated bark.
+    pine,
+    /// A ringed stem crowned by long arching fronds.
+    palm,
+    /// A tall ringed cane with short leafy shoots.
+    bamboo,
+    /// A ribbed column with a few arms and flowers.
+    cactus,
+    /// A leafy flowering bush about 1.5 m.
+    shrub,
+    /// Arching fronds of paired leaflets.
+    fern,
+    /// Thin stems with blade leaves and brown plumes.
+    reed,
+    /// A small white flower over a rosette.
+    daisy,
+    /// A cupped red flower on a stem with two blades.
+    tulip,
+}
+
+/// The volume a crown fills: its limbs bend back into it and stop past it.
+pub enum PlantCrownShape {
+    /// A cone for evergreen growth, else an ellipsoid.
+    auto,
+    /// Round to oval: most broadleaves.
+    ellipsoid,
+    /// Widest at its foot, to a point: a conifer.
+    cone,
+    /// As wide from foot to top: a poplar, a cypress.
+    column,
+    /// Wide and flat on top: an acacia, a stone pine.
+    umbrella,
+    /// Round on top, its sides hanging below the crown's foot: a willow.
+    weeping,
+}
+
+/// How a crown fills its volume. Its envelope is fitted to where the levels alone would grow; limbs then compete inside it for space and light.
+#[og::desc]
+pub struct PlantCrownDesc {
+    /// The envelope's shape.
+    pub shape: PlantCrownShape,
+    /// How deep the leaves reach in from the crown's surface (0..1): 0 a thin leafy shell round a bare inside, 1 leafy through.
+    #[og::default(0.5)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub density: f32,
+    /// How strongly limbs compete (0..1): 0 they grow as the levels say; above it each leaves its parent towards the emptier, brighter side, bends back into the envelope, and the shaded inside keeps fewer leaves. Authored skeletons do not compete.
+    #[og::default(0.6)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub competition: f32,
+}
+
+/// The pattern a bark's texture draws.
+pub enum PlantBarkPattern {
+    /// Deep ridges along the stem: an oak, a pine's lower trunk.
+    furrowed,
+    /// Fine streaks: a beech, a young stem.
+    smooth,
+    /// Scales parted by cracks: a pine, a spruce.
+    plates,
+    /// Pale bark peeling in bands round the stem: a birch, a plane.
+    peeling,
+    /// Rings round the stem: a bamboo, a palm, a cherry.
+    ringed,
+}
+
+/// The wood's surface: a colour and normal texture the generator paints (PlantMeshResult.textures), tiling every 0.45 m of wood.
+#[og::desc]
+pub struct PlantBarkDesc {
+    /// Linear colour the pattern is tinted by.
+    #[og::default(0.16, 0.115, 0.08)]
+    pub color: Color,
+    /// The bark material's roughness.
+    #[og::default(0.9)]
+    #[og::min(0)]
+    #[og::max(1)]
+    pub roughness: f32,
+    /// The pattern.
+    pub pattern: PlantBarkPattern,
+}
+
+/// How the crown is drawn.
+pub enum PlantCanopy {
+    /// Each leaf near; leaf-cluster cards (PlantMeshResult.textures.cards) at the coarser levels. A realistic look.
+    leaves,
+    /// Solid flat-shaded masses of the leaves' extent, at every level. A `file.model` plant takes it under a faceted look (ArtShape normals flat, untextured).
+    masses,
+}
+
+/// What a plant level's leaves mesh holds, for its material.
+pub enum PlantLeafKind {
+    /// The plant's own leaves and flowers in vertex colours (a tuft's cards read textures.needles): double-sided, lit through.
+    leaves,
+    /// Leaf-cluster cards reading textures.cards (uv), tinted by their vertex colours: double-sided, lit through, alpha cut at 0.5.
+    cards,
+    /// Solid masses, one flat colour a face: one-sided, no light through them.
+    masses,
 }
 
 /// Growth parameters for one branch level (level 0 is the trunk).
@@ -3430,7 +3539,7 @@ pub struct PlantLevelDesc {
     /// Segments along the branch length.
     #[og::default(4)]
     #[og::min(1)]
-    #[og::max(32)]
+    #[og::max(64)]
     pub sections: u32,
     /// Radial sides around the branch.
     #[og::default(4)]
@@ -3445,7 +3554,7 @@ pub struct PlantLevelDesc {
     pub taper: f32,
     /// Random angular wander per section (radians).
     #[og::default(0.1)]
-    #[og::min(0)]
+    #[og::min(-2)]
     #[og::max(2)]
     pub gnarliness: f32,
     /// Axial twist per section (radians).
@@ -3454,7 +3563,7 @@ pub struct PlantLevelDesc {
     pub twist: f32,
     /// Child branches spawned per parent branch.
     #[og::default(3)]
-    #[og::max(64)]
+    #[og::max(400)]
     pub children: u32,
     /// Branching angle from parent.
     #[og::default(50)]
@@ -3476,8 +3585,8 @@ pub struct PlantLeavesDesc {
     /// Leaf geometry kind.
     pub shape: PlantLeafShape,
     /// Leaves per terminal branch.
-    #[og::default(10)]
-    #[og::max(256)]
+    #[og::default(24)]
+    #[og::max(2000)]
     pub count: u32,
     /// Start fraction along terminal branch (0..1).
     #[og::default(0.1)]
@@ -3498,7 +3607,7 @@ pub struct PlantLeavesDesc {
     #[og::unit(deg)]
     pub angle: f32,
     /// How much leaves turn flat towards the sky (0..1).
-    #[og::default(0.8)]
+    #[og::default(0.7)]
     #[og::min(0)]
     #[og::max(1)]
     #[og::unit(ratio)]
@@ -3507,26 +3616,26 @@ pub struct PlantLeavesDesc {
     #[og::max(16)]
     pub rows: u32,
     /// Leaf length.
-    #[og::default(0.4)]
+    #[og::default(0.22)]
     #[og::min(0.001)]
     #[og::unit(m)]
     pub size: f32,
     /// Leaf width as a share of length.
-    #[og::default(0.5)]
-    #[og::min(0.05)]
+    #[og::default(0.55)]
+    #[og::min(0.02)]
     #[og::max(4)]
     pub width: f32,
     /// Per-leaf random size variation share (0..1).
-    #[og::default(0.4)]
+    #[og::default(0.35)]
     #[og::min(0)]
     #[og::max(1)]
     #[og::unit(ratio)]
     pub sizeVariance: f32,
     /// Primary linear leaf colour.
-    #[og::default(0.09, 0.24, 0.04)]
+    #[og::default(0.07, 0.17, 0.035)]
     pub color: Color,
     /// Secondary linear leaf colour.
-    #[og::default(0.17, 0.33, 0.06)]
+    #[og::default(0.13, 0.25, 0.05)]
     pub color2: Color,
     /// Per-leaf brightness variation (0..1).
     #[og::default(0.3)]
@@ -3534,6 +3643,12 @@ pub struct PlantLeavesDesc {
     #[og::max(1)]
     #[og::unit(ratio)]
     pub colorVariation: f32,
+    /// How much light the leaves let through from behind (0..1), returned as PlantMeshResult.translucency for the leaves' material (StandardMaterialDesc.foliage.translucency).
+    #[og::default(0.5)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub translucency: f32,
 }
 
 /// Blossom/flower configuration on terminal branches.
@@ -3546,12 +3661,12 @@ pub struct PlantFlowersDesc {
     #[og::unit(ratio)]
     pub share: f32,
     /// Extra flowers along each terminal branch.
-    #[og::max(64)]
+    #[og::max(200)]
     pub count: u32,
     /// Petals per flower.
     #[og::default(5)]
-    #[og::min(3)]
-    #[og::max(24)]
+    #[og::min(1)]
+    #[og::max(32)]
     pub petals: u32,
     /// Petal length.
     #[og::default(0.04)]
@@ -3560,13 +3675,13 @@ pub struct PlantFlowersDesc {
     pub size: f32,
     /// Petal width as a share of length.
     #[og::default(0.6)]
-    #[og::min(0.05)]
+    #[og::min(0.02)]
     #[og::max(4)]
     pub width: f32,
     /// Petal cup lift angle.
     #[og::default(20)]
     #[og::min(0)]
-    #[og::max(85)]
+    #[og::max(90)]
     #[og::unit(deg)]
     pub cup: f32,
     /// Primary petal colour.
@@ -3604,16 +3719,24 @@ pub struct PlantBoundsDesc {
     pub max: Vector3,
 }
 
-/// Deterministic procedural tree, shrub or flower mesh specification (og-shape's growth engine). Omitting `levelsSpec` uses a default ~6 m broadleaf tree.
+/// Deterministic procedural tree, shrub or flower mesh specification (og-shape's growth engine), the same a `file.model` plant grows. Omitting `levelsSpec` uses a default ~9 m broadleaf tree.
 #[og::desc]
 pub struct PlantDesc {
+    /// A named kind: its numbers replace every growth, crown, bark, leaves and flowers field here; `seed` and `canopy` still apply.
+    pub kind: Option<PlantKind>,
     /// Deterministic seed.
     #[og::default(1)]
     pub seed: u32,
+    /// How the crown fills its volume.
+    pub crown: PlantCrownDesc,
+    /// The wood's colour, roughness and pattern.
+    pub bark: PlantBarkDesc,
+    /// How the crown is drawn: leaves (cards farther) or solid masses.
+    pub canopy: PlantCanopy,
     /// Branching habit (deciduous or evergreen).
     pub growth: PlantGrowth,
     /// Branching levels beyond the trunk (0 to 3).
-    #[og::default(2)]
+    #[og::default(3)]
     #[og::max(3)]
     pub levels: u32,
     /// Per-level branch descriptors (up to 4 entries, index 0 = trunk; omitted levels take defaults).
@@ -3624,7 +3747,7 @@ pub struct PlantDesc {
     pub branches: List<PlantBranchDesc>,
     /// Optional centreline box. Procedural limbs stop before their first outside ring, becoming terminal; fewer than two inside rings discard the limb. Explicit skeleton rings must all lie inside. Leaf/wood radii can extend outside; this is not triangle clipping.
     pub bounds: Option<PlantBoundsDesc>,
-    /// Optional unit leaf geometry, replacing the built-in blade/card/cross. x is width, y is length, z faces out; scaled by each leaf's declared size and width. Buffer geometry validation, colours, UVs and generated wind apply.
+    /// Optional unit leaf geometry, replacing the built-in blade, needles or tuft. x is width, y is length, z faces out; scaled by each leaf's declared size and width. Buffer geometry validation, colours, UVs and generated wind apply.
     pub leafMesh: Option<BufferGeometryDesc>,
     /// Optional unit flower geometry replacing generated petals and centre; same axes and attributes as leafMesh, scaled by flower size and width.
     pub flowerMesh: Option<BufferGeometryDesc>,
@@ -3632,7 +3755,7 @@ pub struct PlantDesc {
     #[og::default(0, 1, 0)]
     pub forceDirection: Vector3,
     /// Tropism bend strength (negative droops boughs downward).
-    #[og::default(0.01)]
+    #[og::default(0.015)]
     #[og::min(-2)]
     #[og::max(2)]
     pub forceStrength: f32,
@@ -3664,8 +3787,42 @@ pub struct PlantMeshPart {
 pub struct PlantMeshLevel {
     /// Trunk and branch geometry.
     pub wood: PlantMeshPart,
-    /// Leaves and flowers geometry, or null if none grew.
+    /// Leaves geometry, or null if none grew.
     pub leaves: Option<PlantMeshPart>,
+    /// What `leaves` holds, for its material.
+    pub leafKind: PlantLeafKind,
+}
+
+/// A square RGBA8 image the generator painted, rows from the top.
+pub struct PlantImage {
+    /// Its side in texels.
+    pub side: u32,
+    /// side × side texels, r g b a each.
+    pub rgba: Uint8Array,
+}
+
+/// The textures a plant's materials read.
+pub struct PlantTextures {
+    /// The bark's colour (sRGB, opaque), for the wood's map; the wood's vertex colours are the crown's shade over it.
+    pub bark: PlantImage,
+    /// The bark's tangent-space normal map (linear), for the wood's normalMap.
+    pub barkNormal: PlantImage,
+    /// A tuft's needles (sRGB colour near white, alpha its coverage), for the full level's leaves' map with alphaTest 0.5; null for other leaves.
+    pub needles: Option<PlantImage>,
+    /// The leaf-cluster cards' atlas (sRGB colour, alpha its coverage), for the cards levels' leaves' map with alphaTest 0.5; null without cards.
+    pub cards: Option<PlantImage>,
+}
+
+/// What a crown is, for whatever stands in for it from afar: its box, its leaves' mean colour and their one-sided area.
+pub struct PlantCrown {
+    /// The box's centre, in the plant's metres.
+    pub centre: Vector3,
+    /// The box's half size along each axis.
+    pub halfExtent: Vector3,
+    /// Linear mean colour of its leaves, shade included.
+    pub albedo: Color,
+    /// Its leaves' one-sided area (m²).
+    pub leafArea: f32,
 }
 
 /// Generated procedural plant meshes and statistics.
@@ -3674,13 +3831,21 @@ pub struct PlantMeshResult {
     pub wood: PlantMeshPart,
     /// Leaves and flowers geometry, or null if none grew.
     pub leaves: Option<PlantMeshPart>,
+    /// What `leaves` holds, for its material.
+    pub leafKind: PlantLeafKind,
+    /// The leaves' translucency, for their material's foliage.translucency.
+    pub translucency: f32,
+    /// The textures the materials read.
+    pub textures: PlantTextures,
+    /// The crown, or null for a plant without one (a flower, a reed).
+    pub crown: Option<PlantCrown>,
     /// Total branch count generated.
     pub branches: u32,
     /// Total leaf count generated.
     pub leafCount: u32,
     /// Total flower count generated.
     pub flowerCount: u32,
-    /// Its coarser levels, finest first, as a file.model plant cooks them (every leaf as a kite, then far levels down to a few hundred triangles); draw each past the distance where its leaves cover a pixel.
+    /// Its coarser levels, finest first, as a file.model plant cooks them: leaf-cluster cards on fewer limbs, then far cards on the trunk and its limbs (fewer masses for a masses canopy); draw each past the distance where its leaves cover a pixel.
     pub levels: List<PlantMeshLevel>,
 }
 

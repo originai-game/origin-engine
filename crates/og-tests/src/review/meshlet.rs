@@ -34,7 +34,7 @@ fn base() -> Result<(RenderScene, Parts), String> {
     let root = crate::cooked::depth_render_scenes::cooked()?;
     let bundle = Bundle::open(&root.join("cooked")).map_err(|e| e.to_string())?;
     let (model, textures) = bundle
-        .load_model_with_textures("models/pine.glb")
+        .load_model_with_textures(crate::cooked::depth_render_scenes::PINE)
         .map_err(|e| e.to_string())?;
     let mut scene = RenderScene::new();
     scene.lighting.light = DirectionalLight {
@@ -94,7 +94,8 @@ fn orchard_ground(scene: &mut RenderScene) {
             roughness: 0.95,
             tile: 3.5,
             anti_tiling: 0.6,
-            macro_variation: 0.6,
+            macro_tint: 0.6,
+            macro_relief: 0.6,
             ..Default::default()
         }],
         fade_in: false,

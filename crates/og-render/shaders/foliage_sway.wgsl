@@ -1,0 +1,143 @@
+// The vegetation's one wind response. Binding-free, after wind_common.wgsl
+// (and hash.wgsl): callers supply the same current/previous state in every
+// pass. Three levels, each a damped stem swinging at its own natural
+// frequency over the lean the simulated wind field gives its root
+// (wind_lean.wgsl: gusts, motors and trample included):
+//   - the stem (`sway_stem`): a grass blade, a tree's trunk. Its tip leans
+//     by the lean times its flexibility and wobbles across and along it at
+//     the stem's natural frequency, stiffer stems bending less and swinging
+//     faster. A grass blade is this level alone.
+//   - the branch (`sway_branch`): about its pivot, by its own stiffness,
+//     swinging at its natural frequency and lifted by the gust wave
+//     travelling downwind.
+//   - the leaf: about its anchor, fluttering fast.
+// Anchor-coherent branch/leaf motion adapted from SeedThree's wind.js,
+// Copyright (c) 2026 SkyeShark, MIT (third_party/vegetation/SeedThree.LICENSE).
+// GPU Gems 3 ch. 16 and Pivot Painter: technique references, no source copied.
+
+struct FoliageWind {
+  dir_strength: vec4f, // xyz world wind direction, w lean
+  gust_top: vec4f,     // gust, model height, two reduced wind_phases
+  origin: vec4f,       // xyz current render origin, w wavenumber
+  field: WindField,   // this drawn state's shared gust field (its clock: field.time.x)
+};
+
+// Frame and ShadowPass keep this as vec4s so non-foliage shaders need no
+// wind includes. The layout is checked against FoliageWind on the CPU.
+fn foliage_wind_unpack(v: array<vec4f, 9>) -> FoliageWind {
+  return FoliageWind(v[0], v[1], v[2], WindField(v[3], v[4], v[5], v[6], v[7], v[8]));
+}
+
+// How far a stem of `stiffness` (0 soft, 1 rigid) bends per unit of lean.
+fn sway_flex(stiffness: f32) -> f32 {
+  return mix(1.6, 0.4, clamp(stiffness, 0.0, 1.0));
+}
+
+// A stem's natural frequency (radians per second, whole cycles per the
+// wind's clock period): stiffer stems swing faster; `seed` (0..1) spreads
+// neighbours apart.
+fn sway_frequency(stiffness: f32, seed: f32) -> f32 {
+  return wind_periodic(mix(1.1, 2.4, clamp(stiffness, 0.0, 1.0)) * (0.85 + 0.3 * seed));
+}
+
+// The stem level: how far the tip of a stem of `stiffness` whose root
+// leans by `lean` (world x, z; the sway already applied) stands from
+// upright, as a share of its height, at the clock `time` (the drawn
+// state's field.time.x, or .y for the frame before). `seed` (0..1) its
+// own phase and frequency.
+fn sway_stem(lean: vec2f, seed: f32, stiffness: f32, time: f32) -> vec2f {
+  let strength = length(lean);
+  if (strength <= 1e-6) { return vec2f(0.0); }
+  let dir = lean / strength;
+  let flex = sway_flex(stiffness);
+  let s = sin(time * sway_frequency(stiffness, seed) + seed * 2.0 * PI);
+  let across = vec2f(-dir.y, dir.x);
+  let wobble = (dir * 0.5 + across * 0.5) * s * (0.03 + 0.3 * strength) * flex;
+  return clamp(lean * flex + wobble, vec2f(-1.0), vec2f(1.0));
+}
+
+// The branch level: the angle (radians) a branch of `stiffness` swings by
+// about its pivot under a lean of `strength`, at the clock `time`: its
+// natural swing (phase `phase`) mixed with the gust wave `travel` (-1..1)
+// rolling downwind over it. A rigid branch (1) does not swing.
+fn sway_branch(strength: f32, stiffness: f32, phase: f32, travel: f32, time: f32) -> f32 {
+  let k = clamp(stiffness, 0.0, 1.0);
+  let natural = sin(time * wind_periodic(mix(1.8, 4.2, k)) + phase);
+  return atan(strength * (1.0 - k)) * (0.55 * natural + 0.45 * travel);
+}
+
+// The leaf level: the angle a leaf of `flutter` (0 still, 1 free) turns
+// about its anchor under a lean of `strength`, at the clock `time`.
+fn sway_leaf(strength: f32, flutter: f32, phase: f32, time: f32) -> f32 {
+  let s = (sin(time * wind_periodic(9.0) + phase) + 0.5 * sin(time * wind_periodic(14.0) + 1.7 * phase)) / 1.5;
+  return atan(0.35 * strength * flutter) * s;
+}
+
+fn foliage_rotate(p: vec3f, axis: vec3f, angle: f32) -> vec3f {
+  let c = cos(angle);
+  return p * c + cross(axis, p) * sin(angle) + axis * dot(axis, p) * (1.0 - c);
+}
+
+// A tree's lot (0..1) for its trunk's phase, from where its root stands in
+// the world to the centimetre, so rebasing the render origin never moves
+// it.
+fn sway_root_seed(world_root: vec3f) -> f32 {
+  let q = vec3<i32>(floor(world_root * 100.0 + 0.5));
+  return hash_unit((bitcast<u32>(q.x) * 73856093u) ^ (bitcast<u32>(q.y) * 19349663u) ^ (bitcast<u32>(q.z) * 83492791u) ^ 0x5a7f1e3u);
+}
+
+// A trunk's stiffness: it bends by the lean itself (`sway_flex` 1) and
+// swings at about a quarter of a hertz.
+const SWAY_TRUNK_STIFFNESS: f32 = 0.5;
+
+// World-space offset of a foliage mesh's vertex at `p` (its own space),
+// added to model * p: its leaf about its anchor (f1: anchor, flutter;
+// bark has flutter 0), its branch about its pivot (f0: pivot, stiffness),
+// then the trunk about its root (`sway_stem`, its height share over
+// wind.gust_top.y, the model's top). `lean_xz` is the tree's lean at its
+// root (world x, z, its sway included): wind_lean.wgsl.
+fn foliage_offset(p: vec3f, f0: vec4f, f1: vec4f, model: mat4x4f, wind: FoliageWind, lean_xz: vec2f) -> vec3f {
+  let lean = length(lean_xz);
+  if (lean <= 1e-6 || wind.gust_top.y <= 0.0) { return vec3f(0.0); }
+  let time = wind.field.time.x;
+  let seed = sway_root_seed(model[3].xyz + wind.origin.xyz);
+  let tip = sway_stem(lean_xz, seed, SWAY_TRUNK_STIFFNESS, time);
+  // Bring the wind into model space before bending: rotated and scaled
+  // instances still lean with the world wind, not with their own +x.
+  let a = model[0].xyz;
+  let b = model[1].xyz;
+  let c = model[2].xyz;
+  let det = dot(a, cross(b, c));
+  if (abs(det) <= 1e-12) { return vec3f(0.0); }
+  let d = vec3f(lean_xz.x, 0.0, lean_xz.y) / lean;
+  let inverse_d = vec3f(dot(cross(b, c), d), dot(cross(c, a), d), dot(cross(a, b), d)) / det;
+  let horizontal = vec3f(inverse_d.x, 0.0, inverse_d.z);
+  if (dot(horizontal, horizontal) <= 1e-12) { return vec3f(0.0); }
+  let direction = normalize(horizontal);
+  let axis = cross(vec3f(0.0, 1.0, 0.0), direction);
+  let tip_w = vec3f(tip.x, 0.0, tip.y);
+  let tip_m = vec3f(dot(cross(b, c), tip_w), dot(cross(c, a), tip_w), dot(cross(a, b), tip_w)) / det;
+  let tip_h = vec3f(tip_m.x, 0.0, tip_m.z);
+  let bend = length(tip_h);
+  // The branches and leaves: the gust wave over the branch's place.
+  let branch_world = (model * vec4f(f0.xyz, 1.0)).xyz;
+  let branch_phase = wind.origin.w * dot(branch_world + wind.origin.xyz, d);
+  let travel = (sin(branch_phase - wind.gust_top.z) + 0.5 * sin(2.3 * branch_phase + 1.7 - wind.gust_top.w)) / 1.5;
+  let leaf_phase = dot(f1.xyz, vec3f(1.7, 2.3, 1.1)) + branch_phase;
+  let leaf_axis = normalize(direction + vec3f(0.0, 0.6, 0.0));
+  var moved = f1.xyz + foliage_rotate(p - f1.xyz, leaf_axis, sway_leaf(lean, f1.w, leaf_phase, time));
+  moved = f0.xyz + foliage_rotate(moved - f0.xyz, axis, sway_branch(lean, f0.w, branch_phase, travel, time));
+  if (bend > 1e-6) {
+    let height = clamp(moved.y / wind.gust_top.y, 0.0, 1.0);
+    let trunk_axis = cross(vec3f(0.0, 1.0, 0.0), tip_h / bend);
+    moved = foliage_rotate(moved, trunk_axis, atan(bend * height * height));
+  }
+  return (model * vec4f(moved - p, 0.0)).xyz;
+}
+
+// An instance's sway from its record's layer word (instances.rs
+// `layer_bits`: the receive-shadows flag folded into the sign; a run
+// without array maps carries `Instance::sway` there). 0: still.
+fn foliage_sway(layer: f32) -> f32 {
+  return max(select(-layer - 1.0, layer, layer >= 0.0), 0.0);
+}

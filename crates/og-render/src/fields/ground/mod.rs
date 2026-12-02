@@ -69,8 +69,8 @@ impl Terrain {
         Terrain {
             terrain,
             transform: Mat4::IDENTITY,
-            layers: vec![TerrainLayer::default()],
-            height_blend: 0.0,
+            layers: TerrainLayer::defaults(),
+            height_blend: DEFAULT_HEIGHT_BLEND,
             cast_shadows: true,
             lod: TerrainLod::default(),
             fade_in: true,

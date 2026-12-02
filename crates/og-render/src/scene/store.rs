@@ -147,7 +147,6 @@ impl RenderScene {
                 baked: crate::BakedLighting::default(),
                 light_volumes: Vec::new(),
                 reflection_probes: Vec::new(),
-                hemisphere: ([0.0; 3], [0.0; 3], 0.0),
                 environment: Environment::default(),
                 environment_map: None,
             },

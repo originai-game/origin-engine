@@ -111,7 +111,7 @@ function build(world: World): void {
   // fixed exposure (auto exposure would lift the dark to mid-grey).
   const settings = must(world.resource(og.RenderSettings));
   settings.sky = false;
-  settings.environmentIntensity = 0.04;
+  must(world.resource(og.Environment)).intensity = 0.04;
   settings.autoExposure = false;
   settings.exposure = 1;
 }

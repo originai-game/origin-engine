@@ -73,6 +73,9 @@ pub(crate) struct VisFrame<'a> {
     pub indices: &'a wgpu::Buffer,
     pub vertices: &'a wgpu::Buffer,
     pub stylise: [f32; 4],
+    /// The dither's turn (common.wgsl `dither_cut`): an instance fading in
+    /// or across levels covers the same pixels here as when drawn lit.
+    pub dither: u32,
     pub wind: [crate::foliage::FoliageWind; 2],
     pub leaf_year: [[f32; 4]; 2],
     pub max_binding: u64,
@@ -333,7 +336,7 @@ impl VisBuffer {
         let params = RasterParams {
             view_proj: f.view_proj.to_cols_array_2d(),
             size: [w, h, f.soft_rows, max_tiles as u32],
-            soft: [f.list.0, f.list.1, 0, 0],
+            soft: [f.list.0, f.list.1, 0, f.dither],
             stylise: f.stylise,
             wind: f.wind,
             leaf_year: f.leaf_year,

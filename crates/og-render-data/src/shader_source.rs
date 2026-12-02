@@ -60,9 +60,11 @@ pub const INSTANCE_WGSL: &str = wgsl!("instance.wgsl");
 /// BRDF table (og-render's `ibl::ibl_source`) and screen-space reflections.
 pub const GGX_WGSL: &str = wgsl!("ggx.wgsl");
 /// The BRDF and the shadow lookups the lit passes share (pbr, terrain, water),
-/// then the water's caustics on what they light (caustics.wgsl).
+/// with the vegetation's thin-leaf transmission (foliage_bsdf.wgsl) before
+/// them, then the water's caustics on what they light (caustics.wgsl).
 pub const LIGHTING_WGSL: &str = concat!(
     wgsl!("ggx.wgsl"),
+    wgsl!("foliage_bsdf.wgsl"),
     wgsl!("lighting.wgsl"),
     wgsl!("caustics.wgsl")
 );

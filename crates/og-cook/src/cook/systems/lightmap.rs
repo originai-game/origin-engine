@@ -2,7 +2,9 @@
 use super::{CookError, Cx, Exec, Job, KindDef, Out, PlanState, Planned, Source, stamp};
 use crate::cook::source_schemas::world::bake::{BakedAsset, LightmapInput};
 use crate::format::{Area, BlobKind, Lightmap};
-use crate::lightmap::{BakedModel, BakedPart, BakedVolume, LightmapFile, pages_from_ktx2};
+use crate::lightmap::{
+    BakedModel, BakedPart, BakedVolume, LightmapFile, page_count, pages_from_ktx2,
+};
 use std::path::{Path, PathBuf};
 
 pub(crate) struct Prepared {
@@ -95,7 +97,7 @@ impl Prepared {
                 .collect::<Result<_, String>>()?,
         };
         let (_, _, layers) = pages_from_ktx2(&pages)?;
-        file.validate(layers.len())?;
+        file.validate(page_count(layers.len())?)?;
         let hash = super::hash_bytes(&pages);
         Ok(Self {
             file,

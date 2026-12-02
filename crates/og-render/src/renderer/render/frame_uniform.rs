@@ -178,16 +178,6 @@ impl Renderer {
             probe: [[0.0; 4]; 3],
             view_right: cam.axes().0,
             view_up: cam.axes().1,
-            hemi_sky: {
-                let (s, _, i) = scene.lighting.hemisphere;
-                // Irradiance in the IBL's units (the lit shaders add it beside the environment's
-                // irradiance, at its own strength: an environment at intensity 0 leaves it).
-                [s[0], s[1], s[2], i.max(0.0) / std::f32::consts::PI]
-            },
-            hemi_ground: {
-                let g = scene.lighting.hemisphere.1;
-                [g[0], g[1], g[2], 0.0]
-            },
             material_surface: scene.look.stylise.material.surface_uniform(),
             origin: scene.frame.origin.extend(0.0).to_array(),
             env_dome: crate::GroundProjection::gpu(scene.lighting.environment.ground),

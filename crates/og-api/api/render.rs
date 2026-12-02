@@ -207,13 +207,13 @@ pub enum DebugView {
     aoDepth,
     /// The ao view before the term's depth-aware blur, to tell the search's noise from the blur's.
     aoRaw,
-    /// Terrain projection weights: XYZ as RGB (green is planar XZ). Dark lines show clipmap cells and white marks the outer morph band. dump_entity reports the clipmap regions and their triangle spacing.
+    /// The dominant terrain layer's projection weights, X, Y and Z as RGB (green: read from above; a biplanar layer shows at most two). Dark lines show clipmap cells and white marks the outer morph band. dump_entity reports the clipmap regions and their triangle spacing.
     terrain,
     /// Terrain's strongest raw layer (control times slope and altitude), coloured by index; magenta means the first-layer fallback. Brightness shows its share before height blending.
     terrainLayers,
     /// Terrain normal-map mip footprint: one colour per estimated isotropic mip, darkening between levels. This is a derivative-based estimate, not the hardware anisotropic mip selection.
     terrainMip,
-    /// Dominant raw terrain layer's actual projection weights, XYZ as RGB, without cell or morph overlays. Planar layers are green (top-down Y projection).
+    /// Dominant raw terrain layer's projection weights, X, Y and Z as RGB (green: read from above; a biplanar layer shows at most two), without cell or morph overlays.
     terrainProjection,
     /// Dominant raw terrain layer's vertical albedo texel footprints for X/Y/Z projections as RGB, each linear channel d/(1+d) for d base-level texels per vertical screen pixel (0.5: one texel per pixel), measured before projection weighting; a missing albedo shows the unsupported checker.
     terrainDensity,
@@ -855,11 +855,25 @@ pub struct ToneMapping;
 pub enum GraphicsQuality {
     /// The full frame: every quality field at its default.
     medium,
-    /// The cheapest frame: no rect-light shadows, two shadowed lights, half-size shadow maps, plain fog, hard particles at half emission, half as many og.Vfx, no HDR bloom, SSR, ambient occlusion or GI, FXAA for MSAA; if re-enabled, half-resolution AO and half the reflection and fog steps.
+    /// The cheapest frame: no rect-light shadows, two shadowed lights, half-size shadow maps, plain fog, hard particles at half emission, half as many og.Vfx, no HDR bloom, SSR, ambient occlusion or GI, FXAA for MSAA, the terrain's low shading; if re-enabled, half-resolution AO and half the reflection and fog steps.
     low,
     /// The full frame refined: FSR 3.1 at every render scale, shadow maps at twice their side, ambient occlusion at full resolution whatever PostEffects.aoResolution asks, twice PostEffects.ssrSteps, twice the volumetric fog's slices (or raymarch steps) and twice the og.Vfx drawn at once.
     high,
 }
+
+/// What the terrain's shading spends (RenderSettings.terrainQuality), cheapest first.
+pub enum TerrainQualitySetting {
+    /// Each layer read once (no hex-tiling), no macro relief or detail normals, a stamp's sky in half the directions.
+    low,
+    /// Hex tiles blended only along their seams, the macro relief's three largest sizes, no detail normals.
+    medium,
+    /// Whole hex-tiling, six relief sizes and the layers' detail normals.
+    high,
+}
+
+/// A TerrainQualitySetting field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = TerrainQualitySetting)]
+pub struct TerrainQualitySetting;
 
 /// The resolution RenderSettings.aoResolution draws ambient occlusion at.
 pub enum AoResolutionSetting {
@@ -894,12 +908,7 @@ pub struct QualityPreset;
 /// The frame's look after lighting: environment light, sky, bloom, exposure metering and tone mapping, and what the frame may cost: the quality fields (rectShadows to upscaler) that og.render.applyQuality sets from a graphics preset. Read after each tick; it never feeds back into the simulation. Camera.exposure is the manual exposure.
 #[og::resource]
 pub struct RenderSettings {
-    #[og::group("Sky light")]
-    /// The strength of the image-based ambient light from the sky on surfaces; og.Environment.intensity takes its place while an environment map is set. The sky and its clouds are drawn as they are whatever it is.
-    #[og::default(0.55)]
-    #[og::min(0)]
-    #[og::tunable]
-    pub environmentIntensity: f32,
+    #[og::group("Sky")]
     /// Draw the procedural sky behind the scene instead of Camera.background (with an og.Environment map set, the map). Initially false in a 2D project.
     #[og::default(true)]
     pub sky: bool,
@@ -1110,6 +1119,9 @@ pub struct RenderSettings {
     #[og::min(0)]
     #[og::max(4)]
     pub airStepScale: f32,
+    /// What the terrain's shading spends near the eye (past where a pixel spans a tile's texel it reads its baked far albedo whatever this says): high (the default, and the medium and high presets) hex-tiles each layer whole, lays the macro relief's six sizes (96 to 3 m) and reads the layers' detail normals; medium blends the hex tiles only along their seams, three relief sizes (96 to 24 m), no detail normals; low (the low preset) reads each layer once, no macro relief, and reads a terrain stamp's sky in half the directions.
+    #[og::default(high)]
+    pub terrainQuality: TerrainQualitySetting,
     #[og::group("Interpolation")]
     /// Draw what moves between the last two ticks: a frame between ticks blends entities, og.Camera and skinned joints from the tick before the last to the last, showing the world up to one tick late. Frames on a tick boundary, screenshots and captures draw the last tick. Presentation only.
     #[og::default(true)]

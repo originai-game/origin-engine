@@ -317,20 +317,13 @@ fn light(eng: &Engine, scene: &str, owner: usize, tree: &Tree) {
     if used.is_empty() {
         return;
     }
-    let to_f32 = og_bundle::lightmap::f16_to_f32;
     let pages = Arc::new(og_render::LightmapPages {
         width: lm.width,
         height: lm.height,
         pages: used
             .iter()
-            .filter_map(|&p| lm.pages.get(p as usize))
-            .map(|p| {
-                p.as_chunks::<4>()
-                    .0
-                    .iter()
-                    .map(|t| [to_f32(t[0]), to_f32(t[1]), to_f32(t[2]), to_f32(t[3])])
-                    .collect()
-            })
+            .filter(|&&p| (p as usize) < lm.pages.len() / 2)
+            .map(|&p| crate::present::baked::lightmap_page(&lm.pages, p as usize))
             .collect(),
     });
     for (h, parts, m) in entries {
@@ -462,7 +455,7 @@ pub(crate) fn release_proxy(rs: &mut RenderState, key: u64) {
         // ordinary models, their resources are not shared with the bundle.
         rs.models.remove(&key);
         rs.model_lods.remove(&key);
-        rs.wind.tops.remove(&key);
+        rs.sway.tops.remove(&key);
         if let Some(model) = rs.fx.models.remove(&key) {
             for mesh in model.meshes {
                 crate::present::geometry::forget_mesh(rs, mesh);

@@ -1,23 +1,15 @@
+//! og.procgen.plant: og-shape's plant generator over the wire, the same
+//! description (kinds, crown, bark, canopy) and the same limits
+//! (`Plant::check`) a `file.model` plant cooks with.
+
 use og_api::wire;
 use og_core::glam::DVec3;
+use og_shape::generators::plant::{
+    self, Bark, BarkPattern, Branch, Canopy, CrownShape, Flowers, Growth, Kind, LEVELS, LeafKind,
+    LeafShape, Leaves, Level, Plant, PlantLook, PlantMesh,
+};
 
 fn flatten_plant_part(mesh: &og_shape::generators::Mesh, wind: &[[f32; 8]]) -> wire::PlantMeshPart {
-    let mut positions = Vec::with_capacity(mesh.positions.len() * 3);
-    for p in &mesh.positions {
-        positions.extend_from_slice(p);
-    }
-    let mut normals = Vec::with_capacity(mesh.normals.len() * 3);
-    for n in &mesh.normals {
-        normals.extend_from_slice(n);
-    }
-    let mut uvs = Vec::with_capacity(mesh.uvs.len() * 2);
-    for uv in &mesh.uvs {
-        uvs.extend_from_slice(uv);
-    }
-    let mut colors = Vec::with_capacity(mesh.colors.len() * 4);
-    for c in &mesh.colors {
-        colors.extend_from_slice(c);
-    }
     let mut wind_pivot = Vec::with_capacity(wind.len() * 4);
     let mut wind_leaf = Vec::with_capacity(wind.len() * 4);
     for w in wind {
@@ -25,10 +17,10 @@ fn flatten_plant_part(mesh: &og_shape::generators::Mesh, wind: &[[f32; 8]]) -> w
         wind_leaf.extend_from_slice(&w[4..8]);
     }
     wire::PlantMeshPart {
-        positions,
-        normals,
-        uvs,
-        colors,
+        positions: mesh.positions.as_flattened().to_vec(),
+        normals: mesh.normals.as_flattened().to_vec(),
+        uvs: mesh.uvs.as_flattened().to_vec(),
+        colors: mesh.colors.as_flattened().to_vec(),
         indices: mesh.indices.clone(),
         wind_pivot,
         wind_leaf,
@@ -65,13 +57,124 @@ fn foliage_mesh(
     .transpose()
 }
 
-pub fn og_procgen_plant(desc: Option<&[u8]>) -> Result<wire::PlantMeshResult, String> {
-    use og_shape::generators::plant::{
-        Branch, Flowers, Growth, LEVELS, LeafShape, Leaves, Level, Plant, plant,
+fn kind(k: wire::PlantKind) -> Kind {
+    match k {
+        wire::PlantKind::Oak => Kind::Oak,
+        wire::PlantKind::Birch => Kind::Birch,
+        wire::PlantKind::Willow => Kind::Willow,
+        wire::PlantKind::Pine => Kind::Pine,
+        wire::PlantKind::Palm => Kind::Palm,
+        wire::PlantKind::Bamboo => Kind::Bamboo,
+        wire::PlantKind::Cactus => Kind::Cactus,
+        wire::PlantKind::Shrub => Kind::Shrub,
+        wire::PlantKind::Fern => Kind::Fern,
+        wire::PlantKind::Reed => Kind::Reed,
+        wire::PlantKind::Daisy => Kind::Daisy,
+        wire::PlantKind::Tulip => Kind::Tulip,
+    }
+}
+
+/// The plant `d` describes, and its leaves' translucency.
+fn described(d: wire::PlantDesc) -> Result<(Plant, f32), String> {
+    let canopy = match d.canopy {
+        wire::PlantCanopy::Leaves => Canopy::Leaves,
+        wire::PlantCanopy::Masses => Canopy::Masses,
     };
-    let d: wire::PlantDesc = wire::decode(desc, "desc")?;
-    let mut spec = Plant {
+    if let Some(k) = d.kind {
+        let (p, look): (Plant, PlantLook) = kind(k).plant();
+        return Ok((
+            Plant {
+                seed: d.seed,
+                canopy,
+                ..p
+            },
+            look.translucency,
+        ));
+    }
+    let defaults = Plant::default();
+    let mut level = defaults.level;
+    if !d.levels_spec.is_empty() {
+        level = [Level::default(); LEVELS];
+        for (to, l) in level.iter_mut().zip(&d.levels_spec) {
+            *to = Level {
+                length: f64::from(l.length),
+                radius: f64::from(l.radius),
+                sections: l.sections,
+                segments: l.segments,
+                taper: f64::from(l.taper),
+                gnarliness: f64::from(l.gnarliness),
+                twist: f64::from(l.twist),
+                children: l.children,
+                angle: f64::from(l.angle),
+                start: f64::from(l.start),
+            };
+        }
+    }
+    let translucency = d.leaves.as_ref().map_or(0.5, |l| l.translucency);
+    let p = Plant {
         seed: d.seed,
+        growth: match d.growth {
+            wire::PlantGrowth::Deciduous => Growth::Deciduous,
+            wire::PlantGrowth::Evergreen => Growth::Evergreen,
+        },
+        levels: d.levels,
+        level,
+        force_direction: d.force_direction.as_dvec3(),
+        force_strength: f64::from(d.force_strength),
+        crown: plant::Crown {
+            shape: match d.crown.shape {
+                wire::PlantCrownShape::Auto => None,
+                wire::PlantCrownShape::Ellipsoid => Some(CrownShape::Ellipsoid),
+                wire::PlantCrownShape::Cone => Some(CrownShape::Cone),
+                wire::PlantCrownShape::Column => Some(CrownShape::Column),
+                wire::PlantCrownShape::Umbrella => Some(CrownShape::Umbrella),
+                wire::PlantCrownShape::Weeping => Some(CrownShape::Weeping),
+            },
+            density: f64::from(d.crown.density),
+            competition: f64::from(d.crown.competition),
+        },
+        bark: Bark {
+            color: [d.bark.color.r, d.bark.color.g, d.bark.color.b],
+            roughness: d.bark.roughness,
+            pattern: match d.bark.pattern {
+                wire::PlantBarkPattern::Furrowed => BarkPattern::Furrowed,
+                wire::PlantBarkPattern::Smooth => BarkPattern::Smooth,
+                wire::PlantBarkPattern::Plates => BarkPattern::Plates,
+                wire::PlantBarkPattern::Peeling => BarkPattern::Peeling,
+                wire::PlantBarkPattern::Ringed => BarkPattern::Ringed,
+            },
+        },
+        canopy,
+        leaves: d.leaves.map(|l| Leaves {
+            shape: match l.shape {
+                wire::PlantLeafShape::Blade => LeafShape::Blade,
+                wire::PlantLeafShape::Needles => LeafShape::Needles,
+                wire::PlantLeafShape::Tuft => LeafShape::Tuft,
+            },
+            count: l.count,
+            start: f64::from(l.start),
+            end: f64::from(l.end),
+            angle: f64::from(l.angle),
+            facing: f64::from(l.facing),
+            rows: l.rows,
+            size: f64::from(l.size),
+            width: f64::from(l.width),
+            size_variance: f64::from(l.size_variance),
+            color: [l.color.r, l.color.g, l.color.b],
+            color2: [l.color2.r, l.color2.g, l.color2.b],
+            color_variation: l.color_variation,
+        }),
+        flowers: d.flowers.map(|f| Flowers {
+            share: f64::from(f.share),
+            count: f.count,
+            petals: f.petals,
+            size: f64::from(f.size),
+            width: f64::from(f.width),
+            cup: f64::from(f.cup),
+            color: [f.color.r, f.color.g, f.color.b],
+            color2: [f.color2.r, f.color2.g, f.color2.b],
+            center_color: [f.center_color.r, f.center_color.g, f.center_color.b],
+        }),
         path: d.path.iter().map(|p| p.as_dvec3()).collect(),
         branches: d
             .branches
@@ -86,82 +189,75 @@ pub fn og_procgen_plant(desc: Option<&[u8]>) -> Result<wire::PlantMeshResult, St
         bounds: d.bounds.map(|b| [b.min.as_dvec3(), b.max.as_dvec3()]),
         leaf_mesh: foliage_mesh(d.leaf_mesh)?,
         flower_mesh: foliage_mesh(d.flower_mesh)?,
-        growth: match d.growth {
-            wire::PlantGrowth::Deciduous => Growth::Deciduous,
-            wire::PlantGrowth::Evergreen => Growth::Evergreen,
-        },
-        levels: d.levels.min((LEVELS - 1) as u32),
-        force_direction: DVec3::new(
-            f64::from(d.force_direction.x),
-            f64::from(d.force_direction.y),
-            f64::from(d.force_direction.z),
-        ),
-        force_strength: f64::from(d.force_strength),
-        leaves: d.leaves.map(|l| Leaves {
-            shape: match l.shape {
-                wire::PlantLeafShape::Blade => LeafShape::Blade,
-                wire::PlantLeafShape::Card => LeafShape::Card,
-                wire::PlantLeafShape::Cross => LeafShape::Cross,
-                wire::PlantLeafShape::Needles => LeafShape::Needles,
-                wire::PlantLeafShape::Tuft => LeafShape::Tuft,
-            },
-            count: l.count.min(256),
-            start: f64::from(l.start).clamp(0.0, 1.0),
-            end: f64::from(l.end).clamp(0.0, 1.0),
-            angle: f64::from(l.angle).clamp(0.0, 175.0),
-            facing: f64::from(l.facing).clamp(0.0, 1.0),
-            rows: l.rows.min(16),
-            size: f64::from(l.size).max(0.001),
-            width: f64::from(l.width).clamp(0.05, 4.0),
-            size_variance: f64::from(l.size_variance).clamp(0.0, 1.0),
-            color: [l.color.r, l.color.g, l.color.b],
-            color2: [l.color2.r, l.color2.g, l.color2.b],
-            color_variation: l.color_variation.clamp(0.0, 1.0),
-        }),
-        flowers: d.flowers.map(|f| Flowers {
-            share: f64::from(f.share).clamp(0.0, 1.0),
-            count: f.count.min(64),
-            petals: f.petals.clamp(3, 24),
-            size: f64::from(f.size).max(0.001),
-            width: f64::from(f.width).clamp(0.05, 4.0),
-            cup: f64::from(f.cup).clamp(0.0, 85.0),
-            color: [f.color.r, f.color.g, f.color.b],
-            color2: [f.color2.r, f.color2.g, f.color2.b],
-            center_color: [f.center_color.r, f.center_color.g, f.center_color.b],
-        }),
-        ..Plant::default()
     };
-    for (i, l) in d.levels_spec.iter().take(LEVELS).enumerate() {
-        spec.level[i] = Level {
-            length: f64::from(l.length).max(0.0),
-            radius: f64::from(l.radius).max(0.0),
-            sections: l.sections.clamp(1, 32),
-            segments: l.segments.clamp(3, 32),
-            taper: f64::from(l.taper).clamp(0.0, 1.0),
-            gnarliness: f64::from(l.gnarliness).clamp(0.0, 2.0),
-            twist: f64::from(l.twist),
-            children: l.children.min(64),
-            angle: f64::from(l.angle).clamp(0.0, 175.0),
-            start: f64::from(l.start).clamp(0.0, 1.0),
-        };
+    Ok((p, translucency))
+}
+
+fn leaf_kind(k: LeafKind) -> wire::PlantLeafKind {
+    match k {
+        LeafKind::Leaves => wire::PlantLeafKind::Leaves,
+        LeafKind::Cards => wire::PlantLeafKind::Cards,
+        LeafKind::Masses => wire::PlantLeafKind::Masses,
     }
-    let out = plant(&spec, 1.0)?;
-    let leaves = |m: &og_shape::generators::PlantMesh| {
-        (!m.leaves.positions.is_empty()).then(|| flatten_plant_part(&m.leaves, &m.leaf_wind))
-    };
-    let levels = og_shape::generators::plant_chain(&spec, 1.0, &out)?
-        .iter()
-        .map(|l| wire::PlantMeshLevel {
-            wood: flatten_plant_part(&l.wood, &l.wood_wind),
-            leaves: leaves(l),
-        })
-        .collect();
+}
+
+fn leaves_of(m: &PlantMesh) -> Option<wire::PlantMeshPart> {
+    (!m.leaves.positions.is_empty()).then(|| flatten_plant_part(&m.leaves, &m.leaf_wind))
+}
+
+fn image(side: u32, rgba: Vec<u8>) -> wire::PlantImage {
+    wire::PlantImage { side, rgba }
+}
+
+fn colour(c: [f32; 3]) -> wire::Color {
+    wire::Color {
+        r: c[0],
+        g: c[1],
+        b: c[2],
+    }
+}
+
+fn vec3(v: DVec3) -> og_core::glam::Vec3 {
+    v.as_vec3()
+}
+
+pub fn og_procgen_plant(desc: Option<&[u8]>) -> Result<wire::PlantMeshResult, String> {
+    let d: wire::PlantDesc = wire::decode(desc, "desc")?;
+    let (spec, translucency) = described(d)?;
+    let grown = plant::plant(&spec, 1.0)?;
+    let (bark, bark_normal) = plant::bark_texture(&spec.bark);
+    let tufts = spec.leaf_mesh.is_none()
+        && spec.leaves.is_some_and(|l| l.shape == LeafShape::Tuft)
+        && grown.full.leaf_kind == LeafKind::Leaves;
+    let full = &grown.full;
     Ok(wire::PlantMeshResult {
-        wood: flatten_plant_part(&out.wood, &out.wood_wind),
-        leaves: leaves(&out),
-        branches: out.branches as u32,
-        leaf_count: out.leaf_count as u32,
-        flower_count: out.flower_count as u32,
-        levels,
+        wood: flatten_plant_part(&full.wood, &full.wood_wind),
+        leaves: leaves_of(full),
+        leaf_kind: leaf_kind(full.leaf_kind),
+        translucency,
+        textures: wire::PlantTextures {
+            bark: image(plant::BARK_TEXELS, bark),
+            bark_normal: image(plant::BARK_TEXELS, bark_normal),
+            needles: tufts.then(|| image(plant::TUFT_TEXELS, plant::tuft_texture())),
+            cards: grown.atlas.map(|a| image(plant::ATLAS_TEXELS, a)),
+        },
+        crown: grown.crown.map(|c| wire::PlantCrown {
+            centre: vec3(c.centre),
+            half_extent: vec3(c.half_extent),
+            albedo: colour(c.albedo),
+            leaf_area: c.leaf_area as f32,
+        }),
+        branches: full.branches as u32,
+        leaf_count: full.leaf_count as u32,
+        flower_count: full.flower_count as u32,
+        levels: grown
+            .levels
+            .iter()
+            .map(|l| wire::PlantMeshLevel {
+                wood: flatten_plant_part(&l.wood, &l.wood_wind),
+                leaves: leaves_of(l),
+                leaf_kind: leaf_kind(l.leaf_kind),
+            })
+            .collect(),
     })
 }

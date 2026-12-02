@@ -7,9 +7,12 @@
 //! its shadows) into lightmap pages and L1 spherical-harmonic probe grids.
 //! The host hands them over in [`crate::RenderScene::baked`]:
 //!
-//! - [`LightmapPages`]: RGBA16F array layers of irradiance over π, linear,
-//!   the convention of the environment's irradiance cube, so the shader
-//!   swaps one for the other. Every baked scene brings its own pages:
+//! - [`LightmapPages`]: per page two RGBA16F array layers, irradiance over
+//!   π, linear, the convention of the environment's irradiance cube, so
+//!   the shader swaps one for the other, and the direction that light
+//!   arrives from, which weighs it along the shading normal so a normal
+//!   map keeps its relief in baked light (lightmap_pages.wgsl). Every
+//!   baked scene brings its own pages:
 //!   [`BakedLighting::meshes`] names each lightmapped mesh with the pages
 //!   of the scene it was baked in and its per-vertex lightmap uvs (a second
 //!   vertex stream at location 9), and each set of pages is one texture
@@ -36,13 +39,24 @@ pub use og_render_data::lightmap::*;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-/// Lightmap pages: `width × height` texels each, row by row from the top,
-/// linear irradiance over π (alpha unused).
+/// Lightmap pages: `width × height` texels each.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LightmapPages {
     pub width: u32,
     pub height: u32,
-    pub pages: Vec<Vec<[f32; 4]>>,
+    pub pages: Vec<LightmapPage>,
+}
+
+/// One lightmap page, row by row from the top.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LightmapPage {
+    /// Linear irradiance over π (alpha unused).
+    pub irradiance: Vec<[f32; 4]>,
+    /// The direction that light arrives from: the mean of its directions
+    /// weighted by the luminance each brings (world space, xyz; length 1
+    /// when it all comes from one direction, 0 when from the whole
+    /// hemisphere evenly; alpha unused).
+    pub direction: Vec<[f32; 4]>,
 }
 
 /// A lightmapped mesh's lightmap coordinates: per vertex its uv on the
@@ -396,21 +410,24 @@ impl Lightmaps {
         sampler: &wgpu::Sampler,
         pages: &LightmapPages,
     ) -> wgpu::BindGroup {
-        let layers = pages.pages.len().max(1) as u32;
+        // Per page its irradiance, then its direction (lightmap_pages.wgsl
+        // `lightmap_texel`).
+        let layers = 2 * pages.pages.len().max(1) as u32;
         let (w, h) = (pages.width.max(1), pages.height.max(1));
         let texels = (w * h) as usize;
         let mut data: Vec<u16> = Vec::with_capacity(texels * 4 * layers as usize);
         for l in 0..layers as usize {
-            match pages.pages.get(l) {
-                Some(p) if p.len() >= texels => {
-                    data.extend(p[..texels].iter().flat_map(|t| {
-                        [
-                            f16_bits(t[0]),
-                            f16_bits(t[1]),
-                            f16_bits(t[2]),
-                            f16_bits(1.0),
-                        ]
-                    }));
+            let page = pages.pages.get(l / 2);
+            let layer = page.map(|p| {
+                if l % 2 == 0 {
+                    &p.irradiance
+                } else {
+                    &p.direction
+                }
+            });
+            match layer {
+                Some(t) if t.len() >= texels => {
+                    data.extend(t[..texels].iter().flat_map(|t| t.map(f16_bits)));
                 }
                 _ => data.extend(std::iter::repeat_n(0u16, texels * 4)),
             }

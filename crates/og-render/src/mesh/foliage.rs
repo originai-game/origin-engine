@@ -11,9 +11,17 @@ use crate::{WIND_WAVELENGTH, Wind};
 use glam::Vec3;
 pub use og_render_data::foliage::*;
 
-/// Binding-free deformation include for meshlet and conventional vertex paths.
-/// Prepend [`WIND_WGSL`] once: the gust sampler is shared with grass.
-pub const WGSL: &str = wgsl!("foliage.wgsl");
+/// The binding-free foliage include every tier that draws a foliage mesh
+/// shares (the meshlet path, the scattered copies and their cards): the
+/// one wind response (foliage_sway.wgsl), the leaves' and the grass's
+/// year (foliage_season.wgsl), and the crown's dome normal and
+/// self-shadowing (foliage_canopy.wgsl). Prepend [`WIND_WGSL`] and
+/// [`WIND_LEAN_WGSL`] once: the gust sampler is shared with grass.
+pub const WGSL: &str = concat!(
+    wgsl!("foliage_sway.wgsl"),
+    wgsl!("foliage_season.wgsl"),
+    wgsl!("foliage_canopy.wgsl")
+);
 pub const WIND_WGSL: &str = wgsl!("wind_common.wgsl");
 /// The simulated wind field's lean the trunk bends by (after [`WIND_WGSL`]).
 pub const WIND_LEAN_WGSL: &str = wgsl!("wind_lean.wgsl");
@@ -39,7 +47,7 @@ pub(crate) fn foliage_winds(
     )
 }
 
-/// `foliage.wgsl`'s explicit input; no bindings in that include.
+/// foliage_sway.wgsl's `FoliageWind`: its explicit input, no bindings in that include.
 /// Build the previous value from the last *drawn* wind, tick and rate, with the
 /// current render origin (previous transforms have already been rebased).
 #[repr(C)]

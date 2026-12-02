@@ -718,7 +718,7 @@ fn import_source(
     }
     // Checked declarations write native geometry directly to glTF.
     if let Some(model) = &authored {
-        match model.glb(0) {
+        match model.glb(0, og_shape::generators::Canopy::Leaves) {
             Ok((glb, _)) => s.bytes = glb,
             Err(e) => {
                 s.error = Some(e);
@@ -1092,21 +1092,40 @@ pub(crate) fn contract(
             if s.fracture.is_some() || model.process().is_some() {
                 continue;
             }
+            // A faceted look draws a plant's crown as solid masses.
+            if model.grows_plant() && c.solid_canopies() {
+                let role = g.role;
+                match model
+                    .glb(0, og_shape::generators::Canopy::Masses)
+                    .and_then(|(glb, _)| {
+                        Ok((model::load_with(&glb, &|file| model.read(file))?, glb))
+                    }) {
+                    Ok((mut g, glb)) => {
+                        g.role = role;
+                        s.bytes = glb;
+                        s.gltf = Some(g);
+                    }
+                    Err(e) => s.error = Some(e),
+                }
+                continue;
+            }
             if !c.applies(g) {
                 continue;
             }
             let (budget, _) = c.budget(g);
             let role = g.role;
             let written = conform::mesh::drawn_triangles(g);
-            let rebuilt = model.glb(budget).and_then(|(glb, detail)| {
-                if detail >= 1.0 {
-                    return Ok(None);
-                }
-                let mut g = model::load_with(&glb, &|file| model.read(file))?;
-                g.role = role;
-                g.segments = Some((detail, written));
-                Ok(Some((glb, g)))
-            });
+            let rebuilt = model
+                .glb(budget, og_shape::generators::Canopy::Leaves)
+                .and_then(|(glb, detail)| {
+                    if detail >= 1.0 {
+                        return Ok(None);
+                    }
+                    let mut g = model::load_with(&glb, &|file| model.read(file))?;
+                    g.role = role;
+                    g.segments = Some((detail, written));
+                    Ok(Some((glb, g)))
+                });
             match rebuilt {
                 Ok(Some((glb, g))) => {
                     s.bytes = glb;

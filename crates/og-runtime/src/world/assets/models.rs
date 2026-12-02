@@ -700,7 +700,7 @@ pub(crate) fn insert_model(
     // The models drawn from the parts it replaces are built again.
     rs.kept_models.forget();
     // Its top above its origin: how high og.Model.sway's wind reaches.
-    rs.wind.tops.insert(handle(index), model.max.y);
+    rs.sway.tops.insert(handle(index), model.max.y);
     match lods {
         Some(l) => rs.model_lods.insert(handle(index), l),
         None => rs.model_lods.remove(&handle(index)),

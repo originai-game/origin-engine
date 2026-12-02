@@ -129,7 +129,8 @@ pub fn steep(g: &mut GfxScene) -> Result<(), String> {
         normal: Some(rock_normal),
         roughness: 0.85,
         anti_tiling: 0.6,
-        macro_variation: 0.5,
+        macro_tint: 0.5,
+        macro_relief: 0.5,
         slope_fade: 6.0,
         displacement: 0.35,
         ..Default::default()

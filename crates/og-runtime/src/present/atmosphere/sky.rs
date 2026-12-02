@@ -238,7 +238,7 @@ pub(super) fn extract(
         // Background, Sky-View LUT and environment use the same clock as
         // the key light. A separately stepped sky left daylight in the
         // terrain's ambient while the background was already in twilight.
-        scene.lighting.environment.intensity = look.ambient;
+        scene.lighting.environment.intensity *= look.ambient;
         scene.atmosphere.adaptation = look.adaptation;
         scene.lighting.environment.sky = ProceduralSky {
             sun_direction: look.sun_direction,

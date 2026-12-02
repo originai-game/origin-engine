@@ -74,7 +74,25 @@ pub struct LightmapFile {
 
 const VK_FORMAT_R16G16B16A16_SFLOAT: u32 = 97;
 
-/// Linear irradiance over π as zlib-supercompressed RGBA16F array layers.
+/// The array layers of lightmap page `page`: its irradiance (linear, over
+/// π; alpha the bake's coverage) and, next to it, the direction that light
+/// arrives from (xyz, world space, length 0 to 1: og-bake's `lightmap`).
+pub fn page_layers(page: usize) -> [usize; 2] {
+    [2 * page, 2 * page + 1]
+}
+
+/// The pages in `layers` array layers ([`page_layers`]): two each.
+pub fn page_count(layers: usize) -> Result<usize, String> {
+    if layers == 0 || !layers.is_multiple_of(2) {
+        return Err(format!(
+            "lightmap pages are an irradiance layer and a direction layer each; the file has {layers} layers"
+        ));
+    }
+    Ok(layers / 2)
+}
+
+/// The pages' layers ([`page_layers`]) as zlib-supercompressed RGBA16F
+/// array layers.
 pub fn pages_to_ktx2(width: u32, height: u32, pages: &[Vec<u16>]) -> Vec<u8> {
     crate::ktx2::write_layers_rgba16f(width, height, pages, "og bake lightmaps")
 }

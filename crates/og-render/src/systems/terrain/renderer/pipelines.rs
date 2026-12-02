@@ -79,22 +79,28 @@ impl TerrainRenderer {
             ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
             count: None,
         };
-        // The normals, the control map and the two packed layer arrays.
+        // The normals, the control map and the two packed layer arrays;
+        // then the far albedo (`far.rs`), which its bake writes and so
+        // binds the rest without it.
+        let ground = [
+            uniform(0, false),
+            uniform(1, true),
+            heights_entry(),
+            tex(3),
+            tex(4),
+            tex(5),
+            tex(6),
+            sampler(7),
+            sampler(8),
+            uniform(9, false),
+        ];
+        let mut entries = ground.to_vec();
+        entries.push(tex(10));
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("terrain"),
-            entries: &[
-                uniform(0, false),
-                uniform(1, true),
-                heights_entry(),
-                tex(3),
-                tex(4),
-                tex(5),
-                tex(6),
-                sampler(7),
-                sampler(8),
-                uniform(9, false),
-            ],
+            entries: &entries,
         });
+        let far = FarBaker::new(device, &ground);
         let stamp_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("terrain stamps"),
             entries: &[wgpu::BindGroupLayoutEntry {
@@ -229,6 +235,7 @@ impl TerrainRenderer {
         });
         TerrainRenderer {
             layout,
+            far,
             passes,
             fx_layout: p.fx_layout.clone(),
             settled: false,

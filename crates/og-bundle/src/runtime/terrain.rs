@@ -521,15 +521,14 @@ impl Bundle {
                     anti_tiling: l.anti_tiling,
                     height_contrast: l.height_contrast,
                     cover: l.cover,
-                    macro_variation: l.macro_variation,
+                    macro_tint: l.macro_tint,
                     macro_color: glam::Vec3::new(l.macro_r, l.macro_g, l.macro_b),
+                    macro_relief: l.macro_relief,
                     displacement: l.displacement,
                     cell_variation: l.cell_variation,
                     surface_only: l.surface_only != 0,
                     detail: l.detail,
                     detail_strength: l.detail_strength,
-                    far: l.far,
-                    far_distance: l.far_distance,
                 },
             });
         }

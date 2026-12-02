@@ -235,7 +235,8 @@ pub(super) fn glade(scene: &mut RenderScene, max_shadow_distance: f32, path: boo
         roughness: 0.95,
         tile: 3.5,
         anti_tiling: 0.5,
-        macro_variation: 0.5,
+        macro_tint: 0.5,
+        macro_relief: 0.5,
         ..Default::default()
     }];
     if path {

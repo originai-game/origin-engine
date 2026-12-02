@@ -776,6 +776,10 @@ fn every_module_parses_as_wgsl_writes_its_operators() {
 /// - no storage buffer or texture a vertex stage reads, and four of each a
 ///   fragment stage reads, but in the modules the renderer builds only with
 ///   `Caps::VERTEX_STORAGE` (`VERTEX_STORAGE_MODULES`);
+/// - sixteen sampled textures and sixteen samplers a stage reads across
+///   all its groups (the downlevel limits every tier but Full builds its
+///   device with, and one set of shaders serves every tier): the lit
+///   pipelines' texture slot budget, which a new binding must fit;
 /// - no fine derivative (`dpdxFine`, `dpdyFine`, `fwidthFine`): a
 ///   compatibility device compiles each module as `og_render::compat_wgsl`
 ///   gives it, with the plain ones.
@@ -890,19 +894,30 @@ mod compat {
             {
                 let ei = info.get_entry_point(i);
                 let (mut buffers, mut textures) = (Vec::new(), Vec::new());
+                let (mut sampled, mut samplers) = (Vec::new(), Vec::new());
                 for (g, v) in module.global_variables.iter() {
                     if ei[g].is_empty() {
                         continue;
                     }
                     let name = v.name.clone().unwrap_or_default();
-                    if let naga::AddressSpace::Storage { .. } = v.space {
-                        buffers.push(name);
-                    } else if let TypeInner::Image {
-                        class: ImageClass::Storage { .. },
-                        ..
-                    } = module.types[v.ty].inner
-                    {
-                        textures.push(name);
+                    match module.types[v.ty].inner {
+                        _ if matches!(v.space, naga::AddressSpace::Storage { .. }) => {
+                            buffers.push(name)
+                        }
+                        TypeInner::Image {
+                            class: ImageClass::Storage { .. },
+                            ..
+                        } => textures.push(name),
+                        TypeInner::Image { .. } => sampled.push(name),
+                        TypeInner::Sampler { .. } => samplers.push(name),
+                        _ => {}
+                    }
+                }
+                if compat_reachable {
+                    for (what, list) in [("sampled textures", &sampled), ("samplers", &samplers)] {
+                        if list.len() > 16 {
+                            out.push(format!("{at}: {} {what} {list:?} (16 at most)", list.len()));
+                        }
                     }
                 }
                 let most = if ep.stage == ShaderStage::Vertex {

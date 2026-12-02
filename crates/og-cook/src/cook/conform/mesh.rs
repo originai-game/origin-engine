@@ -334,6 +334,12 @@ impl Conform {
                 && self.filter == Filter::Any)
     }
 
+    /// An untextured faceted look draws a plant's crown as solid masses
+    /// rather than leaves; voxel looks keep their own representation.
+    pub fn solid_canopies(&self) -> bool {
+        self.normals == Normals::Flat && self.bakes() && self.voxel <= 0.0
+    }
+
     /// Whether this model is conformed: not one with authored levels of
     /// detail (`MSFT_lod`), which are kept as made.
     pub fn applies(&self, src: &GltfSource) -> bool {

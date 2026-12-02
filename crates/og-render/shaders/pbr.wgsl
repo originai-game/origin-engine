@@ -89,11 +89,11 @@ struct VertexOut {
   // Order-independent transparency's key of the draw and primitive
   // (oit.wgsl `oit_key`; the linked lists' equal-depth order).
   @location(9) @interpolate(flat, either) oit_key: vec2<u32>,
-  // A seasonal leaf's autumn colour (foliage.wgsl
+  // A seasonal leaf's autumn colour (foliage_season.wgsl
   // `season_leaf_color`: rgb, and a, how far it replaces the leaf's own;
   // zero: its own), set by the meshlet path's foliage.
   @location(10) season: vec4<f32>,
-  // What its tree's crown hides (foliage.wgsl `meshlet_crown`; 0:
+  // What its tree's crown hides (foliage_canopy.wgsl `meshlet_crown`; 0:
   // none, every surface but a tree's): x of the light around it, y of the
   // sun.
   @location(11) crown: vec2<f32>,
@@ -498,12 +498,14 @@ fn shadow_keep(sun: f32, mode: u32) -> f32 {
 // `receives`: the instance is darkened by the light's shadow map
 // (look_receives). Shaded along `n`, its shadow looked up along the
 // geometric normal `geo`, as the sun's; `ms` the surface's multi-scattering
-// compensation (lighting.wgsl `multiscatter`), one for every light.
-fn local_light(light: LocalLight, s: Surface, p: vec3<f32>, n: vec3<f32>, geo: vec3<f32>, v: vec3<f32>, frag: vec2<f32>, receives: bool, ms: vec3<f32>) -> vec3<f32> {
+// compensation (lighting.wgsl `multiscatter`), one for every light; `ao`
+// its material's occlusion, which hides grazing light in its crevices
+// (lighting.wgsl micro_shadow).
+fn local_light(light: LocalLight, s: Surface, p: vec3<f32>, n: vec3<f32>, geo: vec3<f32>, v: vec3<f32>, frag: vec2<f32>, receives: bool, ms: vec3<f32>, ao: f32) -> vec3<f32> {
   if (!OG_LOCAL_LIGHTS) { return vec3<f32>(0.0); }
   // A rect light (area.wgsl): linearly transformed cosines, no shadow map.
   if (light.color_kind.w < -0.5) {
-    let a = area_shade(light, s, p, n, v);
+    let a = area_shade(light, s, p, n, geo, v);
     return (a.diffuse + a.specular) * select(1.0, rect_shadow(light, p, leaf_shadow_normal(s, geo, light.position_range.xyz - p)), receives);
   }
   // Its falloff, cone and cookie (area.wgsl local_reach).
@@ -514,5 +516,5 @@ fn local_light(light: LocalLight, s: Surface, p: vec3<f32>, n: vec3<f32>, geo: v
   if (EFFECTS && OG_TOON && material.toon.x > 0.5) {
     return toon_light(s, n, v, r.l, shadow) * r.radiance * r.diffuse;
   }
-  return source_brdf_kept(s, n, v, r.l, light.position_range.xyz - p, light.source.x, r.diffuse, ms) * r.radiance * shadow;
+  return source_brdf_kept(s, n, geo, v, r.l, light.position_range.xyz - p, light.source.x, r.diffuse, ms) * r.radiance * shadow * micro_shadow(ao, dot(n, r.l));
 }

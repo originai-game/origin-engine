@@ -41,7 +41,13 @@ fn typed_lightmaps_preserve_bindings_and_capture_page_dependencies() {
     let options = CookOptions::default();
     let mut previous = None;
     for (step, intensity) in [0.25, 0.25, 0.75].into_iter().enumerate() {
-        let pages = vec![vec![f32_to_f16(intensity); 8], vec![f32_to_f16(1.5); 8]];
+        // Two pages, each its irradiance and its direction layer.
+        let pages = vec![
+            vec![f32_to_f16(intensity); 8],
+            vec![f32_to_f16(0.0); 8],
+            vec![f32_to_f16(1.5); 8],
+            vec![f32_to_f16(0.5); 8],
+        ];
         let ktx2 = pages_to_ktx2(2, 1, &pages);
         let path = root.join("modules/north/assets/pages.ktx2");
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();

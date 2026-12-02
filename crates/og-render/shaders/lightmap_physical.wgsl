@@ -91,7 +91,7 @@ fn fs_physical_lightmap_oit_mark(in: PhysicalLightmappedOut, @builtin(front_faci
 }
 
 fn physical_lightmapped_fragment(in: PhysicalLightmappedOut) -> vec4<f32> {
-  baked_lightmap = lightmap_texel(in.lightmap);
+  lightmap_texel(in.lightmap, in.normal * material_face(hook_front));
   var p: PhysicalOut;
   p.clip = in.clip;
   p.world_pos = in.world_pos;

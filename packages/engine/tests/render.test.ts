@@ -81,8 +81,7 @@ function wall(world: World, material?: Parameters<typeof og.render.standardMater
 
 gpuTest("trails, beams and ribbons draw strips", () => {
   const dark = (w: World) => {
-    const s = must(w.resource(og.RenderSettings));
-    s.environmentIntensity = 0;
+    must(w.resource(og.Environment)).intensity = 0;
   };
   const plain = frameOf(og.game({ start: dark }), 30);
   // A beam across the view.

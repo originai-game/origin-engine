@@ -24,10 +24,12 @@
 //! Each frame is a square of the
 //! atlas, `1 / grid` of its side, covering the model's bounding sphere
 //! (`center`, `radius`) in the frame's [`frame_basis`]: its right `x`, its
-//! up `y`, `v` down the image. Two textures: the albedo with its coverage
-//! in alpha (sRGB), and the surface's normal in the frame's basis (`rgb`,
+//! up `y`, `v` down the image. Three textures: the albedo with its coverage
+//! in alpha (sRGB); the surface's normal in the frame's basis (`rgb`,
 //! `n · 0.5 + 0.5`) with its depth towards the viewer (`a`, `0.5 + 0.5 ×
-//! depth / radius`).
+//! depth / radius`); and, for a model with a material to bake, its
+//! material (`r` roughness, `g` translucency, `b` metallic, `a` the share
+//! of the sun its own leaves let reach the point).
 //!
 //! **Drawing.** An [`ImpostorDraw`] is a card about the sphere's centre,
 //! its square trimmed to what the frames draw ([`CardTrim`]), turned to
@@ -42,9 +44,11 @@
 //! the card's and lights the result as a scattered copy is lit
 //! (`shaders/impostor.wgsl`). A scatter's copy crossing to its impostor
 //! draws the dither pixels its mesh drops, and only those. The impostor's material is a
-//! StandardMaterial whose map is the albedo and whose normal map is the
-//! normal atlas, bound in the material group the copies use: the lit
-//! stage reads no texture it did not before.
+//! StandardMaterial whose map is the albedo, whose normal map is the
+//! normal atlas and whose roughness map is the material atlas, bound in
+//! the material group the copies use: the lit stage reads no texture it
+//! did not before, and the card is lit, weathered and shadowed as its
+//! mesh is.
 //!
 //! **Who draws one.** og-runtime picks a model's impostor as the last
 //! level of its chain (`lod.rs`): the model's levels' errors end with the

@@ -32,7 +32,7 @@ function build(world: World): void {
   must(world.insert(moon, og.DirectionalLight, { color: { r: 0.55, g: 0.6, b: 0.9 }, intensity: 0.25, castShadow: true }));
   const rs = must(world.resource(og.RenderSettings));
   rs.bloom = true;
-  rs.environmentIntensity = 0.15;
+  must(world.resource(og.Environment)).intensity = 0.15;
   const cam = must(world.resource(og.Camera));
   cam.position = { x: 0, y: 2.6, z: 6.4 };
   cam.quaternion = og.transform.lookAt(cam.position, { x: 0, y: 0.7, z: 0 });

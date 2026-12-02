@@ -150,7 +150,7 @@ pub(super) fn lod_levels(g: &mut GfxScene) -> Result<(), String> {
     // Afternoon: the sun behind the left shoulder.
     crate::sky_scenes::physical_light_under(&mut scene, Vec3::new(-0.4, 0.7, 0.5));
     scene.lighting.light.cast_shadows = true;
-    // Every copy through the level chosen below (module docs).
+    // Every copy through the level chosen below ([`lod_levels`]).
     scene.objects.meshlets = false;
     scene.frame.camera = Camera {
         far: 4000.0,
