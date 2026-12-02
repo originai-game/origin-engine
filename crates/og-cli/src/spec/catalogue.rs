@@ -193,7 +193,7 @@ pub fn commands() -> Vec<CommandSpec> {
         c!(
             "preview style",
             "",
-            "styles=string only=string sizes=string schemes=string out=string no-art",
+            "styles=string only=string sizes=string out=string no-art",
             "Render component and shell style sheets",
             style::review::run
         ),

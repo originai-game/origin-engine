@@ -37,8 +37,7 @@ export interface LoadingScreenProps {
  * the words: where the player is going (an eyebrow and the place), the tip
  * on a plate, and the progress bar with a spinner and the figure; once
  * ready, Continue (or nothing, when the game does not wait). Pressing the
- * tip area or Next tip asks for the next tip once. It sits over a picture,
- * so it resolves in the dark scheme in both schemes.
+ * tip area or Next tip asks for the next tip once.
  */
 export function LoadingScreen(props: LoadingScreenProps) {
   const percent = () => (props.progress <= 0 ? 0 : props.progress >= 1 ? 1 : props.progress) * 100;
@@ -46,7 +45,6 @@ export function LoadingScreen(props: LoadingScreenProps) {
     <ScreenStage
       stageClass="@container/loading-stage"
       screen="loading"
-      scheme="dark"
       keyArt={props.keyArt}
       veil="foot"
       class={props.class}

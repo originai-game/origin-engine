@@ -320,47 +320,34 @@ fn colors_and_opacity() {
 #[test]
 fn theme_tokens() {
     let ui = ui_theme();
-    let dark = ClassEnvironment {
-        dark: true,
-        ..Default::default()
-    };
     let s = styled("bg-primary text-muted-foreground border border-border rounded-(--radius)");
     assert_eq!(
         s.view.background_color,
-        Color::from(ui.color("primary").unwrap().light)
+        Color::from(ui.color("primary").unwrap())
     );
     assert_eq!(
         s.text.color,
-        Some(Color::from(ui.color("muted-foreground").unwrap().light))
+        Some(Color::from(ui.color("muted-foreground").unwrap()))
     );
     assert_eq!(
         s.view.borders.colors[0],
-        Color::from(ui.color("border").unwrap().light)
+        Color::from(ui.color("border").unwrap())
     );
     assert_eq!(s.view.border_radius, px(ui.number("radius").unwrap()));
-    let (s, _) = styled_with(
-        "bg-primary text-(--muted-foreground)",
-        dark,
-        (390.0, 844.0),
-        0,
-    );
-    assert_eq!(
-        s.view.background_color,
-        Color::from(ui.color("primary").unwrap().dark)
-    );
+    let s = styled("text-(--muted-foreground)");
     assert_eq!(
         s.text.color,
-        Some(Color::from(ui.color("muted-foreground").unwrap().dark))
+        Some(Color::from(ui.color("muted-foreground").unwrap()))
     );
     // Opacity modifiers, longer prefixes, variants, the long form.
     let s = styled("bg-primary/50 border-t-2 border-t-ring");
     assert_eq!(
         s.view.background_color,
-        Color::from(ui.color("primary").unwrap().light).with_alpha(0.5)
+        Color::from(ui.color("primary").unwrap()).with_alpha(0.5)
     );
     assert_eq!(
         s.view.borders.colors[0],
-        Color::from(ui.color("ring").unwrap().light)
+        Color::from(ui.color("ring").unwrap())
     );
     // Parts and props: shadows, rings, gradients, the caret, placeholders.
     let (s, props) = styled_with(
@@ -371,42 +358,39 @@ fn theme_tokens() {
     );
     assert_eq!(
         props.caret_color,
-        Some(Color::from(ui.color("primary").unwrap().light))
+        Some(Color::from(ui.color("primary").unwrap()))
     );
     assert_eq!(
         props.placeholder_color,
-        Some(Color::from(ui.color("muted-foreground").unwrap().light))
+        Some(Color::from(ui.color("muted-foreground").unwrap()))
     );
     let e = s.view.effects.as_ref().unwrap();
     assert!(
         e.box_shadows
             .iter()
-            .any(|l| l.color == Color::from(ui.color("ring").unwrap().light))
+            .any(|l| l.color == Color::from(ui.color("ring").unwrap()))
     );
     // The shadow's color keeps each layer's alpha.
     assert!(
         e.box_shadows
             .iter()
-            .any(|l| l.color.0 >> 8 == Color::from(ui.color("primary").unwrap().light).0 >> 8)
+            .any(|l| l.color.0 >> 8 == Color::from(ui.color("primary").unwrap()).0 >> 8)
     );
     let g = &e.background_images[0];
     assert_eq!(
         g.stops[0].color,
-        Color::from(ui.color("primary").unwrap().light)
+        Color::from(ui.color("primary").unwrap())
     );
     let accent = ui.color("accent").unwrap();
-    assert_eq!(g.stops.last().unwrap().color, Color::from(accent.light));
-    let (s, _) = styled_with("dark:bg-accent", dark, (390.0, 844.0), 0);
-    assert_eq!(s.view.background_color, Color::from(accent.dark));
+    assert_eq!(g.stops.last().unwrap().color, Color::from(accent));
     let s = styled("text-(length:--font-size) rounded-(--radius-lg)");
     assert_eq!(s.text.font_size, Some(px(ui.number("font-size").unwrap())));
     assert_eq!(s.view.border_radius, px(ui.number("radius-lg").unwrap()));
-    // Later utilities still win, in both appearances.
-    let (s, _) = styled_with("bg-primary bg-red-500", dark, (390.0, 844.0), 0);
+    // Later utilities still win.
+    let s = styled("bg-primary bg-red-500");
     assert_eq!(s.view.background_color, Color(0xfb2c_36ff));
     let list = parse(&themed(), "bg-primary p-4");
     assert_ne!(list.deps() & deps::THEME, 0);
-    assert_ne!(list.deps() & deps::DARK, 0);
     assert_eq!(parse(&themed(), "bg-red-500").deps() & deps::THEME, 0);
     // Names that are no token, and variables there are not.
     let list = parse(&themed(), "bg-nope text-(--nope) w-primary");
@@ -420,23 +404,20 @@ fn tailwind_colors_win_over_tokens_and_tokens_come_from_the_theme() {
     ui.set_number("radius-card", 10.0);
     ui.set_color(
         "chart-up",
-        crate::element::AdaptiveColor::rgb(0x00ff00, 0x008800),
+        crate::color::rgb(0x00ff00).to_hsla(),
     );
     ui.set_color(
         "chart-grid",
-        crate::element::AdaptiveColor::rgb(0x0000ff, 0x0000ff),
+        crate::color::rgb(0x0000ff).to_hsla(),
     );
     theme.set_tokens(&ui);
     let group = |_: &str| 0;
-    let apply = |classes: &str, dark: bool| {
+    let apply = |classes: &str| {
         let list = parse(&theme, classes);
         assert!(list.unknown().is_empty(), "{:?}", list.unknown());
         let mut style = Style::default();
         let context = Context {
-            env: ClassEnvironment {
-                dark,
-                ..Default::default()
-            },
+            env: ClassEnvironment::default(),
             window: crate::geometry::size_pt(390.0, 844.0),
             rtl: false,
             states: 0,
@@ -453,19 +434,14 @@ fn tailwind_colors_win_over_tokens_and_tokens_come_from_the_theme() {
         style
     };
     assert_eq!(
-        apply("bg-primary", false).view.background_color,
+        apply("bg-primary").view.background_color,
         Color(0xff00_00ff)
     );
     assert_eq!(
-        apply("bg-chart-up", false).view.background_color,
+        apply("bg-chart-up").view.background_color,
         Color(0x00ff_00ff)
     );
-    assert_eq!(
-        apply("bg-chart-up", true).view.background_color,
-        Color(0x0088_00ff)
-    );
-    // A color set in one mode only is used in both.
-    let s = apply("border border-chart-grid rounded-(--radius-card)", true);
+    let s = apply("border border-chart-grid rounded-(--radius-card)");
     assert_eq!(s.view.borders.colors[0], Color(0x0000_ffff));
     assert_eq!(s.view.border_radius, px(10.0));
 }
@@ -681,14 +657,10 @@ fn state_backgrounds_show_over_gradients() {
     let s = pressed("bg-linear-to-b from-zinc-700 active:bg-zinc-600 active:from-zinc-500");
     assert_eq!(s.view.effects.as_ref().unwrap().background_images.len(), 1);
     // A later plain color is not feedback.
-    let env = ClassEnvironment {
-        dark: true,
-        ..Default::default()
-    };
     let (s, _) = styled_with(
-        "bg-linear-to-b from-zinc-700 active:bg-zinc-600 dark:bg-black",
-        env,
-        (390.0, 844.0),
+        "bg-linear-to-b from-zinc-700 active:bg-zinc-600 md:bg-black",
+        ClassEnvironment::default(),
+        (1024.0, 768.0),
         state::PRESSED,
     );
     assert_eq!(s.view.effects.as_ref().unwrap().background_images.len(), 1);
@@ -1187,22 +1159,18 @@ fn variants() {
     let theme = themed();
     let list = parse(
         &theme,
-        "bg-white dark:bg-black md:p-8 hover:opacity-80 group-active:scale-95 ios:pt-1 android:pt-2 rtl:ml-2",
+        "bg-white md:p-8 hover:opacity-80 group-active:scale-95 ios:pt-1 android:pt-2 rtl:ml-2",
     );
     assert!(list.unknown().is_empty(), "{:?}", list.unknown());
     let d = list.deps();
     assert!(
-        d & deps::DARK != 0 && d & deps::WIDTH != 0 && d & deps::STATE != 0 && d & deps::GROUP != 0
+        d & deps::WIDTH != 0 && d & deps::STATE != 0 && d & deps::GROUP != 0
     );
     assert_eq!(list.tracked_states(), state::HOVERED);
-    let dark = ClassEnvironment {
-        dark: true,
+    let android = ClassEnvironment {
         platform: Platform::Android,
-        reduce_motion: false,
         ..ClassEnvironment::default()
     };
-    let (s, _) = styled_with("bg-white dark:bg-black", dark, (390.0, 844.0), 0);
-    assert_eq!(s.view.background_color, Color(0x0000_00ff));
     let (s, _) = styled_with("p-2 md:p-8", ClassEnvironment::default(), (390.0, 844.0), 0);
     assert_eq!(s.layout.padding.top, taffy::LengthPercentage::length(8.0));
     let (s, _) = styled_with(
@@ -1219,7 +1187,7 @@ fn variants() {
         0,
     );
     assert_eq!(s.layout.padding.top, taffy::LengthPercentage::length(4.0));
-    let (s, _) = styled_with("pt-1 ios:pt-3 android:pt-5", dark, (390.0, 844.0), 0);
+    let (s, _) = styled_with("pt-1 ios:pt-3 android:pt-5", android, (390.0, 844.0), 0);
     assert_eq!(s.layout.padding.top, taffy::LengthPercentage::length(20.0));
     let web = ClassEnvironment {
         platform: Platform::Web,
@@ -1801,7 +1769,7 @@ fn font_tokens_are_tailwinds_sans_and_mono() {
     assert_ne!(parse(&theme, "font-sans").deps() & deps::THEME, 0);
 }
 
-/// `classes` applied with `theme`, in light appearance.
+/// `classes` applied with `theme`.
 fn styled_in(theme: &Theme, classes: &str) -> Style {
     let group = |_: &str| 0;
     let list = parse(theme, classes);
@@ -2012,12 +1980,8 @@ fn object_positions() {
 /// variant decides, then its next highest; one more variant comes later.
 #[test]
 fn variants_sort_as_tailwind_sorts_them() {
-    let pad = |classes: &str, dark: bool, width: f32, states: u16| {
-        let env = ClassEnvironment {
-            dark,
-            ..Default::default()
-        };
-        styled_with(classes, env, (width, 800.0), states)
+    let pad = |classes: &str, width: f32, states: u16| {
+        styled_with(classes, ClassEnvironment::default(), (width, 800.0), states)
             .0
             .layout
             .padding
@@ -2025,14 +1989,13 @@ fn variants_sort_as_tailwind_sorts_them() {
     };
     let p = |n: f32| taffy::LengthPercentage::length(n);
     // `max-*` widest first: the narrowest wins.
-    assert_eq!(pad("max-md:p-2 max-lg:p-4", false, 600.0, 0), p(8.0));
-    assert_eq!(pad("max-lg:p-4 max-md:p-2", false, 600.0, 0), p(8.0));
+    assert_eq!(pad("max-md:p-2 max-lg:p-4", 600.0, 0), p(8.0));
+    assert_eq!(pad("max-lg:p-4 max-md:p-2", 600.0, 0), p(8.0));
     // `px` before `rem`: `max-sm` (40rem) after `max-[600px]`.
-    assert_eq!(pad("max-sm:p-2 max-[600px]:p-4", false, 500.0, 0), p(8.0));
+    assert_eq!(pad("max-sm:p-2 max-[600px]:p-4", 500.0, 0), p(8.0));
     // A second variant comes after the first alone.
     let hovered = state::HOVERED;
-    assert_eq!(pad("dark:hover:p-2 dark:p-4", true, 390.0, hovered), p(8.0));
-    assert_eq!(pad("md:hover:p-2 md:p-4", false, 800.0, hovered), p(8.0));
+    assert_eq!(pad("md:hover:p-2 md:p-4", 800.0, hovered), p(8.0));
     // Groups by their state (`focus` after `hover`), not by position.
     let group = ClassEnvironment::default();
     let list = parse(&themed(), "group-focus:p-2 group-hover:p-4");
@@ -2057,7 +2020,7 @@ fn variants_sort_as_tailwind_sorts_them() {
     // `indeterminate:` after `checked:`.
     let both = state::CHECKED | state::INDETERMINATE;
     assert_eq!(
-        pad("indeterminate:p-2 checked:p-4", false, 390.0, both),
+        pad("indeterminate:p-2 checked:p-4", 390.0, both),
         p(8.0)
     );
 }
@@ -2170,13 +2133,13 @@ fn svg_paint_utilities_follow_tailwind_css() {
     // `inherit` takes the parent's, which is what an unset property does.
     let s = styled("fill-red-500 fill-inherit");
     assert_eq!(s.paint.fill, None);
-    // The design tokens, light and dark.
+    // The design tokens.
     let ui = ui_theme();
     let s = styled("stroke-primary");
     assert_eq!(
         s.paint.stroke,
         Some(SvgPaint::Color(Color::from(
-            ui.color("primary").unwrap().light
+            ui.color("primary").unwrap()
         )))
     );
 }
@@ -2292,12 +2255,8 @@ mod bg_image_hint {
 mod text_color_opacity {
     use super::*;
 
-    fn text_color(classes: &str, dark: bool) -> Option<Color> {
-        let env = ClassEnvironment {
-            dark,
-            ..Default::default()
-        };
-        styled_with(classes, env, (390.0, 844.0), 0).0.text.color
+    fn text_color(classes: &str) -> Option<Color> {
+        styled_with(classes, ClassEnvironment::default(), (390.0, 844.0), 0).0.text.color
     }
 
     #[test]
@@ -2311,7 +2270,7 @@ mod text_color_opacity {
             ("text-[color:rgb(0_0_255)]/25", 0x0000_ff40),
             ("text-[color:rgb(0_0_255)]", 0x0000_ffff),
         ] {
-            assert_eq!(text_color(class, false), Some(Color(color)), "{class}");
+            assert_eq!(text_color(class), Some(Color(color)), "{class}");
         }
         // What `bg-` makes of the same value.
         for value in [
@@ -2327,23 +2286,12 @@ mod text_color_opacity {
     #[test]
     fn a_token_text_color_takes_an_opacity() {
         let ui = ui_theme();
-        for dark in [false, true] {
-            let primary = ui.color("primary").unwrap();
-            let primary = Color::from(if dark { primary.dark } else { primary.light });
-            let half = primary.with_alpha(0.5);
-            assert_eq!(text_color("text-primary", dark), Some(primary), "{dark}");
-            assert_eq!(text_color("text-primary/50", dark), Some(half), "{dark}");
-            assert_eq!(
-                text_color("text-(--primary)/50", dark),
-                Some(half),
-                "{dark}"
-            );
-            assert_eq!(
-                text_color("text-(color:--primary)/50", dark),
-                Some(half),
-                "{dark}"
-            );
-        }
+        let primary = Color::from(ui.color("primary").unwrap());
+        let half = primary.with_alpha(0.5);
+        assert_eq!(text_color("text-primary"), Some(primary));
+        assert_eq!(text_color("text-primary/50"), Some(half));
+        assert_eq!(text_color("text-(--primary)/50"), Some(half));
+        assert_eq!(text_color("text-(color:--primary)/50"), Some(half));
         // Under a variant too.
         let theme = themed();
         assert!(

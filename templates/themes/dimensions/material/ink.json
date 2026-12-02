@@ -30,7 +30,7 @@
       "dy": 1.5
     }
   },
-  "scheme": "light",
+  "tone": "light",
   "faces": {
     "button": {
       "hue": "n",

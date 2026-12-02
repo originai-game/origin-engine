@@ -1,29 +1,29 @@
 /* Effects: elevation shadows, frosted glass blurs, opacity steps and state filters. */
 :root {
-  --shadow-edge: inset 0 0 0 0.5px rgb(15 23 42 / 0.08);
-  --shadow-raised: 0 1px 2px 0 rgb(15 23 42 / 0.08), 0 0 0 0.5px rgb(15 23 42 / 0.06);
-  --shadow-float: 0 0 0 0.5px rgb(15 23 42 / 0.06), 0 8px 24px -6px rgb(15 23 42 / 0.16), 0 2px 6px -2px rgb(15 23 42 / 0.08);
-  --shadow-overlay: 0 20px 48px -12px rgb(15 23 42 / 0.28), 0 4px 12px -4px rgb(15 23 42 / 0.14);
-  --shadow-lift: 0 12px 28px -8px rgb(15 23 42 / 0.22), 0 28px 56px -16px rgb(15 23 42 / 0.30);
+  --shadow-edge: inset 0 0 0 0.5px rgb(255 255 255 / 0.10);
+  --shadow-raised: inset 0 0 0 0.5px rgb(255 255 255 / 0.10), 0 1px 3px 0 rgb(0 0 0 / 0.45);
+  --shadow-float: inset 0 1px 0 0 rgb(255 255 255 / 0.10), 0 10px 28px -6px rgb(0 0 0 / 0.65);
+  --shadow-overlay: inset 0 1px 0 0 rgb(255 255 255 / 0.12), 0 24px 56px -12px rgb(0 0 0 / 0.78), 0 4px 12px -4px rgb(0 0 0 / 0.45);
+  --shadow-lift: 0 12px 28px -8px rgb(0 0 0 / 0.65), 0 32px 64px -16px rgb(0 0 0 / 0.82);
   --shadow-focus-tile: 0 12px 32px -10px rgb(15 23 42 / 0.42);
-  --shadow-rim: inset 0 0 0 0.5px rgb(15 23 42 / 0.07);
+  --shadow-rim: inset 0 0 0 0.5px rgb(255 255 255 / 0.10);
   --shadow-lens: 0 0 0 rgb(0 0 0 / 0);
   --shadow-minimap: 0 6px 18px 0 rgb(15 23 42 / 0.36);
   --shadow-slot-selected: 0 0 10px 0 rgb(37 99 235 / 0.28), 0 6px 14px 0 rgb(15 23 42 / 0.22);
   --shadow-tab-selected: 0 2px 6px 0 rgb(15 23 42 / 0.14), inset 0 1px 0 0 rgb(255 255 255 / 0.9);
   /* Game studio surfaces: subtle top highlight and ambient slate shadows in light mode. */
-  --shadow-panel: inset 0 1px 0 0 rgb(255 255 255 / 0.92), 0 2px 6px -1px rgb(15 23 42 / 0.08), 0 18px 42px -14px rgb(15 23 42 / 0.22);
-  --shadow-plate: inset 0 1px 0 0 rgb(255 255 255 / 0.85), 0 4px 14px -4px rgb(15 23 42 / 0.16);
-  --shadow-raise: inset 0 1px 0 0 rgb(255 255 255 / 0.88), 0 1px 3px 0 rgb(15 23 42 / 0.14);
-  --shadow-raise-hover: inset 0 1px 0 0 rgb(255 255 255 / 0.95), 0 6px 16px -4px rgb(15 23 42 / 0.22);
-  --shadow-sunk: inset 0 1px 3px 0 rgb(15 23 42 / 0.14), 0 1px 0 0 rgb(255 255 255 / 0.75);
-  --shadow-held: inset 0 2px 4px 0 rgb(15 23 42 / 0.20);
+  --shadow-panel: inset 0 1px 0 0 rgb(255 255 255 / 0.14), 0 2px 6px 0 rgb(0 0 0 / 0.45), 0 22px 48px -14px rgb(0 0 0 / 0.72);
+  --shadow-plate: inset 0 1px 0 0 rgb(255 255 255 / 0.12), 0 6px 20px -6px rgb(0 0 0 / 0.58);
+  --shadow-raise: inset 0 1px 0 0 rgb(255 255 255 / 0.14), 0 2px 4px 0 rgb(0 0 0 / 0.48);
+  --shadow-raise-hover: inset 0 1px 0 0 rgb(255 255 255 / 0.20), 0 8px 18px -4px rgb(0 0 0 / 0.62);
+  --shadow-sunk: inset 0 2px 4px 0 rgb(0 0 0 / 0.58), 0 1px 0 0 rgb(255 255 255 / 0.06);
+  --shadow-held: inset 0 2px 6px 0 rgb(0 0 0 / 0.62);
   --shadow-glow-sm: 0 0 8px 0 var(--color-hud-accent);
   --shadow-glow: 0 0 14px 0 var(--color-hud-accent);
   --shadow-glow-lg: 0 0 22px 0 var(--color-hud-accent);
   --shadow-key: 0 2px 0 0 var(--color-shade-deep), inset 0 -1px 0 0 var(--color-shade);
-  --text-shadow-lift: 0 1px 2px rgb(15 23 42 / 0.22);
-  --text-shadow-soft: 0 1px 2px rgb(15 23 42 / 0.14), 0 2px 6px rgb(15 23 42 / 0.12);
+  --text-shadow-lift: 0 1px 2px rgb(0 0 0 / 0.55);
+  --text-shadow-soft: 0 1px 2px rgb(0 0 0 / 0.5), 0 3px 10px rgb(0 0 0 / 0.42);
   --inset-shadow-lit: inset 0 1px 0 0 var(--color-lit);
   --inset-shadow-lip: inset 0 -2px 0 0 var(--color-shade-deep);
   --inset-shadow-sunk: inset 0 1px 3px 0 var(--color-shade-deep);
@@ -48,7 +48,7 @@
   --elevation-input-blur: 0px;
   --elevation-input-alpha: 0;
   /* Shared GPU frosted-glass blur pyramid steps and vibrancy saturation. */
-  --glass-saturation: 160%;
+  --glass-saturation: 135%;
   --glass-blur-thick: var(--vars-material-blur-thick);
   --glass-blur-regular: var(--vars-material-blur);
   --vars-material-blur-thin: 10px;
@@ -69,27 +69,6 @@
   --opacity-flash: 0.8;
   --filter-locked: grayscale(1) brightness(0.7);
   --filter-spent: saturate(0) brightness(0.55);
-  --surface-saturation: 160%;
-  --scene-backdrop: linear-gradient(180deg, #bcd8ee, #eef0ea 50%, #ddd2bd 50%, #b8a88a);
-}
-
-:root[data-scheme=dark] {
   --surface-saturation: 135%;
   --scene-backdrop: linear-gradient(180deg, #9cc7e8, #e2e6df 50%, #4b4038 50%, #16120e);
-  --shadow-edge: inset 0 0 0 0.5px rgb(255 255 255 / 0.10);
-  --shadow-raised: inset 0 0 0 0.5px rgb(255 255 255 / 0.10), 0 1px 3px 0 rgb(0 0 0 / 0.45);
-  --shadow-float: inset 0 1px 0 0 rgb(255 255 255 / 0.10), 0 10px 28px -6px rgb(0 0 0 / 0.65);
-  --shadow-overlay: inset 0 1px 0 0 rgb(255 255 255 / 0.12), 0 24px 56px -12px rgb(0 0 0 / 0.78), 0 4px 12px -4px rgb(0 0 0 / 0.45);
-  --shadow-lift: 0 12px 28px -8px rgb(0 0 0 / 0.65), 0 32px 64px -16px rgb(0 0 0 / 0.82);
-  --shadow-rim: inset 0 0 0 0.5px rgb(255 255 255 / 0.10);
-  --shadow-lens: 0 0 0 rgb(0 0 0 / 0);
-  --shadow-panel: inset 0 1px 0 0 rgb(255 255 255 / 0.14), 0 2px 6px 0 rgb(0 0 0 / 0.45), 0 22px 48px -14px rgb(0 0 0 / 0.72);
-  --shadow-plate: inset 0 1px 0 0 rgb(255 255 255 / 0.12), 0 6px 20px -6px rgb(0 0 0 / 0.58);
-  --shadow-raise: inset 0 1px 0 0 rgb(255 255 255 / 0.14), 0 2px 4px 0 rgb(0 0 0 / 0.48);
-  --shadow-raise-hover: inset 0 1px 0 0 rgb(255 255 255 / 0.20), 0 8px 18px -4px rgb(0 0 0 / 0.62);
-  --shadow-sunk: inset 0 2px 4px 0 rgb(0 0 0 / 0.58), 0 1px 0 0 rgb(255 255 255 / 0.06);
-  --shadow-held: inset 0 2px 6px 0 rgb(0 0 0 / 0.62);
-  --text-shadow-lift: 0 1px 2px rgb(0 0 0 / 0.55);
-  --text-shadow-soft: 0 1px 2px rgb(0 0 0 / 0.5), 0 3px 10px rgb(0 0 0 / 0.42);
-  --glass-saturation: 135%;
 }

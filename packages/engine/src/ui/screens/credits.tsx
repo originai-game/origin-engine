@@ -33,15 +33,13 @@ export interface CreditsScreenProps {
 /**
  * The credits: the sections' titles and names rolling over the key art's
  * veil, the logo at the head, and the end and licences the caller supplies.
- * The game moves the roll (offset); it reports onBack and onFaster. It
- * sits over a picture, so it resolves in the dark scheme in both schemes.
+ * The game moves the roll (offset); it reports onBack and onFaster.
  */
 export function CreditsScreen(props: CreditsScreenProps) {
   return (
     <ScreenStage
       stageClass="@container/credits-stage"
       screen="credits"
-      scheme="dark"
       keyArt={props.keyArt}
       veil="full"
       class={props.class}

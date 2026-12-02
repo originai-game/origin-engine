@@ -91,7 +91,7 @@ export function ModeSelectScreen(props: ModeSelectScreenProps) {
                 selected={mode().id === props.selected}
                 label={mode().name}
                 description={mode().locked ? mode().reason : mode().line}
-                class="group/mode scheme-dark relative flex-col items-stretch p-0 min-h-pane-xs @max-reflow/mode-select-body:min-h-tile rounded-panel overflow-hidden text-start text-fg bg-stage transition duration-control focus-visible:@Focus.ring hover:-translate-y-xxs active:scale-press data-locked:hover:translate-y-0"
+                class="group/mode relative flex-col items-stretch p-0 min-h-pane-xs @max-reflow/mode-select-body:min-h-tile rounded-panel overflow-hidden text-start text-stage-fg bg-stage transition duration-control focus-visible:@Focus.ring hover:-translate-y-xxs active:scale-press data-locked:hover:translate-y-0"
                 onPress={(e) => props.onSelect?.(e, mode().id)}
                 data-selected={mode().id === props.selected}
                 data-locked={mode().locked}
@@ -102,7 +102,7 @@ export function ModeSelectScreen(props: ModeSelectScreenProps) {
                     fallback={
                       <View class="absolute inset-0 items-center justify-center bg-radial from-hud-accent/20 via-transparent to-transparent group-data-locked/mode:from-border-muted/15 group-data-locked/mode:opacity-dim">
                         <Icon
-                          class="size-art text-hud-accent-ink opacity-faint group-data-selected/mode:opacity-dim group-data-locked/mode:text-fg-subtle"
+                          class="size-art text-hud-accent opacity-faint group-data-selected/mode:opacity-dim group-data-locked/mode:text-stage-muted"
                           name={mode().locked ? "lock" : FALLBACK_ICONS[idx() % FALLBACK_ICONS.length]!}
                         />
                       </View>

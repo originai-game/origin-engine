@@ -125,7 +125,7 @@ function Pad(props: { id?: string | undefined; action: string; disabled: boolean
  * disabled feeds nothing. It fills its box, which the page sets: the
  * whole HUD. Sizes are the theme's touch steps (`size-touch-*`, points,
  * one set for a phone held upright), places and art the pack's Touch
- * slots, and the subtree is drawn in the dark scheme over the scene.
+ * slots, drawn over the scene.
  */
 export function TouchControls(props: TouchControlsProps) {
   const inStage = useHudStage();
@@ -159,7 +159,7 @@ export function TouchControls(props: TouchControlsProps) {
     `absolute inset-0 pointer-events-none ${packClass("Touch", slot)} ${lh() && slot !== "arc-cancel" ? packClass("Touch", slot, "left-handed") : ""}`;
   return (
     <View
-      class={`absolute inset-0 scheme-dark ${!inStage && props.inset !== false ? "p-hud" : ""} ${props.always ? "flex" : "hidden pointer-coarse:flex"} ${props.class ?? ""}`}
+      class={`absolute inset-0 ${!inStage && props.inset !== false ? "p-hud" : ""} ${props.always ? "flex" : "hidden pointer-coarse:flex"} ${props.class ?? ""}`}
       data-left-handed={lh()}
       role="group"
       label={t("component.touch-controls.name")}

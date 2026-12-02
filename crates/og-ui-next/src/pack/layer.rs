@@ -10,22 +10,24 @@ pub struct FallbackFont {
 
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Layer {
-    pub scheme: Option<Scheme>,
-    /// Seed overrides, by name, per scheme.
-    pub seeds: Vec<(String, [String; 2])>,
-    #[serde(with = "super::cooked::themes")]
-    pub theme: [Map<String, Value>; 2],
-    #[serde(with = "super::cooked::themes")]
-    pub contrast: [Map<String, Value>; 2],
+    /// Whether the layer's one palette is dark or light: how its seeds
+    /// derive it. Unset takes the layers under it's.
+    pub tone: Option<Tone>,
+    /// Seed overrides, by name.
+    pub seeds: Vec<(String, String)>,
+    #[serde(with = "super::cooked::theme")]
+    pub theme: Map<String, Value>,
+    #[serde(with = "super::cooked::theme")]
+    pub contrast: Map<String, Value>,
     pub variants: BTreeMap<String, String>,
     /// Canonical face IDs, in fallback order. Metadata belongs to each face.
     pub fonts: Vec<String>,
     pub fallback_fonts: Vec<FallbackFont>,
     pub icons: BTreeMap<String, String>,
     pub icon_set: Option<String>,
-    pub images: [BTreeMap<String, NineSlice>; 2],
-    pub materials: [BTreeMap<String, String>; 2],
-    pub emitters: [BTreeMap<String, String>; 2],
+    pub images: BTreeMap<String, NineSlice>,
+    pub materials: BTreeMap<String, String>,
+    pub emitters: BTreeMap<String, String>,
     /// Global events under "", slot-local events under Component.slot[.variant].
     pub sounds: BTreeMap<String, Sounds>,
     pub haptics: BTreeMap<String, Haptics>,
@@ -46,7 +48,7 @@ impl Layer {
 
     pub fn role_families(&self) -> [Vec<String>; 4] {
         let list = |key: &str| -> Vec<String> {
-            self.theme[0]
+            self.theme
                 .get("fontFamily")
                 .and_then(|f| f.get(key))
                 .and_then(Value::as_str)
@@ -62,7 +64,7 @@ impl Layer {
     }
 
     pub fn font_family(&self, key: &str) -> Option<String> {
-        let list = self.theme[0].get("fontFamily")?.get(key)?.as_str()?;
+        let list = self.theme.get("fontFamily")?.get(key)?.as_str()?;
         (!list.trim().is_empty()).then(|| list.trim().to_owned())
     }
 
@@ -72,17 +74,9 @@ impl Layer {
         out.extend(self.icons.values().map(String::as_str));
         out.extend(self.icon_set.as_deref());
         for resources in [&self.materials, &self.emitters] {
-            out.extend(
-                resources
-                    .iter()
-                    .flat_map(|m| m.values().map(String::as_str)),
-            );
+            out.extend(resources.values().map(String::as_str));
         }
-        out.extend(
-            self.images
-                .iter()
-                .flat_map(|m| m.values().map(|n| n.src.as_str())),
-        );
+        out.extend(self.images.values().map(|n| n.src.as_str()));
         for sounds in self.sounds.values() {
             out.extend(
                 sounds
@@ -107,13 +101,9 @@ impl Layer {
         self.icons.values_mut().for_each(at);
         self.icon_set.iter_mut().for_each(at);
         for resources in [&mut self.materials, &mut self.emitters] {
-            for m in resources {
-                m.values_mut().for_each(at);
-            }
+            resources.values_mut().for_each(at);
         }
-        for m in &mut self.images {
-            m.values_mut().for_each(|n| at(&mut n.src));
-        }
+        self.images.values_mut().for_each(|n| at(&mut n.src));
         for sounds in self.sounds.values_mut() {
             sounds
                 .values_mut()
@@ -132,33 +122,6 @@ pub(super) fn merge(have: &mut Map<String, Value>, over: &Map<String, Value>) {
             }
         }
     }
-}
-
-pub(super) fn pair(m: &Map<String, Value>) -> Option<(&Value, &Value)> {
-    (m.len() == 2)
-        .then(|| Some((m.get("light")?, m.get("dark")?)))
-        .flatten()
-}
-
-/// Project the adaptive typed values to the scheme-specific NSH table.
-pub(super) fn split(v: &Value, scheme: Scheme, at: &str) -> Result<Value, String> {
-    let Value::Object(m) = v else {
-        return Ok(v.clone());
-    };
-    if let Some((light, dark)) = pair(m) {
-        return split(
-            if scheme == Scheme::Dark { dark } else { light },
-            scheme,
-            at,
-        );
-    }
-    if m.contains_key("light") || m.contains_key("dark") {
-        return Err(format!("{at}: a scheme pair has exactly light and dark"));
-    }
-    m.iter()
-        .map(|(k, v)| Ok((k.clone(), split(v, scheme, &format!("{at}.{k}"))?)))
-        .collect::<Result<Map<_, _>, _>>()
-        .map(Value::Object)
 }
 
 pub(super) fn variant_key(k: &str) -> bool {

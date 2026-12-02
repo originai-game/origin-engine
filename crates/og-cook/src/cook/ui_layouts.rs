@@ -312,24 +312,20 @@ impl Job for LayoutJob<'_> {
         }
         let pack = og_ui_next::pack::Pack::new(&layers);
         let mut errors = Vec::new();
-        for scheme in og_ui_next::pack::Scheme::ALL {
+        {
             let (mut classes, _) =
-                og_ui_next::classes::Classes::new(Some(&pack.theme_json(scheme)))
-                    .map_err(CookError)?;
+                og_ui_next::classes::Classes::new(Some(&pack.theme_json())).map_err(CookError)?;
             classes.set_variants(pack.variants().clone());
-            classes.set_effects(&pack, scheme, |_| None, |_| None);
+            classes.set_effects(&pack, |_| None, |_| None);
             classes.set_images(
-                pack.images(scheme)
+                pack.images()
                     .iter()
                     .map(|(name, image)| (name.clone(), og_ui_next::classes::nine_slice(image, 0)))
                     .collect(),
             );
             for (key, class) in &layout.variants {
                 for u in classes.unknown(class) {
-                    errors.push(format!(
-                        "variants.{key}: `{u}` is not a class ({})",
-                        scheme.name()
-                    ));
+                    errors.push(format!("variants.{key}: `{u}` is not a class"));
                 }
             }
         }
@@ -371,10 +367,7 @@ mod tests {
             "templates/layouts should provide built-in @layouts/* presets"
         );
         let pack = og_ui_next::pack::Pack::new(&[og_ui_next::pack::Layer::default_pack()]);
-        let (mut classes, _) = og_ui_next::classes::Classes::new(Some(
-            &pack.theme_json(og_ui_next::pack::Scheme::Dark),
-        ))
-        .unwrap();
+        let (mut classes, _) = og_ui_next::classes::Classes::new(Some(&pack.theme_json())).unwrap();
         for slug in slugs {
             let id = format!("@layouts/{slug}");
             let prepared = builtin(&id).unwrap_or_else(|e| panic!("{id}: {e}"));

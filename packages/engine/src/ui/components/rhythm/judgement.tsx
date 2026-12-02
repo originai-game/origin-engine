@@ -25,10 +25,9 @@ export interface RhythmJudgementProps {
 }
 
 /**
- * The play field's centre, on a frameless soft shade (HudPlate minimal,
- * always in the dark scheme): the running combo as the hero figure with its
- * word (Combo broken when it breaks, Full combo or All perfect while the
- * run holds one), and under it the last hit's judgement as a huge slanted
+ * The play field's centre, on a frameless soft shade (HudPlate minimal):
+ * the running combo as the hero figure with its word (Combo broken when it
+ * breaks, Full combo or All perfect while the run holds one), and under it the last hit's judgement as a huge slanted
  * word in its own lit gradient, with Early or Late and the offset. A new
  * hit id pops the word and the count again. The game owns timing windows, judging and counting;
  * this only shows what it was told. Read only; not a live region.
@@ -38,7 +37,7 @@ export function RhythmJudgement(props: RhythmJudgementProps) {
   const judgement = () => props.judgement ?? "none";
   return (
     <View
-      class={`@container/judgement-body @Layout.content group/judgement scheme-dark flex-col items-center w-full max-w-full ${props.class ?? ""}`}
+      class={`@container/judgement-body @Layout.content group/judgement flex-col items-center w-full max-w-full ${props.class ?? ""}`}
       data-compact={slot?.().compact}
       role="group"
       label={t("rhythm.judge.name")}
@@ -56,7 +55,7 @@ export function RhythmJudgement(props: RhythmJudgementProps) {
             </Show>
           </Show>
           <View class="flex-col items-center gap-1 @max-reflow/judgement-body:flex-row @max-reflow/judgement-body:flex-wrap @max-reflow/judgement-body:items-center @max-reflow/judgement-body:gap-2">
-            <View class="scheme-dark px-2.5 py-0.5 rounded-capsule bg-stage/85 shadow-plate">
+            <View class="px-2.5 py-0.5 rounded-capsule bg-stage/85 shadow-plate">
               <Text
                 class="text-sm font-bold uppercase whitespace-nowrap text-stage-fg tracking-kicker @max-reflow/judgement-body:tracking-label data-broken:text-stage-muted data-broken:tracking-label"
                 data-broken={props.broken}
@@ -85,7 +84,7 @@ export function RhythmJudgement(props: RhythmJudgementProps) {
             {props.label !== "" ? props.label : (judgement() === "perfect" ? t("rhythm.judge.perfect") : (judgement() === "great" ? t("rhythm.judge.great") : (judgement() === "good" ? t("rhythm.judge.good") : (judgement() === "bad" ? t("rhythm.judge.bad") : t("rhythm.judge.miss")))))}
           </Text>
           <Show when={props.timing !== "" || props.offset !== ""}>
-            <View class="scheme-dark flex-row items-baseline justify-center gap-1.5 px-2.5 py-0.5 rounded-capsule bg-stage/85 shadow-plate">
+            <View class="flex-row items-baseline justify-center gap-1.5 px-2.5 py-0.5 rounded-capsule bg-stage/85 shadow-plate">
               <Show when={props.timing !== ""}>
                 <Text
                   class="text-xs font-bold tracking-label uppercase whitespace-nowrap text-stage-fg data-timing-early:text-info data-timing-late:text-warn"

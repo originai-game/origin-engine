@@ -1,7 +1,7 @@
 import { file } from '@origingame/engine/author';
 export default file.theme({
   "about": "Ink on rice paper: a faint wash, a brushed edge, Song type, calm motion, cinnabar accents (wuxia and xianxia games).",
-  "color": { "source": "#b8322a", "accent": "#b8322a", "neutral": "#5a5248", "variant": "muted", "scheme": "light" },
+  "color": { "source": "#b8322a", "accent": "#b8322a", "neutral": "#5a5248", "variant": "muted", "tone": "light" },
   "material": "ink",
   "shape": "brush",
   "type": "song",

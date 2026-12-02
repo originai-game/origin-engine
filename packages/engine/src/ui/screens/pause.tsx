@@ -88,14 +88,13 @@ function pauseRows(props: PauseScreenProps): Entry[] {
  * allowed), Load, Quit to menu and Quit game, each drawn only when the game
  * passes its handler, and the game's own rows among them, with the current
  * objective and the time played beside it. Each reports its event. Its words
- * stand on the paused game, so it resolves in the dark scheme in both schemes.
+ * stand on the paused game under the screen's veil.
  */
 export function PauseScreen(props: PauseScreenProps) {
   return (
     <ScreenStage
       stageClass="@container/pause-stage"
       screen="pause"
-      scheme="dark"
       veil="full"
       class={props.class}
       onAction={{ back: (e) => props.onResume?.(e) }}

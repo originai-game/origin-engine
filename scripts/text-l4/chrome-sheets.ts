@@ -37,7 +37,7 @@ for (const pack of packs) {
   const id = pack === "default" || pack.startsWith("@") ? pack : `@themes/${pack}`;
   const result = spawnSync(process.env.OG_BIN ?? resolve(import.meta.dir, "../../target/debug/og"), ["inspect", "art", "--builtin-style", id, "--json"], {encoding: "utf8"});
   if (result.status !== 0) throw new Error(result.stderr);
-  const theme = JSON.parse(result.stdout.trim().split("\n").at(-1)!).dark;
+  const theme = JSON.parse(result.stdout.trim().split("\n").at(-1)!).theme;
   // og's chain after the pack's own families: the default body face, then Chinese.
   const list = `${theme.fontFamily.sans}, "Instrument Sans", "Noto Sans SC"`;
   // A file the checkout lacks (templates not fetched: bun scripts/assets.ts ensure templates)

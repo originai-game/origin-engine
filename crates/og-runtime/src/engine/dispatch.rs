@@ -158,8 +158,6 @@ pub(crate) struct State {
     /// The last UiDesc given to og.ui.configure, which a later partial
     /// configure merges over.
     pub ui_desc: crate::host::wire::UiDesc,
-    /// A non-null scheme was configured; otherwise the style pack chooses it.
-    pub ui_scheme_explicit: bool,
     /// The text roles' CSS family lists (sans, display, mono, rounded),
     /// as `present::faces::configure` left them: the theme fonts the UI's
     /// class resolver reads.

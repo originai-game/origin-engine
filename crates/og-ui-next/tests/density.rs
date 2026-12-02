@@ -2,18 +2,19 @@
 //! sides of the automatic breakpoints, without overriding explicit classes.
 use og_ui_next::{
     classes::{Classes, Env},
-    pack::{Layer, Pack, Scheme, input::PackInput},
+    pack::{Layer, Pack, input::PackInput},
 };
 use rune_taffy::prelude::{Dimension, LengthPercentage, LengthPercentageAuto};
 use taffy::style::CoreStyle;
 
 #[test]
-fn cooked_pack_lengths_follow_density_scheme_and_container_independently() {
-    let input: PackInput = serde_json::from_str(r#"{
+fn cooked_pack_lengths_follow_density_and_container_independently() {
+    let input: PackInput = serde_json::from_str(
+        r#"{
         "theme": {
             "space": { "gutter": { "compact": 7, "comfortable": 19, "touch": 23, "pad": 31 } },
             "size": {
-                "control": { "light": { "compact": 29, "comfortable": 37, "touch": 47, "pad": 53 }, "dark": 61 },
+                "control": { "compact": 29, "comfortable": 37, "touch": 47, "pad": 53 },
                 "hud-control": 173,
                 "safe-control": 83
             }
@@ -25,11 +26,13 @@ fn cooked_pack_lengths_follow_density_scheme_and_container_independently() {
             "Test.narrow": "gap-1",
             "Test.cycle": "@Test.cycle"
         }
-    }"#).unwrap();
+    }"#,
+    )
+    .unwrap();
     let layer = Layer::from_input(input, Clone::clone).unwrap();
     let layer = Layer::from_bytes(&layer.to_bytes().unwrap()).unwrap();
     let pack = Pack::new(&[layer]);
-    let (mut classes, ignored) = Classes::new(Some(&pack.theme_json(Scheme::Light))).unwrap();
+    let (mut classes, ignored) = Classes::new(Some(&pack.theme_json())).unwrap();
     assert!(ignored.is_empty(), "{ignored:?}");
     classes.set_variants(pack.variants().clone());
     assert_eq!(
@@ -99,12 +102,5 @@ fn cooked_pack_lengths_follow_density_scheme_and_container_independently() {
     assert_eq!(
         record.layout.margin().top,
         LengthPercentageAuto::length(-19.0)
-    );
-    let (mut dark, ignored) = Classes::new(Some(&pack.theme_json(Scheme::Dark))).unwrap();
-    assert!(ignored.is_empty());
-    let record = dark.record("min-h-control", &Env::default());
-    assert_eq!(
-        record.layout.min_size().height,
-        LengthPercentageAuto::length(61.0)
     );
 }

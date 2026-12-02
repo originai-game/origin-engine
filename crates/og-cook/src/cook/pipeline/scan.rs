@@ -132,11 +132,7 @@ pub(crate) fn scan_with(
         let effects: BTreeSet<&str> = [&pack.materials, &pack.emitters]
             .into_iter()
             .filter(|_| code.tsx)
-            .flat_map(|resources| {
-                resources
-                    .iter()
-                    .flat_map(|m| m.values().map(String::as_str))
-            })
+            .flat_map(|resources| resources.values().map(String::as_str))
             .collect();
         for f in look::styles().iter().filter(|f| effects.contains(f.id())) {
             builtins.insert(f.id().to_owned(), f.bytes());
@@ -162,7 +158,7 @@ pub(crate) fn scan_with(
         // the cook says so, rather than leave the art missing silently.
         let have: BTreeSet<&str> = std::iter::once(&pack)
             .chain(&layers)
-            .flat_map(|l| l.images.iter().flat_map(|m| m.keys().map(String::as_str)))
+            .flat_map(|l| l.images.keys().map(String::as_str))
             .collect();
         for name in &nine {
             if !name.is_empty()
@@ -174,7 +170,7 @@ pub(crate) fn scan_with(
                 ));
             }
         }
-        let images = || pack.images.iter().flat_map(|m| m.iter());
+        let images = || pack.images.iter();
         let kept: BTreeSet<&str> = images()
             .filter(|(name, image)| {
                 super::graph::names_image(&nine, name) || code.ids.contains(&image.src)

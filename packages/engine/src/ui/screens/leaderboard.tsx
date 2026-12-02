@@ -75,7 +75,7 @@ export interface LeaderboardScreenProps {
  * A leaderboard: global, friends and league tabs, the period, the top rows
  * with the player's own marked, the player's row pinned, and the league's
  * promotion and demotion lines. The game owns the rows. Its heading stands
- * on the dimmed game, so it resolves in the dark scheme in both schemes.
+ * on the dimmed game under the screen's veil.
  */
 export function LeaderboardScreen(props: LeaderboardScreenProps) {
   const virtual = createVirtualizer({
@@ -89,7 +89,6 @@ export function LeaderboardScreen(props: LeaderboardScreenProps) {
     <ScreenStage
       stageClass="@container/leaderboard-stage"
       screen="leaderboard"
-      scheme="dark"
       veil="full"
       class={`disabled:text-fg-subtle ${props.class ?? ""}`}
       mainClass="@container/leaderboard-body @Layout.fill gap-md"

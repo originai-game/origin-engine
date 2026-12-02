@@ -17,7 +17,7 @@ export interface MainMenuScreenProps {
   version: string;
   /** A line for the news card (empty: no card). */
   news: string;
-  /** The key art's texture behind the menu (og.load.texture; 0: the pack's designed backdrop, Screen.backdrop). The screen sits over a picture, so it resolves in the dark scheme in both: its veils darken the art instead of washing it pale. */
+  /** The key art's texture behind the menu (og.load.texture; 0: the pack's designed backdrop, Screen.backdrop). */
   keyArt: Texture | 0;
   /** The game's logo texture (og.load.texture; 0: the name set as a wordmark). */
   logo: Texture | 0;
@@ -47,14 +47,12 @@ export interface MainMenuScreenProps {
  * The main menu over the key art: the logo or the name as a wordmark,
  * Continue with the last save's line when a save exists, New game, Modes,
  * Settings, Credits and Quit, each drawn only when the game passes its
- * handler, a news card (pressable with onNews) and the version. It resolves in
- * the dark scheme in both schemes.
+ * handler, a news card (pressable with onNews) and the version.
  */
 export function MainMenuScreen(props: MainMenuScreenProps) {
   return (
     <ScreenStage
       screen="main-menu"
-      scheme="dark"
       keyArt={props.keyArt}
       background={props.background}
       veil="side"

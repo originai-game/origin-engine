@@ -6,7 +6,7 @@
 //! paint pass draws at the UI's layer (`widgets::emit`).
 
 use crate::host::wire;
-use og_ui_next::pack::{Pack, Scheme};
+use og_ui_next::pack::Pack;
 use og_ui_next::tree::Tree;
 use serde_json::{Map, Value, json};
 use std::cell::RefCell;
@@ -28,8 +28,6 @@ pub(crate) struct Spans {
 }
 
 pub(crate) struct Next {
-    /// The UI's scheme is dark (og.ui.configure's, dark by default).
-    dark: bool,
     /// The style pack the resolver lays over the defaults (its id), if any.
     pack: Option<String>,
     /// The composed declarative UI layout active on this tree (engine defaults
@@ -37,7 +35,7 @@ pub(crate) struct Next {
     layout: og_ui_next::layout::Layout,
     tree: Option<Tree>,
     /// What the tree's class resolver was made for ([`Next::sized`]): the
-    /// pack, the layout, the seeds ([`configured_seeds`]), the scheme (dark),
+    /// pack, the layout, the seeds ([`configured_seeds`]),
     /// high contrast, the UI box's size class and its exact size when a class
     /// reads it.
     resolved: Option<Resolved>,
@@ -210,7 +208,6 @@ impl Next {
 
     pub(crate) fn new() -> Next {
         Next {
-            dark: true,
             pack: None,
             layout: og_ui_next::layout::Layout::builtin_default(),
             tree: None,
@@ -305,7 +302,6 @@ impl Next {
         faces: &mut super::faces::Faces,
     ) -> og_api::wire::UiPatchReply {
         let settings = settings_of(engine);
-        self.dark = settings.dark;
         self.pack = style_id(engine);
         self.build(engine, &crate::author::probe::now_ms);
         self.resolve(engine);
@@ -478,9 +474,8 @@ impl Next {
         self.time = time as f32;
         let mut warnings = std::mem::take(&mut self.held);
         let settings = settings_of(engine);
-        // The game's pack over the defaults and the scheme: a switch
-        // resolves every node's classes again ([`Next::resolve`]).
-        self.dark = settings.dark;
+        // The game's pack over the defaults: a switch resolves every
+        // node's classes again ([`Next::resolve`]).
         self.pack = style_id(engine);
         // A timeline's transition covers the frame with no UI mounted too:
         // an empty tree draws it.

@@ -39,7 +39,7 @@ export interface StatusGridProps {
  * darkened clockwise. The type notch is dropped (the rim carries the
  * type).
  */
-// A debuff's edge by its type: theme roles, paired per scheme by the pack.
+// A debuff's edge by its type, as a theme role.
 const EDGES: Record<string, string> = {
   magic: "inset-ring-info",
   curse: "inset-ring-epic",

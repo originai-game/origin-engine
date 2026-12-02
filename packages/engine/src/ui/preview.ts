@@ -40,8 +40,6 @@ export interface UiPreviewSurface {
 }
 
 export interface UiPreviewSettings {
-  /** The scheme (default dark). */
-  dark?: boolean;
   /** `prefers-contrast: more`. */
   highContrast?: boolean;
   /** `prefers-reduced-motion`. */
@@ -93,7 +91,7 @@ interface Glue {
   default(input: { module_or_path: UiPreviewWasm }): Promise<unknown>;
   og_ui_preview_attach(canvas: OffscreenCanvas): Promise<Uint8Array>;
   og_ui_preview_surface(width: number, height: number, dpr: number, top: number, right: number, bottom: number, left: number): void;
-  og_ui_preview_settings(dark: boolean, highContrast: boolean, reducedMotion: boolean, coarsePointer: boolean, textScale: number, rtl: boolean, language: string): void;
+  og_ui_preview_settings(highContrast: boolean, reducedMotion: boolean, coarsePointer: boolean, textScale: number, rtl: boolean, language: string): void;
   og_ui_preview_pack(bytes?: Uint8Array | null): Uint8Array;
   og_ui_preview_font(bytes: Uint8Array): Uint8Array;
   og_ui_preview_patch(bytes: Uint8Array): Uint8Array;
@@ -142,7 +140,7 @@ export async function loadUiPreview(wasm?: UiPreviewWasm): Promise<UiPreview> {
   });
   const world = worldFor(WORLD) as unknown as World;
   let surface: Required<UiPreviewSurface> = { width: 1280, height: 720, dpr: 1, safeArea: { top: 0, right: 0, bottom: 0, left: 0 } };
-  let settings: Required<UiPreviewSettings> = { dark: true, highContrast: false, reducedMotion: false, coarsePointer: false, textScale: 1, rtl: false, language: "en" };
+  let settings: Required<UiPreviewSettings> = { highContrast: false, reducedMotion: false, coarsePointer: false, textScale: 1, rtl: false, language: "en" };
   const reported: string[] = [];
   /** The mounts read the surface, the layout and the locale again, as at an engine's tick boundary. */
   const sync = () => {
@@ -161,7 +159,7 @@ export async function loadUiPreview(wasm?: UiPreviewWasm): Promise<UiPreview> {
     },
     settings(next) {
       settings = { ...settings, ...next };
-      glue.og_ui_preview_settings(settings.dark, settings.highContrast, settings.reducedMotion, settings.coarsePointer, settings.textScale, settings.rtl, settings.language);
+      glue.og_ui_preview_settings(settings.highContrast, settings.reducedMotion, settings.coarsePointer, settings.textScale, settings.rtl, settings.language);
       sync();
     },
     pack: (bytes) => decodeWire<Result<void>>(glue.og_ui_preview_pack(bytes)),

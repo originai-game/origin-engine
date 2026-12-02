@@ -79,7 +79,7 @@ finite numbers as `"x y"`; malformed arguments call nothing.
 `TouchControls` (move stick or d-pad, look pad, action cluster) and
 `ActionButton` compose `TouchPrimitive`. Their sizes and arc placement come
 from the pack's `size-touch-*` and `gap-touch-arc*` steps and `Touch.*` slots;
-the subtree draws in the dark scheme. Sticks publish `vector` and `release`;
+the subtree draws on the stage roles, which read over the scene. Sticks publish `vector` and `release`;
 buttons publish `hold` and `release`. Values flow through the normal action
 map. With `TouchControls id="thumbs"`, child IDs are `thumbs-move`,
 `thumbs-look`, `thumbs-action-<action.id>` and `thumbs-cancel`.
@@ -186,7 +186,7 @@ filigree family to put those marks on its panels, plates and slots.
 timing, keeping its easing; `duration-*` and `delay-*` affect transitions
 only. Reduced motion keeps opacity timing and drops scaling and particles.
 
-### 3.2 Packs and schemes
+### 3.2 Packs and palettes
 
 The project names its pack, layout and colour seeds in `project.ts`'s
 `defineProject`, independent of its look:
@@ -204,13 +204,18 @@ bundled when `project.ts` or game code (`og.load.style`, `og.load.layout`)
 names it.
 
 Themes resolve `extends`, mixins and local values, then compile to a pack
-and generated art. Runtime configuration can switch style, layout, scheme and
-seeds. `scheme-dark`/`scheme-light` fixes a subtree's scheme. Art, materials,
-emitters, icons, fonts and feedback travel with their pack and licences.
+and generated art. Runtime configuration can switch style, layout and seeds.
+Art, materials, emitters, icons, fonts and feedback travel with their pack and
+licences.
+
+A theme has one palette. Its colour `tone`, `dark` or `light`, says which
+kind the palette engine derives from its seeds; it is not a switch. UI drawn
+straight over the scene or art uses the stage roles (`bg-stage`,
+`text-stage-fg`, `stage-*`), which read over any scene in every theme.
 
 A focus ring takes the focus colour of the nearest surface under its control
-(an ancestor that paints or names a scheme, or a full-cover backdrop); a
-control with no surface under it uses the dark scheme's colour.
+(an ancestor that paints a ground, or a full-cover backdrop); a control with
+no surface under it uses the stage's focus colour.
 
 ### 3.3 Pack assets
 
@@ -219,9 +224,9 @@ generates the default pack and tokens JSON; commands and drift checks are in
 the [design package](../packages/design/README.md).
 
 Pack `materials` and `emitters` map slot names to `ui-material` and
-`particles` resources, optionally paired `light`/`dark`. `material-<name>`
-applies a subtree shader and `emitter-<name>` selects a `Particles` resource;
-both accept state variants and follow subtree schemes, and `material-none` /
+`particles` resources. `material-<name>` applies a subtree shader and
+`emitter-<name>` selects a `Particles` resource; both accept state variants,
+and `material-none` /
 `emitter-none` clear them. Explicit node props override pack effects. Each
 built-in pack supplies the resources its components' slots name (for
 example `Celebrate.*` and `Flourish.*`); the slot list is in the component
@@ -261,8 +266,8 @@ Packs restyle components without importing game state.
 
 Component fixtures provide representative states for `og preview ui` and the
 gallery. `og inspect ui` and `og preview ui` cross screens, styles, layouts,
-breakpoints, locales and text scales (see command help). Check light and
-dark schemes, desktop and phone layouts, keyboard, pad and touch input, and
+breakpoints, locales and text scales (see command help). Check desktop and
+phone layouts, keyboard, pad and touch input, and
 non-default states. Text must stay readable over the real scene; motion is
 interruptible and respects reduced motion. Missing-art placeholders are not
 finished art. Frames are judged for quality, not distance from a reference;
@@ -288,7 +293,7 @@ component or in `Name.ui-mock.ts`, supplies `{ props, device, stores }`;
 store keys are `scope/id`. The workbench intercepts world sends and input
 intents, logs callbacks, and supplies the selected device's glyphs. Controls
 edit props and stores, presentation assets, viewport and safe area, locale,
-scheme, seeds, text scale and color vision. The inspector reads retained
+seeds, text scale and color vision. The inspector reads retained
 boxes and classes; live diagnostics use the shared UI checker without GPU
 readback. This host uses the engine WebAssembly distribution, not a separate
 standalone UI or browser JSX compiler.
@@ -344,7 +349,7 @@ second store graph.
 paint preparation), `text` (`og-text` integration), `motion/`, `a11y` (data
 for host mirrors and adapters), `layout` (`file.layout`, breakpoint rules,
 HUD docking), `pack/` and `theme` (style layers and theme values). Class
-strings are cached by the active pack and scheme; there is no per-element
+strings are cached by the active pack; there is no per-element
 cascade. `data-*` variants test presence; `data-[state=open]:` and
 `group-data-[state=open]/name:` test attribute equality.
 Layout, focus, gestures, scrolling and UI motion are presentation state.

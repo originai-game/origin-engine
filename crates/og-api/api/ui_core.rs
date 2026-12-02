@@ -12,14 +12,6 @@ pub enum TextAlign {
     end,
 }
 
-/// The palette: games run on a stage, so dark is the default.
-pub enum Scheme {
-    /// The dark palette.
-    dark,
-    /// The light palette.
-    light,
-}
-
 /// Padding or margins on four sides.
 pub struct Insets {
     /// The left side.
@@ -85,14 +77,12 @@ pub struct Viewport {
     pub hud: UiRect,
 }
 
-/// How the UI looks: the scheme, its fonts, the contrast, the seed colours its palette is derived from, motion, transparency, the icon atlas, the style and the sounds. og.ui.configure takes it in part: a field left out keeps the value the last call (or project.ts's `ui`, configured before GameDesc.start) gave it, null clears it.
+/// How the UI looks: its fonts, the contrast, the seed colours its palette is derived from, motion, transparency, the icon atlas, the style and the sounds. og.ui.configure takes it in part: a field left out keeps the value the last call (or project.ts's `ui`, configured before GameDesc.start) gave it, null clears it.
 #[og::aliases(
     "UI scale, text scale, font size, accessibility, high contrast, reduced motion, UI settings"
 )]
 #[og::desc]
 pub struct UiDesc {
-    /// The palette.
-    pub scheme: Scheme,
     /// The body font, from og.load.font; null measures text at half an em per character and draws none.
     pub font: Option<Font>,
     /// The display font; null uses the body font.
@@ -323,7 +313,7 @@ pub struct UiLayout {
     pub screens: Map<UiScreenRule>,
 }
 
-/// The colours a UI palette is derived from (packages/design/tokens/seed.css): every ground, ink, accent, state, status and team colour follows them, each scheme keeping its text and team inks at 4.5:1, its focus ring and rims at 3:1 and teams 1 to 6 apart under every colour vision whatever they are. Each a linear RGB colour (`color.fromHex(0xc8102e)` for a hex or CSS colour); a seed left out or null takes the style's.
+/// The colours a UI palette is derived from (packages/design/tokens/seed.css): every ground, ink, accent, state, status and team colour follows them, the palette keeping its text and team inks at 4.5:1, its focus ring and rims at 3:1 and teams 1 to 6 apart under every colour vision whatever they are. Each a linear RGB colour (`color.fromHex(0xc8102e)` for a hex or CSS colour); a seed left out or null takes the style's.
 #[og::aliases(
     "seed colour, brand colour, accent colour, palette, retint, faction colour, primary colour"
 )]
@@ -364,10 +354,8 @@ pub struct UiSounds {
     pub error: Option<Sound>,
 }
 
-/// What the UI draws with, read-only: the style pack's theme (the default pack with the game's over it) in the scheme and contrast in effect, in the design tokens' own names, and the player's settings in effect.
+/// What the UI draws with, read-only: the style pack's theme (the default pack with the game's over it) in the contrast in effect, in the design tokens' own names, and the player's settings in effect.
 pub struct UiTheme {
-    /// The palette in use.
-    pub scheme: Scheme,
     /// Each colour of the theme by its token name (`--color-fg` is fg), as `#rrggbb` or `#rrggbbaa`.
     pub colors: Map<String>,
     /// The corner radii by name (button, card, panel, …), in CSS pixels.
@@ -402,7 +390,7 @@ pub struct UiTheme {
     pub colorVisionStrength: f32,
 }
 
-/// Set how the UI looks (the scheme, fonts, style, sounds, motion…), typically in GameDesc.start; it takes effect from the next tick. The desc is a partial: a field left out keeps the last UiDesc's value, the one an earlier call or project.ts's `ui` gave it, so a settings screen that configures sounds or reducedMotion keeps the style and the fonts; null clears a field to its default (`style: null` goes back to the default style). A UI left with no font at all (no font, no style with fonts, no fallback or locale font) warns: it would draw no text.
+/// Set how the UI looks (fonts, style, sounds, motion…), typically in GameDesc.start; it takes effect from the next tick. The desc is a partial: a field left out keeps the last UiDesc's value, the one an earlier call or project.ts's `ui` gave it, so a settings screen that configures sounds or reducedMotion keeps the style and the fonts; null clears a field to its default (`style: null` goes back to the default style). A UI left with no font at all (no font, no style with fonts, no fallback or locale font) warns: it would draw no text.
 #[og::returns("Refused for a dead font or style, or a desc that is not an object.")]
 pub fn configure(
     /// The world whose UI is configured.

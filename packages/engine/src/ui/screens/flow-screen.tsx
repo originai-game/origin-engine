@@ -94,7 +94,6 @@ export interface FlowScreenProps {
  * `flow`: its picture with dissolve, subtitles lifted clear of active choices,
  * aspect-accurate hotspots (choice & inspect), swipe/drag touch gestures,
  * rich QTEs, and a subtle buffering badge while waiting on network chunks.
- * It sits over a picture, so it resolves in the dark scheme in both schemes.
  */
 export function FlowScreen(props: FlowScreenProps) {
   const world = useWorld();
@@ -149,7 +148,7 @@ export function FlowScreen(props: FlowScreenProps) {
   };
 
   return (
-    <View class={`absolute inset-0 scheme-dark pointer-events-none ${props.class ?? ""}`}>
+    <View class={`absolute inset-0 pointer-events-none ${props.class ?? ""}`}>
       {/* Footage itself draws in the main render pipeline before Tonemap and Stylise
           so the project's look styles video and live scenes alike; FlowPicture keeps
           the Skip overlay (and standalone callers may still pass `picture`). */}

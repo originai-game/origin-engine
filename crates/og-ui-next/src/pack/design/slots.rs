@@ -11,7 +11,7 @@
 pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Flourish.glow",
-        "emitted light, independent of the scheme's ink",
+        "emitted light, independent of the ink",
         "text-fx-gold",
     ),
     (
@@ -146,22 +146,22 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Celebrate.confetti",
         "the falling confetti resource",
-        "scheme-dark emitter-confetti",
+        "emitter-confetti",
     ),
     (
         "Celebrate.embers",
         "the rising level-up embers resource",
-        "scheme-dark emitter-embers",
+        "emitter-embers",
     ),
     (
         "Celebrate.firework",
         "each firework shell's resource",
-        "scheme-dark emitter-firework",
+        "emitter-firework",
     ),
     (
         "Celebrate.sparks",
         "the radial burst's resource",
-        "scheme-dark emitter-sparks",
+        "emitter-sparks",
     ),
     (
         "Press.feedback",
@@ -225,7 +225,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Focus.ring",
-        "the ring a control shows while a keyboard or pad focuses it, unless its own classes style focus-visible: outside the part, a gap off it, so it reads on a filled button and never crosses a label (a drawn part's ring is its silhouette, grown); in the focus colour of the ground it lies on: the scheme of the surface under it (an ancestor's or a backdrop's), and the dark scheme's bare over the scene",
+        "the ring a control shows while a keyboard or pad focuses it, unless its own classes style focus-visible: outside the part, a gap off it, so it reads on a filled button and never crosses a label (a drawn part's ring is its silhouette, grown); in the theme's focus colour",
         "outline-thick outline-focus outline-offset-2 transition duration-instant",
     ),
     (
@@ -1461,7 +1461,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Bar.value",
-        "a bar's figure, straight on the fill with a contrast halo so it reads over every fill and track in both schemes",
+        "a bar's figure, straight on the fill with a contrast halo so it reads over every fill and track",
         "font-display text-caption font-black italic leading-none tabular-nums text-fg text-shadow-tag px-1.5",
     ),
     ("Ring.box", "a progress ring's side", "size-14"),
@@ -1674,12 +1674,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Celebrate.heading",
         "the heading's optional plate and entrance after the level badge",
-        "scheme-dark animate-[zoom_320ms_280ms]",
+        "animate-[zoom_320ms_280ms]",
     ),
     (
         "Celebrate.title",
         "the reward heading, clearing before the crest's exit",
-        "scheme-dark text-display-3xl phone:text-display-xl font-display font-bold uppercase leading-flat text-gold-hi text-stroke-2 text-stroke-raised-lo text-shadow-tag animate-[fade-out_100ms_1300ms]",
+        "text-display-3xl phone:text-display-xl font-display font-bold uppercase leading-flat text-gold-hi text-stroke-2 text-stroke-raised-lo text-shadow-tag animate-[fade-out_100ms_1300ms]",
     ),
     (
         "Celebrate.stage",
@@ -1694,12 +1694,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Celebrate.shockwave",
         "the expanding ring at the badge's impact",
-        "scheme-dark text-gold-hi emitter-celebrate-ring",
+        "text-gold-hi emitter-celebrate-ring",
     ),
     (
         "Celebrate.flash",
         "the brief light at the badge's impact",
-        "scheme-dark text-gold-hi emitter-celebrate-flash",
+        "text-gold-hi emitter-celebrate-flash",
     ),
     (
         "Celebrate.light",
@@ -1724,7 +1724,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Celebrate.value",
         "the protected level number, clearing before the crest's exit",
-        "scheme-dark font-display text-display-4xl phone:text-display-3xl font-bold leading-flat text-gold-hi text-shadow-tag animate-[fade-out_100ms_1300ms]",
+        "font-display text-display-4xl phone:text-display-3xl font-bold leading-flat text-gold-hi text-shadow-tag animate-[fade-out_100ms_1300ms]",
     ),
     (
         "Celebrate.crest",

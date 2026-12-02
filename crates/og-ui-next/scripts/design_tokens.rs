@@ -2,8 +2,7 @@
 //! (`packages/design/tokens/*.css`): the same tokens as one tree, for a
 //! client that reads JSON rather than CSS (origin-agent pins the package).
 //! A token is a custom property in a `:root` block, named by its path:
-//! `--motion-duration-fast` is `motion.duration.fast`. A
-//! `:root[data-scheme=dark]` block holds what the dark scheme changes.
+//! `--motion-duration-fast` is `motion.duration.fast`.
 //! Media-wrapped root tokens stay conditional CSS in `_media`, never
 //! unconditional values. The seeds' and the palette's colours are written
 //! resolved, from the token table the default pack is generated from
@@ -262,22 +261,9 @@ fn read(file: &str, css: &str, tree: &mut Map<String, Value>) -> Result<String, 
         if selector.contains("[data-contrast=") {
             continue;
         }
-        let dark = match selector {
-            ":root" => false,
-            ":root[data-scheme=dark]" => true,
-            _ => {
-                return Err(format!(
-                    "{file}: {selector}: tokens are set on :root or :root[data-scheme=dark]"
-                ));
-            }
-        };
-        // A conditional common token overrides both schemes' own; a dark
-        // override keeps its higher specificity, as in the input.
-        let selector = if dark {
-            selector
-        } else {
-            ":root, :root[data-scheme=light]"
-        };
+        if selector != ":root" {
+            return Err(format!("{file}: {selector}: tokens are set on :root"));
+        }
         normalized.push_str(&format!("{selector} {{{body}}}\n"));
         for declaration in body.split(';').map(str::trim).filter(|d| !d.is_empty()) {
             let (name, text) = declaration
@@ -287,17 +273,8 @@ fn read(file: &str, css: &str, tree: &mut Map<String, Value>) -> Result<String, 
                 .trim()
                 .strip_prefix("--")
                 .ok_or_else(|| format!("{file}: {name}: a token is a custom property"))?;
-            let mut path = path(name);
+            let path = path(name);
             let leaf = value(&path, text.trim());
-            if dark {
-                // The dark scheme's values sit under `dark`, the linear
-                // fills' under `linear.dark`.
-                if path[0] == "linear" {
-                    path.insert(1, "dark".to_string());
-                } else {
-                    path.insert(0, "dark".to_string());
-                }
-            }
             insert(tree, &path, leaf).map_err(|e| format!("{file}: {e}"))?;
         }
     }
@@ -396,7 +373,6 @@ fn docs(dir: &Path) -> Result<Vec<(Vec<String>, String)>, String> {
             if selector.trim().starts_with("@media ") {
                 continue;
             }
-            let dark = selector.trim() == ":root[data-scheme=dark]";
             let mut note: Option<String> = None;
             let mut paths: Vec<Vec<String>> = Vec::new();
             let mut flush = |note: &mut Option<String>, paths: &mut Vec<Vec<String>>| {
@@ -437,15 +413,7 @@ fn docs(dir: &Path) -> Result<Vec<(Vec<String>, String)>, String> {
                     .split_once(':')
                     .and_then(|(n, _)| n.trim().strip_prefix("--"))
                 {
-                    let mut path = path(name);
-                    if dark {
-                        if path[0] == "linear" {
-                            path.insert(1, "dark".to_string());
-                        } else {
-                            path.insert(0, "dark".to_string());
-                        }
-                    }
-                    paths.push(path);
+                    paths.push(path(name));
                 }
                 body = body.get(end + 1..).unwrap_or("");
             }
@@ -498,10 +466,8 @@ fn colour(table: &Tokens, name: &str) -> Result<String, String> {
 
 /// `tokens.json` from every `.css` file in `dir`, in file-name order. The
 /// colours of the seeds and the palette (`seed`, `color`, `linear.color`)
-/// are the default seeds' resolved sRGB in each scheme, the dark one under
-/// `dark` where the dark block sets it or it resolves apart there (a
-/// derivation that reads a token the dark scheme changes); the CSS files
-/// keep the derivations.
+/// are the default seeds' resolved sRGB; the CSS files keep the
+/// derivations.
 pub fn generate(dir: &Path) -> Result<String, String> {
     let files = css_files(dir)?;
     if files.is_empty() {
@@ -517,34 +483,20 @@ pub fn generate(dir: &Path) -> Result<String, String> {
         all.push('\n');
     }
     let tokens = Tokens::parse(&all);
-    let (light, dark) = (tokens.scheme("light"), tokens.scheme("dark"));
-    for (prefix, base, over) in [
-        ("seed", &["seed"][..], &["dark", "seed"][..]),
-        ("color", &["color"], &["dark", "color"]),
-    ] {
-        let Some(Value::Object(lights)) = group(&mut tree, base).map(std::mem::take) else {
+    for (prefix, base) in [("seed", &["seed"][..]), ("color", &["color"])] {
+        let Some(Value::Object(values)) = group(&mut tree, base).map(std::mem::take) else {
             return Err(format!("the tokens have no {}", base.join(".")));
         };
-        let own = match group(&mut tree, over).map(std::mem::take) {
-            Some(Value::Object(own)) => own,
-            _ => Map::new(),
-        };
-        let mut darks = Map::new();
         let mut resolved = Map::new();
-        for (key, value) in lights {
+        for (key, value) in values {
             if !value.is_string() {
                 resolved.insert(key, value);
                 continue;
             }
             let name = format!("--{prefix}-{}", kebab(&key));
-            let (l, d) = (colour(&light, &name)?, colour(&dark, &name)?);
-            if d != l || own.contains_key(&key) {
-                darks.insert(key.clone(), Value::String(d));
-            }
-            resolved.insert(key, Value::String(l));
+            resolved.insert(key, Value::String(colour(&tokens, &name)?));
         }
         *group(&mut tree, base).expect("read above") = Value::Object(resolved);
-        set(&mut tree, over, Value::Object(darks));
     }
     write(tree, &docs(dir)?)
 }
@@ -557,18 +509,4 @@ fn group<'a>(tree: &'a mut Map<String, Value>, path: &[&str]) -> Option<&'a mut 
         at = at.get_mut(*g)?.as_object_mut()?;
     }
     at.get_mut(*last)
-}
-
-/// Sets the value at `path`, making the groups on the way.
-fn set(tree: &mut Map<String, Value>, path: &[&str], value: Value) {
-    let (last, groups) = path.split_last().expect("a path");
-    let mut at = tree;
-    for g in groups {
-        at = at
-            .entry(g.to_string())
-            .or_insert_with(|| Value::Object(Map::new()))
-            .as_object_mut()
-            .expect("a group");
-    }
-    at.insert(last.to_string(), value);
 }

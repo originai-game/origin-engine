@@ -1,12 +1,12 @@
 //! The class resolver a host gives its tree ([`Tree::set_resolver`]): a
-//! pack's theme, variants, images and effects in a scheme, for a UI box of
+//! pack's theme, variants, images and effects, for a UI box of
 //! a size. Every host makes it here, from what it knows of its surface, so
 //! a class resolves the same wherever the tree runs.
 //!
 //! [`Tree::set_resolver`]: crate::tree::Tree::set_resolver
 
-use crate::classes::{Classes, Env, OTHER_SCHEME, is_ultrawide, nine_slice};
-use crate::pack::{Pack, Scheme};
+use crate::classes::{Classes, Env, is_ultrawide, nine_slice};
+use crate::pack::Pack;
 use crate::tree::Resolve;
 use og_draw::paint::PaintMaterial;
 use serde_json::Value;
@@ -26,7 +26,6 @@ pub struct ResolverDesc<'a> {
     /// Each text role's CSS family list ([`FONT_ROLES`]), where the host
     /// configured fonts; all empty keeps the theme's.
     pub font_roles: [String; 4],
-    pub dark: bool,
     /// The surface's `prefers-contrast: more`.
     pub high_contrast: bool,
     pub touch: bool,
@@ -114,7 +113,6 @@ pub fn resolver(desc: ResolverDesc<'_>) -> (Resolve, Vec<f32>) {
         pack,
         layout_variants,
         font_roles,
-        dark,
         high_contrast,
         touch,
         reduce_motion,
@@ -127,21 +125,20 @@ pub fn resolver(desc: ResolverDesc<'_>) -> (Resolve, Vec<f32>) {
         dynamic_widths,
         container_widths,
     } = desc;
-    let scheme = if dark { Scheme::Dark } else { Scheme::Light };
     // Tailwind's breakpoints (1rem = 16 px), the size classes' 600 and a
     // pack's own.
     let mut widths = vec![600.0, 640.0, 768.0, 1024.0, 1280.0, 1536.0];
-    if let Some(Value::Object(b)) = pack.theme(scheme).get("breakpoints") {
+    if let Some(Value::Object(b)) = pack.theme().get("breakpoints") {
         widths.extend(b.values().filter_map(Value::as_f64).map(|w| w as f32));
     }
     let slots = slots.clone();
-    // The classes of the pack's theme, variants and images in a scheme.
-    let make = move |scheme: Scheme| {
+    // The classes of the pack's theme, variants and images.
+    let classes = RefCell::new({
         // The cook checked the theme: what it left out, it reported then.
         let theme = if high_contrast {
-            pack.theme_json_high_contrast(scheme)
+            pack.theme_json_high_contrast()
         } else {
-            pack.theme_json(scheme)
+            pack.theme_json()
         };
         // The text roles' families as the UI's fonts are configured.
         let theme = themed(theme, &font_roles);
@@ -156,7 +153,7 @@ pub fn resolver(desc: ResolverDesc<'_>) -> (Resolve, Vec<f32>) {
         classes.set_variants(variants);
         // `nine-<name>`: the pack's images, their textures loaded ahead.
         classes.set_images(
-            pack.images(scheme)
+            pack.images()
                 .iter()
                 .map(|(name, image)| {
                     let slot = slots.get(&image.src).copied().unwrap_or(0);
@@ -166,20 +163,14 @@ pub fn resolver(desc: ResolverDesc<'_>) -> (Resolve, Vec<f32>) {
         );
         classes.set_effects(
             &pack,
-            scheme,
             |src| materials.get(src).copied(),
             |src| emitters.get(src).copied(),
         );
         classes
-    };
-    let other_scheme = if dark { Scheme::Light } else { Scheme::Dark };
-    // The page's scheme's classes, and the other scheme's for a subtree
-    // that names it (`scheme-dark` over dark art), made when first asked.
-    let classes = RefCell::new([Some(make(scheme)), None]);
+    });
     // The active locale's direction, coarse pointer, and reduced motion.
     let env = Env {
         window,
-        dark,
         touch,
         reduce_motion,
         rtl,
@@ -188,14 +179,8 @@ pub fn resolver(desc: ResolverDesc<'_>) -> (Resolve, Vec<f32>) {
     // The tree asks for an entry's state records (motion's `starting:`
     // and `exit:`; the input's); the inline style lies over the classes.
     let resolve: Resolve = Box::new(move |class, style, states, data| {
-        let other = states & OTHER_SCHEME != 0;
-        let mut all = classes.borrow_mut();
-        let c = all[usize::from(other)].get_or_insert_with(|| make(other_scheme));
-        let env = Env {
-            states,
-            dark: dark != other,
-            ..env
-        };
+        let env = Env { states, ..env };
+        let mut c = classes.borrow_mut();
         let record = c.record_data(class, style, &env, data);
         sized.set(c.sized());
         sync_thresholds(&dynamic_widths, c.widths());

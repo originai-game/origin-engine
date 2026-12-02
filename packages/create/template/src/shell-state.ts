@@ -211,7 +211,6 @@ function enterLoading(world: World) {
 
 export function startShell(world: World) {
   // The look/UI pack is applied by the project before start; do not replace it here.
-  // The scheme follows the look's UI pack (light packs keep their light art).
   must(og.ui.configure(world, { unitScale: shellConfig.platform.startsWith("phone-") || shellConfig.input === "touch" ? 1 : 0 }));
   og.i18n.setLocale(world, shellConfig.lang[0]!);
   must(og.input.defineAction(world, { name: "shell.pause", kind: "button", actionMap: "shell", locked: true,

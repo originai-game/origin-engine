@@ -35,7 +35,7 @@ bun "$here/measure.ts" "$out/sheets" "$out/sheets" "$out/cmp" "$packs" > "$out/c
 
 # 2. The captions (你在等谁？) and shop-confirm's → in every pack, through the gallery lane.
 ( cd "$root/packages/engine" && bun src/node/gallery.ts --og "$og" --only "subtitles · captions,meta/shop-confirm" \
-    --packs "$packs" --schemes dark,light --out "$out/gallery" ) > "$out/gallery.log" 2>&1 \
+    --packs "$packs" --out "$out/gallery" ) > "$out/gallery.log" 2>&1 \
   || fail "gallery: captions or shop-confirm defects (gallery/defects.txt)"
 
 # 3. The cold time to the first Han glyph, natively and in Chrome on this GPU.

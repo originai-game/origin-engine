@@ -13,8 +13,7 @@ the changes after it are only these:
 - `src/shim.rs` (new): nsh-core definitions the modules name from outside
   this set, copied unchanged with their source paths: `Spring` (with its
   impls and the `SETTLE`/`CRITICAL` constants), `ResizeMode`,
-  `AdaptiveColor` (with its impls), `AnimationValue`, `Reactive`,
-  `IntoReactive` and `PointerEvents`.
+  `AnimationValue`, `Reactive`, `IntoReactive` and `PointerEvents`.
 - `#[derive(PropEnum)]` and its `#[prop(...)]` attributes are removed
   (`effects.rs`, `geometry/shapes.rs`, `style.rs`, `shim.rs`): the derive is
   nsh-macros' JavaScript binding, which nothing here calls.
@@ -115,6 +114,12 @@ the changes after it are only these:
   and named group equivalents), alongside boolean data attributes.
 - `Style::is_sticky` exposes the resolved position flag to the retained
   painter; sticky insets never offset its in-flow layout box.
+
+- Appearance is removed: a token color is one `Hsla` (`Tokens`,
+  `tailwind/theme.rs`), a themed utility resolves to one rule, and
+  `ClassEnvironment`, `Condition`, `Decl`, `deps` and the variants have no
+  light/dark (`dark:` is an unknown variant). Tests that exercised it are
+  dropped or rewritten.
 
 Its own tests (`tailwind/tests.rs`, `geometry/tests.rs`, `style.rs`) run
 unchanged otherwise.

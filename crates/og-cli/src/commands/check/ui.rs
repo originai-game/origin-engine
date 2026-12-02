@@ -6,8 +6,7 @@ use super::*;
 /// The theme's names a class may end in (colours, radii, shadows, type
 /// steps…, and the pack's images), for [`nearest_class`].
 fn theme_names(pack: &og_ui_next::pack::Pack) -> Vec<String> {
-    use og_ui_next::pack::Scheme;
-    let theme = pack.theme(Scheme::Dark);
+    let theme = pack.theme();
     let mut out: Vec<String> = [
         "colors",
         "radius",
@@ -27,11 +26,7 @@ fn theme_names(pack: &og_ui_next::pack::Pack) -> Vec<String> {
     .filter_map(|k| theme.get(*k)?.as_object())
     .flat_map(|m| m.keys().cloned())
     .collect();
-    out.extend(
-        Scheme::ALL
-            .iter()
-            .flat_map(|s| pack.images(*s).keys().cloned()),
-    );
+    out.extend(pack.images().keys().cloned());
     out.sort();
     out.dedup();
     out
@@ -81,21 +76,14 @@ fn nearest_class(
 }
 
 fn class_resolver(pack: &og_ui_next::pack::Pack) -> Result<og_ui_next::classes::Classes, String> {
-    use og_ui_next::{
-        classes::{Classes, nine_slice},
-        pack::Scheme,
-    };
-    let (mut classes, _) = Classes::new(Some(&pack.theme_json(Scheme::Dark)))?;
+    use og_ui_next::classes::{Classes, nine_slice};
+    let (mut classes, _) = Classes::new(Some(&pack.theme_json()))?;
     classes.set_variants(pack.variants().clone());
-    classes.set_effects(pack, Scheme::Dark, |_| None, |_| None);
+    classes.set_effects(pack, |_| None, |_| None);
     classes.set_images(
-        [Scheme::Light, Scheme::Dark]
-            .into_iter()
-            .flat_map(|s| {
-                pack.images(s)
-                    .iter()
-                    .map(|(n, i)| (n.clone(), nine_slice(i, 0)))
-            })
+        pack.images()
+            .iter()
+            .map(|(n, i)| (n.clone(), nine_slice(i, 0)))
             .collect(),
     );
     Ok(classes)

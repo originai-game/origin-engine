@@ -1,4 +1,4 @@
-// The design language's pairs hold in both themes (README.md
+// The design language's pairs hold in its palette (README.md
 // §Design language): text at 4.5:1 and focus at 3:1 on what they are drawn on, a
 // translucent ground composited as a browser does; text over glass at 4.5:1
 // over the brightest and darkest scenes; and the `linear` fills draw in
@@ -8,9 +8,6 @@ import { expect, test } from "bun:test";
 import tokens from "../tokens.json";
 
 type Rgba = [number, number, number, number];
-type Scheme = "light" | "dark";
-const SCHEMES: Scheme[] = ["light", "dark"];
-
 function parse(v: string): Rgba {
   const hex = /^#([0-9a-f]{6})$/i.exec(v);
   if (hex) {
@@ -23,10 +20,9 @@ function parse(v: string): Rgba {
 }
 
 const colors = tokens.color as Record<string, string>;
-const dark = tokens.dark.color as Record<string, string>;
-function color(name: string, s: Scheme): Rgba {
+function color(name: string): Rgba {
   if (name.startsWith("#")) return parse(name);
-  const v = (s === "dark" ? dark[name] : undefined) ?? colors[name];
+  const v = colors[name];
   if (!v) throw new Error(`no colour ${name}`);
   return parse(v);
 }
@@ -48,23 +44,20 @@ const linear = (top: Rgba, below: Rgba): Rgba =>
   [0, 1, 2].map((k) => toByte(toLinear(top[k]!) * top[3] + toLinear(below[k]!) * (1 - top[3]))).concat(1) as Rgba;
 
 /** A ground as drawn: a translucent one over `under` (the ground `bg` when unnamed), as a browser does. */
-function ground(name: string, under: string | undefined, s: Scheme): Rgba {
-  const g = color(name, s);
-  return g[3] < 1 ? css(g, ground(under ?? "bg", undefined, s)) : g;
+function ground(name: string, under: string | undefined): Rgba {
+  const g = color(name);
+  return g[3] < 1 ? css(g, ground(under ?? "bg", undefined)) : g;
 }
 
-test("every text pair reads 4.5:1 and every focus pair 3:1, in both themes", () => {
+test("every text pair reads 4.5:1 and every focus pair 3:1", () => {
   const low: string[] = [];
-  for (const s of SCHEMES) {
-    for (const [ink, on, under] of tokens.contrast as [string, string, string?][]) {
-      if (s === "dark" && (ink.startsWith("stage") || on.startsWith("stage"))) continue;
-      const r = ratio(color(ink, s), ground(on, under, s));
-      if (r < 4.5) low.push(`${s}: ${ink} on ${on}${under ? ` over ${under}` : ""} ${r.toFixed(2)}`);
-    }
-    for (const [ink, on] of tokens.nonText as [string, string][]) {
-      const r = ratio(color(ink, s), ground(on, undefined, s));
-      if (r < 3) low.push(`${s}: ${ink} on ${on} ${r.toFixed(2)} (non-text)`);
-    }
+  for (const [ink, on, under] of tokens.contrast as [string, string, string?][]) {
+    const r = ratio(color(ink), ground(on, under));
+    if (r < 4.5) low.push(`${ink} on ${on}${under ? ` over ${under}` : ""} ${r.toFixed(2)}`);
+  }
+  for (const [ink, on] of tokens.nonText as [string, string][]) {
+    const r = ratio(color(ink), ground(on, undefined));
+    if (r < 3) low.push(`${ink} on ${on} ${r.toFixed(2)} (non-text)`);
   }
   expect(low).toEqual([]);
 });

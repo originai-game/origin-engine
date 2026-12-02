@@ -250,7 +250,6 @@ impl Tree {
             anchor: None,
             attrs: Vec::new(),
             data: 0,
-            other: false,
             image: None,
             material: None,
             entering: Some(false),

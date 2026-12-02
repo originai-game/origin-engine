@@ -76,7 +76,6 @@ fn create_inner(game: u32, options: og_api::wire::EngineCreateOptions) -> Result
         boot_flow,
         save_version: a.game.save_version,
         ui_desc: Default::default(),
-        ui_scheme_explicit: false,
         ui_font_roles: Default::default(),
         step_ms: 0.0,
         render_ms: 0.0,

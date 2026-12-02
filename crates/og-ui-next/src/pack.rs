@@ -3,11 +3,8 @@
 //! append, and the fonts, icons and sounds it ships. Packs lay over one
 //! another as layers: the engine's default pack (generated from the design
 //! tokens, [`design`]), then the pack a look names, then the game's own.
-//!
-//! Any leaf of `theme` or `seeds` may be `{ "light": …, "dark": … }`; a
-//! layer is split per scheme as it is read, so each scheme's theme is
-//! plain Tailwind theme JSON ([`Pack::theme_json`]) and switching scheme is
-//! switching tables, never a cascade.
+//! A pack has one look: its theme is plain Tailwind theme JSON
+//! ([`Pack::theme_json`]).
 
 pub mod design;
 pub mod input;
@@ -19,22 +16,15 @@ pub const DEFAULT_FONT_ASSET: &str = "@styles/shared/InstrumentSans[wdth,wght].t
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 
-/// A colour scheme: each has its own theme.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-pub enum Scheme {
+/// Whether a pack's one palette is a dark or a light one: how the palette
+/// engine derives it from seeds. It is the look's, never a switch.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
+pub enum Tone {
     Light,
+    #[default]
     Dark,
-}
-
-impl Scheme {
-    pub const ALL: [Scheme; 2] = [Scheme::Light, Scheme::Dark];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Scheme::Light => "light",
-            Scheme::Dark => "dark",
-        }
-    }
 }
 
 /// The seeds the design palette is derived from (`packages/design/tokens/seed.css`).
@@ -149,19 +139,19 @@ pub use layer::{FallbackFont, Layer};
 /// The layers merged: what the cook compiles and the runtime loads.
 #[derive(Clone, Debug)]
 pub struct Pack {
-    pub scheme: Option<Scheme>,
-    themes: [Map<String, Value>; 2],
-    /// The high-contrast entries over each scheme's theme, merged.
-    contrast: [Map<String, Value>; 2],
+    pub tone: Tone,
+    theme: Map<String, Value>,
+    /// The high-contrast entries over the theme, merged.
+    contrast: Map<String, Value>,
     variants: BTreeMap<String, String>,
     pub fonts: Vec<String>,
     pub icons: BTreeMap<String, String>,
     /// The layers' icon sets, the last layer's first: an icon is drawn
     /// from the first that names it.
     pub icon_sets: Vec<String>,
-    images: [BTreeMap<String, NineSlice>; 2],
-    pub materials: [BTreeMap<String, String>; 2],
-    pub emitters: [BTreeMap<String, String>; 2],
+    images: BTreeMap<String, NineSlice>,
+    pub materials: BTreeMap<String, String>,
+    pub emitters: BTreeMap<String, String>,
     pub sounds: BTreeMap<String, Sounds>,
     pub haptics: BTreeMap<String, Haptics>,
     pub density: Option<crate::layout::LayoutDensity>,
@@ -176,10 +166,9 @@ impl Pack {
     /// layer's seeds and stands in for the default's colours; colours a
     /// layer writes out lie over the derived ones.
     pub fn new(layers: &[Layer]) -> Pack {
-        let mut themes: [Map<String, Value>; 2] = Default::default();
         let mut pack = Pack {
-            scheme: None,
-            themes: Default::default(),
+            tone: layers.iter().rev().find_map(|l| l.tone).unwrap_or_default(),
+            theme: Map::new(),
             contrast: Default::default(),
             variants: BTreeMap::new(),
             fonts: Vec::new(),
@@ -195,21 +184,14 @@ impl Pack {
         };
         let seeds: Vec<_> = layers.iter().flat_map(|l| &l.seeds).collect();
         let derived = (!seeds.is_empty()).then(|| {
-            let mut css = String::new();
-            for (i, s) in Scheme::ALL.into_iter().enumerate() {
-                css.push_str(match s {
-                    Scheme::Light => ":root {",
-                    Scheme::Dark => ":root[data-scheme=dark] {",
-                });
-                for (name, v) in &seeds {
-                    css.push_str(&format!(" --seed-{name}: {};", v[i]));
-                }
-                css.push_str(" }\n");
+            let mut css = String::from(":root {");
+            for (name, v) in &seeds {
+                css.push_str(&format!(" --seed-{name}: {v};"));
             }
-            design::colors(&css)
+            css.push_str(" }\n");
+            design::colors(&css, pack.tone == Tone::Dark)
         });
         for (n, layer) in layers.iter().enumerate() {
-            pack.scheme = layer.scheme.or(pack.scheme);
             pack.density = layer.density.or(pack.density);
             if let Some(layout) = &layer.layout {
                 pack.layout = Some(match &pack.layout {
@@ -217,36 +199,26 @@ impl Pack {
                     None => layout.clone(),
                 });
             }
-            for (i, theme) in themes.iter_mut().enumerate() {
-                for (section, v) in &layer.theme[i] {
-                    let v = match (n, section.as_str(), &derived) {
-                        (0, "colors", Some(d)) => Value::Object(d[i].clone()),
-                        _ => v.clone(),
-                    };
-                    match (theme.get_mut(section), v) {
-                        (Some(Value::Object(have)), Value::Object(over)) => have.extend(over),
-                        (_, v) => {
-                            theme.insert(section.clone(), v);
-                        }
+            for (section, v) in &layer.theme {
+                let v = match (n, section.as_str(), &derived) {
+                    (0, "colors", Some(d)) => Value::Object(d.clone()),
+                    _ => v.clone(),
+                };
+                match (pack.theme.get_mut(section), v) {
+                    (Some(Value::Object(have)), Value::Object(over)) => have.extend(over),
+                    (_, v) => {
+                        pack.theme.insert(section.clone(), v);
                     }
                 }
             }
-            for (have, over) in pack.contrast.iter_mut().zip(&layer.contrast) {
-                merge(have, over);
-            }
+            merge(&mut pack.contrast, &layer.contrast);
             pack.variants.extend(layer.variants.clone());
             pack.fonts.extend(layer.fonts.iter().cloned());
             pack.icons.extend(layer.icons.clone());
             pack.icon_sets.splice(0..0, layer.icon_set.iter().cloned());
-            for (have, over) in pack.images.iter_mut().zip(&layer.images) {
-                have.extend(over.clone());
-            }
-            for (have, over) in pack.materials.iter_mut().zip(&layer.materials) {
-                have.extend(over.clone());
-            }
-            for (have, over) in pack.emitters.iter_mut().zip(&layer.emitters) {
-                have.extend(over.clone());
-            }
+            pack.images.extend(layer.images.clone());
+            pack.materials.extend(layer.materials.clone());
+            pack.emitters.extend(layer.emitters.clone());
             for (scope, sounds) in &layer.sounds {
                 pack.sounds
                     .entry(scope.clone())
@@ -260,34 +232,33 @@ impl Pack {
                     .extend(haptics.clone());
             }
         }
-        pack.themes = themes;
         pack
     }
 
-    /// The theme in `scheme` as `Theme::from_json` reads it: the default
-    /// Tailwind theme extended by every layer.
-    pub fn theme_json(&self, scheme: Scheme) -> String {
-        Value::Object(self.themes[scheme as usize].clone()).to_string()
+    /// The theme as `Theme::from_json` reads it: the default Tailwind theme
+    /// extended by every layer.
+    pub fn theme_json(&self) -> String {
+        Value::Object(self.theme.clone()).to_string()
     }
 
-    /// The theme in `scheme` in high contrast (`prefers-contrast:
-    /// more`), as [`Pack::theme_json`] gives it: every layer's `contrast`
-    /// entries over the theme (the default pack's from the design's
+    /// The theme in high contrast (`prefers-contrast: more`), as
+    /// [`Pack::theme_json`] gives it: every layer's `contrast` entries over
+    /// the theme (the default pack's from the design's
     /// `:root[data-contrast=more]` tokens).
-    pub fn theme_json_high_contrast(&self, scheme: Scheme) -> String {
-        let mut theme = self.themes[scheme as usize].clone();
-        merge(&mut theme, &self.contrast[scheme as usize]);
+    pub fn theme_json_high_contrast(&self) -> String {
+        let mut theme = self.theme.clone();
+        merge(&mut theme, &self.contrast);
         Value::Object(theme).to_string()
     }
 
-    /// The theme in `scheme`, as a JSON object.
-    pub fn theme(&self, scheme: Scheme) -> &Map<String, Value> {
-        &self.themes[scheme as usize]
+    /// The theme, as a JSON object.
+    pub fn theme(&self) -> &Map<String, Value> {
+        &self.theme
     }
 
-    /// The nine-slice art in `scheme`, by the name `nine-<name>` gives.
-    pub fn images(&self, scheme: Scheme) -> &BTreeMap<String, NineSlice> {
-        &self.images[scheme as usize]
+    /// The nine-slice art, by the name `nine-<name>` gives.
+    pub fn images(&self) -> &BTreeMap<String, NineSlice> {
+        &self.images
     }
 
     /// The class strings each `Component.slot[.variant]` appends.
@@ -321,8 +292,7 @@ pub fn split_nine(classes: &str) -> (Vec<&str>, String) {
 /// The variants of `layer`, laid over `base` (the packs under it), that
 /// paint the ground under the text, a fill or art with a centre drawn in
 /// its own colours (`fill` and no `tint`), but set no ink for it in their
-/// base, hover, pressed or disabled state: one message per variant and
-/// scheme. A component's ink was chosen for the component's own ground, so
+/// base, hover, pressed or disabled state: one message per variant. A component's ink was chosen for the component's own ground, so
 /// a variant that replaces the ground names the ink too.
 pub fn grounds_without_ink(base: &[Layer], layer: &Layer) -> Vec<String> {
     use crate::classes::{Classes, Env, state};
@@ -330,21 +300,15 @@ pub fn grounds_without_ink(base: &[Layer], layer: &Layer) -> Vec<String> {
     layers.push(layer.clone());
     let pack = Pack::new(&layers);
     let mut out = Vec::new();
-    for scheme in Scheme::ALL {
-        let Ok((mut classes, _)) = Classes::new(Some(&pack.theme_json(scheme))) else {
-            continue;
-        };
+    if let Ok((mut classes, _)) = Classes::new(Some(&pack.theme_json())) {
         for (key, class) in &layer.variants {
             let (images, class) = split_nine(class);
-            let art = images.iter().any(|n| {
-                pack.images(scheme)
-                    .get(*n)
-                    .is_some_and(|i| i.fill && !i.tint)
-            });
+            let art = images
+                .iter()
+                .any(|n| pack.images().get(*n).is_some_and(|i| i.fill && !i.tint));
             for states in [0, state::HOVERED, state::PRESSED, state::DISABLED] {
                 let env = Env {
                     window: [1280.0, 720.0],
-                    dark: scheme == Scheme::Dark,
                     rtl: false,
                     touch: false,
                     reduce_motion: false,
@@ -354,14 +318,13 @@ pub fn grounds_without_ink(base: &[Layer], layer: &Layer) -> Vec<String> {
                 let fill = r.skin.fill[3] > 0.0 || r.skin.gradient.is_some();
                 if (art || fill) && !r.inked {
                     // The ink to write: a fill role's own `-fg` pair, else
-                    // the theme's text ink; art keeps its colours in both
-                    // schemes, so its ink is one colour the pack writes.
-                    let theme = pack.theme(scheme);
+                    // the theme's text ink.
+                    let theme = pack.theme();
                     let has = |c: &str| theme.get("colors").and_then(|m| m.get(c)).is_some();
                     let ink = match (art, images.first()) {
-                        (true, Some(image)) => format!(
-                            "`text-{image}-fg`, with `colors.{image}-fg` one colour for both schemes"
-                        ),
+                        (true, Some(image)) => {
+                            format!("`text-{image}-fg`, with `colors.{image}-fg` the art's ink")
+                        }
                         _ => {
                             let role = class.split_ascii_whitespace().find_map(|c| {
                                 let c = c.rsplit(':').next()?.strip_prefix("bg-")?;
@@ -374,13 +337,12 @@ pub fn grounds_without_ink(base: &[Layer], layer: &Layer) -> Vec<String> {
                         }
                     };
                     out.push(format!(
-                        "variants.{key}: paints {} but sets no ink for that ground ({}): use {ink}",
+                        "variants.{key}: paints {} but sets no ink for that ground: use {ink}",
                         if art {
                             "art in its own colours"
                         } else {
                             "a fill"
-                        },
-                        scheme.name()
+                        }
                     ));
                     break;
                 }

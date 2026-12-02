@@ -8,7 +8,7 @@
     "press": { "dy": 1 },
     "hover": { "toward": "#ffffff", "t": 0.08 }
   },
-  "scheme": "light",
+  "tone": "light",
   "faces": {
     "button": { "hue": "n", "l": [0.98, 0.95], "c": 0.01 },
     "panel": { "hue": "n", "l": [0.99, 0.97], "c": 0.005 },

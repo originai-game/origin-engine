@@ -105,10 +105,6 @@ struct El {
     /// `group-data-*:` variants read; 0 none.
     attrs: Vec<Box<str>>,
     data: u32,
-    /// It is drawn in the other scheme than the page's: its nearest
-    /// `scheme-dark` or `scheme-light`, its own or an ancestor's, names
-    /// it ([`crate::classes::OTHER_SCHEME`]).
-    other: bool,
     /// The paragraph it is laid out in ([`para`]), `NONE` for none; and a
     /// paragraph's own members.
     inline: u32,
@@ -280,8 +276,6 @@ pub struct Tree {
     data_dirty_subtrees: Vec<u32>,
     /// Current paragraph base writing direction is right-to-left.
     rtl: bool,
-    /// The scheme the page's records are resolved in ([`Tree::set_resolver`]).
-    page_dark: bool,
     /// The string tables op batches named (op 12), for the host to
     /// register ([`Tree::take_strings`]).
     strings: Vec<String>,
@@ -316,9 +310,9 @@ pub struct Tree {
     /// The `<Particles>` nodes' tick and which wait for their emitter
     /// ([`particles`]).
     particles: particles::Clock,
-    /// The theme colours toned icons have asked for, by role and whether
-    /// in the other scheme, resolved once a resolver ([`Tree::tone`]).
-    tone_colors: std::cell::RefCell<std::collections::HashMap<(Box<str>, bool), Rgba>>,
+    /// The theme colours toned icons have asked for, by role, resolved
+    /// once a resolver ([`Tree::tone`]).
+    tone_colors: std::cell::RefCell<std::collections::HashMap<Box<str>, Rgba>>,
 }
 
 /// What an element passes down in a frame, as motion shows it: its
@@ -481,7 +475,6 @@ impl Tree {
             data_dirty_nodes: Vec::new(),
             data_dirty_subtrees: Vec::new(),
             rtl: false,
-            page_dark: false,
             strings: Vec::new(),
             motion: crate::motion::Motion::new(),
             time: 0.0,

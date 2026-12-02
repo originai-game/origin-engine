@@ -141,8 +141,7 @@ export function mountShell(world: World, playingHud?: () => UiChild, playingTouc
       return rows;
     };
     // Only built-in screens and controls: each brings its own ground, motion
-    // and focus. TitleScreen and MainMenuScreen set scheme-dark over key art;
-    // the rest inherit the game's configured theme scheme.
+    // and focus.
     return <View class="absolute inset-0 overflow-hidden" focusGroup="wrap" focusMemory label={shellConfig.name}>
       {Object.entries(screenRoutes).map(([name, Screen]) => <Show when={view() === name}>
         <View class="absolute inset-0" modal onAction={{ back: () => send("back") }}><Screen /></View>

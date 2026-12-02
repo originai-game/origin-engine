@@ -21,14 +21,13 @@ function Target(props: EffectSheetProps) {
 
 export function EffectSheet(props: EffectSheetProps) {
   return (
-    <View class="scheme-dark absolute inset-0 bg-linear-to-b from-surface to-bg items-center justify-center">
+    <View class="absolute inset-0 bg-linear-to-b from-stage-surface to-stage items-center justify-center">
       <Flourish kind={props.kind} rarity={props.rarity} shots={[{ id: "1" }]}>
         <Target {...props} />
       </Flourish>
-      {/* The gallery's caption sits on the pack's ground, clear of the effect's light. */}
-      <View class="absolute bottom-0 inset-x-0 h-md bg-bg" />
-      <View class="absolute bottom-0 inset-x-0 h-md bg-scrim" />
-      <Text class="absolute bottom-3xl text-sm text-fg-muted">{`Flourish · ${props.kind}${props.rarity ? ` · ${props.rarity}` : ""}`}</Text>
+      {/* The gallery's caption sits on the stage, clear of the effect's light. */}
+      <View class="absolute bottom-0 inset-x-0 h-md bg-stage" />
+      <Text class="absolute bottom-3xl text-sm text-stage-muted">{`Flourish · ${props.kind}${props.rarity ? ` · ${props.rarity}` : ""}`}</Text>
     </View>
   );
 }

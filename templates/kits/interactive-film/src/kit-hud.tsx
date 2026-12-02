@@ -66,7 +66,7 @@ export function renderFilmHud(world: World) {
   return (
     <View class="absolute inset-0 pointer-events-none">
       <HudDock slot="film-status" fallbackZone="top-start" class="max-w-pane-sm">
-        <HudPlate variant="tactical" accent="start" tone="gold" class="scheme-dark gap-y-1.5">
+        <HudPlate variant="tactical" accent="start" tone="gold" class="gap-y-1.5">
           <Show when={chapterText() !== ""}>
             <Text class="text-base font-semibold leading-snug text-fg">{chapterText()}</Text>
           </Show>
@@ -95,7 +95,7 @@ export function renderFilmHud(world: World) {
       </HudDock>
       <Show when={toastTitle() !== ""}>
         <HudDock slot="film-feedback" fallbackZone="top-center" class="max-w-pane-xs">
-          <HudPlate variant="minimal" side="center" class="scheme-dark gap-y-0.5 items-center">
+          <HudPlate variant="minimal" side="center" class="gap-y-0.5 items-center">
             <Text class={`text-sm font-bold uppercase tracking-label text-center ${toastToneClass(hud().toastTone)}`}>
               {toastTitle()}
             </Text>
@@ -106,11 +106,9 @@ export function renderFilmHud(world: World) {
         </HudDock>
       </Show>
       <HudDock slot="film-branches" fallbackZone="top-end" order={-5}>
-        <View class="scheme-dark">
-          <Button onPress={() => sendShell(world, "flowchart")} label={t("film.hud.chart")}>
-            <Text>{t("film.hud.chart")}</Text>
-          </Button>
-        </View>
+        <Button onPress={() => sendShell(world, "flowchart")} label={t("film.hud.chart")}>
+          <Text>{t("film.hud.chart")}</Text>
+        </Button>
       </HudDock>
     </View>
   );

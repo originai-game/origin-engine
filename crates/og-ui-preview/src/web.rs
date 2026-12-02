@@ -188,11 +188,10 @@ pub fn og_ui_preview_surface(
 }
 
 /// The page's media answers and the settings a game's `UiDesc`, locale and
-/// player would give: the scheme, `prefers-contrast: more`, reduced motion,
+/// player would give: `prefers-contrast: more`, reduced motion,
 /// a coarse pointer, the text size, the writing direction and the locale.
 #[wasm_bindgen]
 pub fn og_ui_preview_settings(
-    dark: bool,
     high_contrast: bool,
     reduced_motion: bool,
     coarse_pointer: bool,
@@ -207,7 +206,6 @@ pub fn og_ui_preview_settings(
         v.coarse_pointer = coarse_pointer;
         s.preview.set_viewport(v);
         s.preview.set_settings(Settings {
-            dark,
             text_scale: if text_scale > 0.0 { text_scale } else { 1.0 },
             rtl,
             language,

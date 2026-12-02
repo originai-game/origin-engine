@@ -198,6 +198,6 @@ pub(crate) mod color;
 mod compile;
 pub use color::{
     ColorVariant, INKS, Lch, PaletteSpec, composite_over, contrast, generate_palette, hex, lch,
-    palettes_from_seed_css, solve, solve_ink, solve_on_fill,
+    palette_from_seed_css, solve, solve_ink, solve_on_fill,
 };
 pub use compile::{SLOT_DIMENSIONS, compile};

@@ -78,7 +78,7 @@ interface Entry {
 
 function renderEntries(entries: () => Entry[]) {
   return (
-    <View class={`scheme-dark items-center gap-sm max-w-pane-lg rounded-panel ${packClass("Plate", "frame")}`}>
+    <View class={`items-center gap-sm max-w-pane-lg rounded-panel ${packClass("Plate", "frame")}`}>
       <For each={entries()} key={(l) => l.id}>
         {(l) => (
           <View class="group/line items-center gap-0.5" data-past={l().past}>
@@ -113,8 +113,8 @@ function renderEntries(entries: () => Entry[]) {
 
 /**
  * The latest lines at the foot (or top, for `position: "top"` WebVTT cues) of
- * the screen, centred in HUD type over a soft dark band: the speaker in gold
- * small capitals over the words in white, with rich inline spans. Only older
+ * the screen, centred in HUD type on the theme's plate: the speaker in gold
+ * small capitals over the words, with rich inline spans. Only older
  * history entries in `lines` step back smaller; simultaneous caption tracks
  * (such as bilingual subtitles) draw at full legibility together.
  */

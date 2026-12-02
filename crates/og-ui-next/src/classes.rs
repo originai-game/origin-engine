@@ -21,12 +21,6 @@ use rustc_hash::FxHashMap;
 
 pub use nsh_tailwind::tailwind::{is_ultrawide, state};
 
-/// The [`Env::states`] bit that asks for an element's record in the other
-/// scheme than the page's: it or an ancestor carries `scheme-dark` or
-/// `scheme-light` and the page is in the other one. NSH's state bits stop
-/// below it; a resolver strips it before NSH sees the states.
-pub const OTHER_SCHEME: u16 = 1 << 15;
-
 /// Sentinel sRGB colour used to detect inherited `currentColor` usages
 /// resolved by `nsh-tailwind` when an element specifies no `text-*` of its own.
 /// Its RGB triplet `(1, 2, 3)` is checked via `c.0 >> 8 == CURRENT_RGB`, while
@@ -39,7 +33,6 @@ pub(super) const CURRENT_SENTINEL: Color = Color((CURRENT_RGB << 8) | 0xff);
 pub struct Env {
     /// The UI's box, CSS px (breakpoints).
     pub window: [f32; 2],
-    pub dark: bool,
     pub rtl: bool,
     /// The player touches the screen (`pointer-coarse:`).
     pub touch: bool,
@@ -55,7 +48,7 @@ pub struct Classes {
     lists: FxHashMap<Box<str>, Parsed>,
     /// The pack's variant class strings by `Component.slot[.variant]`.
     variants: std::collections::BTreeMap<String, String>,
-    /// The pack's nine-slice images by name, in the scheme ([`nine_slice`]).
+    /// The pack's nine-slice images by name ([`nine_slice`]).
     images: std::collections::BTreeMap<String, Slice>,
     materials: std::collections::BTreeMap<String, Option<og_draw::paint::PaintMaterial>>,
     emitters: std::collections::BTreeMap<String, Option<u64>>,
@@ -67,10 +60,10 @@ pub struct Classes {
     container_widths: Vec<f32>,
     /// Whether any parsed class depends on `ultrawide:`.
     ultrawide: bool,
-    /// The placeholder ink a field without its own takes, per scheme
-    /// (light, dark): the theme's `fg-muted`, which the ink solver holds
-    /// on every ground. `None` until first read.
-    placeholder: [Option<Option<Rgba>>; 2],
+    /// The placeholder ink a field without its own takes: the theme's
+    /// `fg-muted`, which the ink solver holds on every ground. `None` until
+    /// first read.
+    placeholder: Option<Option<Rgba>>,
 }
 
 /// Whether `class` is a pack-slot token (`@Component.slot[.variant]`, starting
@@ -99,8 +92,6 @@ struct Parsed {
     /// Resource utilities projected to independent z-index lists so NSH
     /// applies its own variant and order rules to each resource kind.
     resources: [(Vec<Box<str>>, Option<ClassList>); 4],
-    /// Its last `scheme-dark` (true) or `scheme-light`.
-    scheme: Option<bool>,
     /// Its last `stagger-<step>[/<cap>]`, in seconds.
     stagger: Option<[f32; 2]>,
     /// It has `transition-count`.
@@ -164,9 +155,8 @@ pub fn nine_slice(image: &NineSlice, texture: u32) -> Slice {
 
 impl Classes {
     /// Tailwind's default theme extended by `theme_json` (NSH's
-    /// `Theme::from_json` keys, one scheme's: the pack layer splits
-    /// `{ light, dark }` before it reaches here). Answers the theme and the
-    /// entries it left out.
+    /// `Theme::from_json` keys). Answers the theme and the entries it left
+    /// out.
     pub fn new(theme_json: Option<&str>) -> Result<(Classes, Vec<String>), String> {
         let (theme, ignored) = match theme_json {
             Some(json) => Theme::from_json_lenient(json).map_err(|e| e.0)?,
@@ -184,7 +174,7 @@ impl Classes {
                 widths: Vec::new(),
                 container_widths: Vec::new(),
                 ultrawide: false,
-                placeholder: [None; 2],
+                placeholder: None,
             },
             ignored,
         ))
@@ -200,27 +190,27 @@ impl Classes {
 
     /// The pack's nine-slice images by name ([`nine_slice`]): a
     /// `nine-<name>` class draws its image as the box's, under any variant
-    /// (the variant is not read: a pack splits its images by scheme
-    /// itself); the last one named wins.
+    /// (the variant is not read); the last one named wins.
     pub fn set_images(&mut self, images: std::collections::BTreeMap<String, Slice>) {
         self.images = images;
     }
 
-    /// Pack resources in this scheme, including declared but unloaded ones
+    /// Pack resources, including declared but unloaded ones
     /// when checking classes without a renderer. Explicit node props win;
     /// `*-none` removes a class resource.
     pub fn set_effects(
         &mut self,
         pack: &crate::pack::Pack,
-        scheme: crate::pack::Scheme,
         material: impl Fn(&str) -> Option<og_draw::paint::PaintMaterial>,
         emitter: impl Fn(&str) -> Option<u64>,
     ) {
-        self.materials = pack.materials[scheme as usize]
+        self.materials = pack
+            .materials
             .iter()
             .map(|(name, src)| (name.clone(), material(src)))
             .collect();
-        self.emitters = pack.emitters[scheme as usize]
+        self.emitters = pack
+            .emitters
             .iter()
             .map(|(name, src)| (name.clone(), emitter(src)))
             .collect();
@@ -297,7 +287,7 @@ impl Classes {
             let expanded = self.expand(classes);
             let mut rest = String::new();
             let mut resources: [(Vec<Box<str>>, String); 4] = Default::default();
-            let (mut scheme, mut stag, mut count) = (None, None, false);
+            let (mut stag, mut count) = (None, false);
             let mut glide = None;
             for class in expanded
                 .as_deref()
@@ -305,24 +295,7 @@ impl Classes {
                 .split_ascii_whitespace()
             {
                 let (variants, utility) = class.rsplit_once(':').unwrap_or(("", class));
-                // The scheme a subtree's art is drawn in (Tailwind's
-                // `color-scheme` utilities), unconditional.
                 match class {
-                    "scheme-dark" => {
-                        scheme = Some(true);
-                        continue;
-                    }
-                    "scheme-light" => {
-                        scheme = Some(false);
-                        continue;
-                    }
-                    // The scheme of the element's parent again, over one
-                    // a slot or an earlier class named (`color-scheme:
-                    // normal`).
-                    "scheme-normal" => {
-                        scheme = None;
-                        continue;
-                    }
                     // A number in its text rolls to a new one on its
                     // transition's curve (the tree's counts).
                     "transition-count" => {
@@ -378,7 +351,6 @@ impl Classes {
                 Parsed {
                     list,
                     resources,
-                    scheme,
                     stagger: stag,
                     count,
                     glide,
@@ -475,10 +447,6 @@ impl Classes {
                     .ok()
             })
         };
-        let env = Env {
-            states: env.states & !OTHER_SCHEME,
-            ..*env
-        };
         let expanded = self.expand(classes);
         let mut groups = Vec::new();
         let mut containers = Vec::new();
@@ -496,12 +464,10 @@ impl Classes {
             }
         }
         let parsed = self.parsed(classes);
-        let (list, resources, scheme) =
-            (parsed.list.clone(), parsed.resources.clone(), parsed.scheme);
+        let (list, resources) = (parsed.list.clone(), parsed.resources.clone());
         let (stag, count, glide) = (parsed.stagger, parsed.count, parsed.glide.clone());
         let cx = Context {
             env: ClassEnvironment {
-                dark: env.dark,
                 pointer: if env.touch {
                     tailwind::Pointer::Coarse
                 } else {
@@ -579,11 +545,9 @@ impl Classes {
             record.space.x = margin(K::MarginRight, &space.x).map(|m| (m.right, left));
             record.space.y = margin(K::MarginBottom, &space.y).map(|m| (m.bottom, space.reverse_y));
         }
-        record.scheme = scheme;
         record.stagger = stag;
         record.count = count;
         record.glide = glide;
-        record.dark = env.dark;
         for (kind, (names, list)) in resources.into_iter().enumerate() {
             let Some(list) = list else { continue };
             let mut stand = Style::default();
@@ -616,26 +580,24 @@ impl Classes {
             }
         }
         if record.skin.placeholder.is_none() {
-            record.skin.placeholder = self.placeholder(&env);
+            record.skin.placeholder = self.placeholder(env);
         }
         record
     }
 
-    /// The theme's placeholder ink in `env`'s scheme: `fg-muted`, held on
-    /// every ground, where half the field's ink alpha read too faint on
-    /// dark art.
+    /// The theme's placeholder ink: `fg-muted`, held on every ground,
+    /// where half the field's ink alpha read too faint on dark art.
     fn placeholder(&mut self, env: &Env) -> Option<Rgba> {
-        let i = usize::from(env.dark);
-        if let Some(c) = self.placeholder[i] {
+        if let Some(c) = self.placeholder {
             return c;
         }
-        self.placeholder[i] = Some(None);
+        self.placeholder = Some(None);
         let env = Env { states: 0, ..*env };
         let c = self
             .record_styled("placeholder:text-fg-muted", "", &env)
             .skin
             .placeholder;
-        self.placeholder[i] = Some(c);
+        self.placeholder = Some(c);
         c
     }
 }

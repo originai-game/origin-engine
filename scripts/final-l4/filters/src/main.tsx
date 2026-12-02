@@ -128,6 +128,5 @@ export default og.game({
   commands: {
     scene: (world, args) => scene(world, args[0] ?? "all", args[1] !== "plain"),
     pack: (world, args) => pack(world, args[0] ?? "default"),
-    scheme: (world, args) => og.ui.configure(world, { scheme: args[0] === "light" ? "light" : "dark" }),
   },
 });

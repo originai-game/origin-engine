@@ -1,17 +1,17 @@
-//! Tailwind CSS classes (`class="flex-row gap-4 p-4 bg-white dark:bg-zinc-900"`),
+//! Tailwind CSS classes (`class="flex-row gap-4 p-4 bg-white hover:bg-zinc-100"`),
 //! resolved in Rust: each distinct class string is parsed once into rules
 //! (cached), and applied to a node's style whenever its variants may have
-//! changed (appearance, window width, press / hover / focus, group
-//! states). JS only passes the string.
+//! changed (window width, press / hover / focus, group states). JS only
+//! passes the string.
 //!
 //! Utilities later in the string win over earlier ones, so components can
 //! take a `class` prop and append it (no `tailwind-merge`). Variant
 //! utilities apply after plain ones, ordered by Tailwind's variant order
-//! (`hover:` before `active:`, breakpoints ascending, `dark:` last).
+//! (`hover:` before `active:`, breakpoints ascending).
 //!
 //! Each class string is parsed once into rules, cached in an LRU of up to
-//! 4096 strings, with what the rules depend on (appearance, window width and
-//! height, direction, the node's own states, a group's states, sibling
+//! 4096 strings, with what the rules depend on (window width and height,
+//! direction, the node's own states, a group's states, sibling
 //! position, reduce motion, the `data-*` attributes it or a group shows): the core
 //! (`core/classes.rs`) resolves a node again only when one of those changes. Interaction states are reported by the platforms
 //! only for the bits a node's classes read (`MountItem::TrackStates`), and
@@ -122,8 +122,6 @@ pub mod position {
 /// What resolved classes depend on, so the core knows when to resolve
 /// them again.
 pub mod deps {
-    /// Light or dark appearance.
-    pub const DARK: u16 = 1;
     /// The window width (breakpoints, `w-screen`).
     pub const WIDTH: u16 = 2;
     /// The window's orientation or height (`landscape:`, `h-screen`).
@@ -204,8 +202,6 @@ pub enum Pointer {
 /// The environment variants depend on, set by the engine.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct ClassEnvironment {
-    /// Dark appearance.
-    pub dark: bool,
     /// The platform.
     pub platform: Platform,
     /// The user asked for less motion.
@@ -219,7 +215,7 @@ pub struct ClassEnvironment {
 /// What a node's classes are matched against: the core builds it per
 /// node; tools resolve classes outside a tree with one of their own.
 pub struct Context<'a> {
-    /// The appearance, platform and motion setting.
+    /// The platform, motion setting, pointer and terminal.
     pub env: ClassEnvironment,
     /// The window (root view) size.
     pub window: Size<Points>,
@@ -301,7 +297,6 @@ struct ContainerCond {
 /// Conditions of one rule (all must hold).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Condition {
-    dark: Option<bool>,
     min_width: Option<f32>,
     max_width: Option<f32>,
     landscape: Option<bool>,
@@ -344,8 +339,7 @@ pub(crate) struct Condition {
 impl Condition {
     fn matches(&self, cx: &Context<'_>, data: Data<'_>, container: Container<'_>) -> bool {
         let (w, h) = (cx.window.width.0, cx.window.height.0);
-        if self.dark.is_some_and(|d| d != cx.env.dark)
-            || self.platform.is_some_and(|p| p != cx.env.platform)
+        if self.platform.is_some_and(|p| p != cx.env.platform)
             || self.pointer.is_some_and(|p| p != cx.env.pointer)
             || self.terminal.is_some_and(|t| t != cx.env.terminal)
             || self.rtl.is_some_and(|r| r != cx.rtl)
@@ -440,9 +434,6 @@ impl Condition {
         let mut d = 0;
         if self.density.is_some() {
             d |= deps::DATA | deps::DEVICE | deps::WIDTH | deps::HEIGHT;
-        }
-        if self.dark.is_some() {
-            d |= deps::DARK;
         }
         if self.min_width.is_some() || self.max_width.is_some() {
             d |= deps::WIDTH;
@@ -623,8 +614,7 @@ pub(crate) mod rank {
     pub(crate) const PHONE_LANDSCAPE: Key = Key::new(67);
     pub(crate) const LTR: Key = Key::new(68);
     pub(crate) const RTL: Key = Key::new(69);
-    pub(crate) const DARK: Key = Key::new(70);
-    /// Tailwind's pointer variants, after `dark:` as it registers them.
+    /// Tailwind's pointer variants.
     pub(crate) const POINTER_COARSE: Key = Key::new(71);
     pub(crate) const POINTER_FINE: Key = Key::new(72);
     /// NSH's platform variants, after Tailwind's.
@@ -677,17 +667,15 @@ impl Rule {
     }
 
     /// [`Rule::new`], also requiring the nearest ancestor group `group`
-    /// (`""`: unnamed) in its states, and dark appearance when `dark`.
+    /// (`""`: unnamed) in its states.
     pub(crate) fn with(
         states: u16,
         group: Option<(&str, u16)>,
-        dark: bool,
         rank: Rank,
         decls: Vec<Decl>,
     ) -> Self {
         let mut rule = Self::new(states, rank, decls);
         rule.cond.group = group.map(|(name, states)| (name.into(), states));
-        rule.cond.dark = dark.then_some(true);
         rule
     }
 }
@@ -1060,7 +1048,7 @@ impl ClassList {
             }
             important |= rule.important;
             for decl in &rule.decls {
-                decl.apply(cx.env.dark, rule.important, style, props, &mut parts);
+                decl.apply(rule.important, style, props, &mut parts);
             }
             let background = rule.decls.iter().any(Decl::sets_background_color);
             if rule.cond.interactive() {
@@ -1070,7 +1058,7 @@ impl ClassList {
                 }
                 state_image |= rule.decls.iter().any(Decl::sets_background_image);
             } else if background {
-                // A later rule's color (`dark:bg-*`) is not feedback.
+                // A later rule's color (`md:bg-*`) is not feedback.
                 state_background = false;
             }
         }
@@ -1108,7 +1096,7 @@ impl ClassList {
             {
                 if rule.cond.matches(cx, data, container) {
                     for decl in &rule.decls {
-                        decl.apply(cx.env.dark, rule.important, style, props, &mut parts);
+                        decl.apply(rule.important, style, props, &mut parts);
                     }
                 }
             }
@@ -1157,7 +1145,7 @@ impl ClassList {
                 continue;
             }
             for decl in &rule.decls {
-                if let Some(c) = decl.sets_text_color(cx.env.dark) {
+                if let Some(c) = decl.sets_text_color() {
                     out[usize::from(rule.important)] = c;
                 }
             }
@@ -1291,12 +1279,6 @@ pub fn parse(theme: &Theme, classes: &str) -> ClassList {
     for token in classes.split_ascii_whitespace() {
         match parse_token(theme, token) {
             Some(Token::Rule(rule)) => list.add(rule),
-            Some(Token::Themed(rule, dark)) => {
-                list.add(rule);
-                if let Some(dark) = dark {
-                    list.add(*dark);
-                }
-            }
             Some(Token::Density(rules)) => {
                 for rule in rules {
                     list.add(rule);
@@ -1323,8 +1305,6 @@ pub fn parse(theme: &Theme, classes: &str) -> ClassList {
 
 enum Token {
     Rule(Rule),
-    /// A utility naming theme tokens: one rule, or one per appearance.
-    Themed(Rule, Option<Box<Rule>>),
     Density(Vec<Rule>),
     Group(Box<str>),
     /// Origin Engine: `@container` (`""`) or `@container/<name>`.
@@ -1478,8 +1458,7 @@ fn ignored(utility: &str) -> bool {
 }
 
 /// `utility` naming theme tokens (`bg-primary`, `rounded-(--radius)`):
-/// parsed with their light and their dark values; two rules of the same
-/// rank when those differ, so later utilities still win in both.
+/// parsed with their values into one rule.
 fn themed(
     theme: &Theme,
     cond: Condition,
@@ -1487,39 +1466,17 @@ fn themed(
     important: bool,
     utility: &str,
 ) -> Option<Token> {
-    let tokens = theme.tokens();
-    let pseudo = Condition {
-        placeholder: cond.placeholder,
-        selection: cond.selection,
-        ..Condition::default()
-    };
-    let parse = |dark: bool| {
-        let decls = utilities::parse(theme, &tokens.substitute(utility, dark)?)?;
-        (!pseudo.pseudo() || pseudo.pseudo_color(&decls).is_some()).then_some(decls)
-    };
-    let rule = |cond: Condition, decls: Vec<Decl>| Rule {
+    let decls = utilities::parse(theme, &theme.tokens().substitute(utility)?)?;
+    if cond.pseudo() && cond.pseudo_color(&decls).is_none() {
+        return None;
+    }
+    Some(Token::Rule(Rule {
         cond,
         decls,
-        rank: rank.clone(),
+        rank,
         important,
         theme: true,
-    };
-    // `dark:bg-primary` only needs the dark values.
-    if cond.dark == Some(true) {
-        return Some(Token::Themed(rule(cond, parse(true)?), None));
-    }
-    let (light, dark) = (parse(false)?, parse(true)?);
-    if light == dark {
-        return Some(Token::Themed(rule(cond, light), None));
-    }
-    let mut dark_cond = cond.clone();
-    dark_cond.dark = Some(true);
-    let mut light_cond = cond;
-    light_cond.dark = Some(false);
-    Some(Token::Themed(
-        rule(light_cond, light),
-        Some(Box::new(rule(dark_cond, dark))),
-    ))
+    }))
 }
 
 /// Boolean `data-open:` and equality `data-[state=open]:` selectors.
@@ -1714,10 +1671,6 @@ fn variant(theme: &Theme, v: &str, cond: &mut Condition) -> Option<Key> {
         "rtl" => {
             cond.rtl = Some(true);
             rank::RTL
-        }
-        "dark" => {
-            cond.dark = Some(true);
-            rank::DARK
         }
         "ios" => {
             cond.platform = Some(Platform::Ios);

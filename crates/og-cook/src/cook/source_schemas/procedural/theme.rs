@@ -66,10 +66,12 @@ input! {
         /// Any independent literal CSS colour.
         danger: Option<String>,
         variant: Option<String>,
-        scheme: Option<ThemeScheme>,
+        /// Whether the theme's one palette is a dark or a light one: how the
+        /// palette engine derives it. Unset is dark.
+        tone: Option<ThemeTone>,
     }
 }
-words!(ThemeScheme { Light, Dark });
+words!(ThemeTone { Light, Dark });
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(crate = "og_core::reflect::source::schemars")]

@@ -23,8 +23,6 @@ export interface ScreenStageProps {
   glass?: boolean | undefined;
   /** Atmospheric mood wash (`Screen.mood.*`) rendered behind stage content (`"neutral"`, `"victory"`, `"defeat"`, `"accent"`). */
   mood?: ScreenMood | undefined;
-  /** Force a colour scheme on this screen (`"dark"` over key art or dimmed gameplay). */
-  scheme?: "dark" | "light" | undefined;
   /** Custom background layer rendered between key art and veil. */
   background?: (() => UiChild) | undefined;
   /** Optional in-flow top header region (Back button, title, page actions). */
@@ -116,7 +114,6 @@ export function ScreenStage(props: ScreenStageProps) {
   const measure = () => props.measure ?? rule().measure;
   const hasAside = () => Boolean(props.aside) && (props.showAside ?? rule().showAside);
   const hasFooter = () => Boolean(props.footer) && (props.showFooter ?? rule().showFooter);
-  const schemeClass = () => (props.scheme === "dark" ? "scheme-dark" : props.scheme === "light" ? "scheme-light" : "");
   const isTwoRegion = () => {
     const arr = arrangement();
     return arr === "rail-start" || arr === "rail-end" || arr === "split";
@@ -151,7 +148,7 @@ export function ScreenStage(props: ScreenStageProps) {
 
   return (
     <View
-      class={`absolute inset-0 overflow-hidden text-fg ${schemeClass()} ${packClass("Screen", "frame")} ${props.class ?? ""}`}
+      class={`absolute inset-0 overflow-hidden text-fg ${packClass("Screen", "frame")} ${props.class ?? ""}`}
       data-screen={props.screen}
       data-arrangement={arrangement()}
       data-mood={props.mood}

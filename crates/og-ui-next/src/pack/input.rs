@@ -5,7 +5,7 @@ use og_core::reflect::source::schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-/// One style layer. Class resolution, CSS parsing, scheme-pair semantics,
+/// One style layer. Class resolution, CSS parsing,
 /// slot names and referenced content are checked by the pack domain validator.
 #[derive(Clone, Deserialize, Serialize)]
 #[cfg_attr(feature = "source", derive(JsonSchema))]
@@ -18,7 +18,9 @@ use std::collections::BTreeMap;
 pub struct PackInput<R = String> {
     /// Ignored author annotation, deliberately arbitrary JSON data.
     pub about: Option<serde_json::Value>,
-    pub scheme: Option<Scheme>,
+    /// Whether the layer's one palette is a dark or a light one: how seeds
+    /// derive it. Unset takes the layers under it (the default pack's is dark).
+    pub tone: Option<Tone>,
     pub seeds: Option<Seeds>,
     pub theme: Option<Theme>,
     pub contrast: Option<Theme>,
@@ -36,15 +38,15 @@ pub struct PackInput<R = String> {
     pub icon_set: Option<R>,
     /// Named nine-slice art; names are kebab-case.
     #[serde(default)]
-    pub images: BTreeMap<String, Adaptive<NineSlice<R>>>,
+    pub images: BTreeMap<String, NineSlice<R>>,
     /// Named subtree shaders; parameters belong to each checked material.
     #[serde(default)]
     #[cfg_attr(feature = "source", schemars(extend("x-og-ref-kinds" = ["ui-material"])))]
-    pub materials: BTreeMap<String, Adaptive<R>>,
+    pub materials: BTreeMap<String, R>,
     /// Named UI particle resources; seed, delay and restart belong to the node.
     #[serde(default)]
     #[cfg_attr(feature = "source", schemars(extend("x-og-ref-kinds" = ["particles"])))]
-    pub emitters: BTreeMap<String, Adaptive<R>>,
+    pub emitters: BTreeMap<String, R>,
     /// An event maps to a sound; a Component.slot[.variant] maps to events.
     #[serde(default)]
     pub sounds: BTreeMap<String, SoundBinding<R>>,
@@ -63,77 +65,9 @@ pub struct PackInput<R = String> {
     schemars(crate = "og_core::reflect::source::schemars")
 )]
 #[serde(rename_all = "lowercase")]
-pub enum Scheme {
+pub enum Tone {
     Light,
     Dark,
-}
-
-#[derive(Clone, Serialize)]
-#[cfg_attr(feature = "source", derive(JsonSchema))]
-#[cfg_attr(
-    feature = "source",
-    schemars(crate = "og_core::reflect::source::schemars")
-)]
-#[serde(deny_unknown_fields)]
-pub struct Schemes<T> {
-    pub light: T,
-    pub dark: T,
-}
-
-impl<'de, T: Deserialize<'de>> Deserialize<'de> for Schemes<T> {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct Visitor<T>(std::marker::PhantomData<T>);
-        impl<'de, T: Deserialize<'de>> serde::de::Visitor<'de> for Visitor<T> {
-            type Value = Schemes<T>;
-
-            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-                f.write_str("an object with light and dark fields")
-            }
-
-            fn visit_map<A: serde::de::MapAccess<'de>>(
-                self,
-                map: A,
-            ) -> Result<Self::Value, A::Error> {
-                #[derive(Deserialize)]
-                #[serde(deny_unknown_fields)]
-                struct Fields<T> {
-                    light: T,
-                    dark: T,
-                }
-                let Fields { light, dark } =
-                    Fields::deserialize(serde::de::value::MapAccessDeserializer::new(map))?;
-                Ok(Schemes { light, dark })
-            }
-        }
-        // Derived struct readers also accept a sequence: [size, leading]
-        // must remain a shared FontSize, never light=size and dark=leading.
-        deserializer.deserialize_map(Visitor(std::marker::PhantomData))
-    }
-}
-
-/// A shared value or an explicit complete light/dark pair.
-#[derive(Clone, Deserialize, Serialize)]
-#[cfg_attr(feature = "source", derive(JsonSchema))]
-#[cfg_attr(
-    feature = "source",
-    schemars(crate = "og_core::reflect::source::schemars")
-)]
-#[serde(untagged)]
-pub enum Adaptive<T> {
-    Schemes(Schemes<T>),
-    Shared(T),
-}
-
-impl<T> Adaptive<T> {
-    pub fn at(&self, scheme: super::Scheme) -> &T {
-        match self {
-            Self::Shared(value) => value,
-            Self::Schemes(sides) => match scheme {
-                super::Scheme::Light => &sides.light,
-                super::Scheme::Dark => &sides.dark,
-            },
-        }
-    }
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -144,21 +78,21 @@ impl<T> Adaptive<T> {
 )]
 #[serde(deny_unknown_fields)]
 pub struct Seeds {
-    pub primary: Option<Adaptive<String>>,
-    pub accent: Option<Adaptive<String>>,
-    pub neutral: Option<Adaptive<String>>,
-    pub danger: Option<Adaptive<String>>,
-    pub warn: Option<Adaptive<String>>,
-    pub success: Option<Adaptive<String>>,
-    pub info: Option<Adaptive<String>>,
-    pub team: Option<Adaptive<String>>,
-    pub hud: Option<Adaptive<String>>,
+    pub primary: Option<String>,
+    pub accent: Option<String>,
+    pub neutral: Option<String>,
+    pub danger: Option<String>,
+    pub warn: Option<String>,
+    pub success: Option<String>,
+    pub info: Option<String>,
+    pub team: Option<String>,
+    pub hud: Option<String>,
 }
 
-type Scale<T> = Option<Adaptive<BTreeMap<String, Adaptive<T>>>>;
+type Scale<T> = Option<BTreeMap<String, T>>;
 
-/// NSH Tailwind theme sections, as consumed by Theme::from_json after scheme
-/// splitting. Numerical scales are numbers, not arbitrary CSS/JSON values.
+/// NSH Tailwind theme sections, as consumed by Theme::from_json. Numerical
+/// scales are numbers, not arbitrary CSS/JSON values.
 #[derive(Clone, Deserialize, Serialize)]
 #[cfg_attr(feature = "source", derive(JsonSchema))]
 #[cfg_attr(
@@ -174,10 +108,10 @@ pub struct Theme {
     pub size: Scale<DensityLength>,
     /// Base spacing unit in points.
     #[cfg_attr(feature = "source", schemars(extend("x-og-unit" = "pt")))]
-    pub spacing: Option<Adaptive<f32>>,
+    pub spacing: Option<f32>,
     /// Root em in points.
     #[cfg_attr(feature = "source", schemars(extend("x-og-unit" = "pt")))]
-    pub rem: Option<Adaptive<f32>>,
+    pub rem: Option<f32>,
     pub breakpoints: Scale<f32>,
     pub container: Scale<f32>,
     pub font_size: Scale<FontSize>,
@@ -243,7 +177,7 @@ pub enum Palette {
     /// CSS colour string.
     Color(String),
     /// Named shades; DEFAULT is the palette's unqualified colour.
-    Shades(BTreeMap<String, Adaptive<String>>),
+    Shades(BTreeMap<String, String>),
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -290,16 +224,16 @@ pub enum Insets {
 #[serde(deny_unknown_fields)]
 pub struct NineSlice<R = String> {
     #[cfg_attr(feature = "source", schemars(extend("x-og-ref-kinds" = ["texture"])))]
-    pub src: Adaptive<R>,
+    pub src: R,
     #[cfg_attr(feature = "source", schemars(extend("x-og-unit" = "px")))]
-    pub slice: Adaptive<Insets>,
+    pub slice: Insets,
     /// Unset draws at the slice's own widths, in points.
     #[cfg_attr(feature = "source", schemars(extend("x-og-unit" = "pt")))]
-    pub width: Option<Adaptive<Insets>>,
+    pub width: Option<Insets>,
     /// Unset paints the centre.
-    pub fill: Option<Adaptive<bool>>,
-    pub repeat: Option<Adaptive<Repeat>>,
-    pub tint: Option<Adaptive<bool>>,
+    pub fill: Option<bool>,
+    pub repeat: Option<Repeat>,
+    pub tint: Option<bool>,
     /// The image's size in pixels, `[width, height]`, that `slice` is
     /// measured in: an image put in its place (a generated one of the same
     /// name) is drawn at this size, so the slice stays (`og check`
@@ -448,11 +382,11 @@ impl super::Layer {
     /// Build a native layer from checked fields. References are resolved by
     /// the caller, never guessed relative to a directory or a sibling file.
     pub fn from_input<R>(input: PackInput<R>, id: impl Fn(&R) -> String) -> Result<Self, String> {
-        use super::{Layer, Scheme as S};
+        use super::Layer;
         let mut layer = Layer {
-            scheme: input.scheme.map(|s| match s {
-                Scheme::Light => S::Light,
-                Scheme::Dark => S::Dark,
+            tone: input.tone.map(|t| match t {
+                Tone::Light => super::Tone::Light,
+                Tone::Dark => super::Tone::Dark,
             }),
             fonts: input.fonts.iter().map(&id).collect(),
             icons: input
@@ -489,9 +423,7 @@ impl super::Layer {
                 ("hud", seeds.hud),
             ] {
                 if let Some(value) = value {
-                    layer
-                        .seeds
-                        .push((name.into(), S::ALL.map(|s| value.at(s).clone())));
+                    layer.seeds.push((name.into(), value));
                 }
             }
         }
@@ -507,20 +439,14 @@ impl super::Layer {
                     .as_object_mut()
                     .expect("typed theme")
                     .retain(|_, v| !v.is_null());
-                for (out, scheme) in output.iter_mut().zip(S::ALL) {
-                    *out = super::layer::split(&value, scheme, "theme")?
-                        .as_object()
-                        .expect("typed theme")
-                        .clone();
-                }
+                *output = value.as_object().expect("typed theme").clone();
             }
         }
         for (name, image) in input.images {
             if !super::layer::kebab(&name) {
                 return Err(format!("images.{name}: expected a kebab-case name"));
             }
-            for (out, scheme) in layer.images.iter_mut().zip(S::ALL) {
-                let image = image.at(scheme);
+            {
                 let insets = |v: &Insets| -> Result<[f32; 4], String> {
                     let values = match v {
                         Insets::All(n) => [n.0; 4],
@@ -531,22 +457,15 @@ impl super::Layer {
                     }
                     Ok(values)
                 };
-                out.insert(
+                layer.images.insert(
                     name.clone(),
                     super::NineSlice {
-                        src: id(image.src.at(scheme)),
-                        slice: insets(image.slice.at(scheme))?,
-                        width: image
-                            .width
-                            .as_ref()
-                            .map(|v| insets(v.at(scheme)))
-                            .transpose()?,
-                        fill: image.fill.as_ref().is_none_or(|v| *v.at(scheme)),
-                        tile: image
-                            .repeat
-                            .as_ref()
-                            .is_some_and(|v| matches!(v.at(scheme), Repeat::Tile)),
-                        tint: image.tint.as_ref().is_some_and(|v| *v.at(scheme)),
+                        src: id(&image.src),
+                        slice: insets(&image.slice)?,
+                        width: image.width.as_ref().map(insets).transpose()?,
+                        fill: image.fill.is_none_or(|v| v),
+                        tile: matches!(image.repeat, Some(Repeat::Tile)),
+                        tint: image.tint.is_some_and(|v| v),
                         size: image.size,
                     },
                 );
@@ -562,9 +481,7 @@ impl super::Layer {
                         "{kind}.{name}: expected a kebab-case name other than none"
                     ));
                 }
-                for (out, scheme) in output.iter_mut().zip(S::ALL) {
-                    out.insert(name.clone(), id(resource.at(scheme)));
-                }
+                output.insert(name.clone(), id(&resource));
             }
         }
         let sound = |s: Sound<R>| -> Result<super::Sound, String> {

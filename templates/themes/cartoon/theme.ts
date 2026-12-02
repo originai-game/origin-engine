@@ -1,11 +1,11 @@
 import { file, ref } from '@origingame/engine/author';
 // Cartoon: chunky comic aesthetic with bold ink outlines, punchy orange/blue/gold
 // glossy lipped surfaces (`surface-lip`), crisp high-contrast inks, and bouncy
-// motion (Brawl Stars, Castle Crashers, Rayman Legends). Supports BOTH warm
-// sunlit comic cream light mode AND rich midnight-plum comic dark mode!
+// motion (Brawl Stars, Castle Crashers, Rayman Legends), on warm sunlit comic
+// cream.
 export default file.theme({
-  "about": "Cartoon: chunky comic ink outlines, punchy orange/blue/gold lipped buttons, crisp contrast and bouncy motion in both light and dark modes.",
-  "color": { "source": "#ff7a1a", "accent": "#2563eb", "neutral": "#8a7560", "variant": "vibrant", "scheme": "light" },
+  "about": "Cartoon: chunky comic ink outlines, punchy orange/blue/gold lipped buttons, crisp contrast and bouncy motion on warm comic cream.",
+  "color": { "source": "#ff7a1a", "accent": "#2563eb", "neutral": "#8a7560", "variant": "vibrant", "tone": "light" },
   "material": "flat", "shape": "round", "type": "cartoon", "motion": "bouncy", "ornament": "none", "effects": "sheen", "sound": "cute", "icons": "sticker", "density": "touch",
   "frame": "lipped", "selection": "sticker", "pattern": "sunburst", "heading": "drop", "layout": "centered",
   "pack": {
@@ -41,34 +41,34 @@ export default file.theme({
     },
     "theme": {
       "colors": {
-        "bg": { "light": "#f2e7d2", "dark": "#0c1428" },
-        "bg-subtle": { "light": "#e7d8bc", "dark": "#111d38" },
-        "surface": { "light": "#fbf5e8", "dark": "#172547" },
-        "surface-raised": { "light": "#ffffff", "dark": "#203361" },
-        "layer-1": { "light": "#fbf5e8", "dark": "#172547" },
-        "layer-2": { "light": "#f2e8d5", "dark": "#1c2c54" },
-        "layer-3": { "light": "#e8dac0", "dark": "#233666" },
-        "layer-4": { "light": "#dccaa8", "dark": "#2b427a" },
-        "raised-hi": { "light": "#ffffff", "dark": "#2d4682" },
-        "raised-lo": { "light": "#efe4ce", "dark": "#223566" },
-        "raised-hover-hi": { "light": "#ffffff", "dark": "#365499" },
-        "raised-hover-lo": { "light": "#f7eedd", "dark": "#283f78" },
-        "raised-pressed": { "light": "#e3d4b8", "dark": "#19284d" },
-        "tile": { "light": "#ede0c7", "dark": "#142140" },
-        "tile-pressed": { "light": "#dfd0b2", "dark": "#0e1830" },
-        "border": { "light": "#543f66", "dark": "#38528a" },
-        "border-strong": { "light": "#1e122b", "dark": "#070b17" },
-        "fg": { "light": "#1e122b", "dark": "#fff8eb" },
-        "fg-muted": { "light": "#483559", "dark": "#cbd7f0" },
-        "fg-subtle": { "light": "#5d496e", "dark": "#9eb2d9" },
-        "accent": { "light": "#a83c00", "dark": "#ffa34d" },
-        "accent-fg": { "light": "#ffffff", "dark": "#1a0e26" },
-        "accent-hi": { "light": "#b53d00", "dark": "#ffb024" },
-        "accent-lo": { "light": "#8f2e00", "dark": "#f08e0c" },
-        "accent-fill-fg": { "light": "#ffffff", "dark": "#1a0e26" },
-        "accent-ink": { "light": "#184ea6", "dark": "#7db2ff" },
-        "gold": { "light": "#7a4c00", "dark": "#ffd24c" },
-        "gold-fg": { "light": "#ffffff", "dark": "#211400" }
+        "bg": "#f2e7d2",
+        "bg-subtle": "#e7d8bc",
+        "surface": "#fbf5e8",
+        "surface-raised": "#ffffff",
+        "layer-1": "#fbf5e8",
+        "layer-2": "#f2e8d5",
+        "layer-3": "#e8dac0",
+        "layer-4": "#dccaa8",
+        "raised-hi": "#ffffff",
+        "raised-lo": "#efe4ce",
+        "raised-hover-hi": "#ffffff",
+        "raised-hover-lo": "#f7eedd",
+        "raised-pressed": "#e3d4b8",
+        "tile": "#ede0c7",
+        "tile-pressed": "#dfd0b2",
+        "border": "#543f66",
+        "border-strong": "#1e122b",
+        "fg": "#1e122b",
+        "fg-muted": "#483559",
+        "fg-subtle": "#5d496e",
+        "accent": "#a83c00",
+        "accent-fg": "#ffffff",
+        "accent-hi": "#b53d00",
+        "accent-lo": "#8f2e00",
+        "accent-fill-fg": "#ffffff",
+        "accent-ink": "#184ea6",
+        "gold": "#7a4c00",
+        "gold-fg": "#ffffff"
       }
     }
   }

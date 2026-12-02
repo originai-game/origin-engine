@@ -6,9 +6,9 @@
 use rustc_hash::FxHashMap;
 
 /// The token table: each name's value with every `var()` substituted.
-/// A scheme's blocks (`:root.light`, `:root[data-scheme=dark]`) are kept
-/// apart as that scheme's overlay; [`Tokens::scheme`] builds its table, so
-/// a scheme is a second table, never a cascade.
+/// The high-contrast blocks (`:root[data-contrast=more]`) are kept apart as
+/// each layer's overlay; [`Tokens::table`] builds the table with them, so
+/// high contrast is a second table, never a cascade.
 #[derive(Clone, Debug, Default)]
 pub struct Tokens {
     ids: FxHashMap<Box<str>, u32>,
@@ -18,50 +18,40 @@ pub struct Tokens {
 }
 
 /// One sheet's tokens as read (the defaults, then each pack over them):
-/// its base declarations and each scheme's, raw and in order.
+/// its base declarations and its high-contrast ones, raw and in order.
 #[derive(Clone, Debug, Default)]
 struct Layer {
     base: Decls,
-    schemes: Vec<(Box<str>, Decls)>,
+    contrast: Decls,
 }
 
 type Decls = Vec<(Box<str>, Box<str>)>;
 
-/// The overlay a block's prelude names: `light` for `:root.light` or
-/// `:root[data-scheme=light]`, [`CONTRAST`] for `:root[data-contrast=more]`
-/// and `dark more` for `:root[data-scheme=dark][data-contrast=more]`; none
-/// for a plain block.
-fn scheme_of(prelude: &str) -> Option<String> {
-    let rest = prelude.trim().strip_prefix(":root")?;
-    if let Some(name) = rest.strip_prefix('.') {
-        return Some(name.trim().to_owned());
-    }
-    let (mut scheme, mut more) = (None, false);
-    for attr in rest.split_inclusive(']') {
-        let inner = attr.trim().strip_prefix('[')?.strip_suffix(']')?;
-        let (key, value) = inner.split_once('=')?;
-        let value = value.trim_matches(|c| c == '"' || c == '\'');
-        match key.trim() {
-            "data-scheme" => scheme = Some(value),
-            "data-contrast" if value == CONTRAST => more = true,
-            _ => return None,
-        }
-    }
-    match (scheme, more) {
-        (Some(s), false) => Some(s.to_owned()),
-        (None, true) => Some(CONTRAST.to_owned()),
-        (Some(s), true) => Some(format!("{s} {CONTRAST}")),
-        (None, false) => None,
-    }
+/// Whether a block's prelude is the high-contrast overlay
+/// (`:root[data-contrast=more]`) rather than a plain block.
+fn is_contrast(prelude: &str) -> bool {
+    let Some(rest) = prelude.trim().strip_prefix(":root") else {
+        return false;
+    };
+    let Some(inner) = rest
+        .trim()
+        .strip_prefix('[')
+        .and_then(|r| r.strip_suffix(']'))
+    else {
+        return false;
+    };
+    inner.split_once('=').is_some_and(|(k, v)| {
+        k.trim() == "data-contrast" && v.trim_matches(|c| c == '"' || c == '\'') == CONTRAST
+    })
 }
 
-/// The overlay of `prefers-contrast: more`.
+/// The value of `data-contrast` that selects the high-contrast overlay.
 pub const CONTRAST: &str = "more";
 
 impl Tokens {
     /// The custom properties declared in `css` (every block's, the last
-    /// declaration of a name winning), resolved; a scheme's blocks become
-    /// its overlay.
+    /// declaration of a name winning), resolved; its high-contrast blocks
+    /// become its overlay.
     pub fn parse(css: &str) -> Tokens {
         let mut t = Tokens::default();
         t.over(css);
@@ -69,19 +59,17 @@ impl Tokens {
     }
 
     /// Lays `over`'s tokens over these (a pack's over the defaults) as a
-    /// layer of its own, its scheme blocks with it.
+    /// layer of its own, its high-contrast blocks with it.
     pub fn over(&mut self, over: &str) {
         let mut layer = Layer::default();
         for (prelude, body) in crate::sheet::blocks(over) {
             let decls = crate::sheet::declarations(body)
                 .filter(|(n, _)| n.starts_with("--"))
                 .map(|(n, v)| (n.into(), v.into()));
-            match scheme_of(prelude) {
-                Some(scheme) => match layer.schemes.iter_mut().find(|(s, _)| **s == *scheme) {
-                    Some((_, d)) => d.extend(decls),
-                    None => layer.schemes.push((scheme.into(), decls.collect())),
-                },
-                None => layer.base.extend(decls),
+            if is_contrast(prelude) {
+                layer.contrast.extend(decls);
+            } else {
+                layer.base.extend(decls);
             }
         }
         for (name, value) in &layer.base {
@@ -101,46 +89,17 @@ impl Tokens {
         }
     }
 
-    /// The schemes some layer has an overlay for, in the order first read.
-    pub fn schemes(&self) -> Vec<&str> {
-        let mut out: Vec<&str> = Vec::new();
-        for (s, _) in self.layers.iter().flat_map(|l| &l.schemes) {
-            if !out.contains(&&**s) {
-                out.push(s);
-            }
-        }
-        out
-    }
-
-    /// The table in `scheme`, resolved: layer by layer, its base and then
-    /// its overlay for the scheme. A later layer outranks an earlier one
-    /// whatever their blocks (a pack's `:root` over the defaults'
-    /// `:root[data-scheme=dark]`); within a layer the scheme's block
-    /// outranks `:root`. A scheme no layer names is the base, and so is any
-    /// scheme of a table [`Tokens::from_bytes`] read.
-    pub fn scheme(&self, scheme: &str) -> Tokens {
-        self.table(scheme, false)
-    }
-
-    /// The table in `scheme`, in high contrast when `more`: within a layer
-    /// its base, the scheme's overlay, then [`CONTRAST`]'s and the
-    /// scheme's own contrast overlay (`dark more`).
-    pub fn table(&self, scheme: &str, more: bool) -> Tokens {
-        if self.layers.is_empty() {
+    /// The table, in high contrast when `more`: layer by layer, its base
+    /// and then its high-contrast overlay. A later layer outranks an
+    /// earlier one whatever their blocks; a table [`Tokens::from_bytes`]
+    /// read is the same either way.
+    pub fn table(&self, more: bool) -> Tokens {
+        if self.layers.is_empty() || !more {
             return self.clone();
         }
-        let both = format!("{scheme} {CONTRAST}");
-        let names: &[&str] = if more {
-            &[scheme, CONTRAST, &both]
-        } else {
-            &[scheme]
-        };
         let mut t = Tokens::default();
         for layer in &self.layers {
-            let overlay = names
-                .iter()
-                .flat_map(|n| layer.schemes.iter().filter(move |(s, _)| &**s == *n));
-            for (name, value) in layer.base.iter().chain(overlay.flat_map(|(_, d)| d)) {
+            for (name, value) in layer.base.iter().chain(&layer.contrast) {
                 t.set_raw(name, value);
             }
         }

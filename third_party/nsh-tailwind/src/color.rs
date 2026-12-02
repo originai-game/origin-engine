@@ -823,7 +823,7 @@ mod tests {
     }
 
     /// `opacity` on an `Hsla` packs as the packed alpha scaled by the
-    /// factor did before (`Color::with_alpha`, `AdaptiveColor::opacity`):
+    /// factor did before (`Color::with_alpha`):
     /// exactly for opaque colors, and within one alpha step otherwise
     /// (where `alpha · factor` is a half, float rounding may fall either
     /// way).

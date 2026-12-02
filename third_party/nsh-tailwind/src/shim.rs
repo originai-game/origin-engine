@@ -1,7 +1,7 @@
 //! Definitions copied unchanged from nsh-core (paths in each comment) that the
 //! vendored modules name; see PATCHED.md.
 #![allow(dead_code)]
-use crate::{color::{Hsla, Rgba, transparent_black}, geometry::{Bounds, Points}, style::{Color, FontVariant}};
+use crate::{geometry::{Bounds, Points}, style::{Color, FontVariant}};
 use crate::animation::Driver;
 use std::{rc::Rc, sync::Arc};
 
@@ -201,74 +201,6 @@ pub enum ResizeMode {
     /// Center at natural size, shrunk to fit the box where larger (CSS's
     /// `object-fit: scale-down`, React Native's `center`).
     ScaleDown,
-}
-
-// nsh-core/src/element/style.rs
-/// A color for each appearance: the platform switches between them
-/// with nothing running. Theme colors are adaptive; an [`Hsla`] (or anything
-/// that converts to one) is the same in both.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-pub struct AdaptiveColor {
-    /// In light appearance.
-    pub light: Hsla,
-    /// In dark appearance.
-    pub dark: Hsla,
-}
-
-impl AdaptiveColor {
-    /// Transparent in both.
-    pub const TRANSPARENT: Self = Self {
-        light: transparent_black(),
-        dark: transparent_black(),
-    };
-
-    /// `light` and `dark`.
-    pub fn new(light: impl Into<Hsla>, dark: impl Into<Hsla>) -> Self {
-        Self {
-            light: light.into(),
-            dark: dark.into(),
-        }
-    }
-
-    /// `0xRRGGBB` in light appearance and in dark, opaque (`const`s:
-    /// `AdaptiveColor::rgb(0xffffff, 0x101113)`).
-    pub const fn rgb(light: u32, dark: u32) -> Self {
-        Self {
-            light: crate::color::rgb(light).to_hsla(),
-            dark: crate::color::rgb(dark).to_hsla(),
-        }
-    }
-
-    /// Both with their alpha multiplied by `opacity`.
-    pub fn opacity(self, opacity: f32) -> Self {
-        self.map(|c| c.opacity(opacity))
-    }
-
-    /// Both through `f` (`theme.primary.map(|c| c.darken(0.1))`).
-    pub fn map(self, f: impl Fn(Hsla) -> Hsla) -> Self {
-        Self {
-            light: f(self.light),
-            dark: f(self.dark),
-        }
-    }
-}
-
-impl From<Hsla> for AdaptiveColor {
-    fn from(c: Hsla) -> Self {
-        Self { light: c, dark: c }
-    }
-}
-
-impl From<Rgba> for AdaptiveColor {
-    fn from(c: Rgba) -> Self {
-        Hsla::from(c).into()
-    }
-}
-
-impl From<Color> for AdaptiveColor {
-    fn from(c: Color) -> Self {
-        Hsla::from(c).into()
-    }
 }
 
 // nsh-core/src/animation/graph.rs

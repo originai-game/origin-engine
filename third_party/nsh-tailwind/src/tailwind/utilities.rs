@@ -186,12 +186,6 @@ pub(crate) enum Decl {
     Screen(StyleKey, f32, f32),
     /// A length of CSS math that reads the window (`size-[max(4rem,16vh)]`).
     Math(StyleKey, Arc<super::math::Calc>),
-    /// One value in light appearance, another in dark (a theme color of a
-    /// Rust component): one declaration, so a later plain one still wins.
-    Adaptive(StyleKey, [PropertyValue; 2]),
-    /// [`Decl::Adaptive`] for a part (a shadow's, ring's or gradient
-    /// stop's theme color).
-    AdaptivePart(Box<[Part; 2]>),
     /// CSS's `currentColor` for a color property, implied as
     /// [`Decl::Default`] is (a border width's color): the node's text
     /// color, its own or the one it inherits.
@@ -210,7 +204,6 @@ pub(crate) enum Decl {
 impl Decl {
     pub(crate) fn apply(
         &self,
-        dark: bool,
         important: bool,
         style: &mut Style,
         props: &mut ClassProps,
@@ -293,10 +286,6 @@ impl Decl {
             Decl::Ch(key, n) => {
                 let _ = style.set_key(*key, StyleValue::Number(n * parts.ch));
             }
-            Decl::Adaptive(key, values) => {
-                let _ = style.apply_value(*key, &values[usize::from(dark)]);
-            }
-            Decl::AdaptivePart(pair) => parts.push(pair[usize::from(dark)].clone()),
         }
     }
 
@@ -306,7 +295,6 @@ impl Decl {
             self,
             Decl::Set(StyleKey::BackgroundColor, _)
                 | Decl::SetCurrentColor(StyleKey::BackgroundColor, _)
-                | Decl::Adaptive(StyleKey::BackgroundColor, _)
                 | Decl::Style(StyleDecl::Set(StyleKey::BackgroundColor, _))
         )
     }
@@ -330,7 +318,6 @@ impl Decl {
         match self {
             Decl::Style(StyleDecl::Set(StyleKey::BackgroundImage, _)) => true,
             Decl::Part(p) => gradient(p),
-            Decl::AdaptivePart(p) => gradient(&p[0]),
             _ => false,
         }
     }
@@ -338,16 +325,14 @@ impl Decl {
     pub(crate) fn text_color(&self) -> Option<Color> {
         match self {
             Decl::Set(StyleKey::Color, PropertyValue::Color(c)) => *c,
-            // `placeholder:` rules are Tailwind's: never adaptive.
             _ => None,
         }
     }
 
     /// The text color this sets, if it sets one (`Some(None)`: the default).
-    pub(crate) fn sets_text_color(&self, dark: bool) -> Option<Option<Color>> {
+    pub(crate) fn sets_text_color(&self) -> Option<Option<Color>> {
         let value = match self {
             Decl::Set(StyleKey::Color, v) | Decl::Style(StyleDecl::Set(StyleKey::Color, v)) => v,
-            Decl::Adaptive(StyleKey::Color, values) => &values[usize::from(dark)],
             _ => return None,
         };
         Some(match value {
@@ -375,7 +360,6 @@ impl Decl {
                 let (w, h) = calc.reads();
                 deps::SIZE | (if w { deps::WIDTH } else { 0 }) | (if h { deps::HEIGHT } else { 0 })
             }
-            Decl::Adaptive(..) | Decl::AdaptivePart(_) => deps::DARK,
             Decl::CurrentColor(_)
             | Decl::CurrentPart(..)
             | Decl::SetCurrentColor(..)

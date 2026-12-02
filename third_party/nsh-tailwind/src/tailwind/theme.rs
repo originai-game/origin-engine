@@ -13,7 +13,7 @@ use rustc_hash::FxHashMap;
 use crate::{
     css,
     effects::BoxShadow,
-    element::AdaptiveColor,
+    color::Hsla,
     style::{Color, TextShadow},
 };
 
@@ -88,13 +88,12 @@ pub struct Theme {
 /// fonts `font-sans` and `font-mono` are what `font-sans` and `font-mono`
 /// set, as `--font-sans` and `--font-mono` are in Tailwind.
 ///
-/// Classes naming them are parsed with each appearance's values (one rule
-/// per appearance when they differ), so applying them costs what a palette
-/// color does; when the tokens change, only they are parsed again
-/// ([`super::deps::THEME`]).
+/// Classes naming them are parsed with their values, so applying them costs
+/// what a palette color does; when the tokens change, only they are parsed
+/// again ([`super::deps::THEME`]).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct ClassTokens {
-    colors: FxHashMap<Box<str>, AdaptiveColor>,
+    colors: FxHashMap<Box<str>, Hsla>,
     numbers: FxHashMap<Box<str>, f32>,
     fonts: FxHashMap<Box<str>, Arc<str>>,
 }
@@ -138,14 +137,13 @@ impl ClassTokens {
         self.fonts.contains_key(utility)
     }
 
-    /// `utility` with its tokens replaced by their values in the light or
-    /// dark appearance, as arbitrary values: `bg-primary/50` is
-    /// `bg-[color:#171717ff]/50`, `rounded-(--radius)` is `rounded-[12px]`.
+    /// `utility` with its tokens replaced by their values, as arbitrary
+    /// values: `bg-primary/50` is `bg-[color:#171717ff]/50`,
+    /// `rounded-(--radius)` is `rounded-[12px]`.
     /// `None` when it names none, or one there is not.
-    pub(crate) fn substitute(&self, utility: &str, dark: bool) -> Option<String> {
-        let hex = |out: &mut String, c: &AdaptiveColor| {
-            let c = if dark { c.dark } else { c.light };
-            let _ = write!(out, "#{:08x}", Color::from(c).0);
+    pub(crate) fn substitute(&self, utility: &str) -> Option<String> {
+        let hex = |out: &mut String, c: &Hsla| {
+            let _ = write!(out, "#{:08x}", Color::from(*c).0);
         };
         if let Some(family) = self.fonts.get(utility) {
             return Some(format!("font-[family-name:{}]", family.replace(' ', "_")));
@@ -183,7 +181,7 @@ impl ClassTokens {
                 }
                 let name = name_raw.strip_prefix("color-").unwrap_or(name_raw);
                 if let Some(c) = self.colors.get(name).or_else(|| self.colors.get(name_raw)) {
-                    let mut col = Color::from(if dark { c.dark } else { c.light });
+                    let mut col = Color::from(*c);
                     if let Some(a) = alpha_str.and_then(|s| s.parse::<f32>().ok()) {
                         let mult = (a / 100.0).clamp(0.0, 1.0);
                         let orig_a = (col.0 & 0xff) as f32;

@@ -98,9 +98,9 @@ pub(crate) fn fonts(
         let mut layer = pack_layer(source)?;
         let primary: BTreeSet<String> = layer
             .theme
-            .iter()
-            .filter_map(|t| t.get("fontFamily"))
-            .filter_map(serde_json::Value::as_object)
+            .get("fontFamily")
+            .and_then(serde_json::Value::as_object)
+            .into_iter()
             .flat_map(|m| m.values())
             .filter_map(serde_json::Value::as_str)
             .filter_map(|v| v.split(',').next())
@@ -461,27 +461,23 @@ impl Job for PackJob<'_> {
         let pack =
             og_ui_next::pack::Pack::new(&[og_ui_next::pack::Layer::default_pack(), layer.clone()]);
         let mut errors = Vec::new();
-        for scheme in og_ui_next::pack::Scheme::ALL {
+        {
             let (mut classes, ignored) =
-                og_ui_next::classes::Classes::new(Some(&pack.theme_json(scheme)))
-                    .map_err(CookError)?;
+                og_ui_next::classes::Classes::new(Some(&pack.theme_json())).map_err(CookError)?;
             for e in ignored {
-                errors.push(format!("theme ({}): {e}", scheme.name()));
+                errors.push(format!("theme: {e}"));
             }
             classes.set_variants(pack.variants().clone());
-            classes.set_effects(&pack, scheme, |_| None, |_| None);
+            classes.set_effects(&pack, |_| None, |_| None);
             classes.set_images(
-                pack.images(scheme)
+                pack.images()
                     .iter()
                     .map(|(name, image)| (name.clone(), og_ui_next::classes::nine_slice(image, 0)))
                     .collect(),
             );
             for (key, class) in &layer.variants {
                 for u in classes.unknown(class) {
-                    errors.push(format!(
-                        "variants.{key}: `{u}` is not a class ({})",
-                        scheme.name()
-                    ));
+                    errors.push(format!("variants.{key}: `{u}` is not a class"));
                 }
             }
         }
@@ -504,7 +500,7 @@ impl Job for PackJob<'_> {
             vec![format!(
                 "style pack: {} variant(s), {} image(s), {} face(s), {} asset(s)",
                 layer.variants.len(),
-                layer.images[0].len().max(layer.images[1].len()),
+                layer.images.len(),
                 layer.fonts.len(),
                 layer.assets().len()
             )],

@@ -129,46 +129,14 @@ fn resolved_with(
     (base, [starting, exit])
 }
 
-/// Whether `skin` paints a surface: a fill, a gradient or drawn art that
-/// covers at least half of what is behind it. A scrim or a tint thinner
-/// than that leaves the ground what it was.
-fn covers(skin: &crate::record::Skin) -> bool {
-    const HALF: f32 = 0.5;
-    skin.fill[3] >= HALF
-        || skin.image.texture != 0
-        || skin.gradient.as_ref().is_some_and(|g| {
-            g.stops[..usize::from(g.count)]
-                .iter()
-                .all(|s| s.1[3] >= HALF)
-        })
-}
-
-/// Whether `record` lays its box across its parent's (`absolute inset-0`).
-fn fills_parent(record: &Record) -> bool {
-    let s = taffy::Style::from(&record.layout);
-    let zero = |v: taffy::LengthPercentageAuto| {
-        let raw = v.into_raw();
-        !v.is_auto() && !raw.has_calc() && raw.value() == 0.0
-    };
-    s.position == taffy::Position::Absolute
-        && [s.inset.top, s.inset.right, s.inset.bottom, s.inset.left]
-            .into_iter()
-            .all(zero)
-}
-
 impl Classes {
-    /// Theme colour role `role` as `text-<role>` resolves it, in the
-    /// page's scheme or the other one; transparent without a resolver.
-    pub(in crate::tree) fn tone(&self, role: &str, other: bool) -> Rgba {
+    /// Theme colour role `role` as `text-<role>` resolves it;
+    /// transparent without a resolver.
+    pub(in crate::tree) fn tone(&self, role: &str) -> Rgba {
         let Some(f) = &self.resolve else {
             return [0.0; 4];
         };
-        let state = if other {
-            crate::classes::OTHER_SCHEME
-        } else {
-            0
-        };
-        f(&format!("text-{role}"), "", state, "").skin.ink
+        f(&format!("text-{role}"), "", 0, "").skin.ink
     }
 
     /// The interaction states entry `i` reads.
@@ -179,7 +147,7 @@ impl Classes {
     /// Entry `i`'s record under interaction states `states` and data
     /// context `data`.
     pub(in crate::tree) fn record(&mut self, i: u32, states: u16, data: u32) -> &Record {
-        let st = states & (self.tracked(i) | crate::classes::OTHER_SCHEME);
+        let st = states & self.tracked(i);
         if st == 0 && data == 0 {
             return &self.records[i as usize];
         }
@@ -450,14 +418,13 @@ impl Classes {
 
 impl Tree {
     /// Gives op nodes' classes and styles their records (head 1's
-    /// Tailwind), and resolves the ones in use again: a scheme or pack
-    /// change calls it too.
+    /// Tailwind), and resolves the ones in use again: a pack change calls
+    /// it too.
     pub fn set_resolver(&mut self, resolve: Resolve) {
         let mut shadow = resolve("bg-bg", "", 0, "").skin.fill;
         shadow[3] *= 0.45;
         let fg = resolve("text-fg bg-focus", "", 0, "");
         self.cursor_colors = [shadow, fg.skin.ink, fg.skin.fill];
-        self.page_dark = fg.dark;
         // The root passes down the theme's body text in its ink, as the
         // page's body does.
         let mut root = resolve("text-fg text-body font-body", "", 0, "");
@@ -471,10 +438,6 @@ impl Tree {
         };
         self.classes.resolve = Some(resolve);
         self.tone_colors.borrow_mut().clear();
-        // Which nodes are in the other scheme is relative to the page's.
-        for e in 0..self.els.len() as u32 {
-            self.els[e as usize].other = self.other_scheme(e);
-        }
         self.restyle_all();
         for e in 0..self.els.len() as u32 {
             let el = &self.els[e as usize];
@@ -501,57 +464,9 @@ impl Tree {
         }
     }
 
-    /// Whether element `e` is drawn in the other scheme than the page's:
-    /// the nearest `scheme-*` of it and its ancestors names that one.
-    pub(super) fn other_scheme(&self, e: u32) -> bool {
-        let mut at = e;
-        while at != NONE {
-            let el = &self.els[at as usize];
-            if let Some(dark) = el.record.scheme {
-                return dark != self.page_dark;
-            }
-            at = el.parent;
-        }
-        false
-    }
-
-    /// Whether the ground element `e` stands on is in the other scheme
-    /// than the page's. The ground is the nearest surface under `e`: an
-    /// ancestor that paints one ([`covers`]) or names a scheme (`scheme-*`,
-    /// a screen over its key art), or a backdrop, an earlier sibling of
-    /// `e` or of an ancestor laid across their parent (`absolute inset-0`)
-    /// that paints one. It is in the scheme it is drawn in. With none up
-    /// to the root, `e` stands bare over the scene, which no scheme
-    /// lightens: the dark one, in a light page too.
-    fn ground_other(&self, e: u32) -> bool {
-        let mut child = e;
-        let mut at = self.els[e as usize].parent;
-        while at != NONE {
-            let el = &self.els[at as usize];
-            if el.record.scheme.is_some() || covers(&el.record.skin) {
-                return el.other;
-            }
-            let backdrop = el
-                .children
-                .iter()
-                .take_while(|&&s| s != child)
-                .map(|&s| &self.els[s as usize])
-                .find(|s| !s.dead && covers(&s.record.skin) && fills_parent(&s.record));
-            if let Some(backdrop) = backdrop {
-                return backdrop.other;
-            }
-            child = at;
-            at = el.parent;
-        }
-        !self.page_dark
-    }
-
     pub(in crate::tree) fn restyle(&mut self, e: u32) {
         let class = self.els[e as usize].class;
-        let mut states = self.input.per(e).map_or(0, |p| p.states);
-        if self.els[e as usize].other {
-            states |= crate::classes::OTHER_SCHEME;
-        }
+        let states = self.input.per(e).map_or(0, |p| p.states);
         let data = self.els[e as usize].data;
         let mut record = self.classes.record(class, states, data).clone();
         // The focus ring every control shows while the keyboard or a pad
@@ -560,20 +475,12 @@ impl Tree {
         // its focus (they read `focus-visible:`) or draw an outline.
         // (An entry that reads a combination of states tracks them all, so
         // whether focus-visible changes its record is asked directly.)
-        // The ring lies outside the control, on what the control stands on,
-        // so its colour is the focus colour of that ground
-        // ([`Tree::ground_other`]).
         if states & FOCUS_VISIBLE != 0
             && record.skin.outline.width == 0.0
             && *self.classes.record(class, states & !FOCUS_VISIBLE, data) == record
         {
             let ring = self.classes.get("@Focus.ring", "");
-            let ground = if self.ground_other(e) {
-                crate::classes::OTHER_SCHEME
-            } else {
-                0
-            };
-            record.skin.outline = self.classes.record(ring, ground, 0).skin.outline;
+            record.skin.outline = self.classes.record(ring, 0, 0).skin.outline;
         }
         if let Some(w) = self.els[e as usize].image.as_ref().and_then(|im| im.wipe) {
             record.skin.image.wipe = w;
@@ -617,9 +524,6 @@ impl Tree {
             // The new record's transition runs the change; a node not
             // drawn since it was made or inserted enters again with it.
             let old = std::mem::replace(&mut self.els[e as usize].record, record.clone());
-            if old.scheme != self.els[e as usize].record.scheme {
-                self.mark_data_subtree(e);
-            }
             // Dynamic `position: fixed` toggling reparents the arena node
             // between viewport root `0` and its logical parent while keeping
             // logical `parent` intact for events and style inheritance.
@@ -740,7 +644,7 @@ impl Tree {
     }
 
     /// Marks `e` as dirty — expanding to its whole subtree if `e` defines a
-    /// `group`, a `@container`, or a `scheme-*` that descendants inherit.
+    /// `group` or a `@container` that descendants inherit.
     pub(in crate::tree) fn mark_data_smart(&mut self, e: u32) {
         if self.data_dirty {
             return;
@@ -748,10 +652,8 @@ impl Tree {
         let el = &self.els[e as usize];
         let affects_descendants = !el.record.groups.is_empty()
             || !el.record.containers.is_empty()
-            || el.record.scheme.is_some()
             || self.classes.has_container(el.class)
-            || self.classes.groups(el.class).next().is_some()
-            || self.classes.records[el.class as usize].scheme.is_some();
+            || self.classes.groups(el.class).next().is_some();
         if affects_descendants {
             self.mark_data_subtree(e);
         } else {
@@ -948,25 +850,17 @@ impl Tree {
             let _ = write!(buf, "{cname}/#{cw} {cname}/h#{ch} ");
         }
         let id = self.classes.data_id(buf.trim_end());
-        let other = self.els[e as usize]
-            .record
-            .scheme
-            .map_or(ctx.other, |dark| dark != self.page_dark);
         let old_data = self.els[e as usize].data;
-        let old_other = self.els[e as usize].other;
-        if id != old_data || other != old_other {
-            if id != old_data {
-                self.classes.acquire_data(id);
-                self.classes.release_data(old_data);
-                self.els[e as usize].data = id;
-            }
-            self.els[e as usize].other = other;
+        if id != old_data {
+            self.classes.acquire_data(id);
+            self.classes.release_data(old_data);
+            self.els[e as usize].data = id;
             self.restyle(e);
         }
     }
 }
 
-/// Inherited ancestor group, `@container`, and `scheme-*` stack carried
+/// Inherited ancestor group and `@container` stack carried
 /// top-down during `refresh_data()`, with flat rollback stacks so recursion
 /// performs zero heap allocations on steady-state frames.
 #[derive(Default)]
@@ -979,13 +873,10 @@ struct AncestorCtx {
     containers: Vec<(Box<str>, f32, f32)>,
     group_undo: Vec<(usize, Option<u32>)>,
     container_undo: Vec<(usize, Option<(f32, f32)>)>,
-    /// Whether the nearest `scheme-*` ancestor differs from `page_dark`.
-    other: bool,
 }
 
 #[derive(Clone, Copy)]
 struct SavedCtx {
-    prev_other: bool,
     group_mark: usize,
     container_mark: usize,
 }
@@ -996,17 +887,12 @@ impl AncestorCtx {
         self.containers.clear();
         self.group_undo.clear();
         self.container_undo.clear();
-        self.other = false;
     }
 
     fn push(&mut self, tree: &Tree, e: u32, has_containers: bool) -> SavedCtx {
         let el = &tree.els[e as usize];
-        let prev_other = self.other;
         let group_mark = self.group_undo.len();
         let container_mark = self.container_undo.len();
-        if let Some(dark) = el.record.scheme {
-            self.other = dark != tree.page_dark;
-        }
         for g in tree.classes.groups(el.class) {
             if let Some(pos) = self.groups.iter().position(|(name, _)| &**name == g) {
                 let old = self.groups[pos].1;
@@ -1047,7 +933,6 @@ impl AncestorCtx {
             }
         }
         SavedCtx {
-            prev_other,
             group_mark,
             container_mark,
         }
@@ -1073,7 +958,6 @@ impl AncestorCtx {
     }
 
     fn pop(&mut self, saved: SavedCtx) {
-        self.other = saved.prev_other;
         while self.group_undo.len() > saved.group_mark {
             let (pos, old) = self.group_undo.pop().expect("group_undo");
             match old {

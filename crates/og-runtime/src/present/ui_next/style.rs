@@ -83,16 +83,13 @@ pub(crate) fn pack_images(engine: u32) {
     let all = Pack::new(&layers);
     // The cook bundles only the default pack's images the code names
     // (`nine-<name>`); the rest are left out on purpose.
-    let defaults: std::collections::BTreeSet<&str> = layers[0]
-        .images
-        .iter()
-        .flat_map(|m| m.values().map(|n| n.src.as_str()))
-        .collect();
+    let defaults: std::collections::BTreeSet<&str> =
+        layers[0].images.values().map(|n| n.src.as_str()).collect();
     let mut slots = BTreeMap::new();
     let mut warnings = Vec::new();
     let mut materials = BTreeMap::new();
     let mut emitters = BTreeMap::new();
-    for src in all.materials.iter().flat_map(|m| m.values()) {
+    for src in all.materials.values() {
         if materials.contains_key(src) {
             continue;
         }
@@ -103,7 +100,7 @@ pub(crate) fn pack_images(engine: u32) {
             Err(e) => warnings.push(format!("og.ui: the pack's material {src}: {e}")),
         }
     }
-    for src in all.emitters.iter().flat_map(|m| m.values()) {
+    for src in all.emitters.values() {
         if emitters.contains_key(src) {
             continue;
         }
@@ -114,24 +111,22 @@ pub(crate) fn pack_images(engine: u32) {
             Err(e) => warnings.push(format!("og.ui: the pack's emitter {src}: {e}")),
         }
     }
-    for scheme in [Scheme::Light, Scheme::Dark] {
-        for image in all.images(scheme).values() {
-            if slots.contains_key(&image.src) {
-                continue;
-            }
-            if defaults.contains(image.src.as_str()) && eng.assets.borrow().lacks(&image.src) {
-                slots.insert(image.src.clone(), 0);
-                continue;
-            }
-            let slot = match crate::world::assets::load_texture(&eng, &image.src) {
-                Ok(i) => eng.render.borrow().textures.get(i).map_or(0, |t| t.slot()),
-                Err(e) => {
-                    warnings.push(format!("og.ui: the pack's image {}: {e}", image.src));
-                    0
-                }
-            };
-            slots.insert(image.src.clone(), slot);
+    for image in all.images().values() {
+        if slots.contains_key(&image.src) {
+            continue;
         }
+        if defaults.contains(image.src.as_str()) && eng.assets.borrow().lacks(&image.src) {
+            slots.insert(image.src.clone(), 0);
+            continue;
+        }
+        let slot = match crate::world::assets::load_texture(&eng, &image.src) {
+            Ok(i) => eng.render.borrow().textures.get(i).map_or(0, |t| t.slot()),
+            Err(e) => {
+                warnings.push(format!("og.ui: the pack's image {}: {e}", image.src));
+                0
+            }
+        };
+        slots.insert(image.src.clone(), slot);
     }
     // Its glyph art: the input prompts' icons, by glyph name.
     let mut icons = BTreeMap::new();
@@ -274,19 +269,14 @@ pub(crate) fn pack_layer(engine: u32, id: &str) -> Option<og_ui_next::pack::Laye
 }
 
 /// The style pack's theme (the default pack with the game's over it) in
-/// the scheme and contrast given, as og.ui.theme reads it: the theme the
+/// the contrast given, as og.ui.theme reads it: the theme the
 /// class resolver styles with.
-pub(crate) fn pack_theme(
-    engine: u32,
-    dark: bool,
-    high_contrast: bool,
-) -> serde_json::Map<String, Value> {
+pub(crate) fn pack_theme(engine: u32, high_contrast: bool) -> serde_json::Map<String, Value> {
     let pack = Pack::new(&layers(engine, style_id(engine).as_deref()));
-    let scheme = if dark { Scheme::Dark } else { Scheme::Light };
     let text = if high_contrast {
-        pack.theme_json_high_contrast(scheme)
+        pack.theme_json_high_contrast()
     } else {
-        pack.theme_json(scheme)
+        pack.theme_json()
     };
     serde_json::from_str(&text).unwrap_or_default()
 }
@@ -356,7 +346,7 @@ pub(crate) fn configured_seeds(engine: u32) -> String {
 pub(crate) type TextureSize<'a> = dyn Fn(og_render::TextureHandle) -> Option<(u32, u32)> + 'a;
 
 /// What a class resolver was made for: the pack, the active layout, the
-/// font roles, the seeds, the dark scheme, high contrast, the size class, the
+/// font roles, the seeds, high contrast, the size class, the
 /// window when a class it resolved reads the window's exact size, the locale's
 /// direction, touch device mode, and reduced-motion preference.
 pub(super) type Resolved = (
@@ -364,7 +354,6 @@ pub(super) type Resolved = (
     Option<String>,
     [String; 4],
     String,
-    bool,
     bool,
     SizeClass,
     Option<[f32; 2]>,
@@ -374,14 +363,13 @@ pub(super) type Resolved = (
 );
 
 impl Next {
-    /// Gives the tree the class resolver of the pack, the active layout, the
-    /// scheme and the box's size class, when any input changed: every op node
+    /// Gives the tree the class resolver of the pack, the active layout and
+    /// the box's size class, when any input changed: every op node
     /// restyles.
     pub(super) fn resolve(&mut self, engine: u32) {
         let Some(tree) = &mut self.tree else { return };
         let v = frame_of(engine).viewport();
         let window = [v.width, v.height];
-        let dark = self.dark;
         // The page's `prefers-contrast: more`, as the host reports it.
         let high = v.high_contrast;
         let touch = tree.is_touch();
@@ -395,12 +383,11 @@ impl Next {
         if self
             .resolved
             .as_ref()
-            .is_some_and(|(p, lk, r, s, d, h, c, w, l, t, rm)| {
+            .is_some_and(|(p, lk, r, s, h, c, w, l, t, rm)| {
                 *p == self.pack
                     && *lk == layout_key
                     && *r == roles
                     && *s == seeds
-                    && *d == dark
                     && *h == high
                     && *c == at
                     && *w == exact
@@ -433,7 +420,6 @@ impl Next {
                 pack: Pack::new(&layers(engine, self.pack.as_deref())),
                 layout_variants,
                 font_roles: roles.clone(),
-                dark,
                 high_contrast: high,
                 touch,
                 reduce_motion,
@@ -453,7 +439,6 @@ impl Next {
             layout_key,
             roles,
             seeds,
-            dark,
             high,
             size_class(&widths, &self.dynamic_widths.borrow(), window),
             exact,

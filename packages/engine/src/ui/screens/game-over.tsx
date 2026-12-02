@@ -42,8 +42,7 @@ export interface GameOverScreenProps {
  * Game over: the defeat's line, the run's score and the best, an optional
  * revive offer with its price and the seconds it stays, and Retry,
  * Checkpoint and Quit. The game decides the offer and what each choice
- * costs. Its words stand on the stopped game, so it resolves in the dark
- * scheme in both schemes.
+ * costs. Its words stand on the stopped game under the screen's veil.
  */
 export function GameOverScreen(props: GameOverScreenProps) {
   const secondsLeft = () => Math.max(0, Math.ceil(props.left));
@@ -52,7 +51,6 @@ export function GameOverScreen(props: GameOverScreenProps) {
     <ScreenStage
       stageClass="@container/game-over-stage"
       screen="game-over"
-      scheme="dark"
       veil="full"
       mood="defeat"
       class={props.class}

@@ -24,8 +24,7 @@ export interface OrbMeterProps {
  * and the figure in the middle. The style's SVG waves, glare arcs and
  * ornament have no TSX surface: the liquid is a flat fill with a surface
  * line, the glare a white blob, the ornament dropped (the default pack
- * draws none). The packs' --orb-meter-* tokens are resolved to the dark
- * scheme's values here.
+ * draws none).
  */
 export function OrbMeter(props: OrbMeterProps) {
   const max = () => Math.max(props.max ?? 1, 0);

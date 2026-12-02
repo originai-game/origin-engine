@@ -10,20 +10,17 @@ use og_draw::paint::{Paint, PaintEffect, PaintGroup, PaintKind, PaintQuad};
 use og_text::fonts::Collection;
 
 /// Theme colour role `role` (`gold`, `icon-outline`) as a toned icon
-/// paints it: the theme's in the page's scheme, or the other one's,
-/// resolved once a resolver (`cache` is cleared with it).
+/// paints it, resolved once a resolver (`cache` is cleared with it).
 fn tone(
     classes: &ops::Classes,
-    cache: &std::cell::RefCell<std::collections::HashMap<(Box<str>, bool), Rgba>>,
+    cache: &std::cell::RefCell<std::collections::HashMap<Box<str>, Rgba>>,
     role: &str,
-    other: bool,
 ) -> Rgba {
-    let key = (Box::<str>::from(role), other);
-    if let Some(c) = cache.borrow().get(&key) {
+    if let Some(c) = cache.borrow().get(role) {
         return *c;
     }
-    let c = classes.tone(role, other);
-    cache.borrow_mut().insert(key, c);
+    let c = classes.tone(role);
+    cache.borrow_mut().insert(role.into(), c);
     c
 }
 
@@ -1208,9 +1205,8 @@ impl Tree {
                                 let [o, dx, dy] = face.tones.sticker.map(|v| v * size);
                                 let at =
                                     |dx: f32, dy: f32| [square[0] + dx, square[1] + dy, size, size];
-                                let role = |r: &str| {
-                                    faded(tone(&self.classes, &self.tone_colors, r, el.other))
-                                };
+                                let role =
+                                    |r: &str| faded(tone(&self.classes, &self.tone_colors, r));
                                 layers.push((index, at(dx, dy), role("icon-shadow"), o));
                                 layers.push((index, square, role("icon-outline"), o));
                                 for (g, r) in tones {

@@ -2,7 +2,6 @@
 //! foreground ink solving for default and compiled themes.
 
 use super::*;
-use crate::pack::Scheme;
 
 /// A colour in OKLCH: lightness (`0..1`), chroma (`0..0.4`), hue in degrees (`0..360`).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -301,11 +300,10 @@ pub fn solve_on_fill(fill: &str, underlay: &str, hue_hint: Lch, ratio: f32) -> S
     }
 }
 
-/// Generate a complete, contrast-verified perceptual OKLCH palette for one scheme
-/// from `PaletteSpec` (replaces fragile 1,400-char CSS `clamp` formulas and the
+/// Generate a complete, contrast-verified perceptual OKLCH palette, dark or
+/// light (`dark`), from `PaletteSpec` (replaces fragile 1,400-char CSS `clamp` formulas and the
 /// hard `<= 0.04` neutral chroma cap).
-pub fn generate_palette(spec: &PaletteSpec, scheme: Scheme) -> Map<String, Value> {
-    let dark = scheme == Scheme::Dark;
+pub fn generate_palette(spec: &PaletteSpec, dark: bool) -> Map<String, Value> {
     let parse_or = |opt: &Option<String>, fallback: &str| {
         opt.as_deref()
             .and_then(|s| lch(s).ok())
@@ -1050,12 +1048,12 @@ pub fn generate_palette(spec: &PaletteSpec, scheme: Scheme) -> Map<String, Value
     out
 }
 
-/// Generate light and dark palettes from `--seed-*` CSS (used by `Pack::new`
-/// and `design::colors` whenever a game or pack supplies seed overrides).
-pub fn palettes_from_seed_css(seeds_css: &str) -> [Map<String, Value>; 2] {
-    let parsed = crate::tokens::Tokens::parse(seeds_css);
-    Scheme::ALL.map(|scheme| {
-        let t = parsed.scheme(scheme.name());
+/// The palette, dark or light (`dark`), from `--seed-*` CSS (used by
+/// `Pack::new` and `design::colors` whenever a game or pack supplies seed
+/// overrides).
+pub fn palette_from_seed_css(seeds_css: &str, dark: bool) -> Map<String, Value> {
+    let t = crate::tokens::Tokens::parse(seeds_css);
+    {
         let get = |name: &str| {
             t.get(&format!("--seed-{name}"))
                 .map(str::trim)
@@ -1078,8 +1076,8 @@ pub fn palettes_from_seed_css(seeds_css: &str) -> [Map<String, Value>; 2] {
                 .unwrap_or_default(),
             neutral_chroma: get("neutral-chroma").and_then(|s| s.parse::<f32>().ok()),
         };
-        generate_palette(&spec, scheme)
-    })
+        generate_palette(&spec, dark)
+    }
 }
 
 /// The ink roles the solver holds on every ground, with their ratio.
@@ -1114,13 +1112,14 @@ pub const INKS: [(&str, f32); 28] = [
     ("epic-hi", 3.0),
 ];
 
-/// Each ink role ([`INKS`]) as a light/dark pair that holds its ratio on
-/// every ground of its scheme (with translucent surfaces properly composited
-/// over their real underlay instead of stripping alpha!). Preserves subtle
-/// tinted ink character while guaranteeing >= 4.5:1 (body) / >= 3:1 (large).
+/// Each ink role ([`INKS`]) held at its ratio on every ground of the
+/// palette (with translucent surfaces properly composited over their real
+/// underlay instead of stripping alpha!). Preserves subtle tinted ink
+/// character while guaranteeing >= 4.5:1 (body) / >= 3:1 (large).
 pub(super) fn solve_inks(
-    design: &[Map<String, Value>; 2],
-    art: &[Vec<String>; 2],
+    design: &Map<String, Value>,
+    art: &[String],
+    dark: bool,
     colors: &mut Map<String, Value>,
     more: bool,
 ) {
@@ -1143,49 +1142,35 @@ pub(super) fn solve_inks(
             (true, true) => 7.0,
             (true, false) => 4.5,
         };
-        let mut pair = Map::new();
-        let mut moved = false;
-        for (i, scheme) in ["light", "dark"].into_iter().enumerate() {
-            let get = |k: &str| match colors.get(k) {
-                Some(Value::Object(p)) => p.get(scheme).and_then(Value::as_str),
-                Some(v) => v.as_str(),
-                None => design[i].get(k).and_then(Value::as_str),
-            };
-            let Some(have) = get(role) else {
-                continue;
-            };
-            let bg = get("bg")
-                .unwrap_or(if i == 1 { "#090d16" } else { "#eaeff7" })
-                .to_owned();
-            let mut grounds = art[i].clone();
-            for s in OPAQUE_SURFACES {
-                if let Some(g) = get(s) {
-                    grounds.push(composite_over(g, &bg));
-                }
-            }
-            for s in TRANSLUCENT_SURFACES {
-                if let Some(g) = get(s) {
-                    grounds.push(composite_over(g, &bg));
-                }
-            }
-            let effective_have = composite_over(have, &bg);
-            let Ok(start) = lch(&effective_have) else {
-                continue;
-            };
-            let worst_start = grounds
-                .iter()
-                .map(|g| contrast(&effective_have, g))
-                .fold(f32::MAX, f32::min);
-            if worst_start < ratio {
-                let (solved, _) = solve_ink(start, &grounds, ratio, i == 1);
-                moved = true;
-                pair.insert(scheme.into(), json!(solved));
-            } else {
-                pair.insert(scheme.into(), json!(have));
+        let get = |k: &str| {
+            colors
+                .get(k)
+                .or_else(|| design.get(k))
+                .and_then(Value::as_str)
+        };
+        let Some(have) = get(role) else {
+            continue;
+        };
+        let bg = get("bg")
+            .unwrap_or(if dark { "#090d16" } else { "#eaeff7" })
+            .to_owned();
+        let mut grounds = art.to_vec();
+        for s in OPAQUE_SURFACES.into_iter().chain(TRANSLUCENT_SURFACES) {
+            if let Some(g) = get(s) {
+                grounds.push(composite_over(g, &bg));
             }
         }
-        if moved && pair.len() == 2 {
-            colors.insert(role.to_owned(), Value::Object(pair));
+        let effective_have = composite_over(have, &bg);
+        let Ok(start) = lch(&effective_have) else {
+            continue;
+        };
+        let worst_start = grounds
+            .iter()
+            .map(|g| contrast(&effective_have, g))
+            .fold(f32::MAX, f32::min);
+        if worst_start < ratio {
+            let (solved, _) = solve_ink(start, &grounds, ratio, dark);
+            colors.insert(role.to_owned(), json!(solved));
         }
     }
 }
@@ -1211,47 +1196,42 @@ pub(super) fn set_more(pack: &mut Map<String, Value>, more: Map<String, Value>) 
 }
 
 /// Each `<role>-fg` on its own fill (`text-accent-fg` on `bg-accent`): held at
-/// 4.5:1 with alpha-aware compositing over the scheme's surface underlay.
-pub(super) fn solve_pairs(design: &[Map<String, Value>; 2], colors: &mut Map<String, Value>) {
-    let pairs: Vec<String> = design[1]
+/// 4.5:1 with alpha-aware compositing over the palette's surface underlay.
+pub(super) fn solve_pairs(
+    design: &Map<String, Value>,
+    dark: bool,
+    colors: &mut Map<String, Value>,
+) {
+    let pairs: Vec<String> = design
         .keys()
         .filter(|k| {
             k.strip_suffix("-fg")
-                .is_some_and(|g| design[1].contains_key(g))
+                .is_some_and(|g| design.contains_key(g))
         })
         .cloned()
         .collect();
     for role in pairs {
         let ground = &role[..role.len() - 3];
-        let mut pair = Map::new();
-        let mut moved = false;
-        for (i, scheme) in ["light", "dark"].into_iter().enumerate() {
-            let get = |k: &str| match colors.get(k) {
-                Some(Value::Object(p)) => p.get(scheme).and_then(Value::as_str),
-                Some(v) => v.as_str(),
-                None => design[i].get(k).and_then(Value::as_str),
-            };
-            let (Some(have), Some(fill)) = (get(&role), get(ground)) else {
-                continue;
-            };
-            let underlay = get("surface").unwrap_or(if i == 1 { "#131b2c" } else { "#f6f8fc" });
-            let eff_fill = composite_over(fill, underlay);
-            let eff_have = composite_over(have, &eff_fill);
-            if contrast(&eff_have, &eff_fill) < 4.5 {
-                let hint = lch(&eff_fill).unwrap_or(Lch {
-                    l: 0.5,
-                    c: 0.0,
-                    h: 0.0,
-                });
-                let fixed = solve_on_fill(&eff_fill, underlay, hint, 4.55);
-                moved = true;
-                pair.insert(scheme.into(), json!(fixed));
-            } else {
-                pair.insert(scheme.into(), json!(have));
-            }
-        }
-        if moved && pair.len() == 2 {
-            colors.insert(role, Value::Object(pair));
+        let get = |k: &str| {
+            colors
+                .get(k)
+                .or_else(|| design.get(k))
+                .and_then(Value::as_str)
+        };
+        let (Some(have), Some(fill)) = (get(&role), get(ground)) else {
+            continue;
+        };
+        let underlay = get("surface").unwrap_or(if dark { "#131b2c" } else { "#f6f8fc" });
+        let eff_fill = composite_over(fill, underlay);
+        let eff_have = composite_over(have, &eff_fill);
+        if contrast(&eff_have, &eff_fill) < 4.5 {
+            let hint = lch(&eff_fill).unwrap_or(Lch {
+                l: 0.5,
+                c: 0.0,
+                h: 0.0,
+            });
+            let fixed = solve_on_fill(&eff_fill, underlay, hint, 4.55);
+            colors.insert(role, json!(fixed));
         }
     }
 }

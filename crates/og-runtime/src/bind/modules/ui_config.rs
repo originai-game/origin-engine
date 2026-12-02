@@ -3,28 +3,18 @@ use crate::host::wire::{self, FromWire};
 
 /// The UiDesc a configure call makes: the last one's fields with the ones
 /// this call gives (`null` clears a field; one left out keeps its value).
-fn merged_ui_desc(
-    mut last: wire::UiDesc,
-    explicit: bool,
-    given: Option<&[u8]>,
-) -> Result<(wire::UiDesc, bool), String> {
+fn merged_ui_desc(mut last: wire::UiDesc, given: Option<&[u8]>) -> Result<wire::UiDesc, String> {
     let Some(bytes) = given.filter(|b| !b.is_empty()) else {
-        return Ok((last, explicit));
+        return Ok(last);
     };
     let fields = match wire::decode::<wire::WireValue>(Some(bytes), "desc")? {
-        wire::WireValue::Null => return Ok((last, explicit)),
+        wire::WireValue::Null => return Ok(last),
         wire::WireValue::Object(fields) => fields,
         _ => return Err("desc: expected an object".into()),
     };
-    // Scheme's presence, unlike its value, decides whether the pack may
-    // choose a light palette. A null clears that explicit choice.
-    let mut explicit = explicit;
     let mut nulls = Vec::new();
     for (key, value) in &fields {
         let key = key.as_str();
-        if key == "scheme" {
-            explicit = !matches!(value, wire::WireValue::Null);
-        }
         // Configure replaces nested descriptions whole, not recursively.
         match key {
             "seeds" => last.seeds = None,
@@ -44,7 +34,6 @@ fn merged_ui_desc(
     let defaults = wire::UiDesc::default();
     for key in nulls {
         match key {
-            "scheme" => desc.scheme = defaults.scheme,
             "font" => desc.font = defaults.font,
             "displayFont" => desc.display_font = defaults.display_font,
             "monoFont" => desc.mono_font = defaults.mono_font,
@@ -66,7 +55,7 @@ fn merged_ui_desc(
             _ => {}
         }
     }
-    Ok((desc, explicit))
+    Ok(desc)
 }
 
 /// The UI settings in effect, as og.ui.theme answers them: the configured
@@ -75,7 +64,6 @@ fn merged_ui_desc(
 /// time it is asked: nothing but the desc holds them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct UiSettings {
-    pub dark: bool,
     pub high_contrast: bool,
     pub reduced_motion: bool,
     pub text_scale: f32,
@@ -93,7 +81,6 @@ impl UiSettings {
     /// motion or more contrast when `page` says so.
     pub(crate) fn of(u: &wire::UiDesc, style: String, page: (bool, bool)) -> UiSettings {
         UiSettings {
-            dark: u.scheme == wire::Scheme::Dark,
             high_contrast: u.contrast == wire::Contrast::High || page.1,
             reduced_motion: u.reduced_motion || page.0,
             text_scale: u.text_scale.clamp(1.0, 1.5),
@@ -124,34 +111,19 @@ pub(crate) fn settings(eng: &Engine, v: &Viewport, unit: f32) -> UiSettings {
     let style = crate::present::ui_next::style_id(eng.id).unwrap_or_default();
     let st = eng.state.borrow();
     let desc = &st.ui_desc;
-    // A game that names no scheme takes its style pack's: a pack drawn for
-    // a light page keeps its art's inks on the ground it was solved for.
-    let light = !st.ui_scheme_explicit
-        && eng
-            .assets
-            .borrow()
-            .styles
-            .iter()
-            .any(|s| s.id == style && s.light);
-    let of = UiSettings::of(desc, style, (v.reduced_motion, v.high_contrast));
     UiSettings {
         unit,
-        dark: of.dark && !light,
-        ..of
+        ..UiSettings::of(desc, style, (v.reduced_motion, v.high_contrast))
     }
 }
 
 pub fn og_ui_configure(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
     let eng = engine(world)?;
-    let (u, explicit) = merged_ui_desc(
-        eng.state.borrow().ui_desc.clone(),
-        eng.state.borrow().ui_scheme_explicit,
-        desc,
-    )?;
-    apply_ui_desc(&eng, u, explicit)
+    let u = merged_ui_desc(eng.state.borrow().ui_desc.clone(), desc)?;
+    apply_ui_desc(&eng, u)
 }
 
-fn apply_ui_desc(eng: &Engine, u: wire::UiDesc, explicit: bool) -> Result<(), String> {
+fn apply_ui_desc(eng: &Engine, u: wire::UiDesc) -> Result<(), String> {
     // A game's atlas (`icons`), else the style's; under either, the
     // set that draws the names it lacks (`fallbackIcons`).
     let atlas_of = |field: &str,
@@ -228,7 +200,6 @@ fn apply_ui_desc(eng: &Engine, u: wire::UiDesc, explicit: bool) -> Result<(), St
         UiSettings::of(&u, String::new(), (false, false)).color_filter();
     let mut st = eng.state.borrow_mut();
     st.ui_desc = u.clone();
-    st.ui_scheme_explicit = explicit;
     st.ui_answers = UiAnswers::default();
     // i18n::apply draws a role nothing backs in the default face.
     let fontless = u.font.is_none()
@@ -266,9 +237,6 @@ pub(crate) struct LoadedStyle {
     /// `bind::i18n::apply`).
     pub files: Vec<String>,
     pub fallback_fonts: Vec<og_ui_next::pack::FallbackFont>,
-    /// Its pack's `scheme` is light: its art was drawn for a light page,
-    /// which the UI takes while the game names no scheme of its own.
-    pub light: bool,
     /// Its pack's `density` dimension, if set.
     pub density: Option<og_ui_next::layout::LayoutDensity>,
     /// Its pack's `layout` patch, if set.
@@ -356,8 +324,7 @@ pub(crate) fn configure_project(
     if !changed {
         return Ok(());
     }
-    let explicit = eng.state.borrow().ui_scheme_explicit;
-    apply_ui_desc(eng, desc, explicit)
+    apply_ui_desc(eng, desc)
 }
 
 /// `og.load.style`: the style's load index, its atlas, fonts, icons and
@@ -386,7 +353,6 @@ pub(super) fn read_style(eng: &Engine, id: &str) -> Result<LoadedStyle, String> 
         id: id.to_owned(),
         files: layer.fonts,
         fallback_fonts: layer.fallback_fonts,
-        light: layer.scheme == Some(og_ui_next::pack::Scheme::Light),
         density: layer.density,
         layout: layer.layout,
     })

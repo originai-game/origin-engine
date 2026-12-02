@@ -128,8 +128,7 @@ impl Tree {
                     let old = self.els[e as usize].class;
                     let old_desc = class
                         && (self.classes.has_container(old)
-                            || self.classes.groups(old).next().is_some()
-                            || self.els[e as usize].record.scheme.is_some());
+                            || self.classes.groups(old).next().is_some());
                     let new = self.classes.with(old, class, text);
                     self.swap_class(e, new);
                     if class {

@@ -17,7 +17,7 @@ export function reviewUi(world: World) {
   mount(world, () => {
     const shown = useStore(page(world));
     return (
-    <View class="absolute inset-0 scheme-dark">
+    <View class="absolute inset-0">
       {shown() === "title" ? <TitleScreen name="Lantern Valley" version="LOOK REVIEW" legal="A journey through light and colour" keyArt={0} logo={0} onStart={press} />
         : shown() === "results" ? <ResultsScreen won title="Valley explored" grade="A" tab="summary"
           stats={[{ id: "gems", name: "Lantern shards", value: 7, best: true }, { id: "paths", name: "Paths discovered", value: 3, best: false }]}

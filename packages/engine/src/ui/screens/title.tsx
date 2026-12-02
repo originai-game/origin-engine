@@ -13,7 +13,7 @@ export interface TitleScreenProps {
   version: string;
   /** The legal line at the foot (copyright, trademarks). */
   legal: string;
-  /** The key art's texture under the title (og.load.texture; 0: the style's dark ground). The screen sits over a picture, so it resolves in the dark scheme in both: its veils darken the art instead of washing it pale. */
+  /** The key art's texture under the title (og.load.texture; 0: the style's dark ground). */
   keyArt: Texture | 0;
   /** The game's logo texture (og.load.texture; 0: the name set as a wordmark). */
   logo: Texture | 0;
@@ -31,14 +31,13 @@ export interface TitleScreenProps {
  * name as a wide-tracked wordmark) rises into the middle, then Press any
  * button (Tap to start on a touch screen) arrives at the foot and pulses,
  * the confirm binding's glyph beside it. The legal line and the version sit in the lower corners. Any
- * press reports onStart. It resolves in the dark scheme in both schemes.
+ * press reports onStart.
  */
 export function TitleScreen(props: TitleScreenProps) {
   return (
     <ScreenStage
       stageClass="@container/title-stage"
       screen="title"
-      scheme="dark"
       class={props.class}
       autofocus
       onPress={(e) => props.onStart?.(e)}

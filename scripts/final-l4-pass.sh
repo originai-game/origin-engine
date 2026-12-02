@@ -13,12 +13,12 @@
 #                                              cases: proves the wiring, judges nothing
 #   ... run BUNDLE OUT --only gallery,fused    some sections
 #
-# Sections: gallery (4 packs x dark/light with the lane: contrast, missing glyphs, clip, settle),
+# Sections: gallery (4 packs with the lane: contrast, missing glyphs, clip, settle),
 # text (8956's measuring scripts, scripts/text-l4/run.sh), fused (the frames either side of every
 # cut of packages/engine/tests/fixtures/fused, won and lost routes), gpu-tests (og-render's ui_paint,
 # the float-output blend included), web (the web-reference groups in Chrome), web-compat (the
 # browser's compatibility mode read back, the engine's Compat tier), filters (the
-# UI filter scenes per pack and scheme, and their 0.5 ms budget at 1080p), environment (the pinned
+# UI filter scenes per pack, and their 0.5 ms budget at 1080p), environment (the pinned
 # AI sky as a full sphere, an upper dome, blurred and blended, lighting shapes by its extracted sun), gfx (og-gfx's core
 # and compat scenes against main's references, movements kept for review, not a gate).
 #
@@ -133,7 +133,7 @@ sheet() {
 # blank PNG: why the frame is black or blank (one flat colour), else nothing.
 blank() {
   local s; s="$($IM "$1" -colorspace gray -format '%[fx:mean] %[fx:standard_deviation]' info: 2>/dev/null)" || { echo "unreadable"; return; }
-  # A dark scheme's near-black ground with its cards drawn is a frame; one flat colour is not.
+  # A dark palette's near-black ground with its cards drawn is a frame; one flat colour is not.
   awk -v s="$s" 'BEGIN { split(s, a, " "); if (a[2] < 0.004) print (a[1] < 0.02 ? "black" : "blank (one colour") " (mean " a[1] ", sd " a[2] ")" }'
 }
 
@@ -152,7 +152,7 @@ sec_gallery() {
   rm -rf "$root/target/ui-gallery/project"
   (cd "$root/packages/engine" && { [ "$DRY" = 1 ] || export OG_RENDERER=hardware; } &&
     OG_NATIVE_ADDON="$BUNDLE/bin/og-addon.node" bun src/node/gallery.ts --og "$BUNDLE/bin/og" \
-    --packs default --schemes dark,light --out "$OUT/gallery/frames" "${only[@]}")
+    --packs default --out "$OUT/gallery/frames" "${only[@]}")
   local rc=$?
   local has_defects=0
   if [ -f "$OUT/gallery/frames/defects.txt" ]; then
@@ -369,23 +369,23 @@ console.log(Object.entries(r.stations??{}).map(([k,v])=>k+"="+(v.rmse??"None")).
 }
 
 # The UI filter scenes (scripts/final-l4/filters: glass, shadows, spotlight, minimap), shot per
-# pack and scheme for review, and the filters' cost at 1080p: og cost of the four together, with
+# pack for review, and the filters' cost at 1080p: og cost of the four together, with
 # and without their filter classes, held to the 0.5 ms GPU budget (offscreen filter plan §6).
 FILTER_BUDGET_MS=0.5
 sec_filters() {
   local src="$root/scripts/final-l4/filters" w="$OUT/filters" p
   p="$(mktemp -d)"; cp -r "$src/." "$p/"; rm -rf "$p/cooked" "$p/.og" "$p/node_modules"
   mkdir -p "$p/node_modules/@origingame" && ln -sfn "$root/packages/engine" "$p/node_modules/@origingame/engine"
-  local packs="default" schemes="dark light" scenes="glass shadows spotlight minimap all hud" size=1920x1080 pk sc s
+  local packs="default" scenes="glass shadows spotlight minimap all hud" size=1920x1080 pk s
   # The dry run proves the wiring only: one scene, small, and no timing (a CPU judges no budget).
-  [ "$DRY" = 1 ] && packs="default" schemes="dark" scenes="all" size=320x180
+  [ "$DRY" = 1 ] && packs="default" scenes="all" size=320x180
   [ "$DRY" = 0 ] && export OG_RENDERER=hardware
   # One run a scene: a mount is never taken down mid-run.
-  for pk in $packs; do for sc in $schemes; do for s in $scenes; do
+  for pk in $packs; do for s in $scenes; do
     (cd "$p" && OG_NATIVE_ADDON="$BUNDLE/bin/og-addon.node" "$BUNDLE/bin/og" run . --headless --no-check --size "$size" --out "$w/shots" \
-      --commands "0.02:pack:$pk;0.03:scheme:$sc;0.05:scene:$s;1.5:screenshot:$pk-$sc-$s.png;1.6:quit") > "$w/shots-$pk-$sc-$s.log" 2>&1 \
-      || fail filters "$pk $sc $s: the capture run failed (filters/shots-$pk-$sc-$s.log)"
-  done; done; done
+      --commands "0.02:pack:$pk;0.05:scene:$s;1.5:screenshot:$pk-$s.png;1.6:quit") > "$w/shots-$pk-$s.log" 2>&1 \
+      || fail filters "$pk $s: the capture run failed (filters/shots-$pk-$s.log)"
+  done; done
   local f why
   for f in "$w"/shots/*.png; do why="$(blank "$f")"; [ -n "$why" ] && fail filters "$(basename "$f" .png): $why"; done
   # shellcheck disable=SC2046

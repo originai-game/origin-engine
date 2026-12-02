@@ -95,12 +95,11 @@ fn tree() -> Tree {
 fn pack_tree() -> Tree {
     let mut t = tree();
     let pack = og_ui_next::pack::Pack::new(&[og_ui_next::pack::Layer::default_pack()]);
-    let theme = pack.theme_json(og_ui_next::pack::Scheme::Dark);
+    let theme = pack.theme_json();
     let classes =
         std::cell::RefCell::new(og_ui_next::classes::Classes::new(Some(&theme)).unwrap().0);
     let env = og_ui_next::classes::Env {
         window: [1280.0, 720.0],
-        dark: true,
         ..Default::default()
     };
     t.set_resolver(Box::new(move |class, style, states, data| {

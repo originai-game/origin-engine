@@ -147,7 +147,7 @@ export function CalibrationScreen(props: CalibrationScreenProps) {
                   </Show>
                 }
               >
-                <View class="scheme-dark w-full flex-row items-center justify-center gap-x-4 p-4 rounded-card bg-stage">
+                <View class="w-full flex-row items-center justify-center gap-x-4 p-4 rounded-card bg-stage">
                   <View class="size-xl rounded-card bg-stage-surface items-center justify-center inset-ring-hairline inset-ring-stage-border">
                     <Icon class="size-icon-lg text-stage-border" name="star" />
                   </View>

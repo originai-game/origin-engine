@@ -1,6 +1,6 @@
 pub mod tailwind; pub mod css; pub mod css_named; pub mod grid; pub mod color; pub mod effects; pub mod geometry; pub mod transform; pub mod style;
 mod shim;
-pub mod element { pub mod tokens; pub use tokens::*; pub mod style { pub use crate::shim::AdaptiveColor; } pub use crate::shim::{Spring, AdaptiveColor, Reactive, IntoReactive}; }
+pub mod element { pub mod tokens; pub use tokens::*; pub use crate::shim::{Spring, Reactive, IntoReactive}; }
 pub mod animation { pub mod ops; pub use ops::*; pub use crate::shim::AnimationValue; }
 pub mod props { pub use crate::shim::PointerEvents; }
 pub mod ops { pub use crate::shim::ResizeMode; }

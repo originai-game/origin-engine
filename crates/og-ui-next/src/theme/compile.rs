@@ -1,13 +1,12 @@
 //! Typed Surface Recipe Compiler: compiles a resolved theme recipe's
 //! dimensions (`color`, `material`, `shape`, `frame`, `selection`, `heading`,
 //! `pattern`, `effects`, `type`, `motion`, `sound`, `icons`, `density`,
-//! `layout`) into a complete, coherent, dual-scheme (Light & Dark) native Pack
+//! `layout`) into a complete, coherent native Pack
 //! Layer driven by GPU SDF corner shapes and surface shaders — with zero
 //! 55-hole string macros, zero polarity lock-in, and zero unused procedural PNGs.
 
 use super::color::*;
 use super::*;
-use crate::pack::Scheme;
 
 /// The dimensions that carry slot classes or inline layout defaults.
 pub const SLOT_DIMENSIONS: [&str; 5] = ["frame", "selection", "pattern", "heading", "layout"];
@@ -415,7 +414,7 @@ impl SurfaceRecipe {
                     "{c} rounded-card bg-tile surface-bevel text-fg inset-ring-regular inset-ring-border-strong shadow-sunk {step_t} hover:inset-ring-accent hover:scale-105 active:bg-tile-pressed selected:inset-ring-thick selected:inset-ring-accent"
                 ),
             ),
-            // High Fantasy Carved Walnut & Burnished Gold (scheme-adaptive metallic gold gradient bezel!)
+            // High Fantasy Carved Walnut & Burnished Gold (metallic gold gradient bezel!)
             (_, MaterialKind::Wood) => (
                 format!(
                     "{cp} rounded-panel bg-linear-to-b from-surface-raised to-surface surface-wood surface-bevel surface-rim {pm} text-fg border-regular border-gradient-[linear-gradient(135deg,var(--color-gold-hi),var(--color-gold),var(--color-gold)/65)] shadow-panel inset-ring-hairline inset-ring-gold/30"
@@ -1876,8 +1875,8 @@ impl SurfaceRecipe {
     }
 }
 
-/// Compiles a resolved theme recipe into a dual-scheme (Light & Dark) native
-/// pack layer using the Rust OKLCH perceptual palette engine and typed
+/// Compiles a resolved theme recipe into a native pack layer with one
+/// palette, dark or light by its tone, using the Rust OKLCH perceptual palette engine and typed
 /// Surface Recipe compiler.
 pub fn compile(recipe: &Map<String, Value>, read: &mut Read) -> Result<Theme, String> {
     let mut dim = |name: &str| -> Result<Option<Map<String, Value>>, String> {
@@ -1926,9 +1925,20 @@ pub fn compile(recipe: &Map<String, Value>, read: &mut Read) -> Result<Theme, St
         .and_then(Value::as_object)
         .unwrap_or(&empty);
     let col = |k: &str| color.get(k).and_then(Value::as_str);
-    let scheme = col("scheme")
-        .or_else(|| material_doc.as_ref()?.get("scheme")?.as_str())
+    let tone = col("tone")
+        .or_else(|| material_doc.as_ref()?.get("tone")?.as_str())
         .map(str::to_owned);
+    if let Some(t) = &tone
+        && t != "dark"
+        && t != "light"
+    {
+        return Err(format!("color.tone: \"{t}\" is neither dark nor light"));
+    }
+    let dark = tone.as_deref() != Some("light");
+    // A value as the theme's tone draws it: its light or its dark form.
+    fn pair(dark: bool, light: impl Into<String>, on_dark: impl Into<String>) -> Value {
+        Value::String(if dark { on_dark.into() } else { light.into() })
+    }
 
     let material_kind = MaterialKind::parse(material_name);
     let shape_kind = ShapeKind::parse(shape_name);
@@ -1947,8 +1957,8 @@ pub fn compile(recipe: &Map<String, Value>, read: &mut Read) -> Result<Theme, St
                 .unwrap_or(json!("A compiled theme recipe."))
         ),
     );
-    if let Some(s) = &scheme {
-        pack.insert("scheme".into(), json!(s));
+    if let Some(t) = &tone {
+        pack.insert("tone".into(), json!(t));
     }
 
     // 1. Unified Rust OKLCH Perceptual Palette Engine (implements color.variant & neutralChroma!)
@@ -1990,27 +2000,18 @@ pub fn compile(recipe: &Map<String, Value>, read: &mut Read) -> Result<Theme, St
         ..Default::default()
     };
 
-    let palettes = [
-        generate_palette(&palette_spec, Scheme::Light),
-        generate_palette(&palette_spec, Scheme::Dark),
-    ];
+    let palette = generate_palette(&palette_spec, dark);
 
     let mut theme = Map::new();
     let mut variants = Map::new();
     let mut colors = Map::new();
 
-    // Populate complete dual-scheme palette whenever color or material is configured.
+    // Populate the complete palette whenever color or material is configured.
     if !color.is_empty() || material_name.is_some() {
-        let joined = crate::pack::design::join(
-            &Value::Object(palettes[0].clone()),
-            &Value::Object(palettes[1].clone()),
-        );
-        if let Value::Object(m) = joined {
-            colors.extend(m);
-        }
+        colors.extend(palette.clone());
         // High-contrast ink overrides (`prefers-contrast: more`).
         let mut more = Map::new();
-        solve_inks(&palettes, &[Vec::new(), Vec::new()], &mut more, true);
+        solve_inks(&palette, &[], dark, &mut more, true);
         set_more(&mut pack, more);
     }
 
@@ -2112,7 +2113,7 @@ pub fn compile(recipe: &Map<String, Value>, read: &mut Read) -> Result<Theme, St
         pack.insert("sounds".into(), s.clone());
     }
 
-    // 7. Icons dimension (resolves against generated light/dark palettes)
+    // 7. Icons dimension (resolves against the generated palette)
     if let Some(i) = &icons {
         if let Some(set) = i.get("set") {
             pack.insert("iconSet".into(), set.clone());
@@ -2123,14 +2124,19 @@ pub fn compile(recipe: &Map<String, Value>, read: &mut Read) -> Result<Theme, St
                 let resolved = if v.starts_with('#') {
                     json!(v)
                 } else if v == "outline" {
-                    json!({
-                        "light": palettes[0].get("fg").and_then(Value::as_str).unwrap_or("#111827"),
-                        "dark": palettes[1].get("bg").and_then(Value::as_str).unwrap_or("#090d16"),
-                    })
+                    // The icon's outline: the page's ink on a light palette,
+                    // its ground on a dark one.
+                    let role = if dark { "bg" } else { "fg" };
+                    json!(
+                        palette
+                            .get(role)
+                            .and_then(Value::as_str)
+                            .unwrap_or(if dark { "#090d16" } else { "#111827" })
+                    )
                 } else {
-                    match (palettes[0].get(v), palettes[1].get(v)) {
-                        (Some(l), Some(d)) => json!({ "light": l, "dark": d }),
-                        _ => {
+                    match palette.get(v) {
+                        Some(c) => c.clone(),
+                        None => {
                             return Err(format!(
                                 "icons.colors.{k}: \"{v}\" is no colour or palette role"
                             ));
@@ -2142,16 +2148,13 @@ pub fn compile(recipe: &Map<String, Value>, read: &mut Read) -> Result<Theme, St
         }
     }
 
-    // 8. Effects dimension (text glow & elevation shadow personality, adaptive in light & dark)
+    // 8. Effects dimension (text glow & elevation shadow personality, by tone)
     if let Some(ef) = &effects {
-        let light_accent = palettes[0]
+        let accent = palette
             .get("accent")
             .and_then(Value::as_str)
-            .unwrap_or("#2563eb");
-        let dark_accent = palettes[1]
-            .get("accent")
-            .and_then(Value::as_str)
-            .unwrap_or("#6ea8ff");
+            .unwrap_or(if dark { "#6ea8ff" } else { "#2563eb" });
+        let (light_accent, dark_accent) = (accent, accent);
 
         let glow = ef.get("textGlow").and_then(Value::as_f64).unwrap_or(0.0);
         if glow > 0.0 {
@@ -2161,10 +2164,11 @@ pub fn compile(recipe: &Map<String, Value>, read: &mut Read) -> Result<Theme, St
             let mut ts = Map::new();
             ts.insert(
                 "glow".into(),
-                json!({
-                    "light": format!("0 0 {blur}px {light_accent}{light_alpha:02x}"),
-                    "dark": format!("0 0 {blur}px {dark_accent}{dark_alpha:02x}"),
-                }),
+                pair(
+                    dark,
+                    format!("0 0 {blur}px {light_accent}{light_alpha:02x}"),
+                    format!("0 0 {blur}px {dark_accent}{dark_alpha:02x}"),
+                ),
             );
             deep(
                 theme.entry("textShadow").or_insert(json!({})),
@@ -2178,27 +2182,27 @@ pub fn compile(recipe: &Map<String, Value>, read: &mut Read) -> Result<Theme, St
                 "none" if is_pixel => {
                     sh.insert(
                         "panel".into(),
-                        json!({ "light": "0 4px 0 0 #3a200c4d", "dark": "0 4px 0 0 #070510b3" }),
+                        pair(dark, "0 4px 0 0 #3a200c4d", "0 4px 0 0 #070510b3"),
                     );
                     sh.insert(
                         "plate".into(),
-                        json!({ "light": "0 3px 0 0 #3a200c40", "dark": "0 3px 0 0 #07051099" }),
+                        pair(dark, "0 3px 0 0 #3a200c40", "0 3px 0 0 #07051099"),
                     );
                     sh.insert(
                         "float".into(),
-                        json!({ "light": "0 3px 0 0 #3a200c4d", "dark": "0 3px 0 0 #070510a6" }),
+                        pair(dark, "0 3px 0 0 #3a200c4d", "0 3px 0 0 #070510a6"),
                     );
                     sh.insert(
                         "overlay".into(),
-                        json!({ "light": "0 5px 0 0 #3a200c59", "dark": "0 5px 0 0 #070510cc" }),
+                        pair(dark, "0 5px 0 0 #3a200c59", "0 5px 0 0 #070510cc"),
                     );
                     sh.insert(
                         "raise".into(),
-                        json!({ "light": "0 2px 0 0 #3a200c40", "dark": "0 2px 0 0 #0705108c" }),
+                        pair(dark, "0 2px 0 0 #3a200c40", "0 2px 0 0 #0705108c"),
                     );
                     sh.insert(
                         "raise-hover".into(),
-                        json!({ "light": "0 3px 0 0 #3a200c52", "dark": "0 3px 0 0 #070510a6" }),
+                        pair(dark, "0 3px 0 0 #3a200c52", "0 3px 0 0 #070510a6"),
                     );
                 }
                 "none" => {
@@ -2209,132 +2213,129 @@ pub fn compile(recipe: &Map<String, Value>, read: &mut Read) -> Result<Theme, St
                 "glow" => {
                     sh.insert(
                         "glow-sm".into(),
-                        json!({
-                            "light": format!("0 0 8px 0 {light_accent}55"),
-                            "dark": format!("0 0 10px 0 {dark_accent}bb"),
-                        }),
+                        pair(
+                            dark,
+                            format!("0 0 8px 0 {light_accent}55"),
+                            format!("0 0 10px 0 {dark_accent}bb"),
+                        ),
                     );
                     sh.insert(
                         "glow".into(),
-                        json!({
-                            "light": format!("0 0 14px 0 {light_accent}66"),
-                            "dark": format!("0 0 16px 0 {dark_accent}cc"),
-                        }),
+                        pair(
+                            dark,
+                            format!("0 0 14px 0 {light_accent}66"),
+                            format!("0 0 16px 0 {dark_accent}cc"),
+                        ),
                     );
                     sh.insert(
                         "glow-lg".into(),
-                        json!({
-                            "light": format!("0 0 22px 0 {light_accent}77"),
-                            "dark": format!("0 0 26px 0 {dark_accent}e6"),
-                        }),
+                        pair(
+                            dark,
+                            format!("0 0 22px 0 {light_accent}77"),
+                            format!("0 0 26px 0 {dark_accent}e6"),
+                        ),
                     );
                     sh.insert(
                         "plate".into(),
-                        json!({
-                            "light": format!("inset 0 1px 0 0 #ffffffcc, 0 0 12px -2px {light_accent}2b, 0 6px 18px -6px #0f172a24"),
-                            "dark": format!("inset 0 1px 0 0 #ffffff1f, 0 0 14px -2px {dark_accent}59, 0 6px 18px -6px #00000099"),
-                        }),
+                        pair(dark, format!("inset 0 1px 0 0 #ffffffcc, 0 0 12px -2px {light_accent}2b, 0 6px 18px -6px #0f172a24"), format!("inset 0 1px 0 0 #ffffff1f, 0 0 14px -2px {dark_accent}59, 0 6px 18px -6px #00000099")),
                     );
                     sh.insert(
                         "panel".into(),
-                        json!({
-                            "light": format!("inset 0 1px 0 0 #ffffffdd, 0 0 18px -4px {light_accent}24, 0 18px 40px -14px #0f172a28"),
-                            "dark": format!("inset 0 1px 0 0 #ffffff24, 0 0 22px -4px {dark_accent}4d, 0 20px 44px -16px #000000cc"),
-                        }),
+                        pair(dark, format!("inset 0 1px 0 0 #ffffffdd, 0 0 18px -4px {light_accent}24, 0 18px 40px -14px #0f172a28"), format!("inset 0 1px 0 0 #ffffff24, 0 0 22px -4px {dark_accent}4d, 0 20px 44px -16px #000000cc")),
                     );
                 }
                 "soft" if material_kind == MaterialKind::Wood => {
                     sh.insert(
                         "panel".into(),
-                        json!({
-                            "light": "inset 0 1px 0 0 #fff7e6cc, 0 16px 38px -12px #2b180838",
-                            "dark": "inset 0 1px 0 0 #f0c46324, 0 20px 46px -12px #0a0502b3"
-                        }),
+                        pair(
+                            dark,
+                            "inset 0 1px 0 0 #fff7e6cc, 0 16px 38px -12px #2b180838",
+                            "inset 0 1px 0 0 #f0c46324, 0 20px 46px -12px #0a0502b3",
+                        ),
                     );
                     sh.insert(
                         "plate".into(),
-                        json!({
-                            "light": "inset 0 1px 0 0 #fff7e6b8, 0 6px 18px -4px #2b18082b",
-                            "dark": "inset 0 1px 0 0 #f0c4631c, 0 8px 22px -4px #0a05028c"
-                        }),
+                        pair(
+                            dark,
+                            "inset 0 1px 0 0 #fff7e6b8, 0 6px 18px -4px #2b18082b",
+                            "inset 0 1px 0 0 #f0c4631c, 0 8px 22px -4px #0a05028c",
+                        ),
                     );
                     sh.insert(
                         "float".into(),
-                        json!({
-                            "light": "0 8px 24px -6px #2b180830",
-                            "dark": "0 10px 28px -6px #0a050299"
-                        }),
+                        pair(
+                            dark,
+                            "0 8px 24px -6px #2b180830",
+                            "0 10px 28px -6px #0a050299",
+                        ),
                     );
                 }
                 "soft" => {
                     sh.insert(
                         "panel".into(),
-                        json!({
-                            "light": "inset 0 1px 0 0 #ffffffcc, 0 14px 36px -12px #0f172a28",
-                            "dark": "inset 0 1px 0 0 #ffffff18, 0 18px 42px -12px #00000099"
-                        }),
+                        pair(
+                            dark,
+                            "inset 0 1px 0 0 #ffffffcc, 0 14px 36px -12px #0f172a28",
+                            "inset 0 1px 0 0 #ffffff18, 0 18px 42px -12px #00000099",
+                        ),
                     );
                     sh.insert(
                         "plate".into(),
-                        json!({
-                            "light": "inset 0 1px 0 0 #ffffffb8, 0 6px 18px -4px #0f172a20",
-                            "dark": "inset 0 1px 0 0 #ffffff14, 0 8px 22px -4px #00000073"
-                        }),
+                        pair(
+                            dark,
+                            "inset 0 1px 0 0 #ffffffb8, 0 6px 18px -4px #0f172a20",
+                            "inset 0 1px 0 0 #ffffff14, 0 8px 22px -4px #00000073",
+                        ),
                     );
                     sh.insert(
                         "float".into(),
-                        json!({
-                            "light": "0 8px 24px -6px #0f172a24",
-                            "dark": "0 10px 28px -6px #00000080"
-                        }),
+                        pair(
+                            dark,
+                            "0 8px 24px -6px #0f172a24",
+                            "0 10px 28px -6px #00000080",
+                        ),
                     );
                 }
                 "drop" if material_kind == MaterialKind::Flat => {
                     // Chunky comic solid ink-drop offset
                     sh.insert(
                         "panel".into(),
-                        json!({
-                            "light": "0 5px 0 0 #1e122bcc, 0 14px 28px -10px #1e122b33",
-                            "dark": "0 5px 0 0 #09040fe0, 0 16px 32px -10px #000000b3",
-                        }),
+                        pair(
+                            dark,
+                            "0 5px 0 0 #1e122bcc, 0 14px 28px -10px #1e122b33",
+                            "0 5px 0 0 #09040fe0, 0 16px 32px -10px #000000b3",
+                        ),
                     );
                     sh.insert(
                         "plate".into(),
-                        json!({
-                            "light": "0 4px 0 0 #1e122bb3",
-                            "dark": "0 4px 0 0 #09040fcc",
-                        }),
+                        pair(dark, "0 4px 0 0 #1e122bb3", "0 4px 0 0 #09040fcc"),
                     );
                     sh.insert(
                         "raise".into(),
-                        json!({
-                            "light": "0 3px 0 0 #1e122bcc",
-                            "dark": "0 3px 0 0 #09040fe0",
-                        }),
+                        pair(dark, "0 3px 0 0 #1e122bcc", "0 3px 0 0 #09040fe0"),
                     );
                 }
                 "drop" => {
                     // Glossy toy plastic (Candy): juicy berry-violet shadow
                     sh.insert(
                         "panel".into(),
-                        json!({
-                            "light": "0 6px 0 0 #2b124c2e, 0 16px 34px -10px #2b124c30",
-                            "dark": "0 6px 0 0 #0a041899, 0 18px 36px -10px #06020fb3",
-                        }),
+                        pair(
+                            dark,
+                            "0 6px 0 0 #2b124c2e, 0 16px 34px -10px #2b124c30",
+                            "0 6px 0 0 #0a041899, 0 18px 36px -10px #06020fb3",
+                        ),
                     );
                     sh.insert(
                         "plate".into(),
-                        json!({
-                            "light": "0 4px 0 0 #2b124c24, 0 8px 20px -6px #2b124c24",
-                            "dark": "0 4px 0 0 #0a041880, 0 10px 22px -6px #06020f99",
-                        }),
+                        pair(
+                            dark,
+                            "0 4px 0 0 #2b124c24, 0 8px 20px -6px #2b124c24",
+                            "0 4px 0 0 #0a041880, 0 10px 22px -6px #06020f99",
+                        ),
                     );
                     sh.insert(
                         "raise".into(),
-                        json!({
-                            "light": "0 3px 0 0 #2b124c2e",
-                            "dark": "0 3px 0 0 #0a04188c",
-                        }),
+                        pair(dark, "0 3px 0 0 #2b124c2e", "0 3px 0 0 #0a04188c"),
                     );
                 }
                 _ => {}
@@ -2357,7 +2358,7 @@ pub fn compile(recipe: &Map<String, Value>, read: &mut Read) -> Result<Theme, St
 
     // Ensure every <role>-fg pair holds >= 4.5:1 with alpha-aware compositing!
     if !colors.is_empty() {
-        solve_pairs(&palettes, &mut colors);
+        solve_pairs(&palette, dark, &mut colors);
         theme.insert("colors".into(), Value::Object(colors));
     }
     if !theme.is_empty() {

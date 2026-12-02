@@ -53,8 +53,7 @@ const POINTS: ReadonlyArray<{ at: number; cardinal: boolean; key: string }> = [
   { at: 2.625, cardinal: false, key: "component.compass.nw" },
 ];
 
-// Each kind's ink as a ground (the pip) and as text (its icon): theme roles
-// paired per scheme by the pack.
+// Each kind's ink as a ground (the pip) and as text (its icon), as theme roles.
 const POI_INKS: Record<string, [string, string]> = {
   objective: ["bg-gold", "text-gold"],
   ping: ["bg-hud-accent", "text-hud-accent"],
@@ -88,7 +87,7 @@ function PoiCopy(props: { poi: CompassPoi; wrap: number; units: string }) {
         <View class="size-dot-xs rotate-45 border-r-regular border-b-regular border-fg" />
       </Show>
       <Show when={(props.poi.distance ?? -1) >= 0}>
-        <Text class="scheme-dark bg-stage/85 px-1.5 py-0.5 rounded-capsule text-stage-fg text-2xs leading-tight font-bold tabular-nums whitespace-nowrap shadow-plate">{`${formatNumber(props.poi.distance ?? 0, { decimals: 0 })}${props.units}`}</Text>
+        <Text class="bg-stage/85 px-1.5 py-0.5 rounded-capsule text-stage-fg text-2xs leading-tight font-bold tabular-nums whitespace-nowrap shadow-plate">{`${formatNumber(props.poi.distance ?? 0, { decimals: 0 })}${props.units}`}</Text>
       </Show>
     </View>
   );

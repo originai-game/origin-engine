@@ -35,7 +35,7 @@ export interface CardRewardProps {
  */
 export function CardReward(props: CardRewardProps) {
   return (
-    <View class={`@container/reward-body @Layout.fill scheme-dark w-full max-w-full text-fg items-center justify-center p-4 gap-4 disabled:text-fg-subtle ${props.class ?? ""}`} label={props.title} onAction={{ back: (e) => props.onSkip?.(e) }}>
+    <View class={`@container/reward-body @Layout.fill w-full max-w-full text-fg items-center justify-center p-4 gap-4 disabled:text-fg-subtle ${props.class ?? ""}`} label={props.title} onAction={{ back: (e) => props.onSkip?.(e) }}>
       <View class={`items-center py-2 px-6 gap-0.5 ${packClass("Plate", "frame", "tight")}`}>
         <Show when={props.kicker}>
           <Text class={`text-center whitespace-nowrap text-ellipsis text-xs font-semibold tracking-kicker uppercase text-fg-muted overflow-hidden`}>

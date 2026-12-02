@@ -1556,7 +1556,7 @@ mod tests {
                 }
             }
         }
-        // verify every built-in theme compiles cleanly with zero unknown classes in both schemes
+        // verify every built-in theme compiles cleanly with zero unknown classes
         for slug in crate::cook::ui_themes::builtin_slugs() {
             let id = format!("@themes/{slug}");
             let mut inputs = Vec::new();
@@ -1576,28 +1576,25 @@ mod tests {
                         og_ui_next::pack::Layer::default_pack(),
                         layer.clone(),
                     ]);
-                    for scheme in og_ui_next::pack::Scheme::ALL {
+                    {
                         let (mut classes, ignored) =
-                            og_ui_next::classes::Classes::new(Some(&compiled.theme_json(scheme)))
+                            og_ui_next::classes::Classes::new(Some(&compiled.theme_json()))
                                 .unwrap();
                         for ig in ignored {
-                            bad.push(format!("{id} ({}): ignored theme {ig}", scheme.name()));
+                            bad.push(format!("{id}: ignored theme {ig}"));
                         }
                         classes.set_variants(compiled.variants().clone());
-                        classes.set_effects(&compiled, scheme, |_| None, |_| None);
+                        classes.set_effects(&compiled, |_| None, |_| None);
                         classes.set_images(
                             compiled
-                                .images(scheme)
+                                .images()
                                 .iter()
                                 .map(|(n, i)| (n.clone(), og_ui_next::classes::nine_slice(i, 0)))
                                 .collect(),
                         );
                         for (slot, cls) in &layer.variants {
                             for u in classes.unknown(cls) {
-                                bad.push(format!(
-                                    "{id} ({}): variants.{slot}: unknown class `{u}`",
-                                    scheme.name()
-                                ));
+                                bad.push(format!("{id}: variants.{slot}: unknown class `{u}`"));
                             }
                         }
                     }

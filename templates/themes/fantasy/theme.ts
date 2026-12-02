@@ -1,12 +1,11 @@
 import { file, ref } from '@origingame/engine/author';
 // High Fantasy: carved walnut boards (`surface-wood surface-bevel`), scalloped
 // ornate panel corners (`corner-scoop`), burnished antique gold rims, classic
-// serif display typography, and themed carved/parchment HintBar & InputGlyph.
-// Coherent in BOTH rich dark walnut tavern mode AND warm illuminated-manuscript
-// parchment light mode (zero scheme-dark lock-in clash!).
+// serif display typography, and themed carved/parchment HintBar & InputGlyph,
+// in a rich dark walnut tavern.
 export default file.theme({
-  "about": "High fantasy: carved walnut with burnished gold rims and scalloped corners, classic serif typography, themed HintBar & keycaps — coherent in both dark walnut and parchment light modes.",
-  "color": { "source": "#c8902e", "accent": "#e3b65a", "neutral": "#7a5233", "variant": "fidelity", "scheme": "dark" },
+  "about": "High fantasy: carved walnut with burnished gold rims and scalloped corners, classic serif typography, themed HintBar & keycaps in dark walnut.",
+  "color": { "source": "#c8902e", "accent": "#e3b65a", "neutral": "#7a5233", "variant": "fidelity", "tone": "dark" },
   "material": "wood", "shape": "soft", "type": "classic-serif", "motion": "standard", "ornament": { "panel": "runes" }, "effects": "dust", "sound": "wood", "icons": "sticker",
   "frame": "flat", "selection": "cursor", "pattern": "grain", "heading": "engraved", "layout": "rail",
   "pack": {
@@ -44,28 +43,28 @@ export default file.theme({
     "theme": {
       "size": { "ability": { "compact": 44, "comfortable": 64, "touch": 64, "pad": 64 }, "ultimate": { "compact": 56, "comfortable": 96, "touch": 96, "pad": 96 } },
       "colors": {
-        "bg": { "light": "#eadcc2", "dark": "#150e08" },
-        "bg-subtle": { "light": "#dfd0b2", "dark": "#1e140c" },
-        "surface": { "light": "#f4ead6", "dark": "#26190f" },
-        "surface-raised": { "light": "#fbf5e8", "dark": "#332215" },
-        "layer-1": { "light": "#f4ead6", "dark": "#26190f" },
-        "layer-2": { "light": "#ede0c7", "dark": "#2d1e12" },
-        "layer-3": { "light": "#e3d2b3", "dark": "#362417" },
-        "layer-4": { "light": "#d8c39d", "dark": "#402b1c" },
-        "fg": { "light": "#2b1a0e", "dark": "#f5e6c8" },
-        "fg-muted": { "light": "#563a21", "dark": "#dec89f" },
-        "fg-subtle": { "light": "#6b4d32", "dark": "#c4aa80" },
-        "gold": { "light": "#3d2300", "dark": "#f0c463" },
-        "gold-hi": { "light": "#593502", "dark": "#fff0b8" },
-        "gold-fg": { "light": "#ffffff", "dark": "#1c1106" },
-        "accent": { "light": "#734600", "dark": "#edc468" },
-        "accent-fg": { "light": "#ffffff", "dark": "#1a1004" },
-        "accent-hi": { "light": "#804d04", "dark": "#e8b954" },
-        "accent-lo": { "light": "#633a02", "dark": "#c9962e" },
-        "accent-fill-fg": { "light": "#ffffff", "dark": "#1a1004" },
-        "key-hi": { "light": "#f5ebd6", "dark": "#3b2819" },
-        "key-lo": { "light": "#e2d1b1", "dark": "#281b10" },
-        "key-fg": { "light": "#2b1a0e", "dark": "#f5e6c8" }
+        "bg": "#150e08",
+        "bg-subtle": "#1e140c",
+        "surface": "#26190f",
+        "surface-raised": "#332215",
+        "layer-1": "#26190f",
+        "layer-2": "#2d1e12",
+        "layer-3": "#362417",
+        "layer-4": "#402b1c",
+        "fg": "#f5e6c8",
+        "fg-muted": "#dec89f",
+        "fg-subtle": "#c4aa80",
+        "gold": "#f0c463",
+        "gold-hi": "#fff0b8",
+        "gold-fg": "#1c1106",
+        "accent": "#edc468",
+        "accent-fg": "#1a1004",
+        "accent-hi": "#e8b954",
+        "accent-lo": "#c9962e",
+        "accent-fill-fg": "#1a1004",
+        "key-hi": "#3b2819",
+        "key-lo": "#281b10",
+        "key-fg": "#f5e6c8"
       },
       "duration": { "ready-pulse": 1700, "flash": 240, "damage": 950, "damage-stagger": 55, "trail-hold": 320, "trail": 580, "hit": 460, "arc": 720 },
       "scale": { "ready-pulse": 1.05, "damage-pop": 1.48, "combo-pop": 1.24, "press": 0.94 },

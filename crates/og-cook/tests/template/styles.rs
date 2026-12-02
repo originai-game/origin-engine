@@ -1,7 +1,7 @@
 use super::*;
 
 /// One checked theme/pack cook→load path, including canonical cross-module
-/// resources, transitive recipe inputs and native scheme-specific values.
+/// resources, transitive recipe inputs and native values.
 #[test]
 fn typed_styles_load_native_layers_and_refresh_inherited_inputs() {
     use og_ui_next::pack::Layer;
@@ -22,11 +22,11 @@ fn typed_styles_load_native_layers_and_refresh_inherited_inputs() {
         "import {file} from '@origingame/engine/author';import {gap} from '../lib/options.ts';export default file.theme({extends:'@themes/candy',pack:{theme:{radius:{asym:gap}}}});",
     );
     write("modules/north/lib/options.ts", "export const gap=7;");
-    let child = "import {file,ref} from '@origingame/engine/author';export default file.theme({extends:ref('north/parent'),pack:{images:{panel:{src:ref('north/paint'),slice:[1,0,2,0],width:[3,4,5,6]}},theme:{colors:{choice:{light:'#123456',dark:'#abcdef'}}}}});";
+    let child = "import {file,ref} from '@origingame/engine/author';export default file.theme({extends:ref('north/parent'),pack:{images:{panel:{src:ref('north/paint'),slice:[1,0,2,0],width:[3,4,5,6]}},theme:{colors:{choice:'#123456'}}}});";
     write("content/styles/child.ts", child);
     write(
         "content/styles/plain.ts",
-        "import {file,ref} from '@origingame/engine/author';export default file.pack({theme:{fontSize:{shared:[23,1.75],adaptive:{light:[17,1.2],dark:[29,1.6]}}},icons:{coin:ref('north/paint')},haptics:{press:'tap','Button.plate':{hover:'none'}},sounds:{press:{volume:0}},variants:{'Panel.frame':'bg-glass text-fg'}});",
+        "import {file,ref} from '@origingame/engine/author';export default file.pack({theme:{fontSize:{shared:[23,1.75],step:[29,1.6]}},icons:{coin:ref('north/paint')},haptics:{press:'tap','Button.plate':{hover:'none'}},sounds:{press:{volume:0}},variants:{'Panel.frame':'bg-glass text-fg'}});",
     );
     write(
         "modules/north/content/paint.ts",
@@ -42,14 +42,14 @@ fn typed_styles_load_native_layers_and_refresh_inherited_inputs() {
         let bytes = bundle.read("base/styles/child").unwrap();
         let data = bundle.pack_data("base/styles/child", &bytes).unwrap();
         let layer = Layer::from_bytes(&data).unwrap();
-        assert_eq!(layer.images[0]["panel"].src, "north/paint");
-        assert_eq!(layer.images[1]["panel"].slice, [1., 0., 2., 0.]);
-        assert_eq!(layer.images[0]["panel"].width, Some([3., 4., 5., 6.]));
-        assert_eq!(layer.theme[0]["colors"]["choice"], "#123456");
-        assert_eq!(layer.theme[1]["colors"]["choice"], "#abcdef");
+        assert_eq!(layer.images["panel"].src, "north/paint");
+        assert_eq!(layer.images["panel"].slice, [1., 0., 2., 0.]);
+        assert_eq!(layer.images["panel"].width, Some([3., 4., 5., 6.]));
+        assert_eq!(layer.theme["colors"]["choice"], "#123456");
         assert!(!layer.fonts.is_empty());
         assert!(
-            !layer.images[0]
+            !layer
+                .images
                 .values()
                 .any(|i| i.src.starts_with("base/styles/child#art/")),
             "GPU-native Surface Recipe themes should not emit unused procedural #art/ PNGs"
@@ -61,12 +61,12 @@ fn typed_styles_load_native_layers_and_refresh_inherited_inputs() {
                 .is_some_and(|v| v.contains("corner-squircle")),
             "compiled candy theme should emit GPU corner-squircle Surface Recipe slots"
         );
-        for image in layer.images[0].values() {
+        for image in layer.images.values() {
             assert!(bundle.read(&image.src).is_ok(), "{}", image.src);
         }
         // Pack effects can inherit their resources through TS imports. The
         // evaluated emitter, not its source text, owns the delivery edge.
-        for id in layer.emitters.iter().flat_map(|m| m.values()) {
+        for id in layer.emitters.values() {
             let bytes = bundle.read(id).unwrap();
             let emitter = bundle.emitter(id, &bytes).unwrap();
             for asset in emitter.resources.iter().filter_map(|r| r.asset()) {
@@ -81,22 +81,17 @@ fn typed_styles_load_native_layers_and_refresh_inherited_inputs() {
         assert_eq!(plain.haptics["Button.plate"]["hover"], "none");
         assert_eq!(plain.sounds[""]["press"].volume, [0., 0.]);
         let pack = og_ui_next::pack::Pack::new(&[plain]);
-        for (scheme, size, leading) in [
-            (og_ui_next::pack::Scheme::Light, 17., 1.2),
-            (og_ui_next::pack::Scheme::Dark, 29., 1.6),
-        ] {
-            let (mut classes, ignored) =
-                og_ui_next::classes::Classes::new(Some(&pack.theme_json(scheme))).unwrap();
-            assert!(ignored.is_empty(), "{ignored:?}");
-            let env = og_ui_next::classes::Env::default();
-            let shared = classes.record("text-shared", &env);
-            assert_eq!((shared.font_size, shared.text.line), (23., 1.75));
-            let adaptive = classes.record("text-adaptive", &env);
-            assert_eq!((adaptive.font_size, adaptive.text.line), (size, leading));
-        }
+        let (mut classes, ignored) =
+            og_ui_next::classes::Classes::new(Some(&pack.theme_json())).unwrap();
+        assert!(ignored.is_empty(), "{ignored:?}");
+        let env = og_ui_next::classes::Env::default();
+        let shared = classes.record("text-shared", &env);
+        assert_eq!((shared.font_size, shared.text.line), (23., 1.75));
+        let step = classes.record("text-step", &env);
+        assert_eq!((step.font_size, step.text.line), (29., 1.6));
         (
             bytes.to_vec(),
-            layer.theme[0]["radius"]["asym"].as_f64().unwrap(),
+            layer.theme["radius"]["asym"].as_f64().unwrap(),
         )
     };
     let mut first = None;

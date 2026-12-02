@@ -366,7 +366,7 @@ pub enum Tint {
     /// Times the text colour (an icon mask).
     Ink,
     /// Times the box's fill (`bg-*`), which then is not drawn under it: a
-    /// pack's plate art follows the theme and scheme.
+    /// pack's plate art follows the theme.
     Fill,
 }
 
@@ -623,10 +623,6 @@ pub struct Record {
     /// right, 90 up), its edge its `gap-*` clear of this box's inscribed
     /// circle ([`crate::arena::Arena::set_orbit`]).
     pub orbit: Option<[f32; 2]>,
-    /// Its `scheme-dark` (true) or `scheme-light`: the scheme its subtree
-    /// is drawn in whatever the page's, for art that is one picture in
-    /// both; `None` follows its parent.
-    pub scheme: Option<bool>,
     /// Its `stagger-<step>/<cap>` (seconds): the children put on screen
     /// together enter one after another, `step` apart, spread over `cap`
     /// at most.
@@ -638,8 +634,6 @@ pub struct Record {
     /// name nearby shows or just left, it slides from where that one was
     /// on its `transition-layout` (a selection's indicator).
     pub glide: Option<Box<str>>,
-    /// The scheme it was resolved in.
-    pub dark: bool,
     /// `invisible` (CSS's `visibility: hidden`): it and its subtree are
     /// laid out but neither drawn nor touched.
     pub hidden: bool,
@@ -811,11 +805,9 @@ impl Default for Record {
             border_gradient: None,
             bg_clip_text: false,
             mask_scroll: 0,
-            scheme: None,
             stagger: None,
             count: false,
             glide: None,
-            dark: false,
         }
     }
 }

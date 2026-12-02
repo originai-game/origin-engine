@@ -35,7 +35,6 @@ pub mod web;
 /// locale and its player's settings.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
-    pub dark: bool,
     /// The player's text size, 1 by default.
     pub text_scale: f32,
     pub rtl: bool,
@@ -46,7 +45,6 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
-            dark: true,
             text_scale: 1.0,
             rtl: false,
             language: "en".into(),
@@ -304,7 +302,6 @@ impl Preview {
             pack: Pack::new(&layers),
             layout_variants: self.layout.variants.clone(),
             font_roles: Default::default(),
-            dark: self.settings.dark,
             high_contrast: v.high_contrast,
             touch,
             reduce_motion: v.reduced_motion,

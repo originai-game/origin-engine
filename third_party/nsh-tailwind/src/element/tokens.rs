@@ -1,5 +1,4 @@
-//! Design tokens: colors with a light and a dark value, numbers and font
-//! families, by name (`muted-foreground`, `radius`, `font-sans`). The core
+//! Design tokens: colors, numbers and font families, by name (`muted-foreground`, `radius`, `font-sans`). The core
 //! gives no name a meaning but `font-sans`, the app's default font (as
 //! Tailwind's `--font-sans` is a page's), and has none of its own: a UI set
 //! brings them (`nsh-base`'s theme, through
@@ -16,7 +15,7 @@ use std::sync::Arc;
 
 use rustc_hash::FxHashMap;
 
-use super::style::AdaptiveColor;
+use crate::color::Hsla;
 
 /// The app's default font family's token: Tailwind's `--font-sans`.
 pub const FONT_SANS: &str = "font-sans";
@@ -24,11 +23,11 @@ pub const FONT_SANS: &str = "font-sans";
 /// The monospaced font family's token: Tailwind's `--font-mono`.
 pub const FONT_MONO: &str = "font-mono";
 
-/// Design tokens by name: colors with a value per appearance, numbers and
-/// font families. The default has none.
+/// Design tokens by name: colors, numbers and font families. The default
+/// has none.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Tokens {
-    colors: FxHashMap<Box<str>, AdaptiveColor>,
+    colors: FxHashMap<Box<str>, Hsla>,
     numbers: FxHashMap<Box<str>, f32>,
     fonts: FxHashMap<Box<str>, Arc<str>>,
 }
@@ -36,8 +35,8 @@ pub struct Tokens {
 /// A token's value.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Token {
-    /// A color, per appearance.
-    Color(AdaptiveColor),
+    /// A color.
+    Color(Hsla),
     /// A number: a length in points, or a unitless quantity.
     Number(f32),
     /// A font family.
@@ -100,12 +99,12 @@ impl ThemeTokens {
 
 impl Tokens {
     /// The color named `name`.
-    pub fn color(&self, name: &str) -> Option<AdaptiveColor> {
+    pub fn color(&self, name: &str) -> Option<Hsla> {
         self.colors.get(name).copied()
     }
 
     /// Sets the color named `name`.
-    pub fn set_color(&mut self, name: &str, color: AdaptiveColor) {
+    pub fn set_color(&mut self, name: &str, color: Hsla) {
         self.colors.insert(name.into(), color);
     }
 
@@ -147,7 +146,7 @@ impl Tokens {
     }
 
     /// Each color by name.
-    pub fn colors(&self) -> impl Iterator<Item = (&str, AdaptiveColor)> {
+    pub fn colors(&self) -> impl Iterator<Item = (&str, Hsla)> {
         self.colors.iter().map(|(k, c)| (&**k, *c))
     }
 
@@ -179,21 +178,21 @@ impl Tokens {
 #[cfg(test)]
 pub(crate) fn sample() -> Tokens {
     let mut tokens = Tokens::default();
-    for (key, light, dark) in [
-        ("background", 0xffffff, 0x0a0a0a),
-        ("foreground", 0x0a0a0a, 0xfafafa),
-        ("border", 0xe5e5e5, 0x262626),
-        ("ring", 0xa3a3a3, 0x525252),
-        ("muted", 0xf5f5f5, 0x262626),
-        ("muted-foreground", 0x737373, 0xa3a3a3),
-        ("accent", 0xf5f5f5, 0x262626),
-        ("primary", 0x171717, 0xfafafa),
-        ("primary-active", 0x0a0a0a, 0xe5e5e5),
-        ("primary-foreground", 0xfafafa, 0x171717),
-        ("popover", 0xffffff, 0x0a0a0a),
-        ("popover-foreground", 0x0a0a0a, 0xfafafa),
+    for (key, c) in [
+        ("background", 0xffffff),
+        ("foreground", 0x0a0a0a),
+        ("border", 0xe5e5e5),
+        ("ring", 0xa3a3a3),
+        ("muted", 0xf5f5f5),
+        ("muted-foreground", 0x737373),
+        ("accent", 0xf5f5f5),
+        ("primary", 0x171717),
+        ("primary-active", 0x0a0a0a),
+        ("primary-foreground", 0xfafafa),
+        ("popover", 0xffffff),
+        ("popover-foreground", 0x0a0a0a),
     ] {
-        tokens.set_color(key, AdaptiveColor::rgb(light, dark));
+        tokens.set_color(key, crate::color::rgb(c).to_hsla());
     }
     for (key, n) in [("radius", 12.0), ("radius-lg", 16.0), ("font-size", 16.0)] {
         tokens.set_number(key, n);

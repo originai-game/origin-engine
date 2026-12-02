@@ -10,7 +10,7 @@ files give, keys are ones the default pack declares, and the art draws.
 
 | Dimension | Keys | Compiles into |
 |---|---|---|
-| `material` (glass, metal, paper, plastic, flat, matte, wood, cloth, stone, pixel, ink) | `panel` (optional: a header band, `{"header": {height, color, rule, lift}}`), `art` (the generator's material layers, `templates/tools/theme-art.ts`), `scheme` (the scheme it is drawn for), `faces` (per surface: OKLCH lightness `[top, bottom]`, chroma, and hue `n` neutral or `a` accent), `primary` (the primary button's lightness band), `text` (the lightness band a face under text keeps) | the art spec's `material`; the faces' palette |
+| `material` (glass, metal, paper, plastic, flat, matte, wood, cloth, stone, pixel, ink) | `panel` (optional: a header band, `{"header": {height, color, rule, lift}}`), `art` (the generator's material layers, `templates/tools/theme-art.ts`), `tone` (`dark` or `light`: the tone of the one palette it is drawn for), `faces` (per surface: OKLCH lightness `[top, bottom]`, chroma, and hue `n` neutral or `a` accent), `primary` (the primary button's lightness band), `text` (the lightness band a face under text keeps) | the art spec's `material`; the faces' palette |
 | `shape` | `art` (the generator's shape: `family`, `radius`, `cut`, `step`, `wobble`), `radius` (the eight radius tokens) | the art spec's `shape`; `theme.radius` |
 | `type` | `fonts` (files), `families` (each role's family, as the file names it), `cjk` (the CJK fallback family), `fontFamily` (the pack's four lists), `tracking` (fixes per step, merged over the default's) | `fonts`, `theme.fontFamily`, `theme.tracking` |
 | `motion` | `variants` (every motion slot's classes), `theme` (the HUD's `duration`, `scale`, `opacity` and `stroke` steps), `params` (`switch-motion`, the switch's transition a frame takes) | `variants`, `theme` |
@@ -26,10 +26,9 @@ files give, keys are ones the default pack declares, and the art draws.
 | `density` | `density` (`compact`, `comfortable` or `touch`) | `density`, emitted onto the UI root as `density-<name>` |
 
 The five slot dimensions (`frame`, `selection`, `pattern`, `heading`, `layout`)
-write classes with holes: `{scheme}` is the recipe's scheme and `{name}`
-a param. A value's `params` give each hole a default (a param may hold
-holes itself); the type, motion and density values may refine one, and the
-recipe's `params` win. A param no picked value has is an error, and two
+write classes with holes: `{name}` is a param. A value's `params` give
+each hole a default (a param may hold holes itself); the type, motion and
+density values may refine one, and the recipe's `params` win. A param no picked value has is an error, and two
 dimensions may not write the same slot. The type values carry the
 display `fontSize` steps in `theme`. Frames carry their ability/ultimate
 geometry in `theme.size`, not class-string params; each entry is fixed points

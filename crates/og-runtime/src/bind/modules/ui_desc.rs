@@ -238,10 +238,9 @@ pub fn og_ui_frame_theme() -> Vec<u8> {
     })
 }
 
-/// og.ui.theme's answer: the pack's theme in the settings' scheme and
-/// contrast, by its own names, with the settings.
+/// og.ui.theme's answer: the pack's theme in the settings' contrast, by its own names, with the settings.
 fn theme_wire(engine: u32, s: &super::UiSettings) -> crate::host::wire::UiTheme {
-    let theme = crate::present::ui_next::pack_theme(engine, s.dark, s.high_contrast);
+    let theme = crate::present::ui_next::pack_theme(engine, s.high_contrast);
     let group = |key: &str| theme.get(key).and_then(Value::as_object);
     // Colours by token name; a nested group (`brand: { 500 }`) as
     // `brand-500`, normalised to hex.
@@ -291,11 +290,6 @@ fn theme_wire(engine: u32, s: &super::UiSettings) -> crate::host::wire::UiTheme 
         })
         .collect();
     wire::UiTheme {
-        scheme: if s.dark {
-            wire::Scheme::Dark
-        } else {
-            wire::Scheme::Light
-        },
         colors,
         radius: numbers("radius"),
         font_size: numbers("fontSize"),

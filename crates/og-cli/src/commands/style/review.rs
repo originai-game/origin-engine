@@ -31,7 +31,7 @@ pub fn run(args: &[&str]) -> ExitCode {
 
 fn review(args: &[&str]) -> Result<ExitCode, String> {
     let mut root = ".";
-    let (mut styles, mut only, mut schemes, mut out) = (None, None, None, None);
+    let (mut styles, mut only, mut out) = (None, None, None);
     let mut sizes = DEFAULT_SIZES;
     let mut grounds: &[bool] = &[true, false];
     let mut it = args.iter();
@@ -42,7 +42,6 @@ fn review(args: &[&str]) -> Result<ExitCode, String> {
             "--styles" => styles = Some(value()?),
             "--only" => only = Some(value()?),
             "--sizes" => sizes = value()?,
-            "--schemes" => schemes = Some(value()?),
             "--out" => out = Some(value()?),
             "--no-art" => grounds = &[false],
             "--art" => grounds = &[true],
@@ -73,11 +72,7 @@ fn review(args: &[&str]) -> Result<ExitCode, String> {
             if !art {
                 cmd.arg("--no-art");
             }
-            for (flag, v) in [
-                ("--packs", styles),
-                ("--only", only),
-                ("--schemes", schemes),
-            ] {
+            for (flag, v) in [("--packs", styles), ("--only", only)] {
                 if let Some(v) = v {
                     cmd.args([flag, v]);
                 }

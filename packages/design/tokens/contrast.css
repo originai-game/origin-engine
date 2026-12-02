@@ -1,5 +1,5 @@
-/* Contrast: the pairs packages/design/tests/tokens.test.ts holds in both
-   schemes. A list is `a b, c d`: its pairs (or triples) in order. */
+/* Contrast: the pairs packages/design/tests/tokens.test.ts holds in the
+   palette. A list is `a b, c d`: its pairs (or triples) in order. */
 :root {
   --contrast:
     fg bg,

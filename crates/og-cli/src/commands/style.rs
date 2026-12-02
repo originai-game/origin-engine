@@ -101,7 +101,7 @@ fn write_parts(root: &Path, name: &str, from: &str) -> Result<Vec<String>, Strin
     }
     let mut lines = Vec::new();
     let mut seen = std::collections::BTreeSet::new();
-    for (part, image) in style.layer.images.iter().flat_map(|m| m.iter()) {
+    for (part, image) in style.layer.images.iter() {
         if !seen.insert(part.clone()) {
             continue;
         }
@@ -160,7 +160,7 @@ fn sizes(
 ) -> Vec<String> {
     let mut problems = Vec::new();
     let styles = og_cook::cook::look::styles_dir();
-    for (part, image) in layer.images.iter().flat_map(|m| m.iter()) {
+    for (part, image) in layer.images.iter() {
         let Some([w, h]) = image.size else { continue };
         let file = match image.src.strip_prefix("@styles/") {
             Some(rel) => styles.map(|d| d.join(rel)),
@@ -238,7 +238,7 @@ pub fn validate_project(root: &Path) -> Result<Vec<(String, String)>, String> {
 
 /// Built-in native tables for release tooling; never evaluate author TS in Bun.
 pub fn inspect(id: &str) -> Result<(), String> {
-    use og_ui_next::pack::{Layer, Pack, Scheme};
+    use og_ui_next::pack::{Layer, Pack};
     let mut layers = vec![Layer::default_pack()];
     if id != "default" {
         layers.push(
@@ -246,13 +246,11 @@ pub fn inspect(id: &str) -> Result<(), String> {
         );
     }
     let pack = Pack::new(&layers);
-    let light: serde_json::Value =
-        serde_json::from_str(&pack.theme_json(Scheme::Light)).map_err(|e| e.to_string())?;
-    let dark: serde_json::Value =
-        serde_json::from_str(&pack.theme_json(Scheme::Dark)).map_err(|e| e.to_string())?;
+    let theme: serde_json::Value =
+        serde_json::from_str(&pack.theme_json()).map_err(|e| e.to_string())?;
     println!(
         "{}",
-        serde_json::json!({"light":light,"dark":dark,"fonts":pack.fonts,"variants":pack.variants()})
+        serde_json::json!({"theme":theme,"fonts":pack.fonts,"variants":pack.variants()})
     );
     Ok(())
 }

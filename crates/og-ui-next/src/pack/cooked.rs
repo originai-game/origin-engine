@@ -78,32 +78,25 @@ impl TryFrom<Value> for serde_json::Value {
     }
 }
 
-pub(super) mod themes {
+pub(super) mod theme {
     use super::*;
-    type Themes = [serde_json::Map<String, serde_json::Value>; 2];
+    type Theme = serde_json::Map<String, serde_json::Value>;
 
     pub fn serialize<S: serde::Serializer>(
-        value: &Themes,
+        value: &Theme,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        value
-            .clone()
-            .map(|m| Value::from(serde_json::Value::Object(m)))
-            .serialize(serializer)
+        Value::from(serde_json::Value::Object(value.clone())).serialize(serializer)
     }
 
     pub fn deserialize<'de, D: serde::Deserializer<'de>>(
         deserializer: D,
-    ) -> Result<Themes, D::Error> {
-        let values = <[Value; 2]>::deserialize(deserializer)?;
-        let mut out: Themes = Default::default();
-        for (slot, value) in out.iter_mut().zip(values) {
-            let value = serde_json::Value::try_from(value).map_err(serde::de::Error::custom)?;
-            *slot = value
-                .as_object()
-                .ok_or_else(|| serde::de::Error::custom("theme is not an object"))?
-                .clone();
+    ) -> Result<Theme, D::Error> {
+        let value = serde_json::Value::try_from(Value::deserialize(deserializer)?)
+            .map_err(serde::de::Error::custom)?;
+        match value {
+            serde_json::Value::Object(m) => Ok(m),
+            _ => Err(serde::de::Error::custom("theme is not an object")),
         }
-        Ok(out)
     }
 }

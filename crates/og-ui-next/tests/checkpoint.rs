@@ -80,13 +80,12 @@ fn pack_tree() -> Tree {
     let mut t = Tree::new();
     t.resize(800.0, 600.0);
     let pack = og_ui_next::pack::Pack::new(&[og_ui_next::pack::Layer::default_pack()]);
-    let theme = pack.theme_json(og_ui_next::pack::Scheme::Dark);
+    let theme = pack.theme_json();
     let mut classes = og_ui_next::classes::Classes::new(Some(&theme)).unwrap().0;
     classes.set_variants(pack.variants().clone());
     let classes = std::cell::RefCell::new(classes);
     let env = og_ui_next::classes::Env {
         window: [800.0, 600.0],
-        dark: true,
         ..Default::default()
     };
     t.set_resolver(Box::new(move |class, style, states, data| {
@@ -301,271 +300,22 @@ fn scroll_documents_keep_auto_panes_and_clipped_grid_cards_intrinsic() {
 }
 
 #[test]
-fn focus_ring_takes_the_focus_colour_of_the_ground_it_lies_on() {
-    use og_ui_next::{
-        classes::{Classes, Env, OTHER_SCHEME},
-        pack::{Layer, Pack, Scheme},
-    };
-    // A dark page over the default pack, resolving each scheme's tokens.
-    let mut tree = pack_tree();
-    let pack = Pack::new(&[Layer::default_pack()]);
-    let classes = std::cell::RefCell::new(Scheme::ALL.map(|scheme| {
-        let mut classes = Classes::new(Some(&pack.theme_json(scheme))).unwrap().0;
-        classes.set_variants(pack.variants().clone());
-        classes
-    }));
-    tree.set_resolver(Box::new(move |class, style, states, data| {
-        let dark = states & OTHER_SCHEME == 0;
-        classes.borrow_mut()[usize::from(dark)].record_data(
-            class,
-            style,
-            &Env {
-                dark,
-                states,
-                window: [800.0, 600.0],
-                ..Default::default()
-            },
-            data,
-        )
-    }));
-    let mut fonts = face();
-    let mut atlas = Atlas::default();
-    let icons = IconAtlas::default();
-
-    let mut b = Batch::default();
-    b.create(1, UiHostTag::View);
-    b.class(1, "flex-col items-start size-full gap-8 p-8");
-    // A control on the page (the dark scheme), beside a swatch of the
-    // page's focus colour.
-    b.create(2, UiHostTag::View);
-    b.class(2, "w-32 h-12 bg-surface");
-    b.listen(2, UiEventKind::Press);
-    b.insert(1, 2);
-    b.create(3, UiHostTag::View);
-    b.class(3, "w-6 h-6 bg-focus");
-    b.insert(1, 3);
-    // A part that fixes the light scheme, holding a control and a swatch of
-    // its focus colour.
-    b.create(4, UiHostTag::View);
-    b.class(4, "scheme-light flex-col items-start gap-8 p-8 bg-surface");
-    b.create(5, UiHostTag::View);
-    b.class(5, "w-40 h-12 bg-surface");
-    b.listen(5, UiEventKind::Press);
-    b.insert(4, 5);
-    b.create(6, UiHostTag::View);
-    b.class(6, "w-7 h-7 bg-focus");
-    b.insert(4, 6);
-    b.insert(1, 4);
-    b.insert(0, 1);
-    tree.apply(b.ops()).unwrap();
-    tree.set_time(0.1, false);
-    tree.present(&mut fonts, &mut atlas, &icons);
-
-    // The ring is the box grown by its offset and width; a swatch is its box.
-    let ring = |tree: &Tree, w: f32| {
-        let q = tree
-            .drawn
-            .quads
-            .iter()
-            .find(|q| q.rect[2] > w && q.rect[2] <= w + 16.0);
-        q.expect("the focused control draws a ring").color
-    };
-    let swatch = |tree: &Tree, w: f32| {
-        let q = tree
-            .drawn
-            .quads
-            .iter()
-            .find(|q| q.rect[2] == w && q.rect[3] == w);
-        q.expect("the swatch is drawn").color
-    };
-    let (page, part) = (swatch(&tree, 24.0), swatch(&tree, 28.0));
-    assert_ne!(page, part, "the two schemes name different focus colours");
-
-    assert!(tree.key("Tab", false, false, false, false));
-    assert_eq!(tree.focused_id(), Some(2));
-    tree.set_time(1.0, false);
-    tree.present(&mut fonts, &mut atlas, &icons);
-    assert_eq!(
-        ring(&tree, 128.0),
-        page,
-        "on the page, the page's focus colour"
-    );
-
-    assert!(tree.key("Tab", false, false, false, false));
-    assert_eq!(tree.focused_id(), Some(5));
-    tree.set_time(2.0, false);
-    tree.present(&mut fonts, &mut atlas, &icons);
-    assert_eq!(
-        ring(&tree, 160.0),
-        part,
-        "on a light part, the light scheme's focus colour"
-    );
-}
-
-#[test]
-fn a_focus_ring_bare_over_the_scene_is_the_dark_schemes_in_a_light_page() {
-    // No scheme lightens the scene: a control no surface holds (a hold
-    // button on the HUD) wears the dark scheme's ring in a light page too,
-    // and so does one a thin scrim holds. One on a surface the page paints,
-    // an ancestor or a backdrop laid under it, wears the page's.
-    use og_ui_next::{
-        classes::{Classes, Env, OTHER_SCHEME},
-        pack::{Layer, Pack, Scheme},
-    };
-    // A light page over the default pack, resolving each scheme's tokens.
-    let mut tree = pack_tree();
-    let pack = Pack::new(&[Layer::default_pack()]);
-    let classes = std::cell::RefCell::new(Scheme::ALL.map(|scheme| {
-        let mut classes = Classes::new(Some(&pack.theme_json(scheme))).unwrap().0;
-        classes.set_variants(pack.variants().clone());
-        classes
-    }));
-    tree.set_resolver(Box::new(move |class, style, states, data| {
-        let dark = states & OTHER_SCHEME != 0;
-        classes.borrow_mut()[usize::from(dark)].record_data(
-            class,
-            style,
-            &Env {
-                dark,
-                states,
-                window: [800.0, 600.0],
-                ..Default::default()
-            },
-            data,
-        )
-    }));
-    let mut fonts = face();
-    let mut atlas = Atlas::default();
-    let icons = IconAtlas::default();
-
-    let mut b = Batch::default();
-    b.create(1, UiHostTag::View);
-    b.class(1, "flex-col items-start size-full gap-2 p-2");
-    // A control bare over the scene, beside a swatch of the page's (the
-    // light scheme's) focus colour.
-    b.create(2, UiHostTag::View);
-    b.class(2, "w-32 h-12 bg-surface");
-    b.listen(2, UiEventKind::Press);
-    b.insert(1, 2);
-    b.create(3, UiHostTag::View);
-    b.class(3, "w-6 h-6 bg-focus");
-    b.insert(1, 3);
-    // A surface the page paints, in the page's scheme, holding a control.
-    b.create(4, UiHostTag::View);
-    b.class(4, "flex-col items-start p-8 bg-surface");
-    b.create(5, UiHostTag::View);
-    b.class(5, "w-40 h-12 bg-surface");
-    b.listen(5, UiEventKind::Press);
-    b.insert(4, 5);
-    b.insert(1, 4);
-    // A swatch of the dark scheme's focus colour.
-    b.create(6, UiHostTag::View);
-    b.class(6, "scheme-dark w-7 h-7 bg-focus");
-    b.insert(1, 6);
-    // A control over a backdrop: a sibling laid across their parent.
-    b.create(7, UiHostTag::View);
-    b.class(7, "flex-col items-start p-4");
-    b.create(8, UiHostTag::View);
-    b.class(8, "absolute inset-0 bg-surface");
-    b.insert(7, 8);
-    b.create(9, UiHostTag::View);
-    b.class(9, "w-48 h-12 bg-surface");
-    b.listen(9, UiEventKind::Press);
-    b.insert(7, 9);
-    b.insert(1, 7);
-    // A control a scrim holds: the scene shows through it.
-    b.create(10, UiHostTag::View);
-    b.class(10, "flex-col items-start p-4 bg-scrim");
-    b.create(11, UiHostTag::View);
-    b.class(11, "w-56 h-12 bg-surface");
-    b.listen(11, UiEventKind::Press);
-    b.insert(10, 11);
-    b.insert(1, 10);
-    b.insert(0, 1);
-    tree.apply(b.ops()).unwrap();
-    tree.set_time(0.1, false);
-    tree.present(&mut fonts, &mut atlas, &icons);
-
-    let ring = |tree: &Tree, w: f32| {
-        let q = tree
-            .drawn
-            .quads
-            .iter()
-            .find(|q| q.rect[2] > w && q.rect[2] <= w + 16.0);
-        q.expect("the focused control draws a ring").color
-    };
-    let swatch = |tree: &Tree, w: f32| {
-        let q = tree
-            .drawn
-            .quads
-            .iter()
-            .find(|q| q.rect[2] == w && q.rect[3] == w);
-        q.expect("the swatch is drawn").color
-    };
-    let (page, dark) = (swatch(&tree, 24.0), swatch(&tree, 28.0));
-    assert_ne!(page, dark, "the two schemes name different focus colours");
-
-    assert!(tree.key("Tab", false, false, false, false));
-    assert_eq!(tree.focused_id(), Some(2));
-    tree.set_time(1.0, false);
-    tree.present(&mut fonts, &mut atlas, &icons);
-    assert_eq!(
-        ring(&tree, 128.0),
-        dark,
-        "bare over the scene, the dark scheme's focus colour"
-    );
-
-    assert!(tree.key("Tab", false, false, false, false));
-    assert_eq!(tree.focused_id(), Some(5));
-    tree.set_time(2.0, false);
-    tree.present(&mut fonts, &mut atlas, &icons);
-    assert_eq!(
-        ring(&tree, 160.0),
-        page,
-        "on a surface the page paints, the page's focus colour"
-    );
-
-    assert!(tree.key("Tab", false, false, false, false));
-    assert_eq!(tree.focused_id(), Some(9));
-    tree.set_time(3.0, false);
-    tree.present(&mut fonts, &mut atlas, &icons);
-    assert_eq!(
-        ring(&tree, 192.0),
-        page,
-        "over a backdrop the page paints, the page's focus colour"
-    );
-
-    assert!(tree.key("Tab", false, false, false, false));
-    assert_eq!(tree.focused_id(), Some(11));
-    tree.set_time(4.0, false);
-    tree.present(&mut fonts, &mut atlas, &icons);
-    assert_eq!(
-        ring(&tree, 224.0),
-        dark,
-        "on a scrim over the scene, the dark scheme's focus colour"
-    );
-}
-
-#[test]
 fn a_menu_entry_under_focus_wears_its_bar_and_no_focus_ring() {
     // Focus makes a menu entry the current one, so its `focus-visible:` ink
     // changes nothing: the entry says it draws its own focus with a clear
     // outline, and the pack's ring stays off the bar.
     use og_ui_next::{
         classes::{Classes, Env},
-        pack::{Layer, Pack, Scheme},
+        pack::{Layer, Pack},
     };
-    // The default pack with its slots, in the dark scheme.
+    // The default pack with its slots.
     let mut tree = pack_tree();
     let pack = Pack::new(&[Layer::default_pack()]);
-    let mut classes = Classes::new(Some(&pack.theme_json(Scheme::Dark)))
-        .unwrap()
-        .0;
+    let mut classes = Classes::new(Some(&pack.theme_json())).unwrap().0;
     classes.set_variants(pack.variants().clone());
     let classes = std::cell::RefCell::new(classes);
     tree.set_resolver(Box::new(move |class, style, states, data| {
         let env = Env {
-            dark: true,
             states,
             window: [800.0, 600.0],
             ..Default::default()
@@ -995,17 +745,17 @@ fn subtree_materials_keep_nested_parameters_filters_and_can_be_removed() {
 }
 
 #[test]
-fn pack_effect_slots_follow_schemes_states_and_live_pack_replacement() {
+fn pack_effect_slots_follow_states_and_live_pack_replacement() {
     use og_draw::paint::PaintMaterial;
     use og_render_data::{Burst, ParticleEmitter};
     use og_ui_next::{
-        classes::{Classes, Env, OTHER_SCHEME},
-        pack::{Layer, Pack, Scheme},
+        classes::{Classes, Env},
+        pack::{Layer, Pack},
     };
     let layer = Layer::from_input(
         serde_json::from_value(serde_json::json!({
-            "materials":{"glass":{"light":"base/frost","dark":"base/holo"}},
-            "emitters":{"reward":{"light":"base/snow","dark":"base/sparks"}},
+            "materials":{"glass":"base/frost"},
+            "emitters":{"reward":"base/snow"},
             "variants":{"Test.frame":"material-glass data-muted:material-none",
                         "Test.particles":"emitter-reward data-muted:emitter-none"}
         }))
@@ -1014,18 +764,14 @@ fn pack_effect_slots_follow_schemes_states_and_live_pack_replacement() {
     )
     .unwrap();
     let layer = Layer::from_bytes(&layer.to_bytes().unwrap()).unwrap();
-    assert_eq!(
-        layer.assets(),
-        ["base/frost", "base/holo", "base/snow", "base/sparks"]
-    );
+    assert_eq!(layer.assets(), ["base/frost", "base/snow"]);
     let resolve = |layer: Layer| -> og_ui_next::tree::Resolve {
         let pack = Pack::new(&[Layer::default_pack(), layer]);
-        let classes = std::cell::RefCell::new(Scheme::ALL.map(|scheme| {
-            let mut classes = Classes::new(Some(&pack.theme_json(scheme))).unwrap().0;
+        let classes = std::cell::RefCell::new({
+            let mut classes = Classes::new(Some(&pack.theme_json())).unwrap().0;
             classes.set_variants(pack.variants().clone());
             classes.set_effects(
                 &pack,
-                scheme,
                 |src| {
                     Some(PaintMaterial {
                         shader: og_draw::ui::UiMaterialHandle(0),
@@ -1037,14 +783,12 @@ fn pack_effect_slots_follow_schemes_states_and_live_pack_replacement() {
             assert!(classes.unknown("@Test.frame @Test.particles").is_empty());
             assert_eq!(classes.unknown("material-absent"), ["material-absent"]);
             classes
-        }));
+        });
         Box::new(move |class, style, states, data| {
-            let dark = states & OTHER_SCHEME == 0;
-            classes.borrow_mut()[usize::from(dark)].record_data(
+            classes.borrow_mut().record_data(
                 class,
                 style,
                 &Env {
-                    dark,
                     states,
                     window: [800.0, 600.0],
                     ..Default::default()
@@ -1088,17 +832,8 @@ fn pack_effect_slots_follow_schemes_states_and_live_pack_replacement() {
     let particles = |tree: &Tree| tree.drawn.quads.iter().filter(|q| q.rect[2] == 6.0).count();
     tree.resolve_emitters(&emitters);
     tree.present(&mut fonts, &mut atlas, &icons);
-    assert_eq!(tree.drawn.groups[0].material.unwrap().params[0][0], 0.8);
-    assert_eq!(particles(&tree), 5, "the dark scheme selects sparks");
-
-    // Subtree scheme changes select both resources without remounting.
-    let mut light = Batch::default();
-    light.class(1, "scheme-light w-64 h-32 bg-surface @Test.frame");
-    tree.apply(light.ops()).unwrap();
-    tree.resolve_emitters(&emitters);
-    tree.present(&mut fonts, &mut atlas, &icons);
     assert_eq!(tree.drawn.groups[0].material.unwrap().params[0][0], 0.3);
-    assert_eq!(particles(&tree), 2, "the light subtree selects snow");
+    assert_eq!(particles(&tree), 2, "the pack selects snow");
 
     tree.set_materials(Box::new(|_| {
         Ok(PaintMaterial {
@@ -1158,8 +893,8 @@ fn pack_effect_slots_follow_schemes_states_and_live_pack_replacement() {
 
     // Replacing a pack changes the same slot, not the component's props.
     let mut over = layer;
-    over.materials[0].insert("glass".into(), "base/holo".into());
-    over.emitters[0].insert("reward".into(), "base/sparks".into());
+    over.materials.insert("glass".into(), "base/holo".into());
+    over.emitters.insert("reward".into(), "base/sparks".into());
     tree.set_resolver(resolve(over));
     let mut follow = Batch::default();
     follow.prop(2, "emitter", "");

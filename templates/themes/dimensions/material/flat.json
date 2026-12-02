@@ -55,7 +55,7 @@
       "t": 0.14
     }
   },
-  "scheme": "light",
+  "tone": "light",
   "faces": {
     "button": {
       "hue": "a",

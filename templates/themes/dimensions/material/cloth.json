@@ -41,7 +41,7 @@
       "dy": 1.5
     }
   },
-  "scheme": "dark",
+  "tone": "dark",
   "faces": {
     "button": {
       "hue": "n",

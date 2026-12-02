@@ -264,10 +264,10 @@ fn terrain_and_theme_compose_shared_inputs_and_typescript_contracts() {
     let theme = json!({
         "about": "Cold brass", "extends": {"$ogRef": "base/theme/common"},
         "with": ["compact"], "type": "editorial", "material": "brass",
-        "color": {"source": "oklch(0.7 0.2 25)", "scheme": "dark"},
+        "color": {"source": "oklch(0.7 0.2 25)", "tone": "dark"},
         "ornament": {"button": "studs", "panel": "none"},
         "pack": {
-            "scheme": "dark", "variants": {"Button.plate": "px-3"},
+            "tone": "dark", "variants": {"Button.plate": "px-3"},
             "theme": {"duration": {"flash": 160}, "colors": {"accent": "#aa7711"}},
             "fonts": [{"$ogRef": "base/font/display"}]
         }
@@ -361,14 +361,14 @@ fn terrain_and_theme_compose_shared_inputs_and_typescript_contracts() {
             "/generate/stages/5/edits/1",
             json!({"kind": "flatten", "strength": 1.5}),
         ),
-        ("theme", "/pack", json!("{\"scheme\":\"dark\"}")),
+        ("theme", "/pack", json!("{\"tone\":\"dark\"}")),
         (
             "theme",
             "/pack",
             json!({"theme": {"duration": {"flash": "fast"}}}),
         ),
         ("theme", "/ornament", json!({"unknown": "studs"})),
-        ("theme", "/color", json!({"scheme": "auto"})),
+        ("theme", "/color", json!({"tone": "auto"})),
         ("theme", "/extends", json!(12)),
     ] {
         let mut invalid = fixtures.iter().find(|f| f.0 == kind).unwrap().2.clone();

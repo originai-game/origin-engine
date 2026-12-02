@@ -1,5 +1,5 @@
 //! The engine's default pack, from the design tokens
-//! (`packages/design/tokens/*.css`): each scheme's token table resolved,
+//! (`packages/design/tokens/*.css`): the token table resolved,
 //! every colour evaluated (the seeds' relative colours included) and the
 //! values written as theme JSON. `default/pack.json` is this module's
 //! output, checked in and held equal by a test; regenerate it with
@@ -10,7 +10,6 @@
 //! `--radius-card` the radius `card`, `--font-scale-body-size` the font
 //! size `body`), so the theme speaks the design language's words.
 
-use super::Scheme;
 use crate::tokens::Tokens;
 use serde_json::{Map, Value, json};
 
@@ -40,21 +39,16 @@ const PALETTE: [&str; 2] = [SEED, COLOR];
 /// The generated default pack.
 pub const DEFAULT_PACK: &str = include_str!("../../default/pack.json");
 
-/// The token table of `files` in each scheme, with `seeds` (CSS setting
-/// `--seed-*`) over the design's own.
-fn tables(files: &[&str], seeds: &str) -> [Tokens; 2] {
-    let mut t = Tokens::parse(&files.concat());
-    if !seeds.is_empty() {
-        t.over(seeds);
-    }
-    Scheme::ALL.map(|s| t.scheme(s.name()))
+/// The token table of `files`.
+fn table(files: &[&str]) -> Tokens {
+    Tokens::parse(&files.concat())
 }
 
 /// The design's motion durations (`--motion-duration-<name>`) by name, in
 /// milliseconds: what og.ui.theme answers as `durations`.
 pub fn durations() -> std::collections::BTreeMap<String, f32> {
     const PREFIX: &str = "--motion-duration-";
-    let [t, _] = tables(&[MOTION], "");
+    let t = table(&[MOTION]);
     names(&[MOTION])
         .into_iter()
         .filter_map(|name| {
@@ -95,26 +89,24 @@ fn hex(text: &str) -> Option<String> {
     })
 }
 
-/// The design palette (`--color-*`) in each scheme, derived from `seeds` via
-/// the Rust OKLCH perceptual palette engine (or directly from `color.css` when
-/// no custom seeds are given).
-pub fn colors(seeds: &str) -> [Map<String, Value>; 2] {
+/// The design palette (`--color-*`), derived from `seeds` via the Rust
+/// OKLCH perceptual palette engine as a dark or a light palette (`dark`),
+/// or directly from `color.css` when no custom seeds are given.
+pub fn colors(seeds: &str, dark: bool) -> Map<String, Value> {
     if !seeds.trim().is_empty() {
-        return crate::theme::palettes_from_seed_css(seeds);
+        return crate::theme::palette_from_seed_css(seeds, dark);
     }
-    let names = names(&PALETTE);
-    tables(&PALETTE, "").map(|t| {
-        let mut out = Map::new();
-        for n in &names {
-            let Some(name) = n.strip_prefix("--color-") else {
-                continue;
-            };
-            if let Some(c) = t.get(n).and_then(hex) {
-                out.insert(name.to_owned(), Value::String(c));
-            }
+    let t = table(&PALETTE);
+    let mut out = Map::new();
+    for n in names(&PALETTE) {
+        let Some(name) = n.strip_prefix("--color-") else {
+            continue;
+        };
+        if let Some(c) = t.get(&n).and_then(hex) {
+            out.insert(name.to_owned(), Value::String(c));
         }
-        out
-    })
+    }
+    out
 }
 
 /// `12px` or `12` as points.
@@ -175,7 +167,7 @@ fn shadow(text: &str) -> String {
     out
 }
 
-/// The theme in one scheme's table.
+/// The theme in a token table.
 fn theme(t: &Tokens, names: &[String]) -> Map<String, Value> {
     let mut sections: Map<String, Value> = Map::new();
     let mut put = |section: &str, name: &str, v: Value| {
@@ -325,80 +317,50 @@ fn theme(t: &Tokens, names: &[String]) -> Map<String, Value> {
     sections
 }
 
-/// Two schemes' values as one: the value where they agree, else a pair.
-pub(crate) fn join(light: &Value, dark: &Value) -> Value {
-    match (light, dark) {
-        (Value::Object(l), Value::Object(d)) => {
-            let mut out = Map::new();
-            for (k, lv) in l {
-                match d.get(k) {
-                    Some(dv) => out.insert(k.clone(), join(lv, dv)),
-                    None => out.insert(k.clone(), lv.clone()),
-                };
-            }
-            for (k, dv) in d {
-                if !l.contains_key(k) {
-                    out.insert(k.clone(), dv.clone());
-                }
-            }
-            Value::Object(out)
-        }
-        (l, d) if l == d => l.clone(),
-        (l, d) => json!({ "light": l, "dark": d }),
-    }
-}
-
 mod assets;
 mod slots;
 use assets::{Timing, icons, shapes, sounds};
 pub use slots::SLOTS;
 
-/// What each scheme's theme takes in high contrast: the entries of the
+/// What the theme takes in high contrast: the entries of the
 /// `:root[data-contrast=more]` tokens' theme that differ from the plain one.
-fn contrast(names: &[String]) -> [Value; 2] {
-    let t = Tokens::parse(&FILES.concat());
-    Scheme::ALL.map(|s| {
-        let (plain, more) = (
-            theme(&t.table(s.name(), false), names),
-            theme(&t.table(s.name(), true), names),
-        );
-        let mut out = Map::new();
-        for (section, v) in more {
-            let (Value::Object(m), Some(Value::Object(p))) = (v, plain.get(&section)) else {
-                continue;
-            };
-            let changed: Map<String, Value> =
-                m.into_iter().filter(|(k, v)| p.get(k) != Some(v)).collect();
-            if !changed.is_empty() {
-                out.insert(section, Value::Object(changed));
-            }
+fn contrast(names: &[String]) -> Value {
+    let t = table(&FILES);
+    let (plain, more) = (theme(&t, names), theme(&t.table(true), names));
+    let mut out = Map::new();
+    for (section, v) in more {
+        let (Value::Object(m), Some(Value::Object(p))) = (v, plain.get(&section)) else {
+            continue;
+        };
+        let changed: Map<String, Value> =
+            m.into_iter().filter(|(k, v)| p.get(k) != Some(v)).collect();
+        if !changed.is_empty() {
+            out.insert(section, Value::Object(changed));
         }
-        Value::Object(out)
-    })
+    }
+    Value::Object(out)
 }
 
 /// `default/pack.json`: the design tokens as a pack.
 pub fn default_pack_json() -> String {
     let names = names(&FILES);
-    let [light, dark] = tables(&FILES, "").map(|t| Value::Object(theme(&t, &names)));
-    let [more_light, more_dark] = contrast(&names);
+    let motion = table(&[MOTION]);
     let pack = json!({
         "about": "The engine's default pack, generated from packages/design/tokens/*.css by crates/og-ui-next/scripts/gen-pack.sh; never edit it by hand. Theme names are the tokens' without their prefix: --color-fg-muted is the colour fg-muted, --radius-card the radius card, --font-scale-body-size the font size body.",
-        "theme": join(&light, &dark),
-        "contrast": join(&more_light, &more_dark),
+        "theme": theme(&table(&FILES), &names),
+        "contrast": contrast(&names),
         "variants": SLOTS.iter().map(|&(slot, _, dress)| {
-            let motion = &tables(&[MOTION], "")[0];
             let dress = match slot {
-                "Press.feedback" => Timing(motion).press(),
-                "Screen.frame" => Timing(motion).screen(),
-                "Modal.frame" => Timing(motion).modal(),
-                "Modal.scrim" => Timing(motion).scrim(),
-                "List.cascade" => Timing(motion).cascade(),
-                "Count.roll" => Timing(motion).count(),
-                "Tab.indicator" => Timing(motion).indicator("tab"),
-                "MenuList.indicator" => format!("{dress} {}", Timing(motion).indicator("menu")),
-                "Bar.fill" => Timing(motion).bar(),
-                "Bar.trail" => Timing(motion).trail(),
+                "Press.feedback" => Timing(&motion).press(),
+                "Screen.frame" => Timing(&motion).screen(),
+                "Modal.frame" => Timing(&motion).modal(),
+                "Modal.scrim" => Timing(&motion).scrim(),
+                "List.cascade" => Timing(&motion).cascade(),
+                "Count.roll" => Timing(&motion).count(),
+                "Tab.indicator" => Timing(&motion).indicator("tab"),
+                "MenuList.indicator" => format!("{dress} {}", Timing(&motion).indicator("menu")),
+                "Bar.fill" => Timing(&motion).bar(),
+                "Bar.trail" => Timing(&motion).trail(),
                 _ => dress.to_owned(),
             };
             (slot.to_string(), json!(dress))

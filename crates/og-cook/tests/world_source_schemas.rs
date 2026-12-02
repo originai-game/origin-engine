@@ -878,20 +878,20 @@ fn geometry_and_pack_author_contracts() {
     }
 
     let valid_pack = json!({
-        "scheme":"dark", "seeds":{"primary":{"light":"#346","dark":"#abc"}},
+        "tone":"dark", "seeds":{"primary":"#abc"},
         "theme":{
             "spacing":4, "rem":16,
-            "colors":{"brand":{"100":"#abc", "DEFAULT":{"light":"#345","dark":"#def"}}},
+            "colors":{"brand":{"100":"#abc", "DEFAULT":"#def"}},
             "fontSize":{"body":[16,1.4]}, "fontFamily":{"sans":"Inter"},
-            "ease":{"spring":[0.2,0,0,1]}, "radius":{"card":{"light":4,"dark":8}}
+            "ease":{"spring":[0.2,0,0,1]}, "radius":{"card":8}
         },
         "fonts":[{"$ogRef":"base/font/body"}],
         "icons":{"coin":{"$ogRef":"base/texture/coin"}},
         "iconSet":{"$ogRef":"base/icons/menu"},
-        "materials":{"glass":{"light":{"$ogRef":"base/fx/frost"},"dark":{"$ogRef":"base/fx/holo"}}},
+        "materials":{"glass":{"$ogRef":"base/fx/holo"}},
         "emitters":{"reward":{"$ogRef":"base/fx/confetti"}},
         "images":{"panel":{"src":{"$ogRef":"base/texture/panel"},"slice":[1,2,3,4],
-            "repeat":{"light":"stretch","dark":"tile"},"width":{"light":2,"dark":[2,3,4,5]}}},
+            "repeat":"tile","width":[2,3,4,5]}},
         "sounds":{"press":{"clips":[{"$ogRef":"base/sound/press"}],"volume":[0.4,0.8]},
             "Button.root":{"hover":{"volume":0}}},
         "haptics":{"press":"tap","Button.root":{"error":"warning"}},
@@ -903,11 +903,12 @@ fn geometry_and_pack_author_contracts() {
         json!({"theme":{"spacing":{"small":2}}}),
         json!({"theme":{"fontSize":{"body":[12,1.5,3]}}}),
         json!({"theme":{"ease":{"spring":[0,1]}}}),
-        json!({"seeds":{"primary":{"light":"#abc"}}}),
+        json!({"seeds":{"primary":{"light":"#abc","dark":"#def"}}}),
+        json!({"scheme":"dark"}),
         json!({"images":{"panel":{"src":{"$ogRef":"base/texture/panel"},"slice":[1,-2,3,4]}}}),
         json!({"fonts":["base/font/body"]}),
         json!({"materials":{"glass":"base/fx/holo"}}),
-        json!({"emitters":{"reward":{"light":{"$ogRef":"base/fx/confetti"}}}}),
+        json!({"emitters":{"reward":{"light":{"$ogRef":"base/fx/confetti"},"dark":{"$ogRef":"base/fx/confetti"}}}}),
         json!({"haptics":{"press":"shake"}}),
         json!({"sounds":{"Button.root":{"typo":{"volume":0}}}}),
         json!({"unknown":true}),
