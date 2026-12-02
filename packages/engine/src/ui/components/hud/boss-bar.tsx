@@ -102,7 +102,7 @@ export function BossBar(props: BossBarProps) {
           <View class="flex-row items-center justify-center w-full @Layout.text gap-x-2.5">
             <View class="flex-row items-center @Layout.content gap-x-1">
               <View class="@Layout.content size-dot rotate-45 bg-foe" />
-              <HudLabel class="text-foe-ink">{t("hud.boss-bar.tag")}</HudLabel>
+              <HudLabel>{t("hud.boss-bar.tag")}</HudLabel>
             </View>
             <Text class={`@Layout.text font-display text-3xl leading-tight font-bold tracking-label uppercase whitespace-nowrap truncate ${packClass("Hud", "text")} @max-sm/boss:text-reading group-data-compact/boss:text-reading`}>
               {(props.name ?? "") !== "" ? props.name : t("hud.boss-bar.name")}

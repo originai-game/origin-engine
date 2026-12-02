@@ -2204,7 +2204,7 @@
     "Hud.ground.minimal": "bg-radial from-plate-hi via-plate-hi/70 to-hud-fade to-90%",
     "Hud.ground.ribbon": "-skew-x-12 bg-linear-to-r from-hud-edge via-plate-hi to-hud-edge border-y border-gradient-[linear-gradient(90deg,transparent,var(--color-rim-strong),transparent)]",
     "Hud.ground.tactical": "-skew-x-12 bg-linear-to-r from-plate-hi via-plate-lo/85 to-hud-fade data-end:bg-linear-to-l data-center:from-hud-edge data-center:via-plate-hi data-center:to-hud-edge border-t border-gradient-[linear-gradient(90deg,var(--color-rim-strong),transparent)] data-end:border-gradient-[linear-gradient(270deg,var(--color-rim-strong),transparent)] data-center:border-gradient-[linear-gradient(90deg,transparent,var(--color-rim-strong),transparent)]",
-    "Hud.label": "text-xs leading-tight font-bold uppercase tracking-label text-fg-muted text-shadow-tag",
+    "Hud.label": "text-caption leading-tight font-bold uppercase tracking-label text-fg-muted text-shadow-tag",
     "Hud.plate": "gap-1 px-4 py-2 text-fg",
     "Hud.plate.compact": "gap-0.5 px-3 py-1",
     "Hud.plate.emblem": "gap-x-3 ps-2 pe-6 py-2",

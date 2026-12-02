@@ -1737,13 +1737,13 @@ impl SurfaceRecipe {
         let (ground_tactical, ground_ribbon, ground_emblem) = match (self.frame, self.material) {
             (FrameKind::Edge, _) => (
                 format!(
-                    "{c} rounded-card {fade} from-plate-hi via-plate-lo to-plate-lo/55 backdrop-blur-thin backdrop-saturate-150 surface-rim surface-brackets shadow-plate"
+                    "{c} rounded-card {fade} from-plate-hi via-plate-lo to-hud-edge backdrop-blur-thin backdrop-saturate-150 surface-rim surface-brackets shadow-plate"
                 ),
                 format!(
-                    "{c} rounded-control bg-linear-to-r from-plate-lo/70 via-plate-hi to-plate-lo/70 backdrop-blur-thin surface-brackets surface-ticks shadow-plate"
+                    "{c} rounded-control bg-linear-to-r from-hud-edge via-plate-hi to-hud-edge backdrop-blur-thin surface-brackets surface-ticks shadow-plate"
                 ),
                 format!(
-                    "{c} rounded-card {fade} from-plate-hi via-plate-hi/85 to-plate-lo/40 backdrop-blur-thin surface-rim surface-brackets shadow-plate"
+                    "{c} rounded-card {fade} from-plate-hi via-plate-hi/85 to-hud-edge backdrop-blur-thin surface-rim surface-brackets shadow-plate"
                 ),
             ),
             (FrameKind::Line, _) => (
@@ -1792,7 +1792,8 @@ impl SurfaceRecipe {
             match (self.frame, self.material) {
                 (_, MaterialKind::Pixel) => format!("{c} rounded-card bg-well/70"),
                 (FrameKind::Lipped, _) => {
-                    "bg-radial from-surface-raised/90 via-surface-raised/70 to-transparent to-90%".into()
+                    "bg-radial from-surface-raised/90 via-surface-raised/70 to-transparent to-90%"
+                        .into()
                 }
                 _ => "bg-radial from-plate-hi via-plate-hi/70 to-hud-fade to-90%".into(),
             },
@@ -1850,12 +1851,13 @@ impl SurfaceRecipe {
         set(
             "Hud.label",
             match (self.frame, self.material) {
-                (FrameKind::Edge, _) => "font-display text-xs leading-tight font-semibold uppercase tracking-label text-accent-ink text-shadow-tag".into(),
-                (FrameKind::Line, _) => "text-xs leading-tight font-bold uppercase tracking-label text-accent-ink text-shadow-tag".into(),
-                (_, MaterialKind::Wood) => "font-display text-xs leading-tight font-bold uppercase tracking-wide text-gold text-shadow-tag".into(),
-                (_, MaterialKind::Pixel) => "font-display text-xs leading-tight uppercase text-fg-muted text-shadow-tag".into(),
-                _ if is_anime => "font-display text-xs leading-tight font-semibold uppercase tracking-label text-gold text-shadow-tag".into(),
-                _ => "text-xs leading-tight font-bold uppercase tracking-label text-fg-muted text-shadow-tag".into(),
+                (FrameKind::Edge, _) => "font-display text-caption leading-tight font-bold uppercase tracking-label text-accent-ink text-shadow-tag".into(),
+                (FrameKind::Line, _) => "text-caption leading-tight font-bold uppercase tracking-label text-accent-ink text-shadow-tag".into(),
+                (_, MaterialKind::Wood) => "font-display text-caption leading-tight font-bold uppercase tracking-wide text-gold text-shadow-tag".into(),
+                (_, MaterialKind::Pixel) => "font-display text-caption leading-tight uppercase text-fg-muted text-shadow-tag".into(),
+                _ if is_anime => "font-display text-caption leading-tight font-bold uppercase tracking-label text-gold text-shadow-tag".into(),
+                (FrameKind::Lipped, _) => "font-display text-caption leading-tight font-bold uppercase tracking-label text-fg text-shadow-tag".into(),
+                _ => "text-caption leading-tight font-bold uppercase tracking-label text-fg-muted text-shadow-tag".into(),
             },
         );
         set(

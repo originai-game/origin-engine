@@ -59,7 +59,8 @@ export default file.theme({
         "accent-hi": { "light": "#007c96", "dark": "#2be8f7" },
         "accent-lo": { "light": "#005a6e", "dark": "#00b5cf" },
         "accent-fill-fg": { "light": "#ffffff", "dark": "#041118" },
-        "accent-ink": { "light": "#b0008a", "dark": "#52f4ff" },
+        "accent-ink": { "light": "#92007a", "dark": "#52f4ff" },
+        "hud-accent-ink": { "light": "#92007a", "dark": "#52f4ff" },
         "focus": { "light": "#b0008a", "dark": "#ff4de0" },
         "gold": { "light": "#7d4f00", "dark": "#ffe94a" },
         "gold-fg": { "light": "#ffffff", "dark": "#1a1400" }

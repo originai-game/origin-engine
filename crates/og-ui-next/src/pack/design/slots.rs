@@ -970,8 +970,16 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "a lit rim round the whole readout (an alert, a ready ultimate)",
         "inset-0 -skew-x-12 bg-none bg-transparent inset-ring-hairline inset-ring-current shadow-glow shadow-current/45",
     ),
-    ("Hud.tone.accent", "the HUD's own accent light", "text-hud-accent"),
-    ("Hud.tone.danger", "a danger light (low health, hull breach)", "text-foe"),
+    (
+        "Hud.tone.accent",
+        "the HUD's own accent light",
+        "text-hud-accent",
+    ),
+    (
+        "Hud.tone.danger",
+        "a danger light (low health, hull breach)",
+        "text-foe",
+    ),
     ("Hud.tone.foe", "the enemy side's light", "text-foe"),
     ("Hud.tone.ally", "the player's side's light", "text-ally"),
     ("Hud.tone.warn", "a warning light", "text-late"),
@@ -989,7 +997,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Hud.label",
         "a readout's small uppercase caption (AMMO, WAVE, LAP)",
-        "text-xs leading-tight font-bold uppercase tracking-label text-fg-muted text-shadow-tag",
+        "text-caption leading-tight font-bold uppercase tracking-label text-fg-muted text-shadow-tag",
     ),
     (
         "Hud.divider",
