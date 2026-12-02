@@ -46,6 +46,12 @@ pub struct OpNode<'a> {
     /// the em at its baseline) before `transform`. Empty lines: it draws
     /// no text.
     pub ink: [f32; 4],
+    /// The outline its glyphs stand in: an outlining text shadow (one
+    /// that reaches round every side of the glyph: layers offset both
+    /// ways on both axes, or blurred) or a text stroke, as its colour
+    /// (linear RGBA, alpha with its opacity) and how far it reaches past
+    /// the glyph in CSS px. `None`: none, or only a drop shadow.
+    pub halo: Option<[f32; 5]>,
     pub size: f32,
     pub lines: Vec<[f32; 4]>,
     /// The transform its lines are drawn through, `[a, b, c, d, tx, ty]`
@@ -224,6 +230,10 @@ impl Tree {
                     ink: self.shown.get(e).map_or([0.0; 4], |s| {
                         [s.ink[0], s.ink[1], s.ink[2], s.ink[3] * s.alpha]
                     }),
+                    halo: self
+                        .shown
+                        .get(e)
+                        .and_then(|s| halo(s.ink, s.alpha, &s.text_shadows, &s.text_stroke)),
                     size: glyphs.map_or(0.0, |g| g.size()),
                     lines: glyphs.zip(el.leaf).map_or(Vec::new(), |(g, leaf)| {
                         let lb = self.arena.box_of(leaf);
@@ -303,4 +313,38 @@ impl Tree {
         let b = self.arena.box_of(self.els[e].node);
         shown.then_some([x, y, b.w, b.h])
     }
+}
+
+/// The outline a text in `ink` stands in ([`OpNode::halo`]): its text
+/// stroke, else its text shadow when the layers reach round the glyph.
+fn halo(
+    ink: Rgba,
+    alpha: f32,
+    shadows: &crate::record::TextShadows,
+    stroke: &crate::record::TextStroke,
+) -> Option<[f32; 5]> {
+    if stroke.width >= 1.0 && stroke.color[3] > 0.0 {
+        let [r, g, b, a] = stroke.color;
+        return Some([r, g, b, a * alpha, stroke.width / 2.0]);
+    }
+    let (mut sides, mut reach, mut color) = ([false; 4], 0.0f32, None);
+    for (layer, kind) in shadows.each() {
+        let c = crate::record::TextShadows::color(layer, kind, ink);
+        if c[3] <= 0.0 {
+            continue;
+        }
+        let [x, y] = layer.offset;
+        let r = x.abs().max(y.abs()) + layer.blur / 2.0;
+        if layer.blur >= 2.0 {
+            sides = [true; 4];
+        }
+        sides[0] |= x > 0.0;
+        sides[1] |= x < 0.0;
+        sides[2] |= y > 0.0;
+        sides[3] |= y < 0.0;
+        reach = reach.max(r);
+        color.get_or_insert(c);
+    }
+    let [r, g, b, a] = color.filter(|_| sides.iter().all(|s| *s))?;
+    Some([r, g, b, a * alpha, reach])
 }

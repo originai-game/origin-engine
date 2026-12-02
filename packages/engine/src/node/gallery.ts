@@ -463,7 +463,7 @@ export function contrast(a: readonly number[], b: readonly number[]): number {
   return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
 }
 
-interface TextElement { id?: string; parent?: string; class?: string; text?: string; disabled?: boolean; ink?: number[]; fontSize?: number; textLines?: number[][]; textTransform?: number[]; clip?: number[] }
+interface TextElement { id?: string; parent?: string; class?: string; text?: string; disabled?: boolean; ink?: number[]; halo?: number[]; fontSize?: number; textLines?: number[][]; textTransform?: number[]; clip?: number[] }
 
 /**
  * The texts of a UI dump below WCAG AA contrast (4.5:1, 3:1 over 24 px;
@@ -475,6 +475,10 @@ interface TextElement { id?: string; parent?: string; class?: string; text?: str
  * quad, its box through `textTransform`, not the upright box round it. Only what its ancestors' overflow
  * leaves on screen is read (`clip`, the screen box a scroller or overflow cuts it to): a line cut away
  * entirely (or attenuated inside an ancestor's `mask-scroll-x`/`mask-scroll-y` edge fade) is not read.
+ * A text standing in an outline (`halo`: an outlining text shadow or a
+ * text stroke reaching a pixel past its glyphs or more) is read against
+ * that outline instead: whatever lies under it, the glyph edge is ink on
+ * outline, as a game draws a nameplate or a damage number over the scene.
  * `scale`: frame px per CSS px.
  */
 export function lowContrast(dump: { elements?: TextElement[] }, frame: { width: number; height: number; rgba: Uint8Array }, scale: number, caption?: string): string[] {
@@ -494,6 +498,13 @@ export function lowContrast(dump: { elements?: TextElement[] }, frame: { width: 
   for (const e of els) {
     const ink = e.ink, lines = e.textLines;
     if (!ink || !lines?.length || ink[3]! < 0.05 || disabled(e) || (caption !== undefined && e.text === caption)) continue;
+    const bar = (e.fontSize ?? 0) > 24 ? 3 : 4.5;
+    const halo = e.halo;
+    if (halo && halo[3]! >= 0.5 && halo[4]! >= 1) {
+      const ring = [0, 1, 2].map((i) => halo[i]! * halo[3]! + (1 - halo[3]!) * 128);
+      const drawn = [0, 1, 2].map((i) => ink[i]! * ink[3]! + ring[i]! * (1 - ink[3]!));
+      if (contrast(drawn, ring) >= bar) continue;
+    }
     const fade = scrollMask(e);
     const ratios: number[] = [];
     let ground = [0, 0, 0];
@@ -536,7 +547,6 @@ export function lowContrast(dump: { elements?: TextElement[] }, frame: { width: 
     if (!ratios.length) continue;
     ratios.sort((a, b) => a - b);
     const read = ratios[Math.floor(ratios.length * 0.2)]!;
-    const bar = (e.fontSize ?? 0) > 24 ? 3 : 4.5;
     if (read < bar) {
       const hex = (c: number[]) => "#" + c.slice(0, 3).map((v) => Math.round(v).toString(16).padStart(2, "0")).join("");
       out.push(`"${(e.text ?? "").slice(0, 40)}" ${hex(ink)} on ${hex(ground)} ${read.toFixed(2)}:1 (under ${bar}:1)`);
@@ -581,12 +591,12 @@ async function main(): Promise<number> {
   await generate(project, list, all, process.argv.includes("--no-art"), game);
   const env = { ...process.env, OG_ENGINE_PACKAGE: pkg };
   /** Runs og, its output passed through and kept. */
-  const run = async (args: string[]): Promise<{ ok: boolean; log: string }> => {
+  const run = async (args: string[], echo = true): Promise<{ ok: boolean; log: string }> => {
     const p = Bun.spawn([og, ...args], { cwd: project, stdout: "pipe", stderr: "pipe", env });
     const keep = async (from: ReadableStream<Uint8Array>, to: { write(s: string): unknown }) => {
       let all = "";
       const d = new TextDecoder();
-      for await (const c of from as unknown as AsyncIterable<Uint8Array>) { const t = d.decode(c, { stream: true }); all += t; to.write(t); }
+      for await (const c of from as unknown as AsyncIterable<Uint8Array>) { const t = d.decode(c, { stream: true }); all += t; if (echo) to.write(t); }
       return all;
     };
     const [o, e] = await Promise.all([keep(p.stdout, process.stdout), keep(p.stderr, process.stderr)]);
@@ -602,12 +612,15 @@ async function main(): Promise<number> {
   // 2, not 1: a cook failure is a broken run, never a lane finding.
   if (!(await run(["cook", "."])).ok) return 2;
   // A pack loads its look and fonts over a few frames; a page settles in 12 ticks. A page whose UI is
-  // still `moving` then (an entrance, a transition) is shot again once it has had 2.5 s, longer than
+  // still `moving` then (an entrance, a transition; never a loop) is shot again at each REST in turn
+  // while it still moves: most entrances end inside 0.75 s, and the last wait, 2.5 s, is longer than
   // the longest built-in entrance (the title screen's prompt: a 1.6 s delay, then 0.64 s in), so a
   // frame is judged at rest, never mid-pop.
-  const STEP = 15, SETTLE = 12, LEAD = 30, REST = 150;
+  const STEP = 15, SETTLE = 12, LEAD = 30, REST = [45, 150];
   const at = (tick: number) => (tick / 60).toFixed(4);
-  for (const { pack, key } of columns) {
+  /** One pack's column: its frames, state sheets and defects; 2 when its run broke. */
+  const column = async ({ pack, key }: { pack: string; key: string }): Promise<{ code: number; found: string[] }> => {
+    const defects: string[] = [];
     const shots = join(out, key);
     mkdirSync(shots, { recursive: true });
     /** Shoots `pages` (indices into list), each `settle` ticks after it mounts: per page, its frame file, its dump, what threw and the characters no face drew. */
@@ -625,7 +638,7 @@ async function main(): Promise<number> {
       const runArgs = ["run", ".", "--headless", "--no-check", "--size", size, "--out", dir];
       if (locale) runArgs.push("--locale", locale);
       runArgs.push("--commands", steps.join(";"));
-      const r = await run(runArgs);
+      const r = await run(runArgs, false);
       if (!r.ok) {
         // The run broke (a crash, a lost session): say where, with og's last lines.
         const last = readdirSync(dir).filter((f) => /^screenshot-\d+\.png$/.test(f)).length;
@@ -675,16 +688,19 @@ async function main(): Promise<number> {
     console.log(`${key}: ${list.length} fixtures`);
     const shot = await shoot(list.map((_, n) => n), SETTLE, shots);
     // 2, not 1: a run that broke is not a lane finding.
-    if (!shot) return 2;
-    const moving = [...shot].filter(([, s]) => s.dump.moving === true && !s.threw).map(([n]) => n);
-    if (moving.length) {
-      console.log(`${key}: ${moving.length} fixtures still moving at ${SETTLE} ticks, shot again at ${REST}`);
-      const again = await shoot(moving, REST, join(shots, "rest"));
-      if (!again) return 2;
+    if (!shot) return { code: 2, found: defects };
+    let waited = SETTLE;
+    for (const [i, rest] of REST.entries()) {
+      const moving = [...shot].filter(([, s]) => s.dump.moving === true && !s.threw).map(([n]) => n);
+      if (!moving.length) break;
+      console.log(`${key}: ${moving.length} fixtures still moving at ${waited} ticks, shot again at ${rest}`);
+      const again = await shoot(moving, rest, join(shots, `rest${i}`));
+      if (!again) return { code: 2, found: defects };
       for (const [n, s] of again) {
         rmSync(shot.get(n)!.frame);
         shot.set(n, s);
       }
+      waited = rest;
     }
     const boxes = new Map<number, [number, number, number, number]>();
     const [sw, sh] = size.split("x").map(Number) as [number, number];
@@ -715,12 +731,33 @@ async function main(): Promise<number> {
       }
       renameSync(s.frame, join(shots, `${String(n).padStart(4, "0")}.png`));
     }
-    rmSync(join(shots, "rest"), { recursive: true, force: true });
+    for (const i of REST.keys()) rmSync(join(shots, `rest${i}`), { recursive: true, force: true });
     stateSheets(list, shots, boxes);
-  }
+    return { code: 0, found: defects };
+  };
+  // Packs run side by side, each its own `og run` on the GPU: `--jobs` at once.
+  const jobs = Math.max(1, Number(arg("--jobs") ?? 4));
+  const results: { code: number; found: string[] }[] = new Array(columns.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(jobs, columns.length) }, async () => {
+    while (next < columns.length) {
+      const i = next++;
+      results[i] = await column(columns[i]!);
+    }
+  }));
+  if (results.some((r) => r.code === 2)) return 2;
+  for (const r of results) defects.push(...r.found);
   writeFileSync(join(out, "index.html"), index(list, columns.map((c) => c.key), (k, n) => `${k}/${String(n).padStart(4, "0")}.png`));
   console.log(`${join(out, "index.html")}: ${list.length} fixtures × ${packNames.length} packs`);
-  writeFileSync(join(out, "defects.txt"), defects.join("\n") + (defects.length ? "\n" : ""));
+  // How many of each kind, and in which fixtures: what to fix first.
+  const kinds = new Map<string, Set<string>>();
+  for (const d of defects) {
+    const kind = /: (threw at mount|draws no glyph|filter budget warning|draws raw string keys|breaks inside a word|\d+ element overlap|warning|reads under the contrast bar|the style did not load)/.exec(d)?.[1]?.replace(/^\d+ /, "") ?? "other";
+    const fixture = /^\S+ ([^:]+):/.exec(d)?.[1] ?? "";
+    kinds.set(kind, (kinds.get(kind) ?? new Set()).add(fixture));
+  }
+  const summary = [...kinds].sort((x, y) => y[1].size - x[1].size).map(([k, f]) => `# ${k}: ${f.size} fixture(s): ${[...f].slice(0, 12).join(", ")}${f.size > 12 ? ", …" : ""}`);
+  writeFileSync(join(out, "defects.txt"), [...summary, ...defects].join("\n") + (defects.length ? "\n" : ""));
   if (defects.length) {
     console.error(`${defects.length} defect(s) (${join(out, "defects.txt")}):\n${defects.join("\n")}`);
     return 1;

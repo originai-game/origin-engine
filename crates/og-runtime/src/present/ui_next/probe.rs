@@ -288,6 +288,14 @@ impl Next {
                             let [r, g, b, a] = n.ink;
                             let srgb = og_core::color::linear_to_srgb8;
                             d.insert("ink".into(), json!([srgb(r), srgb(g), srgb(b), a]));
+                            // The outline its glyphs stand in, as the ink
+                            // is, and how far it reaches past them in CSS px.
+                            if let Some([r, g, b, a, reach]) = n.halo {
+                                d.insert(
+                                    "halo".into(),
+                                    json!([srgb(r), srgb(g), srgb(b), a, reach * unit]),
+                                );
+                            }
                             d.insert("fontSize".into(), json!(n.size * unit));
                             let lines: Vec<[f32; 4]> =
                                 n.lines.iter().map(|l| l.map(|v| v * unit)).collect();
