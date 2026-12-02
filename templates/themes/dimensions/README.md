@@ -14,12 +14,12 @@ files give, keys are ones the default pack declares, and the art draws.
 | `shape` | `art` (the generator's shape: `family`, `radius`, `cut`, `step`, `wobble`), `radius` (the eight radius tokens) | the art spec's `shape`; `theme.radius` |
 | `type` | `fonts` (files), `families` (each role's family, as the file names it), `cjk` (the CJK fallback family), `fontFamily` (the pack's four lists), `tracking` (fixes per step, merged over the default's) | `fonts`, `theme.fontFamily`, `theme.tracking` |
 | `motion` | `variants` (every motion slot's classes), `theme` (the HUD's `duration`, `scale`, `opacity` and `stroke` steps), `params` (`switch-motion`, the switch's transition a frame takes) | `variants`, `theme` |
-| `frame` (lipped, flat, line) | `variants` (the controls' slots on the pack's drawn parts: panels, buttons, tabs, ranges, checks, bars, tooltips, toasts, rows, the prompt), `params` | `variants` |
-| `selection` (sticker, ribbon, cursor, underline) | `variants` (the menu's current entry and a selected row), `params` | `variants` |
+| `frame` (lipped, flat, line, edge) | `variants` (the controls' slots on the pack's drawn parts: panels, buttons, tabs, ranges, checks, bars, tooltips, toasts, rows, the prompt), `params` | `variants` |
+| `selection` (sticker, ribbon, cursor, underline, bar) | `variants` (the menu's current entry and a selected row), `params` | `variants` |
 | `pattern` (stripes, sunburst, speed-lines, scanlines, grid, grain) | `variants` (the screen's backdrop, glow and texture), `params` | `variants` |
 | `heading` (drop, outline, glow, slant, engraved) | `variants` (the screen heading, the title wordmark and the note), `params` | `variants` |
 | `layout` (rail, centered, arcade, compact) | `variants` (`Screen.*` and `Hud.*` layout slots), `layout` (default HUD band, screen arrangements and breakpoint overrides) | `variants`, `layout` |
-| `ornament` | `art` (one ornament: `kind`, `size`, `alpha`, `inset`); a recipe names one per slot | the art spec's `ornament` |
+| `ornament` | `art` (one ornament: `kind`, `size`, `alpha`, `inset`); a recipe names one per slot | the art spec's `ornament`; `brackets` and `filigree`/`runes` on `panel`, `plate` or `slot` also put the GPU marks `surface-brackets` / `surface-filigree` on those surfaces |
 | `effects` | `textures` (particle textures), `textGlow`, `shadow` (`glow`, `drop`, `soft`, `none`), optional `ink` and `pixel` | the effect presets' textures, glow and shadow tokens |
 | `icons` | `set` (the icon set), `colors` (the `icon-*` tokens; a bare name is a colour role) | `iconSet`, `theme.colors` |
 | `sound` | `sounds` (per event: `clips`, `volume`, `pitch`), in pack format | `sounds` |
